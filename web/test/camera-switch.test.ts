@@ -550,6 +550,31 @@ describe('a 3d camera whose switch widens it (rule camera-wide)', () => {
       t.flip(true);
       expect(seen(t)).toEqual(near(moved, FAR));
     });
+    it(`keeps the wide view as wide when the panel is resized, until the person zooms (${projection})`, () => {
+      const landscape = { x: 0, y: 0, w: 844, h: 390 };
+      const portrait = { x: 0, y: 0, w: 390, h: 844 };
+      for (const before of [0.5, 1, null]) {
+        const t = wide(declared(projection));
+        t.again(landscape);
+        if (before !== null) turnAndZoom(t, before);
+        t.flip(true);
+        turnAndZoom(t, 1);
+        const out = seen(t);
+        for (const rect of [portrait, landscape, portrait]) {
+          t.again(rect);
+          expect(seen(t)).toEqual(near(out, FAR));
+          expect(zoomed(t)).toBeCloseTo(1, 6);
+        }
+        t.choose('xy');
+        t.choose('3d');
+        t.again(landscape);
+        expect(seen(t)).toEqual(near(out, FAR));
+        turnAndZoom(t, 0.2);
+        expect(seen(t).width).toBeCloseTo(0.2 * FAR, 6);
+        t.again(portrait);
+        expect(seen(t).width, 'the zoom of the person').toBeLessThan(0.2 * FAR);
+      }
+    });
     it(`does not zoom in on a view that is already wider (${projection})`, () => {
       const wider = wide(declared(projection, 2 * FAR));
       wider.flip(true);

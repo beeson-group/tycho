@@ -51,7 +51,10 @@ const ready = (async () => {
 
 const MOONS = 30;
 const HIDDEN_MOON = MOONS - 1;
-const moonsPage = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+const moonsPage = (
+  panels: string,
+  layout: string,
+) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>html, body { margin: 0; height: 100%; background: #000; } tycho-viewer { display: block; width: 100vw; height: 100vh; }</style>
 <script src="tycho.js"></script></head><body><tycho-viewer theme="dark"></tycho-viewer><script>
 const viewer = document.querySelector('tycho-viewer');
@@ -85,18 +88,18 @@ const scene = {
       ],
     },
   },
-  initial: { clock: { channel: 'time' }, panels: { p1: { panel: 'main' } }, layout: { kind: 'panel', id: 'p1' } },
+  initial: { clock: { channel: 'time' }, panels: ${panels}, layout: ${layout} },
 };
 const frame = () => new Promise((r) => requestAnimationFrame(r));
-const panel = () => viewer.renderer.panels.get('p1');
-const layer = () => [...panel().draws.values()].find((d) => d.labels);
-const body = () => viewer.shadowRoot.querySelector('.pbody');
-function place(m) {
-  const at = layer().headAt(m).project(panel().drawn);
-  const { left, top } = body().getBoundingClientRect();
-  return [left + ((at.x + 1) / 2) * panel().rect.w, top + ((1 - at.y) / 2) * panel().rect.h];
+const panel = (pid = 'p1') => viewer.renderer.panels.get(pid);
+const layer = (pid) => [...panel(pid).draws.values()].find((d) => d.labels);
+const body = (pid = 'p1') => viewer.shadowRoot.querySelector('.panel[data-id="' + pid + '"] .pbody');
+function place(m, pid) {
+  const at = layer(pid).headAt(m).project(panel(pid).drawn);
+  const { left, top } = body(pid).getBoundingClientRect();
+  return [left + ((at.x + 1) / 2) * panel(pid).rect.w, top + ((1 - at.y) / 2) * panel(pid).rect.h];
 }
-const shown = () => [...body().querySelectorAll('.labels > span')].filter((s) => !s.hidden && names.includes(s.textContent)).map((s) => s.textContent);
+const shown = (pid) => [...body(pid).querySelectorAll('.labels > span')].filter((s) => !s.hidden && names.includes(s.textContent)).map((s) => s.textContent);
 function besideBy(m) {
   const box = [...body().querySelectorAll('.labels > span')].find((s) => s.textContent === names[m]).getBoundingClientRect();
   const [x, y] = place(m);
@@ -131,7 +134,10 @@ describe.skipIf(chromePath === null)('the head of a trajectory', () => {
     copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     writeFileSync(join(dir, '2d.html'), page(`{ kind: '2d' }`));
     writeFileSync(join(dir, '3d.html'), page(`{ kind: '3d' }`));
-    writeFileSync(join(dir, 'moons.html'), moonsPage);
+    const one = `{ kind: 'panel', id: 'p1' }`;
+    writeFileSync(join(dir, 'moons.html'), moonsPage(`{ p1: { panel: 'main' } }`, one));
+    const two = `{ p1: { panel: 'main' }, p2: { panel: 'main' } }`;
+    writeFileSync(join(dir, 'two-moons.html'), moonsPage(two, `{ kind: 'split', dir: 'row', ratio: 0.5, a: ${one}, b: { kind: 'panel', id: 'p2' } }`));
     chrome = await Chrome.launch(chromePath!);
   }, 90000);
 
@@ -240,7 +246,14 @@ describe.skipIf(chromePath === null)('the head of a trajectory', () => {
     await mouse('mouseReleased', [start[0] + 80, start[1] + 32], 0, 1);
     await mouse('mouseMoved', EMPTY);
     expect(await seen()).toEqual([]);
-    expect(await eye(), 'the drag turns the camera').not.toEqual(home);
+    const turned = await eye();
+    expect(turned, 'the drag turns the camera').not.toEqual(home);
+    const [dot] = await chrome.evaluate<[number]>('apart()');
+    await click(await place(dot), 1);
+    expect(await seen()).toEqual([name(dot)]);
+    await click(await place(dot), 2);
+    expect(await seen()).toEqual([]);
+    expect(await eye(), 'a double click on a dot does not reset the view').toEqual(turned);
     await click(EMPTY, 1);
     await click(EMPTY, 2);
     await settled();
@@ -292,9 +305,37 @@ describe.skipIf(chromePath === null)('the head of a trajectory', () => {
     expect(await tap(await place(one))).toEqual([name(one)]);
     expect(await tap(await place(other))).toEqual([name(other)]);
     expect(await parts(), 'the other parts stay in place').toEqual(still);
-    await wait(400);
+    const at = await place(other);
+    await chrome.touchDrag(200, 600, 60);
+    await settled();
+    const turned = await eye();
+    expect(turned).not.toEqual(home);
+    expect(await place(other)).not.toEqual(at);
     expect(await tap(await place(other))).toEqual([]);
-    await tap(await place(one));
+    const [dot] = await chrome.evaluate<[number]>('apart()');
+    const quick = await place(dot);
+    await chrome.touchTap(...quick);
+    await chrome.touchTap(...quick);
+    await wait(50);
+    expect(await seen()).toEqual([]);
+    expect(await eye(), 'a double tap on a dot does not reset the view').toEqual(turned);
+    expect(await tap(await place(dot))).toEqual([name(dot)]);
     expect(await tap([30, 200])).toEqual([]);
   }, 90000);
+
+  it('shows the name of a mouse over it in the panel under the mouse alone', async () => {
+    await open('two-moons.html', [1280, 720]);
+    const [one] = await chrome.evaluate<[number]>('apart()');
+    const names = async () => {
+      await settled();
+      return chrome.evaluate<string[][]>(`['p1', 'p2'].map(shown)`);
+    };
+    const over = async (pid: string) => {
+      await mouse('mouseMoved', await chrome.evaluate<Point>(`place(${one}, '${pid}')`));
+      return names();
+    };
+    expect(await over('p1')).toEqual([[name(one)], []]);
+    expect(await over('p2')).toEqual([[], [name(one)]]);
+    expect(await over('p1')).toEqual([[name(one)], []]);
+  }, 60000);
 });

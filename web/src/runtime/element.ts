@@ -1965,7 +1965,7 @@ export class TychoViewerElement extends Base {
    */
   trajectoryAt(clientX: number, clientY: number, sets: readonly string[], reach?: number): { set: string; member: number } | null {
     const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
-    const at = this.inPanelArea(clientX, clientY, reach ?? (coarse ? COARSE_REACH : FINE_REACH));
+    const at = this.renderer === null ? null : this.inPanelArea(clientX, clientY, reach ?? (coarse ? COARSE_REACH : FINE_REACH));
     return at === null || this.renderer === null ? null : this.renderer.trajectoryAt(at.x, at.y, new Set(sets), at.reach);
   }
 
@@ -1976,7 +1976,8 @@ export class TychoViewerElement extends Base {
     return { x: (clientX - area.left) * k, y: (clientY - area.top) * k, reach: reach * k };
   }
 
-  private nameDots(pid: string, body: HTMLElement): void {
+  private nameDots(pid: string, body: HTMLElement): () => boolean {
+    let hits = [false, false];
     const free = () => this.board.mode(pid) === 'off' || this.board.mode(pid) === 'show';
     let press: { x: number; y: number; time: number; how: keyof typeof TAP_SLOP } | null = null;
     body.addEventListener('pointerdown', (ev) => {
@@ -1997,20 +1998,22 @@ export class TychoViewerElement extends Base {
     body.addEventListener('click', (ev) => {
       const from = press;
       press = null;
+      hits = [hits[1]!, false];
       if (from === null || ev.target !== body || !free() || (from.how === 'coarse' && ev.timeStamp - from.time >= HOLD_MS)) return;
       const at = this.inPanelArea(ev.clientX, ev.clientY, from.how === 'mouse' ? FINE_REACH : COARSE_REACH);
       if (at === null) return;
-      this.renderer?.tapDot(pid, at.x, at.y, at.reach);
+      hits[1] = this.renderer?.tapDot(pid, at.x, at.y, at.reach) === true;
       this.invalidate();
     });
+    return () => hits.includes(true);
   }
 
   private pointDots(): void {
     const pointer = this.pointer;
     this.pointer = null;
-    if (pointer === null || !this.panelDom.has(pointer.pid)) return;
+    if (pointer === null) return;
     const at = pointer.at === null ? null : this.inPanelArea(pointer.at.x, pointer.at.y, FINE_REACH);
-    if (this.renderer?.pointDot?.(pointer.pid, at) === true) this.dirty = true;
+    for (const pid of this.panelDom.keys()) if (this.renderer?.pointDot?.(pid, pid === pointer.pid ? at : null) === true) this.dirty = true;
   }
 
   /**
@@ -4149,11 +4152,11 @@ export class TychoViewerElement extends Base {
     body.addEventListener('pointerleave', () => {
       if (this.hovered === pid) this.hovered = null;
     });
+    const dotClicked = plotted === null ? this.nameDots(pid, body) : () => false;
     body.addEventListener('dblclick', () => {
-      if (this.panelDom.get(pid)?.plot?.tapsOnly === true) return;
+      if (this.panelDom.get(pid)?.plot?.tapsOnly === true || dotClicked()) return;
       if (this.board.mode(pid) === 'off' || this.board.mode(pid) === 'show') this.fitPanel(pid);
     });
-    if (plotted === null) this.nameDots(pid, body);
     if (this.pageScroll && plotted === null) {
       body.addEventListener('pointerdown', (ev) => {
         if (ev.pointerType === 'mouse') this.press(pid);

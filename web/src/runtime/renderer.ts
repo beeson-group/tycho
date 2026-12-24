@@ -3163,6 +3163,7 @@ class PanelRender {
   readonly target = new THREE.Vector3();
   turned = 0;
   homeDistance = 1;
+  widened: number | null = null;
   view: PlaneView | null = null;
   board = false;
   readonly keptViews = new Map<string, KeptView>();
@@ -3178,6 +3179,7 @@ class PanelRender {
   readonly lightAt = new THREE.Vector3();
   lightMarkAt: [number, number] | null = null;
   sun: SunMode | null = null;
+  resume: SunView | null = null;
   tapped: Dot | null = null;
   pointed: Dot | null = null;
   unnamed: Dot | null = null;
@@ -3297,7 +3299,11 @@ interface KeptView {
   turned: number;
   atWindow: boolean;
   homeDistance: number;
+  widened: number | null;
 }
+
+const zoomScale = (camera: AnyCamera, target: THREE.Vector3): number =>
+  camera instanceof THREE.OrthographicCamera ? camera.zoom : camera.position.distanceTo(target);
 
 function widerView(view: KeptView, width: number, aspect: number): KeptView {
   const camera = view.camera.clone() as AnyCamera;
@@ -3307,18 +3313,20 @@ function widerView(view: KeptView, width: number, aspect: number): KeptView {
     camera.zoom = halfWidth / shown;
     camera.far = Math.max(camera.far, 10 * width);
     camera.near = -camera.far;
-    return { ...view, camera, halfWidth, halfHeight: halfWidth / aspect };
+    return { ...view, camera, halfWidth, halfHeight: halfWidth / aspect, widened: camera.zoom };
   }
   const home = width / (2 * Math.tan((camera.fov * Math.PI) / 360) * aspect);
   const offset = camera.position.clone().sub(view.target);
   camera.position.copy(view.target).add(offset.setLength(Math.max(home, offset.length())));
-  return { ...view, camera, homeDistance: Math.max(home, view.homeDistance) };
+  camera.aspect = aspect;
+  return { ...view, camera, homeDistance: Math.max(home, view.homeDistance), widened: offset.length() };
 }
 
 interface Dot {
   layer: number;
   set: string;
   member: number;
+  text: string | undefined;
 }
 
 const sameDot = (a: Dot | null, b: Dot | null): boolean => a !== null && b !== null && a.layer === b.layer && a.set === b.set && a.member === b.member;
@@ -3501,7 +3509,19 @@ const SUN_SOLVE_STEPS = 48;
 interface SunMode {
   readonly from: { position: THREE.Vector3; target: THREE.Vector3; zoom: number; userMoved: boolean };
   readonly toward: THREE.Vector3;
+  readonly narrow?: SunView;
 }
+
+interface SunView {
+  readonly sight: THREE.Vector3;
+  readonly target: THREE.Vector3;
+  readonly toward: THREE.Vector3;
+  readonly extent: number | null;
+  readonly narrow?: SunView;
+}
+
+const extentOf = (p: PanelRender, target: THREE.Vector3): number =>
+  p.camera instanceof THREE.OrthographicCamera ? p.halfHeight / p.camera.zoom : p.camera.position.distanceTo(target);
 
 export type SunButton = 'off' | 'on' | 'disabled';
 
@@ -3780,9 +3800,37 @@ export class PanelAreaRenderer implements ContextHolder {
     }
     const toward = sunDirection(p);
     if (toward === null || p.light === null) return;
-    p.sun = { from: { position: p.camera.position.clone(), target: target.clone(), zoom: p.camera.zoom, userMoved: p.userMoved }, toward };
-    this.moveCamera(p, sunPose(p.camera, target, p.light, cameraBasis(p.cameraSpec).up), target, p.camera.zoom);
+    this.enterSun(p, sunPose(p.camera, target, p.light, cameraBasis(p.cameraSpec).up), target, p.camera.zoom, { toward });
+  }
+
+  private enterSun(p: PanelRender, position: THREE.Vector3, target: THREE.Vector3, zoom: number, mode: Omit<SunMode, 'from'>): void {
+    const from = { position: p.camera.position.clone(), target: p.controls!.target.clone(), zoom: p.camera.zoom, userMoved: p.userMoved };
+    p.sun = { ...mode, from };
+    this.moveCamera(p, position, target, zoom);
     p.userMoved = true;
+  }
+
+  private leaveSunToFlip(p: PanelRender, sun: SunMode, wide: boolean): void {
+    const { from, toward, narrow } = sun;
+    const now = { sight: p.camera.position.clone().sub(p.target).normalize(), target: p.target.clone(), toward, extent: extentOf(p, p.target) };
+    p.resume = wide ? { ...now, narrow: now } : (narrow ?? { ...now, extent: null });
+    p.camera.position.copy(from.position);
+    p.camera.zoom = from.zoom;
+    p.camera.lookAt(from.target);
+    p.target.copy(from.target);
+    p.userMoved = from.userMoved;
+  }
+
+  private resumeSun(p: PanelRender): void {
+    const view = p.resume;
+    if (view === null || p.controls === null) return;
+    p.resume = null;
+    const here = extentOf(p, p.controls.target);
+    const extent = p.wide ? Math.max(here, view.extent ?? 0) : (view.extent ?? here);
+    const flat = p.camera instanceof THREE.OrthographicCamera;
+    const distance = flat ? p.camera.position.distanceTo(p.controls.target) : extent;
+    const position = view.target.clone().addScaledVector(view.sight, distance);
+    this.enterSun(p, position, view.target, flat ? p.halfHeight / extent : p.camera.zoom, { toward: view.toward.clone(), narrow: view.narrow });
   }
 
   private moveCamera(p: PanelRender, position: THREE.Vector3, target: THREE.Vector3, zoom: number): void {
@@ -3807,6 +3855,7 @@ export class PanelAreaRenderer implements ContextHolder {
   }
 
   private followLight(p: PanelRender): void {
+    this.resumeSun(p);
     const sun = p.sun;
     if (sun === null || p.controls === null) return;
     const toward = sunDirection(p);
@@ -3985,7 +4034,7 @@ export class PanelAreaRenderer implements ContextHolder {
     for (const [layer, d] of p.draws) {
       if (!(d instanceof TrajectoryDraw) || !wanted(d)) continue;
       const hit = d.nearest(cam, p.rect, x - p.rect.x, y - p.rect.y, best?.distance ?? reach, (at) => this.seen(p, at), heads);
-      if (hit !== null) best = { layer, set: d.setId, ...hit };
+      if (hit !== null) best = { layer, set: d.setId, text: d.labels?.[hit.member], ...hit };
     }
     return best;
   }
@@ -4000,15 +4049,17 @@ export class PanelAreaRenderer implements ContextHolder {
     return p === undefined || p.plan === null ? null : this.nearest(p, x, y, reach, (d) => d.labels !== undefined, true);
   }
 
-  tapDot(pid: string, x: number, y: number, reach: number): void {
+  tapDot(pid: string, x: number, y: number, reach: number): boolean {
     const p = this.panel(pid);
     const dot = this.dotAt(pid, x, y, reach);
     p.unnamed = sameDot(dot, p.tapped) ? dot : null;
     p.tapped = p.unnamed === null ? dot : null;
+    return dot !== null;
   }
 
   pointDot(pid: string, at: { x: number; y: number; reach: number } | null): boolean {
-    const p = this.panel(pid);
+    const p = this.panels.get(pid);
+    if (p === undefined) return false;
     const before = this.onDot(pid) ? p.pointed : null;
     p.pointer = at;
     p.pointed = at === null ? null : this.dotAt(pid, at.x, at.y, at.reach);
@@ -4045,13 +4096,15 @@ export class PanelAreaRenderer implements ContextHolder {
 
   private setCamera(p: PanelRender, spec: Camera, switched = false): void {
     this.dropControls(p);
-    p.sun = null;
     const aspect = p.rect.w / Math.max(1, p.rect.h);
     let from: TransitionView | null = null;
     const width = wideWidth(spec);
     const flipped = switched && spec.kind === '3d' && p.wide !== null && p.wide !== width > 0;
     const carried = switched && !flipped && p.userMoved && !p.needsFit ? carriedView(p.camera, p.target, stretchOf(p.cameraSpec)) : null;
     if (switched) {
+      if (this.transitions && !p.needsFit)
+        from = p.transition !== null ? (p.transition.view ?? p.transition.from) : transitionView(p.camera, p.target, stretchOf(p.cameraSpec), aspect);
+      if (flipped && p.sun !== null) this.leaveSunToFlip(p, p.sun, width > 0);
       const key = viewKey(p.cameraSpec);
       if (p.userMoved)
         p.keptViews.set(key, {
@@ -4062,14 +4115,14 @@ export class PanelAreaRenderer implements ContextHolder {
           turned: p.turned,
           atWindow: p.atWindow,
           homeDistance: p.homeDistance,
+          widened: p.widened,
         });
       else p.keptViews.delete(key);
-      if (this.transitions && !p.needsFit)
-        from = p.transition !== null ? (p.transition.view ?? p.transition.from) : transitionView(p.camera, p.target, stretchOf(p.cameraSpec), aspect);
     } else {
       p.keptViews.clear();
       p.wide = null;
     }
+    p.sun = null;
     p.transition = from === null ? null : { from, start: null, view: null, camera: new THREE.PerspectiveCamera() };
     p.cameraSpec = spec;
     if (spec.kind === '3d') p.wide = width > 0;
@@ -4086,7 +4139,7 @@ export class PanelAreaRenderer implements ContextHolder {
     p.carried = kept === undefined ? carried : null;
     if (kept !== undefined) {
       p.target.copy(kept.target);
-      ({ halfWidth: p.halfWidth, halfHeight: p.halfHeight, turned: p.turned, atWindow: p.atWindow, homeDistance: p.homeDistance } = kept);
+      ({ halfWidth: p.halfWidth, halfHeight: p.halfHeight, turned: p.turned, atWindow: p.atWindow, homeDistance: p.homeDistance, widened: p.widened } = kept);
       this.aspect(p);
       if (carried !== null) this.carry(p, carried);
     }
@@ -4386,9 +4439,14 @@ export class PanelAreaRenderer implements ContextHolder {
       };
     if (!same) p.keptViews.clear();
     const kept = (dot: Dot | null): Dot | null =>
-      same && dot !== null && plan.layers.some((l) => l.kind === 'trajectories' && l.index === dot.layer && l.set?.id === dot.set) ? dot : null;
+      same &&
+      dot !== null &&
+      plan.layers.some((l) => l.kind === 'trajectories' && l.index === dot.layer && l.set?.id === dot.set && l.set.def.labels?.[dot.member] === dot.text)
+        ? dot
+        : null;
     p.tapped = kept(p.tapped);
     p.pointed = kept(p.pointed);
+    p.unnamed = kept(p.unnamed);
     const switched = same && (prev.scope.scene === scene || (p.keepView && narrowKey(spec) === narrowKey(p.cameraSpec)));
     if (!same || cameraKey(spec) !== cameraKey(p.nextSpec ?? p.cameraSpec)) {
       if (same && p.keepView && viewKey(spec) === viewKey(p.cameraSpec)) p.nextSpec = spec;
@@ -4575,6 +4633,7 @@ export class PanelAreaRenderer implements ContextHolder {
     cam.lookAt(center);
     p.target.copy(center);
     p.turned = 0;
+    p.widened = null;
     this.aspect(p);
     if (p.controls) {
       p.controls.target.copy(center);
@@ -4592,15 +4651,29 @@ export class PanelAreaRenderer implements ContextHolder {
   }
 
   private aspect(p: PanelRender): void {
-    const aspect = p.rect.w / Math.max(1, p.rect.h);
+    const aspect = Math.max(1, p.rect.w) / Math.max(1, p.rect.h);
     const cam = p.camera;
+    const target = p.controls?.target ?? p.target;
+    const widened = (at: number) => p.widened !== null && Math.abs(at / p.widened - 1) < 1e-6;
+    const keepsWidth = widened(zoomScale(cam, target));
     if (cam instanceof THREE.OrthographicCamera) {
-      if (!freeAspect(p.cameraSpec)) p.halfWidth = p.halfHeight * aspect;
+      if (keepsWidth) p.halfHeight = p.halfWidth / aspect;
+      else if (!freeAspect(p.cameraSpec)) p.halfWidth = p.halfHeight * aspect;
       cam.top = p.halfHeight;
       cam.bottom = -p.halfHeight;
       cam.left = -p.halfWidth;
       cam.right = p.halfWidth;
-    } else cam.aspect = aspect;
+    } else {
+      const ratio = cam.aspect / aspect;
+      const from = p.sun?.from;
+      if (from !== undefined && widened(from.position.distanceTo(from.target))) from.position.sub(from.target).multiplyScalar(ratio).add(from.target);
+      if (keepsWidth) {
+        cam.position.sub(target).multiplyScalar(ratio).add(target);
+        p.homeDistance *= ratio;
+      }
+      if (p.widened !== null) p.widened *= ratio;
+      cam.aspect = aspect;
+    }
     cam.updateProjectionMatrix();
   }
 
@@ -5000,6 +5073,7 @@ export class PanelAreaRenderer implements ContextHolder {
     cam.updateProjectionMatrix();
     p.target.copy(center);
     if (p.controls) p.controls.target.copy(center);
+    if (wideWidth(spec) > 0) p.widened = zoomScale(cam, center);
     p.fitting = false;
   }
 

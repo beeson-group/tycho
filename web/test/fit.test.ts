@@ -979,20 +979,23 @@ describe('the name of a dot, i.e. the label of a trajectory shown as a head with
     expect([tap(100, 0), tap(100, 0), stage.onDot('p1')]).toEqual([['Ymir'], [], true]);
     expect([point(101, 0), point(140, 0), point(100, 0)]).toEqual([[], [], ['Ymir']]);
   });
-  it('goes away with its layer and stays when the arrays are replaced', () => {
+  it('goes away with its layer and with its label, and stays when the arrays are replaced', () => {
     const { stage, p, tap, shown } = named();
     const { scene, geometry } = stage.ctx;
-    const again = (hide: boolean) => {
+    const again = (hide: boolean, labels = scene.trajectory_sets.dots.labels) => {
       const plan = structuredClone(scene);
       if (hide) plan.panels.main.layers.pop();
+      plan.trajectory_sets.dots.labels = labels;
       Object.assign(stage, { retired: [] });
-      stage.setScene(plan, geometry, true);
+      stage.setScene(plan, new GeometryCache(plan, geometry.data), true);
       stage.replan(p, plan.initial);
       stage.advance(p, plan.initial, 0);
       return shown();
     };
     tap(100, 0);
     expect([again(false), again(true), again(false)]).toEqual([['Ymir'], [], []]);
+    tap(100, 0);
+    expect([again(false, ['Ymir', 'Loge', 'Fornjot']), again(false, ['Loge', 'Fornjot', 'Ymir']), again(false)]).toEqual([['Ymir'], [], []]);
   });
   it('is found by trajectoryAt too, which finds the head of a trajectory without a line', () => {
     const { stage } = named();

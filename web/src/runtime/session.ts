@@ -36,6 +36,7 @@ let opened = false;
 let started: Promise<void> | null = null;
 let writeTimer: ReturnType<typeof setTimeout> | undefined;
 let leaving = false;
+let hidden = false;
 let guarded = false;
 let marked = false;
 
@@ -190,6 +191,7 @@ function start(): Promise<void> {
   if (started !== null) return started;
   if (tab() === null) return (started = Promise.resolve());
   addEventListener('pagehide', () => {
+    hidden = true;
     mirror();
     void flush();
     connection?.then((db) => db?.close());
@@ -198,6 +200,7 @@ function start(): Promise<void> {
   });
   addEventListener('pageshow', (event) => {
     leaving = false;
+    hidden = false;
     if (event.persisted) void refresh();
   });
   for (const type of ['pointerdown', 'keydown']) addEventListener(type, markBack, true);
@@ -305,9 +308,9 @@ function navigateTo(to: string | number): void {
  * A Back from the marker lands on the entry of the page without unloading it, and the session then moves the tab one entry back without the
  * dialog, so that one Back still leaves the page.
  *
- * The states pending when the page is hidden are copied into sessionStorage as JSON as well, since a write into IndexedDB started then may be lost
- * when the page is unloaded, and they are moved into IndexedDB by the next page of the tab that uses `session`. A view is therefore made of
- * values that JSON keeps.
+ * The states pending when the page is hidden, or saved while it is left, are copied into sessionStorage as JSON as well, since a write into
+ * IndexedDB started then may be lost when the page is unloaded. They are moved into IndexedDB by the next page of the tab that uses `session`.
+ * A view is therefore made of values that JSON keeps.
  *
  * Where IndexedDB or sessionStorage cannot be used, e.g. in a page opened from a file in some browsers, nothing is kept, and each load
  * resolves with null. A page in a frame keeps nothing either, since it shares the tab id of the page around it. It loads null, saves nothing, and
@@ -323,6 +326,7 @@ export const session = {
     const copy = { tyo: state.tyo, view: structuredClone(state.view) };
     shown.set(page, { state: copy, saved: shown.get(page)?.saved ?? copy.tyo });
     pending.set(page, copy);
+    if (hidden) mirror();
     void start();
     guard();
     clearTimeout(writeTimer);

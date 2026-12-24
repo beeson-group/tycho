@@ -398,9 +398,9 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
         expect(seen.moved).toEqual([]);
       }, 60000);
 
-  it('does not display a handle between the panels of a kiosk viewer, where the controls are not displayed', async () => {
+  it('displays a handle between the panels of a kiosk viewer, where the divider can be moved as well', async () => {
     await open('viewer-kiosk');
-    expect(await call(`return document.querySelector('tycho-viewer').shadowRoot.querySelector('.gutter tycho-divider').hasAttribute('grip');`)).toBe(false);
+    expect(await call(`return document.querySelector('tycho-viewer').shadowRoot.querySelector('.gutter tycho-divider').hasAttribute('grip');`)).toBe(true);
   });
 
   for (const s of SIZES)

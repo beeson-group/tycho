@@ -197,7 +197,7 @@ button, select, input { font: inherit; color: inherit; margin: 0; }
 .root.kiosk-views.kiosk-replay.kiosk-picker > .picker { grid-row: 2 / 3; }
 .root.picture { grid-template-rows: 1fr auto; }
 .root.picture header, .root.picture footer, .root.picture .panel-area > .end, .root.picture .pheader, .root.picture .picker, .root.picture tycho-tool-strip { display: none; }
-.root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .t, .root.minimal:not(.keep-panels) .pheader .icon, .root.minimal:not(.keep-panels) .pheader .cam, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
+.root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .t, .root.minimal:not(.keep-panels) .pheader .icon, .root.minimal:not(.keep-panels) .pheader .cam, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide, .keep-reset) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
 header h1:empty { display: none; }
 .ttl { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ttl:has(> h1:empty) { display: contents; }
@@ -357,7 +357,7 @@ input[type=checkbox] { accent-color: var(--accent); }
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
 .panel-area > .end { position: absolute; right: var(--end-right, 8px); bottom: var(--end-bottom, 6px); z-index: 3; display: flex; align-items: center; justify-content: flex-end;
   gap: 6px; min-height: 20px; width: min(var(--end-width, calc(100% - 16px)), 360px); white-space: nowrap; pointer-events: none; }
-.panel-area > .end > slot::slotted(*) { pointer-events: auto; }
+.panel-area > .end > slot::slotted(*), .panel-area > .end > .cap { pointer-events: auto; }
 .panel-area > .end > slot[name="status"]::slotted(*) { flex: 0 1 auto; min-width: 0; margin: 0; padding: 0 6px; line-height: 20px; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; border-radius: 6px; background: var(--bg); }
 .panel-area > .end > slot[name="status"]::slotted(:empty) { padding: 0; }
@@ -1024,6 +1024,7 @@ export class TychoViewerElement extends Base {
   private asideBar: TychoDividerElement | null = null;
   private restoreRatio = NaN;
   private footerEnd!: HTMLDivElement;
+  private viewCap: HTMLElement | null = null;
   private zoomVeil: HTMLDivElement | null = null;
   private stripPanel: string | null = null;
   private endPanel: string | null = null;
@@ -1128,6 +1129,7 @@ export class TychoViewerElement extends Base {
     const tokens = minimal ? this.getAttribute('minimal')!.split(/\s+/) : [];
     this.root.classList.toggle('minimal', minimal);
     this.root.classList.toggle('keep-panels', tokens.includes('panels'));
+    this.root.classList.toggle('keep-reset', tokens.includes('reset'));
     this.root.classList.toggle('slide', tokens.includes('slide'));
   }
 
@@ -1174,9 +1176,7 @@ export class TychoViewerElement extends Base {
     const action = el('slot');
     action.name = 'action';
     this.footerEnd.append(status, action);
-    this.footerEnd.hidden = true;
     const slotted = () => {
-      this.footerEnd.hidden = status.assignedNodes().length + action.assignedNodes().length === 0;
       const shown = new Set([...status.assignedElements(), ...action.assignedElements()]);
       for (const left of this.endSlotted) if (!shown.has(left)) this.overlayObserver?.unobserve(left);
       for (const e of shown) this.overlayObserver?.observe(e);
@@ -2819,6 +2819,8 @@ export class TychoViewerElement extends Base {
   private buildFooter(): void {
     const scene = this.scene!;
     this.footer.replaceChildren();
+    this.viewCap?.remove();
+    this.viewCap = null;
     this.playback = null;
     this.stepsCap = null;
     if (this.keepReplay) {
@@ -2906,6 +2908,7 @@ export class TychoViewerElement extends Base {
     const reset = iconButton('rotateCcw', 'Reset scene', 'Reset scene: panels, layout, and controls as written');
     reset.addEventListener('click', () => this.byControl(() => this.reset()));
     view.append(reset);
+    this.viewCap = view;
     this.footer.append(view, this.footerEnd);
     this.placeExport();
     this.buildStrip();
@@ -2913,7 +2916,12 @@ export class TychoViewerElement extends Base {
   }
 
   private placeEnd(): void {
-    if (this.scene === null) return;
+    const kept = this.root.classList.contains('keep-reset');
+    this.footerEnd.hidden = !kept && this.endSlotted.size === 0;
+    if (this.scene === null || this.viewCap === null) return;
+    if (kept) this.footerEnd.append(this.viewCap);
+    else if (this.viewCap.parentElement === this.footerEnd)
+      this.footer.append(this.viewCap, ...(this.footerEnd.parentElement === this.footer ? [this.footerEnd] : []));
     const shown = (e: Element) => !e.classList.contains('copynote') && getComputedStyle(e).display !== 'none';
     const alone = !this.footerEnd.hidden && !this.keepReplay && [...this.footer.children].every((c) => c === this.footerEnd || !shown(c));
     this.endAlone = alone;
@@ -4359,7 +4367,7 @@ export class TychoViewerElement extends Base {
       if (end.style.getPropertyValue('--end-right') !== right) end.style.setProperty('--end-right', right);
       endRoom = bottom + end.offsetHeight + 6;
       const body = dom.body.getBoundingClientRect();
-      for (const shown of [...end.children].flatMap((slot) => (slot as HTMLSlotElement).assignedElements())) {
+      for (const shown of [...end.children].flatMap((e) => (e instanceof HTMLSlotElement ? e.assignedElements() : [e]))) {
         const r = shown.getBoundingClientRect();
         if (r.width === 0 || r.height === 0) continue;
         const box: [number, number, number, number] = [r.left - body.left - 2, r.top - body.top - 2, r.right - body.left + 2, r.bottom - body.top + 2];
@@ -4575,7 +4583,7 @@ export class TychoViewerElement extends Base {
         const path = g.path;
         const divider = document.createElement('tycho-divider');
         divider.setAttribute('aria-label', 'Size of the panels');
-        if (!this.kiosk) divider.setAttribute('grip', '');
+        divider.setAttribute('grip', '');
         divider.addEventListener('input', () => {
           const extent = Number(divider.dataset.extent);
           if (extent > 0) this.store!.update((s) => withLayout(s, withRatio(s.layout, path, divider.value / extent)));

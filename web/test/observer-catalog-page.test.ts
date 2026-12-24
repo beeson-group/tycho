@@ -2105,6 +2105,43 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       }, 60_000);
     }
 
+    for (const size of [SIZES[1]!, { name: 'a phone turned sideways', width: 844, height: 390, phone: true }]) {
+      it(`shows Reset scene in a corner of the picture on ${size.name}, off the legend and the colorbar, and removes an added panel with it`, async () => {
+        await at(`${origin}${PREFIX}catalog/`, size);
+        await chrome.evaluate(READY);
+        const seen = await run<{ panels: number[]; whole: boolean; inside: boolean; covered: string[] }>(`
+          await settle();
+          const v = document.querySelector('tycho-viewer');
+          const root = v.shadowRoot;
+          const count = () => root.querySelectorAll('.panel').length;
+          const reset = root.querySelector('[aria-label="Reset scene"]');
+          const r = reset.getBoundingClientRect();
+          const box = v.getBoundingClientRect();
+          const area = root.querySelector('.panel-area').getBoundingClientRect();
+          const covered = [...root.querySelectorAll('tycho-legend, .cbar, tycho-tool-strip, .pheader button')].filter((e) => {
+            const b = e.getBoundingClientRect();
+            return b.width > 0 && b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top;
+          }).map((e) => e.tagName + '.' + e.className);
+          const panels = [count()];
+          root.querySelector('button.add').click();
+          await settle();
+          root.querySelector('.menu [role=menuitem]').click();
+          await settle();
+          panels.push(count());
+          reset.click();
+          await settle();
+          panels.push(count());
+          return {
+            panels,
+            whole: Math.abs(area.width - box.width) <= 0.5 && Math.abs(area.height - box.height) <= 0.5,
+            inside: r.width > 0 && r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom,
+            covered,
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(seen).toEqual({ panels: [1, 2, 1], whole: true, inside: true, covered: [] });
+      }, 60_000);
+    }
+
     it('keeps the clock bar level with the footer of the viewer on a tablet, where the controls of the pick mode are taller', async () => {
       await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`, { name: 'a tablet', width: 1366, height: 1024, phone: true });
       await chrome.evaluate(READY);

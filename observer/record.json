@@ -1,194 +1,32 @@
 {
-  "page": "solar-system-ephemeris/index.html",
-  "screen": {
-    "width": 390,
-    "height": 844,
-    "device_pixel_ratio": 3
+  "bytes_limit": {
+    "runtime": 1650000,
+    "opening": 3750000,
+    "view": 7000000
   },
-  "date": "2026-01-01 00:00 TDB",
-  "runtime": {
-    "file": "tycho.js",
-    "bytes": 1587359
-  },
-  "views": {
-    "full": {
-      "bytes": 3667884,
-      "files": {
-        "brand/favicon-32x32.png": 2740,
-        "header.css": 6250,
-        "header.js": 2482,
-        "solar-system-ephemeris/arrays.js": 8552,
-        "solar-system-ephemeris/home.tyd": 1879488,
-        "solar-system-ephemeris/index.html": 3742,
-        "solar-system-ephemeris/page.css": 231,
-        "solar-system-ephemeris/scene.tys": 175782,
-        "solar-system-ephemeris/views.json": 524,
-        "tokens.css": 734,
-        "tycho.js": 1587359
-      },
-      "draw_calls": 32
-    },
-    "mercury": {
-      "bytes": 500616,
-      "files": {
-        "solar-system-ephemeris/mercury.tyd": 500616
-      },
-      "draw_calls": 6
-    },
-    "venus": {
-      "bytes": 268816,
-      "files": {
-        "solar-system-ephemeris/venus.tyd": 268816
-      },
-      "draw_calls": 7
-    },
-    "earth": {
-      "bytes": 591120,
-      "files": {
-        "solar-system-ephemeris/earth.tyd": 591120
-      },
-      "draw_calls": 14
-    },
-    "moon": {
-      "bytes": 591120,
-      "files": {
-        "solar-system-ephemeris/earth.tyd": 591120
-      },
-      "draw_calls": 11
-    },
-    "mars": {
-      "bytes": 6954888,
-      "files": {
-        "solar-system-ephemeris/mars.tyd": 6954888
-      },
-      "draw_calls": 22
-    },
-    "phobos": {
-      "bytes": 6954888,
-      "files": {
-        "solar-system-ephemeris/mars.tyd": 6954888
-      },
-      "draw_calls": 11
-    },
-    "deimos": {
-      "bytes": 6954888,
-      "files": {
-        "solar-system-ephemeris/mars.tyd": 6954888
-      },
-      "draw_calls": 11
-    },
-    "jupiter": {
-      "bytes": 2159528,
-      "files": {
-        "solar-system-ephemeris/jupiter.tyd": 2159528
-      },
-      "draw_calls": 38
-    },
-    "io": {
-      "bytes": 2159528,
-      "files": {
-        "solar-system-ephemeris/jupiter.tyd": 2159528
-      },
-      "draw_calls": 11
-    },
-    "europa": {
-      "bytes": 2159528,
-      "files": {
-        "solar-system-ephemeris/jupiter.tyd": 2159528
-      },
-      "draw_calls": 11
-    },
-    "ganymede": {
-      "bytes": 2159528,
-      "files": {
-        "solar-system-ephemeris/jupiter.tyd": 2159528
-      },
-      "draw_calls": 11
-    },
-    "callisto": {
-      "bytes": 2159528,
-      "files": {
-        "solar-system-ephemeris/jupiter.tyd": 2159528
-      },
-      "draw_calls": 11
-    },
-    "saturn": {
-      "bytes": 1481792,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 1481792
-      },
-      "draw_calls": 22
-    },
-    "enceladus": {
-      "bytes": 1481792,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 1481792
-      },
-      "draw_calls": 11
-    },
-    "titan": {
-      "bytes": 1481792,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 1481792
-      },
-      "draw_calls": 11
-    },
-    "uranus": {
-      "bytes": 137536,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 137536
-      },
-      "draw_calls": 22
-    },
-    "titania": {
-      "bytes": 137536,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 137536
-      },
-      "draw_calls": 11
-    },
-    "oberon": {
-      "bytes": 137536,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 137536
-      },
-      "draw_calls": 11
-    },
-    "neptune": {
-      "bytes": 209552,
-      "files": {
-        "solar-system-ephemeris/neptune.tyd": 209552
-      },
-      "draw_calls": 14
-    },
-    "triton": {
-      "bytes": 209552,
-      "files": {
-        "solar-system-ephemeris/neptune.tyd": 209552
-      },
-      "draw_calls": 11
-    },
-    "pluto": {
-      "bytes": 101416,
-      "files": {
-        "solar-system-ephemeris/pluto.tyd": 101416
-      },
-      "draw_calls": 14
-    },
-    "charon": {
-      "bytes": 101416,
-      "files": {
-        "solar-system-ephemeris/pluto.tyd": 101416
-      },
-      "draw_calls": 12
-    }
-  },
-  "frame_time": {
-    "cpu_throttling": 4,
-    "machine": "AMD EPYC 9V74 80-Core Processor",
-    "median_ms": {
-      "full": 9.245,
-      "earth": 8.4
-    }
+  "draw_calls": {
+    "full": 32,
+    "mercury": 6,
+    "venus": 7,
+    "earth": 14,
+    "moon": 11,
+    "mars": 22,
+    "phobos": 11,
+    "deimos": 11,
+    "jupiter": 38,
+    "io": 11,
+    "europa": 11,
+    "ganymede": 11,
+    "callisto": 11,
+    "saturn": 22,
+    "enceladus": 11,
+    "titan": 11,
+    "uranus": 22,
+    "titania": 11,
+    "oberon": 11,
+    "neptune": 14,
+    "triton": 11,
+    "pluto": 14,
+    "charon": 12
   }
 }

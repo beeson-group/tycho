@@ -290,6 +290,21 @@ describe.skipIf(chromePath === null)('a parameter panel of the crossings of a se
         ).toBe('RangeError');
       });
 
+      it('keeps a view that is set within the ends of the axes', async () => {
+        await open(s);
+        const view = async (box: string) => {
+          await chrome.evaluate(`viewer.setPanelView('p1', ${box}); frames()`);
+          return chrome.evaluate<Record<string, number>>(`viewer.panelView('p1')`);
+        };
+        const cut = await view('{ x0: -5, x1: 4, y0: -1, y1: 30 }');
+        expect([cut.x0, cut.x1, cut.y0, cut.y1]).toEqual([0, 4, -1, 4].map((v) => expect.closeTo(v, 9)));
+        const beyond = await view('{ x0: 12, x1: 14, y0: -9, y1: -6 }');
+        expect(beyond.x0).toBeLessThan(beyond.x1!);
+        expect(beyond.x1).toBeCloseTo(10, 9);
+        expect(beyond.y0).toBeCloseTo(-4, 9);
+        expect(beyond.y0).toBeLessThan(beyond.y1!);
+      });
+
       it('does not take a pan, a pinch, the right button, a box of the zoom tool, or a press outside the axes for a tap', async () => {
         await open(s);
         const [from, to] = [await at(3, -2), await at(7, -3)];

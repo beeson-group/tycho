@@ -103,6 +103,13 @@ export function zoomWindow(w: PlotWindow, factor: number, at: [number | null, nu
   return { x: one(w.x, 0), y: one(w.y, 1) };
 }
 
+function partWithin(lo: number, hi: number): [number, number] {
+  const [from, to] = [Math.min(Math.max(lo, 0), 1), Math.min(Math.max(hi, 0), 1)];
+  const width = Math.max(to - from, DEEPEST);
+  const start = Math.min(from, 1 - width);
+  return [start, start + width];
+}
+
 export interface Box {
   left: number;
   top: number;
@@ -606,7 +613,7 @@ export class ParameterPlot {
     if (this.data === null) return false;
     const part = (a: PlotAxis, lo: number, hi: number): [number, number] => {
       const { place } = axisPlaces(a, [0, 1]);
-      return [Math.max(place(lo), 0), Math.min(place(hi), 1)];
+      return partWithin(place(lo), place(hi));
     };
     this.show({ x: part(this.data.x, x0, x1), y: part(this.data.y, y0, y1) });
     return true;
@@ -616,12 +623,7 @@ export class ParameterPlot {
     const b = this.box;
     if (right - left < 1 || bottom - top < 1 || b.right <= b.left || b.bottom <= b.top) return false;
     const clamp = (f: number) => Math.min(Math.max(f, 0), 1);
-    const span = ([a, z]: [number, number], f0: number, f1: number): [number, number] => {
-      const [u, w] = [clamp(f0), clamp(f1)];
-      const width = Math.max((w - u) * (z - a), DEEPEST);
-      const from = Math.min(Math.max(a + u * (z - a), 0), 1 - width);
-      return [from, from + width];
-    };
+    const span = ([a, z]: [number, number], f0: number, f1: number) => partWithin(a + clamp(f0) * (z - a), a + clamp(f1) * (z - a));
     const fx = (px: number) => (px - b.left) / (b.right - b.left);
     const fy = (py: number) => (b.bottom - py) / (b.bottom - b.top);
     this.show({ x: span(this.window.x, fx(left), fx(right)), y: span(this.window.y, fy(bottom), fy(top)) });

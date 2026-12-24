@@ -1974,7 +1974,8 @@ export class TychoViewerElement extends Base {
   /**
    * Shows the box from `x0` to `x1` and from `y0` to `y1` of the display plane on a panel with a 2d camera, whole and centered, as a drag of
    * the camera would. The box fills the panel along one axis, and the other axis shows more, unless the camera has `aspect: 'free'`. A
-   * parameter panel shows these values of its two axes. The view stays until the camera is moved or reset, also when the panel is resized.
+   * parameter panel shows these values of its two axes, cut at the ends of the axes. The view stays until the camera is moved or reset, also
+   * when the panel is resized.
    *
    * @throws A RangeError for a panel that is not shown or has a 3d camera, and for a box that is not four finite numbers with `x0 < x1` and
    * `y0 < y1`. An Error is thrown for a panel not yet displayed.

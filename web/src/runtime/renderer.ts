@@ -2182,24 +2182,30 @@ function imageTexture(bytes: Uint8Array): Promise<THREE.Texture> {
   return t;
 }
 
+const MOST_TRAIL_STEPS = 2 * (TRACK_TRAIL_POINTS - 1);
+
 class KeptTrail {
-  private readonly steps = new Float64Array(TRACK_TRAIL_POINTS);
-  private readonly points = new Float32Array(3 * TRACK_TRAIL_POINTS);
+  private readonly steps = new Float64Array(MOST_TRAIL_STEPS + 1);
+  private readonly points = new Float32Array(3 * (MOST_TRAIL_STEPS + 1));
   private readonly scratch: Vec3 = [0, 0, 0];
   private track: Track | null = null;
   private display = '';
+  private step = 0;
 
   write(env: LayerEnv, track: Track, u: number, fraction: number, head: Vec3, out: Float32Array): number {
-    if (track !== this.track || env.display !== this.display) this.steps.fill(-1);
+    const tail = trailTail(env, track, u, fraction);
+    const halvings = Math.max(0, Math.ceil(Math.log2(fraction / (u - tail)) - 1e-6));
+    const step = fraction / 2 ** halvings / (TRACK_TRAIL_POINTS - 1);
+    if (track !== this.track || env.display !== this.display || step !== this.step) this.steps.fill(-1);
     this.track = track;
     this.display = env.display;
+    this.step = step;
     const { steps, points, scratch } = this;
-    const step = fraction / (TRACK_TRAIL_POINTS - 1);
-    const tail = trailTail(env, track, u, fraction);
     out.set(env.frames.trackPosition(track, env.display, tail, scratch));
     let n = 1;
-    for (let k = Math.floor(tail / step) + 1; k * step < u; k++) {
-      const at = k % TRACK_TRAIL_POINTS;
+    const first = Math.floor(tail / step) + 1;
+    for (let k = first; n <= MOST_TRAIL_STEPS && k * step < u; k++) {
+      const at = k % steps.length;
       if (steps[at] !== k) {
         points.set(env.frames.trackPosition(track, env.display, k * step, scratch), 3 * at);
         steps[at] = k;
@@ -2500,8 +2506,8 @@ export class BodyDraw implements Draw {
       this.trail.visible = false;
       return;
     }
-    if (this.capacity < TRACK_TRAIL_POINTS + 1) {
-      this.capacity = TRACK_TRAIL_POINTS + 1;
+    if (this.capacity < MOST_TRAIL_STEPS + 2) {
+      this.capacity = MOST_TRAIL_STEPS + 2;
       this.trail.geometry.dispose();
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * this.capacity), 3).setUsage(THREE.DynamicDrawUsage));

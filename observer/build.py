@@ -44,6 +44,7 @@ SOLAR_SYSTEM_EPHEMERIS = "solar-system-ephemeris"
 SOLAR_SYSTEM_EPHEMERIS_EXAMPLE = ROOT / "examples" / SOLAR_SYSTEM_EPHEMERIS
 SOLAR_SYSTEM_EPHEMERIS_INPUT = SOLAR_SYSTEM_EPHEMERIS_EXAMPLE / "ephemeris.tyd"
 SOLAR_SYSTEM_MOONS_INPUT = SOLAR_SYSTEM_EPHEMERIS_EXAMPLE / "inner-moons.tyd"
+SOLAR_SYSTEM_SMALL_MOONS_INPUT = SOLAR_SYSTEM_EPHEMERIS_EXAMPLE / "small-moons.tyd"
 KERNELS = SOLAR_SYSTEM_EPHEMERIS_EXAMPLE / "kernels.json"
 HOME_MAP_BYTES = 150_000
 STUB_SAMPLES = 8
@@ -107,6 +108,7 @@ INPUTS = (
     Input(CATALOG_INPUT, "v0.5.0", "b0003e623ac863114010f43337a226f7bb626e08f3b5c42f11a3e97ce3f935a3"),
     Input(SOLAR_SYSTEM_EPHEMERIS_INPUT, "ephemeris-2026-12", "275b4633ae19e3eaea9006a24137815f3c468fc6d2a62137a1893f7d9785f15b"),
     Input(SOLAR_SYSTEM_MOONS_INPUT, "ephemeris-2026-12", "ed42f9a0b7341ff655431e5e99a1a9e03bb08140a37755dfb4275d50a7c2b194"),
+    Input(SOLAR_SYSTEM_SMALL_MOONS_INPUT, "ephemeris-2026-12", "be90d420b5e3c0208e2746d2797a94d41599ed792e4f72498ba39cbd0e0ccfd2"),
 )
 
 
@@ -128,8 +130,8 @@ TOOLS = (
         SOLAR_SYSTEM_EPHEMERIS,
         "Solar system",
         "Solar system ephemeris",
-        "79 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062",
-        "The Sun, the planets, Pluto, Ceres, Halley's comet, 67 moons, and 5 spacecraft, "
+        "472 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062",
+        "The Sun, the planets, Pluto, Ceres, Halley's comet, 460 moons, and 5 spacecraft, "
         "at the positions of the SPICE kernels of NAIF and of JPL's Horizons. "
         "From 2050, Pioneer 10, Pioneer 11, and New Horizons follow a Kepler orbit about the Sun. "
         "A press of a button flies to its body. "
@@ -500,6 +502,14 @@ def arrays_by_view(
     views = next(control for control in document["controls"] if control["kind"] == "views")["views"]
     home, later = dict(whole), {}
     for view in views[1:]:
+        if "list_toggle" in view:
+            toggle = view["list_toggle"]["input"]
+            hidden = [
+                layer["sets"]["set"] for layer in document["panels"][view["panel"]]["layers"] if layer.get("visible") == {"input": toggle}
+            ]
+            later[toggle] = {sets[name][part]: whole[sets[name][part]] for name in hidden for part in ("positions", "offsets")}
+            home.update({sets[name]["positions"]: np.zeros((STUB_SAMPLES * sets[name]["trajectories"], 3)) for name in hidden})
+            home.update({sets[name]["offsets"]: STUB_SAMPLES * np.arange(sets[name]["trajectories"] + 1) for name in hidden})
         inner = [v["panel"] for v in view.get("views", ())]
         maps = [f"maps/{name}" for name in inner if f"maps/{name}" in whole]
         if source.stored_size(f"maps/{view['panel']}") > home_map_bytes:
@@ -561,7 +571,15 @@ def sample_solar_system_ephemeris() -> ty.Scene:
     orbit.add(circle(0.2, 30.0), channels={"t": days})
     scene.body("oberon", trajectory=(orbit, 0), label="Oberon", color="#a09890", radius=0.01, texture="oberon", image="oberon")
     moon = [ty.body("oberon", size=7.0, trail=0.05, true_size=True, visible=shown["oberon"])]
-    scene.panel("uranus", frame=centered, label="Uranus", reference=reference, layers=around + moon, camera=camera(0.6))
+    far = scene.toggle("small-moons-of-uranus")
+    small = scene.trajectory_set(
+        "uranus-small", frame=centered, label="small moons of Uranus", interpolation="lagrange-8", uniform_channels={"t": (days[0], 2.0)}
+    )
+    for name, radius, period in (("Caliban", 0.7, 180.0), ("Sycorax", 0.8, 240.0)):
+        small.add(circle(radius, period), label=name)
+    moon.append(ty.trajectories(small, "all", line=False, head={"size": 4.0}, read_from="reference", after="hidden", visible=far))
+    wide = camera(0.6) | {"wide": {"input": far, "width": 3.0}}
+    scene.panel("uranus", frame=centered, label="Uranus", reference=reference, layers=around + moon, camera=wide)
     scene.panel(
         "oberon",
         frame=scene.frame("oberon-centered", label="inertial, Oberon", parent=centered, origin={"body": "oberon"}),
@@ -577,7 +595,13 @@ def sample_solar_system_ephemeris() -> ty.Scene:
     scene.views_control(
         [
             {"panel": "full", "body": "sun", "toggle": shown["sun"]},
-            {"panel": "uranus", "body": "uranus", "toggle": shown["uranus"], "views": inner},
+            {
+                "panel": "uranus",
+                "body": "uranus",
+                "toggle": shown["uranus"],
+                "views": inner,
+                "list_toggle": {"input": far, "label": "2 small moons"},
+            },
             {"panel": "neptune", "body": "neptune", "toggle": shown["neptune"]},
         ]
     )
@@ -648,6 +672,7 @@ def solar_system_ephemeris(out: Path, *, sample: bool = False) -> None:
     home, later = arrays_by_view(document, source, HOME_MAP_BYTES)
     views = next(control for control in document["controls"] if control["kind"] == "views")["views"]
     files = {v["panel"]: f"{view['panel']}.tyd" for view in views if view["panel"] in later for v in (view, *view.get("views", ()))}
+    files |= {name: f"{name}.tyd" for name in later if name in document["inputs"]}
     (folder / "scene.tys").write_text(json.dumps(document, ensure_ascii=False, allow_nan=False), encoding="utf-8")
     (folder / "views.json").write_text(json.dumps(files), encoding="utf-8")
     kernels = hashlib.sha256(KERNELS.read_bytes()).hexdigest()

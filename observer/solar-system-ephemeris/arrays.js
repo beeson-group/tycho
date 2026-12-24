@@ -58,12 +58,20 @@ const showArraysByView = async (viewer) => {
   );
   const asked = new Set();
   const shown = [];
+  const switches = new Map(
+    (scene.controls ?? [])
+      .flatMap((control) => (control.kind === 'views' ? control.views : []))
+      .filter((view) => view.list_toggle !== undefined)
+      .map((view) => [view.list_toggle.input, view.list_toggle.label]),
+  );
   const showArraysOfViews = () => {
-    for (const { panel } of Object.values(viewer.state?.panels ?? {})) {
-      const file = files[panel];
+    const panels = Object.values(viewer.state?.panels ?? {}).map(({ panel }) => panel);
+    const inputs = viewer.state?.inputs ?? {};
+    for (const name of [...panels, ...[...switches.keys()].filter((id) => inputs[id] === true)]) {
+      const file = files[name];
       if (file === undefined || asked.has(file)) continue;
       asked.add(file);
-      const label = scene.panels[Object.keys(files).find((first) => files[first] === file)].label;
+      const label = switches.has(name) ? `The data of the ${switches.get(name)}` : scene.panels[Object.keys(files).find((first) => files[first] === file)].label;
       read(
         label,
         (cache) => arrays(file, cache),

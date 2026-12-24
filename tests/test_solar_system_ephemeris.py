@@ -6,6 +6,7 @@ import sys
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -16,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "solar-system-ephemeris"
 EPHEMERIS = ROOT / "examples" / "solar-system-ephemeris" / "ephemeris.tyd"
 MOONS = EPHEMERIS.with_name("inner-moons.tyd")
+SMALL_MOONS = EPHEMERIS.with_name("small-moons.tyd")
 
 
 def _load(name: str):
@@ -228,8 +230,9 @@ def test_the_page_shows_each_inner_moon_that_is_sampled_about_its_planet():
 
 
 NEEDS_MOONS = pytest.mark.skipif(
-    not EPHEMERIS.is_file() or not MOONS.is_file(),
-    reason="needs examples/solar-system-ephemeris/ephemeris.tyd and inner-moons.tyd, which observer/build.py --fetch downloads",
+    not all(path.is_file() for path in (EPHEMERIS, MOONS, SMALL_MOONS)),
+    reason="needs ephemeris.tyd, inner-moons.tyd, and small-moons.tyd in examples/solar-system-ephemeris, "
+    "which observer/build.py --fetch downloads",
 )
 
 
@@ -248,12 +251,40 @@ def test_the_54_inner_moons_are_written_within_a_thousandth_of_their_distance_an
     assert sum(body.stop < fetch.STOP for body in fetch_moons.INNER_MOONS) == 11
 
 
+@NEEDS_MOONS
+def test_the_393_small_moons_are_written_with_their_names_over_all_years_within_a_thousandth_of_their_distance():
+    container = Container.read(SMALL_MOONS)
+    listed = json.loads((EPHEMERIS.parent / "moon-kernels.json").read_text(encoding="utf-8"))["small_moons"]
+    sets = container.meta["bodies"]
+    written = {(str(t), label) for meta in sets.values() for t, label in zip(meta["targets"], meta["labels"], strict=True)}
+    assert written == {(target, label) for moons in listed.values() for target, label in moons.items()}
+    assert len(written) == sum(len(meta["targets"]) for meta in sets.values()) == 393
+    for name, meta in sets.items():
+        assert {fetch_moons.PLANETS[str(target)[0]] for target in meta["targets"]} == {meta["planet"]}
+        assert container.array(f"{name}/positions").shape == (len(meta["targets"]), meta["samples"], 3)
+        assert meta["largest_error_share"] <= fetch_moons.ORBIT_SHARE
+        assert meta["start"] <= fetch.days_of(fetch.START) - 3 * meta["step"]
+        assert meta["start"] + (meta["samples"] - 4) * meta["step"] >= fetch.days_of(fetch.STOP)
+
+
 HORIZONS = json.loads((FIXTURES / "moons.json").read_text(encoding="utf-8"))
 MOON_OF_TARGET = {b.target: b for b in (*fetch.BODIES, *fetch_moons.INNER_MOONS)}
+SMALL_MOONS_OF_HORIZONS = [target for target in HORIZONS if target not in MOON_OF_TARGET]
 
 
 @NEEDS_MOONS
-@pytest.mark.parametrize("target", HORIZONS)
+@pytest.mark.parametrize("target", SMALL_MOONS_OF_HORIZONS)
+def test_a_small_moon_is_where_horizons_places_it(target):
+    container, states = Container.read(SMALL_MOONS), np.array(HORIZONS[target])
+    name, meta = next((name, meta) for name, meta in container.meta["bodies"].items() if int(target) in meta["targets"])
+    y = container.array(f"{name}/positions")[meta["targets"].index(int(target))]
+    at = build.positions_at(SimpleNamespace(meta={"bodies": {name: meta}}, array=lambda _: y), name, states[:, 0] - 2451545.0)
+    distance = np.linalg.norm(states[:, 1:4], axis=1)
+    assert np.all(np.linalg.norm(at - states[:, 1:4], axis=1) <= fetch_moons.ORBIT_SHARE * distance)
+
+
+@NEEDS_MOONS
+@pytest.mark.parametrize("target", [target for target in HORIZONS if target in MOON_OF_TARGET])
 def test_a_moon_is_where_horizons_places_it_and_moves_and_tilts_as_in_horizons(target):
     source, body = build.read_input(EPHEMERIS), MOON_OF_TARGET[target]
     states = np.array(HORIZONS[target])

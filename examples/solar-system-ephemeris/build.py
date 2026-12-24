@@ -18,6 +18,8 @@ HERE = Path(__file__).resolve().parent
 INPUT_SHA256: str | None = "275b4633ae19e3eaea9006a24137815f3c468fc6d2a62137a1893f7d9785f15b"
 MOONS_INPUT = "inner-moons.tyd"
 MOONS_SHA256: str | None = "ed42f9a0b7341ff655431e5e99a1a9e03bb08140a37755dfb4275d50a7c2b194"
+SMALL_MOONS_INPUT = "small-moons.tyd"
+SMALL_MOONS_SHA256: str | None = "be90d420b5e3c0208e2746d2797a94d41599ed792e4f72498ba39cbd0e0ccfd2"
 TITLE = "Solar system ephemeris, 1972 to 2062"
 AU_KM = 1.495978707e8
 GM_SUN_AU3_PER_DAY2 = 2.959122082855911e-4
@@ -63,6 +65,8 @@ PLANET_SIZE = 10.0
 DOT_SIZE = 5.0
 MOON_SIZE = 7.0
 LISTED_MOON_SIZE = 3.0
+SMALL_MOON_SIZE = 4.0
+SMALL_MOON_COLOR = "#a8a8a8"
 L_POINT_SIZE = 4.0
 PASSAGE_TOLERANCE_SHARE = 0.0025
 PASSAGE_TOLERANCE_PX = 0.5
@@ -293,13 +297,14 @@ def read_input(path: Path) -> Ephemeris:
     source = ty.Container(path.read_bytes())
     if "kernels" not in source.meta:
         raise OlderInput(f"{path} was written by a fetch.py without SPICE kernels. Download it again, or write it with fetch.py")
-    moons = path.with_name(MOONS_INPUT)
-    if not moons.is_file():
-        raise OlderInput(f"{moons} does not exist. Download it from the GitHub Release, or write it with fetch_moons.py")
-    for file, expected in ((path, INPUT_SHA256), (moons, MOONS_SHA256)):
+    moons, small = path.with_name(MOONS_INPUT), path.with_name(SMALL_MOONS_INPUT)
+    for file in (moons, small):
+        if not file.is_file():
+            raise OlderInput(f"{file} does not exist. Download it from the GitHub Release, or write it with fetch_moons.py")
+    for file, expected in ((path, INPUT_SHA256), (moons, MOONS_SHA256), (small, SMALL_MOONS_SHA256)):
         if expected is not None and (digest := hashlib.sha256(file.read_bytes()).hexdigest()) != expected:
             raise SystemExit(f"{file} has SHA-256 {digest}, not the {expected} of the released input")
-    return Ephemeris(source, ty.Container.read(moons))
+    return Ephemeris(source, ty.Container.read(moons), ty.Container.read(small))
 
 
 def collinear_points(mu: float) -> tuple[float, float, float]:
@@ -764,14 +769,54 @@ def round_moons(planet: str) -> list[Moon | InnerMoon]:
     return sorted((moon for moon in ALL_MOONS if moon.planet == planet), key=lambda moon: -moon.radius_km)[:ROUND_MOONS]
 
 
+class SmallMoons(NamedTuple):
+    toggle: Any
+    moons: int
+    layers: list[dict[str, Any]]
+    reach: np.ndarray
+
+
+def declare_small_moons(scene: ty.Scene, source: Ephemeris, planet: Planet, parent: Any) -> SmallMoons | None:
+    sets = {name: meta for name, meta in source.meta["bodies"].items() if "labels" in meta and meta["planet"] == planet.name}
+    if not sets:
+        return None
+    toggle = scene.toggle(f"small-moons-of-{planet.name}")
+    positions = {name: source.array(f"{name}/positions") for name in sets}
+    layers = []
+    for name, meta in sets.items():
+        found = scene.trajectory_set(
+            name,
+            frame=parent,
+            label=f"small moons of {planet.label}",
+            dtype="float32",
+            interpolation="lagrange-8",
+            uniform_channels={"t": (meta["start"], meta["step"])},
+        )
+        for label, y in zip(meta["labels"], positions[name], strict=True):
+            found.add(y, label=label)
+        layers.append(
+            ty.trajectories(
+                found,
+                "all",
+                line=False,
+                head={"color": SMALL_MOON_COLOR, "size": SMALL_MOON_SIZE},
+                read_from="reference",
+                before="hidden",
+                after="hidden",
+                fit=False,
+                visible=toggle,
+            )
+        )
+    count = sum(len(y) for y in positions.values())
+    return SmallMoons(toggle, count, layers, np.vstack([y.reshape(-1, 3) for y in positions.values()]))
+
+
 def moon_globe(moon: Moon | InnerMoon, visible: Any = None) -> dict[str, Any]:
     size = MOON_SIZE if moon in round_moons(moon.planet) else LISTED_MOON_SIZE
     return ty.body(f"{moon.name}-globe", size=size, true_size=True, visible=visible)
 
 
-def planet_panel(
-    scene: ty.Scene, source: Ephemeris, planet: Planet, periods: dict[str, float], shown: dict[str, Any]
-) -> tuple[str, list[dict[str, Any]]]:
+def planet_panel(scene: ty.Scene, source: Ephemeris, planet: Planet, periods: dict[str, float], shown: dict[str, Any]) -> dict[str, Any]:
     span = STOP_DAY - START_DAY
     centered = scene.frame(
         planet.name, label=f"{planet.label}, ecliptic", parent="ecliptic", origin={"body": planet.name}, scale=AU_KM, unit="km"
@@ -798,6 +843,9 @@ def planet_panel(
     ]
     moons = [(moon, declare_moon(scene, source, moon, planet, centered)) for moon in MOONS if moon.planet == planet.name]
     inner = [(moon, declare_moon(scene, source, moon, planet, centered)) for moon in INNER_MOONS if moon.planet == planet.name]
+    small = declare_small_moons(scene, source, planet, centered)
+    distant = [] if small is None else small.layers
+    layers += distant
     r, v = state_at_j2000(source, planet.name)
     normal = np.cross(r, v) / np.linalg.norm(np.cross(r, v))
     plane = pole(held_rotation(planet)[0]) if planet.rings or not moons else np.array(source.meta["bodies"][moons[-1][0].name]["normal"])
@@ -862,17 +910,21 @@ def planet_panel(
         "kind": "3d",
         "keyframes": [ty.camera_keyframe_3d(0.0, center=(0.0, 0.0, 0.0), width=width, azimuth=azimuth, elevation=elevation)],
     }
+    if small is not None:
+        camera["wide"] = {"input": small.toggle, "width": fitted_width(small.reach @ view_rotation(normal).T, azimuth, elevation)}
     reference = ty.reference({"set": planet.name}, {"index": 0})
     speed = view_speed(planet_day(planet), moons[0][1]["period"] if moons else None)
     scene.panel(planet.name, frame=view, label=planet.label, reference=reference, layers=layers, camera=camera, speed=speed)
     around = sorted([*moons, *inner], key=lambda pair: pair[1]["distance"])
     for moon, found in around:
-        moon_panel(scene, source, moon, planet, found, periods, shown)
+        moon_panel(scene, source, moon, planet, found, periods, shown, distant)
     largest = round_moons(planet.name)
-    return planet.name, [
+    inner_views = [
         {"panel": moon.name} | ({} if moon in largest else {"listed": True} | ({"note": UNTIL} if ends_early(source, moon) else {}))
         for moon, _ in around
     ]
+    switch = {} if small is None else {"list_toggle": {"input": small.toggle, "label": f"{small.moons} small moons"}}
+    return {"panel": planet.name, "views": inner_views} | switch
 
 
 def libration_layers(scene: ty.Scene, source: Ephemeris, moon: Moon | InnerMoon, planet: Planet) -> list[dict[str, Any]]:
@@ -908,6 +960,7 @@ def moon_panel(
     found: dict[str, Any],
     periods: dict[str, float],
     shown: dict[str, Any],
+    distant: Sequence[dict[str, Any]],
 ) -> None:
     r, v = state_at_j2000(source, moon.name)
     normal = np.cross(r, v) / np.linalg.norm(np.cross(r, v))
@@ -920,6 +973,7 @@ def moon_panel(
         *far_planets(planet.name, periods, shown),
         ty.body(f"{planet.name}-globe", size=PLANET_SIZE, true_size=True, visible=shown[planet.name]),
         ty.body("sun", size=SUN_SIZE, true_size=True, visible=shown["sun"]),
+        *distant,
         *(moon_globe(m, shown[m.name]) for m in siblings),
         moon_globe(moon),
         path_about_the_planet(source, moon),
@@ -1029,7 +1083,7 @@ def solar_system_ephemeris(source: Ephemeris, show: str = "full") -> ty.Scene:
     shown = {name: scene.toggle(f"show-{name}", default=True) for name in names}
     home = full_panel(scene, periods, planet_orbits, shown)
     views = [planet_panel(scene, source, planet, periods, shown) for planet in PLANETS]
-    panels = [home] + [id for planet, moons in views for id in (planet, *(moon["panel"] for moon in moons))]
+    panels = [home] + [id for planet in views for id in (planet["panel"], *(moon["panel"] for moon in planet["views"]))]
     if show not in panels:
         raise SystemExit(f"--show is one of {', '.join(panels)}, not {show!r}")
     scene.show("view", panel=show)
@@ -1044,8 +1098,15 @@ def solar_system_ephemeris(source: Ephemeris, show: str = "full") -> ty.Scene:
         hidden = {"off": [shown[name] for name in off]} if off else {}
         return {"panel": panel, "body": body, "toggle": toggle} | hidden | ({"views": nested} if nested else {})
 
-    others = {planet: [p.name for p in PLANETS if p.name != planet] for planet, _ in views}
-    scene.views_control([view(home, "sun")] + [view(planet, planet, moons, others[planet]) for planet, moons in views])
+    others = {p.name: [q.name for q in PLANETS if q != p] for p in PLANETS}
+    scene.views_control(
+        [view(home, "sun")]
+        + [
+            {key: value for key, value in planet.items() if key == "list_toggle"}
+            | view(planet["panel"], planet["panel"], planet["views"], others[planet["panel"]])
+            for planet in views
+        ]
+    )
     small = {name: (label, color) for name, label, _, color in SMALL_BODIES}
     legend(
         scene,

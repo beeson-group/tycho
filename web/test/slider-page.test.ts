@@ -373,6 +373,32 @@ describe.skipIf(chromePath === null)('the slider', () => {
         ]);
       }, 60000);
 
+      it('keeps a typed value with all its digits when it is exact, and rounds only a drag and a key to the step', async () => {
+        await open(s);
+        const a = `document.getElementById('a')`;
+        const shown = `[${a}.value, ${part('a', '.box')}.value]`;
+        await chrome.evaluate(`Object.assign(${a}, { exact: true, step: 0.001, decimals: 5 });`);
+        expect(await moved(() => chrome.evaluate(type('a', '2.28512')))).toEqual([]);
+        expect(await chrome.evaluate(shown)).toEqual([2.28512, '2.28512']);
+        expect(await moved(() => chrome.evaluate(type('a', '2.285123456')))).toEqual([]);
+        expect(await chrome.evaluate(shown)).toEqual([2.285123456, '2.28512']);
+        await chrome.evaluate('events.length = 0');
+        await chrome.evaluate(type('a', '2.28512', 'blur'));
+        expect(await chrome.evaluate(`[events.length, ...${shown}]`)).toEqual([0, 2.285123456, '2.28512']);
+        await chrome.evaluate(`${a}.max = 6`);
+        expect(await chrome.evaluate(`${a}.value`)).toBe(2.285123456);
+        await chrome.evaluate(key('a', 'ArrowRight'));
+        expect(await chrome.evaluate(shown)).toEqual([2.286, '2.28600']);
+        await chrome.evaluate(`${a}.value = 3.14159265`);
+        expect(await chrome.evaluate(shown)).toEqual([3.14159265, '3.14159']);
+        const b = await rail('a');
+        await drag(xOf(b, 0.3, 1), xOf(b, 0.437, 1), b.y);
+        const dragged = await chrome.evaluate<number>(`${a}.value`);
+        expect(dragged).toBeGreaterThan(2);
+        expect(dragged).toBeLessThan(3);
+        expect(dragged).toBe(Number(dragged.toFixed(3)));
+      }, 60000);
+
       it('displays a range with a box for each value, the lower at the left of the track and the upper at the right', async () => {
         await open(s);
         const look = await chrome.evaluate<{ boxes: string[]; low: number[]; rail: number[]; high: number[]; thumbs: number; values: number[] }>(`(() => {

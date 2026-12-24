@@ -205,6 +205,9 @@ function decimalsOf(step: number): number {
  * The label is displayed above the track, and an element with the attribute `slot="above"`, e.g. a histogram, between the label and the track,
  * as wide as the track.
  *
+ * A slider with the attribute `exact` keeps a typed value, or a value set through a property, with all its digits, and rounds only the value
+ * of a drag or of a key to its step. The box still shows a fixed count of decimals, given by `decimals` or `format`.
+ *
  * Events `input` are fired while the value changes, and an event `change` when a value is committed by a drag, a key, or the typed value.
  * Each event is a `CustomEvent` with a {@link SliderDetail}. A value set through the property `value` does not fire an event.
  *
@@ -242,6 +245,7 @@ export class TychoSliderElement extends Base {
     'stacked',
     'narrow',
     'range',
+    'exact',
   ];
 
   private _min = 0;
@@ -372,6 +376,7 @@ export class TychoSliderElement extends Base {
     else if (name === 'stacked') this.fitRow();
     else if (name === 'narrow') this.reflow();
     else if (name === 'range') this.change(() => this.sync());
+    else if (name === 'exact') this.change(() => undefined);
   }
 
   private reflow(): void {
@@ -402,14 +407,14 @@ export class TychoSliderElement extends Base {
     if (v !== this._max) this.change(() => (this._max = v));
   }
 
-  /** The value, clamped to the bounds and rounded to the step when it is set. */
+  /** The value, clamped to the bounds when it is set, and rounded to the step unless the slider is {@link exact}. */
   get value(): number {
     this.ensure();
     return this._value;
   }
   set value(v: number) {
     this.ensure();
-    const next = Math.max(this.fit(Number(v)), this.range ? this._low : -Infinity);
+    const next = Math.max(this.taken(Number(v)), this.range ? this._low : -Infinity);
     if (next === this._value && this.q === this.tr.pos(next) && (this.editing[1] || this.box.value === this.text(next))) return;
     this._value = next;
     this.q = this.tr.pos(next);
@@ -437,7 +442,7 @@ export class TychoSliderElement extends Base {
   }
   set values(v: readonly [number, number]) {
     this.ensure();
-    const [a, b] = [this.fit(Number(v[0])), this.fit(Number(v[1]))];
+    const [a, b] = [this.taken(Number(v[0])), this.taken(Number(v[1]))];
     this._low = Math.min(a, b);
     this._value = Math.max(a, b);
     this.ql = this.tr.pos(this._low);
@@ -451,6 +456,14 @@ export class TychoSliderElement extends Base {
   }
   set step(v: number) {
     if (v !== this._step) this.change(() => (this._step = v > 0 ? v : 0));
+  }
+
+  /** Whether a typed value and a value set through a property are kept with all their digits, and not rounded to the step. The attribute is `exact`. */
+  get exact(): boolean {
+    return this.hasAttribute('exact');
+  }
+  set exact(v: boolean) {
+    this.toggleAttribute('exact', v);
   }
 
   /** The scale between two neighboring docking dots, `linear` or `log`. */
@@ -594,9 +607,17 @@ export class TychoSliderElement extends Base {
     return formatNumber(v, undefined, this._decimals ?? sliderDecimals(this._min, this._max, this._step));
   }
 
+  private inside(v: number): number {
+    return Math.min(this._max, Math.max(this._min, Number.isFinite(v) ? v : this._min));
+  }
+
+  private taken(v: number): number {
+    return this.exact ? this.inside(v) : this.fit(v);
+  }
+
   private fit(v: number): number {
     const { _min: lo, _max: hi, _step: step } = this;
-    const x = Math.min(hi, Math.max(lo, Number.isFinite(v) ? v : lo));
+    const x = this.inside(v);
     if (step <= 0) return x;
     const onStep = Math.min(hi, Number((lo + Math.round((x - lo) / step) * step).toFixed(Math.max(decimalsOf(step), decimalsOf(lo)))));
     return Math.abs(hi - x) < Math.abs(onStep - x) ? hi : onStep;
@@ -613,11 +634,11 @@ export class TychoSliderElement extends Base {
     const atEnd = (v: number) => this._stops.find((s) => s.value === v);
     this.ends = [atEnd(lo), atEnd(this._max)].map((s) => (s === undefined ? null : named(s))) as [string | null, string | null];
     this.tr = track([lo, ...this.kept.map((s) => s.value), hi], this._scale === 'log');
-    this._value = this.fit(this._value);
+    this._value = this.taken(this._value);
     this.q = this.tr.pos(this._value);
     const range = this.range;
     this.box.inputMode = this.lowBox.inputMode = lo < 0 ? 'text' : 'decimal';
-    this._low = Math.min(this.fit(this._low), this._value);
+    this._low = Math.min(this.taken(this._low), this._value);
     this.ql = this.tr.pos(this._low);
     if (range && !this.lowThumb.isConnected) {
       this.rail.insertBefore(this.lowThumb, this.thumb);
@@ -876,16 +897,20 @@ export class TychoSliderElement extends Base {
     if (before !== v) for (const type of events) this.emit(type);
   }
 
+  private read(text: string): number | null {
+    return this._parse !== null ? this._parse(text) : parseNumber(text, this._unit);
+  }
+
   private shown(v: number): number {
     if (!this.range || this._step > 0 || v <= this._min || v >= this._max) return v;
     const text = this.text(v);
-    const read = this._parse !== null ? this._parse(text) : parseNumber(text, this._unit);
+    const read = this.read(text);
     return read === null || !Number.isFinite(read) ? v : Math.min(this._max, Math.max(this._min, read));
   }
 
   private stepped(v: number, sign: number): number | null {
     const text = this.text(v);
-    const read = this._parse !== null ? this._parse(text) : parseNumber(text, this._unit);
+    const read = this.read(text);
     if (read === null) return null;
     const plain = text.replace(/−/g, '-').trim();
     const [mantissa, power] = plain.toLowerCase().split('e') as [string, string | undefined];
@@ -935,7 +960,7 @@ export class TychoSliderElement extends Base {
     if (!this.editing[side]) return;
     this.editing[side] = false;
     const box = side ? this.box : this.lowBox;
-    const typed = this._parse !== null ? this._parse(box.value) : parseNumber(box.value, this._unit);
+    const typed = this.read(box.value);
     this.commit(side, typed);
   }
 
@@ -947,12 +972,12 @@ export class TychoSliderElement extends Base {
       box.value = shown;
       return;
     }
-    const seen = this.text(this.fit(typed));
-    if (seen === shown) {
+    const seen = this.text(this.taken(typed));
+    if (this.exact ? typed === this.read(shown) : seen === shown) {
       box.value = shown;
       return;
     }
-    const fitted = seen === this.text(this._min) ? this._min : seen === this.text(this._max) ? this._max : this.shown(this.fit(typed));
+    const fitted = seen === this.text(this._min) ? this._min : seen === this.text(this._max) ? this._max : this.shown(this.taken(typed));
     const v = !this.range ? fitted : side ? Math.max(fitted, this._low) : Math.min(fitted, this._value);
     this.active = side;
     if (side) [this._value, this.q] = [v, this.tr.pos(v)];

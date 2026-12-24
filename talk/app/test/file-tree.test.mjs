@@ -11,6 +11,7 @@ import { outsideLayout } from '../../src/layout.mjs';
 import { dropped, iconOf, kindOf, made, moved, renamed, treeOf } from '../../src/files/tree.ts';
 import { uncovered } from '../web/src/tree.ts';
 import { GLYPHS } from '../../src/files/glyphs.ts';
+import { CSS } from '../../src/files/panel.ts';
 import { TABLE } from '../../src/table-icon.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
@@ -273,9 +274,13 @@ test('a row has the icon of its kind, and each folder of the layout has an icon 
 });
 
 test('each tint of an icon is set for the light and the dark theme, with a contrast of 3 or more against the panel', () => {
-  const css = readFileSync(join(REPO_ROOT, 'app/web/src/styles.css'), 'utf8');
-  const dark = css.slice(css.indexOf('@media (prefers-color-scheme: dark)'));
-  const themes = { light: css.slice(css.indexOf(':root {'), css.indexOf('@media (prefers-color-scheme: dark)')), dark: dark.slice(0, dark.indexOf('\n}\n')) };
+  const parts = (css) => {
+    const [light, ...rest] = css.split('@media (prefers-color-scheme: dark)');
+    return { light, dark: rest.join('').split('}')[0] };
+  };
+  const app = parts(readFileSync(join(REPO_ROOT, 'app/web/src/styles.css'), 'utf8'));
+  const panels = parts(CSS);
+  const themes = { light: app.light + panels.light, dark: app.dark + panels.dark };
   const luminance = (hex) => {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -299,7 +304,7 @@ test('each tint of an icon is set for the light and the dark theme, with a contr
       assert.ok((high + 0.05) / (low + 0.05) >= 3, `${tint} in the ${theme} theme`);
     }
   }
-  for (const tint of tints) assert.match(css, new RegExp(`\\.tint-${tint} \\{\\s*color: var\\(--tint-${tint}\\);`), tint);
+  for (const tint of tints) assert.match(CSS, new RegExp(`\\.tint-${tint} \\{\\s*color: var\\(--tint-${tint}\\);`), tint);
 });
 
 test('a table has one icon, that of the TyCHO runtime, in the File Tree and in the editor', () => {
@@ -379,8 +384,8 @@ async function until(probe, what, ms = 60_000) {
 
 const SLIDE = `(() => { const r = document.querySelector('.reveal .slides').getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(' '); })()`;
 const SWITCH = (label) => `[...document.querySelectorAll('.beeson-session-switch button')].find((b) => b.textContent === '${label}')`;
-const NAMES = `[...document.querySelectorAll('.file-tree .row .name')].map((n) => n.textContent)`;
-const ROW = (path) => `document.querySelector('.file-tree .row[data-path="${path}"]')`;
+const NAMES = `[...document.querySelectorAll('.beeson-file-tree .row .name')].map((n) => n.textContent)`;
+const ROW = (path) => `document.querySelector('.beeson-file-tree .row[data-path="${path}"]')`;
 const SHOT = '/private/tmp/claude-501/ui-evidence/577';
 
 async function openTalk(page, running, deck, title) {
@@ -450,11 +455,11 @@ test(
     await pointer(page, 'mouseMoved', { x: 640, y: 400 });
 
     await inDeck(`${SWITCH('Files')}.click()`);
-    await page.waitFor(`!!document.querySelector('.file-tree .row')`, 10_000);
+    await page.waitFor(`!!document.querySelector('.beeson-file-tree .row')`, 10_000);
     assert.equal(await inDeck(SLIDE), before);
     assert.deepEqual((await page.evaluate(NAMES)).slice(0, 5), ['figures', 'videos', 'tikz', 'data', 'src']);
     const placed = await page.evaluate(
-      `(() => { const f = document.querySelector('iframe').getBoundingClientRect(); const r = document.querySelector('.file-tree').getBoundingClientRect(); return [r.x - f.x, r.y - f.y, r.width, r.height].map(Math.round); })()`,
+      `(() => { const f = document.querySelector('iframe').getBoundingClientRect(); const r = document.querySelector('.beeson-file-tree').getBoundingClientRect(); return [r.x - f.x, r.y - f.y, r.width, r.height].map(Math.round); })()`,
     );
     const column = await inDeck(
       `(() => { const n = document.querySelector('.beeson-edit-nav'); const r = n.getBoundingClientRect(); const s = document.querySelector('.beeson-session-switch').getBoundingClientRect(); return [r.x + n.clientLeft, s.bottom, n.clientWidth, r.bottom - s.bottom].map(Math.round); })()`,
@@ -462,7 +467,7 @@ test(
     assert.deepEqual(placed, column);
     await page.waitFor(`!!${ROW('references.bib')}`, 10_000);
     const shown = await page.evaluate(
-      `Object.fromEntries([...document.querySelectorAll('.file-tree .row')].map((r) => [r.dataset.path, r.querySelector(':scope > svg').dataset.icon]))`,
+      `Object.fromEntries([...document.querySelectorAll('.beeson-file-tree .row')].map((r) => [r.dataset.path, r.querySelector(':scope > svg').dataset.icon]))`,
     );
     assert.deepEqual(
       ['figures', 'videos', 'tikz', 'data', 'src', 'index.html', 'preamble.tex', 'references.bib'].map((path) => shown[path]),
@@ -491,7 +496,7 @@ test(
     const inMenu = await inDeck(
       `(() => { const m = document.querySelector('.beeson-edit-menu').getBoundingClientRect(); return { x: m.left + 24, y: m.bottom - 12 }; })()`,
     );
-    const UNDER = `(() => { const f = document.querySelector('iframe').getBoundingClientRect(); const e = document.elementFromPoint(f.x + ${inMenu.x}, f.y + ${inMenu.y}); return e.tagName === 'IFRAME' ? 'deck' : e.closest('.file-tree') ? 'tree' : e.tagName; })()`;
+    const UNDER = `(() => { const f = document.querySelector('iframe').getBoundingClientRect(); const e = document.elementFromPoint(f.x + ${inMenu.x}, f.y + ${inMenu.y}); return e.tagName === 'IFRAME' ? 'deck' : e.closest('.beeson-file-tree') ? 'tree' : e.tagName; })()`;
     assert.ok(inMenu.y > placed[1] + 12 && inMenu.x < placed[0] + placed[2], 'the File menu of the editor does not reach over the File Tree');
     await page.waitFor(`${UNDER} === 'deck'`, 5000).catch(() => assert.fail('the File Tree covers the File menu of the editor'));
     await inDeck(`document.querySelector('.reveal').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`);
@@ -509,7 +514,7 @@ test(
     if (shots) await page.screenshot().then((png) => writeFileSync(join(SHOT, `desktop-${process.env.TREE_MODE ?? 'light'}.png`), png));
 
     await inDeck(`${SWITCH('Slides')}.click()`);
-    await page.waitFor(`!document.querySelector('.file-tree')`, 10_000);
+    await page.waitFor(`!document.querySelector('.beeson-file-tree')`, 10_000);
     assert.equal(await inDeck(SLIDE), before);
 
     assert.equal(
@@ -545,14 +550,14 @@ test(
       for (const type of ['dragEnter', 'dragOver', 'drop']) await page.send('Input.dispatchDragEvent', { type, x: at.x, y: at.y, data });
     };
     const blank = await page.evaluate(
-      `(() => { const r = document.querySelector('.file-tree .rows').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.bottom - 6 }; })()`,
+      `(() => { const r = document.querySelector('.beeson-file-tree .rows').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.bottom - 6 }; })()`,
     );
     await dropFiles(['notes.zip'], blank);
-    await page.waitFor(`document.querySelector('.file-tree .note.error')?.textContent === 'Choose a folder for notes.zip'`, 5000);
+    await page.waitFor(`document.querySelector('.beeson-file-tree .note.error')?.textContent === 'Choose a folder for notes.zip'`, 5000);
     for (const value of ['dark', 'light']) {
       await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
       const contrast = await page.evaluate(
-        `(() => { const s = getComputedStyle(document.querySelector('.file-tree .note.error')); const lum = (c) => { const [r, g, b] = c.match(/[\\d.]+/g).slice(0, 3).map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }; const [hi, lo] = [lum(s.color), lum(s.backgroundColor)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); })()`,
+        `(() => { const s = getComputedStyle(document.querySelector('.beeson-file-tree .note.error')); const lum = (c) => { const [r, g, b] = c.match(/[\\d.]+/g).slice(0, 3).map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }; const [hi, lo] = [lum(s.color), lum(s.backgroundColor)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); })()`,
       );
       assert.ok(contrast >= 4.5, `the error note in the ${value} theme has a contrast of ${contrast}`);
     }
@@ -569,15 +574,15 @@ test(
 
     await page.evaluate(`${ROW('figures/logos')}.getAttribute('aria-expanded') === 'true' || ${ROW('figures/logos')}.click()`);
     await page.waitFor(`!!${ROW('figures/logos/a.png')}`, 5000);
-    const ROWS = `(() => { const r = document.querySelector('.file-tree .rows'); return [r.scrollWidth - r.clientWidth, r.scrollLeft]; })()`;
+    const ROWS = `(() => { const r = document.querySelector('.beeson-file-tree .rows'); return [r.scrollWidth - r.clientWidth, r.scrollLeft]; })()`;
     assert.deepEqual(await page.evaluate(ROWS), [0, 0]);
     await page.evaluate(`${ROW('figures/logos/a.png')}.querySelector('.more').click()`);
     await page.waitFor(`!!document.querySelector('.menu')`, 5000);
     await page.evaluate(PICK('Rename'));
-    await page.waitFor(`!!document.querySelector('.file-tree .name-field')`, 5000);
+    await page.waitFor(`!!document.querySelector('.beeson-file-tree .name-field')`, 5000);
     assert.deepEqual(await page.evaluate(ROWS), [0, 0], 'the name field of a nested row is wider than the tree');
-    await page.evaluate(`document.querySelector('.file-tree .name-field').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-    await page.waitFor(`!document.querySelector('.file-tree .name-field')`, 5000);
+    await page.evaluate(`document.querySelector('.beeson-file-tree .name-field').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await page.waitFor(`!document.querySelector('.beeson-file-tree .name-field')`, 5000);
 
     const more = await centerOf(page, `${ROW('src')}.querySelector('.more')`);
     const click = async (at) => {
@@ -595,9 +600,9 @@ test(
     await page.waitFor(`!document.querySelector('.menu')`, 5000).catch(() => assert.fail('a click on the slide leaves the menu of a row open'));
 
     await page.evaluate(`${ROW('index.html')}.click()`);
-    assert.equal(await page.evaluate(`!!document.querySelector('.file-tree')`), true);
+    assert.equal(await page.evaluate(`!!document.querySelector('.beeson-file-tree')`), true);
     await inDeck(`${SWITCH('Slides')}.click()`);
-    await page.waitFor(`!document.querySelector('.file-tree')`, 10_000);
+    await page.waitFor(`!document.querySelector('.beeson-file-tree')`, 10_000);
     assert.equal(await inDeck(SLIDE), before);
 
     const phone = await browser.newPage({ width: 390, height: 844, mobile: true });
@@ -612,9 +617,9 @@ test(
     const small = await onPhone(SLIDE);
     const navShown = await onPhone(`document.documentElement.classList.contains('beeson-nav')`);
     await onPhone(`${SWITCH('Files')}.click()`);
-    await phone.waitFor(`!!document.querySelector('.file-tree.sheet .row')`, 10_000);
+    await phone.waitFor(`!!document.querySelector('.beeson-file-tree.sheet .row')`, 10_000);
     assert.deepEqual(
-      await phone.evaluate(`(() => { const r = document.querySelector('.file-tree').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()`),
+      await phone.evaluate(`(() => { const r = document.querySelector('.beeson-file-tree').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()`),
       [0, 0, 390, 844],
     );
     assert.equal(await onPhone(`document.documentElement.classList.contains('beeson-nav')`), navShown);
@@ -633,13 +638,13 @@ test(
     await phone.waitFor(`${ROW('data')}.classList.contains('over')`, 5000);
     await touch('touchEnd');
     await until(() => existsSync(join(running.pool.projectDir(id), 'data', 'a.png')), 'a long press and a drag to move a.png into data');
-    await phone.evaluate(`document.querySelector('.file-tree header button').click()`);
-    await phone.waitFor(`!document.querySelector('.file-tree')`, 10_000);
+    await phone.evaluate(`document.querySelector('.beeson-file-tree header button').click()`);
+    await phone.waitFor(`!document.querySelector('.beeson-file-tree')`, 10_000);
     assert.equal(await onPhone(`${SWITCH('Slides')}.getAttribute('aria-pressed')`), 'true');
     await onPhone(`${SWITCH('Files')}.click()`);
     await phone.waitFor(`!!${ROW('index.html')}`, 10_000);
     await phone.evaluate(`${ROW('index.html')}.click()`);
-    await phone.waitFor(`!document.querySelector('.file-tree')`, 10_000).catch(() => assert.fail('index.html leaves the sheet of a phone over the deck'));
+    await phone.waitFor(`!document.querySelector('.beeson-file-tree')`, 10_000).catch(() => assert.fail('index.html leaves the sheet of a phone over the deck'));
     assert.equal(await onPhone(`${SWITCH('Slides')}.getAttribute('aria-pressed')`), 'true');
 
     const login = (name) =>
@@ -660,7 +665,7 @@ test(
     await until(() => asViewer(`!!document.querySelector('.beeson-session-switch:not([hidden])')`), 'the switch for a viewer');
     await asViewer(`${SWITCH('Files')}.click()`);
     await page.waitFor(`!!${ROW('figures')}`, 10_000);
-    assert.equal(await page.evaluate(`!!document.querySelector('.file-tree .tools')`), false);
+    assert.equal(await page.evaluate(`!!document.querySelector('.beeson-file-tree .tools')`), false);
     await page.evaluate(`${ROW('figures')}.querySelector('.more').click()`);
     await page.waitFor(`!!document.querySelector('.menu')`, 5000);
     assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.menu [role=menuitem]')].map((b) => b.textContent)`), ['Download as zip']);
@@ -707,9 +712,9 @@ test('a file opens in place of the deck, a .tex is edited and saved, a viewer on
   await page.waitFor(`!!${VIEW('.cm-editor .cm-lineNumbers')}`, 20_000);
   assert.equal(await page.evaluate(`getComputedStyle(${VIEW('.cm-content')}).fontSize`), '13px');
   assert.equal(await page.evaluate(LOADED('codemirror')), true);
-  assert.equal(await page.evaluate(`!!document.querySelector('.file-tree')`), true);
+  assert.equal(await page.evaluate(`!!document.querySelector('.beeson-file-tree')`), true);
   assert.equal(await inDeck(`document.querySelector('.beeson-edit-bottom').inert`), true);
-  const tree = await page.evaluate(BOX(`document.querySelector('.file-tree')`));
+  const tree = await page.evaluate(BOX(`document.querySelector('.beeson-file-tree')`));
   const view = await page.evaluate(BOX(VIEW()));
   assert.ok(view[0] >= tree[0] + tree[2] && view[0] <= tree[0] + tree[2] + 2, `${view} beside ${tree}`);
   assert.ok(view[2] > 600 && view[3] >= tree[3], `${view}`);
@@ -764,11 +769,11 @@ test('a file opens in place of the deck, a .tex is edited and saved, a viewer on
 
   await page.evaluate(`${ROW('index.html')}.click()`);
   await page.waitFor(`!${VIEW()}`, 10_000);
-  assert.equal(await page.evaluate(`!!document.querySelector('.file-tree')`), true);
+  assert.equal(await page.evaluate(`!!document.querySelector('.beeson-file-tree')`), true);
   assert.equal(await inDeck(`document.querySelector('.beeson-edit-bottom').inert`), false);
   assert.equal(await inDeck(SLIDE), before);
   await inDeck(`${SWITCH('Slides')}.click()`);
-  await page.waitFor(`!document.querySelector('.file-tree')`, 10_000);
+  await page.waitFor(`!document.querySelector('.beeson-file-tree')`, 10_000);
   assert.equal(await inDeck(SLIDE), before);
 
   const phone = await browser.newPage({ width: 390, height: 844, mobile: true });
@@ -784,7 +789,7 @@ test('a file opens in place of the deck, a .tex is edited and saved, a viewer on
   assert.deepEqual(await phone.evaluate(BOX(VIEW())), [0, 0, 390, 844]);
   if (shots) await phone.screenshot().then((png) => writeFileSync(join(SHOT, `wp2-phone-text-${MODE}.png`), png));
   await phone.evaluate(`${VIEW('header button.back')}.click()`);
-  await phone.waitFor(`!${VIEW()} && !!document.querySelector('.file-tree.sheet')`, 5000);
+  await phone.waitFor(`!${VIEW()} && !!document.querySelector('.beeson-file-tree.sheet')`, 5000);
 
   await login(page, 'viewer');
   await login(page, 'owner');
@@ -878,7 +883,7 @@ test('a file of the tree goes onto the slide from its menu or by a drag, as one 
     await page.waitFor(`${ROW(folder)}.getAttribute('aria-expanded') === 'true'`, 5000);
   }
   await inDeck(`${SWITCH('Slides')}.click()`);
-  await page.waitFor(`!document.querySelector('.file-tree')`, 5000);
+  await page.waitFor(`!document.querySelector('.beeson-file-tree')`, 5000);
   await inDeck(`${SWITCH('Files')}.click()`);
   await page.waitFor(`${ROW('src/tycho')}?.getAttribute('aria-expanded') === 'true'`, 5000);
   const menuOf = async (path) => {
@@ -921,8 +926,8 @@ test('a file of the tree goes onto the slide from its menu or by a drag, as one 
   await until(async () => (await inDeck(ON_SLIDE(PDF))) === 0, 'one undo of the PDF');
 
   await place('src/tycho/empty.html');
-  await page.waitFor(`document.querySelector('.file-tree .note.error')?.textContent === 'src/tycho/empty.html does not contain a tycho-viewer'`, 10_000);
-  await page.evaluate(`document.querySelector('.file-tree .note.error').click()`);
+  await page.waitFor(`document.querySelector('.beeson-file-tree .note.error')?.textContent === 'src/tycho/empty.html does not contain a tycho-viewer'`, 10_000);
+  await page.evaluate(`document.querySelector('.beeson-file-tree .note.error').click()`);
 
   await page.evaluate(`${ROW('figures/box.svg')}.click()`);
   await page.waitFor(`!!${VIEW('img')}`, 10_000);
@@ -993,7 +998,7 @@ test('a file of the tree goes onto the slide from its menu or by a drag, as one 
   assert.equal((await phone.evaluate(MENU))[0], 'Insert on Slide');
   if (shots) await phone.screenshot().then((png) => writeFileSync(join(SHOT, `wp4-menu-phone-${MODE}.png`), png));
   await phone.evaluate(PICK('Insert on Slide'));
-  await phone.waitFor(`!document.querySelector('.file-tree')`, 10_000);
+  await phone.waitFor(`!document.querySelector('.beeson-file-tree')`, 10_000);
   await until(async () => (await onPhone(ON_SLIDE('img[src="figures/other.svg"]'))) === shown + 1, 'Insert on Slide on a phone');
   assert.equal(await onPhone(SLIDE), small);
   await phone.close?.();

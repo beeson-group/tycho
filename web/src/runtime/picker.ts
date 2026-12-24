@@ -4,6 +4,7 @@ import type { Control, InputValue, Points2DValue } from '../scene.js';
 import { hexRgb, type Theme } from './colors.js';
 import { icon } from './icons.js';
 import { formatNumber } from './readouts.js';
+import { keepNextTap } from './touch.js';
 
 export type Points2dControl = Extract<Control, { kind: 'points_2d' }>;
 
@@ -398,6 +399,7 @@ export class PoleZeroPicker {
   }
 
   private bindCanvasEvents(): void {
+    keepNextTap(this.padCanvas);
     this.padCanvas.addEventListener('pointerdown', (ev) => {
       if (ev.button !== 0) return;
       ev.preventDefault();

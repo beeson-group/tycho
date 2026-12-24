@@ -39,14 +39,20 @@ export function placeCaret(host: Element, offset: number | null = null): void {
     for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
       if (left <= node.length) {
         if (loose(node)) {
+          const item = left === node.length ? node.nextElementSibling : null;
           const near = (way: 'previousNode' | 'nextNode') => {
             walker.currentNode = node!;
             let n = walker[way]() as Text | null;
             while (n && loose(n)) n = walker[way]() as Text | null;
             return n;
           };
-          const before = near('previousNode');
+          const before = item ? null : near('previousNode');
           const after = before ? null : near('nextNode');
+          if (item && after?.parentElement?.closest('li') !== item) {
+            range.setStart(item, 0);
+            range.collapse(true);
+            break;
+          }
           if (before || after) [node, left] = before ? [before, before.length] : [after!, 0];
         }
         const math = node.parentElement?.closest('mjx-container');

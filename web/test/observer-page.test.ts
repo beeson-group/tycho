@@ -1132,6 +1132,61 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     expect(await run<string[]>('return window.__errors;')).toEqual([]);
   }, 90_000);
 
+  for (const { name, width, height, phone } of VIEWS) {
+    it(`fetches the small moons of a planet on ${name} only when their switch at the end of its list is on, says that they are loading, shows them in a wider view, and keeps the other parts in place`, async () => {
+      await emulate(width, height, phone);
+      await open('public/solar-system-ephemeris/');
+      await solarSystemEphemerisReady();
+      slow.set('small-moons-of-uranus.tyd', 2000);
+      const file = 'small-moons-of-uranus.tyd';
+      const seen = await run<{ early: string[]; said: string[]; dots: number[]; away: number[]; moved: string[]; fetched: string[] }>(`
+        const root = solarSystemEphemeris.shadowRoot;
+        const later = async (ready, what) => {
+          for (const t0 = Date.now(); !ready(); await new Promise((r) => setTimeout(r, 20))) if (Date.now() - t0 > 20000) throw new Error(what);
+        };
+        const arrived = (name) => later(() => solarSystemEphemeris.dataset.shown.split(' ').includes(name), name + ' did not arrive');
+        const panel = () => solarSystemEphemeris.renderer.panels.values().next().value;
+        const dots = () => [...panel().draws.values()].filter((d) => d.layer.visible?.input === 'small-moons-of-uranus').flatMap((d) => [0, 1].filter((k) => d.headAt(k) !== null)).length;
+        const away = () => panel().camera.position.length();
+        const parts = () => [...root.querySelectorAll('.pheader, .pheader .tools > *, header, footer, .views button, .readout')]
+          .map((e) => { const r = e.getBoundingClientRect(); return [e.className, r.left, r.top, r.width, r.height].join(' '); });
+        const settled = async () => { await new Promise((r) => setTimeout(r, 1500)); };
+        [...root.querySelectorAll('.views:not(.off) button')][1].click();
+        await arrived('uranus.tyd');
+        await settled();
+        const early = fetchedOfSolarSystemEphemeris();
+        const before = parts();
+        const distances = [away()];
+        const said = [];
+        const flip = () => {
+          const more = [...root.querySelectorAll('.inner .views:not(.off) > button')].at(-1);
+          more.click();
+          [...root.querySelectorAll('.menu label')].find((l) => l.textContent.includes('2 small moons')).click();
+          more.click();
+        };
+        flip();
+        await later(() => solarSystemEphemeris.getAttribute('status') !== null, 'the viewer said nothing');
+        said.push(solarSystemEphemeris.getAttribute('status'));
+        await arrived('${file}');
+        await settled();
+        const shown = [dots()];
+        distances.push(away());
+        const moved = parts().filter((part, k) => part !== before[k]);
+        flip();
+        await settled();
+        shown.push(dots());
+        return { early, said, dots: shown, away: distances, moved, fetched: fetchedOfSolarSystemEphemeris() };`);
+      slow.clear();
+      expect(seen.early).not.toContain(file);
+      expect(seen.fetched).toContain(file);
+      expect(seen.said).toEqual(['The data of the 2 small moons is loading…']);
+      expect(seen.dots).toEqual([2, 0]);
+      expect(seen.away[1]).toBeGreaterThan(2 * seen.away[0]!);
+      expect(seen.moved).toEqual([]);
+      expect(await run<string[]>('return window.__errors;')).toEqual([]);
+    }, 60_000);
+  }
+
   it('fetches the file of a view that is shown in a second panel of the Solar system ephemeris page', async () => {
     await emulate(1440, 900, false);
     await open('public/solar-system-ephemeris/');

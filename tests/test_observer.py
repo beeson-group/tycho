@@ -510,7 +510,7 @@ def test_the_table_of_tools_holds_the_names_and_the_texts_of_the_landing_page(ob
         ("o", "Single object", "Single object", False, False, ""),
     ]
     assert [t.line for t in observer.TOOLS if t.folder != "catalog"] == [
-        "79 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062",
+        "472 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062",
         "5 models, 5 integrators",
         "4 models, 1 periodic orbit",
         "2 models, 1 impulsive transfer",
@@ -663,8 +663,12 @@ def test_the_sample_writes_the_arrays_of_the_solar_system_ephemeris_page_as_one_
     document = json.loads((folder / "scene.tys").read_text(encoding="utf-8"))
     assert document == {**scene.to_document(), "title": "Solar system ephemeris"}
     whole = ty.Container(scene.to_container())
-    assert json.loads((folder / "views.json").read_text(encoding="utf-8")) == {"uranus": "uranus.tyd", "oberon": "uranus.tyd"}
-    assert sorted(p.name for p in folder.glob("*.tyd")) == ["home.tyd", "uranus.tyd"]
+    assert json.loads((folder / "views.json").read_text(encoding="utf-8")) == {
+        "uranus": "uranus.tyd",
+        "oberon": "uranus.tyd",
+        "small-moons-of-uranus": "small-moons-of-uranus.tyd",
+    }
+    assert sorted(p.name for p in folder.glob("*.tyd")) == ["home.tyd", "small-moons-of-uranus.tyd", "uranus.tyd"]
     written = json.loads((folder / "pairs.json").read_text(encoding="utf-8"))
     assert written["kernels"] == hashlib.sha256(observer.KERNELS.read_bytes()).hexdigest()
     pairs = written["pairs"]
@@ -688,8 +692,13 @@ def test_the_sample_writes_the_arrays_of_the_solar_system_ephemeris_page_as_one_
     assert home[orbit["offsets"]].tolist() == [0, observer.STUB_SAMPLES]
     for name in paths:
         assert home[name].tolist() == whole.array(name)[: observer.STUB_SAMPLES].tolist()
+    small, switched = document["trajectory_sets"]["uranus-small"], arrays_of(folder / "small-moons-of-uranus.tyd")
+    assert sorted(switched) == sorted([small["offsets"], small["positions"]])
+    assert home[small["offsets"]].tolist() == [0, observer.STUB_SAMPLES, 2 * observer.STUB_SAMPLES]
+    first, full = home[small["positions"]].reshape(2, -1, 3), whole.array(small["positions"]).reshape(2, -1, 3)
+    assert first.tolist() == full[:, : observer.STUB_SAMPLES].tolist()
     for name in whole.names:
-        assert np.array_equal((home | late)[name], whole.array(name)), name
+        assert np.array_equal((home | late | switched)[name], whole.array(name)), name
     assert ty.Container((folder / "home.tyd").read_bytes()).header["arrays"].keys() == whole.header["arrays"].keys()
     for name, entry in ty.Container((folder / "uranus.tyd").read_bytes()).header["arrays"].items():
         assert entry["dtype"] == whole.header["arrays"][name]["dtype"]
@@ -699,7 +708,7 @@ def test_a_map_over_the_limit_of_the_home_file_is_written_into_the_file_of_its_v
     scene = observer.sample_solar_system_ephemeris()
     document, whole = scene.to_document(), ty.Container(scene.to_container())
     home, later = observer.arrays_by_view(document, whole, 1000)
-    assert sorted(later) == ["neptune", "uranus"]
+    assert sorted(later) == ["neptune", "small-moons-of-uranus", "uranus"]
     assert sorted(later["neptune"]) == ["maps/neptune"]
     assert {"maps/uranus", "maps/oberon"} <= set(later["uranus"])
     assert flat_color(home["maps/neptune"]) == document["bodies"]["neptune"]["color"]
@@ -723,7 +732,7 @@ def test_the_landing_page_shows_the_solar_system_ephemeris_page_as_a_preview_wit
     )
     assert landing.count('<script src="solar-system-ephemeris/arrays.js" defer></script>') == 1
     assert '<a href="solar-system-ephemeris/">Solar system ephemeris</a>' in landing
-    assert "<p>79 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062</p>" in landing
+    assert "<p>472 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062</p>" in landing
     assert "tiles/solar-system-ephemeris" not in landing
     assert landing.index('<section class="tools"') < landing.index('<section class="preview"') < landing.index('<section class="install"')
     assert ("solar-system-ephemeris/", "Solar system", False) in entries(header_of(out / "index.html"))

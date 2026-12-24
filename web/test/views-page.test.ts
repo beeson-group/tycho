@@ -288,7 +288,7 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
           range.selectNodeContents(line);
           const text = range.getBoundingClientRect();
           const area = root.querySelector('.panel-area').getBoundingClientRect();
-          const others = [...root.querySelectorAll('.pheader > *, .pheader .tools > *, .preadout, .views, .follow')].filter(
+          const others = [...root.querySelectorAll('.pheader > *, .pheader .tools > *, .preadout, .views, .follow, tycho-tool-strip')].filter(
             (e) => seen(e) && !e.classList.contains('sp') && !e.classList.contains('tools'),
           );
           const result = {

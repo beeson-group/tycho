@@ -100,7 +100,7 @@ export class MediaWatcher {
         } catch {
           continue;
         }
-        const stamp = `${st.size}:${st.mtimeMs}`;
+        const stamp = `${st.ino}:${st.size}:${st.mtimeMs}`;
         if (this.stamps.get(rel) === stamp && this.hashes.has(rel)) continue;
         let hash = '';
         try {

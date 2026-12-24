@@ -637,6 +637,24 @@ test('a live show and an editor reload an image supplied after the page loaded',
   await editor.waitFor(loaded);
 });
 
+test('a live show draws each logo with its own picture after the two files swap their names', async (t) => {
+  const { srv, alice } = lab;
+  const { project, showLinkToken, session } = await liveProject('Swapped Logos Talk');
+  const svg = (width) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="20"><rect width="${width}" height="20"/></svg>`;
+  assert.equal((await putFile(project, 'figures/a.svg', svg(40))).status, 200);
+  assert.equal((await putFile(project, 'figures/b.svg', svg(22))).status, 200);
+  const body = session.authority.text.match(/<body[^>]*>/)[0];
+  retext(session, body, '<body data-logo="figures/a.svg" data-lockup="figures/b.svg">');
+  const show = await livePage(t, showLinkToken);
+  const drawn = `Promise.all(['logo', 'lockup'].map((name) => new Promise((done) => { const i = new Image(); i.onload = () => done(i.naturalWidth); i.onerror = () => done(0); i.src = document.querySelector('.reveal').style.getPropertyValue('--' + name).slice(5, -2); }))).then((widths) => widths.join())`;
+  await show.waitFor(`${drawn}.then((widths) => widths === '40,22')`);
+  for (const [from, to] of [['a', 'c'], ['b', 'a'], ['c', 'b']]) assert.equal((await write(srv.url, alice.cookie, `/api/projects/${project.id}/files-rename`, { from: `figures/${from}.svg`, to: `figures/${to}.svg` })).status, 200);
+  assert.match(session.authority.text, /<body data-logo="figures\/b\.svg" data-lockup="figures\/a\.svg">/);
+  await front(show);
+  await show.waitFor(`document.body.dataset.logo.includes('figures/b.svg')`);
+  await show.waitFor(`${drawn}.then((widths) => widths === '40,22')`, 5000).catch(async () => assert.equal(await show.evaluate(drawn), '40,22'));
+});
+
 test('an editor of the app typesets the labels of a surface and of a backdrop, on the first slide and on the others', async (t) => {
   const { srv, alice } = lab;
   const created = await write(srv.url, alice.cookie, '/api/projects', { title: 'Typeset Labels Talk', template: 'demo' });

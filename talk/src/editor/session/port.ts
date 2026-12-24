@@ -1,9 +1,11 @@
 import type { FigureState } from '../../session/protocol.ts';
+import { onlyMoved, type Move } from '../../references.ts';
 import type { App, Warning } from '../app.ts';
 import { setApp, setServed } from '../commands/origin.ts';
 import { refreshHeads } from '../history.ts';
 import { mathIn, mathLookup, setContentWithTex } from '../math.ts';
 import { media } from '../media/store.ts';
+import { movePage } from '../moved.ts';
 import { apply, charEdits, edits, shared } from '../merge.ts';
 import { mergeTexts } from '../../session/patch.ts';
 import { fragmentRoot, parseFragment } from '../model/fragments.ts';
@@ -18,7 +20,7 @@ import type { Host } from './host.ts';
 
 const SEND_WAIT = 4000;
 
-const host: Host = { caretOf, mapOffset, markOf, moved, putCaret, runsOf, textIn, fragmentRoot, parseFragment, refreshHeads, mathIn, mathLookup, setContentWithTex, apply, charEdits, edits, mergeTexts, shared, detached, isTextElement, pair, pairElement, renderDeck, renderTextElement, unitsWithin, virtualChildren, contentRange, decode, elementRange, parseSource, segmentsOf, VOID, media, stateOf, RAW_TEXT, tokenize };
+const host: Host = { caretOf, mapOffset, markOf, moved, putCaret, runsOf, textIn, fragmentRoot, parseFragment, refreshHeads, mathIn, mathLookup, setContentWithTex, apply, charEdits, edits, mergeTexts, shared, detached, isTextElement, pair, pairElement, renderDeck, renderTextElement, unitsWithin, virtualChildren, contentRange, decode, elementRange, parseSource, segmentsOf, VOID, media, movePage, onlyMoved, stateOf, RAW_TEXT, tokenize };
 
 export type Applied = { reload: boolean; changed: Element[] };
 
@@ -26,7 +28,7 @@ export type Port = {
   text(): string;
   places(): number[];
   copy(): string;
-  apply(text: string, places?: readonly number[]): Promise<Applied>;
+  apply(text: string, places?: readonly number[], moves?: readonly Move[]): Promise<Applied>;
   rebase(): Promise<Applied>;
   onChange(fn: () => void): () => void;
   onReload(fn: (target?: string) => void): () => void;

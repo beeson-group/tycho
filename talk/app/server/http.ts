@@ -49,8 +49,8 @@ import {
   projectSizeBytes,
   readOnlyNoFollow,
   readProjectFile,
-  renameProjectFile,
-  renameProjectFolder,
+  renameAllInProject,
+  renameInProject,
   statProjectFile,
   writeProjectFile,
 } from './files.ts';
@@ -411,6 +411,29 @@ function agentOriginOf(session: string, vendor: string | null, model: string | n
   if (!AGENT_SESSION.test(session) || !AGENT_VENDORS.includes(vendor as AgentVendor) || !model || !AGENT_LABEL.test(model) || !harness || !AGENT_LABEL.test(harness)) return null;
   return { session, origin: { kind: 'agent', vendor: vendor as AgentVendor, model, harness } };
 }
+
+type Agent = NonNullable<ReturnType<typeof agentOriginOf>>;
+
+function agentOf(req: IncomingMessage, res: ServerResponse): Agent | null | undefined {
+  const [session, vendor, model, harness] = ['session', 'vendor', 'model', 'harness'].map((name) => {
+    const value = req.headers[`x-slides-agent-${name}`];
+    return typeof value === 'string' ? value : null;
+  });
+  if (session === null) return null;
+  const agent = agentOriginOf(session, vendor, model, harness);
+  if (agent) return agent;
+  writeJson(res, 400, { error: 'the agent headers are not valid' });
+}
+
+const agentWork =
+  (session: ProjectSession, userId: string, agent: Agent | null) =>
+  <T>(work: () => T): T =>
+    agent ? session.history.agentWrite(`${personIdOf(userId)}:${agent.session}`, agent.origin, work) : work();
+
+const moveOf = (value: unknown): { from: string; to: string; folder: boolean } => {
+  const { from, to, folder } = (value ?? {}) as Record<string, unknown>;
+  return { from: String(from ?? ''), to: String(to ?? ''), folder: folder === true };
+};
 
 export async function startAppServer(
   config: ServerConfig,
@@ -988,10 +1011,15 @@ export async function startAppServer(
           writeJson(res, 403, { error: 'editor permission required' });
           return;
         }
+        const agent = agentOf(req, res);
+        if (agent === undefined) return;
         const body = await readJsonBody(req);
         await withFileLock(access.project.id, () =>
-          withProject(res, auth.tokenHash, access, canEdit, false, async (_again, session) => {
-            const result = await renameProjectFile(dir, String(body.from ?? ''), String(body.to ?? ''), session);
+          withProject(res, auth.tokenHash, access, canEdit, true, async (_again, session) => {
+            const by = { person: personIdOf(auth.user.id), within: agentWork(session!, auth.user.id, agent) };
+            const result = Array.isArray(body.moves)
+              ? await renameAllInProject(dir, body.moves.map(moveOf), session!, by)
+              : await renameInProject(dir, moveOf(body), session!, by);
             if (!result.ok) writeJson(res, result.status, { error: result.error });
             else writeJson(res, 200, result);
           }),
@@ -1006,9 +1034,9 @@ export async function startAppServer(
         }
         const body = await readJsonBody(req);
         await withFileLock(access.project.id, () =>
-          withProject(res, auth.tokenHash, access, canEdit, false, async (_again, session) => {
+          withProject(res, auth.tokenHash, access, canEdit, sub === 'folders-rename', async (_again, session) => {
             const result =
-              sub === 'folders' ? await makeProjectFolder(dir, String(body.path ?? '')) : await renameProjectFolder(dir, String(body.from ?? ''), String(body.to ?? ''), session);
+              sub === 'folders' ? await makeProjectFolder(dir, String(body.path ?? '')) : await renameInProject(dir, { ...moveOf(body), folder: true }, session!, { person: personIdOf(auth.user.id) });
             if (!result.ok) writeJson(res, result.status, { error: result.error });
             else writeJson(res, sub === 'folders' ? 201 : 200, result);
           }),
@@ -1162,12 +1190,8 @@ export async function startAppServer(
           const expected = header('if-match');
           const expectedVersion = header('x-slides-expected-version');
           const expectedSha = header('x-slides-expected-sha256');
-          const agentKey = header('x-slides-agent-session');
-          const agent = agentKey === null ? null : agentOriginOf(agentKey, header('x-slides-agent-vendor'), header('x-slides-agent-model'), header('x-slides-agent-harness'));
-          if (agentKey !== null && !agent) {
-            writeJson(res, 400, { error: 'the agent headers are not valid' });
-            return;
-          }
+          const agent = agentOf(req, res);
+          if (agent === undefined) return;
           await withFileLock(access.project.id, () =>
             withProject(res, auth.tokenHash, access, canEdit, isDeck, async (_again, session) => {
               const current = async (): Promise<Buffer | null> => (isDeck && session ? deckBytes(session) : ((await readProjectFile(dir, relPath, config.uploadMaxBytes).catch(() => null))?.bytes ?? null));
@@ -1184,9 +1208,8 @@ export async function startAppServer(
                   return;
                 }
               }
-              const owner = personIdOf(auth.user.id);
-              const write = () => writeProjectFile(dir, relPath, bytes, config.uploadMaxBytes, session, owner);
-              const result = await (isDeck && session && agent ? session.history.agentWrite(`${owner}:${agent.session}`, agent.origin, write) : write());
+              const write = () => writeProjectFile(dir, relPath, bytes, config.uploadMaxBytes, session, personIdOf(auth.user.id));
+              const result = await (isDeck && session ? agentWork(session, auth.user.id, agent)(write) : write());
               if (!result.ok) {
                 writeJson(res, result.status, { error: result.error });
                 return;

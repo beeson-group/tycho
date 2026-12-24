@@ -228,7 +228,7 @@ function quoteOf(text: string, a: Attr): string | null {
   return (c === '"' || c === "'") && a.end - a.start >= a.name.length + 2 ? c : null;
 }
 
-function written(name: string, parts: Part[], quote: string | null): string {
+export function written(name: string, parts: Part[], quote: string | null): string {
   if (!parts.length) return name;
   const q = quote ?? '"';
   const other = q === '"' ? '&quot;' : '&#39;';

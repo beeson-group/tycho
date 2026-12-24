@@ -182,6 +182,19 @@ test('an edit of the preamble defines a macro and a kind of theorem on the open 
   assert.deepEqual(errors(page), []);
 });
 
+test('an edit of the preamble that is undone and done again names a file by the name that it has since', { timeout: 120000 }, async (t) => {
+  const page = await open();
+  t.after(() => page.close());
+  await sheet(page, 'file.preamble');
+  const line = (name) => `\\newcommand{\\ring}{\\includegraphics{figures/${name}.pdf}}\n`;
+  await typeInto(page, line('ring'));
+  await page.evaluate(`window.BeesonEditor.undo()`);
+  assert.equal(await value(page), PREAMBLE);
+  await page.evaluate(`window.BeesonEditor.loadSession().then((s) => s.apply(s.text(), [], [{ from: 'figures/ring.pdf', to: 'figures/halo.pdf' }])).then(() => window.BeesonEditor.redo())`);
+  assert.equal(await value(page), PREAMBLE + line('halo'));
+  assert.deepEqual(errors(page), []);
+});
+
 test('File > Bibliography… lists the entries as references with a search, and an edit of an entry updates its reference on the slide', { timeout: 120000 }, async (t) => {
   const page = await open();
   t.after(() => page.close());

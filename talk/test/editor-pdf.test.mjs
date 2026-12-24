@@ -327,7 +327,7 @@ const TITLED_ANSWERS = [
   ["Promise.reject(new TypeError('Failed to fetch'))", 'Try again later'],
 ];
 
-test('the message of a PDF figure whose PDF cannot be read is shown in the title bar of a laptop of 1280 px outside a session, also after an edit', { timeout: 300_000 }, async () => {
+test('the message of a PDF figure whose PDF cannot be read is shown over the bottom edge of a laptop of 1280 px outside a session, also after an edit', { timeout: 300_000 }, async () => {
   const script = titledPage();
   for (const dirty of [false, true]) {
     const page = await browser.newPage({ width: 1280, height: 800 });
@@ -348,10 +348,10 @@ test('the message of a PDF figure whose PDF cannot be read is shown in the title
       for (const [answer, word] of TITLED_ANSWERS) {
         await page.evaluate(`(window.__pdf = () => ${answer}), true`);
         await click(page, await box());
-        await page.waitFor(`document.querySelector('.beeson-edit-titlebar .doc .state').textContent.includes(${JSON.stringify(word)})`);
+        await page.waitFor(`document.querySelector('.beeson-edit-note').textContent.includes(${JSON.stringify(word)})`);
         await frames(page);
-        const seen = await page.evaluate(`(() => { const e = document.querySelector('.beeson-edit-titlebar .doc .state'); return { text: e.textContent, shown: e.getBoundingClientRect().width > 0 }; })()`);
-        assert.ok(seen.shown, `${dirty ? 'after an edit' : 'before an edit'}, the title bar does not show: ${seen.text}`);
+        const seen = await page.evaluate(`(() => { const e = document.querySelector('.beeson-edit-note'); return { text: e.textContent, shown: e.getBoundingClientRect().width > 0 }; })()`);
+        assert.ok(seen.shown, `${dirty ? 'after an edit' : 'before an edit'}, the message is not in view: ${seen.text}`);
       }
     } finally {
       await page.close();

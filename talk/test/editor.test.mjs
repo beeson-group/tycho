@@ -9,9 +9,9 @@ const deckText = readFileSync('test-deck.html', 'utf8');
 const ready = 'window.BeesonEditor && window.BeesonEditor.ready.then(() => true)';
 const openDeck = `window.BeesonEditor.open(${JSON.stringify(deckText)})`;
 
-async function editorPage(browser, query = 'edit&still') {
+async function editorPage(browser, query = 'edit&still', deck = 'test-deck.html') {
   const page = await browser.newPage();
-  await page.goto(deckUrl('test-deck.html', query));
+  await page.goto(deckUrl(deck, query));
   await page.waitFor(deckSettled);
   await page.waitFor(ready);
   return page;
@@ -55,20 +55,23 @@ test('a deck without ?edit does not load the editor, with ?edit it does on file:
   assert.deepEqual(page.errors, []);
 });
 
-test('every block of the demo deck is paired, and a save without an edit is byte-exact', async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await editorPage(browser);
-  const status = await page.evaluate(openDeck);
-  assert.deepEqual(status.problems, []);
-  assert.ok(status.texts > 30, `${status.texts} texts`);
-  assert.equal(status.sections, (deckText.match(/<section/g) ?? []).length);
-  assert.equal(await page.evaluate('window.BeesonEditor.render()'), deckText);
-  const crlf = deckText.replace(/\r?\n/g, '\r\n');
-  assert.deepEqual((await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(crlf)})`)).problems, []);
-  assert.equal(await page.evaluate('window.BeesonEditor.render()'), crlf);
-  assert.deepEqual(page.errors, []);
-});
+for (const [deck, least] of [['test-deck.html', 30], ['test-deck-3d.html', 20]]) {
+  test(`every block of ${deck} is paired, and a save without an edit is byte-exact`, async (t) => {
+    const browser = await launch();
+    t.after(() => browser.close());
+    const page = await editorPage(browser, undefined, deck);
+    const text = readFileSync(deck, 'utf8');
+    const status = await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(text)})`);
+    assert.deepEqual(status.problems, []);
+    assert.ok(status.texts > least, `${status.texts} texts`);
+    assert.equal(status.sections, (text.match(/<section/g) ?? []).length);
+    assert.equal(await page.evaluate('window.BeesonEditor.render()'), text);
+    const crlf = text.replace(/\r?\n/g, '\r\n');
+    assert.deepEqual((await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(crlf)})`)).problems, []);
+    assert.equal(await page.evaluate('window.BeesonEditor.render()'), crlf);
+    assert.deepEqual(page.errors, []);
+  });
+}
 
 test('one edit of a text, a formula, the notes, or a line changes only that text', async (t) => {
   const browser = await launch();
@@ -424,7 +427,7 @@ test('one history undoes and redoes the typing, a formula, a step, and a move, w
   assert.equal(await render(), applied);
   await page.evaluate('window.BeesonEditor.undo()');
   assert.equal(await render(), deckText);
-  assert.equal(await page.evaluate(`!!document.querySelector('.reveal section.present .surface')`), true);
+  assert.equal(await page.evaluate(`document.querySelector('.reveal section.present h2').textContent`), 'Explain concepts, visually');
   await page.evaluate('window.BeesonEditor.redo()');
   assert.equal(await render(), applied);
   await page.evaluate('window.BeesonEditor.undo()');
@@ -630,6 +633,16 @@ test('a text that runs past the edge of the slide is marked and counted, and no 
   await page.evaluate(`(() => { const h = document.querySelector('.reveal section.present h2'); h.firstChild.data = ${JSON.stringify(h2)}; h.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   assert.equal((await page.evaluate('window.BeesonEditor.status()')).overflow, 0);
   assert.equal(await page.evaluate(`document.querySelectorAll('.reveal .beeson-overflow').length`), 0);
+  assert.deepEqual(page.errors, []);
+});
+
+test('no text of the 3D deck runs past the edge of its slide', async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await editorPage(browser, undefined, 'test-deck-3d.html');
+  assert.deepEqual((await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(readFileSync('test-deck-3d.html', 'utf8'))})`)).problems, []);
+  const counts = await page.evaluate(`(async () => { const out = []; for (let i = 0; i < Reveal.getTotalSlides(); i += 1) { Reveal.slide(i); await new Promise((d) => setTimeout(d, 50)); out.push(window.BeesonEditor.status().overflow); } return out; })()`);
+  assert.deepEqual(counts, Array(8).fill(0));
   assert.deepEqual(page.errors, []);
 });
 
@@ -1151,7 +1164,7 @@ test('a step is inserted before the others as one entry of the history, and a fo
   await trusted(page, 'Meta+z');
   assert.deepEqual(await values(), ['', '', '0', '1', '2', '']);
   assert.equal(await page.evaluate('window.BeesonEditor.render()'), deckText);
-  await page.evaluate(`(() => { const c = document.querySelector('.reveal .slides .surface'); Reveal.slide(Reveal.getIndices(c.closest('section')).h); })()`);
+  await page.evaluate(`(() => { const h = [...document.querySelectorAll('.reveal h2')].find((h) => h.textContent === 'Explain concepts, visually'); Reveal.slide(Reveal.getIndices(h.closest('section')).h); })()`);
   await sleep(300);
   const texts = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-side .row')].map((r) => [r.querySelector('.kind').textContent, r.querySelector('.text').textContent])`);
   const formulas = texts.filter(([kind]) => kind === 'Formula').map(([, text]) => text);

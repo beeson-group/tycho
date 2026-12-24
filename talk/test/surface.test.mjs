@@ -75,13 +75,13 @@ const surfaces = (title = TITLE) => `Promise.all([...document.querySelectorAll('
   return { state: s.dataset.shown, drawn: drawn / (data.length / 4), digest: [...digest.slice(0, 8)].join('.') };
 }))`;
 
-test('the surface of the demo deck is displayed at each of its states, live and in the print view', { timeout: 120000 }, async (t) => {
+test('the surface of the 3D deck is displayed at each of its states, live and in the print view', { timeout: 120000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const states = ['zero', 'gravitational', 'centrifugal', 'effective', 'extrema', 'cut'];
 
   const page = await browser.newPage();
-  await page.goto(deckUrl('test-deck.html', 'still'));
+  await page.goto(deckUrl('test-deck-3d.html', 'still'));
   await page.waitFor(deckSettled);
   const h = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('.surface'))`);
   const live = [], astray = [];
@@ -115,7 +115,7 @@ test('the surface of the demo deck is displayed at each of its states, live and 
   assert.equal(new Set(live.map((s) => s.digest)).size, states.length);
 
   const print = await browser.newPage();
-  await printView(print, deckUrl('test-deck.html', 'print-pdf&still'));
+  await printView(print, deckUrl('test-deck-3d.html', 'print-pdf&still'));
   const pages = await print.evaluate(surfaces());
   assert.deepEqual(print.errors, []);
   assert.deepEqual(pages.map((s) => s.state), [...states, 'cut']);
@@ -136,7 +136,7 @@ test('a deck with a TyCHO scene displays its surface with the three.js of TyCHO,
   await page.send('Page.addScriptToEvaluateOnNewDocument', {
     source: `window.__warned = []; { const warn = console.warn; console.warn = (...args) => { window.__warned.push(args.join(' ')); warn.apply(console, args); }; }`,
   });
-  await page.goto(deckUrl('test-deck.html', 'still'));
+  await page.goto(deckUrl('test-deck-3d.html', 'still'));
   await page.waitFor(deckSettled);
   const h = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('.surface'))`);
   await page.evaluate(`Reveal.slide(${h}, 0, 0)`);
@@ -153,7 +153,7 @@ test('the points of the surface are displayed on it or hidden at every step, for
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
-  await page.goto(deckUrl('test-deck.html'));
+  await page.goto(deckUrl('test-deck-3d.html'));
   await page.waitFor(deckSettled);
   const h = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('.surface'))`);
   const probe = `Beeson.surfaces.find((s) => s.el.closest('section') === Reveal.getCurrentSlide()).probe()`;
@@ -225,7 +225,7 @@ test('the points of a surface are dimmed and colored by data-surface-points, dat
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
-  await page.goto(deckUrl('test-deck.html', 'still'));
+  await page.goto(deckUrl('test-deck-3d.html', 'still'));
   await page.waitFor(deckSettled);
   const h = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('h2')?.textContent === ${JSON.stringify(MARKED)})`);
 
@@ -247,7 +247,7 @@ test('the points of a surface are dimmed and colored by data-surface-points, dat
   assert.deepEqual(page.errors, []);
 
   const live = await browser.newPage({ motion: true });
-  await live.goto(deckUrl('test-deck.html'));
+  await live.goto(deckUrl('test-deck-3d.html'));
   await live.waitFor(deckSettled);
   await live.evaluate(`Reveal.slide(${h}, 0, 3)`);
   await live.waitFor(`(${marked}).settled`, 60000);
@@ -266,7 +266,7 @@ test('a surface takes the camera of the surface with the same attributes on the 
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
-  await page.goto(deckUrl('test-deck.html'));
+  await page.goto(deckUrl('test-deck-3d.html'));
   await page.waitFor(deckSettled);
   const index = (title) => `[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('h2')?.textContent === ${JSON.stringify(title)})`;
   const h = await page.evaluate(index(TITLE)), next = await page.evaluate(index(MARKED));

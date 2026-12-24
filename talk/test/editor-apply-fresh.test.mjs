@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { click, clickText, editorPage, press, typeKeys } from './helpers/editor.mjs';
 import { E, applied, applyOn, caretAtEnd, front, sessionPage, showSlide } from './helpers/apply.mjs';
+import { deckWithFigures } from './helpers/figures.mjs';
 import { freshDeck, looksFresh } from './helpers/fresh.mjs';
 
 let browser;
@@ -18,8 +19,8 @@ const once = (text, from, to) => {
 const sectionsOf = (text) => [...text.matchAll(/^<section[\s\S]*?^<\/section>/gm)].map((m) => m[0]);
 const slideWith = (text, heading) => sectionsOf(text).find((s) => s.includes(`<h2>${heading}`) || s.includes(`<h1>${heading}`));
 
-async function steps(t, changes) {
-  const b = await sessionPage(browser);
+async function steps(t, changes, deck) {
+  const b = await sessionPage(browser, { deck });
   t.after(() => b.close());
   let text = b.source;
   for (const [label, change, reload] of changes) {
@@ -99,9 +100,9 @@ test('the code box of a slide made a stack on a page in the background is number
 });
 
 test('a changed parameter or a new label of a surface asks for a reload, and a changed camera does not', async (t) => {
-  await steps(t, [['a mass ratio', (s) => once(s, 'data-function="effective-potential" data-mu="0.05">', 'data-function="effective-potential" data-mu="0.3">'), true]]);
-  await steps(t, [['a label', (s) => once(s, '<span class="label" data-at="L5">\\(\\mathcal{L}_{5}\\)</span>\n  </div>\n  <aside class="notes">The mass ratio', '<span class="label" data-at="L5">\\(\\mathcal{L}_{5}\\)</span>\n    <span class="label" data-at="L1">Extra</span>\n  </div>\n  <aside class="notes">The mass ratio'), true]]);
-  await steps(t, [['an azimuth', (s) => once(s, 'data-function="effective-potential" data-mu="0.05">', 'data-function="effective-potential" data-mu="0.05" data-azimuth="-20">'), false]]);
+  await steps(t, [['a mass ratio', (s) => once(s, 'data-function="effective-potential" data-mu="0.05">', 'data-function="effective-potential" data-mu="0.3">'), true]], 'test-deck-3d.html');
+  await steps(t, [['a label', (s) => once(s, '<span class="label" data-at="L5">\\(\\mathcal{L}_{5}\\)</span>\n  </div>\n  <aside class="notes">The mass ratio', '<span class="label" data-at="L5">\\(\\mathcal{L}_{5}\\)</span>\n    <span class="label" data-at="L1">Extra</span>\n  </div>\n  <aside class="notes">The mass ratio'), true]], 'test-deck-3d.html');
+  await steps(t, [['an azimuth', (s) => once(s, 'data-function="effective-potential" data-mu="0.05">', 'data-function="effective-potential" data-mu="0.05" data-azimuth="-20">'), false]], 'test-deck-3d.html');
 });
 
 test('a changed step index and a step taken group the steps as on a fresh page', async (t) => {
@@ -128,7 +129,7 @@ test('a viewer moved before another, or after another taken off, is numbered as 
     ['a slide with a viewer added', (s) => once(s, scenes(s), `${scenes(s)}\n\n${scenes(s).replace('<h2>Embedding TyCHO scenes', '<h2>More TyCHO scenes')}`), false],
     ['this slide moved first', (s) => once(once(s, `\n\n${more(s)}`, ''), sectionsOf(s)[0], `${more(s)}\n\n${sectionsOf(s)[0]}`), false],
     ['this slide taken off', (s) => once(s, `${more(s)}\n\n`, ''), false],
-  ]);
+  ], 'test-deck-3d.html');
 });
 
 test('a text element whose tags do not balance asks for a reload, and a slide put before a slide with the same start does not', async (t) => {
@@ -187,7 +188,7 @@ test('the theme of a TyCHO viewer follows the mode of the deck, unless the viewe
     ['a light theme', (s) => once(s, '<tycho-viewer theme="dark" kiosk', '<tycho-viewer theme="light" kiosk'), false],
     ['the theme kept', (s) => once(s, '<tycho-viewer theme="light" kiosk', '<tycho-viewer theme="light" data-keep-theme kiosk'), false],
     ['the theme not kept', (s) => once(s, ' data-keep-theme kiosk', ' kiosk'), false],
-  ]);
+  ], 'test-deck-3d.html');
 });
 
 test('two changes in two text nodes of a paragraph with a formula keep both text nodes', async (t) => {
@@ -336,11 +337,11 @@ const MUTATIONS = [
 
 for (const seed of [1, 2, 3]) {
   test(`a page after each change of a seeded sequence looks as a fresh page, with the seed ${seed}`, { timeout: 240000 }, async (t) => {
-    let b = await sessionPage(browser);
+    let text = deckWithFigures(['Color the terms and the points']);
+    let b = await sessionPage(browser, { deck: freshDeck(t, text), text });
     t.after(() => b.close());
     const rand = random(seed);
     const pick = (list) => list[Math.floor(rand() * list.length)];
-    let text = b.source;
     for (let n = 1; n <= 20; n++) {
       const [label, mutate, reload] = pick(MUTATIONS);
       const lines = text.split('\n');

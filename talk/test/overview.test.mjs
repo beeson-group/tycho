@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 
-async function openDeck(t, { mobile = false } = {}) {
+async function openDeck(t, { deck = 'test-deck.html', mobile = false } = {}) {
   const browser = await launch();
   t.after(() => browser.close());
   const page = mobile ? await browser.newPage({ width: 844, height: 390, mobile: true, scale: 3 }) : await browser.newPage();
-  await page.goto(deckUrl('test-deck.html'));
+  await page.goto(deckUrl(deck));
   await page.waitFor(deckSettled);
   const wheel = (deltaX, deltaY, modifiers = 0) => page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 400, y: 300, deltaX, deltaY, modifiers });
   const touch = (type, points) => page.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
@@ -165,7 +165,7 @@ test('on a touch screen at the full view, a pinch closed opens the overview', { 
 });
 
 test('on a touch screen, a pinch closed on a TyCHO viewer is left to the viewer', { timeout: 60000 }, async (t) => {
-  const { page, pinch } = await openDeck(t, { mobile: true });
+  const { page, pinch } = await openDeck(t, { deck: 'test-deck-3d.html', mobile: true });
   const h = await slideOf(page, 'Embedding TyCHO scenes');
   await page.evaluate(`Reveal.slide(${h})`);
   await page.waitFor(`Reveal.getCurrentSlide().querySelector('tycho-viewer')?.getBoundingClientRect().width > 100`);

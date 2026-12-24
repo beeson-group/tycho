@@ -119,6 +119,8 @@ export type ProjectSession = {
   close: (options?: CloseOptions) => Promise<number>;
 };
 
+const LOGO_CSP = "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; sandbox";
+
 export function cleanName(raw: string): string | null {
   let name: string;
   try {
@@ -133,7 +135,7 @@ export function cleanName(raw: string): string | null {
   const ext = name.slice(dot + 1).toLowerCase();
   const role = MEDIA_ROLES[ext];
   if (!role) return null;
-  const folder = role === 'image' && parts.join('/') === ROLE_FOLDERS.poster ? ROLE_FOLDERS.poster : ROLE_FOLDERS[role];
+  const folder = [ROLE_FOLDERS.poster, ROLE_FOLDERS.logo].find((f) => role === 'image' && parts.join('/') === f) ?? ROLE_FOLDERS[role];
   return `${folder}/${cleanStem(name.slice(0, dot), 'media')}.${ext}`;
 }
 
@@ -275,7 +277,7 @@ function bodyOf(request: Request): Record<string, unknown> | Response {
 
 const isResponse = (x: unknown): x is Response => !!x && typeof (x as Response).status === 'number' && typeof (x as Response).headers === 'object';
 
-function deferEditHtml(html: string, root: string): { html: string; injectDefer: string } {
+function deferEditHtml(html: string, root: string, editing: boolean): { html: string; injectDefer: string } {
   const tokens = tokenize(html);
   let slideDepth = 0;
   let slideIndex = -1;
@@ -327,7 +329,7 @@ function deferEditHtml(html: string, root: string): { html: string; injectDefer:
       }
       if (/^(?:\.\/)?tex\.js$/.test(src) && texInline !== null) {
         edits.push({ start: t.start, end: endToken, text: `<script data-slides-tex>${texInline}</script>` });
-      } else if (/(?:^|\/)(?:highlight|notes)\.js$/.test(src)) {
+      } else if (editing && /(?:^|\/)(?:highlight|notes)\.js$/.test(src)) {
         defer.rest.push(src);
         edits.push({ start: t.start, end: endToken, text: '' });
       } else if (!needsThree && /(?:^|\/)tycho\.js$/.test(src)) {
@@ -1185,7 +1187,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       html = rewriteThemeUrls(html, options.themeFingerprint);
     }
     if (injectHead || (recent && shown && navigation)) {
-      const deferred = deferEditHtml(html, root);
+      const deferred = deferEditHtml(html, root, !!injectHead);
       html = deferred.html;
       injectHead += deferred.injectDefer;
       const opened = /<head(\s[^>]*)?>/i.exec(html) ?? /<html(\s[^>]*)?>/i.exec(html) ?? /<!doctype[^>]*>/i.exec(html);
@@ -1225,6 +1227,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const mountDir = overlays?.[effective[0]];
     const immutable = Boolean(versioned && mountDir && file.startsWith(mountDir + sep));
     const served = await serveFile(file, request, managed || request.direct ? Infinity : RELAY_BODY, immutable);
+    if (relative(root, file).split(sep).join('/').toLowerCase().startsWith(`${ROLE_FOLDERS.logo}/`)) return { ...served, headers: { ...served.headers, 'Content-Security-Policy': LOGO_CSP } };
     if (managed || !request.direct || !/\.html?$/i.test(file)) return served;
     return { ...served, headers: { ...served.headers, 'Content-Security-Policy': hostPolicy(await readFile(file, 'utf8'), true) } };
   }

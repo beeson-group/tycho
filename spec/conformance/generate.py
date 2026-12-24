@@ -3055,6 +3055,9 @@ def parameter_panel():
             "positions": f"{sid}/positions",
             "parameters": {name: {"array": f"{sid}/{name}"} for name in values},
         }
+    curves = {"x": [0.0, 2.0, 6.0, 10.0], "lower": [0.0, 0.125, 0.25, 0.5], "upper": [1.0, 0.75, 0.5, 0.5]}
+    for name, column in curves.items():
+        w.add_array(f"curve/{name}", np.array(column))
     chosen = {"tags": {"family": {"input": "family"}}}
     doc = {
         "format": "tycho-scene",
@@ -3097,6 +3100,23 @@ def parameter_panel():
                     {"sets": {"tags": {"kind": "family"}}, "input": "e"},
                     {"sets": {"tags": {"kind": "none"}}},
                     {"sets": {"set": "fam-a"}, "input": "k"},
+                ],
+            },
+            "section": {
+                "kind": "parameters",
+                "x": "period",
+                "y": "ecc",
+                "range": {"x": [0.5, 9.0], "y": [0.0, 1.0]},
+                "forbidden_region": {name: f"curve/{name}" for name in curves},
+                "layers": [
+                    {"sets": {"set": "fam-b"}, "color": "#888888", "line": False},
+                    {
+                        "sets": {"set": "fam-a"},
+                        "color": {"parameter": "energy", "colormap": "plasma", "range": [-1.5, 1.5]},
+                        "line": False,
+                        "colorbar": True,
+                    },
+                    {"sets": {"set": "fam-a"}, "line": False, "marker": {"shape": "ring"}},
                 ],
             },
         },
@@ -3174,10 +3194,28 @@ def parameter_panel():
             state({"axes": {"panel": "axes"}}, leaf("axes"), {"k": 2.6}),
             {"axes": axes("period", "ecc", 3, log_x=True, log_y=True)},
         ),
+        case(
+            "parameter-panel: axes with a range of the scene, and a forbidden region between a lower and an upper curve",
+            state({"section": {"panel": "section"}}, leaf("section")),
+            {
+                "section": {
+                    "kind": "parameters",
+                    "x": {"parameter": "period", "log": False, "range": [0.5, 9.0]},
+                    "y": {"parameter": "ecc", "log": False, "range": [0.0, 1.0]},
+                    "forbidden_region": curves,
+                    "layers": [{"sets": [plotted(sid, "period", "ecc", None)]} for sid in ("fam-b", "fam-a", "fam-a")],
+                }
+            },
+        ),
     ]
 
     def with_chart(patch):
         return {"panels": {"chart": patch}}
+
+    def with_section(patch):
+        return {"panels": {"section": patch}}
+
+    section = state({"section": {"panel": "section"}}, leaf("section"))
 
     rejections = [
         {
@@ -3220,6 +3258,59 @@ def parameter_panel():
             "name": "parameter-panel: a parameter panel lacks an axis",
             "rule": "parameter-panel",
             "scene": with_chart({"y": None}),
+        },
+        {
+            "name": "parameter-panel: the range of an axis does not increase",
+            "rule": "parameter-panel",
+            "scene": with_section({"range": {"x": [9.0, 0.5]}}),
+        },
+        {
+            "name": "parameter-panel: the range of a logarithmic axis starts at zero",
+            "rule": "parameter-panel",
+            "scene": with_section({"range": {"y": [0.0, 1.0]}, "log": ["ecc"]}),
+        },
+        {
+            "name": "parameter-panel: an axis with a range is given by a choice",
+            "rule": "parameter-panel",
+            "scene": {"panels": {"axes": {"range": {"x": [1.0, 2.0]}}}},
+        },
+        {
+            "name": "parameter-panel: an axis of a panel with a forbidden region is given by a choice",
+            "rule": "parameter-panel",
+            "scene": {"panels": {"axes": {"forbidden_region": {name: f"curve/{name}" for name in curves}}}},
+        },
+        {
+            "name": "parameter-panel: a forbidden region lacks its upper curve",
+            "rule": "parameter-panel",
+            "scene": with_section({"forbidden_region": {"upper": None}}),
+        },
+        {
+            "name": "parameter-panel: the curves of a forbidden region differ in length",
+            "rule": "parameter-panel",
+            "scene": with_section({"forbidden_region": {"upper": "fam-b/ecc"}}),
+            "state": section,
+        },
+        {
+            "name": "parameter-panel: the lower curve of a forbidden region is above the upper one",
+            "rule": "parameter-panel",
+            "scene": with_section({"forbidden_region": {"lower": "curve/upper", "upper": "curve/lower"}}),
+            "state": section,
+        },
+        {
+            "name": "parameter-panel: the places at which a forbidden region is given do not increase",
+            "rule": "parameter-panel",
+            "scene": with_section({"forbidden_region": {"x": "curve/upper"}}),
+            "state": section,
+        },
+        {
+            "name": "parameter-panel: the marker of a layer has a shape other than a ring",
+            "rule": "parameter-panel",
+            "scene": with_chart({"layers": [{"sets": chosen, "marker": {"shape": "star"}}]}),
+        },
+        {
+            "name": "parameter-panel: a layer of a fixed color has a colorbar",
+            "rule": "parameter-panel",
+            "scene": with_chart({"layers": [{"sets": chosen, "color": "#aa3300", "colorbar": True}]}),
         },
         {
             "name": "state: a camera of a shown parameter panel, which leaves the camera switch out",

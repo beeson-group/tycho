@@ -164,6 +164,7 @@ export interface PanelResult {
 export interface ParameterAxis {
   parameter: string;
   log: boolean;
+  range?: [number, number];
 }
 
 /** One trajectory set that is plotted in a layer of a parameter panel, with the values of the two axes per member and the current member of the layer, if any. */
@@ -179,6 +180,7 @@ export interface ParameterPanelResult {
   kind: 'parameters';
   x: ParameterAxis;
   y: ParameterAxis;
+  forbidden_region?: { x: number[]; lower: number[]; upper: number[] };
   layers: { sets: ParameterSetResult[] }[];
 }
 

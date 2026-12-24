@@ -230,7 +230,7 @@ export function byTag(root: FakeElement, tag: string): FakeElement[] {
 
 export function installDom(): { doc: FakeDocument; uninstall: () => void } {
   const g = globalThis as Record<string, unknown>;
-  const names = ['document', 'window', 'addEventListener', 'cancelAnimationFrame', 'requestAnimationFrame', 'localStorage'];
+  const names = ['document', 'window', 'addEventListener', 'cancelAnimationFrame', 'requestAnimationFrame', 'localStorage', 'getComputedStyle'];
   const saved = names.map((k) => [k, Object.getOwnPropertyDescriptor(g, k)] as const);
   const doc = new FakeDocument();
   const stored = new Map<string, string>();
@@ -245,6 +245,7 @@ export function installDom(): { doc: FakeDocument; uninstall: () => void } {
   const listeners = new FakeElement(doc, 'window');
   const timers = new Set<ReturnType<typeof setTimeout>>();
   g.document = doc;
+  g.getComputedStyle = () => ({ display: '', getPropertyValue: () => '' });
   g.window = {
     addEventListener: listeners.addEventListener.bind(listeners),
     removeEventListener: listeners.removeEventListener.bind(listeners),

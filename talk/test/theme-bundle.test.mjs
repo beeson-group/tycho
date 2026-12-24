@@ -7,6 +7,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { themeFiles } from '../app/server/themes.ts';
+import { SMALL, sizeArgs } from './helpers/small.mjs';
 
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 const ASSET = `tycho-talk-theme-${version}.tar.gz`;
@@ -259,7 +260,7 @@ test(
     assert.equal(readFileSync(join(talk, 'slides.pdf')).subarray(0, 5).toString('latin1'), '%PDF-');
     assert.match(pdf.output, /2 pages for 2 steps/);
 
-    const pptx = await runIn(talk, 'theme/scripts/export-pptx.mjs', ['--still']);
+    const pptx = await runIn(talk, 'theme/scripts/export-pptx.mjs', ['--still', ...sizeArgs(SMALL)]);
     assert.equal(pptx.status, 0, pptx.output);
     assert.equal(readFileSync(join(talk, 'slides.pptx')).subarray(0, 2).toString('latin1'), 'PK');
   },

@@ -113,6 +113,7 @@ html[data-theme="light"] .reveal ::selection { background-color: #d3dced; }
   font-weight: inherit;
   overflow: hidden;
 }
+.reveal .slides section[data-loading], .reveal .slides section[data-loading] * { visibility: hidden !important; }
 .reveal .slides section .backdrop,
 .reveal .slides section .surface,
 .reveal .slides section .figure-box,
@@ -272,15 +273,18 @@ html:not([data-theme="light"]) .reveal .for-light, html[data-theme="light"] .rev
   top: 44px;
   width: 44px;
   height: 44px;
-  background: url("../brand/logo.png") center / contain no-repeat;
+  background: var(--logo) center / contain no-repeat;
   opacity: 0.9;
   pointer-events: none;
 }
 .reveal .slides section.title::after,
 .reveal .slides section.closing::after,
 body.no-logo .reveal .slides section::after { content: none; }
-.reveal { --qr-logo: url("../brand/logo.png"); }
-body.no-logo .reveal { --qr-logo: none; }
+.reveal.own-logo .slides section::after { width: 220px; background-position: right center; }
+.reveal { --logo: url("../brand/logo.png"); --lockup: url("../brand/lockup-dark.png"); }
+html[data-theme="light"] .reveal { --lockup: url("../brand/lockup-light.png"); }
+body:is(.no-logo, [data-logo]) .reveal { --logo: none; }
+body:is(.no-lockup, [data-lockup]) .reveal { --lockup: none; }
 .reveal .slides section.title::before,
 .reveal .slides section.closing::before {
   content: "";
@@ -289,11 +293,9 @@ body.no-logo .reveal { --qr-logo: none; }
   top: 60px;
   width: 440px;
   height: 72px;
-  background: url("../brand/lockup-dark.png") left center / contain no-repeat;
+  background: var(--lockup) left center / contain no-repeat;
   pointer-events: none;
 }
-html[data-theme="light"] .reveal .slides section.title::before,
-html[data-theme="light"] .reveal .slides section.closing::before { background-image: url("../brand/lockup-light.png"); }
 body.no-lockup .reveal .slides section.title::before,
 body.no-lockup .reveal .slides section.closing::before { content: none; }
 
@@ -514,7 +516,8 @@ html[data-theme="dark"] .reveal .invert { filter: invert(1) hue-rotate(180deg); 
 .reveal .qr .qr-tile { fill: var(--qr-tile); }
 .reveal .qr .qr-ink { fill: var(--qr-ink); }
 .reveal .qr .qr-eye { fill: var(--qr-eye); }
-.reveal .qr .qr-logo { position: absolute; left: 50%; top: 50%; translate: -50% -50%; aspect-ratio: 1; border-radius: 50%; background: var(--qr-logo) center / contain no-repeat; }
+.reveal .qr .qr-logo { position: absolute; left: 50%; top: 50%; translate: -50% -50%; aspect-ratio: 1; border-radius: 50%; background: var(--logo) center / contain no-repeat; }
+.reveal.own-logo .qr .qr-logo { border-radius: 0; scale: 0.7071; }
 .reveal .qr-error { font-size: 28px; color: var(--accent); }
 
 .reveal .slides section .shape { position: absolute; left: 0; top: 0; margin: 0; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 12px 24px; color: var(--text); border: var(--weight) solid currentColor; background: color-mix(in srgb, currentColor 20%, var(--bg)); pointer-events: none; }

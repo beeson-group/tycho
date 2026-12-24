@@ -6,7 +6,7 @@ import { deckFigures, parseFigure } from '../../scripts/figures.mjs';
 import { NO_FOLLOW } from '../../src/edit/disk.ts';
 import { assertSafeProjectPath, editablePath, listProjectTree, ProjectPathError, under, type ProjectFileEntry } from '../../src/edit/files.ts';
 import { segmentsOf, servedSegment } from '../../src/edit/http.ts';
-import { decodeAttr, tokenize } from '../../src/editor/tokens.ts';
+import { decodeAttr, LOGO_ATTRS, tokenize } from '../../src/editor/tokens.ts';
 import { FOLDERS, inLayout, ROLE_FOLDERS } from '../../src/layout.mjs';
 import type { ProjectKind } from '../../src/edit/project.ts';
 import { writeProjectMeta } from './themes.ts';
@@ -141,7 +141,7 @@ const makeFolders = (dir: string): void => {
   for (const folder of FOLDERS) mkdirSync(join(dir, folder), { recursive: true });
 };
 
-const LOADED = new Set(['src', 'poster', 'data-pdf', 'data-trajectories']);
+const LOADED = new Set(['src', 'poster', 'data-pdf', 'data-trajectories', ...LOGO_ATTRS]);
 
 function deckFiles(root: string, html: string): string[] {
   const out = new Set<string>();

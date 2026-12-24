@@ -489,7 +489,7 @@ export class ExportQueue {
   ): Promise<void> {
     const { job } = task;
     const still = task.still === true;
-    const limit = this.config.exportMaxBytes;
+    const { exportMaxBytes: limit, exportSize: size } = this.config;
     let captured = 0;
     const keep = (bytes: number) => {
       captured += bytes;
@@ -498,7 +498,7 @@ export class ExportQueue {
     await progress(25, `Opening ${job.mode} mode deck in Chrome`);
     const browser = await open({ wholeFrames: true });
     try {
-      const page = await browser.newPage({ scale: 2, motion: true } as Parameters<Browser['newPage']>[0]);
+      const page = await browser.newPage({ scale: size.scale, motion: true } as Parameters<Browser['newPage']>[0]);
       await printView(page, deckUrl(deck.url, `print-pdf&still&pdfPageHeightOffset=0&theme=${job.mode}`));
       const steps = pageSteps(await page.evaluate(LIST_STEPS(still)));
       const shown = still ? [] : await listAnimations(page);
@@ -514,17 +514,17 @@ export class ExportQueue {
           step.animations.push({ id, index, from: from?.index ?? null, record: from ? `${id} from ${from.key}` : id });
         }
       }
-      const rec = !still && (await page.evaluate(TRACED)) ? await recorder(browser) : null;
+      const rec = !still && (await page.evaluate(TRACED)) ? await recorder(browser, size) : null;
       const slides = stackSteps(steps, rec ? await rec.live(page) : null);
       await progress(45, 'Capturing slides and recordings');
-      const scenes = still ? new Map() : await recordScenes(browser, deck.url, sceneBoxes(slides), job.mode, limit);
+      const scenes = still ? new Map() : await recordScenes(browser, deck.url, sceneBoxes(slides), job.mode, limit, size);
       keep(capturedBytes(scenes));
       await showFirstFrames(page, scenes);
       const animations = new Map();
       for (const slide of slides) {
         for (const { record, index, from } of slide.animations) {
           if (animations.has(record)) continue;
-          const animation = await recordAnimation(page, index, from);
+          const animation = await recordAnimation(page, index, from, size);
           keep(capturedBytes(animation));
           animations.set(record, animation);
         }

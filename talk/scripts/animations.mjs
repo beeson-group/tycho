@@ -1,5 +1,5 @@
 import { mp4 } from './mp4.mjs';
-import { CLOCK, FULL_RANGE, refused } from './record.mjs';
+import { CLOCK, FULL_RANGE, FULL_SIZE, refused } from './record.mjs';
 
 export const SURFACE = { fps: 24, scale: 1, bitrate: 450e3 };
 export const PLOT = { fps: 30, scale: 2, bitrate: 4e6 };
@@ -300,11 +300,12 @@ export async function listAnimations(page) {
   return page.evaluate('__animate.list()');
 }
 
-export async function recordAnimation(page, i, from = null) {
+export async function recordAnimation(page, i, from = null, size = FULL_SIZE) {
   await page.evaluate(HELPER);
   await page.send('Page.bringToFront');
   const { surface, ...box } = await page.evaluate(`__animate.box(${i})`);
-  const kind = surface ? SURFACE : PLOT;
+  const own = surface ? SURFACE : PLOT;
+  const kind = { ...own, scale: Math.min(own.scale, size.scale), fps: Math.min(own.fps, size.fps) };
   const c0 = config(kind, evenFor420(box.width * kind.scale), evenFor420(box.height * kind.scale));
   const acceleration = await page.evaluate(`__animate.encodes(${JSON.stringify(c0)})`);
   if (!acceleration) {

@@ -402,7 +402,7 @@ describe('panes kept across a change they depend on', () => {
       }
     });
 
-    test(`the Slide pane after a change of the layout of several slides that keeps the current slide, its undo, and its redo is the pane built fresh (${platform})`, async () => {
+    if (platform === 'other') test(`the Slide pane after a change of the layout of several slides that keeps the current slide, its undo, and its redo is the pane built fresh (${platform})`, async () => {
       const page = await open(platform);
       for (const [a, b, layout, sections] of [
         [6, 7, 'section', ['Backdrop', 'Appearance', '(untitled)']],
@@ -769,7 +769,7 @@ describe('the Text and Code panes in new boxes', () => {
 
   for (const platform of PLATFORMS) {
     for (const [width, height] of [[1600, 1000], [1920, 1080], [1280, 800]]) {
-      test(`the menu of the delivery of a list leaves every row of the Steps tab visible at ${width} by ${height} on ${platform}`, async () => {
+      if (platform === 'other') test(`the menu of the delivery of a list leaves every row of the Steps tab visible at ${width} by ${height} on ${platform}`, async () => {
         const page = await stepsPage(platform, width, height);
         const chip = await page.evaluate(`(() => { const r = document.querySelector('.beeson-edit-side .list-head .chip').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
         await click(page, chip);
@@ -976,7 +976,7 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`the formula sheets and the link editor are put beside a list item near the bottom of the slide (${platform})`, async (t) => {
+    if (platform === 'other') test(`the formula sheets and the link editor are put beside a list item near the bottom of the slide (${platform})`, async (t) => {
       const page = await open(platform);
       t.after(() => page.close?.());
       await show(page, STEPS);

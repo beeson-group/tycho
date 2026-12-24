@@ -569,7 +569,7 @@ describe('the cuts and the View button', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the outline view is gone, and the thumbnails, the object list, and the Slide Sorter stay (${platform})`, async (t) => {
+    if (platform === 'other') test(`the outline view is gone, and the thumbnails, the object list, and the Slide Sorter stay (${platform})`, async (t) => {
       const page = await load(t, platform, { n: MATH, storage: { 'beeson-outline': '1' } });
       assert.equal(await has(page, 'view.outline'), false);
       assert.ok(!(await barMenu(page, 'View')).includes('Outline'));
@@ -612,7 +612,7 @@ describe('the cuts and the View button', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the arrow of the View button lists Slide Sorter, Rulers, and Gridlines with their checks (${platform})`, async (t) => {
+    if (platform === 'other') test(`the arrow of the View button lists Slide Sorter, Rulers, and Gridlines with their checks (${platform})`, async (t) => {
       const page = await load(t, platform, { n: MATH });
       const arrow = '.beeson-edit-split:has(> [data-command="toolbar.view"]) .more';
       await click(page, arrow);

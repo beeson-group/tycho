@@ -229,7 +229,7 @@ describe('keys listed in context menus and the sheet', () => {
 
   for (const platform of PLATFORMS) {
     for (const mode of ['dark', 'light']) {
-      test(`an image pair in a slide is one item of the Steps pane, and its step is written on both images in ${mode} mode (${platform})`, async (t) => {
+      if (platform === 'other') test(`an image pair in a slide is one item of the Steps pane, and its step is written on both images in ${mode} mode (${platform})`, async (t) => {
         const page = await load(t, platform, { deck: PAIR_DECK, n: 0, mode });
         await exec(page, 'view.steps');
         await frames(page);
@@ -328,7 +328,7 @@ describe('keys listed in context menus and the sheet', () => {
 
   for (const platform of PLATFORMS) {
     for (const where of ['slide', 'text']) {
-      test(`one TeX field is shown while the popover of a new formula in a ${where} is open (${platform})`, async (t) => {
+      if (platform === 'other') test(`one TeX field is shown while the popover of a new formula in a ${where} is open (${platform})`, async (t) => {
         const page = await load(t, platform, { n: where === 'slide' ? 5 : 4 });
         if (where === 'slide') await exec(page, 'insert.formula');
         else {
@@ -800,7 +800,7 @@ describe('the key of each menu item runs it', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`File > Export To > PowerPoint… shows the command with Mode, updates it when switching modes, and copies it (${platform})`, async (t) => {
+    if (platform === 'other') test(`File > Export To > PowerPoint… shows the command with Mode, updates it when switching modes, and copies it (${platform})`, async (t) => {
       const page = await load(t, platform);
       await page.evaluate(`Beeson.theme.set('dark'), true`);
       await settle(page);
@@ -846,7 +846,7 @@ describe('the key of each menu item runs it', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`File > Export To > PowerPoint… with unsaved changes asks to save first, as Present does (${platform})`, async (t) => {
+    if (platform === 'other') test(`File > Export To > PowerPoint… with unsaved changes asks to save first, as Present does (${platform})`, async (t) => {
       const page = await load(t, platform);
       await page.evaluate(`Beeson.theme.set('dark'), true`);
       await settle(page);

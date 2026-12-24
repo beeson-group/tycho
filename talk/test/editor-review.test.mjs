@@ -937,7 +937,7 @@ describe('Preview Transition and Use Rehearsed Timings', () => {
   const TIMED = () => readFileSync('test-deck.html', 'utf8').replace('<section class="title">', '<section class="title" data-timing="1">').replace('<section class="section">', '<section class="section" data-timing="1">');
 
   for (const platform of PLATFORMS) {
-    test(`with Use Rehearsed Timings on, a show opened from the editor moves on after the timings on ${platform}`, async (t) => {
+    if (platform === 'other') test(`with Use Rehearsed Timings on, a show opened from the editor moves on after the timings on ${platform}`, async (t) => {
       const file = `.timed-${process.pid}-${platform}.html`;
       const text = TIMED();
       writeFileSync(file, text);

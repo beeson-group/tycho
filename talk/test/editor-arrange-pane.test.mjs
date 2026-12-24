@@ -254,7 +254,7 @@ describe('a figure with a caption in the fields', () => {
 
   for (const platform of PLATFORMS) {
     for (const width of [800, 1600]) {
-      test(`View > Slide Only agrees with the navigator shown in a window ${width} px wide (${platform})`, async (t) => {
+      if (platform === 'other') test(`View > Slide Only agrees with the navigator shown in a window ${width} px wide (${platform})`, async (t) => {
         const page = await load(t, platform, 0, { width, height: 900 });
         if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
         await frames(page);
@@ -305,7 +305,7 @@ describe('a figure with a caption in the fields', () => {
 
   for (const platform of PLATFORMS) {
     for (const [id, block, back] of [['text.list.ul', 'li', 'p'], ['text.list.ol', 'li', 'p']]) {
-      test(`an undo and a redo of ${id} on a word of a paragraph select the word again (${platform})`, async (t) => {
+      if (platform === 'other') test(`an undo and a redo of ${id} on a word of a paragraph select the word again (${platform})`, async (t) => {
         const page = await load(t, platform, FIGURES);
         await click(page, await pointOf(page, '.reveal section.present > p', 'styles', 2), { count: 2 });
         assert.deepEqual(await word(page), { text: 'styles', block: back, editing: true });

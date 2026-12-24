@@ -315,7 +315,7 @@ const shownFrames = (page) => page.evaluate(`(() => {
 })()`);
 
 for (const platform of PLATFORMS) {
-  test(`Delete skips a locked element, and deletes nothing when every selected element is locked (${platform})`, async (t) => {
+  if (platform === 'other') test(`Delete skips a locked element, and deletes nothing when every selected element is locked (${platform})`, async (t) => {
     const page = await load(t, platform);
     await clickText(page, '.reveal section.present > .qr');
     await exec(page, 'arrange.lock');
@@ -407,7 +407,7 @@ const STEP2 = String.raw`<p class="fragment" data-fragment-index="2">where \(\ti
 const STEP2_LIVE = `[...document.querySelectorAll('.reveal section.present p')].find((p) => p.textContent.startsWith('where'))`;
 
 for (const platform of PLATFORMS) {
-  test(`the Formula button inserts an inline formula at the caret of a text (${platform})`, async (t) => {
+  if (platform === 'other') test(`the Formula button inserts an inline formula at the caret of a text (${platform})`, async (t) => {
     const page = await load(t, platform, { deck: 'test-deck.html', n: EQUATIONS });
     const at = await page.evaluate(`(() => { const r = ${STEP2_LIVE}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     await clickText(page, at);

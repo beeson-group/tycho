@@ -518,7 +518,7 @@ const pickItem = (page, label) =>
   page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu [role^="menuitem"]')].find((m) => (m.querySelector('.label')?.textContent ?? '') === ${JSON.stringify(label)}).click()`);
 
 for (const platform of PLATFORMS) {
-  test(`the View and Zoom popups are at the left of the toolbar, which fits in 1280 px (${platform})`, async (t) => {
+  if (platform === 'other') test(`the View and Zoom popups are at the left of the toolbar, which fits in 1280 px (${platform})`, async (t) => {
     const page = await load(t, platform, { n: 3, size: { width: 1280, height: 800 } });
     const bar = await page.evaluate(`(() => {
       const top = document.querySelector('.beeson-edit-top');

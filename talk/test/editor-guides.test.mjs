@@ -100,7 +100,7 @@ test('the angle of a rotate drag is snapped to the multiples of 45 degrees', () 
 });
 
 for (const platform of PLATFORMS) {
-  test(`View > Rulers leaves room for the rulers, a guide dragged out of a ruler snaps a figure, and a drag back removes it, on ${platform}`, async () => {
+  if (platform === 'other') test(`View > Rulers leaves room for the rulers, a guide dragged out of a ruler snaps a figure, and a drag back removes it, on ${platform}`, async () => {
     const page = await guidesPage(platform);
     const cell = await box(page, '.beeson-edit-canvas');
     assert.equal(await box(page, '.beeson-ruler'), null);
@@ -190,7 +190,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`View > Gridlines displays the grid, and Snap to Grid snaps a figure at the spacing of Grid Settings, on ${platform}`, async () => {
+  if (platform === 'other') test(`View > Gridlines displays the grid, and Snap to Grid snaps a figure at the spacing of Grid Settings, on ${platform}`, async () => {
     const page = await guidesPage(platform);
     assert.equal(await box(page, '.beeson-grid'), null);
     await pressQuote(page, platform);

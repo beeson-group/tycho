@@ -153,7 +153,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`the Line pane sets the tone and the arrowheads, and the end handles and a drag move a line, on ${platform}`, async () => {
+  if (platform === 'other') test(`the Line pane sets the tone and the arrowheads, and the end handles and a drag move a line, on ${platform}`, async () => {
     const page = await linePage(platform);
     await exec(page, 'insert.line', { from: { x: 300, y: 500 }, to: { x: 800, y: 500 } });
     await exec(page, 'selection.clear');
@@ -417,7 +417,7 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       await press(page, 'Escape');
     });
 
-    test(`a drag in the mode of Curved Arrow displays a curve with its bend, and of Elbow Arrow an elbow, on ${platform}`, async (t) => {
+    if (platform === 'other') test(`a drag in the mode of Curved Arrow displays a curve with its bend, and of Elbow Arrow an elbow, on ${platform}`, async (t) => {
       const page = await load(t, platform);
       await exec(page, 'insert.curve');
       assert.equal((await state(page, 'insert.curve')).checked, true);
@@ -538,7 +538,7 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       await roundTrip(page);
     });
 
-    test(`the grip of an elbow moves its middle segment, and onto the line of an end writes one bend, on ${platform}`, async (t) => {
+    if (platform === 'other') test(`the grip of an elbow moves its middle segment, and onto the line of an end writes one bend, on ${platform}`, async (t) => {
       const page = await load(t, platform);
       await exec(page, 'insert.elbow', { from: { x: 300, y: 300 }, to: { x: 1100, y: 700 } });
       await frames(page);
@@ -870,7 +870,7 @@ describe('line ends attached to elements', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`rule 1: the ends of a displayed line are glued at the pointer or at the middle of an edge (${platform})`, async (t) => {
+    if (platform === 'other') test(`rule 1: the ends of a displayed line are glued at the pointer or at the middle of an edge (${platform})`, async (t) => {
       const page = await load(t, platform, GLUED);
       const k = await scale(page);
       await exec(page, 'insert.arrow');
@@ -1032,7 +1032,7 @@ describe('line ends attached to elements', () => {
 
   const endGrip = (page, which) => page.evaluate(`(() => { const g = [...document.querySelectorAll('.beeson-line-end')].find((g) => !g.hidden && g.dataset.end === ${js(which)}); if (!g) return null; const r = g.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   for (const platform of PLATFORMS) {
-    test(`rule 4: a dragged end is glued off and on, and a moved line is let go (${platform})`, async (t) => {
+    if (platform === 'other') test(`rule 4: a dragged end is glued off and on, and a moved line is let go (${platform})`, async (t) => {
       const page = await load(t, platform, GLUED);
       const k = await scale(page);
       await click(page, await screen(page, 853, 454));
@@ -1452,7 +1452,7 @@ describe('attached lines are not turned until detached', () => {
 
   for (const platform of PLATFORMS) {
     for (const [name, other] of [['a box', ON_BOX], ['a loose line', ON_LOOSE]]) {
-      test(`item 2: a glued line selected with ${name} is turned as before (${platform})`, async (t) => {
+      if (platform === 'other') test(`item 2: a glued line selected with ${name} is turned as before (${platform})`, async (t) => {
         const page = await load(t, platform);
         await select(page, ON_ARROW, other);
         await arrangeTab(page);

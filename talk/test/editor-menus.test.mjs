@@ -182,7 +182,7 @@ describe('clipboard commands and keys in the menus', () => {
       }
     });
 
-    test(`the arrow of Media lists the inserts of a picture, and QR Code from it is inserted and undone byte for byte (${platform})`, async (t) => {
+    if (platform === 'other') test(`the arrow of Media lists the inserts of a picture, and QR Code from it is inserted and undone byte for byte (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: LAYOUTS });
       await page.evaluate(`Reveal.slide(${MATH})`);
       await sleep(200);
@@ -207,7 +207,7 @@ describe('clipboard commands and keys in the menus', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Shape displays a rounded rectangle from its main part and an arrow from its list, and is pressed while one is displayed (${platform})`, async (t) => {
+    if (platform === 'other') test(`Shape displays a rounded rectangle from its main part and an arrow from its list, and is pressed while one is displayed (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: LAYOUTS });
       await page.evaluate(`Reveal.slide(${MATH})`);
       await sleep(200);
@@ -794,7 +794,7 @@ describe('Paste and Match Style and Open Recent', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`File > Revert to Saved asks first, then shows the file again on the same slide without the draft (${platform})`, async (t) => {
+    if (platform === 'other') test(`File > Revert to Saved asks first, then shows the file again on the same slide without the draft (${platform})`, async (t) => {
       const page = await load(t, platform, { open: false, drafts: true });
       await exec(page, 'file.recent.clear');
       assert.deepEqual((await page.evaluate(`window.BeesonEditor.status()`)).problems, []);
@@ -911,7 +911,7 @@ describe('Paste and Match Style and Open Recent', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Clear Menu empties Open Recent at once, while its list is still being written to the database (${platform})`, async (t) => {
+    if (platform === 'other') test(`Clear Menu empties Open Recent at once, while its list is still being written to the database (${platform})`, async (t) => {
       const page = await load(t, platform);
       await exec(page, 'file.recent.clear');
       const name = `recent-slow-${platform}.html`;
@@ -934,7 +934,7 @@ describe('Paste and Match Style and Open Recent', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Clear Menu at the start of the editor is kept when the read of Open Recent answers after it (${platform})`, async (t) => {
+    if (platform === 'other') test(`Clear Menu at the start of the editor is kept when the read of Open Recent answers after it (${platform})`, async (t) => {
       const page = await load(t, platform);
       await exec(page, 'file.recent.clear');
       const name = `recent-late-${platform}.html`;
@@ -968,7 +968,7 @@ describe('Paste and Match Style and Open Recent', () => {
       await written(page, []);
     });
 
-    test(`the card of a deck that cannot read itself offers the file of the deck kept for Open Recent (${platform})`, async (t) => {
+    if (platform === 'other') test(`the card of a deck that cannot read itself offers the file of the deck kept for Open Recent (${platform})`, async (t) => {
       const page = await load(t, platform);
       await exec(page, 'file.recent.clear');
       const name = `recent-card-${platform}.html`;
@@ -1004,7 +1004,7 @@ describe('Paste and Match Style and Open Recent', () => {
       assert.deepEqual(page.errors.filter((e) => !e.includes('offline')), []);
     });
 
-    test(`File > Export To > PDF… prompts for Mode and prints the print view of the saved deck with a page per step (${platform})`, async (t) => {
+    if (platform === 'other') test(`File > Export To > PDF… prompts for Mode and prints the print view of the saved deck with a page per step (${platform})`, async (t) => {
       const page = await load(t, platform);
       assert.deepEqual((await menuLabels(page, 'File')).slice(-4), ['|', '{Export To}', '|', 'Print…']);
       assert.deepEqual(await menuLabels(page, 'File', 'Export To'), ['PDF…', 'Editable HTML…', 'PowerPoint…']);

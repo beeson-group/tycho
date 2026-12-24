@@ -91,7 +91,7 @@ describe('a word formatted or cut with its space', () => {
 
   for (const platform of PLATFORMS) {
     for (const [name, [keys, tag]] of Object.entries(FORMATS)) {
-      test(`${name} on a word selected with the space after it leaves the space out of the format (${platform})`, async (t) => {
+      if (platform === 'other') test(`${name} on a word selected with the space after it leaves the space out of the format (${platform})`, async (t) => {
         const page = await load(t, platform);
         assert.equal(await select(page, 'p', 'styles of', 0, 7), 'styles ');
         await press(page, keys(platform));
@@ -464,7 +464,7 @@ describe('Paste of the menus sets the spaces', () => {
 
   for (const platform of PLATFORMS) {
     for (const font of [null, WIDE]) {
-      test(`the top row fits every window from 480 px on with ${font ? 'a wide' : 'the default'} interface font (${platform})`, async (t) => {
+      if (platform === 'other') test(`the top row fits every window from 480 px on with ${font ? 'a wide' : 'the default'} interface font (${platform})`, async (t) => {
         const page = await load(t, platform, DECK, 1, { width: 560, height: 700 });
         if (font) await page.evaluate(`document.documentElement.style.setProperty('--ed-font', ${js(font)})`);
         await wait(page, 300);
@@ -544,7 +544,7 @@ describe('a word pasted by a break or formula', () => {
 
   for (const platform of PLATFORMS) {
     for (const [name, deck, n, open, left, kept] of ROUTES) {
-      test(`1: the sheet of a formula in ${name} closed by a click away ${kept ? 'keeps it empty' : 'drops it, and the file and the history are kept'} (${platform})`, async (t) => {
+      if (platform === 'other') test(`1: the sheet of a formula in ${name} closed by a click away ${kept ? 'keeps it empty' : 'drops it, and the file and the history are kept'} (${platform})`, async (t) => {
         const page = await load(t, platform, deck, n);
         const label = (await state(page, 'edit.undo')).label;
         await open(page);

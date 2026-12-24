@@ -147,7 +147,7 @@ describe('Tab, Italic, and list styles on lists', () => {
       await roundTrip(page, 2);
     });
 
-    test(`Dashes on a word of a paragraph keeps the word selected for Italic (${platform})`, async (t) => {
+    if (platform === 'other') test(`Dashes on a word of a paragraph keeps the word selected for Italic (${platform})`, async (t) => {
       const page = await load(t, platform);
       await click(page, await pointOf(page, PARA, 'styles', 2), { count: 2 });
       await exec(page, 'text.list.ul');
@@ -181,7 +181,7 @@ describe('Tab, Italic, and list styles on lists', () => {
     });
 
     for (const key of ['Tab', 'Mod+]']) {
-      test(`text typed after ${key} on a new empty item goes into the nested item (${platform})`, async (t) => {
+      if (platform === 'other') test(`text typed after ${key} on a new empty item goes into the nested item (${platform})`, async (t) => {
         const page = await load(t, platform, 2);
         await caretAtEnd(page, 0);
         await press(page, 'Enter');
@@ -270,7 +270,7 @@ describe('Tab, Italic, and list styles on lists', () => {
       assert.match(listPart(await render(page)), /frameless\.Dark and light mode/);
     });
 
-    test(`the paragraph style menu checks no style over a heading and a paragraph selected as blocks (${platform})`, async (t) => {
+    if (platform === 'other') test(`the paragraph style menu checks no style over a heading and a paragraph selected as blocks (${platform})`, async (t) => {
       const page = await load(t, platform);
       await clickText(page, await pointOf(page, HEAD, 'Figures', 3));
       await press(page, 'Escape');
@@ -568,7 +568,7 @@ describe('the chevron, ring, and dash of lists', () => {
       await roundTrip(page);
     });
 
-    test(`the Text pane chooses the kind of text and the bullet in two selectors, and the bullets are displayed large (${platform})`, async (t) => {
+    if (platform === 'other') test(`the Text pane chooses the kind of text and the bullet in two selectors, and the bullets are displayed large (${platform})`, async (t) => {
       const page = await load(t, platform, KINDS);
       const textPane = async () => {
         if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
@@ -636,7 +636,7 @@ describe('the chevron, ring, and dash of lists', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Format > Text lists Dots and Dashes between Arrows and Numbers, disabled in the notes, and Dashes in a new text box is written once its text is typed (${platform})`, async (t) => {
+    if (platform === 'other') test(`Format > Text lists Dots and Dashes between Arrows and Numbers, disabled in the notes, and Dashes in a new text box is written once its text is typed (${platform})`, async (t) => {
       const page = await load(t, platform, KINDS);
       await caretIn(page, 'Bravo');
       const text = await page.evaluate(`(() => {

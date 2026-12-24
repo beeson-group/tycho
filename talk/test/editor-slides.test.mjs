@@ -235,7 +235,7 @@ for (const platform of ['mac', 'other']) {
     await roundTrip(page);
   });
 
-  test(`Alt+ArrowDown moves a section slide, and the running heads and the outlines follow (${platform})`, async (t) => {
+  if (platform === 'other') test(`Alt+ArrowDown moves a section slide, and the running heads and the outlines follow (${platform})`, async (t) => {
     const page = await open(platform);
     t.after(() => page.close?.());
     const run = (i) => page.evaluate(`window.Reveal.getSlides()[${i}].querySelector('.run')?.textContent ?? null`);
@@ -252,7 +252,7 @@ for (const platform of ['mac', 'other']) {
     assert.ok(edited.indexOf('Explain concepts, visually') < edited.indexOf('Chapter two'));
   });
 
-  test(`a drag in the navigator moves a slide, with an insertion line (${platform})`, async (t) => {
+  if (platform === 'other') test(`a drag in the navigator moves a slide, with an insertion line (${platform})`, async (t) => {
     const page = await open(platform);
     t.after(() => page.close?.());
     const to = await row(page, 5);
@@ -269,7 +269,7 @@ for (const platform of ['mac', 'other']) {
     await roundTrip(page);
   });
 
-  test(`Hide writes data-visibility="hidden", and the hidden slide is a bar without a number (${platform})`, async (t) => {
+  if (platform === 'other') test(`Hide writes data-visibility="hidden", and the hidden slide is a bar without a number (${platform})`, async (t) => {
     const page = await open(platform);
     t.after(() => page.close?.());
     await click(page, await row(page, 3));

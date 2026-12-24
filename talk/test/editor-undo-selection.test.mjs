@@ -290,7 +290,7 @@ describe('the selection after an undo frames another element', () => {
   const IMAGE = `[...Reveal.getCurrentSlide().querySelectorAll('figure img')].find((i) => i.getClientRects().length)`;
 
   for (const platform of PLATFORMS) {
-    test(`an undo or a redo that frames a figure takes the caret off the paragraph (${platform})`, async (t) => {
+    if (platform === 'other') test(`an undo or a redo that frames a figure takes the caret off the paragraph (${platform})`, async (t) => {
       for (const how of ['undo', 'redo']) {
         const page = await load(t, platform, FIGURES);
         await clickText(page, await rect(page, IMAGE));

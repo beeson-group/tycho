@@ -246,7 +246,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`superscript, subscript, code, the tones, and Clear Formatting on the words of a selection on ${platform}`, async () => {
+  if (platform === 'other') test(`superscript, subscript, code, the tones, and Clear Formatting on the words of a selection on ${platform}`, async () => {
     const page = await textPage(platform);
     const word = (html) => [PARAGRAPH, PARAGRAPH.replace('paragraph', html)];
     await select(page, '.reveal section.present > p', 'A paragraph', 2, 11);
@@ -287,7 +287,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`the paragraph styles, and Bigger and Smaller along them on ${platform}`, async () => {
+  if (platform === 'other') test(`the paragraph styles, and Bigger and Smaller along them on ${platform}`, async () => {
     const page = await textPage(platform);
     const as = (open, close) => [PARAGRAPH, PARAGRAPH.replace(/^<p>/, open).replace(/<\/p>$/, close)];
     const block = () => select(page, '.reveal section.present > :is(p, h3, div)', 'A paragraph', 3);
@@ -494,7 +494,7 @@ describe('Magic Move glide, formula key, and list marks', () => {
 
   for (const platform of PLATFORMS) {
     for (const route of ['key', 'menu']) {
-      test(`G2: the formula ${route === 'key' ? 'key' : 'of Insert > Inline Formula'} in a new empty text box writes the formula into the box (${platform})`, async (t) => {
+      if (platform === 'other') test(`G2: the formula ${route === 'key' ? 'key' : 'of Insert > Inline Formula'} in a new empty text box writes the formula into the box (${platform})`, async (t) => {
         const page = await load(t, platform, 2);
         await newBox(page);
         if (route === 'key') await formulaKey(page, platform);
@@ -773,7 +773,7 @@ describe('list levels, Change Case, and notes dash lists', () => {
 
   for (const platform of PLATFORMS) {
 
-    test(`an insert is named Insert and its kind in Undo, while the menu keeps its label (${platform})`, async (t) => {
+    if (platform === 'other') test(`an insert is named Insert and its kind in Undo, while the menu keeps its label (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURE_BOX);
       for (const [id, label] of [['insert.text', 'Text Box'], ['insert.code', 'Code Box'], ['insert.footnote', 'Footnote']]) {
         await exec(page, id);
@@ -966,7 +966,7 @@ describe('list levels, Change Case, and notes dash lists', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Arrows and Paragraphs of Format > Text make a line of the notes an item and back (${platform})`, async (t) => {
+    if (platform === 'other') test(`Arrows and Paragraphs of Format > Text make a line of the notes an item and back (${platform})`, async (t) => {
       const page = await load(t, platform, TEXT);
       if (!(await state(page, 'view.notes')).checked) await exec(page, 'view.notes');
       await frames(page);

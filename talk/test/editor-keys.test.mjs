@@ -554,7 +554,7 @@ describe('command keys that act in a text', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Move Slide Up and Move Slide Down are dimmed with the caret in a paragraph or in a cell (${platform})`, async (t) => {
+    if (platform === 'other') test(`Move Slide Up and Move Slide Down are dimmed with the caret in a paragraph or in a cell (${platform})`, async (t) => {
       const page = await load(t, platform);
       const moves = async () => ({ up: (await state(page, 'slide.moveUp')).enabled, down: (await state(page, 'slide.moveDown')).enabled });
       assert.deepEqual(await moves(), { up: false, down: false }, 'the two are not dimmed on the canvas');

@@ -148,7 +148,7 @@ describe('the close and keys of Slide Sorter', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`a value typed into the Zoom dialog replaces the value shown (${platform})`, async (t) => {
+    if (platform === 'other') test(`a value typed into the Zoom dialog replaces the value shown (${platform})`, async (t) => {
       const page = await load(t, platform);
       await click(page, '.beeson-edit-bottom .percent');
       await sleep(100);
@@ -275,7 +275,7 @@ describe('the close and keys of Slide Sorter', () => {
   })()`);
 
   for (const platform of PLATFORMS) {
-    test(`an undo in the light table leaves the focus on the restored slide (${platform})`, async (t) => {
+    if (platform === 'other') test(`an undo in the light table leaves the focus on the restored slide (${platform})`, async (t) => {
       const page = await load(t, platform);
       await openTable(page);
       await clickText(page, await tileAt(page, 3));

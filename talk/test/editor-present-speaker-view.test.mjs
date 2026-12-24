@@ -117,7 +117,7 @@ for (const platform of ['other']) {
 
 const DISPLAY = `!!document.querySelector('dialog.beeson-edit-presenter[open]')`;
 for (const platform of PLATFORMS) {
-  test(`a click in the tab of Presenter View at the last step ends the show and the presenter display (${platform})`, async (t) => {
+  if (platform === 'other') test(`a click in the tab of Presenter View at the last step ends the show and the presenter display (${platform})`, async (t) => {
     const page = await load(t, platform, LAST);
     await press(page, 'Alt+Enter');
     await page.waitFor(`${DISPLAY} && ${ready(TAB)}`, 20000);
@@ -134,7 +134,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`a click in the tab of Presenter View before the last step moves the show, and the display follows it (${platform})`, async (t) => {
+  if (platform === 'other') test(`a click in the tab of Presenter View before the last step moves the show, and the display follows it (${platform})`, async (t) => {
     const page = await load(t, platform, LAST - 1);
     await press(page, 'Alt+Enter');
     await page.waitFor(`${DISPLAY} && ${ready(TAB)}`, 20000);

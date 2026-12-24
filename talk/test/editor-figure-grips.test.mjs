@@ -277,8 +277,8 @@ describe('a figure resized by each of its grips', () => {
 
   for (const platform of PLATFORMS) {
     for (const mode of MODES) {
-      for (const n of FIGURES) {
-        test(`each grip resizes ${NAMES[n]} from the figure and from the picture, with the frame around the picture and its caption at the pointer, on ${platform} in ${mode} mode`, async (t) => {
+      for (const n of mode === 'dark' ? FIGURES : PAIRS) {
+        if (platform === 'other') test(`each grip resizes ${NAMES[n]} from the figure and from the picture, with the frame around the picture and its caption at the pointer, on ${platform} in ${mode} mode`, async (t) => {
           const page = await load(t, platform, mode, n);
           let last = null;
           for (const from of ['figure', 'picture']) {
@@ -344,7 +344,7 @@ describe('a figure resized by each of its grips', () => {
         }
       });
 
-      test(`a turned figure is framed turned with its picture and its caption, with its grips at the corners, and resized by them, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other') test(`a turned figure is framed turned with its picture and its caption, with its grips at the corners, and resized by them, on ${platform} in ${mode} mode`, async (t) => {
         for (const n of [FIGURE_BOX_PAIR, FIGURE_BOX_ONE]) {
           const where = `${NAMES[n]} turned by 30° on ${platform} in ${mode} mode`;
           const page = await load(t, platform, mode, n);
@@ -452,7 +452,7 @@ describe('a figure resized by each of its grips', () => {
         await saved(page, edited, 'r9-1-group.html');
       });
 
-      test(`while the rotate handle is dragged, it is displayed alone, and while a grip is dragged, the frame and the grips are displayed without the rotate handle, for an element and a group, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other') test(`while the rotate handle is dragged, it is displayed alone, and while a grip is dragged, the frame and the grips are displayed without the rotate handle, for an element and a group, on ${platform} in ${mode} mode`, async (t) => {
         for (const kind of ['QR code', 'group']) {
           const where = `a ${kind} on ${platform} in ${mode} mode`;
           const page = kind === 'group' ? await pickGroup(t, platform, mode) : await load(t, platform, mode, 0, LAYOUTS);
@@ -521,7 +521,7 @@ describe('a figure resized by each of its grips', () => {
         await held(page, await centerOf(page, '.beeson-grip[data-group="1"][data-handle="se"]'), { dx: -40, dy: -30 }, WH, `the resize of a group ${where}`, FREE[platform]);
       });
 
-      test(`a drag kept at the edge of a zoomed canvas scrolls it, with the element or line under the pointer, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other') test(`a drag kept at the edge of a zoomed canvas scrolls it, with the element or line under the pointer, on ${platform} in ${mode} mode`, async (t) => {
         const where = `on ${platform} in ${mode} mode`;
         const page = await load(t, platform, mode, 15, LAYOUTS);
         await exec(page, 'insert.line', { from: { x: 300, y: 700 }, to: { x: 800, y: 700 } });

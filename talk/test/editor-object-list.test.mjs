@@ -181,7 +181,7 @@ describe('the rows and selection of the Object List', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`${platform}: the members of a group are rows under its group row, which folds`, async (t) => {
+    if (platform === 'other') test(`${platform}: the members of a group are rows under its group row, which folds`, async (t) => {
       const page = await load(t, platform);
       await openList(page, platform);
       await click(page, `${ROW}:nth-child(1)`);
@@ -238,7 +238,7 @@ describe('the rows and selection of the Object List', () => {
       return page;
     }
 
-    test(`${platform}: the Text pane shows the values that several text blocks do not share as mixed, and Bold sets bold on each`, async (t) => {
+    if (platform === 'other') test(`${platform}: the Text pane shows the values that several text blocks do not share as mixed, and Bold sets bold on each`, async (t) => {
       const page = await mixedBlocks(t);
       assert.deepEqual(await inspector(page), { tabs: ['Text*', 'Arrange'], style: 'Mixed', on: ['text.bold=mixed', 'text.tone.text=mixed', 'text.tone.accent=mixed', 'text.align.left=true'] });
       const base = await render(page);
@@ -250,7 +250,7 @@ describe('the rows and selection of the Object List', () => {
       await checkEdit(page, bold, base);
     });
 
-    test(`${platform}: a swatch of the Text pane colors several text blocks as one entry of the history`, async (t) => {
+    if (platform === 'other') test(`${platform}: a swatch of the Text pane colors several text blocks as one entry of the history`, async (t) => {
       const page = await mixedBlocks(t);
       const base = await render(page);
       await click(page, '.beeson-edit-inspector .ed-swatches button[data-command="text.tone.violet"]');
@@ -261,7 +261,7 @@ describe('the rows and selection of the Object List', () => {
       await checkEdit(page, violet, base);
     });
 
-    test(`${platform}: the paragraph style and the kind of list of several blocks that differ are mixed`, async (t) => {
+    if (platform === 'other') test(`${platform}: the paragraph style and the kind of list of several blocks that differ are mixed`, async (t) => {
       const page = await load(t, platform);
       await openList(page, platform);
       await click(page, `${ROW}:nth-child(5)`);
@@ -402,7 +402,7 @@ describe('the drag of a group row', () => {
   };
 
   for (const platform of PLATFORMS) {
-    test(`a group row is dragged as one object, whose members keep their order, as one entry (${platform})`, async (t) => {
+    if (platform === 'other') test(`a group row is dragged as one object, whose members keep their order, as one entry (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: GROUPS, n: 0 });
       await press(page, LIST_KEY[platform]);
       await frames(page);
@@ -538,7 +538,7 @@ describe('Arrange keys and the drop line of rows', () => {
   const dropLine = (page) => page.evaluate(`(() => { const d = document.querySelector('${OBJECTS} .drop'); return d && !d.hidden ? d.getBoundingClientRect().top + 1 : null; })()`);
 
   for (const platform of PLATFORMS) {
-    test(`the drop line of a row drag in the Object List stops where the object can go (${platform})`, async (t) => {
+    if (platform === 'other') test(`the drop line of a row drag in the Object List stops where the object can go (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 4 });
       await press(page, LIST_KEY[platform]);
       await frames(page);

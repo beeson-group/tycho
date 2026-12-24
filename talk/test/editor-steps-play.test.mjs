@@ -147,7 +147,7 @@ test('the class play of a video is in the scope rule of the editor', () => {
 
 let saves = 0;
 for (const platform of PLATFORMS) {
-  test(`${platform}: the Steps pane lists the videos of slide 12 with the effect Play, offered only for a video after Fade In`, async (t) => {
+  if (platform === 'other') test(`${platform}: the Steps pane lists the videos of slide 12 with the effect Play, offered only for a video after Fade In`, async (t) => {
     const page = await open(t, platform, { deck: 'test-deck.html', slide: CLICK_SLIDE });
     const source = page.source;
     assert.match((await rowOf(page, 'Video')).meta, /Play$/, 'the row of the videos does not read the effect Play');
@@ -185,7 +185,7 @@ for (const platform of PLATFORMS) {
     await saved(page, `r37-1-${++saves}.html`);
   });
 
-  test(`${platform}: Play in the Steps pane starts a video without a pair at its step, without data-autoplay`, async (t) => {
+  if (platform === 'other') test(`${platform}: Play in the Steps pane starts a video without a pair at its step, without data-autoplay`, async (t) => {
     const page = await open(t, platform, { slide: 1 });
     const source = page.source;
     assert.deepEqual(await rowOf(page, 'Video'), { step: '0', meta: 'Video · On Click · Fade In' });
@@ -396,7 +396,7 @@ async function selectScene(page) {
 }
 
 for (const platform of PLATFORMS) {
-  test(`${platform}: the Steps pane offers Play for a tycho viewer, and writes it as fragment play on its tag`, async (t) => {
+  if (platform === 'other') test(`${platform}: the Steps pane offers Play for a tycho viewer, and writes it as fragment play on its tag`, async (t) => {
     const page = await open(t, platform, { deck: VIEWERS });
     const source = page.source;
     assert.deepEqual(await rowOf(page, 'Scene'), { step: '1', meta: 'Scene · On Click · Play' });

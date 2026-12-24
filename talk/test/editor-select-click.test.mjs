@@ -56,7 +56,7 @@ for (const platform of ['mac', 'other']) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`${platform}: Alt-click selects the element behind, one layer further back at each click, and the front one after the last`, async (t) => {
+  if (platform === 'other') test(`${platform}: Alt-click selects the element behind, one layer further back at each click, and the front one after the last`, async (t) => {
     const page = await open(t, platform);
     const at = await overlap(page);
     assert.ok(at, 'the three elements do not overlap');

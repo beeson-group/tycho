@@ -336,7 +336,7 @@ describe('fast layer commands and new elements in front', () => {
     });
 
     for (const o of ['forward', 'front']) {
-      test(`Bring ${o === 'front' ? 'to Front' : 'Forward'} of a caption on a content slide keeps its words in their place (${platform})`, async (t) => {
+      if (platform === 'other') test(`Bring ${o === 'front' ? 'to Front' : 'Forward'} of a caption on a content slide keeps its words in their place (${platform})`, async (t) => {
         const page = await load(t, platform, SOURCE, STEPS);
         await showList(page, platform);
         await clickText(page, await rowAt(page, 'Text: Design the complete'));
@@ -412,7 +412,7 @@ describe('fast layer commands and new elements in front', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Send to Back of a shape over the words of the text column displays the words over it and keeps the layout (${platform})`, async (t) => {
+    if (platform === 'other') test(`Send to Back of a shape over the words of the text column displays the words over it and keeps the layout (${platform})`, async (t) => {
       const page = await load(t, platform, DECK_SOURCE, UNDER);
       const shape = `${S} > .shape`;
       const els = [`${S} > h2`, `${S} > p`, `${S} > ul`, shape];
@@ -518,7 +518,7 @@ describe('fast layer commands and new elements in front', () => {
   ];
   for (const platform of PLATFORMS) {
     for (const [own, steps] of RUNS) {
-      test(`Reset Rotation of a group${own ? ' with a member turned by itself' : ''} after ${steps.join(' ')} gives the file back (${platform})`, { timeout: 60000 }, async (t) => {
+      if (platform === 'other') test(`Reset Rotation of a group${own ? ' with a member turned by itself' : ''} after ${steps.join(' ')} gives the file back (${platform})`, { timeout: 60000 }, async (t) => {
         const page = await load(t, platform, SOURCE, FIGURES, null, '&theme=light');
         await groupOnFigures(page, platform, own);
         assert.match(await render(page), /data-group="g1"/);

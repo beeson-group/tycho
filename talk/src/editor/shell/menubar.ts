@@ -1,5 +1,6 @@
 import type { App } from '../app.ts';
 import { canWrite, fileName } from '../file/files.ts';
+import { keepFocus } from '../inspector/controls.ts';
 import { injectStyle, make, wire } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { closeMenus, menuItems, menuOpen, openMenu, type OpenMenu } from '../ui/menu.ts';
@@ -21,7 +22,7 @@ const CSS = `
 .beeson-edit-titlebar .file { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .beeson-edit-titlebar .doc.tight .state { display: none; }
 .beeson-edit-titlebar .doc.gone { visibility: hidden; }
-.beeson-edit-titlebar .state { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ed-muted); }
+.beeson-edit-titlebar .state { flex-shrink: 1000; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ed-muted); }
 .beeson-edit-titlebar .state.warn { color: var(--ed-guide); }
 .beeson-edit-titlebar .right { display: flex; justify-content: flex-end; align-items: center; gap: 10px; }
 .beeson-edit-titlebar .right button { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: 12px/1 var(--ed-font); cursor: default; white-space: nowrap; }
@@ -38,7 +39,11 @@ const CSS = `
 .beeson-edit-titlebar.narrow { overflow: hidden; }
 .beeson-edit-titlebar.narrow .beeson-edit-menubar [role=menuitem] { padding: 0 4px; }
 .beeson-edit-titlebar.narrow .right .name { display: none; }
-.beeson-edit-note { grid-area: canvas; align-self: end; justify-self: center; position: relative; z-index: 56; max-width: min(480px, calc(100% - 16px)); margin: 0 8px 8px; padding: 6px 10px; box-sizing: border-box; border: 1px solid var(--ed-menu-line); border-radius: 8px; background: var(--ed-menu); color: var(--ed-guide); font: 12px/1.35 var(--ed-font); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); overflow-wrap: anywhere; }
+.beeson-edit-note { grid-area: canvas; align-self: end; justify-self: center; position: relative; z-index: 56; display: flex; align-items: flex-start; max-width: min(480px, calc(100% - 16px)); max-height: 30%; margin: 0 8px 8px; box-sizing: border-box; border: 1px solid var(--ed-menu-line); border-radius: 8px; background: var(--ed-menu); color: var(--ed-guide); font: 12px/1.35 var(--ed-font); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); }
+.beeson-edit-note span { min-width: 0; max-height: 100%; padding: 8px 0 8px 10px; box-sizing: border-box; align-self: stretch; overflow-y: auto; overflow-wrap: anywhere; }
+.beeson-edit-note button { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--ed-muted); cursor: default; }
+.beeson-edit-note button:hover { background: var(--ed-hover); }
+.beeson-edit-note button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
 .beeson-edit-note[hidden] { display: none; }
 `;
 
@@ -160,10 +165,11 @@ export function install(app: App): void {
   }
   bar.addEventListener('focusin', dim);
 
+  const isCut = (el: HTMLElement) => el.scrollWidth > el.clientWidth;
   function fit(): void {
     doc.classList.remove('tight', 'gone');
     row.classList.remove('narrow');
-    const cut = () => doc.scrollWidth > doc.clientWidth || fileEl.scrollWidth > fileEl.clientWidth || stateEl.scrollWidth > stateEl.clientWidth;
+    const cut = () => doc.scrollWidth > doc.clientWidth || isCut(fileEl) || (isCut(stateEl) && !(app.line.warning && stateEl.clientWidth >= MIN_TITLE));
     if (!cut()) return;
     doc.classList.add('tight');
     if (cut() && doc.clientWidth < MIN_TITLE) doc.classList.add('gone');
@@ -173,26 +179,38 @@ export function install(app: App): void {
   const note = make('div', 'beeson-edit-note');
   note.setAttribute('aria-live', 'polite');
   note.hidden = true;
-  let noted = '';
-  const hide = () => {
-    note.hidden = true;
-    removeEventListener('keydown', hide, true);
-    removeEventListener('pointerdown', hide, true);
-  };
+  const reason = make('span');
+  const shut = make('button');
+  shut.type = 'button';
+  shut.title = 'Close';
+  shut.setAttribute('aria-label', 'Close');
+  shut.append(icon('close', 16));
+  note.append(reason, shut);
+  let closed = '';
   function warn(): void {
-    const text = app.line.warn ? app.line.text : '';
-    if (text === noted) return;
-    noted = text;
-    if (!text || (getComputedStyle(stateEl).display !== 'none' && !doc.classList.contains('gone'))) return hide();
-    note.textContent = text;
-    note.hidden = false;
-    addEventListener('keydown', hide, true);
-    addEventListener('pointerdown', hide, true);
+    const text = app.line.warning;
+    if (text !== closed) closed = '';
+    const inTitle = stateEl.getClientRects().length > 0 && !doc.classList.contains('gone') && !isCut(stateEl);
+    note.hidden = !text || text === closed || inTitle;
+    if (!note.hidden && reason.textContent !== text) reason.textContent = text;
+  }
+  function close(): void {
+    if (note.hidden) return;
+    if (app.note?.warn) {
+      app.note = null;
+      app.report();
+    }
+    closed = app.line.warning;
+    warn();
   }
 
   const fail = (e: unknown) => app.fail(e);
   wire(which, () => app.files.showProblems(), fail);
   wire(autosave, () => app.commands.run('file.autosave'), fail);
+  keepFocus(shut);
+  wire(shut, close, fail);
+  app.listen('dirty', close);
+  app.listen('history', close);
   app.listen('report', () => {
     fileEl.textContent = app.title ?? app.handle?.name ?? fileName();
     autosave.hidden = !!app.session;
@@ -205,7 +223,10 @@ export function install(app: App): void {
     fit();
     warn();
   });
-  new ResizeObserver(fit).observe(row);
+  new ResizeObserver(() => {
+    fit();
+    warn();
+  }).observe(row);
   app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], dim);
   const header = document.querySelector('.beeson-edit-header');
   if (header) header.prepend(row);

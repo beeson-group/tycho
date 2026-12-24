@@ -38,7 +38,6 @@ const SEEN = (text, scroll = false) => `[...document.body.querySelectorAll('*')]
   }
   return true;
 }).length`;
-const BAR = `document.querySelector('.beeson-edit-titlebar').getBoundingClientRect().height`;
 const TITLE = `document.querySelector('.beeson-edit-titlebar .doc .state').textContent`;
 
 function file(server, dir, name, bytes) {
@@ -655,23 +654,48 @@ test('the reason why a dropped file is not added is shown in full on a phone of 
   }
 });
 
-test('the reason why a dropped file is not added is no longer shown after the next edit, and the title bar has its height again', { timeout: 120_000 }, async (t) => {
+const PLACES = `[...document.querySelectorAll('.beeson-edit-titlebar, .beeson-edit-titlebar button:not(.beeson-session-state, .beeson-session-action), .beeson-edit-top, .beeson-edit-top button, .beeson-edit-nav, .beeson-edit-nav .row, .reveal:not(.beeson-peek), .beeson-edit-bottom, .beeson-edit-bottom button')].map((el) => {
+  const r = el.getBoundingClientRect();
+  return [el.getAttribute('aria-label') ?? el.className, ...[r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10)].join(' ');
+})`;
+const NOTE = `document.querySelector('.beeson-edit-note:not([hidden])')`;
+
+test('on a phone, a message moves no part of the editor, is read in full below the slide, and is closed with × or by the next edit', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
-  const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann', width: 390, height: 844, mobile: true });
+  const p = await proxy(t, server.edit);
+  const ann = await open(browser, p.url, { name: 'Ann', width: 390, height: 844, mobile: true });
   await show(ann, 'Two');
-  const bar = await ann.evaluate(BAR);
-  await dropFiles(ann, [file(server, 'a', 'IMG_2041.heic', Buffer.alloc(16))]);
-  await ann.waitFor(`(${C}.app.note?.text ?? '').startsWith('IMG_2041.heic')`);
-  const reason = await ann.evaluate(`${C}.app.note.text`);
-  await ann.waitFor(`${STATE} === ${JSON.stringify(reason)}`);
+  await ann.waitFor(`${STATE} === 'Saved to index.html'`);
+  const places = await ann.evaluate(PLACES);
+  const refused = async () => {
+    await dropFiles(ann, [file(server, 'a', 'IMG_2041.heic', Buffer.alloc(16))]);
+    await ann.waitFor(`(${C}.app.note?.text ?? '').startsWith('IMG_2041.heic') && !!${NOTE}`);
+    const reason = await ann.evaluate(`${C}.app.note.text`);
+    assert.equal(await ann.evaluate(`${NOTE}.textContent`), reason);
+    assert.equal(await ann.evaluate(SEEN(reason)), 1);
+    assert.ok(await ann.evaluate(`${NOTE}.getBoundingClientRect().top >= Reveal.getCurrentSlide().getBoundingClientRect().bottom`), 'the message covers the slide');
+    assert.deepEqual(await ann.evaluate(PLACES), places);
+    return reason;
+  };
+  await refused();
+  await click(ann, await middle(ann, '.beeson-edit-canvas, .reveal .slides'));
+  assert.ok(await ann.evaluate(`!!${NOTE}`), 'a click beside the message closed it');
+  await click(ann, '.beeson-edit-note button');
+  assert.equal(await ann.evaluate(`${NOTE} === null && ${C}.app.note === null`), true);
+  assert.deepEqual(await ann.evaluate(PLACES), places);
+  const reason = await refused();
   await edit(ann, 1, 'p', ' typed');
-  await ann.waitFor(`${C}.app.note === null && ${SEEN(reason)} === 0`);
-  assert.notEqual(await ann.evaluate(STATE), reason);
-  await ann.waitFor(`${BAR} === ${bar}`);
+  await ann.waitFor(`${C}.app.note === null && ${NOTE} === null && ${SEEN(reason)} === 0`);
   assert.match(await converge(server, [ann]), /<p>Second slide typed<\/p>/);
-  clean(ann);
+  p.next('refuse');
+  await show(ann, 'One');
+  await dropFiles(ann, [file(server, 'a', 'plot.png', LIGHT)]);
+  await ann.waitFor(`${ACTION} === 'Try again' && !!${NOTE}`, 15_000);
+  assert.equal(await ann.evaluate(`${NOTE}.textContent`), FAILED('figures/plot.png'));
+  assert.deepEqual(await ann.evaluate(PLACES), places);
+  clean(ann, PROXIED);
 });
 
 test('the save state in the narrow title bar of a phone is on a line as tall as its letters', { timeout: 120_000 }, async (t) => {
@@ -708,7 +732,7 @@ test('a warning of the editor is shown in full at every width of the window, fro
   clean(ben);
 });
 
-test('a long reason in a narrow title bar scrolls inside its line, and the current slide stays inside the window of a phone of 320 px', { timeout: 120_000 }, async (t) => {
+test('a long reason scrolls inside the message over the bottom edge of a phone of 320 px, below the current slide', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -717,13 +741,9 @@ test('a long reason in a narrow title bar scrolls inside its line, and the curre
   const names = ['IMG_2041.heic', 'pic.tiff', 'saved.jfif', 'anim.apng', 'song.ogg', 'clip.mkv', 'doc.pdf', 'data.json', 'a.b.heic', 'PHOTO.HEIC', 'photo.', 'scan'];
   const note = names.map((n) => `figs/${n} was not copied: ${n} cannot be sent to the others, since a session does not take this file. Save an image as a PNG or a JPEG, and a video as an MP4 or a WebM.`).join(' ');
   await ann.evaluate(`(${C}.app.note = { text: ${JSON.stringify(note)}, warn: true }, ${C}.app.report(), true)`);
-  const NAME = `document.querySelector('.beeson-session-state .name')`;
+  const NAME = `document.querySelector('.beeson-edit-note span')`;
   await ann.waitFor(`${NAME}.textContent === ${JSON.stringify(note)}`);
-  const inside = await ann.evaluate(`(() => {
-    const r = Reveal.getCurrentSlide().getBoundingClientRect();
-    return r.height > 0 && r.top >= document.querySelector('.beeson-edit-titlebar').getBoundingClientRect().bottom && r.bottom <= innerHeight;
-  })()`);
-  assert.ok(inside, `the current slide is not inside the window under a title bar of ${await ann.evaluate(BAR)} px`);
+  assert.ok(await ann.evaluate(`Reveal.getCurrentSlide().getBoundingClientRect().bottom <= document.querySelector('.beeson-edit-note').getBoundingClientRect().top`), 'the message covers the slide');
   const LAST = `(() => {
     const el = ${NAME};
     const range = document.createRange();

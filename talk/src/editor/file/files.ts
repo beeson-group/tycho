@@ -330,7 +330,7 @@ export function install(app: App): void {
   }
 
   function line(): Line {
-    const plain = (text: string, warn = false): Line => ({ text, warn, title: '' });
+    const plain = (text: string, warn = false): Line => ({ text, warn, title: '', warning: warn ? text : '' });
     if (app.state === 'waiting') return plain('Choose the file of this deck to start editing');
     const pairing = app.pairing;
     if (!pairing) return plain(app.note?.text ?? 'Loading', app.note?.warn ?? false);
@@ -340,14 +340,18 @@ export function install(app: App): void {
     const parts = first ? [first] : [];
     const warn = app.note?.warn ?? false;
     if (app.note && (app.session || (app.dirty && warn))) parts.push(app.note.text);
-    if (problems.length) parts.push(`${plural(problems.length, 'text')} cannot be edited`);
+    const lasting: string[] = [];
+    if (problems.length) lasting.push(`${plural(problems.length, 'text')} cannot be edited`);
     const past = app.overflow - app.overFigure;
-    if (past) parts.push(`${plural(past, 'text')} run${past === 1 ? 's' : ''} past the slide or into its footnote`);
-    if (app.overFigure) parts.push(...coverSentences());
+    if (past) lasting.push(`${plural(past, 'text')} run${past === 1 ? 's' : ''} past the slide or into its footnote`);
+    if (app.overFigure) lasting.push(...coverSentences());
+    parts.push(...lasting);
     if (app.autosave && !app.handle && canWrite() && !app.session) parts.push('autosave starts after the first save');
     const changed = app.follow?.line();
     if (changed) parts.push(changed);
-    return { text: parts.map((p, i) => (i < parts.length - 1 ? p.replace(/\.$/, '') : p)).join('. '), warn: warn || problems.length > 0 || app.overflow > 0, title: problems.map(problemText).join('\n') };
+    const sentences = (list: string[]) => list.map((p, i) => (i < list.length - 1 ? p.replace(/\.$/, '') : p)).join('. ');
+    const warnings = [app.session?.warning, warn ? app.note?.text : null, ...lasting].filter((p): p is string => !!p);
+    return { text: sentences(parts), warn: warn || problems.length > 0 || app.overflow > 0, title: problems.map(problemText).join('\n'), warning: sentences(warnings) };
   }
 
   function open(text: string, fresh = true): void {

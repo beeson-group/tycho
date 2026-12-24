@@ -16,13 +16,12 @@ const CSS = `
 .beeson-edit-titlebar .right button.beeson-session-state::after, .beeson-edit-titlebar .right button.beeson-session-action::after { content: ''; position: absolute; inset: -5px -2px; }
 .beeson-edit-titlebar .right button.beeson-session-state svg { flex: none; color: var(--ed-muted); }
 .beeson-edit-titlebar .right button.beeson-session-state.warn svg { color: var(--ed-guide); }
+.beeson-edit-titlebar:not(.narrow) .right button.beeson-session-state .name { width: 17ch; overflow: hidden; text-overflow: ellipsis; text-align: start; line-height: normal; }
 .beeson-edit-titlebar .right button.beeson-session-action { border: 1px solid var(--ed-control-line); background: var(--ed-control); }
-.beeson-edit-titlebar.beeson-session-bar.narrow .right button.beeson-session-state.warn { order: 1; flex: 1 0 100%; align-items: flex-start; height: auto; padding: 4px 8px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; text-align: start; }
-.beeson-edit-titlebar.beeson-session-bar.narrow .right button.beeson-session-state.warn .name { position: relative; z-index: 1; max-height: 5lh; overflow-y: auto; }
 `;
 
 type Action = 'retry' | 'reload' | 'upload' | null;
-type View = { text: string; icon: string; warn: boolean; action: Action; note?: string };
+type View = { text: string; icon: string; warn: boolean; action: Action; note?: string; passing?: true };
 type Compile = { name: string; at: number } | null;
 
 function figuresLine(state: FigureState | null, done: Compile): string | null {
@@ -44,8 +43,8 @@ function view(client: Client, done: Compile): View {
       const kept = keptLine(client);
       if (kept) return { text: kept, icon: 'cloud-off', warn: true, action: retry };
       const left = client.retryAt === null ? 0 : Math.max(0, Math.ceil((client.retryAt - Date.now()) / 1000));
-      if (client.full) return { text: `The session is full. ${left ? `Trying again in ${left} s` : 'Trying again…'}`, icon: 'cloud-off', warn: true, action: retry };
-      return { text: `Offline. ${left ? `Reconnecting in ${left} s` : 'Reconnecting…'}`, icon: 'cloud-off', warn: true, action: retry };
+      if (client.full) return { text: `The session is full. ${left ? `Trying again in ${left} s` : 'Trying again…'}`, icon: 'cloud-off', warn: true, action: retry, passing: true };
+      return { text: `Offline. ${left ? `Reconnecting in ${left} s` : 'Reconnecting…'}`, icon: 'cloud-off', warn: true, action: retry, passing: true };
     }
     case 'no-host':
       return { text: "The host's edit command is not running", icon: 'warning', warn: true, action: retry };
@@ -107,7 +106,7 @@ export function install(client: Client): void {
     name.textContent = text;
     button.setAttribute('aria-label', text);
     button.title = text;
-    client.port.setStatus(v.text || null);
+    client.port.setStatus(v.text || null, v.warn && !v.passing ? v.text : null);
   };
   button.setAttribute('aria-haspopup', 'menu');
   let menu: OpenMenu | null = null;

@@ -32,7 +32,7 @@ export type Platform = 'mac' | 'other';
 
 export type State = 'starting' | 'waiting' | 'loaded' | 'error';
 
-export type Line = { text: string; warn: boolean; title: string };
+export type Line = { text: string; warn: boolean; title: string; warning: string };
 
 export type Event = 'report' | 'history' | 'dirty' | 'slide' | 'resize' | 'open' | 'session' | 'sheet';
 
@@ -146,12 +146,12 @@ export class App {
   state: State = 'starting';
   dirty = false;
   note: { text: string; warn: boolean } | null = null;
-  session: { status: string | null; shown: string | null; save(): Promise<void> | void; sent(): Promise<void> } | null = null;
+  session: { status: string | null; warning: string | null; shown: string | null; save(): Promise<void> | void; sent(): Promise<void> } | null = null;
   autosave = false;
   readOnly = false;
   overflow = 0;
   overFigure = 0;
-  line: Line = { text: '', warn: false, title: '' };
+  line: Line = { text: '', warn: false, title: '', warning: '' };
   readonly platform: Platform = detectPlatform();
   readonly safari: boolean = detectSafari();
   menuItem: DOMRect | null = null;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { editorPage, frames } from './helpers/editor.mjs';
+import { click, editorPage, frames } from './helpers/editor.mjs';
 
 const LEFT_OUT = 'Scripts, frames, and event handlers of the paste were left out, since they could run code in this deck.';
 const PASTE = '<!--beeson-->\n<p class="crafted" onmouseover="window.__ran = 1">Words</p>';
@@ -59,9 +59,9 @@ for (const [name, width, height] of [
           'no tab was found',
         );
         for (const part of shown) assert.ok(!meets(note.box, part.box), `the note at ${note.box} covers ${part.name} at ${part.box}`);
-        await page.evaluate(`dispatchEvent(new PointerEvent('pointerdown')), true`);
+        await click(page, '.beeson-edit-note button');
         await frames(page);
-        assert.equal(await page.evaluate(NOTE), null, 'a pointerdown hides the note');
+        assert.equal(await page.evaluate(NOTE), null, '× closes the note');
         assert.deepEqual(await page.evaluate(PARTS), shown);
         assert.deepEqual(page.errors, []);
       },

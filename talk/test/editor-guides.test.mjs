@@ -190,7 +190,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`View > Gridlines displays the grid, and Snap to Grid snaps a figure at the spacing of Grid Settings, on ${platform}`, async () => {
+  test(`View > Gridlines displays the grid, and Snap to Grid snaps a figure at the spacing of Grid Settings, on ${platform}`, async () => {
     const page = await guidesPage(platform);
     assert.equal(await box(page, '.beeson-grid'), null);
     await pressQuote(page, platform);

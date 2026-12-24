@@ -229,7 +229,7 @@ describe('Return on an empty item mid-list', () => {
     });
 
     for (const [name, how] of [['Smaller', 'key'], ['Small', 'pane']]) {
-      if (platform === 'other') test(`${name} on a text selected over two items acts on both items and keeps the selection (${platform})`, async (t) => {
+      if (platform === 'other' || name === 'Small') test(`${name} on a text selected over two items acts on both items and keeps the selection (${platform})`, async (t) => {
         const page = await load(t, platform);
         await clickText(page, await pointOf(page, ITEM, 'toggle', 2));
         await caretAt(page, ITEM, 'slide.', 2);

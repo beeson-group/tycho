@@ -355,7 +355,7 @@ for (const platform of PLATFORMS) {
 }
 
 for (const platform of PLATFORMS) {
-  if (platform === 'other') test(`Move Slide Up is dimmed on the canvas and runs by Alt+ArrowUp in the navigator (${platform})`, async (t) => {
+  test(`Move Slide Up is dimmed on the canvas and runs by Alt+ArrowUp in the navigator (${platform})`, async (t) => {
     const page = await load(t, platform, { n: 3 });
     const canvas = await page.evaluate(`(() => { const r = document.querySelector('.beeson-edit-canvas').getBoundingClientRect(); return { x: r.left + 12, y: r.top + 12 }; })()`);
     await clickText(page, canvas);

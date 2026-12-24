@@ -181,7 +181,7 @@ describe('Tab, Italic, and list styles on lists', () => {
     });
 
     for (const key of ['Tab', 'Mod+]']) {
-      if (platform === 'other') test(`text typed after ${key} on a new empty item goes into the nested item (${platform})`, async (t) => {
+      if (platform === 'other' || key === 'Mod+]') test(`text typed after ${key} on a new empty item goes into the nested item (${platform})`, async (t) => {
         const page = await load(t, platform, 2);
         await caretAtEnd(page, 0);
         await press(page, 'Enter');

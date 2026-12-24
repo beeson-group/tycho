@@ -159,7 +159,7 @@ describe('list styles and the space after the caret', () => {
 
   for (const platform of PLATFORMS) {
     for (const [name, keys] of [['Shift+Tab', ['Shift+Tab']], ['Backspace', ['Home', 'Backspace']]]) {
-      if (platform === 'other') test(`after an undo of the outdent of ${name}, typing lands where the caret was before the outdent (${platform})`, async (t) => {
+      if (platform === 'other' || name === 'Shift+Tab') test(`after an undo of the outdent of ${name}, typing lands where the caret was before the outdent (${platform})`, async (t) => {
         const page = await load(t, platform);
         await clickText(page, await pointOf(page, ITEM, 'You might', 4));
         await press(page, 'Home');

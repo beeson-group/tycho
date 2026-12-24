@@ -25,6 +25,7 @@ import { forDeck, get, initSwitcher, initTheme, set, toggle } from './switcher.t
 import { coverAll, initVideos } from './video.ts';
 import { typesetLabel } from './drawn-text.ts';
 import { initViewers } from './viewers.ts';
+import { scenes, serveScenes } from './scene-files.ts';
 import { exported, themeFile, unpackLarge } from './files.ts';
 import type { Deck, RevealOptions, SlideEvent } from './reveal.d.ts';
 
@@ -585,6 +586,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
     if (slide) applySteps(slide);
   });
   syncViewers(get());
+  if (document.readyState !== 'complete') window.addEventListener('load', serveNext, { once: true });
   document.addEventListener('beeson:theme', () => {
     const now = window.Reveal.isPrintView() ? backdrops : within(deck.getCurrentSlide());
     for (const o of now) o.redraw();
@@ -604,7 +606,10 @@ function syncViewers(theme: string): void {
     if (!viewer.hasAttribute('data-keep-theme')) viewer.setAttribute('theme', theme);
     viewer.setAttribute('data-prevent-swipe', '');
   }
+  serveNext();
 }
+
+const serveNext = (): void => serveScenes(() => window.Reveal?.getCurrentSlide?.());
 
 initTheme();
 if (!document.querySelector('meta[name="color-scheme"]')) document.head.append(Object.assign(document.createElement('meta'), { name: 'color-scheme', content: 'light dark' }));
@@ -637,6 +642,7 @@ const Beeson = {
   typesetLabel,
   ensureMathJax,
   warm,
+  scenes,
   refreshChrome: (): void => {
     refreshChrome();
     numberTheorems();

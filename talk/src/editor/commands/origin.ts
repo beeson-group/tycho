@@ -3,6 +3,7 @@ import { deckMacros } from '../math.ts';
 import { carryFiles, listed, refsIn } from '../media/carry.ts';
 import { clean, LEFT_OUT } from './clean.ts';
 import { nameMacros } from './macros.ts';
+import { LOADING, shortText, unloaded } from '../scenes.ts';
 import { MARK } from './slide.ts';
 
 export type OriginMacro = { name: string; body: string; args: number; default?: string };
@@ -189,9 +190,10 @@ export async function arrive<T>(app: App, text: string, texts: string[], insert:
   if (!safe.texts.length) throw new Error(LEFT_OUT);
   const origin = originOf(text);
   const away = !!origin && origin.deck !== deckAddress();
+  if (away && safe.texts.some(unloaded)) throw new Error(LOADING);
   const arrival: Arrival = { origin: origin ?? { deck: '', version: '', macros: [] }, texts: safe.texts, notes: safe.changed ? [LEFT_OUT] : [] };
   if (away) for (const step of BEFORE) await step(app, arrival);
-  const out = await insert(arrival.texts);
+  const out = await insert(arrival.texts.map(shortText));
   if (away) for (const step of AFTER) await step(app, arrival);
   if (arrival.notes.length)
     void app.history.settle().then(() => {

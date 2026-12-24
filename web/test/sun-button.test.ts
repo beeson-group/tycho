@@ -27,11 +27,12 @@ function scene(lit) {
     },
     ...(lit ? { light: 'sun' } : {}),
     trajectory_sets: { s: { frame: 'a', trajectories: 1, offsets: 'off', positions: 'pos', channels: { time: { array: 'time', interp: 'linear' } } } },
+    inputs: { far: { kind: 'toggle', default: false } },
     clock: { mode: 'epoch', channels: ['time'], frame_count: 4, range: [0, 1] },
     panels: {
       near: {
         frame: 'p', reference: { sets: { set: 's' }, member: { index: 0 } },
-        camera: { kind: '3d', up: 'z', projection: 'perspective', keyframes: [{ at: 0, center: [0, 0, 0], width: 2, azimuth: 30, elevation: 20 }] },
+        camera: { kind: '3d', up: 'z', projection: 'perspective', keyframes: [{ at: 0, center: [0, 0, 0], width: 2, azimuth: 30, elevation: 20 }], wide: { input: 'far', width: 20 } },
         layers: [{ kind: 'body', body: 'sun', true_size: true }, { kind: 'body', body: 'planet', true_size: true }],
       },
       full: {
@@ -201,6 +202,47 @@ describe.skipIf(chromePath === null)('the Sun button of a panel header', () => {
     expect(close(back.camera, before.camera, 1e-9)).toBe(true);
     expect(back.parts).toEqual(before.parts);
   });
+
+  for (const moved of [false, true]) {
+    it(`stays on while a switch widens and narrows the view, and returns to the view of before${moved ? ', also one that was moved' : ''}`, async () => {
+      const steps = async (...names: ('press' | 'on' | 'off')[]): Promise<Measure[]> =>
+        run<Measure[]>(`
+          await show(true);
+          if (${moved}) { viewer().renderer.viewFrom('near', 'x', 1); await settle(50); }
+          const out = [measure('near')];
+          for (const name of ${JSON.stringify(names)}) {
+            if (name === 'press') button('near').click();
+            else viewer().setInput('far', name === 'on');
+            await settle(50);
+            out.push(measure('near'));
+          }
+          return out;`);
+      const pressed = (seen: Measure[]) => seen.map((m) => m.button!.pressed === 'true');
+      const from = (m: Measure) => m.camera.map((x, i) => (x - m.target[i]!) / m.distance);
+      const same = (a: Measure, b: Measure, name: string) => {
+        expect(a.distance, name).toBeCloseTo(b.distance, 6);
+        expect(from(a), name).toEqual(from(b).map((x) => expect.closeTo(x, 6)));
+      };
+      const wider = (a: Measure, b: Measure, name: string) =>
+        same(a, { ...b, distance: 10 * b.distance, camera: b.camera.map((x, i) => b.target[i]! + 10 * (x - b.target[i]!)) as Measure['camera'] }, name);
+
+      const [home, lit, out, back, end] = await steps('press', 'on', 'off', 'press');
+      expect(pressed([home!, lit!, out!, back!, end!])).toEqual([false, true, true, true, false]);
+      wider(out!, lit!, 'widened within the mode');
+      same(back!, lit!, 'narrowed within the mode');
+      same(end!, home!, 'the view of before');
+
+      const left = await steps('press', 'on', 'press', 'off');
+      expect(pressed(left)).toEqual([false, true, true, false, false]);
+      wider(left[3]!, home!, 'the wide view of before');
+      same(left[4]!, home!, 'the view of before the mode and the switch');
+
+      const late = await steps('on', 'press', 'off', 'press');
+      expect(pressed(late)).toEqual([false, false, true, true, false]);
+      wider(late[2]!, late[3]!, 'narrowed within a mode that was switched on in the wide view');
+      same(late[4]!, home!, 'the view of before the switch');
+    }, 60000);
+  }
 
   it('turns off when the view is reset and when the camera switch is used', async () => {
     const before = await run<Measure>(`await show(true); return measure('near');`);

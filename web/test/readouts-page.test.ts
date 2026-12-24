@@ -238,8 +238,7 @@ describe.skipIf(chromePath === null)('the readouts of a page', () => {
     await pause();
   };
   const tap = async (at: { x: number; y: number }) => {
-    await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
-    await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await chrome.touchTap(at.x, at.y);
     await pause();
   };
   const key = async (name: string, code: number) => {

@@ -2,6 +2,7 @@ import type { App } from '../app.ts';
 import { OUTSIDE_DIALOGS } from '../commands.ts';
 import { ask } from '../ui/dialog.ts';
 import { injectStyle, make, store, stored } from '../ui/dom.ts';
+import { boundedInput, parseNumber } from '../ui/number.ts';
 import { provideLines } from './snap.ts';
 
 const SHOWN = 'beeson-edit-grid';
@@ -19,7 +20,7 @@ const CSS = `
 `;
 
 export function spacingOf(text: string): number | null {
-  const n = Number(text.trim());
+  const n = parseNumber(text);
   return Number.isFinite(n) && n >= MIN && n <= MAX ? Math.round(n) : null;
 }
 
@@ -57,12 +58,7 @@ export function install(app: App): void {
       label.append(input, make('span', '', text));
       body.append(label);
     };
-    const size = make('input');
-    size.type = 'number';
-    size.name = 'spacing';
-    size.min = String(MIN);
-    size.max = String(MAX);
-    size.value = String(spacing);
+    const size = boundedInput('spacing', spacing, MIN, MAX);
     const label = make('label');
     label.append(make('span', '', 'Spacing'), size, make('span', '', 'slide px'));
     body.append(label);

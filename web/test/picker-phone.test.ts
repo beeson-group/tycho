@@ -124,9 +124,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
   }
 
   async function tap(box: Box): Promise<void> {
-    const point = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
-    await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
-    await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await chrome.touchTap((box.left + box.right) / 2, (box.top + box.bottom) / 2);
     await chrome.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
   }
 

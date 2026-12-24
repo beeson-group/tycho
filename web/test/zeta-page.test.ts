@@ -66,8 +66,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the Riemann zeta
 
   async function press(x: number, y: number, phone: boolean): Promise<void> {
     if (phone) {
-      await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-      await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await chrome.touchTap(x, y);
     } else {
       await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     }

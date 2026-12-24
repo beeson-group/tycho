@@ -39,6 +39,8 @@ jobs:
       - name: The landing page, the catalog tool with its release, and the object tool display their viewers under a path prefix, on a desktop and on a phone
         working-directory: web
         run: npx vitest run test/observer-page.test.ts test/observer-catalog-page.test.ts test/periodic-orbit-catalog-release.test.ts test/object-page.test.ts
+      - name: The Solar system ephemeris page stays under its limits on bytes and matches its counts of draw calls
+        run: node web/scripts/record.mjs
       - name: Find whether the push changes the release of the catalog or the rule of a candidate
         id: release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -59,8 +61,9 @@ jobs:
         with:
           path: observer/_build
 
-  record:
-    name: Record the Solar system ephemeris page
+  frame-time:
+    name: Compare the time per frame with the commit before
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -72,38 +75,30 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - run: npm --prefix web ci && npm --prefix web run build
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           enable-cache: false
-      - name: Download each input of tycho.observer from its GitHub Release, check its SHA-256, and build tycho.observer
-        run: uv run python observer/build.py --fetch
-      - name: Build the runtime and the Solar system ephemeris page of the base of the pull request
-        if: github.event_name == 'pull_request'
+      - name: The Solar system ephemeris page is not slower than on the commit before, when the push changes a path that it is built from
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ github.event.before }}
         run: |
           git fetch --no-tags --depth 1 origin "$BASE"
+          if git diff --quiet "$BASE" HEAD -- web/src web/scripts web/package-lock.json observer examples src; then exit 0; fi
+          npm --prefix web ci
+          npm --prefix web run build
+          uv run python observer/build.py --fetch
           git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
           cp examples/solar-system-ephemeris/ephemeris.tyd "$RUNNER_TEMP/base/examples/solar-system-ephemeris/"
           cp observer/catalog/periodic-orbit-catalog-input.tyd "$RUNNER_TEMP/base/observer/catalog/"
           npm --prefix "$RUNNER_TEMP/base/web" ci
           npm --prefix "$RUNNER_TEMP/base/web" run build
-          cd "$RUNNER_TEMP/base" && uv run python observer/build.py --fetch --out "$RUNNER_TEMP/base-observer"
-      - name: The Solar system ephemeris page matches its record of bytes and draw calls, and its frame time is not slower than on the base
-        env:
-          BASE_OBSERVER: ${{ github.event_name == 'pull_request' && format('{0}/base-observer', runner.temp) || '' }}
-        run: node web/scripts/record.mjs --out "$RUNNER_TEMP/record/record.json" ${BASE_OBSERVER:+--base "$BASE_OBSERVER"}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: ${{ !cancelled() }}
-        with:
-          name: solar-system-ephemeris-record
-          path: ${{ runner.temp }}/record/record.json
+          (cd "$RUNNER_TEMP/base" && uv run python observer/build.py --fetch --out "$RUNNER_TEMP/base-observer")
+          node web/scripts/record.mjs --base "$RUNNER_TEMP/base-observer"
 
   build:
     name: Build tycho.observer
     if: always()
-    needs: [pages, record]
+    needs: [pages]
     runs-on: ubuntu-slim
     timeout-minutes: 2
     permissions: {}

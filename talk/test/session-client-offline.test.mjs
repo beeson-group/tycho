@@ -158,6 +158,49 @@ test('a page whose operation is refused as invalid after a resync stops sending,
   clean(page, [/status of 400/]);
 });
 
+test('a message of the session stays closed while its countdown runs, and its action is then in the button of the save state', { timeout: 120_000 }, async (t) => {
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const server = await talk(t);
+  const page = await open(browser, sessionUrl(server.edit), { width: 390, height: 844, mobile: true });
+  await converge(server, [page]);
+  const note = `document.querySelector('.beeson-edit-note:not([hidden]) span')?.textContent ?? null`;
+  const count = await loads(page);
+  await page.evaluate(`(${C}.managed = true, ${C}.freeze('x'), true)`);
+  await page.waitFor(`(${note}) === 'Script updated in deck' && ${ACTION} === 'Load again'`);
+  await click(page, '.beeson-edit-note button.close');
+  assert.equal(await page.evaluate(note), null);
+  await click(page, '.beeson-session-state').catch((e) => {
+    if (!/Inspected target navigated or closed/.test(e.message)) throw e;
+  });
+  await until(async () => (await loads(page).catch(() => 0)) > count, 'the page to load again');
+  await page.waitFor(`document.readyState === 'complete' && ${ONLINE}`);
+  server.edit.child.kill('SIGKILL');
+  await server.edit.exited;
+  await page.waitFor(`/^Offline\\. Reconnecting in \\d+ s$/.test(${note})`);
+  await click(page, '.beeson-edit-note button.close');
+  const state = await page.evaluate(STATE);
+  for (let i = 0; i < 3; i++) {
+    const last = await page.evaluate(STATE);
+    await page.waitFor(`${STATE} !== ${JSON.stringify(last)}`, 10_000);
+    assert.equal(await page.evaluate(note), null, `the message closed at ${state} came back`);
+  }
+  await show(page, 'One');
+  await caretAtEnd(page, el(0, 'p'));
+  await type(page, ' offline');
+  await page.waitFor(`(${note}) === 'Offline. Changes on slide 1 are kept in this browser'`);
+  await click(page, '.beeson-edit-note button.close');
+  await show(page, 'Two');
+  await caretAtEnd(page, el(1, 'p'));
+  await type(page, ' offline');
+  await page.waitFor(`${STATE} === 'Offline. Changes on slides 1 and 2 are kept in this browser'`);
+  assert.equal(await page.evaluate(note), null, 'the closed message came back with the second slide');
+  await page.evaluate(`(IDBObjectStore.prototype.put = () => { throw new DOMException('The quota was exceeded.', 'QuotaExceededError'); }, true)`);
+  await type(page, ' again');
+  await page.waitFor(`(${note}) === 'Offline. Keep this page open, since your changes cannot be kept in this browser'`);
+  clean(page, REFUSED);
+});
+
 test('Present on a page that is offline ends its show and says that the changes are not sent', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
@@ -174,6 +217,6 @@ test('Present on a page that is offline ends its show and says that the changes 
   await press(page, 'Mod+Enter');
   await page.waitFor(`!!document.querySelector('body > .beeson-edit-show')`);
   await page.waitFor(`!document.querySelector('body > .beeson-edit-show')`, 10_000);
-  assert.match(await page.evaluate(`document.querySelector('.beeson-edit-titlebar .state').textContent`), /Your last changes are not sent yet/);
+  assert.match(await page.evaluate(`document.querySelector('.beeson-edit-note:not([hidden]) span').textContent`), /Your last changes are not sent yet/);
   clean(page, REFUSED);
 });

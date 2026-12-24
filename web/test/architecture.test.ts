@@ -7,10 +7,10 @@ import { scriptComments } from './comments.js';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const lineOf = (text: string, at: number) => text.slice(0, at).split('\n').length;
-const sources = (dir: string) =>
+const sources = (dir: string, kind = /\.[cm]?[jt]s$/) =>
   execFileSync('git', ['ls-files', '-z', '--', dir], { cwd: root, encoding: 'utf8' })
     .split('\0')
-    .filter((f) => /\.[cm]?[jt]s$/.test(f));
+    .filter((f) => kind.test(f));
 
 const code = (text: string) => scriptComments(text).reduce((t, c) => t.slice(0, c.at) + ' '.repeat(c.text.length) + t.slice(c.at + c.text.length), text);
 
@@ -51,6 +51,31 @@ function timerFootguns(text: string): { at: number; text: string }[] {
     const cleared = new RegExp(`${clear}\\((?:[\\w$]+\\.)*${name}\\b|\\b${name}\\.forEach\\(${clear}|\\bof ${name}\\)\\s*${clear}`).test(source);
     return cleared ? [] : [{ at: m.index, text: `the timer kept in ${name} is never cleared` }];
   });
+}
+
+const NUMBER_FIELD = /<input\b[^>]*\btype\s*=\s*["']?number\b|\btype["']?\s*(?::|,|=(?!=))\s*["'`]number["'`]/gi;
+const SIGN = '(?:[+\\-\u2010-\u2015\u2212\uff0b]|&(?:plus|minus|#43|#45|#8722);)';
+const SIGNED = new RegExp(`(["'\`])\\s*${SIGN}\\s*\\1|>\\s*${SIGN}\\s*<|\\b(?:in|de)crease\\b|\\b(?:in|de)crement\\b`, 'i');
+const DISCLOSURE = /aria-expanded/;
+
+function steppers(text: string, html: boolean): { at: number; text: string }[] {
+  const source = html ? text : code(text);
+  const fields = [...source.matchAll(NUMBER_FIELD)].map((m) => ({ at: m.index, text: 'a number field' }));
+  const written = [...source.matchAll(/<button\b[^>]*>[^]*?<\/button>/gi)].map((m) => ({ at: m.index, made: m[0] }));
+  const made = [...source.matchAll(/(?:([\w$]+)\s*=\s*)?[\w$.]+\(\s*["'`]button["'`][^;]*/g)].map((m) => {
+    const uses =
+      m[1] === undefined
+        ? []
+        : source
+            .slice(m.index + m[0].length)
+            .split(new RegExp(`\\b${m[1].replaceAll('$', '\\$')}\\s*=(?!=)`))[0]!
+            .matchAll(new RegExp(`(?<![\\w$.])${m[1].replaceAll('$', '\\$')}\\.[^;]*`, 'g'));
+    return { at: m.index, made: [m[0], ...[...uses].map((u) => u[0])].join(';') };
+  });
+  const buttons = [...written, ...made]
+    .filter((b) => SIGNED.test(b.made) && !DISCLOSURE.test(b.made))
+    .map((b) => ({ at: b.at, text: 'a button with a plus or a minus sign' }));
+  return [...fields, ...buttons].sort((a, b) => a.at - b.at);
 }
 
 describe('the evaluator', () => {
@@ -100,5 +125,48 @@ describe('timers in web/src/', () => {
       [2, 'an interval whose handle is dropped runs until the page is closed'],
       [5, 'the timer kept in leak is never cleared'],
     ]);
+  });
+});
+
+describe('steppers of numbers in web/src/ and observer/', () => {
+  it('are not used, neither as a number field of the browser nor as a button with a plus or a minus sign', () => {
+    const files = ['web/src', 'observer'].flatMap((dir) => sources(dir, /\.(?:[cm]?[jt]s|html)$/));
+    expect(files).toEqual(expect.arrayContaining(['web/src/runtime/element.ts', 'observer/o/index.html', 'observer/o/send.js', 'observer/catalog/page.js']));
+    const hits = files.flatMap((file) => {
+      const text = readFileSync(join(root, file), 'utf8');
+      return steppers(text, file.endsWith('.html')).map((h) => `${file}:${lineOf(text, h.at)}: ${h.text}`);
+    });
+    expect(hits).toEqual([]);
+  });
+
+  it.each([
+    ['<input id="n" type="number" step="any">', true],
+    ['<input type=number>', true],
+    ['<button type="button">+</button>', true],
+    ['<button type="button" aria-label="Increase the count"><svg></svg></button>', true],
+    ['<button type="button"><span>\u2212</span></button>', true],
+    ["field.type = 'number';", false],
+    ["field.setAttribute('type', 'number');", false],
+    ["el('input', { type: 'number', min: 0 });", false],
+    ["el('button', { type: 'button', text: '+', onclick: more });", false],
+    ["const less = el('button', 'icon');\nless.textContent = '\u2212';", false],
+    ["const less = iconButton('button', 'Decrease');", false],
+    ["const more = document.createElement('button');\nmore.type = 'button';\nmore.setAttribute('aria-label', 'Increase');", false],
+  ])('are found in %s', (text, html) => {
+    expect(steppers(text, html)).toHaveLength(1);
+  });
+
+  it.each([
+    ['<input type="text" inputmode="decimal">', true],
+    ['<input type="range" step="1">', true],
+    ['<button type="button" aria-expanded="false">+</button>', true],
+    ['<button type="button" aria-label="Zoom to a box"><svg></svg></button>', true],
+    ["const add = el('button', 'icon add');\nadd.setAttribute('aria-label', 'Add panel');\nadd.append(icon('plus'));", false],
+    ["iconButton('zoomIn', 'Zoom to a box');", false],
+    ["const open = el('button');\nopen.setAttribute('aria-expanded', 'false');\nopen.textContent = '+';", false],
+    ["if (typeof v === 'number' && input.type === 'number') take({ kind: 'number' });", false],
+    ["const file = name.split(' ').join('-');", false],
+  ])('are not found in %s', (text, html) => {
+    expect(steppers(text, html)).toEqual([]);
   });
 });

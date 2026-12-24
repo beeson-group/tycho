@@ -10,6 +10,7 @@ import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { normalizeHref } from '../src/editor/text/link.ts';
 import { byteExact, click, clickText, frames, press, render, saveAndReopen, selectPicture, state, type, typeKeys } from './helpers/editor.mjs';
+import { SMALL, sizeArgs } from './helpers/small.mjs';
 import { smartLink } from '../src/editor/text/substitute.ts';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
@@ -1005,7 +1006,7 @@ describe('list levels, Change Case, and notes dash lists', () => {
     const folder = mkdtempSync(join(tmpdir(), 'beeson-r7-4-'));
     try {
       const output = join(folder, 'deck.pptx');
-      const run = spawnSync(process.execPath, ['scripts/export-pptx.mjs', '--still', deck, output], { encoding: 'utf8' });
+      const run = spawnSync(process.execPath, ['scripts/export-pptx.mjs', '--still', ...sizeArgs(SMALL), deck, output], { encoding: 'utf8' });
       assert.equal(run.status, 0, run.stderr);
       const parts = unzip(readFileSync(output));
       const name = [...parts.keys()].find((n) => /^ppt\/notesSlides\/notesSlide\d+\.xml$/.test(n) && parts.get(n).toString().includes('Notes of a content slide.'));

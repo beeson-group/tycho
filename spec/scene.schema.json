@@ -3173,6 +3173,55 @@
             "$ref": "#/$defs/name"
           }
         },
+        "range": {
+          "description": "An axis given here spans this range [lo, hi] at the start and after Reset views, whatever the members are. An axis that is left out follows the members. The parameter of an axis with a range is given by its name.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "description": "The range of the horizontal axis is given in the unit of its parameter.",
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "y": {
+              "description": "The range of the vertical axis is given in the unit of its parameter.",
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        },
+        "forbidden_region": {
+          "description": "The values of the vertical axis below a lower curve and above an upper curve cannot be reached, and this region is shaded. Where a curve is NaN, and beyond the ends of the curves, every value is shaded. The parameter of each axis is given by its name.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "x",
+            "lower",
+            "upper"
+          ],
+          "properties": {
+            "x": {
+              "description": "The array of the data container with this name contains the increasing values of the horizontal axis at which the curves are given.",
+              "$ref": "#/$defs/name"
+            },
+            "lower": {
+              "description": "The array of the data container with this name contains the lower curve, which may be infinite.",
+              "$ref": "#/$defs/name"
+            },
+            "upper": {
+              "description": "The array of the data container with this name contains the upper curve, which may be infinite.",
+              "$ref": "#/$defs/name"
+            }
+          }
+        },
         "layers": {
           "description": "The layers are displayed in the order of this list.",
           "type": "array",
@@ -3211,6 +3260,24 @@
         },
         "line": {
           "description": "With true, the default, the members of each set are joined by a line in the order of their indices.",
+          "type": "boolean"
+        },
+        "marker": {
+          "description": "The members are marked with this marker in the color of the layer, and with a square 3 CSS pixels wide by default.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "shape"
+          ],
+          "properties": {
+            "shape": {
+              "description": "The shape is \"ring\", as large as the ring around the current member.",
+              "const": "ring"
+            }
+          }
+        },
+        "colorbar": {
+          "description": "With true, a colorbar of the layer is shown in the panel, for a layer whose color is a colormap over a parameter. The default is false.",
           "type": "boolean"
         }
       }

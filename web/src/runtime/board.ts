@@ -232,7 +232,11 @@ export interface SketchSelection {
   points: number[];
 }
 
-/** The view of a panel with a 2d camera, with which a page converts between the display frame and the page, e.g. to lay a marker over a panel. */
+/**
+ * The view of a panel with a 2d camera, with which a page converts between the display frame and the page, e.g. to lay a marker over a panel.
+ * For a parameter panel, it is the part of the plot between the axes. The values of the two parameters at its edges are `x0`, `x1`, `y0`, and
+ * `y1`, and between the edges of a logarithmic axis the logarithm of the value is linear.
+ */
 export interface PanelView {
   /** The part of the display plane that the panel shows, from `x0` to `x1` along the right axis of the camera. */
   x0: number;

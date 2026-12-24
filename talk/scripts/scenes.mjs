@@ -1,8 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { deckSettled, deckUrl } from './chrome.mjs';
-import { FULL_RANGE } from './record.mjs';
+import { FULL_RANGE, FULL_SIZE } from './record.mjs';
 
-const FPS = 60;
 const PART = 4 * 1024 * 1024;
 
 const STALL = 120000;
@@ -79,7 +78,7 @@ export async function showFirstFrames(page, recordings) {
     })))`);
 }
 
-export async function recordScenes(browser, deck, boxes, mode, maxBytes = Infinity) {
+export async function recordScenes(browser, deck, boxes, mode, maxBytes = Infinity, { scale, fps } = FULL_SIZE) {
   const recordings = new Map();
   let total = 0;
   if (!boxes.size) return recordings;
@@ -95,8 +94,8 @@ export async function recordScenes(browser, deck, boxes, mode, maxBytes = Infini
         Reveal.slide(h, v);
       })()`);
       await page.waitFor(`!!(${viewer}.state || ${viewer}.shadowRoot?.querySelector('.status.error'))`, 60000);
-      const size = { width: 2 * Math.round(width), height: 2 * Math.round(height), pixelRatio: 2 };
-      await page.evaluate(`(${record})(${viewer}, ${JSON.stringify(size)}, ${FPS})`);
+      const size = { width: 2 * Math.round((width * scale) / 2), height: 2 * Math.round((height * scale) / 2), pixelRatio: scale };
+      await page.evaluate(`(${record})(${viewer}, ${JSON.stringify(size)}, ${fps})`);
       const result = await finished(page, name);
       if (result.error) {
         throw new Error(`the scene on the slide "${name}" was not recorded: ${result.error}. Export with --still to show each scene as a still of its first frame`);

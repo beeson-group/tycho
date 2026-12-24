@@ -5,7 +5,7 @@ import type { Pairing, Rendered } from '../render.ts';
 import type { Source, SrcEl } from '../source.ts';
 import type { Mark } from './caret.ts';
 import type { Applied, Engine, Tracked } from './port.ts';
-import { apply as applyEdits, caretOf, contentRange, edits, elementRange, mapOffset, markOf, mathLookup, mergeTexts, moved, pair, pairElement, parseSource, putCaret, renderDeck, renderTextElement, shared, textIn } from './host.ts';
+import { apply as applyEdits, caretOf, contentRange, edits, elementRange, mapOffset, markOf, mathLookup, mergeTexts, moved, pair, pairElement, parseSource, putCaret, renderDeck, renderTextElement, shared, textIn, tokenize } from './host.ts';
 import { applyAt, partial, refresh, repairText, type Done } from './apply.ts';
 import { graft, locate, retag, windowOf, type Spot, type Window } from './tree.ts';
 
@@ -62,6 +62,15 @@ function headRegion(html: string): { start: number; end: number; content: string
   const m = /<head\b[^>]*>([\s\S]*?)<\/head>/i.exec(html);
   if (!m) return null;
   return { start: m.index, end: m.index + m[0].length, content: m[1] };
+}
+
+function bodyPatch(source: Source, target: string): string | null {
+  const from = source.body?.open;
+  const tag = from && source.text.slice(from.start, from.end);
+  if (!tag || target.startsWith(tag, from.start)) return null;
+  const to = tokenize(target).find((t) => t.type === 'start' && t.name === 'body');
+  if (!to || target.slice(to.start, to.end) === tag) return null;
+  return source.text.slice(0, from.start) + target.slice(to.start, to.end) + source.text.slice(from.end);
 }
 
 function headPatch(beforeHtml: string, afterHtml: string): 'applied' | 'reload' {
@@ -511,6 +520,8 @@ export function install(app: App, tracked: Tracked): Engine {
         if (restHead) rest = rest.slice(0, restHead.start) + head + rest.slice(restHead.end);
       }
     }
+    const tagged = bodyPatch(app.source!, target);
+    if (tagged !== null && !put(tagged)) return reload();
     const hunks = tracked.live() ? sectionHunks(app.source!, target) : null;
     if (hunks) {
       let partitionedOk = true;

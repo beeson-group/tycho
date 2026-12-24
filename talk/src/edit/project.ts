@@ -119,6 +119,8 @@ export type ProjectSession = {
   close: (options?: CloseOptions) => Promise<number>;
 };
 
+const LOGO_CSP = "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; sandbox";
+
 export function cleanName(raw: string): string | null {
   let name: string;
   try {
@@ -133,7 +135,7 @@ export function cleanName(raw: string): string | null {
   const ext = name.slice(dot + 1).toLowerCase();
   const role = MEDIA_ROLES[ext];
   if (!role) return null;
-  const folder = role === 'image' && parts.join('/') === ROLE_FOLDERS.poster ? ROLE_FOLDERS.poster : ROLE_FOLDERS[role];
+  const folder = [ROLE_FOLDERS.poster, ROLE_FOLDERS.logo].find((f) => role === 'image' && parts.join('/') === f) ?? ROLE_FOLDERS[role];
   return `${folder}/${cleanStem(name.slice(0, dot), 'media')}.${ext}`;
 }
 
@@ -1225,6 +1227,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const mountDir = overlays?.[effective[0]];
     const immutable = Boolean(versioned && mountDir && file.startsWith(mountDir + sep));
     const served = await serveFile(file, request, managed || request.direct ? Infinity : RELAY_BODY, immutable);
+    if (relative(root, file).split(sep).join('/').toLowerCase().startsWith(`${ROLE_FOLDERS.logo}/`)) return { ...served, headers: { ...served.headers, 'Content-Security-Policy': LOGO_CSP } };
     if (managed || !request.direct || !/\.html?$/i.test(file)) return served;
     return { ...served, headers: { ...served.headers, 'Content-Security-Policy': hostPolicy(await readFile(file, 'utf8'), true) } };
   }

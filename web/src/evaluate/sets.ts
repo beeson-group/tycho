@@ -272,7 +272,7 @@ export class SetData {
 
 export class SetCache {
   private readonly scene: Scene;
-  private readonly data: DataStore;
+  readonly data: DataStore;
   private readonly sets = new Map<string, SetData>();
 
   constructor(scene: Scene, data: DataStore) {

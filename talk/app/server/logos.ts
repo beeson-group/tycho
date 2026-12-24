@@ -16,7 +16,15 @@ const each = <T>(make: (name: LogoName) => T): Record<LogoName, T> => ({ lockup:
 
 export const isLogoName = (name: string): name is LogoName => LOGO_NAMES.includes(name as LogoName);
 
-export const logosOf = (user: Pick<UserRecord, 'isOrgMember' | 'logos'>): Logos => each((name) => user.logos?.[name] ?? (user.isOrgMember === false ? 'none' : 'default'));
+type Chooser = Pick<UserRecord, 'isOrgMember' | 'logos'>;
+
+export const mayUseDefaults = (user: Chooser): boolean => user.isOrgMember !== false;
+
+export const logosOf = (user: Chooser): Logos =>
+  each((name) => {
+    const choice = user.logos?.[name] ?? 'default';
+    return choice === 'default' && !mayUseDefaults(user) ? 'none' : choice;
+  });
 
 export class LogoFiles {
   private root: string;

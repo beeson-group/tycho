@@ -8,8 +8,9 @@ import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
 import { entries } from '../../test/helpers/zip.mjs';
 import { outsideLayout } from '../../src/layout.mjs';
-import { dropped, iconOf, kindOf, made, moved, renamed, treeOf, uncovered } from '../web/src/tree.ts';
-import { GLYPHS } from '../web/src/icons.ts';
+import { dropped, iconOf, kindOf, made, moved, renamed, treeOf } from '../../src/files/tree.ts';
+import { uncovered } from '../web/src/tree.ts';
+import { GLYPHS } from '../../src/files/glyphs.ts';
 import { TABLE } from '../../src/table-icon.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');

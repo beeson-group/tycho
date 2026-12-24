@@ -100,12 +100,13 @@ test('a new talk of a lab member has both logos, one of an outsider has none, an
   const member = await signIn(base, 'member');
   assert.equal((await call(base, '/api/logos')).status, 401);
   assert.equal((await call(base, '/api/logos/logo', { method: 'POST', body: { choice: 'none' } })).status, 401);
-  assert.deepEqual((await call(base, '/api/logos', { cookie: member })).data.logos, { lockup: 'default', logo: 'default' });
+  assert.deepEqual((await call(base, '/api/logos', { cookie: member })).data, { logos: { lockup: 'default', logo: 'default' }, member: true });
   for (const template of ['blank', 'demo']) assert.equal((await newTalk(running, member, template)).read(), '<body>');
 
   await signIn(base, 'guest');
   const guest = await signIn(base, 'guest', false);
-  assert.deepEqual((await call(base, '/api/logos', { cookie: guest })).data.logos, { lockup: 'none', logo: 'none' });
+  assert.deepEqual((await call(base, '/api/logos', { cookie: guest })).data, { logos: { lockup: 'none', logo: 'none' }, member: false });
+  for (const name of ['lockup', 'logo']) assert.equal((await call(base, `/api/logos/${name}`, { method: 'POST', cookie: guest, body: { choice: 'default' } })).status, 403);
   for (const template of ['blank', 'demo']) assert.equal((await newTalk(running, guest, template)).read(), '<body class="no-lockup no-logo">');
 
   const before = await newTalk(running, member);
@@ -161,7 +162,7 @@ test('a store file written before the default logos is loaded, and its users kee
   await signInAgain(false);
   assert.deepEqual(await logos(), { lockup: 'none', logo: 'none' });
   await store.setLogo('h', 'logo', 'default');
-  assert.deepEqual(await logos(new FileStore(file)), { lockup: 'none', logo: 'default' });
+  assert.deepEqual(await logos(new FileStore(file)), { lockup: 'none', logo: 'none' });
   await signInAgain(true);
   assert.deepEqual(await logos(), both);
 });
@@ -195,15 +196,23 @@ for (const [width, scheme] of [[1280, 'light'], [390, 'dark']]) {
     t.after(() => browser.close());
     const page = await browser.newPage({ width, height: 844, mobile: width < 600 });
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
-    await page.goto(running.url);
-    await page.evaluate(`fetch('/api/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ login: 'ann', name: 'Ann', isOrgMember: true }) }).then(() => true)`);
-    await page.goto(running.url);
-    await page.waitFor(`!!document.querySelector('button.me')`, 15_000);
-    await page.evaluate(`document.querySelector('button.me').click()`);
-    await page.waitFor(`!!document.querySelector('[role=menuitem]')`, 15_000);
-    await page.evaluate(`[...document.querySelectorAll('[role=menuitem]')].find((el) => el.textContent === 'Logos…').click()`);
+    const signInPage = async (isOrgMember) => {
+      await page.goto(running.url);
+      await page.evaluate(`fetch('/api/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ login: 'ann', name: 'Ann', isOrgMember: ${isOrgMember} }) }).then(() => true)`);
+      await page.goto(running.url);
+    };
+    const openLogos = async () => {
+      await page.waitFor(`!!document.querySelector('button.me')`, 15_000);
+      await page.evaluate(`document.querySelector('button.me').click()`);
+      await page.waitFor(`!!document.querySelector('[role=menuitem]')`, 15_000);
+      await page.evaluate(`[...document.querySelectorAll('[role=menuitem]')].find((el) => el.textContent === 'Logos…').click()`);
+    };
+    await signInPage(true);
+    await openLogos();
     const shown = `[...document.querySelectorAll('.dialog .logo')].map((el) => { const i = el.querySelector('img'); return i ? (i.complete && i.naturalWidth > 0 ? i.currentSrc.replace(/^.*[/](?=[^/]+$)|[?].*$/g, '') : 'loading') : 'none'; }).join()`;
     await page.waitFor(`${shown} === 'lockup-${scheme}.png,logo.png'`, 15_000);
+    const options = `[...document.querySelectorAll('.dialog select')].map((s) => [...s.options].map((o) => o.text).join()).join('|')`;
+    assert.equal(await page.evaluate(options), 'Princeton Engineering,None|Beeson Group,None');
     const boxes = `[...document.querySelectorAll('.dialog, .dialog *:not(option, img, picture, source, input)')].map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); })`;
     const at = await page.evaluate(boxes);
     for (const [left, , right] of at) assert.ok(left >= 0 && right <= width, `${left} to ${right}`);
@@ -222,5 +231,10 @@ for (const [width, scheme] of [[1280, 'light'], [390, 'dark']]) {
     await pick('logo', 'default');
     await placed(`${shown} === 'none,logo.png'`);
     assert.notEqual(await page.evaluate('document.title'), 'ran');
+    await signInPage(false);
+    await openLogos();
+    await page.waitFor(`${options} === 'None|None'`, 15_000);
+    assert.equal(await page.evaluate(shown), 'none,none');
+    assert.deepEqual(await page.evaluate(boxes), at);
   });
 }

@@ -55,7 +55,7 @@ import {
   writeProjectFile,
 } from './files.ts';
 import { authorizeRepoLink, flushSession, GitAutoBackup, gitCommit, gitCommitAndSync, gitDiff, GitError, gitFetch, gitHead, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, linkGitRepo, redact, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback } from './git.ts';
-import { isLogoName, LOGO_MAX, LogoFiles, logosOf } from './logos.ts';
+import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
 import { ProjectPool } from './pool.ts';
 import { createStore, type AppStore, type ProjectAccess, type ProjectRecord } from './store.ts';
 import { listThemeVersions, previewThemeMigration, resolveTheme, themeFiles, themeVersionOf, upgradeProjectTheme } from './themes.ts';
@@ -662,7 +662,7 @@ export async function startAppServer(
     const logoMatch = /^\/api\/logos(?:\/([a-z]+))?$/.exec(path);
     if (logoMatch) {
       const name = logoMatch[1];
-      if (name === undefined && method === 'GET') return writeJson(res, 200, { logos: logosOf(auth.user) });
+      if (name === undefined && method === 'GET') return writeJson(res, 200, { logos: logosOf(auth.user), member: mayUseDefaults(auth.user) });
       if (name === undefined || !isLogoName(name)) return writeJson(res, 404, { error: 'not found' });
       if (method === 'GET') {
         const choice = logosOf(auth.user)[name];
@@ -677,12 +677,13 @@ export async function startAppServer(
       const bytes = method === 'PUT' ? await readBody(req, LOGO_MAX) : null;
       const chosen = bytes ? '' : String((await readJsonBody(req)).choice);
       if (!bytes && chosen !== 'default' && chosen !== 'none') return writeJson(res, 400, { error: 'choice must be default or none' });
+      if (chosen === 'default' && !mayUseDefaults(auth.user)) return writeJson(res, 403, { error: 'the logos of the lab are for its members' });
       return withFileLock(`logos of ${auth.user.id}`, async () => {
         const choice = bytes ? logoFiles.write(auth.user.id, name, url.searchParams.get('name') ?? '', bytes) : chosen;
         if (!choice) return writeJson(res, 415, { error: 'a logo must be an image' });
         await store.setLogo(auth.tokenHash, name, choice);
         logoFiles.keepOnly(auth.user.id, name, choice);
-        writeJson(res, 200, { logos: { ...logosOf(auth.user), [name]: choice } });
+        writeJson(res, 200, { logos: { ...logosOf(auth.user), [name]: choice }, member: mayUseDefaults(auth.user) });
       });
     }
 

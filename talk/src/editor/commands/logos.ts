@@ -1,4 +1,4 @@
-import { LOGO_LABELS, ROLE_FOLDERS } from '../../layout.mjs';
+import { DEFAULT_LOGOS, LOGO_LABELS, ROLE_FOLDERS } from '../../layout.mjs';
 import { stripMediaBust } from '../../media-bust.ts';
 import type { App } from '../app.ts';
 import { chooseFiles, taken } from '../media/actions.ts';
@@ -68,7 +68,7 @@ function rowOf(app: App, { name, label }: (typeof LOGOS)[number]): { el: HTMLEle
     const group = make('optgroup');
     group.label = 'Images of the talk';
     group.append(...imagesOf(app).map((path) => option(path)));
-    select.replaceChildren(option(DEFAULT, 'Default'), option(NONE, 'None'), ...(group.childElementCount ? [group] : []));
+    select.replaceChildren(option(DEFAULT, DEFAULT_LOGOS[name]), option(NONE, 'None'), ...(group.childElementCount ? [group] : []));
     select.value = 'none' in choice ? NONE : (choice.file ?? DEFAULT);
     const file = 'none' in choice ? null : choice.file;
     const url = file ? (media.get(file)?.url ?? new URL(file, document.baseURI).href) : themeUrl(`../brand/${name === 'logo' ? 'logo' : `lockup-${currentMode()}`}.png`);

@@ -149,3 +149,17 @@ const git = await build({
 });
 writeApart(git, 'theme/session-git.js', { from: inputsOf(session), shared: ['src/session/client/dom.ts'], allowed: 'may share with theme/session.js only src/session/client/dom.ts, and reaches the app only through the host that src/session/client/embed.ts gives it', write: false });
 writeApart(git, 'theme/session-git.js', sessionToEditor);
+
+const files = await build({
+  ...common,
+  absWorkingDir: fileURLToPath(root),
+  entryPoints: ['src/session/client/files-pane.ts'],
+  outfile: fileURLToPath(new URL('theme/session-files.js', root)),
+  minifySyntax: true,
+  metafile: true,
+  write: false,
+  banner: { js: `/*! session-files.js ${version}, the File Tree of the synchronous editor of the beeson theme. AGPL-3.0 license, https://github.com/beeson-group/tycho/tree/main/talk. The table icon is taken from Lucide, https://lucide.dev (ISC). */` },
+});
+const PURE = ['src/layout.mjs', 'src/table-icon.ts'];
+writeApart(files, 'theme/session-files.js', { from: inputsOf(session), shared: [...PURE, 'src/session/client/dom.ts'], allowed: 'may share with theme/session.js only modules without state of their own, and takes the others from src/session/client/files.ts', write: false });
+writeApart(files, 'theme/session-files.js', { ...sessionToEditor, shared: [...sessionToEditor.shared, ...PURE] });

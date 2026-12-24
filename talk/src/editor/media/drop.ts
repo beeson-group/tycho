@@ -40,6 +40,8 @@ function draggedKind(dt: DataTransfer): 'image' | 'video' | null {
 
 const hasFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
 
+const onTree = (e: DragEvent) => e.target instanceof Element && !!e.target.closest('.beeson-file-tree');
+
 const noMedia = (dt: DataTransfer) => {
   const files = [...dt.items].filter((i) => i.kind === 'file');
   return files.length > 0 && files.every((i) => i.type && !kindOf({ type: i.type, name: '' }));
@@ -87,6 +89,7 @@ export function install(app: App): void {
     'dragover',
     (e) => {
       if (!hasFiles(e)) return;
+      if (onTree(e)) return hide();
       e.preventDefault();
       const t = noMedia(e.dataTransfer!) ? null : targetAt(app, e.clientX, e.clientY);
       e.dataTransfer!.dropEffect = t ? 'copy' : 'none';
@@ -101,7 +104,7 @@ export function install(app: App): void {
   window.addEventListener(
     'drop',
     (e) => {
-      if (!hasFiles(e)) return;
+      if (!hasFiles(e) || onTree(e)) return;
       e.preventDefault();
       e.stopPropagation();
       hide();

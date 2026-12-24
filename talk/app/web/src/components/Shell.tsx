@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { LOGO_LABELS } from '../../../../src/layout.mjs';
+import { DEFAULT_LOGOS, LOGO_LABELS } from '../../../../src/layout.mjs';
 import { api, copyText, type CliToken, type LogoName, type Logos, type User } from '../api.ts';
 import { Action, ago, Dialog, failure, initials, Menu, useMenu } from './ui.tsx';
 
@@ -84,7 +84,7 @@ function LogosDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="Logos of new talks" onClose={onClose}>
       {(Object.keys(LOGO_LABELS) as LogoName[]).map((name) => (
-        <LogoRow key={name} name={name} choice={logos?.[name]} save={save} />
+        <LogoRow key={name} name={name} choice={logos?.logos[name]} member={!!logos?.member} save={save} />
       ))}
       <div className="end">
         <p className="error logo-error" role="alert">
@@ -98,7 +98,7 @@ function LogosDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-function LogoRow({ name, choice, save }: { name: LogoName; choice?: string; save: (change: Promise<Logos>) => void }) {
+function LogoRow({ name, choice, member, save }: { name: LogoName; choice?: string; member: boolean; save: (change: Promise<Logos>) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const label = LOGO_LABELS[name];
   const own = choice !== undefined && choice !== 'default' && choice !== 'none';
@@ -116,9 +116,9 @@ function LogoRow({ name, choice, save }: { name: LogoName; choice?: string; save
         )}
       </div>
       <div className="row">
-        <select id={`logo-${name}`} className="field" value={choice ?? ''} disabled={choice === undefined} onChange={(e) => save(api.setLogo(name, e.target.value === 'none' ? 'none' : 'default'))}>
+        <select id={`logo-${name}`} className="field" value={choice ?? ''} disabled={choice === undefined} onChange={(e) => save(api.setLogo(name, e.target.value))}>
           {choice === undefined && <option value="" />}
-          <option value="default">Default</option>
+          {member && <option value="default">{DEFAULT_LOGOS[name]}</option>}
           <option value="none">None</option>
           {own && <option value={choice}>Your image</option>}
         </select>

@@ -43,7 +43,8 @@ const number = (text: string | null, fallback: number) => {
  * A bar is `vertical`, between two parts side by side, or `horizontal`, below or between parts, as set by the attribute `orientation`.
  * The length is the one of the part before the bar, i.e. to its left or above it, or with `side="after"` the one of the part after it.
  * The attributes `min`, `max`, and `default` are lengths in pixels. The length is clamped to `[min, max]`, also when the page changes
- * either bound, e.g. after a resize of the window. Home and a double click set the length back to `default`.
+ * either bound, e.g. after a resize of the window. The chosen length is kept, and is displayed again once the bounds allow it. Home and a
+ * double click set the length back to `default`.
  *
  * With `default="auto"`, the property is not set until the bar is moved, and is removed again by Home and a double click. The part is then
  * laid out by the page, e.g. in the room that the other parts leave, and the length is measured on the part, which is the element next to
@@ -153,7 +154,7 @@ export class TychoDividerElement extends Base {
 
   /** The length, in pixels, clamped to `[min, max]`. A length set by the page is written to the custom property without an event. */
   get value(): number {
-    if (Number.isFinite(this.length)) return this.length;
+    if (Number.isFinite(this.length)) return this.clamp(this.length);
     return this.auto ? this.measured() : this.clamp(this.default);
   }
 
@@ -221,7 +222,7 @@ export class TychoDividerElement extends Base {
 
   private sync(): void {
     this.setAttribute('aria-orientation', this.vertical ? 'vertical' : 'horizontal');
-    if (Number.isFinite(this.length) || !this.auto) this.length = this.clamp(Number.isFinite(this.length) ? this.length : this.default);
+    if (!Number.isFinite(this.length) && !this.auto) this.length = this.default;
     this.write();
   }
 
@@ -242,22 +243,19 @@ export class TychoDividerElement extends Base {
     this.dispatchEvent(new CustomEvent(type, { detail: this.value, bubbles: true }));
   }
 
-  private settle(v: number): void {
-    const before = this.value;
+  private settle(v: number, before = this.value): void {
     this.value = v;
     if (this.value !== before) this.fire('input');
     this.fire('change');
   }
 
   private reset(): void {
-    if (!this.auto) return this.settle(this.default);
-    this.restore(NaN);
+    this.restore(this.auto ? NaN : this.default);
     this.fire('change');
   }
 
-  private restore(length: number): void {
-    const before = this.value;
-    this.length = this.clamp(length);
+  private restore(length: number, before = this.value): void {
+    this.length = length;
     this.write();
     if (this.value !== before) this.fire('input');
   }
@@ -268,17 +266,20 @@ export class TychoDividerElement extends Base {
     if (step === undefined && e.key !== 'Home') return;
     e.preventDefault();
     e.stopPropagation();
-    if (step === undefined) this.reset();
-    else this.settle(this.value + this.sign * step * STEP);
+    if (step === undefined) return this.reset();
+    const wanted = this.value + this.sign * step * STEP;
+    if (this.clamp(wanted) === this.value) this.fire('change');
+    else this.settle(wanted);
   }
 
   private press(e: PointerEvent, hit: HTMLElement): void {
     if (e.button !== 0) return;
     hit.setPointerCapture(e.pointerId);
     this.toggleAttribute('dragged', true);
-    this.dragging = true;
     const held = this.length;
     const from = this.value;
+    if (Number.isFinite(held)) this.length = from;
+    this.dragging = true;
     const at = (p: PointerEvent) => (this.vertical ? p.clientX : p.clientY);
     const start = at(e);
     let wanted = from;
@@ -298,14 +299,15 @@ export class TychoDividerElement extends Base {
       cancelAnimationFrame(this.frame);
       this.frame = 0;
       this.removeAttribute('dragged');
+      const shown = this.value;
       this.dragging = false;
       if (e.type === 'pointercancel' || wanted === from) {
-        this.restore(held);
+        this.restore(held, shown);
         return this.fire('change');
       }
       const least = this.endLength(this.sign > 0 ? this.max : this.min);
-      if (!this.collapsible || this.endLength(wanted) >= Math.max(SNAP, least / 2)) return this.settle(wanted);
-      this.restore(held);
+      if (!this.collapsible || this.endLength(wanted) >= Math.max(SNAP, least / 2)) return this.settle(wanted, shown);
+      this.restore(held, shown);
       this.removed = true;
     };
     hit.addEventListener('pointermove', move);

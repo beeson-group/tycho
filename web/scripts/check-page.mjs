@@ -98,7 +98,7 @@ async function redWidth() {
   const png = (await page.screenshot()).toString('base64');
   return evaluate(`(async () => {
     const image = await createImageBitmap(new Blob([Uint8Array.from(atob('${png}'), (c) => c.charCodeAt(0))], { type: 'image/png' }));
-    const context = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d');
+    const context = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d', { willReadFrequently: true });
     context.drawImage(image, 0, 0);
     const { data } = context.getImageData(0, 0, image.width, image.height);
     let [least, greatest] = [Infinity, -Infinity];
@@ -162,6 +162,7 @@ try {
       async (blob) => String.fromCharCode(...new Uint8Array(await blob.slice(4, 8).arrayBuffer())),
       (error) => error.message,
     )`);
+    console.log(`       the export gave ${video}`);
     return video === 'ftyp' || video.includes('this browser does not have an H.264 encoder') || video;
   });
   await check('has no error', async () => {

@@ -1,6 +1,8 @@
 import { revert } from './merge.ts';
+import { movedBy, type Moved } from './moved.ts';
+import type { Move } from '../references.ts';
 
-export type Entry = { label: string; undo(): Promise<void> | void; redo(): Promise<void> | void; els?: readonly Element[]; touches?: readonly Element[]; parents?: readonly Element[]; detaches?: readonly Element[]; orders?: readonly Element[]; selects?: 'undo' | 'redo' };
+export type Entry = { label: string; undo(): Promise<void> | void; redo(): Promise<void> | void; moved?(by: Moved, done: boolean): void; els?: readonly Element[]; touches?: readonly Element[]; parents?: readonly Element[]; detaches?: readonly Element[]; orders?: readonly Element[]; selects?: 'undo' | 'redo' };
 
 type Page = { Beeson?: { refreshChrome?(): void } };
 
@@ -432,6 +434,18 @@ export class History {
     this.done = done;
     this.undone = undone;
     this.onChange();
+  }
+
+  moved(moves: readonly Move[]): void {
+    const by = movedBy(moves);
+    const typing = this.typing && !this.recorded(this.typing.entry) ? [this.typing.entry] : [];
+    for (const [entries, done] of [[[...this.done, ...typing], true], [this.undone, false]] as const) {
+      for (const entry of entries.flatMap((e) => this.partsOf(e))) {
+        const state = this.typed.get(entry);
+        if (state) Object.assign(state, { before: by.text(state.before), after: by.text(state.after) });
+        entry.moved?.(by, done);
+      }
+    }
   }
 
   clear(): void {

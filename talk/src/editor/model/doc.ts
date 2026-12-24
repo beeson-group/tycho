@@ -5,6 +5,7 @@ import { media } from '../media/store.ts';
 import type { Source, SrcEl } from '../source.ts';
 import { mergeEdit, renderTag, stateOf, translateIn, translateText, type TagEdit, type TagState } from '../tags.ts';
 import { tokenize } from '../tokens.ts';
+import { movedEdit, moveLive, type Moved } from '../moved.ts';
 import { fragmentRoot, mergePairing, pairFragment, parseFragment } from './fragments.ts';
 import { elementText, layoutText, textStyle, type ElementKind, type ElementOptions, type NewLayout } from './templates.ts';
 
@@ -32,6 +33,12 @@ function sharedEdit(e: TagEdit): TagEdit | null {
 }
 
 export type Detached = { node: Element; parent: Element; prev: Node | null; next: Node | null; text: string };
+
+function moveDetached(rec: Detached | null, by: Moved): void {
+  if (!rec || rec.node.isConnected) return;
+  rec.text = by.text(rec.text);
+  moveLive([rec.node, ...rec.node.querySelectorAll('*')], by);
+}
 
 type Page = { Beeson?: { mount?(root: Element): void; refreshChrome?(): void }; Reveal?: { sync?(): void; layout?(): void } };
 
@@ -197,6 +204,7 @@ export class Doc {
       label,
       undo: () => [...writes].reverse().forEach((w) => this.applyTag(w.el, w.back)),
       redo: () => writes.forEach((w) => this.applyTag(w.el, w.e)),
+      moved: (by) => writes.forEach((w) => Object.assign(w, { e: movedEdit(w.el, w.e, by), back: movedEdit(w.el, w.back, by) })),
       els: [el],
       touches: writes.map((w) => w.el),
     });
@@ -241,6 +249,7 @@ export class Doc {
           for (const r of [...recs].reverse()) await this.attach(r, false);
           await this.after(parent);
         },
+        moved: (by) => recs.forEach((r) => moveDetached(r, by)),
         touches: [...nodes, parent],
         parents: [parent],
         detaches: nodes,
@@ -283,6 +292,7 @@ export class Doc {
           rec = this.detach(el);
           await this.after(rec.parent);
         },
+        moved: (by) => moveDetached(rec, by),
         touches: [el, rec.parent],
         parents: [rec.parent],
         detaches: [el],
@@ -358,6 +368,7 @@ export class Doc {
           rec = this.detach(el);
           await this.after(parent);
         },
+        moved: (by) => [rec, back].forEach((r) => moveDetached(r, by)),
         touches: [el, node, parent],
         parents: [parent],
         detaches: [el, node],
@@ -369,7 +380,7 @@ export class Doc {
   }
 
   async setContent(textEl: Element, content: string, label = 'content'): Promise<void> {
-    const before = contentWithTex(textEl);
+    let before = contentWithTex(textEl);
     const put = async (text: string) => {
       const c = media.resolveText(text);
       if (this.host.restore) await this.host.restore(textEl, c);
@@ -382,7 +393,7 @@ export class Doc {
     } finally {
       done();
     }
-    this.host.record({ label, undo: () => put(before), redo: () => put(content), els: [textEl] });
+    this.host.record({ label, undo: () => put(before), redo: () => put(content), moved: (by) => void ([before, content] = [by.text(before), by.text(content)]), els: [textEl] });
   }
 
   detach(el: Element): Detached {

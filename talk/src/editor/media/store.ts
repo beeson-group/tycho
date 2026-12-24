@@ -1,4 +1,5 @@
 import { ROLE_FOLDERS } from '../../layout.mjs';
+import { movedPath, type Move } from '../../references.ts';
 import { LOGO_ATTRS } from '../tokens.ts';
 import { pageKey } from '../../session/client/page-key.ts';
 
@@ -175,8 +176,8 @@ export class MediaStore {
     }
   }
 
-  forget(path: string): void {
-    if (this.byPath.get(path)?.saved) this.byPath.delete(path);
+  moved(moves: readonly Move[]): void {
+    for (const [f, to] of [...this.byPath.values()].map((f) => [f, movedPath(f.path, moves)] as const)) if (to !== null) this.move(f, to);
   }
 
   renamed(f: MediaFile, path: string, taken: (path: string) => boolean): void {

@@ -105,7 +105,7 @@ export async function followMoves(root: string, moves: Move[], session: Told, by
     }
     const deck = session.authority.text;
     const patches = patchesOf(deck, DECK, undone && session.authority.textAt(undone.n));
-    const refused = patches.length ? (by.within ?? ((work) => work()))(() => submitDeck(session, patches, by.person, all)) : null;
+    const refused = (by.within ?? ((work) => work()))(() => submitDeck(session, patches, by.person, all));
     if (refused) throw new ProjectPathError(refused.status, refused.error);
     renames.set(session.authority, [...kept.filter((rename) => rename !== undone), mine].slice(-RENAMES_KEPT));
     return all;

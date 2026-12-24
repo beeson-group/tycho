@@ -547,7 +547,7 @@ export class History {
   }
 
   private operation(op: AppliedOp, text: string): void {
-    if (this.stopped) return;
+    if (this.stopped || !op.patches.length) return;
     const t = this.clock();
     const w = this.now();
     const writing = this.writing;

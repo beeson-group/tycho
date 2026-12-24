@@ -162,6 +162,13 @@ function valueRange(text: string, a: Attr): { start: number; end: number; quote:
   return { start: end - length, end, quote: quoted ? quote : '' };
 }
 
+export function onlyMoved(was: string, now: string, path: string, moves: readonly Move[]): boolean {
+  const there = (text: string) => apply(text, follow(text, path, moves));
+  const back = (text: string) => apply(text, follow(text, movedPath(path, moves) ?? path, movesBack(moves)));
+  const moved = there(was);
+  return moved === now || there(back(moved)) === there(back(now));
+}
+
 export function followBack(text: string, path: string, moves: readonly Move[], before: string): Patch[] {
   const there = follow(before, movedPath(path, moves) ?? path, movesBack(moves));
   const after = apply(before, there);

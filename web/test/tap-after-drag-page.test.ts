@@ -24,14 +24,13 @@ tycho-viewer { display: block; height: 240px; }
 <button id="next">Next</button>
 <script>
 const set = { frame: 'a', trajectories: 1, offsets: 'orbit/offsets', positions: 'orbit/positions', channels: { time: { array: 'orbit/time' } } };
-const layers = [{ kind: 'trajectories', sets: { set: 'orbit' }, members: 'all', color: '#808080' }];
-const panel = (kind) => ({ frame: 'a', camera: { kind }, reference: { sets: { set: 'orbit' }, member: { index: 0 } }, layers });
+const panel = (kind, color) => ({ frame: 'a', camera: { kind }, reference: { sets: { set: 'orbit' }, member: { index: 0 } }, layers: [{ kind: 'trajectories', sets: { set: 'orbit' }, members: { index: 0 }, color }] });
 const scene = {
   format: 'tycho-scene', version: '0.2', title: 'One circle in two panels',
   frames: { a: {} },
   trajectory_sets: { orbit: set },
   clock: { mode: 'fraction', channels: ['time'], frame_count: 120 },
-  panels: { space: panel('3d'), plane: panel('2d') },
+  panels: { space: panel('3d', { colormap: 'viridis', channel: 'time' }), plane: panel('2d', '#808080') },
   initial: {
     clock: { channel: 'time' },
     panels: { space: { panel: 'space' }, plane: { panel: 'plane' } },
@@ -51,13 +50,18 @@ const parts = {
   plot: () => inside('#plain', '.panel[data-id="space"] .pbody'),
   header: () => inside('#plain', '.panel[data-id="space"] .handle .body'),
   pressed: () => inside('#scrolled', '.panel[data-id="space"] .pbody'),
+  colorbar: () => inside('#plain', '.panel[data-id="space"] .cbar-g.live'),
+  legend: () => inside('#plain', '.panel[data-id="space"] tycho-legend'),
+  board: () => inside('#plain', '.panel[data-id="plane"] .pbody'),
   slider: () => inside('tycho-slider', '.rail'),
   divider: () => inside('tycho-divider', '.hit'),
 };
+const canceled = [];
+addEventListener('touchmove', (e) => canceled.push(e.defaultPrevented));
 const scale = () => { const { camera, controls } = document.querySelector('#plain').renderer.panels.get('space'); return camera.zoom / camera.position.distanceTo(controls.target); };
 const ready = (async () => {
   for (const v of viewers) await v.loadArrays(scene, arrays());
-  while (viewers.some((v) => v.renderer.panels.size < 2) || parts.slider() === null) await frame();
+  while (viewers.some((v) => v.renderer.panels.size < 2) || parts.slider() === null || parts.colorbar() === null) await frame();
   for (const v of viewers) v.pause();
   await frame();
 })();
@@ -99,12 +103,13 @@ describe.skipIf(chromePath === null)('a tap after a drag with a finger', () => {
     await touch('touchEnd');
   }
 
-  it.each(['plot', 'header', 'pressed', 'slider', 'divider'])('presses a button right after a quick drag of the %s', async (part) => {
+  it.each(['plot', 'header', 'pressed', 'colorbar', 'slider', 'divider'])('presses a button right after a quick drag of the %s', async (part) => {
     await open();
-    if (part === 'pressed') await chrome.touchTap(...(await center(part)));
     for (const dx of [50, -50, 50]) {
+      if (part === 'pressed') await chrome.touchTap(...(await center(part)));
       await flick(part, dx, 0);
       await next();
+      expect(await chrome.evaluate('canceled.at(-1)'), 'the browser starts no scroll from the drag').toBe(true);
     }
   });
 
@@ -123,6 +128,42 @@ describe.skipIf(chromePath === null)('a tap after a drag with a finger', () => {
     await touch('touchEnd');
     await next();
     expect(await chrome.evaluate<number>('scale()')).toBeGreaterThan(1.5 * before);
+  });
+
+  it.each(['two fingers are lifted one by one', 'a press of the mouse on the plot'])('leaves a drag on a legend to the browser after %s', async (before) => {
+    await open();
+    await chrome.evaluate(`document.querySelector('#plain').setLegend('space', [{ id: 'a', label: 'Orbit', line: { color: '#808080' } }])`);
+    await expect.poll(() => chrome.evaluate(`parts.legend()?.offsetHeight > 0`)).toBe(true);
+    const [x, y] = await center('plot');
+    if (before === 'a press of the mouse on the plot')
+      for (const type of ['mousePressed', 'mouseReleased']) await chrome.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    else {
+      const elsewhere = { x: 195, y: 814, id: 1 };
+      await touch('touchStart', [x, y]);
+      await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 0 }, elsewhere] });
+      await chrome.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [elsewhere] });
+      await touch('touchEnd');
+    }
+    await chrome.evaluate('canceled.splice(0)');
+    await flick('legend', 0, -60);
+    const canceled = await chrome.evaluate<boolean[]>('canceled');
+    expect(canceled.length).toBeGreaterThan(0);
+    expect(canceled).not.toContain(true);
+  });
+
+  it('keeps the browser from scrolling with two fingers that take over from a sketch', async () => {
+    await open();
+    await chrome.evaluate(`document.querySelector('#plain').setBoardMode('plane', 'sketch')`);
+    const [x, y] = await center('board');
+    await touch('touchStart', [x, y]);
+    for (const d of [4, 8, 12, 16]) await touch('touchMove', [x + d, y]);
+    await touch('touchStart', [x + 16, y], [x + 40, y]);
+    await chrome.evaluate('canceled.splice(0)');
+    for (const d of [48, 56, 64]) await touch('touchMove', [x + 16, y], [x + d, y]);
+    await touch('touchEnd');
+    const canceled = await chrome.evaluate<boolean[]>('canceled');
+    expect(canceled.length).toBeGreaterThan(0);
+    expect(canceled).not.toContain(false);
   });
 
   it('scrolls the page with a drag along y that starts on a slider, and leaves its value', async () => {

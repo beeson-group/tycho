@@ -4875,6 +4875,7 @@ export class TychoViewerElement extends Base {
         () => {},
       );
     });
+    keepNextTap(grad);
     grad.addEventListener('dblclick', stop);
     grad.addEventListener('keydown', (ev) => {
       if (d.link === null && d.seek === null) return;

@@ -128,6 +128,8 @@ function ExportRow({ job, href, onAgain }: { job: ExportJob; href: string; onAga
   );
 }
 
+const KEEPS_BAR = /^0\.([0-8]\.|9\.0-beta\.[12]\b)/;
+
 export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const slidesRequest = useRef(0);
@@ -559,7 +561,7 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
   };
 
   const titlebar = (
-    <header className="titlebar">
+    <header className={missing || KEEPS_BAR.test(themeVersion ?? '') ? 'titlebar' : 'titlebar over'}>
       <button type="button" className="back" onClick={onBack} title="Back to the talks" aria-label="Back to the talks">
         <img src="/brand/favicon-192x192.png" alt="" />
         <svg className="home" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">

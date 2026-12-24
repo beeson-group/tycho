@@ -421,6 +421,54 @@ const pointer = (page, type, { x, y }) =>
 const centerOf = (page, sel) =>
   page.evaluate(`(() => { const r = ${sel}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
 
+test('on a slow computer the slide stays in place from the first layout of the editor until the files are shown, and on a phone from the switch on', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t, { deckPort: 0 });
+  const deck = new URL(running.deckOrigin).origin;
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  let id = null;
+  for (const [from, size] of [
+    ['.reveal .slides', { width: 1280, height: 800 }],
+    ['.beeson-session-switch:not([hidden])', { width: 390, height: 844, mobile: true }],
+  ]) {
+    const page = await browser.newPage(size);
+    await page.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `if (window !== top) {
+        const places = [];
+        const look = () => {
+          const root = document.documentElement;
+          const slides = root?.classList.contains('beeson-editing') && document.querySelector('${from}') && document.querySelector('.reveal .slides');
+          if (slides) {
+            const r = slides.getBoundingClientRect();
+            const place = [r.x, r.y, r.width, r.height].map(Math.round).join(' ');
+            if (place !== places.at(-1)) root.dataset.places = (places.push(place), places.join());
+          }
+          requestAnimationFrame(look);
+        };
+        look();
+      }`,
+    });
+    if (!id) {
+      await page.goto(`${running.url}/`);
+      await page.evaluate(
+        `fetch('/api/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ login: 'owner', name: 'owner', isOrgMember: true }) }).then((r) => r.status)`,
+      );
+      id = await page.evaluate(
+        `fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ title: 'Slow' }) }).then((r) => r.json()).then((d) => d.project.id)`,
+      );
+    }
+    await page.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+    await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
+    const inDeck = await deckFrame(page, deck);
+    await until(() => inDeck(`!!document.querySelector('.beeson-session-switch:not([hidden])')`), 'the switch of the Navigator to appear');
+    await inDeck(`${SWITCH('Files')}.click()`);
+    await page.waitFor(`!!${ROW('index.html')}`, 20_000);
+    await until(() => inDeck(`document.querySelector('.beeson-session-state')?.getAttribute('aria-label') === 'Saved to index.html'`), 'the session to be joined');
+    const places = await inDeck('document.documentElement.dataset.places');
+    assert.equal(places.split(',').length, 1, `the slide moved at a width of ${size.width}: ${places}`);
+  }
+});
+
 test(
   'the File Tree takes the place of the Navigator without moving the slide, covers a phone as a sheet, moves a row by a drag, and offers a viewer only downloads',
   { timeout: 240_000 },

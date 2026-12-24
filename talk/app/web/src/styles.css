@@ -945,6 +945,7 @@ textarea.field {
 }
 
 .workspace {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -968,6 +969,12 @@ textarea.field {
   height: 28px;
   padding: 0 8px 0 6px;
   background: var(--bg);
+}
+
+.titlebar.over {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
 }
 
 .titlebar .back {

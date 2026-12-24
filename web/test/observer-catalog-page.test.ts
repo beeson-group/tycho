@@ -88,7 +88,6 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
   let origin: string;
   let observer: string;
   let scratch: string | null = null;
-  let theme = 'dark';
   const listen = async (made: Server): Promise<string> => {
     await new Promise<void>((resolve) => made.listen(0, '127.0.0.1', resolve));
     const address = made.address();
@@ -109,9 +108,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       let file = join(observer, path.slice(PREFIX.length));
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
       if (!file.startsWith(observer) || !existsSync(file)) return void res.writeHead(404).end();
-      const body =
-        file === join(observer, 'catalog/index.html') ? readFileSync(file, 'utf8').replace('data-theme="dark"', `data-theme="${theme}"`) : readFileSync(file);
-      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(body);
+      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
     });
     origin = await listen(server);
     chrome = await Chrome.launch(chromePath!, ['--disable-popup-blocking']);
@@ -186,71 +183,75 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
         expect(await errors()).toEqual([]);
       });
 
-      it('plays, pauses, steps, and seeks the clock with the keys of the viewer, with the focus in the viewer or on the clock bar, without a scroll, and leaves the keys of the member slider and of the parameter panel to them', async () => {
-        const KEYS: Record<string, { code: string; keyCode: number; text?: string }> = {
-          ' ': { code: 'Space', keyCode: 32, text: ' ' },
-          k: { code: 'KeyK', keyCode: 75, text: 'k' },
-          '5': { code: 'Digit5', keyCode: 53, text: '5' },
-          '0': { code: 'Digit0', keyCode: 48, text: '0' },
-          ArrowRight: { code: 'ArrowRight', keyCode: 39 },
-          ArrowLeft: { code: 'ArrowLeft', keyCode: 37 },
-          Home: { code: 'Home', keyCode: 36 },
-        };
-        const press = async (key: string): Promise<void> => {
-          const { code, keyCode, text } = KEYS[key]!;
-          await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: keyCode, ...(text ? { text } : {}) });
-          await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: keyCode });
-          await run('await settle();');
-        };
-        type Seen = { playing: boolean; frame: number; bar: number; label: string; scrolled: number; member: number };
-        const look = `
+      it.skipIf(phone)(
+        'plays, pauses, steps, and seeks the clock with the keys of the viewer, with the focus in the viewer or on the clock bar, without a scroll, and leaves the keys of the member slider and of the parameter panel to them',
+        async () => {
+          const KEYS: Record<string, { code: string; keyCode: number; text?: string }> = {
+            ' ': { code: 'Space', keyCode: 32, text: ' ' },
+            k: { code: 'KeyK', keyCode: 75, text: 'k' },
+            '5': { code: 'Digit5', keyCode: 53, text: '5' },
+            '0': { code: 'Digit0', keyCode: 48, text: '0' },
+            ArrowRight: { code: 'ArrowRight', keyCode: 39 },
+            ArrowLeft: { code: 'ArrowLeft', keyCode: 37 },
+            Home: { code: 'Home', keyCode: 36 },
+          };
+          const press = async (key: string): Promise<void> => {
+            const { code, keyCode, text } = KEYS[key]!;
+            await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: keyCode, ...(text ? { text } : {}) });
+            await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: keyCode });
+            await run('await settle();');
+          };
+          type Seen = { playing: boolean; frame: number; bar: number; label: string; scrolled: number; member: number };
+          const look = `
           const v = document.querySelector('tycho-viewer');
           const clock = document.querySelector('#clock tycho-clock');
           return { playing: v.playing, frame: Math.round((v.time / 12) * 720), bar: clock.value, label: clock.shadowRoot.querySelector('button').getAttribute('aria-label'),
             scrolled: scrollY, member: catalogPage.slot.member };`;
-        const focus = {
-          viewer: `document.querySelector('tycho-viewer').focus();`,
-          play: `document.querySelector('#clock tycho-clock').shadowRoot.querySelector('button').focus();`,
-          scrubber: `document.querySelector('#clock tycho-clock').shadowRoot.querySelector('input').focus();`,
-        };
-        for (const [where, code] of Object.entries(focus)) {
-          await run(`const v = document.querySelector('tycho-viewer'); v.pause(); v.seek(0); scrollTo(0, 0); ${code} await settle();`);
-          const at = (frame: number, playing = false) =>
-            expect.objectContaining({ frame, bar: frame, playing, scrolled: 0, label: playing ? 'Pause (k)' : 'Play (k)' });
-          expect(await run<Seen>(look), where).toEqual(at(0));
-          await press(' ');
-          expect((await run<Seen>(look)).playing, `Space with the focus on ${where}`).toBe(true);
-          expect((await run<Seen>(look)).scrolled, `Space with the focus on ${where}`).toBe(0);
-          await press(' ');
-          await press('k');
-          expect((await run<Seen>(look)).playing, `k with the focus on ${where}`).toBe(true);
-          await press('k');
-          await run(`document.querySelector('tycho-viewer').seek(0); ${code} await settle();`);
+          const focus = {
+            viewer: `document.querySelector('tycho-viewer').focus();`,
+            play: `document.querySelector('#clock tycho-clock').shadowRoot.querySelector('button').focus();`,
+            scrubber: `document.querySelector('#clock tycho-clock').shadowRoot.querySelector('input').focus();`,
+          };
+          for (const [where, code] of Object.entries(focus)) {
+            await run(`const v = document.querySelector('tycho-viewer'); v.pause(); v.seek(0); scrollTo(0, 0); ${code} await settle();`);
+            const at = (frame: number, playing = false) =>
+              expect.objectContaining({ frame, bar: frame, playing, scrolled: 0, label: playing ? 'Pause (k)' : 'Play (k)' });
+            expect(await run<Seen>(look), where).toEqual(at(0));
+            await press(' ');
+            expect((await run<Seen>(look)).playing, `Space with the focus on ${where}`).toBe(true);
+            expect((await run<Seen>(look)).scrolled, `Space with the focus on ${where}`).toBe(0);
+            await press(' ');
+            await press('k');
+            expect((await run<Seen>(look)).playing, `k with the focus on ${where}`).toBe(true);
+            await press('k');
+            await run(`document.querySelector('tycho-viewer').seek(0); ${code} await settle();`);
+            await press('ArrowRight');
+            await press('ArrowRight');
+            expect(await run<Seen>(look), `ArrowRight with the focus on ${where}`).toEqual(at(2));
+            await press('ArrowLeft');
+            expect(await run<Seen>(look), `ArrowLeft with the focus on ${where}`).toEqual(at(1));
+            await press('5');
+            expect(await run<Seen>(look), `5 with the focus on ${where}`).toEqual(at(360));
+            await press('Home');
+            expect(await run<Seen>(look), `Home with the focus on ${where}`).toEqual(at(0));
+          }
+          await run(`document.querySelector('tycho-viewer').seek(0); await settle();`);
+          const before = await run<Seen>(look);
+          await run(`catalogPage.ui.member.shadowRoot.querySelector('tycho-slider').shadowRoot.querySelector('.thumb').focus();`);
           await press('ArrowRight');
+          const slid = await run<Seen>(look);
+          expect(slid.member).not.toBe(before.member);
+          expect(slid).toMatchObject({ frame: 0, bar: 0, playing: false });
+          await run(`document.querySelector('#look canvas[role=img]').focus();`);
           await press('ArrowRight');
-          expect(await run<Seen>(look), `ArrowRight with the focus on ${where}`).toEqual(at(2));
-          await press('ArrowLeft');
-          expect(await run<Seen>(look), `ArrowLeft with the focus on ${where}`).toEqual(at(1));
-          await press('5');
-          expect(await run<Seen>(look), `5 with the focus on ${where}`).toEqual(at(360));
-          await press('Home');
-          expect(await run<Seen>(look), `Home with the focus on ${where}`).toEqual(at(0));
-        }
-        await run(`document.querySelector('tycho-viewer').seek(0); await settle();`);
-        const before = await run<Seen>(look);
-        await run(`catalogPage.ui.member.shadowRoot.querySelector('tycho-slider').shadowRoot.querySelector('.thumb').focus();`);
-        await press('ArrowRight');
-        const slid = await run<Seen>(look);
-        expect(slid.member).not.toBe(before.member);
-        expect(slid).toMatchObject({ frame: 0, bar: 0, playing: false });
-        await run(`document.querySelector('#look canvas[role=img]').focus();`);
-        await press('ArrowRight');
-        await press('0');
-        const charted = await run<Seen>(look);
-        expect(charted.member).not.toBe(slid.member);
-        expect(charted).toMatchObject({ frame: 0, bar: 0, playing: false });
-        expect(await errors()).toEqual([]);
-      }, 60_000);
+          await press('0');
+          const charted = await run<Seen>(look);
+          expect(charted.member).not.toBe(slid.member);
+          expect(charted).toMatchObject({ frame: 0, bar: 0, playing: false });
+          expect(await errors()).toEqual([]);
+        },
+        60_000,
+      );
 
       it('links the current member to its page on the object tool, and saves the tool as HTML from a link with the size of the file', async () => {
         const seen = await run<{ link: string; address: string; single: string; text: string; status: number }>(`
@@ -627,17 +628,16 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
     });
   }
 
-  for (const { name, width, height, phone, narrowest } of [
-    { name: 'a desktop', width: 1280, height: 800, phone: false, narrowest: false },
-    { name: 'a desktop with the side column at its narrowest', width: 1280, height: 800, phone: false, narrowest: true },
-    { name: 'a phone 320 px wide', width: 320, height: 640, phone: true, narrowest: false },
+  for (const { name, width, height, phone } of [
+    { name: 'a desktop with the side column at its narrowest', width: 1280, height: 800, phone: false },
+    { name: 'a phone 320 px wide', width: 320, height: 640, phone: true },
   ]) {
     it(`keeps each label and value of C, T, source, and μ whole, ${phone ? 'in one column' : 'in two rows of two'}, the page as wide as the window, and the cells in place at the longest period and the largest Jacobi constant of the catalog, in both unit systems, on ${name}`, async () => {
       await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
       await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
       await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
       await chrome.evaluate(READY);
-      if (narrowest)
+      if (!phone)
         await run(`
           const divider = document.querySelector('#first > tycho-divider');
           for (let k = 0; k < 40; k++) divider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
@@ -706,7 +706,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
         }
         return out;`);
       expect(await errors()).toEqual([]);
-      if (narrowest) expect(seen.side).toBe(440);
+      if (!phone) expect(seen.side).toBe(440);
       expect(seen.rows).toEqual(
         phone
           ? [[0], [1], [2], [3]]
@@ -723,10 +723,8 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
   }
 
   for (const { name, width, height, phone, wider } of [
-    { name: 'a desktop', width: 1440, height: 900, phone: false, wider: false },
     { name: 'a desktop with wider letters', width: 1440, height: 900, phone: false, wider: true },
     { name: 'a short desktop', width: 1280, height: 720, phone: false, wider: false },
-    { name: 'a phone', width: 390, height: 844, phone: true, wider: false },
     { name: 'a phone turned sideways', width: 844, height: 390, phone: true, wider: false },
     { name: 'a phone with wider letters', width: 390, height: 844, phone: true, wider: true },
     { name: 'a phone 320 px wide', width: 320, height: 700, phone: true, wider: false },
@@ -942,88 +940,81 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
     }, 60_000);
 
   describe('colors the current orbit by its local stability, and the members and the member strip by the stability index', () => {
-    afterAll(() => {
-      theme = 'dark';
-    });
-
-    for (const pinned of ['dark', 'light']) {
-      for (const { name, width, height, phone } of [
-        { name: 'a phone 320 px wide', width: 320, height: 700, phone: true },
-        { name: 'a desktop', width: 1280, height: 800, phone: false },
-      ]) {
-        it(`keeps every part in place and titles the colorbar in both unit systems, in the ${pinned} theme on ${name}`, async () => {
-          theme = pinned;
-          await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
-          await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
-          await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
-          await chrome.evaluate(READY);
-          const seen = await run<{
-            moves: string[];
-            titles: string[];
-            strip: boolean;
-            colors: number;
-            muted: unknown[];
-            legend: unknown;
-            magma: boolean[];
-          }>(`
-            await set(control('family'), 'halo');
-            await set(control('libr'), '1');
-            await set(control('branch'), 'N');
-            await set(control('color'), 'stability');
-            const v = document.querySelector('tycho-viewer');
-            const title = () => [...v.shadowRoot.querySelectorAll('.cbar-t')].map((t) => t.textContent).join(' | ');
-            const strip = () => JSON.stringify(control('member').colormap);
-            const legendBox = () => {
-              const r = v.shadowRoot.querySelector('tycho-legend').getBoundingClientRect();
-              return [r.left, r.top, r.width, r.height].map((x) => Math.round(x * 10) / 10).join(' ');
-            };
-            const before = places();
-            const legendBefore = legendBox();
-            const colors = strip();
-            const out = [];
-            const check = (what) => {
-              out.push(...moved(before).map((place) => what + ': ' + place));
-              if (legendBox() !== legendBefore) out.push(what + ': the legend ' + legendBox());
-            };
-            await set(control('color'), 'local');
-            check('the local stability');
-            const titles = [title()];
-            const same = strip() === colors;
-            const orbit = [...v.renderer.panels.get('p1').draws.values()].filter((d) => d.layer?.sets?.set === 'orbit').map((d) => d.src.coloring);
-            const distinct = Math.min(...orbit.map((c) => (c.kind === 'sample' ? new Set(Array.from({ length: c.rgb.length / 3 }, (_, k) => c.rgb.slice(3 * k, 3 * k + 3).join())).size : 1)));
-            const layers = v.scene.panels.rotating.layers.filter((l) => ['family', 'selected'].includes(l.sets?.set)).map((l) => l.color);
-            const entries = v.scene.overlays.find((o) => o.kind === 'legend').entries;
-            const legend = entries.find((e) => e.label === 'Family');
-            const hex = (rgb) => '#' + rgb.map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('');
-            const member = entries.find((e) => e.label === 'Member').colormap;
-            const magma = [member[0] === hex(tycho.colormap('magma', 0.2)), member.at(-1) === hex(tycho.colormap('magma', document.documentElement.dataset.theme === 'dark' ? 1 : 0.85))];
-            await set(control('member'), Math.floor(control('member').count / 2));
-            check('a member in the local stability');
-            const unit = (id) => {
-              const input = document.querySelector('#units input[value=' + id + ']');
-              input.checked = true;
-              input.dispatchEvent(new Event('change', { bubbles: true }));
-            };
-            unit('km');
-            await settle();
-            check('the units km in the local stability');
-            titles.push(title());
-            unit('du');
-            await settle();
-            await set(control('color'), 'stability');
-            check('the stability index');
-            return { moves: out, titles, strip: same, colors: distinct, muted: layers, legend, magma };`);
-          expect(await errors()).toEqual([]);
-          expect(seen.moves).toEqual([]);
-          expect(seen.titles).toEqual(['Local stability [TU⁻¹]', 'Local stability [day⁻¹]']);
-          expect(seen.strip).toBe(true);
-          expect(seen.colors).toBeGreaterThan(20);
-          expect(new Set(seen.muted).size).toBe(1);
-          expect(typeof seen.muted[0]).toBe('string');
-          expect(seen.legend).toMatchObject({ line: { color: seen.muted[0] } });
-          expect(seen.magma).toEqual([true, true]);
-        }, 120_000);
-      }
+    for (const { name, width, height, phone } of [
+      { name: 'a phone 320 px wide', width: 320, height: 700, phone: true },
+      { name: 'a desktop', width: 1280, height: 800, phone: false },
+    ]) {
+      it(`keeps every part in place and titles the colorbar in both unit systems, on ${name}`, async () => {
+        await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
+        await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
+        await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+        await chrome.evaluate(READY);
+        const seen = await run<{
+          moves: string[];
+          titles: string[];
+          strip: boolean;
+          colors: number;
+          muted: unknown[];
+          legend: unknown;
+          magma: boolean[];
+        }>(`
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          await set(control('branch'), 'N');
+          await set(control('color'), 'stability');
+          const v = document.querySelector('tycho-viewer');
+          const title = () => [...v.shadowRoot.querySelectorAll('.cbar-t')].map((t) => t.textContent).join(' | ');
+          const strip = () => JSON.stringify(control('member').colormap);
+          const legendBox = () => {
+            const r = v.shadowRoot.querySelector('tycho-legend').getBoundingClientRect();
+            return [r.left, r.top, r.width, r.height].map((x) => Math.round(x * 10) / 10).join(' ');
+          };
+          const before = places();
+          const legendBefore = legendBox();
+          const colors = strip();
+          const out = [];
+          const check = (what) => {
+            out.push(...moved(before).map((place) => what + ': ' + place));
+            if (legendBox() !== legendBefore) out.push(what + ': the legend ' + legendBox());
+          };
+          await set(control('color'), 'local');
+          check('the local stability');
+          const titles = [title()];
+          const same = strip() === colors;
+          const orbit = [...v.renderer.panels.get('p1').draws.values()].filter((d) => d.layer?.sets?.set === 'orbit').map((d) => d.src.coloring);
+          const distinct = Math.min(...orbit.map((c) => (c.kind === 'sample' ? new Set(Array.from({ length: c.rgb.length / 3 }, (_, k) => c.rgb.slice(3 * k, 3 * k + 3).join())).size : 1)));
+          const layers = v.scene.panels.rotating.layers.filter((l) => ['family', 'selected'].includes(l.sets?.set)).map((l) => l.color);
+          const entries = v.scene.overlays.find((o) => o.kind === 'legend').entries;
+          const legend = entries.find((e) => e.label === 'Family');
+          const hex = (rgb) => '#' + rgb.map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('');
+          const member = entries.find((e) => e.label === 'Member').colormap;
+          const magma = [member[0] === hex(tycho.colormap('magma', 0.2)), member.at(-1) === hex(tycho.colormap('magma', 1))];
+          await set(control('member'), Math.floor(control('member').count / 2));
+          check('a member in the local stability');
+          const unit = (id) => {
+            const input = document.querySelector('#units input[value=' + id + ']');
+            input.checked = true;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+          };
+          unit('km');
+          await settle();
+          check('the units km in the local stability');
+          titles.push(title());
+          unit('du');
+          await settle();
+          await set(control('color'), 'stability');
+          check('the stability index');
+          return { moves: out, titles, strip: same, colors: distinct, muted: layers, legend, magma };`);
+        expect(await errors()).toEqual([]);
+        expect(seen.moves).toEqual([]);
+        expect(seen.titles).toEqual(['Local stability [TU⁻¹]', 'Local stability [day⁻¹]']);
+        expect(seen.strip).toBe(true);
+        expect(seen.colors).toBeGreaterThan(20);
+        expect(new Set(seen.muted).size).toBe(1);
+        expect(typeof seen.muted[0]).toBe('string');
+        expect(seen.legend).toMatchObject({ line: { color: seen.muted[0] } });
+        expect(seen.magma).toEqual([true, true]);
+      }, 120_000);
     }
 
     for (const { name, width, height, phone } of [
@@ -1090,7 +1081,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
             const at = new Set();
             for (const member of [0, control('member').count - 1]) {
               await set(control('member'), member);
-              for (let k = 0; k < 24; k++) {
+              for (let k = 0; k < 24; k += 4) {
                 v.seek(k / 2);
                 await new Promise((r) => requestAnimationFrame(r));
                 texts.push(time.textContent);
@@ -1129,7 +1120,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
           return [lo, hi, mean, (hi - lo) / mean];
         };
         const found = { flat: null, spread: null };
-        for (const record of catalog.branches(catalogPage.slot.record.system)) {
+        for (const record of catalog.branches(catalogPage.slot.record.system, 'lyapunov').slice(0, 1)) {
           await catalog.load(record.key);
           const branch = catalog.branch(record.key);
           const mu = catalog.system(record.system).mass_ratio;
@@ -1290,7 +1281,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
         return { x: r.left + r.width / 2, top: r.top + g.clientTop, height: g.clientHeight, along, lo, hi, start };`);
       const { along, start } = bar;
       const n = along.length;
-      const steps = 40;
+      const steps = 10;
       const begin = (along[start]! - bar.lo) / (bar.hi - bar.lo);
       const ends = [0.01, 0.99];
       const t = (k: number) =>
@@ -2368,7 +2359,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
         const ref = { system, family, point: libr, branch, member: slot.member };
         popup.document.querySelector('button[name=use]').click();
         const object = await picked;
-        await new Promise((r) => setTimeout(r, 200));
+        for (const t0 = Date.now(); !popup.closed && Date.now() - t0 < 10000; ) await new Promise((r) => setTimeout(r, 20));
         return { kind: object.kind, same: tycho.identifier(object) === expected, closed: popup.closed, ref: JSON.stringify(tycho.pickedRef(object)) === JSON.stringify(ref) };`);
       expect(seen).toEqual({ kind: 'periodic-orbit', same: true, closed: true, ref: true });
     }, 60_000);

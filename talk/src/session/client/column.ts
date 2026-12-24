@@ -2,7 +2,7 @@ import type { Client } from './client.ts';
 import { make, style } from './dom.ts';
 
 const CSS = `
-.beeson-edit-nav .beeson-session-switch { flex: none; display: flex; margin: 8px 8px 2px; padding: 2px; border-radius: 7px; background: var(--ed-pressed); }
+.beeson-edit-nav .beeson-session-switch { flex: none; display: flex; box-sizing: border-box; height: calc(var(--ed-switch-row) - 10px); margin: 8px 8px 2px; padding: 2px; border-radius: 7px; background: var(--ed-pressed); }
 .beeson-edit-nav .beeson-session-switch[hidden] { display: none; }
 .beeson-edit-nav .beeson-session-switch button { flex: 1; min-width: 0; padding: 3px 0; border: 0; border-radius: 5px; background: transparent; color: var(--ed-text); font: 500 12px/1.3 var(--ed-font); cursor: default; }
 .beeson-edit-nav .beeson-session-switch button[aria-pressed="true"] { background: var(--ed-segment); box-shadow: 0 0.5px 2px rgba(0, 0, 0, 0.2); }

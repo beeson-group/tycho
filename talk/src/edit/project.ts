@@ -1173,6 +1173,8 @@ export function openProject(options: ProjectOptions): ProjectSession {
         editorScripts = `<script defer src="${themePrefix}/editor-session.js"></script>\n`
           + `<script defer src="${themePrefix}/session.js" data-slides-session></script>\n`
           + `<script defer src="${themePrefix}/editor.js" data-slides-editor></script>\n`;
+        const places = await fileInside(root, ['theme', 'editor-places.js'], overlays);
+        if (places) injectHead += `<script data-slides-places data-role="${caller.role}">${await readFile(places, 'utf8')}</script>\n`;
         injectHead += cold ? '<script type="text/plain" data-slides-editor></script>\n' : editorScripts;
         const auth: AuthIdentity = { userId: caller.userId, name: caller.name, role: caller.role, host: canEdit(caller.role) };
         const joined = people.hello('', undefined, undefined, request.direct, false, auth);

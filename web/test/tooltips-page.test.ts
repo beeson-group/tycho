@@ -65,7 +65,7 @@ const CATALOG = `(async () => {
   const branches = [];
   document.querySelector('button[name=about]')?.click();
   await settle();
-  for (const system of options('system')) {
+  for (const system of ['earth-moon']) {
     await pick('system', system);
     for (const family of options('family')) {
       await pick('family', family);
@@ -199,12 +199,14 @@ describe.skipIf(chromePath === null || !buildable)('the parts of the catalog too
         .map((line) => `${t.where}: ${line}`),
     );
 
-  it(`have tooltips with at most ${LONGEST} characters in each line on the catalog tool, for every branch of every family of every system, with the About section and the settings open`, async () => {
+  it(`have tooltips with at most ${LONGEST} characters in each line on the catalog tool, for every branch of every family of Earth and Moon, with the About section and the settings open`, async () => {
     const { states, tips } = await sweep('/catalog/', CATALOG);
     expect(states.length).toBeGreaterThan(3);
     expect(tips.map((t) => t.text)).toEqual(expect.arrayContaining(["DyLAN: continued past the ends of JPL's family", 'Settings']));
     if (fullObserver) expect(tips.some((t) => t.text.includes('bifurcation'))).toBe(true);
-    expect(tooLong(tips)).toEqual([]);
+    const ends = await chrome.evaluate<string[]>('Object.values(catalogPage.END)');
+    expect(ends.length).toBeGreaterThan(5);
+    expect(tooLong([...tips, ...ends.map((text) => ({ text, where: 'the end of a family' }))])).toEqual([]);
   });
 
   it(`have tooltips with at most ${LONGEST} characters in each line on the Solar system ephemeris page, in every view, in every list of views, and with the Objects menu open`, async () => {

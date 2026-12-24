@@ -19,8 +19,9 @@ const CSS = `
 .beeson-edit-titlebar:not(.narrow) .right button.beeson-session-state .name { width: 17ch; overflow: hidden; text-overflow: ellipsis; text-align: start; line-height: normal; }
 @media (max-width: 899px) {
   .beeson-edit-titlebar:not(.narrow) .right button.beeson-session-state { flex-grow: 1; max-width: 27ch; }
-  .beeson-edit-titlebar:not(.narrow) .right button.beeson-session-state .name { flex-grow: 1; }
+  .beeson-edit-titlebar:not(.narrow) .right button.beeson-session-state .name { flex-grow: 1; width: calc(100vw - 780px); max-width: 17ch; }
 }
+@media (max-width: 859px) { .beeson-edit-titlebar:not(.narrow) .right button.beeson-session-state .name { display: none; } }
 .beeson-edit-note button.beeson-session-action { flex: none; height: 22px; margin: 5px 0 5px 8px; padding: 0 8px; border: 1px solid var(--ed-control-line); border-radius: 5px; background: var(--ed-control); color: var(--ed-text); font: 12px/1 var(--ed-font); cursor: default; white-space: nowrap; }
 .beeson-edit-note button.beeson-session-action:hover { background: var(--ed-hover); }
 .beeson-edit-note:not(.own) button.beeson-session-action, .beeson-edit-note button.beeson-session-action[hidden] { display: none; }
@@ -102,6 +103,7 @@ export function install(client: Client): void {
       button.replaceChildren(client.shell.icon(icon, 14), name);
     }
     button.classList.toggle('warn', v.warn);
+    button.hidden = client.connection === 'joining' && !v.action;
     action.hidden = !v.action;
     if (v.action && v.action !== doing) [label.textContent, action.title] = ACTIONS[v.action];
     doing = v.action;

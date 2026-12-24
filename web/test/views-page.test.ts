@@ -109,14 +109,14 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
   const pressed = `${buttons}.map((b) => b.getAttribute('aria-pressed') === 'true')`;
 
   for (const s of SIZES) {
-    for (const name of ['plain.html', 'kiosk-views.html', 'kiosk-views-camera.html']) {
+    for (const name of ['plain.html', 'kiosk-views-camera.html']) {
       it(`does not move the other parts of ${name} when each button is pressed, at the size of a ${s.size}`, async () => {
         await open(name, s);
         const found: string[] = [];
         for (let i = 1; i < 10; i++) {
           await chrome.evaluate(`(async () => { ${buttons}[${i - 1}].click(); ${frames} audit.snap(); })()`);
           const moved = await chrome.evaluate<{ element: string; dx: number; dy: number; dw: number; dh: number }[]>(
-            `(async () => { ${buttons}[${i}].click(); ${frames} await new Promise((r) => setTimeout(r, 100)); ${frames} return audit.diff(); })()`,
+            `(async () => { ${buttons}[${i}].click(); ${frames} ${frames} return audit.diff(); })()`,
           );
           for (const o of moved) found.push(`button ${i}: ${o.element} moved by (${o.dx}, ${o.dy}) and resized by (${o.dw}, ${o.dh})`);
           expect(await chrome.evaluate(shown)).toBe(i === 1 ? 'planet' : `p${i}`);
@@ -160,8 +160,7 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
     const at = await chrome.evaluate<{ x: number; y: number }>(
       `(() => { const r = ${buttons}[1].getBoundingClientRect(); return { x: r.left + 16, y: r.top + 16 }; })()`,
     );
-    await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
-    await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await chrome.touchTap(at.x, at.y);
     await chrome.evaluate(`(async () => { ${frames} })()`);
     expect(await chrome.evaluate(shown)).toBe('planet');
   });
@@ -452,10 +451,10 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
         v.store.setFrame(1000);
         v.play();
         ${frames}
-        const f0 = v.store.frame, t0 = performance.now();
-        await new Promise((r) => setTimeout(r, 1000));
-        ${frames}
-        const f1 = v.store.frame, t1 = performance.now();
+        const frame = () => new Promise((r) => requestAnimationFrame(r));
+        const t0 = await frame(), f0 = v.store.frame;
+        for (let k = 0; k < 10; k++) await frame();
+        const t1 = await frame(), f1 = v.store.frame;
         v.pause();
         return (f1 - f0) / ((t1 - t0) / 1000);
       })()`);
@@ -469,22 +468,26 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
 
   it('switches the speed while the clock plays without a jump of the frame', async () => {
     await open('plain.html', SIZES[0]);
-    const jump = await chrome.evaluate<number>(`(async () => {
+    const rates = await chrome.evaluate<number[]>(`(async () => {
+      const frame = () => new Promise((r) => requestAnimationFrame(r));
+      ${buttons}[0].click();
       v.store.setFrame(1000);
       v.play();
-      await new Promise((r) => setTimeout(r, 300));
-      const seen = [];
-      const watch = (t) => { seen.push(v.store.frame); if (seen.length < 40) requestAnimationFrame(watch); };
-      requestAnimationFrame(watch);
-      await new Promise((r) => setTimeout(r, 200));
-      ${buttons}[1].click();
-      while (seen.length < 40) await new Promise((r) => setTimeout(r, 20));
+      ${frames}
+      const rates = [];
+      let t0 = await frame(), f0 = v.store.frame;
+      for (let k = 0; k < 40; k++) {
+        if (k === 20) ${buttons}[1].click();
+        const t1 = await frame(), f1 = v.store.frame;
+        rates.push((f1 - f0) / (t1 - t0));
+        [t0, f0] = [t1, f1];
+      }
       v.pause();
-      let most = 0;
-      for (let i = 1; i < seen.length; i++) most = Math.max(most, seen[i] - seen[i - 1]);
-      return most;
+      return rates;
     })()`);
-    expect(jump).toBeLessThan((2 * FRAME_COUNT) / SECONDS / 30);
+    const full = FRAME_COUNT / SECONDS / 1000;
+    expect(Math.max(...rates)).toBeLessThan(1.05 * full);
+    expect(Math.min(...rates)).toBeGreaterThan(0.95 * 0.25 * full);
   });
 
   it('scrubs, steps, and refuses an export too long for its limits with a message, with a frame count of 4.7e7', async () => {

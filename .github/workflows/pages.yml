@@ -35,7 +35,7 @@ jobs:
           pages=true
           if [ "$EVENT" = pull_request ]; then
             changed=$(git diff --name-only --no-renames HEAD^1 HEAD)
-            if ! grep -qvP '^talk/(?!brand/)' <<< "$changed"; then pages=false; fi
+            if ! grep -qvE '^talk/' <<< "$changed" && ! grep -qE '^talk/brand/' <<< "$changed"; then pages=false; fi
           fi
           echo "pages=$pages" >> "$GITHUB_OUTPUT"
 

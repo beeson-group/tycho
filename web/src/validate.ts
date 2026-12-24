@@ -134,7 +134,6 @@ function checkViews(scene: Scene, c: Extract<Control, { kind: 'views' }>): void 
     const bodies = scene.bodies ?? {};
     const body = typeof v.body === 'string' && Object.hasOwn(bodies, v.body) ? bodies[v.body]! : undefined;
     if (body === undefined) fail('views-control', `the view of panel ${v.panel} is displayed as body ${JSON.stringify(v.body)}, which is not declared`);
-    if (body.image === undefined) fail('views-control', `the view of panel ${v.panel} is displayed as body ${v.body}, which does not have an image`);
     if ((v.toggle !== undefined) !== toggles)
       fail('views-control', `the view of panel ${v.panel} ${toggles ? 'does not name' : 'names'} a toggle, unlike the first view`);
     if (v.toggle === undefined) return;
@@ -145,6 +144,7 @@ function checkViews(scene: Scene, c: Extract<Control, { kind: 'views' }>): void 
   };
   for (const v of c.views) {
     check(v);
+    for (const key of ['listed', 'note']) if (key in v) fail('views-control', `the view of panel ${v.panel} has the key ${key}, which only an inner view has`);
     if (v.views === undefined) continue;
     if (!Array.isArray(v.views) || v.views.length < 1)
       fail('views-control', `the view of panel ${v.panel} has ${JSON.stringify(v.views)} as inner views, not a list of one or more`);
@@ -152,9 +152,26 @@ function checkViews(scene: Scene, c: Extract<Control, { kind: 'views' }>): void 
       if (typeof inner === 'object' && inner !== null && 'views' in inner)
         fail('views-control', `the inner view of panel ${JSON.stringify(inner.panel)} has inner views of its own`);
       check(inner);
+      const of = `the inner view of panel ${inner.panel}`;
+      if ('list_toggle' in inner) fail('views-control', `${of} has the key list_toggle, which only a view has`);
+      if (inner.listed !== undefined && typeof inner.listed !== 'boolean')
+        fail('views-control', `${of} has ${JSON.stringify(inner.listed)} as listed, not true or false`);
+      if (inner.note === undefined) continue;
+      if (inner.listed !== true) fail('views-control', `${of} has a note and is not listed`);
+      if (typeof inner.note !== 'string') fail('views-control', `${of} has the note ${JSON.stringify(inner.note)}, not a text`);
     }
   }
   const named = new Set(c.views.flatMap((v) => [v, ...(v.views ?? [])]).flatMap((v) => (v.toggle === undefined ? [] : [v.toggle])));
+  for (const v of c.views) {
+    if (v.list_toggle === undefined) continue;
+    const of = `the list_toggle of the view of panel ${v.panel}`;
+    if (typeof v.list_toggle?.label !== 'string') fail('views-control', `${of} is ${JSON.stringify(v.list_toggle)}, not an input and a label`);
+    const id = v.list_toggle.input;
+    const input = inputDef(scene, id);
+    if (input?.kind !== 'toggle') fail('views-control', `${of} names ${JSON.stringify(id)}, which is not a declared toggle`);
+    if (input.scope === 'per_panel') fail('views-control', `${of} names toggle ${id}, whose scope is per_panel, not shared`);
+    if (named.has(id)) fail('views-control', `${of} names ${id}, which a view of the control names as its toggle`);
+  }
   for (const v of c.views.flatMap((v) => [v, ...(v.views ?? [])])) {
     if (v.off === undefined) continue;
     if (!toggles) fail('views-control', `the view of panel ${v.panel} names off in a control without toggles`);

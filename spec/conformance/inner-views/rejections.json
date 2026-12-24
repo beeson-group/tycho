@@ -71,17 +71,6 @@
   }
  },
  {
-  "name": "views-control: the body of an inner view does not have an image",
-  "rule": "views-control",
-  "scene": {
-   "bodies": {
-    "moon2": {
-     "image": null
-    }
-   }
-  }
- },
- {
   "name": "views-control: the panel of an inner view is not declared",
   "rule": "views-control",
   "scene": {

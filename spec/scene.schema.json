@@ -3550,7 +3550,7 @@
       ]
     },
     "view": {
-      "description": "A view of a views control is a declared panel and the body whose image is displayed on its button. (rule `views-control`)",
+      "description": "A view of a views control is a declared panel and the body that is displayed on its button. (rule `views-control`)",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -3563,7 +3563,7 @@
           "$ref": "#/$defs/id"
         },
         "body": {
-          "description": "The button is displayed as the image of the body with this id.",
+          "description": "The button is displayed as the image of the body with this id, or as a disc in the color of a body without an image.",
           "$ref": "#/$defs/id"
         },
         "toggle": {
@@ -3579,17 +3579,36 @@
           }
         },
         "views": {
-          "description": "The inner views of the view, e.g. one per moon of a planet, are listed in the order of their buttons. (rule `views-control`)",
+          "description": "The inner views of the view, e.g. one per moon of a planet, are given in the order of their buttons. (rule `views-control`)",
           "type": "array",
           "minItems": 1,
           "items": {
             "$ref": "#/$defs/inner_view"
           }
+        },
+        "list_toggle": {
+          "description": "The last entry of the list of the view, which is opened with the last button of its inner views, is a switch, e.g. of the small moons of a planet. A view without inner views may have one too. (rule `views-control`)",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "input",
+            "label"
+          ],
+          "properties": {
+            "input": {
+              "description": "The switch flips the toggle input with this id, which has the scope shared and is not the toggle of a view or an inner view of the control. (rule `views-control`)",
+              "$ref": "#/$defs/id"
+            },
+            "label": {
+              "description": "The label of the switch is plain text, e.g. \"268 small moons\".",
+              "type": "string"
+            }
+          }
         }
       }
     },
     "inner_view": {
-      "description": "An inner view of a view of a views control is a declared panel and the body whose image is displayed on its button, and it does not have inner views. (rule `views-control`)",
+      "description": "An inner view of a view of a views control is a declared panel and the body that is displayed on its button, and it does not have inner views. (rule `views-control`)",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -3602,7 +3621,7 @@
           "$ref": "#/$defs/id"
         },
         "body": {
-          "description": "The button is displayed as the image of the body with this id.",
+          "description": "The button is displayed as the image of the body with this id, or as a disc in the color of a body without an image.",
           "$ref": "#/$defs/id"
         },
         "toggle": {
@@ -3616,6 +3635,14 @@
           "items": {
             "$ref": "#/$defs/id"
           }
+        },
+        "listed": {
+          "description": "With true, the inner view is an entry of the list of its view and does not have a round button. The list is opened with the last button of the inner views. (rule `views-control`)",
+          "type": "boolean"
+        },
+        "note": {
+          "description": "This short text, e.g. \"until 2050\", is displayed at the right of the entry of a listed inner view. (rule `views-control`)",
+          "type": "string"
         }
       }
     },

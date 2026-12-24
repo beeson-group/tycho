@@ -3615,10 +3615,12 @@ class Scene:
     def views_control(self, views: Sequence[Any], *, label: str = "View") -> None:
         """A views control, a row of round buttons, one per view ``(panel, body)``, each displayed as the ``image`` of its body.
 
+        A body without an image is displayed as a disc in its color.
+
         A press of a button shows the declared panel of its view in the first shown panel (rule `views-control`). Each panel has a 3d
-        camera, and each body an image. The first view is the home view, e.g. the whole system, and the others are e.g. one view per
-        planet, each a panel in a frame centered on the planet with a ``speed`` of its own. The ``label`` names the group of buttons
-        for a screen reader and is not printed.
+        camera. The first view is the home view, e.g. the whole system, and the others are e.g. one view per planet, each a panel in a
+        frame centered on the planet with a ``speed`` of its own. The ``label`` names the group of buttons for a screen reader and is
+        not printed.
 
         A view ``(panel, body, inner)`` has the inner views ``inner``, a list of at least one ``(panel, body)``, e.g. one per moon of
         the planet. The buttons of the inner views of the shown view, or of the view that the shown inner view belongs to, are shown
@@ -3626,6 +3628,13 @@ class Scene:
 
         A view may also be given as a mapping with the keys ``panel``, ``body``, ``toggle``, and ``views``, e.g.
         ``{"panel": "saturn", "body": saturn, "toggle": show_saturn, "views": [{"panel": "titan", "body": titan, "toggle": show_titan}]}``.
+
+        An inner view given as a mapping with ``"listed": True`` does not have a round button. It is an entry of a list, which is opened
+        with a last button, e.g. ``+18``, and its ``note``, e.g. ``"until 2050"``, is displayed at the right of the entry. The
+        ``list_toggle`` of a view, e.g. ``{"input": show_small, "label": "268 small moons"}``, is the last entry of this list, a switch
+        of a toggle input with the scope shared, which is not the toggle of a view of the control. A view without inner views may have
+        one too.
+
         The ``toggle`` is a toggle input with the scope shared, and either every view and inner view names a toggle or none does.
         In a control with toggles, a press of a button shows its view, and a long press of the button flips its toggle, e.g. one that is
         the ``visible`` of the body and its trail. The toggle does not need a control of its own. A long press does not flip a toggle that
@@ -3642,12 +3651,17 @@ class Scene:
 
         def view(v: Any, inner: bool) -> dict[str, Any]:
             what = "an inner view" if inner else "a view"
+            own, others = (("listed", "note"), ("views", "list_toggle")) if inner else (("views", "list_toggle"), ("listed", "note"))
+            more: Mapping[str, Any] = {}
             if isinstance(v, Mapping):
-                if inner and "views" in v:
-                    raise SceneError("views-control: an inner view has the key views, which only a view has")
-                if not {"panel", "body"} <= set(v) or not set(v) <= {"panel", "body", "toggle", "off", "views"}:
-                    raise SceneError(f"views-control: {what} has the keys {sorted(v)}, not panel, body, toggle, off, and views")
-                panel, body, toggle, off, nested = v["panel"], v["body"], v.get("toggle"), v.get("off"), v.get("views")
+                for key in others:
+                    if key in v:
+                        raise SceneError(f"views-control: {what} has the key {key}, which only {'a' if inner else 'an inner'} view has")
+                if not {"panel", "body"} <= set(v) or not set(v) <= {"panel", "body", "toggle", "off", *own}:
+                    raise SceneError(
+                        f"views-control: {what} has the keys {sorted(v)}, not panel, body, toggle, off, {own[0]}, and {own[1]}"
+                    )
+                panel, body, toggle, off, nested, more = v["panel"], v["body"], v.get("toggle"), v.get("off"), v.get("views"), v
             elif listed(v) and len(v) == 3 and inner:
                 raise SceneError(f"views-control: the inner view {v!r} has inner views of its own")
             elif listed(v) and len(v) in ((2,) if inner else (2, 3)):
@@ -3673,6 +3687,24 @@ class Scene:
                 if len(nested) == 0:
                     raise SceneError(f"views-control: the view of panel {out['panel']!r} has 0 inner views, not one or more")
                 out["views"] = [view(w, True) for w in nested]
+            if not isinstance(more.get("listed", False), bool):
+                raise SceneError(
+                    f"views-control: the listed of the inner view of panel {out['panel']!r} is {more['listed']!r}, not true or false"
+                )
+            if more.get("listed", False):
+                out["listed"] = True
+            if "note" in more:
+                if "listed" not in out:
+                    raise SceneError(f"views-control: the inner view of panel {out['panel']!r} has a note and is not listed")
+                out["note"] = _text(more["note"], "views-control: the note of an inner view")
+            if "list_toggle" in more:
+                switch = more["list_toggle"]
+                if not isinstance(switch, Mapping) or set(switch) != {"input", "label"}:
+                    raise SceneError(f"views-control: the list_toggle of a view is {switch!r}, not an input and a label")
+                out["list_toggle"] = {
+                    **_input_ref(switch["input"], "views-control: the list_toggle of a view"),
+                    "label": _text(switch["label"], "views-control: the label of the list_toggle of a view"),
+                }
             return out
 
         if not listed(views):
@@ -4628,10 +4660,6 @@ class Scene:
             seen.add(v["panel"])
             if body is None:
                 out.append(f"views-control: the view of panel {v['panel']!r} is displayed as body {v['body']!r}, which is not declared")
-            elif "image" not in body:
-                out.append(
-                    f"views-control: the view of panel {v['panel']!r} is displayed as body {v['body']!r}, which does not have an image"
-                )
             if "off" in v and not toggles:
                 out.append(f"views-control: the view of panel {v['panel']!r} names off in a control without toggles")
             elif "off" in v:
@@ -4650,6 +4678,15 @@ class Scene:
                     out.append(f"{of} {v['toggle']!r} as its toggle, which is not a declared toggle")
                 elif spec.get("scope") == "per_panel":
                     out.append(f"{of} toggle {v['toggle']!r}, whose scope is per_panel, not shared")
+            if "list_toggle" in v:
+                id = v["list_toggle"]["input"]
+                spec, of = self._inputs.get(id), f"views-control: the list_toggle of the view of panel {v['panel']!r} names"
+                if spec is None or spec["kind"] != "toggle":
+                    out.append(f"{of} {id!r}, which is not a declared toggle")
+                elif spec.get("scope") == "per_panel":
+                    out.append(f"{of} toggle {id!r}, whose scope is per_panel, not shared")
+                elif id in named:
+                    out.append(f"{of} {id!r}, which a view of the control names as its toggle")
         return out
 
     def _check_control(self, control: Mapping[str, Any], combos: Callable[[set[str]], list[dict[str, str]]]) -> list[str]:

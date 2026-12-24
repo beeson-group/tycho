@@ -1,6 +1,8 @@
 import { revert } from './merge.ts';
+import { movedBy, type Moved } from './moved.ts';
+import type { Move } from '../references.ts';
 
-export type Entry = { label: string; undo(): Promise<void> | void; redo(): Promise<void> | void; els?: readonly Element[]; touches?: readonly Element[]; parents?: readonly Element[]; detaches?: readonly Element[]; orders?: readonly Element[]; selects?: 'undo' | 'redo' };
+export type Entry = { label: string; undo(): Promise<void> | void; redo(): Promise<void> | void; ready?(): Promise<void> | undefined; moved?(by: Moved, done: boolean): void; els?: readonly Element[]; touches?: readonly Element[]; parents?: readonly Element[]; detaches?: readonly Element[]; orders?: readonly Element[]; selects?: 'undo' | 'redo' };
 
 type Page = { Beeson?: { refreshChrome?(): void } };
 
@@ -19,6 +21,7 @@ export function refreshHeads(host: Element): void {
 }
 
 const PAUSE = 1000;
+const LANDING = 5000;
 
 const REFUSED = new Error('the typing cannot be undone over the changes of others');
 
@@ -33,6 +36,8 @@ export class History {
   private open: Entry[] | null = null;
   private closing: Entry[] | null = null;
   private closed: Promise<void> = Promise.resolve();
+  private landed: Promise<void> = Promise.resolve();
+  private awaited: { move: Move; done(): void } | null = null;
   private readonly known = new WeakMap<Element, string>();
   private readonly parts = new WeakMap<Entry, Entry[]>();
   private readonly typed = new WeakMap<Entry, { before: string; after: string }>();
@@ -340,7 +345,7 @@ export class History {
   }
 
   private step(way: 'undo' | 'redo'): Promise<void> {
-    const run = this.queue.then(() => this.closed).then(async () => {
+    const run = this.queue.then(() => this.closed).then(() => this.landed).then(() => (way === 'undo' ? this.last : this.next)?.ready?.()).then(async () => {
       const [from, to] = way === 'undo' ? [this.done, this.undone] : [this.undone, this.done];
       const entry = from.pop();
       if (!entry) return;
@@ -350,9 +355,10 @@ export class History {
       try {
         await entry[way]();
       } catch (e) {
+        if (e !== REFUSED) from.push(entry);
+        this.onChange();
         if (e !== REFUSED) throw e;
         this.refused?.(entry, way);
-        this.onChange();
         return;
       } finally {
         this.busy = false;
@@ -431,6 +437,26 @@ export class History {
     this.done = done;
     this.undone = undone;
     this.onChange();
+  }
+
+  moved(moves: readonly Move[]): void {
+    const by = movedBy(moves);
+    const typing = this.typing && !this.recorded(this.typing.entry) ? [this.typing.entry] : [];
+    for (const [entries, done] of [[[...this.done, ...typing], true], [this.undone, false]] as const) {
+      for (const entry of entries.flatMap((e) => this.partsOf(e))) {
+        const state = this.typed.get(entry);
+        if (state) Object.assign(state, { before: by.text(state.before), after: by.text(state.after) });
+        entry.moved?.(by, done);
+      }
+    }
+    if (this.awaited && moves.some((move) => move.from === this.awaited!.move.from && move.to === this.awaited!.move.to)) this.awaited.done();
+  }
+
+  awaits(move: Move): void {
+    this.landed = new Promise((done) => {
+      this.awaited = { move, done };
+      setTimeout(done, LANDING);
+    });
   }
 
   clear(): void {

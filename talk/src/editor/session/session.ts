@@ -1,3 +1,4 @@
+import type { Move } from '../../references.ts';
 import type { App } from '../app.ts';
 import type { MathLookup } from '../math.ts';
 import type { Edit } from '../merge.ts';
@@ -5,7 +6,7 @@ import type { Pairing, Rendered } from '../render.ts';
 import type { Source, SrcEl } from '../source.ts';
 import type { Mark } from './caret.ts';
 import type { Applied, Engine, Tracked } from './port.ts';
-import { apply as applyEdits, caretOf, contentRange, edits, elementRange, mapOffset, markOf, mathLookup, mergeTexts, moved, pair, pairElement, parseSource, putCaret, renderDeck, renderTextElement, shared, textIn, tokenize } from './host.ts';
+import { apply as applyEdits, caretOf, contentRange, edits, elementRange, mapOffset, markOf, mathLookup, media, mergeTexts, moved, movePage, onlyMoved, pair, pairElement, parseSource, putCaret, renderDeck, renderTextElement, shared, stateOf, textIn, tokenize } from './host.ts';
 import { applyAt, partial, refresh, repairText, type Done } from './apply.ts';
 import { graft, locate, retag, windowOf, type Spot, type Window } from './tree.ts';
 
@@ -13,6 +14,7 @@ type Page = { MathJax?: { typesetPromise?(els: Element[]): Promise<unknown> } };
 
 const NET = 500;
 const REREAD = Symbol('reread');
+const LINKS = ['src', 'poster', 'href'];
 
 function windowIn(source: Source, b: string, places: readonly number[] = []): Window | null {
   const a = source.text;
@@ -417,7 +419,32 @@ export function install(app: App, tracked: Tracked): Engine {
     if (!mine) parked = null;
   });
 
-  async function turn(text: string | null | typeof REREAD, places: readonly number[] = []): Promise<Applied> {
+  function rename(target: string, moves: readonly Move[]): Applied {
+    const changed = movePage(moves);
+    const math = mathLookup();
+    app.source = parseSource(target);
+    app.pairing = pair(app.source, app.slides(), math);
+    app.typing.attach();
+    const agrees = () => renderDeck(app.source!, app.pairing!, math).text === target;
+    if (!agrees()) {
+      for (const el of changed) {
+        const attrs = stateOf((app.pairing.elements.get(el) ?? app.pairing.inner.get(el))?.attrs ?? []).attrs;
+        for (const name of LINKS) if (attrs[name] && el.hasAttribute(name)) el.setAttribute(name, attrs[name]);
+      }
+      if (!agrees()) partial(target);
+    }
+    for (const el of changed) {
+      const host = app.hostOf(el);
+      if (host) app.history.track(host);
+    }
+    app.saved = target;
+    clean = true;
+    refresh(app);
+    app.invalidate('content');
+    return { reload: false, changed };
+  }
+
+  async function turn(text: string | null | typeof REREAD, places: readonly number[] = [], moves?: readonly Move[]): Promise<Applied> {
     await quiet();
     if (!ready()) return reload();
     lateRest();
@@ -434,6 +461,11 @@ export function install(app: App, tracked: Tracked): Engine {
     if (text !== null) handed = text;
     const kept = (): string => (bare !== null ? mergeTexts(seen, target, virtual(deck), true) : target);
     if (rendered && !rebase(rendered, math)) partial(kept());
+    if (moves) {
+      media.moved(moves);
+      app.history.moved(moves);
+      if (bare === null && !behind && onlyMoved(app.source!.text, target, 'index.html', moves)) return rename(target, moves);
+    }
     let reading: Edit | null = null;
     if (bare !== null) {
       const now = app.source!.text;
@@ -549,14 +581,14 @@ export function install(app: App, tracked: Tracked): Engine {
     return { reload: false, changed: changed.filter((el) => el.isConnected) };
   }
 
-  function run(text: string | null | typeof REREAD, places: readonly number[] = []): Promise<Applied> {
+  function run(text: string | null | typeof REREAD, places: readonly number[] = [], moves?: readonly Move[]): Promise<Applied> {
     queued += 1;
     return new Promise<Applied>((resolve, reject) => {
       chain = chain
         .then(async () => {
           applying = true;
           try {
-            const r = await turn(text, places);
+            const r = await turn(text, places, moves);
             if (r.reload && text !== null) behind = null;
             resolve(r);
           } catch (e) {
@@ -598,7 +630,7 @@ export function install(app: App, tracked: Tracked): Engine {
       if (!ready()) throw new Error('no file is open');
       return virtual(current());
     },
-    apply: (text, places) => run(text, places),
+    apply: (text, places, moves) => run(text, places, moves),
     rebase: () => run(REREAD),
     onChange(fn) {
       listeners.add(fn);

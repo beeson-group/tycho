@@ -32,6 +32,19 @@ const EXTENSIONS = {
   src: ['js', 'mjs', 'ts', 'py', 'ipynb', 'jl', 'm', 'sh'],
 };
 
+const REFERENCES = {
+  html: ['html', 'htm', 'svg'],
+  css: ['css'],
+  tex: ['tex', 'sty', 'cls'],
+  script: ['js', 'mjs', 'cjs', 'ts'],
+  text: ['json', 'ipynb', 'py', 'jl', 'm', 'sh'],
+};
+
+export function referenceKind(path) {
+  const extension = path.slice(path.lastIndexOf('.') + 1).toLowerCase();
+  return Object.entries(REFERENCES).find(([, extensions]) => extensions.includes(extension))?.[0] ?? null;
+}
+
 const WRITTEN_FOLDERS = ['theme', 'brand', 'styles', 'check'];
 
 export function folderOf(name) {

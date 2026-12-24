@@ -230,7 +230,7 @@ export class Shared {
           text: this.plain ? p.text : this.files.short(p.text),
         }));
     this.time = op.time;
-    const done = this.authority.submit({ client: op.client, seq: op.seq, base: this.authority.version, patches: own }, op.author).answer.ok;
+    const done = this.authority.submit({ client: op.client, seq: op.seq, base: this.authority.version, patches: own }, op.author, op.moves).answer.ok;
     const last = this.regions().at(-1);
     const longer = last ? last.to - last.end : 0;
     if (done && this.authority.n === this.full.n && this.authority.text.length + longer === text.length) return;

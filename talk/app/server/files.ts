@@ -22,11 +22,10 @@ export {
   makeProjectFolder,
   normalizeRelPath,
   ProjectPathError,
-  renameProjectFile,
-  renameProjectFolder,
   writeProjectFile,
   type ProjectFileEntry,
 } from '../../src/edit/files.ts';
+export { renameAllInProject, renameInProject } from '../../src/edit/rename.ts';
 
 const TEXT_EXTS = new Set(['.html', '.tex', '.bib', '.csv', '.tsv', '.txt', '.json', '.svg', '.sty', '.cls', '.md', '.py', '.js', '.mjs', '.ts']);
 const PROJECT_ID = /^[A-Za-z0-9_-]{1,128}$/;

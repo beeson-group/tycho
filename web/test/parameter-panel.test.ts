@@ -6,6 +6,7 @@ import {
   axisScale,
   axisTicks,
   byShade,
+  clippedCurve,
   nearestHit,
   parameterTitle,
   plotBox,
@@ -15,6 +16,7 @@ import {
   traceMembers,
   zoomWindow,
   type PlotData,
+  traceReachable,
 } from '../src/runtime/parameters';
 import { captionPanel, readoutPieces } from '../src/runtime/readouts';
 import { isParameterPanel, type Readout, type Scene, type State } from '../src/scene';
@@ -258,6 +260,124 @@ describe('plotData', () => {
     const state: State = { ...scene.initial, panels: { ...scene.initial.panels, chart: { panel: 'axes' } } };
     const k = data('chart', state).layers[2]!;
     expect([k.input, Array.from(k.sets[0]!.values!), k.sets[0]!.current]).toEqual(['k', [0, 1, 2, 3], 1]);
+  });
+});
+
+describe('clippedCurve', () => {
+  it('cuts a segment at the edges of the plot, so that its slope stays', () => {
+    expect(clippedCurve([0, 10], [50, -50], 0, 100)).toEqual([
+      [0, 50],
+      [5, 0],
+      [10, 0],
+    ]);
+    expect(clippedCurve([0, 10], [-100, 200], 0, 100)).toEqual([
+      [0, 0],
+      [expect.closeTo(10 / 3), 0],
+      [expect.closeTo(20 / 3), 100],
+      [10, 100],
+    ]);
+  });
+  it('is at the edge of the plot along a segment with an infinite end', () => {
+    expect(clippedCurve([0, 10, 20], [50, -Infinity, 60], 0, 100)).toEqual([
+      [0, 50],
+      [0, 0],
+      [10, 0],
+      [10, 0],
+      [10, 0],
+      [20, 0],
+      [20, 60],
+    ]);
+  });
+});
+
+describe('traceReachable', () => {
+  const box = { left: 0, top: 0, right: 100, bottom: 100, bare: false };
+  const outline = (x: number[], lower: number[], upper: number[], scale = 1) => {
+    const parts: [number, number][][] = [];
+    const g = {
+      moveTo: (a: number, b: number) => void parts.push([[a, b]]),
+      lineTo: (a: number, b: number) => void parts[parts.length - 1]!.push([a, b]),
+      closePath: () => {},
+    };
+    const region = { x: Float64Array.from(x), lower: Float64Array.from(lower), upper: Float64Array.from(upper) };
+    traceReachable(
+      g,
+      region,
+      (v) => v * scale,
+      (v) => 100 - v,
+      box,
+    );
+    return parts;
+  };
+  it('goes along the upper curve and back along the lower one', () => {
+    expect(outline([10, 50], [20, 30], [60, 70])).toEqual([
+      [
+        [10, 40],
+        [50, 30],
+        [50, 70],
+        [10, 80],
+      ],
+    ]);
+  });
+  it('is interrupted where one of the two curves is NaN', () => {
+    const parts = outline([10, 20, 30, 40, 50, 60], [1, 1, NaN, 1, 1, 1], [9, 9, 9, 9, 9, NaN]);
+    expect(parts.map((p) => [Math.min(...p.map((q) => q[0])), Math.max(...p.map((q) => q[0]))])).toEqual([
+      [10, 20],
+      [40, 50],
+    ]);
+  });
+  it('leaves out the values of x that are far outside a zoomed plot', () => {
+    const n = 1001;
+    const x = Array.from({ length: n }, (_, k) => k / 10);
+    const [part] = outline(
+      x,
+      x.map(() => 10),
+      x.map(() => 90),
+      50,
+    );
+    expect(part!.length).toBeLessThan(60);
+    expect(Math.max(...part!.map((q) => q[0]))).toBeGreaterThanOrEqual(100);
+  });
+  it('does not give a part when every value is NaN', () => {
+    expect(outline([10, 20], [NaN, NaN], [NaN, NaN])).toEqual([]);
+  });
+});
+
+describe('plotData of a panel with a range, a forbidden region, a ring, and a colorbar', () => {
+  const section = (patch: object = {}) => {
+    const c = loadCorpus('parameter-panel');
+    const panel = { panel: 'section' };
+    const state: State = { ...c.scene.initial, panels: { section: panel }, layout: { kind: 'panel', id: 'section' } };
+    const declared = { ...c.scene.panels.section!, ...patch };
+    if (!isParameterPanel(declared as never)) throw new Error('section is not a parameter panel');
+    return plotData({ scene: c.scene, state, panel }, declared as never, new SetCache(c.scene, c.data), PALETTES.dark);
+  };
+  it('spans the axes over the range of the scene without a margin, and over the members with one', () => {
+    const [d, free] = [section(), section({ range: { x: [0.5, 9] } })];
+    expect([d.x.lo, d.x.hi, d.x.margin, d.y.lo, d.y.hi, d.y.margin]).toEqual([0.5, 9, 0, 0, 1, 0]);
+    expect([free.x.margin, free.y.lo, free.y.hi, free.y.margin]).toEqual([0, 0.125, 0.5, 0.04]);
+  });
+  it('gives the curves of the forbidden region, and another picture for other curves', () => {
+    const d = section();
+    expect(Array.from(d.forbidden!.upper)).toEqual([1, 0.75, 0.5, 0.5]);
+    expect(samePicture(d, section())).toBe(true);
+    expect(samePicture(d, section({ forbidden_region: undefined }))).toBe(false);
+    expect(samePicture(d, { ...d, forbidden: { ...d.forbidden!, upper: Float64Array.of(1, 1, 1, 1) } })).toBe(false);
+  });
+  it('gives one colorbar, for the layer that asks for it', () => {
+    const d = section();
+    expect(d.colorbars.map((b) => [b.label, b.lo, b.hi, b.marker])).toEqual([['energy', -1.5, 1.5, null]]);
+    expect(d.layers.map((l) => [l.ring, l.sets[0]!.shade === null])).toEqual([
+      [false, true],
+      [false, false],
+      [true, true],
+    ]);
+  });
+  it('does not give a colorbar for a layer that does not ask for one', () => {
+    const c = loadCorpus('parameter-panel');
+    const panel = c.scene.initial.panels.chart!;
+    const d = plotData({ scene: c.scene, state: c.scene.initial, panel }, c.scene.panels.chart as never, new SetCache(c.scene, c.data), PALETTES.dark);
+    expect(d.colorbars).toEqual([]);
   });
 });
 

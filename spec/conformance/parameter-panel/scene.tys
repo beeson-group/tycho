@@ -4,7 +4,7 @@
  "requires": [
   "panels.parameters"
  ],
- "generator": "pytycho 0.6.0, spec/conformance/generate.py",
+ "generator": "pytycho 0.6.1, spec/conformance/generate.py",
  "frames": {
   "F": {}
  },
@@ -205,6 +205,59 @@
       "set": "fam-a"
      },
      "input": "k"
+    }
+   ]
+  },
+  "section": {
+   "kind": "parameters",
+   "x": "period",
+   "y": "ecc",
+   "range": {
+    "x": [
+     0.5,
+     9.0
+    ],
+    "y": [
+     0.0,
+     1.0
+    ]
+   },
+   "forbidden_region": {
+    "x": "curve/x",
+    "lower": "curve/lower",
+    "upper": "curve/upper"
+   },
+   "layers": [
+    {
+     "sets": {
+      "set": "fam-b"
+     },
+     "color": "#888888",
+     "line": false
+    },
+    {
+     "sets": {
+      "set": "fam-a"
+     },
+     "color": {
+      "parameter": "energy",
+      "colormap": "plasma",
+      "range": [
+       -1.5,
+       1.5
+      ]
+     },
+     "line": false,
+     "colorbar": true
+    },
+    {
+     "sets": {
+      "set": "fam-a"
+     },
+     "line": false,
+     "marker": {
+      "shape": "ring"
+     }
     }
    ]
   }

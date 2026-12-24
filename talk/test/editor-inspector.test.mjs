@@ -1171,7 +1171,13 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
       const { result } = await page.send('Runtime.evaluate', { expression: `document.querySelector('input.beeson-media-input')` });
       await page.send('DOM.setFileInputFiles', { files: [resolve(`videos/${clip}.mp4`)], objectId: result.objectId });
       await captured(page, `window.BeesonEditor.render().includes('poster="videos/${clip}-2.png"')`);
-      const edited = page.source.replace(clipOf(mode), clipOf(mode).replace(`poster="videos/${clip}.png"`, `poster="videos/${clip}-2.png"`));
+      const half = await posterBytes(page, video);
+      await page.evaluate(`document.querySelector(${js(SLIDER)}).focus()`);
+      await press(page, 'Home');
+      await captured(page, `window.BeesonEditor.render().includes('poster="videos/${clip}-3.png"')`);
+      assert.equal(await page.evaluate(`!!document.querySelector(${js(ASK)})`), false);
+      assert.notEqual(await posterBytes(page, video), half);
+      const edited = page.source.replace(clipOf(mode), clipOf(mode).replace(`poster="videos/${clip}.png"`, `poster="videos/${clip}-3.png"`));
       assert.equal(await render(page), edited);
       assert.deepEqual(page.errors, []);
     });

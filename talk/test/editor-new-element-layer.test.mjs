@@ -544,12 +544,13 @@ describe('fast layer commands and new elements in front', () => {
       await press(page, 'ArrowRight');
       await frames(page);
       const nudged = await render(page);
-      for (const cancel of [false, true]) {
-        if (cancel) {
+      for (const cancel of [true, false]) {
+        if (!cancel) {
           await undo(page);
           await frames(page);
           assert.equal(await render(page), nudged);
           assert.equal(await selected(page), 'figure');
+        } else {
           const c = await page.evaluate(`(() => { const r = document.querySelector(${js(IMG)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
           await drag(page, c, { dx: 60, dy: 0, hold: true });
           await press(page, 'Escape');

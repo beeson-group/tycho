@@ -147,17 +147,19 @@ describe('the end of Present past its last slide', () => {
 
   for (const platform of ['other']) {
     test(`the show played by Present returns to the editor at a move forward past its last slide (${platform})`, async (t) => {
-      for (const key of ['ArrowRight', 'Space']) {
-        const page = await present(t, platform, 12);
+      const page = await load(t, platform, 12);
+      for (const key of ['ArrowRight', 'Enter', 'Space', 'PageDown', 'n']) {
+        await press(page, 'Mod+Enter');
+        await page.waitFor(showReady, 20000);
+        await frames(page);
         assert.equal(await page.evaluate(`${SHOW}.Reveal.isLastSlide()`), true);
         await press(page, key);
         await page.waitFor(`!document.querySelector('.beeson-edit-show')`, 5000).catch(() => {});
         assert.equal(await page.evaluate(`!!document.querySelector('.beeson-edit-show')`), false, `${js(key)} at the last slide does not end the show`);
         assert.equal(await page.evaluate('Reveal.getIndices().h'), 12);
-        await byteExact(page);
-        assert.deepEqual(page.errors, []);
-        await page.close();
       }
+      await byteExact(page);
+      assert.deepEqual(page.errors, []);
     });
 
     if (platform === 'other') test(`the show played by Present goes through the steps of its last slides before it ends (${platform})`, async (t) => {

@@ -357,6 +357,8 @@ describe('Redo with a value typed into a field', () => {
         assert.deepEqual(await labels(page), before, 'the undo entered the value or undid the entry before it');
         assert.equal(await startFocused(page), true, 'the focus left Start at');
         assert.equal(await startValue(page), '1');
+        await step(page, how, 'Redo Start At');
+        assert.match(await olTag(page), /start="4"/, 'the undo entered the refused value over the redo of 4');
         assert.deepEqual(page.errors, []);
       });
     }

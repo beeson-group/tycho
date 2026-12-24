@@ -957,14 +957,14 @@ describe('a duplicate of a block in the flow', () => {
     }
 
     if (platform === 'other') test(`4: a paste of a paragraph in the flow taken off by Cut gives the slide back (${platform})`, async (t) => {
-      const { page, boxes, select, copy, paste, cut } = await load(t, platform, FLOW, 3);
+      const { page, boxes, select, copy, paste, cut } = await load(t, platform, INDEX, 4);
       const ALL = ':scope > :is(h2, p, ul)';
       const start = await boxes(ALL);
       const text = await render(page);
       await select(P);
       await copy();
       await paste();
-      near(await boxes(P), [start[1], off(start[1], 20), start[3]], 'the paste of the paragraph is not 20 px off it');
+      near(await boxes(P), [start[1], off(start[1], 20)], 'the paste of the paragraph is not 20 px off it');
       await cut();
       near(await boxes(ALL), start, 'the slide is not drawn as before the paste after the Cut');
       assert.equal(await render(page), text, 'the file is not given back by the Cut of the paste');

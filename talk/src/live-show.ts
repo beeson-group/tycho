@@ -162,6 +162,7 @@ function initLiveShow(): void {
       if (file === null) document.body.removeAttribute(name);
       else if (mediaPathOf(document.body.getAttribute(name) ?? '') !== mediaPathOf(file)) document.body.setAttribute(name, file);
     }
+    bustMedia(document.body, renewed, (el) => el === document.body);
     if (parsed.title && parsed.title !== document.title) document.title = parsed.title;
     const incoming = [...parsed.querySelectorAll<HTMLElement>('.reveal .slides > section')];
     const nextRaw = incoming.map((s) => s.outerHTML);

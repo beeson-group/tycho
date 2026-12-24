@@ -872,9 +872,8 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
       await chrome.evaluate(READY);
       const plot = () => run<number>(`await settle(); return Math.round(document.querySelector('#chart').getBoundingClientRect().height);`);
-      const most = `const d = document.querySelector('#above-chart');
-        for (let k = 0; k < 60; k++) d.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));`;
-      await run(most);
+      await run(`const d = document.querySelector('#above-chart');
+        for (const key of [...Array(60).fill('ArrowUp'), 'ArrowDown', 'ArrowDown']) d.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));`);
       const chosen = await plot();
       await run(`window.kept = places();`);
       await size(low);

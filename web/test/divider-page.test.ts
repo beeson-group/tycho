@@ -52,9 +52,11 @@ function viewer(dir: 'row' | 'col' = 'row', attributes = ''): string {
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
 html, body { margin: 0; height: 100%; background: #000; }
 tycho-viewer { display: block; width: 100%; height: 100%; }
-</style><script src="tycho.js"></script><script>
+</style><script>
+window.drawn = false;
+addEventListener('tycho-drawn', () => (window.drawn = true));
 window.frames = async (n = 3) => { for (let i = 0; i < n; i++) await new Promise((r) => requestAnimationFrame(r)); };
-</script></head><body>
+</script><script src="tycho.js"></script></head><body>
 <tycho-viewer theme="dark"${attributes}>${block('scene', new TextEncoder().encode(JSON.stringify(scene)))}${block('data', readFileSync(join(corpus, 'data.tyd')))}</tycho-viewer>
 </body></html>`;
 }
@@ -88,7 +90,7 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
     await chrome.send('Page.navigate', { url: `file://${join(dir, `${name}.html`)}` });
     await call(`
       const t0 = Date.now();
-      while (!customElements.get('tycho-divider') || (document.querySelector('tycho-viewer') && !document.querySelector('tycho-viewer').state)) {
+      while (!customElements.get('tycho-divider') || window.drawn === false) {
         if (Date.now() - t0 > 20000) throw new Error('the page did not load');
         await new Promise((r) => setTimeout(r, 50));
       }

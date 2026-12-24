@@ -428,8 +428,8 @@ ${GRID_CSS}
   .picker-body { display: grid; grid-template-columns: auto 224px; grid-template-rows: repeat(3, max-content) 68px; gap: 6px 8px;
     justify-content: center; }
   .pz-canvas { grid-row: 1 / span 4; }
-  .root:not(.kiosk, .picture) { grid-template-columns: minmax(0, 1fr) 240px; grid-template-rows: auto auto auto 1fr; overflow: hidden auto; }
-  .root:not(.kiosk, .picture) > .panel-area { grid-area: 1 / 1 / -1; position: sticky; top: 0; height: var(--root-height, 100%); }
+  .root.beside:not(.kiosk, .picture) { grid-template-columns: minmax(0, 1fr) 240px; grid-template-rows: auto auto auto 1fr; overflow: hidden auto; }
+  .root.beside:not(.kiosk, .picture) > .panel-area { grid-area: 1 / 1 / -1; position: sticky; top: 0; height: var(--root-height, 100%); }
   .pheader .handle { flex: 1 1 6em; max-width: max-content; }
   .pheader .sp { display: none; }
 }
@@ -969,6 +969,7 @@ export class TychoViewerElement extends Base {
   private root!: HTMLDivElement;
   private header!: HTMLElement;
   private titleEl!: HTMLHeadingElement;
+  private titleSlotted = false;
   private varsEl!: HTMLDivElement;
   private panelArea!: HTMLDivElement;
   private panelsEl!: HTMLDivElement;
@@ -1148,6 +1149,10 @@ export class TychoViewerElement extends Base {
     const titled = el('div', 'ttl');
     const menu = el('slot');
     menu.name = 'title';
+    menu.addEventListener('slotchange', () => {
+      this.titleSlotted = menu.assignedNodes().length > 0;
+      this.placeEnd();
+    });
     titled.append(this.titleEl, menu);
     this.header.append(titled, this.varsEl);
     const strip = document.createElement('tycho-tool-strip');
@@ -1386,6 +1391,7 @@ export class TychoViewerElement extends Base {
       this.buildFooter();
     } else if (scene !== old) {
       setText(this.titleEl, scene.title ?? '');
+      this.placeEnd();
       if (panelLabels(scene) !== panelLabels(old!)) this.closeMenu(false);
     }
     if (fresh) {
@@ -2891,6 +2897,9 @@ export class TychoViewerElement extends Base {
     this.footer.hidden = alone;
     if (alone) this.moveEnd(this.panelArea);
     else if (!this.keepReplay) this.moveEnd(this.footer);
+    const title = this.titleSlotted || this.titleEl.textContent !== '';
+    const inFooter = !alone && [...this.footer.children].some(shown);
+    this.root.classList.toggle('beside', title || this.varsEl.children.length + this.statsEl.children.length > 0 || inFooter);
   }
 
   private moveEnd(to: HTMLElement): void {

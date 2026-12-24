@@ -12,7 +12,7 @@ const CSS = `
 .reveal.beeson-thumb :is(.fragment, .r-stack > *).beeson-off { visibility: hidden !important; }
 .reveal.beeson-thumb:not([data-theme="light"]) .for-light, .reveal.beeson-thumb[data-theme="light"] .for-dark { display: none !important; }
 .reveal.beeson-thumb[data-theme="dark"] .invert { filter: invert(1) hue-rotate(180deg); }
-.reveal.beeson-thumb[data-theme="light"] .slides section.title::before, .reveal.beeson-thumb[data-theme="light"] .slides section.closing::before { background-image: url("BRAND/lockup-light.png"); }
+.reveal.beeson-thumb[data-theme="light"] { --lockup: url("BRAND/lockup-light.png"); }
 .reveal.beeson-thumb:not([data-theme="light"]) .slides section.split .text-column { box-shadow: 1px 0 0 var(--line); }
 .reveal.beeson-thumb.no-logo .slides section::after { content: none; }
 .reveal.beeson-thumb.no-lockup .slides section.title::before, .reveal.beeson-thumb.no-lockup .slides section.closing::before { content: none; }
@@ -283,6 +283,9 @@ export function drawInto(host: HTMLElement, slide: Element, deck: Size, width: n
   const theme = document.documentElement.dataset.theme;
   if (theme) wrap.dataset.theme = theme;
   for (const c of ['no-logo', 'no-lockup']) wrap.classList.toggle(c, document.body.classList.contains(c));
+  const live = document.querySelector<HTMLElement>('.reveal:not(.beeson-peek)');
+  wrap.classList.toggle('own-logo', !!live?.classList.contains('own-logo'));
+  for (const name of ['--logo', '--lockup']) wrap.style.setProperty(name, live?.style.getPropertyValue(name) ?? '');
   wrap.setAttribute('inert', '');
   const slides = document.createElement('div');
   slides.className = 'slides';
@@ -495,5 +498,9 @@ export function install(app: App): void {
 
 export function followTheme(thumbs: Thumbs): void {
   document.addEventListener('beeson:redrawn', () => thumbs.redrawn());
+  document.addEventListener('beeson:logos', () => {
+    thumbs.all();
+    thumbs.redrawn();
+  });
   new MutationObserver(() => thumbs.all()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 }

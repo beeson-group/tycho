@@ -138,6 +138,13 @@ export class Authority {
     return this.submit({ client: author, seq, base: this.version, patches }, author);
   }
 
+  reset(text: string, n: number): void {
+    this.text = text;
+    this.n = n;
+    this.log = [];
+    this.logBytes = 0;
+  }
+
   private refuse(reason: RefusalReason): OpAnswer {
     return { ok: false, reason, v: this.version };
   }

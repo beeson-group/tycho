@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, copyText, HttpError, type ExportJob, type FileEntry, type GitPullResult, type Member, type PreloadedProject, type Project } from '../api.ts';
-import { kindOf, uncovered } from '../tree.ts';
+import { kindOf } from '../../../../src/files/tree.ts';
+import { uncovered } from '../tree.ts';
 import { FileTree } from './FileTree.tsx';
 import { FileView, type Draft } from './FileView.tsx';
 import { Action, Dialog, failure, Segmented, Toast } from './ui.tsx';

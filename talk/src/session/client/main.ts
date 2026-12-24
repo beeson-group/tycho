@@ -22,9 +22,10 @@ import { withClass } from './dom.ts';
 import { timing } from './toast.ts';
 import { install as zip } from './zip.ts';
 import { install as embed } from './embed.ts';
+import { install as files } from './files.ts';
 import { mayRetry } from './transport.ts';
 
-const PARTS: ((client: Client) => void)[] = [state, end, copy, conflicts, media, history, comments, presence, layer, floor, people, share, embed, zip, follow, dots, activity];
+const PARTS: ((client: Client) => void)[] = [state, end, copy, conflicts, media, history, comments, presence, layer, floor, people, share, embed, files, zip, follow, dots, activity];
 
 let current: Client | null = null;
 

@@ -322,7 +322,7 @@ function sceneTitle(el: Element): string {
       if (typeof title === 'string' && title) return title;
     }
   } catch {}
-  return el.getAttribute('src')?.split('/').pop() ?? 'tycho scene';
+  return el.shadowRoot?.querySelector('h1')?.textContent || (el.getAttribute('src')?.split('/').pop() ?? 'tycho scene');
 }
 
 export function describe(el: Element, tex: Ctx['tex']): { kind: string; text: string } {

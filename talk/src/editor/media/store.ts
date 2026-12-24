@@ -1,4 +1,5 @@
 import { ROLE_FOLDERS } from '../../layout.mjs';
+import { LOGO_ATTRS } from '../tokens.ts';
 import { pageKey } from '../../session/client/page-key.ts';
 
 export type Kind = 'image' | 'video';
@@ -98,7 +99,10 @@ async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
 
 const ofDeck = () => IDBKeyRange.bound([deck(), ''], [deck(), '￿']);
 
+const LINKS = ['src', 'poster', ...LOGO_ATTRS];
+
 export class MediaStore {
+  listed: string[] = [];
   refuse: ((file: File) => string | null) | null = null;
   unique: (() => boolean) | null = null;
   private readonly suffixed = new Set<string>();
@@ -194,9 +198,9 @@ export class MediaStore {
 
   resolve(root: Element): void {
     for (const el of [root, ...root.querySelectorAll('img, video, source')]) {
-      if (!el.matches('img, video, source')) continue;
+      if (!el.matches('img, video, source, body')) continue;
       this.hook(el);
-      for (const attr of ['src', 'poster']) {
+      for (const attr of LINKS) {
         const f = this.byPath.get(el.getAttribute(attr) ?? '');
         if (f) el.setAttribute(attr, f.url);
       }
@@ -208,7 +212,7 @@ export class MediaStore {
     if (this.hooked.has(el)) return;
     this.hooked.add(el);
     const set = Element.prototype.setAttribute;
-    el.setAttribute = (name: string, value: string) => set.call(el, name, name === 'src' || name === 'poster' ? (this.byPath.get(value)?.url ?? value) : value);
+    el.setAttribute = (name: string, value: string) => set.call(el, name, LINKS.includes(name) ? (this.byPath.get(value)?.url ?? value) : value);
   }
 
   async load(keep: boolean): Promise<number> {

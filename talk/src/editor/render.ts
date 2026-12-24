@@ -73,6 +73,7 @@ export type Pairing = {
 export function pair(source: Source, liveSlides: Element, math: MathLookup): Pairing {
   const out: Pairing = { texts: [], byLive: new Map(), elements: new Map(), inner: new Map(), sections: [], problems: [], root: liveSlides };
   out.elements.set(liveSlides, source.slides);
+  if (source.body) out.elements.set(document.body, source.body);
   pairChildren(source.slides, liveSlides, null, math, out);
   return out;
 }
@@ -545,7 +546,13 @@ export function renderDeck(source: Source, pairing: Pairing, math: MathLookup, t
   const range = elementRange(source.slides);
   let text = source.text;
   if (range && pairing.root) text = text.slice(0, range.start) + r.element(source.slides, pairing.root, range.start) + text.slice(range.end);
-  return { text, edits: r.edits, changed: r.changed, warnings: r.warnings, places: r.places };
+  const body = source.body;
+  const edit = body && pairing.root && tags.get(document.body);
+  const tag = edit ? renderTag(source.text, body.open!, body.attrs, edit) : null;
+  if (tag === null) return { text, edits: r.edits, changed: r.changed, warnings: r.warnings, places: r.places };
+  const { start, end } = body!.open!;
+  const grown = tag.length - (end - start);
+  return { text: text.slice(0, start) + tag + text.slice(end), edits: [...r.edits, { start, end, text: tag }], changed: r.changed, warnings: r.warnings, places: r.places.map((p) => p + grown) };
 }
 
 export function renderUnit(pairing: Pairing, math: MathLookup, tags: Map<Element, TagEdit>, el: Element, source: Source): { lead: string; body: string } | null {

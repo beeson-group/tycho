@@ -1066,16 +1066,16 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
     });
     it('carries the class minimal with the attribute, and keeps the scrubber and the speed menu, which a script of a page may set', async () => {
       const { v } = await live({ minimal: '' });
-      expect(v.root.className).toBe('root minimal');
+      expect(v.root.className).toBe('root minimal beside');
       expect(byTag(v.footer as unknown as FakeElement, 'tycho-clock')).toHaveLength(1);
       expect(byClass(v.footer as unknown as FakeElement, 'speed')).toHaveLength(1);
-      expect((await live()).v.root.className).toBe('root');
+      expect((await live()).v.root.className).toBe('root beside');
     });
     it('keeps the Add panel button and the icons of the panel headers under minimal="panels", for a slide on which panels are added by hand', async () => {
-      expect((await live({ minimal: 'panels' })).v.root.className).toBe('root minimal keep-panels');
-      expect((await live({ minimal: 'slide' })).v.root.className).toBe('root minimal slide');
-      expect((await live({ minimal: 'panels slide' })).v.root.className).toBe('root minimal keep-panels slide');
-      expect((await live({ minimal: 'controls' })).v.root.className).toBe('root minimal');
+      expect((await live({ minimal: 'panels' })).v.root.className).toBe('root minimal keep-panels beside');
+      expect((await live({ minimal: 'slide' })).v.root.className).toBe('root minimal slide beside');
+      expect((await live({ minimal: 'panels slide' })).v.root.className).toBe('root minimal keep-panels slide beside');
+      expect((await live({ minimal: 'controls' })).v.root.className).toBe('root minimal beside');
     });
     it('leaves the export capsule, its bar, and its note out of the footer under noexport, and follows a later change of the attribute', async () => {
       const exportParts = (v: any) => ['export', 'exportbar', 'why'].flatMap((c) => byClass(v.footer as FakeElement, c));

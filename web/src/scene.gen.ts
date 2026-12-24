@@ -2596,6 +2596,42 @@ export interface ParameterPanel {
    */
   log?: Name[];
   /**
+   * An axis given here spans this range [lo, hi] at the start and after Reset views, whatever the members are. An axis that is left out follows the members. The parameter of an axis with a range is given by its name.
+   */
+  range?: {
+    /**
+     * The range of the horizontal axis is given in the unit of its parameter.
+     *
+     * @minItems 2
+     * @maxItems 2
+     */
+    x?: [number, number];
+    /**
+     * The range of the vertical axis is given in the unit of its parameter.
+     *
+     * @minItems 2
+     * @maxItems 2
+     */
+    y?: [number, number];
+  };
+  /**
+   * The values of the vertical axis below a lower curve and above an upper curve cannot be reached, and this region is shaded. Where a curve is NaN, and beyond the ends of the curves, every value is shaded. The parameter of each axis is given by its name.
+   */
+  forbidden_region?: {
+    /**
+     * The array of the data container with this name contains the increasing values of the horizontal axis at which the curves are given.
+     */
+    x: Name;
+    /**
+     * The array of the data container with this name contains the lower curve, which may be infinite.
+     */
+    lower: Name;
+    /**
+     * The array of the data container with this name contains the upper curve, which may be infinite.
+     */
+    upper: Name;
+  };
+  /**
    * The layers are displayed in the order of this list.
    */
   layers: ParameterLayer[];
@@ -2623,6 +2659,19 @@ export interface ParameterLayer {
    * With true, the default, the members of each set are joined by a line in the order of their indices.
    */
   line?: boolean;
+  /**
+   * The members are marked with this marker in the color of the layer, and with a square 3 CSS pixels wide by default.
+   */
+  marker?: {
+    /**
+     * The shape is "ring", as large as the ring around the current member.
+     */
+    shape: 'ring';
+  };
+  /**
+   * With true, a colorbar of the layer is shown in the panel, for a layer whose color is a colormap over a parameter. The default is false.
+   */
+  colorbar?: boolean;
 }
 /**
  * Each trajectory takes one color from a colormap over a parameter.
@@ -3228,8 +3277,8 @@ export const PART_KEYS = {
   trajectorySet: ['label', 'frame', 'tags', 'attrs', 'trajectories', 'offsets', 'positions', 'channels', 'interpolation', 'parameters', 'periodic'],
   clock: ['mode', 'channels', 'labels', 'frame_count', 'range', 'revolutions', 'seconds', 'keyframes', 'end'],
   panel: ['label', 'frame', 'camera', 'camera_switch', 'speed', 'reference', 'layers', 'opacity', 'margin'],
-  parameterPanel: ['kind', 'label', 'x', 'y', 'log', 'layers'],
-  parameterLayer: ['sets', 'input', 'color', 'line'],
+  parameterPanel: ['kind', 'label', 'x', 'y', 'log', 'range', 'forbidden_region', 'layers'],
+  parameterLayer: ['sets', 'input', 'color', 'line', 'marker', 'colorbar'],
 } as const;
 
 export const CAMERA_KEYS = {

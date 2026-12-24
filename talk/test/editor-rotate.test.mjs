@@ -46,8 +46,7 @@ describe('the rotate handle displayed above the frame', () => {
     t.after(() => page.close().catch(() => {}));
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode }] });
     const url = `${server.origin}/test-deck.html?edit&still&theme=${mode}&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -82,7 +81,6 @@ describe('the rotate handle displayed above the frame', () => {
       if (platform === 'other') test(`the text of a panel fitted by Change Layout to Split is displayed in the color of the panel in ${mode} mode (${platform})`, async (t) => {
         const page = await load(t, platform, { mode });
         await exec(page, 'slide.layout.split');
-        await sleep(300);
         await frames(page);
         const seen = await page.evaluate(`(() => {
         const panel = document.querySelector('.reveal section.present > .text-column');
@@ -806,8 +804,7 @@ describe('the snap at multiples of 45 degrees', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${DECK}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');

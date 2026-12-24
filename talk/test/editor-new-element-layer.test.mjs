@@ -33,8 +33,7 @@ describe('layers of new elements and repeated pastes', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${DECK}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -48,12 +47,12 @@ describe('layers of new elements and repeated pastes', () => {
 
   async function textBox(page) {
     await click(page, '.beeson-edit-top [data-command="insert.text"]');
-    await sleep(300);
+    await frames(page);
     await type(page, 'words');
-    await sleep(300);
+    await frames(page);
     await press(page, 'Escape');
     await press(page, 'Escape');
-    await sleep(300);
+    await frames(page);
     return page.evaluate(`(() => {
     const sl = document.querySelector('.reveal .slides'), S = sl.getBoundingClientRect(), k = S.width / sl.offsetWidth;
     const e = [...Reveal.getCurrentSlide().querySelectorAll(':scope > p')].find((p) => p.textContent === 'words');
@@ -87,7 +86,7 @@ describe('layers of new elements and repeated pastes', () => {
       const typed = await render(page);
       assert.match(section(typed, 'Far'), /\n {2}<p style="[^"]*z-index: \d+[^"]*">words<\/p>\n/, 'the text box is not layered over the older shape');
       await exec(page, 'insert.shape.rectangle', { box: { left: b.left - 20, top: b.top - 20, width: b.width + 40, height: b.height + 40 } });
-      await sleep(300);
+      await frames(page);
       const drawn = await render(page);
       assert.equal(await topAt(page, 'word'), 'new shape', 'the new rectangle is drawn under the word');
       await undo(page);
@@ -105,7 +104,7 @@ describe('layers of new elements and repeated pastes', () => {
       assert.match(section(typed, 'Near'), /<p style="position: relative; z-index: 1[^"]*">words<\/p>/, 'the text box under the shape is not put over it');
       assert.equal(await topAt(page, 'word'), 'word');
       await exec(page, 'insert.shape.rectangle', { box: { left: b.left - 20, top: b.top - 20, width: b.width + 40, height: b.height + 40 } });
-      await sleep(300);
+      await frames(page);
       const shaped = await render(page);
       assert.equal(await topAt(page, 'word'), 'new shape', 'the new rectangle is drawn under the word');
       assert.equal((await page.evaluate('window.BeesonEditor.state("edit.undo")')).label, 'Undo Insert Shape');
@@ -116,7 +115,7 @@ describe('layers of new elements and repeated pastes', () => {
       assert.equal(await topAt(page, 'word'), 'new shape');
       const y = b.top + b.height / 2;
       await exec(page, 'insert.arrow', { from: { x: b.left - 40, y }, to: { x: b.left + b.width + 40, y } });
-      await sleep(300);
+      await frames(page);
       const lined = await render(page);
       assert.equal(await topAt(page, 'line'), 'new line', 'the new arrow is drawn under the words or the shape');
       await undo(page);
@@ -509,7 +508,6 @@ describe('fast layer commands and new elements in front', () => {
   }
 
   const RUNS = [
-    [true, ['f30', 'f75', 'f140']],
     [true, ['f30', 'f75', 'f140', 'f200', 'f260']],
     [true, ['h40', 'f110', 'h-30']],
     [false, ['f30', 'f75', 'f140', 'f200', 'f260']],
@@ -537,17 +535,21 @@ describe('fast layer commands and new elements in front', () => {
 
     if (platform === 'other') test(`a move drag cancelled by Esc does not change what Reset Rotation gives back after a nudge (${platform})`, { timeout: 60000 }, async (t) => {
       const results = [];
+      const page = await load(t, platform, SOURCE, FIGURES, null, '&theme=light');
+      await clickText(page, IMG);
+      await typeField(page, 'angle', 30);
+      await press(page, 'Escape');
+      await frames(page);
+      assert.equal(await selected(page), 'figure');
+      await press(page, 'ArrowRight');
+      await frames(page);
+      const nudged = await render(page);
       for (const cancel of [false, true]) {
-        const page = await load(t, platform, SOURCE, FIGURES, null, '&theme=light');
-        await clickText(page, IMG);
-        await typeField(page, 'angle', 30);
-        await press(page, 'Escape');
-        await frames(page);
-        assert.equal(await selected(page), 'figure');
-        await press(page, 'ArrowRight');
-        await frames(page);
-        const nudged = await render(page);
         if (cancel) {
+          await undo(page);
+          await frames(page);
+          assert.equal(await render(page), nudged);
+          assert.equal(await selected(page), 'figure');
           const c = await page.evaluate(`(() => { const r = document.querySelector(${js(IMG)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
           await drag(page, c, { dx: 60, dy: 0, hold: true });
           await press(page, 'Escape');
@@ -558,9 +560,8 @@ describe('fast layer commands and new elements in front', () => {
         await exec(page, 'arrange.resetRotation');
         await frames(page);
         results.push(await render(page));
-        assert.deepEqual(page.errors, []);
-        await page.close();
       }
+      assert.deepEqual(page.errors, []);
       assert.match(results[0], /<figure class="figure-box" style="translate: [^"]+">/);
       assert.equal(results[1], results[0]);
     });

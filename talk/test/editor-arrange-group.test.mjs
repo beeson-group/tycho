@@ -78,13 +78,14 @@ describe('readouts and X and Y of a group', () => {
   const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
   const SMALL = '.reveal section.present > p.small';
   for (const platform of ['other']) {
-    for (const { name, y, zoom } of [
-      { name: 'over the footnote', y: 880 },
-      { name: 'under the slide', y: 1000 },
-      { name: 'under the slide at Actual Size, scrolled to the upper left', y: 1000, zoom: true },
-    ]) {
-      test(`a new text box that would be ${name} is put at the center of the visible slide (${platform})`, async (t) => {
-        const page = await load(t, platform, { n: 2 });
+    test(`a new text box that would be over the footnote or under the slide is put at the center of the visible slide (${platform})`, async (t) => {
+      const page = await load(t, platform, { n: 2 });
+      const source = page.source;
+      for (const { name, y, zoom } of [
+        { name: 'over the footnote', y: 880 },
+        { name: 'under the slide', y: 1000 },
+        { name: 'under the slide at Actual Size, scrolled to the upper left', y: 1000, zoom: true },
+      ]) {
         await clickText(page, SMALL);
         await press(page, 'Escape');
         await exec(page, 'arrange.setPosition', { y });
@@ -100,33 +101,44 @@ describe('readouts and X and Y of a group', () => {
         await frames(page);
         const check = (at, what) => {
           const { box, feet, texts, w, h, visible } = at;
-          for (const x of texts) assert.ok(!meets(box, x), `the ${what} at ${js(box)} is over a text at ${js(x)}`);
-          assert.ok(box.left >= -1 && box.top >= -1 && box.right <= w + 1 && box.bottom <= h + 1, `the ${what} at ${js(box)} is off the slide of ${w} by ${h}`);
-          for (const f of feet) assert.ok(!meets(box, f), `the ${what} at ${js(box)} is over the footnote at ${js(f)}`);
+          for (const x of texts) assert.ok(!meets(box, x), `${name}: the ${what} at ${js(box)} is over a text at ${js(x)}`);
+          assert.ok(box.left >= -1 && box.top >= -1 && box.right <= w + 1 && box.bottom <= h + 1, `${name}: the ${what} at ${js(box)} is off the slide of ${w} by ${h}`);
+          for (const f of feet) assert.ok(!meets(box, f), `${name}: the ${what} at ${js(box)} is over the footnote at ${js(f)}`);
           const bw = box.right - box.left, bh = box.bottom - box.top;
           const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
           const cx = clamp((visible.left + visible.right) / 2, bw / 2, w - bw / 2);
           const cy = clamp((visible.top + visible.bottom) / 2, bh / 2, h - bh / 2);
           const centered = { left: cx - bw / 2, right: cx + bw / 2, top: cy - bh / 2, bottom: cy + bh / 2 };
           if (texts.some((x) => meets(centered, x))) return;
-          assert.ok(Math.abs((box.left + box.right) / 2 - cx) <= 2, `the ${what} at ${js(box)} is not centered at x ${cx} of the visible part ${js(visible)}`);
+          assert.ok(Math.abs((box.left + box.right) / 2 - cx) <= 2, `${name}: the ${what} at ${js(box)} is not centered at x ${cx} of the visible part ${js(visible)}`);
           const under = feet.filter((f) => meets(centered, f));
-          if (!under.length) assert.ok(Math.abs((box.top + box.bottom) / 2 - cy) <= 2, `the ${what} at ${js(box)} is not centered at y ${cy} of the visible part ${js(visible)}`);
-          else assert.ok(box.bottom >= Math.min(...under.map((f) => f.top)) - 40, `the ${what} at ${js(box)} is moved further up than the footnote at ${js(under)}`);
+          if (!under.length) assert.ok(Math.abs((box.top + box.bottom) / 2 - cy) <= 2, `${name}: the ${what} at ${js(box)} is not centered at y ${cy} of the visible part ${js(visible)}`);
+          else assert.ok(box.bottom >= Math.min(...under.map((f) => f.top)) - 40, `${name}: the ${what} at ${js(box)} is moved further up than the footnote at ${js(under)}`);
         };
         const empty = await placedOf(page);
         check(empty, 'empty box');
         await type(page, 'Typed');
-        await wait(page, 300);
+        await page.waitFor(`window.BeesonEditor.render().includes('Typed</p>')`);
+        await frames(page);
         const written = await placedOf(page);
         check(written, 'written box');
-        assert.ok(Math.abs(written.box.left - empty.box.left) <= 1 && Math.abs(written.box.top - empty.box.top) <= 1, `the box is moved from ${js(empty.box)} to ${js(written.box)} when it is written`);
+        assert.ok(Math.abs(written.box.left - empty.box.left) <= 1 && Math.abs(written.box.top - empty.box.top) <= 1, `${name}: the box is moved from ${js(empty.box)} to ${js(written.box)} when it is written`);
         const tag = (await render(page)).match(/<p style="(width: \d+px; )?translate: -?\d+px -?\d+px">Typed<\/p>/)?.[0];
-        assert.ok(tag, 'the box is written with its offset');
-        await roundTrip(page, [['A small paragraph.</p>\n', `A small paragraph.</p>\n  ${tag}\n`]]);
-        assert.deepEqual(page.errors, []);
-      });
-    }
+        assert.ok(tag, `${name}: the box is written with its offset`);
+        const edits = [['A small paragraph.</p>\n', `A small paragraph.</p>\n  ${tag}\n`]];
+        if (zoom) {
+          await roundTrip(page, edits);
+          continue;
+        }
+        await byteExact(page, edits);
+        await page.evaluate('window.BeesonEditor.undo()');
+        await byteExact(page);
+        for (let i = 0; i < 2; i++) await page.evaluate('window.BeesonEditor.undo()');
+        await frames(page);
+        assert.equal(await render(page), source);
+      }
+      assert.deepEqual(page.errors, []);
+    });
   }
 
   const frameOf = (page) =>

@@ -9,6 +9,7 @@ import { segmentsOf, servedSegment } from '../../src/edit/http.ts';
 import { decodeAttr, LOGO_ATTRS, tokenize } from '../../src/editor/tokens.ts';
 import { FOLDERS, inLayout, ROLE_FOLDERS } from '../../src/layout.mjs';
 import type { ProjectKind } from '../../src/edit/project.ts';
+import type { NewLogos } from './logos.ts';
 import { writeProjectMeta } from './themes.ts';
 
 export {
@@ -110,9 +111,28 @@ try {
 `;
 }
 
+const NEW_LOGOS = { lockup: 'title-logo', logo: 'slide-logo' } as const;
+
+function placeLogos(targetDir: string, logos: NewLogos): void {
+  const names = ['lockup', 'logo'] as const;
+  const none = names.filter((name) => logos[name] === 'none').map((name) => `no-${name}`);
+  const attrs = none.length ? [`class="${none.join(' ')}"`] : [];
+  for (const name of names) {
+    const own = logos[name];
+    if (typeof own === 'string') continue;
+    const file = `${ROLE_FOLDERS.logo}/${NEW_LOGOS[name]}.${own.ext}`;
+    mkdirSync(join(targetDir, ROLE_FOLDERS.logo), { recursive: true });
+    writeFileSync(join(targetDir, file), own.bytes);
+    attrs.push(`data-${name}="${file}"`);
+  }
+  if (!attrs.length) return;
+  const deck = join(targetDir, 'index.html');
+  writeFileSync(deck, readFileSync(deck, 'utf8').replace('<body>', `<body ${attrs.join(' ')}>`), 'utf8');
+}
+
 export function initProjectFolder(
   targetDir: string,
-  options: { title: string; kind: ProjectKind; themeVersion: string; template?: 'blank' | 'demo'; repoRoot: string },
+  options: { title: string; kind: ProjectKind; themeVersion: string; template?: 'blank' | 'demo'; repoRoot: string; logos?: NewLogos },
 ): void {
   mkdirSync(targetDir);
   makeFolders(targetDir);
@@ -132,6 +152,7 @@ export function initProjectFolder(
     writeFileSync(join(targetDir, 'references.bib'), '', 'utf8');
     writeFileSync(join(targetDir, 'tex.js'), 'window.beesonTex = { macros: {}, references: {} };\n', 'utf8');
   }
+  if (options.logos) placeLogos(targetDir, options.logos);
   writeProjectMeta(targetDir, { kind: options.kind, themeVersion: options.themeVersion, title: options.title });
   mkdirSync(join(targetDir, '.session'), { recursive: true });
   writeFileSync(createdTreeFile(targetDir), `${JSON.stringify(treeDigests(targetDir))}\n`, 'utf8');

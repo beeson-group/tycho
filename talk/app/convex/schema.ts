@@ -13,6 +13,8 @@ export default defineSchema({
     status: v.union(v.literal('active'), v.literal('disabled')),
     createdAt: v.number(),
     lastLoginAt: v.number(),
+    isOrgMember: v.optional(v.boolean()),
+    logos: v.optional(v.object({ lockup: v.optional(v.string()), logo: v.optional(v.string()) })),
   })
     .index('by_login', ['login'])
     .index('by_provider_external', ['provider', 'externalId']),

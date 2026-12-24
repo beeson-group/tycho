@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const BRAND = ['favicon-32x32.png', 'favicon-192x192.png', 'apple-touch-icon-180x180.png'];
+const BRAND = ['favicon-32x32.png', 'favicon-192x192.png', 'apple-touch-icon-180x180.png', 'logo.png', 'lockup-dark.png', 'lockup-light.png'];
 
 const brandIcons = (): Plugin => ({
   name: 'beeson-brand-icons',

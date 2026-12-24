@@ -21,7 +21,7 @@ export const authenticateOAuth = mutation({
     name: v.string(),
     email: v.optional(v.string()),
     avatarUrl: v.optional(v.string()),
-    isOrgMember: v.boolean(),
+    isOrgMember: v.optional(v.boolean()),
     isBootstrapAdmin: v.boolean(),
     isAdminLogin: v.optional(v.boolean()),
     inviteToken: v.optional(v.string()),
@@ -51,6 +51,7 @@ export const authenticateOAuth = mutation({
         email: args.email || user.email,
         avatarUrl: args.avatarUrl || user.avatarUrl,
         role: admin ? 'admin' : user.role,
+        isOrgMember: args.isOrgMember ?? user.isOrgMember,
         lastLoginAt: now,
       });
       await ctx.db.insert('sessions', {
@@ -92,6 +93,7 @@ export const authenticateOAuth = mutation({
       status: 'active',
       createdAt: now,
       lastLoginAt: now,
+      isOrgMember: args.isOrgMember,
     });
     await ctx.db.insert('sessions', {
       tokenHash: args.sessionTokenHash,
@@ -123,6 +125,15 @@ export const signOut = mutation({
       .withIndex('by_token_hash', (q) => q.eq('tokenHash', args.tokenHash))
       .first();
     if (session) await ctx.db.delete(session._id);
+    return { ok: true };
+  },
+});
+
+export const setLogo = mutation({
+  args: { tokenHash: v.string(), name: v.union(v.literal('lockup'), v.literal('logo')), choice: v.string() },
+  handler: async (ctx, args) => {
+    const user = await requireActiveUser(ctx.db, args.tokenHash);
+    await ctx.db.patch(user._id, { logos: { ...user.logos, [args.name]: args.choice } });
     return { ok: true };
   },
 });

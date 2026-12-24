@@ -19,6 +19,8 @@ export type UserRecord = {
   status: 'active' | 'disabled';
   createdAt: number;
   lastLoginAt: number;
+  isOrgMember?: boolean;
+  logos?: { lockup?: string; logo?: string };
 };
 
 export type ProjectRecord = {
@@ -119,7 +121,7 @@ export type OAuthAuthInput = {
   name: string;
   email?: string;
   avatarUrl?: string;
-  isOrgMember: boolean;
+  isOrgMember?: boolean;
   isBootstrapAdmin: boolean;
   isAdminLogin?: boolean;
   inviteToken?: string;
@@ -145,6 +147,7 @@ export interface AppStore {
   whoami(tokenHash: string): Promise<UserRecord | null>;
   touchCliToken(tokenHash: string): Promise<void>;
   signOut(tokenHash: string): Promise<void>;
+  setLogo(tokenHash: string, name: 'lockup' | 'logo', choice: string): Promise<void>;
   createCliToken(sessionTokenHash: string, cliTokenHash: string, name: string): Promise<{ id: string }>;
   listCliTokens(tokenHash: string): Promise<CliTokenSummary[]>;
   revokeCliToken(tokenHash: string, id: string): Promise<void>;
@@ -306,6 +309,7 @@ export class FileStore implements AppStore {
       if (input.email) user.email = input.email;
       if (input.avatarUrl) user.avatarUrl = input.avatarUrl;
       if (admin) user.role = 'admin';
+      if (input.isOrgMember !== undefined) user.isOrgMember = input.isOrgMember;
       user.lastLoginAt = now;
     } else {
       const allowed = this.state.allowlist.some((a) => a.login === login);
@@ -328,6 +332,7 @@ export class FileStore implements AppStore {
         status: 'active',
         createdAt: now,
         lastLoginAt: now,
+        isOrgMember: input.isOrgMember,
       };
       this.state.users.push(user);
     }
@@ -359,6 +364,12 @@ export class FileStore implements AppStore {
 
   async signOut(tokenHash: string): Promise<void> {
     this.state.sessions = this.state.sessions.filter((s) => s.tokenHash !== tokenHash);
+    this.save();
+  }
+
+  async setLogo(tokenHash: string, name: 'lockup' | 'logo', choice: string): Promise<void> {
+    const user = this.activeUser(tokenHash);
+    user.logos = { ...user.logos, [name]: choice };
     this.save();
   }
 
@@ -832,6 +843,10 @@ export class ConvexStore implements AppStore {
 
   async signOut(tokenHash: string): Promise<void> {
     await this.m('auth:signOut', { tokenHash });
+  }
+
+  async setLogo(tokenHash: string, name: 'lockup' | 'logo', choice: string): Promise<void> {
+    await this.m('auth:setLogo', { tokenHash, name, choice });
   }
 
   createCliToken(sessionTokenHash: string, cliTokenHash: string, name: string): Promise<{ id: string }> {

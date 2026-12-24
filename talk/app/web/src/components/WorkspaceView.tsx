@@ -537,6 +537,10 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
         canManage,
       };
     },
+    rename: async ({ path, to, folder }) => {
+      await (folder === true ? api.renameFolder : api.renameFile)(projectId, String(path), String(to));
+      await loadFiles();
+    },
     diff: () => api.gitDiff(projectId),
     commit: async ({ message, sync }) => {
       const res = await api.gitCommit(projectId, { message: typeof message === 'string' && message ? message : undefined, sync: sync === true });
@@ -612,6 +616,8 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
           onOpen={openFromTree}
           onChanged={loadFiles}
           onClose={() => showTree(false)}
+          onRenamed={(path, to, folder) => toDeck({ type: 'slides:renamed', path, to, folder })}
+          onHistory={(redo) => toDeck({ type: 'slides:history', redo })}
           onInsert={insertOnSlide}
           onHint={hintOnSlide}
           open={openFolders}

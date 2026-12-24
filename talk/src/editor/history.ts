@@ -343,9 +343,9 @@ export class History {
       try {
         await entry[way]();
       } catch (e) {
+        this.onChange();
         if (e !== REFUSED) throw e;
         this.refused?.(entry, way);
-        this.onChange();
         return;
       } finally {
         this.busy = false;

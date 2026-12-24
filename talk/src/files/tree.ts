@@ -9,6 +9,27 @@ const join = (folder: string, name: string) => (folder ? `${folder}/${name}` : n
 const hidden = (path: string, folder: boolean) => isWritten(folder ? `${path}/_` : path);
 const FIXED: string[] = [...FOLDERS, ...SRC_FOLDERS.map((name) => `src/${name}`)];
 
+export const pdfSlug = (path: string): string =>
+  baseName(path)
+    .replace(/\.pdf$/i, '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+const TAILS = ['', '-page-\\d+'].flatMap((page) => ['', '-(?:[a-z0-9]{4}|\\d+)'].map((more) => new RegExp(`${page}-(?:dark|light)${more}\\.png$`)));
+
+export function renderTail(path: string, pdfs: Set<string>): string | null {
+  if (parentOf(path) !== ROLE_FOLDERS.image) return null;
+  const name = baseName(path);
+  for (const pattern of TAILS) {
+    const tail = pattern.exec(name)?.[0];
+    if (tail && pdfs.has(pdfSlug(name.slice(0, -tail.length)))) return tail;
+  }
+  return null;
+}
+
 export function treeOf(files: { path: string; size: number }[], folders: string[]): TreeNode[] {
   const top: TreeNode = { name: '', path: '', folder: true, fixed: true, size: 0, children: [] };
   const nodes = new Map<string, TreeNode>([['', top]]);
@@ -22,24 +43,9 @@ export function treeOf(files: { path: string; size: number }[], folders: string[
   };
   for (const path of FIXED) folder(path);
   for (const path of folders) if (!hidden(path, true)) folder(path);
-  const slug = (stem: string) =>
-    stem
-      .normalize('NFKD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase()
-      .replace(/[^a-z0-9_]+/g, '-')
-      .replace(/^-+|-+$/g, '');
-  const pdfs = new Set(files.filter((file) => /\.pdf$/i.test(file.path)).map((file) => slug(baseName(file.path).slice(0, -4))));
-  const render = (path: string) => {
-    if (parentOf(path) !== ROLE_FOLDERS.image) return false;
-    const name = baseName(path);
-    return [name, name.replace(/-(?:[a-z0-9]{4}|\d+)\.png$/, '.png')]
-      .filter((n) => /-(?:dark|light)\.png$/.test(n))
-      .map((n) => slug(n.replace(/-(?:dark|light)\.png$/, '')))
-      .some((stem) => pdfs.has(stem) || pdfs.has(stem.replace(/-page-\d+$/, '')));
-  };
+  const pdfs = new Set(files.filter((file) => /\.pdf$/i.test(file.path)).map((file) => pdfSlug(file.path)));
   for (const { path, size } of files) {
-    if (hidden(path, false) || render(path)) continue;
+    if (hidden(path, false) || renderTail(path, pdfs) !== null) continue;
     folder(parentOf(path)).children.push({ name: baseName(path), path, folder: false, fixed: !path.includes('/'), size, children: [] });
   }
   const rank = (n: TreeNode) => {

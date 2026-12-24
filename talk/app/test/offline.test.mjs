@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test, { after, before } from 'node:test';
@@ -131,6 +131,53 @@ test('tycho-talk open writes every file that a commit of the project contains bu
   );
   assert.equal(existsSync(join(second.dir, 'videos', 'long.mp4')), false);
   assert.equal(existsSync(join(second.dir, 'src', 'tori.py')), true);
+});
+
+test('a sync after a plain mv renames the file in the app and changes the references on both sides', async () => {
+  const { session, dir, project } = await makeProject(false);
+  const served = srv.pool.projectDir(project.id);
+  const PNG = Buffer.from([137, 80, 78, 71, 1, 2, 3]);
+  const put = (rel, bytes) => {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), bytes);
+  };
+  const read = (rel) => readFileSync(join(dir, rel), 'utf8');
+  const quiet = async () => {
+    const again = await syncProjectCommand(dir, env);
+    assert.deepEqual([again.uploaded, again.downloaded, again.removed, again.renamed, again.conflicts], [[], [], [], [], []]);
+  };
+  const names = (figure, folder) => read('index.html').replace(/(<\/section>)(?![\s\S]*<\/section>)/, `<img src="figures/${figure}.png" alt="figures/a.png"><iframe data-src="src/tycho/${folder}/h.html"></iframe>$1`);
+  const deck = names('b', 'new');
+  put('index.html', names('a', 'old'));
+  put('figures/a.png', PNG);
+  put('figures/same.png', 'same');
+  put('figures/twin.png', 'same');
+  put('src/tycho/old/h.html', '<p>h</p>');
+  put('src/tycho/old/h.js', '');
+  put('src/look.css', 'p { background: url(../figures/a.png) }\n');
+  await syncProjectCommand(dir, env);
+  await quiet();
+
+  renameSync(join(dir, 'figures/a.png'), join(dir, 'figures/b.png'));
+  renameSync(join(dir, 'src/tycho/old'), join(dir, 'src/tycho/new'));
+  renameSync(join(dir, 'figures/same.png'), join(dir, 'figures/one.png'));
+  renameSync(join(dir, 'figures/twin.png'), join(dir, 'figures/two.png'));
+  put('src/look.css', `${read('src/look.css')}h2 { color: red }\n`);
+  edit(session, '</title>', ' edited</title>');
+  const moved = await syncProjectCommand(dir, env);
+  assert.deepEqual(moved.renamed.map(({ from, to }) => [from, to]).sort(), [
+    ['figures/a.png', 'figures/b.png'],
+    ['src/tycho/old', 'src/tycho/new'],
+  ]);
+  assert.deepEqual(moved.conflicts, []);
+  assert.equal(read('index.html'), deck.replace('</title>', ' edited</title>'));
+  assert.equal(session.authority.text, read('index.html'));
+  assert.equal(read('src/look.css'), 'p { background: url(../figures/b.png) }\nh2 { color: red }\n');
+  for (const root of [dir, served]) {
+    assert.deepEqual(['figures/a.png', 'figures/b.png', 'src/tycho/old/h.html', 'src/tycho/new/h.html', 'src/tycho/new/h.js'].map((rel) => existsSync(join(root, rel))), [false, true, false, true, true]);
+    assert.equal(readFileSync(join(root, 'src/look.css'), 'utf8'), read('src/look.css'));
+  }
+  await quiet();
 });
 
 test('tycho-talk open finds a project by its slug, its title, or its slug without the suffix, and lists the candidates otherwise', async () => {

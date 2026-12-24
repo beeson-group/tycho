@@ -275,7 +275,7 @@ function setTag(ctx: Ctx, el: Element, from: Attr[], to: Attr[]): boolean {
     motion ||= MOTION.includes(k);
   }
   if (motion && el.matches('.backdrop')) (window as unknown as Page).Beeson?.remount?.(el);
-  if (ctx.live && redrawn(el, from, to)) {
+  if (refiled(el, from, to) || (ctx.live && redrawn(el, from, to))) {
     const widget = el.closest('.surface, .plot, .tikz, .backdrop') ?? el;
     (window as unknown as Page).Beeson?.remountWidget?.(widget);
   }
@@ -296,20 +296,27 @@ type Page = { Beeson?: { mount?(root: Element): void; refreshChrome?(): void; re
 const MOTION = ['data-duration', 'data-stagger', 'data-loop'];
 const CAMERA = ['data-azimuth', 'data-elevation', 'data-zoom', 'data-turn', 'data-zscale'];
 const DRAWN = '.surface, .plot';
+const FILE = 'data-trajectories';
 const figureOf = (attrs: Attr[]): string | null => {
   const s = stateOf(attrs);
   return s.classes.includes('tikz') ? (s.attrs['data-figure'] ?? '') : null;
 };
 const backdropOf = (attrs: Attr[]): boolean => stateOf(attrs).classes.includes('backdrop');
 
+function refiled(el: Element, from: Attr[], to: Attr[]): boolean {
+  const names = [from, to].map((attrs) => figureOf(attrs) ?? (el.matches(DRAWN) ? stateOf(attrs).attrs[FILE] : undefined));
+  return names.every((n) => n !== undefined) && names[0] !== names[1];
+}
+
 function redrawn(el: Element, from: Attr[], to: Attr[]): boolean {
-  if (figureOf(from) !== figureOf(to)) return true;
+  if ((figureOf(from) === null) !== (figureOf(to) === null)) return true;
   const holder = el.closest(DRAWN);
   if (!holder) return false;
+  const file = refiled(el, from, to);
   const a = stateOf(from).attrs;
   const b = stateOf(to).attrs;
   const free = holder === el && el.matches('.surface') ? CAMERA : [];
-  return [...new Set([...Object.keys(a), ...Object.keys(b)])].some((k) => k !== 'class' && k !== 'style' && a[k] !== b[k] && !free.includes(k));
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].some((k) => k !== 'class' && k !== 'style' && a[k] !== b[k] && !free.includes(k) && !(file && k === FILE));
 }
 
 function showSteps(el: Element, self = true): void {

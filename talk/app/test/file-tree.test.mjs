@@ -1086,3 +1086,76 @@ test('a file of the tree goes onto the slide from its menu or by a drag, as one 
   await page.waitFor(`!!${ROW('figures/box.svg')}`, 5000);
   assert.deepEqual(await menuOf('figures/box.svg'), ['Download']);
 });
+
+test('a renamed file stays on its slide in each open editor and after a reload, and one Undo renames it back, also from the sheet on a phone', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t, { deckPort: 0 });
+  const deck = new URL(running.deckOrigin).origin;
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ width: 1280, height: 800 });
+  await page.goto(`${running.url}/`);
+  await page.evaluate(
+    `fetch('/api/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ login: 'owner', name: 'owner', isOrgMember: true }) })`,
+  );
+  const { id, inDeck } = await openTalk(page, running, deck, 'Rename');
+  await page.evaluate(
+    `fetch('/api/projects/${id}/files/figures/box.svg', { method: 'PUT', headers: { 'x-slides-app': '1' }, body: atob('${svg('#3a7')}') }).then((r) => r.status)`,
+  );
+  const phone = await browser.newPage({ width: 390, height: 844, mobile: true });
+  await phone.goto(`${running.url}/project/${encodeURIComponent(id)}`);
+  const onPhone = await deckFrame(phone, deck);
+  await until(() => onPhone(`!!document.querySelector('.beeson-session-switch:not([hidden])') && !!document.querySelector('.reveal .slides section')`), 'the editor on a phone');
+  const file = join(running.pool.projectDir(id), 'index.html');
+  const named = (name) => readFileSync(file, 'utf8').includes(`src="figures/${name}.svg"`) && existsSync(join(file, '..', 'figures', `${name}.svg`));
+  const shown = (name) => `[...document.querySelectorAll('.reveal .slides img[src^="figures/${name}.svg"]')].some((i) => i.complete && i.naturalWidth > 0)`;
+  const seen = async (name) => {
+    await until(() => named(name), `the deck to name ${name}.svg`, 10_000);
+    for (const [p, frame] of [[phone, onPhone], [page, inDeck]]) {
+      await p.send('Page.bringToFront');
+      await until(() => frame(shown(name)), `each editor to show ${name}.svg`, 10_000);
+    }
+  };
+  const key = async (p, name, modifiers = 0) => {
+    const code = name === 'z' ? { key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90 } : { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' };
+    for (const type of ['keyDown', 'keyUp']) await p.send('Input.dispatchKeyEvent', { type, ...code, modifiers });
+  };
+  const rename = async (p, frame, from, to) => {
+    await p.send('Page.bringToFront');
+    await frame(`${SWITCH('Files')}.click()`);
+    await p.waitFor(`!!${ROW('figures')}`, 10_000);
+    await p.evaluate(`${ROW(`figures/${from}.svg`)} || ${ROW('figures')}.click()`);
+    await p.waitFor(`!!${ROW(`figures/${from}.svg`)}`, 5000);
+    await p.evaluate(`${ROW(`figures/${from}.svg`)}.querySelector('.more').click()`);
+    await p.waitFor(`!!document.querySelector('.menu')`, 5000);
+    await p.evaluate(PICK('Rename'));
+    await p.waitFor(`document.activeElement.matches('.name-field')`, 5000);
+    await p.send('Input.insertText', { text: to });
+    await key(p, 'Enter');
+    await p.waitFor(`document.activeElement === ${ROW(`figures/${to}.svg`)}`, 10_000);
+  };
+
+  await inDeck(`${SWITCH('Files')}.click()`);
+  await page.waitFor(`!!${ROW('figures')}`, 10_000);
+  await page.evaluate(`${ROW('figures')}.click()`);
+  await page.waitFor(`!!${ROW('figures/box.svg')}`, 5000);
+  await page.evaluate(`${ROW('figures/box.svg')}.querySelector('.more').click()`);
+  await page.waitFor(`!!document.querySelector('.menu')`, 5000);
+  await page.evaluate(PICK('Insert on Slide'));
+  await seen('box');
+
+  await rename(page, inDeck, 'box', 'ring');
+  await seen('ring');
+  await key(page, 'z', MOD);
+  await seen('box');
+  await page.waitFor(`!!${ROW('figures/box.svg')} && !${ROW('figures/ring.svg')}`, 5000);
+  await key(page, 'z', MOD | 8);
+  await seen('ring');
+
+  await rename(phone, onPhone, 'ring', 'halo');
+  await seen('halo');
+  await phone.send('Page.bringToFront');
+  await key(phone, 'z', MOD);
+  await seen('ring');
+  await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
+  await until(() => inDeck(shown('ring')), 'the image after a reload');
+});

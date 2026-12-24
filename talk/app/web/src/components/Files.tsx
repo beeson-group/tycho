@@ -15,6 +15,8 @@ type Props = Listing & {
   onOpen: (path: string) => void;
   onChanged: () => Promise<Listing | null>;
   onClose: () => void;
+  onRenamed: (path: string, to: string, folder: boolean) => void;
+  onHistory: (redo: boolean) => void;
   onInsert: (path: string, at: Point | null) => Promise<void>;
   onHint: (path: string, at: Point | null) => void;
 };
@@ -41,7 +43,10 @@ export function Files(props: Props) {
         framed: true,
         write: (path, body, fresh) => (fresh ? api.createFile(projectId, path) : api.writeFile(projectId, path, body)),
         makeFolder: (path) => api.makeFolder(projectId, path),
-        rename: (path, to, folder) => (folder ? api.renameFolder : api.renameFile)(projectId, path, to),
+        async rename(path, to, folder) {
+          await (folder ? api.renameFolder : api.renameFile)(projectId, path, to);
+          now.current.onRenamed(path, to, folder);
+        },
         remove: (path, folder) => (folder ? api.deleteFolder : api.deleteFile)(projectId, path),
         async changed() {
           const listing = await now.current.onChanged();
@@ -60,8 +65,20 @@ export function Files(props: Props) {
       open,
     );
     panel.current = made;
+    const onKey = (ev: KeyboardEvent) => {
+      const key = ev.key.toLowerCase();
+      const from = ev.target as Element;
+      if (!(ev.metaKey || ev.ctrlKey) || ev.altKey || (key !== 'z' && !(key === 'y' && ev.ctrlKey))) return;
+      if (from !== document.body && !(made.el.contains(from) && !(from instanceof HTMLInputElement))) return;
+      ev.preventDefault();
+      now.current.onHistory(key === 'y' || ev.shiftKey);
+    };
+    document.addEventListener('keydown', onKey);
     holder.current!.append(made.el);
-    return () => made.destroy();
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      made.destroy();
+    };
   }, [props.projectId]);
   useLayoutEffect(() => panel.current!.update({ files, folders, canEdit, canInsert: canEdit, sheet, warning }), [props.projectId, files, folders, canEdit, sheet, warning]);
   useLayoutEffect(() => {

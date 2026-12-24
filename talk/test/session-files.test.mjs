@@ -4,8 +4,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { startRelay } from '../scripts/relay.mjs';
-import { clean, open, sessionUrl, TALK, talk } from './helpers/client.mjs';
+import { clean, loads, open, sessionUrl, TALK, talk } from './helpers/client.mjs';
 import { center, click, contrast, drag, press, typeKeys } from './helpers/editor.mjs';
+import { front } from './helpers/apply.mjs';
 import { until } from './helpers/session.mjs';
 import { entries } from './helpers/zip.mjs';
 
@@ -166,6 +167,47 @@ test('the host manages the files of the talk in the editor, and the deck and the
   await page.waitFor(`!${has(TREE)}`, 5000);
   assert.deepEqual(await page.evaluate(PLACES), before);
   clean(page);
+});
+
+test('a renamed file stays on its slide on each open page and after a reload, and one Undo and one Redo rename it back and again', { timeout: 120_000 }, async (t) => {
+  const server = await served(t);
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await open(browser, sessionUrl(server.edit));
+  await showFiles(page);
+  const desk = join(server.root, 'orbit.svg');
+  writeFileSync(desk, SVG);
+  await dropOn(page, await center(page, '.reveal .slides > section.present'), [desk]);
+  await until(() => server.read().includes('src="figures/orbit.svg"'), 'the deck to name the figure');
+  const deck = server.read();
+  const other = await open(browser, sessionUrl(server.edit), { name: 'Bob' });
+  const shown = (name) => `(() => { const i = document.querySelector('.reveal .slides img[src^="figures/${name}.svg"]'); return !!i && i.complete && i.naturalWidth === 40; })()`;
+  await other.waitFor(shown('orbit'), 10_000);
+
+  await front(page);
+  await page.evaluate(`window.dispatchEvent(new Event('focus'))`);
+  await click(page, row('figures'));
+  await page.waitFor(has(row('figures/orbit.svg')), 5000);
+  await page.evaluate(`document.querySelector('${row('figures/orbit.svg')}').focus()`);
+  await press(page, 'F2');
+  await page.waitFor(`document.activeElement.matches('${TREE} .name-field')`, 5000);
+  await typeKeys(page, 'halo');
+  await press(page, 'Enter');
+  for (const [name, gone, key] of [['halo', 'orbit', 'Mod+Z'], ['orbit', 'halo', 'Mod+Shift+Z'], ['halo', 'orbit', null]]) {
+    await until(() => server.read() === deck.replaceAll('figures/orbit.svg', `figures/${name}.svg`), `the deck to name ${name}.svg`);
+    assert.deepEqual([server.has(`figures/${name}.svg`), server.has(`figures/${gone}.svg`)], [true, false]);
+    for (const p of [other, page]) {
+      await front(p);
+      await p.waitFor(shown(name), 10_000);
+    }
+    await page.waitFor(`${has(row(`figures/${name}.svg`))} && !${has(row(`figures/${gone}.svg`))}`, 5000);
+    if (key) await press(page, key);
+  }
+  assert.equal(await loads(other), 1);
+  await page.goto(sessionUrl(server.edit));
+  await page.waitFor(shown('halo'), 20_000);
+  clean(page);
+  clean(other);
 });
 
 test('on a phone the files are a sheet over the editor, moved by a long press', { timeout: 120_000 }, async (t) => {

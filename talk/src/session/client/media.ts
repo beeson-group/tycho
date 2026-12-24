@@ -256,6 +256,11 @@ export function install(client: Client): void {
     if (based) bustLogos(listed, hashes);
     listed = hashes;
     store.listed = Object.keys(hashes);
+    for (const path of [...lastMedia.keys()]) {
+      if (Object.hasOwn(hashes, path)) continue;
+      lastMedia.delete(path);
+      store.forget(path);
+    }
     for (const [path, hash] of Object.entries(hashes)) {
       const prev = lastMedia.get(path);
       lastMedia.set(path, hash);

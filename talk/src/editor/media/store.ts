@@ -175,6 +175,10 @@ export class MediaStore {
     }
   }
 
+  forget(path: string): void {
+    if (this.byPath.get(path)?.saved) this.byPath.delete(path);
+  }
+
   renamed(f: MediaFile, path: string, taken: (path: string) => boolean): void {
     const other = this.byPath.get(path);
     this.move(f, path);

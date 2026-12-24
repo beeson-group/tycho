@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { rebased } from '../app/web/src/rebased.ts';
 import { follow, followBack, onlyMoved } from '../src/references.ts';
 import { apply, valid } from '../src/session/patch.ts';
 
@@ -79,4 +80,17 @@ test('a text that differs from the earlier one only by a rename is told from one
   const was = '<img src="figures/ring.svg"><img src="./figures/ring.svg">';
   assert.equal(onlyMoved(was, '<img src="figures/a plot.svg"><img src="./figures/a%20plot.svg">', 'index.html', moves), true);
   assert.equal(onlyMoved(was, '<img src="figures/a plot.svg"><img src="./figures/a%20plot.svg" alt="">', 'index.html', moves), false);
+});
+
+test('unsaved text follows a chain of renames and a swap of two names, and names each file once', () => {
+  const css = (a, b, own = '') => `.a { background: url(../figures/${a}.png); }\n.b { background: url(../figures/${b}.png); }\n${own}`;
+  const own = (a) => `.own { background: url(../figures/${a}.png); }\n`;
+  const move = (from, to) => ({ from: `figures/${from}.png`, to: `figures/${to}.png` });
+  for (const [moves, a, b] of [
+    [[move('a', 'c'), move('b', 'a')], 'c', 'a'],
+    [[move('a', 'c'), move('b', 'a'), move('c', 'b')], 'b', 'a'],
+    [[move('a', 'c'), move('c', 'd')], 'd', 'b'],
+    [[move('a', 'c'), move('c', 'a')], 'a', 'b'],
+  ]) assert.equal(rebased(css('a', 'b'), css(a, b), css('a', 'b', own('a')), 'src/look.css', moves), css(a, b, own(a)));
+  assert.equal(rebased(css('a', 'b'), css('c', 'x'), css('a', 'b', own('a')), 'src/look.css', [move('a', 'c')]), null);
 });

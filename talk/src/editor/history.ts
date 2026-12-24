@@ -2,7 +2,7 @@ import { revert } from './merge.ts';
 import { movedBy, type Moved } from './moved.ts';
 import type { Move } from '../references.ts';
 
-export type Entry = { label: string; undo(): Promise<void> | void; redo(): Promise<void> | void; moved?(by: Moved, done: boolean): void; els?: readonly Element[]; touches?: readonly Element[]; parents?: readonly Element[]; detaches?: readonly Element[]; orders?: readonly Element[]; selects?: 'undo' | 'redo' };
+export type Entry = { label: string; undo(): Promise<void> | void; redo(): Promise<void> | void; ready?(): Promise<void> | undefined; moved?(by: Moved, done: boolean): void; els?: readonly Element[]; touches?: readonly Element[]; parents?: readonly Element[]; detaches?: readonly Element[]; orders?: readonly Element[]; selects?: 'undo' | 'redo' };
 
 type Page = { Beeson?: { refreshChrome?(): void } };
 
@@ -21,6 +21,7 @@ export function refreshHeads(host: Element): void {
 }
 
 const PAUSE = 1000;
+const LANDING = 5000;
 
 const REFUSED = new Error('the typing cannot be undone over the changes of others');
 
@@ -35,6 +36,8 @@ export class History {
   private open: Entry[] | null = null;
   private closing: Entry[] | null = null;
   private closed: Promise<void> = Promise.resolve();
+  private landed: Promise<void> = Promise.resolve();
+  private awaited: { move: Move; done(): void } | null = null;
   private readonly known = new WeakMap<Element, string>();
   private readonly parts = new WeakMap<Entry, Entry[]>();
   private readonly typed = new WeakMap<Entry, { before: string; after: string }>();
@@ -342,7 +345,7 @@ export class History {
   }
 
   private step(way: 'undo' | 'redo'): Promise<void> {
-    const run = this.queue.then(() => this.closed).then(async () => {
+    const run = this.queue.then(() => this.closed).then(() => this.landed).then(() => (way === 'undo' ? this.last : this.next)?.ready?.()).then(async () => {
       const [from, to] = way === 'undo' ? [this.done, this.undone] : [this.undone, this.done];
       const entry = from.pop();
       if (!entry) return;
@@ -446,6 +449,14 @@ export class History {
         entry.moved?.(by, done);
       }
     }
+    if (this.awaited && moves.some((move) => move.from === this.awaited!.move.from && move.to === this.awaited!.move.to)) this.awaited.done();
+  }
+
+  awaits(move: Move): void {
+    this.landed = new Promise((done) => {
+      this.awaited = { move, done };
+      setTimeout(done, LANDING);
+    });
   }
 
   clear(): void {

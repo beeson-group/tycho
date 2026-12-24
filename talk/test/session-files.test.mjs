@@ -7,7 +7,7 @@ import { startRelay } from '../scripts/relay.mjs';
 import { C, clean, loads, open, sessionUrl, TALK, talk } from './helpers/client.mjs';
 import { center, click, contrast, drag, press, typeKeys } from './helpers/editor.mjs';
 import { front } from './helpers/apply.mjs';
-import { until } from './helpers/session.mjs';
+import { stopEdit, until } from './helpers/session.mjs';
 import { entries } from './helpers/zip.mjs';
 
 const SECRET = 'the secret of the group for this test';
@@ -310,6 +310,52 @@ test('what one person deleted or replaced comes back under the name that another
   assert.deepEqual([await loads(ann), await loads(bob)], [1, 1]);
   clean(ann);
   clean(bob);
+});
+
+test('two pictures that swap their names keep their places on each open page, also with Undo and Redo pressed fast', { timeout: 120_000 }, async (t) => {
+  const deck = TALK.replace('  <p>First slide</p>\n', '  <p>First slide</p>\n  <img id="pic" src="figures/logo.svg" alt="">\n  <img id="other" src="figures/mark.svg" alt="">\n');
+  const server = await served(t, { deck });
+  server.put('figures/mark.svg', SVG.replace('width="40" height="20"', 'width="22" height="11"'));
+  await stopEdit(server.edit);
+  const edit = await server.start();
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const ann = await open(browser, sessionUrl(edit));
+  const bob = await open(browser, sessionUrl(edit), { name: 'Bob' });
+  const swapped = deck.replace('logo.svg', 'free.svg').replace('mark.svg', 'logo.svg').replace('free.svg', 'mark.svg');
+  const drawn = `['#pic', '#other'].map((id) => { const i = document.querySelector(id); return i.complete && i.naturalWidth; })`;
+  const is = async (text, widths, what) => {
+    await until(() => server.read() === text, what).catch((e) => assert.equal(server.read(), text, e.message));
+    for (const page of [ann, bob]) {
+      await front(page);
+      await page.waitFor(`JSON.stringify(${drawn}) === '${JSON.stringify(widths)}'`, 10_000).catch(async (e) => assert.deepEqual(await page.evaluate(drawn), widths, `${what}: ${e.message}`));
+    }
+  };
+  const fast = async (way, n) => {
+    await front(ann);
+    await ann.evaluate(`Promise.all(Array.from({ length: ${n} }, () => BeesonEditor.${way}()))`);
+  };
+
+  await showFiles(ann);
+  await is(deck, [40, 22], 'the deck');
+  await ann.evaluate(`BeesonEditor.doc.setTag(document.querySelector('#pic'), { attrs: { src: 'figures/mark.svg' } }, 'replace')`);
+  await ann.evaluate(`BeesonEditor.doc.setTag(document.querySelector('#other'), { attrs: { src: 'figures/logo.svg' } }, 'replace')`);
+  await is(swapped, [22, 40], 'the pictures replaced by each other');
+  await rename(ann, 'figures/mark.svg', 'free');
+  await rename(ann, 'figures/logo.svg', 'mark');
+  await rename(ann, 'figures/free.svg', 'logo');
+  await is(deck, [22, 40], 'the names swapped');
+  await fast('undo', 3);
+  await is(swapped, [22, 40], 'the names from before the swap');
+  await fast('undo', 2);
+  await is(deck, [40, 22], 'the deck from before all edits');
+  await fast('redo', 5);
+  await is(deck, [22, 40], 'the names swapped again');
+  assert.ok(!server.has('figures/free.svg'));
+  await fast('undo', 5);
+  await is(deck, [40, 22], 'the deck from before all edits again');
+  assert.deepEqual([await loads(ann), await loads(bob)], [1, 1]);
+  for (const page of [ann, bob]) assert.deepEqual(page.errors.filter((e) => !/404 \(Not Found\) \S+\/figures\/(logo|mark|free)\.svg/.test(e)), []);
 });
 
 test('on a phone the files are a sheet over the editor, moved by a long press', { timeout: 120_000 }, async (t) => {

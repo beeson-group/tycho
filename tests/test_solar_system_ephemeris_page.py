@@ -21,10 +21,14 @@ ROOT = Path(__file__).resolve().parents[1]
 EPHEMERIS = ROOT / "examples" / "solar-system-ephemeris" / "ephemeris.tyd"
 SCHEMA = json.loads((ROOT / "spec" / "scene.schema.json").read_text())
 NEEDS_EPHEMERIS = pytest.mark.skipif(
-    not all(path.is_file() for path in (EPHEMERIS, EPHEMERIS.with_name("inner-moons.tyd")))
+    not all(path.is_file() for path in (EPHEMERIS, EPHEMERIS.with_name("inner-moons.tyd"), EPHEMERIS.with_name("small-moons.tyd")))
     or "kernels" not in ty.Container.read(EPHEMERIS).meta,
-    reason="needs ephemeris.tyd and inner-moons.tyd in examples/solar-system-ephemeris, which observer/build.py --fetch downloads",
+    reason="needs ephemeris.tyd, inner-moons.tyd, and small-moons.tyd in examples/solar-system-ephemeris, "
+    "which observer/build.py --fetch downloads",
 )
+
+
+SMALL_MOONS = {"jupiter": 107, "saturn": 268, "uranus": 10, "neptune": 8}
 
 
 def _build():
@@ -269,6 +273,26 @@ def test_the_views_control_starts_at_the_sun_and_shows_the_planets_in_order_each
     assert doc["initial"]["panels"]["view"]["panel"] == "full"
 
 
+@NEEDS_EPHEMERIS
+def test_the_list_of_a_planet_with_small_moons_ends_with_a_switch_that_is_off_at_first_and_widens_the_view_to_all_of_them(
+    solar_system_ephemeris,
+):
+    doc = solar_system_ephemeris[0].to_document()
+    source = solar_system_ephemeris[2]
+    (views,) = [c for c in doc["controls"] if c["kind"] == "views"]
+    switches = {v["panel"]: v["list_toggle"] for v in views["views"] if "list_toggle" in v}
+    assert switches == {p: {"input": f"small-moons-of-{p}", "label": f"{n} small moons"} for p, n in SMALL_MOONS.items()}
+    for planet, switch in switches.items():
+        assert doc["inputs"][switch["input"]] == {"kind": "toggle", "default": False, "scope": "shared"}
+        sets = {name: s for name, s in doc["trajectory_sets"].items() if name.startswith(f"{planet}-small-")}
+        assert sum(s["trajectories"] for s in sets.values()) == len({x for s in sets.values() for x in s["labels"]}) == SMALL_MOONS[planet]
+        camera = doc["panels"][planet]["camera"]
+        assert camera["wide"]["input"] == switch["input"]
+        farthest = max(np.linalg.norm(source.array(f"{name}/positions"), axis=-1).max() for name in sets)
+        assert 2 * farthest < camera["wide"]["width"] < 8 * farthest
+        assert camera["wide"]["width"] > 10 * camera["keyframes"][0]["width"]
+
+
 def _hidden_by(doc) -> dict[str, list[tuple[str, str, Any]]]:
     found: dict[str, list[tuple[str, str, Any]]] = {}
     for pid, panel in doc["panels"].items():
@@ -359,6 +383,10 @@ def test_every_view_names_a_shared_toggle_that_is_true_at_first_and_hides_its_bo
         path = f"{moon.name}-path" if moon.name in UNTIL_2050 else moon.name
         expected[named[moon.name]] = [(moon.planet, path, None), (moon.planet, f"{moon.name}-globe", None), *points, *siblings]
     expected |= _small_body_layers(solar_system_ephemeris[2])
+    for planet in SMALL_MOONS:
+        sets = [name for name in doc["trajectory_sets"] if name.startswith(f"{planet}-small-")]
+        panels = [planet, *(m.name for m in build.ALL_MOONS if m.planet == planet)]
+        expected[f"small-moons-of-{planet}"] = [(panel, name, "all") for panel in panels for name in sets]
     found = _hidden_by(doc)
     assert {t: sorted(found.get(t, []), key=str) for t in expected} == {t: sorted(v, key=str) for t, v in expected.items()}
     assert set(found) == set(expected)
@@ -1043,7 +1071,7 @@ def test_a_hold_of_saturn_hides_it_in_place_a_second_shows_it_and_presses_fly_to
     globe = next(k for k, layer in enumerate(doc["panels"]["jupiter"]["layers"]) if layer.get("body") == "jupiter-globe")
     for size, (first, held, back, flown, inner) in _node_fixture(tmp_path, "view-toggles.ts", job).items():
         assert first["shown"] == held["shown"] == back["shown"] == "full", size
-        assert all(first["toggles"].values()), size
+        assert first["toggles"] == {id: not id.startswith("small-moons-of-") for id in doc["inputs"]}, size
         assert held["toggles"] == first["toggles"] | {"show-saturn": False}, size
         assert set(saturn) <= set(first["drawn"]), size
         assert held["drawn"] == [k for k in first["drawn"] if k not in saturn], size

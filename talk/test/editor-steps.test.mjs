@@ -42,7 +42,7 @@ async function open(t, platform, { deck = 'test-deck.html', text = readFileSync(
 
 async function slideOf(page, selector) {
   await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); Reveal.slide(Reveal.getIndices(el.closest('section')).h); })()`);
-  await sleep(150);
+  await frames(page);
 }
 
 const rendered = (page) => page.evaluate('window.BeesonEditor.render()');
@@ -75,7 +75,6 @@ async function pick(page, text, label) {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   })()`);
   assert.ok(item, `the menu of the chip does not have an enabled item ${label}`);
-  await sleep(300);
   await click(page, item);
   await page.evaluate('window.BeesonEditor.status()');
 }
@@ -315,7 +314,6 @@ describe('Play From, code line steps, and Delay', () => {
     if (tab === 'format' && !(await page.evaluate(`window.BeesonEditor.state('shell.format').checked`))) await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
     if (tab === 'steps') await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
     await page.evaluate(`Reveal.slide(Reveal.getIndices(document.querySelector(${js(at)}).closest('section')).h)`);
-    await sleep(150);
     await frames(page);
     return page;
   }
@@ -433,7 +431,6 @@ describe('Play From, code line steps, and Delay', () => {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   })()`);
     assert.ok(at, `the open menu does not have an enabled item ${label}`);
-    await sleep(300);
     await clickText(page, at);
     await frames(page);
   }
@@ -688,7 +685,6 @@ describe('the selected row through undo and redo', () => {
     assert.deepEqual((await page.evaluate(`window.BeesonEditor.open(${js(page.source)})`)).problems, []);
     await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
     await page.evaluate(`Reveal.slide(Reveal.getIndices(document.querySelector(${js(at)}).closest('section')).h)`);
-    await sleep(150);
     await frames(page);
     return page;
   }
@@ -711,7 +707,6 @@ describe('the selected row through undo and redo', () => {
     const r = item.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   })()`);
-    await sleep(300);
     await click(page, at);
     await frames(page);
   }
@@ -787,8 +782,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${DECK}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -1119,7 +1113,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
     const read = () => {
       const [a, b] = [...document.querySelectorAll('.slides > section')].slice(0, 2).map((s) => s.getBoundingClientRect().left);
       out.push({ a: a - left, b: b - left });
-      if (performance.now() - t0 < 2000) requestAnimationFrame(read);
+      if (!(a - left < -100 && b - left > 100) && performance.now() - t0 < 2000) requestAnimationFrame(read);
       else done(out);
     };
     Reveal.next();
@@ -1202,7 +1196,7 @@ describe('a dimmed step in the presenter display', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const wait = (page, ms = 300) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
+  const wait = (page, ms = 0) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
   const exec = (page, id) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)})).then(() => true)`);
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
 

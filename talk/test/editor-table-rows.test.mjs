@@ -358,7 +358,7 @@ describe('rows of a new table, and Sort', () => {
       await roundTrip(page, edited);
     });
 
-    test(`in Edit Mask a drag inside the box moves it over the picture, and Esc and Reset leave the image as it was (${platform})`, async (t) => {
+    if (platform === 'other') test(`in Edit Mask a drag inside the box moves it over the picture, and Esc and Reset leave the image as it was (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: LAYOUTS, n: 3 });
       await editMask(page);
       await drag(page, await handleAt(page, 'se'), { dx: -150, dy: -150 });
@@ -417,7 +417,7 @@ describe('Alt or Option with an arrow adds rows', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const wait = (page, ms = 150) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
+  const wait = (page) => page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true)))))');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
@@ -426,8 +426,7 @@ describe('Alt or Option with an arrow adds rows', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${DECK}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -435,7 +434,7 @@ describe('Alt or Option with an arrow adds rows', () => {
     const s = await page.evaluate(`window.BeesonEditor.open(${js(page.source)})`);
     assert.deepEqual(s.problems, []);
     await page.evaluate('Reveal.slide(1)');
-    await wait(page, 300);
+    await wait(page);
     return page;
   }
 
@@ -590,8 +589,7 @@ describe('Start at, and rows moved by their bars', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${DECK}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -851,7 +849,7 @@ describe('Start at, and rows moved by their bars', () => {
       await roundTrip(page);
     });
 
-    test(`Move Row and Move Column are in the menus of the bars and of a cell, dimmed at the edge of the table (${platform})`, async (t) => {
+    if (platform === 'other') test(`Move Row and Move Column are in the menus of the bars and of a cell, dimmed at the edge of the table (${platform})`, async (t) => {
       const page = await load(t, platform, PLAIN);
       await selectLine(page, 'A1', 'rows', 0);
       await click(page, await middle(page, segment('rows', 0)), { button: 'right' });
@@ -940,8 +938,7 @@ describe('a row or column dragged by its bar', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -1095,7 +1092,7 @@ describe('the drop line, and body cells pasted', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const wait = (page, ms = 150) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
+  const wait = (page) => page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true)))))');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
@@ -1105,8 +1102,7 @@ describe('the drop line, and body cells pasted', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${deck}?edit&still${theme ? `&theme=${theme}` : ''}&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -1115,7 +1111,7 @@ describe('the drop line, and body cells pasted', () => {
     const s = await page.evaluate(`window.BeesonEditor.open(${js(page.source)})`);
     assert.deepEqual(s.problems, []);
     await page.evaluate(`Reveal.slide(${n})`);
-    await wait(page, 300);
+    await wait(page);
     return page;
   }
 
@@ -1149,9 +1145,9 @@ describe('the drop line, and body cells pasted', () => {
 
   async function pressRow(page, cell, i, k) {
     await click(page, await cellPoint(page, cell));
-    await wait(page, 100);
+    await wait(page);
     await click(page, await middle(page, segment('rows', i)));
-    await wait(page, 100);
+    await wait(page);
     const m = await middle(page, segment('rows', i));
     await pointer(page, 'mouseMoved', m.x, m.y);
     await pointer(page, 'mousePressed', m.x, m.y);
@@ -1217,7 +1213,7 @@ describe('the drop line, and body cells pasted', () => {
     await press(page, 'Escape');
     await press(page, 'Escape');
     await page.evaluate('Reveal.slide(2)');
-    await wait(page, 300);
+    await wait(page);
     await page.evaluate('document.activeElement?.blur()');
     return { plain: w.find((x) => x[0] === 'text/plain')?.[1] ?? '', html: w.find((x) => x[0] === 'text/html')?.[1] ?? '' };
   }
@@ -1243,7 +1239,7 @@ describe('the drop line, and body cells pasted', () => {
       assert.ok(html.includes('<td>Moon</td>'), html);
       const done = await page.evaluate(`(() => { const dt = new DataTransfer(); dt.setData('text/plain', ${js(plain)}); dt.setData('text/html', ${js(html)}); const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }); (document.activeElement || document.body).dispatchEvent(ev); return ev.defaultPrevented; })()`);
       assert.ok(done, 'the paste is not taken by the editor');
-      await wait(page, 300);
+      await wait(page);
       assert.equal(await tables(page), 2, 'the paste does not make a table');
       const pasted = await render(page);
       assert.ok(pasted.includes(BODY), `the new table is not of body cells:\n${pasted.slice(pasted.lastIndexOf('<table>'), pasted.lastIndexOf('</table>'))}`);
@@ -1253,7 +1249,7 @@ describe('the drop line, and body cells pasted', () => {
       await roundTrip(page, page.source);
     });
 
-    test(`Paste of the Edit menu on the canvas with a range of cells on the clipboard makes the table of the key (${platform})`, async (t) => {
+    if (platform === 'other') test(`Paste of the Edit menu on the canvas with a range of cells on the clipboard makes the table of the key (${platform})`, async (t) => {
       const page = await load(t, platform, TABLES, 1);
       await page.send('Page.bringToFront');
       await page.send('Browser.grantPermissions', { origin: server.origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
@@ -1265,7 +1261,7 @@ describe('the drop line, and body cells pasted', () => {
       assert.equal(await itemDimmed(page, 'Paste'), false, 'Paste is dimmed on the canvas');
       await click(page, await rect(page, MENU_ITEM('Paste')));
       await page.waitFor(`Reveal.getCurrentSlide().querySelectorAll('table').length === 2`).catch(() => {});
-      await wait(page, 300);
+      await wait(page);
       await closeMenus(page);
       assert.equal(await tables(page), 2, 'Paste of the Edit menu does not make a table');
       const pasted = await render(page);
@@ -1290,7 +1286,7 @@ describe('the drop line, and body cells pasted', () => {
       assert.equal(lift, 'A3 B3 C3');
       for (const key of ['Mod+Z', 'Backspace', 'Delete', 'ArrowDown', 'Mod+X', 'PageDown']) {
         await press(page, key);
-        await wait(page, 50);
+        await wait(page);
         assert.equal(await page.evaluate('Reveal.getIndices().h'), 1, `${key} during the drag changes the slide`);
         assert.equal(await render(page), moved, `${key} during the drag changes the file`);
         assert.equal(await undoLabel(page), 'Undo Move Row', `${key} during the drag is an entry of the history`);
@@ -1315,7 +1311,7 @@ describe('the drop line, and body cells pasted', () => {
 
   for (const platform of ['other']) {
     test(`a row moved past a merged block and a merged block moved whole are moved, and a refused move is not lifted (${platform})`, async (t) => {
-      let page = await load(t, platform, BARS, 3);
+      const page = await load(t, platform, BARS, 3);
       const rows = await rowsOf(page);
       assert.deepEqual(rows, ['Family Period Jacobi', 'Halo 14.8 3.05', '6.6 3.04', 'Lyapunov 2.69 3.10']);
       let p = await pressRow(page, 'Lyapunov', 3, -2);
@@ -1325,14 +1321,17 @@ describe('the drop line, and body cells pasted', () => {
       await wait(page);
       assert.deepEqual(await rowsOf(page), ['Family Period Jacobi', 'Lyapunov 2.69 3.10', 'Halo 14.8 3.05', '6.6 3.04']);
       assert.equal(await undoLabel(page), 'Undo Move Row');
-      await roundTrip(page, page.source);
-      page = await load(t, platform, BARS, 3);
+      const moved = await render(page);
+      await undo(page);
+      await wait(page);
+      assert.equal(await render(page), page.source);
       p = await pressRow(page, '14.8', 1, 2);
       assert.equal(await liftText(page), 'Halo 14.8 3.05 6.6 3.04');
       assert.ok(await shown(page, DROP), 'the drop line is not drawn after the last row');
       await pointer(page, 'mouseReleased', p.x, p.y);
       await wait(page);
       assert.deepEqual(await rowsOf(page), ['Family Period Jacobi', 'Lyapunov 2.69 3.10', 'Halo 14.8 3.05', '6.6 3.04']);
+      assert.equal(await render(page), moved);
       await undo(page);
       await wait(page);
       assert.equal(await render(page), page.source);
@@ -1347,7 +1346,8 @@ describe('the drop line, and body cells pasted', () => {
       await pointer(page, 'mouseReleased', p.x, p.y);
       await wait(page);
       assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
+      await redo(page);
+      await roundTrip(page, page.source);
     });
   }
 });

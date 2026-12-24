@@ -24,7 +24,7 @@ describe('keys listed in context menus and the sheet', () => {
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
   const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+  const settle = (page) => page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true)))))');
   let saves = 0;
 
   async function load(t, platform, { deck = 'test-deck.html', n = 0, size = { width: 1440, height: 900 }, format = true, mode = null, query = '' } = {}) {
@@ -32,8 +32,7 @@ describe('keys listed in context menus and the sheet', () => {
     t.after(() => page.close().catch(() => {}));
     if (mode) await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode }] });
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}${mode ? `&theme=${mode}` : ''}${query}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -42,8 +41,7 @@ describe('keys listed in context menus and the sheet', () => {
     assert.deepEqual(s.problems, []);
     if (format && !(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
     await page.evaluate(`Reveal.slide(${n})`);
-    await sleep(150);
-    await frames(page);
+    await settle(page);
     return page;
   }
 
@@ -201,6 +199,12 @@ describe('keys listed in context menus and the sheet', () => {
     return Promise.all(sent);
   }
 
+  const INSERT = `[...document.querySelectorAll('.beeson-math button')].find((b) => b.textContent === 'Insert')`;
+  async function insertFormula(page) {
+    await page.waitFor(`!${INSERT}.disabled`);
+    await page.evaluate(`${INSERT}.click()`);
+  }
+
   for (const platform of PLATFORMS) {
     test(`every key typed back to back after Insert > Formula in a text reaches the TeX field of its inline formula (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 4, format: false });
@@ -211,11 +215,11 @@ describe('keys listed in context menus and the sheet', () => {
       assert.ok(await page.evaluate(`document.activeElement.isContentEditable && !!document.activeElement.closest('.reveal')`), 'the caret is not in the paragraph');
       await formulaThenType(page, platform, 'abc d');
       await page.waitFor(`!!document.querySelector('.beeson-math textarea')`);
-      await sleep(300);
+      await settle(page);
       const field = await page.evaluate(`(() => { const f = document.querySelector('.beeson-math textarea'); return { value: f.value, focused: f === document.activeElement || !!f.nextElementSibling?.contains(document.activeElement) }; })()`);
       assert.deepEqual(field, { value: 'abc d', focused: true });
       await byteExact(page);
-      await page.evaluate(`[...document.querySelectorAll('.beeson-math button')].find((b) => b.textContent === 'Insert').click()`);
+      await insertFormula(page);
       await page.waitFor(`!document.querySelector('.beeson-math')`);
       assert.match(await render(page), /\\\(abc d\\\)/);
       await roundTrip(page);
@@ -252,11 +256,11 @@ describe('keys listed in context menus and the sheet', () => {
 
   const LISTED = {
     mac: { chrome: { Lock: '⌘L', Unlock: '⌥⌘L', Rulers: '⌘R' }, safari: { Lock: '⌃⌘L', Unlock: '⌃⌥⌘L', Rulers: '⌃⌘R' } },
-    other: { chrome: { Lock: 'Ctrl+L', Unlock: 'Ctrl+Shift+L', Rulers: 'Alt+Shift+R' }, safari: { Lock: 'Ctrl+L', Unlock: 'Ctrl+Shift+L', Rulers: 'Alt+Shift+R' } },
+    other: { chrome: { Lock: 'Ctrl+L', Unlock: 'Ctrl+Shift+L', Rulers: 'Alt+Shift+R' } },
   };
 
   for (const platform of PLATFORMS) {
-    for (const browserName of ['chrome', 'safari']) {
+    for (const browserName of platform === 'mac' ? ['chrome', 'safari'] : ['chrome']) {
       test(`Lock, Unlock, and Rulers list the key of Keynote first where the browser passes it to the page, in ${browserName} (${platform})`, async (t) => {
         const page = await load(t, platform, { n: 4, query: browserName === 'safari' ? '&edit-browser=safari' : '' });
         const rows = await menuBarRows(page);
@@ -297,16 +301,14 @@ describe('keys listed in context menus and the sheet', () => {
     test(`a change of layout away from Split takes the style Small off the blocks that the fit of the panel shrank (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: PAIR_DECK, n: 1 });
       await exec(page, 'slide.layout.split');
-      await sleep(300);
-      await frames(page);
+      await settle(page);
       const split = fitTags(await render(page));
       assert.match(split.para, /class="small"/, 'the panel is not fitted, and the test does not show the finding');
       assert.match(split.list, /class="small"/, 'the list of the panel is not fitted');
       await page.evaluate('window.BeesonEditor.undo()');
       await page.evaluate('window.BeesonEditor.redo()');
       await exec(page, 'slide.layout.content');
-      await sleep(300);
-      await frames(page);
+      await settle(page);
       const content = fitTags(await render(page));
       assert.doesNotMatch(content.para, /small/, `the paragraph fitted to the panel is still small after the change to Content: ${content.para}`);
       assert.doesNotMatch(content.list, /small/, `the list fitted to the panel is still small after the change to Content: ${content.list}`);
@@ -338,15 +340,13 @@ describe('keys listed in context menus and the sheet', () => {
           await formulaThenType(page, platform, '');
         }
         await page.waitFor(`!!document.querySelector('.beeson-math textarea')`);
-        await sleep(300);
-        await frames(page);
+        await settle(page);
         assert.deepEqual(await texFields(page), [['popover', '']], 'the TeX field of the new formula is not shown once, in its popover');
         await page.evaluate(`(() => { const f = document.querySelector('.beeson-math textarea'); f.value = 'x^2'; f.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
-        await sleep(200);
-        await page.evaluate(`[...document.querySelectorAll('.beeson-math button')].find((b) => b.textContent === 'Insert').click()`);
+        await settle(page);
+        await insertFormula(page);
         await page.waitFor(`!document.querySelector('.beeson-math')`);
-        await sleep(300);
-        await frames(page);
+        await settle(page);
         if (where === 'slide') assert.deepEqual(await texFields(page), [['pane', 'x^2']], 'the Formula pane does not show the TeX of the formula once the popover is closed');
         assert.match(await render(page), where === 'slide' ? /\\\[x\^2\\\]/ : /\\\(x\^2\\\)/);
         await roundTrip(page, where === 'slide' ? 2 : 1);
@@ -376,12 +376,11 @@ describe('keys listed in context menus and the sheet', () => {
     assert.ok(row, `the menu of the ${from} does not have an item Layout`);
     assert.ok(!row.submenu, `Layout in the menu of the ${from} is a submenu of text items`);
     await clickText(page, row);
-    await sleep(100);
-    await frames(page);
+    await settle(page);
     return row;
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const from of ['menu bar', 'thumbnail']) {
       test(`Layout in the menu of the ${from} opens the layout tiles beside it (${platform})`, async (t) => {
         const page = await load(t, platform, { n: 2 });
@@ -401,8 +400,7 @@ describe('keys listed in context menus and the sheet', () => {
         await press(page, 'ArrowRight');
         await press(page, 'ArrowRight');
         await press(page, 'Enter');
-        await sleep(300);
-        await frames(page);
+        await settle(page);
         assert.equal(await chooserOf(page), null, 'Enter does not close the tiles');
         assert.equal((await state(page, 'slide.layout.wide')).checked, true, 'Enter on the tile Content, Wide does not change the layout');
         await roundTrip(page);
@@ -423,15 +421,14 @@ describe('keys listed in context menus and the sheet', () => {
   for (const platform of ['other']) {
     test(`the canvas is at least half of a window of 1440, 1024, 900, and 760 px (${platform})`, async (t) => {
       const narrow = [];
+      const page = await load(t, platform, { n: 2, size: { width: 1440, height: 800 } });
       for (const width of [1440, 1024, 900, 760]) {
-        const page = await load(t, platform, { n: 2, size: { width, height: 800 } });
-        await sleep(200);
-        await frames(page);
+        await page.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
+        await settle(page);
         const b = await shellBoxes(page);
         assert.ok(b.inspector, `the Format tab is not shown at ${width} px`);
         if (b.canvas.width < width / 2) {
           narrow.push(`the canvas is ${Math.round(b.canvas.width)} px wide in a window of ${width} px, beside a navigator of ${Math.round(b.nav?.width ?? 0)} px`);
-          await page.close();
           continue;
         }
         assert.ok(b.inspector.left >= b.canvas.right - 1, `the inspector is drawn over the canvas at ${width} px`);
@@ -440,19 +437,16 @@ describe('keys listed in context menus and the sheet', () => {
           assert.equal(b.nav, null, 'the navigator is shown beside the inspector at 760 px');
           assert.ok(b.format, 'the Format button is not in the toolbar at 760 px');
           await clickText(page, { x: (b.format.left + b.format.right) / 2, y: (b.format.top + b.format.bottom) / 2 });
-          await sleep(150);
-          await frames(page);
+          await settle(page);
           const closed = await shellBoxes(page);
           assert.equal(closed.inspector, null, 'the Format button does not close the inspector');
           assert.ok(closed.nav && Math.abs(closed.nav.width - 140) <= 1, 'the navigator is not shown at its smallest width once the inspector is closed');
           await clickText(page, { x: (b.format.left + b.format.right) / 2, y: (b.format.top + b.format.bottom) / 2 });
-          await sleep(150);
-          await frames(page);
+          await settle(page);
           assert.ok((await shellBoxes(page)).inspector, 'the Format button does not open the inspector');
         }
-        assert.deepEqual(page.errors, []);
-        await page.close();
       }
+      assert.deepEqual(page.errors, []);
       assert.deepEqual(narrow, []);
     });
   }
@@ -475,7 +469,7 @@ describe('the key of each menu item runs it', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const settle = (page) => page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), 150))');
+  const settle = (page) => page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true)))))');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
 

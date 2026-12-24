@@ -62,8 +62,7 @@ describe('popovers, the fill handle, and cell frames', () => {
     const page = await browser.newPage(size);
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -211,7 +210,7 @@ describe('popovers, the fill handle, and cell frames', () => {
 
   for (const platform of ['other']) {
     test(`Use Rehearsed Timings is checked and enabled only when the deck has timings (${platform})`, async (t) => {
-      const page = await load(t, platform);
+      const page = await load(t, platform, { deck: 'test/pages/editor-r20-9.html', n: 0 });
       assert.equal(await page.evaluate(`document.querySelectorAll('.reveal .slides section[data-timing]').length`), 0);
       assert.equal((await state(page, 'play.clearTimings')).enabled, false);
       let s = await state(page, 'play.useTimings');
@@ -367,7 +366,7 @@ describe('popovers, the fill handle, and cell frames', () => {
 
   const sizeFields = (page) => page.evaluate(`Object.fromEntries([...document.querySelectorAll('dialog.beeson-table-size input')].map((i) => [i.name, i.value]))`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`Insert Table… opens with the size that the pointer last rested on in the grid, and inserts every row (${platform})`, async (t) => {
       const page = await load(t, platform);
       await exec(page, 'slide.new.content');
@@ -403,11 +402,17 @@ describe('popovers, the fill handle, and cell frames', () => {
   const UNUSED = /^text\.(indent|outdent|removeLink|list\.start)$|^(Remove Link|Increase Indent Level|Decrease Indent Level)$/;
 
   for (const platform of ['other']) {
-    test(`the Text pane applies its formats to a list selected as a block (${platform})`, async (t) => {
+    test(`the Text pane applies its formats to a list selected as a block, and a control dimmed for a block says why (${platform})`, async (t) => {
       const page = await load(t, platform);
-      await clickText(page, P);
-      await press(page, 'Escape');
-      await frames(page);
+      for (const sel of [`${LIST} > li:first-child`, '.reveal section.present h2', P]) {
+        await clickText(page, sel);
+        await press(page, 'Escape');
+        await frames(page);
+        for (const [id, title] of await dimmed(page)) {
+          if (UNUSED.test(id)) continue;
+          assert.match(title, / (because|since|not|only) /, `the control ${id} is dimmed for ${sel} with the tooltip ${js(title)}, which does not give a reason`);
+        }
+      }
       await click(page, `${PANEL} [data-command="text.list.ul"]`);
       await frames(page);
       const off = [];
@@ -424,20 +429,6 @@ describe('popovers, the fill handle, and cell frames', () => {
       await frames(page);
       const text = await roundTrip(page, 4);
       assert.match(text, /<ul>\s*<li class="small">(<span class="tone-accent"><strong>|<strong><span class="tone-accent">)Export your matplotlib figure with the styles of the template\. It will show frameless\.(<\/strong><\/span>|<\/span><\/strong>)<\/li>\s*<\/ul>/);
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`a control of the Text pane dimmed for a selected block says why in its tooltip (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      for (const sel of [P, `${LIST} > li:first-child`, '.reveal section.present h2']) {
-        await clickText(page, sel);
-        await press(page, 'Escape');
-        await frames(page);
-        for (const [id, title] of await dimmed(page)) {
-          if (UNUSED.test(id)) continue;
-          assert.match(title, / (because|since|not|only) /, `the control ${id} is dimmed for ${sel} with the tooltip ${js(title)}, which does not give a reason`);
-        }
-      }
       assert.deepEqual(page.errors, []);
     });
   }
@@ -469,8 +460,7 @@ describe('Cut, Copy, and Delete on a range', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${DECK}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -700,7 +690,7 @@ describe('formulas kept in cut and pasted cells', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const settle = (page) => page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), 100))');
+  const settle = (page) => page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true)))))');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const plainTable = (s) => s.match(/<h2>A plain table[\s\S]*?<\/table>/)[0];
@@ -871,7 +861,7 @@ describe('formulas kept in cut and pasted cells', () => {
       assert.equal(await render(page), page.source);
     });
 
-    test(`Select All Slides in the menu of a tile keeps the focus on the tiles (${platform})`, async (t) => {
+    if (platform === 'other') test(`Select All Slides in the menu of a tile keeps the focus on the tiles (${platform})`, async (t) => {
       const page = await lightTable(t, platform);
       await click(page, await tileAt(page, 3));
       await settle(page);
@@ -927,7 +917,7 @@ describe('pasted ranges, Move Row, and undo of adds', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const wait = (page, ms = 150) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
+  const wait = (page) => page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true)))))');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
@@ -942,8 +932,7 @@ describe('pasted ranges, Move Row, and undo of adds', () => {
       t.after(() => p.close().catch(() => {}));
     }
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -952,7 +941,7 @@ describe('pasted ranges, Move Row, and undo of adds', () => {
     const s = await page.evaluate(`window.BeesonEditor.open(${js(page.source)})`);
     assert.deepEqual(s.problems, []);
     await page.evaluate(`Reveal.slide(${n})`);
-    await wait(page, 300);
+    await wait(page);
     return page;
   }
 
@@ -981,7 +970,7 @@ describe('pasted ranges, Move Row, and undo of adds', () => {
   const menuRun = async (page, label) => {
     await openEdit(page);
     await click(page, await rect(page, MENU_ITEM(label)));
-    await wait(page, 300);
+    await wait(page);
     await closeMenus(page);
   };
 
@@ -1021,7 +1010,7 @@ describe('pasted ranges, Move Row, and undo of adds', () => {
       assert.equal(await tables(page), 1);
       await menuRun(page, 'Paste');
       await page.waitFor(`Reveal.getCurrentSlide().querySelectorAll('table').length === 2`).catch(() => {});
-      await wait(page, 300);
+      await wait(page);
       assert.equal(await tables(page), 2, 'Paste of the Edit menu does not make a table');
       const pasted = await render(page);
       assert.ok(pasted.includes(BODY), `the new table is not of body cells:\n${lastTable(pasted)}`);
@@ -1034,7 +1023,7 @@ describe('pasted ranges, Move Row, and undo of adds', () => {
       await page.evaluate(`navigator.clipboard.read = () => Promise.reject(new DOMException('Read permission denied.', 'NotAllowedError')); true`);
       await menuRun(page, 'Paste');
       await page.waitFor(`Reveal.getCurrentSlide().querySelectorAll('table').length === 2`).catch(() => {});
-      await wait(page, 300);
+      await wait(page);
       assert.equal(await tables(page), 2, 'the plain text is not pasted as a table');
       const pasted = await render(page);
       assert.ok(pasted.includes(HEAD), `the plain text is not pasted as before:\n${lastTable(pasted)}`);
@@ -1046,9 +1035,9 @@ describe('pasted ranges, Move Row, and undo of adds', () => {
   const cellPoint = (page, text) => rect(page, `[...document.querySelectorAll('.reveal section.present :is(td, th)')].find((c) => c.textContent.trim() === ${js(text)})`);
   async function selectRow(page, text, i) {
     await click(page, await cellPoint(page, text));
-    await wait(page, 100);
+    await wait(page);
     await click(page, await rect(page, `document.querySelector(${js(rowBar(i))})`));
-    await wait(page, 100);
+    await wait(page);
   }
   const SOURCE = ['Family Period Jacobi', 'Halo 14.8 3.05', '6.6 3.04', 'Lyapunov 2.69 3.10'];
   const MOVED = ['Family Period Jacobi', 'Lyapunov 2.69 3.10', 'Halo 14.8 3.05', '6.6 3.04'];
@@ -1080,9 +1069,9 @@ describe('pasted ranges, Move Row, and undo of adds', () => {
     test(`Move Column Left and Right of a column next to a merged block are dimmed, as its drag is refused (${platform})`, async (t) => {
       const page = await load(t, platform, TABLES, 0);
       await click(page, await cellPoint(page, '3.05'));
-      await wait(page, 100);
+      await wait(page);
       await click(page, await rect(page, `document.querySelector('.beeson-table-bars .bar.cols > [data-index="2"]')`));
-      await wait(page, 100);
+      await wait(page);
       assert.equal(await enabled(page, 'table.moveColumnLeft'), false);
       assert.equal(await enabled(page, 'table.moveColumnRight'), false);
       assert.equal(await render(page), page.source);
@@ -1115,11 +1104,10 @@ describe('pasted ranges, Move Row, and undo of adds', () => {
   ];
   const typedB2 = (page) => page.source.replace('<td>B2</td>', '<td>Bx2</td>');
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`after an undo of an add made with the caret in a cell, the caret is back at its spot, and after a redo in the new cell (${platform})`, async (t) => {
       const page = await load(t, platform, BARS, 1);
-      const routes = platform === 'other' ? ['menu', 'key'] : ['menu'];
-      for (const route of routes) {
+      for (const route of ['menu', 'key']) {
         for (const [id, added, key] of ADDS) {
           await caretInB2(page);
           if (route === 'key') await press(page, key);

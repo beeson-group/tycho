@@ -211,7 +211,7 @@ test('a seeded run of tag edits on the demo deck gives the file byte for byte af
   await page.waitFor(deckSettled);
   await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
   assert.deepEqual((await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(text)})`)).problems, []);
-  const result = await page.evaluate(browserRun(SEED, EDITS));
+  const result = await page.evaluate(browserRun(SEED, 60));
   assert.ok(result.elements > 50, `${result.elements} elements`);
   assert.deepEqual(result.failures, []);
   assert.deepEqual(page.errors, []);

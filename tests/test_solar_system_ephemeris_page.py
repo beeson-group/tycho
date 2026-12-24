@@ -776,7 +776,7 @@ def _label_boxes(solar_system_ephemeris, tmp_path, sizes, flybys=False, **job) -
             }
             | reveal(planet)
         )
-    for moon in [] if flybys else MOON_LABEL_VIEWS:
+    for moon in [] if flybys or "zoomOut" in job else MOON_LABEL_VIEWS:
         planet = next(p for p in build.PLANETS if p.name == moon.planet)
         jobs.append(
             {

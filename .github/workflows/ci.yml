@@ -51,7 +51,7 @@ jobs:
         run: |
           uv run python -c 'import runpy; runpy.run_path("observer/build.py")["fetch"]()'
           for example in broucke manifolds; do
-            curl -fsSL --retry 3 -o "examples/$example/$example-input.tyd" "https://github.com/beeson-group/tycho/releases/latest/download/$example-input.tyd"
+            curl -fsSL --retry 3 -o "examples/$example/$example-input.tyd" "https://github.com/beeson-group/tycho/releases/download/v0.6.1/$example-input.tyd"
           done
       - run: uv run pytest --durations=10
 

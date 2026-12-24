@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { tokenize } from '../src/editor/tokens.ts';
 import { childrenIn, eolOf, indentAt, placeLead, spaceOf, unitsOf } from '../src/editor/model/units.ts';
 import { ELEMENT_KINDS, LAYOUTS, elementText, layoutText, textStyle } from '../src/editor/model/templates.ts';
+import { deckWithFigures } from './helpers/figures.mjs';
 import { attributeProblem, declarationProblem, editProblems, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 
 function unitsIn(text) {
@@ -48,7 +49,7 @@ test('the units of a CRLF file and of void and nested elements cover the content
 });
 
 test('the units of the demo deck cover its slides byte for byte', () => {
-  const text = readFileSync(new URL('../test-deck.html', import.meta.url), 'utf8');
+  const text = deckWithFigures();
   const tokens = tokenize(text);
   const open = tokens.find((t) => t.type === 'start' && t.attrs.some((a) => a.name === 'class' && a.value === 'slides'));
   let depth = 0;

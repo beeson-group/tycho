@@ -440,9 +440,9 @@ test('a finger on a band closed by a key does not show another slide when it is 
 });
 
 test('a finger that rests on a surface low on a slide drags the surface, and it does not open the band', { timeout: 60000 }, async (t) => {
-  const { page, finger } = await openDeck(t, '', phone);
+  const { page, finger } = await openDeck(t, '', { ...phone, deck: 'test-deck-3d.html' });
   const h = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('.surface'))`);
-  assert.ok(h > 0, 'the demo deck has a slide with a surface');
+  assert.ok(h > 0, 'the 3D deck has a slide with a surface');
   await page.evaluate(`Reveal.slide(${h})`);
   const x = await page.evaluate(`(() => { const r = Reveal.getCurrentSlide().querySelector('.surface').getBoundingClientRect(); return (r.left + r.right) / 2; })()`);
   await page.waitFor(`!!document.elementFromPoint(${x}, 365)?.closest('.surface')`, 60000);

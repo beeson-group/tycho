@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { E, applied, applyOn, sessionPage, showSlide } from './helpers/apply.mjs';
+import { deckWithFigures } from './helpers/figures.mjs';
+import { freshDeck } from './helpers/fresh.mjs';
 
 let browser;
 before(async () => {
@@ -31,7 +33,8 @@ const NEW_SLIDE = '<section>\n  <h2>A slide of the apply</h2>\n  <p>Its only par
 const findSlide = (heading) => `[...document.querySelectorAll('.reveal .slides > section')].find((s) => s.querySelector('h1, h2')?.textContent.startsWith(${JSON.stringify(heading)}))`;
 
 test('a change in the head or in a script of the file is a reload, and the deck is left as it was', async (t) => {
-  const b = await sessionPage(browser);
+  const text = deckWithFigures(['Embedding TyCHO scenes']);
+  const b = await sessionPage(browser, { deck: freshDeck(t, text), text });
   t.after(() => b.close());
   const head = once(b.source, '<title>', '<title>Draft of ');
   assert.equal((await applyOn(b, head)).reload, true);
@@ -66,14 +69,14 @@ test('an element whose text is unchanged keeps its node when its slide is moved,
 });
 
 test('the TyCHO viewer keeps its node through the applies of changes on other slides and around it', async (t) => {
-  const b = await sessionPage(browser);
+  let text = deckWithFigures(['Embedding TyCHO scenes']);
+  const b = await sessionPage(browser, { deck: freshDeck(t, text), text });
   t.after(() => b.close());
   await b.evaluate(`(() => {
     window.__slide = ${findSlide('Embedding TyCHO')};
     window.__viewer = window.__slide.querySelector('tycho-viewer');
   })()`);
   assert.equal(await b.evaluate('!!window.__viewer'), true, 'the TyCHO slide has a viewer');
-  let text = b.source;
   const steps = [
     ['a text on another slide', (s) => once(s, 'Direct the viewer', 'Direct your viewer')],
     ['a new slide before it', (s) => s.replace(slideWith(s, 'Embedding TyCHO'), `${NEW_SLIDE}${slideWith(s, 'Embedding TyCHO')}`)],

@@ -127,7 +127,7 @@ test('every animation of a slide plays on after a flip of the mode, with the key
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const kinds = new Set();
   let longest = { ms: 0, at: '' };
-  for (const deck of ['test-deck.html', 'test/pages/plot-reveals.html']) {
+  for (const deck of ['test-deck.html', 'test-deck-3d.html', 'test/pages/plot-reveals.html']) {
     await page.goto(deckUrl(deck, 'theme=dark'));
     await page.waitFor(deckSettled);
     const count = await page.evaluate(`document.querySelectorAll('.reveal .slides > section').length`);

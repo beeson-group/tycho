@@ -23,17 +23,17 @@ const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 let saves = 0;
 
-async function load(t, platform, { n = 0, mode = 'light' } = {}) {
+async function load(t, platform, { deck = 'test-deck.html', n = 0, mode = 'light' } = {}) {
   const page = await browser.newPage({ width: 1600, height: 1000 });
   t.after(() => page.close().catch(() => {}));
   await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode }] });
-  const url = `${server.origin}/test-deck.html?edit&still&theme=${mode}&edit-platform=${platform}`;
+  const url = `${server.origin}/${deck}?edit&still&theme=${mode}&edit-platform=${platform}`;
   await page.goto(url);
   await page.evaluate('localStorage.clear()');
   await page.goto(url);
   await page.waitFor(deckSettled);
   await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
-  page.source = readFileSync('test-deck.html', 'utf8');
+  page.source = readFileSync(deck, 'utf8');
   const s = await page.evaluate(`window.BeesonEditor.open(${js(page.source)})`);
   assert.deepEqual(s.problems, []);
   if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
@@ -224,9 +224,9 @@ for (const platform of ['other']) {
 }
 
 const LAYOUTS = ['title', 'section', 'content', 'narrow', 'wide', 'figure', 'split', 'closing'];
-for (const platform of ['other']) {
-  test(`every slide of the demo deck changed to each layout and back gives the file byte for byte (${platform})`, async (t) => {
-    const page = await load(t, platform);
+for (const deck of ['test-deck.html', 'test-deck-3d.html']) {
+  test(`every slide of ${deck} changed to each layout and back gives the file byte for byte`, async (t) => {
+    const page = await load(t, 'other', { deck });
     const failed = await page.evaluate(`(async () => {
       const E = window.BeesonEditor;
       const source = ${js(page.source)};

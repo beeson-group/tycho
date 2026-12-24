@@ -16,7 +16,7 @@ const boxes = `(() => {
 })()`;
 
 async function viewerSelected(browser, { constrain = null } = {}) {
-  const page = await editorPage(browser, { clear: true });
+  const page = await editorPage(browser, { deck: 'test-deck-3d.html', clear: true });
   if (constrain) await page.evaluate(`(() => { localStorage.setItem('beeson-edit-constrain-viewer', '${constrain}'); return true; })()`);
   const n = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('tycho-viewer'))`);
   assert.ok(n >= 0, 'the slide with a tycho viewer is not found');

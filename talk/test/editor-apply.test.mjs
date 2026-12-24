@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { click, clickText, editorPage, press, type, typeKeys } from './helpers/editor.mjs';
 import { E, applied, applyOn, caretAtEnd, frame, front, sessionPage, showSlide, VIEW } from './helpers/apply.mjs';
+import { deckWithFigures } from './helpers/figures.mjs';
 
 let browser;
 before(async () => {
@@ -135,8 +136,10 @@ const EDITS = [
 ];
 
 test('each edit of a person on one page is applied to a second page, which reads and looks as the text', async (t) => {
-  const a = await sessionPage(browser);
-  const b = await sessionPage(browser);
+  const source = deckWithFigures(['Explain concepts, visually']);
+  const options = { deck: freshDeck(t, source), text: source };
+  const a = await sessionPage(browser, options);
+  const b = await sessionPage(browser, options);
   t.after(() => Promise.all([a.close(), b.close()]));
   let text = a.source;
   let changes = 0;

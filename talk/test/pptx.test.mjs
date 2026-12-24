@@ -274,22 +274,24 @@ test('with --still, a tycho viewer of the style play is exported as its still on
   assert.ok(![...parts.keys()].some((name) => name.endsWith('.mp4')));
 });
 
-test('the demo deck is exported with a step for each page of its PDF', () => {
-  const parts = exportDeck('test-deck.html', ['--still']);
-  assertPackage(parts);
-  const steps = [...parts.keys()].filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
-    .reduce((total, name) => total + text(parts, name).match(/name="Step /g).length, 0);
-  const folder = mkdtempSync(join(tmpdir(), 'beeson-pdf-'));
-  try {
-    const run = spawnSync(process.execPath, ['scripts/export-pdf.mjs', 'test-deck.html', join(folder, 'deck.pdf')], { encoding: 'utf8' });
-    assert.equal(run.status, 0, run.stderr);
-    assert.equal(steps, Number(run.stdout.match(/(\d+) pages/)[1]));
-  } finally {
-    rmSync(folder, { recursive: true, force: true });
-  }
-  assert.equal(text(parts, 'ppt/presentation.xml').match(/<p:sldId /g).length, slideCount(parts));
-  assert.ok([...parts.keys()].some((name) => name.endsWith('.mp4')));
-});
+for (const [deck, videos] of [['test-deck.html', true], ['test-deck-3d.html', false]]) {
+  test(`${deck} is exported with a step for each page of its PDF`, () => {
+    const parts = exportDeck(deck, ['--still']);
+    assertPackage(parts);
+    const steps = [...parts.keys()].filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
+      .reduce((total, name) => total + text(parts, name).match(/name="Step /g).length, 0);
+    const folder = mkdtempSync(join(tmpdir(), 'beeson-pdf-'));
+    try {
+      const run = spawnSync(process.execPath, ['scripts/export-pdf.mjs', deck, join(folder, 'deck.pdf')], { encoding: 'utf8' });
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(steps, Number(run.stdout.match(/(\d+) pages/)[1]));
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+    assert.equal(text(parts, 'ppt/presentation.xml').match(/<p:sldId /g).length, slideCount(parts));
+    assert.equal([...parts.keys()].some((name) => name.endsWith('.mp4')), videos);
+  });
+}
 
 async function differences(a, b) {
   const pixels = async ({ png, mp4, time, crop }) => {

@@ -33,8 +33,8 @@ export type Platform = 'mac' | 'other';
 export type State = 'starting' | 'waiting' | 'loaded' | 'error';
 
 export type Note = { text: string; warn: boolean };
-export type Warning = { key: string; text: string };
-export type Line = { text: string; state: string; title: string; lasting: string[] };
+export type Warning = { key: string | object; text: string };
+export type Line = { text: string; state: string; title: string; lasting: Warning[] };
 
 export type Event = 'report' | 'history' | 'dirty' | 'slide' | 'resize' | 'open' | 'session' | 'sheet';
 

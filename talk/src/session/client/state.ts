@@ -47,7 +47,7 @@ function view(client: Client, done: Compile): View {
       return { text: 'Joining…', icon: 'cloud', warn: false, action: retry };
     case 'offline': {
       const kept = keptLine(client);
-      if (kept) return { text: kept, icon: 'cloud-off', warn: true, action: retry };
+      if (kept) return { text: kept, icon: 'cloud-off', warn: true, action: retry, key: 'kept' };
       const left = client.retryAt === null ? 0 : Math.max(0, Math.ceil((client.retryAt - Date.now()) / 1000));
       if (client.full) return { text: `The session is full. ${left ? `Trying again in ${left} s` : 'Trying again…'}`, icon: 'cloud-off', warn: true, action: retry, key: 'full' };
       return { text: `Offline. ${left ? `Reconnecting in ${left} s` : 'Reconnecting…'}`, icon: 'cloud-off', warn: true, action: retry, key: 'offline' };
@@ -117,7 +117,7 @@ export function install(client: Client): void {
   button.addEventListener('click', (ev) => {
     if (menu) return menu.close();
     const items = client.retryAt === null ? ITEMS : [{ label: 'Try Now', run: () => client.tryNow() }, ...ITEMS];
-    if (client.blocked) client.loadAgain();
+    if (doing === 'reload') client.reloadNow();
     else if (doing === 'upload') retryUpload(client);
     else if (items.length) {
       const m = client.shell.menu(items, {

@@ -42,7 +42,7 @@ const CSS = `
 .beeson-edit-titlebar.narrow .beeson-edit-menubar [role=menuitem] { padding: 0 4px; }
 .beeson-edit-titlebar.narrow .right .name { display: none; }
 .beeson-edit-note { grid-area: canvas; align-self: end; justify-self: center; position: relative; z-index: 56; display: flex; align-items: flex-start; max-width: min(480px, calc(100% - 16px)); max-height: 30%; margin: 0 8px 8px; box-sizing: border-box; border: 1px solid var(--ed-menu-line); border-radius: 8px; background: var(--ed-menu); color: var(--ed-guide); font: 12px/1.35 var(--ed-font); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); }
-.beeson-edit-note span { min-width: 0; max-height: 100%; padding: 8px 0 8px 10px; box-sizing: border-box; align-self: stretch; overflow-y: auto; overflow-wrap: anywhere; }
+.beeson-edit-note > span { min-width: 0; max-height: 100%; padding: 8px 0 8px 10px; box-sizing: border-box; align-self: stretch; overflow-y: auto; overflow-wrap: anywhere; }
 .beeson-edit-note button.close { flex: none; order: 1; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--ed-muted); cursor: default; }
 .beeson-edit-note button.close:hover { background: var(--ed-hover); }
 .beeson-edit-note button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
@@ -190,23 +190,22 @@ export function install(app: App): void {
   shut.setAttribute('aria-label', 'Close');
   shut.append(icon('close', 16));
   note.append(reason, shut);
-  let closed = new Set<string>();
-  function warnings(): Warning[] {
-    const read = stateEl.getClientRects().length > 0 && !isCut(stateEl);
-    const lasting = app.pairing && read ? [] : app.line.lasting;
-    return [app.session?.warning, ...(app.note?.warn ? [app.note.text] : []), ...lasting].flatMap((w) => (typeof w === 'string' ? { key: w, text: w } : (w ?? [])));
-  }
+  let closed = new Set<Warning['key']>();
+  let told: Warning[] = [];
   function warn(): void {
-    const all = warnings();
+    const { session, line } = app;
+    const said = app.note?.warn ? app.note : null;
+    const all = [session?.warning, said && { key: said, text: said.text }, ...line.lasting].filter((w) => !!w);
     closed = new Set(all.map((w) => w.key).filter((k) => closed.has(k)));
-    const open = all.filter((w) => !closed.has(w.key));
-    const text = sentences(open.map((w) => w.text));
+    const read = !!app.pairing && stateEl.getClientRects().length > 0 && !isCut(stateEl);
+    told = all.filter((w) => !closed.has(w.key) && !(read && line.lasting.includes(w)));
+    const text = sentences(told.map((w) => w.text));
     note.hidden = !text;
-    note.classList.toggle('own', !!app.session?.warning && open.some((w) => w.key === app.session?.warning?.key));
+    note.classList.toggle('own', !!session?.warning && told.includes(session.warning));
     if (text && reason.textContent !== text) reason.textContent = text;
   }
   function close(): void {
-    for (const w of warnings()) closed.add(w.key);
+    for (const w of told) closed.add(w.key);
     if (app.note?.warn && app.pairing) app.note = null;
     app.report();
   }
@@ -222,6 +221,7 @@ export function install(app: App): void {
     autosave.setAttribute('aria-pressed', String(app.autosave));
     autosave.classList.toggle('on', app.autosave);
     which.hidden = !app.pairing?.problems.length;
+    stateEl.setAttribute('aria-live', app.session?.warning ? 'off' : 'polite');
     stateEl.textContent = app.line.state;
     stateEl.classList.toggle('warn', app.line.lasting.length > 0 || !!app.session?.warning);
     fit();

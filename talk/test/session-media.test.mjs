@@ -694,7 +694,9 @@ for (const [width, height, mobile] of [[390, 844, true], [768, 1024, true], [128
     await ann.waitFor(`${ACTION} === 'Try again' && !!${NOTE}`, 15_000);
     assert.equal(await ann.evaluate(SAID), FAILED('figures/plot.png'));
     assert.deepEqual(await ann.evaluate(PLACES), places);
-    await refused().catch((e) => assert.match(String(e.actual ?? e.message), /Could not send figures\/plot\.png\. Try again\. IMG_2041\.heic/));
+    await dropFiles(ann, [file(server, 'a', 'IMG_2041.heic', Buffer.alloc(16))]);
+    await ann.waitFor(`(${SAID} ?? '').startsWith('Could not send figures/plot.png. Try again. IMG_2041.heic')`);
+    assert.deepEqual(await ann.evaluate(PLACES), places);
     await click(ann, '.beeson-edit-note button.close');
     assert.equal(await ann.evaluate(`${NOTE} === null && ${C}.app.note === null`), true);
     await dropFiles(ann, [file(server, 'a', 'scan.tiff', Buffer.alloc(16))]);

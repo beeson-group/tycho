@@ -335,11 +335,11 @@ export function install(app: App): void {
   }
 
   function line(): Line {
-    const plain = (text: string, warn = false): Line => ({ text, state: text, title: '', lasting: warn ? [text] : [] });
+    const plain = (text: string, key?: object): Line => ({ text, state: text, title: '', lasting: key ? [{ key, text }] : [] });
     if (app.state === 'waiting') return plain('Choose the file of this deck to start editing');
     const pairing = app.pairing;
-    if (!pairing) return plain(app.note?.text ?? 'Loading', app.note?.warn ?? false);
-    if (!pairing.texts.length) return plain('This file is not the deck on the page', true);
+    if (!pairing) return plain(app.note?.text ?? 'Loading', app.note?.warn ? app.note : undefined);
+    if (!pairing.texts.length) return plain('This file is not the deck on the page', pairing);
     const problems = pairing.problems;
     const { note, session } = app;
     const told = note && (session || !app.dirty || note.warn) ? note : null;
@@ -354,7 +354,7 @@ export function install(app: App): void {
     const changed = app.follow?.line();
     if (changed) rest.push(changed);
     const state = [first ?? (told?.warn && !session ? 'No unsaved changes' : null), told?.warn ? null : told?.text, ...rest];
-    return { text: sentences([first, told?.text, ...rest]), state: sentences(state), title: problems.map(problemText).join('\n'), lasting };
+    return { text: sentences([first, told?.text, ...rest]), state: sentences(state), title: problems.map(problemText).join('\n'), lasting: lasting.map((text) => ({ key: text, text })) };
   }
 
   function open(text: string, fresh = true): void {

@@ -68,6 +68,55 @@ test('an edit and an undo each close the reason of an error outside a session', 
   assert.deepEqual(page.errors, []);
 });
 
+test('an autosave keeps the reason of an error, and a closed message on a text past the slide does not come back at a save', { timeout: 120000 }, async (t) => {
+  const page = await editorPage(browser, { page: { width: 1150, height: 800 } });
+  t.after(() => page.close());
+  const said = `document.querySelector('.beeson-edit-note:not([hidden]) span')?.textContent ?? ''`;
+  const run = (name) => page.evaluate(`window.BeesonEditor.exec('${name}')`);
+  const write = (words) => page.evaluate(`(() => { const h = Reveal.getCurrentSlide().querySelector('h1'); h.firstChild.data = 'word '.repeat(${words}); h.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const saved = () => page.waitFor(`!window.BeesonEditor.status().dirty && window.BeesonEditor.status().message.startsWith('Saved')`, 20000);
+  await page.evaluate(`window.BeesonEditor.attach({ name: 'deck.html', createWritable: async () => ({ write: async () => {}, close: async () => {} }) }), true`);
+  await write(400);
+  await page.waitFor(`window.BeesonEditor.status().message.includes('past the slide')`);
+  await run('file.save');
+  await saved();
+  await page.waitFor(`/^\\d+ texts? runs? past the slide/.test(${said})`);
+  await click(page, '.beeson-edit-note button.close');
+  for (const words of [401, 402]) {
+    await write(words);
+    await page.waitFor(`window.BeesonEditor.status().message.startsWith('Unsaved changes. 1 text runs past')`);
+    assert.doesNotMatch(await page.evaluate(said), /past the slide/);
+    await run('file.save');
+    await saved();
+    await page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
+    assert.doesNotMatch(await page.evaluate(said), /past the slide/);
+  }
+  await run('file.autosave');
+  await write(403);
+  await dropRefused(page, 'orbit.xyz');
+  assert.equal(await page.evaluate('window.BeesonEditor.status().dirty'), true);
+  await page.waitFor('!window.BeesonEditor.status().dirty', 20000);
+  assert.match(await page.evaluate(said), /^orbit\.xyz is not an image/);
+  assert.deepEqual(page.errors, []);
+});
+
+test('the same error is shown again after it was closed, on a phone', { timeout: 120000 }, async (t) => {
+  const page = await editorPage(browser, { page: { width: 390, height: 844, mobile: true } });
+  t.after(() => page.close());
+  const said = `document.querySelector('.beeson-edit-note:not([hidden]) span')?.textContent ?? ''`;
+  for (const [text, reason] of [
+    ['<!doctype html><title>Another deck</title><div class="reveal"><div class="slides"><section><p>Other</p></section></div></div>', 'This file is not the deck on the page'],
+    ['<!doctype html><title>Not a deck</title>', 'the file does not have a div.slides element'],
+  ]) {
+    for (let i = 0; i < 2; i++) {
+      await page.evaluate(`Promise.resolve(window.BeesonEditor.open(${js(text)})).then(() => true, () => true)`);
+      await page.waitFor(`(${said}).includes(${js(reason)})`, 5000);
+      await click(page, '.beeson-edit-note button.close');
+      await page.waitFor(`(${said}) === ''`, 5000);
+    }
+  }
+});
+
 test('every row of the menus of the editor is at least 24 px tall (#82)', { timeout: 120000 }, async (t) => {
   const page = await editorPage(browser, { page: { width: 390, height: 844, mobile: true } });
   t.after(() => page.close());

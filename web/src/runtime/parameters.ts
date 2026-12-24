@@ -4,7 +4,7 @@ import { inputDef, inputValue, type PanelScope } from '../evaluate/resolve.js';
 import type { SetCache } from '../evaluate/sets.js';
 import type { ParameterPanel, Scene } from '../scene.js';
 import { colormapCss } from './colormaps.js';
-import { chosenColormap, colormapPosition, colorScale, colorScaleTitle, gradientCss, gradientStops, mixHex, themed, type Theme } from './colors.js';
+import { chosenColormap, colormapPosition, colorScale, colorScaleTitle, gradientCss, gradientStops, hexRgb, mixHex, themed, type Theme } from './colors.js';
 import { formatFixed, type FixedFormat } from './fixed.js';
 import { colorbarLabel, mergeColorbars, type Colorbar } from './overlay.js';
 import { FONT } from './paint.js';
@@ -127,6 +127,8 @@ export function nearestHit(px: ArrayLike<number>, py: ArrayLike<number>, x: numb
 
 type Tracer = Pick<CanvasRenderingContext2D, 'strokeStyle' | 'fillStyle' | 'beginPath' | 'moveTo' | 'lineTo' | 'stroke' | 'fillRect'>;
 
+const MOST_PIXELS_PER_STAMP = 100;
+
 export function traceMembers(
   g: Tracer,
   px: ArrayLike<number>,
@@ -172,6 +174,31 @@ export function traceMembers(
     const s = shade === null ? 0 : shade[k]!;
     if (s !== color) g.fillStyle = colors[(color = s)]!;
     g.fillRect(x - 1.5, y - 1.5, 3, 3);
+  }
+}
+
+export function stampMembers(
+  picture: Pick<ImageData, 'data' | 'width' | 'height'>,
+  px: ArrayLike<number>,
+  py: ArrayLike<number>,
+  shade: Uint8Array | null,
+  order: Uint32Array | null,
+  colors: readonly string[],
+  [left, top]: readonly [number, number],
+  ratio: number,
+): void {
+  const { data, width, height } = picture;
+  const pixels = new Uint32Array(data.buffer);
+  const inks = new Uint32Array(Uint8ClampedArray.from(colors.flatMap((c) => [...hexRgb(c), 1].map((v) => 255 * v))).buffer);
+  const side = Math.round(3 * ratio);
+  for (let i = 0; i < px.length; i++) {
+    const k = order === null ? i : order[i]!;
+    const x = Math.round((px[k]! - 1.5) * ratio) - left;
+    const y = Math.round((py[k]! - 1.5) * ratio) - top;
+    if (!(x > -side && x < width && y > -side && y < height)) continue;
+    const ink = inks[shade === null ? 0 : shade[k]!]!;
+    const [from, to, last] = [Math.max(x, 0), Math.min(x + side, width), Math.min(y + side, height)];
+    for (let row = Math.max(y, 0); row < last; row++) for (let at = row * width + from; at < row * width + to; at++) pixels[at] = ink;
   }
 }
 
@@ -504,6 +531,8 @@ export class ParameterPlot {
   private box: Box = plotBox(0, 0, 0);
   private hits: Hits[] = [];
   private readonly members = document.createElement('canvas');
+  private readonly stamps = document.createElement('canvas');
+  private picture = new ImageData(1, 1);
   private places: Places[] = [];
   private repaint = true;
   private hover: { at: number; k: number } | null = null;
@@ -930,15 +959,34 @@ export class ParameterPlot {
     g.rect(box.left, box.top, box.right - box.left, box.bottom - box.top);
     g.clip();
     g.lineJoin = 'round';
+    const fewest = ratio < 2 ? ((box.right - box.left) * (box.bottom - box.top) * ratio ** 2) / MOST_PIXELS_PER_STAMP : Infinity;
     let at = 0;
     for (const layer of data.layers) {
       for (const set of layer.sets) {
         const places = this.places[at++]!;
         g.lineWidth = 1.5;
-        traceMembers(g, places.px, places.py, set.shade, set.order, layer.colors, layer.line, box, !layer.ring);
+        if (!layer.line && !layer.ring && set.x.length > fewest) this.stamp(g, places, set, layer.colors, box, ratio);
+        else traceMembers(g, places.px, places.py, set.shade, set.order, layer.colors, layer.line, box, !layer.ring);
         if (layer.ring) traceRings(g, places, set.shade, layer.colors, box);
       }
     }
+  }
+
+  private stamp(g: CanvasRenderingContext2D, { px, py }: Places, set: PlotSet, colors: readonly string[], box: Box, ratio: number): void {
+    const [left, top] = [Math.floor(box.left * ratio), Math.floor(box.top * ratio)];
+    const [width, height] = [Math.ceil(box.right * ratio) - left, Math.ceil(box.bottom * ratio) - top];
+    if (this.picture.width === width && this.picture.height === height) this.picture.data.fill(0);
+    else {
+      this.picture = new ImageData(width, height);
+      [this.stamps.width, this.stamps.height] = [width, height];
+    }
+    const inks = colors.map((c) => ((g.fillStyle = c), g.fillStyle));
+    stampMembers(this.picture, px, py, set.shade, set.order, inks, [left, top], ratio);
+    this.stamps.getContext('2d')?.putImageData(this.picture, 0, 0);
+    g.save();
+    g.resetTransform();
+    g.drawImage(this.stamps, left, top);
+    g.restore();
   }
 
   private named(data: PlotData, x: string, y: string): string[] {

@@ -12,6 +12,7 @@ import {
   plotBox,
   plotData,
   samePicture,
+  stampMembers,
   steppedValue,
   traceMembers,
   zoomWindow,
@@ -178,6 +179,28 @@ describe('traceMembers', () => {
     const [lines, points] = [calls.filter((c) => c.startsWith('M') || c.startsWith('L')), calls.filter((c) => c.startsWith('R'))];
     expect(lines).toEqual([`M ${px[n - 3]} 100`, 'L 1000 100']);
     expect(points).toHaveLength(n - 2);
+  });
+});
+
+describe('stampMembers', () => {
+  const picture = (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(4 * width * height) });
+  const shown = ({ width, height, data }: ReturnType<typeof picture>) =>
+    Array.from({ length: height }, (_, row) =>
+      Array.from({ length: width }, (_, col) => {
+        const [r, g, b, a] = data.subarray(4 * (row * width + col));
+        return a === 0 ? '.' : r === 255 ? 'r' : g === 255 ? 'g' : b === 255 ? 'b' : '?';
+      }).join(''),
+    );
+  it('writes a square of 3 px for each point in the order of the colors, and cuts it at the edges of the plot', () => {
+    const p = picture(8, 5);
+    const [px, py] = [Float32Array.of(12.5, 13.5, 10, 40, NaN), Float32Array.of(21.5, 22.5, 25, 21, 21)];
+    stampMembers(p, px, py, Uint8Array.of(1, 0, 2, 0, 0), Uint32Array.of(1, 0, 2, 3, 4), ['#ff0000', '#00ff00', '#0000ff'], [10, 20], 1);
+    expect(shown(p)).toEqual(['.ggg....', '.gggr...', '.gggr...', '..rrr...', 'bb......']);
+  });
+  it('writes squares of 5 device pixels at the ratio 1.5', () => {
+    const p = picture(12, 12);
+    stampMembers(p, [3], [3], null, null, ['#ff0000'], [0, 0], 1.5);
+    expect(shown(p).filter((row) => row.includes('r'))).toEqual(Array(5).fill('..rrrrr.....'));
   });
 });
 

@@ -954,12 +954,14 @@ describe('Paste and Match Style and Open Recent', () => {
       await written(page, [name]);
       const { identifier } = await page.send('Page.addScriptToEvaluateOnNewDocument', {
         source: `{
+        window.__held = [];
         const open = IDBFactory.prototype.open;
         IDBFactory.prototype.open = function (...args) {
           const ask = open.apply(this, args);
+          if (args[0] !== 'beeson-editor') return ask;
           let fn = null;
           Object.defineProperty(ask, 'onsuccess', { get: () => fn, set: (f) => { fn = f; } });
-          ask.addEventListener('success', (ev) => setTimeout(() => { fn?.call(ask, ev); window.__answered = (window.__answered ?? 0) + 1; }, 1000));
+          ask.addEventListener('success', (ev) => (window.__held ? window.__held.push(() => fn?.call(ask, ev)) : fn?.call(ask, ev)));
           return ask;
         };
       }`,
@@ -967,9 +969,11 @@ describe('Paste and Match Style and Open Recent', () => {
       t.after(() => page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier }).catch(() => {}));
       await page.goto(page.url);
       await page.waitFor(ready);
-      assert.equal(await page.evaluate('window.__answered ?? 0'), 0, 'the read of Open Recent has answered before Clear Menu');
-      await exec(page, 'file.recent.clear');
-      await page.waitFor('window.__answered >= 2');
+      await page.waitFor('window.__held.length === 1');
+      const cleared = exec(page, 'file.recent.clear');
+      await page.waitFor('window.__held.length === 2');
+      await page.evaluate('(() => { const held = window.__held; window.__held = null; held.forEach((answer) => answer()); })()');
+      await cleared;
       await written(page, []);
       assert.deepEqual((await menuLabels(page, 'File')).slice(0, 2), ['Open…', 'Open Recent']);
     });

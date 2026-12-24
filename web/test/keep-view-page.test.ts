@@ -32,10 +32,10 @@ function scene(value, width) {
     trajectory_sets: {
       s: { frame: 'a', trajectories: 1, offsets: 'off', positions: 'pos', channels: { time: { array: 'time' }, v: { array: 'v' } }, parameters: { value: { array: 'value' } } },
     },
-    inputs: { member: { kind: 'parameter', parameter: 'value', default: value } },
+    inputs: { member: { kind: 'parameter', parameter: 'value', default: value }, far: { kind: 'toggle', default: false } },
     clock: { mode: 'fraction', channels: ['time'], frame_count: 4 },
     panels: {
-      above: panel({ kind: '3d', keyframes: [{ at: 0, center: [0, 0, 0], width, azimuth: -90, elevation: 90 }] }),
+      above: panel({ kind: '3d', keyframes: [{ at: 0, center: [0, 0, 0], width, azimuth: -90, elevation: 90 }], wide: { input: 'far', width: 40 } }),
       free: panel({ kind: '3d' }),
     },
     initial: {
@@ -61,6 +61,11 @@ function pose(pid) {
   const c = viewer.renderer.panels.get(pid).camera;
   return [...c.position.toArray(), ...c.quaternion.toArray(), c.zoom, c.fov ?? 0, c.top ?? 0];
 }
+function shownWidth() {
+  const { camera, controls } = viewer.renderer.panels.get('p1');
+  return 2 * camera.position.distanceTo(controls.target) * Math.tan((camera.fov * Math.PI) / 360) * camera.aspect;
+}
+const drawnHeight = () => viewer.renderer.panels.get('p1').drawn.position.z;
 const frame = () => new Promise((r) => requestAnimationFrame(r));
 async function settle() {
   for (let k = 0; k < 3; k++) await frame();
@@ -151,5 +156,46 @@ describe.skipIf(chromePath === null)('a reload with keepView', () => {
     close(result.after, result.before);
     close([result.resized[1]!.slice(0, 8)], [result.before[1]!.slice(0, 8)]);
     close(result.restored, result.before);
+  }, 60000);
+
+  it('keeps the width that belongs to a switch of the camera through new arrays, a new scene, and Reset views', async () => {
+    const seen = await chrome.evaluate<Record<string, number>>(`(async () => {
+      await viewer.loadArrays(scene(1, 3), arc(200, 1));
+      await settle();
+      const out = { start: shownWidth() };
+      const heights = [drawnHeight()];
+      viewer.setInput('far', true);
+      const updated = viewer.updateArrays(arc(300, 1));
+      await frame();
+      while (viewer.renderer.panels.get('p1').transition !== null) {
+        heights.push(drawnHeight());
+        await frame();
+      }
+      heights.push(drawnHeight());
+      await updated;
+      await settle();
+      out.steps = new Set(heights).size;
+      out.falls = heights.filter((h, i) => i > 0 && h < heights[i - 1] - 1e-9).length;
+      out.on = shownWidth();
+      await viewer.updateArrays(arc(200, 1));
+      await settle();
+      out.newArrays = shownWidth();
+      await viewer.loadArrays(scene(1, 4.5), arc(200, 1), { keepView: true });
+      await settle();
+      out.newScene = shownWidth();
+      viewer.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true }));
+      await settle();
+      out.reset = shownWidth();
+      viewer.setInput('far', false);
+      await settle();
+      out.off = shownWidth();
+      return out;
+    })()`);
+    expect(seen.steps, 'the camera moves in steps').toBeGreaterThan(3);
+    expect(seen.falls, 'the camera only moves away').toBe(0);
+    const { start, on, newArrays, newScene, reset, off } = seen;
+    const widths = { start: 3, on: 40, newArrays: 40, newScene: 40, reset: 40, off: 4.5 };
+    for (const [name, width] of Object.entries({ start, on, newArrays, newScene, reset, off }))
+      expect(width, name).toBeCloseTo(widths[name as keyof typeof widths], 6);
   }, 60000);
 });

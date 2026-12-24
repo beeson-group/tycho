@@ -1,0 +1,75 @@
+[
+ {
+  "name": "camera-wide: an input that is not declared",
+  "rule": "camera-wide",
+  "scene": {
+   "panels": {
+    "planet": {
+     "camera": {
+      "wide": {
+       "input": "gone"
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "camera-wide: an input that is not a toggle",
+  "rule": "camera-wide",
+  "scene": {
+   "panels": {
+    "planet": {
+     "camera": {
+      "wide": {
+       "input": "n"
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "camera-wide: a toggle with the scope per_panel",
+  "rule": "camera-wide",
+  "scene": {
+   "panels": {
+    "planet": {
+     "camera": {
+      "wide": {
+       "input": "local"
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "camera-wide: a width of zero",
+  "rule": "camera-wide",
+  "scene": {
+   "panels": {
+    "planet": {
+     "camera": {
+      "wide": {
+       "width": 0.0
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "camera-wide: a camera without keyframes",
+  "rule": "camera-wide",
+  "scene": {
+   "panels": {
+    "planet": {
+     "camera": {
+      "keyframes": null
+     }
+    }
+   }
+  }
+ }
+]

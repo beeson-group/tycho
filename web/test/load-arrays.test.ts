@@ -113,6 +113,10 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     }
   });
 
+  it('does not find a trajectory while it was never attached and does not show a scene', () => {
+    expect(viewer().trajectoryAt(10, 10, ['s'])).toBeNull();
+  });
+
   it('reads the arrays where they are', async () => {
     const given = arrays();
     const { v } = await shown();

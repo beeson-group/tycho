@@ -1,5 +1,32 @@
 [
  {
+  "name": "trajectory-set: fewer labels than trajectories",
+  "rule": "trajectory-set",
+  "scene": {
+   "trajectory_sets": {
+    "a": {
+     "labels": [
+      "lower"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "trajectory-set: a label that is not a text",
+  "rule": "trajectory-set",
+  "scene": {
+   "trajectory_sets": {
+    "a": {
+     "labels": [
+      "lower",
+      2
+     ]
+    }
+   }
+  }
+ },
+ {
   "name": "keyframes: clock keyframes whose times decrease",
   "rule": "keyframes",
   "scene": {

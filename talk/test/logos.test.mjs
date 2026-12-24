@@ -71,6 +71,10 @@ const openDialog = async (page) => {
   await page.evaluate(`void window.BeesonEditor.exec('file.logos')`);
   await page.waitFor(`${DIALOG}?.open`);
 };
+const give = (page, name, file, type) =>
+  page.evaluate(
+    `(async () => { ${DIALOG}.querySelector('select[name=${name}] + button').click(); await new Promise((d) => setTimeout(d)); const i = document.querySelector('.beeson-media-input'); const d = new DataTransfer(); d.items.add(new File(['x'], ${js(file)}, { type: ${js(type)} })); i.files = d.files; i.dispatchEvent(new Event('change')); })()`,
+  );
 const still = (page) => page.evaluate(`Promise.all(${DIALOG}.getAnimations().map((a) => a.finished)).then(() => true)`);
 
 test('Logos… writes only the start tag of the body, for each logo on its own, and is undone', { timeout: 120_000 }, async (t) => {
@@ -129,6 +133,15 @@ for (const width of [390, 1280]) {
       for (const name of ['logo', 'lockup']) await choose(page, name, value);
       await frames(page);
       assert.deepEqual(await page.evaluate(boxes), at, value);
+    }
+    const refusal = `${DIALOG}.querySelector('[role=alert]').textContent`;
+    for (const [file, type] of [['notes.txt', 'text/plain'], ['broken.png', 'image/png']]) {
+      await give(page, 'logo', file, type);
+      await page.waitFor(`${refusal} === '${file} is not an image'`, 5000);
+      assert.deepEqual(await page.evaluate(boxes), at, file);
+      assert.equal(await render(page), page.source);
+      await choose(page, 'lockup', ':default');
+      await page.waitFor(`${refusal} === ''`, 5000);
     }
   });
 }

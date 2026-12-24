@@ -1068,7 +1068,7 @@ export async function startAppServer(
         res.writeHead(200, {
           'Content-Type': 'application/zip',
           'Content-Length': String(zip.size),
-          'Content-Disposition': `attachment; filename="${name.replace(/["\\\r\n]/g, '_')}.zip"`,
+          'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}.zip`,
           'Cache-Control': 'no-store',
         });
         for (let at = 0; at < zip.size && !res.destroyed; at += ZIP_PIECE) if (!res.write(await zip.piece(at, Math.min(ZIP_PIECE, zip.size - at)))) await Promise.race([once(res, 'drain'), once(res, 'close')]);

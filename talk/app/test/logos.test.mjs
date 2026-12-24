@@ -246,17 +246,20 @@ for (const [width, scheme] of [[1280, 'light'], [390, 'dark']]) {
     assert.ok(await page.evaluate(`['.side', '.me', '.tool h1', '.content', '.dialog', '.logo', '.end'].every((part) => document.querySelector('.browser ' + part))`));
     for (const [left, , right] of at) assert.ok(left >= 0 && right <= width, `${left} to ${right}`);
     const pick = (name, value) => page.evaluate(`(() => { const s = document.querySelector('#logo-${name}'); s.value = '${value}'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    const give = (name, text) => page.evaluate(`(() => { const i = document.querySelectorAll('.dialog input[type=file]')[1]; const d = new DataTransfer(); d.items.add(new File([${JSON.stringify(text)}], '${name}')); i.files = d.files; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    const give = (name, type, text) => page.evaluate(`(() => { const i = document.querySelectorAll('.dialog input[type=file]')[1]; const d = new DataTransfer(); d.items.add(new File([${JSON.stringify(text)}], '${name}', { type: '${type}' })); i.files = d.files; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     const placed = async (what) => {
       await page.waitFor(what, 15_000);
       assert.deepEqual(await page.evaluate(boxes), at, what);
     };
     await pick('lockup', 'none');
     await placed(`${shown} === 'none,logo.png'`);
-    await give('mark.svg', SVG);
+    await give('mark.svg', 'image/svg+xml', SVG);
     await placed(`${shown} === 'none,logo'`);
-    await give('page.html', 'x');
-    await placed(`document.querySelector('.dialog .error').textContent === 'a logo must be an image'`);
+    for (const [name, type] of [['page.html', 'text/html'], ['broken.png', 'image/png']]) {
+      await give(name, type, 'x');
+      await placed(`document.querySelector('.dialog .error').textContent === '${name} is not an image'`);
+      assert.equal(await page.evaluate(shown), 'none,logo');
+    }
     await pick('logo', 'default');
     await placed(`${shown} === 'none,logo.png'`);
     assert.notEqual(await page.evaluate('document.title'), 'ran');

@@ -82,6 +82,18 @@ test('the host manages the files of the talk in the editor, and the deck and the
   await press(page, 'Enter');
   await page.waitFor(has(row('figures/logos')), 5000);
   assert.ok(server.has('figures/logos'));
+  await page.waitFor(`document.activeElement.dataset.path === 'figures/logos'`, 5000);
+
+  await pick(page, 'videos', 'New file');
+  await page.waitFor(`document.activeElement.matches('${TREE} .name-field')`, 5000);
+  await press(page, 'Enter');
+  await page.waitFor(`${NOTE} === 'Type a name'`, 5000);
+  await pick(page, 'videos', 'New file');
+  await page.waitFor(`document.activeElement.matches('${TREE} .name-field')`, 5000);
+  await typeKeys(page, 'second.mp4');
+  await press(page, 'Enter');
+  await page.waitFor(`document.activeElement.dataset.path === 'videos/second.mp4'`, 5000);
+  await page.waitFor(`${NOTE} === undefined`, 5000);
 
   const from = await center(page, row('figures/logo.svg'));
   const to = await center(page, row('figures/logos'));

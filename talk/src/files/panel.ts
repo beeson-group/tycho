@@ -284,7 +284,7 @@ export function filesPanel(host: FilesHost, open: Set<string>): FilesPanel {
       await host.changed();
       render();
       after?.();
-      if (text) say(text);
+      if (text || note.classList.contains('error')) say(text);
     } catch (e) {
       say(messageOf(e), true);
     }
@@ -298,7 +298,8 @@ export function filesPanel(host: FilesHost, open: Set<string>): FilesPanel {
     return known.has(path);
   };
   const focusRow = (path: string | null) => {
-    if (document.activeElement === document.body || document.activeElement === null) (rowAt(path) ?? list.querySelector<HTMLElement>('[tabindex="0"]'))?.focus({ preventScroll: true });
+    const at = document.activeElement;
+    if (at === document.body || at === null || (!draft && list.contains(at))) (rowAt(path) ?? list.querySelector<HTMLElement>('[tabindex="0"]'))?.focus({ preventScroll: true });
   };
 
   const move = (node: TreeNode, folder: string) => {

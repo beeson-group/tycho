@@ -144,8 +144,10 @@ export class Chrome {
   }
 
   async touchTap(x: number, y: number): Promise<void> {
+    await this.evaluate(`void (window.clicked = new Promise((done) => addEventListener('click', done, { capture: true, once: true })).then(() => true))`);
     await this.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
     await this.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    if (!(await this.evaluate('Promise.race([clicked, new Promise((done) => setTimeout(done, 10000, false))])'))) throw new Error('the tap gave no click');
   }
 
   async close(): Promise<void> {

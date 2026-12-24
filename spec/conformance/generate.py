@@ -4083,9 +4083,9 @@ def views():
     views_of = doc["controls"][0]["views"]
     rejections = [
         {
-            "name": "views-control: the body of a view does not have an image",
+            "name": "views-control: the body of a view is not declared",
             "rule": "views-control",
-            "scene": {"bodies": {"sun": {"image": None}}},
+            "scene": {"controls": [{"kind": "views", "label": "View", "views": [views_of[0], {"panel": "planet", "body": "gone"}]}]},
         },
         {
             "name": "views-control: the panel of a view has a 2d camera",
@@ -4600,11 +4600,6 @@ def inner_views():
             "scene": {"panels": {"moon2": {"camera": {"kind": "2d", "plane": "xy"}}}},
         },
         {
-            "name": "views-control: the body of an inner view does not have an image",
-            "rule": "views-control",
-            "scene": {"bodies": {"moon2": {"image": None}}},
-        },
-        {
             "name": "views-control: the panel of an inner view is not declared",
             "rule": "views-control",
             "scene": inner(moon, {"panel": "gone", "body": "moon2"}),
@@ -4775,6 +4770,99 @@ def view_values():
     write("view-values", doc, w, cases)
     (OUT / "view-values" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
     print(f"view-values: {len(rejections)} rejections")
+
+
+def view_list():
+    doc, w, views_of = _view_toggles_doc()
+    doc["inputs"] |= {f"show_{b}": {"kind": "toggle", "default": False, "scope": "shared"} for b in ("small", "belt")}
+    doc["requires"].insert(3, "controls.view_list")
+    del doc["bodies"]["moon2"]["image"]
+    doc["bodies"]["moon2"]["color"] = "#50c878"
+    doc["bodies"]["small"] = {"frame": "planet_c", "position": [0.0, 0.0, 0.3]}
+    doc["panels"]["planet"]["layers"].append({"kind": "body", "body": "small", "visible": {"input": "show_small"}})
+    full, planet = views_of
+    moon, moon2 = planet["views"]
+    full["list_toggle"] = {"input": "show_belt", "label": "Asteroid belt"}
+    planet["list_toggle"] = {"input": "show_small", "label": "3 small moons"}
+    moon2 |= {"listed": True, "note": "until 2050"}
+    at = {"planet": [0.0, 0.0, 0.0], "moon": [0.1, 0.0, 0.0], "moon2": [0.0, 0.2, 0.0], "sun": [-1.0, 0.0, 0.0], "small": [0.0, 0.0, 0.3]}
+    cases = [
+        {
+            "name": f"views-control, toggle of the list of panel planet {on}: the layer with the toggle as its visible is {seen}",
+            "source": "analytic",
+            "state": {**doc["initial"], "inputs": {"show_small": on}, "panels": {"p1": {"panel": "planet"}}},
+            "frame_index": 0,
+            "tolerance": TOL,
+            "expected": {
+                "panels": {
+                    "p1": {
+                        "frame": "planet_c",
+                        "layers": [{"kind": "body", "body": b, "position": at[b]} for b in at if on or b != "small"],
+                    }
+                }
+            },
+        }
+        for on, seen in ((True, "displayed"), (False, "hidden"))
+    ]
+
+    def switch(input):
+        return _views_control(full, {**planet, "list_toggle": {"input": input, "label": "3 small moons"}})
+
+    def inner(view):
+        return _views_control(full, {**planet, "views": [moon, view]})
+
+    noted = {k: v for k, v in moon2.items() if k != "listed"}
+    plain_moon2 = {k: v for k, v in noted.items() if k != "note"}
+    rejections = [
+        {
+            "name": "views-control: an inner view has a note and is not listed",
+            "rule": "views-control",
+            "scene": inner(noted),
+        },
+        {
+            "name": "views-control: the note of a listed inner view is not a text",
+            "rule": "views-control",
+            "scene": inner({**moon2, "note": 2050}),
+        },
+        {
+            "name": "views-control: the listed of an inner view is not true or false",
+            "rule": "views-control",
+            "scene": inner({**plain_moon2, "listed": "yes"}),
+        },
+        {
+            "name": "views-control: an inner view has a list_toggle",
+            "rule": "views-control",
+            "scene": inner({**moon2, "list_toggle": planet["list_toggle"]}),
+        },
+        {
+            "name": "views-control: a view that is not an inner view is listed",
+            "rule": "views-control",
+            "scene": _views_control(full, {**planet, "listed": True}),
+        },
+        {
+            "name": "views-control: a list_toggle does not have a label",
+            "rule": "views-control",
+            "scene": _views_control(full, {**planet, "list_toggle": {"input": "show_small"}}),
+        },
+        {
+            "name": "views-control: a list_toggle names a toggle that is not declared",
+            "rule": "views-control",
+            "scene": switch("gone"),
+        },
+        {
+            "name": "views-control: a list_toggle names a toggle with the scope per_panel",
+            "rule": "views-control",
+            "scene": {"inputs": {"show_small": {"scope": "per_panel"}}},
+        },
+        {
+            "name": "views-control: a list_toggle names the toggle of a view of the control",
+            "rule": "views-control",
+            "scene": switch("show_moon"),
+        },
+    ]
+    write("view-list", doc, w, cases)
+    (OUT / "view-list" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"view-list: {len(rejections)} rejections")
 
 
 def legend_toggles_scene(toggle_b="show_b"):
@@ -5541,6 +5629,7 @@ def main():
     inner_views()
     view_toggles()
     view_values()
+    view_list()
     light()
     stars()
     date()

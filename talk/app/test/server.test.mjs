@@ -849,9 +849,13 @@ test('show links are served from an origin of their own, without the speaker not
   const link = await jsonReq(base, `/api/projects/${project.id}/show-link`, { method: 'POST', cookie: owner.cookie, body: { enabled: true } });
   const token = link.data.showLinkToken;
   assert.equal(link.data.url, `${show}/s/${token}/`);
+  const visited = await new Promise((done, fail) => {
+    request(`${show}/s/${token}/index.html`, { headers: { 'sec-fetch-mode': 'navigate' } }, async (res) => done(Buffer.concat(await res.toArray()).toString())).on('error', fail).end();
+  });
   const shown = await jsonReq(show, `/s/${token}/index.html`);
   assert.equal(shown.status, 200);
   const withoutLiveShow = (page) => page.replace(/<script defer src="\.session\/live-show\.js"[^>]*><\/script>\n/, '');
+  assert.ok(visited.startsWith('<!doctype html>\n<html>\n<script>window.__slidesDefer='));
   assert.equal(withoutLiveShow(shown.data), html.replace('<aside class="notes">Answer to Q2</aside>', ''));
   const { cookie } = await land(deck, (await jsonReq(base, `/api/projects/${project.id}/ticket`, { method: 'POST', cookie: owner.cookie })).data.launchUrl);
   assert.equal(withoutLiveShow((await jsonReq(deck, `${path}/index.html`, { cookie })).data), html);

@@ -50,6 +50,7 @@ The answer ship in a dev loop, and a night shift that an admin of the repository
 
 ## Pages
 - Show labels and numbers only. Put each explanation in the tooltip of an info icon beside its label, opened by a hover, by keyboard focus, or by a tap, never from the label or the control.
+- Add an info icon only for a fact that cannot be read off the label, the unit, or the value, such as a formula or the reference frame of a speed. Never repeat or define the label in a tooltip. Add a new tooltip only after the person you work for agreed to its text.
 - Place the cog for display settings at the top right of the page, and take both icons from `tycho.icon('info')` and `tycho.icon('settings')`.
 
 ## Documentation and writing

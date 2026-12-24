@@ -671,6 +671,11 @@ test(
     const navShown = await onPhone(`document.documentElement.classList.contains('beeson-nav')`);
     await onPhone(`${SWITCH('Files')}.click()`);
     await phone.waitFor(`!!document.querySelector('.beeson-file-tree.sheet .row')`, 10_000);
+    const tapped = (types) =>
+      phone.evaluate(`(() => { const row = ${ROW('data')}; for (const type of ${JSON.stringify(types)}) row.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, detail: type === 'click' ? 1 : 0, button: 0, pointerId: 1 })); return ${ROW('data')}.getAttribute('aria-expanded'); })()`);
+    assert.equal(await tapped(['click']), 'false', 'the end of the tap that opened the files opens the folder under the finger');
+    assert.equal(await tapped(['pointerdown', 'pointerup', 'click']), 'true');
+    assert.equal(await tapped(['pointerdown', 'pointerup', 'click']), 'false');
     assert.deepEqual(
       await phone.evaluate(`(() => { const r = document.querySelector('.beeson-file-tree').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()`),
       [0, 0, 390, 844],

@@ -116,6 +116,7 @@ const READY = `(async () => {
     for (let k = 0; k < 4000; k++) {
       const x = r.left + 20 + ((k * 37) % 97) / 97 * (r.width - 40);
       const y = r.top + 20 + ((k * 61) % 89) / 89 * (r.height - 40);
+      if (v.shadowRoot.elementFromPoint(x, y)?.closest('tycho-legend')) continue;
       const hit = v.trajectoryAt(x, y, [set], 3);
       if (hit !== null && hit.set === set) return [x, y];
     }
@@ -407,9 +408,8 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     it(`leaves the manifolds and the selected manifold arc out of the legend while no panel on screen displays them, and keeps the other entries and the parts of the viewer in place, on ${size.name}`, async () => {
       await open(size, 'dark');
       await run(opened);
-      const at = await run<[number, number] | null>(`return findArc('manifold-unstable');`);
+      const at = await run<[number, number] | null>(`legend(); await settle(); return findArc('manifold-unstable');`);
       expect(at).not.toBeNull();
-      await run('legend();');
       await tap(size, at!);
       const seen = await run<Record<string, string[]>>(`
         const v = document.querySelector('tycho-viewer');

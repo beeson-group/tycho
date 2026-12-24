@@ -163,6 +163,15 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     expect(await run(`return (await tycho.session.load('a')).view`)).toBe(3);
   });
 
+  it('keeps a state saved while the page is left, also by a listener added after those of the session', async () => {
+    await fresh();
+    await run(`await tycho.session.save('a', { tyo: '', view: 1 });
+      addEventListener('pagehide', () => void tycho.session.save('a', { tyo: '', view: 2 }), true);`);
+    await moved(`document.getElementById('next').click()`);
+    await moved('history.back()');
+    expect(await run(`return (await tycho.session.load('a')).view`)).toBe(2);
+  });
+
   it('deletes the entries of tabs not seen for 7 days, and keeps those of tabs seen since', async () => {
     await fresh();
     const day = 24 * 3600 * 1000;

@@ -16,6 +16,10 @@ const DEEPEST = 1 / 2000;
 const ZOOM_DRAG = Math.LN2 / 100;
 const REACH = { mouse: 48, coarse: 22 } as const;
 const TAP_SLOP = { mouse: 4, coarse: 10 } as const;
+const TAP_REACH = { mouse: 4, coarse: 8 } as const;
+const HOVER_REACH = 12;
+const DOT = { whole: 1, zoomed: 3, zoom: 4 } as const;
+const RING = { radius: 4, width: 1.25 } as const;
 const CURSOR_STEP = 10;
 const FORBIDDEN_OPACITY = 0.12;
 const SHADES = 64;
@@ -99,6 +103,13 @@ export function zoomWindow(w: PlotWindow, factor: number, at: [number | null, nu
   return { x: one(w.x, 0), y: one(w.y, 1) };
 }
 
+function partWithin(lo: number, hi: number): [number, number] {
+  const [from, to] = [Math.min(Math.max(lo, 0), 1), Math.min(Math.max(hi, 0), 1)];
+  const width = Math.max(to - from, DEEPEST);
+  const start = Math.min(from, 1 - width);
+  return [start, start + width];
+}
+
 export interface Box {
   left: number;
   top: number;
@@ -108,7 +119,7 @@ export interface Box {
 }
 
 export function plotBox(width: number, height: number, header: number, inset = 0, end = width): Box {
-  const box = { left: inset + 64, top: header + 28, right: end - 16, bottom: height - 40, bare: false };
+  const box = { left: inset + 80, top: header + 12, right: end - 16, bottom: height - 40, bare: false };
   if (box.right - box.left >= 80 && box.bottom - box.top >= 40) return box;
   return { left: inset + 8, top: header + 8, right: end - 8, bottom: height - 8, bare: true };
 }
@@ -138,7 +149,7 @@ export function traceMembers(
   colors: readonly string[],
   line: boolean,
   box: Box,
-  points = true,
+  size = 3,
 ): void {
   const n = px.length;
   const [left, right, top, bottom] = [box.left - 1.5, box.right + 1.5, box.top - 1.5, box.bottom + 1.5];
@@ -165,7 +176,7 @@ export function traceMembers(
     }
     g.stroke();
   }
-  if (!points) return;
+  if (size === 0) return;
   color = -1;
   for (let i = 0; i < n; i++) {
     const k = order === null ? i : order[i]!;
@@ -173,7 +184,7 @@ export function traceMembers(
     if (x < left || x > right || y < top || y > bottom) continue;
     const s = shade === null ? 0 : shade[k]!;
     if (s !== color) g.fillStyle = colors[(color = s)]!;
-    g.fillRect(x - 1.5, y - 1.5, 3, 3);
+    g.fillRect(x - size / 2, y - size / 2, size, size);
   }
 }
 
@@ -186,15 +197,16 @@ export function stampMembers(
   colors: readonly string[],
   [left, top]: readonly [number, number],
   ratio: number,
+  size = 3,
 ): void {
   const { data, width, height } = picture;
   const pixels = new Uint32Array(data.buffer);
   const inks = new Uint32Array(Uint8ClampedArray.from(colors.flatMap((c) => [...hexRgb(c), 1].map((v) => 255 * v))).buffer);
-  const side = Math.round(3 * ratio);
+  const side = Math.max(1, Math.round(size * ratio));
   for (let i = 0; i < px.length; i++) {
     const k = order === null ? i : order[i]!;
-    const x = Math.round((px[k]! - 1.5) * ratio) - left;
-    const y = Math.round((py[k]! - 1.5) * ratio) - top;
+    const x = Math.round((px[k]! - size / 2) * ratio) - left;
+    const y = Math.round((py[k]! - size / 2) * ratio) - top;
     if (!(x > -side && x < width && y > -side && y < height)) continue;
     const ink = inks[shade === null ? 0 : shade[k]!]!;
     const [from, to, last] = [Math.max(x, 0), Math.min(x + side, width), Math.min(y + side, height)];
@@ -251,20 +263,25 @@ export function traceReachable(g: Outline, region: ForbiddenRegion, px: (v: numb
   }
 }
 
-function ring(g: CanvasRenderingContext2D, x: number, y: number): void {
+function ring(g: CanvasRenderingContext2D, x: number, y: number, radius: number): void {
   g.beginPath();
-  g.arc(x, y, 8, 0, 2 * Math.PI);
+  g.arc(x, y, radius, 0, 2 * Math.PI);
   g.stroke();
 }
 
 function traceRings(g: CanvasRenderingContext2D, { px, py }: Places, shade: Uint8Array | null, colors: readonly string[], box: Box): void {
-  g.lineWidth = 2;
+  g.lineWidth = RING.width;
   for (let k = 0; k < px.length; k++) {
     const [x, y] = [px[k]!, py[k]!];
     if (!(x >= box.left && x <= box.right && y >= box.top && y <= box.bottom)) continue;
     g.strokeStyle = colors[shade === null ? 0 : shade[k]!]!;
-    ring(g, x, y);
+    ring(g, x, y, RING.radius);
   }
+}
+
+export function dotSize({ x, y }: PlotWindow): number {
+  const zoom = 1 / Math.sqrt((x[1] - x[0]) * (y[1] - y[0]));
+  return Math.min(DOT.whole * (DOT.zoomed / DOT.whole) ** (Math.log(zoom) / Math.log(DOT.zoom)), DOT.zoomed);
 }
 
 export interface PlotAxis {
@@ -308,7 +325,7 @@ export interface PlotLayer {
   input: string | null;
   value: number | null;
   line: boolean;
-  ring: boolean;
+  marker: 'square' | 'ring' | 'dot';
   colors: string[];
   sets: PlotSet[];
 }
@@ -425,7 +442,7 @@ export function plotData(scope: PanelScope, panel: ParameterPanel, sets: SetCach
       input,
       value: typeof value === 'number' ? value : null,
       line: l.layer.line ?? true,
-      ring: l.layer.marker?.shape === 'ring',
+      marker: l.layer.marker?.shape ?? 'square',
       colors,
       sets: l.sets.map((s): PlotSet => {
         const shaded = mapped === null ? null : shadesOf(s.set.parameter(mapped.parameter, 'panel'), mapped.range);
@@ -452,7 +469,7 @@ export function samePicture(a: PlotData | null, b: PlotData | null): boolean {
   const set = (u: PlotSet, v: PlotSet) => array(u.x, v.x) && array(u.y, v.y) && array(u.shade, v.shade);
   const layer = (u: PlotLayer, v: PlotLayer) =>
     u.line === v.line &&
-    u.ring === v.ring &&
+    u.marker === v.marker &&
     (u.colors === v.colors || u.colors.join() === v.colors.join()) &&
     u.sets.length === v.sets.length &&
     u.sets.every((s, k) => set(s, v.sets[k]!));
@@ -490,7 +507,7 @@ export interface PlotView {
   shown: { x?: string; y?: string };
 }
 
-/** The detail of the event `tycho-tap`, sent when an empty place of a parameter panel is tapped. */
+/** The detail of the event `tycho-tap`, sent when a parameter panel is tapped at a place without a member of a layer with an input. */
 export interface TapDetail {
   /** The key of the panel in `state.panels`. */
   panel: string;
@@ -498,6 +515,8 @@ export interface TapDetail {
   x: number;
   /** The value of the parameter of the vertical axis at this place, in its unit. */
   y: number;
+  /** The member displayed at this place, or null for an empty place. `member` counts the trajectories of the set `set` from 0. */
+  hit: { set: string; member: number } | null;
 }
 
 export interface ShownPlane {
@@ -507,7 +526,7 @@ export interface ShownPlane {
 
 export interface PlotHost {
   pick(input: string, value: number): void;
-  tap(x: number, y: number): void;
+  tap(x: number, y: number, hit: TapDetail['hit']): void;
   invalidate(): void;
 }
 
@@ -527,7 +546,7 @@ export class ParameterPlot {
   private theme: Theme | null = null;
   private window: PlotWindow = { x: [0, 1], y: [0, 1] };
   private shown: PlotView['shown'] = {};
-  private size = { w: 0, h: 0, header: 0, inset: 0, end: 0, titleEnd: 0, foot: 0 };
+  private size = { w: 0, h: 0, header: 0, inset: 0, end: 0, foot: 0 };
   private box: Box = plotBox(0, 0, 0);
   private hits: Hits[] = [];
   private readonly members = document.createElement('canvas');
@@ -566,9 +585,9 @@ export class ParameterPlot {
     this.stale = true;
   }
 
-  place(width: number, height: number, header: number, inset = 0, end = width, titleEnd = width, foot = 0): void {
+  place(width: number, height: number, header: number, inset = 0, end = width, foot = 0): void {
     const s = this.size;
-    const next = { w: width, h: height, header, inset, end, titleEnd, foot };
+    const next = { w: width, h: height, header, inset, end, foot };
     if (Object.entries(next).every(([key, value]) => s[key as keyof typeof s] === value)) return;
     this.size = next;
     this.stale = this.repaint = true;
@@ -590,16 +609,21 @@ export class ParameterPlot {
     this.show({ x: [0, 1], y: [0, 1] });
   }
 
+  showPart({ x0, x1, y0, y1 }: ShownPlane['view']): boolean {
+    if (this.data === null) return false;
+    const part = (a: PlotAxis, lo: number, hi: number): [number, number] => {
+      const { place } = axisPlaces(a, [0, 1]);
+      return partWithin(place(lo), place(hi));
+    };
+    this.show({ x: part(this.data.x, x0, x1), y: part(this.data.y, y0, y1) });
+    return true;
+  }
+
   zoomBox(left: number, top: number, right: number, bottom: number): boolean {
     const b = this.box;
     if (right - left < 1 || bottom - top < 1 || b.right <= b.left || b.bottom <= b.top) return false;
     const clamp = (f: number) => Math.min(Math.max(f, 0), 1);
-    const span = ([a, z]: [number, number], f0: number, f1: number): [number, number] => {
-      const [u, w] = [clamp(f0), clamp(f1)];
-      const width = Math.max((w - u) * (z - a), DEEPEST);
-      const from = Math.min(Math.max(a + u * (z - a), 0), 1 - width);
-      return [from, from + width];
-    };
+    const span = ([a, z]: [number, number], f0: number, f1: number) => partWithin(a + clamp(f0) * (z - a), a + clamp(f1) * (z - a));
     const fx = (px: number) => (px - b.left) / (b.right - b.left);
     const fy = (py: number) => (b.bottom - py) / (b.bottom - b.top);
     this.show({ x: span(this.window.x, fx(left), fx(right)), y: span(this.window.y, fy(bottom), fy(top)) });
@@ -616,16 +640,22 @@ export class ParameterPlot {
     this.show(zoomWindow(this.window, factor, at, by));
   }
 
-  private pick([x, y]: [number, number], reach: number): PlotLayer | null {
-    let best: { hits: Hits; k: number; d: number } | null = null;
-    for (const hits of this.hits) {
-      if (hits.layer.input === null) continue;
+  private nearest([x, y]: [number, number], reach: number, among: (layer: PlotLayer) => boolean = () => true): { at: number; k: number } | null {
+    let best: { at: number; k: number; d: number } | null = null;
+    for (const [at, hits] of this.hits.entries()) {
+      if (!among(hits.layer)) continue;
       const k = nearestHit(hits.px, hits.py, x, y, this.box, reach);
       if (k < 0) continue;
       const d = (hits.px[k]! - x) ** 2 + (hits.py[k]! - y) ** 2;
-      if (best === null || d < best.d) best = { hits, k, d };
+      if (best === null || d < best.d) best = { at, k, d };
     }
-    if (best === null) return null;
+    return best === null ? null : { at: best.at, k: best.k };
+  }
+
+  private pick(place: [number, number], reach: number): PlotLayer | null {
+    const found = this.nearest(place, reach, (layer) => layer.input !== null);
+    if (found === null) return null;
+    const best = { hits: this.hits[found.at]!, k: found.k };
     this.host.pick(best.hits.layer.input!, best.hits.set.values![best.k]!);
     return best.hits.layer;
   }
@@ -635,9 +665,12 @@ export class ParameterPlot {
     return [axisPlaces(this.data.x, this.window.x).value(fx), axisPlaces(this.data.y, this.window.y).value(fy)];
   }
 
-  private tap(at: [number, number]): void {
+  private tap(at: [number, number], reach: number): void {
     const values = this.valuesAt(at);
-    if (values !== null) this.host.tap(...values);
+    if (values === null) return;
+    const b = this.box;
+    const near = this.nearest([b.left + at[0] * (b.right - b.left), b.bottom - at[1] * (b.bottom - b.top)], reach);
+    this.host.tap(...values, near === null ? null : { set: this.hits[near.at]!.set.id, member: near.k });
   }
 
   private moveCursor(to: [number, number] | null): void {
@@ -658,7 +691,7 @@ export class ParameterPlot {
     const { box, cursor } = this;
     const step = e.shiftKey ? 1 : CURSOR_STEP;
     if (cursor === null) this.moveCursor([0.5, 0.5]);
-    else if (by === undefined) this.tap(cursor);
+    else if (by === undefined) this.tap(cursor, TAP_REACH.mouse);
     else this.moveCursor([cursor[0] + (by[0] * step) / (box.right - box.left), cursor[1] + (by[1] * step) / (box.bottom - box.top)]);
     return true;
   }
@@ -679,7 +712,7 @@ export class ParameterPlot {
     const held = new Map<number, [number, number]>();
     let selecting: { input: string; value: number | null; reach: number } | null = null;
     let zooming: [number, number] | null = null;
-    let tapping: { from: [number, number]; slop: number } | null = null;
+    let tapping: { from: [number, number]; how: 'mouse' | 'coarse' } | null = null;
     let picking: [number, number] | null = null;
     const pickNow = () => {
       const last = picking;
@@ -705,7 +738,7 @@ export class ParameterPlot {
       const reach = e.pointerType === 'mouse' ? REACH.mouse : REACH.coarse;
       const layer = e.button === 0 ? this.pick(place(e), reach) : null;
       selecting = layer === null ? null : { input: layer.input!, value: layer.value, reach };
-      if (layer === null && e.button === 0) tapping = { from: place(e), slop: e.pointerType === 'mouse' ? TAP_SLOP.mouse : TAP_SLOP.coarse };
+      if (layer === null && e.button === 0) tapping = { from: place(e), how: e.pointerType === 'mouse' ? 'mouse' : 'coarse' };
     });
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     c.addEventListener('mousedown', (e) => {
@@ -718,7 +751,7 @@ export class ParameterPlot {
         return;
       }
       const at = place(e);
-      if (tapping !== null && apart([tapping.from, at]) > tapping.slop) tapping = null;
+      if (tapping !== null && apart([tapping.from, at]) > TAP_SLOP[tapping.how]) tapping = null;
       if (selecting !== null) return pickSoon(at);
       const before = [...held.values()];
       held.set(e.pointerId, at);
@@ -729,7 +762,7 @@ export class ParameterPlot {
     });
     const lifted = (e: PointerEvent) => {
       if (e.type === 'pointerup') pickNow();
-      if (e.type === 'pointerup' && tapping !== null) this.tap(fractions(place(e)));
+      if (e.type === 'pointerup' && tapping !== null) this.tap(fractions(place(e)), TAP_REACH[tapping.how]);
       tapping = null;
       held.delete(e.pointerId);
       selecting = null;
@@ -767,18 +800,9 @@ export class ParameterPlot {
   }
 
   private point(at: [number, number] | null): void {
-    let best: { at: number; k: number; d: number } | null = null;
-    if (at !== null) {
-      this.hits.forEach((hits, i) => {
-        const k = nearestHit(hits.px, hits.py, at[0], at[1], this.box, 12);
-        if (k < 0) return;
-        const d = (hits.px[k]! - at[0]) ** 2 + (hits.py[k]! - at[1]) ** 2;
-        if (best === null || d < best.d) best = { at: i, k, d };
-      });
-    }
-    const hover = best as { at: number; k: number } | null;
+    const hover = at === null ? null : this.nearest(at, this.tapsOnly ? TAP_REACH.mouse : HOVER_REACH);
     if (hover?.at === this.hover?.at && hover?.k === this.hover?.k) return;
-    this.hover = hover === null ? null : { at: hover.at, k: hover.k };
+    this.hover = hover;
     this.stale = true;
     this.host.invalidate();
   }
@@ -847,7 +871,7 @@ export class ParameterPlot {
       g.beginPath();
       g.arc(x, y, 3, 0, 2 * Math.PI);
       g.fill();
-      ring(g, x, y);
+      ring(g, x, y, 8);
     }
     const note = (lines: string[], x: number, y: number) => {
       const [width, height] = [Math.max(...lines.map((t) => g.measureText(t).width)) + 12, 16 * lines.length + 4];
@@ -885,7 +909,7 @@ export class ParameterPlot {
 
   private paintMembers(data: PlotData, theme: Theme, box: Box, ratio: number): void {
     const c = this.members;
-    const { w, titleEnd } = this.size;
+    const { w } = this.size;
     [c.width, c.height] = [this.canvas.width, this.canvas.height];
     const [ax, ay] = [axisPlaces(data.x, this.window.x), axisPlaces(data.y, this.window.y)];
     const px = (v: number) => box.left + ax.place(v) * (box.right - box.left);
@@ -952,27 +976,35 @@ export class ParameterPlot {
     });
     g.fillStyle = ink;
     if (!box.bare) g.fillText(data.x.title, (box.left + box.right) / 2, box.bottom + 22, box.right - box.left);
-    g.textAlign = 'left';
-    if (!box.bare) g.fillText(data.y.title, box.left, box.top - 20, Math.max(1, Math.min(box.right, titleEnd - 8) - box.left));
+    if (!box.bare) {
+      g.save();
+      g.translate(box.left - 70, (box.top + box.bottom) / 2);
+      g.rotate(-Math.PI / 2);
+      g.textBaseline = 'middle';
+      g.fillText(data.y.title, 0, 0, box.bottom - box.top);
+      g.restore();
+    }
 
     g.beginPath();
     g.rect(box.left, box.top, box.right - box.left, box.bottom - box.top);
     g.clip();
     g.lineJoin = 'round';
     const fewest = ratio < 2 ? ((box.right - box.left) * (box.bottom - box.top) * ratio ** 2) / MOST_PIXELS_PER_STAMP : Infinity;
+    const dot = dotSize(this.window);
     let at = 0;
     for (const layer of data.layers) {
+      const size = { square: 3, ring: 0, dot }[layer.marker];
       for (const set of layer.sets) {
         const places = this.places[at++]!;
         g.lineWidth = 1.5;
-        if (!layer.line && !layer.ring && set.x.length > fewest) this.stamp(g, places, set, layer.colors, box, ratio);
-        else traceMembers(g, places.px, places.py, set.shade, set.order, layer.colors, layer.line, box, !layer.ring);
-        if (layer.ring) traceRings(g, places, set.shade, layer.colors, box);
+        if (!layer.line && layer.marker !== 'ring' && set.x.length > fewest) this.stamp(g, places, set, layer.colors, box, ratio, size);
+        else traceMembers(g, places.px, places.py, set.shade, set.order, layer.colors, layer.line, box, size);
+        if (layer.marker === 'ring') traceRings(g, places, set.shade, layer.colors, box);
       }
     }
   }
 
-  private stamp(g: CanvasRenderingContext2D, { px, py }: Places, set: PlotSet, colors: readonly string[], box: Box, ratio: number): void {
+  private stamp(g: CanvasRenderingContext2D, { px, py }: Places, set: PlotSet, colors: readonly string[], box: Box, ratio: number, size: number): void {
     const [left, top] = [Math.floor(box.left * ratio), Math.floor(box.top * ratio)];
     const [width, height] = [Math.ceil(box.right * ratio) - left, Math.ceil(box.bottom * ratio) - top];
     if (this.picture.width === width && this.picture.height === height) this.picture.data.fill(0);
@@ -981,7 +1013,7 @@ export class ParameterPlot {
       [this.stamps.width, this.stamps.height] = [width, height];
     }
     const inks = colors.map((c) => ((g.fillStyle = c), g.fillStyle));
-    stampMembers(this.picture, px, py, set.shade, set.order, inks, [left, top], ratio);
+    stampMembers(this.picture, px, py, set.shade, set.order, inks, [left, top], ratio, size);
     this.stamps.getContext('2d')?.putImageData(this.picture, 0, 0);
     g.save();
     g.resetTransform();

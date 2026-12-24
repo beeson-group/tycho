@@ -22,7 +22,7 @@ const viewer = document.querySelector('tycho-viewer');
 const RANGE = { x: [0, 10], y: [-4, 4] };
 const CURVE = { x: [1, 4, 5, 6, 8, 9], upper: [0, 3, Infinity, 3, 2, NaN] };
 function make(patch = {}) {
-  const { count = 40, bar = [0, 60], input = false, range = RANGE, late = true, split = null } = patch;
+  const { count = 40, bar = [0, 60], input = false, range = RANGE, late = true, split = null, dots = false } = patch;
   const sets = {}, arrays = {};
   const put = (id, x, y, t) => {
     const n = x.length;
@@ -53,7 +53,7 @@ function make(patch = {}) {
           ...(late ? [{ sets: { set: 'late' }, color: '#808080', line: false }] : []),
           {
             sets: { set: 'early' }, line: false, color: { colormap: 'plasma', parameter: 't', ...(bar === null ? {} : { range: bar }) }, ...(bar === null ? {} : { colorbar: true }),
-            ...(input ? { input: 't' } : {}),
+            ...(input ? { input: 't' } : {}), ...(dots ? { marker: { shape: 'dot' } } : {}),
           },
           { sets: { set: 'last' }, line: false, color: '#00ff00', marker: { shape: 'ring' } },
         ],
@@ -89,8 +89,9 @@ const fillText = CanvasRenderingContext2D.prototype.fillText;
 let written = null;
 CanvasRenderingContext2D.prototype.fillText = function (text, x, y, most = Infinity) {
   if (written !== null) {
-    const m = this.measureText(text), k = Math.min(1, most / m.width);
-    written.push({ text, left: x - k * m.actualBoundingBoxLeft, right: x + k * m.actualBoundingBoxRight, top: y - m.actualBoundingBoxAscent, bottom: y + m.actualBoundingBoxDescent });
+    const m = this.measureText(text), k = Math.min(1, most / m.width), to = this.getTransform();
+    const [p, r] = [[x - k * m.actualBoundingBoxLeft, y - m.actualBoundingBoxAscent], [x + k * m.actualBoundingBoxRight, y + m.actualBoundingBoxDescent]].map((c) => to.transformPoint(new DOMPoint(...c)));
+    written.push({ text, left: Math.min(p.x, r.x), right: Math.max(p.x, r.x), top: Math.min(p.y, r.y), bottom: Math.max(p.y, r.y) });
   }
   return most === Infinity ? fillText.call(this, text, x, y) : fillText.call(this, text, x, y, most);
 };
@@ -109,6 +110,7 @@ function look(pid) {
     foot: body.clientHeight - plot.box.bottom,
     slots: slots.filter(within).length,
     texts: texts.map((t) => t.text),
+    written: texts,
     covered: texts.filter((t) => slots.some((r) => over(t, r))).map((t) => t.text),
     picture: plot.canvas.toDataURL(),
   };
@@ -146,10 +148,12 @@ interface Look {
   foot: number;
   slots: number;
   texts: string[];
+  written: { text: string; left: number; right: number; top: number; bottom: number }[];
   covered: string[];
   picture: string;
 }
-type Tap = { panel: string; x: number; y: number; bubbles: boolean; composed: boolean };
+type Hit = { set: string; member: number } | null;
+type Tap = { panel: string; x: number; y: number; hit: Hit; bubbles: boolean; composed: boolean };
 
 describe.skipIf(chromePath === null)('a parameter panel of the crossings of a section on a page', () => {
   let chrome: Chrome;
@@ -213,8 +217,9 @@ describe.skipIf(chromePath === null)('a parameter panel of the crossings of a se
     }
     await settle();
   };
-  const near = (x: number, y: number, digits = 1): Tap => ({
+  const near = (x: number, y: number, digits = 1, hit: Hit = null): Tap => ({
     panel: 'p1',
+    hit,
     x: expect.closeTo(x, digits),
     y: expect.closeTo(y, digits),
     bubbles: true,
@@ -228,7 +233,7 @@ describe.skipIf(chromePath === null)('a parameter panel of the crossings of a se
           await open(s);
           await press(await at(7.5, -2), how);
           await press(await at(6, -1), how, 2);
-          expect(await taps()).toEqual([near(7.5, -2), near(6, -1, 0)]);
+          expect(await taps()).toEqual([near(7.5, -2), near(6, -1, 0, { set: 'last', member: 0 })]);
           await chrome.evaluate(`inner().show({ x: [0.6, 0.8], y: [0.1, 0.3] }); frames()`);
           await press(await at(7, -2.5), how);
           const last = (await taps())[2]!;
@@ -236,6 +241,69 @@ describe.skipIf(chromePath === null)('a parameter panel of the crossings of a se
           expect(last.y).toBeCloseTo(-2.5, 1);
         });
       }
+
+      it('names the nearest member at a tap, up to 4 px away with a mouse and 8 px with a finger, and none farther away', async () => {
+        await open(s);
+        const reach = s.mobile ? 8 : 4;
+        const p = await at(2 + 3 / 4, 0.4);
+        for (const far of [reach - 2, reach + 2]) await press({ x: p.x, y: p.y - far }, s.mobile ? 'touch' : 'mouse');
+        const [hit, empty] = await taps();
+        expect(hit!.hit).toEqual({ set: 'early', member: 35 });
+        expect(empty!.hit).toBeNull();
+      });
+
+      it('writes the title of the vertical axis upward along the axis, left of its numbers', async () => {
+        await open(s);
+        const { box, written } = await chrome.evaluate<Look>(`look('p1')`);
+        const title = written.find((t) => t.text === 'ẋ [DU/TU]')!;
+        const numbers = written.filter((t) => /^−?\d/.test(t.text) && t.right < box.left!);
+        expect(numbers.length).toBeGreaterThan(2);
+        expect(title.bottom - title.top).toBeGreaterThan(2 * (title.right - title.left));
+        expect((title.top + title.bottom) / 2).toBeCloseTo((box.top! + box.bottom!) / 2, -0.5);
+        expect(title.left).toBeGreaterThanOrEqual(0);
+        expect(title.right).toBeLessThan(Math.min(...numbers.map((n) => n.left)));
+      });
+
+      it('draws the dots smaller in the whole plot than in a view zoomed in 4 times', async () => {
+        await open(s, `{ dots: true }`);
+        const width = async () => {
+          const p = await at(2 + 3 / 4, 0.4);
+          return chrome.evaluate<number>(
+            `(() => { let n = 0; for (let d = -4; d <= 4; d++) { const [r, g, , a] = pixel(${p.x} + d, ${p.y}); if (r > g + 60) n += a / 255; } return n; })()`,
+          );
+        };
+        const whole = await width();
+        await chrome.evaluate(`viewer.setPanelView('p1', { x0: 2, x1: 4.5, y0: -0.5, y1: 1.5 }); frames()`);
+        expect(whole).toBeLessThan(2.5);
+        expect(await width()).toBeGreaterThan(whole + 0.5);
+      });
+
+      it('shows the values of a view that is set, and refuses one that is not a box', async () => {
+        await open(s);
+        await chrome.evaluate(`viewer.setPanelView('p1', { x0: 2, x1: 4, y0: -1, y1: 3 }); frames()`);
+        const { x0, x1, y0, y1 } = await chrome.evaluate<Record<string, number>>(`viewer.panelView('p1')`);
+        expect([x0, x1, y0, y1]).toEqual([2, 4, -1, 3].map((v) => expect.closeTo(v, 9)));
+        expect(
+          await chrome.evaluate<string>(
+            `(() => { try { viewer.setPanelView('p1', { x0: 4, x1: 2, y0: -1, y1: 3 }); return ''; } catch (e) { return e.name; } })()`,
+          ),
+        ).toBe('RangeError');
+      });
+
+      it('keeps a view that is set within the ends of the axes', async () => {
+        await open(s);
+        const view = async (box: string) => {
+          await chrome.evaluate(`viewer.setPanelView('p1', ${box}); frames()`);
+          return chrome.evaluate<Record<string, number>>(`viewer.panelView('p1')`);
+        };
+        const cut = await view('{ x0: -5, x1: 4, y0: -1, y1: 30 }');
+        expect([cut.x0, cut.x1, cut.y0, cut.y1]).toEqual([0, 4, -1, 4].map((v) => expect.closeTo(v, 9)));
+        const beyond = await view('{ x0: 12, x1: 14, y0: -9, y1: -6 }');
+        expect(beyond.x0).toBeLessThan(beyond.x1!);
+        expect(beyond.x1).toBeCloseTo(10, 9);
+        expect(beyond.y0).toBeCloseTo(-4, 9);
+        expect(beyond.y0).toBeLessThan(beyond.y1!);
+      });
 
       it('does not take a pan, a pinch, the right button, a box of the zoom tool, or a press outside the axes for a tap', async () => {
         await open(s);
@@ -380,7 +448,7 @@ describe.skipIf(chromePath === null)('a parameter panel of the crossings of a se
         const p = await at(6, -1);
         const green = (dx: number, dy: number) =>
           chrome.evaluate<boolean>(`(() => { const [r, g, b, a] = pixel(${p.x + dx}, ${p.y + dy}); return g > 200 && r < 60 && b < 60 && a > 150; })()`);
-        expect([await green(-8, 0), await green(8, 0), await green(0, -8), await green(0, 0), await green(-40, 0), await green(0, 40)]).toEqual([
+        expect([await green(-4, 0), await green(4, 0), await green(0, -4), await green(0, 0), await green(-8, 0), await green(0, 8)]).toEqual([
           true,
           true,
           true,

@@ -302,7 +302,7 @@
   }
  },
  {
-  "name": "parameter-panel: the marker of a layer has a shape other than a ring",
+  "name": "parameter-panel: the marker of a layer has a shape other than a ring or a dot",
   "rule": "parameter-panel",
   "scene": {
    "panels": {

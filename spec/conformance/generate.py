@@ -3114,6 +3114,7 @@ def parameter_panel():
                         "sets": {"set": "fam-a"},
                         "color": {"parameter": "energy", "colormap": "plasma", "range": [-1.5, 1.5]},
                         "line": False,
+                        "marker": {"shape": "dot"},
                         "colorbar": True,
                     },
                     {"sets": {"set": "fam-a"}, "line": False, "marker": {"shape": "ring"}},
@@ -3303,7 +3304,7 @@ def parameter_panel():
             "state": section,
         },
         {
-            "name": "parameter-panel: the marker of a layer has a shape other than a ring",
+            "name": "parameter-panel: the marker of a layer has a shape other than a ring or a dot",
             "rule": "parameter-panel",
             "scene": with_chart({"layers": [{"sets": chosen, "marker": {"shape": "star"}}]}),
         },

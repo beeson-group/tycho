@@ -30,6 +30,7 @@ const DAYS = 9496.5;
 const CPU_THROTTLING = 4;
 const TIMED_VIEWS = ['full', 'earth'];
 const FRAMES = 60;
+const TABS = 4;
 const WARM_FRAMES = 10;
 const WARM_ROUNDS = 1;
 const SLOWER = 0.05;
@@ -48,7 +49,7 @@ const SETTLE = `(() => {
 
 const SHOW = (panel) => `(${viewer}.showView(${JSON.stringify(panel)}), true)`;
 
-const DRAW_CALLS = `(() => {
+const DRAW_CALLS = `(async () => {
   const v = ${viewer};
   const info = v.renderer.gl.info;
   const frame = () => {
@@ -58,6 +59,8 @@ const DRAW_CALLS = `(() => {
     v.raf = 0;
   };
   frame();
+  frame();
+  await v.renderer.ready();
   frame();
   info.autoReset = false;
   info.reset();
@@ -102,10 +105,15 @@ const chromeExtra = ['--enable-unsafe-swiftshader', ...(process.env.CI ? ['--no-
 
 async function openPage(chrome, server) {
   const tab = await chrome.openTab();
+  await tab.send('Emulation.setFocusEmulationEnabled', { enabled: true });
   await tab.send('Emulation.setDeviceMetricsOverride', PHONE);
   await tab.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await tab.send('Page.navigate', { url: server.url(PAGE) });
-  await waitFor(tab, `${viewer}?.renderer?.panels.size > 0 && ${viewer}.dataset.shown !== undefined`, 'the page did not show the Solar system');
+  await waitFor(
+    tab,
+    `${viewer}?.renderer?.connected && ${viewer}.renderer.panels.size > 0 && ${viewer}.dataset.shown !== undefined`,
+    'the page did not show the Solar system',
+  );
   return tab;
 }
 
@@ -123,32 +131,40 @@ const viewPanels = (folder) => {
   return scene.controls.find((c) => c.kind === 'views').views.flatMap((v) => [v.panel, ...(v.views ?? []).map((w) => w.panel)]);
 };
 
-async function exactCounts(chrome) {
-  const server = await serve(observer);
-  const files = viewFiles(observer);
-  const views = {};
-  try {
-    for (const panel of viewPanels(observer)) {
-      const tab = await openPage(chrome, server);
-      await quiet(server);
-      const opened = server.served.length;
-      if (panel !== 'full') {
-        await tab.evaluate(SHOW(panel));
-        await waitFor(tab, `${viewer}.dataset.shown.split(' ').includes(${JSON.stringify(files[panel])})`, `the view ${panel} did not load its arrays`);
-        await quiet(server);
-      }
-      await tab.evaluate(SETTLE);
-      await sleep(300);
-      const draw_calls = await tab.evaluate(DRAW_CALLS);
-      const fetched = server.served.slice(panel === 'full' ? 0 : opened).filter((r) => r.status === 200);
-      views[panel] = { bytes: fetched.reduce((sum, r) => sum + r.bytes, 0), draw_calls };
-      server.served.length = 0;
-      await tab.close();
-      console.log(`${panel}: ${views[panel].bytes} bytes, ${draw_calls} draw calls`);
-    }
-  } finally {
-    await server.close();
+async function exactCount(chrome, server, panel, file) {
+  server.served.length = 0;
+  const tab = await openPage(chrome, server);
+  await quiet(server);
+  const opened = server.served.length;
+  if (panel !== 'full') {
+    await tab.evaluate(SHOW(panel));
+    await waitFor(tab, `${viewer}.dataset.shown.split(' ').includes(${JSON.stringify(file)})`, `the view ${panel} did not load its arrays`);
+    await quiet(server);
   }
+  await tab.evaluate(SETTLE);
+  const draw_calls = await tab.evaluate(DRAW_CALLS);
+  const fetched = server.served.slice(panel === 'full' ? 0 : opened).filter((r) => r.status === 200);
+  await tab.close();
+  return { bytes: fetched.reduce((sum, r) => sum + r.bytes, 0), draw_calls };
+}
+
+async function exactCounts(chrome) {
+  const files = viewFiles(observer);
+  const views = Object.fromEntries(viewPanels(observer).map((panel) => [panel, null]));
+  const left = Object.keys(views);
+  const count = async () => {
+    const server = await serve(observer);
+    try {
+      while (left.length > 0) {
+        const panel = left.shift();
+        views[panel] = await exactCount(chrome, server, panel, files[panel]);
+        console.log(`${panel}: ${views[panel].bytes} bytes, ${views[panel].draw_calls} draw calls`);
+      }
+    } finally {
+      await server.close();
+    }
+  };
+  await Promise.all(Array.from({ length: TABS }, count));
   return views;
 }
 

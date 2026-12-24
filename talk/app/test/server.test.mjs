@@ -2108,6 +2108,8 @@ async function contractScenario(store, travel) {
   await step('editor signs in', () => signIn('ann', 'e'));
   await step('viewer signs in', () => signIn('vic', 'v'));
   await step('a stranger is turned away', () => signIn('stranger', 's', { isOrgMember: false }));
+  await step('the owner sets a default logo', () => store.setLogo('o', 'logo', 'none'));
+  await step('a stranger sets a default logo', () => store.setLogo('s', 'logo', 'none'));
   await step('whoami', () => store.whoami('o'));
   const project = await store.createProject('o', { slug: 'orbits', title: 'Orbits', kind: 'talk', themeVersion: 'v1' });
   results.push(['create a project', project]);

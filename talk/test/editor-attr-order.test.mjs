@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { inverseEdit, normalizeEdit } from '../src/editor/model/doc.ts';
 import { mergeEdit, renderTag, stateOf } from '../src/editor/tags.ts';
 import { tokenize } from '../src/editor/tokens.ts';
+import { deckWithFigures } from './helpers/figures.mjs';
+import { freshDeck } from './helpers/fresh.mjs';
 
 const SEED = 20261110;
 const EDITS = 200;
@@ -201,12 +203,11 @@ const browserRun = (seed, edits) => `(async () => {
 
 test('a seeded run of tag edits on the demo deck gives the file byte for byte after each undo', async (t) => {
   const { deckSettled, deckUrl, launch } = await import('../scripts/chrome.mjs');
-  const { readFileSync } = await import('node:fs');
   const browser = await launch();
   t.after(() => browser.close());
-  const text = readFileSync('test-deck.html', 'utf8');
+  const text = deckWithFigures();
   const page = await browser.newPage();
-  await page.goto(deckUrl('test-deck.html', 'edit&still'));
+  await page.goto(deckUrl(freshDeck(t, text), 'edit&still'));
   await page.waitFor(deckSettled);
   await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
   assert.deepEqual((await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(text)})`)).problems, []);

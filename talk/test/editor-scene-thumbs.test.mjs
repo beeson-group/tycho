@@ -36,7 +36,7 @@ const STILL = `(() => {
 const loaded = `(() => { const v = ${VIEWER}; return !!v && (v.state ?? null) !== null && !!v.shadowRoot.querySelector('canvas'); })()`;
 
 async function open(t, mode) {
-  const page = await editorPage(browser, { query: `edit&still&theme=${mode}`, clear: true });
+  const page = await editorPage(browser, { deck: 'test-deck-3d.html', query: `edit&still&theme=${mode}`, clear: true });
   t.after(() => page.close().catch(() => {}));
   assert.ok((await page.evaluate(SLIDE)) > 0, 'the slide with a tycho viewer is not found');
   await page.waitFor(loaded, 60000);
@@ -96,7 +96,7 @@ test('a still is taken from a slide that is not laid out, taken again after a se
 });
 
 test('a still is taken from a viewer whose WebGL context was released, on a deck with more viewers than live contexts', { timeout: 300000 }, async (t) => {
-  const source = readFileSync('test-deck.html', 'utf8');
+  const source = readFileSync('test-deck-3d.html', 'utf8');
   const at = source.indexOf('<tycho-viewer');
   const [from, to] = [source.lastIndexOf('<section', at), source.indexOf('</section>', at) + '</section>'.length];
   const text = source.slice(0, to) + `\n${source.slice(from, to)}`.repeat(8) + source.slice(to);

@@ -41,18 +41,18 @@ const WATCH = `(() => {
   return true;
 })()`;
 
-async function load(t, platform, { n = 0, mode = 'light', width = 1600, height = 1000 } = {}) {
+async function load(t, platform, { deck = 'test-deck.html', n = 0, mode = 'light', width = 1600, height = 1000 } = {}) {
   const page = await browser.newPage({ width, height });
   t.after(() => page.close().catch(() => {}));
   await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode }] });
-  const url = `${server.origin}/test-deck.html?edit&still&theme=${mode}&edit-platform=${platform}`;
+  const url = `${server.origin}/${deck}?edit&still&theme=${mode}&edit-platform=${platform}`;
   await page.goto(url);
   await page.evaluate('localStorage.clear()');
   await page.goto(url);
   await page.waitFor(deckSettled);
   await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
   await page.evaluate(WATCH);
-  page.source = readFileSync('test-deck.html', 'utf8');
+  page.source = readFileSync(deck, 'utf8');
   const s = await page.evaluate(`window.BeesonEditor.open(${js(page.source)})`);
   assert.deepEqual(s.problems, []);
   if (n) await page.evaluate(`Reveal.slide(${n})`);
@@ -188,14 +188,14 @@ async function insertTableOn(page, columns, rows) {
 const TABLES = [
   [4, 3, 3, false, 'the slide with the figure, as in state 93', ['li:Dark and light mode: exp', 'li:You might have noticed a']],
   [4, 4, 6, false, 'the slide with the figure, as in shot 10 of the opus report'],
-  [8, 3, 3, false, 'the slide with the surface, as in shot 11 of the opus report'],
+  [2, 3, 3, false, 'the slide with the surface, as in shot 11 of the opus report', undefined, 'test-deck-3d.html'],
   [5, 3, 3, true, 'the slide with the code box'],
   [1, 3, 3, true, 'a section slide'],
 ];
 for (const platform of ['other']) {
-  for (const [n, columns, rows, room, what, under] of TABLES) {
+  for (const [n, columns, rows, room, what, under, deck] of TABLES) {
     test(`a new table of ${columns} by ${rows} cells on ${what} is put where it fits with its bars, or over the least of the content, readable (${platform})`, async (t) => {
-      const page = await load(t, platform, { n });
+      const page = await load(t, platform, { deck, n });
       const s = await insertTableOn(page, columns, rows);
       assert.deepEqual(s.shape, Array(rows).fill(columns), 'the table is not inserted with every row chosen');
       const inside = s.all.left >= s.slide.left - 1 && s.all.right <= s.slide.right + 1 && s.all.top >= s.slide.top - 1;

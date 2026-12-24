@@ -65,7 +65,7 @@ async function check(t, deck) {
   assert.deepEqual(page.errors, []);
 }
 
-test('the thumbnail of a slide that was never shown displays its surface and its labels, as after the slide was shown', { timeout: 600000 }, (t) => check(t, 'test-deck.html'));
+test('the thumbnail of a slide that was never shown displays its surface and its labels, as after the slide was shown', { timeout: 600000 }, (t) => check(t, 'test-deck-3d.html'));
 
 test('the thumbnail of a slide that was never shown displays its strip bundle, as after the slide was shown', { timeout: 600000 }, (t) => check(t, 'test/pages/bundle-far.html'));
 

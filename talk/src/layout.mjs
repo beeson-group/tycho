@@ -4,6 +4,7 @@ export const FOLDERS = ['figures', 'videos', 'tikz', 'data', 'src'];
 
 export const SRC_FOLDERS = ['demos', 'backdrops', 'tycho', 'vendor'];
 
+export const LOGO_LABELS = Object.freeze({ lockup: 'Title and closing slides', logo: 'Other slides and QR codes' });
 export const DEFAULT_LOGOS = Object.freeze({ lockup: 'Princeton Engineering', logo: 'Beeson Group' });
 
 export const ROLE_FOLDERS = Object.freeze({

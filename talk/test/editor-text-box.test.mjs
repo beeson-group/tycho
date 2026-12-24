@@ -100,11 +100,11 @@ describe('the first letter undone and a first Paste', () => {
   const undo = (page) => press(page, 'Mod+Z').then(() => sleep(250));
   const redo = (page) => press(page, 'Mod+Shift+Z').then(() => sleep(250));
 
-  async function load(t, platform, n = 0) {
-    const text = readFileSync('test-deck.html', 'utf8');
+  async function load(t, platform, n = 0, deck = 'test-deck.html') {
+    const text = readFileSync(deck, 'utf8');
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
-    const url = `${server.origin}/test-deck.html?edit&still&theme=light&edit-platform=${platform}`;
+    const url = `${server.origin}/${deck}?edit&still&theme=light&edit-platform=${platform}`;
     await page.goto(url);
     await page.evaluate('localStorage.clear()');
     await page.goto(url);
@@ -327,12 +327,12 @@ describe('the first letter undone and a first Paste', () => {
   const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
   for (const platform of ['other']) {
-    test(`a new text box on slide 8 is put off the words and the formulas (${platform})`, async (t) => {
-      const page = await load(t, platform, 7);
+    test(`a new text box on a slide with a surface is put off the words and the formulas (${platform})`, async (t) => {
+      const page = await load(t, platform, 1, 'test-deck-3d.html');
       await sleep(500);
       await newBox(page);
       const { box, ink, surface } = await page.evaluate(INK);
-      assert.ok(ink.length > 5, 'the words of slide 8 are not measured');
+      assert.ok(ink.length > 5, 'the words of the slide are not measured');
       const under = ink.filter((q) => meets(box, q));
       assert.deepEqual(under, [], `the text box ${js(box)} lies over words or formulas`);
       assert.ok(box.left >= 0 && box.top >= 0 && box.right <= 1920 && box.bottom <= 1080, `the text box ${js(box)} is not inside the slide`);

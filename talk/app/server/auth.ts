@@ -158,13 +158,13 @@ export async function finishGithubOAuth(
   if (!userRes.ok) throw new Error('GitHub user lookup failed');
   const profile = (await userRes.json()) as { id: number; login: string; name?: string | null; email?: string | null; avatar_url?: string | null };
 
-  let isOrgMember = false;
+  let isOrgMember: boolean | undefined;
   if (config.githubOrg) {
     const orgRes = await fetch(`https://api.github.com/user/memberships/orgs/${encodeURIComponent(config.githubOrg)}`, { headers: ghHeaders });
     if (orgRes.ok) {
       const mem = (await orgRes.json()) as { state?: string };
       isOrgMember = mem.state === 'active';
-    }
+    } else if (orgRes.status === 404) isOrgMember = false;
   }
 
   const login = profile.login.toLowerCase();

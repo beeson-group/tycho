@@ -9,6 +9,7 @@ import { startRelay } from '../scripts/relay.mjs';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { start } from '../theme/edit.mjs';
 import { FILED } from '../src/backdrop-files.ts';
+import { deckWithFigures } from './helpers/figures.mjs';
 import { post, raw, startEdit, talkFolder, until } from './helpers/session.mjs';
 
 const MB = 1024 * 1024;
@@ -36,8 +37,8 @@ function put(talk, path, bytes) {
 
 const FREE_BOX_OF_7_MIB = Buffer.concat([Buffer.from([0, 0x70, 0, 0]), Buffer.from('free'), Buffer.alloc(7 * 2 ** 20 - 8)]);
 
-function testTalk(t) {
-  const deck = readFileSync('test-deck.html', 'utf8').replace('<div class="slides">', `<div class="slides">\n${EXTRA}`);
+function testTalk(t, text = readFileSync('test-deck.html', 'utf8')) {
+  const deck = text.replace('<div class="slides">', `<div class="slides">\n${EXTRA}`);
   const folder = talkFolder(t, deck);
   t.after(() => rmSync(folder.root, { recursive: true, force: true }));
   for (const name of ['theme', 'brand', 'figures', 'videos', 'src/backdrops', 'tikz', 'tex.js']) cpSync(resolve(name), join(folder.talk, name), { recursive: true });
@@ -105,7 +106,7 @@ const drawn = `(() => {
 })()`;
 
 test('the single web page of a talk, opened alone from a file without a network, displays every step of the deck in both modes', { timeout: 900_000 }, async (t) => {
-  const { root, talk } = testTalk(t);
+  const { root, talk } = testTalk(t, deckWithFigures());
   const running = await start({ folder: talk, port: 0, log: () => {} });
   t.after(() => running.close());
   const host = await hello(t, running.port, running.key, 'Host');

@@ -3,11 +3,11 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { deckUrl, launch, printView } from './chrome.mjs';
 import { pptx } from './pptx.mjs';
-import { recorder } from './record.mjs';
+import { FULL_SIZE, recorder } from './record.mjs';
 import { recordScenes, showFirstFrames } from './scenes.mjs';
 import { listAnimations, recordAnimation } from './animations.mjs';
 
-const USAGE = 'Usage: node scripts/export-pptx.mjs [--still] [--mode dark|light] [deck] [output]';
+const USAGE = 'Usage: node scripts/export-pptx.mjs [--still] [--mode dark|light] [--scale 2] [--fps 60] [deck] [output]';
 let values, positionals;
 try {
   ({ values, positionals } = parseArgs({
@@ -16,6 +16,8 @@ try {
     options: {
       still: { type: 'boolean', default: false },
       mode: { type: 'string' },
+      scale: { type: 'string', default: String(FULL_SIZE.scale) },
+      fps: { type: 'string', default: String(FULL_SIZE.fps) },
     },
   }));
 } catch (error) {
@@ -25,6 +27,11 @@ try {
 const { still, mode } = values;
 if (mode !== undefined && mode !== 'dark' && mode !== 'light') {
   console.error(`unknown mode ${mode}. ${USAGE}`);
+  process.exit(1);
+}
+const size = { scale: Number(values.scale), fps: Number(values.fps) };
+if (!(size.scale > 0 && size.scale <= FULL_SIZE.scale) || !(Number.isInteger(size.fps) && size.fps > 0 && size.fps <= FULL_SIZE.fps)) {
+  console.error(`the scale is above 0 and at most ${FULL_SIZE.scale}, and the frames per second are a whole number from 1 to ${FULL_SIZE.fps}. ${USAGE}`);
   process.exit(1);
 }
 const [deck = 'index.html', output = 'slides.pptx'] = positionals;
@@ -120,7 +127,7 @@ const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
 const browser = await launch({ wholeFrames: true });
 let failed = false;
 try {
-  const page = await browser.newPage({ scale: 2, motion: true });
+  const page = await browser.newPage({ scale: size.scale, motion: true });
   await printView(page, deckUrl(deck, `print-pdf&still&pdfPageHeightOffset=0${mode ? `&theme=${mode}` : ''}`));
   const steps = await page.evaluate(listSteps);
   const shown = still ? [] : await listAnimations(page);
@@ -136,17 +143,17 @@ try {
       step.animations.push({ id, index, from: from?.index ?? null, record: from ? `${id} from ${from.key}` : id });
     }
   }
-  const rec = !still && (await page.evaluate(traced)) ? await recorder(browser) : null;
+  const rec = !still && (await page.evaluate(traced)) ? await recorder(browser, size) : null;
   const slides = stackSteps(steps, rec && (await rec.live(page)));
   let start = Date.now();
-  const scenes = await recordScenes(browser, deck, sceneBoxes(slides), mode);
+  const scenes = await recordScenes(browser, deck, sceneBoxes(slides), mode, Infinity, size);
   if (scenes.size) console.log(`recorded scenes: ${scenes.size} in ${seconds(Date.now() - start)}`);
   await showFirstFrames(page, scenes);
   start = Date.now();
   const animations = new Map();
   for (const slide of slides) {
     for (const { record, index, from } of slide.animations) {
-      if (!animations.has(record)) animations.set(record, await recordAnimation(page, index, from));
+      if (!animations.has(record)) animations.set(record, await recordAnimation(page, index, from, size));
     }
     slide.videos = slide.videos.flatMap((video) => {
       if (video.animation === undefined) return [video];

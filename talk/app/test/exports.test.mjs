@@ -14,6 +14,7 @@ import { ExportQueue, STEPS_MAX, VIDEOS_MAX, localVideoFile, offline, pageSteps,
 import { stage, stageProxy } from '../server/stage.ts';
 import { hashToken } from '../server/store.ts';
 import { startAppServer } from '../server/http.ts';
+import { SMALL } from '../../test/helpers/small.mjs';
 
 const send = (url, init = {}) =>
   fetch(url, init.method && init.method !== 'GET' ? { ...init, headers: { Origin: new URL(url).origin, 'X-Slides-App': '1', ...init.headers } } : init);
@@ -78,6 +79,7 @@ test('server export queue builds single, zip, dark/light PDF, and PPTX with view
       secureCookies: false,
       adminLogins: ['alice'],
       exportConcurrency: 1,
+      exportSize: SMALL,
     },
   );
   const srv = await startAppServer(config, { log: () => {} });
@@ -221,9 +223,13 @@ function posters(file) {
   return found;
 }
 
+test('a PowerPoint export of the app is at twice the size of the slide and 60 frames per second by default', () => {
+  assert.deepEqual(loadConfig({}, { devAuth: true }).exportSize, { scale: 2, fps: 60 });
+});
+
 test('a light PowerPoint export of the app records its scenes in the light mode', { timeout: 600_000 }, async (t) => {
   const dataDir = mkdtempSync(join(tmpdir(), 'slides-exports-scene-'));
-  const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir, repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, adminLogins: ['alice'] });
+  const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir, repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, adminLogins: ['alice'], exportSize: SMALL });
   const srv = await startAppServer(config, { log: () => {} });
   t.after(async () => {
     await srv.close();
@@ -277,7 +283,7 @@ test('a light PowerPoint export of the app records its scenes in the light mode'
       })()`),
     );
   }
-  const scene = corners.find((c) => c.width !== 3840);
+  const scene = corners.find((c) => c.width !== 1920 * SMALL.scale);
   assert.ok(scene, JSON.stringify(corners));
   assert.equal(scene.light, true);
 });
@@ -831,7 +837,7 @@ test('a deck staged for an export browser renders its theme, figure, and video, 
   t.after(() => other.cleanup());
 
   const dataDir = mkdtempSync(join(tmpdir(), 'slides-stage-reach-data-'));
-  const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir, repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, adminLogins: ['alice'] });
+  const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir, repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, adminLogins: ['alice'], exportSize: SMALL });
   const srv = await startAppServer(config, { log: () => {} });
   t.after(async () => {
     await srv.close();

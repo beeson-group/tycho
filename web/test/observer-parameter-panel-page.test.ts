@@ -157,10 +157,8 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
       });
 
       async function press(x: number, y: number): Promise<void> {
-        if (phone) {
-          await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-          await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-        } else {
+        if (phone) await chrome.touchTap(x, y);
+        else {
           await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
           await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
         }

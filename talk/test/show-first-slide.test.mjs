@@ -47,3 +47,19 @@ for (const [name, size] of [
     clean(straight);
   });
 }
+
+test('a later visit of a show link asks for no file of the theme again', { timeout: 120_000 }, async (t) => {
+  const site = await managed(t, DECK, { files: FILES });
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const visit = async () => {
+    const page = await browser.newPage({ width: 390, height: 844, mobile: true });
+    await page.goto(site.show);
+    await page.waitFor(`${shown('one')} && !document.querySelector('[data-defer-src]') && !!window.MathJax?.startup?.document`, 30_000);
+    clean(page);
+    await page.close();
+    return site.asked.splice(0).filter((path) => /^(@[^/]+\/)?theme\/.*\.(js|css)$/.test(path));
+  };
+  assert.ok((await visit()).length > 5);
+  assert.deepEqual(await visit(), []);
+});

@@ -277,7 +277,9 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     await moved(`tycho.session.navigate('../a/')`);
     await activate();
     await run(`window.undone = 0; tycho.history.create().record({ label: 'step', undo: () => window.undone++, redo: () => {} });`);
-    await run(`history.back(); while (window.undone === 0) await new Promise((r) => setTimeout(r, 20));`);
+    await run(
+      `history.back(); while (window.undone === 0) await new Promise((r) => setTimeout(r, 20)); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));`,
+    );
     expect(await run(`return [location.pathname, window.undone]`)).toEqual(['/a/', 1]);
     await moved(`history.back()`);
     expect(await run(`return location.pathname`)).toBe('/b/');

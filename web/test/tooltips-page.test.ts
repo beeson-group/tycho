@@ -174,7 +174,9 @@ describe.skipIf(chromePath === null || !buildable)('the tooltips of the catalog 
     expect(states.length).toBeGreaterThan(3);
     expect(tips.map((t) => t.text)).toEqual(expect.arrayContaining(["DyLAN: continued past the ends of JPL's family", 'Settings']));
     if (fullObserver) expect(tips.some((t) => t.text.includes('bifurcation'))).toBe(true);
-    expect(tooLong(tips)).toEqual([]);
+    const ends = await chrome.evaluate<string[]>('Object.values(catalogPage.END)');
+    expect(ends.length).toBeGreaterThan(5);
+    expect(tooLong([...tips, ...ends.map((text) => ({ text, where: 'the end of a family' }))])).toEqual([]);
   });
 
   it(`have at most ${LONGEST} characters in each line on the Solar system ephemeris page, in every view and with the Objects menu open`, async () => {

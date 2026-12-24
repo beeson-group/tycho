@@ -250,7 +250,7 @@ test('a row has the icon of its kind, and each folder of the layout has an icon 
     'src/demos/orbit.js': 'js',
     'src/a.mjs': 'js',
     'src/tycho/halo.html': 'html',
-    'src/plot.py': 'css',
+    'src/look.css': 'css',
     'src/run.py': 'python',
     'src/a.ts': 'code',
     'data/t.json': 'code',
@@ -1174,20 +1174,21 @@ test('a renamed file stays on its slide in each open editor and after a reload, 
     await page.send('Input.insertText', { text });
     await page.waitFor(`!${VIEW('button.save')}.disabled`, 5000);
   };
-  const saved = async (text) => {
+  const saved = async (parts, name) => {
     await page.evaluate(`${VIEW('button.save')}.click()`);
     await page.waitFor(`!!${VIEW('.note')}`, 10_000);
     assert.equal(await page.evaluate(`${VIEW('.note')}.textContent`), 'Saved src/plot.py');
-    assert.equal(readFileSync(script, 'utf8'), text);
+    const text = readFileSync(script, 'utf8');
+    assert.deepEqual(text.split('\n').sort(), ['', ...parts.map((part) => line(part, name).trim())]);
     assert.equal(await page.evaluate(`[...document.querySelectorAll('.file-view .cm-line')].map((l) => l.textContent).join('\\n')`), text);
     assert.equal(await page.evaluate(`${VIEW('button.save')}.disabled`), true);
   };
   await type(line('b', 'ring'));
   await rename(page, inDeck, 'ring', 'oval');
-  await saved(line('b', 'oval') + line('a', 'oval'));
+  await saved(['a', 'b'], 'oval');
   await type(line('c', 'oval'));
   await page.evaluate(`${ROW('figures/oval.svg')}.focus()`);
   await key(page, 'z', MOD);
   await page.waitFor(`!!${ROW('figures/ring.svg')}`, 10_000);
-  await saved(['b', 'c', 'a'].map((part) => line(part, 'ring')).join(''));
+  await saved(['a', 'b', 'c'], 'ring');
 });

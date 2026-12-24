@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import { singleOf } from '../src/edit/single.ts';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { open, sessionUrl, talk, TALK, TEXT } from './helpers/client.mjs';
-import { click, editorPage, frames, render, state } from './helpers/editor.mjs';
+import { center, click, editorPage, frames, press, render, state } from './helpers/editor.mjs';
 import { until } from './helpers/session.mjs';
 
 const js = (v) => JSON.stringify(v);
@@ -84,7 +84,7 @@ test('Logos… writes only the start tag of the body, for each logo on its own, 
     assert.equal(await render(page), tagged(tag));
   };
   await openDialog(page);
-  assert.deepEqual(await page.evaluate(`[...${DIALOG}.querySelectorAll('select')].map((s) => [s.name, s.value, s.options[0].text, s.options[1].text])`), [['lockup', ':default', 'Default', 'None'], ['logo', ':default', 'Default', 'None']]);
+  assert.deepEqual(await page.evaluate(`[...${DIALOG}.querySelectorAll('select')].map((s) => [s.name, s.value, s.options[0].text, s.options[1].text])`), [['lockup', ':default', 'Princeton Engineering', 'None'], ['logo', ':default', 'Beeson Group', 'None']]);
   await choose(page, 'logo', ':none');
   await reads('<body class="no-logo">');
   assert.deepEqual([await page.evaluate(LOGO), await page.evaluate(LOCKUP)], [null, 'brand/lockup-dark.png']);
@@ -164,6 +164,43 @@ test('in a session, a logo is uploaded into figures/logos/, shown to the others,
   rmSync(join(server.talk, path));
   await ben.waitFor(`${LOGO} === null`);
   assert.deepEqual(ben.errors.filter((e) => !/404/.test(e)), []);
+});
+
+test('in the offline editor, the File Tree shows figures/logos/, and a logo replaced or deleted there changes on the slides', { timeout: 60_000 }, async (t) => {
+  const svg = (width) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="20"><rect width="${width}" height="20" fill="teal"/></svg>`;
+  const server = await talk(t, { deck: DECK.replace('<body>', '<body data-lockup="figures/logos/mark.svg">') });
+  const file = join(server.talk, 'figures', 'logos', 'mark.svg');
+  mkdirSync(join(server.talk, 'figures', 'logos'), { recursive: true });
+  writeFileSync(file, svg(40));
+  const page = await open(browser, sessionUrl(server.edit));
+  t.after(() => page.close());
+  await page.send('Page.bringToFront');
+  const deck = server.read();
+  const lockup = `getComputedStyle(document.querySelector('.reveal')).getPropertyValue('--lockup')`;
+  const row = (path) => `.beeson-file-tree .row[data-path="${path}"]`;
+  const has = (path) => `!!document.querySelector(${js(row(path))})`;
+  await page.waitFor(`${lockup}.includes('figures/logos/mark.svg')`);
+  const first = await page.evaluate(lockup);
+  await page.evaluate(`[...document.querySelectorAll('.beeson-session-switch button')].find((b) => b.textContent === 'Files').click()`);
+  for (const path of ['figures', 'figures/logos']) {
+    await page.waitFor(has(path), 10_000);
+    await click(page, row(path));
+  }
+  await page.waitFor(has('figures/logos/mark.svg'), 10_000);
+
+  await page.evaluate('window.confirm = () => true');
+  const desk = join(server.root, 'mark.svg');
+  writeFileSync(desk, svg(80));
+  const at = await center(page, row('figures/logos'));
+  for (const type of ['dragEnter', 'dragOver', 'drop']) await page.send('Input.dispatchDragEvent', { type, ...at, data: { items: [], files: [desk], dragOperationsMask: 1 } });
+  await until(() => readFileSync(file, 'utf8') === svg(80), 'the logo to be replaced');
+  await page.waitFor(`${lockup}.includes('figures/logos/mark.svg') && ${lockup} !== ${js(first)}`, 10_000);
+
+  await page.evaluate(`document.querySelector(${js(row('figures/logos/mark.svg'))}).focus()`);
+  await press(page, 'Delete');
+  await page.waitFor(`${lockup} === 'none'`, 10_000);
+  assert.equal(existsSync(file), false);
+  assert.equal(server.read(), deck);
 });
 
 test('the single web page of a talk carries its logos', { timeout: 60_000 }, async (t) => {

@@ -1,13 +1,24 @@
 [
  {
-  "name": "views-control: the body of a view does not have an image",
+  "name": "views-control: the body of a view is not declared",
   "rule": "views-control",
   "scene": {
-   "bodies": {
-    "sun": {
-     "image": null
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun"
+      },
+      {
+       "panel": "planet",
+       "body": "gone"
+      }
+     ]
     }
-   }
+   ]
   }
  },
  {

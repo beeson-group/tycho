@@ -314,8 +314,7 @@ describe.skipIf(chromePath === null)('the head of a trajectory', () => {
     expect(await tap(await place(other))).toEqual([]);
     const [dot] = await chrome.evaluate<[number]>('apart()');
     const quick = await place(dot);
-    await chrome.touchTap(...quick);
-    await chrome.touchTap(...quick);
+    for (const type of ['touchStart', 'touchEnd', 'touchStart', 'touchEnd']) await touch(type, ...(type === 'touchStart' ? [quick] : []));
     await wait(50);
     expect(await seen()).toEqual([]);
     expect(await eye(), 'a double tap on a dot does not reset the view').toEqual(turned);

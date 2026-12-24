@@ -2,6 +2,7 @@
 require_tests_review = true
 require_security_review = true
 final_update_message = false
+publish_output_no_suggestions = false
 
 [pr_code_suggestions]
 committable_code_suggestions = true

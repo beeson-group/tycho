@@ -300,7 +300,7 @@ test('begin() is idempotent, and end() without begin() does nothing', async () =
   }
 });
 
-test('the state line of a session shows why a command failed, until the next edit', async () => {
+test('the message over the bottom edge shows why a command of a session failed, until the next edit', async () => {
   const page = await editorPage(browser, { client: CLIENT, query: SESSION });
   try {
     await page.evaluate(`(${E}.session.setStatus('Saved'), ${E}.session.onSave(() => ((window.__saves = (window.__saves ?? 0) + 1), Promise.reject(new Error('The session has ended')))), true)`);
@@ -309,7 +309,8 @@ test('the state line of a session shows why a command failed, until the next edi
     await page.waitFor('window.__saves === 1');
     await page.waitFor(`!document.querySelector('.beeson-edit-show')`);
     assert.match((await status(page)).message, /^Saved\. The session has ended(\.|$)/, 'the state line does not show the failure');
-    assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-titlebar .state').classList.contains('warn')`), true);
+    assert.match(await page.evaluate(`document.querySelector('.beeson-edit-note:not([hidden]) span')?.textContent ?? ''`), /^The session has ended(\.|$)/);
+    assert.doesNotMatch(await page.evaluate(`document.querySelector('.beeson-edit-titlebar .state').textContent`), /The session has ended/);
     await typeGo(page);
     await page.waitFor(`!${E}.status().message.includes('The session has ended')`, 5000);
     assert.deepEqual(page.errors, []);

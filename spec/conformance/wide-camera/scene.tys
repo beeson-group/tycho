@@ -1,0 +1,150 @@
+{
+ "format": "tycho-scene",
+ "version": "0.6",
+ "requires": [
+  "camera.keyframes_3d",
+  "inputs.number"
+ ],
+ "generator": "pytycho 0.6.1",
+ "title": "a wide camera",
+ "frames": {
+  "ecl": {}
+ },
+ "bodies": {
+  "planet": {
+   "frame": "ecl",
+   "position": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "label": "planet"
+  }
+ },
+ "trajectory_sets": {
+  "moons": {
+   "frame": "ecl",
+   "trajectories": 2,
+   "labels": [
+    "inner",
+    "outer"
+   ],
+   "offsets": "moons/offsets",
+   "positions": "moons/positions",
+   "channels": {
+    "t": {
+     "array": "moons/channels/t"
+    }
+   },
+   "periodic": false
+  }
+ },
+ "inputs": {
+  "far": {
+   "kind": "toggle",
+   "default": false,
+   "scope": "shared"
+  },
+  "local": {
+   "kind": "toggle",
+   "default": false,
+   "scope": "per_panel"
+  },
+  "n": {
+   "kind": "number",
+   "min": 0.0,
+   "max": 1.0,
+   "default": 0.5,
+   "scope": "shared"
+  }
+ },
+ "clock": {
+  "mode": "epoch",
+  "channels": [
+   "t"
+  ],
+  "frame_count": 8,
+  "range": [
+   0.0,
+   1.0
+  ]
+ },
+ "panels": {
+  "planet": {
+   "frame": "ecl",
+   "reference": {
+    "sets": {
+     "set": "moons"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "body",
+     "body": "planet"
+    },
+    {
+     "kind": "trajectories",
+     "visible": {
+      "input": "far"
+     },
+     "sets": {
+      "set": "moons"
+     },
+     "members": "all",
+     "reveal": "none",
+     "head": {
+      "size": 4.0
+     },
+     "fit": false,
+     "line": false
+    }
+   ],
+   "camera": {
+    "kind": "3d",
+    "keyframes": [
+     {
+      "at": 0.0,
+      "center": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "width": 4.0,
+      "azimuth": -90.0,
+      "elevation": 30.0,
+      "ease": "smooth"
+     }
+    ],
+    "wide": {
+     "input": "far",
+     "width": 50.0
+    }
+   }
+  }
+ },
+ "controls": [
+  {
+   "kind": "toggle",
+   "input": "far",
+   "label": "Distant moons"
+  }
+ ],
+ "initial": {
+  "inputs": {},
+  "clock": {
+   "channel": "t"
+  },
+  "panels": {
+   "p1": {
+    "panel": "planet"
+   }
+  },
+  "layout": {
+   "kind": "panel",
+   "id": "p1"
+  }
+ }
+}

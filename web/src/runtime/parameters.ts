@@ -15,7 +15,7 @@ const MARGIN = 0.04;
 const DEEPEST = 1 / 2000;
 const ZOOM_DRAG = Math.LN2 / 100;
 const REACH = { mouse: 48, coarse: 22 } as const;
-const TAP_SLOP = { mouse: 4, coarse: 10 } as const;
+export const TAP_SLOP = { mouse: 4, coarse: 10 } as const;
 const TAP_REACH = { mouse: 4, coarse: 8 } as const;
 const HOVER_REACH = 12;
 const DOT = { whole: 1, zoomed: 3, zoom: 4 } as const;
@@ -82,7 +82,8 @@ export function axisTicks(log: boolean, lo: number, hi: number, count: number): 
 function decimalFormat(least: number, most: number): Intl.NumberFormat {
   const key = `${least} ${most}`;
   let f = formats.get(key);
-  if (f === undefined) formats.set(key, (f = new Intl.NumberFormat('en-US', { minimumFractionDigits: least, maximumFractionDigits: most })));
+  if (f === undefined)
+    formats.set(key, (f = new Intl.NumberFormat('en-US', { minimumFractionDigits: least, maximumFractionDigits: most, useGrouping: false })));
   return f;
 }
 const formats = new Map<string, Intl.NumberFormat>();

@@ -40,7 +40,7 @@ html[data-theme="light"] .beeson-edit-titlebar .right button.beeson-session-avat
 .beeson-edit-titlebar.beeson-session-bar.narrow .beeson-edit-menubar { min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .beeson-edit-titlebar.beeson-session-bar.narrow .beeson-edit-menubar::-webkit-scrollbar { display: none; }
 .beeson-edit-titlebar.beeson-session-bar.narrow .right { grid-row: 2; min-width: 0; flex-wrap: wrap; padding: 7px 0; }
-.beeson-edit-titlebar.beeson-session-bar.narrow .right button.beeson-session-state { flex: 0 1 auto; min-width: 32px; line-height: normal; }
+.beeson-edit-titlebar.beeson-session-bar.narrow .right button.beeson-session-state { flex: 1 1 32px; min-width: 32px; line-height: normal; }
 .beeson-edit-titlebar.beeson-session-bar.narrow .right button.beeson-session-state .name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .beeson-session-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 `;

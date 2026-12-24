@@ -221,11 +221,11 @@ test('the test step of the talk workflow is the test command with the shard of i
   assert.equal(step?.replace(` --shard=\${{ matrix.shard }}/${shards.length}`, ''), command);
 });
 
-test('the pass job needs every other job of the talk workflow, and is run after a failed job but not in a cancelled round', () => {
+test('the pass job needs every other job of the talk workflow, and is run after a failed job and in a cancelled round', () => {
   const jobs = workflow.slice(workflow.search(/^jobs:$/m));
   const names = [...jobs.matchAll(/^  ([\w-]+):$/gm)].map((row) => row[1]);
   const pass = jobs.slice(jobs.search(/^  pass:$/m)).split(/^  [\w-]+:$/m)[1];
   const needs = /^    needs: \[(.+)\]$/m.exec(pass)?.[1].split(', ');
   assert.deepEqual(needs?.toSorted(), names.filter((name) => name !== 'pass').toSorted());
-  assert.match(pass, /^    if: \$\{\{ !cancelled\(\)(?: && [^|]+)? \}\}$/m);
+  assert.match(pass, /^    if: \$\{\{ always\(\)(?: && [^|]+)? \}\}$/m);
 });

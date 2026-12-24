@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { editorPage, frames } from './helpers/editor.mjs';
+import { click, editorPage, frames } from './helpers/editor.mjs';
 
 const LEFT_OUT = 'Scripts, frames, and event handlers of the paste were left out, since they could run code in this deck.';
 const PASTE = '<!--beeson-->\n<p class="crafted" onmouseover="window.__ran = 1">Words</p>';
@@ -14,7 +14,7 @@ after(() => browser?.close());
 
 const PARTS = `(() => {
   const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
-  const selector = 'button, [role=tab], [role=menuitem], input, select, .beeson-handle, .beeson-grip, .beeson-rotor, .beeson-edit-nav .row, .reveal:not(.beeson-peek)';
+  const selector = '.beeson-edit-titlebar .file, button, [role=tab], [role=menuitem], input, select, .beeson-handle, .beeson-grip, .beeson-rotor, .beeson-edit-nav .row, .reveal:not(.beeson-peek)';
   return [...document.querySelectorAll(selector)].filter((el) => !el.closest('.beeson-edit-note') && shown(el)).map((el) => {
     const r = el.getBoundingClientRect();
     return { name: (el.getAttribute('aria-label') || el.textContent || el.className).trim().slice(0, 40), tab: el.matches('[role=tab], .beeson-edit-top .tb, .beeson-edit-inspector button'), box: [r.left, r.top, r.right, r.bottom].map((v) => Math.round(v * 10) / 10) };
@@ -59,9 +59,9 @@ for (const [name, width, height] of [
           'no tab was found',
         );
         for (const part of shown) assert.ok(!meets(note.box, part.box), `the note at ${note.box} covers ${part.name} at ${part.box}`);
-        await page.evaluate(`dispatchEvent(new PointerEvent('pointerdown')), true`);
+        await click(page, '.beeson-edit-note button.close');
         await frames(page);
-        assert.equal(await page.evaluate(NOTE), null, 'a pointerdown hides the note');
+        assert.equal(await page.evaluate(NOTE), null, '× closes the note');
         assert.deepEqual(await page.evaluate(PARTS), shown);
         assert.deepEqual(page.errors, []);
       },

@@ -21,6 +21,7 @@ import {
   towardLight,
   trackFraction,
   trackTrail,
+  trailTail,
   trailOrigins,
   TRACK_TRAIL_POINTS,
   whole,
@@ -407,6 +408,16 @@ function cameraBasis(cam: Camera): { right: THREE.Vector3; up: THREE.Vector3; no
 }
 
 const TO_CLIP = new THREE.Matrix4();
+const ON_SCREEN = { x: 0, y: 0 };
+
+function onScreen(e: readonly number[], x: number, y: number, z: number, rect: Rect): boolean {
+  const w = e[3]! * x + e[7]! * y + e[11]! * z + e[15]!;
+  const cz = (e[2]! * x + e[6]! * y + e[10]! * z + e[14]!) / w;
+  if (!(w > 0) || !(cz > -1 && cz < 1)) return false;
+  ON_SCREEN.x = ((e[0]! * x + e[4]! * y + e[8]! * z + e[12]!) / w + 1) * 0.5 * rect.w;
+  ON_SCREEN.y = (1 - (e[1]! * x + e[5]! * y + e[9]! * z + e[13]!) / w) * 0.5 * rect.h;
+  return true;
+}
 
 function segmentDistance(x: number, y: number, ax: number, ay: number, bx: number, by: number): number {
   const dx = bx - ax;
@@ -578,15 +589,17 @@ export function resolveColor(scope: PanelScope, spec: ColorSpec | undefined): Co
   return { ...spec, colormap: name };
 }
 
-export function shownCameraSpec(declared: Panel, shown: ShownPanel): Camera {
+export function shownCameraSpec(declared: Panel, shown: ShownPanel, wide = false): Camera {
   const spec: Camera = declared.camera ?? { kind: '2d', plane: 'xy' };
   const name = shownCamera(declared, shown);
-  if (name === cameraName(declared.camera)) return spec;
+  if (name === cameraName(declared.camera)) return wide || declaredWide(declared) === undefined ? spec : ({ ...spec, wide: undefined } as Camera);
   if (name === '3d') return { kind: '3d' };
   const [i, j] = planeAxes({ plane: name });
   const free = spec.kind === '2d' ? spec.aspect === 'free' : spec.stretch !== undefined && spec.stretch[i] !== spec.stretch[j];
   return free ? { kind: '2d', plane: name, aspect: 'free' } : { kind: '2d', plane: name };
 }
+
+const declaredWide = (declared: Panel) => (declared.camera?.kind === '3d' ? declared.camera.wide : undefined);
 
 export function planPanel(scene: Scene, geometry: GeometryCache, state: State, pid: string): PanelPlan {
   const panel = state.panels[pid]!;
@@ -641,7 +654,9 @@ export function planPanel(scene: Scene, geometry: GeometryCache, state: State, p
       layers.push({ kind: 'stars', index, layer });
     } else layers.push({ kind: layer.kind, index, layer });
   });
-  return { declaredId: panel.panel, declared, camera: shownCameraSpec(declared, panel), display, scope, reference, layers };
+  const wide = declaredWide(declared);
+  const camera = shownCameraSpec(declared, panel, wide !== undefined && inputValue(scope, wide.input) === true);
+  return { declaredId: panel.panel, declared, camera, display, scope, reference, layers };
 }
 
 const layerSetId = (l: LayerPlan): string => (l.kind === 'trajectories' || l.kind === 'points' ? (l.set?.id ?? '') : '');
@@ -1405,6 +1420,14 @@ export class MarkerSprites {
     return this.points.geometry.getAttribute('color') as THREE.BufferAttribute;
   }
 
+  get radius(): number {
+    return this.material.size / 2;
+  }
+
+  get shown(): boolean {
+    return this.points.visible && this.material.opacity > 0;
+  }
+
   show(n: number): void {
     this.position.needsUpdate = true;
     this.color.needsUpdate = true;
@@ -1461,6 +1484,7 @@ export class TrajectoryDraw implements Draw {
   private readonly passes = new Map<string, Pass>();
   private readonly pieces: Pieces;
   private heads: MarkerSprites | null = null;
+  private readonly headMembers: number[] = [];
   private glow: MarkerSprites | null = null;
   private readonly headSize: number;
   private readonly headColor: Rgb | null;
@@ -1684,13 +1708,34 @@ export class TrajectoryDraw implements Draw {
     }
   }
 
-  nearest(camera: THREE.Camera, rect: Rect, x: number, y: number, reach: number): { member: number; distance: number } | null {
-    if (!this.group.visible || !this.drawsLine) return null;
+  nearest(
+    camera: THREE.Camera,
+    rect: Rect,
+    x: number,
+    y: number,
+    reach: number,
+    seen: (at: THREE.Vector3) => boolean,
+    heads = !this.drawsLine,
+  ): { member: number; distance: number } | null {
+    if (!this.group.visible) return null;
     this.baseHolder.updateWorldMatrix(true, false);
     const e = TO_CLIP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.baseHolder.matrixWorld).elements;
-    const { x: ax, y: ay, z: az } = this.anchor;
     let best = reach;
     let found = -1;
+    if (heads) {
+      const buf = this.heads?.position.array;
+      if (buf === undefined) return null;
+      this.headMembers.forEach((t, i) => {
+        if (!onScreen(e, buf[3 * i]!, buf[3 * i + 1]!, buf[3 * i + 2]!, rect)) return;
+        const d = Math.hypot(x - ON_SCREEN.x, y - ON_SCREEN.y);
+        const at = d < best ? this.headAt(t) : null;
+        if (at === null || !seen(at)) return;
+        best = d;
+        found = t;
+      });
+      return found < 0 ? null : { member: found, distance: best };
+    }
+    const { x: ax, y: ay, z: az } = this.anchor;
     for (const t of this.members) {
       const buf = this.geo.ensure(t, 0);
       const s = this.set.start(t);
@@ -1699,17 +1744,11 @@ export class TrajectoryDraw implements Draw {
       let py = NaN;
       for (let i = 0; i < n; i++) {
         const o = 3 * (s + i);
-        const vx = buf[o]! - ax;
-        const vy = buf[o + 1]! - ay;
-        const vz = buf[o + 2]! - az;
-        const w = e[3]! * vx + e[7]! * vy + e[11]! * vz + e[15]!;
-        const cz = (e[2]! * vx + e[6]! * vy + e[10]! * vz + e[14]!) / w;
-        if (!(w > 0) || !(cz > -1 && cz < 1)) {
+        if (!onScreen(e, buf[o]! - ax, buf[o + 1]! - ay, buf[o + 2]! - az, rect)) {
           px = NaN;
           continue;
         }
-        const sx = ((e[0]! * vx + e[4]! * vy + e[8]! * vz + e[12]!) / w + 1) * 0.5 * rect.w;
-        const sy = (1 - (e[1]! * vx + e[5]! * vy + e[9]! * vz + e[13]!) / w) * 0.5 * rect.h;
+        const { x: sx, y: sy } = ON_SCREEN;
         const d = Number.isNaN(px) ? Math.hypot(x - sx, y - sy) : segmentDistance(x, y, px, py, sx, sy);
         if (d < best) {
           best = d;
@@ -1720,6 +1759,21 @@ export class TrajectoryDraw implements Draw {
       }
     }
     return found < 0 ? null : { member: found, distance: best };
+  }
+
+  headAt(member: number): THREE.Vector3 | null {
+    const k = this.headMembers.indexOf(member);
+    if (k < 0 || this.heads === null || !this.heads.shown || !this.group.visible) return null;
+    this.baseHolder.updateWorldMatrix(true, false);
+    return new THREE.Vector3().fromBufferAttribute(this.heads.position, k).applyMatrix4(this.baseHolder.matrixWorld);
+  }
+
+  get headRadius(): number {
+    return this.heads?.radius ?? 0;
+  }
+
+  get labels(): readonly string[] | undefined {
+    return this.set.def.labels;
   }
 
   get setId(): string {
@@ -1889,6 +1943,7 @@ export class TrajectoryDraw implements Draw {
         this.anchoredVertex(t, rev.head, hp.array as Float32Array, 3 * heads);
         if (this.headColor !== null) (hc.array as Float32Array).set(this.headColor, 3 * heads);
         else this.colorAt(t, rev.head, hc.array as Float32Array, 3 * heads);
+        this.headMembers[heads] = t;
         heads++;
         if (gp !== undefined && glowValues !== null) {
           const v = rev.head;
@@ -1900,6 +1955,7 @@ export class TrajectoryDraw implements Draw {
     }
     this.pieces.end();
     this.heads?.show(heads);
+    this.headMembers.length = heads;
     this.glow?.show(glows);
     if (this.fill !== null) this.setFill(fillVerts);
     this.syncPasses(base, hi);
@@ -2126,6 +2182,42 @@ function imageTexture(bytes: Uint8Array): Promise<THREE.Texture> {
   return t;
 }
 
+const MOST_TRAIL_STEPS = 2 * (TRACK_TRAIL_POINTS - 1);
+
+class KeptTrail {
+  private readonly steps = new Float64Array(MOST_TRAIL_STEPS + 1);
+  private readonly points = new Float32Array(3 * (MOST_TRAIL_STEPS + 1));
+  private readonly scratch: Vec3 = [0, 0, 0];
+  private track: Track | null = null;
+  private display = '';
+  private step = 0;
+
+  write(env: LayerEnv, track: Track, u: number, fraction: number, head: Vec3, out: Float32Array): number {
+    const tail = trailTail(env, track, u, fraction);
+    const halvings = Math.max(0, Math.ceil(Math.log2(fraction / (u - tail)) - 1e-6));
+    const step = fraction / 2 ** halvings / (TRACK_TRAIL_POINTS - 1);
+    if (track !== this.track || env.display !== this.display || step !== this.step) this.steps.fill(-1);
+    this.track = track;
+    this.display = env.display;
+    this.step = step;
+    const { steps, points, scratch } = this;
+    out.set(env.frames.trackPosition(track, env.display, tail, scratch));
+    let n = 1;
+    const first = Math.floor(tail / step) + 1;
+    for (let k = first; n <= MOST_TRAIL_STEPS && k * step < u; k++) {
+      const at = k % steps.length;
+      if (steps[at] !== k) {
+        points.set(env.frames.trackPosition(track, env.display, k * step, scratch), 3 * at);
+        steps[at] = k;
+      }
+      for (let j = 0; j < 3; j++) out[3 * n + j] = points[3 * at + j]!;
+      n++;
+    }
+    out.set(head, 3 * n);
+    return n + 1;
+  }
+}
+
 export class BodyDraw implements Draw {
   readonly key: string;
   readonly group = new THREE.Group();
@@ -2149,6 +2241,7 @@ export class BodyDraw implements Draw {
   private readonly geometry: GeometryCache;
   private readonly scratch = new Float64Array(3);
   private readonly trackPoint: Vec3 = [0, 0, 0];
+  private readonly keptTrail = new KeptTrail();
   private readonly lightBody: string | null;
   private light: string | null = null;
   private readonly lightAt: Vec3 = [0, 0, 0];
@@ -2413,8 +2506,8 @@ export class BodyDraw implements Draw {
       this.trail.visible = false;
       return;
     }
-    if (this.capacity < TRACK_TRAIL_POINTS) {
-      this.capacity = TRACK_TRAIL_POINTS;
+    if (this.capacity < MOST_TRAIL_STEPS + 2) {
+      this.capacity = MOST_TRAIL_STEPS + 2;
       this.trail.geometry.dispose();
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * this.capacity), 3).setUsage(THREE.DynamicDrawUsage));
@@ -2422,11 +2515,14 @@ export class BodyDraw implements Draw {
     }
     const a = this.trail.geometry.getAttribute('position') as THREE.BufferAttribute;
     const out = a.array as Float32Array;
-    trackTrail(env, track, u, layer.trail.fraction, this.trackPoint, (q, i) => out.set(q, 3 * i), trailOrigins(env, layer, track));
+    const origins = trailOrigins(env, layer, track);
+    let count = TRACK_TRAIL_POINTS;
+    if (origins === undefined) count = this.keptTrail.write(env, track, u, layer.trail.fraction, p, out);
+    else trackTrail(env, track, u, layer.trail.fraction, this.trackPoint, (q, i) => out.set(q, 3 * i), origins);
     a.clearUpdateRanges();
-    a.addUpdateRange(0, 3 * TRACK_TRAIL_POINTS);
+    a.addUpdateRange(0, 3 * count);
     a.needsUpdate = true;
-    this.trail.geometry.setDrawRange(0, TRACK_TRAIL_POINTS);
+    this.trail.geometry.setDrawRange(0, count);
     this.trail.visible = true;
   }
 
@@ -2443,6 +2539,10 @@ export class BodyDraw implements Draw {
     const [a, b, c] = this.axes;
     const away = Math.hypot(point.x - this.at.x * stretch.x, point.y - this.at.y * stretch.y, point.z - this.at.z * stretch.z);
     return away - Math.max(Math.hypot(...a), Math.hypot(...b), Math.hypot(...c));
+  }
+
+  hides(at: THREE.Vector3): boolean {
+    return this.sphere?.hides(at) ?? false;
   }
 
   place(camera: AnyCamera, spec: Camera, rect: Rect, stretch: THREE.Vector3): void {
@@ -3104,9 +3204,11 @@ class PanelRender {
   readonly target = new THREE.Vector3();
   turned = 0;
   homeDistance = 1;
+  widened: number | null = null;
   view: PlaneView | null = null;
   board = false;
   readonly keptViews = new Map<string, KeptView>();
+  wide: boolean | null = null;
   carried: CarriedView | null = null;
   transition: Transition | null = null;
   flight: Flight | null = null;
@@ -3118,6 +3220,11 @@ class PanelRender {
   readonly lightAt = new THREE.Vector3();
   lightMarkAt: [number, number] | null = null;
   sun: SunMode | null = null;
+  resume: SunView | null = null;
+  tapped: Dot | null = null;
+  pointed: Dot | null = null;
+  unnamed: Dot | null = null;
+  pointer: { x: number; y: number; reach: number } | null = null;
 
   constructor(id: string) {
     this.id = id;
@@ -3145,6 +3252,9 @@ interface Flight {
 const emptyPose = (): FlightPose => ({ quaternion: new THREE.Quaternion(), half: 1, nx: 0, ny: 0, fov: PERSPECTIVE_FOV_DEGREES });
 
 const cameraKey = (c: Camera): string => JSON.stringify(c);
+const viewKey = (c: Camera): string => cameraKey({ ...c, keyframes: undefined });
+const narrowKey = (c: Camera): string => viewKey({ ...c, wide: undefined } as Camera);
+const wideWidth = (c: Camera): number => (c.kind === '3d' ? (c.wide?.width ?? 0) : 0);
 
 function testLiveDepth(p: PanelRender): void {
   const on = p.trueSize;
@@ -3230,7 +3340,37 @@ interface KeptView {
   turned: number;
   atWindow: boolean;
   homeDistance: number;
+  widened: number | null;
 }
+
+const zoomScale = (camera: AnyCamera, target: THREE.Vector3): number =>
+  camera instanceof THREE.OrthographicCamera ? camera.zoom : camera.position.distanceTo(target);
+
+function widerView(view: KeptView, width: number, aspect: number): KeptView {
+  const camera = view.camera.clone() as AnyCamera;
+  if (camera instanceof THREE.OrthographicCamera) {
+    const shown = Math.max(width / 2, view.halfWidth / camera.zoom);
+    const halfWidth = Math.max(width / 2, view.halfWidth);
+    camera.zoom = halfWidth / shown;
+    camera.far = Math.max(camera.far, 10 * width);
+    camera.near = -camera.far;
+    return { ...view, camera, halfWidth, halfHeight: halfWidth / aspect, widened: camera.zoom };
+  }
+  const home = width / (2 * Math.tan((camera.fov * Math.PI) / 360) * aspect);
+  const offset = camera.position.clone().sub(view.target);
+  camera.position.copy(view.target).add(offset.setLength(Math.max(home, offset.length())));
+  camera.aspect = aspect;
+  return { ...view, camera, homeDistance: Math.max(home, view.homeDistance), widened: offset.length() };
+}
+
+interface Dot {
+  layer: number;
+  set: string;
+  member: number;
+  text: string | undefined;
+}
+
+const sameDot = (a: Dot | null, b: Dot | null): boolean => a !== null && b !== null && a.layer === b.layer && a.set === b.set && a.member === b.member;
 
 interface CarriedView {
   center: THREE.Vector3;
@@ -3410,7 +3550,19 @@ const SUN_SOLVE_STEPS = 48;
 interface SunMode {
   readonly from: { position: THREE.Vector3; target: THREE.Vector3; zoom: number; userMoved: boolean };
   readonly toward: THREE.Vector3;
+  readonly narrow?: SunView;
 }
+
+interface SunView {
+  readonly sight: THREE.Vector3;
+  readonly target: THREE.Vector3;
+  readonly toward: THREE.Vector3;
+  readonly extent: number | null;
+  readonly narrow?: SunView;
+}
+
+const extentOf = (p: PanelRender, target: THREE.Vector3): number =>
+  p.camera instanceof THREE.OrthographicCamera ? p.halfHeight / p.camera.zoom : p.camera.position.distanceTo(target);
 
 export type SunButton = 'off' | 'on' | 'disabled';
 
@@ -3689,9 +3841,37 @@ export class PanelAreaRenderer implements ContextHolder {
     }
     const toward = sunDirection(p);
     if (toward === null || p.light === null) return;
-    p.sun = { from: { position: p.camera.position.clone(), target: target.clone(), zoom: p.camera.zoom, userMoved: p.userMoved }, toward };
-    this.moveCamera(p, sunPose(p.camera, target, p.light, cameraBasis(p.cameraSpec).up), target, p.camera.zoom);
+    this.enterSun(p, sunPose(p.camera, target, p.light, cameraBasis(p.cameraSpec).up), target, p.camera.zoom, { toward });
+  }
+
+  private enterSun(p: PanelRender, position: THREE.Vector3, target: THREE.Vector3, zoom: number, mode: Omit<SunMode, 'from'>): void {
+    const from = { position: p.camera.position.clone(), target: p.controls!.target.clone(), zoom: p.camera.zoom, userMoved: p.userMoved };
+    p.sun = { ...mode, from };
+    this.moveCamera(p, position, target, zoom);
     p.userMoved = true;
+  }
+
+  private leaveSunToFlip(p: PanelRender, sun: SunMode, wide: boolean): void {
+    const { from, toward, narrow } = sun;
+    const now = { sight: p.camera.position.clone().sub(p.target).normalize(), target: p.target.clone(), toward, extent: extentOf(p, p.target) };
+    p.resume = wide ? { ...now, narrow: now } : (narrow ?? { ...now, extent: null });
+    p.camera.position.copy(from.position);
+    p.camera.zoom = from.zoom;
+    p.camera.lookAt(from.target);
+    p.target.copy(from.target);
+    p.userMoved = from.userMoved;
+  }
+
+  private resumeSun(p: PanelRender): void {
+    const view = p.resume;
+    if (view === null || p.controls === null) return;
+    p.resume = null;
+    const here = extentOf(p, p.controls.target);
+    const extent = p.wide ? Math.max(here, view.extent ?? 0) : (view.extent ?? here);
+    const flat = p.camera instanceof THREE.OrthographicCamera;
+    const distance = flat ? p.camera.position.distanceTo(p.controls.target) : extent;
+    const position = view.target.clone().addScaledVector(view.sight, distance);
+    this.enterSun(p, position, view.target, flat ? p.halfHeight / extent : p.camera.zoom, { toward: view.toward.clone(), narrow: view.narrow });
   }
 
   private moveCamera(p: PanelRender, position: THREE.Vector3, target: THREE.Vector3, zoom: number): void {
@@ -3716,6 +3896,7 @@ export class PanelAreaRenderer implements ContextHolder {
   }
 
   private followLight(p: PanelRender): void {
+    this.resumeSun(p);
     const sun = p.sun;
     if (sun === null || p.controls === null) return;
     const toward = sunDirection(p);
@@ -3881,17 +4062,71 @@ export class PanelAreaRenderer implements ContextHolder {
     for (const p of this.panels.values()) {
       const { rect } = p;
       if (p.plan === null || rect.w < 1 || rect.h < 1 || x < rect.x || x > rect.x + rect.w || y < rect.y || y > rect.y + rect.h) continue;
-      const cam = p.drawn;
-      cam.updateMatrixWorld();
-      let best: { set: string; member: number; distance: number } | null = null;
-      for (const d of p.draws.values()) {
-        if (!(d instanceof TrajectoryDraw) || !sets.has(d.setId)) continue;
-        const hit = d.nearest(cam, rect, x - rect.x, y - rect.y, best?.distance ?? reach);
-        if (hit !== null) best = { set: d.setId, ...hit };
-      }
-      return best === null ? null : { set: best.set, member: best.member };
+      const hit = this.nearest(p, x, y, reach, (d) => sets.has(d.setId));
+      return hit === null ? null : { set: hit.set, member: hit.member };
     }
     return null;
+  }
+
+  private nearest(p: PanelRender, x: number, y: number, reach: number, wanted: (d: TrajectoryDraw) => boolean, heads?: boolean): Dot | null {
+    const cam = p.drawn;
+    cam.updateMatrixWorld();
+    let best: (Dot & { distance: number }) | null = null;
+    for (const [layer, d] of p.draws) {
+      if (!(d instanceof TrajectoryDraw) || !wanted(d)) continue;
+      const hit = d.nearest(cam, p.rect, x - p.rect.x, y - p.rect.y, best?.distance ?? reach, (at) => this.seen(p, at), heads);
+      if (hit !== null) best = { layer, set: d.setId, text: d.labels?.[hit.member], ...hit };
+    }
+    return best;
+  }
+
+  private seen(p: PanelRender, at: THREE.Vector3): boolean {
+    for (const d of p.draws.values()) if (d instanceof BodyDraw && d.hides(at)) return false;
+    return true;
+  }
+
+  private dotAt(pid: string, x: number, y: number, reach: number): Dot | null {
+    const p = this.panels.get(pid);
+    return p === undefined || p.plan === null ? null : this.nearest(p, x, y, reach, (d) => d.labels !== undefined, true);
+  }
+
+  tapDot(pid: string, x: number, y: number, reach: number): boolean {
+    const p = this.panel(pid);
+    const dot = this.dotAt(pid, x, y, reach);
+    p.unnamed = sameDot(dot, p.tapped) ? dot : null;
+    p.tapped = p.unnamed === null ? dot : null;
+    return dot !== null;
+  }
+
+  pointDot(pid: string, at: { x: number; y: number; reach: number } | null): boolean {
+    const p = this.panels.get(pid);
+    if (p === undefined) return false;
+    const before = this.onDot(pid) ? p.pointed : null;
+    p.pointer = at;
+    p.pointed = at === null ? null : this.dotAt(pid, at.x, at.y, at.reach);
+    if (!sameDot(p.pointed, p.unnamed)) p.unnamed = null;
+    return p.pointed !== before && !sameDot(p.pointed, before);
+  }
+
+  onDot(pid: string): boolean {
+    const p = this.panels.get(pid);
+    if (p === undefined || p.pointed === null || p.pointer === null) return false;
+    const at = this.shownDot(p, p.pointed)?.at.project(p.drawn);
+    if (at === undefined) return false;
+    const { x, y, reach } = p.pointer;
+    return Math.hypot(((at.x + 1) / 2) * p.rect.w + p.rect.x - x, ((1 - at.y) / 2) * p.rect.h + p.rect.y - y) < reach;
+  }
+
+  private shownDot(p: PanelRender, dot: Dot): { text: string; at: THREE.Vector3; radius: number } | null {
+    const d = p.draws.get(dot.layer);
+    const text = d instanceof TrajectoryDraw && d.setId === dot.set ? d.labels?.[dot.member] : undefined;
+    const at = text === undefined ? null : (d as TrajectoryDraw).headAt(dot.member);
+    return at === null || !this.seen(p, at) ? null : { text: text!, at, radius: (d as TrajectoryDraw).headRadius };
+  }
+
+  private namedDots(p: PanelRender): { text: string; at: THREE.Vector3; radius: number }[] {
+    const pointed = !sameDot(p.pointed, p.unnamed) && this.onDot(p.id) ? p.pointed : null;
+    return [pointed, sameDot(p.tapped, pointed) ? null : p.tapped].flatMap((dot) => (dot === null ? [] : (this.shownDot(p, dot) ?? [])));
   }
 
   plane(pid: string): PanelPlane | null {
@@ -3902,12 +4137,16 @@ export class PanelAreaRenderer implements ContextHolder {
 
   private setCamera(p: PanelRender, spec: Camera, switched = false): void {
     this.dropControls(p);
-    p.sun = null;
     const aspect = p.rect.w / Math.max(1, p.rect.h);
     let from: TransitionView | null = null;
-    const carried = switched && p.userMoved && !p.needsFit ? carriedView(p.camera, p.target, stretchOf(p.cameraSpec)) : null;
+    const width = wideWidth(spec);
+    const flipped = switched && spec.kind === '3d' && p.wide !== null && p.wide !== width > 0;
+    const carried = switched && !flipped && p.userMoved && !p.needsFit ? carriedView(p.camera, p.target, stretchOf(p.cameraSpec)) : null;
     if (switched) {
-      const key = cameraKey(p.cameraSpec);
+      if (this.transitions && !p.needsFit)
+        from = p.transition !== null ? (p.transition.view ?? p.transition.from) : transitionView(p.camera, p.target, stretchOf(p.cameraSpec), aspect);
+      if (flipped && p.sun !== null) this.leaveSunToFlip(p, p.sun, width > 0);
+      const key = viewKey(p.cameraSpec);
       if (p.userMoved)
         p.keptViews.set(key, {
           camera: p.camera,
@@ -3917,14 +4156,19 @@ export class PanelAreaRenderer implements ContextHolder {
           turned: p.turned,
           atWindow: p.atWindow,
           homeDistance: p.homeDistance,
+          widened: p.widened,
         });
       else p.keptViews.delete(key);
-      if (this.transitions && !p.needsFit)
-        from = p.transition !== null ? (p.transition.view ?? p.transition.from) : transitionView(p.camera, p.target, stretchOf(p.cameraSpec), aspect);
-    } else p.keptViews.clear();
+    } else {
+      p.keptViews.clear();
+      p.wide = null;
+    }
+    p.sun = null;
     p.transition = from === null ? null : { from, start: null, view: null, camera: new THREE.PerspectiveCamera() };
     p.cameraSpec = spec;
-    const kept = p.keptViews.get(cameraKey(spec));
+    if (spec.kind === '3d') p.wide = width > 0;
+    let kept = p.keptViews.get(flipped ? narrowKey(spec) : viewKey(spec));
+    if (flipped && width > 0 && kept !== undefined) kept = widerView(kept, width, aspect);
     const ortho = spec.kind === '2d' || spec.projection === 'orthographic';
     p.camera = kept?.camera ?? (ortho ? new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1) : new THREE.PerspectiveCamera(PERSPECTIVE_FOV_DEGREES, 1, 0.01, 100));
     const k = stretchOf(spec);
@@ -3936,7 +4180,7 @@ export class PanelAreaRenderer implements ContextHolder {
     p.carried = kept === undefined ? carried : null;
     if (kept !== undefined) {
       p.target.copy(kept.target);
-      ({ halfWidth: p.halfWidth, halfHeight: p.halfHeight, turned: p.turned, atWindow: p.atWindow, homeDistance: p.homeDistance } = kept);
+      ({ halfWidth: p.halfWidth, halfHeight: p.halfHeight, turned: p.turned, atWindow: p.atWindow, homeDistance: p.homeDistance, widened: p.widened } = kept);
       this.aspect(p);
       if (carried !== null) this.carry(p, carried);
     }
@@ -3988,7 +4232,7 @@ export class PanelAreaRenderer implements ContextHolder {
     const box = p.box === null || p.box.isEmpty() ? null : new THREE.Box3(p.box.min.clone().multiply(view.stretch), p.box.max.clone().multiply(view.stretch));
     const reach =
       box === null ? 1000 * view.half : 2 * (box.getCenter(new THREE.Vector3()).distanceTo(center) + box.getSize(new THREE.Vector3()).length()) + view.half;
-    showView(f.camera, view, aspect, reach);
+    showView(f.camera, view, aspect, reach + (declaredWide(p.plan.declared)?.width ?? 0));
     p.scene.scale.copy(view.stretch);
     p.staticScene.scale.copy(view.stretch);
   }
@@ -4189,7 +4433,7 @@ export class PanelAreaRenderer implements ContextHolder {
     if (p.controls !== null) p.controls.enabled = false;
     const aspect = p.rect.w / Math.max(1, p.rect.h);
     f.startPose ??= flightPose(a.camera, f.ta, aspect, null, emptyPose());
-    flightPose(p.camera, f.tb, aspect, f.map, f.endPose);
+    flightPose(p.transition?.camera ?? p.camera, f.tb, aspect, f.map, f.endPose);
     if (!posesFly(f.startPose, f.endPose)) {
       this.endFlight(p);
       return;
@@ -4235,9 +4479,18 @@ export class PanelAreaRenderer implements ContextHolder {
         tb: new THREE.Vector3(),
       };
     if (!same) p.keptViews.clear();
-    const switched = same && prev.scope.scene === scene;
+    const kept = (dot: Dot | null): Dot | null =>
+      same &&
+      dot !== null &&
+      plan.layers.some((l) => l.kind === 'trajectories' && l.index === dot.layer && l.set?.id === dot.set && l.set.def.labels?.[dot.member] === dot.text)
+        ? dot
+        : null;
+    p.tapped = kept(p.tapped);
+    p.pointed = kept(p.pointed);
+    p.unnamed = kept(p.unnamed);
+    const switched = same && (prev.scope.scene === scene || (p.keepView && narrowKey(spec) === narrowKey(p.cameraSpec)));
     if (!same || cameraKey(spec) !== cameraKey(p.nextSpec ?? p.cameraSpec)) {
-      if (same && p.keepView && cameraKey({ ...spec, keyframes: undefined }) === cameraKey({ ...p.cameraSpec, keyframes: undefined })) p.nextSpec = spec;
+      if (same && p.keepView && viewKey(spec) === viewKey(p.cameraSpec)) p.nextSpec = spec;
       else {
         p.nextSpec = null;
         this.setCamera(p, spec, switched);
@@ -4421,6 +4674,7 @@ export class PanelAreaRenderer implements ContextHolder {
     cam.lookAt(center);
     p.target.copy(center);
     p.turned = 0;
+    p.widened = null;
     this.aspect(p);
     if (p.controls) {
       p.controls.target.copy(center);
@@ -4438,15 +4692,29 @@ export class PanelAreaRenderer implements ContextHolder {
   }
 
   private aspect(p: PanelRender): void {
-    const aspect = p.rect.w / Math.max(1, p.rect.h);
+    const aspect = Math.max(1, p.rect.w) / Math.max(1, p.rect.h);
     const cam = p.camera;
+    const target = p.controls?.target ?? p.target;
+    const widened = (at: number) => p.widened !== null && Math.abs(at / p.widened - 1) < 1e-6;
+    const keepsWidth = widened(zoomScale(cam, target));
     if (cam instanceof THREE.OrthographicCamera) {
-      if (!freeAspect(p.cameraSpec)) p.halfWidth = p.halfHeight * aspect;
+      if (keepsWidth) p.halfHeight = p.halfWidth / aspect;
+      else if (!freeAspect(p.cameraSpec)) p.halfWidth = p.halfHeight * aspect;
       cam.top = p.halfHeight;
       cam.bottom = -p.halfHeight;
       cam.left = -p.halfWidth;
       cam.right = p.halfWidth;
-    } else cam.aspect = aspect;
+    } else {
+      const ratio = cam.aspect / aspect;
+      const from = p.sun?.from;
+      if (from !== undefined && widened(from.position.distanceTo(from.target))) from.position.sub(from.target).multiplyScalar(ratio).add(from.target);
+      if (keepsWidth) {
+        cam.position.sub(target).multiplyScalar(ratio).add(target);
+        p.homeDistance *= ratio;
+      }
+      if (p.widened !== null) p.widened *= ratio;
+      cam.aspect = aspect;
+    }
     cam.updateProjectionMatrix();
   }
 
@@ -4630,6 +4898,13 @@ export class PanelAreaRenderer implements ContextHolder {
       items.push(item);
       return item;
     };
+    const onLeft = (text: string, at: THREE.Vector3, gap: number, hide: boolean): Item => {
+      items.pop();
+      const item = add(text, at, -gap, hide);
+      item.align = 'end';
+      return item;
+    };
+    const cut = (l: Item) => l.hidden || labelBox(l)[2] > ox + p.rect.w;
     const marks = [...p.draws.values()].filter((d): d is MarkDraw => d instanceof MarkDraw);
     if (p.view !== null && p.cameraSpec.kind === '2d') {
       const [ix, iy] = planeAxes(p.cameraSpec);
@@ -4655,21 +4930,24 @@ export class PanelAreaRenderer implements ContextHolder {
         const item = add(d.label, d.at, r + 3, d.covers);
         const cx = item.x - r - 3;
         const disc = (d.trueSize ? d.covers : item.hidden) ? null : [cx - r, item.y - r, cx + r, item.y + r];
-        const outside = d.trueSize && !d.covers && (item.hidden || labelBox(item)[2] > ox + p.rect.w);
-        if (outside || (bars !== null && labelOver(item, bars))) {
-          items.pop();
-          const left = add(d.label, d.at, -(r + 3), d.covers);
-          left.align = 'end';
-          bodies.push({ item: left, disc, draw: d, index });
-        } else bodies.push({ item, disc, draw: d, index });
+        const flips = (d.trueSize && !d.covers && cut(item)) || (bars !== null && labelOver(item, bars));
+        bodies.push({ item: flips ? onLeft(d.label, d.at, r + 3, d.covers) : item, disc, draw: d, index });
       } else if (d instanceof LabelDraw && d.box !== null && d.opacity > 0 && p.error === null) {
         const a = this.labelAnchor(p, d, k);
         if (a !== null) labelLayerBoxes.push([a[0] + ox + d.box[0], a[1] + oy + d.box[1], a[0] + ox + d.box[2], a[1] + oy + d.box[3]]);
       }
     }
-    const end = p.clearance.end ?? null;
-    for (const box of [bars, end]) if (box !== null) for (const l of items) if (labelOver(l, box)) l.hidden = true;
+    const covered = [bars, p.clearance.end ?? null].filter((box) => box !== null);
+    const dots = this.namedDots(p).map(({ text, at, radius }) => {
+      const item = add(text, at.divide(k), radius + 3, false);
+      return cut(item) || covered.some((box) => labelOver(item, box)) ? onLeft(text, at, radius + 3, false) : item;
+    });
+    for (const box of covered) for (const l of items) if (labelOver(l, box)) l.hidden = true;
     const shown: (readonly number[])[] = [...labelLayerBoxes];
+    dots.forEach((dot, i) => {
+      dot.hidden ||= i > 0 && !dots[0]!.hidden && labelsOverlap(dot, dots[0]!);
+      if (!dot.hidden) shown.push(labelLineBox(dot));
+    });
     const drawnLarger = (a: (typeof bodies)[number], b: (typeof bodies)[number]) => b.draw.extent - a.draw.extent || a.index - b.index;
     for (const body of bodies.sort((a, b) => b.draw.labelRank - a.draw.labelRank || drawnLarger(a, b))) {
       const { item, draw } = body;
@@ -4809,9 +5087,9 @@ export class PanelAreaRenderer implements ContextHolder {
     const up = flat.clone().multiplyScalar(-Math.sin(e)).addScaledVector(u3, Math.cos(e));
     const center = new THREE.Vector3(...view.center).multiply(stretchOf(spec));
     const aspect = p.rect.w / Math.max(1, p.rect.h);
-    const hw = view.width / 2;
-    const radius =
-      (p.box === null || p.box.isEmpty() ? 0 : p.box.getSize(new THREE.Vector3()).multiply(stretchOf(spec)).length()) + center.length() + view.width;
+    const width = Math.max(view.width, wideWidth(spec));
+    const hw = width / 2;
+    const radius = (p.box === null || p.box.isEmpty() ? 0 : p.box.getSize(new THREE.Vector3()).multiply(stretchOf(spec)).length()) + center.length() + width;
     const cam = p.camera;
     p.fitting = true;
     if (cam instanceof THREE.OrthographicCamera) {
@@ -4836,6 +5114,7 @@ export class PanelAreaRenderer implements ContextHolder {
     cam.updateProjectionMatrix();
     p.target.copy(center);
     if (p.controls) p.controls.target.copy(center);
+    if (wideWidth(spec) > 0) p.widened = zoomScale(cam, center);
     p.fitting = false;
   }
 

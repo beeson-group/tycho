@@ -2195,7 +2195,7 @@ def _camera(value: Mapping[str, Any]) -> dict[str, Any]:
         if "keyframes" in value:
             out["keyframes"] = _camera_keyframes(value["keyframes"], out.get("aspect", "equal"))
     else:
-        allowed = {"kind", "projection", "up", "stretch", "auto_rotate", "keyframes"}
+        allowed = {"kind", "projection", "up", "stretch", "auto_rotate", "keyframes", "wide"}
         if "keyframes" in value:
             if "auto_rotate" in value:
                 raise SceneError("camera-keyframes-3d: a 3d camera has both keyframes and auto_rotate")
@@ -2213,6 +2213,16 @@ def _camera(value: Mapping[str, Any]) -> dict[str, Any]:
                 raise SceneError(f"panel: a camera stretch is {out['stretch']}, not three positive factors")
         if "auto_rotate" in value:
             out["auto_rotate"] = _finite(value["auto_rotate"], "panel: a camera auto_rotate")
+        if "wide" in value:
+            wide = value["wide"]
+            if not isinstance(wide, Mapping) or set(wide) != {"input", "width"}:
+                raise SceneError(f"camera-wide: the wide of a 3d camera is a dict of input and width, not {wide!r}")
+            if "keyframes" not in value:
+                raise SceneError("camera-wide: a 3d camera has a wide without keyframes")
+            out["wide"] = {
+                "input": _input_ref(wide["input"], "camera-wide: the toggle of a wide camera")["input"],
+                "width": _positive(wide["width"], "the width of a wide camera", "camera-wide"),
+            }
     if extra := set(value) - allowed:
         raise SceneError(f"panel: a {kind} camera has unknown keys {sorted(extra)}")
     return out
@@ -2476,6 +2486,7 @@ class TrajectorySet:
         self.positions: list[np.ndarray] = []
         self.channels: list[dict[str, np.ndarray]] = []
         self.parameters: list[dict[str, float]] = []
+        self.labels: list[str] = []
         self.channel_info: dict[str, dict[str, str]] = {}
         self.parameter_info: dict[str, dict[str, str]] = {}
         self.kept: list[np.ndarray] | None = None
@@ -2485,9 +2496,17 @@ class TrajectorySet:
         """The number of trajectories added so far."""
         return len(self.positions)
 
-    def add(self, positions: Any, *, channels: Mapping[str, Any] | None = None, parameters: Mapping[str, float] | None = None) -> int:
+    def add(
+        self,
+        positions: Any,
+        *,
+        channels: Mapping[str, Any] | None = None,
+        parameters: Mapping[str, float] | None = None,
+        label: str | None = None,
+    ) -> int:
         """Adds one trajectory, copying its arrays, and returns its index. Every trajectory must give the same channel and parameter
-        names."""
+        names. The ``label``, e.g. the name of a moon, is shown beside the head of the trajectory after a click or a tap on the head.
+        Either every trajectory of the set has a label or none has."""
         if self.kept is not None:
             raise SceneError(f"trajectory-set: trajectory set {self.id!r} is already thinned")
         p = np.array(positions, dtype=np.float64, copy=True)
@@ -2529,6 +2548,10 @@ class TrajectorySet:
             raise SceneError(
                 f"trajectory-set: trajectory set {self.id!r}: the added trajectory gives other channel or parameter names than the first"
             )
+        if self.positions and (label is None) == bool(self.labels):
+            raise SceneError(f"trajectory-set: trajectory set {self.id!r}: only some of the added trajectories have a label")
+        if label is not None:
+            self.labels.append(_text(label, f"trajectory-set: trajectory set {self.id!r}: a label"))
         self.positions.append(p)
         self.channels.append(chans)
         self.parameters.append(params)
@@ -3231,6 +3254,10 @@ class Scene:
         the plane xy, xz, or yz (rule `camera-switch`). With ``camera_switch=False`` the switch is left out, e.g. for data that have
         only two dimensions.
 
+        A 3d camera with keyframes may have ``"wide": {"input": far, "width": 5e7}``, where ``far`` is a toggle input with the scope
+        shared. While the toggle is true, the view is at least as wide as ``width``, e.g. so that the distant moons that the toggle shows
+        are inside the picture (rule `camera-wide`).
+
         With ``speed``, a number above 0, the clock advances at the playback speed times ``speed`` while the panel is the first shown
         panel, e.g. a slower clock in a panel about a moon than in a panel of the whole system (rule `panel-speed`).
         """
@@ -3615,10 +3642,12 @@ class Scene:
     def views_control(self, views: Sequence[Any], *, label: str = "View") -> None:
         """A views control, a row of round buttons, one per view ``(panel, body)``, each displayed as the ``image`` of its body.
 
+        A body without an image is displayed as a disc in its color.
+
         A press of a button shows the declared panel of its view in the first shown panel (rule `views-control`). Each panel has a 3d
-        camera, and each body an image. The first view is the home view, e.g. the whole system, and the others are e.g. one view per
-        planet, each a panel in a frame centered on the planet with a ``speed`` of its own. The ``label`` names the group of buttons
-        for a screen reader and is not printed.
+        camera. The first view is the home view, e.g. the whole system, and the others are e.g. one view per planet, each a panel in a
+        frame centered on the planet with a ``speed`` of its own. The ``label`` names the group of buttons for a screen reader and is
+        not printed.
 
         A view ``(panel, body, inner)`` has the inner views ``inner``, a list of at least one ``(panel, body)``, e.g. one per moon of
         the planet. The buttons of the inner views of the shown view, or of the view that the shown inner view belongs to, are shown
@@ -3626,6 +3655,13 @@ class Scene:
 
         A view may also be given as a mapping with the keys ``panel``, ``body``, ``toggle``, and ``views``, e.g.
         ``{"panel": "saturn", "body": saturn, "toggle": show_saturn, "views": [{"panel": "titan", "body": titan, "toggle": show_titan}]}``.
+
+        An inner view given as a mapping with ``"listed": True`` does not have a round button. It is an entry of a list, which is opened
+        with a last button, e.g. ``+18``, and its ``note``, e.g. ``"until 2050"``, is displayed at the right of the entry. The
+        ``list_toggle`` of a view, e.g. ``{"input": show_small, "label": "268 small moons"}``, is the last entry of this list, a switch
+        of a toggle input with the scope shared, which is not the toggle of a view of the control. A view without inner views may have
+        one too.
+
         The ``toggle`` is a toggle input with the scope shared, and either every view and inner view names a toggle or none does.
         In a control with toggles, a press of a button shows its view, and a long press of the button flips its toggle, e.g. one that is
         the ``visible`` of the body and its trail. The toggle does not need a control of its own. A long press does not flip a toggle that
@@ -3642,12 +3678,17 @@ class Scene:
 
         def view(v: Any, inner: bool) -> dict[str, Any]:
             what = "an inner view" if inner else "a view"
+            own, others = (("listed", "note"), ("views", "list_toggle")) if inner else (("views", "list_toggle"), ("listed", "note"))
+            more: Mapping[str, Any] = {}
             if isinstance(v, Mapping):
-                if inner and "views" in v:
-                    raise SceneError("views-control: an inner view has the key views, which only a view has")
-                if not {"panel", "body"} <= set(v) or not set(v) <= {"panel", "body", "toggle", "off", "views"}:
-                    raise SceneError(f"views-control: {what} has the keys {sorted(v)}, not panel, body, toggle, off, and views")
-                panel, body, toggle, off, nested = v["panel"], v["body"], v.get("toggle"), v.get("off"), v.get("views")
+                for key in others:
+                    if key in v:
+                        raise SceneError(f"views-control: {what} has the key {key}, which only {'a' if inner else 'an inner'} view has")
+                if not {"panel", "body"} <= set(v) or not set(v) <= {"panel", "body", "toggle", "off", *own}:
+                    raise SceneError(
+                        f"views-control: {what} has the keys {sorted(v)}, not panel, body, toggle, off, {own[0]}, and {own[1]}"
+                    )
+                panel, body, toggle, off, nested, more = v["panel"], v["body"], v.get("toggle"), v.get("off"), v.get("views"), v
             elif listed(v) and len(v) == 3 and inner:
                 raise SceneError(f"views-control: the inner view {v!r} has inner views of its own")
             elif listed(v) and len(v) in ((2,) if inner else (2, 3)):
@@ -3673,6 +3714,24 @@ class Scene:
                 if len(nested) == 0:
                     raise SceneError(f"views-control: the view of panel {out['panel']!r} has 0 inner views, not one or more")
                 out["views"] = [view(w, True) for w in nested]
+            if not isinstance(more.get("listed", False), bool):
+                raise SceneError(
+                    f"views-control: the listed of the inner view of panel {out['panel']!r} is {more['listed']!r}, not true or false"
+                )
+            if more.get("listed", False):
+                out["listed"] = True
+            if "note" in more:
+                if "listed" not in out:
+                    raise SceneError(f"views-control: the inner view of panel {out['panel']!r} has a note and is not listed")
+                out["note"] = _text(more["note"], "views-control: the note of an inner view")
+            if "list_toggle" in more:
+                switch = more["list_toggle"]
+                if not isinstance(switch, Mapping) or set(switch) != {"input", "label"}:
+                    raise SceneError(f"views-control: the list_toggle of a view is {switch!r}, not an input and a label")
+                out["list_toggle"] = {
+                    **_input_ref(switch["input"], "views-control: the list_toggle of a view"),
+                    "label": _text(switch["label"], "views-control: the label of the list_toggle of a view"),
+                }
             return out
 
         if not listed(views):
@@ -3823,6 +3882,15 @@ class Scene:
                 ("controls.views", any(c["kind"] == "views" for c in self._controls)),
                 ("controls.inner_views", any("views" in v for c in self._controls if c["kind"] == "views" for v in c["views"])),
                 ("controls.view_toggles", any("toggle" in v for c in self._controls if c["kind"] == "views" for v in c["views"])),
+                (
+                    "controls.view_list",
+                    any(
+                        "list_toggle" in v or any("listed" in w for w in v.get("views", []))
+                        for c in self._controls
+                        if c["kind"] == "views"
+                        for v in c["views"]
+                    ),
+                ),
                 ("panels.parameters", any("kind" in panel for panel in self._panels.values())),
                 ("bodies.radius", any("radius" in b for b in self._bodies.values())),
                 ("bodies.trajectory", any("trajectory" in b for b in self._bodies.values())),
@@ -3856,7 +3924,10 @@ class Scene:
                 spec["tags"] = ts.tags
             if ts.attrs:
                 spec["attrs"] = ts.attrs
-            spec.update({"trajectories": len(ts.positions), "offsets": f"{ts.id}/offsets", "positions": f"{ts.id}/positions"})
+            spec["trajectories"] = len(ts.positions)
+            if ts.labels:
+                spec["labels"] = ts.labels
+            spec.update({"offsets": f"{ts.id}/offsets", "positions": f"{ts.id}/positions"})
             if ts.positions and ts.channels[0]:
                 spec["channels"] = {
                     n: {
@@ -4124,6 +4195,13 @@ class Scene:
                     out.append(f"panel: the frame of {where} can be {value!r}, which is not a frame")
         elif panel["frame"] not in self._frames:
             out.append(f"panel: {where} displays {panel['frame']!r}, which is not a frame")
+        if "wide" in panel.get("camera", {}):
+            iid = panel["camera"]["wide"]["input"]
+            spec = self._inputs.get(iid)
+            if spec is None or spec["kind"] != "toggle":
+                out.append(f"camera-wide: the camera of {where} names {iid!r}, which is not a declared toggle")
+            elif spec.get("scope") == "per_panel":
+                out.append(f"camera-wide: the camera of {where} names toggle {iid!r}, whose scope is per_panel, not shared")
         out += self._check_query(panel["reference"]["sets"], f"set-query: the reference trajectory of {where}")
         if "input" in panel["reference"]["member"]:
             out += self._check_input(panel["reference"]["member"]["input"], "parameter", f"members: the reference trajectory of {where}")
@@ -4628,10 +4706,6 @@ class Scene:
             seen.add(v["panel"])
             if body is None:
                 out.append(f"views-control: the view of panel {v['panel']!r} is displayed as body {v['body']!r}, which is not declared")
-            elif "image" not in body:
-                out.append(
-                    f"views-control: the view of panel {v['panel']!r} is displayed as body {v['body']!r}, which does not have an image"
-                )
             if "off" in v and not toggles:
                 out.append(f"views-control: the view of panel {v['panel']!r} names off in a control without toggles")
             elif "off" in v:
@@ -4650,6 +4724,15 @@ class Scene:
                     out.append(f"{of} {v['toggle']!r} as its toggle, which is not a declared toggle")
                 elif spec.get("scope") == "per_panel":
                     out.append(f"{of} toggle {v['toggle']!r}, whose scope is per_panel, not shared")
+            if "list_toggle" in v:
+                id = v["list_toggle"]["input"]
+                spec, of = self._inputs.get(id), f"views-control: the list_toggle of the view of panel {v['panel']!r} names"
+                if spec is None or spec["kind"] != "toggle":
+                    out.append(f"{of} {id!r}, which is not a declared toggle")
+                elif spec.get("scope") == "per_panel":
+                    out.append(f"{of} toggle {id!r}, whose scope is per_panel, not shared")
+                elif id in named:
+                    out.append(f"{of} {id!r}, which a view of the control names as its toggle")
         return out
 
     def _check_control(self, control: Mapping[str, Any], combos: Callable[[set[str]], list[dict[str, str]]]) -> list[str]:

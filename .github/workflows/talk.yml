@@ -5,7 +5,6 @@ on:
     branches: [main]
     paths: [talk/**, .github/workflows/talk.yml]
   pull_request:
-    paths: [talk/**, .github/workflows/talk.yml]
   schedule:
     - cron: 17 2 * * *
   workflow_call:
@@ -31,8 +30,34 @@ defaults:
     working-directory: talk
 
 jobs:
-  test:
+  changes:
     if: ${{ github.repository == 'beeson-group/tycho' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: .
+    outputs:
+      talk: ${{ steps.paths.outputs.talk }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: The other jobs are skipped only on a pull request that changes no path that they read
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          talk=true
+          if [ "$EVENT" = pull_request ] && git diff --quiet HEAD^1 HEAD -- talk .github/workflows/talk.yml web/src/runtime/icons.ts; then talk=false; fi
+          echo "talk=$talk" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: [changes]
+    if: ${{ needs.changes.outputs.talk == 'true' }}
     permissions:
       contents: read
     strategy:
@@ -61,8 +86,8 @@ jobs:
 
   pass:
     name: tycho.talk checks pass
-    needs: [test, check, tex, app, load-time]
-    if: ${{ !cancelled() && github.repository == 'beeson-group/tycho' }}
+    needs: [changes, test, check, tex, app, load-time]
+    if: ${{ always() && github.repository == 'beeson-group/tycho' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -70,12 +95,13 @@ jobs:
       run:
         working-directory: .
     steps:
-      - name: Fail the required check when a job failed or was cancelled, since a skipped check counts as passed
+      - name: Fail the required check when a job failed or was cancelled, or was skipped on a pull request that changes talk/
         run: exit 1
-        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || (github.event_name == 'pull_request' && needs.changes.outputs.talk == 'true' && contains(needs.*.result, 'skipped')) }}
 
   tex:
-    if: ${{ github.repository == 'beeson-group/tycho' && !inputs.windows && github.event_name != 'schedule' }}
+    needs: [changes]
+    if: ${{ needs.changes.outputs.talk == 'true' && !inputs.windows && github.event_name != 'schedule' }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -106,7 +132,8 @@ jobs:
 
   check:
     name: check (${{ matrix.os }}, ${{ matrix.browser }})
-    if: ${{ github.repository == 'beeson-group/tycho' }}
+    needs: [changes]
+    if: ${{ needs.changes.outputs.talk == 'true' }}
     permissions:
       contents: read
     strategy:
@@ -153,7 +180,8 @@ jobs:
           if-no-files-found: warn
 
   app:
-    if: ${{ github.repository == 'beeson-group/tycho' && !inputs.windows && github.event_name != 'schedule' }}
+    needs: [changes]
+    if: ${{ needs.changes.outputs.talk == 'true' && !inputs.windows && github.event_name != 'schedule' }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -178,7 +206,8 @@ jobs:
       - run: npm test -- app/test/*.test.mjs
 
   load-time:
-    if: ${{ github.repository == 'beeson-group/tycho' && !inputs.windows && github.event_name != 'schedule' }}
+    needs: [changes]
+    if: ${{ needs.changes.outputs.talk == 'true' && !inputs.windows && github.event_name != 'schedule' }}
     permissions:
       contents: read
     runs-on: ubuntu-latest

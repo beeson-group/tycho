@@ -1,0 +1,398 @@
+[
+ {
+  "name": "camera-wide, far False, frame 0: the layer of the toggle is displayed, and is not moved by the camera",
+  "source": "analytic",
+  "state": {
+   "inputs": {
+    "far": false
+   },
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "planet"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "planet",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "camera-wide, far False, frame 3: the layer of the toggle is displayed, and is not moved by the camera",
+  "source": "analytic",
+  "state": {
+   "inputs": {
+    "far": false
+   },
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "planet"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 3,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "planet",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "camera-wide, far True, frame 0: the layer of the toggle is displayed, and is not moved by the camera",
+  "source": "analytic",
+  "state": {
+   "inputs": {
+    "far": true
+   },
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "planet"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "planet",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "trajectories",
+       "set": "moons",
+       "members": [
+        {
+         "index": 0,
+         "line": [
+          [
+           10.0,
+           0.0,
+           0.0
+          ],
+          [
+           7.07106781187,
+           7.07106781187,
+           0.0
+          ],
+          [
+           0.0,
+           10.0,
+           0.0
+          ],
+          [
+           -7.07106781187,
+           7.07106781187,
+           0.0
+          ],
+          [
+           -10.0,
+           0.0,
+           0.0
+          ],
+          [
+           -7.07106781187,
+           -7.07106781187,
+           0.0
+          ],
+          [
+           0.0,
+           -10.0,
+           0.0
+          ],
+          [
+           7.07106781187,
+           -7.07106781187,
+           0.0
+          ],
+          [
+           10.0,
+           0.0,
+           0.0
+          ]
+         ],
+         "head": [
+          10.0,
+          0.0,
+          0.0
+         ]
+        },
+        {
+         "index": 1,
+         "line": [
+          [
+           0.0,
+           20.0,
+           0.0
+          ],
+          [
+           -14.14213562374,
+           14.14213562374,
+           0.0
+          ],
+          [
+           -20.0,
+           0.0,
+           0.0
+          ],
+          [
+           -14.14213562374,
+           -14.14213562374,
+           0.0
+          ],
+          [
+           0.0,
+           -20.0,
+           0.0
+          ],
+          [
+           14.14213562374,
+           -14.14213562374,
+           0.0
+          ],
+          [
+           20.0,
+           0.0,
+           0.0
+          ],
+          [
+           14.14213562374,
+           14.14213562374,
+           0.0
+          ],
+          [
+           0.0,
+           20.0,
+           0.0
+          ]
+         ],
+         "head": [
+          0.0,
+          20.0,
+          0.0
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "camera-wide, far True, frame 3: the layer of the toggle is displayed, and is not moved by the camera",
+  "source": "analytic",
+  "state": {
+   "inputs": {
+    "far": true
+   },
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "planet"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 3,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "planet",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "trajectories",
+       "set": "moons",
+       "members": [
+        {
+         "index": 0,
+         "line": [
+          [
+           10.0,
+           0.0,
+           0.0
+          ],
+          [
+           7.07106781187,
+           7.07106781187,
+           0.0
+          ],
+          [
+           0.0,
+           10.0,
+           0.0
+          ],
+          [
+           -7.07106781187,
+           7.07106781187,
+           0.0
+          ],
+          [
+           -10.0,
+           0.0,
+           0.0
+          ],
+          [
+           -7.07106781187,
+           -7.07106781187,
+           0.0
+          ],
+          [
+           0.0,
+           -10.0,
+           0.0
+          ],
+          [
+           7.07106781187,
+           -7.07106781187,
+           0.0
+          ],
+          [
+           10.0,
+           0.0,
+           0.0
+          ]
+         ],
+         "head": [
+          -7.07106781187,
+          7.07106781187,
+          0.0
+         ]
+        },
+        {
+         "index": 1,
+         "line": [
+          [
+           0.0,
+           20.0,
+           0.0
+          ],
+          [
+           -14.14213562374,
+           14.14213562374,
+           0.0
+          ],
+          [
+           -20.0,
+           0.0,
+           0.0
+          ],
+          [
+           -14.14213562374,
+           -14.14213562374,
+           0.0
+          ],
+          [
+           0.0,
+           -20.0,
+           0.0
+          ],
+          [
+           14.14213562374,
+           -14.14213562374,
+           0.0
+          ],
+          [
+           20.0,
+           0.0,
+           0.0
+          ],
+          [
+           14.14213562374,
+           14.14213562374,
+           0.0
+          ],
+          [
+           0.0,
+           20.0,
+           0.0
+          ]
+         ],
+         "head": [
+          -14.14213562374,
+          -14.14213562374,
+          0.0
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ }
+]

@@ -390,6 +390,65 @@ def test_a_3d_camera_takes_keyframes_of_a_center_a_width_and_two_angles():
         scene.panel("w", frame="root", reference=ty.reference(moving, 0), layers=[], camera={"kind": "3d", "keyframes": late})
 
 
+def test_a_3d_camera_is_widened_by_a_shared_toggle():
+    jsonschema = pytest.importorskip("jsonschema")
+    keys = [ty.camera_keyframe_3d(0, center=[0, 0, 0], width=2, azimuth=0, elevation=30)]
+
+    def written(wide, **camera):
+        scene, moving, _ = small()
+        toggles = {
+            "far": scene.toggle("far"),
+            "local": scene.toggle("local", scope="per_panel"),
+            "n": scene.number("n", min=0, max=1, default=0),
+        }
+        named = {**wide, "input": toggles[wide["input"]]} if wide.get("input") == "far" else wide
+        camera = {"kind": "3d", "keyframes": keys, "wide": named, **camera}
+        scene.panel("v", frame="root", reference=ty.reference(moving, 0), layers=[ty.trajectories(moving)], camera=camera)
+        scene.show("p", panel="v")
+        return scene.to_document()
+
+    doc = written({"input": "far", "width": 50})
+    assert doc["panels"]["v"]["camera"]["wide"] == {"input": "far", "width": 50.0}
+    jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(doc)
+    for wide, message in (
+        ({"input": "gone", "width": 50}, "camera-wide: the camera of panel 'v' names 'gone', which is not a declared toggle"),
+        ({"input": "n", "width": 50}, "camera-wide: the camera of panel 'v' names 'n', which is not a declared toggle"),
+        (
+            {"input": "local", "width": 50},
+            "camera-wide: the camera of panel 'v' names toggle 'local', whose scope is per_panel, not shared",
+        ),
+        ({"input": "far", "width": 0}, "camera-wide: the width of a wide camera is 0.0, not positive"),
+        ({"input": "far"}, "camera-wide: the wide of a 3d camera is a dict of input and width, not {"),
+    ):
+        with pytest.raises(ty.SceneError, match=re.escape(message)):
+            written(wide)
+    scene, moving, _ = small()
+    wide = {"input": scene.toggle("far"), "width": 50}
+    with pytest.raises(ty.SceneError, match=r"camera-wide: a 3d camera has a wide without keyframes"):
+        scene.panel("v", frame="root", reference=ty.reference(moving, 0), layers=[], camera={"kind": "3d", "wide": wide})
+
+
+def test_either_every_trajectory_of_a_set_has_a_label_or_none_has():
+    def labelled(*labels):
+        scene, _, _ = small()
+        moons = scene.trajectory_set("moons", frame="root")
+        for label in labels:
+            moons.add(LOOP, channels={"th": ANGLE, "t": ANGLE}, label=label)
+        scene.panel("v", frame="root", reference=ty.reference(moons, 0), layers=[])
+        scene.show("p", panel="v")
+        return scene.to_document()["trajectory_sets"]["moons"]
+
+    assert labelled("Ymir", "S/2004 S 13")["labels"] == ["Ymir", "S/2004 S 13"]
+    assert "labels" not in labelled(None, None)
+    for labels in (("Ymir", None), (None, "Ymir")):
+        with pytest.raises(
+            ty.SceneError, match=r"trajectory-set: trajectory set 'moons': only some of the added trajectories have a label"
+        ):
+            labelled(*labels)
+    with pytest.raises(ty.SceneError, match=r"a label is 13, not text"):
+        labelled(13)
+
+
 def test_a_3d_camera_takes_a_stretch_and_an_auto_rotate_and_a_2d_camera_does_not():
     jsonschema = pytest.importorskip("jsonschema")
     scene, moving, _ = small()

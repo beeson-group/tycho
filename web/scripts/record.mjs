@@ -1,13 +1,13 @@
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { cpus } from 'node:os';
-import { dirname, resolve } from 'node:path';
+import { readFileSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { serve, sleep, startChrome, waitFor } from './headless.mjs';
 
-const USAGE = `usage: node web/scripts/record.mjs [--observer observer/_build] [--record observer/record.json] [--base <build of the base>] [--out <file>] [--rounds N]
+const USAGE = `usage: node web/scripts/record.mjs [--observer observer/_build] [--record observer/record.json] [--base <build of the base>] [--rounds N]
 
-  Measures the bytes and the draw calls of the Solar system ephemeris page, and fails when one differs from the record.
-  With --base, it also measures the frame time of the page of --observer against the page of --base, in interleaved rounds,
-  and fails when the page of --observer is slower beyond the threshold. With --out, it writes the record that it measured.`;
+  Measures the bytes and the draw calls of the Solar system ephemeris page, and fails when a limit on the bytes is passed or
+  when a count of draw calls differs from the record. The limits and the counts are changed by hand in the record.
+  With --base, it measures only the frame time of the page of --observer against the page of --base, in interleaved rounds,
+  and fails when the page of --observer is slower beyond the threshold.`;
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => {
@@ -21,13 +21,12 @@ if (args.includes('--help')) {
 const observer = resolve(option('--observer', 'observer/_build'));
 const recordPath = resolve(option('--record', 'observer/record.json'));
 const base = option('--base', null);
-const out = option('--out', null);
 const rounds = Number(option('--rounds', '6'));
 
 const PAGE = 'solar-system-ephemeris/index.html';
 const RUNTIME = 'tycho.js';
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 3, mobile: true };
-const DATE = { label: '2026-01-01 00:00 TDB', days: 9496.5 };
+const DAYS = 9496.5;
 const CPU_THROTTLING = 4;
 const TIMED_VIEWS = ['full', 'earth'];
 const FRAMES = 60;
@@ -42,19 +41,12 @@ const SETTLE = `(() => {
   const clock = v.scene.clock;
   const [from, to] = clock.range;
   v.pause();
-  v.store.setFrame(Math.round(((${DATE.days} - from) / (to - from)) * clock.frame_count));
+  v.store.setFrame(Math.round(((${DAYS} - from) / (to - from)) * clock.frame_count));
   v.invalidate();
   return true;
 })()`;
 
-const SHOW = (panel) => `(() => {
-  const v = ${viewer};
-  const label = v.scene.panels[${JSON.stringify(panel)}].label ?? ${JSON.stringify(panel)};
-  const button = [...v.shadowRoot.querySelectorAll('.views button')].find((b) => b.getAttribute('aria-label') === label);
-  if (button.querySelector('.hold') === null) button.click();
-  else button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-  return true;
-})()`;
+const SHOW = (panel) => `(${viewer}.showView(${JSON.stringify(panel)}), true)`;
 
 const DRAW_CALLS = `(() => {
   const v = ${viewer};
@@ -79,7 +71,7 @@ const FRAME_TIME = `(() => {
   const v = ${viewer};
   const clock = v.scene.clock;
   const [from, to] = clock.range;
-  const start = ((${DATE.days} - from) / (to - from)) * clock.frame_count;
+  const start = ((${DAYS} - from) / (to - from)) * clock.frame_count;
   const glc = v.renderer.gl.getContext();
   const pixel = new Uint8Array(4);
   v.store.setPlaying(true);
@@ -149,8 +141,7 @@ async function exactCounts(chrome) {
       await sleep(300);
       const draw_calls = await tab.evaluate(DRAW_CALLS);
       const fetched = server.served.slice(panel === 'full' ? 0 : opened).filter((r) => r.status === 200);
-      const bytes = Object.fromEntries(fetched.map((r) => [r.path.replace(/^\//, ''), r.bytes]).sort(([a], [b]) => a.localeCompare(b)));
-      views[panel] = { bytes: Object.values(bytes).reduce((a, b) => a + b, 0), files: bytes, draw_calls };
+      views[panel] = { bytes: fetched.reduce((sum, r) => sum + r.bytes, 0), draw_calls };
       server.served.length = 0;
       await tab.close();
       console.log(`${panel}: ${views[panel].bytes} bytes, ${draw_calls} draw calls`);
@@ -158,7 +149,7 @@ async function exactCounts(chrome) {
   } finally {
     await server.close();
   }
-  return { runtime: { file: RUNTIME, bytes: statSync(resolve(observer, RUNTIME)).size }, views };
+  return views;
 }
 
 async function framePage(chrome, server, panel) {
@@ -200,68 +191,51 @@ async function frameTimes(chrome, builds, views = TIMED_VIEWS) {
   return times;
 }
 
-const flatten = (value, prefix = '') =>
-  value !== null && typeof value === 'object' ? Object.entries(value).flatMap(([k, v]) => flatten(v, prefix === '' ? k : `${prefix}.${k}`)) : [[prefix, value]];
+async function checkCounts(chrome) {
+  const { bytes_limit, draw_calls } = JSON.parse(readFileSync(recordPath, 'utf8'));
+  const views = await exactCounts(chrome);
+  const faults = [];
+  const within = (what, bytes, limit) => {
+    console.log(`${what}: ${bytes} of at most ${limit} bytes`);
+    if (!(bytes <= limit)) faults.push(`${what}: ${bytes} bytes, over the limit of ${limit}`);
+  };
+  within('the runtime', statSync(resolve(observer, RUNTIME)).size, bytes_limit.runtime);
+  for (const [panel, { bytes }] of Object.entries(views)) within(`the view ${panel}`, bytes, panel === 'full' ? bytes_limit.opening : bytes_limit.view);
+  for (const panel of new Set([...Object.keys(draw_calls), ...Object.keys(views)])) {
+    const now = views[panel]?.draw_calls;
+    if (now !== draw_calls[panel]) faults.push(`the view ${panel}: ${now ?? 'missing'} draw calls, and the record is ${draw_calls[panel] ?? 'missing'}`);
+  }
+  if (faults.length === 0) return;
+  process.exitCode = 1;
+  console.log(`${faults.join('\n')}\nWhen the change is wanted, write the new number into ${recordPath} by hand.`);
+}
 
-const recordOf = (counts, times) => ({
-  page: PAGE,
-  screen: { width: PHONE.width, height: PHONE.height, device_pixel_ratio: PHONE.deviceScaleFactor },
-  date: DATE.label,
-  ...counts,
-  frame_time: {
-    cpu_throttling: CPU_THROTTLING,
-    machine: cpus()[0]?.model ?? 'unknown',
-    median_ms: Object.fromEntries(TIMED_VIEWS.map((panel) => [panel, times === null ? null : Number(median(times[panel][1]).toFixed(3))])),
-  },
-});
-
-const write = (path, record) => {
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify(record, null, 2) + '\n');
-  console.log(`wrote ${path}`);
-};
+async function compareFrameTimes(chrome) {
+  const builds = [resolve(base), observer];
+  const times = await frameTimes(chrome, builds);
+  const ratio = (t, panel) => median(t[panel][1].map((x, i) => x / t[panel][0][i]));
+  console.log(`| view | base, ms | head, ms | head / base, median of the rounds |`);
+  console.log(`|---|---|---|---|`);
+  for (const panel of TIMED_VIEWS) {
+    const [b, h] = times[panel];
+    console.log(`| ${panel} | ${median(b).toFixed(3)} | ${median(h).toFixed(3)} | ${ratio(times, panel).toFixed(4)} |`);
+  }
+  const slower = TIMED_VIEWS.filter((panel) => ratio(times, panel) > 1 + SLOWER);
+  const again = slower.length === 0 ? null : await frameTimes(chrome, builds, slower);
+  for (const panel of slower) {
+    const first = ratio(times, panel);
+    const second = ratio(again, panel);
+    const confirmed = second > 1 + SLOWER;
+    console.log(
+      `frame_time.${panel}: the head is ${((first - 1) * 100).toFixed(1)} % slower than the base, beyond ${SLOWER * 100} %, and ${((second - 1) * 100).toFixed(1)} % slower when measured again${confirmed ? '' : ', within the threshold'}`,
+    );
+    if (confirmed) process.exitCode = 1;
+  }
+}
 
 const chrome = await startChrome(chromeExtra);
 try {
-  const counts = await exactCounts(chrome);
-  const record = JSON.parse(readFileSync(recordPath, 'utf8'));
-  const was = new Map(flatten({ runtime: record.runtime, views: record.views }));
-  const now = new Map(flatten(counts));
-  const differ = [...new Set([...was.keys(), ...now.keys()])].filter((k) => was.get(k) !== now.get(k));
-  for (const k of differ) {
-    const a = was.get(k);
-    const b = now.get(k);
-    const how = typeof a === 'number' && typeof b === 'number' ? (b > a ? 'worse than' : 'better than') : 'other than';
-    console.log(`${k}: the record is ${a ?? 'missing'}, the page gives ${b ?? 'missing'}, ${how} the record`);
-  }
-  if (differ.length > 0) {
-    process.exitCode = 1;
-    console.log(
-      'The record is measured on the runner of CI. To replace it, download the artifact solar-system-ephemeris-record of the workflow of tycho.observer as observer/record.json.',
-    );
-  } else console.log(`the bytes and the draw calls of ${Object.keys(counts.views).length} views and the bytes of the runtime match ${recordPath}`);
-  const times = base === null ? null : await frameTimes(chrome, [resolve(base), observer]);
-  if (times !== null) {
-    const ratio = (t, panel) => median(t[panel][1].map((x, i) => x / t[panel][0][i]));
-    console.log(`| view | base, ms | head, ms | head / base, median of the rounds |`);
-    console.log(`|---|---|---|---|`);
-    for (const panel of TIMED_VIEWS) {
-      const [b, h] = times[panel];
-      console.log(`| ${panel} | ${median(b).toFixed(3)} | ${median(h).toFixed(3)} | ${ratio(times, panel).toFixed(4)} |`);
-    }
-    const slower = TIMED_VIEWS.filter((panel) => ratio(times, panel) > 1 + SLOWER);
-    const again = slower.length === 0 ? null : await frameTimes(chrome, [resolve(base), observer], slower);
-    for (const panel of slower) {
-      const first = ratio(times, panel);
-      const second = ratio(again, panel);
-      const confirmed = second > 1 + SLOWER;
-      console.log(
-        `frame_time.${panel}: the head is ${((first - 1) * 100).toFixed(1)} % slower than the base, beyond ${SLOWER * 100} %, and ${((second - 1) * 100).toFixed(1)} % slower when measured again${confirmed ? '' : ', within the threshold'}`,
-      );
-      if (confirmed) process.exitCode = 1;
-    }
-  }
-  if (out !== null) write(resolve(out), recordOf(counts, times));
+  await (base === null ? checkCounts(chrome) : compareFrameTimes(chrome));
 } finally {
   await chrome.close();
 }

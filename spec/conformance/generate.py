@@ -2083,8 +2083,8 @@ def timeline():
     scene.frame("spin", parent=root, rotation=ty.rotation("z", ty.channel("t")))
     a = scene.trajectory_set("a", frame=root, dtype="float64")
     t = np.arange(9.0)
-    for y in (0.0, 2.0):
-        a.add(np.column_stack([t, np.full(9, y)]), channels={"t": t, "tau": 10.0 - t})
+    for y, name in ((0.0, "lower"), (2.0, "upper")):
+        a.add(np.column_stack([t, np.full(9, y)]), channels={"t": t, "tau": 10.0 - t}, label=name)
     pts = scene.trajectory_set("pts", frame=root, dtype="float64")
     pts.add(np.column_stack([np.arange(5.0), np.full(5, -1.0)]), channels={"t": np.arange(1.0, 6.0)})
     clock_keys = [(1, 0), (3, 2, "smooth"), (5, 2), (5, 3), (7, 4, "in-out"), (8, 6, "hold"), (9, 8, "out")]
@@ -2347,6 +2347,16 @@ def timeline():
 
     tau_layer = doc["panels"]["main"]["layers"][1]
     rejections = [
+        {
+            "name": "trajectory-set: fewer labels than trajectories",
+            "rule": "trajectory-set",
+            "scene": {"trajectory_sets": {"a": {"labels": ["lower"]}}},
+        },
+        {
+            "name": "trajectory-set: a label that is not a text",
+            "rule": "trajectory-set",
+            "scene": {"trajectory_sets": {"a": {"labels": ["lower", 2]}}},
+        },
         {
             "name": "keyframes: clock keyframes whose times decrease",
             "rule": "keyframes",
@@ -4073,9 +4083,9 @@ def views():
     views_of = doc["controls"][0]["views"]
     rejections = [
         {
-            "name": "views-control: the body of a view does not have an image",
+            "name": "views-control: the body of a view is not declared",
             "rule": "views-control",
-            "scene": {"bodies": {"sun": {"image": None}}},
+            "scene": {"controls": [{"kind": "views", "label": "View", "views": [views_of[0], {"panel": "planet", "body": "gone"}]}]},
         },
         {
             "name": "views-control: the panel of a view has a 2d camera",
@@ -4590,11 +4600,6 @@ def inner_views():
             "scene": {"panels": {"moon2": {"camera": {"kind": "2d", "plane": "xy"}}}},
         },
         {
-            "name": "views-control: the body of an inner view does not have an image",
-            "rule": "views-control",
-            "scene": {"bodies": {"moon2": {"image": None}}},
-        },
-        {
             "name": "views-control: the panel of an inner view is not declared",
             "rule": "views-control",
             "scene": inner(moon, {"panel": "gone", "body": "moon2"}),
@@ -4765,6 +4770,99 @@ def view_values():
     write("view-values", doc, w, cases)
     (OUT / "view-values" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
     print(f"view-values: {len(rejections)} rejections")
+
+
+def view_list():
+    doc, w, views_of = _view_toggles_doc()
+    doc["inputs"] |= {f"show_{b}": {"kind": "toggle", "default": False, "scope": "shared"} for b in ("small", "belt")}
+    doc["requires"].insert(3, "controls.view_list")
+    del doc["bodies"]["moon2"]["image"]
+    doc["bodies"]["moon2"]["color"] = "#50c878"
+    doc["bodies"]["small"] = {"frame": "planet_c", "position": [0.0, 0.0, 0.3]}
+    doc["panels"]["planet"]["layers"].append({"kind": "body", "body": "small", "visible": {"input": "show_small"}})
+    full, planet = views_of
+    moon, moon2 = planet["views"]
+    full["list_toggle"] = {"input": "show_belt", "label": "Asteroid belt"}
+    planet["list_toggle"] = {"input": "show_small", "label": "3 small moons"}
+    moon2 |= {"listed": True, "note": "until 2050"}
+    at = {"planet": [0.0, 0.0, 0.0], "moon": [0.1, 0.0, 0.0], "moon2": [0.0, 0.2, 0.0], "sun": [-1.0, 0.0, 0.0], "small": [0.0, 0.0, 0.3]}
+    cases = [
+        {
+            "name": f"views-control, toggle of the list of panel planet {on}: the layer with the toggle as its visible is {seen}",
+            "source": "analytic",
+            "state": {**doc["initial"], "inputs": {"show_small": on}, "panels": {"p1": {"panel": "planet"}}},
+            "frame_index": 0,
+            "tolerance": TOL,
+            "expected": {
+                "panels": {
+                    "p1": {
+                        "frame": "planet_c",
+                        "layers": [{"kind": "body", "body": b, "position": at[b]} for b in at if on or b != "small"],
+                    }
+                }
+            },
+        }
+        for on, seen in ((True, "displayed"), (False, "hidden"))
+    ]
+
+    def switch(input):
+        return _views_control(full, {**planet, "list_toggle": {"input": input, "label": "3 small moons"}})
+
+    def inner(view):
+        return _views_control(full, {**planet, "views": [moon, view]})
+
+    noted = {k: v for k, v in moon2.items() if k != "listed"}
+    plain_moon2 = {k: v for k, v in noted.items() if k != "note"}
+    rejections = [
+        {
+            "name": "views-control: an inner view has a note and is not listed",
+            "rule": "views-control",
+            "scene": inner(noted),
+        },
+        {
+            "name": "views-control: the note of a listed inner view is not a text",
+            "rule": "views-control",
+            "scene": inner({**moon2, "note": 2050}),
+        },
+        {
+            "name": "views-control: the listed of an inner view is not true or false",
+            "rule": "views-control",
+            "scene": inner({**plain_moon2, "listed": "yes"}),
+        },
+        {
+            "name": "views-control: an inner view has a list_toggle",
+            "rule": "views-control",
+            "scene": inner({**moon2, "list_toggle": planet["list_toggle"]}),
+        },
+        {
+            "name": "views-control: a view that is not an inner view is listed",
+            "rule": "views-control",
+            "scene": _views_control(full, {**planet, "listed": True}),
+        },
+        {
+            "name": "views-control: a list_toggle does not have a label",
+            "rule": "views-control",
+            "scene": _views_control(full, {**planet, "list_toggle": {"input": "show_small"}}),
+        },
+        {
+            "name": "views-control: a list_toggle names a toggle that is not declared",
+            "rule": "views-control",
+            "scene": switch("gone"),
+        },
+        {
+            "name": "views-control: a list_toggle names a toggle with the scope per_panel",
+            "rule": "views-control",
+            "scene": {"inputs": {"show_small": {"scope": "per_panel"}}},
+        },
+        {
+            "name": "views-control: a list_toggle names the toggle of a view of the control",
+            "rule": "views-control",
+            "scene": switch("show_moon"),
+        },
+    ]
+    write("view-list", doc, w, cases)
+    (OUT / "view-list" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"view-list: {len(rejections)} rejections")
 
 
 def legend_toggles_scene(toggle_b="show_b"):
@@ -5443,6 +5541,70 @@ def trail_start():
     write("trail-start", doc, w, cases)
 
 
+def wide_camera():
+    import pytycho as ty
+
+    scene = ty.Scene(title="a wide camera")
+    ecl = scene.frame("ecl")
+    planet = scene.body("planet", frame=ecl, position=[0.0, 0.0, 0.0], label="planet")
+    t = np.linspace(0.0, 1.0, 9)
+    orbits = (("inner", 10.0, 0.0), ("outer", 20.0, 0.25))
+    moons = scene.trajectory_set("moons", frame=ecl, dtype="float64")
+    for name, radius, phase in orbits:
+        moons.add(radius * unit_circle(t + phase), channels={"t": t}, label=name)
+    far = scene.toggle("far", default=False)
+    scene.toggle("local", default=False, scope="per_panel")
+    scene.number("n", min=0.0, max=1.0, default=0.5)
+    scene.clock("epoch", channels=["t"], frame_count=8, range=[0.0, 1.0])
+    scene.panel(
+        "planet",
+        frame=ecl,
+        reference=ty.reference(moons, 0),
+        layers=[ty.body(planet), ty.trajectories(moons, "all", line=False, head={"size": 4}, fit=False, visible=far)],
+        camera={
+            "kind": "3d",
+            "keyframes": [ty.camera_keyframe_3d(0.0, center=[0.0, 0.0, 0.0], width=4.0, azimuth=-90.0, elevation=30.0)],
+            "wide": {"input": far, "width": 50.0},
+        },
+    )
+    scene.toggle_control(far, label="Distant moons")
+    scene.show("p1", panel="planet")
+    doc = scene.to_document()
+    body = {"kind": "body", "body": "planet", "position": [0.0, 0.0, 0.0]}
+    cases = []
+    for on in (False, True):
+        for i in (0, 3):
+            lines = [[V3(p) for p in radius * unit_circle(t + phase)] for _, radius, phase in orbits]
+            members = [{"index": j, "line": line, "head": line[i]} for j, line in enumerate(lines)]
+            dots = {"kind": "trajectories", "set": "moons", "members": members}
+            cases.append(
+                {
+                    "name": f"camera-wide, far {on}, frame {i}: the layer of the toggle is displayed, and is not moved by the camera",
+                    "source": "analytic",
+                    "state": {**doc["initial"], "inputs": {"far": on}},
+                    "frame_index": i,
+                    "tolerance": TOL,
+                    "expected": {"panels": {"p1": {"frame": "ecl", "layers": [body, dots] if on else [body]}}},
+                }
+            )
+
+    def wide(**changes):
+        return {"panels": {"planet": {"camera": {"wide": changes}}}}
+
+    rejections = [
+        {"name": "camera-wide: an input that is not declared", "rule": "camera-wide", "scene": wide(input="gone")},
+        {"name": "camera-wide: an input that is not a toggle", "rule": "camera-wide", "scene": wide(input="n")},
+        {"name": "camera-wide: a toggle with the scope per_panel", "rule": "camera-wide", "scene": wide(input="local")},
+        {"name": "camera-wide: a width of zero", "rule": "camera-wide", "scene": wide(width=0.0)},
+        {
+            "name": "camera-wide: a camera without keyframes",
+            "rule": "camera-wide",
+            "scene": {"panels": {"planet": {"camera": {"keyframes": None}}}},
+        },
+    ]
+    _write_scene("wide-camera", scene, cases, rejections)
+
+
 def main():
     rotating_loop()
     epoch_clock()
@@ -5467,6 +5629,7 @@ def main():
     inner_views()
     view_toggles()
     view_values()
+    view_list()
     light()
     stars()
     date()
@@ -5474,6 +5637,7 @@ def main():
     lagrange()
     pair_frame()
     trail_start()
+    wide_camera()
 
 
 if __name__ == "__main__":

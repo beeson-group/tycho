@@ -7,6 +7,7 @@ import {
   axisTicks,
   byShade,
   clippedCurve,
+  dotSize,
   nearestHit,
   parameterTitle,
   plotBox,
@@ -130,7 +131,7 @@ describe('nearestHit', () => {
   it('leaves the numbers of the ticks and the titles out in a panel that is too small for them', () => {
     expect(plotBox(390, 119, 56)).toEqual({ left: 8, top: 64, right: 382, bottom: 111, bare: true });
     expect(plotBox(112, 300, 30)).toEqual({ left: 8, top: 38, right: 104, bottom: 292, bare: true });
-    expect(plotBox(160, 138, 30).bare).toBe(false);
+    expect(plotBox(176, 122, 30).bare).toBe(false);
   });
   it('gives the member nearest to a place, when one is within reach', () => {
     const px = Float32Array.of(100, 200, 300);
@@ -179,6 +180,13 @@ describe('traceMembers', () => {
     const [lines, points] = [calls.filter((c) => c.startsWith('M') || c.startsWith('L')), calls.filter((c) => c.startsWith('R'))];
     expect(lines).toEqual([`M ${px[n - 3]} 100`, 'L 1000 100']);
     expect(points).toHaveLength(n - 2);
+  });
+});
+
+describe('dotSize', () => {
+  const at = (zoom: number) => dotSize({ x: [0.5, 0.5 + 1 / zoom], y: [0, 1 / zoom] });
+  it('grows from 1 px in the whole plot to 3 px in a view zoomed in 4 times, and no further', () => {
+    expect([1, 2, 4, 100].map(at)).toEqual([1, expect.closeTo(Math.sqrt(3), 9), expect.closeTo(3, 9), 3]);
   });
 });
 
@@ -390,10 +398,10 @@ describe('plotData of a panel with a range, a forbidden region, a ring, and a co
   it('gives one colorbar, for the layer that asks for it', () => {
     const d = section();
     expect(d.colorbars.map((b) => [b.label, b.lo, b.hi, b.marker])).toEqual([['energy', -1.5, 1.5, null]]);
-    expect(d.layers.map((l) => [l.ring, l.sets[0]!.shade === null])).toEqual([
-      [false, true],
-      [false, false],
-      [true, true],
+    expect(d.layers.map((l) => [l.marker, l.sets[0]!.shade === null])).toEqual([
+      ['square', true],
+      ['dot', false],
+      ['ring', true],
     ]);
   });
   it('does not give a colorbar for a layer that does not ask for one', () => {

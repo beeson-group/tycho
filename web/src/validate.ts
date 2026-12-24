@@ -681,8 +681,8 @@ function checkParameterPanel(scene: Scene, id: string, panel: ParameterPanel): v
     checkColor(scene, id, layer.color);
     if (layer.line !== undefined && typeof layer.line !== 'boolean')
       fail('parameter-panel', `panel ${id}: the line of a layer is ${JSON.stringify(layer.line)}, not a boolean`);
-    if (layer.marker !== undefined && layer.marker?.shape !== 'ring')
-      fail('parameter-panel', `panel ${id}: the marker of a layer is ${JSON.stringify(layer.marker)}, not one of shape "ring"`);
+    if (layer.marker !== undefined && layer.marker?.shape !== 'ring' && layer.marker?.shape !== 'dot')
+      fail('parameter-panel', `panel ${id}: the marker of a layer is ${JSON.stringify(layer.marker)}, not one of shape "ring" or "dot"`);
     if (layer.colorbar !== undefined && typeof layer.colorbar !== 'boolean')
       fail('parameter-panel', `panel ${id}: the colorbar of a layer is ${JSON.stringify(layer.colorbar)}, not a boolean`);
     if (layer.colorbar === true && typeof layer.color !== 'object')

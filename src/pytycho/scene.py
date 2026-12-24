@@ -2107,9 +2107,11 @@ def _check_parameter_layer(layer: Any) -> dict[str, Any]:
     if "line" in layer:
         out["line"] = _bool(layer["line"], "a parameter layer's line", "parameter-panel")
     if "marker" in layer:
-        if layer["marker"] != {"shape": "ring"}:
-            raise SceneError(f'parameter-panel: a parameter layer\'s marker is {layer["marker"]!r}, not {{"shape": "ring"}}')
-        out["marker"] = {"shape": "ring"}
+        if layer["marker"] not in ({"shape": "ring"}, {"shape": "dot"}):
+            raise SceneError(
+                f'parameter-panel: a parameter layer\'s marker is {layer["marker"]!r}, not {{"shape": "ring"}} or {{"shape": "dot"}}'
+            )
+        out["marker"] = dict(layer["marker"])
     if "colorbar" in layer:
         out["colorbar"] = _bool(layer["colorbar"], "a parameter layer's colorbar", "parameter-panel")
         if out["colorbar"] and not isinstance(out.get("color"), Mapping):
@@ -2133,7 +2135,8 @@ def parameter_layer(
     it to the value of its parameter at the member that is picked. ``color`` is a ``#rrggbb`` color or a colormap over a parameter,
     e.g. ``{"colormap": "viridis", "parameter": "e"}``, and the foreground color of the theme by default. With ``line=False``, the
     members of a set are not joined by a line. With ``marker={"shape": "ring"}``, each member is marked with a ring in place of a
-    small square. With ``colorbar=True``, the colorbar of a layer with a colormap is shown beside the plot.
+    small square. With ``marker={"shape": "dot"}``, the squares are smaller in the whole plot, and they are larger in a view that is
+    zoomed in. With ``colorbar=True``, the colorbar of a layer with a colormap is shown beside the plot.
     """
     layer: dict[str, Any] = {"sets": sets}
     for key, value in (("input", input), ("color", color), ("line", line), ("marker", marker), ("colorbar", colorbar)):

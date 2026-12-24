@@ -3271,8 +3271,11 @@
           ],
           "properties": {
             "shape": {
-              "description": "The shape is \"ring\", as large as the ring around the current member.",
-              "const": "ring"
+              "description": "The shape is \"ring\", a ring 8 CSS pixels wide, or \"dot\", a square whose width is increased from 1 CSS pixel in the whole plot to 3 CSS pixels in a view zoomed in 4 times.",
+              "enum": [
+                "ring",
+                "dot"
+              ]
             }
           }
         },

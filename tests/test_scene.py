@@ -1168,7 +1168,11 @@ def parameter_panel_scene() -> ty.Scene:
         layers=[
             ty.parameter_layer("fam-b", color="#888888", line=False),
             ty.parameter_layer(
-                "fam-a", color={"parameter": "energy", "colormap": "plasma", "range": [-1.5, 1.5]}, line=False, colorbar=True
+                "fam-a",
+                color={"parameter": "energy", "colormap": "plasma", "range": [-1.5, 1.5]},
+                line=False,
+                marker={"shape": "dot"},
+                colorbar=True,
             ),
             ty.parameter_layer("fam-a", line=False, marker={"shape": "ring"}),
         ],

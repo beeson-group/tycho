@@ -2664,9 +2664,9 @@ export interface ParameterLayer {
    */
   marker?: {
     /**
-     * The shape is "ring", as large as the ring around the current member.
+     * The shape is "ring", a ring 8 CSS pixels wide, or "dot", a square whose width is increased from 1 CSS pixel in the whole plot to 3 CSS pixels in a view zoomed in 4 times.
      */
-    shape: 'ring';
+    shape: 'ring' | 'dot';
   };
   /**
    * With true, a colorbar of the layer is shown in the panel, for a layer whose color is a colormap over a parameter. The default is false.

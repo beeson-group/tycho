@@ -103,7 +103,7 @@ function member(k) {
   const header = q('.pheader').offsetHeight;
   const strip = q('tycho-tool-strip');
   const inset = strip !== null && strip.parentElement.contains(plot()) && strip.offsetWidth > 0 ? strip.getBoundingClientRect().right - c.left : 0;
-  let box = { left: inset + 64, top: header + 28, right: c.width - 16, bottom: c.height - 40 };
+  let box = { left: inset + 80, top: header + 12, right: c.width - 16, bottom: c.height - 40 };
   if (box.right - box.left < 80 || box.bottom - box.top < 40) {
     box = { left: inset + 8, top: c.height - header - 16 >= 24 ? header + 8 : 8, right: c.width - 8, bottom: c.height - 8 };
   }

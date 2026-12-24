@@ -1973,18 +1973,20 @@ export class TychoViewerElement extends Base {
 
   /**
    * Shows the box from `x0` to `x1` and from `y0` to `y1` of the display plane on a panel with a 2d camera, whole and centered, as a drag of
-   * the camera would. The box fills the panel along one axis, and the other axis shows more, unless the camera has `aspect: 'free'`. The
-   * view stays until the camera is moved or reset, also when the panel is resized.
+   * the camera would. The box fills the panel along one axis, and the other axis shows more, unless the camera has `aspect: 'free'`. A
+   * parameter panel shows these values of its two axes. The view stays until the camera is moved or reset, also when the panel is resized.
    *
    * @throws A RangeError for a panel that is not shown or has a 3d camera, and for a box that is not four finite numbers with `x0 < x1` and
    * `y0 < y1`. An Error is thrown for a panel not yet displayed.
    */
   setPanelView(panel: string, box: Pick<PanelView, 'x0' | 'x1' | 'y0' | 'y1'>): void {
-    this.twoD(panel);
+    const plot = this.panelDom.get(panel)?.plot ?? null;
+    if (plot === null) this.twoD(panel);
     const { x0, x1, y0, y1 } = box ?? {};
     const finite = [x0, x1, y0, y1].every((v) => typeof v === 'number' && Number.isFinite(v));
     if (!finite || !(x0! < x1!) || !(y0! < y1!)) throw new RangeError('the box of a panel view is four finite numbers with x0 < x1 and y0 < y1');
-    if (this.renderer === null || !this.renderer.setView(panel, x0!, x1!, y0!, y1!)) throw new Error(`the panel "${panel}" is not displayed yet`);
+    if (plot !== null ? !plot.showPart({ x0: x0!, x1: x1!, y0: y0!, y1: y1! }) : this.renderer === null || !this.renderer.setView(panel, x0!, x1!, y0!, y1!))
+      throw new Error(`the panel "${panel}" is not displayed yet`);
   }
 
   /**
@@ -4152,7 +4154,7 @@ export class TychoViewerElement extends Base {
       plot = new ParameterPlot(
         {
           pick: (input, value) => this.byControl(() => this.store!.update((s) => withInput(scene, s, input, value))),
-          tap: (x, y) => this.dispatchEvent(new CustomEvent<TapDetail>('tycho-tap', { detail: { panel: pid, x, y }, bubbles: true, composed: true })),
+          tap: (x, y, hit) => this.dispatchEvent(new CustomEvent<TapDetail>('tycho-tap', { detail: { panel: pid, x, y, hit }, bubbles: true, composed: true })),
           invalidate: () => this.invalidate(),
         },
         home,
@@ -4378,8 +4380,8 @@ export class TychoViewerElement extends Base {
     for (const c of bars.children) height = Math.max(height, (c as HTMLElement).offsetHeight);
     if (dom.plot !== null) {
       const column = height > 0 ? dom.barDom[0]!.grad.parentElement! : null;
-      const [end, titleEnd] = column === null ? [undefined, undefined] : [bars.offsetLeft + column.offsetLeft, bars.offsetLeft];
-      return dom.plot.place(dom.body.clientWidth, dom.body.clientHeight, header, inset, end, titleEnd, endRoom);
+      const end = column === null ? undefined : bars.offsetLeft + column.offsetLeft;
+      return dom.plot.place(dom.body.clientWidth, dom.body.clientHeight, header, inset, end, endRoom);
     }
     const width = bars.offsetWidth;
     const right = dom.body.clientWidth - bars.offsetLeft - width;

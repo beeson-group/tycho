@@ -248,6 +248,9 @@
       ]
      },
      "line": false,
+     "marker": {
+      "shape": "dot"
+     },
      "colorbar": true
     },
     {

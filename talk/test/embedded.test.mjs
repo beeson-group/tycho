@@ -143,6 +143,9 @@ test('a page of the web app gets the short text, and the disk, the history, and 
   assert.equal((await get(`@file/${'0'.repeat(64)}`, '')).status, 404);
   assert.ok((await get('index.html', '', show)).body.length < 6000);
   assert.ok((await get('index.html', 'print-pdf')).body.length > 100_000);
+  assert.ok((await get('index.html', 'edit')).body.toString().includes(viewers[0]));
+  const read = await project.handle({ ...req('GET', 'index.html'), headers: { 'sec-fetch-mode': 'cors' } }, 'index.html', owner);
+  assert.equal(read.body.toString(), DECK, 'the editor without a session reads the whole deck');
 
   const { token } = boot.hello;
   const at = boot.text.indexOf('<h2>Slide 4');

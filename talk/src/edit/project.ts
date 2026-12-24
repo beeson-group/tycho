@@ -1092,7 +1092,10 @@ export function openProject(options: ProjectOptions): ProjectSession {
   async function indexHtml(request: Request, caller?: Caller): Promise<Response> {
     const names = paramNames(request.query);
     let version = shared.version;
-    let html = names.has('print-pdf') ? authority.text : shared.text;
+    const mode = request.headers['sec-fetch-mode'];
+    const navigation = mode ? mode === 'navigate' : (request.headers.accept ?? '').includes('text/html');
+    const whole = names.has('print-pdf') || (!names.has('session') && (names.has('edit') || !navigation));
+    let html = whole ? authority.text : shared.text;
     if (managed && caller?.role === 'show' && (names.has('edit') || names.has('session') || names.has('version') || names.has('aside'))) {
       return error(403, 'this show link is view only');
     }
@@ -1121,8 +1124,6 @@ export function openProject(options: ProjectOptions): ProjectSession {
     let editorScripts = '';
     const cold = names.has('far') && !!options.themeFingerprint && warmTheme(request.headers.cookie) !== options.themeFingerprint;
     if (names.has('session')) {
-      const mode = request.headers['sec-fetch-mode'];
-      const navigation = mode ? mode === 'navigate' : (request.headers.accept ?? '').includes('text/html');
       const v = new URLSearchParams(request.query).get('v');
       if (navigation && v !== shared.version) {
         if (!managed) {

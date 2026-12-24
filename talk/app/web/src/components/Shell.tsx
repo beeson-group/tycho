@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { opens } from '../../../../src/image-file.ts';
 import { DEFAULT_LOGOS, LOGO_LABELS } from '../../../../src/layout.mjs';
 import { api, copyText, type CliToken, type LogoName, type Logos, type User } from '../api.ts';
 import { Action, ago, Dialog, failure, initials, Menu, useMenu } from './ui.tsx';
@@ -133,7 +134,13 @@ function LogoRow({ name, choice, member, save }: { name: LogoName; choice?: stri
           onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = '';
-            if (file) save(api.uploadLogo(name, file));
+            if (file)
+              save(
+                opens(file).then((ok) => {
+                  if (!ok) throw new Error(`${file.name} is not an image`);
+                  return api.uploadLogo(name, file);
+                }),
+              );
           }}
         />
       </div>

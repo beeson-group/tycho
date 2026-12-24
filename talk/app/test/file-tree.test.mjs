@@ -92,7 +92,7 @@ test('the File Tree makes, moves, renames, deletes, and zips folders only below 
   const zip = await call(base, `${api}/zip/figures`, { cookie: viewer });
   assert.equal(zip.status, 200);
   assert.equal(zip.headers.get('content-type'), 'application/zip');
-  assert.equal(zip.headers.get('content-disposition'), 'attachment; filename="figures.zip"');
+  assert.equal(zip.headers.get('content-disposition'), "attachment; filename*=UTF-8''figures.zip");
   assert.deepEqual(
     entries(zip.bytes).map((e) => e.name),
     ['figures/logos/orbit.png'],
@@ -100,6 +100,11 @@ test('the File Tree makes, moves, renames, deletes, and zips folders only below 
   const empty = await call(base, `${api}/zip/videos`, { cookie: viewer });
   assert.deepEqual([empty.status, entries(empty.bytes).length], [200, 0]);
   assert.equal((await call(base, `${api}/zip/data/missing`, { cookie: viewer })).status, 404);
+  for (const [name, sent] of [["l'été", 'l%27%C3%A9t%C3%A9'], ['famille λ', 'famille%20%CE%BB']]) {
+    assert.equal((await call(base, `${api}/folders`, { method: 'POST', cookie: owner, body: { path: `data/${name}` } })).status, 201);
+    const named = await call(base, `${api}/zip/data/${encodeURIComponent(name)}`, { cookie: viewer });
+    assert.deepEqual([named.status, named.headers.get('content-disposition')], [200, `attachment; filename*=UTF-8''${sent}.zip`]);
+  }
   assert.equal((await call(base, `${api}/zip/figures%2F..%2F..`, { cookie: viewer })).status, 400);
 
   for (const [from, to, status] of [

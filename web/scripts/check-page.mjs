@@ -50,6 +50,7 @@ addEventListener('error', (event) => pageErrors.push(event.message));
 addEventListener('unhandledrejection', (event) => pageErrors.push(String(event.reason)));
 const { error } = console;
 console.error = (...args) => (pageErrors.push(args.join(' ')), error(...args));
+if (parent !== window) delete window.VideoEncoder;
 const { getContext } = HTMLCanvasElement.prototype;
 HTMLCanvasElement.prototype.getContext = function (kind, options) {
   return getContext.call(this, kind, kind === 'webgl2' ? { ...options, preserveDrawingBuffer: true } : options);
@@ -170,6 +171,10 @@ try {
     const width = await evaluate('document.documentElement.scrollWidth');
     const right = await evaluate(`find(${JSON.stringify(PLAY)}).getBoundingClientRect().right`);
     return (width <= 390 && right > 0 && right <= 390) || { width, right };
+  });
+  await check('tells the person that a video cannot be exported, in a browser without an encoder', async () => {
+    const told = await evaluate(`({ text: find('.why')?.checkVisibility() && find('.why').textContent, disabled: find('.export .disclose').disabled })`);
+    return (told.disabled && /^video export is unavailable: ./.test(told.text)) || told;
   });
 } finally {
   await driver.close();

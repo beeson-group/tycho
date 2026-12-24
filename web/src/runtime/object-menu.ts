@@ -2,6 +2,7 @@ import { save } from '../links.js';
 import { fileRefusal, identifier, read, write, type TychoObject } from '../objects.js';
 import { icon, type IconName } from './icons.js';
 import { pickFromCatalog } from './pick.js';
+import { placePopup } from './popup.js';
 import { partStyle } from './tokens.js';
 
 /** An entry of the Object menu that is not a tool under Send to. */
@@ -239,7 +240,7 @@ export class TychoObjectMenuElement extends Base {
     this.render();
     this.menu.hidden = false;
     this.button.setAttribute('aria-expanded', 'true');
-    this.place();
+    placePopup(this.menu, this.button);
     document.addEventListener('pointerdown', this.outside, true);
     window.addEventListener('resize', this.moved);
     window.addEventListener('scroll', this.moved, true);
@@ -274,26 +275,6 @@ export class TychoObjectMenuElement extends Base {
 
   private items(): HTMLButtonElement[] {
     return [...this.menu.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
-  }
-
-  private place(): void {
-    const width = document.documentElement.clientWidth;
-    this.menu.style.width = '';
-    this.menu.style.maxHeight = '';
-    this.menu.style.maxWidth = `${width - 2 * EDGE}px`;
-    const b = this.button.getBoundingClientRect();
-    const tall = this.menu.getBoundingClientRect().height;
-    const below = b.bottom + 4;
-    const roomBelow = innerHeight - EDGE - below;
-    const roomAbove = b.top - 4 - EDGE;
-    const up = tall > roomBelow && roomAbove > roomBelow;
-    const height = Math.min(tall, up ? roomAbove : roomBelow);
-    this.menu.style.maxHeight = `${Math.floor(height)}px`;
-    const m = this.menu.getBoundingClientRect();
-    const right = b.left + b.width / 2 > width / 2;
-    const left = Math.max(EDGE, Math.min(width - EDGE - m.width, right ? b.right - m.width : b.left));
-    this.menu.style.left = `${Math.round(left)}px`;
-    this.menu.style.top = `${Math.round(up ? b.top - 4 - height : below)}px`;
   }
 
   private render(): void {

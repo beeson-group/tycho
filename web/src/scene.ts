@@ -71,6 +71,7 @@ export const SUPPORTED_FEATURES: ReadonlySet<string> = new Set([
   'controls.views',
   'controls.inner_views',
   'controls.view_toggles',
+  'controls.view_list',
   'panels.parameters',
   'bodies.radius',
   'bodies.trajectory',

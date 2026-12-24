@@ -95,15 +95,17 @@
   --done: 0;
   grid-column: 1;
   grid-row: 2;
-  display: grid;
-  grid-template-columns: minmax(0, 13rem) minmax(0, 13rem) minmax(0, 1fr);
-  column-gap: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
   align-items: end;
   margin-top: 14px;
   font-size: 0.9375rem;
 }
 
 .send-field {
+  flex: 1 1 8rem;
+  max-width: 13rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   row-gap: 4px;
@@ -146,6 +148,7 @@
 }
 
 .send-go {
+  flex: 1 0 14rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 24px;
   column-gap: 6px;
@@ -179,11 +182,18 @@
   white-space: pre;
 }
 
-.object .send:is([data-run="kernels"], [data-run="propagation"], [data-run="done"]) button {
+.object
+  .send:is([data-run="kernels"], [data-run="propagation"], [data-run="done"])
+  button {
   opacity: 1;
   color: var(--fg);
   cursor: progress;
-  background: linear-gradient(to right, color-mix(in srgb, var(--interaction) 35%, var(--surface)) calc(var(--done) * 100%), var(--surface) 0);
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--interaction) 35%, var(--surface))
+      calc(var(--done) * 100%),
+    var(--surface) 0
+  );
 }
 
 .object .send[data-run="error"] button {
@@ -315,13 +325,6 @@
 
   .send {
     grid-row: auto;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    row-gap: 10px;
-    column-gap: 12px;
     margin-top: 0;
-  }
-
-  .send-go {
-    grid-column: 1 / -1;
   }
 }

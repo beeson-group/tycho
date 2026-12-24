@@ -63,6 +63,7 @@ test('the avatars of two and of six people, one person with two pages, and the i
     const list = await shown(ann, 6);
     assert.deepEqual(list.map((a) => a.text), ['BC', 'CD', 'DE', 'AS2', '+1', 'AS']);
     assert.deepEqual(list.map((a) => bare(a.label)), ['Ben Carter', 'Cleo Diaz', 'Dan Evans', 'Ana Silva', '1 more person', 'Ann Smith, you']);
+    assert.ok(await ann.evaluate(`(() => { const state = document.querySelector('.beeson-edit-titlebar .doc .state').getBoundingClientRect(); return !state.width || state.right + 12 <= document.querySelector('.beeson-session-people').getBoundingClientRect().left; })()`), 'the save state touches the first person');
     const rows = [];
     for (const width of [800, 844, 900, 960]) {
       await ann.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });

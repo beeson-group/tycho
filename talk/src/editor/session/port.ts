@@ -167,7 +167,7 @@ export function install(app: App): Port {
     },
     end() {
       document.documentElement.classList.remove('beeson-in-session');
-      if (!active) return app.emit('session');
+      if (!active) return app.report();
       active = false;
       figures = null;
       app.session = null;

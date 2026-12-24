@@ -300,18 +300,16 @@ export function install(app: App): void {
     reveal.after(...after.filter((el): el is Element => !!el));
     const peek = document.querySelector('.beeson-edit-peek');
     if (peek) document.body.append(peek);
-    started = true;
     if (!app.steps.shown && (commentsShown() || formatShown())) setTab(commentsShown() ? 'comments' : 'format', true);
     syncInspector();
+    started = true;
   }
 
   document.body.append(header, inspector, edge);
   app.listen('resize', () => app.stage.live || syncInspector());
-  app.listen('session', () => {
-    commentsButton.hidden = !commentsReady && !app.session;
-    if (commentsButton.hidden && comments) setTab(formatShown() ? 'format' : 'comments', formatShown());
-  });
   app.listen('report', () => {
+    commentsButton.hidden = !commentsReady && !app.session && !inSession();
+    if (commentsButton.hidden && comments) setTab(formatShown() ? 'format' : 'comments', formatShown());
     ids.forEach((id, i) => {
       const s = app.commands.get(commandOf(id)) ? app.commands.state(commandOf(id)) : null;
       buttons[i].disabled = s ? !s.enabled : id === 'comments' && !commentsReady;

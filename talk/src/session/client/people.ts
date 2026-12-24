@@ -418,7 +418,7 @@ export function install(client: Client): void {
   };
 
   const watch = new ResizeObserver(() => client.app.report());
-  watch.observe(bar);
+  for (const el of [bar, box]) watch.observe(el);
 
   let done = false;
   const teardown = () => {

@@ -277,7 +277,9 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     await moved(`tycho.session.navigate('../a/')`);
     await activate();
     await run(`window.undone = 0; tycho.history.create().record({ label: 'step', undo: () => window.undone++, redo: () => {} });`);
-    await run(`history.back(); await new Promise((r) => setTimeout(r, 300));`);
+    await run(
+      `history.back(); while (window.undone === 0) await new Promise((r) => setTimeout(r, 20)); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));`,
+    );
     expect(await run(`return [location.pathname, window.undone]`)).toEqual(['/a/', 1]);
     await moved(`history.back()`);
     expect(await run(`return location.pathname`)).toBe('/b/');
@@ -385,22 +387,23 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
 
   it('loads null when IndexedDB does not answer within 2 s, as behind a page in the back/forward cache that holds the first open of the store, and keeps the state once it answers', async () => {
     await fresh();
-    const queued = await run<{ state: unknown; took: number }>(`
+    const queued = await run<{ state: unknown; asked: number[] }>(`
       const held = await new Promise((resolve) => {
         const r = indexedDB.open('tycho-session', 1);
         r.onupgradeneeded = () => r.result.createObjectStore('pages');
         r.onsuccess = () => resolve(r.result);
       });
       indexedDB.deleteDatabase('tycho-session');
-      const t0 = performance.now();
+      const wait = window.setTimeout;
+      const asked = [];
+      window.setTimeout = (run, ms) => (asked.push(ms), wait(run, 0));
       const state = await tycho.session.load('a');
-      const took = performance.now() - t0;
+      window.setTimeout = wait;
       held.close();
       while (!tycho.session.usable()) await new Promise((r) => setTimeout(r, 20));
-      return { state, took };`);
+      return { state, asked };`);
     expect(queued.state).toBeNull();
-    expect(queued.took).toBeGreaterThan(1900);
-    expect(queued.took).toBeLessThan(3000);
+    expect(queued.asked).toEqual([2000]);
     await run(`await tycho.session.save('a', { tyo: 'one', view: 1 })`);
     expect(await run(`return tycho.session.load('a')`)).toEqual({ tyo: 'one', view: 1 });
   });

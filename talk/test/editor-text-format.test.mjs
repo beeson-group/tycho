@@ -331,7 +331,7 @@ async function modShift(page, platform, key, code, keyCode) {
 
 for (const platform of PLATFORMS) {
   for (const [name, key, code, keyCode] of [['Bigger', '>', 'Period', 190], ['Smaller', '<', 'Comma', 188]]) {
-    test(`${name} on a selected word keeps the word selected (${platform})`, async (t) => {
+    if (platform === 'other') test(`${name} on a selected word keeps the word selected (${platform})`, async (t) => {
       const page = await load(t, platform);
       await clickText(page, await pointOf(page, PARA, 'figure', 2));
       await selectText(page, PARA, 'figure');

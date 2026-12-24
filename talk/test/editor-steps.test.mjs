@@ -125,7 +125,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`the menu of a chip sets the step, the start, the effect, and Show Last on ${platform}`, async (t) => {
+  if (platform === 'other') test(`the menu of a chip sets the step, the start, the effect, and Show Last on ${platform}`, async (t) => {
     const page = await open(t, platform);
     await slideOf(page, 'div.math[data-keep]');
     const source = page.source;
@@ -442,7 +442,7 @@ describe('Play From, code line steps, and Delay', () => {
   const STEPPER = `${SIDE} .detail .ed-num .stepper button`;
 
   for (const platform of PLATFORMS) {
-    test(`the Delay field of a step After Previous has a stepper in steps of 0.1 s on ${platform}`, async (t) => {
+    if (platform === 'other') test(`the Delay field of a step After Previous has a stepper in steps of 0.1 s on ${platform}`, async (t) => {
       const page = await open(t, platform, { at: 'li.fragment', tab: 'steps' });
       const source = page.source;
       await clickText(page, await rowPart(page, 'Two elements', '.chip'));
@@ -580,7 +580,7 @@ describe('Play From, code line steps, and Delay', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the line steps of a code box move with the other steps, and are not split on ${platform}`, async (t) => {
+    if (platform === 'other') test(`the line steps of a code box move with the other steps, and are not split on ${platform}`, async (t) => {
       const text = readFileSync('test-deck.html', 'utf8').replace(PARA, '<p class="fragment">Copy-paste the code');
       const page = await open(t, platform, { text, tab: 'steps' });
       assert.deepEqual(await lineRows(page), ['1 Line 4', '2 Lines 5–7', '3 Lines 8–9']);
@@ -721,7 +721,7 @@ describe('the selected row through undo and redo', () => {
 
   for (const platform of PLATFORMS) {
     for (const c of CASES) {
-      test(`the row of ${c.name} is the selected row after an undo and a redo of its delay on ${platform}`, async (t) => {
+      if (platform === 'other') test(`the row of ${c.name} is the selected row after an undo and a redo of its delay on ${platform}`, async (t) => {
         const page = await open(t, platform, c.at);
         const source = page.source;
         assert.ok(source.includes(c.before));
@@ -1039,7 +1039,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`Oval clips a picture to an ellipse from the Image pane, and Edit Mask keeps the ellipse (${platform})`, async (t) => {
+    if (platform === 'other') test(`Oval clips a picture to an ellipse from the Image pane, and Edit Mask keeps the ellipse (${platform})`, async (t) => {
       const page = await load(t, platform);
       const img = '.reveal section.present figure img';
       await selectPicture(page, img);

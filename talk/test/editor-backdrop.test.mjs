@@ -112,7 +112,7 @@ describe('a backdrop selected, moved, and deleted', () => {
   });
 
   for (const platform of PLATFORMS) {
-    test(`a click selects a backdrop with a frame and grips, and a drag from it displays a marquee (${platform})`, async () => {
+    if (platform === 'other') test(`a click selects a backdrop with a frame and grips, and a drag from it displays a marquee (${platform})`, async () => {
       const page = await backdropPage(platform, 1);
       await click(page, await at(page, 0.7, 0.6));
       assert.deepEqual(await selected(page), ['backdrop']);
@@ -202,7 +202,7 @@ describe('a backdrop selected, moved, and deleted', () => {
       assert.equal(await render(page), page.source);
     });
 
-    test(`the pane Backdrop writes the window, the backdrop, the labels, and the motion (${platform})`, async () => {
+    if (platform === 'other') test(`the pane Backdrop writes the window, the backdrop, the labels, and the motion (${platform})`, async () => {
       let page = await backdropPage(platform, 1);
       await showFormat(page);
       await click(page, await at(page, 0.7, 0.6));

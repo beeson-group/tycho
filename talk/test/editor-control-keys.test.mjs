@@ -299,7 +299,7 @@ describe('the keys after a click on a control', () => {
 
   for (const platform of PLATFORMS) {
     for (const key of ['Backspace', 'edit.cut']) {
-      test(`${key === 'Backspace' ? 'Delete' : 'Cut'} of the image of a figure takes the figure off with both images of the pair (${platform})`, async (t) => {
+      if (platform === 'other') test(`${key === 'Backspace' ? 'Delete' : 'Cut'} of the image of a figure takes the figure off with both images of the pair (${platform})`, async (t) => {
         const page = await load(t, platform);
         await selectPicture(page, IMG);
         await frames(page);

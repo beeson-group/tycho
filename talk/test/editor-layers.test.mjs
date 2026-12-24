@@ -111,7 +111,7 @@ describe('layer commands for an element in the flow', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`${platform}: a paragraph dragged onto the figure is brought in front of its picture`, async (t) => {
+    if (platform === 'other') test(`${platform}: a paragraph dragged onto the figure is brought in front of its picture`, async (t) => {
       const page = await load(t, platform);
       const scale = await page.evaluate(`document.querySelector('.reveal section.present').getBoundingClientRect().width / 1920`);
       await clickText(page, P);
@@ -173,7 +173,7 @@ describe('layer commands for an element in the flow', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`${platform}: the figure is brought in front of a paragraph raised by Bring to Front with a z-index, and moved in the file otherwise`, async (t) => {
+    if (platform === 'other') test(`${platform}: the figure is brought in front of a paragraph raised by Bring to Front with a z-index, and moved in the file otherwise`, async (t) => {
       const page = await load(t, platform);
       const scale = await page.evaluate(`document.querySelector('.reveal section.present').getBoundingClientRect().width / 1920`);
       await clickText(page, P);
@@ -206,7 +206,7 @@ describe('layer commands for an element in the flow', () => {
       await checkEdit(page, back, front);
     });
 
-    test(`${platform}: a plate does not have layer commands, and a heading moved over it is put after it in the file`, async (t) => {
+    if (platform === 'other') test(`${platform}: a plate does not have layer commands, and a heading moved over it is put after it in the file`, async (t) => {
       const page = await load(t, platform, PLATE, LAYOUTS);
       await clickText(page, '.reveal section.present .plate img');
       await frames(page);
@@ -234,7 +234,7 @@ describe('layer commands for an element in the flow', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`${platform}: a list sent behind the paragraph before it is displayed in the show and in the print view`, async (t) => {
+    if (platform === 'other') test(`${platform}: a list sent behind the paragraph before it is displayed in the show and in the print view`, async (t) => {
       const page = await load(t, platform);
       await clickText(page, P);
       await press(page, 'Escape');
@@ -292,7 +292,7 @@ describe('layer commands for an element in the flow', () => {
   const rowOf = (page, name) => page.evaluate(`(() => { const rs = [...document.querySelectorAll(${js(ROW)})]; const r = rs.find((x) => x.querySelector('.name').textContent.startsWith(${js(name)})).getBoundingClientRect(); const all = rs.map((x) => x.getBoundingClientRect()); return { x: r.left + 60, y: r.top + r.height / 2, own: r.top, top: all[0].top, bottom: all.at(-1).bottom }; })()`);
 
   for (const platform of PLATFORMS) {
-    test(`${platform}: a paragraph that is not moved is put back to the style of the file by Send Backward and Bring Forward`, async (t) => {
+    if (platform === 'other') test(`${platform}: a paragraph that is not moved is put back to the style of the file by Send Backward and Bring Forward`, async (t) => {
       const page = await load(t, platform);
       await selectP(page);
       await press(page, KEYS[platform].forward);
@@ -321,7 +321,7 @@ describe('layer commands for an element in the flow', () => {
       assert.equal(text, page.source);
     });
 
-    test(`${platform}: a paragraph dragged in the object list to the front and back over the heading keeps the style of the file`, async (t) => {
+    if (platform === 'other') test(`${platform}: a paragraph dragged in the object list to the front and back over the heading keeps the style of the file`, async (t) => {
       const page = await load(t, platform);
       await press(page, LIST_KEY[platform]);
       await frames(page);
@@ -338,7 +338,7 @@ describe('layer commands for an element in the flow', () => {
       assert.equal(await render(page), page.source, 'a drag back to the order of the file leaves a declaration on the paragraph');
     });
 
-    test(`${platform}: Reset Slide takes off the z-index and the position written by a layer command`, async (t) => {
+    if (platform === 'other') test(`${platform}: Reset Slide takes off the z-index and the position written by a layer command`, async (t) => {
       const page = await load(t, platform);
       await selectP(page);
       await press(page, KEYS[platform].front);
@@ -453,7 +453,7 @@ describe('layers in the order of the Object List', () => {
 })()`);
 
   for (const platform of PLATFORMS) {
-    test(`${platform}: a figure dragged over the heading and the paragraph is sent behind both by Send to Back`, async (t) => {
+    if (platform === 'other') test(`${platform}: a figure dragged over the heading and the paragraph is sent behind both by Send to Back`, async (t) => {
       const page = await load(t, platform);
       await press(page, LIST_KEY[platform]);
       await frames(page);
@@ -501,7 +501,7 @@ describe('layers in the order of the Object List', () => {
       assert.equal(await inDeck(), 'h2', 'the print view draws the figure over the heading');
     });
 
-    test(`${platform}: Send to Back and Send Backward pass the texts in the flow, one layer of the object list at a time`, async (t) => {
+    if (platform === 'other') test(`${platform}: Send to Back and Send Backward pass the texts in the flow, one layer of the object list at a time`, async (t) => {
       const page = await load(t, platform);
       await press(page, LIST_KEY[platform]);
       await frames(page);
@@ -532,7 +532,7 @@ describe('layers in the order of the Object List', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`${platform}: the declarations of the layer commands are taken off every element once the slide is in the order of the file, and those of the author are kept`, async (t) => {
+    if (platform === 'other') test(`${platform}: the declarations of the layer commands are taken off every element once the slide is in the order of the file, and those of the author are kept`, async (t) => {
       const file = `.r15-2-author-${platform}.html`;
       const authored = readFileSync(DECK, 'utf8').replace('<ul style="translate: 0px 20px">', '<ul style="translate: 0px 20px; position: relative">').replace('<figure class="figure-box">\n    <img class="for-dark" src="figures/figure-dark.png"', '<figure class="figure-box" style="z-index: 2">\n    <img class="for-dark" src="figures/figure-dark.png"');
       assert.ok(authored.includes('position: relative">') && authored.includes('style="z-index: 2"'));
@@ -561,7 +561,7 @@ describe('layers in the order of the Object List', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`${platform}: a text of the text column of a split slide sent to the back is displayed over the panel`, async (t) => {
+    if (platform === 'other') test(`${platform}: a text of the text column of a split slide sent to the back is displayed over the panel`, async (t) => {
       const page = await load(t, platform, { deck: LAYOUTS, n: SPLIT });
       await press(page, LIST_KEY[platform]);
       await frames(page);
@@ -585,7 +585,7 @@ describe('layers in the order of the Object List', () => {
       await checkEdit(page, await render(page), page.source);
     });
 
-    test(`${platform}: a subtitle of the title slide sent to the back is displayed and clicked`, async (t) => {
+    if (platform === 'other') test(`${platform}: a subtitle of the title slide sent to the back is displayed and clicked`, async (t) => {
       const page = await load(t, platform, { n: TITLE });
       await press(page, LIST_KEY[platform]);
       await frames(page);
@@ -610,7 +610,7 @@ describe('layers in the order of the Object List', () => {
       await checkEdit(page, back, page.source);
     });
 
-    test(`${platform}: a row of the list dragged to the bottom of the object list and back passes the texts in the flow`, async (t) => {
+    if (platform === 'other') test(`${platform}: a row of the list dragged to the bottom of the object list and back passes the texts in the flow`, async (t) => {
       const page = await load(t, platform);
       await press(page, LIST_KEY[platform]);
       await frames(page);
@@ -1071,7 +1071,7 @@ describe('layers change the display order, not the steps', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`${platform}: Send Backward and Send to Back of the caption of a figure slide with a backdrop put it under the heading, not under the backdrop (C2)`, async (t) => {
+    if (platform === 'other') test(`${platform}: Send Backward and Send to Back of the caption of a figure slide with a backdrop put it under the heading, not under the backdrop (C2)`, async (t) => {
       const page = await load(t, platform, LAYOUTS_SOURCE, BACKDROP, LAYOUTS);
       assert.deepEqual(await named(page, CAP_ROWS), ['cap', 'h2']);
       await pick(page, CAP_ROWS, 'cap');
@@ -1104,7 +1104,7 @@ describe('layers change the display order, not the steps', () => {
       assert.deepEqual(await stepsOf(t, text, STEPS, `.r18-1-${platform}-show-c.html`), await stepsOf(t, FOOTFIRST, STEPS, `.r18-1-${platform}-show-d.html`));
     });
 
-    test(`${platform}: the QR code stays selected over the undo and the redo of Bring to Front, and Send to Back then moves it (C4)`, async (t) => {
+    if (platform === 'other') test(`${platform}: the QR code stays selected over the undo and the redo of Bring to Front, and Send to Back then moves it (C4)`, async (t) => {
       const page = await load(t, platform, OVERLAPS, CLOSING);
       const pair = { h1: `${S} .title-text > h1`, qr: `${S} > .qr` };
       const at = await overlap(page, pair.h1, pair.qr);

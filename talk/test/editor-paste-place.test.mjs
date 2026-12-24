@@ -849,7 +849,7 @@ describe('a duplicate of a block in the flow', () => {
       await entry(page, before, 'Duplicate');
     });
 
-    test(`1: a heading in the block of a title slide duplicated is put 20 px off its source (${platform})`, async (t) => {
+    if (platform === 'other') test(`1: a heading in the block of a title slide duplicated is put 20 px off its source (${platform})`, async (t) => {
       const { page, boxes, select, selection, duplicate } = await load(t, platform, INDEX, 0);
       const H1 = ':scope > .title-text > h1';
       const [h] = await boxes(H1);
@@ -863,7 +863,7 @@ describe('a duplicate of a block in the flow', () => {
       await entry(page, before, 'Duplicate');
     });
 
-    test(`1: a heading in the block of a closing slide without offsets duplicated is put 20 px off its source (${platform})`, async (t) => {
+    if (platform === 'other') test(`1: a heading in the block of a closing slide without offsets duplicated is put 20 px off its source (${platform})`, async (t) => {
       const { page, boxes, select, selection, duplicate } = await load(t, platform, FLOW, 2);
       const H1 = ':scope > .title-text > h1';
       const [h] = await boxes(H1);

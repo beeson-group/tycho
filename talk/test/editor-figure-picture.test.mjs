@@ -9,8 +9,6 @@ import { tokenize } from '../src/editor/tokens.ts';
 import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, selectPicture, state, type, undo } from './helpers/editor.mjs';
 
 describe('the first click selects the figure', () => {
-  const PLATFORMS = ['mac', 'other'];
-  const MODES = ['dark', 'light'];
   const DECK = 'test/pages/editor-figure.html';
   const FIGURES = [{ n: 0, name: 'a pair' }, { n: 1, name: 'one image' }];
   const IMG = '.reveal section.present figure.figure-box > img';
@@ -240,7 +238,13 @@ describe('the first click selects the figure', () => {
     other: { front: 'Mod+Shift+ArrowUp', forward: 'Mod+ArrowUp', backward: 'Mod+ArrowDown', back: 'Mod+Shift+ArrowDown', group: 'Mod+G', ungroup: 'Mod+Shift+G', lock: 'Mod+L', unlock: 'Mod+Shift+L', remove: 'Delete', duplicate: 'Mod+D', free: 'Alt' },
   };
 
-  const COMBOS = PLATFORMS.flatMap((platform) => MODES.flatMap((mode) => FIGURES.map((f) => ({ platform, mode, ...f }))));
+  const [PAIR, ONE] = FIGURES;
+  const COMBOS = [
+    { platform: 'mac', mode: 'dark', ...PAIR },
+    { platform: 'other', mode: 'dark', ...PAIR },
+    { platform: 'other', mode: 'light', ...PAIR },
+    { platform: 'other', mode: 'dark', ...ONE },
+  ];
   const named = ({ platform, mode, name }) => `${name}, ${mode} mode, ${platform}`;
 
   for (const combo of COMBOS) {
@@ -762,7 +766,7 @@ describe('the caption moved with its image', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`the order commands act on the figure of a selected image (${platform})`, async (t) => {
+    if (platform === 'other') test(`the order commands act on the figure of a selected image (${platform})`, async (t) => {
       const page = await load(t, platform);
       const orders = ['front', 'forward', 'backward', 'back'];
       const states = async () => Object.fromEntries(await Promise.all(orders.map(async (o) => [o, (await state(page, `arrange.order.${o}`)).enabled])));

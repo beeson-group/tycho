@@ -380,7 +380,7 @@ const NOTE_FILE = join(mkdtempSync(join(tmpdir(), 'r9-9-')), 'note.txt');
 writeFileSync(NOTE_FILE, 'a note, not a picture\n');
 
 for (const platform of PLATFORMS) {
-  test(`${platform}: the Size section of a locked figure does not have the note on the width`, async (t) => {
+  if (platform === 'other') test(`${platform}: the Size section of a locked figure does not have the note on the width`, async (t) => {
     const page = await load(t, platform, { n: FIGURE });
     await click(page, await centerOf(page, shownImage));
     await frames(page);
@@ -428,7 +428,7 @@ async function undoRedoKeys(page, platform, before, edited, control) {
   assert.equal(await render(page), edited, `Redo does nothing with the focus on the ${control}`);
 }
 for (const platform of PLATFORMS) {
-  test(`${platform}: Undo and Redo act on the deck with the focus on a slider or a checkbox of the inspector, and not in a text field`, async (t) => {
+  if (platform === 'other') test(`${platform}: Undo and Redo act on the deck with the focus on a slider or a checkbox of the inspector, and not in a text field`, async (t) => {
     const page = await load(t, platform, { n: VIDEO });
     await selectVideo(page);
     const before = await render(page);

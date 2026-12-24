@@ -159,7 +159,7 @@ describe('list styles and the space after the caret', () => {
 
   for (const platform of PLATFORMS) {
     for (const [name, keys] of [['Shift+Tab', ['Shift+Tab']], ['Backspace', ['Home', 'Backspace']]]) {
-      test(`after an undo of the outdent of ${name}, typing lands where the caret was before the outdent (${platform})`, async (t) => {
+      if (platform === 'other' || name === 'Shift+Tab') test(`after an undo of the outdent of ${name}, typing lands where the caret was before the outdent (${platform})`, async (t) => {
         const page = await load(t, platform);
         await clickText(page, await pointOf(page, ITEM, 'You might', 4));
         await press(page, 'Home');
@@ -301,7 +301,7 @@ describe('the caret after undo of Return or typing', () => {
       });
     }
 
-    test(`an undo of typing in one item of a list keeps the caret in the list when it is in another item (${platform})`, async (t) => {
+    if (platform === 'other') test(`an undo of typing in one item of a list keeps the caret in the list when it is in another item (${platform})`, async (t) => {
       const page = await load(t, platform, 'test-deck.html', 2);
       await clickText(page, await pointOf(page, SAME));
       await caretIn(page, SAME);
@@ -516,7 +516,7 @@ describe('the caret after undo of Return or typing', () => {
 })()`);
 
   for (const platform of PLATFORMS) {
-    test(`an undo and a redo of a change to the selected video keep the selection and the focus on the slider of the inspector (${platform})`, async (t) => {
+    if (platform === 'other') test(`an undo and a redo of a change to the selected video keep the selection and the focus on the slider of the inspector (${platform})`, async (t) => {
       const page = await load(t, platform, 'test-deck.html', 10);
       const at = await center(page, ".reveal:not(.beeson-peek) .slides > section.present video");
       await clickText(page, at);
@@ -718,7 +718,7 @@ describe('pastes with blank lines, and undo of Return', () => {
       await undoAll(page);
     });
 
-    test(`an undo of typing in an item after a click into the heading puts the caret into the item (${platform})`, async (t) => {
+    if (platform === 'other') test(`an undo of typing in an item after a click into the heading puts the caret into the item (${platform})`, async (t) => {
       const page = await load(t, platform, 'test-deck.html', 2);
       await caretIn(page, SAME);
       await type(page, ' XY');

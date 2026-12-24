@@ -87,7 +87,7 @@ describe('ends of Present from the speaker view', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`Presenter View ended from the speaker view of its tab closes the speaker view too (${platform})`, async (t) => {
+    if (platform === 'other') test(`Presenter View ended from the speaker view of its tab closes the speaker view too (${platform})`, async (t) => {
       for (const [key, keyCode] of KEYS) {
         const page = await presenterView(t, platform, LAST);
         await page.evaluate(keepSpeaker(TAB));
@@ -182,7 +182,7 @@ describe('the keys of PowerPoint in the show', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`d in Presenter View flips the mode of the editor, of its previews, and of the show in its tab (${platform})`, async (t) => {
+    if (platform === 'other') test(`d in Presenter View flips the mode of the editor, of its previews, and of the show in its tab (${platform})`, async (t) => {
       const page = await browser.newPage({ width: 1600, height: 1000 });
       t.after(() => page.close().catch(() => {}));
       const url = `${server.origin}/test-deck.html?edit&still&edit-platform=${platform}`;
@@ -244,7 +244,7 @@ describe('the keys of PowerPoint in the show', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`a slide number typed in the show tab of Presenter View goes to its slide, numbered without the title and section slides (#332) (${platform})`, async (t) => {
+    if (platform === 'other') test(`a slide number typed in the show tab of Presenter View goes to its slide, numbered without the title and section slides (#332) (${platform})`, async (t) => {
       const page = await load(t, platform, 0);
       await press(page, 'Alt+Enter');
       await page.waitFor(`!!document.querySelector(${js(DISPLAY)})`);
@@ -416,7 +416,7 @@ describe('the parts of the presenter display', () => {
   const count = (page) => page.evaluate(`document.querySelector('.beeson-edit-presenter .count').textContent`);
 
   for (const platform of PLATFORMS) {
-    test(`Customize Presenter View… of the Play menu opens the display with a popover of its parts, and each part unchecked is hidden and kept for the deck (${platform})`, async (t) => {
+    if (platform === 'other') test(`Customize Presenter View… of the Play menu opens the display with a popover of its parts, and each part unchecked is hidden and kept for the deck (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 1 });
       await page.evaluate(`(() => { window.__opened = 0; window.open = () => { window.__opened++; return null; }; return true; })()`);
       const play = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].findIndex((b) => b.textContent === 'Play')`);

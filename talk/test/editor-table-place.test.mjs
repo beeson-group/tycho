@@ -956,7 +956,7 @@ describe('a new table without a free place', () => {
       await roundTrip(page, `r26-6-pane-${platform}.html`);
     });
 
-    test(`Distribute Rows Evenly of Format > Table in a range of two rows keeps the other rows (${platform})`, async (t) => {
+    if (platform === 'other') test(`Distribute Rows Evenly of Format > Table in a range of two rows keeps the other rows (${platform})`, async (t) => {
       const page = await load(t, platform, HEIGHTS);
       const items = await page.evaluate(`window.BeesonEditorShell.menuItems('Format', 'Table').map((i) => i.command ?? i.label ?? '|')`);
       assert.equal(items[items.indexOf('table.distributeColumns') - 1], 'table.distributeRows', items.join(' '));

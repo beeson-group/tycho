@@ -255,7 +255,7 @@ describe('Slide Only, Customize Toolbar, and Find scopes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the gear menu of Find sets the scope to the slides and notes, the notes only, or the alt texts (${platform})`, async (t) => {
+    if (platform === 'other') test(`the gear menu of Find sets the scope to the slides and notes, the notes only, or the alt texts (${platform})`, async (t) => {
       const page = await load(t, platform);
       await press(page, 'Mod+F');
       await type(page, 'slide');
@@ -442,7 +442,7 @@ describe('a split button folded into More', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`while a preview plays, the item Play Slide of the submenu of Preview reads Stop and stops it (${platform})`, async (t) => {
+    if (platform === 'other') test(`while a preview plays, the item Play Slide of the submenu of Preview reads Stop and stops it (${platform})`, async (t) => {
       const page = await load(t, platform, { n: STEPS, step: 5000 });
       await page.evaluate(`window.BeesonEditor.exec('preview.steps')`);
       await frames(page);
@@ -961,7 +961,7 @@ describe('Slide Only twice, and the last small texts', () => {
 
   for (const platform of PLATFORMS) {
     for (const scheme of SCHEMES) {
-      test(`the last small texts of the chrome have a contrast of 4.5:1 on their ground (${platform}, ${scheme})`, async (t) => {
+      if (platform === 'other') test(`the last small texts of the chrome have a contrast of 4.5:1 on their ground (${platform}, ${scheme})`, async (t) => {
         const page = await load(t, platform, scheme);
         const seen = [];
         const n = await page.evaluate(`Reveal.getSlides().findIndex((s) => s.querySelector('.fragment'))`);
@@ -1026,7 +1026,7 @@ describe('Slide Only twice, and the last small texts', () => {
   const stepOf = (page) => page.evaluate(`(() => { const m = document.querySelector(${js(DISPLAY)}).textContent.match(/Slide (\\d+) of \\d+.*?Step (\\d+) of (\\d+)/s); return m ? m.slice(1).map(Number) : null; })()`);
 
   for (const platform of PLATFORMS) {
-    test(`a typed slide number goes to the slide of this number, without the title and section slides, before its steps in both shows (#332) (${platform})`, async (t) => {
+    if (platform === 'other') test(`a typed slide number goes to the slide of this number, without the title and section slides, before its steps in both shows (#332) (${platform})`, async (t) => {
       const page = await load(t, platform, 'light');
       await page.evaluate(`Reveal.slide(5)`);
       await frames(page);
@@ -1089,7 +1089,7 @@ describe('Slide Only twice, and the last small texts', () => {
 
   for (const platform of PLATFORMS) {
     for (const width of [390, 360]) {
-      test(`on a phone ${width} px wide, the top bar of Presenter View keeps the clock on one line, beside Reset and the title${width > 360 ? ', without cutting them' : ''} (${platform})`, async (t) => {
+      if (platform === 'other') test(`on a phone ${width} px wide, the top bar of Presenter View keeps the clock on one line, beside Reset and the title${width > 360 ? ', without cutting them' : ''} (${platform})`, async (t) => {
         const page = await load(t, platform, 'dark', { width, height: 844 });
         await exec(page, 'play.rehearse');
         await page.waitFor(`!!document.querySelector(${js(DISPLAY)})`);

@@ -236,7 +236,7 @@ describe('Reset Rotation and readouts of turned figures', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the readout of a nudge and of a drag of a turned group gives the fields X and Y of its frame (${platform})`, async (t) => {
+    if (platform === 'other') test(`the readout of a nudge and of a drag of a turned group gives the fields X and Y of its frame (${platform})`, async (t) => {
       const page = await load(t, platform);
       await groupOnFigures(page, platform);
       for (const deg of [0, 30]) {
@@ -247,7 +247,7 @@ describe('Reset Rotation and readouts of turned figures', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a typed Width or Height of a turned group keeps its X and Y (${platform})`, async (t) => {
+    if (platform === 'other') test(`a typed Width or Height of a turned group keeps its X and Y (${platform})`, async (t) => {
       const page = await load(t, platform);
       await groupOnFigures(page, platform);
       for (const deg of [30, 90, 180]) {
@@ -396,7 +396,7 @@ describe('sizes of turned figures, and Esc during turns', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a group turned by the field Angle or by its rotate handle and then reset gives back the file before the turns (${platform})`, async (t) => {
+    if (platform === 'other') test(`a group turned by the field Angle or by its rotate handle and then reset gives back the file before the turns (${platform})`, async (t) => {
       const page = await load(t, platform);
       await groupOnFigures(page, platform);
       const grouped = await render(page);

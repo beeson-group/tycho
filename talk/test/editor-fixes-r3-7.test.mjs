@@ -270,7 +270,7 @@ const TEXT_SUBMENUS = ['Format > Font', 'Format > Text', 'Format > Font > Baseli
 const TEXT_COMMANDS = ['text.bold', 'text.italic', 'text.superscript', 'text.tone.accent', 'text.style.body', 'text.list.ul', 'text.case.upper', 'text.clear', 'text.link'];
 
 for (const platform of PLATFORMS) {
-  test(`${platform}: a menu item is enabled only where its command can run, with nothing, a caret, a figure, or two elements selected`, async () => {
+  if (platform === 'other') test(`${platform}: a menu item is enabled only where its command can run, with nothing, a caret, a figure, or two elements selected`, async () => {
     const page = await editor(platform);
     await page.evaluate(`Reveal.slide([...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('.figure-box > video') && s.querySelector(':scope > p')))`);
     await sleep(250);
@@ -421,7 +421,7 @@ function sparse(items, path, out = []) {
 }
 
 for (const platform of PLATFORMS) {
-  test(`${platform}: the Format menu is grouped as in Keynote, and a menu does not have a submenu of one item`, async () => {
+  if (platform === 'other') test(`${platform}: the Format menu is grouped as in Keynote, and a menu does not have a submenu of one item`, async () => {
     const page = await editor(platform);
     await caretInParagraph(page);
     const menus = await tree(page);

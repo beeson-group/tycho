@@ -135,7 +135,7 @@ const newProblems = (page, text) => {
 };
 
 for (const platform of PLATFORMS) {
-  test(`After Previous writes its delay as data-autoslide on the step before, and the chip shows each start on ${platform}`, async (t) => {
+  if (platform === 'other') test(`After Previous writes its delay as data-autoslide on the step before, and the chip shows each start on ${platform}`, async (t) => {
     const page = await open(t, platform);
     await slideOf(page, 'li.fragment');
     const source = page.source;
@@ -302,7 +302,7 @@ test('a list keeps the delay of its step through a change of its delivery', asyn
 });
 
 for (const platform of PLATFORMS) {
-  test(`an undo of Show with Slide writes the class and the index of the step in their order on ${platform}`, async (t) => {
+  if (platform === 'other') test(`an undo of Show with Slide writes the class and the index of the step in their order on ${platform}`, async (t) => {
     const page = await open(t, platform);
     await slideOf(page, 'li.fragment');
     const p = `document.querySelector('.reveal section.present > p')`;

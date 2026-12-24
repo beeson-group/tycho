@@ -5,33 +5,19 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { inflateRawSync, inflateSync } from 'node:zlib';
+import { inflateSync } from 'node:zlib';
 import { deckSettled, deckUrl, launch, printView } from '../scripts/chrome.mjs';
 import { pptx, zip } from '../scripts/pptx.mjs';
 import { recordScenes } from '../scripts/scenes.mjs';
-import { listAnimations, recordAnimation } from '../scripts/animations.mjs';
+import { SURFACE, listAnimations, recordAnimation } from '../scripts/animations.mjs';
 import { color as mp4Color, stream as mp4Stream } from './helpers/mp4.mjs';
+import { unzip } from './helpers/pptx.mjs';
+import { SMALL, sizeArgs } from './helpers/small.mjs';
 
 const EMU_PER_PX = 6350;
-
-function unzip(file) {
-  const end = file.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-  const parts = new Map();
-  let at = file.readUInt32LE(end + 16);
-  for (let n = 0; n < file.readUInt16LE(end + 10); n += 1) {
-    assert.equal(file.readUInt32LE(at), 0x02014b50);
-    const method = file.readUInt16LE(at + 10);
-    const size = file.readUInt32LE(at + 20);
-    const nameLength = file.readUInt16LE(at + 28);
-    const local = file.readUInt32LE(at + 42);
-    const name = file.toString('utf8', at + 46, at + 46 + nameLength);
-    const start = local + 30 + file.readUInt16LE(local + 26) + file.readUInt16LE(local + 28);
-    const data = file.subarray(start, start + size);
-    parts.set(name, method === 8 ? inflateRawSync(data) : data);
-    at += 46 + nameLength;
-  }
-  return parts;
-}
+const { scale, fps } = SMALL;
+const sized = (px, by = scale) => 2 * Math.round((px * by) / 2);
+const SLIDE = [1920 * scale, 1080 * scale];
 
 const text = (parts, name) => parts.get(name).toString('utf8');
 
@@ -68,12 +54,12 @@ function assertPackage(parts) {
   for (const [, name] of types.matchAll(/PartName="\/([^"]+)"/g)) assert.ok(parts.has(name), `${name} of the content types exists`);
 }
 
-function runExport(deck, before = [], after = [], { noH264 = false, reduced = false } = {}) {
+function runExport(deck, before = [], after = [], { noH264 = false, reduced = false, size = SMALL } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'beeson-pptx-'));
   try {
     const output = join(folder, 'deck.pptx');
     const preload = [...(noH264 ? ['--import', './test/helpers/no-h264.mjs'] : []), ...(reduced ? ['--import', './test/helpers/reduced-motion.mjs'] : [])];
-    const run = spawnSync(process.execPath, [...preload, 'scripts/export-pptx.mjs', ...before, deck, output, ...after], { encoding: 'utf8' });
+    const run = spawnSync(process.execPath, [...preload, 'scripts/export-pptx.mjs', ...(size ? sizeArgs(size) : []), ...before, deck, output, ...after], { encoding: 'utf8' });
     return { run, parts: run.status === 0 ? unzip(readFileSync(output)) : null };
   } finally {
     rmSync(folder, { recursive: true, force: true });
@@ -372,7 +358,7 @@ test('the picture of each step is its page of the print view, the last page too'
   const parts = exportDeck('test/pages/print-rows.html');
   const browser = await launch({ wholeFrames: true });
   t.after(() => browser.close());
-  const page = await browser.newPage({ scale: 2 });
+  const page = await browser.newPage({ scale });
   const { heights, shots } = await printedSteps(page, 'test/pages/print-rows.html');
   assert.deepEqual(heights, shots.map(() => 1080));
   assert.equal(slideCount(parts), shots.length);
@@ -403,10 +389,11 @@ function videosOf(parts, n) {
   });
 }
 
+const SCENE = { ...SMALL, scale: 1 };
 let sceneParts;
-const sceneDeck = () => (sceneParts ??= exportDeck('test/pages/scene-record.html'));
+const sceneDeck = () => (sceneParts ??= exportDeck('test/pages/scene-record.html', [], [], { size: SCENE }));
 
-test('a tycho scene is recorded into a video in the box of its viewer, at twice its size, at 60 frames per second, and with one key frame', () => {
+test('a tycho scene is recorded into a video in the box of its viewer, at the scale and the frames per second of the export, and with one key frame', () => {
   const parts = sceneDeck();
   assertPackage(parts);
   assert.equal(slideCount(parts), 3);
@@ -414,8 +401,8 @@ test('a tycho scene is recorded into a video in the box of its viewer, at twice 
   assert.deepEqual(pictures(slide).map(([, name]) => name.split(' ')[0]), ['Step', 'Step', 'Video']);
   const [video] = videosOf(parts, 1);
   assert.deepEqual({ ...video, recording: undefined, poster: undefined }, { x: 1200, y: 120, width: 600, height: 800, recording: undefined, poster: undefined });
-  assert.deepEqual(mp4Stream(parts.get(video.recording)), { width: 1200, height: 1600, fps: 60, frames: 60, duration: 1, keys: [1] });
-  assert.deepEqual(pngSize(parts.get(video.poster)), [1200, 1600]);
+  assert.deepEqual(mp4Stream(parts.get(video.recording)), { width: 600, height: 800, fps, frames: fps, duration: 1, keys: [1] });
+  assert.deepEqual(pngSize(parts.get(video.poster)), [600, 800]);
   assert.match(slide, /<p:cMediaNode vol="80000" mute="1"><p:cTn id="\d+" repeatCount="indefinite"/);
   assert.equal(slide.match(/nodeType="clickEffect"/g).length, 1);
   assert.equal([...parts.keys()].filter((name) => name.endsWith('.mp4')).length, 3);
@@ -430,13 +417,13 @@ test('a viewer of the style play starts a new PowerPoint slide at its step, with
   assert.notEqual(later.recording, first.recording);
   assert.ok(first.x + first.width <= later.x && first.y === later.y, JSON.stringify([first, later]));
   for (const video of [first, later]) {
-    assert.deepEqual(mp4Stream(parts.get(video.recording)), { width: 2 * Math.round(video.width), height: 2 * Math.round(video.height), fps: 60, frames: 60, duration: 1, keys: [1] });
+    assert.deepEqual(mp4Stream(parts.get(video.recording)), { width: sized(video.width, SCENE.scale), height: sized(video.height, SCENE.scale), fps, frames: fps, duration: 1, keys: [1] });
   }
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
   const step = parts.get(targets(parts, 'ppt/slides/slide2.xml', 2)[0]);
-  const crop = { x: 2 * later.x, y: 2 * later.y, width: 2 * later.width, height: 2 * later.height };
+  const crop = { x: later.x, y: later.y, width: later.width, height: later.height };
   const seen = await compare(page, { png: step.toString('base64'), crop }, { png: parts.get(later.poster).toString('base64') });
   t.diagnostic(JSON.stringify(seen));
   assert.ok(seen.max <= 8, JSON.stringify(seen));
@@ -447,16 +434,16 @@ test('a frame of a recording is the picture of its viewer on the page at the sam
   const mp4 = sceneDeck().get(video.recording).toString('base64');
   const browser = await launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({ scale: 2 });
+  const page = await browser.newPage({ scale: SCENE.scale });
   await page.goto(deckUrl('test/pages/scene-record.html'));
   await page.waitFor(deckSettled);
   await page.waitFor('!!(steady.state && steady.renderer)');
-  for (const k of [0, 20, 45]) {
-    await page.evaluate(`steady.seek(${k} / 60)`);
+  for (const k of [0, 3, 7]) {
+    await page.evaluate(`steady.seek(${k} / ${fps})`);
     await page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))');
     const box = await page.evaluate('steady.getBoundingClientRect().toJSON()');
     const shot = await page.screenshot({ x: box.x, y: box.y, width: box.width, height: box.height, scale: 1 });
-    const seen = await compare(page, { png: shot.toString('base64') }, { mp4, time: (k + 0.5) / 60 });
+    const seen = await compare(page, { png: shot.toString('base64') }, { mp4, time: (k + 0.5) / fps });
     t.diagnostic(`frame ${k}: ${JSON.stringify(seen)}`);
     assert.ok(seen.psnr > 40 && seen.over < 0.003 && seen.mean < 1, `frame ${k}: ${JSON.stringify(seen)}`);
   }
@@ -495,32 +482,32 @@ test('a surface is recorded as a loop of one turn in its box, and a step that ch
   assert.equal(slideCount(parts), 5);
   assert.deepEqual(kinds(parts, 1), ['Step', 'Video']);
   const [first] = playedOf(parts, 1);
-  const size = [Math.round(first.width), Math.round(first.height)];
-  assert.deepEqual({ ...first.stream, duration: undefined }, { width: size[0], height: size[1], fps: 24, frames: 48, duration: undefined, keys: [1] });
+  const size = [sized(first.width), sized(first.height)];
+  assert.deepEqual({ ...first.stream, duration: undefined }, { width: size[0], height: size[1], fps, frames: 2 * fps, duration: undefined, keys: [1] });
   assert.equal(first.looped, true);
   assert.deepEqual(pngSize(parts.get(first.poster)), size);
   assert.deepEqual(kinds(parts, 2), ['Step', 'Step', 'Step', 'Video', 'Video']);
   const [loop, clip] = playedOf(parts, 2);
-  assert.deepEqual([loop.looped, loop.stream.frames, loop.x, loop.y], [true, 48, first.x, first.y]);
+  assert.deepEqual([loop.looped, loop.stream.frames, loop.x, loop.y], [true, 2 * fps, first.x, first.y]);
   assert.notEqual(loop.recording, first.recording);
   const { frames } = clip.stream;
   assert.equal(clip.looped, false);
-  assert.ok(frames >= Math.ceil(1.4 * 24) && frames < 3 * 24, `${frames} frames`);
+  assert.ok(frames >= Math.ceil(1.4 * fps) && frames < 3 * fps, `${frames} frames`);
   const slide = text(parts, 'ppt/slides/slide2.xml');
-  assert.match(slide, new RegExp(`presetClass="exit"[^>]*nodeType="withEffect"><p:stCondLst><p:cond delay="${Math.round(frames / 24 * 1000)}"/>[^]*?<p:spTgt spid="${clip.shape}"/>`));
+  assert.match(slide, new RegExp(`presetClass="exit"[^>]*nodeType="withEffect"><p:stCondLst><p:cond delay="${Math.round(frames / fps * 1000)}"/>[^]*?<p:spTgt spid="${clip.shape}"/>`));
   assert.equal(slide.match(/nodeType="clickEffect"/g).length, 2);
   assert.deepEqual(kinds(parts, 5), ['Step']);
 });
 
-test('a plot is recorded at each step as a loop of its pass and its pause, at twice the size of its box', { timeout: 300000 }, () => {
+test('a plot is recorded at each step as a loop of its pass and its pause, at the scale of the export', { timeout: 300000 }, () => {
   const { parts } = animationsDeck();
   const [one] = playedOf(parts, 3);
   const [two] = playedOf(parts, 4);
   assert.deepEqual([kinds(parts, 3), kinds(parts, 4)], [['Step', 'Video'], ['Step', 'Video']]);
   assert.notEqual(one.recording, two.recording);
   for (const video of [one, two]) {
-    const size = [2 * Math.round(video.width), 2 * Math.round(video.height)];
-    assert.deepEqual({ ...video.stream, duration: undefined }, { width: size[0], height: size[1], fps: 30, frames: 45, duration: undefined, keys: [1] });
+    const size = [sized(video.width), sized(video.height)];
+    assert.deepEqual({ ...video.stream, duration: undefined }, { width: size[0], height: size[1], fps, frames: 1.5 * fps, duration: undefined, keys: [1] });
     assert.equal(video.looped, true);
     assert.deepEqual(pngSize(parts.get(video.poster)), size);
   }
@@ -529,7 +516,7 @@ test('a plot is recorded at each step as a loop of its pass and its pause, at tw
 test('while a surface or a plot is recorded, only its page of the print view is rendered, and every page is rendered again after', { timeout: 300000 }, async (t) => {
   const browser = await launch({ wholeFrames: true });
   t.after(() => browser.close());
-  const page = await browser.newPage({ scale: 2, motion: true });
+  const page = await browser.newPage({ scale, motion: true });
   await printView(page, deckUrl('test/pages/animations-record.html', 'print-pdf&still&pdfPageHeightOffset=0'));
   const rendered = `[...document.querySelectorAll('.pdf-page')].flatMap((page, n) => [...page.children].some((child) => child.checkVisibility()) ? [n] : [])`;
   const all = await page.evaluate(rendered);
@@ -544,7 +531,7 @@ test('while a surface or a plot is recorded, only its page of the print view is 
       if (/^__animate\.(clip|turn|encode)\(/.test(expression)) seen.push(await evaluate(rendered));
       return evaluate(expression);
     };
-    await recordAnimation(page, shown[step][0].index);
+    await recordAnimation(page, shown[step][0].index, null, SMALL);
     page.evaluate = evaluate;
     assert.ok(seen.length > 0);
     for (const pages of seen) assert.deepEqual(pages, [step]);
@@ -552,11 +539,11 @@ test('while a surface or a plot is recorded, only its page of the print view is 
   }
 });
 
-test('the frames of a surface are rendered and encoded a second per DevTools call, and at the size of the video at one and at twice the pixel ratio', { timeout: 600000 }, async (t) => {
+test('the frames of a surface are rendered and encoded a second per DevTools call, and at the size of the video at its pixel ratio and at twice it', { timeout: 600000 }, async (t) => {
   const browser = await launch({ wholeFrames: true });
   t.after(() => browser.close());
-  const record = async (scale) => {
-    const page = await browser.newPage({ scale, motion: true });
+  const record = async (ratio) => {
+    const page = await browser.newPage({ scale: ratio, motion: true });
     try {
       await printView(page, deckUrl('test/pages/animations-record.html', 'print-pdf&still&pdfPageHeightOffset=0'));
       const [first] = (await listAnimations(page)).flat();
@@ -570,14 +557,14 @@ test('the frames of a surface are rendered and encoded a second per DevTools cal
         if (/^__animate\.(clip|turn|step|encode)\(/.test(expression)) sizes.push(await evaluate(`(() => { const c = document.querySelectorAll('.surface')[${first.place}].querySelector('canvas'); return [c.width, c.height]; })()`));
         return result;
       };
-      const { loop } = await recordAnimation(page, first.index);
+      const { loop } = await recordAnimation(page, first.index, null, { scale, fps: SURFACE.fps });
       return { calls, sizes, stream: mp4Stream(loop.data) };
     } finally {
       await page.close();
     }
   };
-  const large = await record(2);
-  const small = await record(1);
+  const large = await record(2 * scale);
+  const small = await record(scale);
   assert.deepEqual(large.stream, small.stream);
   assert.ok(small.sizes.length > 0);
   assert.deepEqual(large.sizes, small.sizes, 'the surface is rendered at the size of the video, and not at twice it');
@@ -594,6 +581,19 @@ test('with --still, the surfaces and the plots are the pictures of their steps, 
   assert.notEqual(run.status, 0);
   assert.match(run.stderr, /H\.264/);
   assert.match(run.stderr, /--still to keep the surfaces and the plots as stills/);
+});
+
+test('a surface is recorded at the size of its box and 24 frames per second by default, and a plot at twice the size of its box and 30', { timeout: 120000 }, async (t) => {
+  const browser = await launch({ wholeFrames: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await printView(page, deckUrl('test/pages/animations-record.html', 'print-pdf&still&pdfPageHeightOffset=0'));
+  await page.evaluate('VideoEncoder.isConfigSupported = async (config) => ({ supported: false, config })');
+  const shown = (await listAnimations(page)).flat();
+  for (const [kind, by, rate] of [['surface ', 1, 24], ['plot ', 2, 30]]) {
+    const { index, width, height } = shown.find((a) => a.key.startsWith(kind));
+    await assert.rejects(recordAnimation(page, index), new RegExp(`at ${sized(width, by)} by ${sized(height, by)} px and ${rate} frames per second`));
+  }
 });
 
 test('a scene is recorded in DevTools calls that each span less than a third of its frames', { timeout: 600000 }, async (t) => {
@@ -622,9 +622,9 @@ test('a scene is recorded in DevTools calls that each span less than a third of 
     };
     return page;
   };
-  const [recording] = (await recordScenes(browser, 'test/pages/scene-long.html', boxes)).values();
+  const [recording] = (await recordScenes(browser, 'test/pages/scene-long.html', boxes, undefined, Infinity, SMALL)).values();
   const stream = mp4Stream(recording.data);
-  assert.deepEqual(stream, { width: 600, height: 800, fps: 60, frames: 600, duration: 10, keys: [1] });
+  assert.deepEqual(stream, { width: sized(300), height: sized(400), fps, frames: 10 * fps, duration: 10, keys: [1] });
   t.diagnostic(`${spans.length} calls, which span ${Math.max(...spans)} frames at most`);
   assert.ok(Math.max(...spans) < stream.frames / 3, `a call spans ${Math.max(...spans)} of ${stream.frames} frames`);
 });
@@ -658,9 +658,9 @@ test('a slide of the deck with a traced backdrop is one PowerPoint slide with it
   assert.deepEqual(kinds(parts, 1), ['Step', 'Recording', 'Words', 'Words', 'Words', 'Words']);
   const title = recordingOf(parts, 1);
   assert.deepEqual({ ...title, part: undefined, poster: undefined, duration: undefined },
-    { width: 3840, height: 2160, fps: 60, frames: 61, keys: [1], looped: false, part: undefined, poster: undefined, duration: undefined });
-  assert.deepEqual(pngSize(parts.get(title.poster)), [3840, 2160]);
-  assert.deepEqual(pngSize(parts.get(targets(parts, 'ppt/slides/slide1.xml', 2)[0])), [3840, 2160]);
+    { width: SLIDE[0], height: SLIDE[1], fps, frames: fps + 1, keys: [1], looped: false, part: undefined, poster: undefined, duration: undefined });
+  assert.deepEqual(pngSize(parts.get(title.poster)), SLIDE);
+  assert.deepEqual(pngSize(parts.get(targets(parts, 'ppt/slides/slide1.xml', 2)[0])), SLIDE);
   assert.equal(text(parts, 'ppt/slides/slide1.xml').match(/nodeType="clickEffect"/g).length, 3);
   assert.deepEqual(kinds(parts, 2), ['Step', 'Recording', 'Words']);
   assert.deepEqual(kinds(parts, 8), ['Step', 'Recording', 'Words', 'Words']);
@@ -671,7 +671,7 @@ test('a backdrop that is a step starts a new PowerPoint slide at its step, and t
   const { parts } = recordDeck();
   assert.deepEqual(kinds(parts, 4), ['Step']);
   assert.deepEqual(kinds(parts, 5), ['Step', 'Recording', 'Words']);
-  assert.equal(recordingOf(parts, 5).frames, 61);
+  assert.equal(recordingOf(parts, 5).frames, fps + 1);
   assert.deepEqual([kinds(parts, 6), kinds(parts, 7)], [['Step'], ['Step']]);
 });
 
@@ -679,14 +679,14 @@ test('a backdrop with a step of data-backdrop-play starts a new PowerPoint slide
   const { parts } = recordDeck();
   assert.deepEqual([kinds(parts, 9), kinds(parts, 10)], [['Step'], ['Step']]);
   assert.deepEqual(kinds(parts, 11), ['Step', 'Recording', 'Words', 'Words']);
-  assert.equal(recordingOf(parts, 11).frames, 61);
+  assert.equal(recordingOf(parts, 11).frames, fps + 1);
 });
 
 test('a loop is a looped recording of one period', { timeout: 600000 }, () => {
   const { parts } = recordDeck();
   const loop = recordingOf(parts, 3);
   assert.equal(loop.looped, true);
-  assert.equal(loop.frames, 9 * 60);
+  assert.equal(loop.frames, 9 * fps);
   assert.equal(recordingOf(parts, 2).looped, false);
 });
 
@@ -698,10 +698,10 @@ test('with --still, a deck with traced backdrops is exported without a recording
   assert.ok(![...parts.keys()].some((name) => name.endsWith('.mp4')));
 });
 
-test('without an H.264 encoder, the export of a traced backdrop fails and names --still', { timeout: 300000 }, () => {
-  const { run } = runExport('test/pages/record.html', [], [], { noH264: true });
+test('without an H.264 encoder, the export of a traced backdrop, which is at 3840 by 2160 px and 60 frames per second by default, fails and names --still', { timeout: 300000 }, () => {
+  const { run } = runExport('test/pages/record.html', [], [], { noH264: true, size: null });
   assert.notEqual(run.status, 0);
-  assert.match(run.stderr, /H\.264/);
+  assert.match(run.stderr, /H\.264 [^]*at 3840 by 2160 px and 60 frames per second/);
   assert.match(run.stderr, /--still/);
 });
 
@@ -783,7 +783,7 @@ function pdfFills(pdf) {
 
 test('export-pptx and export-pdf reject an unknown mode or unknown option', () => {
   for (const script of ['scripts/export-pptx.mjs', 'scripts/export-pdf.mjs']) {
-    for (const args of [['--mode', 'sepia'], ['--bogus']]) {
+    for (const args of [['--mode', 'sepia'], ['--bogus'], ...(script.includes('pptx') ? [['--scale', '3'], ['--scale', '0'], ['--fps', '7.5'], ['--fps', '61']] : [])]) {
       const run = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
       assert.equal(run.status, 1, `${script} ${args.join(' ')}`);
       assert.match(run.stderr, /Usage:/);

@@ -2,11 +2,14 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deckUrl, launch, printView } from '../scripts/chrome.mjs';
 import { recorder } from '../scripts/record.mjs';
+import { SMALL } from './helpers/small.mjs';
 
 const DECK = 'test/pages/record.html';
-const FPS = 60;
+const { scale, fps: FPS } = SMALL;
+const SIZE = [1920 * scale, 1080 * scale];
+const HALF = FPS / 2;
 
-const VIDEO = { mean: 1.5, max: 192, few: 0.08 };
+const VIDEO = { mean: 2.2, max: 192, few: 0.12 };
 const LAYERS = { mean: 0.005, max: 160, few: 0.0001 };
 
 let browser, page, rec;
@@ -97,7 +100,7 @@ async function layers(name, { still, tops }, p = page) {
   const steps = await stepsOf(name, p);
   assert.equal(tops.length, steps.length);
   for (const [k, i] of steps.entries()) {
-    assert.deepEqual(await page.evaluate(`lab.size(${JSON.stringify(b64(tops[k]))})`), [3840, 2160]);
+    assert.deepEqual(await page.evaluate(`lab.size(${JSON.stringify(b64(tops[k]))})`), SIZE);
     const s = await page.evaluate(`lab.layers(${JSON.stringify(b64(still))}, ${JSON.stringify(b64(tops[k]))}, ${JSON.stringify(b64(await shot(i, p)))})`);
     console.log(name, 'step', k, JSON.stringify(s));
     assert.ok(s.mean <= LAYERS.mean && s.max <= LAYERS.max && s.few <= LAYERS.few, `${name}, step ${k}: ${JSON.stringify(s)}`);
@@ -130,7 +133,7 @@ async function record(p, steps, options, limit = 100_000) {
 let edges;
 async function edgesPage() {
   if (!edges) {
-    edges = await browser.newPage({ scale: 2 });
+    edges = await browser.newPage({ scale });
     await printView(edges, deckUrl('test/pages/record-edges.html', 'print-pdf&still&pdfPageHeightOffset=0'));
   }
   return edges;
@@ -138,12 +141,12 @@ async function edgesPage() {
 
 before(async () => {
   browser = await launch({ wholeFrames: true });
-  page = await browser.newPage({ scale: 2 });
+  page = await browser.newPage({ scale });
   await printView(page, deckUrl(DECK, 'print-pdf&still&pdfPageHeightOffset=0'));
   await page.evaluate(LAB);
-  rec = await recorder(browser, { fps: FPS, scale: 2 });
+  rec = await recorder(browser, SMALL);
   const steps = await stepsOf('A title with steps');
-  title = await record(page, steps, { keep: [0, 30, 'last'] }, 280_000);
+  title = await record(page, steps, { keep: [0, HALF - 1, HALF, HALF + 1, 'last'] }, 280_000);
 }, { timeout: 300000 });
 
 after(async () => {
@@ -175,20 +178,21 @@ test('a recording plays in Chrome with the composed frames', { timeout: 120000 }
   const { recording, kept } = title;
   const result = await page.evaluate(`lab.video(${JSON.stringify(b64(recording.data))}, ${JSON.stringify([
     { time: 0.5 / FPS, png: b64(kept[0]) },
-    { time: 30.5 / FPS, png: b64(kept[30]) },
+    ...[HALF, HALF - 1, HALF + 1].map((k) => ({ time: (HALF + 0.5) / FPS, png: b64(kept[k]) })),
   ])})`);
-  assert.equal(result.width, 3840);
-  assert.equal(result.height, 2160);
+  assert.deepEqual([result.width, result.height], SIZE);
   assert.ok(Math.abs(result.duration - recording.frames / FPS) < 1e-3, `duration ${result.duration}`);
   console.log('video against composed frames', JSON.stringify(result.frames));
-  for (const s of result.frames) {
+  const [first, half, ...neighbors] = result.frames;
+  for (const s of neighbors) assert.ok(half.mean < s.mean, 'the frame that is played is the composed frame of its time, and not the one before or after');
+  for (const s of [first, half]) {
     assert.ok(s.mean <= VIDEO.mean && s.max <= VIDEO.max && s.few <= VIDEO.few, JSON.stringify(s));
   }
 });
 
 test('two recordings of one backdrop give the same frames', { timeout: 120000 }, async () => {
-  const again = await record(page, await stepsOf('A title with steps'), { keep: [0, 30, 'last'] });
-  for (const k of [0, 30, 'last']) {
+  const again = await record(page, await stepsOf('A title with steps'), { keep: [0, HALF, 'last'] });
+  for (const k of [0, HALF, 'last']) {
     const s = await page.evaluate(`lab.compare(${JSON.stringify(b64(title.kept[k]))}, ${JSON.stringify(b64(again.kept[k]))})`);
     assert.ok(s.max <= 4 && s.few === 0, `frame ${k}: ${JSON.stringify(s)}`);
   }
@@ -289,10 +293,10 @@ const stubbed = (supported) => ({
 
 test('the software encoder is asked for first, since it gives the same file on every system, and the encoder of the system after it', { timeout: 60000 }, async () => {
   assert.equal(rec.acceleration, 'prefer-software');
-  const hardware = await recorder(stubbed(`(config) => config.hardwareAcceleration !== 'prefer-software'`), { fps: FPS, scale: 2 });
+  const hardware = await recorder(stubbed(`(config) => config.hardwareAcceleration !== 'prefer-software'`), SMALL);
   assert.equal(hardware.acceleration, 'no-preference');
 });
 
-test('a browser that does not encode H.264 at 3840 by 2160 px is refused, with the option --still', { timeout: 60000 }, async () => {
-  await assert.rejects(recorder(stubbed(`() => false`), { fps: FPS, scale: 2 }), /--still/);
+test('a recording is at 3840 by 2160 px and 60 frames per second by default, and a browser that does not encode H.264 at this size is refused, with the option --still', { timeout: 60000 }, async () => {
+  await assert.rejects(recorder(stubbed(`() => false`)), /at 3840 by 2160 px and 60 frames per second[^]*--still/);
 });

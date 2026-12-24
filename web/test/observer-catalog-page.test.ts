@@ -861,6 +861,30 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       expect(await errors()).toEqual([]);
     }, 60_000);
 
+  for (const { name, width, height, low, phone } of [
+    { name: 'a desktop', width: 1280, height: 1000, low: 660, phone: false },
+    { name: 'a phone', width: 390, height: 844, low: 500, phone: true },
+  ])
+    it(`returns the plot to its chosen height, with every part in its place, when a low window is enlarged again, on ${name}`, async () => {
+      const size = (h: number) => chrome.send('Emulation.setDeviceMetricsOverride', { width, height: h, deviceScaleFactor: 1, mobile: phone });
+      await size(height);
+      await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const plot = () => run<number>(`await settle(); return Math.round(document.querySelector('#chart').getBoundingClientRect().height);`);
+      const most = `const d = document.querySelector('#above-chart');
+        for (let k = 0; k < 60; k++) d.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));`;
+      await run(most);
+      const chosen = await plot();
+      await run(`window.kept = places();`);
+      await size(low);
+      expect(await plot()).toBeLessThan(chosen);
+      await size(height);
+      expect(await plot()).toBe(chosen);
+      expect(await run(`return moved(kept);`)).toEqual([]);
+      expect(await errors()).toEqual([]);
+    }, 60_000);
+
   for (const { name, width, height, phone } of [
     { name: 'a desktop', width: 1440, height: 900, phone: false },
     { name: 'a phone', width: 390, height: 844, phone: true },

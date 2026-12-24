@@ -200,6 +200,26 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
     ]);
   });
 
+  it('keeps the chosen length while a bound cuts what is displayed, and displays it again with every part in its place when the bound allows it', async () => {
+    await open('alone');
+    const cut = (max: number) =>
+      call<number[]>(`document.getElementById('v').max = ${max}; await frames(); return [box('#left')[2], document.getElementById('v').value];`);
+    const places = () => call<string>(`return ['#left', '#right', '#below'].map(box).join();`);
+    await mouse([200, 150], [280, 150]);
+    const chosen = await places();
+    expect(await cut(150)).toEqual([150, 150]);
+    await key('ArrowRight', 39);
+    await mouse([150, 150], [150, 150]);
+    expect(await cut(300)).toEqual([280, 280]);
+    expect(await places()).toBe(chosen);
+    await cut(150);
+    await mouse([150, 150], [130, 150]);
+    expect(await cut(300)).toEqual([130, 130]);
+    await cut(150);
+    await key('Home', 36);
+    expect(await cut(300)).toEqual([200, 200]);
+  });
+
   it('leaves the length to the page with default="auto" until it is moved, measures the part beside it, and gives the length back with Home, a double click, and a cancel', async () => {
     await open('alone');
     await call(`

@@ -59,15 +59,23 @@ test('the avatars of two and of six people, one person with two pages, and the i
     const other = await launch({ offline: false });
     t.after(() => other.close());
     const more = [];
-    for (const name of ['Cleo Diaz', 'Dan Evans', 'Ana Silva', 'Fay Gold']) more.push(await open(other, url, { name }));
+    const frames = 'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))';
+    await ann.send('Emulation.setDeviceMetricsOverride', { width: 960, height: 800, deviceScaleFactor: 1, mobile: false });
+    for (const name of ['Cleo Diaz', 'Dan Evans', 'Ana Silva', 'Fay Gold']) {
+      more.push(await open(other, url, { name }));
+      await front(ann);
+      await ann.waitFor(`document.querySelector('.beeson-session-live').textContent.includes('${name} joined the session.')`);
+      await ann.evaluate(frames);
+      assert.ok(await ann.evaluate(`(() => { const state = document.querySelector('.beeson-edit-titlebar .doc .state').getBoundingClientRect(); return !state.width || state.right + 12 <= document.querySelector('.beeson-session-people').getBoundingClientRect().left; })()`), `the save state touches the first person after ${name} joined`);
+    }
+    await ann.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     const list = await shown(ann, 6);
     assert.deepEqual(list.map((a) => a.text), ['BC', 'CD', 'DE', 'AS2', '+1', 'AS']);
     assert.deepEqual(list.map((a) => bare(a.label)), ['Ben Carter', 'Cleo Diaz', 'Dan Evans', 'Ana Silva', '1 more person', 'Ann Smith, you']);
-    assert.ok(await ann.evaluate(`(() => { const state = document.querySelector('.beeson-edit-titlebar .doc .state').getBoundingClientRect(); return !state.width || state.right + 12 <= document.querySelector('.beeson-session-people').getBoundingClientRect().left; })()`), 'the save state touches the first person');
     const rows = [];
     for (const width of [800, 844, 900, 960]) {
       await ann.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
-      await ann.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))');
+      await ann.evaluate(frames);
       rows.push(await ann.evaluate(`document.querySelector('.beeson-edit-titlebar').offsetHeight`));
     }
     assert.deepEqual(rows, [28, 28, 28, 28], 'the people of the session move the toolbar down');

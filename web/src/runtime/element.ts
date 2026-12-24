@@ -94,7 +94,7 @@ import { FLIGHT_MS, GUTTER, HALF_LINE_HEIGHT, layoutAt, PanelAreaRenderer, type 
 import { imageType } from './sphere.js';
 import { viewerContexts } from './contexts.js';
 import { paintPanelArea, staticRuns } from './paint.js';
-import { ParameterPlot, plotData, type PlotData, type PlotView, type ShownPlane, type TapDetail } from './parameters.js';
+import { ParameterPlot, plotData, TAP_SLOP, type PlotData, type PlotView, type ShownPlane, type TapDetail } from './parameters.js';
 import { rasterize } from './raster.js';
 import { loopSeconds as timelineSeconds, opacityAt, planeAxes, sizeAt } from '../evaluate/timeline.js';
 import {
@@ -197,7 +197,7 @@ button, select, input { font: inherit; color: inherit; margin: 0; }
 .root.kiosk-views.kiosk-replay.kiosk-picker > .picker { grid-row: 2 / 3; }
 .root.picture { grid-template-rows: 1fr auto; }
 .root.picture header, .root.picture footer, .root.picture .panel-area > .end, .root.picture .pheader, .root.picture .picker, .root.picture tycho-tool-strip { display: none; }
-.root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .t, .root.minimal:not(.keep-panels) .pheader .icon, .root.minimal:not(.keep-panels) .pheader .cam, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
+.root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .t, .root.minimal:not(.keep-panels) .pheader .icon, .root.minimal:not(.keep-panels) .pheader .cam, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide, .keep-reset) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
 header h1:empty { display: none; }
 .ttl { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ttl:has(> h1:empty) { display: contents; }
@@ -299,6 +299,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .pbody { position: absolute; inset: 0; user-select: none; -webkit-user-select: none; }
 .pbody > canvas.plot { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
 .pbody > canvas.plot:focus-visible { outline-offset: -2px; }
+.root:not(.dragging) .pbody.ondot { cursor: pointer !important; }
 .root:not(.dragging) .pbody.board { cursor: crosshair !important; }
 .root:not(.dragging) .pbody.board.nostart { cursor: default !important; }
 .pheader { position: absolute; top: 0; left: 0; right: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px;
@@ -357,7 +358,7 @@ input[type=checkbox] { accent-color: var(--accent); }
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
 .panel-area > .end { position: absolute; right: var(--end-right, 8px); bottom: var(--end-bottom, 6px); z-index: 3; display: flex; align-items: center; justify-content: flex-end;
   gap: 6px; min-height: 20px; width: min(var(--end-width, calc(100% - 16px)), 360px); white-space: nowrap; pointer-events: none; }
-.panel-area > .end > slot::slotted(*) { pointer-events: auto; }
+.panel-area > .end > slot::slotted(*), .panel-area > .end > .cap { pointer-events: auto; }
 .panel-area > .end > slot[name="status"]::slotted(*) { flex: 0 1 auto; min-width: 0; margin: 0; padding: 0 6px; line-height: 20px; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; border-radius: 6px; background: var(--bg); }
 .panel-area > .end > slot[name="status"]::slotted(:empty) { padding: 0; }
@@ -1024,6 +1025,7 @@ export class TychoViewerElement extends Base {
   private asideBar: TychoDividerElement | null = null;
   private restoreRatio = NaN;
   private footerEnd!: HTMLDivElement;
+  private viewCap: HTMLElement | null = null;
   private zoomVeil: HTMLDivElement | null = null;
   private stripPanel: string | null = null;
   private endPanel: string | null = null;
@@ -1048,6 +1050,7 @@ export class TychoViewerElement extends Base {
   private retook = false;
   private readonly onVisibility = () => this.syncShown();
   private dirty = true;
+  private pointer: { pid: string; at: { x: number; y: number } | null } | null = null;
   private anchor = { index: 0, time: 0 };
   private reached: number | null = null;
   private speed = 1;
@@ -1128,6 +1131,7 @@ export class TychoViewerElement extends Base {
     const tokens = minimal ? this.getAttribute('minimal')!.split(/\s+/) : [];
     this.root.classList.toggle('minimal', minimal);
     this.root.classList.toggle('keep-panels', tokens.includes('panels'));
+    this.root.classList.toggle('keep-reset', tokens.includes('reset'));
     this.root.classList.toggle('slide', tokens.includes('slide'));
   }
 
@@ -1174,9 +1178,7 @@ export class TychoViewerElement extends Base {
     const action = el('slot');
     action.name = 'action';
     this.footerEnd.append(status, action);
-    this.footerEnd.hidden = true;
     const slotted = () => {
-      this.footerEnd.hidden = status.assignedNodes().length + action.assignedNodes().length === 0;
       const shown = new Set([...status.assignedElements(), ...action.assignedElements()]);
       for (const left of this.endSlotted) if (!shown.has(left)) this.overlayObserver?.unobserve(left);
       for (const e of shown) this.overlayObserver?.observe(e);
@@ -1956,19 +1958,62 @@ export class TychoViewerElement extends Base {
 
   /**
    * The trajectory of one of the sets `sets` that is drawn nearest to the point at `clientX` and `clientY`, e.g. of a click, in the panel under
-   * the point, as `{ set, member }`, where `member` counts the trajectories of the set from 0. Only trajectories drawn as lines by a layer that
-   * is shown are found. The distance is measured on the screen from the point to the drawn segments, and a trajectory farther than `reach` CSS
-   * pixels is not found. The reach is 16 by default, and 24 when the main pointer is coarse, e.g. a finger. It is null when no trajectory is
-   * found, and outside the panels.
+   * the point, as `{ set, member }`, where `member` counts the trajectories of the set from 0. Only trajectories of a layer that is shown are
+   * found. The distance is measured on the screen from the point to the drawn segments, or to the head for a layer without lines, and a
+   * trajectory farther than `reach` CSS pixels is not found. A head behind the sphere of a body is not found either. The reach is 16 by
+   * default, and 24 when the main pointer is coarse, e.g. a finger. It is null when no trajectory is found, and outside the panels.
    */
   trajectoryAt(clientX: number, clientY: number, sets: readonly string[], reach?: number): { set: string; member: number } | null {
-    if (this.renderer === null) return null;
+    const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+    const at = this.renderer === null ? null : this.inPanelArea(clientX, clientY, reach ?? (coarse ? COARSE_REACH : FINE_REACH));
+    return at === null || this.renderer === null ? null : this.renderer.trajectoryAt(at.x, at.y, new Set(sets), at.reach);
+  }
+
+  private inPanelArea(clientX: number, clientY: number, reach: number): { x: number; y: number; reach: number } | null {
     const area = this.panelArea.getBoundingClientRect();
     if (!(area.width > 0)) return null;
     const k = this.panelArea.offsetWidth / area.width;
-    const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
-    const r = reach ?? (coarse ? COARSE_REACH : FINE_REACH);
-    return this.renderer.trajectoryAt((clientX - area.left) * k, (clientY - area.top) * k, new Set(sets), r * k);
+    return { x: (clientX - area.left) * k, y: (clientY - area.top) * k, reach: reach * k };
+  }
+
+  private nameDots(pid: string, body: HTMLElement): () => boolean {
+    let hits = [false, false];
+    const free = () => this.board.mode(pid) === 'off' || this.board.mode(pid) === 'show';
+    let press: { x: number; y: number; time: number; how: keyof typeof TAP_SLOP } | null = null;
+    body.addEventListener('pointerdown', (ev) => {
+      const how = ev.pointerType === 'mouse' ? 'mouse' : 'coarse';
+      press = ev.isPrimary && ev.button === 0 ? { x: ev.clientX, y: ev.clientY, time: ev.timeStamp, how } : null;
+    });
+    body.addEventListener('pointermove', (ev) => {
+      if (press !== null && Math.hypot(ev.clientX - press.x, ev.clientY - press.y) > TAP_SLOP[press.how]) press = null;
+      if (ev.pointerType !== 'mouse' || (press !== null && ev.buttons !== 0)) return;
+      this.pointer = { pid, at: ev.buttons === 0 && free() ? { x: ev.clientX, y: ev.clientY } : null };
+      this.schedule();
+    });
+    body.addEventListener('pointerleave', (ev) => {
+      if (ev.pointerType !== 'mouse') return;
+      this.pointer = { pid, at: null };
+      this.schedule();
+    });
+    body.addEventListener('click', (ev) => {
+      const from = press;
+      press = null;
+      hits = [hits[1]!, false];
+      if (from === null || ev.target !== body || !free() || (from.how === 'coarse' && ev.timeStamp - from.time >= HOLD_MS)) return;
+      const at = this.inPanelArea(ev.clientX, ev.clientY, from.how === 'mouse' ? FINE_REACH : COARSE_REACH);
+      if (at === null) return;
+      hits[1] = this.renderer?.tapDot(pid, at.x, at.y, at.reach) === true;
+      this.invalidate();
+    });
+    return () => hits.includes(true);
+  }
+
+  private pointDots(): void {
+    const pointer = this.pointer;
+    this.pointer = null;
+    if (pointer === null) return;
+    const at = pointer.at === null ? null : this.inPanelArea(pointer.at.x, pointer.at.y, FINE_REACH);
+    for (const pid of this.panelDom.keys()) if (this.renderer?.pointDot?.(pid, pid === pointer.pid ? at : null) === true) this.dirty = true;
   }
 
   /**
@@ -2260,6 +2305,7 @@ export class TychoViewerElement extends Base {
       }
       this.dirty = true;
     }
+    this.pointDots();
     if (this.dirty) {
       this.dirty = false;
       if (this.draw()) {
@@ -2331,6 +2377,7 @@ export class TychoViewerElement extends Base {
     for (const [pid, dom] of this.panelDom) {
       const off = renderer.offKeys?.(pid) ?? false;
       if (dom.follow.hidden === off) dom.follow.hidden = !off;
+      dom.body.classList.toggle('ondot', renderer.onDot?.(pid) ?? false);
       if (dom.sun !== null) {
         const state = renderer.sun?.(pid) ?? 'disabled';
         if (dom.sun.disabled !== (state === 'disabled')) dom.sun.disabled = state === 'disabled';
@@ -2819,6 +2866,8 @@ export class TychoViewerElement extends Base {
   private buildFooter(): void {
     const scene = this.scene!;
     this.footer.replaceChildren();
+    this.viewCap?.remove();
+    this.viewCap = null;
     this.playback = null;
     this.stepsCap = null;
     if (this.keepReplay) {
@@ -2906,6 +2955,7 @@ export class TychoViewerElement extends Base {
     const reset = iconButton('rotateCcw', 'Reset scene', 'Reset scene: panels, layout, and controls as written');
     reset.addEventListener('click', () => this.byControl(() => this.reset()));
     view.append(reset);
+    this.viewCap = view;
     this.footer.append(view, this.footerEnd);
     this.placeExport();
     this.buildStrip();
@@ -2913,7 +2963,12 @@ export class TychoViewerElement extends Base {
   }
 
   private placeEnd(): void {
-    if (this.scene === null) return;
+    const kept = this.root.classList.contains('keep-reset');
+    this.footerEnd.hidden = !kept && this.endSlotted.size === 0;
+    if (this.scene === null || this.viewCap === null) return;
+    if (kept) this.footerEnd.insertBefore(this.viewCap, this.footerEnd.lastElementChild);
+    else if (this.viewCap.parentElement === this.footerEnd)
+      this.footer.append(this.viewCap, ...(this.footerEnd.parentElement === this.footer ? [this.footerEnd] : []));
     const shown = (e: Element) => !e.classList.contains('copynote') && getComputedStyle(e).display !== 'none';
     const alone = !this.footerEnd.hidden && !this.keepReplay && [...this.footer.children].every((c) => c === this.footerEnd || !shown(c));
     this.endAlone = alone;
@@ -4097,8 +4152,9 @@ export class TychoViewerElement extends Base {
     body.addEventListener('pointerleave', () => {
       if (this.hovered === pid) this.hovered = null;
     });
+    const dotClicked = plotted === null ? this.nameDots(pid, body) : () => false;
     body.addEventListener('dblclick', () => {
-      if (this.panelDom.get(pid)?.plot?.tapsOnly === true) return;
+      if (this.panelDom.get(pid)?.plot?.tapsOnly === true || dotClicked()) return;
       if (this.board.mode(pid) === 'off' || this.board.mode(pid) === 'show') this.fitPanel(pid);
     });
     if (this.pageScroll && plotted === null) {
@@ -4359,7 +4415,7 @@ export class TychoViewerElement extends Base {
       if (end.style.getPropertyValue('--end-right') !== right) end.style.setProperty('--end-right', right);
       endRoom = bottom + end.offsetHeight + 6;
       const body = dom.body.getBoundingClientRect();
-      for (const shown of [...end.children].flatMap((slot) => (slot as HTMLSlotElement).assignedElements())) {
+      for (const shown of [...end.children].flatMap((e) => (e instanceof HTMLSlotElement ? e.assignedElements() : [e]))) {
         const r = shown.getBoundingClientRect();
         if (r.width === 0 || r.height === 0) continue;
         const box: [number, number, number, number] = [r.left - body.left - 2, r.top - body.top - 2, r.right - body.left + 2, r.bottom - body.top + 2];
@@ -4575,7 +4631,7 @@ export class TychoViewerElement extends Base {
         const path = g.path;
         const divider = document.createElement('tycho-divider');
         divider.setAttribute('aria-label', 'Size of the panels');
-        if (!this.kiosk) divider.setAttribute('grip', '');
+        if (this.twin === null) divider.setAttribute('grip', '');
         divider.addEventListener('input', () => {
           const extent = Number(divider.dataset.extent);
           if (extent > 0) this.store!.update((s) => withLayout(s, withRatio(s.layout, path, divider.value / extent)));

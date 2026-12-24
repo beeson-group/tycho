@@ -23,6 +23,7 @@ const CSS = `
 :host([grip]) .hit::before { content: ''; position: absolute; inset: 0; margin: auto; border-radius: 2px; background: color-mix(in srgb, var(--highlight) 45%, transparent); }
 :host([grip]:not([orientation=horizontal])) .hit::before { width: 4px; height: 36px; }
 :host([grip][orientation=horizontal]) .hit::before { width: 36px; height: 4px; }
+@media print { :host([grip]) .hit::before { display: none; } }
 @media (pointer: coarse) {
   :host(:not([orientation=horizontal])) .hit { left: ${-HIT_COARSE / 2}px; width: ${HIT_COARSE}px; }
   :host([orientation=horizontal]) .hit { top: ${-HIT_COARSE / 2}px; height: ${HIT_COARSE}px; }

@@ -246,7 +246,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
     };
     const wide = { panels: ['rotating'], minimal: false, colored: true, colorbars: 1, capsules: ['View'] };
     expect(await resize(1440, 900)).toEqual(wide);
-    expect(await resize(390, 844)).toEqual({ ...wide, minimal: true, capsules: [] });
+    expect(await resize(390, 844)).toEqual({ ...wide, minimal: true });
     expect(await resize(844, 390)).toEqual(wide);
     expect(await errors()).toEqual([]);
   });
@@ -2888,7 +2888,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         const [bar, group] = seen.ends as [number[], number[] | undefined];
         if (phone) {
           expect(seen.status).toBe(true);
-          expect(group).toBeUndefined();
+          expect(group![1]).toBeLessThan(20);
           expect(bar[0]).toBeLessThan(20);
         } else {
           expect(group![0]).toBeLessThan(20);

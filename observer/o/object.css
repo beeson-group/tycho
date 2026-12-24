@@ -182,18 +182,11 @@
   white-space: pre;
 }
 
-.object
-  .send:is([data-run="kernels"], [data-run="propagation"], [data-run="done"])
-  button {
+.object .send:is([data-run="kernels"], [data-run="propagation"], [data-run="done"]) button {
   opacity: 1;
   color: var(--fg);
   cursor: progress;
-  background: linear-gradient(
-    to right,
-    color-mix(in srgb, var(--interaction) 35%, var(--surface))
-      calc(var(--done) * 100%),
-    var(--surface) 0
-  );
+  background: linear-gradient(to right, color-mix(in srgb, var(--interaction) 35%, var(--surface)) calc(var(--done) * 100%), var(--surface) 0);
 }
 
 .object .send[data-run="error"] button {

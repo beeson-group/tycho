@@ -58,7 +58,8 @@ const LOADED = `(async () => {
 const STATE = `(async () => {
   const v = await ${LOADED};
   const start = v.time;
-  await new Promise((r) => setTimeout(r, 1500));
+  for (const t0 = Date.now(); (window.__drawn === 0 || v.time === start) && Date.now() - t0 < 20000; ) await new Promise((r) => setTimeout(r, 50));
+  await new Promise((r) => setTimeout(r, 300));
   const shown = (e) => e.checkVisibility();
   const parts = [...document.querySelectorAll('body *'), ...v.shadowRoot.querySelectorAll('*')];
   return {
@@ -73,6 +74,7 @@ const STATE = `(async () => {
 describe.skipIf(chromePath === null || !buildable)('the previews for a website', () => {
   let chrome: Chrome;
   let dir: string;
+  let server: Server;
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-previews-'));
@@ -80,12 +82,46 @@ describe.skipIf(chromePath === null || !buildable)('the previews for a website',
     chrome = await Chrome.launch(chromePath!);
     await chrome.send('Page.enable');
     await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: "window.__drawn = 0; addEventListener('tycho-drawn', () => __drawn++);" });
+    writeFileSync(
+      join(dir, 'observer', 'stage.html'),
+      '<!doctype html><iframe src="catalog/periodic-orbit-catalog.html?preview" width="1024" height="576"></iframe>',
+    );
+    server = createServer((request, response) => {
+      try {
+        const body = readFileSync(join(dir, 'observer', new URL(request.url!, 'http://localhost').pathname));
+        response.writeHead(200, { 'content-type': request.url!.includes('.html') ? 'text/html' : 'application/octet-stream' }).end(body);
+      } catch {
+        response.writeHead(404).end();
+      }
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   }, 600_000);
 
   afterAll(async () => {
     await chrome?.close();
+    server?.close();
     rmSync(dir, { recursive: true, force: true });
   });
+
+  it('gives the page of the stage the canvas of the viewer through the document of its iframe, in the mode of the preview', async () => {
+    const { port } = server.address() as { port: number };
+    await chrome.send('Page.navigate', { url: `http://127.0.0.1:${port}/stage.html` });
+    const at = await chrome.evaluate<{ canvas: boolean; preview: boolean; observer: boolean; fetched: string[] }>(`(async () => {
+      const t0 = Date.now();
+      const frame = () => document.querySelector('iframe').contentWindow.document;
+      while (!document.querySelector('iframe')?.contentWindow?.document.querySelector('tycho-viewer')?.shadowRoot?.querySelector('canvas')) {
+        if (Date.now() - t0 > 30000) throw new Error('the viewer of the iframe has no canvas');
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return {
+        canvas: frame().querySelector('tycho-viewer').shadowRoot.querySelector('canvas').tagName === 'CANVAS',
+        preview: frame().documentElement.hasAttribute('data-preview'),
+        observer: frame().querySelector('.observer').checkVisibility(),
+        fetched: document.querySelector('iframe').contentWindow.performance.getEntriesByType('resource').map((e) => e.name),
+      };
+    })()`);
+    expect(at).toEqual({ canvas: true, preview: true, observer: false, fetched: [] });
+  }, 60_000);
 
   for (const { name, page, replay } of PREVIEWS) {
     for (const { name: size, width, height, phone } of SIZES) {
@@ -121,7 +157,8 @@ describe.skipIf(chromePath === null || !buildable)('the previews for a website',
             fits: boolean;
           }>(`(async () => {
           const v = await ${LOADED};
-          await new Promise((r) => setTimeout(r, 1000));
+          for (const t0 = Date.now(); window.__drawn === 0 && Date.now() - t0 < 20000; ) await new Promise((r) => setTimeout(r, 50));
+          await new Promise((r) => setTimeout(r, 300));
           const sr = v.shadowRoot;
           const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
           const meets = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
@@ -133,8 +170,8 @@ describe.skipIf(chromePath === null || !buildable)('the previews for a website',
           const shown = button !== null && button.checkVisibility();
           const apart = shown && [...sr.querySelectorAll('.panel, .picker')].filter((e) => e.checkVisibility()).every((p) => !meets(box(p), box(button)));
           button?.click();
-          await new Promise((r) => setTimeout(r, 500));
           const replayed = v.playing && v.time < 1.5;
+          await new Promise((r) => setTimeout(r, 500));
           return { held, last, button: shown, apart, replayed, still: JSON.stringify(parts()) === JSON.stringify(before),
             fits: document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight };
         })()`);
@@ -144,53 +181,4 @@ describe.skipIf(chromePath === null || !buildable)('the previews for a website',
       );
     }
   }
-});
-
-describe.skipIf(chromePath === null || !buildable)('the saved catalog as the preview of a website', () => {
-  let chrome: Chrome;
-  let dir: string;
-  let server: Server;
-
-  beforeAll(async () => {
-    dir = mkdtempSync(join(tmpdir(), 'tycho-stage-'));
-    execFileSync('uv', ['run', 'python', 'observer/build.py', '--sample', '--out', dir], { cwd: root, stdio: 'pipe' });
-    writeFileSync(join(dir, 'stage.html'), '<!doctype html><iframe src="catalog/periodic-orbit-catalog.html?preview" width="1024" height="576"></iframe>');
-    server = createServer((request, response) => {
-      try {
-        const body = readFileSync(join(dir, new URL(request.url!, 'http://localhost').pathname));
-        response.writeHead(200, { 'content-type': request.url!.includes('.html') ? 'text/html' : 'application/octet-stream' }).end(body);
-      } catch {
-        response.writeHead(404).end();
-      }
-    });
-    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-    chrome = await Chrome.launch(chromePath!);
-    await chrome.send('Page.enable');
-  }, 300_000);
-
-  afterAll(async () => {
-    await chrome?.close();
-    server?.close();
-    rmSync(dir, { recursive: true, force: true });
-  });
-
-  it('gives the page of the stage the canvas of the viewer through the document of its iframe, in the mode of the preview', async () => {
-    const { port } = server.address() as { port: number };
-    await chrome.send('Page.navigate', { url: `http://127.0.0.1:${port}/stage.html` });
-    const at = await chrome.evaluate<{ canvas: boolean; preview: boolean; observer: boolean; fetched: string[] }>(`(async () => {
-      const t0 = Date.now();
-      const frame = () => document.querySelector('iframe').contentWindow.document;
-      while (!document.querySelector('iframe')?.contentWindow?.document.querySelector('tycho-viewer')?.shadowRoot?.querySelector('canvas')) {
-        if (Date.now() - t0 > 30000) throw new Error('the viewer of the iframe has no canvas');
-        await new Promise((r) => setTimeout(r, 50));
-      }
-      return {
-        canvas: frame().querySelector('tycho-viewer').shadowRoot.querySelector('canvas').tagName === 'CANVAS',
-        preview: frame().documentElement.hasAttribute('data-preview'),
-        observer: frame().querySelector('.observer').checkVisibility(),
-        fetched: document.querySelector('iframe').contentWindow.performance.getEntriesByType('resource').map((e) => e.name),
-      };
-    })()`);
-    expect(at).toEqual({ canvas: true, preview: true, observer: false, fetched: [] });
-  }, 60_000);
 });

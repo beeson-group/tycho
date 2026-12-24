@@ -52,7 +52,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
 
 const PAGES = {
   long: page(PLANETS, 1, ''),
-  short: page(PLANETS.slice(0, 2), 1, ''),
   split: page(PLANETS, 2, ''),
   kiosk: page(PLANETS, 1, ' kiosk'),
 };

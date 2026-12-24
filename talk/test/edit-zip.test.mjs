@@ -682,7 +682,7 @@ test('a file that is written again with the same size during the download is nam
 test('a zip is dropped once its page has not asked for a piece during TYCHO_TALK_ZIP_KEPT_MS, and after a quarter of this time when no piece was asked for', { timeout: 60_000 }, async (t) => {
   const { root, talk, config } = talkFolder(t);
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const kept = 8000;
+  const kept = 4000;
   const edit = await startEdit(talk, { env: { TYCHO_TALK_ZIP_KEPT_MS: String(kept), XDG_CONFIG_HOME: config, APPDATA: config } });
   const token = await hello(t, edit.port, edit.key, 'Ann');
   const unasked = (await makeZip(edit.port, edit.key, token)).json();

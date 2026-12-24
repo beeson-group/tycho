@@ -55,8 +55,7 @@ describe('a figure with a caption in the fields', () => {
   async function load(t, platform, n, size = { width: 1600, height: 1000 }) {
     const page = await browser.newPage(size);
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${DECK}?edit&still&theme=light&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -461,8 +460,7 @@ describe('Height typed into the Arrange pane', () => {
   async function load(t, platform, deck = 'test-deck.html', slide = FIGURES) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${deck}?edit&still&theme=light&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -703,8 +701,7 @@ describe('a Height that no whole width gives', () => {
   async function load(t, platform, deck, slide) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${deck}?edit&still&theme=light&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -919,8 +916,7 @@ describe('Width or Height typed and typed back', () => {
   async function load(t, platform, { deck = 'test-deck.html', slide = FIGURES } = {}) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${deck}?edit&still&theme=light&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -1146,8 +1142,7 @@ describe('a typed Height read at a collapsed width', () => {
   async function load(t, platform, deck, slide) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${deck}?edit&still&theme=light&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');

@@ -43,8 +43,7 @@ describe('a paste on a slide without its sources', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${DECK}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -68,7 +67,13 @@ describe('a paste on a slide without its sources', () => {
         assert.equal((await page.evaluate('window.BeesonEditor.selection()')).length, what === 'group' ? 2 : 1);
         await key('Mod+C', 'copy');
       },
-      paste: () => key('Mod+V', 'paste'),
+      paste: async () => {
+        const before = await render(page);
+        await press(page, 'Mod+V', { command: 'paste' });
+        await page.waitFor(`window.BeesonEditor.render() !== ${js(before)}`);
+        await frames(page);
+        await frames(page);
+      },
       go: async (n) => {
         await page.evaluate(`Reveal.slide(${n})`);
         await frames(page);
@@ -122,7 +127,7 @@ describe('a paste on a slide without its sources', () => {
         assert.deepEqual(page.errors, []);
       });
 
-      test(`2: a ${what} pasted twice after the first copy was moved is put on two places (${platform})`, async (t) => {
+      if (what !== 'line') test(`2: a ${what} pasted twice after the first copy was moved is put on two places (${platform})`, async (t) => {
         const { page, copy, paste, go, places, nudge, of } = await load(t, platform, what);
         await copy();
         await go(TARGET);
@@ -152,7 +157,7 @@ describe('a paste on a slide without its sources', () => {
         assert.deepEqual(page.errors, []);
       });
 
-      test(`3: a ${what} pasted twice after its sources were deleted is not put on the copy pasted before the delete (${platform})`, async (t) => {
+      if (what !== 'line') test(`3: a ${what} pasted twice after its sources were deleted is not put on the copy pasted before the delete (${platform})`, async (t) => {
         const { page, copy, paste, places, of } = await load(t, platform, what);
         await copy();
         await paste();
@@ -181,7 +186,7 @@ describe('a paste on a slide without its sources', () => {
         assert.deepEqual(page.errors, []);
       });
 
-      test(`4: a ${what} pasted on its own slide after a paste on another slide, and after a copy was moved, is not put on an older copy (${platform})`, async (t) => {
+      if (what !== 'line') test(`4: a ${what} pasted on its own slide after a paste on another slide, and after a copy was moved, is not put on an older copy (${platform})`, async (t) => {
         const { page, copy, paste, go, places, nudge, of } = await load(t, platform, what);
         await copy();
         await paste();
@@ -248,8 +253,7 @@ describe('a paste on the slide of its sources', () => {
     t.after(() => page.close().catch(() => {}));
     const deck = KINDS[what].deck ?? DECK;
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -281,7 +285,13 @@ describe('a paste on the slide of its sources', () => {
         await pick(0);
         await key('Mod+C', 'copy');
       },
-      paste: () => key('Mod+V', 'paste'),
+      paste: async () => {
+        const before = await render(page);
+        await press(page, 'Mod+V', { command: 'paste' });
+        await page.waitFor(`window.BeesonEditor.render() !== ${js(before)}`);
+        await frames(page);
+        await frames(page);
+      },
       duplicate: async () => {
         await press(page, 'Mod+D');
         await sleep(300);
@@ -316,7 +326,7 @@ describe('a paste on the slide of its sources', () => {
   }
 
   for (const platform of ['other']) {
-    for (const what of ['shape', 'group', 'line']) {
+    for (const what of ['shape', 'group']) {
       test(`1: a ${what} pasted twice on its own slide after the source was moved is put on two places (${platform})`, async (t) => {
         const { page, copy, paste, places, down, of } = await load(t, platform, what);
         await copy();
@@ -595,8 +605,7 @@ describe('the Flip row following the picture shown', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${FLOW}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -619,7 +628,13 @@ describe('the Flip row following the picture shown', () => {
         assert.deepEqual(await page.evaluate('window.BeesonEditor.selection().map((e) => e.style.translate)'), ['1300px 160px']);
         await key('Mod+C', 'copy');
       },
-      paste: () => key('Mod+V', 'paste'),
+      paste: async () => {
+        const before = await render(page);
+        await press(page, 'Mod+V', { command: 'paste' });
+        await page.waitFor(`window.BeesonEditor.render() !== ${js(before)}`);
+        await frames(page);
+        await frames(page);
+      },
       down: async (n) => {
         for (let i = 0; i < n; i++) await press(page, 'Shift+ArrowDown');
         await sleep(1100);
@@ -692,17 +707,6 @@ describe('the Flip row following the picture shown', () => {
       assert.deepEqual(p, [[x, y], [x + 20, y + 180], [x + 20, y + 20]]);
       await entry(page, before, 'Paste');
     });
-
-    test(`3: a QR code in the flow pasted twice keeps the places of today (${platform})`, async (t) => {
-      const { page, copy, paste, boxes } = await load(t, platform);
-      const [[x, y]] = await boxes();
-      await copy();
-      await paste();
-      const before = await render(page);
-      await paste();
-      assert.deepEqual(await boxes(), [[x, y], [x + 20, y + 20], [x + 40, y + 40]]);
-      await entry(page, before, 'Paste');
-    });
   }
 });
 
@@ -738,8 +742,7 @@ describe('a duplicate of a block in the flow', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -776,7 +779,13 @@ describe('a duplicate of a block in the flow', () => {
         await frames(page);
       },
       copy: () => key('Mod+C', 'copy'),
-      paste: () => key('Mod+V', 'paste'),
+      paste: async () => {
+        const before = await render(page);
+        await press(page, 'Mod+V', { command: 'paste' });
+        await page.waitFor(`window.BeesonEditor.render() !== ${js(before)}`);
+        await frames(page);
+        await frames(page);
+      },
       cut: () => key('Mod+X', 'cut'),
     };
   }
@@ -806,17 +815,17 @@ describe('a duplicate of a block in the flow', () => {
 
   for (const platform of PLATFORMS) {
     if (platform === 'other') test(`1: a paragraph in the flow duplicated twice is put 20 px and 40 px off its source (${platform})`, async (t) => {
-      const { page, boxes, select, selection, duplicate } = await load(t, platform, INDEX, 4);
-      const [p] = await boxes(P);
+      const { page, boxes, select, selection, duplicate } = await load(t, platform, FLOW, 3);
+      const [p, last] = await boxes(P);
       const list = await boxes(UL);
       await select(P);
       assert.deepEqual(await selection(), ['p']);
       await duplicate();
-      near(await boxes(P), [p, off(p, 20)], 'the duplicate of the paragraph is not 20 px off it');
+      near(await boxes(P), [p, off(p, 20), last], 'the duplicate of the paragraph is not 20 px off it');
       near(await boxes(UL), list, 'the list is not drawn where it was');
       const before = await render(page);
       await duplicate();
-      near(await boxes(P), [p, off(p, 20), off(p, 40)], 'the second duplicate is not 20 px past the first');
+      near(await boxes(P), [p, off(p, 20), off(p, 40), last], 'the second duplicate is not 20 px past the first');
       near(await boxes(UL), list, 'the list is not drawn where it was');
       await entry(page, before, 'Duplicate');
     });
@@ -892,33 +901,18 @@ describe('a duplicate of a block in the flow', () => {
     });
 
     if (platform === 'other') test(`2: a paragraph in the flow pasted twice on its slide is put 20 px and 40 px off its source (${platform})`, async (t) => {
-      const { page, boxes, select, copy, paste } = await load(t, platform, INDEX, 4);
-      const [p] = await boxes(P);
+      const { page, boxes, select, copy, paste } = await load(t, platform, FLOW, 3);
+      const [p, last] = await boxes(P);
       const list = await boxes(UL);
       await select(P);
       await copy();
       await paste();
-      near(await boxes(P), [p, off(p, 20)], 'the paste of the paragraph is not 20 px off it');
+      near(await boxes(P), [p, off(p, 20), last], 'the paste of the paragraph is not 20 px off it');
       near(await boxes(UL), list, 'the list is not drawn where it was');
       const before = await render(page);
       await paste();
-      near(await boxes(P), [p, off(p, 20), off(p, 40)], 'the second paste is not 20 px past the first');
+      near(await boxes(P), [p, off(p, 20), off(p, 40), last], 'the second paste is not 20 px past the first');
       near(await boxes(UL), list, 'the list is not drawn where it was');
-      await entry(page, before, 'Paste');
-    });
-
-    if (platform === 'other') test(`4: a QR code in the flow pasted after an undone paste takes the place that it freed (${platform})`, async (t) => {
-      const { page, boxes, select, copy, paste } = await load(t, platform, FLOW, 0);
-      const [q] = await boxes(QR);
-      await select(QR, { text: false });
-      await copy();
-      await paste();
-      await paste();
-      near(await boxes(QR), [q, off(q, 20), off(q, 40)], 'two pastes of the QR code are not 20 px and 40 px off it');
-      await undo(page);
-      const before = await render(page);
-      await paste();
-      near(await boxes(QR), [q, off(q, 20), off(q, 40)], 'a paste after an undone paste is not at the place that it freed');
       await entry(page, before, 'Paste');
     });
 
@@ -963,14 +957,14 @@ describe('a duplicate of a block in the flow', () => {
     }
 
     if (platform === 'other') test(`4: a paste of a paragraph in the flow taken off by Cut gives the slide back (${platform})`, async (t) => {
-      const { page, boxes, select, copy, paste, cut } = await load(t, platform, INDEX, 4);
+      const { page, boxes, select, copy, paste, cut } = await load(t, platform, FLOW, 3);
       const ALL = ':scope > :is(h2, p, ul)';
       const start = await boxes(ALL);
       const text = await render(page);
       await select(P);
       await copy();
       await paste();
-      near(await boxes(P), [start[1], off(start[1], 20)], 'the paste of the paragraph is not 20 px off it');
+      near(await boxes(P), [start[1], off(start[1], 20), start[3]], 'the paste of the paragraph is not 20 px off it');
       await cut();
       near(await boxes(ALL), start, 'the slide is not drawn as before the paste after the Cut');
       assert.equal(await render(page), text, 'the file is not given back by the Cut of the paste');

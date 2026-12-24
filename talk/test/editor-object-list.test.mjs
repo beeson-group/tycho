@@ -39,7 +39,7 @@ describe('the rows and selection of the Object List', () => {
     const page = await browser.newPage();
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${LAYOUTS}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
+    await page.goto(`${server.origin}/theme/beeson.css`);
     await page.evaluate(`(() => { localStorage.clear(); for (const [k, v] of Object.entries(${js(storage)})) localStorage.setItem(k, v); })()`);
     await page.goto(url);
     await page.waitFor(deckSettled);
@@ -362,8 +362,7 @@ describe('the drag of a group row', () => {
     t.after(() => page.close().catch(() => {}));
     await page.send('Page.bringToFront');
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear(); true');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -462,8 +461,7 @@ describe('Arrange keys and the drop line of rows', () => {
     t.after(() => page.close().catch(() => {}));
     await page.send('Page.bringToFront');
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear(); true');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');

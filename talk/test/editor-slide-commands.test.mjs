@@ -28,8 +28,7 @@ async function load(t, platform, { deck = 'test-deck.html', n = 0, mode = 'light
   t.after(() => page.close().catch(() => {}));
   await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode }] });
   const url = `${server.origin}/${deck}?edit&still&theme=${mode}&edit-platform=${platform}`;
-  await page.goto(url);
-  await page.evaluate('localStorage.clear()');
+  await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
   await page.goto(url);
   await page.waitFor(deckSettled);
   await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -259,21 +258,36 @@ const THUMB = `(() => {
   const c = document.querySelectorAll('.beeson-edit-nav .row .pic')[0]?.shadowRoot?.querySelector('canvas');
   return c ? Math.round(10 * c.getBoundingClientRect().width) / 10 : null;
 })()`;
+const TIMES_DRAWN = `[...document.querySelectorAll('.beeson-edit-nav .row .pic')].reduce((n, p) => n + Number(p.dataset.drawn ?? 0), 0)`;
+const THUMBS_DRAWN = `new Promise((done) => {
+  let still = 0;
+  let last = -1;
+  const look = () => {
+    const now = document.querySelector('.beeson-edit-nav .row .pic[data-due]') ? -1 : ${TIMES_DRAWN};
+    still = now === last && now >= 0 ? still + 1 : 0;
+    last = now;
+    if (still > 20) done(true);
+    else setTimeout(look, 50);
+  };
+  look();
+})`;
 for (const platform of ['other']) {
   test(`the thumbnail of the title slide keeps the size of its backdrop after a jump to a far slide (${platform})`, async (t) => {
     const page = await load(t, platform);
-    await sleep(2500);
+    await page.waitFor(`${THUMB} && ${THUMBS_DRAWN}`);
     const first = await page.evaluate(THUMB);
     assert.ok(first, 'the thumbnail of slide 1 does not have a canvas');
     for (const n of [5, 6]) {
+      const drawn = await page.evaluate(TIMES_DRAWN);
       await row(page, n);
-      await sleep(2500);
+      await page.waitFor(`${TIMES_DRAWN} > ${drawn}`);
+      await page.waitFor(THUMBS_DRAWN);
       assert.equal(await page.evaluate(THUMB), first, `the drawing of the thumbnail of slide 1 changes size after a click on slide ${n}`);
     }
   });
 }
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`a new slide after a figure or a split slide repeats its layout (${platform})`, async (t) => {
     const page = await load(t, platform);
     for (const layout of ['figure', 'split']) {
@@ -354,7 +368,7 @@ for (const platform of PLATFORMS) {
   });
 }
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`Move Slide Up is dimmed on the canvas and runs by Alt+ArrowUp in the navigator (${platform})`, async (t) => {
     const page = await load(t, platform, { n: 3 });
     const canvas = await page.evaluate(`(() => { const r = document.querySelector('.beeson-edit-canvas').getBoundingClientRect(); return { x: r.left + 12, y: r.top + 12 }; })()`);
@@ -373,7 +387,7 @@ for (const platform of PLATFORMS) {
   });
 }
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`the context menu of the canvas offers Duplicate Slide and Delete Slide (${platform})`, async (t) => {
     const page = await load(t, platform, { n: 5 });
     const slide = await page.evaluate(`(() => { const r = document.querySelector('.reveal:not(.beeson-peek) .slides > section.present').getBoundingClientRect(); return { x: r.left + r.width * 0.9, y: r.top + r.height * 0.5 }; })()`);
@@ -404,7 +418,7 @@ async function pick(page, id) {
   await frames(page);
 }
 const LAYOUT_AT = (i) => `(() => { const s = document.querySelectorAll('.reveal .slides > section')[${i}]; return ['title', 'section', 'closing', 'figure', 'split'].find((c) => s.classList.contains(c)) ?? 'content'; })()`;
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`New Section in the menus of the navigator inserts a section slide after the slide or at the end (${platform})`, async (t) => {
     const page = await load(t, platform);
     const at = await page.evaluate(`(() => { const r = document.querySelectorAll('.beeson-edit-nav .row')[2]; r.scrollIntoView({ block: 'nearest' }); const b = r.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);

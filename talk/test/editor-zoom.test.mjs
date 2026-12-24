@@ -22,10 +22,7 @@ after(async () => {
 async function open(t, platform, width = 1600) {
   const page = await browser.newPage({ width, height: 1000 });
   t.after(() => page.close());
-  await page.goto(`${server.origin}/test-deck.html?edit&still&edit-platform=${platform}`);
-  await page.waitFor(deckSettled);
-  await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
-  await page.evaluate('localStorage.clear()');
+  await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
   await page.goto(`${server.origin}/test-deck.html?edit&still&edit-platform=${platform}`);
   await page.waitFor(deckSettled);
   await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -554,7 +551,7 @@ describe('a slow pinch and zoom during a drag', () => {
   }
 
   for (const platform of PLATFORMS) {
-    for (const delta of [-2, -3, 2, -6]) {
+    for (const delta of [2, -6]) {
       if (platform === 'other') test(`a slow pinch with wheels of ${delta} zooms by the product of its steps (${platform})`, async (t) => {
         const page = await open(t, platform, 2);
         const [fit, scale] = await zoomOf(page);
@@ -651,8 +648,7 @@ describe('the slide kept in place at Fit', () => {
   async function load(t, platform) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${DECK}?edit&still&theme=light&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');

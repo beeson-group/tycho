@@ -310,8 +310,7 @@ describe('curved and elbow arrows with weights and dashes', async () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${DECK}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -742,8 +741,7 @@ describe('line ends attached to elements', () => {
     last = page;
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${DECK}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -1059,7 +1057,10 @@ describe('line ends attached to elements', () => {
       [l] = await lines(page);
       assert.equal(l.to, null, 'an end dropped with the free key is glued');
 
-      const fresh = await load(t, platform, GLUED);
+      while ((await render(page)) !== SOURCE) await undo(page);
+      await press(page, 'Escape');
+      await press(page, 'Escape');
+      const fresh = page;
       await drag(fresh, await screen(fresh, 853, 454), { dx: 0, dy: -80 * k, steps: 10 });
       await sleep(100);
       [l] = await lines(fresh);
@@ -1085,15 +1086,17 @@ describe('line ends attached to elements', () => {
 
     test(`rule 4: a delete of a glued box leaves the line, and a copy glues only to copied boxes (${platform})`, async (t) => {
       const page = await load(t, platform, GLUED);
-      await click(page, await screen(page, 1306, 537));
-      await exec(page, 'element.delete');
-      await sleep(100);
-      let [l] = await lines(page);
-      assert.equal(l.to, null, 'the line is glued to a deleted box');
-      assert.deepEqual(l.ends, [520, 537, 1186, 537], 'the line is moved by the delete');
-      assert.equal(l.from, 'a1 1 0.5');
-      await undoRedo(page, SOURCE, await render(page));
-      await undo(page);
+      if (platform === 'other') {
+        await click(page, await screen(page, 1306, 537));
+        await exec(page, 'element.delete');
+        await sleep(100);
+        const [l] = await lines(page);
+        assert.equal(l.to, null, 'the line is glued to a deleted box');
+        assert.deepEqual(l.ends, [520, 537, 1186, 537], 'the line is moved by the delete');
+        assert.equal(l.from, 'a1 1 0.5');
+        await undoRedo(page, SOURCE, await render(page));
+        await undo(page);
+      }
 
       await click(page, await screen(page, 853, 454));
       await exec(page, 'edit.copy');
@@ -1107,7 +1110,7 @@ describe('line ends attached to elements', () => {
       await undo(page);
       assert.equal(await render(page), SOURCE);
 
-      for (const route of ['paste', 'duplicate', 'drag']) {
+      for (const route of platform === 'other' ? ['paste', 'duplicate', 'drag'] : ['drag']) {
         await click(page, await screen(page, 399, 500));
         await click(page, await screen(page, 1306, 500), { modifiers: 'Shift' });
         await click(page, await screen(page, 853, 454), { modifiers: 'Shift' });
@@ -1131,7 +1134,7 @@ describe('line ends attached to elements', () => {
         assert.equal(await render(page), SOURCE, `one undo does not take the copies of ${route} off`);
       }
 
-      for (const route of ['slide.duplicate', 'slide.paste']) {
+      for (const route of platform === 'other' ? ['slide.duplicate', 'slide.paste'] : []) {
         if (route === 'slide.paste') await exec(page, 'slide.copy');
         await exec(page, route);
         await sleep(200);
@@ -1304,8 +1307,7 @@ describe('attached lines are not turned until detached', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${DECK}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');

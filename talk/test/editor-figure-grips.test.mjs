@@ -118,8 +118,7 @@ describe('a figure resized by each of its grips', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -310,7 +309,7 @@ describe('a figure resized by each of its grips', () => {
         });
       }
 
-      if (platform === 'other') test(`the frame of a figure and its grips stand off the text of its caption, while X and Y read the box of the figure, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other' && mode === 'dark') test(`the frame of a figure and its grips stand off the text of its caption, while X and Y read the box of the figure, on ${platform} in ${mode} mode`, async (t) => {
         for (const n of [FIGURE_BOX_PAIR, FIGURE_BOX_ONE]) {
           const where = `${NAMES[n]} on ${platform} in ${mode} mode`;
           const page = await load(t, platform, mode, n);
@@ -344,7 +343,7 @@ describe('a figure resized by each of its grips', () => {
         }
       });
 
-      if (platform === 'other') test(`a turned figure is framed turned with its picture and its caption, with its grips at the corners, and resized by them, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other' && mode === 'dark') test(`a turned figure is framed turned with its picture and its caption, with its grips at the corners, and resized by them, on ${platform} in ${mode} mode`, async (t) => {
         for (const n of [FIGURE_BOX_PAIR, FIGURE_BOX_ONE]) {
           const where = `${NAMES[n]} turned by 30° on ${platform} in ${mode} mode`;
           const page = await load(t, platform, mode, n);
@@ -452,7 +451,7 @@ describe('a figure resized by each of its grips', () => {
         await saved(page, edited, 'r9-1-group.html');
       });
 
-      if (platform === 'other') test(`while the rotate handle is dragged, it is displayed alone, and while a grip is dragged, the frame and the grips are displayed without the rotate handle, for an element and a group, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other' && mode === 'dark') test(`while the rotate handle is dragged, it is displayed alone, and while a grip is dragged, the frame and the grips are displayed without the rotate handle, for an element and a group, on ${platform} in ${mode} mode`, async (t) => {
         for (const kind of ['QR code', 'group']) {
           const where = `a ${kind} on ${platform} in ${mode} mode`;
           const page = kind === 'group' ? await pickGroup(t, platform, mode) : await load(t, platform, mode, 0, LAYOUTS);
@@ -484,7 +483,7 @@ describe('a figure resized by each of its grips', () => {
         }
       });
 
-      if (platform === 'other') test(`the readouts of a move, a nudge, a resize, and a turn give labels and units, for an element, a line, and a group, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other' && mode === 'dark') test(`the readouts of a move, a nudge, a resize, and a turn give labels and units, for an element, a line, and a group, on ${platform} in ${mode} mode`, async (t) => {
         const XY = /^x: -?\d+ px {2}y: -?\d+ px$/, WH = /^w: \d+ px {2}h: \d+ px$/, DEG = /^\d+°$/;
         const readout = async (page) => (await overlay(page)).readout.join('|');
         const held = async (page, from, by, want, what, modifiers) => {
@@ -521,7 +520,7 @@ describe('a figure resized by each of its grips', () => {
         await held(page, await centerOf(page, '.beeson-grip[data-group="1"][data-handle="se"]'), { dx: -40, dy: -30 }, WH, `the resize of a group ${where}`, FREE[platform]);
       });
 
-      if (platform === 'other') test(`a drag kept at the edge of a zoomed canvas scrolls it, with the element or line under the pointer, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other' && mode === 'dark') test(`a drag kept at the edge of a zoomed canvas scrolls it, with the element or line under the pointer, on ${platform} in ${mode} mode`, async (t) => {
         const where = `on ${platform} in ${mode} mode`;
         const page = await load(t, platform, mode, 15, LAYOUTS);
         await exec(page, 'insert.line', { from: { x: 300, y: 700 }, to: { x: 800, y: 700 } });

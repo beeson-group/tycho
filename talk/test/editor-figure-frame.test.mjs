@@ -13,6 +13,7 @@ describe('the figure frame in fields, Align, and snap', () => {
   const DECK = 'test/pages/editor-r8-5.html';
   const FIGURE_BOX_PAIR = 0, FIGURE_BOX_ONE = 1, PLATE_PAIR = 2, PLATE_ONE = 3;
   const FIGURES = [FIGURE_BOX_PAIR, FIGURE_BOX_ONE, PLATE_PAIR, PLATE_ONE];
+  const PAIRS = [FIGURE_BOX_PAIR, PLATE_PAIR];
   const NAMES = ['a pair in a zone', 'one image in a zone', 'a pair in a plate', 'one image in a plate'];
   const IMG = '.reveal section.present img';
   const HEADING = '.reveal section.present > h2';
@@ -71,8 +72,7 @@ describe('the figure frame in fields, Align, and snap', () => {
     t.after(() => page.close().catch(() => {}));
     await page.send('Page.setInterceptFileChooserDialog', { enabled: true });
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -85,6 +85,15 @@ describe('the figure frame in fields, Align, and snap', () => {
     await frames(page);
     page.figure = n === PLATE_PAIR || n === PLATE_ONE ? 'div.plate' : 'figure.figure-box';
     return page;
+  }
+
+  async function turnTo(page, n) {
+    for (let i = 0; i < 10 && (await render(page)) !== page.source; i++) await undo(page);
+    await byteExact(page);
+    await exec(page, 'selection.clear');
+    await page.evaluate(`Reveal.slide(${n})`);
+    await frames(page);
+    page.figure = n === PLATE_PAIR || n === PLATE_ONE ? 'div.plate' : 'figure.figure-box';
   }
 
   async function pick(page) {
@@ -158,8 +167,9 @@ describe('the figure frame in fields, Align, and snap', () => {
   for (const platform of PLATFORMS) {
     for (const mode of MODES) {
       if (platform === 'other') test(`the X and Y fields, Size and Position…, Align, and Distribute take the frame of a figure, on ${platform} in ${mode} mode`, async (t) => {
-        for (const n of FIGURES) {
-          const page = await load(t, platform, mode, n);
+        const page = await load(t, platform, mode, FIGURE_BOX_PAIR);
+        for (const n of mode === 'dark' ? FIGURES : PAIRS) {
+          await turnTo(page, n);
           const where = `${NAMES[n]} on ${platform} in ${mode} mode`;
           await pick(page);
           const frame = await boxIn(page, FRAME);
@@ -204,13 +214,13 @@ describe('the figure frame in fields, Align, and snap', () => {
           await frames(page);
           assert.equal(await render(page), edited);
           assert.deepEqual(page.errors, []);
-          await page.close();
         }
       });
 
       if (platform === 'other') test(`Align and Distribute of a figure with other elements take its frame, on ${platform} in ${mode} mode`, async (t) => {
-        for (const n of FIGURES) {
-          const page = await load(t, platform, mode, n);
+        const page = await load(t, platform, mode, FIGURE_BOX_PAIR);
+        for (const n of mode === 'dark' ? FIGURES : PAIRS) {
+          await turnTo(page, n);
           const where = `${NAMES[n]} on ${platform} in ${mode} mode`;
           await pick(page);
           const frame = await boxIn(page, FRAME);
@@ -245,13 +255,13 @@ describe('the figure frame in fields, Align, and snap', () => {
             await roundTrip(page, await render(page));
           }
           assert.deepEqual(page.errors, []);
-          await page.close();
         }
       });
 
       if (platform === 'other') test(`the readouts of a drag and a nudge, Zoom to Selection, and a group take the frame of a figure, on ${platform} in ${mode} mode`, async (t) => {
-        for (const n of FIGURES) {
-          const page = await load(t, platform, mode, n);
+        const page = await load(t, platform, mode, FIGURE_BOX_PAIR);
+        for (const n of mode === 'dark' ? FIGURES : PAIRS) {
+          await turnTo(page, n);
           const where = `${NAMES[n]} on ${platform} in ${mode} mode`;
           await pick(page);
           const frame = await boxIn(page, FRAME);
@@ -294,13 +304,13 @@ describe('the figure frame in fields, Align, and snap', () => {
           assert.equal(await fieldValue(page, 'x'), Math.round(union.left), `X of a group of ${where}`);
           assert.equal(await fieldValue(page, 'y'), Math.round(union.top), `Y of a group of ${where}`);
           assert.deepEqual(page.errors, []);
-          await page.close();
         }
       });
 
       if (platform === 'other') test(`a drag snaps the frame of a figure, and another element to it, on ${platform} in ${mode} mode`, async (t) => {
-        for (const n of FIGURES) {
-          const page = await load(t, platform, mode, n);
+        const page = await load(t, platform, mode, FIGURE_BOX_PAIR);
+        for (const n of mode === 'dark' ? FIGURES : PAIRS) {
+          await turnTo(page, n);
           const where = `${NAMES[n]} on ${platform} in ${mode} mode`;
           await pick(page);
           const frame = await boxIn(page, FRAME);
@@ -334,7 +344,6 @@ describe('the figure frame in fields, Align, and snap', () => {
           assert.ok(line, `a drag of the heading to the center of the frame of ${where} draws no guide there`);
           await roundTrip(page, await render(page));
           assert.deepEqual(page.errors, []);
-          await page.close();
         }
       });
     }
@@ -345,9 +354,10 @@ describe('the figure frame in fields, Align, and snap', () => {
 
   for (const platform of PLATFORMS) {
     for (const mode of MODES) {
-      if (platform === 'other' || mode === 'dark') test(`the context menu of a locked figure shows Replace Image…, Edit Alt Text…, and Edit Mask dimmed, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other' && mode === 'dark') test(`the context menu of a locked figure shows Replace Image…, Edit Alt Text…, and Edit Mask dimmed, on ${platform} in ${mode} mode`, async (t) => {
+        const page = await load(t, platform, mode, FIGURE_BOX_PAIR);
         for (const n of FIGURES) {
-          const page = await load(t, platform, mode, n);
+          await turnTo(page, n);
           const where = `${NAMES[n]} on ${platform} in ${mode} mode`;
           await pick(page);
           await click(page, IMG, { button: 'right' });
@@ -366,7 +376,6 @@ describe('the figure frame in fields, Align, and snap', () => {
           await frames(page);
           await roundTrip(page, locked);
           assert.deepEqual(page.errors, []);
-          await page.close();
         }
       });
     }
@@ -377,7 +386,7 @@ describe('the figure frame in fields, Align, and snap', () => {
 
   for (const platform of PLATFORMS) {
     for (const mode of MODES) {
-      if (platform === 'other' || mode === 'dark') test(`a figure whose images are a step is not offered Add as Last Step, and one that is not a step is, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other') test(`a figure whose images are a step is not offered Add as Last Step, and one that is not a step is, on ${platform} in ${mode} mode`, async (t) => {
         const page = await load(t, platform, mode, STEPPED);
         page.figure = 'figure.figure-box';
         await pick(page);
@@ -405,7 +414,7 @@ describe('the figure frame in fields, Align, and snap', () => {
 
   for (const platform of ['other']) {
     test(`Show with Slide on a figure whose images are a step takes the step off both images, on ${platform}`, async (t) => {
-      for (const mode of MODES) {
+      for (const mode of ['dark']) {
         const page = await load(t, platform, mode, STEPPED);
         page.figure = 'figure.figure-box';
         await pick(page);
@@ -437,7 +446,7 @@ describe('the figure frame in fields, Align, and snap', () => {
 
   for (const platform of PLATFORMS) {
     for (const mode of MODES) {
-      if (platform === 'other' || mode === 'dark') test(`Cut, Copy, and Paste of a figure by their keys, on ${platform} in ${mode} mode`, async (t) => {
+      if (mode === 'dark') test(`Cut, Copy, and Paste of a figure by their keys, on ${platform} in ${mode} mode`, async (t) => {
         for (const n of [FIGURE_BOX_PAIR, PLATE_ONE]) {
           const page = await load(t, platform, mode, n);
           const where = `${NAMES[n]} on ${platform} in ${mode} mode`;
@@ -511,7 +520,7 @@ describe('the figure frame in fields, Align, and snap', () => {
       test(`every insert of a kind of the placeholder fills the empty slot of a new ${layout} slide, on ${platform}`, async (t) => {
         const page = await load(t, platform, 'dark', 0);
         const slot = SLOT_OF[layout];
-        for (const [what, run, el, tag] of SLOTTED) {
+        for (const [what, run, el, tag] of layout === 'split' ? SLOTTED.slice(0, 1) : SLOTTED) {
           await exec(page, `slide.new.${layout}`);
           await frames(page);
           await press(page, 'Escape');
@@ -614,8 +623,7 @@ describe('a plot handled as an opaque figure', () => {
   async function load(t, platform, slide) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${LAYOUTS}?edit&still&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');

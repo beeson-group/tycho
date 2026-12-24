@@ -13,7 +13,7 @@ import { describeObject } from '../navigator/objects.ts';
 import { backdropAt } from '../commands/backdrop.ts';
 import { PANE_KEYS } from '../commands/view.ts';
 import { tileSlide } from '../navigator/sorter.ts';
-import { formatShown, INSPECTOR_KEY, NAV_DEFAULT, NAV_MAX, NAV_MIN, NAV_WIDTH_KEY, navWidth as keptNavWidth, SOLO, STATUS_H } from './places.ts';
+import { COMMENTS_KEY, commentsShown, formatShown, inSession, INSPECTOR_KEY, NAV_DEFAULT, NAV_MAX, NAV_MIN, NAV_WIDTH_KEY, navWidth as keptNavWidth, SOLO, STATUS_H } from './places.ts';
 
 const CHROME = 'html.beeson-editor .beeson-edit-header, html.beeson-editor .beeson-edit-inspector, html.beeson-editor .beeson-edit-bottom, html.beeson-editor .beeson-edit-pane, html.beeson-editor dialog.beeson-edit-dialog, html.beeson-editor .beeson-edit-menus';
 
@@ -79,7 +79,7 @@ export function install(app: App): void {
   const formatPanel = make('div', 'panel format');
   const stepsPanel = make('div', 'panel steps');
   const commentsPanel = make('div', 'panel comments');
-  commentsButton.hidden = !html.classList.contains('beeson-in-session');
+  commentsButton.hidden = !inSession();
   const ids = ['format', 'steps', 'comments'] as const;
   const buttons = [formatTab, stepsTab, commentsButton];
   const panels = [formatPanel, stepsPanel, commentsPanel];
@@ -187,7 +187,12 @@ export function install(app: App): void {
     if (tab === 'format') fillFormat();
     const was = shownTab;
     shownTab = tab;
-    if ((was === 'comments') !== (tab === 'comments')) for (const fn of onComments) fn();
+    if ((was === 'comments') !== (tab === 'comments')) {
+      try {
+        sessionStorage.setItem(COMMENTS_KEY, tab === 'comments' ? '1' : '0');
+      } catch {}
+      for (const fn of onComments) fn();
+    }
     let reopen: string | null = null;
     if (tab) yielded = null;
     else if (was && forNav && app.nav.shown && narrow()) yielded = commandOf(was);
@@ -243,7 +248,7 @@ export function install(app: App): void {
     toolbar: { group: 'inspector', order: 60, icon: 'format' },
   });
 
-  if (html.classList.contains('beeson-in-session'))
+  if (inSession())
     app.commands.define({
       id: 'insert.comment',
       label: 'Comment',
@@ -296,13 +301,16 @@ export function install(app: App): void {
     const peek = document.querySelector('.beeson-edit-peek');
     if (peek) document.body.append(peek);
     started = true;
-    if (formatShown() && !app.steps.shown) setFormat(true);
+    if (!app.steps.shown && (commentsShown() || formatShown())) setTab(commentsShown() ? 'comments' : 'format', true);
     syncInspector();
   }
 
   document.body.append(header, inspector, edge);
   app.listen('resize', () => app.stage.live || syncInspector());
-  app.listen('session', () => void (commentsButton.hidden = !commentsReady && !app.session));
+  app.listen('session', () => {
+    commentsButton.hidden = !commentsReady && !app.session;
+    if (commentsButton.hidden && comments) setTab(formatShown() ? 'format' : 'comments', formatShown());
+  });
   app.listen('report', () => {
     ids.forEach((id, i) => {
       const s = app.commands.get(commandOf(id)) ? app.commands.state(commandOf(id)) : null;

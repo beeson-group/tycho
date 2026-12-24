@@ -33,10 +33,12 @@ html[data-theme="light"] .beeson-edit-titlebar .right button.beeson-session-avat
 .beeson-edit-titlebar .right button.beeson-session-avatar:focus-visible { outline-offset: 3px; }
 .beeson-edit-titlebar .right button.beeson-session-avatar::after { content: ''; position: absolute; inset: -5px; }
 .beeson-edit-titlebar .right button.beeson-session-avatar.more[data-fit="narrow"] { display: none; }
-.beeson-edit-titlebar.narrow .right button.beeson-session-avatar.more[data-fit="wide"], .beeson-edit-titlebar.narrow .right button.beeson-session-avatar.extra { display: none; }
-.beeson-edit-titlebar.narrow .right button.beeson-session-avatar.more[data-fit="narrow"] { display: inline-flex; }
-.beeson-edit-titlebar.beeson-session-bar.narrow .right button.beeson-session-state { flex: 1 1 32px; min-width: 32px; line-height: normal; }
-.beeson-edit-titlebar.beeson-session-bar.narrow .right button.beeson-session-state .name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 959.98px) {
+  .beeson-edit-titlebar .right button.beeson-session-avatar.more[data-fit="wide"], .beeson-edit-titlebar .right button.beeson-session-avatar.extra { display: none; }
+  .beeson-edit-titlebar .right button.beeson-session-avatar.more[data-fit="narrow"] { display: inline-flex; }
+}
+html.beeson-in-session .beeson-edit-titlebar.narrow .right button.beeson-session-state { flex: 1 1 32px; min-width: 32px; line-height: normal; }
+html.beeson-in-session .beeson-edit-titlebar.narrow .right button.beeson-session-state .name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .beeson-session-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 `;
 
@@ -270,7 +272,6 @@ async function leave(client: Client): Promise<void> {
 export function install(client: Client): void {
   style('people', CSS);
   const bar = client.shell.bar;
-  const row = bar.closest('.beeson-edit-titlebar');
   const box = make('span', 'beeson-session-people');
   box.setAttribute('role', 'group');
   box.setAttribute('aria-label', 'People in this session');
@@ -428,7 +429,7 @@ export function install(client: Client): void {
     if (openOwner && box.contains(openOwner)) openMenu?.close();
     box.remove();
     for (const el of document.querySelectorAll('.beeson-session-live')) el.remove();
-    row?.classList.remove('beeson-session-bar');
+    document.documentElement.classList.remove('beeson-in-session');
     client.app.report();
   };
   client.on('people', draw);

@@ -80,8 +80,9 @@ const USABLE = `(async () => {
   return deck.document.querySelector('.beeson-edit-nav .row') !== null;
 })()`;
 
-export async function placesOf(page, url, remembered = {}) {
-  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { Object.assign(localStorage, ${JSON.stringify(remembered)}); } catch {}` });
+export async function placesOf(page, url, remembered = {}, script = '') {
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: script });
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { for (const kept of [localStorage, sessionStorage]) Object.assign(kept, ${JSON.stringify(remembered)}); } catch {}` });
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: RECORDER });
   await page.send('Emulation.setCPUThrottlingRate', { rate: SLOWDOWN });
   await page.goto(url);
@@ -125,7 +126,7 @@ undo.push(() => rmSync(folder, { recursive: true, force: true }));
 const browser = await launch({ offline: false });
 undo.push(() => browser.close());
 
-async function appUrl() {
+async function appUrls() {
   const config = loadConfig({}, { port: 0, host: '127.0.0.1', repoRoot: ROOT, dataDir: join(folder, 'data'), devAuth: true, secureCookies: false, idleEvictMs: 0 });
   const running = await startAppServer(config, { log: () => {} });
   undo.push(() => running.close());
@@ -134,12 +135,15 @@ async function appUrl() {
     return { data: await answer.json(), cookie: answer.headers.getSetCookie().find((c) => c.startsWith('slides_session='))?.split(';')[0] };
   };
   const { cookie } = await call('/api/auth/dev-login', { login: 'ann', name: 'Ann', isOrgMember: true });
-  const { project } = (await call('/api/projects', { title: 'Periodic orbits' }, cookie)).data;
-  writeFileSync(join(running.pool.projectDir(project.id), 'index.html'), TALK);
+  const made = async (title, text) => {
+    const { project } = (await call('/api/projects', { title }, cookie)).data;
+    writeFileSync(join(running.pool.projectDir(project.id), 'index.html'), text);
+    return `${running.url}/project/${project.id}`;
+  };
   const page = await browser.newPage({ width: 16, height: 16 });
   await page.send('Network.setCookie', { name: 'slides_session', value: cookie.slice(cookie.indexOf('=') + 1), url: running.url });
   await page.close();
-  return `${running.url}/project/${project.id}`;
+  return [await made('Periodic orbits', TALK), await made('Broken', TALK.replaceAll('theme/beeson.js', 'theme/missing.js'))];
 }
 
 function offlineUrl() {
@@ -148,15 +152,16 @@ function offlineUrl() {
   return `${pathToFileURL(join(folder, 'index.html')).href}?edit`;
 }
 
-const PLACES = { 'the app': await appUrl(), 'the offline editor': offlineUrl(), 'the edit command': sessionUrl((await talk({ after: (fn) => undo.push(fn) })).edit) };
+const [steadyUrl, broken] = await appUrls();
+const PLACES = { 'the app': steadyUrl, 'the offline editor': offlineUrl(), 'the edit command': sessionUrl((await talk({ after: (fn) => undo.push(fn) })).edit) };
 const ALWAYS = ['menu File', 'toolbar', 'slide', 'status row'];
 const DESKTOP = [...ALWAYS, 'title', 'thumbnail column', 'first thumbnail', 'inspector'];
 
-async function opened(size, url, expected, remembered) {
+async function opened(size, url, expected, remembered, script) {
   const page = await browser.newPage(SIZES[size]);
   try {
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: size === 'phone' ? 'light' : 'dark' }] });
-    const last = steady(await placesOf(page, url, remembered), expected);
+    const last = steady(await placesOf(page, url, remembered, script), expected);
     const scheme = await page.evaluate(`getComputedStyle((document.querySelector('iframe')?.contentDocument ?? document).documentElement).colorScheme`);
     assert.equal(scheme, size === 'phone' ? 'light' : 'dark', 'the controls of the editor do not follow the color scheme of the system');
     return last;
@@ -175,6 +180,44 @@ for (const [where, url] of Object.entries(PLACES)) {
 test('no part moves while a talk is opened with a wide thumbnail column and the inspector closed', { timeout: 120_000 }, async () => {
   const last = await opened('desktop', PLACES['the app'], [...ALWAYS, 'title', 'Slides', 'Files', 'first thumbnail'], { 'beeson-nav-w': '300', 'beeson-inspector': '0' });
   assert.deepEqual([last['thumbnail column'][2], last.inspector], [300, undefined]);
+});
+
+test('no part moves while a talk is opened with the Comments tab open on a phone', { timeout: 120_000 }, async () => {
+  const last = await opened('phone', PLACES['the app'], [...ALWAYS, 'inspector'], { 'beeson-session-comments-pane': '1' });
+  assert.ok(last.inspector[1] > last.slide[3], 'the Comments tab is not under the slide');
+});
+
+test('no part moves while a talk is opened in a frame that gets its width after the first script', { timeout: 120_000 }, () =>
+  opened('desktop', PLACES['the app'], DESKTOP, {}, `if (window === top) new MutationObserver(() => {
+    const frame = document.querySelector('iframe');
+    if (!frame || frame.dataset.held) return;
+    frame.dataset.held = '1';
+    frame.style.width = '0';
+    const wait = () => (frame.contentWindow.BeesonPlaces ? (frame.style.width = '') : setTimeout(wait));
+    wait();
+  }).observe(document, { childList: true, subtree: true });`));
+
+test('a talk whose editor does not start keeps its title in the bar of the app', { timeout: 120_000 }, async () => {
+  const page = await browser.newPage(SIZES.desktop);
+  try {
+    await page.goto(broken);
+    await page.waitFor(`document.querySelector('.titlebar strong')?.textContent === 'Broken'`, 20_000);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a deck whose size is given in percent opens in the editor', { timeout: 120_000 }, async () => {
+  writeFileSync(join(folder, 'percent.html'), TALK.replace('Beeson.start({', "Beeson.start({ width: '100%', height: '100%',"));
+  const page = await browser.newPage(SIZES.desktop);
+  try {
+    await page.goto(PLACES['the offline editor'].replace('index.html', 'percent.html'));
+    await page.waitFor(USABLE, 60_000);
+    assert.deepEqual(page.errors, []);
+    assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('.reveal')).visibility`), 'visible');
+  } finally {
+    await page.close();
+  }
 });
 
 test('the editor starts when the places of its parts cannot be loaded', { timeout: 120_000 }, async () => {

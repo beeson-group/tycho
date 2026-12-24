@@ -472,7 +472,8 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   const editing: Partial<RevealOptions> = EDITING ? { showHiddenSlides: true, focusBodyOnPageVisibilityChange: false } : PLAYED && !RECEIVER ? { postMessageEvents: true } : {};
   if (EDITING && !document.querySelector('script[data-slides-editor]')) document.head.append(Object.assign(document.createElement('script'), { src: themeFile('editor.js') }));
   const config = { ...DEFAULTS, ...editing, ...options, plugins };
-  window.BeesonPlaces?.({ w: Number(config.width), h: Number(config.height) });
+  const size = { w: Number(config.width), h: Number(config.height) };
+  if (size.w > 0 && size.h > 0) window.BeesonPlaces?.(size);
   await deck.initialize(config);
 
   initChrome();

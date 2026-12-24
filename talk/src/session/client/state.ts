@@ -19,7 +19,7 @@ const CSS = `
 .beeson-edit-titlebar:not(.narrow) .right button.beeson-session-state .name { width: 17ch; overflow: hidden; text-overflow: ellipsis; text-align: start; line-height: normal; }
 @media (max-width: 899px) {
   .beeson-edit-titlebar:not(.narrow) .right button.beeson-session-state { flex-grow: 1; max-width: 27ch; }
-  .beeson-edit-titlebar:not(.narrow) .right button.beeson-session-state .name { flex-grow: 1; }
+  .beeson-edit-titlebar:not(.narrow) .right button.beeson-session-state .name { flex-grow: 1; width: clamp(0px, 100vw - 780px, 17ch); }
 }
 .beeson-edit-note button.beeson-session-action { flex: none; height: 22px; margin: 5px 0 5px 8px; padding: 0 8px; border: 1px solid var(--ed-control-line); border-radius: 5px; background: var(--ed-control); color: var(--ed-text); font: 12px/1 var(--ed-font); cursor: default; white-space: nowrap; }
 .beeson-edit-note button.beeson-session-action:hover { background: var(--ed-hover); }

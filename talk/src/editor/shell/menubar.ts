@@ -4,11 +4,12 @@ import { keepFocus } from '../inspector/controls.ts';
 import { injectStyle, make, wire } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { closeMenus, menuItems, menuOpen, openMenu, type OpenMenu } from '../ui/menu.ts';
-import { TITLE_H, TWO_ROWS } from './places.ts';
+import { inSession, PEOPLE_H, TITLE_H, TWO_ROWS } from './places.ts';
 
 const MIN_TITLE = 40;
 const MIN_STATE = 120;
 const GAP = 12;
+const BUTTON_H = 22;
 
 export const MENUS = ['File', 'Edit', 'Insert', 'Slide', 'Format', 'Arrange', 'View', 'Help'];
 
@@ -29,7 +30,7 @@ const CSS = `
 .beeson-edit-titlebar .file:empty + .state { display: none; }
 .beeson-edit-titlebar .state.warn { color: var(--ed-guide); }
 .beeson-edit-titlebar .right { display: flex; justify-content: flex-end; align-items: center; gap: 10px; }
-.beeson-edit-titlebar .right button { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: 12px/1 var(--ed-font); cursor: default; white-space: nowrap; }
+.beeson-edit-titlebar .right button { display: inline-flex; align-items: center; gap: 6px; height: ${BUTTON_H}px; padding: 0 8px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: 12px/1 var(--ed-font); cursor: default; white-space: nowrap; }
 .beeson-edit-titlebar .right button:hover { background: var(--ed-hover); }
 .beeson-edit-titlebar .right button[hidden] { display: none; }
 .beeson-edit-titlebar .right button:disabled { color: var(--ed-faint); }
@@ -39,11 +40,11 @@ const CSS = `
 .beeson-edit-titlebar .track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: #fff; box-shadow: 0 0.5px 1.5px rgba(0, 0, 0, 0.3); transition: transform 120ms; }
 .beeson-edit-titlebar button[aria-pressed="true"] .track { background: var(--ed-select); }
 .beeson-edit-titlebar button[aria-pressed="true"] .track::after { transform: translateX(11px); }
-.beeson-edit-titlebar.beeson-session-bar.narrow { grid-template-columns: minmax(0, 1fr); grid-template-rows: ${TITLE_H}px minmax(var(--ed-people-row), auto); height: auto; overflow: visible; }
-.beeson-edit-titlebar.beeson-session-bar.narrow .doc { display: none; }
-.beeson-edit-titlebar.beeson-session-bar.narrow .beeson-edit-menubar { min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.beeson-edit-titlebar.beeson-session-bar.narrow .beeson-edit-menubar::-webkit-scrollbar { display: none; }
-.beeson-edit-titlebar.beeson-session-bar.narrow .right { grid-row: 2; min-width: 0; flex-wrap: wrap; padding: 7px 0; }
+html.beeson-in-session .beeson-edit-titlebar.narrow { grid-template-columns: minmax(0, 1fr); grid-template-rows: ${TITLE_H}px minmax(var(--ed-people-row), auto); height: auto; overflow: visible; }
+html.beeson-in-session .beeson-edit-titlebar.narrow .doc { display: none; }
+html.beeson-in-session .beeson-edit-titlebar.narrow .beeson-edit-menubar { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+html.beeson-in-session .beeson-edit-titlebar.narrow .beeson-edit-menubar::-webkit-scrollbar { display: none; }
+html.beeson-in-session .beeson-edit-titlebar.narrow .right { grid-row: 2; min-width: 0; flex-wrap: wrap; padding: ${(PEOPLE_H - BUTTON_H) / 2}px 0; }
 @media (max-width: 899px) { .beeson-edit-titlebar .doc .state { display: none; } }
 .beeson-edit-titlebar.narrow { overflow: hidden; }
 .beeson-edit-titlebar.narrow .beeson-edit-menubar [role=menuitem] { padding: 0 4px; }
@@ -59,7 +60,6 @@ const CSS = `
 export function install(app: App): void {
   injectStyle('menubar', CSS);
   const row = make('div', 'beeson-edit-titlebar');
-  row.classList.toggle('beeson-session-bar', document.documentElement.classList.contains('beeson-in-session'));
   const bar = make('div', 'beeson-edit-menubar');
   bar.setAttribute('role', 'menubar');
   bar.setAttribute('aria-label', 'Menus');
@@ -178,7 +178,7 @@ export function install(app: App): void {
   const isCut = (el: HTMLElement) => el.scrollWidth > el.clientWidth;
   function fit(): void {
     doc.classList.remove('tight', 'gone');
-    const two = row.classList.contains('beeson-session-bar') && matchMedia(TWO_ROWS).matches;
+    const two = inSession() && matchMedia(TWO_ROWS).matches;
     row.classList.toggle('narrow', two);
     if (two) return;
     const next = [...right.children].find((el) => el.getClientRects().length) ?? right;

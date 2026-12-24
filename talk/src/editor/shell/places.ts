@@ -11,13 +11,14 @@ export const NAV_DEFAULT = 200;
 export const INSPECTOR_KEY = 'beeson-inspector';
 const INSPECTOR_W = 288;
 export const SOLO = `(max-width: ${2 * (NAV_MIN + INSPECTOR_W) - 0.02}px)`;
+export const COMMENTS_KEY = 'beeson-session-comments-pane';
 export const TOOLBAR_KEY = 'beeson-toolbar-hidden';
 export const RULERS_KEY = 'beeson-edit-rulers';
 export const RULER = 18;
 export const TITLE_H = 28;
 export const TOOLBAR_H = 52;
 export const STATUS_H = 28;
-const PEOPLE_H = 36;
+export const PEOPLE_H = 36;
 const SWITCH_H = 36;
 export const TWO_ROWS = '(max-width: 799.98px)';
 export const MARGIN = 32;
@@ -49,6 +50,14 @@ html.beeson-editor .reveal .progress, html.beeson-editor .reveal .scrub, html.be
 `;
 
 export const navShown = (): boolean => stored(NAV_KEY) !== '0' && !phone();
+export const inSession = (): boolean => document.documentElement.classList.contains('beeson-in-session');
+export const commentsShown = (): boolean => {
+  try {
+    return inSession() && sessionStorage.getItem(COMMENTS_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
 export const formatShown = (): boolean => stored(INSPECTOR_KEY) !== '0' && !phone() && !document.documentElement.classList.contains('beeson-viewer');
 export const rulersShown = (): boolean => stored(RULERS_KEY) === '1';
 
@@ -74,14 +83,15 @@ export function reserve(): void {
   html.classList.add('beeson-editor');
   html.classList.toggle('beeson-in-session', /[?&]session(=|&|$)/.test(location.search) && location.protocol !== 'file:');
   html.classList.toggle('beeson-nav', navShown());
-  html.classList.toggle('beeson-format', formatShown());
+  html.classList.toggle('beeson-comments', commentsShown());
+  html.classList.toggle('beeson-format', formatShown() && !commentsShown());
   html.classList.toggle('beeson-no-toolbar', stored(TOOLBAR_KEY) === '1');
   html.style.setProperty('--ed-nav-w', `${navWidth()}px`);
 }
 
 function placeSlide(size: Size): void {
   const cell = document.createElement('div');
-  cell.style.cssText = `position: fixed; visibility: hidden; inset: var(--ed-top-row) var(--ed-insp-col) ${STATUS_H}px var(--ed-nav-col)`;
+  cell.style.cssText = `position: fixed; visibility: hidden; inset: var(--ed-top-row) var(--ed-insp-col) calc(${STATUS_H}px + var(--ed-insp-row)) var(--ed-nav-col)`;
   document.body.append(cell);
   const r = cell.getBoundingClientRect();
   cell.remove();
@@ -95,7 +105,11 @@ function placeSlide(size: Size): void {
 }
 
 export function reserveSlide(size: Size): void {
-  const place = () => (document.querySelector('.beeson-edit-canvas') ? removeEventListener('resize', place) : placeSlide(size));
+  const place = () => {
+    if (document.querySelector('.beeson-edit-canvas')) return removeEventListener('resize', place);
+    if (innerWidth) reserve();
+    placeSlide(size);
+  };
   addEventListener('resize', place);
   place();
 }

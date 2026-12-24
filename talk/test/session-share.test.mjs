@@ -63,6 +63,14 @@ test('the avatars of two and of six people, one person with two pages, and the i
     const list = await shown(ann, 6);
     assert.deepEqual(list.map((a) => a.text), ['BC', 'CD', 'DE', 'AS2', '+1', 'AS']);
     assert.deepEqual(list.map((a) => bare(a.label)), ['Ben Carter', 'Cleo Diaz', 'Dan Evans', 'Ana Silva', '1 more person', 'Ann Smith, you']);
+    const rows = [];
+    for (const width of [800, 844, 900, 960]) {
+      await ann.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
+      await ann.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))');
+      rows.push(await ann.evaluate(`document.querySelector('.beeson-edit-titlebar').offsetHeight`));
+    }
+    assert.deepEqual(rows, [28, 28, 28, 28], 'the people of the session move the toolbar down');
+    await ann.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     const ana = more[2];
     assert.deepEqual((await shown(ana, 6)).map((a) => a.text), ['AS', 'BC', 'CD', 'DE', '+1', 'AS2']);
     await press(ann, '.beeson-session-people .more');

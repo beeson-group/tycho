@@ -34,7 +34,7 @@ export const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 const GRIP = 16;
 export const MAX_ZOOM = 4;
 
-const BOX = ['--ed-slide-x', '--ed-slide-y', '--ed-slide-w', '--ed-slide-h', '--ed-clip'];
+const BOX = ['--ed-slide-x', '--ed-slide-y', '--ed-slide-w', '--ed-slide-h', '--ed-slide-shown', '--ed-clip'];
 const CELL = '--ed-cell-clip';
 const CSS = `
 ${[...BOX, CELL].map((p) => `@property ${p} { syntax: '*'; inherits: false; }`).join('\n')}

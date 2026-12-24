@@ -43,8 +43,8 @@ html.beeson-editor.beeson-notes { --ed-notes-row: var(--beeson-pane, 200px); }
   html.beeson-editor${PANES} { --ed-insp-col: 0px; }
   html.beeson-editor${PANES}:not(.beeson-history) { --ed-insp-row: 45%; }
 }
-html.beeson-editor body { background: var(--ed-canvas); }
-html.beeson-editor .reveal:not(.beeson-peek) { position: fixed !important; inset: auto !important; left: var(--ed-slide-x, 0px) !important; top: var(--ed-slide-y, 0px) !important; width: var(--ed-slide-w, 100%) !important; height: var(--ed-slide-h, 100%) !important; margin: 0 !important; z-index: 1; overflow: visible; background: var(--bg); box-shadow: 0 0 0 1px var(--ed-edge), 0 2px 6px rgba(0, 0, 0, 0.16), 0 12px 32px rgba(0, 0, 0, 0.18); clip-path: var(--ed-clip, none); }
+html.beeson-editor, html.beeson-editor body { background: var(--ed-canvas); }
+html.beeson-editor .reveal:not(.beeson-peek) { position: fixed !important; inset: auto !important; left: var(--ed-slide-x, 0px) !important; top: var(--ed-slide-y, 0px) !important; width: var(--ed-slide-w, 100%) !important; height: var(--ed-slide-h, 100%) !important; margin: 0 !important; z-index: 1; overflow: visible; visibility: var(--ed-slide-shown, hidden); background: var(--bg); box-shadow: 0 0 0 1px var(--ed-edge), 0 2px 6px rgba(0, 0, 0, 0.16), 0 12px 32px rgba(0, 0, 0, 0.18); clip-path: var(--ed-clip, none); }
 html.beeson-editor .reveal .progress, html.beeson-editor .reveal .scrub, html.beeson-editor .reveal .slide-number, html.beeson-editor .theme-switch { display: none !important; }
 `;
 
@@ -66,7 +66,7 @@ export function fitScale(v: Pick<Room, 'width' | 'height'>, size: Size): number 
   return Math.max(MIN_ZOOM / 4, hundredth(Math.min((v.width - 2 * m) / size.w, (v.height - 2 * m) / size.h)));
 }
 
-export const boxOf = (x: number, y: number, w: number, h: number): Record<string, string> => ({ '--ed-slide-x': `${x}px`, '--ed-slide-y': `${y}px`, '--ed-slide-w': `${w}px`, '--ed-slide-h': `${h}px` });
+export const boxOf = (x: number, y: number, w: number, h: number): Record<string, string> => ({ '--ed-slide-x': `${x}px`, '--ed-slide-y': `${y}px`, '--ed-slide-w': `${w}px`, '--ed-slide-h': `${h}px`, '--ed-slide-shown': 'visible' });
 
 export function reserve(): void {
   injectStyle('places', CSS);

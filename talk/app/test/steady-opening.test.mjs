@@ -29,7 +29,7 @@ const RECORDER = `if (window === top) {
     '.beeson-edit-nav .row:first-of-type .frame': () => 'first thumbnail',
     '.beeson-edit-nav .foot button': () => 'add slide',
     '.beeson-session-switch button': (el) => el.textContent,
-    '.reveal:not(.beeson-peek):has(.slides > .present)': () => 'slide',
+    '.reveal:not(.beeson-peek)': () => 'slide',
     '.reveal:not(.beeson-peek) .slides > .present': () => 'slide content',
     '.reveal:not(.beeson-peek) .slide-number': () => 'slide number',
     '.reveal:not(.beeson-peek) .progress': () => 'progress bar',
@@ -52,13 +52,15 @@ const RECORDER = `if (window === top) {
   const sample = () => {
     const parts = {};
     const frame = document.querySelector('iframe');
+    const deck = frame?.contentDocument;
+    const ground = deck?.querySelector('.reveal') ? [deck.documentElement, deck.body].map((el) => getComputedStyle(el).backgroundColor).filter((color) => color !== 'rgba(0, 0, 0, 0)') : [];
     if (!frame) collect(document, { ...APP, ...DECK }, { left: 0, top: 0 }, 0, parts);
     else {
       const bar = document.querySelector('.titlebar.over')?.getBoundingClientRect().bottom ?? 0;
       collect(document, APP, { left: 0, top: 0 }, 0, parts);
       if (frame.contentDocument) collect(frame.contentDocument, DECK, frame.getBoundingClientRect(), bar, parts);
     }
-    frames.push({ at: Math.round(performance.now()), parts });
+    frames.push({ at: Math.round(performance.now()), parts, ground });
   };
   const tick = () => {
     requestAnimationFrame(tick);
@@ -107,6 +109,8 @@ function steady(frames, expected) {
   for (const name of expected) assert.ok(parts.has(name), `${name} was not shown, only ${[...parts.keys()].join(', ')}`);
   const moved = [...parts].filter(([, part]) => part.moved > 1).map(([name, { moved, places }]) => `${name} moved by ${moved.toFixed(1)} px: ${places.map(([at, box]) => `${JSON.stringify(box)} at ${at} ms`).join(', ')}`);
   assert.deepEqual(moved, []);
+  const grounds = new Set(frames.flatMap(({ ground }) => ground));
+  assert.ok(grounds.size <= 1, `the ground behind the slide is painted in more than one color: ${[...grounds].join(', ')}`);
   const last = frames.at(-1).parts;
   assert.deepEqual([...parts.keys()].filter((name) => !last[name]), [], 'a part was shown and then taken away');
   return last;

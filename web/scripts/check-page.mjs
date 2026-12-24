@@ -68,6 +68,7 @@ const server = browser === 'safari' ? await serve(folder) : null;
 const address = (name) => (server === null ? pathToFileURL(join(folder, name)).href : server.url(name));
 const driver = await launch(browser, { timeout: 60000 });
 const page = await driver.newPage();
+const evaluate = (code) => page.evaluate(`Promise.resolve().then(() => (${code})).catch((error) => Promise.reject(error.name + ': ' + error.message))`);
 const failures = [];
 
 async function check(name, run) {
@@ -83,19 +84,19 @@ async function check(name, run) {
 const reaches = async (condition) => (await page.waitFor(condition), true);
 
 async function press(selector, to) {
-  const { x, y, width, height } = await page.evaluate(
+  const { x, y, width, height } = await evaluate(
     `(() => { const { x, y, width, height } = find(${JSON.stringify(selector)}).getBoundingClientRect(); return { x, y, width, height }; })()`,
   );
   const start = { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
   const move = (point) => ({ type: 'pointerMove', duration: 0, origin: 'viewport', ...point });
-  const end = to === undefined ? [] : [move({ x: Math.round(await page.evaluate(to)), y: start.y })];
+  const end = to === undefined ? [] : [move({ x: Math.round(await evaluate(to)), y: start.y })];
   const actions = [move(start), { type: 'pointerDown', button: 0 }, ...end, { type: 'pointerUp', button: 0 }];
   await driver.session('POST', '/actions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions }] });
 }
 
 async function redWidth() {
   const png = (await page.screenshot()).toString('base64');
-  return page.evaluate(`(async () => {
+  return evaluate(`(async () => {
     const image = await createImageBitmap(new Blob([Uint8Array.from(atob('${png}'), (c) => c.charCodeAt(0))], { type: 'image/png' }));
     const context = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d');
     context.drawImage(image, 0, 0);
@@ -125,7 +126,7 @@ try {
   await check('opens from one file and fetches nothing', async () => {
     await page.goto(address('page.html'));
     await page.waitFor(SHOWN);
-    const fetched = await page.evaluate(
+    const fetched = await evaluate(
       `performance.getEntriesByType('resource').map((entry) => entry.name).filter((name) => /^(https?|file):/.test(name) && !name.endsWith('/favicon.ico'))`,
     );
     return fetched.length === 0 || fetched;
@@ -134,7 +135,7 @@ try {
     small = await displays((width) => width > 50);
     return true;
   });
-  await page.evaluate(`document.fonts.ready.then(() => { window.audit = ${AUDIT}; audit.snap(); })`);
+  await evaluate(`document.fonts.ready.then(() => { window.audit = ${AUDIT}; audit.snap(); })`);
   await check('plays on a click, and the frame in the readout advances', async () => {
     await press(PLAY);
     return reaches(`Number(${READOUTS}.at(-1)) > 5`);
@@ -150,28 +151,29 @@ try {
     return true;
   });
   await check('moves no other part', async () => {
-    const moved = await page.evaluate('audit.diff()');
+    const moved = await evaluate('audit.diff()');
     return moved.length === 0 || moved;
   });
   await check('exports a short video, or tells the person why it cannot', async () => {
-    const told = await page.evaluate(`find('.export .disclose').disabled && find('.why').textContent`);
+    const told = await evaluate(`find('.export .disclose').disabled && find('.why').textContent`);
     if (told !== false) return told.startsWith('video export is unavailable: ') || told;
-    const video = await page.evaluate(`find('tycho-viewer').exportVideo({ size: { width: 320, height: 240, pixelRatio: 1 }, fps: 24, speed: 32 }).then(
+    const video =
+      await evaluate(`find('tycho-viewer').exportVideo({ size: { width: 320, height: 240, pixelRatio: 1 }, fps: 24, speed: 32, hardwareAcceleration: 'prefer-software' }).then(
       async (blob) => String.fromCharCode(...new Uint8Array(await blob.slice(4, 8).arrayBuffer())),
       (error) => error.message,
     )`);
     return video === 'ftyp' || video.includes('this browser does not have an H.264 encoder') || video;
   });
   await check('has no error', async () => {
-    const errors = await page.evaluate('pageErrors');
+    const errors = await evaluate('pageErrors');
     return errors.length === 0 || errors;
   });
   await check('fits a phone of 390 px, with its Play button on the screen', async () => {
     await page.goto(address('phone.html'));
     await driver.session('POST', '/frame', { id: 0 });
     await page.waitFor(SHOWN);
-    const width = await page.evaluate('document.documentElement.scrollWidth');
-    const right = await page.evaluate(`find(${JSON.stringify(PLAY)}).getBoundingClientRect().right`);
+    const width = await evaluate('document.documentElement.scrollWidth');
+    const right = await evaluate(`find(${JSON.stringify(PLAY)}).getBoundingClientRect().right`);
     return (width <= 390 && right > 0 && right <= 390) || { width, right };
   });
 } finally {

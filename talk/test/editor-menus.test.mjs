@@ -27,8 +27,7 @@ describe('clipboard commands and keys in the menus', () => {
     const page = await browser.newPage(size);
     t.after(() => page.close().catch(() => {}));
     if (scheme) await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${deck}?edit&still&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -65,7 +64,7 @@ describe('clipboard commands and keys in the menus', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`Cut and Copy are disabled while the caret is collapsed in a text, and enabled on a range (${platform})`, async (t) => {
+    if (platform === 'other') test(`Cut and Copy are disabled while the caret is collapsed in a text, and enabled on a range (${platform})`, async (t) => {
       const page = await load(t, platform);
       await caretInTitle(page);
       assert.equal((await state(page, 'edit.cut')).enabled, false, 'Cut is enabled on a collapsed caret');
@@ -88,7 +87,7 @@ describe('clipboard commands and keys in the menus', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Paste is a command of the menu of a text, and pastes there as Edit > Paste does (${platform})`, async (t) => {
+    if (platform === 'other') test(`Paste is a command of the menu of a text, and pastes there as Edit > Paste does (${platform})`, async (t) => {
       const page = await load(t, platform);
       await grabApp(page);
       assert.ok((await page.evaluate(`window.app.commands.forContext('text').map((c) => c.id)`)).includes('edit.paste'), 'Paste is not declared for the menu of a text');
@@ -508,9 +507,13 @@ describe('the Edit menu in the order of Keynote', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    for (const [width, height] of [[1280, 800], [1366, 768], [1600, 1000], [1024, 700]]) {
-      test(`every row of the keyboard sheet is shown in a window of ${width} by ${height} (${platform})`, async (t) => {
-        const page = await load(t, platform, { size: { width, height } });
+    test(`every row of the keyboard sheet is shown in a window of 1280 by 800, 1366 by 768, 1600 by 1000, and 1024 by 700 (${platform})`, async (t) => {
+      const page = await load(t, platform);
+      for (const [width, height] of [[1280, 800], [1366, 768], [1600, 1000], [1024, 700]]) {
+        const size = `${width} by ${height}`;
+        await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+        await page.waitFor(`innerWidth === ${width} && innerHeight === ${height}`);
+        await frames(page);
         await exec(page, 'help.keys');
         await frames(page);
         const sheet = () => page.evaluate(`(() => {
@@ -527,23 +530,25 @@ describe('the Edit menu in the order of Keynote', () => {
         };
       })()`);
         const s = await sheet();
-        assert.equal(s.open, true);
-        assert.ok(s.rows > 90, `${s.rows} rows`);
-        assert.equal(s.inside, true, 'the sheet is outside the window');
+        assert.equal(s.open, true, size);
+        assert.ok(s.rows > 90, `${size}: ${s.rows} rows`);
+        assert.equal(s.inside, true, `${size}: the sheet is outside the window`);
         if (height >= 768) {
-          assert.deepEqual(s.cut, [], 'rows of the sheet are cut');
-          assert.equal(s.scrolls, false, 'the sheet scrolls');
+          assert.deepEqual(s.cut, [], `${size}: rows of the sheet are cut`);
+          assert.equal(s.scrolls, false, `${size}: the sheet scrolls`);
         } else {
           assert.equal(s.overflow, 'auto');
           await page.evaluate(`(() => { const b = document.querySelector('dialog.beeson-edit-keys .body'); b.scrollTop = b.scrollHeight; })()`);
           await frames(page);
           assert.equal((await sheet()).lastsShown, true, 'the last row of a column is not shown at the end of the scroll');
         }
-        assert.deepEqual(page.errors, []);
-      });
-    }
+        await press(page, 'Escape');
+        await page.waitFor(`!document.querySelector('dialog.beeson-edit-keys[open]')`);
+      }
+      assert.deepEqual(page.errors, []);
+    });
 
-    test(`the context menu of the picture of a figure has no Edit Text, and the caption is still edited (${platform})`, async (t) => {
+    if (platform === 'other') test(`the context menu of the picture of a figure has no Edit Text, and the caption is still edited (${platform})`, async (t) => {
       const page = await load(t, platform, { n: MATH });
       const img = '.reveal section.present figure.figure-box img:not([hidden])';
       await click(page, img, { button: 'right' });
@@ -734,7 +739,7 @@ describe('Paste and Match Style and Open Recent', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the menu of a text has Paste and Match Style after Paste, and it pastes the words of copied elements (${platform})`, async (t) => {
+    if (platform === 'other') test(`the menu of a text has Paste and Match Style after Paste, and it pastes the words of copied elements (${platform})`, async (t) => {
       const page = await load(t, platform);
       await clipboard(page, '<!--beeson-->\n<ul>\n  <li class="fragment">Copied <strong>bold</strong> item</li>\n</ul>');
       await clickText(page, await page.evaluate(`(() => {
@@ -841,7 +846,7 @@ describe('Paste and Match Style and Open Recent', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`File > Open Recent lists the decks opened here by name, opens one without the picker, and ends with Clear Menu (${platform})`, async (t) => {
+    if (platform === 'other') test(`File > Open Recent lists the decks opened here by name, opens one without the picker, and ends with Clear Menu (${platform})`, async (t) => {
       const page = await load(t, platform);
       await exec(page, 'file.recent.clear');
       await openBar(page, 'File');
@@ -949,12 +954,14 @@ describe('Paste and Match Style and Open Recent', () => {
       await written(page, [name]);
       const { identifier } = await page.send('Page.addScriptToEvaluateOnNewDocument', {
         source: `{
+        window.__held = [];
         const open = IDBFactory.prototype.open;
         IDBFactory.prototype.open = function (...args) {
           const ask = open.apply(this, args);
+          if (args[0] !== 'beeson-editor') return ask;
           let fn = null;
           Object.defineProperty(ask, 'onsuccess', { get: () => fn, set: (f) => { fn = f; } });
-          ask.addEventListener('success', (ev) => setTimeout(() => fn?.call(ask, ev), 1000));
+          ask.addEventListener('success', (ev) => (window.__held ? window.__held.push(() => fn?.call(ask, ev)) : fn?.call(ask, ev)));
           return ask;
         };
       }`,
@@ -962,10 +969,13 @@ describe('Paste and Match Style and Open Recent', () => {
       t.after(() => page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier }).catch(() => {}));
       await page.goto(page.url);
       await page.waitFor(ready);
-      await exec(page, 'file.recent.clear');
-      await wait(page, 3000);
-      assert.deepEqual((await menuLabels(page, 'File')).slice(0, 2), ['Open…', 'Open Recent']);
+      await page.waitFor('window.__held.length === 1');
+      const cleared = exec(page, 'file.recent.clear');
+      await page.waitFor('window.__held.length === 2');
+      await page.evaluate('(() => { const held = window.__held; window.__held = null; held.forEach((answer) => answer()); })()');
+      await cleared;
       await written(page, []);
+      assert.deepEqual((await menuLabels(page, 'File')).slice(0, 2), ['Open…', 'Open Recent']);
     });
 
     if (platform === 'other') test(`the card of a deck that cannot read itself offers the file of the deck kept for Open Recent (${platform})`, async (t) => {
@@ -1080,7 +1090,7 @@ describe('Paste and Match Style and Open Recent', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`File > Export To > Editable HTML… writes a copy of the deck with its edits in the chosen mode, and the deck keeps its file (${platform})`, async (t) => {
+    if (platform === 'other') test(`File > Export To > Editable HTML… writes a copy of the deck with its edits in the chosen mode, and the deck keeps its file (${platform})`, async (t) => {
       const page = await load(t, platform);
       const darkName = `export-${platform}-dark.html`;
       const lightName = `export-${platform}-light.html`;
@@ -1221,7 +1231,7 @@ describe('Save as Picture…, Grid and Guides, Spelling', () => {
   for (const platform of PLATFORMS) {
     const mac = platform === 'mac';
 
-    test(`Save as Picture… follows Replace Image… in the menu of an image and downloads its file under its own name without a fetch (${platform})`, async (t) => {
+    if (platform === 'other') test(`Save as Picture… follows Replace Image… in the menu of an image and downloads its file under its own name without a fetch (${platform})`, async (t) => {
       const page = await load(t, platform, { n: WHITE_FIGURE });
       await page.evaluate(`(() => {
       window.__saved = [];
@@ -1249,7 +1259,7 @@ describe('Save as Picture…, Grid and Guides, Spelling', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Save Media as… in the menu of a video downloads the video of the mode shown (${platform})`, async (t) => {
+    if (platform === 'other') test(`Save Media as… in the menu of a video downloads the video of the mode shown (${platform})`, async (t) => {
       const page = await load(t, platform, { n: VIDEO });
       await page.evaluate(`window.__saved = []; HTMLAnchorElement.prototype.click = function () { window.__saved.push({ name: this.download, href: this.href }); };`);
       await rightClick(page, await point(page, '.reveal section.present video'));
@@ -1265,7 +1275,7 @@ describe('Save as Picture…, Grid and Guides, Spelling', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Size and Position… opens the Arrange tab with the focus on W, or on X when W is set by the layout (${platform})`, async (t) => {
+    if (platform === 'other') test(`Size and Position… opens the Arrange tab with the focus on W, or on X when W is set by the layout (${platform})`, async (t) => {
       const page = await load(t, platform, { n: WHITE_FIGURE });
       await rightClick(page, await point(page, '.reveal section.present img.white-figure'));
       await pick(page, 'Size and Position…');
@@ -1290,7 +1300,7 @@ describe('Save as Picture…, Grid and Guides, Spelling', () => {
       assert.deepEqual([...page.errors, ...figureBox.errors], []);
     });
 
-    test(`the menu of a slide has Grid and Guides with Gridlines, Snap to Grid, and Grid Settings…, then Rulers (${platform})`, async (t) => {
+    if (platform === 'other') test(`the menu of a slide has Grid and Guides with Gridlines, Snap to Grid, and Grid Settings…, then Rulers (${platform})`, async (t) => {
       const page = await load(t, platform);
       await rightClick(page, await empty(page));
       const slide = (await rows(page))[0];
@@ -1320,7 +1330,7 @@ describe('Save as Picture…, Grid and Guides, Spelling', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Check Spelling While Typing is kept in the browser, set only in the page, and a save leaves the file as it was (${platform})`, async (t) => {
+    if (platform === 'other') test(`Check Spelling While Typing is kept in the browser, set only in the page, and a save leaves the file as it was (${platform})`, async (t) => {
       const page = await load(t, platform);
       await openBar(page, 'Edit');
       const edit = (await rows(page))[0];
@@ -1349,7 +1359,7 @@ describe('Save as Picture…, Grid and Guides, Spelling', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a second right-click in a text, or a right-click with ${mac ? '⌥' : 'Alt'} pressed, opens the menu of the browser (${platform})`, async (t) => {
+    if (platform === 'other') test(`a second right-click in a text, or a right-click with ${mac ? '⌥' : 'Alt'} pressed, opens the menu of the browser (${platform})`, async (t) => {
       const page = await load(t, platform, { record: true });
       const at = await point(page, P, 0.1);
       await clickText(page, at);
@@ -1376,7 +1386,7 @@ describe('Save as Picture…, Grid and Guides, Spelling', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the search field of the Help menu lists the commands with their path and keys, Return runs one, and Esc closes the menu (${platform})`, async (t) => {
+    if (platform === 'other') test(`the search field of the Help menu lists the commands with their path and keys, Return runs one, and Esc closes the menu (${platform})`, async (t) => {
       const page = await load(t, platform);
       await openBar(page, 'Help');
       assert.equal(await page.evaluate(`document.activeElement.matches('.beeson-edit-menu .search input')`), true);

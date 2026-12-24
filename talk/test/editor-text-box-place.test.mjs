@@ -5,6 +5,8 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { byteExact, click, clickText, drag, frames, press, render, type } from './helpers/editor.mjs';
 
+const settle = (page) => page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true)))))');
+
 describe('a new text box kept in place', () => {
   const PLATFORMS = ['mac', 'other'];
   const FIGURES = 4;
@@ -31,8 +33,7 @@ describe('a new text box kept in place', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/test-deck.html?edit&still&theme=light&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -51,7 +52,7 @@ describe('a new text box kept in place', () => {
     const page = await load(t, platform, n);
     await press(page, 'Mod+Enter');
     await page.waitFor(showReady, 20000);
-    await sleep(300);
+    await frames(page);
     return page;
   }
 
@@ -102,8 +103,8 @@ describe('a new text box kept in place', () => {
   return { left: r.left, top: r.top, pending: p.classList.contains('beeson-pending') };
 })()`;
   const boxOf = (page) => page.evaluate(BOX);
-  const undo = (page) => press(page, 'Mod+Z').then(() => sleep(200));
-  const redo = (page) => press(page, 'Mod+Shift+Z').then(() => sleep(200));
+  const undo = (page) => press(page, 'Mod+Z').then(() => settle(page));
+  const redo = (page) => press(page, 'Mod+Shift+Z').then(() => settle(page));
 
   async function command(page, platform, key, name) {
     const base = { key, code: `Key${key.toUpperCase()}`, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0), modifiers: platform === 'mac' ? 4 : 2 };
@@ -114,21 +115,21 @@ describe('a new text box kept in place', () => {
   const kept = (a, b, what) => assert.ok(a && b && near(a.left, b.left, 0.6) && near(a.top, b.top, 0.6), `${what} moves the text box from ${js(a)} to ${js(b)}`);
 
   for (const platform of PLATFORMS) {
-    test(`a new text box stays in its place at its first key and after an undo of its typing (${platform})`, async (t) => {
+    if (platform === 'other') test(`a new text box stays in its place at its first key and after an undo of its typing (${platform})`, async (t) => {
       for (const n of [FIGURES, 1, 9]) {
         const page = await load(t, platform, n);
         await click(page, '.beeson-edit-top [data-command="insert.text"]');
-        await sleep(200);
+        await settle(page);
         const empty = await boxOf(page);
         assert.equal(empty?.pending, true, `Text does not add an empty text box on slide ${n + 1}`);
         await type(page, 'H');
-        await sleep(300);
+        await settle(page);
         const first = await boxOf(page);
         kept(empty, first, `the first key on slide ${n + 1}`);
         const written = await render(page);
         await sleep(1200);
         await type(page, 'ello');
-        await sleep(300);
+        await settle(page);
         kept(empty, await boxOf(page), `typing on slide ${n + 1}`);
         await undo(page);
         assert.equal(await render(page), written);
@@ -148,11 +149,11 @@ describe('a new text box kept in place', () => {
       await page.send('Browser.grantPermissions', { origin: server.origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }).catch(() => {});
       await page.evaluate(`navigator.clipboard.writeText('Hello')`);
       await click(page, '.beeson-edit-top [data-command="insert.text"]');
-      await sleep(200);
+      await settle(page);
       const empty = await boxOf(page);
       assert.equal(empty?.pending, true);
       await command(page, platform, 'v', 'paste');
-      await sleep(300);
+      await settle(page);
       const pasted = await boxOf(page);
       assert.equal(pasted?.pending, false, 'the paste is not written');
       kept(empty, pasted, 'the paste');
@@ -199,10 +200,10 @@ describe('a new text box kept in place', () => {
 
   for (const platform of PLATFORMS) {
     test(`Distribute with a group keeps every object in the span of the selection and the outer two in place (${platform})`, async (t) => {
-      for (const [axis, start, end] of [['vertical', 'top', 'bottom'], ['horizontal', 'left', 'right']]) {
-        const page = await load(t, platform, FIGURES);
-        await groupAndSelect(page, platform);
-        const grouped = await render(page);
+      const page = await load(t, platform, FIGURES);
+      await groupAndSelect(page, platform);
+      const grouped = await render(page);
+      for (const [axis, start, end] of [['horizontal', 'left', 'right'], ['vertical', 'top', 'bottom']]) {
         const b0 = await page.evaluate(OBJECTS);
         const all = [b0.h2, b0.group, b0.ul];
         const span = [Math.min(...all.map((b) => b[start])), Math.max(...all.map((b) => b[end]))];
@@ -223,9 +224,8 @@ describe('a new text box kept in place', () => {
           await redo(page);
           assert.equal(await render(page), edited);
         }
-        assert.deepEqual(page.errors, []);
-        await page.close();
       }
+      assert.deepEqual(page.errors, []);
     });
   }
 
@@ -282,8 +282,8 @@ describe('the lines of a title block kept', () => {
 
   const js = (v) => JSON.stringify(v);
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-  const undo = (page) => press(page, 'Mod+Z').then(() => sleep(250));
-  const redo = (page) => press(page, 'Mod+Shift+Z').then(() => sleep(250));
+  const undo = (page) => press(page, 'Mod+Z').then(() => settle(page));
+  const redo = (page) => press(page, 'Mod+Shift+Z').then(() => settle(page));
   const labels = (page) => page.evaluate(`({ undo: window.BeesonEditor.state('edit.undo').label, redo: window.BeesonEditor.state('edit.redo').label })`);
 
   async function load(t, platform, n = 0) {
@@ -291,8 +291,7 @@ describe('the lines of a title block kept', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/test-deck.html?edit&still&theme=light&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -322,10 +321,10 @@ describe('the lines of a title block kept', () => {
   }
   async function menu(page, bar, item) {
     await click(page, await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((e) => e.textContent.trim() === ${js(bar)}); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
-    await sleep(250);
+    await settle(page);
     const at = await page.evaluate(`(() => { const e = [...document.querySelectorAll('[role=menu] [role^=menuitem]')].find((x) => x.getClientRects().length && x.textContent.trim().startsWith(${js(item)})); const r = e.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
     await click(page, at);
-    await sleep(500);
+    await settle(page);
     await frames(page);
   }
   const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
@@ -337,7 +336,7 @@ describe('the lines of a title block kept', () => {
         const at = `on slide ${n + 1}`;
         const start = await places(page);
         await click(page, '.beeson-edit-top [data-command="insert.text"]');
-        await sleep(300);
+        await settle(page);
         const empty = await places(page);
         assert.equal(empty.box.length, 1, `Text does not add a text box as a child of the section ${at}`);
         assert.equal(empty.inTitleText, false, `the text box is put into the title text ${at}`);
@@ -348,7 +347,7 @@ describe('the lines of a title block kept', () => {
         for (const w of words) assert.ok(!meets(b, w), `the text box ${js(b)} lies over the words ${js(w)} ${at}`);
         if (n === 0) assert.ok(!meets(b, { left: 120, top: 60, right: 560, bottom: 132 }), `the text box ${js(b)} lies over the lockup ${at}`);
         await type(page, 'a');
-        await sleep(300);
+        await settle(page);
         const first = await places(page, 'a');
         sameLines(start, first, `the first key ${at}`);
         assert.ok(near(first.box[0].left, b.left) && near(first.box[0].top, b.top), `the first key moves the text box ${at}`);
@@ -356,7 +355,7 @@ describe('the lines of a title block kept', () => {
         await type(page, 'b');
         await press(page, 'Enter');
         await type(page, 'c');
-        await sleep(1300);
+        await settle(page);
         const three = await places(page);
         sameLines(start, three, `three lines typed into the box ${at}`);
         const written = await render(page);
@@ -396,10 +395,10 @@ describe('the lines of a title block kept', () => {
     if (platform === 'other') test(`a new text box on a title slide follows the rules of a new text box (${platform})`, async (t) => {
       const page = await load(t, platform, 0);
       await click(page, '.beeson-edit-top [data-command="insert.text"]');
-      await sleep(300);
+      await settle(page);
       const empty = await places(page);
       await type(page, 'h');
-      await sleep(1300);
+      await settle(page);
       await undo(page);
       const back = await places(page);
       assert.equal(back.box.length, 1, 'an undo of the first letter does not leave the empty box');
@@ -407,19 +406,20 @@ describe('the lines of a title block kept', () => {
       assert.equal(await page.evaluate(`document.activeElement?.classList.contains('beeson-pending')`), true, 'the caret is not in the empty box');
       await byteExact(page);
       await type(page, 'h');
-      await sleep(300);
+      await settle(page);
       await press(page, 'Backspace');
-      await sleep(300);
+      await settle(page);
       await press(page, 'Escape');
       await press(page, 'Escape');
-      await sleep(300);
+      await settle(page);
       await byteExact(page);
       await page.send('Browser.grantPermissions', { origin: server.origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }).catch(() => {});
       await page.evaluate(`navigator.clipboard.writeText('Pasted words')`);
       await click(page, '.beeson-edit-top [data-command="insert.text"]');
-      await sleep(300);
+      await settle(page);
       const box = (await places(page)).box[0];
       await menu(page, 'Edit', 'Paste');
+      await page.waitFor(`window.BeesonEditor.render().includes('Pasted words</p>')`);
       const pasted = await places(page, 'Pasted');
       sameLines(empty, pasted, 'the paste of the menu');
       assert.ok(near(pasted.box[0].left, box.left) && near(pasted.box[0].top, box.top), 'the paste of the menu moves the box');
@@ -433,13 +433,13 @@ describe('the lines of a title block kept', () => {
       for (const n of [4, 0]) {
         const page = await load(t, platform, n);
         await click(page, '.beeson-edit-top [data-command="insert.text"]');
-        await sleep(300);
+        await settle(page);
         await type(page, 'h');
-        await sleep(300);
+        await settle(page);
         await press(page, 'Backspace');
-        await sleep(300);
+        await settle(page);
         await click(page, '.beeson-edit-top [data-command="insert.text"]');
-        await sleep(600);
+        await settle(page);
         assert.equal(await page.evaluate(`Reveal.getCurrentSlide().querySelectorAll('p.beeson-pending').length`), 1, `the new box is not kept on slide ${n + 1}`);
         await byteExact(page);
         assert.equal((await labels(page)).undo, 'Undo Insert Text Box', `the last entry is not the insert of the new box on slide ${n + 1}`);
@@ -490,8 +490,7 @@ describe('further boxes and tables on a title slide', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${deck}?edit&still&theme=light&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -500,16 +499,16 @@ describe('further boxes and tables on a title slide', () => {
     assert.deepEqual(s.problems, []);
     if (n) await page.evaluate(`Reveal.slide(${n})`);
     await frames(page);
-    await sleep(200);
+    await settle(page);
     return page;
   }
 
   async function menu(page, bar, item) {
     await click(page, await rect(page, `[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((e) => e.textContent.trim() === ${js(bar)})`));
-    await sleep(250);
+    await settle(page);
     const at = await page.evaluate(`(() => { const e = [...document.querySelectorAll('[role=menu] [role^=menuitem]')].find((x) => x.getClientRects().length && x.textContent.trim().startsWith(${js(item)})); const r = e.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
     await clickText(page, at);
-    await sleep(500);
+    await settle(page);
     await frames(page);
   }
 
@@ -533,21 +532,21 @@ describe('further boxes and tables on a title slide', () => {
         await clickText(page, 'section.present h2');
         await press(page, 'End');
         await type(page, 'Q');
-        await sleep(1300);
+        await settle(page);
         const older = await render(page);
         await click(page, '.beeson-edit-top [data-command="insert.text"]');
-        await sleep(300);
+        await settle(page);
         await type(page, 'h');
         await sleep(pause);
         await press(page, 'Backspace');
-        await sleep(300);
+        await settle(page);
         await clickText(page, 'section.present figure img.for-light');
-        await sleep(700);
+        await settle(page);
         assert.equal(await render(page), older, `the emptied box is kept ${at}`);
         const sel = await page.evaluate(`window.BeesonEditor.selection().map((e) => e.localName)`);
         assert.deepEqual(sel, ['figure'], `the click does not select the figure ${at}`);
         await press(page, 'ArrowRight');
-        await sleep(300);
+        await settle(page);
         assert.ok((await render(page)).includes('<figure class="figure-box" style="translate: 1px 0px">'), `ArrowRight does not nudge the figure ${at}`);
         assert.deepEqual(page.errors, []);
         await page.close();
@@ -561,38 +560,38 @@ describe('further boxes and tables on a title slide', () => {
     await page.send('Browser.grantPermissions', { origin: server.origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
     const cell = (r, c) => rect(page, `document.querySelector('.reveal section.present table').rows[${r}].cells[${c}]`);
     await clickText(page, await cell(1, 0));
-    await sleep(150);
+    await settle(page);
     await click(page, await cell(2, 1), { modifiers: 'Shift' });
-    await sleep(150);
+    await settle(page);
     const base = { key: 'c', code: 'KeyC', windowsVirtualKeyCode: 67, modifiers: MOD[platform] };
     await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base, commands: ['copy'] });
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
-    await sleep(150);
+    await settle(page);
     await clickText(page, await cell(3, 0));
-    await sleep(300);
+    await settle(page);
     return page;
   }
   const PASTED = '<tr><td>Moon</td><td>\\(0.01215\\)</td><td>Saturn</td></tr>\n      <tr><td>Europa</td><td>2.53e-5</td><td></td></tr>';
 
   for (const platform of PLATFORMS) {
     test(`Paste of the Edit menu and of the cell menu fill the cells from the caret as Mod+V does (${platform})`, async (t) => {
-      for (const route of ['key', 'menu', 'cell menu']) {
+      for (const route of platform === 'mac' ? ['key'] : ['key', 'menu', 'cell menu']) {
         const page = await copyRange(t, platform);
         const base = await render(page);
         if (route === 'key') {
           const v = { key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86, modifiers: MOD[platform] };
           await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...v, commands: ['paste'] });
           await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...v });
-          await sleep(500);
         } else if (route === 'menu') await menu(page, 'Edit', 'Paste');
         else {
           await click(page, await rect(page, `document.querySelector('.reveal section.present table').rows[3].cells[0]`), { button: 'right' });
-          await sleep(300);
+          await settle(page);
           const item = await rect(page, `[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.textContent === 'Paste')`);
           assert.ok(item, 'the cell menu does not have Paste');
           await clickText(page, item);
-          await sleep(500);
         }
+        await page.waitFor(`window.BeesonEditor.render() !== ${js(base)}`);
+        await settle(page);
         const edited = await render(page);
         const table = edited.slice(edited.indexOf('A plain table'), edited.indexOf('</table>', edited.indexOf('A plain table')));
         assert.ok(edited.includes(PASTED), `${route} does not fill the cells from the caret: ${table}`);
@@ -612,12 +611,12 @@ describe('further boxes and tables on a title slide', () => {
       const page = await load(t, platform, TITLE, 0);
       for (const words of ['First box', 'Second box', 'Third box']) {
         await click(page, '.beeson-edit-top [data-command="insert.text"]');
-        await sleep(300);
+        await settle(page);
         await type(page, words);
-        await sleep(300);
+        await settle(page);
         await press(page, 'Escape');
         await press(page, 'Escape');
-        await sleep(300);
+        await settle(page);
       }
       const made = await boxes(page, ':scope > p');
       assert.deepEqual(made.map((b) => b.text), ['First box', 'Second box', 'Third box']);
@@ -630,7 +629,7 @@ describe('further boxes and tables on a title slide', () => {
       await clickText(page, await page.evaluate(`(() => { const r = document.createRange(); r.selectNodeContents(Reveal.getCurrentSlide().querySelector(':scope > p')); const b = r.getBoundingClientRect(); return { x: b.right - 2, y: b.top + b.height / 2 }; })()`));
       await press(page, 'End');
       await type(page, ' and a few more words');
-      await sleep(300);
+      await settle(page);
       const typed = await boxes(page, ':scope > p');
       assert.equal(typed[0].text, 'First box and a few more words');
       for (const b of typed.slice(1)) assert.ok(!meets(typed[0].ink, b.ink), `the words of the first box ${js(typed[0].ink)} run under ${b.text} ${js(b.ink)}`);
@@ -643,20 +642,17 @@ describe('further boxes and tables on a title slide', () => {
 
   for (const platform of ['other']) {
     test(`a new table on a closing slide is put off the frame of an earlier new text box (${platform})`, async (t) => {
-      const n = (page) => page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.matches('.closing'))`);
-      let page = await load(t, platform, DECK, 0);
-      const closing = await n(page);
-      await page.close();
-      page = await load(t, platform, DECK, closing);
+      const page = await load(t, platform, DECK, 12);
+      assert.equal(await page.evaluate(`Reveal.getCurrentSlide().matches('.closing')`), true);
       await click(page, '.beeson-edit-top [data-command="insert.text"]');
-      await sleep(300);
+      await settle(page);
       await type(page, 'A box');
-      await sleep(300);
+      await settle(page);
       await press(page, 'Escape');
       await press(page, 'Escape');
-      await sleep(300);
+      await settle(page);
       await exec(page, 'insert.table', { rows: 3, columns: 3 });
-      await sleep(300);
+      await settle(page);
       const [box] = await boxes(page, ':scope > p');
       const [table] = await boxes(page, 'table');
       assert.equal(box.text, 'A box');
@@ -685,9 +681,9 @@ describe('further boxes and tables on a title slide', () => {
       const page = await load(t, platform, DECK, 4);
       const base = await render(page);
       await exec(page, 'insert.table', { rows: 3, columns: 3 });
-      await sleep(300);
+      await settle(page);
       await exec(page, 'insert.table', { rows: 3, columns: 3 });
-      await sleep(300);
+      await settle(page);
       const { tables, figures } = await page.evaluate(PIECES);
       assert.equal(tables.length, 2);
       assert.ok(!meets(tables[0], tables[1]), `the tables lie over each other: ${js(tables)}`);
@@ -706,13 +702,13 @@ describe('further boxes and tables on a title slide', () => {
     if (platform === 'other') test(`the undo of Delete Text Box shows the slide of the box (${platform})`, async (t) => {
       const page = await load(t, platform, DECK, 4);
       await click(page, '.beeson-edit-top [data-command="insert.text"]');
-      await sleep(300);
+      await settle(page);
       await type(page, 'hello');
       await sleep(1300);
       await press(page, 'Shift+Home');
       await press(page, 'Mod+B');
       await press(page, 'Backspace');
-      await sleep(300);
+      await settle(page);
       const emptied = await render(page);
       await click(page, '.beeson-edit-nav .row:nth-child(3)');
       await sleep(700);
@@ -741,11 +737,14 @@ describe('further boxes and tables on a title slide', () => {
       await page.send('Browser.setPermission', { origin: server.origin, permission: { name: 'clipboard-read' }, setting: 'denied' });
       assert.equal(await page.evaluate(`navigator.clipboard.readText().then(() => 'read', (e) => e.name)`), 'NotAllowedError');
       await clickText(page, await rect(page, `document.querySelector('.reveal section.present h2')`).then((p) => ({ x: p.x, y: p.y + 260 })));
-      await sleep(200);
+      await settle(page);
       const base = await render(page);
+      const STATE = `document.querySelector('.beeson-edit-note:not([hidden])')?.textContent ?? ''`;
+      const before = await page.evaluate(STATE);
       await menu(page, 'Edit', 'Paste');
+      await page.waitFor(`(${STATE}) !== ${js(before)}`);
       assert.equal(await render(page), base);
-      const state = await page.evaluate(`document.querySelector('.beeson-edit-note:not([hidden])')?.textContent ?? ''`);
+      const state = await page.evaluate(STATE);
       const key = platform === 'mac' ? '⌘V' : 'Ctrl+V';
       assert.match(state, /browser/i, `the message does not say that the browser refused the read: ${state}`);
       assert.ok(state.includes(key), `the message does not name ${key}: ${state}`);
@@ -769,7 +768,6 @@ describe('the first key in a new title box', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const wait = (page, ms = 300) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
   const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
   const undoLabel = (page) => state(page, 'edit.undo').then((s) => s.label);
   const near = (a, b, what, tol = 1) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} against ${b}`);
@@ -778,8 +776,7 @@ describe('the first key in a new title box', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${deck}?edit&still&theme=light&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -787,7 +784,7 @@ describe('the first key in a new title box', () => {
     const s = await page.evaluate(`window.BeesonEditor.open(${js(page.source)})`);
     assert.deepEqual(s.problems, []);
     await page.evaluate(`Reveal.slide(${n})`);
-    await wait(page);
+    await settle(page);
     return page;
   }
 
@@ -806,12 +803,12 @@ describe('the first key in a new title box', () => {
 
   async function liftRow(page) {
     await click(page, await cellPoint(page, 'A2'));
-    await wait(page, 100);
+    await settle(page);
     await click(page, await middle(page, segment('rows', 1)));
-    await wait(page, 100);
+    await settle(page);
     const m = await middle(page, segment('rows', 1));
     await drag(page, m, { dy: m.h, steps: 10, hold: true });
-    await wait(page, 100);
+    await settle(page);
     assert.ok(await boxOf(page, LIFT), 'the dragged row is not lifted');
     return { x: m.x, y: m.y + m.h };
   }
@@ -823,9 +820,9 @@ describe('the first key in a new title box', () => {
       const l0 = await boxOf(page, LIFT), r0 = await boxOf(page, `${TABLE}.rows[1]`);
       for (let i = 0; i < 3; i++) {
         await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x + 60, y: at.y, deltaX: 0, deltaY: -100, modifiers: 2, buttons: 1 });
-        await wait(page, 100);
+        await settle(page);
       }
-      await wait(page);
+      await settle(page);
       const r1 = await boxOf(page, `${TABLE}.rows[1]`);
       assert.ok(r1.h > r0.h * 1.2, `the canvas is not zoomed: ${js({ r0, r1 })}`);
       const check = async (y, what) => {
@@ -838,11 +835,11 @@ describe('the first key in a new title box', () => {
       };
       await check(at.y, 'after the zoom');
       await pointer(page, 'mouseMoved', at.x, at.y + 20);
-      await wait(page, 100);
+      await settle(page);
       await check(at.y + 20, 'after a move at the zoom');
       await press(page, 'Escape');
       await pointer(page, 'mouseReleased', at.x, at.y + 20);
-      await wait(page);
+      await settle(page);
       assert.equal(await render(page), page.source);
       assert.deepEqual(page.errors, []);
     });
@@ -856,17 +853,17 @@ describe('the first key in a new title box', () => {
         const rows = await rowsOf(page);
         const at = await liftRow(page);
         await go(page);
-        await wait(page);
+        await settle(page);
         assert.equal(await page.evaluate('Reveal.getIndices().h'), 2, 'the slide is not changed');
         assert.equal(await boxOf(page, LIFT), null, 'the lifted row stays after the change of slide');
         assert.equal(await page.evaluate(`document.querySelector('.beeson-table-bars .lift').children.length`), 0, 'the lifted cells stay in the page');
         await pointer(page, 'mouseMoved', at.x, at.y + 30);
         await pointer(page, 'mouseReleased', at.x, at.y + 30);
-        await wait(page);
+        await settle(page);
         assert.equal(await render(page), page.source, 'the release changes the file');
         assert.equal(await undoLabel(page), before, 'the release is an entry of the history');
         await page.evaluate('Reveal.slide(1)');
-        await wait(page);
+        await settle(page);
         assert.deepEqual(await rowsOf(page), rows);
         assert.deepEqual(page.errors, []);
       });

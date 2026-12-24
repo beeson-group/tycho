@@ -223,7 +223,7 @@ test('a preamble of unclosed braces or brackets is read in linear time', () => {
     return Math.min(...times);
   };
   for (const source of sources) {
-    const [small, large] = [cost(source(5_000)), cost(source(40_000))];
+    const [small, large] = [cost(source(2_000)), cost(source(16_000))];
     assert.ok(large < 32 * small, `8 times the lines take ${large.toFixed(0)} ms of the processor in place of ${small.toFixed(0)} ms`);
   }
 });

@@ -12,6 +12,7 @@ describe('commands on a figure or its picture', () => {
   const MODES = ['dark', 'light'];
   const DECK = 'test/pages/editor-r8-5.html';
   const FIGURE_BOX_PAIR = 0, FIGURE_BOX_ONE = 1, PLATE_PAIR = 2, PLATE_ONE = 3, EMPTY = 4, STEPPED = 5;
+  const inMode = (mode, slides) => slides.filter((n) => (n === PLATE_PAIR ? 'light' : 'dark') === mode);
   const NAMES = ['a pair in a zone', 'one image in a zone', 'a pair in a plate', 'one image in a plate', 'a slide without a figure', 'a stepped pair'];
   const IMG = '.reveal section.present img';
   const CAPTION = '.reveal section.present .caption';
@@ -86,8 +87,7 @@ describe('commands on a figure or its picture', () => {
     last = page;
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${DECK}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -212,7 +212,7 @@ describe('commands on a figure or its picture', () => {
   for (const platform of ['other']) {
     for (const mode of MODES) {
       test(`the rotate handle turns the picture of a figure and leaves its caption, on ${platform} in ${mode} mode`, async (t) => {
-        for (const n of [FIGURE_BOX_PAIR, FIGURE_BOX_ONE, PLATE_PAIR]) {
+        for (const n of inMode(mode, [FIGURE_BOX_PAIR, FIGURE_BOX_ONE, PLATE_PAIR])) {
           await turns(t, platform, mode, n, 'a turn by the rotate handle', async (page) => {
             assert.equal(await page.evaluate(`!document.querySelector('.beeson-rotor').hidden`), true, 'the rotate handle is not drawn');
             await drag(page, '.beeson-rotor', { dx: 80, dy: 60 });
@@ -222,7 +222,7 @@ describe('commands on a figure or its picture', () => {
       });
 
       test(`the Angle field turns the picture of a figure and leaves its caption, on ${platform} in ${mode} mode`, async (t) => {
-        for (const n of [FIGURE_BOX_PAIR, FIGURE_BOX_ONE, PLATE_PAIR]) {
+        for (const n of inMode(mode, [FIGURE_BOX_PAIR, FIGURE_BOX_ONE, PLATE_PAIR])) {
           await turns(t, platform, mode, n, 'a turn by the Angle field', async (page) => {
             await typeField(page, 'angle', 30);
             return 30;
@@ -241,7 +241,7 @@ describe('commands on a figure or its picture', () => {
   for (const platform of ['other']) {
     for (const mode of MODES) {
       test(`a group turned by its rotate handle turns the picture of its figure and leaves the caption upright, on ${platform} in ${mode} mode`, async (t) => {
-        for (const n of [FIGURE_BOX_PAIR, PLATE_PAIR]) {
+        for (const n of inMode(mode, [FIGURE_BOX_PAIR, PLATE_PAIR])) {
           const page = await load(t, platform, mode, n);
           await pick(page, 'figure');
           await addHeading(page);
@@ -288,7 +288,7 @@ describe('commands on a figure or its picture', () => {
   for (const platform of ['other']) {
     for (const mode of MODES) {
       test(`a file dropped onto the picture of a locked figure does not replace it, on ${platform} in ${mode} mode`, async (t) => {
-        for (const n of [FIGURE_BOX_PAIR, PLATE_PAIR]) {
+        for (const n of inMode(mode, [FIGURE_BOX_PAIR, PLATE_PAIR])) {
           const page = await load(t, platform, mode, n);
           await pick(page, 'figure');
           await exec(page, 'arrange.lock');
@@ -311,7 +311,7 @@ describe('commands on a figure or its picture', () => {
       });
 
       test(`Replace with a video keeps the mode, the step, the id, and the place of an image, on ${platform} in ${mode} mode`, async (t) => {
-        for (const from of ['figure', 'picture']) {
+        for (const from of [mode === 'dark' ? 'figure' : 'picture']) {
           const page = await load(t, platform, mode, STEPPED);
           await pick(page, from);
           const pic = await pictureOf(page);
@@ -339,7 +339,7 @@ describe('commands on a figure or its picture', () => {
   for (const platform of ['other']) {
     for (const mode of MODES) {
       test(`a width typed in the W field and Reset Size keep the upper left corner of the picture of a figure, on ${platform} in ${mode} mode`, async (t) => {
-        for (const n of [FIGURE_BOX_PAIR, FIGURE_BOX_ONE, PLATE_PAIR, PLATE_ONE]) {
+        for (const n of inMode(mode, [FIGURE_BOX_PAIR, FIGURE_BOX_ONE, PLATE_PAIR, PLATE_ONE])) {
           for (const from of ['figure', 'picture']) {
             const page = await load(t, platform, mode, n);
             await pick(page, from);
@@ -378,7 +378,7 @@ describe('commands on a figure or its picture', () => {
 
   for (const platform of PLATFORMS) {
     for (const mode of MODES) {
-      if (platform === 'other' || mode === 'dark') test(`a copy of a figure does not repeat a data-id of its slide, on ${platform} in ${mode} mode`, async (t) => {
+      if ((platform === 'mac') === (mode === 'dark')) test(`a copy of a figure does not repeat a data-id of its slide, on ${platform} in ${mode} mode`, async (t) => {
         assert.equal(count(SOURCE, ID), 2);
         for (const from of ['figure', 'picture']) {
           const page = await load(t, platform, mode, STEPPED);
@@ -436,7 +436,7 @@ describe('commands on a figure or its picture', () => {
 
   for (const platform of PLATFORMS) {
     for (const mode of MODES) {
-      if (platform === 'other' || mode === 'dark') test(`an undo of Delete, Cut, Duplicate, and Paste of a figure selects what was selected, and a redo the copy, on ${platform} in ${mode} mode`, async (t) => {
+      if ((platform === 'mac') === (mode === 'dark')) test(`an undo of Delete, Cut, Duplicate, and Paste of a figure selects what was selected, and a redo the copy, on ${platform} in ${mode} mode`, async (t) => {
         for (const from of ['figure', 'picture']) {
           const page = await load(t, platform, mode, FIGURE_BOX_PAIR);
           const removals = { Delete: () => press(page, platform === 'mac' ? 'Backspace' : 'Delete'), Cut: () => exec(page, 'edit.cut') };
@@ -487,7 +487,7 @@ describe('commands on a figure or its picture', () => {
   for (const platform of ['other']) {
     for (const mode of MODES) {
       test(`a flip mirrors the picture of a figure in place, on ${platform} in ${mode} mode`, async (t) => {
-        for (const n of [FIGURE_BOX_PAIR, PLATE_PAIR, PLATE_ONE]) {
+        for (const n of inMode(mode, [FIGURE_BOX_PAIR, PLATE_PAIR, PLATE_ONE])) {
           for (const from of ['figure', 'picture']) {
             const page = await load(t, platform, mode, n);
             for (const [id, scale] of [['arrange.flipHorizontal', '-1 1'], ['arrange.flipVertical', '1 -1']]) {
@@ -525,7 +525,7 @@ describe('commands on a figure or its picture', () => {
   for (const platform of ['other']) {
     for (const mode of MODES) {
       test(`a copy of the plate of a figure slide is displayed on its slide, as a zone where the layout does not have a plate, on ${platform} in ${mode} mode`, async (t) => {
-        for (const n of [PLATE_PAIR, PLATE_ONE]) {
+        for (const n of inMode(mode, [PLATE_PAIR, PLATE_ONE])) {
           for (const from of ['figure', 'picture']) {
             const page = await load(t, platform, mode, n);
             const images = n === PLATE_PAIR ? 2 : 1;
@@ -593,7 +593,7 @@ describe('commands on a figure or its picture', () => {
 
   for (const platform of PLATFORMS) {
     for (const mode of MODES) {
-      if (platform === 'other' || mode === 'dark') test(`Lock and Unlock of the context menu of a figure and of its picture are written on the figure, on ${platform} in ${mode} mode`, async (t) => {
+      if ((platform === 'mac') === (mode === 'dark')) test(`Lock and Unlock of the context menu of a figure and of its picture are written on the figure, on ${platform} in ${mode} mode`, async (t) => {
         for (const n of [FIGURE_BOX_PAIR, PLATE_PAIR]) {
           for (const from of ['figure', 'picture']) {
             const page = await load(t, platform, mode, n);

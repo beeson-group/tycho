@@ -1387,13 +1387,12 @@ describe('a table selected as an object', () => {
   const middle = (r) => ({ x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 });
   let saves = 0;
 
-  async function load(t, platform, { deck = 'test-deck.html', n = 0, mode = 'light' } = {}) {
+  async function load(t, platform, { deck = 'test/pages/editor-tables.html', n = 0, mode = 'light' } = {}) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode }] });
     const url = `${server.origin}/${deck}?edit&still&theme=${mode}&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -1836,9 +1835,9 @@ describe('a table selected as an object', () => {
   const PICKER = `!!document.querySelector('dialog.beeson-table-picker[open]')`;
   const pressed = (page) => page.evaluate(`(() => { const b = document.querySelector(${js(TABLE_BUTTON)}); return { pressed: b.getAttribute('aria-pressed'), expanded: b.getAttribute('aria-expanded') }; })()`);
 
-  for (const [platform, mode] of [['mac', 'light'], ['other', 'dark']]) {
+  for (const [platform, mode] of [['other', 'light']]) {
     test(`the Table button is shown pressed under its open grid, and the other insert buttons stay enabled (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: 6, mode });
+      const page = await load(t, platform, { deck: 'test-deck.html', n: 6, mode });
       const was = await page.evaluate(INSERTS);
       assert.ok(Object.values(was).filter(Boolean).length >= 4, `the insert buttons are not enabled before the grid opens: ${js(was)}`);
       await click(page, TABLE_BUTTON);

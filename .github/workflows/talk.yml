@@ -5,7 +5,19 @@ on:
     branches: [main]
     paths: [talk/**, .github/workflows/talk.yml]
   pull_request:
+  schedule:
+    - cron: 17 2 * * *
+  workflow_call:
+    inputs:
+      windows:
+        description: The branch or tag to test on Windows
+        required: true
+        type: string
   workflow_dispatch:
+    inputs:
+      windows:
+        description: The branch or tag to test on Windows, in place of the checks of a push
+        type: string
 
 permissions: {}
 
@@ -51,13 +63,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
+        os: ["${{ (inputs.windows || github.event_name == 'schedule') && 'windows-latest' || 'ubuntu-latest' }}"]
         shard: [1, 2, 3, 4, 5, 6, 7]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ inputs.windows }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -88,7 +101,7 @@ jobs:
 
   tex:
     needs: [changes]
-    if: ${{ needs.changes.outputs.talk == 'true' }}
+    if: ${{ needs.changes.outputs.talk == 'true' && !inputs.windows && github.event_name != 'schedule' }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -126,12 +139,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"ubuntu-latest","browser":"chrome"},{"os":"ubuntu-latest","browser":"firefox"}]' || '[{"os":"ubuntu-latest","browser":"chrome"},{"os":"ubuntu-latest","browser":"firefox"},{"os":"macos-latest","browser":"chrome"},{"os":"macos-latest","browser":"safari"},{"os":"windows-latest","browser":"chrome","record":true}]') }}
+        include: ${{ fromJSON((inputs.windows || github.event_name == 'schedule') && '[{"os":"windows-latest","browser":"chrome","record":true}]' || github.event_name == 'pull_request' && '[{"os":"ubuntu-latest","browser":"chrome"},{"os":"ubuntu-latest","browser":"firefox"}]' || '[{"os":"ubuntu-latest","browser":"chrome"},{"os":"ubuntu-latest","browser":"firefox"},{"os":"macos-latest","browser":"chrome"},{"os":"macos-latest","browser":"safari"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ inputs.windows }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -167,7 +181,7 @@ jobs:
 
   app:
     needs: [changes]
-    if: ${{ needs.changes.outputs.talk == 'true' }}
+    if: ${{ needs.changes.outputs.talk == 'true' && !inputs.windows && github.event_name != 'schedule' }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -193,7 +207,7 @@ jobs:
 
   load-time:
     needs: [changes]
-    if: ${{ needs.changes.outputs.talk == 'true' }}
+    if: ${{ needs.changes.outputs.talk == 'true' && !inputs.windows && github.event_name != 'schedule' }}
     permissions:
       contents: read
     runs-on: ubuntu-latest

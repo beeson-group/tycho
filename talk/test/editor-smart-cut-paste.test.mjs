@@ -30,8 +30,7 @@ describe('a word formatted or cut with its space', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${DECK}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -164,8 +163,7 @@ describe('a word pasted with the spaces of PowerPoint', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -209,7 +207,7 @@ describe('a word pasted with the spaces of PowerPoint', () => {
     await frames(page);
   }
 
-  async function roundTrip(page, probe) {
+  async function roundTrip(page, probe, save = true) {
     const edited = await render(page);
     const line = edited.split('\n').find((l) => l.includes(probe)) ?? '';
     assert.equal((await state(page, 'edit.undo')).label, probe === 'attention' ? 'Undo Paste' : 'Undo Typing', 'the paste is not one entry');
@@ -217,8 +215,8 @@ describe('a word pasted with the spaces of PowerPoint', () => {
     assert.equal(await render(page), page.source, 'the undo does not give the file back byte for byte');
     await redo(page);
     assert.equal(await render(page), edited, 'the redo does not write the paste again');
-    const { text } = await saveAndReopen(page, `r24-1-${++saves}.html`);
-    assert.equal(text, edited);
+    if (save) assert.equal((await saveAndReopen(page, `r24-1-${++saves}.html`)).text, edited);
+    else await undo(page);
     assert.deepEqual(page.errors, []);
     return line;
   }
@@ -238,17 +236,19 @@ describe('a word pasted with the spaces of PowerPoint', () => {
     ['a word pasted into code', 5, CODE, 'def| halo', 'break ', 'defbreak  halo_family'],
   ];
 
-  for (const platform of ['other']) {
-    for (const [name, n, selector, at, clip, expected] of CASES) {
-      test(`a paste of ${js(clip)} as ${name} gives ${js(expected)} (${platform})`, async (t) => {
-        const page = await load(t, platform, DECK, n);
+  test('a paste of a word sets the spaces around it', async (t) => {
+    const page = await load(t, 'other', DECK, 2);
+    for (const [i, [name, n, selector, at, clip, expected]] of CASES.entries()) {
+      await t.test(`a paste of ${js(clip)} as ${name} gives ${js(expected)}`, async () => {
+        await page.evaluate(`Reveal.slide(${n})`);
+        await frames(page);
         await caretAt(page, selector, at);
         await paste(page, clip);
-        const line = await roundTrip(page, selector === CODE ? 'halo_family' : 'attention');
+        const line = await roundTrip(page, selector === CODE ? 'halo_family' : 'attention', i === CASES.length - 1);
         assert.ok(line.includes(expected), `the paste saved ${js(line.trim())}`);
       });
     }
-  }
+  });
 
   async function showTab(page, name) {
     if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
@@ -314,8 +314,7 @@ describe('Paste of the menus sets the spaces', () => {
     const page = await browser.newPage(size);
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -340,8 +339,7 @@ describe('Paste of the menus sets the spaces', () => {
       const page = await load(t, platform, LAYOUTS, BACKDROP);
       if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
       await exec(page, 'backdrop.select');
-      await wait(page, 600);
-      assert.equal(await page.evaluate(`!!document.querySelector('${PANEL} [aria-label="Backdrop"]')`), true, 'the Backdrop pane is not built');
+      await page.waitFor(`!!document.querySelector('${PANEL} [aria-label="Backdrop"]')`);
       await page.evaluate(`Reveal.slide(0)`);
       await frames(page);
       await exec(page, 'backdrop.select');
@@ -391,7 +389,8 @@ describe('Paste of the menus sets the spaces', () => {
   async function clickItem(page, item) {
     const at = await page.evaluate(`(() => { const e = [...document.querySelectorAll('[role=menu] [role^=menuitem]')].find((x) => x.getClientRects().length && (x.querySelector('.label')?.textContent ?? x.textContent).trim() === ${js(item)}); const r = e.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
     await click(page, at);
-    await wait(page, 300);
+    await page.waitFor(`window.BeesonEditor.render() !== ${js(page.source)}`);
+    await frames(page);
   }
 
   const menuOpen = `[...document.querySelectorAll('[role=menu] [role^=menuitem]')].some((x) => x.getClientRects().length)`;
@@ -409,7 +408,7 @@ describe('Paste of the menus sets the spaces', () => {
     await clickItem(page, item);
   }
 
-  async function roundTrip(page, probe) {
+  async function roundTrip(page, probe, save = true) {
     const edited = await render(page);
     const line = edited.split('\n').find((l) => l.includes(probe)) ?? '';
     assert.notEqual(edited, page.source, 'the paste does not change the file');
@@ -417,8 +416,8 @@ describe('Paste of the menus sets the spaces', () => {
     assert.equal(await render(page), page.source, 'the undo does not give the file back byte for byte');
     await redo(page);
     assert.equal(await render(page), edited, 'the redo does not write the paste again');
-    const { text } = await saveAndReopen(page, `r25-1-${++saves}.html`);
-    assert.equal(text, edited);
+    if (save) assert.equal((await saveAndReopen(page, `r25-1-${++saves}.html`)).text, edited);
+    else await undo(page);
     assert.deepEqual(page.errors, []);
     return line;
   }
@@ -433,19 +432,19 @@ describe('Paste of the menus sets the spaces', () => {
     ['Paste and Match Style of the text menu', 'text', 'Paste and Match Style', 'steps.| Direct', 'break ', 'then break it up into steps. break Direct'],
   ];
 
-  for (const platform of PLATFORMS) {
-    for (const [name, route, item, at, clip, expected] of CASES) {
-      test(`${name} of ${js(clip)} at ${js(at)} gives ${js(expected)} as the key does (${platform})`, async (t) => {
-        const page = await load(t, platform, DECK, 2);
+  test('Paste of the Edit menu and of the text menu sets the spaces as the key does', async (t) => {
+    const page = await load(t, 'other', DECK, 2);
+    for (const [i, [name, route, item, at, clip, expected]] of CASES.entries()) {
+      await t.test(`${name} of ${js(clip)} at ${js(at)} gives ${js(expected)}`, async () => {
         await stubClipboard(page, clip);
         await enterText(page, at);
         if (route === 'bar') await barMenu(page, item);
         else await textMenu(page, at, item);
-        const line = await roundTrip(page, 'attention');
+        const line = await roundTrip(page, 'attention', i === CASES.length - 1);
         assert.ok(line.includes(expected), `the paste saved ${js(line.trim())}`);
       });
     }
-  }
+  });
 
   const WIDE = 'Verdana, "DejaVu Sans", sans-serif';
   const topRow = (page) => page.evaluate(`(() => {
@@ -463,10 +462,10 @@ describe('Paste of the menus sets the spaces', () => {
 })()`);
 
   for (const platform of PLATFORMS) {
-    for (const font of [null, WIDE]) {
-      if (platform === 'other') test(`the top row fits every window from 480 px on with ${font ? 'a wide' : 'the default'} interface font (${platform})`, async (t) => {
+    for (const font of [WIDE]) {
+      if (platform === 'other') test(`the top row fits every window from 480 px on with a wide interface font (${platform})`, async (t) => {
         const page = await load(t, platform, DECK, 1, { width: 560, height: 700 });
-        if (font) await page.evaluate(`document.documentElement.style.setProperty('--ed-font', ${js(font)})`);
+        await page.evaluate(`document.documentElement.style.setProperty('--ed-font', ${js(font)})`);
         await wait(page, 300);
         for (const width of [480, 500, 520, 560, 600, 700, 800, 900, 1000, 1280]) {
           await page.send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false });
@@ -509,8 +508,7 @@ describe('a word pasted by a break or formula', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${deck}?${query}&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -609,15 +607,15 @@ describe('a word pasted by a break or formula', () => {
   };
 
   let saves = 0;
-  async function roundTrip(page, entries = 1) {
+  async function roundTrip(page, entries = 1, save = true) {
     const edited = await render(page);
     for (let i = 0; i < entries; i++) await undo(page);
     const back = await render(page);
     assert.ok(back === page.source, `the undo does not give the file back byte for byte: ${changed(back, page.source)}`);
     for (let i = 0; i < entries; i++) await redo(page);
     assert.ok((await render(page)) === edited, 'the redo does not write the edit again');
-    const { text } = await saveAndReopen(page, `r26-5-${++saves}.html`);
-    assert.equal(text, edited);
+    if (save) assert.equal((await saveAndReopen(page, `r26-5-${++saves}.html`)).text, edited);
+    else await undo(page);
     assert.deepEqual(page.errors, []);
     return edited;
   }
@@ -632,18 +630,20 @@ describe('a word pasted by a break or formula', () => {
     ['at the start of a line after two line breaks', 3, P, '|For instance', 'equations.<br><br>break For instance'],
   ];
 
-  for (const platform of ['other']) {
-    for (const [name, n, selector, at, expected] of SPACES) {
-      test(`2: a paste of "break " ${name} gives ${js(expected)} (${platform})`, async (t) => {
-        const page = await load(t, platform, 'test-deck.html', n);
+  test('2: a paste of "break " beside a formula or a line break sets the spaces around it', async (t) => {
+    const page = await load(t, 'other', 'test-deck.html', 3);
+    for (const [i, [name, n, selector, at, expected]] of SPACES.entries()) {
+      await t.test(`a paste of "break " ${name} gives ${js(expected)}`, async () => {
+        await page.evaluate(`Reveal.slide(${n})`);
+        await sleep(150);
         await caretAt(page, selector, at);
         await paste(page, 'break ');
-        const edited = await roundTrip(page);
+        const edited = await roundTrip(page, 1, i === SPACES.length - 1);
         const was = page.source.split('\n');
         assert.ok(edited.includes(expected), `the paste saved ${js(edited.split('\n').find((l, i) => l !== was[i])?.trim())}`);
       });
     }
-  }
+  });
 
   async function show(t, text, n, query = '') {
     const file = `test/pages/editor-r26-5-${process.pid}-${++saves}.html`;

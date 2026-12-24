@@ -301,8 +301,7 @@ describe('the tiles of the layout chooser', () => {
   async function load(t, platform, n) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${LAYOUTS}?edit&still&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -420,8 +419,7 @@ describe('a QR code kept across Closing', () => {
   async function load(t, platform, n, deck = DECK) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${deck}?edit&still&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -527,12 +525,12 @@ describe('a QR code kept across Closing', () => {
     });
 
     for (const [name, n, insert] of [['title slide', LAYOUT_TITLE, false], ['content slide', LAYOUT_MATH, true]]) {
-      if (platform === 'other') test(`a drag of each of the eight handles of a QR code in the flow of a ${name} keeps the opposite edge or corner, in one entry of the history (${platform})`, async (t) => {
+      if (platform === 'other') test(`a drag of each of the ${insert ? 'eight' : 'corner'} handles of a QR code in the flow of a ${name} keeps the opposite edge or corner, in one entry of the history (${platform})`, async (t) => {
         const page = await load(t, platform, n, LAYOUTS);
         if (insert) await exec(page, 'insert.qr');
         const base = await render(page);
         const sel = '.reveal .slides > section.present .qr';
-        for (const [handle, [ux, uy]] of Object.entries(HANDLES)) {
+        for (const [handle, [ux, uy]] of Object.entries(HANDLES).filter(([, [ux, uy]]) => insert || (ux && uy))) {
           await click(page, sel);
           await settle(page);
           const was = await box(page);
@@ -633,8 +631,7 @@ describe('a QR code without a px translate', () => {
   async function load(t, platform, translate) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${DECK}?edit&still&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');

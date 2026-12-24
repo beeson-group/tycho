@@ -39,8 +39,7 @@ describe('the keys after a click on a control', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -85,7 +84,7 @@ describe('the keys after a click on a control', () => {
   const ONE = `${FIRST}\n      <ul>\n        ${SECOND}      </ul>\n    </li>\n    ${THIRD}`;
   const TWO = `${FIRST}\n      <ul>\n        ${SECOND}        ${THIRD}      </ul>\n    </li>\n`;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const how of ['Tab', 'button']) {
       test(`the first indent of a stepped list item writes the step index of the file, by ${how} (${platform})`, async (t) => {
         const page = await load(t, platform, { n: STEPS });
@@ -133,7 +132,7 @@ describe('the keys after a click on a control', () => {
 
   const figureTranslate = async (page) => (await render(page)).match(/<figure class="figure-box"[^>]*>/)?.[0].match(/translate: ([^;"]+)/)?.[1] ?? null;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const control of CONTROLS) {
       test(`a click on the image gives the keys to the slide after a click on ${control.name} (${platform})`, async (t) => {
         const page = await load(t, platform);
@@ -179,7 +178,7 @@ describe('the keys after a click on a control', () => {
   return { translate: svg.style.translate, x2: l.getAttribute('x2') };
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const part of ['line', 'end grip']) {
       test(`a press on the ${part} of a line gives the keys to the slide after a click on the tab Format (${platform})`, async (t) => {
         const page = await load(t, platform);

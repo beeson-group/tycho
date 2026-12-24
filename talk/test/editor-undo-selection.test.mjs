@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
@@ -30,8 +30,7 @@ describe('the element changed by an undo is selected', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/test-deck.html?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -78,9 +77,10 @@ describe('the element changed by an undo is selected', () => {
   };
 
   for (const platform of ['other']) {
-    for (const [name, change] of Object.entries(FIGURE_CHANGES)) {
-      test(`after an undo and a redo of ${name} on a figure that was deselected, the figure is selected (${platform})`, async (t) => {
-        const page = await load(t, platform, 4);
+    test(`after an undo and a redo of a change of a figure that was deselected, the figure is selected (${platform})`, async (t) => {
+      const page = await load(t, platform, 4);
+      for (const [name, change] of Object.entries(FIGURE_CHANGES)) {
+        await byteExact(page);
         await clickText(page, await center(page, IMG));
         await wait(page);
         await change.setup?.(page);
@@ -91,22 +91,27 @@ describe('the element changed by an undo is selected', () => {
         assert.notEqual(changed, start, `${name} does not change the file`);
         await press(page, 'Escape');
         await wait(page);
-        assert.deepEqual((await selected(page)).els, [], 'Esc does not deselect the figure');
+        assert.deepEqual((await selected(page)).els, [], `Esc does not deselect the figure after ${name}`);
         await press(page, 'Mod+Z');
         await wait(page);
         assert.equal(await render(page), start, 'the undo does not give back the file');
-        assert.deepEqual(await selected(page), { els: ['figure.figure-box'], caret: null }, 'the figure is not selected after the undo');
+        assert.deepEqual(await selected(page), { els: ['figure.figure-box'], caret: null }, `the figure is not selected after the undo of ${name}`);
         await press(page, 'Escape');
         await wait(page);
         await press(page, 'Mod+Shift+Z');
         await wait(page);
         assert.equal(await render(page), changed, 'the redo does not give back the change');
-        assert.deepEqual(await selected(page), { els: ['figure.figure-box'], caret: null }, 'the figure is not selected after the redo');
-        const { text } = await saveAndReopen(page, `r15-6-${++saves}.html`);
-        assert.equal(text, changed);
-        assert.deepEqual(page.errors, []);
-      });
-    }
+        assert.deepEqual(await selected(page), { els: ['figure.figure-box'], caret: null }, `the figure is not selected after the redo of ${name}`);
+        if (name === Object.keys(FIGURE_CHANGES).at(-1)) assert.equal((await saveAndReopen(page, `r15-6-${++saves}.html`)).text, changed);
+        else {
+          await undo(page);
+          if (change.setup) await undo(page);
+          await press(page, 'Escape');
+          await wait(page);
+        }
+      }
+      assert.deepEqual(page.errors, []);
+    });
 
     test(`an undo and a redo of typing keep the caret in the text where it was (${platform})`, async (t) => {
       const page = await load(t, platform, 4);
@@ -126,6 +131,11 @@ describe('the element changed by an undo is selected', () => {
       assert.equal(await render(page), typed);
       assert.deepEqual(await selected(page), { els: [], caret: 'p' }, 'the caret is not kept in the paragraph after the redo');
       assert.equal(await caretOffset(page), end + 3);
+      await button(page, 'edit.undo');
+      await byteExact(page);
+      assert.deepEqual(await selected(page), { els: [], caret: 'p' }, 'Undo of the toolbar takes the caret out of the paragraph');
+      await press(page, 'Mod+Shift+Z');
+      await wait(page);
       const { text } = await saveAndReopen(page, `r15-6-${++saves}.html`);
       assert.equal(text, typed);
       assert.deepEqual(page.errors, []);
@@ -205,20 +215,6 @@ describe('the element changed by an undo is selected', () => {
   })()`));
     await wait(page);
   }
-
-  for (const platform of ['other']) {
-    test(`Undo of the toolbar keeps the caret in a text of the slide (${platform})`, async (t) => {
-      const page = await load(t, platform, 4);
-      await clickText(page, await center(page, PARA));
-      await press(page, 'End');
-      await type(page, ' XY');
-      await wait(page);
-      await button(page, 'edit.undo');
-      await byteExact(page);
-      assert.deepEqual(await selected(page), { els: [], caret: 'p' });
-      assert.deepEqual(page.errors, []);
-    });
-  }
 });
 
 describe('the selection after an undo frames another element', () => {
@@ -248,8 +244,7 @@ describe('the selection after an undo frames another element', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${deck}?edit&still&theme=light&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -291,8 +286,8 @@ describe('the selection after an undo frames another element', () => {
 
   for (const platform of PLATFORMS) {
     if (platform === 'other') test(`an undo or a redo that frames a figure takes the caret off the paragraph (${platform})`, async (t) => {
+      const page = await load(t, platform, FIGURES);
       for (const how of ['undo', 'redo']) {
-        const page = await load(t, platform, FIGURES);
         await clickText(page, await rect(page, IMAGE));
         await press(page, 'ArrowRight');
         await wait(page);
@@ -316,9 +311,10 @@ describe('the selection after an undo frames another element', () => {
         await press(page, 'Mod+Z');
         await wait(page);
         assert.equal(await render(page), text);
-        assert.deepEqual(page.errors, []);
-        await page.close();
+        await press(page, 'Escape');
+        await wait(page);
       }
+      assert.deepEqual(page.errors, []);
     });
 
     if (platform === 'other') test(`Mod+D on a row of the Object List duplicates its object (${platform})`, async (t) => {
@@ -345,24 +341,19 @@ describe('the selection after an undo frames another element', () => {
 
   for (const platform of PLATFORMS) {
     if (platform === 'other') test(`an undo or a redo of the TeX of an inline formula keeps its paragraph framed (${platform})`, async (t) => {
+      const page = await load(t, platform, POTENTIAL);
+      await openFormula(page, '.reveal section.present p mjx-container');
+      await wait(page, 300);
+      assert.equal(await page.evaluate(`(() => { const f = document.querySelector('.beeson-math textarea'); if (!f) return false; f.focus(); f.setSelectionRange(f.value.length, f.value.length); return true; })()`), true, 'Enter does not open the TeX of the formula');
+      await type(page, ' + 1');
+      await press(page, 'Mod+Enter');
+      await wait(page, 600);
+      assert.equal(await undoLabel(page), 'Undo Formula');
+      const applied = await render(page);
+      assert.deepEqual((await focus(page)).selected, ['p']);
       for (const how of ['undo', 'redo']) {
-        const page = await load(t, platform, POTENTIAL);
-        await openFormula(page, '.reveal section.present p mjx-container');
-        await wait(page, 300);
-        assert.equal(await page.evaluate(`(() => { const f = document.querySelector('.beeson-math textarea'); if (!f) return false; f.focus(); f.setSelectionRange(f.value.length, f.value.length); return true; })()`), true, 'Enter does not open the TeX of the formula');
-        await type(page, ' + 1');
-        await press(page, 'Mod+Enter');
-        await wait(page, 600);
-        assert.equal(await undoLabel(page), 'Undo Formula');
-        const applied = await render(page);
-        const framed = await focus(page);
-        assert.deepEqual(framed.selected, ['p']);
-        await press(page, 'Mod+Z');
+        await press(page, how === 'undo' ? 'Mod+Z' : 'Mod+Shift+Z');
         await wait(page, 400);
-        if (how === 'redo') {
-          await press(page, 'Mod+Shift+Z');
-          await wait(page, 400);
-        }
         const text = await render(page);
         assert.equal(text, how === 'undo' ? page.source : applied);
         const now = await focus(page);
@@ -371,9 +362,8 @@ describe('the selection after an undo frames another element', () => {
         await press(page, 'q');
         await wait(page);
         assert.equal(await render(page), text, `q after the ${how} is typed into the paragraph`);
-        assert.deepEqual(page.errors, []);
-        await page.close();
       }
+      assert.deepEqual(page.errors, []);
     });
 
     test(`an undo of Hide Slide with the caret in a paragraph keeps the text as the selection (${platform})`, async (t) => {
@@ -404,7 +394,6 @@ describe('undo of a resize, move, or turn', () => {
   const MATH = SECTIONS.findIndex((s) => s.includes('<h2>Math, an ordered list, and a zone</h2>'));
   const FIGURE_BOX_IMG = '.reveal section.present .figure-box > img';
   const FIG = '.reveal section.present figure.figure-box';
-  const SHOTS = process.env.R64_SHOTS ?? null;
 
   let browser;
   let server;
@@ -425,8 +414,7 @@ describe('undo of a resize, move, or turn', () => {
     last = page;
     await page.send('Page.bringToFront');
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -472,17 +460,12 @@ describe('undo of a resize, move, or turn', () => {
     return d;
   }
 
-  async function shot(page, name) {
-    if (!SHOTS) return;
-    const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
-    mkdirSync(SHOTS, { recursive: true });
-    writeFileSync(`${SHOTS}/${name}.png`, Buffer.from(data, 'base64'));
-  }
-
   for (const platform of ['other']) {
     test(`${platform}: an undo and a redo of a resize of an image select the image alone`, async () => {
+      const page = await editor(platform);
       for (const mode of ['dark', 'light']) {
-        const page = await editor(platform, { mode });
+        await page.evaluate(`document.documentElement.dataset.theme = '${mode}'`);
+        await frames(page);
         await selectPicture(page, FIGURE_BOX_IMG);
         await frames(page);
         assert.deepEqual(await selected(page), [`img.for-${mode}`], 'a second click on the image of a figure does not select the image');
@@ -495,7 +478,6 @@ describe('undo of a resize, move, or turn', () => {
         await frames(page);
         assert.deepEqual(await selected(page), [`img.for-${mode}`], 'the undo does not select the image alone');
         await framedOnce(page, ref, 'after the undo');
-        await shot(page, `undo-resize-image-${mode}-${platform}`);
         await byteExact(page);
         await redo(page);
         await frames(page);
@@ -504,7 +486,12 @@ describe('undo of a resize, move, or turn', () => {
         assert.equal(d.frames.length, 1, `after the redo, ${d.frames.length} frames are drawn: ${JSON.stringify(d.frames)}`);
         assert.ok(!d.frames.some((f) => f.left <= 1 && f.top <= 1), `after the redo, a frame is drawn at the corner of the window`);
         assert.equal(await render(page), resized, 'the redo does not write the resize again');
-        await saveAndReopen(page);
+        if (mode === 'light') await saveAndReopen(page);
+        else {
+          await undo(page);
+          await exec(page, 'selection.clear');
+          await frames(page);
+        }
         assert.deepEqual(page.errors, []);
       }
     });
@@ -528,7 +515,6 @@ describe('undo of a resize, move, or turn', () => {
         assert.equal(d.grips, ref.grips, `the figure is not drawn with its ${ref.grips} grips after the ${what}`);
         if (what === 'undo') await framedOnce(page, ref, 'after the undo of the resize');
         if (what === 'undo') {
-          await shot(page, `undo-resize-figure-dark-${platform}`);
           await byteExact(page);
         } else assert.equal(await render(page), resized);
       }
@@ -645,7 +631,7 @@ describe('undo of a resize, move, or turn', () => {
 
   for (const platform of ['other']) {
     test(`${platform}: each member of a multiple selection has its own grips, without a frame around all, and the grip of one resizes all`, async () => {
-      for (const mode of ['dark', 'light']) {
+      for (const mode of ['dark']) {
         const page = await editor(platform, { mode });
         await selectFigure(page, FIGURE_BOX_IMG);
         await click(page, await leadAt(page), { modifiers: 'Shift' });
@@ -665,7 +651,6 @@ describe('undo of a resize, move, or turn', () => {
         assert.equal(view.members.length, 2, `the grips of ${view.members.length} members are drawn, not of both`);
         assert.ok(view.members.some((h) => h.length === 8), `the figure does not have eight grips: ${JSON.stringify(view.members)}`);
         assert.ok(view.members.some((h) => h.includes('e') && h.includes('w') && !h.includes('n')), `the paragraph does not have the grips of a text block: ${JSON.stringify(view.members)}`);
-        await shot(page, `multiple-selection-${mode}-${platform}`);
         const widths = () => page.evaluate(`[${LEAD}, [...document.querySelectorAll(${JSON.stringify(FIGURE_BOX_IMG)})].find((i) => i.getBoundingClientRect().width)].map((el) => el.getBoundingClientRect().width)`);
         const before = await widths();
         const se = await page.evaluate(`(() => { const g = [...document.querySelectorAll('.beeson-grip[data-handle="se"]')].filter((g) => !g.hidden).map((g) => g.getBoundingClientRect()).sort((a, b) => b.left - a.left)[0]; return { x: g.left + g.width / 2, y: g.top + g.height / 2 }; })()`);

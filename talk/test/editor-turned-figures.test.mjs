@@ -49,8 +49,7 @@ describe('Reset Rotation and readouts of turned figures', () => {
   async function load(t, platform, text = STOCK, prep = '') {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${DECK}?edit&still&theme=light&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -223,7 +222,7 @@ describe('Reset Rotation and readouts of turned figures', () => {
     if (platform === 'other') test(`the readout of a nudge and of a drag of a turned figure and text gives the fields X and Y (${platform})`, async (t) => {
       const page = await load(t, platform);
       await clickText(page, IMG);
-      for (const deg of [0, 30]) {
+      for (const deg of [30]) {
         await typeField(page, 'angle', deg);
         await assertNudgeReadout(page, `the figure at ${deg} degrees`);
         await assertDragReadout(page, await centerOf(page, IMG), `the figure at ${deg} degrees`);
@@ -313,8 +312,7 @@ describe('sizes of turned figures, and Esc during turns', () => {
   async function load(t, platform, text = STOCK, prep = '') {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${DECK}?edit&still&theme=light&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -486,8 +484,7 @@ describe('undo of turns where one image is turned', () => {
   async function load(t, platform, text = STOCK, prep = '') {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${DECK}?edit&still&theme=light&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');

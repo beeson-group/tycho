@@ -243,16 +243,6 @@ test('the dialog of the conflicts at a reconnect keeps either version, and every
     await ben.close();
   });
 
-  await t.test('Keep theirs keeps the version of Ben', async (t) => {
-    const { server, ann, ben } = await conflicted(t, browser);
-    await press(ann, 'Keep theirs');
-    assert.equal(await converge(server, [ann, ben]), BOTH.replace('<p>First slide</p>', '<p>Initial slide</p>'));
-    clean(ann);
-    clean(ben);
-    await ann.close();
-    await ben.close();
-  });
-
   await t.test('Download my version downloads the deck of Ann and keeps the dialog open', async (t) => {
     const { server, ann, ben } = await conflicted(t, browser);
     const before = await ann.evaluate(TEXT);

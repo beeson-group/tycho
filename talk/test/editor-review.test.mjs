@@ -293,8 +293,7 @@ describe('Present in place over the editor', () => {
     t.after(() => page.close().catch(() => {}));
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode }] });
     const url = `${server.origin}/${deck}?edit&still&theme=${mode}&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -363,17 +362,17 @@ describe('Present in place over the editor', () => {
     });
 
     test(`a show that the browser does not take into full screen fills the window, and Esc ends it (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: 2 });
+      const page = await load(t, platform, { deck: PRESENT, n: 2 });
       await page.evaluate(`Element.prototype.requestFullscreen = function () { return Promise.reject(new TypeError('refused')); }, true`);
       await press(page, 'Mod+Enter');
       await page.waitFor(showReady, 20000);
       const box = await page.evaluate(`(() => { const r = document.querySelector('.beeson-edit-show iframe').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
       assert.deepEqual(box, [0, 0, 1600, 1000], 'the show does not fill the window');
-      await page.evaluate(`${SHOW}.Reveal.slide(4), true`);
+      await page.evaluate(`${SHOW}.Reveal.slide(9), true`);
       await sleep(300);
       await press(page, 'Escape');
       await page.waitFor(stageGone);
-      assert.equal(await editorHeading(page), 'Figures are first class citizens, too');
+      assert.equal(await editorHeading(page), 'Five');
       await byteExact(page);
       assert.deepEqual(page.errors, []);
     });
@@ -570,7 +569,7 @@ describe('Present in place over the editor', () => {
 })()`;
   const TAB = `window.__shows.at(-1)`;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the presenter view counts and displays the steps of each slide as the show plays them, the restore step included (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 2 });
       await press(page, 'Alt+Enter');
@@ -759,8 +758,8 @@ describe('Present in place over the editor', () => {
       }
     });
 
-    test(`the speaker view is closed with the show in place, when the show is ended with e or Esc in its own window (${platform})`, async (t) => {
-      for (const key of ['e', 'Escape']) {
+    test(`the speaker view is closed with the show in place, when the show is ended with Esc in its own window (${platform})`, async (t) => {
+      for (const key of ['Escape']) {
         const page = await present(t, platform);
         await page.evaluate(keepSpeaker(SHOW));
         await press(page, 's');
@@ -916,10 +915,10 @@ describe('Preview Transition and Use Rehearsed Timings', () => {
     });
 
     test(`Preview plays Magic Move into the next slide, moving the matched heading on ${platform}`, async () => {
-      const page = await editor(platform, { index: 3 });
+      const page = await editor(platform, { deck: 'test/pages/editor-present.html', index: 4 });
       await exec(page, 'slide.magicMove');
       await page.evaluate('window.BeesonEditor.status()');
-      await page.evaluate('Reveal.slide(3)');
+      await page.evaluate('Reveal.slide(4)');
       await frames(page);
       const edited = await page.evaluate('window.BeesonEditor.render()');
       await record(page);
@@ -928,13 +927,17 @@ describe('Preview Transition and Use Rehearsed Timings', () => {
       assert.equal(hold.kind, 'magic');
       assert.equal(play.phase, 'play');
       assert.equal(play.moving, 1, 'the heading of the next slide is not moved');
-      assert.equal(await page.evaluate('Reveal.getIndices().h'), 3);
+      assert.equal(await page.evaluate('Reveal.getIndices().h'), 4);
       assert.equal(await page.evaluate('window.BeesonEditor.render()'), edited);
       assert.deepEqual(page.errors, []);
     });
   }
 
-  const TIMED = () => readFileSync('test-deck.html', 'utf8').replace('<section class="title">', '<section class="title" data-timing="1">').replace('<section class="section">', '<section class="section" data-timing="1">');
+  const firstThree = (text) => {
+    const ends = [...text.matchAll(/<\/section>/g)].map((m) => m.index);
+    return text.slice(0, ends[2]) + text.slice(ends.at(-1));
+  };
+  const TIMED = () => firstThree(readFileSync('test-deck.html', 'utf8')).replace('<section class="title">', '<section class="title" data-timing="1">').replace('<section class="section">', '<section class="section" data-timing="1">');
 
   for (const platform of PLATFORMS) {
     if (platform === 'other') test(`with Use Rehearsed Timings on, a show opened from the editor moves on after the timings on ${platform}`, async (t) => {

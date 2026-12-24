@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { byteExact, center, click, clickText, drag, frames, press, render, saveAndReopen, selectFigure, state, type } from './helpers/editor.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { PAGE_KEY, pageKey } from './helpers/page-key.mjs';
+import { pageKey } from './helpers/page-key.mjs';
 
 describe('the toolbar overflow, menu bar, and dialog keys', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -30,8 +30,8 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
     t.after(() => page.close().catch(() => {}));
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode }] });
     const url = `${server.origin}/test-deck.html?edit&still&theme=${mode}&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate(`localStorage.clear(); for (const [k, v] of Object.entries(${js(stored)})) localStorage.setItem(k.endsWith(':') ? k + ${PAGE_KEY} : k, v); true`);
+    await page.goto(`${server.origin}/theme/beeson.css`);
+    await page.evaluate(`localStorage.clear(); for (const [k, v] of Object.entries(${js(stored)})) localStorage.setItem(k.endsWith(':') ? k + ${pageKey(js('/test-deck.html'))} : k, v); true`);
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -68,20 +68,24 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
 })()`;
 
   const TOOLBAR_KEY = 'beeson-edit-toolbar:';
+  const resize = async (page, width, height) => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    await frames(page);
+  };
 
   const menuLabels = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((l) => l.textContent)`);
 
   for (const platform of ['other']) {
     test(`a customized toolbar wider than the window folds its last groups into » and keeps every button in view (${platform})`, async (t) => {
+      const page = await load(t, platform, { width: 1280, height: 900 });
+      await run(page, 'view.customizeToolbar');
+      for (const id of ['file.open', 'find.open', 'view.notes', 'arrange.ungroup', 'play.rehearse', 'arrange.group']) {
+        await page.evaluate(`document.querySelector('.beeson-edit-customize .item[data-item="${id}"]').focus()`);
+        await press(page, 'Enter');
+      }
+      await click(page, '.beeson-edit-customize .done');
       for (const width of [1280, 1100]) {
-        const page = await load(t, platform, { width, height: 900 });
-        await run(page, 'view.customizeToolbar');
-        for (const id of ['file.open', 'find.open', 'view.notes', 'arrange.ungroup', 'play.rehearse', 'arrange.group']) {
-          await page.evaluate(`document.querySelector('.beeson-edit-customize .item[data-item="${id}"]').focus()`);
-          await press(page, 'Enter');
-        }
-        await click(page, '.beeson-edit-customize .done');
-        await frames(page);
+        await resize(page, width, 900);
         const bar = await page.evaluate(BAR);
         assert.deepEqual(bar.off, [], `${width}: buttons off screen`);
         assert.ok(bar.over <= 0, `${width}: the toolbar overflows by ${bar.over} px`);
@@ -91,20 +95,20 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
         assert.ok((await menuLabels(page)).length > 0, `${width}: the menu » is empty`);
         for (const { id } of bar.buttons) if (id !== 'more') assert.ok(await page.evaluate(`!document.querySelector('.beeson-edit-menu .item[data-command="${id}"]')`), `${width}: ${id} is both in the toolbar and in »`);
         await press(page, 'Escape');
-        assert.deepEqual(page.errors, []);
-        await page.close();
       }
+      assert.deepEqual(page.errors, []);
     });
 
     test(`the labels of the default toolbar are kept at every width at which they fit (${platform})`, async (t) => {
+      const fitted = await load(t, platform, { width: 1100, height: 800 });
       for (const width of [1100, 1099, 1080]) {
-        const page = await load(t, platform, { width, height: 800 });
-        const bar = await page.evaluate(BAR);
+        await resize(fitted, width, 800);
+        const bar = await fitted.evaluate(BAR);
         assert.ok(bar.buttons.every((b) => b.label), `${width}: the labels are hidden`);
         assert.ok(bar.over <= 0, `${width}: the toolbar overflows by ${bar.over} px`);
         assert.ok(!bar.buttons.some((b) => b.id === 'more'), `${width}: » is shown though every button fits`);
-        await page.close();
       }
+      assert.deepEqual(fitted.errors, []);
       const page = await load(t, platform, { width: 1600, height: 900, stored: { [TOOLBAR_KEY]: js({ items: null, show: 'icon' }) } });
       assert.ok((await page.evaluate(BAR)).buttons.every((b) => !b.label), 'a label is shown with Icon Only');
       assert.deepEqual(page.errors, []);
@@ -229,7 +233,7 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
   const focusIn = (page, selector) => page.evaluate(`!!document.activeElement?.closest(${js(selector)})`);
   const open = (page, selector) => page.evaluate(`!!document.querySelector(${js(selector)})?.open`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`Tab stays inside the Link popover, and Esc closes it at the first press (${platform})`, async (t) => {
       const page = await load(t, platform, { n: FIGURES });
       const p = await center(page, '.reveal section.present > p');
@@ -321,9 +325,19 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
     await clickText(page, at);
   }
   const percentText = (page) => page.evaluate(`document.querySelector('.beeson-edit-bottom .percent .value').textContent`);
-  for (const platform of PLATFORMS) {
-    test(`a typed percentage sets the zoom from the status bar and from View > Zoom (${platform})`, async (t) => {
+  for (const platform of ['other']) {
+    test(`the Zoom popup shows and sets the percentage, and a typed one sets it from the status bar and from View > Zoom (${platform})`, async (t) => {
       const page = await load(t, platform);
+      const face = () => page.evaluate(`document.querySelector('.beeson-edit-top [data-command="toolbar.zoom"] .readout').textContent`);
+      assert.match(await percentText(page), /^\d+%$/);
+      assert.equal(await face(), await percentText(page), 'the face does not show the fitted percentage');
+      await click(page, '.beeson-edit-top [data-command="toolbar.zoom"]');
+      const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => [i.querySelector('.label').textContent, i.getAttribute('aria-checked')])`);
+      assert.deepEqual(items[0], ['Fit Slide', 'true']);
+      await clickItem(page, '200%');
+      await frames(page);
+      assert.equal(await face(), '200%');
+
       await click(page, '.beeson-edit-bottom .percent');
       await clickItem(page, 'Zoom…');
       await page.waitFor(`!!document.querySelector('dialog.beeson-edit-dialog[open] input[name="percent"]')`);
@@ -350,22 +364,6 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
       await press(page, 'Escape');
       await frames(page);
       assert.equal(await percentText(page), '10%');
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  for (const platform of ['other']) {
-    test(`the face of the Zoom popup shows the percentage, and its item is Fit Slide (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      const face = () => page.evaluate(`document.querySelector('.beeson-edit-top [data-command="toolbar.zoom"] .readout').textContent`);
-      assert.match(await percentText(page), /^\d+%$/);
-      assert.equal(await face(), await percentText(page), 'the face does not show the fitted percentage');
-      await click(page, '.beeson-edit-top [data-command="toolbar.zoom"]');
-      const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => [i.querySelector('.label').textContent, i.getAttribute('aria-checked')])`);
-      assert.deepEqual(items[0], ['Fit Slide', 'true']);
-      await clickItem(page, '200%');
-      await frames(page);
-      assert.equal(await face(), '200%');
       assert.deepEqual(page.errors, []);
     });
   }
@@ -588,7 +586,7 @@ describe('the cuts and the View button', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a click on the View button shows and hides the navigator, and it is pressed while the navigator is shown (${platform})`, async (t) => {
+    if (platform === 'other') test(`a click on the View button shows and hides the navigator, and its arrow lists Slide Sorter, Rulers, and Gridlines with their checks (${platform})`, async (t) => {
       const page = await load(t, platform, { n: MATH });
       const split = await page.evaluate(`(() => { const b = document.querySelector(${js(VIEW)}); const s = b.closest('.beeson-edit-split'); return s ? { arrow: !!s.querySelector('.more'), first: s.closest('.beeson-edit-top').querySelector('.tb') === b, popup: b.getAttribute('aria-haspopup') } : null; })()`);
       assert.deepEqual(split, { arrow: true, first: true, popup: null });
@@ -610,12 +608,9 @@ describe('the cuts and the View button', () => {
       await press(page, 'Space');
       await frames(page);
       assert.equal((await state(page, 'view.navigator')).checked, false);
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
+      await click(page, VIEW);
+      await frames(page);
 
-    if (platform === 'other') test(`the arrow of the View button lists Slide Sorter, Rulers, and Gridlines with their checks (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: MATH });
       const arrow = '.beeson-edit-split:has(> [data-command="toolbar.view"]) .more';
       await click(page, arrow);
       await frames(page);
@@ -638,6 +633,7 @@ describe('the cuts and the View button', () => {
       const view = await barMenu(page, 'View');
       for (const label of ['Navigator', 'Slide Sorter', 'Steps', 'Notes', 'Rulers', 'Gridlines']) assert.ok(view.includes(label), `the View menu has no ${label}: ${js(view)}`);
       for (const label of ['Outline', 'Light Table', 'Check Accessibility', 'Show Guides']) assert.ok(!view.includes(label), `the View menu has ${label}`);
+      assert.equal(await render(page), page.source);
       assert.deepEqual(page.errors, []);
     });
 

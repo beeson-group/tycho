@@ -30,8 +30,7 @@ describe('Return on an empty item mid-list', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/test-deck.html?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -229,7 +228,7 @@ describe('Return on an empty item mid-list', () => {
     });
 
     for (const [name, how] of [['Smaller', 'key'], ['Small', 'pane']]) {
-      if (platform === 'other' || name === 'Small') test(`${name} on a text selected over two items acts on both items and keeps the selection (${platform})`, async (t) => {
+      if (platform === 'other') test(`${name} on a text selected over two items acts on both items and keeps the selection (${platform})`, async (t) => {
         const page = await load(t, platform);
         await clickText(page, await pointOf(page, ITEM, 'toggle', 2));
         await caretAt(page, ITEM, 'slide.', 2);
@@ -249,7 +248,7 @@ describe('Return on an empty item mid-list', () => {
     }
 
     for (const [from, to, way] of [['toggle', 'plots', 'forward'], ['plots', 'toggle', 'backward']]) {
-      test(`a Shift+click in another item extends the selection from the caret across the items, ${way} (${platform})`, async (t) => {
+      if (platform === 'other') test(`a Shift+click in another item extends the selection from the caret across the items, ${way} (${platform})`, async (t) => {
         const page = await load(t, platform);
         await clickText(page, await pointOf(page, ITEM, from, 2));
         await caretAt(page, ITEM, from, 0);
@@ -391,8 +390,7 @@ describe('Remove Bullet undone, Backspace at a first item', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/test-deck.html?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');

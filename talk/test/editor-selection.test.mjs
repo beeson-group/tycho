@@ -290,8 +290,7 @@ describe('grips of a group selected with others', () => {
   async function load(t, platform) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${DECK}?edit&still&theme=light&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -608,8 +607,7 @@ describe('a Ctrl press on a Mac, undo mid-drop', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${DECK}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -999,8 +997,7 @@ describe('nested groups, Regroup, and the group tree', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${DECK}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear(); true');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -1445,8 +1442,7 @@ describe('turns, Regroup, and layers of inner groups', () => {
   async function load(t, platform, n) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${DECK}?edit&still&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -1771,7 +1767,7 @@ describe('the padlock of each kind of element', () => {
     if (seen) assert.ok(lock.hit, `${what}: the padlock is not in view`);
   }
 
-  test('every kind of element has a padlock at the upper left corner of its frame, at every zoom', { timeout: 600000 }, async (t) => {
+  test('every kind of element has a padlock at the upper left corner of its frame, at every zoom, which locks and unlocks it as one entry of the history', { timeout: 600000 }, async (t) => {
     const page = await editorPage(browser, { deck: DECK, query: 'edit&still&edit-platform=mac', page: { width: 1600, height: 1000 }, clear: true });
     t.after(() => page.close().catch(() => {}));
     for (const zoom of [null, 2]) {
@@ -1795,12 +1791,6 @@ describe('the padlock of each kind of element', () => {
     assert.equal(locks.length, 1, 'a line does not have one padlock');
     assert.ok(locks[0].hit, 'the padlock of a line is not in view');
     assert.ok(Math.abs(line.left - 6 - HANDLE_GAP - locks[0].right) <= 1 && Math.abs(line.top - 6 - locks[0].top) <= 1, `the padlock of a line is not at the upper left corner of its box: ${JSON.stringify(locks[0])} for a line at ${JSON.stringify(line)}`);
-    assert.deepEqual(page.errors, []);
-  });
-
-  test('the padlock of each kind of element locks and unlocks it, as one entry of the history', { timeout: 600000 }, async (t) => {
-    const page = await editorPage(browser, { deck: DECK, query: 'edit&still&edit-platform=mac', page: { width: 1600, height: 1000 }, clear: true });
-    t.after(() => page.close().catch(() => {}));
     const lockedOf = () => page.evaluate(`window.BeesonEditor.selection().map((el) => el.hasAttribute('data-locked'))`);
     for (const [what, selector] of KINDS) {
       await show(page, selector);

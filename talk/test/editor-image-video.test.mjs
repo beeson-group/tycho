@@ -37,8 +37,7 @@ async function load(t, platform, { n = 0, mode = 'light', query = 'edit&still' }
   t.after(() => page.close().catch(() => {}));
   await page.send('Page.setInterceptFileChooserDialog', { enabled: true });
   const url = `${server.origin}/test-deck.html?${query}&theme=${mode}&edit-platform=${platform}`;
-  await page.goto(url);
-  await page.evaluate('localStorage.clear()');
+  await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
   await page.goto(url);
   await page.waitFor(deckSettled);
   await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -519,8 +518,7 @@ for (const platform of ['other']) {
       const page = await browser.newPage({ width: 1600, height: 1000 });
       t.after(() => page.close().catch(() => {}));
       const url = `${server.origin}/${path}?edit&still&theme=light&edit-platform=${platform}`;
-      await page.goto(url);
-      await page.evaluate('localStorage.clear()');
+      await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
       await page.goto(url);
       await page.waitFor(deckSettled);
       await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -531,7 +529,7 @@ for (const platform of ['other']) {
           await page.evaluate(`Reveal.slide(${n})`);
           await frames(page);
           await exec(page, `insert.${kind}`);
-          await sleep(300);
+          await page.waitFor(`!!${NEW[kind]}`);
           await frames(page);
           const m = await page.evaluate(`${OVER}(${NEW[kind]})`);
           const where = `${kind} on the slide ${n} of ${path} at ${JSON.stringify(m.me)}`;

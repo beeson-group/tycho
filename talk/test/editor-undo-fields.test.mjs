@@ -25,7 +25,7 @@ describe('Edit > Undo with a typed value', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const wait = (page, ms = 300) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
+  const wait = (page) => page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true)))))');
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})).then(() => true)`);
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const labels = async (page) => [(await state(page, 'edit.undo')).label, (await state(page, 'edit.redo')).label];
@@ -53,18 +53,18 @@ describe('Edit > Undo with a typed value', () => {
 
   async function choose(page, bar, label) {
     await click(page, await rect(page, `[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${js(bar)})`));
-    await wait(page, 200);
+    await wait(page);
     const at = await rect(page, `(${findItem})(${js(label)})`);
     assert.ok(at, `the ${bar} menu does not have ${label}`);
     await clickText(page, at);
-    await wait(page, 400);
+    await wait(page);
   }
 
   async function moved(t, platform) {
     const page = await load(t, platform);
     await clickText(page, await center(page, IMG));
     await press(page, 'ArrowRight');
-    await wait(page, 1100);
+    await wait(page);
     const text = await render(page);
     assert.notEqual(text, page.source, 'the right arrow key did not move the figure');
     if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
@@ -85,9 +85,11 @@ describe('Edit > Undo with a typed value', () => {
   const FIELDS = [['x', '300', 'Position'], ['width', '400', 'Size'], ['angle', '15', 'Rotate']];
 
   for (const platform of PLATFORMS) {
-    for (const [id, value, entry] of FIELDS) {
-      if (platform === 'other') test(`Edit > Undo with ${value} typed into ${id} enters the value and undoes it, and keeps the Move (${platform})`, async (t) => {
-        const { page, text } = await moved(t, platform);
+    if (platform === 'other') test(`Edit > Undo with a value typed into x, width, and angle enters the value and undoes it, and keeps the Move (${platform})`, async (t) => {
+      const { page, text } = await moved(t, platform);
+      for (const [id, value, entry] of FIELDS) {
+        if ((await render(page)) !== text) await choose(page, 'Edit', 'Redo Move');
+        assert.equal(await render(page), text);
         const shown = await fieldValue(page, id);
         await typeInto(page, id, value);
         await choose(page, 'Edit', 'Undo Move');
@@ -96,7 +98,7 @@ describe('Edit > Undo with a typed value', () => {
         assert.equal(await focused(page), `input#beeson-edit-num-${id}`, 'the focus left the field');
         assert.equal(await fieldValue(page, id), shown, 'the field does not show the value of the moved figure');
         await press(page, 'Tab');
-        await wait(page, 400);
+        await wait(page);
         assert.equal(await render(page), text, 'Tab wrote the typed value after the undo');
         assert.deepEqual(await labels(page), ['Undo Move', `Redo ${entry}`], 'Tab took the redo away');
         await choose(page, 'Edit', `Redo ${entry}`);
@@ -104,23 +106,23 @@ describe('Edit > Undo with a typed value', () => {
         await choose(page, 'Edit', `Undo ${entry}`);
         await choose(page, 'Edit', 'Undo Move');
         assert.equal(await render(page), page.source);
-        assert.deepEqual(page.errors, []);
-      });
-    }
+      }
+      assert.deepEqual(page.errors, []);
+    });
 
     if (platform === 'other') test(`the Undo of the toolbar after a step of Angle by the up arrow key keeps the focus in Angle (${platform})`, async (t) => {
       const { page, text } = await moved(t, platform);
       await click(page, await center(page, '#beeson-edit-num-angle'));
       await press(page, 'ArrowUp');
-      await wait(page, 400);
+      await wait(page);
       assert.notEqual(await render(page), text, 'the up arrow key did not turn the figure');
       await click(page, await center(page, '[data-command="edit.undo"]'));
-      await wait(page, 500);
+      await wait(page);
       assert.equal(await render(page), text);
       assert.equal(await focused(page), 'input#beeson-edit-num-angle', 'the focus left the field');
       assert.equal(await fieldValue(page, 'angle'), '0');
       await press(page, 'Tab');
-      await wait(page, 200);
+      await wait(page);
       assert.equal(await page.evaluate(`!!document.activeElement?.closest('.beeson-edit-inspector')`), true, 'Tab left the inspector');
       assert.deepEqual(page.errors, []);
     });
@@ -128,7 +130,7 @@ describe('Edit > Undo with a typed value', () => {
     if (platform === 'other') test(`after Wide, an undo of a drag of the list brings the report of its items back (${platform})`, async (t) => {
       const page = await load(t, platform);
       await exec(page, 'slide.layout.wide');
-      await wait(page, 300);
+      await wait(page);
       const wide = await render(page);
       const said = await title(page);
       assert.match(said, /4 texts are under a picture/);
@@ -139,17 +141,17 @@ describe('Edit > Undo with a typed value', () => {
       const k = await page.evaluate('Reveal.getCurrentSlide().getBoundingClientRect().width / 1920');
       const handle = await page.evaluate(`(() => { const r = [...document.querySelectorAll('.beeson-handle')].find((d) => !d.hidden && d.getClientRects().length).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
       await drag(page, handle, { dx: 0, dy: 40 * k, steps: 8 });
-      await wait(page, 300);
+      await wait(page);
       assert.notEqual(await render(page), wide, 'the drag did not move the list');
       assert.match(await title(page), /1 text is under a picture\b/);
       await undo(page);
-      await wait(page, 300);
+      await wait(page);
       assert.equal(await render(page), wide);
       assert.equal(await title(page), said, 'the report after the undo of the drag');
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`the report names a picture, a table, and a QR code over texts by their kinds (${platform})`, async (t) => {
+    if (platform === 'other') test(`the report names a picture, a table or two, and a QR code over texts by their kinds and counts (${platform})`, async (t) => {
       const page = await load(t, platform);
       await exec(page, 'insert.table', { rows: 3, columns: 3 });
       await wait(page);
@@ -160,34 +162,25 @@ describe('Edit > Undo with a typed value', () => {
       await exec(page, 'arrange.setPosition', { x: 300, y: 250 });
       await wait(page);
       await exec(page, 'slide.layout.wide');
-      await wait(page, 400);
+      await wait(page);
       const said = await title(page);
       const m = said.replace(/^Unsaved changes\. /, '').match(/^(\d+) texts are under (.+)$/);
       assert.ok(m, `the report reads ${js(said)}`);
       const parts = m[2].split(/, and |, | and /);
       assert.deepEqual([...parts].sort(), ['a QR code', 'a picture', 'a table'], `the report reads ${js(said)}`);
       assert.match(m[2], /^a [^,]+, a [^,]+, and a [^,]+$/, 'three kinds are not named with a serial comma');
-      assert.deepEqual(page.errors, []);
-    });
 
-    if (platform === 'other') test(`the report names two tables and a QR code over texts by their kinds and counts (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      for (const [id, arg, x, y] of [['insert.table', { rows: 3, columns: 3 }, 200, 250], ['insert.table', { rows: 3, columns: 3 }, 200, 560], ['insert.qr', undefined, 900, 300]]) {
-        await exec(page, id, arg);
-        await wait(page);
-        await exec(page, 'arrange.setPosition', { x, y });
-        await wait(page);
-      }
+      await undo(page);
+      await exec(page, 'insert.table', { rows: 3, columns: 3 });
+      await wait(page);
+      await exec(page, 'arrange.setPosition', { x: 200, y: 250 });
+      await wait(page);
       await exec(page, 'slide.layout.wide');
-      await wait(page, 400);
-      const said = await title(page);
-      assert.doesNotMatch(said, /figures/, `the report reads ${js(said)}`);
-      const m = said.replace(/^Unsaved changes\. /, '').match(/^(\d+) texts are under (.+)$/);
-      assert.ok(m, `the report reads ${js(said)}`);
-      const parts = m[2].split(/, and |, | and /);
-      assert.ok(parts.includes('2 tables'), `the report reads ${js(said)}`);
-      assert.ok(parts.includes('a QR code'), `the report reads ${js(said)}`);
-      assert.equal(new Set(parts).size, parts.length, `a kind is named twice in ${js(said)}`);
+      await wait(page);
+      const both = await title(page);
+      assert.doesNotMatch(both, /figures/, `the report reads ${js(both)}`);
+      const kinds = both.match(/(\d+) texts are under (.+)$/)?.[2].split(/, and |, | and /) ?? [];
+      assert.deepEqual([...kinds].sort(), ['2 tables', 'a QR code', 'a picture'], `the report reads ${js(both)}`);
       assert.deepEqual(page.errors, []);
     });
 
@@ -233,7 +226,7 @@ describe('Redo with a value typed into a field', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const wait = (page, ms = 300) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
+  const wait = (page) => page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true)))))');
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})).then(() => true)`);
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const labels = async (page) => [(await state(page, 'edit.undo')).label, (await state(page, 'edit.redo')).label];
@@ -261,18 +254,18 @@ describe('Redo with a value typed into a field', () => {
 
   async function choose(page, bar, label) {
     await click(page, await rect(page, `[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${js(bar)})`));
-    await wait(page, 200);
+    await wait(page);
     const at = await rect(page, `(${findItem})(${js(label)})`);
     assert.ok(at, `the ${bar} menu does not have ${label}`);
     await click(page, at);
-    await wait(page, 400);
+    await wait(page);
   }
 
   async function moved(t, platform) {
     const page = await load(t, platform);
     await click(page, await center(page, IMG));
     await press(page, 'ArrowRight');
-    await wait(page, 1100);
+    await wait(page);
     const text = await render(page);
     assert.notEqual(text, page.source, 'the right arrow key did not move the figure');
     if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
@@ -298,7 +291,7 @@ describe('Redo with a value typed into a field', () => {
   async function step(page, how, label) {
     if (how === 'toolbar') {
       await click(page, await center(page, `[data-command="edit.${label.startsWith('Undo') ? 'undo' : 'redo'}"]`));
-      await wait(page, 500);
+      await wait(page);
     } else await choose(page, 'Edit', label);
   }
 
@@ -308,7 +301,7 @@ describe('Redo with a value typed into a field', () => {
     await click(page, at);
     await wait(page);
     await exec(page, 'text.list.ol');
-    await wait(page, 400);
+    await wait(page);
     if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
     await wait(page);
     const tab = await rect(page, `[...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].find((b) => b.textContent.trim() === 'Text')`);
@@ -318,13 +311,13 @@ describe('Redo with a value typed into a field', () => {
     assert.match(await olTag(page), /^<ol(?![^>]*start=)/);
     assert.equal(await startValue(page), '1');
     await click(page, await center(page, START), { count: 3 });
-    await wait(page, 150);
+    await wait(page);
     return { page, list };
   }
 
   for (const platform of PLATFORMS) {
     for (const how of ['menu', 'toolbar']) {
-      test(`Redo of the ${how} with 300 typed into X redoes the Move and keeps the focus in X (${platform})`, async (t) => {
+      if (platform === 'other') test(`Redo of the ${how} with 300 typed into X redoes the Move and keeps the focus in X (${platform})`, async (t) => {
         const { page, text } = await moved(t, platform);
         const x = await fieldValue(page, 'x');
         await undo(page);
@@ -338,28 +331,25 @@ describe('Redo with a value typed into a field', () => {
         assert.equal(await focused(page), 'input#beeson-edit-num-x', 'the focus left the field');
         assert.equal(await fieldValue(page, 'x'), x, 'the field does not show the redone place');
         await press(page, 'Tab');
-        await wait(page, 400);
+        await wait(page);
         assert.equal(await render(page), text, 'Tab wrote the typed value after the redo');
         assert.deepEqual(page.errors, []);
       });
 
-      if (platform === 'other') test(`Undo of the ${how} with the focus in Start at keeps the focus there (${platform})`, async (t) => {
+      if (platform === 'other') test(`Undo of the ${how} with the focus in Start at keeps the focus there, and refuses a typed 2.5 (${platform})`, async (t) => {
         const { page, list } = await numbered(t, platform);
         await type(page, '4');
         if (how === 'toolbar') await press(page, 'Enter');
-        await wait(page, 400);
+        await wait(page);
         if (how === 'toolbar') assert.match(await olTag(page), /start="4"/);
         await step(page, how, (await labels(page))[0]);
         assert.equal(await render(page), list);
         assert.deepEqual(await labels(page), ['Undo List Style', 'Redo Start At']);
         assert.equal(await startFocused(page), true, 'the focus left Start at');
         assert.equal(await startValue(page), '1');
-        assert.deepEqual(page.errors, []);
-      });
 
-      if (platform === 'other') test(`Undo of the ${how} refuses 2.5 typed into Start at and leaves the file unchanged (${platform})`, async (t) => {
-        const { page, list } = await numbered(t, platform);
         const before = await labels(page);
+        await click(page, await center(page, START), { count: 3 });
         await type(page, '2.5');
         await wait(page);
         await step(page, how, before[0]);
@@ -367,6 +357,8 @@ describe('Redo with a value typed into a field', () => {
         assert.deepEqual(await labels(page), before, 'the undo entered the value or undid the entry before it');
         assert.equal(await startFocused(page), true, 'the focus left Start at');
         assert.equal(await startValue(page), '1');
+        await step(page, how, 'Redo Start At');
+        assert.match(await olTag(page), /start="4"/, 'the undo entered the refused value over the redo of 4');
         assert.deepEqual(page.errors, []);
       });
     }
@@ -391,7 +383,7 @@ describe('redo, cut, and Mod+D in text and fields', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const wait = (page, ms = 300) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
+  const wait = (page) => page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true)))))');
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})).then(() => true)`);
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const labels = async (page) => [(await state(page, 'edit.undo')).label, (await state(page, 'edit.redo')).label];
@@ -444,7 +436,7 @@ describe('redo, cut, and Mod+D in text and fields', () => {
         await wait(page);
         assert.equal(await render(page), split, 'the redo does not give the file after Return');
         await press(page, 'k');
-        await wait(page, 600);
+        await wait(page);
         assert.ok(nested(await render(page)).includes(want), nested(await render(page)));
         assert.deepEqual(page.errors, []);
       });
@@ -458,27 +450,27 @@ describe('redo, cut, and Mod+D in text and fields', () => {
 
   async function choose(page, bar, label) {
     await click(page, await rect(page, `[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${js(bar)})`));
-    await wait(page, 200);
+    await wait(page);
     const at = await rect(page, `(${findItem})(${js(label)})`);
     assert.ok(at, `the ${bar} menu does not have ${label}`);
     await click(page, at);
   }
 
   for (const platform of PLATFORMS) {
-    for (const how of ['toolbar', 'menu']) {
-      if (platform === 'other') test(`F20 ${platform}: Redo Duplicate from the ${how} with a value typed into X does not move the original`, async (t) => {
-        const page = await load(t, platform, { slide: FIGURES });
+    if (platform === 'other') test(`F20 ${platform}: Redo Duplicate from the toolbar and the menu with a value typed into X does not move the original`, async (t) => {
+      const page = await load(t, platform, { slide: FIGURES });
+      for (const how of ['toolbar', 'menu']) {
         await click(page, await center(page, IMG));
         await wait(page);
         await exec(page, 'edit.duplicate');
-        await wait(page, 500);
+        await wait(page);
         const done = await render(page);
         assert.notEqual(done, page.source);
         await undo(page);
-        await wait(page, 500);
+        await wait(page);
         assert.equal(await render(page), page.source);
         await exec(page, 'arrange.sizeAndPosition');
-        await wait(page, 400);
+        await wait(page);
         await click(page, await center(page, '#beeson-edit-num-x'));
         await page.evaluate(`document.querySelector('#beeson-edit-num-x').select()`);
         await type(page, '300');
@@ -487,16 +479,16 @@ describe('redo, cut, and Mod+D in text and fields', () => {
         assert.deepEqual(await labels(page), ['Undo', 'Redo Duplicate']);
         if (how === 'toolbar') await click(page, await center(page, '[data-command="edit.redo"]'));
         else await choose(page, 'Edit', 'Redo');
-        await wait(page, 700);
+        await wait(page);
         assert.ok((await render(page)) === done, 'the redo is not the file after the duplicate');
         assert.deepEqual(await labels(page), ['Undo Duplicate', 'Redo']);
         await undo(page);
-        await wait(page, 500);
+        await wait(page);
         assert.equal(await render(page), page.source);
         assert.deepEqual(await labels(page), ['Undo', 'Redo Duplicate']);
-        assert.deepEqual(page.errors, []);
-      });
-    }
+      }
+      assert.deepEqual(page.errors, []);
+    });
   }
 
   const INLINE = 1;
@@ -557,22 +549,23 @@ describe('redo, cut, and Mod+D in text and fields', () => {
   }
   const keyed = (page) => page.evaluate(`({ active: document.activeElement === ${LI}, undo: window.BeesonEditor.state('edit.undo').label, dialogs: [...document.querySelectorAll('dialog[open]')].length, find: !!document.querySelector('.beeson-find:not([hidden]), .beeson-edit-find:not([hidden])') })`);
 
-  for (const key of ['Ctrl+D', 'Ctrl+K', 'Ctrl+F', 'Ctrl+B']) {
-    test(`F11 mac: ${key} with the caret in a text does not run a command`, async (t) => {
-      const page = await caretInItem(t, 'mac');
+  test('F11 mac: Ctrl+D, Ctrl+K, Ctrl+F, and Ctrl+B with the caret in a text do not run a command', async (t) => {
+    const page = await caretInItem(t, 'mac');
+    for (const key of ['Ctrl+D', 'Ctrl+K', 'Ctrl+F', 'Ctrl+B']) {
+      await page.evaluate(`(() => { getSelection().collapse(${LI}.firstChild, 4); return true; })()`);
       await press(page, key);
       await wait(page);
-      assert.deepEqual(await keyed(page), { active: true, undo: 'Undo', dialogs: 0, find: false });
-      assert.ok((await render(page)) === page.source, 'the file changed');
-      assert.deepEqual(page.errors, []);
-    });
-  }
+      assert.deepEqual(await keyed(page), { active: true, undo: 'Undo', dialogs: 0, find: false }, key);
+      assert.ok((await render(page)) === page.source, `${key} changed the file`);
+    }
+    assert.deepEqual(page.errors, []);
+  });
 
   for (const platform of ['other']) {
     test(`F11 ${platform}: Mod+D with the caret in a text duplicates its block`, async (t) => {
       const page = await caretInItem(t, platform);
       await press(page, 'Mod+D');
-      await wait(page, 500);
+      await wait(page);
       assert.equal((await keyed(page)).undo, 'Undo Duplicate');
       assert.deepEqual(page.errors, []);
     });
@@ -581,15 +574,15 @@ describe('redo, cut, and Mod+D in text and fields', () => {
   const tab = (page, name) => rect(page, `[...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].find((b) => b.textContent.trim() === ${js(name)})`);
 
   for (const platform of PLATFORMS) {
-    for (const how of ['toolbar', 'Mod+Z']) {
-      if (platform === 'other') test(`F21 ${platform}: an undo from ${how} with the focus in X leaves Bold and the tones enabled`, async (t) => {
-        const page = await load(t, platform, { slide: FIGURES });
+    if (platform === 'other') test(`F21 ${platform}: an undo from the toolbar and from Mod+Z with the focus in X leaves Bold and the tones enabled`, async (t) => {
+      const page = await load(t, platform, { slide: FIGURES });
+      for (const how of ['toolbar', 'Mod+Z']) {
         const word = await rect(page, `(() => { const p = Reveal.getCurrentSlide().querySelector(':scope > p'); const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) { const i = n.data.indexOf('Export'); if (i >= 0) { const r = document.createRange(); r.setStart(n, i + 1); r.setEnd(n, i + 2); return r; } } return null; })()`);
         await click(page, word, { count: 2 });
         await wait(page);
         assert.match(await page.evaluate('getSelection().toString()'), /^Export ?$/);
         await press(page, 'Mod+B');
-        await wait(page, 400);
+        await wait(page);
         assert.equal((await labels(page))[0], 'Undo Bold');
         if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
         await wait(page);
@@ -599,7 +592,7 @@ describe('redo, cut, and Mod+D in text and fields', () => {
         await wait(page);
         if (how === 'toolbar') await click(page, await center(page, '[data-command="edit.undo"]'));
         else await press(page, 'Mod+Z');
-        await wait(page, 600);
+        await wait(page);
         assert.ok((await render(page)) === page.source, 'the undo does not give the file back');
         assert.equal((await state(page, 'text.bold')).enabled, true);
         await click(page, await tab(page, 'Text'));
@@ -608,14 +601,14 @@ describe('redo, cut, and Mod+D in text and fields', () => {
         assert.ok(red, 'the Text pane does not have a Red swatch');
         assert.equal(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector .ed-swatches button')].filter((b) => b.disabled || b.getAttribute('aria-disabled') === 'true').length`), 0);
         await click(page, red);
-        await wait(page, 500);
+        await wait(page);
         assert.ok((await render(page)).includes('tone-red'), 'Red was not applied');
         assert.equal((await labels(page))[0], 'Undo Text Color');
         await undo(page);
-        await wait(page, 300);
+        await wait(page);
         assert.ok((await render(page)) === page.source, 'the undo of Red does not give the file back');
-        assert.deepEqual(page.errors, []);
-      });
-    }
+      }
+      assert.deepEqual(page.errors, []);
+    });
   }
 });

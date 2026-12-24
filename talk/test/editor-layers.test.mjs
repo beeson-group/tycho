@@ -20,13 +20,16 @@ describe('layer commands for an element in the flow', () => {
   const LIST_KEY = { mac: 'Mod+Shift+L', other: 'Alt+F10' };
 
   let browser;
+  let offline;
   let server;
   before(async () => {
     browser = await launch({ offline: false });
+    offline = await launch();
     server = await serve('.');
   });
   after(async () => {
     await browser?.close();
+    await offline?.close();
     server?.close();
   });
 
@@ -44,8 +47,7 @@ describe('layer commands for an element in the flow', () => {
   async function load(t, platform, n = FIGURES, deck = DECK) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${deck}?edit&still&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -149,8 +151,6 @@ describe('layer commands for an element in the flow', () => {
       const file = `.r13-1-${platform}.html`;
       writeFileSync(file, front);
       t.after(() => rmSync(file, { force: true }));
-      const offline = await launch();
-      t.after(() => offline.close());
       const show = await offline.newPage({ width: 1600, height: 1000 });
       await show.goto(deckUrl(file, 'still', `/${FIGURES}`));
       await show.waitFor(deckSettled);
@@ -264,8 +264,6 @@ describe('layer commands for an element in the flow', () => {
       const file = `.r13-1-back-${platform}.html`;
       writeFileSync(file, back);
       t.after(() => rmSync(file, { force: true }));
-      const offline = await launch();
-      t.after(() => offline.close());
       const view = await offline.newPage({ width: 1600, height: 1000 });
       const hit = () => view.evaluate(`(() => {
       const s = [...document.querySelectorAll('.reveal .slides section')].filter((x) => x.textContent.includes('Figures are first')).at(-1);
@@ -374,13 +372,16 @@ describe('layers in the order of the Object List', () => {
   const ROWS = { h2: 'Text: Figures are first', p: 'Text: Export your matplotlib', ul: 'Text: Dark and light mode', figure: 'Figure: Zero-velocity' };
 
   let browser;
+  let offline;
   let server;
   before(async () => {
     browser = await launch({ offline: false });
+    offline = await launch();
     server = await serve('.');
   });
   after(async () => {
     await browser?.close();
+    await offline?.close();
     server?.close();
   });
 
@@ -395,8 +396,7 @@ describe('layers in the order of the Object List', () => {
   async function load(t, platform, { n = FIGURES, deck = DECK } = {}) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${deck}?edit&still&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -485,8 +485,6 @@ describe('layers in the order of the Object List', () => {
       const file = `.r15-2-back-${platform}.html`;
       writeFileSync(file, back);
       t.after(() => rmSync(file, { force: true }));
-      const offline = await launch();
-      t.after(() => offline.close());
       const show = await offline.newPage({ width: 1600, height: 1000 });
       const inDeck = async () => {
         await show.evaluate(`(() => { const s = [...document.querySelectorAll('.reveal .slides section')].filter((x) => x.textContent.includes('Figures are first')).at(-1); s.scrollIntoView(); s.id = 'r15-2'; return true; })()`);
@@ -695,8 +693,7 @@ describe('Bring Forward and Send Backward pass one row', () => {
     t.after(() => rmSync(file, { force: true }));
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${file}?edit&still&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -950,8 +947,7 @@ describe('layers change the display order, not the steps', () => {
     }
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${file}?edit&still&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');

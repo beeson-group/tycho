@@ -37,8 +37,7 @@ describe('pictures displayed at the size written', () => {
     last = page;
     await page.send('Page.bringToFront');
     const url = `${server.origin}/${LAYOUTS}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -384,7 +383,7 @@ describe('pictures displayed at the size written', () => {
 
   for (const platform of PLATFORMS) {
     if (platform === 'other') test(`${platform}: with Constrain Proportions off, a side grip and the field H stretch an image, whose height is written`, async () => {
-      let page = await editor(platform);
+      const page = await editor(platform);
       await selectFigureBoxFigure(page);
       await arrange(page);
       assert.deepEqual(await constrainSwitch(page), { checked: true, disabled: false }, 'the switch of an image is not on and free');
@@ -397,27 +396,24 @@ describe('pictures displayed at the size written', () => {
       let box = await slideBox(page, FIGURE_BOX_IMG);
       assert.ok(near(box.width, 500) && near(box.height, 720), `the image stretched by its grip e is drawn at ${Math.round(box.width)} by ${Math.round(box.height)}`);
       assert.equal(await fitOf(page, FIGURE_BOX_IMG), 'fill', 'the stretched picture is fitted in its box, not stretched to it');
-      let edited = await render(page);
-      assert.match(edited, IMG_STYLE('width: 500px; height: 720px(; translate: [^"]+)?'), 'the width and the height are not written on the image');
+      assert.match(await render(page), IMG_STYLE('width: 500px; height: 720px(; translate: [^"]+)?'), 'the width and the height are not written on the image');
       assert.deepEqual(await sizeFields(page), { w: '500', h: String(Math.round(720 + (await captionBand(page)))), wOff: false, hOff: false });
-      await roundTrip(page, edited);
+      await undo(page);
+      await frames(page);
+      await byteExact(page);
 
-      page = await editor(platform);
-      await selectFigureBoxFigure(page);
-      await arrange(page);
-      await toggleConstrain(page);
       await setField(page, 'height', 400);
       box = await slideBox(page, FIGURE_BOX_IMG);
       const band = await captionBand(page);
       assert.ok(near(box.width, 600) && near(box.height + band, 400), `the image of a figure of height 400 is drawn at ${Math.round(box.width)} by ${Math.round(box.height)} over a caption of ${Math.round(band)}`);
-      edited = await render(page);
+      const edited = await render(page);
       assert.match(edited, IMG_STYLE('width: 600px; height: \\d+px(; translate: [^"]+)?'));
       await roundTrip(page, edited);
       assert.deepEqual(page.errors, []);
     });
 
-    test(`${platform}: with Constrain Proportions on, a corner grip and W and H keep the aspect, and Shift on a corner frees it`, async () => {
-      let page = await editor(platform);
+    if (platform === 'other') test(`${platform}: with Constrain Proportions on, a corner grip and W and H keep the aspect, and Shift on a corner frees it`, async () => {
+      const page = await editor(platform);
       await selectFigureBoxFigure(page);
       await arrange(page);
       const k = await scaleOf(page);
@@ -425,19 +421,16 @@ describe('pictures displayed at the size written', () => {
       await frames(page);
       let box = await slideBox(page, FIGURE_BOX_IMG);
       assert.ok(near(box.width / box.height, 600 / 720, 0.01), `the corner grip changes the aspect to ${Math.round(box.width)} by ${Math.round(box.height)}`);
-      let edited = await render(page);
-      assert.match(edited, IMG_STYLE('width: \\d+px'), 'a height is written by a resize that keeps the aspect');
-      await roundTrip(page, edited);
+      assert.match(await render(page), IMG_STYLE('width: \\d+px'), 'a height is written by a resize that keeps the aspect');
+      await undo(page);
+      await frames(page);
+      await byteExact(page);
 
-      page = await editor(platform);
-      await selectFigureBoxFigure(page);
-      await arrange(page);
       await drag(page, (await gripsAt(page)).se, { dx: -100 * k, dy: -120 * k, modifiers: 'Shift' });
       await frames(page);
       box = await slideBox(page, FIGURE_BOX_IMG);
       assert.ok(near(box.width, 500, 3) && near(box.height, 640, 3), `the corner grip with Shift draws the image at ${Math.round(box.width)} by ${Math.round(box.height)}, not at 500 by 640`);
-      edited = await render(page);
-      assert.match(edited, IMG_STYLE('width: \\d+px; height: \\d+px'), 'the height of an image stretched with Shift is not written');
+      assert.match(await render(page), IMG_STYLE('width: \\d+px; height: \\d+px'), 'the height of an image stretched with Shift is not written');
       const aspect = box.width / box.height;
       await drag(page, (await gripsAt(page)).e, { dx: -100 * k });
       await frames(page);
@@ -451,7 +444,7 @@ describe('pictures displayed at the size written', () => {
       await setField(page, 'height', 300);
       box = await slideBox(page, FIGURE_BOX_IMG);
       assert.ok(near(box.width, 300 * aspect) && near(box.height, 300), `the field H of a stretched image draws it at ${Math.round(box.width)} by ${Math.round(box.height)}`);
-      edited = await render(page);
+      const edited = await render(page);
       for (let n = 0; n < 3; n++) await undo(page);
       await frames(page);
       assert.match(await render(page), IMG_STYLE('width: \\d+px; height: \\d+px'), 'the undo of the field W and the grip e does not give the stretched image back');
@@ -466,7 +459,7 @@ describe('pictures displayed at the size written', () => {
     });
 
     if (platform === 'other') test(`${platform}: a video is stretched with its switch off, and a QR code keeps its square with its switch forced on`, async () => {
-      let page = await editor(platform, SPLIT);
+      const page = await editor(platform, SPLIT);
       const VIDEO = '.reveal section.present .figure-box > video';
       await clickText(page, VIDEO);
       await clickText(page, VIDEO);
@@ -483,7 +476,8 @@ describe('pictures displayed at the size written', () => {
       assert.match(edited, /<video src="..\/..\/videos\/clip-dark.mp4" [^>]*style="width: \d+px; height: 300px(; translate: [^"]+)?">/);
       await roundTrip(page, edited);
 
-      page = await editor(platform, 0);
+      await page.evaluate('Reveal.slide(0)');
+      await frames(page);
       await page.evaluate(`localStorage.setItem('beeson-edit-constrain-qr', 'off')`);
       await clickText(page, '.reveal section.present .qr');
       await arrange(page);
@@ -839,8 +833,7 @@ describe('the width written by a grip is displayed', () => {
     last = page;
     await page.send('Page.bringToFront');
     const url = `${server.origin}/${LAYOUTS}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');

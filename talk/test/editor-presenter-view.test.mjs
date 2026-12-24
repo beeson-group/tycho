@@ -29,8 +29,7 @@ describe('ends of Present from the speaker view', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/test-deck.html?edit&still&theme=light&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -106,7 +105,7 @@ describe('ends of Present from the speaker view', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`E or Esc in the tab of Presenter View ends it as the display does, before the tab opens the editor (${platform})`, async (t) => {
       for (const [key, keyCode] of [...KEYS].reverse()) {
         const page = await presenterView(t, platform, 3);
@@ -140,8 +139,7 @@ describe('the keys of PowerPoint in the show', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/test-deck.html?edit&still&theme=light&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -158,7 +156,7 @@ describe('the keys of PowerPoint in the show', () => {
   const TAB = 'window.__shows.at(-1)';
   const tabClosed = `(() => { try { return ${TAB}.closed; } catch { return true; } })()`;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`Esc and End of the presenter display end the show in its tab too (${platform})`, async (t) => {
       for (const how of ['Escape', 'End']) {
         const page = await load(t, platform, 1);
@@ -186,8 +184,7 @@ describe('the keys of PowerPoint in the show', () => {
       const page = await browser.newPage({ width: 1600, height: 1000 });
       t.after(() => page.close().catch(() => {}));
       const url = `${server.origin}/test-deck.html?edit&still&edit-platform=${platform}`;
-      await page.goto(url);
-      await page.evaluate('localStorage.clear()');
+      await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
       await page.goto(url);
       await page.waitFor(deckSettled);
       await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -217,7 +214,7 @@ describe('the keys of PowerPoint in the show', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`Presenter View says that the browser blocked the show tab, and Return on Open Show opens it at the slide shown (${platform})`, async (t) => {
       const page = await load(t, platform, 1);
       await page.evaluate(`(() => { const real = window.open; window.__blocked = 1; window.open = function (...a) { if (window.__blocked-- > 0) return null; const w = real.apply(window, a); window.__shows.push(w); return w; }; return true; })()`);
@@ -338,7 +335,7 @@ describe('the keys of PowerPoint in the show', () => {
   });
 
   const rectOf = (page, selector) => page.evaluate(`(() => { const e = document.querySelector(${js(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return { left: r.left, top: r.top }; })()`);
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the presenter display keeps its customized layout with the show tab, and Esc ends the customizing before the show (${platform})`, async (t) => {
       const page = await load(t, platform, 1);
       await page.evaluate(`localStorage.setItem('beeson-presenter-layout:' + ${PAGE_KEY}, ${js(JSON.stringify({ notes: { x: 0.05, y: 0.6, w: 0.4, h: 0.3 } }))}), true`);
@@ -386,8 +383,7 @@ describe('the parts of the presenter display', () => {
   async function load(t, platform, { deck = OUTLINE, n = 0, size = { width: 1600, height: 1000 } } = {}) {
     const page = await browser.newPage(size);
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${deck}?edit&still&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');

@@ -459,6 +459,28 @@ test('a show link reads the deck and its published files only', async (t) => {
   assert.equal(await status('preamble.tex', owner), 200);
 });
 
+test('a show link reads the scripts and styles outside the published folders that its deck loads, and no other file there', async (t) => {
+  const { base, projectDir, themeDir, brandDir } = makeFixture();
+  const loaded = { 'media/talk.css': 'media/talk.css?v=2', 'talk.js': './talk.js', 'media/my scene.js': 'media/my%20scene.js', 'a&b.css': 'a&amp;b.css' };
+  const tags = Object.entries(loaded).map(([path, url]) => (path.endsWith('.css') ? `<link href="${url}" rel="preload stylesheet">` : `<script defer src="${url}"></script>`));
+  const refused = ['media/other.js', 'old.js', 'notes.js', 'icon.css', 'keys.json', 'preamble.tex'];
+  tags.push('<!-- <script src="old.js"></script> -->', '<aside class="notes"><script src="notes.js"></script></aside>', '<link rel="icon" href="icon.css">', '<script src="keys.json"></script>', '<script src="preamble.tex"></script>');
+  tags.push('<script src="../outside.js"></script>', '<script src="https://example.org/media/other.js"></script>');
+  writeFileSync(join(projectDir, 'index.html'), `<!doctype html>\n<html><head></head><body>${tags.join('\n')}</body></html>\n`);
+  mkdirSync(join(projectDir, 'media'), { recursive: true });
+  for (const path of [...Object.keys(loaded), ...refused]) writeFileSync(join(projectDir, path), path);
+  writeFileSync(join(projectDir, '..', 'outside.js'), 'outside');
+  const project = openProject({ root: projectDir, managed: true, overlays: { theme: themeDir, brand: brandDir } });
+  t.after(async () => {
+    await project.close();
+    rmSync(base, { recursive: true, force: true });
+  });
+  const show = { userId: 'show-anon', name: 'Show', role: 'show' };
+  const status = async (path) => (await project.handle(req('GET', `/p/1/${path}`), path, show)).status;
+  for (const path of Object.keys(loaded)) assert.equal(await status(path.split('/').map(encodeURIComponent).join('/')), 200, path);
+  for (const path of [...refused, '../outside.js', '%2e%2e/outside.js']) assert.equal(await status(path), 404, path);
+});
+
 test('a show link reads the deck and its live text without the speaker notes, and a member reads every byte', async (t) => {
   const { base, projectDir, themeDir, brandDir } = makeFixture();
   const notes = ['<aside class="notes">Answer to Q2 <aside>inner</aside> end</aside>', '<ASIDE data-x class="fragment notes">Second</ASIDE>'];

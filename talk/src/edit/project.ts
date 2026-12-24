@@ -8,7 +8,7 @@ import { Authority } from '../session/authority.ts';
 import { FOLDER, NAMED } from '../embedded.ts';
 import { canEdit, FULL, isToken, type Comment, type HelloRequest, type NameRequest, type OpPost, type OpRequest, type Role } from '../session/protocol.ts';
 import { NOT_TRAJECTORIES, trajectoryText } from '../session/trajectory.ts';
-import { classesOf, deferMedia, rewriteThemeUrls, tokenize } from '../editor/tokens.ts';
+import { classesOf, decodeAttr, deferMedia, rewriteThemeUrls, tokenize } from '../editor/tokens.ts';
 import { AppliedTable, readApplied } from './applied.ts';
 import { coldHtml, warmTheme } from './cold.ts';
 import { Comments, isCommentId, isFailure, type CommentsOptions, type Failure } from './comments.ts';
@@ -232,6 +232,19 @@ export function shownToShowLink(segments: string[]): boolean {
   if (SHOWN_FOLDERS.has(first)) return true;
   if (first === ROLE_FOLDERS.tikz) return segments.length === 2 && /\.js$/i.test(segments[1]);
   return segments.length > 2 && SHOWN_SRC.has(`${first}/${segments[1].toLowerCase()}`);
+}
+
+function loadedBy(html: string): Set<string> {
+  const paths = new Set<string>();
+  for (const t of tokenize(html)) {
+    if (t.type !== 'start') continue;
+    const value = (name: string) => decodeAttr(t.attrs.find((a) => a.name === name)?.value ?? '');
+    const url = t.name === 'script' ? value('src') : t.name === 'link' && /(^|\s)stylesheet(\s|$)/i.test(value('rel')) ? value('href') : '';
+    const path = url.trim().replace(/[?#].*$/s, '').replace(/^(\.\/)+/, '');
+    const segments = /\.(css|js)$/i.test(path) ? segmentsOf(path) : null;
+    if (segments) paths.add(segments.join('/'));
+  }
+  return paths;
 }
 
 function boxOf(value: unknown): Box | null {
@@ -1204,6 +1217,13 @@ export function openProject(options: ProjectOptions): ProjectSession {
     return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'x-session-version': version, ...extra, ...guard(html) }, body };
   }
 
+  let loaded = { version: '', paths: new Set<string>() };
+  const shownToViewer = (segments: string[]): boolean => {
+    if (shownToShowLink(segments)) return true;
+    if (loaded.version !== shared.version) loaded = { version: shared.version, paths: loadedBy(withoutNotes(shared.text)) };
+    return loaded.paths.has(segments.join('/'));
+  };
+
   async function handle(request: Request, rest: string, caller?: Caller): Promise<Response> {
     touch();
     if (managed && !caller) return error(401, 'sign in to open this project');
@@ -1220,10 +1240,10 @@ export function openProject(options: ProjectOptions): ProjectSession {
     }
     const versioned = !!options.themeFingerprint && segments.length >= 3 && segments[0] === `@${options.themeFingerprint}` && (segments[1] === 'theme' || segments[1] === 'brand');
     const effective = versioned ? segments.slice(1) : segments;
-    if (managed && caller?.role === 'show' && !shownToShowLink(effective)) return error(404, 'not found');
+    if (managed && caller?.role === 'show' && !shownToViewer(effective)) return error(404, 'not found');
     const file = await fileInside(root, effective, overlays);
     if (!file) return error(404, 'not found');
-    if (managed && caller?.role === 'show' && file.startsWith(root + sep) && !shownToShowLink(relative(root, file).split(sep))) return error(404, 'not found');
+    if (managed && caller?.role === 'show' && file.startsWith(root + sep) && !shownToViewer(relative(root, file).split(sep))) return error(404, 'not found');
     const mountDir = overlays?.[effective[0]];
     const immutable = Boolean(versioned && mountDir && file.startsWith(mountDir + sep));
     const served = await serveFile(file, request, managed || request.direct ? Infinity : RELAY_BODY, immutable);

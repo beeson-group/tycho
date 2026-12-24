@@ -1159,6 +1159,20 @@ def parameter_panel_scene() -> ty.Scene:
             ty.parameter_layer("fam-a", input=k),
         ],
     )
+    scene.parameter_panel(
+        "section",
+        x="period",
+        y="ecc",
+        range={"x": [0.5, 9.0], "y": [0.0, 1.0]},
+        forbidden_region={"x": [0.0, 2.0, 6.0, 10.0], "lower": [0.0, 0.125, 0.25, 0.5], "upper": [1.0, 0.75, 0.5, 0.5]},
+        layers=[
+            ty.parameter_layer("fam-b", color="#888888", line=False),
+            ty.parameter_layer(
+                "fam-a", color={"parameter": "energy", "colormap": "plasma", "range": [-1.5, 1.5]}, line=False, colorbar=True
+            ),
+            ty.parameter_layer("fam-a", line=False, marker={"shape": "ring"}),
+        ],
+    )
     scene.layout(ty.split("row", 0.5, "orbits", "chart"))
     return scene
 
@@ -1169,6 +1183,8 @@ def test_a_parameter_panel_through_the_api_writes_the_panels_of_the_corpus_scene
     corpus = json.loads((CORPUS / "parameter-panel" / "scene.tys").read_text())
     assert document["requires"] == ["panels.parameters"]
     assert {pid: document["panels"][pid] for pid in ("chart", "axes")} == {pid: corpus["panels"][pid] for pid in ("chart", "axes")}
+    names = {key: f"panels/section/forbidden_region/{key}" for key in ("x", "lower", "upper")}
+    assert document["panels"]["section"] == corpus["panels"]["section"] | {"forbidden_region": names}
     jsonschema = pytest.importorskip("jsonschema")
     jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(document)
 
@@ -1209,6 +1225,19 @@ def test_a_parameter_panel_fails_at_the_call():
             "parameter-panel: a layer of a parameter panel has unknown keys",
         ),
         ({"label": 3}, "a panel label"),
+        ({"range": {"z": [0, 1]}}, "parameter-panel: the range of parameter panel 'p' is"),
+        ({"range": {"x": [1, 1]}}, "the range of the x axis of parameter panel 'p' is [1.0, 1.0], which does not increase"),
+        ({"range": {"x": [0, 1]}, "log": ["period"]}, "the range of the x axis of parameter panel 'p' starts at 0.0"),
+        ({"range": {"x": [0, 1]}, "x": Input("xaxis", "choice")}, "is given, and this axis is given by an input"),
+        ({"forbidden_region": {"x": [0, 1]}}, "is not a dict with x, lower, and upper"),
+        ({"forbidden_region": {"x": [0, 1], "lower": [0, 0], "upper": [1]}}, "not one length of two or more"),
+        ({"forbidden_region": {"x": [1, 1], "lower": [0, 0], "upper": [1, 1]}}, "are not finite and increasing"),
+        ({"forbidden_region": {"x": [0, 1], "lower": [2, 0], "upper": [1, 1]}}, "is above the upper one"),
+        ({"forbidden_region": {"x": [0, 1], "lower": [0, 0], "upper": [1, 1]}, "log": ["period"]}, "start at 0.0"),
+        (
+            {"forbidden_region": {"x": [0, 1], "lower": [0, 0], "upper": [1, 1]}, "y": Input("yaxis", "choice")},
+            "is given, and an axis is given by an input",
+        ),
     )
     for kwargs, message in calls:
         with pytest.raises(ty.SceneError, match=re.escape(message)):
@@ -1226,6 +1255,8 @@ def test_a_parameter_panel_fails_at_the_call():
             "parameter-panel: a parameter layer's color is a #rrggbb color",
         ),
         ({"line": "no"}, "parameter-panel: a parameter layer's line is 'no', not a boolean"),
+        ({"marker": {"shape": "star"}}, "parameter-panel: a parameter layer's marker is {'shape': 'star'}, not"),
+        ({"colorbar": True, "color": "#aa3300"}, "parameter-panel: a parameter layer with a colorbar has a fixed color"),
         ({"input": Input("family", "choice")}, "a parameter layer's input names 'family', which is a choice, not a parameter"),
     )
     for kwargs, message in layers:
@@ -1233,6 +1264,20 @@ def test_a_parameter_panel_fails_at_the_call():
             ty.parameter_layer("fam-a", **kwargs)
     with pytest.raises(ty.SceneError, match="set-query"):
         ty.parameter_layer(3)
+
+
+def test_the_curves_of_a_forbidden_region_may_be_infinite_or_nan():
+    scene = parameter_panel_scene()
+    upper = [1.0, np.inf, np.nan]
+    scene.parameter_panel(
+        "p",
+        x="period",
+        y="ecc",
+        forbidden_region={"x": [1, 2, 3], "lower": np.negative(upper), "upper": upper},
+        layers=[ty.parameter_layer("fam-a")],
+    )
+    stored = ty.Container(scene.to_container()).array("panels/p/forbidden_region/upper")
+    np.testing.assert_array_equal(stored, upper)
 
 
 def test_a_parameter_panel_fails_at_the_write():

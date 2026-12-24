@@ -116,7 +116,7 @@ export function filesPanel(host: FilesHost, open: Set<string>): FilesPanel {
   let draft: Draft | null = null;
   let press: Press | null = null;
   let over: string | null = null;
-  let eatClick = false;
+  let pressed = false;
   let noteTimer = 0;
   const items = new Map<string, Item>();
 
@@ -427,6 +427,7 @@ export function filesPanel(host: FilesHost, open: Set<string>): FilesPanel {
   };
 
   const down = (ev: PointerEvent) => {
+    pressed = true;
     const node = nodeOf(ev.target);
     if (!node || ev.button !== 0 || (ev.target as Element).closest('button, input')) return;
     const touch = ev.pointerType === 'touch';
@@ -471,13 +472,13 @@ export function filesPanel(host: FilesHost, open: Set<string>): FilesPanel {
     if (!p || p.id !== ev.pointerId) return;
     const at = { x: ev.clientX, y: ev.clientY };
     const folder = p.on && movable(p.node) ? dropAt(at.x, at.y) : null;
-    eatClick = p.on || p.scrolled;
-    window.setTimeout(() => (eatClick = false));
+    if (p.on || p.scrolled) pressed = false;
     letGo(p);
     if (p.on && slideDrag(p) && offTree(at.x, at.y)) insert(p.node, at);
     else if (folder !== null) move(p.node, folder);
   };
   const cancel = () => {
+    pressed = false;
     if (press) letGo(press);
   };
   list.addEventListener('pointerdown', down);
@@ -489,13 +490,14 @@ export function filesPanel(host: FilesHost, open: Set<string>): FilesPanel {
 
   list.addEventListener('click', (ev) => {
     const node = nodeOf(ev.target);
-    if (!node) return;
+    const own = pressed || !ev.detail;
+    pressed = false;
+    if (!node || !own) return;
     const more = (ev.target as Element).closest<HTMLElement>('.more');
     if (more) {
       select(node.path);
       host.menu(more, menuItems(node), node.name);
-    } else if (eatClick) eatClick = false;
-    else activate(node);
+    } else activate(node);
   });
 
   list.addEventListener('keydown', (ev) => {

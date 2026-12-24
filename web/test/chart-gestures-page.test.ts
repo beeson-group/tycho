@@ -264,9 +264,12 @@ describe.skipIf(chromePath === null)('the gestures of a chart without a cap on i
   it('tells a moved view from home, eases back to home over its time, and takes new limits without moving the view', async () => {
     expect(await run<boolean>('return gestures.moved;')).toBe(true);
     expect(await run<boolean>(`return strip.button('reset').disabled;`)).toBe(false);
-    const halfway = await run<Window>(`strip.button('reset').click(); return { x: [...gestures.window.x], y: [...gestures.window.y] };`);
-    expect(halfway.x).not.toEqual([1, 11]);
-    await run('for (const t0 = Date.now(); !gestures.atHome && Date.now() - t0 < 10000; ) await frames();');
+    const start = await shown();
+    await run('gestures.reset(5000); await frames();');
+    const between = await shown();
+    expect(between.x).not.toEqual(start.x);
+    expect(between.x).not.toEqual([1, 11]);
+    await run(`strip.button('reset').click(); for (const t0 = Date.now(); !gestures.atHome && Date.now() - t0 < 10000; ) await frames();`);
     expect(await shown()).toEqual({ x: [1, 11], y: [1, 6] });
     expect(await run<boolean>('return gestures.moved;')).toBe(false);
     expect(await run<boolean>('return gestures.atHome;')).toBe(true);

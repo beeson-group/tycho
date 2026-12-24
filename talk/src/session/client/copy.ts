@@ -480,13 +480,13 @@ function waiting(client: Client, st: State, s: Copy): number[] {
   return numbers;
 }
 
-export function keptLine(client: Client): string | null {
+export function keptLine(client: Client): { text: string; key: string } | null {
   const st = states.get(client);
   if (!st || client.acked() || !current(client, st)) return null;
-  if (st.unavailable) return 'Offline. Keep this page open, since your changes cannot be kept in this browser';
+  if (st.unavailable) return { text: 'Offline. Keep this page open, since your changes cannot be kept in this browser', key: 'not kept' };
   if (!st.kept) return null;
   const numbers = waiting(client, st, st.kept);
-  return `Offline. ${numbers.length ? `Changes${client.shell.onSlides(numbers)}` : 'Your changes'} are kept in this browser`;
+  return { text: `Offline. ${numbers.length ? `Changes${client.shell.onSlides(numbers)}` : 'Your changes'} are kept in this browser`, key: 'kept' };
 }
 
 export const keeps = (client: Client): boolean => {

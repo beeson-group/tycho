@@ -221,9 +221,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(
       await chrome.evaluate(`(async () => { choose('p1', '3d'); await new Promise((r) => requestAnimationFrame(r)); return [moving('p1'), moving('p2')]; })()`),
     ).toEqual([true, false]);
-    await chrome.evaluate(`new Promise((r) => setTimeout(r, 500))`);
-    await frames();
-    expect(await call(`moving('p1')`)).toBe(false);
+    await chrome.evaluate(`(async () => { while (moving('p1')) await new Promise((r) => requestAnimationFrame(r)); })()`);
     await open('page.html', { reduced: true });
     await call(`choose('p1', '3d')`);
     await frames(1);

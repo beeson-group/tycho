@@ -206,8 +206,11 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
 
   async function press(how: How, name: string): Promise<void> {
     const at = await center(name);
-    await down(how, at);
-    await up(how, at);
+    if (how === 'tap') await chrome.touchTap(at.x, at.y);
+    else {
+      await down(how, at);
+      await up(how, at);
+    }
     await settle();
   }
 

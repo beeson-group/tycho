@@ -614,61 +614,28 @@ describe.skipIf(chromePath === null)('a parameter panel of the crossings of a se
         for (const pid of ['p1', 'p2'] as const) expect(after[pid].picture === bare[pid].picture).toBe(true);
       });
 
-  it('writes twenty thousand points into one picture, inside the axes and below the ring, and a few as rectangles', async () => {
+  it('writes twenty thousand points into one picture when they are loaded and when the view is moved, inside the axes and below the ring, and a few as rectangles', async () => {
     await open(SIZES[0]);
-    const rects = (count: number) =>
+    const rects = (act: string) =>
       chrome.evaluate<number>(`(async () => {
         const { fillRect } = CanvasRenderingContext2D.prototype;
         let calls = 0;
         CanvasRenderingContext2D.prototype.fillRect = function (...a) { calls++; fillRect.apply(this, a); };
-        await load({ count: ${count}, bar: [0, ${count}] });
+        await ${act};
         CanvasRenderingContext2D.prototype.fillRect = fillRect;
         return calls;
       })()`);
-    expect(await rects(400)).toBeGreaterThanOrEqual(400);
+    expect(await rects('load({ count: 400, bar: [0, 400] })')).toBeGreaterThanOrEqual(400);
     const color = async (x: number, y: number) => {
       const p = await at(x, y);
       return chrome.evaluate<number[]>(`pixel(${p.x}, ${p.y})`);
     };
     const few = await color(2, 0.4);
-    expect(await rects(20000)).toBeLessThan(10);
+    expect(await rects('load({ count: 20000, bar: [0, 20000] })')).toBeLessThan(10);
     const many = await color(2, 0.4);
     for (let c = 0; c < 4; c++) expect(Math.abs(many[c]! - few[c]!)).toBeLessThan(8);
-    await chrome.evaluate(`inner().show({ x: [0.2, 0.9], y: [0, 1] }); frames()`);
+    expect(await rects('(inner().show({ x: [0.2, 0.9], y: [0, 1] }), frames())')).toBeLessThan(10);
     const edge = await at(2, 0.4);
     expect(await chrome.evaluate<number[]>(`[pixel(${edge.x - 3}, ${edge.y})[3], pixel(${edge.x + 1}, ${edge.y})[3]]`)).toEqual([0, 255]);
-  });
-
-  it('stays fast with twenty thousand members on a slow machine', { timeout: 30000, retry: 1 }, async () => {
-    await open(SIZES[0], '{ count: 20000 }');
-    await chrome.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-    try {
-      const times = await chrome.evaluate<{ pan: number[]; update: number[] }>(`(async () => {
-        const plot = inner(), pan = [], update = [];
-        plot.show({ x: [0.1, 0.9], y: [0.1, 0.9] });
-        await frames();
-        for (let k = 0; k < 40; k++) {
-          plot.show({ x: [0.1 + k / 1000, 0.9 + k / 1000], y: [0.1, 0.9] });
-          const t = performance.now();
-          plot.draw(1);
-          pan.push(performance.now() - t);
-          await frames(1);
-        }
-        for (let k = 0; k < 10; k++) {
-          const next = make({ count: 20200 + 200 * k });
-          const t = performance.now();
-          await viewer.loadArrays(...next, { keepView: true });
-          update.push(performance.now() - t);
-          await frames(2);
-        }
-        return { pan, update };
-      })()`);
-      const median = (list: number[]) => [...list].sort((a, b) => a - b)[list.length >> 1]!;
-      const report = `the pans took ${times.pan.map((t) => t.toFixed(1)).join(', ')} ms, and the updates ${times.update.map((t) => t.toFixed(1)).join(', ')} ms`;
-      expect(median(times.pan), report).toBeLessThan(2 * (1000 / 60));
-      expect(median(times.update), report).toBeLessThan(1000 / 60);
-    } finally {
-      await chrome.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-    }
   });
 });

@@ -317,6 +317,29 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     expect(await chrome.evaluate(`document.querySelector('#divider').getClientRects().length`)).toBe(0);
   }, 60_000);
 
+  for (const size of [
+    ...SIZES,
+    { name: 'a phone turned sideways', width: 844, height: 390, phone: true },
+    { name: 'a phone 320 px wide', width: 320, height: 640, phone: true },
+  ])
+    it(`shows the label of Send to ephemeris whole and the button beside its info icon on ${size.name}`, async () => {
+      await open(`#${ADDRESS}`, size);
+      const seen = await chrome.evaluate<{ cut: number; apart: number; fields: number; inside: boolean }>(`(() => {
+        const box = (s) => document.querySelector(s).getBoundingClientRect();
+        const label = document.querySelector('#send-label');
+        return {
+          cut: label.scrollWidth - label.clientWidth,
+          apart: box('#send-info').left - box('#send-button').right,
+          fields: Math.min(box('#start').width, box('#duration').width),
+          inside: box('#send-info').right <= box('.stage').right + 0.5,
+        };
+      })()`);
+      expect(seen.cut).toBeLessThanOrEqual(0);
+      expect(seen.apart).toBeGreaterThanOrEqual(0);
+      expect(seen.fields).toBeGreaterThanOrEqual(128);
+      expect(seen.inside).toBe(true);
+    }, 60_000);
+
   it('shows how an object is opened without a fragment', async () => {
     const at = await open('');
     expect(at.viewer).toBe(false);

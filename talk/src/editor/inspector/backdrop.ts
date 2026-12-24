@@ -57,7 +57,6 @@ export function backdropPane(app: App, run: Run): Control[] {
     label, unit: '', step: 0.01, min: key === 'half' ? 0.01 : -100, max: 100,
     value: () => view()?.[key] ?? null,
     enabled: on,
-    command: `backdrop.${id}`,
     commit: (value) => run(`backdrop.${id}`, { value, el }),
   });
   const drawing = popup(app, 'Backdrop', () => (el ? entryName(el) : ''), () => library(app).map((e) => ({
@@ -125,7 +124,6 @@ export function backdropPane(app: App, run: Run): Control[] {
         label: 'Duration', unit: 's', step: 1, min: 0, max: 600,
         value: () => (el?.hasAttribute('data-duration') ? Number(el.getAttribute('data-duration')) : null),
         enabled: on,
-        command: 'backdrop.duration',
         commit: (value) => run('backdrop.duration', { value, el }),
       }), button(app, run, { command: 'backdrop.preview', arg: { el }, text: 'Preview' })]),
       startRow(app, run, el, on),

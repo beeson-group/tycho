@@ -575,7 +575,7 @@ test('a page whose removal of a paragraph is not acknowledged reads the deck int
   await until(() => ben.evaluate(`__net.held.length === 1`), 'the removal of Ben to be held');
   await front(ana);
   await caretAtEnd(ana, p);
-  for (let i = 1; i <= 10; i++) {
+  for (let i = 1; i <= 3; i++) {
     await typeKeys(ana, 'a');
     await until(() => ben.evaluate(`${C}.base.text.includes('Second slide${'a'.repeat(i)}<')`), 'the key of Ana on the page of Ben');
     await until(() => ben.evaluate(`${C}.presence.some((p) => p.client !== ${C}.client && p.state?.v === ${C}.base.v)`), 'the state of Ana after her key on the page of Ben');

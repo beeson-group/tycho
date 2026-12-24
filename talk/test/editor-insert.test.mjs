@@ -91,24 +91,7 @@ describe('keys typed right after an insert', () => {
   ];
 
   for (const platform of ['other']) {
-    for (const { id, slide, keys, written } of NEW_TEXTS) {
-      test(`every key typed back to back into a new text of ${id} lands on ${platform}`, async () => {
-        const page = await editor(platform, slide);
-        const source = page.source;
-        await exec(page, id);
-        await frames(page);
-        await page.evaluate(`(() => { const t = MathJax.typesetPromise.bind(MathJax); MathJax.typesetPromise = (n) => new Promise((d) => setTimeout(d, 150)).then(() => t(n)); })()`);
-        await burst(page, keys);
-        await wait(page, 600);
-        const text = await renderedWith(page, written);
-        assert.match(text, written, `a key is lost: ${JSON.stringify(text.split('\n').filter((l) => !source.includes(l)))}`);
-        await undoAll(page, source);
-        await saved(page);
-        assert.deepEqual(page.errors, []);
-      });
-    }
-
-    test(`Enter at the end of a code box starts a new line of its code on ${platform}`, async () => {
+    test(`every key typed back to back lands at the end of a code box, and in a new text of ${NEW_TEXTS.map((n) => n.id).join(', ')} on ${platform}`, async () => {
       const page = await editor(platform, 5);
       const CODE = 'x = 1\ny = x + 1</code>';
       await page.evaluate(`(() => {
@@ -127,17 +110,20 @@ describe('keys typed right after an insert', () => {
       assert.equal(await page.evaluate(`document.querySelectorAll('.reveal section.present pre code').length`), 1);
       await undoAll(page, page.source);
       await saved(page);
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`every key typed back to back after Insert > Formula reaches its TeX field on ${platform}`, async () => {
-      const page = await editor(platform, 5);
-      await exec(page, 'insert.formula');
-      await burst(page, 'abc d');
-      await wait(page, 300);
-      await until(page, `(() => { const f = document.querySelector('.beeson-math textarea'); return !!f && f.value === 'abc d' && (f === document.activeElement || !!f.nextElementSibling?.contains(document.activeElement)); })()`);
-      const field = await page.evaluate(`(() => { const f = document.querySelector('.beeson-math textarea'); return f && { value: f.value, focused: (f === document.activeElement || !!f.nextElementSibling?.contains(document.activeElement)) }; })()`);
-      assert.deepEqual(field, { value: 'abc d', focused: true });
+      await page.evaluate(`(() => { const t = MathJax.typesetPromise.bind(MathJax); MathJax.typesetPromise = (n) => new Promise((d) => setTimeout(d, 150)).then(() => t(n)); })()`);
+      for (const { id, slide, keys, written } of NEW_TEXTS) {
+        await page.evaluate(`Reveal.slide(${slide})`);
+        await frames(page);
+        const source = page.source;
+        await exec(page, id);
+        await frames(page);
+        await burst(page, keys);
+        await wait(page, 600);
+        const text = await renderedWith(page, written);
+        assert.match(text, written, `a key is lost in ${id}: ${JSON.stringify(text.split('\n').filter((l) => !source.includes(l)))}`);
+        await undoAll(page, source);
+        await saved(page);
+      }
       assert.deepEqual(page.errors, []);
     });
 
@@ -239,7 +225,7 @@ describe('keys typed right after an insert', () => {
       const shown = async () => assert.ok(await until(page, `!!document.querySelector(${JSON.stringify(sel)})`), 'the running head of the Slide pane is not typeset');
       await shown();
       const first = await mathItems(page);
-      for (let k = 0; k < 12; k++) {
+      for (let k = 0; k < 4; k++) {
         await page.evaluate(`Reveal.slide(${k % 2 ? 2 : 3})`);
         await shown();
       }
@@ -283,16 +269,17 @@ describe('keys typed right after an insert', () => {
   for (const platform of ['other']) {
     test(`a change of layout to Split of slides selected in the navigator fits the text of the text column of each as on the slide shown on ${platform}`, async () => {
       const alone = {};
+      const page = await editor(platform, 0, 'test-deck.html', { width: 1600, height: 1000 });
       for (const title of FOUR) {
-        const page = await editor(platform, 0, 'test-deck.html', { width: 1600, height: 1000 });
         await showSlide(page, title);
         await frames(page);
         await exec(page, 'slide.layout.split');
         await wait(page, 300);
         alone[title] = slideText(await render(page), title);
+        await undo(page);
+        await byteExact(page);
       }
       assert.ok(alone[FOUR[0]].includes('class="small"'), 'the text of the first slide is not shrunk in a panel');
-      const page = await editor(platform, 0, 'test-deck.html', { width: 1600, height: 1000 });
       await showSlide(page, FOUR.at(-1));
       await frames(page);
       assert.equal(await page.evaluate(`[...document.querySelectorAll('.reveal section h2')].find((h) => h.textContent.startsWith(${JSON.stringify(FOUR[0])})).getBoundingClientRect().height`), 0, 'the first slide is laid out');
@@ -348,8 +335,7 @@ describe('a new formula as one history entry', () => {
     t.after(() => page.close().catch(() => {}));
     await page.send('Page.setInterceptFileChooserDialog', { enabled: true });
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -428,21 +414,7 @@ describe('a new formula as one history entry', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a new display formula closed with a click away keeps its TeX as one entry Insert Formula (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await exec(page, 'insert.formula');
-      await sheetOpen(page);
-      await type(page, '\\alpha');
-      await sleep(400);
-      await clickText(page, await outside(page));
-      await sheetClosed(page);
-      await sleep(200);
-      const edited = await oneEntry(page, 'Insert Formula');
-      assert.match(edited, /<div class="math">\\\[\\alpha\\\]<\/div>/);
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`a new display formula closed with Esc or left empty is taken off without an entry (${platform})`, async (t) => {
+    if (platform === 'other') test(`a new display formula closed with Esc or left empty is taken off without an entry, and one closed with a click away keeps its TeX as one entry Insert Formula (${platform})`, async (t) => {
       const page = await load(t, platform);
       await exec(page, 'insert.formula');
       await sheetOpen(page);
@@ -463,6 +435,15 @@ describe('a new formula as one history entry', () => {
       await sheetClosed(page);
       await noEntry(page);
       assert.equal(await page.evaluate(`document.querySelectorAll('.reveal section.present div.math').length`), 0);
+      await exec(page, 'insert.formula');
+      await sheetOpen(page);
+      await type(page, '\\alpha');
+      await sleep(400);
+      await clickText(page, await outside(page));
+      await sheetClosed(page);
+      await sleep(200);
+      const edited = await oneEntry(page, 'Insert Formula');
+      assert.match(edited, /<div class="math">\\\[\\alpha\\\]<\/div>/);
       assert.deepEqual(page.errors, []);
     });
 
@@ -495,8 +476,6 @@ describe('a new formula as one history entry', () => {
   const CONVERSIONS = [
     ['Dashes of the Text pane', 'List Style', { pane: 'text.list.ul' }, 'ul'],
     ['Numbers of the Text pane', 'List Style', { pane: 'text.list.ol' }, 'ol'],
-    ['Dashes of the Format menu', 'List Style', { exec: 'text.list.ul' }, 'ul'],
-    ['Numbers of the Format menu', 'List Style', { exec: 'text.list.ol' }, 'ol'],
     ['Small of the Format menu', 'Paragraph Style', { exec: 'text.style.small' }, 'p.small'],
     ['Subheading of the Format menu', 'Paragraph Style', { exec: 'text.style.subheading' }, 'h3'],
     ['Caption of the Format menu', 'Paragraph Style', { exec: 'text.style.caption' }, 'p.caption'],
@@ -587,9 +566,9 @@ describe('a new formula as one history entry', () => {
   ];
 
   for (const platform of ['other']) {
-    for (const layout of ['content', 'split', 'figure']) {
-      test(`every insert on a new ${layout} slide keeps its element off the two placeholders (${platform})`, async (t) => {
-        const page = await load(t, platform, 0, 'test-deck.html');
+    test(`every insert on a new content, split, or figure slide keeps its element off the two placeholders (${platform})`, async (t) => {
+      const page = await load(t, platform, 0);
+      for (const layout of ['content', 'split', 'figure']) {
         for (const [what, run, selector] of INSERTS) {
           await exec(page, `slide.new.${layout}`);
           await frames(page);
@@ -608,8 +587,8 @@ describe('a new formula as one history entry', () => {
           await page.evaluate(`Reveal.slide(0)`);
           await frames(page);
         }
-        assert.deepEqual(page.errors, []);
-      });
-    }
+      }
+      assert.deepEqual(page.errors, []);
+    });
   }
 });

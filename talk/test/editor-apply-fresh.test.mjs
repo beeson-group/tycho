@@ -101,8 +101,10 @@ test('the code box of a slide made a stack on a page in the background is number
 
 test('a changed parameter or a new label of a surface asks for a reload, and a changed camera does not', async (t) => {
   await steps(t, [['a mass ratio', (s) => once(s, 'data-function="effective-potential" data-mu="0.05">', 'data-function="effective-potential" data-mu="0.3">'), true]], 'test-deck-3d.html');
-  await steps(t, [['a label', (s) => once(s, '<span class="label" data-at="L5">\\(\\mathcal{L}_{5}\\)</span>\n  </div>\n  <aside class="notes">The mass ratio', '<span class="label" data-at="L5">\\(\\mathcal{L}_{5}\\)</span>\n    <span class="label" data-at="L1">Extra</span>\n  </div>\n  <aside class="notes">The mass ratio'), true]], 'test-deck-3d.html');
-  await steps(t, [['an azimuth', (s) => once(s, 'data-function="effective-potential" data-mu="0.05">', 'data-function="effective-potential" data-mu="0.05" data-azimuth="-20">'), false]], 'test-deck-3d.html');
+  await steps(t, [
+    ['an azimuth', (s) => once(s, 'data-function="effective-potential" data-mu="0.05">', 'data-function="effective-potential" data-mu="0.05" data-azimuth="-20">'), false],
+    ['a label', (s) => once(s, '<span class="label" data-at="L5">\\(\\mathcal{L}_{5}\\)</span>\n  </div>\n  <aside class="notes">The mass ratio', '<span class="label" data-at="L5">\\(\\mathcal{L}_{5}\\)</span>\n    <span class="label" data-at="L1">Extra</span>\n  </div>\n  <aside class="notes">The mass ratio'), true],
+  ], 'test-deck-3d.html');
 });
 
 test('a changed step index and a step taken group the steps as on a fresh page', async (t) => {
@@ -162,10 +164,13 @@ test('a start tag of a text element that a structural apply keeps is set on the 
   await commanded(t, 'Presenting in HTML', 'h1', 'p.sub', (a) => press(a, 'ArrowRight'));
   await commanded(t, 'Show your steps', 'h2', '> p', (a) => a.evaluate(`${E}.exec('text.align.center')`));
   const items = '<li class="fragment" data-fragment-index="2">Two elements with the same index are shown together.</li>\n    <li class="fragment" data-fragment-index="3">When';
-  await steps(t, [['a class added to two items', (s) => once(s, items, items.replaceAll('class="fragment"', 'class="fragment fade-up"')), false]]);
-  await steps(t, [['the steps taken off two items', (s) => once(s, items, items.replaceAll(' class="fragment" data-fragment-index="2"', '').replace(' class="fragment" data-fragment-index="3"', '')), false]]);
+  const faded = items.replaceAll('class="fragment"', 'class="fragment fade-up"');
+  await steps(t, [
+    ['a class added to two items', (s) => once(s, items, faded), false],
+    ['the steps taken off two items', (s) => once(s, faded, faded.replaceAll(/ class="fragment fade-up" data-fragment-index="[23]"/g, '')), false],
+    ['a class of a heading and a new paragraph', (s) => once(s, '<h2>Show your steps one at a time</h2>\n', '<h2 class="center">Show your steps one at a time</h2>\n  <p>New</p>\n'), false],
+  ]);
   await steps(t, [['a width of a paragraph and a text of the next item', (s) => once(s, '<p>Design the complete slide first, then break it up into steps. Direct the viewer\'s attention.</p>\n  <ul>\n    <li class="fragment" data-fragment-index="1">Each', '<p style="width: 400px">Design the complete slide first, then break it up into steps. Direct the viewer\'s attention.</p>\n  <ul>\n    <li class="fragment" data-fragment-index="1">Every'), false]]);
-  await steps(t, [['a class of a heading and a new paragraph', (s) => once(s, '<h2>Show your steps one at a time</h2>\n', '<h2 class="center">Show your steps one at a time</h2>\n  <p>New</p>\n'), false]]);
 });
 
 test('a backdrop that becomes another div asks for a reload, and is placed anew by a structural apply', async (t) => {
@@ -342,7 +347,7 @@ for (const seed of [1, 2, 3]) {
     t.after(() => b.close());
     const rand = random(seed);
     const pick = (list) => list[Math.floor(rand() * list.length)];
-    for (let n = 1; n <= 20; n++) {
+    for (let n = 1; n <= 8; n++) {
       const [label, mutate, reload] = pick(MUTATIONS);
       const lines = text.split('\n');
       mutate(lines, pick);

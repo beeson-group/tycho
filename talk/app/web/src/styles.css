@@ -36,16 +36,6 @@
   --focus: #8a2be2;
   --hover: rgba(0, 0, 0, 0.06);
   --pressed: rgba(0, 0, 0, 0.11);
-  --tint-blue: #1f6fe0;
-  --tint-green: #1f7a45;
-  --tint-lavender: #5057d6;
-  --tint-orange: #c4520f;
-  --tint-pink: #c2307c;
-  --tint-purple: #7a3bd0;
-  --tint-red: #c62828;
-  --tint-slate: #5b6a86;
-  --tint-teal: #0f7c84;
-  --tint-yellow: #946200;
   --deck-bg: #faf8f3;
   --deck-text: #141413;
   --deck-muted: #8a8a84;
@@ -78,16 +68,6 @@
     --focus: #c94fe6;
     --hover: rgba(255, 255, 255, 0.07);
     --pressed: rgba(255, 255, 255, 0.13);
-    --tint-blue: #8cb6f8;
-    --tint-green: #8fd9a3;
-    --tint-lavender: #aab2fb;
-    --tint-orange: #f5ab82;
-    --tint-pink: #f2a0cc;
-    --tint-purple: #c3a6f5;
-    --tint-red: #f38b96;
-    --tint-slate: #a9b6cf;
-    --tint-teal: #86d8cf;
-    --tint-yellow: #f0cf7a;
     --deck-bg: #050505;
     --deck-text: #f2f2ef;
     --deck-muted: #7c7c76;
@@ -986,6 +966,7 @@ textarea.field {
 }
 
 .workspace {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -1009,6 +990,12 @@ textarea.field {
   height: 28px;
   padding: 0 8px 0 6px;
   background: var(--bg);
+}
+
+.titlebar.over {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
 }
 
 .titlebar .back {
@@ -1063,51 +1050,34 @@ textarea.field {
   padding: 0 8px;
 }
 
-.file-tree {
-  position: fixed;
+.beeson-file-tree {
+  --ed-panel: var(--panel);
+  --ed-text: var(--text);
+  --ed-line: var(--line);
+  --ed-muted: var(--muted);
+  --ed-hover: var(--hover);
+  --ed-focus: var(--focus);
+  --ed-select: var(--select);
+  --ed-highlight: var(--highlight);
+  --ed-control: var(--control);
+  --ed-ink: var(--ink);
+  --ed-on-ink: var(--on-ink);
+  --ed-error: var(--error);
+  --ed-font: var(--sans);
   z-index: 41;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-  background: var(--panel);
-  color: var(--text);
-  font: 12px/1.35 var(--sans);
 }
 
-.file-tree .frame-cover {
+.beeson-file-tree.sheet {
+  z-index: 45;
+}
+
+.menu-cover {
   position: fixed;
   inset: 0;
-  z-index: -1;
+  z-index: 59;
 }
 
-.file-tree.sheet {
-  inset: 0;
-  z-index: 45;
-  padding-bottom: env(safe-area-inset-bottom);
-}
-
-.file-tree header {
-  display: flex;
-  flex: none;
-  align-items: center;
-  height: 44px;
-  padding: 0 6px 0 14px;
-  border-bottom: 1px solid var(--line);
-  font-size: 15px;
-}
-
-.file-tree header strong {
-  flex: 1;
-}
-
-.file-tree .tools {
-  display: flex;
-  flex: none;
-  gap: 2px;
-  padding: 4px 6px;
-}
-
-:is(.file-tree, .file-view) button.icon {
+.file-view button.icon {
   display: grid;
   place-items: center;
   flex: none;
@@ -1121,205 +1091,19 @@ textarea.field {
   cursor: default;
 }
 
-:is(.file-tree, .file-view).sheet button.icon {
+.file-view.sheet button.icon {
   width: 36px;
   height: 36px;
 }
 
-:is(.file-tree, .file-view) button.icon:hover {
+.file-view button.icon:hover {
   background: var(--hover);
   color: var(--text);
 }
 
-:is(.file-tree, .file-view) button.icon:focus-visible,
-.file-tree .row:focus-visible {
+.file-view button.icon:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
-}
-
-.file-tree .rows {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 2px 6px 12px;
-  border-radius: 6px;
-  overscroll-behavior: contain;
-}
-
-.file-tree .rows.over {
-  box-shadow: inset 0 0 0 2px var(--select);
-}
-
-.file-tree .row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 26px;
-  padding-right: 2px;
-  border-radius: 5px;
-  color: var(--text);
-  white-space: nowrap;
-  cursor: default;
-  touch-action: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-.file-tree.sheet .row {
-  height: 40px;
-  font-size: 15px;
-}
-
-.file-tree .row > svg {
-  flex: none;
-  color: var(--muted);
-}
-
-.file-tree .row .base {
-  stroke: var(--muted);
-}
-
-.file-tree .row .tint-blue {
-  color: var(--tint-blue);
-}
-
-.file-tree .row .tint-green {
-  color: var(--tint-green);
-}
-
-.file-tree .row .tint-lavender {
-  color: var(--tint-lavender);
-}
-
-.file-tree .row .tint-orange {
-  color: var(--tint-orange);
-}
-
-.file-tree .row .tint-pink {
-  color: var(--tint-pink);
-}
-
-.file-tree .row .tint-purple {
-  color: var(--tint-purple);
-}
-
-.file-tree .row .tint-red {
-  color: var(--tint-red);
-}
-
-.file-tree .row .tint-slate {
-  color: var(--tint-slate);
-}
-
-.file-tree .row .tint-teal {
-  color: var(--tint-teal);
-}
-
-.file-tree .row .tint-yellow {
-  color: var(--tint-yellow);
-}
-
-.file-tree .row:hover {
-  background: var(--hover);
-}
-
-.file-tree .row[aria-selected="true"] {
-  background: var(--highlight);
-}
-
-.file-tree .row.over {
-  background: color-mix(in srgb, var(--select) 22%, transparent);
-  box-shadow: inset 0 0 0 1px var(--select);
-}
-
-.file-tree .row.dragged {
-  opacity: 0.45;
-}
-
-.file-tree .twist {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 14px;
-  color: var(--muted);
-}
-
-.file-tree .row[aria-expanded="true"] .twist svg {
-  transform: rotate(90deg);
-}
-
-.file-tree .name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.file-tree .row .more {
-  visibility: hidden;
-  font-size: 16px;
-  line-height: 1;
-}
-
-.file-tree .row:hover .more,
-.file-tree .row[aria-selected="true"] .more,
-.file-tree .row:focus-within .more {
-  visibility: visible;
-}
-
-@media (any-pointer: coarse) {
-  .file-tree .row .more {
-    visibility: visible;
-  }
-}
-
-.file-tree .menu-cover {
-  position: fixed;
-  inset: 0;
-  z-index: 59;
-}
-
-.file-tree .name-field {
-  box-sizing: border-box;
-  height: 26px;
-  padding: 0 6px;
-  border: 1px solid var(--focus);
-  border-radius: 5px;
-  background: var(--control);
-  color: var(--text);
-  font: inherit;
-}
-
-.file-tree.sheet .name-field {
-  height: 40px;
-  font-size: 16px;
-}
-
-.file-tree .note {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  left: 8px;
-  margin: 0;
-  padding: 8px 10px;
-  border-radius: 7px;
-  background: var(--ink);
-  color: var(--on-ink);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
-  overflow-wrap: anywhere;
-}
-
-.file-tree .note.error {
-  background: var(--error);
-  color: var(--on-ink);
-}
-
-.file-tree .warning {
-  flex: none;
-  margin: 0;
-  padding: 6px 10px;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
 }
 
 @media (max-width: 699px) {

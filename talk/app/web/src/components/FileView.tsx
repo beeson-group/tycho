@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { api, HttpError } from '../api.ts';
 import type { Code } from '../codemirror.ts';
+import { glyph } from '../../../../src/files/glyphs.ts';
 import { kindOf } from '../../../../src/files/tree.ts';
 import { sizeOf } from '../tree.ts';
-import { Icon } from './FileTree.tsx';
 import { failure } from './ui.tsx';
 
 export type Draft = { text: string; version: string };
@@ -118,9 +118,7 @@ export function FileView({ projectId, path, size, canEdit, sheet, style, drafts,
     <section className={`file-view ${kind}${sheet ? ' sheet' : ''}`} style={style} aria-label={path} onKeyDown={onKeyDown}>
       <header>
         {sheet && (
-          <button type="button" className="icon back" aria-label="Files" title="Files" onClick={onClose}>
-            <Icon name="back" />
-          </button>
+          <button type="button" className="icon back" aria-label="Files" title="Files" onClick={onClose} dangerouslySetInnerHTML={{ __html: glyph('back').outerHTML }} />
         )}
         <strong title={path}>{path}</strong>
         {note && (
@@ -134,9 +132,7 @@ export function FileView({ projectId, path, size, canEdit, sheet, style, drafts,
           </button>
         )}
         {!sheet && (
-          <button type="button" className="icon" aria-label="Close" title="Close" onClick={onClose}>
-            <Icon name="close" />
-          </button>
+          <button type="button" className="icon" aria-label="Close" title="Close" onClick={onClose} dangerouslySetInnerHTML={{ __html: glyph('close').outerHTML }} />
         )}
       </header>
       {kind === 'text' && <div className="code" ref={host} />}

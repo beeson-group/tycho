@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, copyText, HttpError, type ExportJob, type FileEntry, type GitPullResult, type Member, type PreloadedProject, type Project } from '../api.ts';
 import { kindOf } from '../../../../src/files/tree.ts';
 import { uncovered } from '../tree.ts';
-import { FileTree } from './FileTree.tsx';
+import { Files } from './Files.tsx';
 import { FileView, type Draft } from './FileView.tsx';
 import { Action, Dialog, failure, Segmented, Toast } from './ui.tsx';
 
@@ -128,6 +128,8 @@ function ExportRow({ job, href, onAgain }: { job: ExportJob; href: string; onAga
   );
 }
 
+const KEEPS_BAR = /^0\.([0-8]\.|9\.0-beta\.[12]\b)/;
+
 export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const slidesRequest = useRef(0);
@@ -154,7 +156,7 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
   const phone = usePhone();
   const [opened, setOpened] = useState<string | null>(null);
   const drafts = useRef(new Map<string, Draft>());
-  const [openFolders, setOpenFolders] = useState<Set<string>>(() => new Set());
+  const [openFolders] = useState(() => new Set<string>());
   const [showShare, setShowShare] = useState(false);
   const [members, setMembers] = useState<Member[]>([]);
   const [inviteLogin, setInviteLogin] = useState('');
@@ -250,8 +252,10 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
       setFiles(res.files);
       setFolders(res.folders);
       setSizeWarning(res.sizeWarning);
+      return res;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load files');
+      return null;
     }
   };
 
@@ -557,7 +561,7 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
   };
 
   const titlebar = (
-    <header className="titlebar">
+    <header className={missing || KEEPS_BAR.test(themeVersion ?? '') ? 'titlebar' : 'titlebar over'}>
       <button type="button" className="back" onClick={onBack} title="Back to the talks" aria-label="Back to the talks">
         <img src="/brand/favicon-192x192.png" alt="" />
         <svg className="home" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -597,21 +601,20 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
       )}
 
       {treeShown && (
-        <FileTree
+        <Files
           projectId={projectId}
           files={files}
           folders={folders}
           canEdit={canEdit}
           sheet={phone}
           warning={sizeWarning ? 'The project is large. Remove media that the deck does not use.' : undefined}
-          style={phone || !tree.rect ? undefined : { ...frameRect(tree.rect), clipPath: uncovered(tree.rect, tree.covers) }}
+          place={phone || !tree.rect ? undefined : { ...frameRect(tree.rect), clipPath: uncovered(tree.rect, tree.covers) }}
           onOpen={openFromTree}
           onChanged={loadFiles}
           onClose={() => showTree(false)}
-          onInsert={canEdit ? insertOnSlide : undefined}
+          onInsert={insertOnSlide}
           onHint={hintOnSlide}
           open={openFolders}
-          setOpen={setOpenFolders}
         />
       )}
 

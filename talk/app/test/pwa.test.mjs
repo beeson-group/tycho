@@ -176,10 +176,10 @@ test('a deck on an origin of its own carries the way back, the title, and the ac
   for (const label of ['Import Slide From…', 'Files']) assert.ok(items.includes(label), `${label} in ${items}`);
   for (const label of ['Update Theme…', 'Git and GitHub…', 'Git and GitHub']) assert.equal(items.includes(label), false, `${label} in ${items}`);
   await inDeck(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === 'Files').click()`);
-  await page.waitFor(`!!document.querySelector('.file-tree .row')`, 5000);
+  await page.waitFor(`!!document.querySelector('.beeson-file-tree .row')`, 5000);
   await until(async () => (await inDeck(FILE_MENU)) || (await inDeck(`[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent === 'File').click()`), false), 'the File menu to open again', 10_000);
   await inDeck(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === 'Files').click()`);
-  await page.waitFor(`!document.querySelector('.file-tree')`, 5000);
+  await page.waitFor(`!document.querySelector('.beeson-file-tree')`, 5000);
 
   await inDeck(`document.querySelector('.beeson-session-share').click()`);
   await page.waitFor(`${DIALOG_TITLE}.includes('Share')`, 5000);
@@ -257,6 +257,7 @@ test('a talk on an older theme, whose editor has no menu of the app, offers the 
   await page.goto(`${running.url}/project/${encodeURIComponent(project.id)}`);
   const UPDATE = `[...document.querySelectorAll('.titlebar button')].find((b) => b.textContent.trim() === 'Update theme…')`;
   await page.waitFor(`!!${UPDATE} && !!document.querySelector('iframe')`, 10_000);
+  assert.equal(await page.evaluate(`document.querySelector('iframe').getBoundingClientRect().top - document.querySelector('.titlebar').getBoundingClientRect().bottom`), 0, 'the bar covers the menus of the older editor');
   assert.equal(await page.evaluate(`document.documentElement.scrollWidth > document.documentElement.clientWidth`), false);
   await page.evaluate(`${UPDATE}.click()`);
   await page.waitFor(`${DIALOG_TITLE}.includes('Update theme')`, 5000);

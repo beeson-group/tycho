@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { Authority, Replica, diff, openProject } from '../theme/edit.mjs';
 import { Files, Shared, toFull, toShort } from '../src/edit/embedded.ts';
@@ -169,4 +169,21 @@ test('a page of the web app gets the short text, and the disk, the history, and 
   assert.equal(undone.ok, true, 'a slide that was deleted before the restart comes back from the history');
   await project.disk.flush();
   assert.equal(readFileSync(join(root, 'index.html'), 'utf8'), DECK);
+});
+
+test('a comment at a place of a short text that the server no longer has is refused, and is not stored at another place', async (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'slides-embedded-base-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  writeFileSync(join(base, 'index.html'), DECK);
+  const project = openProject({ root: base, managed: true, overlays: { theme: resolve('theme'), brand: resolve('brand') }, log: () => {} });
+  t.after(() => project.close());
+  const owner = { userId: 'one', name: 'One', role: 'owner', direct: true };
+  const page = (await project.handle(req('GET', 'index.html', { query: 'edit&session' }), 'index.html', owner)).body.toString();
+  const boot = JSON.parse(/id="beeson-session-boot">([^<]*)</.exec(page)[1]);
+  const [known] = boot.text.match(NAME);
+  project.authority.enter([{ start: 0, end: 0, text: known }], 'file');
+  const at = boot.text.indexOf('<h2>Slide 4');
+  const body = { token: boot.hello.token, base: boot.v, text: 'Shorter?', anchor: { start: at, end: at + 4 }, slide: { start: at - 12, end: at - 3 } };
+  const answer = await project.handle(req('POST', '.session/comments', { body }), '.session/comments', owner);
+  assert.equal(answer.status, 409);
 });

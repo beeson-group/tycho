@@ -926,8 +926,9 @@ export function openProject(options: ProjectOptions): ProjectSession {
 
   function placedBody(body: Record<string, unknown>): Record<string, unknown> {
     const n = split && typeof body.base === 'string' ? shared.reach(body.base) : null;
-    if (n === null) return body;
-    const regions = split!.regions(shared.textAt(n)!);
+    if (!split) return body;
+    if (n === null) return { ...body, base: null };
+    const regions = split.regions(shared.textAt(n)!);
     const placed = (a: unknown) => {
       const { start, end } = (a ?? {}) as { start?: unknown; end?: unknown };
       return Number.isInteger(start) && Number.isInteger(end) ? { ...(a as object), start: toFull(regions, start as number), end: toFull(regions, end as number) } : a;

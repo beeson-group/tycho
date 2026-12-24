@@ -6,6 +6,7 @@ export const SRC_FOLDERS = ['demos', 'backdrops', 'tycho', 'vendor'];
 
 export const ROLE_FOLDERS = Object.freeze({
   image: 'figures',
+  logo: 'figures/logos',
   pdf: 'figures',
   video: 'videos',
   poster: 'videos',

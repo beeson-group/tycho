@@ -9,6 +9,8 @@ export type Token =
   | ({ type: 'comment' } & Range)
   | ({ type: 'other' } & Range);
 
+export const LOGO_ATTRS = ['data-logo', 'data-lockup'];
+
 export const RAW_TEXT = new Set(['script', 'style', 'xmp', 'iframe', 'noembed', 'noframes']);
 const RCDATA = new Set(['textarea', 'title']);
 

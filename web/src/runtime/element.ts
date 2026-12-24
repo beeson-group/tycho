@@ -975,6 +975,7 @@ export class TychoViewerElement extends Base {
   private keepReplay = false;
   private keepViews = false;
   private viewRows: { row: HTMLElement; groups: HTMLElement[]; most: number }[] = [];
+  private viewNames: (() => void)[] = [];
   private viewImages: { img: HTMLImageElement; array: string; bytes: Uint8Array }[] = [];
   private viewsBar: HTMLElement | null = null;
   private anchorRate = 1;
@@ -1415,7 +1416,10 @@ export class TychoViewerElement extends Base {
     } else if (scene !== old) {
       setText(this.titleEl, scene.title ?? '');
       this.placeEnd();
-      if (panelLabels(scene) !== panelLabels(old!)) this.closeMenu(false);
+      if (panelLabels(scene) !== panelLabels(old!)) {
+        this.closeMenu(false);
+        for (const rename of this.viewNames) rename();
+      }
     }
     if (fresh) {
       this.start();
@@ -3393,14 +3397,17 @@ export class TychoViewerElement extends Base {
     return null;
   }
 
+  private nameView(panel: string, put: (name: string) => void): void {
+    const rename = () => put(this.scene!.panels[panel]?.label ?? panel);
+    this.viewNames.push(rename);
+    rename();
+  }
+
   private viewButton(control: ViewsControl, v: View | InnerView): HTMLButtonElement {
     const scene = this.scene!;
     const body = scene.bodies![v.body]!;
     const b = el('button');
     b.type = 'button';
-    const name = scene.panels[v.panel]?.label ?? v.panel;
-    b.setAttribute('aria-label', name);
-    b.title = name;
     b.setAttribute('aria-pressed', 'false');
     b.style.setProperty('--body', body.color ?? 'var(--fg)');
     if (body.image === undefined) b.append(el('span', 'disc'));
@@ -3413,8 +3420,14 @@ export class TychoViewerElement extends Base {
       this.viewImages.push({ img, array: body.image, bytes });
       b.append(img);
     }
+    const printed = el('span', 'name');
+    this.nameView(v.panel, (name) => {
+      b.setAttribute('aria-label', name);
+      b.title = name;
+      printed.textContent = name;
+    });
     if ('listed' in v && v.listed === true) {
-      b.append(el('span', 'name', name));
+      b.append(printed);
       if (v.note !== undefined) {
         b.append(el('span', 'note', v.note));
         b.setAttribute('aria-description', v.note);
@@ -3509,13 +3522,14 @@ export class TychoViewerElement extends Base {
 
   private viewList(v: View, entries: HTMLButtonElement[], toggles: boolean): { button: HTMLButtonElement; flip: Widget | null } {
     const button = el('button', 'more', `+${entries.length === 0 ? '' : entries.length}`);
-    const name = `${entries.length === 0 ? 'More' : `${entries.length} more`} of ${this.scene!.panels[v.panel]?.label ?? v.panel}`;
     button.type = 'button';
-    button.setAttribute('aria-label', name);
     button.setAttribute('aria-expanded', 'false');
     const menu = el('div', toggles ? 'menu toggles' : 'menu');
     menu.setAttribute('role', 'group');
-    menu.setAttribute('aria-label', name);
+    const more = entries.length === 0 ? 'More' : `${entries.length} more`;
+    this.nameView(v.panel, (name) => {
+      for (const part of [button, menu]) part.setAttribute('aria-label', `${more} of ${name}`);
+    });
     if (entries.length > 0) {
       const list = el('div', 'views list');
       list.append(...entries);
@@ -3544,7 +3558,7 @@ export class TychoViewerElement extends Base {
       if (v.views === undefined && v.list_toggle === undefined) return [];
       const group = el('div', 'views off');
       group.setAttribute('role', 'group');
-      group.setAttribute('aria-label', this.scene!.panels[v.panel]?.label ?? v.panel);
+      this.nameView(v.panel, (name) => group.setAttribute('aria-label', name));
       const inner = (v.views ?? []).map((w) => ({ view: w, button: this.viewButton(control, w) }));
       const entries = inner.filter((w) => w.view.listed === true).map((w) => w.button);
       group.append(...inner.map((w) => w.button).filter((b) => !entries.includes(b)));
@@ -3593,7 +3607,11 @@ export class TychoViewerElement extends Base {
             else b.setAttribute('aria-pressed', String(w.panel === shown));
           }
           if (list === null) continue;
-          if (view !== owner && this.menu?.anchor === list.button) this.closeMenu(false);
+          if (view !== owner && this.menu?.anchor === list.button) {
+            const focused = this.shadowRoot!.activeElement?.closest('.menu') != null;
+            this.closeMenu(false);
+            if (focused) buttons[control.views.indexOf(owner!)]?.focus({ preventScroll: true });
+          }
           const holds = inner.some(({ view: w }) => w.listed === true && w.panel === shown);
           list.button.classList.toggle('holds', holds);
           if (holds) list.button.setAttribute('aria-description', `${name(shown)} is shown.`);
@@ -3648,6 +3666,7 @@ export class TychoViewerElement extends Base {
     this.varsEl.replaceChildren();
     this.sceneWidgets = [];
     this.viewRows = [];
+    this.viewNames = [];
     this.viewImages = [];
     this.viewsBar?.remove();
     this.viewsBar = null;
@@ -4020,7 +4039,7 @@ export class TychoViewerElement extends Base {
         else if (ev.key === 'Home') go(0);
         else if (ev.key === 'End') go(n - 1);
         else if (ev.key === 'Escape' || ev.key === 'Tab') this.closeMenu(true);
-        else return;
+        else if (ev.key !== 'Enter' || !ev.repeat) return;
         if (ev.key !== 'Tab') ev.preventDefault();
         ev.stopPropagation();
       },

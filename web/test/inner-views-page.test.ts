@@ -253,7 +253,7 @@ describe.skipIf(chromePath === null)('the inner views of a views control', () =>
     })()`);
   }
 
-  const key = async (key: string, shift = false) => {
+  const key = async (key: string, shift = false, repeats = 0) => {
     const codes: Record<string, [string, number, string | undefined]> = {
       Tab: ['Tab', 9, undefined],
       Escape: ['Escape', 27, undefined],
@@ -264,9 +264,10 @@ describe.skipIf(chromePath === null)('the inner views of a views control', () =>
       ' ': ['Space', 32, ' '],
     };
     const [code, vk, text] = codes[key]!;
-    for (const type of ['keyDown', 'keyUp'])
+    for (const [i, type] of ['keyDown', ...Array<string>(repeats).fill('keyDown'), 'keyUp'].entries())
       await chrome.send('Input.dispatchKeyEvent', {
         type,
+        autoRepeat: type === 'keyDown' && i > 0,
         key,
         code,
         windowsVirtualKeyCode: vk,
@@ -410,6 +411,42 @@ describe.skipIf(chromePath === null)('the inner views of a views control', () =>
     await chrome.evaluate(`document.body.style.height = '300%'`);
     await closes('a scroll of the page', () => chrome.evaluate('scrollBy(0, 20)'));
     await closes('a resize', () => chrome.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 390, deviceScaleFactor: 1, mobile: true }));
+  });
+
+  it('opens the list with a held Enter and shows no view until Enter is pressed again', async () => {
+    await open('inner.html', SIZES[0]);
+    await chrome.evaluate(`(async () => { v.showView('p4'); ${frames} more().focus(); })()`);
+    await key('Enter', false, 3);
+    expect(await chrome.evaluate(`[${shown}, menu() !== null]`)).toEqual(['p4', true]);
+    expect(await focused()).toBe('Fourth g');
+    await key('Enter');
+    expect(await chrome.evaluate(`[${shown}, menu()]`)).toEqual(['m4g', null]);
+  });
+
+  it('moves the focus from the open list to the button of the view that the page shows', async () => {
+    await open('inner.html', SIZES[0]);
+    await chrome.evaluate(`(async () => { v.showView('p4'); ${frames} more().click(); ${frames} })()`);
+    expect(await focused()).toBe('Fourth g');
+    await chrome.evaluate(`(async () => { v.showView('full'); ${frames} })()`);
+    expect(await chrome.evaluate('menu()')).toBe(null);
+    expect(await focused()).toBe('Home');
+  });
+
+  it('prints and tells the new names of panels whose labels change through loadArrays with keepView', async () => {
+    await open('inner.html', SIZES[0]);
+    await chrome.evaluate(`(async () => {
+      v.showView('p4');
+      const scene = JSON.parse(JSON.stringify(v.scene));
+      Object.assign(scene.panels.p4, { label: 'Saturn' });
+      Object.assign(scene.panels.m4a, { label: 'Titan' });
+      Object.assign(scene.panels.m4h, { label: 'Pan' });
+      await v.loadArrays(scene, ${arrays}, { keepView: true });
+      ${frames}
+      more().click();
+    })()`);
+    const names = `[...outer().slice(-1), inner()[0], more(), menu(), entries()[1]].map((b) => b.getAttribute('aria-label'))`;
+    expect(await chrome.evaluate(names)).toEqual(['Saturn', 'Titan', '12 more of Saturn', '12 more of Saturn', 'Pan']);
+    expect(await chrome.evaluate(`[entries()[1].querySelector('.name').textContent, inner()[0].title]`)).toEqual(['Pan', 'Titan']);
   });
 
   it('flips the switch of the list with Space, keeps its value when the view changes, and shows a list with the switch alone', async () => {

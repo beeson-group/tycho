@@ -4765,6 +4765,7 @@ def view_values():
 def view_list():
     doc, w, views_of = _view_toggles_doc()
     doc["inputs"] |= {f"show_{b}": {"kind": "toggle", "default": False, "scope": "shared"} for b in ("small", "belt")}
+    doc["requires"].insert(3, "controls.view_list")
     del doc["bodies"]["moon2"]["image"]
     doc["bodies"]["moon2"]["color"] = "#50c878"
     doc["bodies"]["small"] = {"frame": "planet_c", "position": [0.0, 0.0, 0.3]}
@@ -4800,12 +4801,13 @@ def view_list():
     def inner(view):
         return _views_control(full, {**planet, "views": [moon, view]})
 
-    plain = {k: v for k, v in moon2.items() if k != "listed"}
+    noted = {k: v for k, v in moon2.items() if k != "listed"}
+    plain_moon2 = {k: v for k, v in noted.items() if k != "note"}
     rejections = [
         {
             "name": "views-control: an inner view has a note and is not listed",
             "rule": "views-control",
-            "scene": inner(plain),
+            "scene": inner(noted),
         },
         {
             "name": "views-control: the note of a listed inner view is not a text",
@@ -4815,7 +4817,7 @@ def view_list():
         {
             "name": "views-control: the listed of an inner view is not true or false",
             "rule": "views-control",
-            "scene": inner({**moon2, "listed": "yes"}),
+            "scene": inner({**plain_moon2, "listed": "yes"}),
         },
         {
             "name": "views-control: an inner view has a list_toggle",

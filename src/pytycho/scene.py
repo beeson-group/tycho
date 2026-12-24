@@ -3855,6 +3855,15 @@ class Scene:
                 ("controls.views", any(c["kind"] == "views" for c in self._controls)),
                 ("controls.inner_views", any("views" in v for c in self._controls if c["kind"] == "views" for v in c["views"])),
                 ("controls.view_toggles", any("toggle" in v for c in self._controls if c["kind"] == "views" for v in c["views"])),
+                (
+                    "controls.view_list",
+                    any(
+                        "list_toggle" in v or any("listed" in w for w in v.get("views", []))
+                        for c in self._controls
+                        if c["kind"] == "views"
+                        for v in c["views"]
+                    ),
+                ),
                 ("panels.parameters", any("kind" in panel for panel in self._panels.values())),
                 ("bodies.radius", any("radius" in b for b in self._bodies.values())),
                 ("bodies.trajectory", any("trajectory" in b for b in self._bodies.values())),

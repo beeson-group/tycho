@@ -297,7 +297,7 @@ VIEW_LIST = {
 def test_the_api_writes_the_corpus_scene_with_a_view_list():
     doc = view_toggles_scene(listed=VIEW_LIST).to_document()
     full, planet = doc["controls"][0]["views"]
-    assert doc["requires"] == ["controls.views", "controls.inner_views", "controls.view_toggles", "bodies.trajectory"]
+    assert doc["requires"] == ["controls.views", "controls.inner_views", "controls.view_toggles", "controls.view_list", "bodies.trajectory"]
     assert full == {"panel": "full", "body": "sun", "toggle": "show_sun", "list_toggle": {"input": "show_belt", "label": "Asteroid belt"}}
     assert planet["list_toggle"] == {"input": "show_small", "label": "3 small moons"}
     assert planet["views"][1] == {"panel": "moon2", "body": "moon2", "toggle": "show_moon2", "listed": True, "note": "until 2050"}

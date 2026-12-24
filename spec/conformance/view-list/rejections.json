@@ -122,8 +122,7 @@
          "panel": "moon2",
          "body": "moon2",
          "toggle": "show_moon2",
-         "listed": "yes",
-         "note": "until 2050"
+         "listed": "yes"
         }
        ],
        "list_toggle": {

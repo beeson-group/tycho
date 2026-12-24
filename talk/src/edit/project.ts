@@ -277,7 +277,7 @@ function bodyOf(request: Request): Record<string, unknown> | Response {
 
 const isResponse = (x: unknown): x is Response => !!x && typeof (x as Response).status === 'number' && typeof (x as Response).headers === 'object';
 
-function deferEditHtml(html: string, root: string): { html: string; injectDefer: string } {
+function deferEditHtml(html: string, root: string, editing: boolean): { html: string; injectDefer: string } {
   const tokens = tokenize(html);
   let slideDepth = 0;
   let slideIndex = -1;
@@ -329,7 +329,7 @@ function deferEditHtml(html: string, root: string): { html: string; injectDefer:
       }
       if (/^(?:\.\/)?tex\.js$/.test(src) && texInline !== null) {
         edits.push({ start: t.start, end: endToken, text: `<script data-slides-tex>${texInline}</script>` });
-      } else if (/(?:^|\/)(?:highlight|notes)\.js$/.test(src)) {
+      } else if (editing && /(?:^|\/)(?:highlight|notes)\.js$/.test(src)) {
         defer.rest.push(src);
         edits.push({ start: t.start, end: endToken, text: '' });
       } else if (!needsThree && /(?:^|\/)tycho\.js$/.test(src)) {
@@ -1187,7 +1187,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       html = rewriteThemeUrls(html, options.themeFingerprint);
     }
     if (injectHead || (recent && shown && navigation)) {
-      const deferred = deferEditHtml(html, root);
+      const deferred = deferEditHtml(html, root, !!injectHead);
       html = deferred.html;
       injectHead += deferred.injectDefer;
       const opened = /<head(\s[^>]*)?>/i.exec(html) ?? /<html(\s[^>]*)?>/i.exec(html) ?? /<!doctype[^>]*>/i.exec(html);

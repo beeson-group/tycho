@@ -32,8 +32,7 @@ if (path === null) {
 
 const SHOW = `(async (view, seconds) => {
   const v = document.querySelector('tycho-viewer');
-  const b = [...v.shadowRoot.querySelectorAll('.views button')].find((x) => x.getAttribute('aria-label') === view);
-  b.click();
+  v.showView(view);
   v.pause();
   v.seek(seconds);
   for (let k = 0; k < 6; k++) await new Promise((r) => requestAnimationFrame(r));
@@ -57,6 +56,10 @@ const MEASURE = `(async () => {
       const a = v.renderer.labelAnchor(p, d, d.at.clone().set(1, 1, 1));
       anchors.push(a === null ? { text: text(d.layer.text), outside: true } : { text: text(d.layer.text), left: x0 + a[0] + d.box[0], top: y0 + a[1] + d.box[1], right: x0 + a[0] + d.box[2], bottom: y0 + a[1] + d.box[3] });
     } else if (d.label != null && d.at != null && d.group.visible) {
+      if (d.at.clone().applyMatrix4(p.camera.matrixWorldInverse).z >= 0) {
+        anchors.push({ text: text(d.label), outside: true, distance: d.at.length() });
+        continue;
+      }
       const s = d.at.clone().project(p.camera);
       const x = x0 + ((s.x + 1) / 2) * p.rect.w;
       const y = y0 + ((1 - s.y) / 2) * p.rect.h;

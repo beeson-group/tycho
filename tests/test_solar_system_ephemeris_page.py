@@ -21,9 +21,9 @@ ROOT = Path(__file__).resolve().parents[1]
 EPHEMERIS = ROOT / "examples" / "solar-system-ephemeris" / "ephemeris.tyd"
 SCHEMA = json.loads((ROOT / "spec" / "scene.schema.json").read_text())
 NEEDS_EPHEMERIS = pytest.mark.skipif(
-    not EPHEMERIS.is_file() or "kernels" not in ty.Container.read(EPHEMERIS).meta,
-    reason="needs examples/solar-system-ephemeris/ephemeris.tyd, written by fetch.py from the SPICE kernels "
-    "and attached to each GitHub Release",
+    not all(path.is_file() for path in (EPHEMERIS, EPHEMERIS.with_name("inner-moons.tyd")))
+    or "kernels" not in ty.Container.read(EPHEMERIS).meta,
+    reason="needs ephemeris.tyd and inner-moons.tyd in examples/solar-system-ephemeris, which observer/build.py --fetch downloads",
 )
 
 
@@ -119,13 +119,14 @@ def test_the_page_declares_the_full_view_one_view_per_planet_and_one_per_moon_an
     scene = build.solar_system_ephemeris(build.read_input(EPHEMERIS), "jupiter")
     doc = scene.to_document()
     jsonschema.Draft202012Validator(SCHEMA).validate(doc)
-    assert sorted(doc["panels"]) == sorted(["full"] + [p.name for p in build.PLANETS] + [m.name for m in build.MOONS])
+    assert sorted(doc["panels"]) == sorted(["full"] + [p.name for p in build.PLANETS] + [m.name for m in build.ALL_MOONS])
     assert doc["initial"]["panels"]["view"]["panel"] == "jupiter"
     assert all(doc["bodies"][name]["before"] == "hidden" for name, _, _ in build.SPACECRAFT)
     assert {f"{m.name}-l{k}" for m in build.MOONS for k in range(1, 6)} <= set(doc["bodies"])
     sizes = scene.write_html(tmp_path / "page.html")
-    assert sizes["page"] < 27e6
+    assert sizes["page"] < 45e6
     assert sum(v for k, v in sizes.items() if k.split("/")[0] in {m.name for m in build.MOONS}) < 12e6
+    assert sum(v for k, v in sizes.items() if k.split("/")[0] in {m.name for m in build.INNER_MOONS}) < 14e6
 
 
 @pytest.fixture(scope="module")
@@ -180,13 +181,91 @@ def test_each_moon_shows_its_prime_meridian_to_its_planet_and_pluto_shows_its_ow
 
 
 @NEEDS_EPHEMERIS
+def test_every_inner_moon_faces_its_planet_through_all_years_but_the_four_of_pluto_that_were_seen_to_spin_faster(solar_system_ephemeris):
+    _, tree, source = solar_system_ephemeris
+    for moon in build.INNER_MOONS:
+        meta = source.meta["bodies"][moon.name]
+        days = np.linspace(build.START_DAY, min(build.STOP_DAY, meta["last"]), 200)
+        _, ctx = tree.track_context(f"{moon.name}-globe", days)
+        planet = tree.transform(np.zeros((len(days), 3)), moon.planet, f"{moon.name}-fixed", ctx)
+        angle = np.exp(1j * np.arctan2(planet[:, 1], planet[:, 0]))
+        if moon.planet == "pluto":
+            assert abs(angle.mean()) < 0.2, moon.name
+            continue
+        swing = np.degrees(np.abs(np.angle(angle))).max()
+        assert swing < (15.0 if moon.name == "hyperion" else 5.0), moon.name
+
+
+@NEEDS_EPHEMERIS
+def test_the_spin_of_a_moon_is_marked_as_assumed_exactly_where_none_is_published(solar_system_ephemeris):
+    panels = solar_system_ephemeris[0].to_document()["panels"]
+    marks = {name: [layer for layer in panel["layers"] if layer.get("text") == build.ASSUMED_SPIN] for name, panel in panels.items()}
+    assumed = {name for name, layers in marks.items() if layers}
+    assert {name for name in assumed if "opacity" in marks[name][0]} == assumed & UNTIL_2050
+    assert assumed == {
+        *("s-2009-s-2", "daphnis", "aegaeon", "methone", "anthe", "pallene", "polydeuces", "hyperion"),
+        *("s-2025-u-1", "cupid", "perdita", "mab", "hippocamp"),
+    }
+
+
+UNTIL_2050 = {
+    *("s-2009-s-2", "pan", "daphnis", "atlas", "prometheus", "pandora", "epimetheus", "janus", "aegaeon", "anthe", "pallene"),
+}
+
+
+@NEEDS_EPHEMERIS
+def test_eleven_moons_of_saturn_end_with_2049_and_are_hidden_with_their_paths_and_points_from_then_on(solar_system_ephemeris):
+    scene, _, source = solar_system_ephemeris
+    doc = scene.to_document()
+    new_year = (datetime(2050, 1, 1) - build.J2000) / timedelta(days=1)
+    for moon in build.ALL_MOONS:
+        early = moon.name in UNTIL_2050
+        assert build.ends_early(source, moon) == early
+        assert (doc["bodies"][f"{moon.name}-globe"].get("after") == "hidden") == early
+        assert "after" not in doc["bodies"][moon.name]
+        drawn = {layer.get("body") for pid in (moon.name, moon.planet) for layer in doc["panels"][pid]["layers"]}
+        assert (f"{moon.name}-path" in drawn, moon.name in drawn) == (early, not early)
+        if early:
+            assert abs(source.meta["bodies"][moon.name]["last"] - new_year) < 3.0
+            hidden = [f"{moon.name}-path", *(b for b in doc["bodies"] if b.startswith(f"{moon.name}-view-l"))]
+            assert all(doc["bodies"][b]["after"] == "hidden" for b in hidden)
+
+
+@NEEDS_EPHEMERIS
+def test_the_six_largest_moons_of_a_planet_are_round_buttons_and_the_others_are_listed_all_in_the_order_of_their_distance(
+    solar_system_ephemeris,
+):
+    doc = solar_system_ephemeris[0].to_document()
+    (views,) = [c for c in doc["controls"] if c["kind"] == "views"]
+    found = {v["panel"]: v.get("views", []) for v in views["views"]}
+    assert [w["panel"] for w in found["saturn"] if not w.get("listed")] == ["enceladus", "tethys", "dione", "rhea", "titan", "iapetus"]
+    dots = {layer["body"]: layer["size"] for p in doc["panels"].values() for layer in p["layers"] if layer.get("true_size")}
+    for w in (w for inner in found.values() for w in inner):
+        assert dots[w["body"]] == (build.LISTED_MOON_SIZE if w.get("listed") else build.MOON_SIZE)
+    assert {p: sum(1 for w in inner if w.get("listed")) for p, inner in found.items() if inner} == {
+        "earth": 0,
+        "mars": 0,
+        "jupiter": 2,
+        "saturn": 18,
+        "uranus": 13,
+        "neptune": 2,
+        "pluto": 0,
+    }
+    assert {w["panel"] for inner in found.values() for w in inner if w.get("note") == "until 2050"} == UNTIL_2050
+    source = solar_system_ephemeris[2]
+    for inner in found.values():
+        distances = [np.median(np.linalg.norm(source.array(f"{w['panel']}/positions"), axis=1)) for w in inner]
+        assert distances == sorted(distances)
+
+
+@NEEDS_EPHEMERIS
 def test_the_views_control_starts_at_the_sun_and_shows_the_planets_in_order_each_with_its_moons_as_inner_views(solar_system_ephemeris):
     doc = solar_system_ephemeris[0].to_document()
     (views,) = [c for c in doc["controls"] if c["kind"] == "views"]
     assert [(v["panel"], v["body"]) for v in views["views"]] == [("full", "sun")] + [(p.name, p.name) for p in build.PLANETS]
     for view in views["views"]:
-        moons = [m.name for m in build.MOONS if m.planet == view["panel"]]
-        assert [(w["panel"], w["body"]) for w in view.get("views", [])] == [(m, f"{m}-globe") for m in moons]
+        moons = [m.name for m in build.ALL_MOONS if m.planet == view["panel"]]
+        assert sorted((w["panel"], w["body"]) for w in view.get("views", [])) == sorted((m, f"{m}-globe") for m in moons)
     assert doc["initial"]["panels"]["view"]["panel"] == "full"
 
 
@@ -253,7 +332,7 @@ def test_a_planet_view_starts_with_the_other_planets_off_and_a_moon_view_with_th
         others = [f"show-{p.name}" for p in build.PLANETS if p.name != planet["panel"]]
         assert planet["off"] == others
         for inner in planet.get("views", []):
-            siblings = [f"show-{m.name}" for m in build.MOONS if m.planet == planet["panel"] and m.name != inner["panel"]]
+            siblings = [f"show-{w['panel']}" for w in planet["views"] if w != inner]
             assert inner["off"] == others + siblings
 
 
@@ -271,13 +350,14 @@ def test_every_view_names_a_shared_toggle_that_is_true_at_first_and_hides_its_bo
         for other in build.PLANETS:
             if other != planet:
                 expected[named[planet.name]] += _far_planet(other.name, planet.name)
-        for moon in build.MOONS:
+        for moon in build.ALL_MOONS:
             drawn = [(moon.name, f"{planet.name}-globe", None)] if moon.planet == planet.name else _far_planet(moon.name, planet.name)
             expected[named[planet.name]] += drawn
-    for moon in build.MOONS:
-        points = [(moon.planet, f"{moon.name}-l{k}", None) for k in range(1, 6)]
-        siblings = [(m.name, f"{moon.name}-globe", None) for m in build.MOONS if m.planet == moon.planet and m != moon]
-        expected[named[moon.name]] = [(moon.planet, moon.name, None), (moon.planet, f"{moon.name}-globe", None), *points, *siblings]
+    for moon in build.ALL_MOONS:
+        points = [(moon.planet, f"{moon.name}-l{k}", None) for k in range(1, 6)] if moon in build.MOONS else []
+        siblings = [(m.name, f"{moon.name}-globe", None) for m in build.ALL_MOONS if m.planet == moon.planet and m != moon]
+        path = f"{moon.name}-path" if moon.name in UNTIL_2050 else moon.name
+        expected[named[moon.name]] = [(moon.planet, path, None), (moon.planet, f"{moon.name}-globe", None), *points, *siblings]
     expected |= _small_body_layers(solar_system_ephemeris[2])
     found = _hidden_by(doc)
     assert {t: sorted(found.get(t, []), key=str) for t in expected} == {t: sorted(v, key=str) for t, v in expected.items()}
@@ -333,7 +413,7 @@ def test_the_full_view_draws_the_orbit_of_each_planet_ceres_and_halley_once(sola
 
 
 @NEEDS_EPHEMERIS
-@pytest.mark.parametrize("moon", build.MOONS, ids=[m.name for m in build.MOONS])
+@pytest.mark.parametrize("moon", build.ALL_MOONS, ids=[m.name for m in build.ALL_MOONS])
 def test_a_moon_view_is_centered_on_the_moon_and_draws_its_globe_its_planet_and_the_sun_at_true_size(solar_system_ephemeris, moon):
     scene, tree, _ = solar_system_ephemeris
     doc = scene.to_document()
@@ -341,7 +421,7 @@ def test_a_moon_view_is_centered_on_the_moon_and_draws_its_globe_its_planet_and_
     assert panel["label"] == moon.label
     assert doc["bodies"][f"{moon.name}-globe"]["label"] == moon.label
     spheres = [layer["body"] for layer in panel["layers"] if layer["kind"] == "body" and layer.get("true_size")]
-    siblings = [f"{m.name}-globe" for m in build.MOONS if m.planet == moon.planet and m != moon]
+    siblings = [f"{m.name}-globe" for m in build.ALL_MOONS if m.planet == moon.planet and m != moon]
     assert sorted(spheres) == sorted([f"{moon.name}-globe", f"{moon.planet}-globe", "sun", *siblings])
     dots = [layer["body"] for layer in panel["layers"] if layer["kind"] == "body" and doc["bodies"][layer["body"]].get("radius")]
     assert sorted(set(dots) - set(spheres)) == sorted(p.name for p in build.PLANETS if p.name != moon.planet)
@@ -353,14 +433,14 @@ def test_a_moon_view_is_centered_on_the_moon_and_draws_its_globe_its_planet_and_
 
 
 @NEEDS_EPHEMERIS
-@pytest.mark.parametrize("moon", build.MOONS, ids=[m.name for m in build.MOONS])
+@pytest.mark.parametrize("moon", build.ALL_MOONS, ids=[m.name for m in build.ALL_MOONS])
 def test_the_globe_of_a_moon_takes_a_third_of_the_height_of_a_panel_of_the_widest_aspect_and_turns_once_in_twelve_seconds(
     solar_system_ephemeris, moon
 ):
     panel = solar_system_ephemeris[0].to_document()["panels"][moon.name]
     (keyframe,) = panel["camera"]["keyframes"]
     assert 2 * moon.radius_km / (keyframe["width"] / build.MOON_VIEW_ASPECT) == pytest.approx(1 / 3)
-    assert _seconds(build.planet_day(moon), panel["speed"]) == pytest.approx(12.0)
+    assert _seconds(_moon_day(solar_system_ephemeris[2], moon), panel["speed"]) == pytest.approx(12.0)
 
 
 def _moon_view_points(doc, moon) -> list[dict[str, Any]]:
@@ -369,12 +449,17 @@ def _moon_view_points(doc, moon) -> list[dict[str, Any]]:
 
 
 @NEEDS_EPHEMERIS
-@pytest.mark.parametrize("moon", build.MOONS, ids=[m.name for m in build.MOONS])
+@pytest.mark.parametrize("moon", build.ALL_MOONS, ids=[m.name for m in build.ALL_MOONS])
 def test_a_moon_view_draws_the_five_libration_points_of_its_own_planet_and_moon_with_their_labels_and_no_others(
     solar_system_ephemeris, moon
 ):
     doc = solar_system_ephemeris[0].to_document()
     points = _moon_view_points(doc, moon)
+    if moon.gm is None:
+        assert points == []
+        return
+    if moon not in build.MOONS:
+        points = [p | {"frame": doc["trajectory_sets"][p.pop("trajectory")["set"]]["frame"]} for p in points]
     assert [p["frame"] for p in points] == [f"pair-{moon.name}"] * 5
     assert [p["label"] for p in points] == list(build.L_POINTS)
     assert all("trajectory" not in p for p in points)
@@ -382,7 +467,7 @@ def test_a_moon_view_draws_the_five_libration_points_of_its_own_planet_and_moon_
 
 
 @NEEDS_EPHEMERIS
-@pytest.mark.parametrize("moon", build.MOONS, ids=[m.name for m in build.MOONS])
+@pytest.mark.parametrize("moon", build.ALL_MOONS, ids=[m.name for m in build.ALL_MOONS])
 def test_the_z_axis_of_a_moon_view_is_the_normal_of_the_orbit_of_the_moon_about_its_planet_at_j2000(solar_system_ephemeris, moon):
     _, tree, source = solar_system_ephemeris
     r, v = build.state_at_j2000(source, moon.name)
@@ -392,7 +477,7 @@ def test_the_z_axis_of_a_moon_view_is_the_normal_of_the_orbit_of_the_moon_about_
 
 
 @NEEDS_EPHEMERIS
-@pytest.mark.parametrize("moon", build.MOONS, ids=[m.name for m in build.MOONS])
+@pytest.mark.parametrize("moon", build.ALL_MOONS, ids=[m.name for m in build.ALL_MOONS])
 def test_every_moon_view_draws_one_grid_under_its_other_layers(solar_system_ephemeris, moon):
     layers = solar_system_ephemeris[0].to_document()["panels"][moon.name]["layers"]
     grid = {"kind": "grid", "opacity": build.GRID_OPACITY}
@@ -415,9 +500,13 @@ def test_every_view_draws_the_bright_stars_in_the_axes_of_the_ecliptic_once_and_
 def test_the_sun_is_drawn_true_to_size_once_in_every_view(solar_system_ephemeris):
     doc = solar_system_ephemeris[0].to_document()
     suns = {pid: [layer for layer in p["layers"] if layer["kind"] == "body" and layer["body"] == "sun"] for pid, p in doc["panels"].items()}
-    assert set(suns) == {"full", *(p.name for p in build.PLANETS), *(m.name for m in build.MOONS)}
+    assert set(suns) == {"full", *(p.name for p in build.PLANETS), *(m.name for m in build.ALL_MOONS)}
     drawn = {"kind": "body", "body": "sun", "size": build.SUN_SIZE, "true_size": True, "visible": {"input": "show-sun"}}
     assert all(layers == [drawn] for layers in suns.values())
+
+
+def _moon_day(source, moon) -> float:
+    return build.planet_day(moon) if moon in build.MOONS else 360.0 / abs(build.spin_of(source, moon)["meridian_deg"][1])
 
 
 def _seconds(days: float, speed: float) -> float:
@@ -432,14 +521,14 @@ def test_a_planet_view_turns_the_globe_in_a_second_at_most_and_the_innermost_moo
     planet, innermost_period, turn, revolution
 ):
     found = next(p for p in build.PLANETS if p.name == planet)
-    speed = build.view_speed(found, innermost_period)
+    speed = build.view_speed(build.planet_day(found), innermost_period)
     assert _seconds(build.planet_day(found), speed) == pytest.approx(turn, abs=0.1)
     assert _seconds(innermost_period, speed) == pytest.approx(revolution, abs=0.1)
 
 
 def test_mercury_and_venus_turn_once_in_twelve_seconds():
     for planet in build.PLANETS[:2]:
-        assert _seconds(build.planet_day(planet), build.view_speed(planet, None)) == pytest.approx(12.0)
+        assert _seconds(build.planet_day(planet), build.view_speed(build.planet_day(planet), None)) == pytest.approx(12.0)
 
 
 def test_the_pole_of_triton_is_held_at_its_iau_pole_of_2017_and_stays_within_ten_degrees_of_it():
@@ -523,12 +612,12 @@ def test_the_orbit_of_charon_in_the_pluto_view_is_centered_on_the_globe_of_pluto
 
 
 @NEEDS_EPHEMERIS
-@pytest.mark.parametrize("planet", [p.name for p in build.PLANETS] + [m.name for m in build.MOONS])
+@pytest.mark.parametrize("planet", [p.name for p in build.PLANETS] + [m.name for m in build.ALL_MOONS])
 def test_the_camera_of_a_planet_view_has_the_sun_behind_it_at_the_phase_angle_on_the_first_date(solar_system_ephemeris, planet):
     scene, tree, _ = solar_system_ephemeris
     keyframe = scene.to_document()["panels"][planet]["camera"]["keyframes"][0]
     camera = build.camera_direction(keyframe["azimuth"], keyframe["elevation"])
-    view = next((m for m in build.MOONS if m.name == planet), None)
+    view = next((m for m in build.ALL_MOONS if m.name == planet), None)
     body = planet if view is None else view.planet
     sun = _direction(tree, "ecliptic", f"{planet}-view", body, build.START_DAY)
     assert np.degrees(np.arccos(camera @ sun)) == pytest.approx(build.PHASE_ANGLE_DEG, abs=2.0)
@@ -599,7 +688,7 @@ def _l_labels(doc, planet: str) -> list[str]:
 def test_the_collinear_l1_and_l2_are_labeled_where_they_stand_apart_and_l3_to_l5_where_the_planet_has_one_moon(solar_system_ephemeris):
     doc = solar_system_ephemeris[0].to_document()
     assert _l_labels(doc, "earth") == ["L3", "L4", "L5"]
-    assert _l_labels(doc, "pluto") == ["L3", "L4", "L5"]
+    assert _l_labels(doc, "pluto") == []
     assert _l_labels(doc, "neptune") == ["L3", "L4", "L5"]
     assert _l_labels(doc, "mars") == []
     assert _l_labels(doc, "jupiter") == []
@@ -702,12 +791,13 @@ def test_a_planet_view_draws_the_trail_of_the_planet_about_the_sun_read_from_the
     assert path["color"] == planet.color
     drawn = [layer.get("body", "") for layer in layers]
     assert layers.index(path) < drawn.index(f"{planet.name}-globe")
-    assert all(layers.index(path) < drawn.index(m.name) for m in build.MOONS if m.planet == planet.name)
+    assert all(layers.index(path) < drawn.index(f"{m.name}-globe") for m in build.ALL_MOONS if m.planet == planet.name)
 
 
 LABEL_VIEWS = tuple(p.name for p in build.PLANETS)
-MOON_LABEL_VIEWS = build.MOONS
+MOON_LABEL_VIEWS = build.ALL_MOONS
 DISTANT_FLYBYS = ("new-horizons-at-jupiter",)
+OUTSIDE_THE_PLANET_VIEW = ("iapetus",)
 PANEL_SIZES = ((1280, 720), (1440, 800), (390, 844))
 
 
@@ -723,7 +813,7 @@ def _panel_labels(doc, panel: str, opened: bool = True) -> list[str]:
         if layer["kind"] == "label":
             labels.append(layer["text"])
         elif (
-            layer["kind"] == "body" and doc["bodies"][layer["body"]].get("label") and doc["bodies"][layer["body"]].get("after") != "hidden"
+            layer["kind"] == "body" and doc["bodies"][layer["body"]].get("label") and doc["bodies"][layer["body"]].get("before") != "hidden"
         ):
             labels.append(doc["bodies"][layer["body"]]["label"])
     return labels
@@ -755,8 +845,9 @@ def _label_boxes(solar_system_ephemeris, tmp_path, sizes, flybys=False, **job) -
     for _, label, flyby in _flybys(source) if flybys else []:
         planet = flyby["planet"]
         t = source.array(f"{flyby['passage']}/time")
-        base = {"name": flyby["passage"], "view": doc["panels"][planet]["label"], "labels": _panel_labels(doc, planet)}
-        unchecked = [label] if flyby["passage"] in DISTANT_FLYBYS else []
+        base = {"name": flyby["passage"], "view": planet, "labels": _panel_labels(doc, planet)}
+        base["unchecked"] = [m.label for m in build.ALL_MOONS if m.name in OUTSIDE_THE_PLANET_VIEW]
+        unchecked = base["unchecked"] + ([label] if flyby["passage"] in DISTANT_FLYBYS else [])
         closest = {"seconds": [at(flyby["time"])], "distances": {label: flyby["distance_km"]}, "unchecked": unchecked}
         jobs.append(base | closest | {"labels": [*base["labels"], label]})
         jobs.append(base | {"seconds": [at(t[0] - 1.0), at(t[-1] + 1.0)]})
@@ -770,9 +861,10 @@ def _label_boxes(solar_system_ephemeris, tmp_path, sizes, flybys=False, **job) -
         jobs.append(
             {
                 "name": planet,
-                "view": doc["panels"][planet]["label"],
+                "view": planet,
                 "labels": _panel_labels(doc, planet),
                 "seconds": [0.0, half / (stop - start) * seconds],
+                "unchecked": [m.label for m in build.ALL_MOONS if m.name in OUTSIDE_THE_PLANET_VIEW],
             }
             | reveal(planet)
         )
@@ -781,9 +873,9 @@ def _label_boxes(solar_system_ephemeris, tmp_path, sizes, flybys=False, **job) -
         jobs.append(
             {
                 "name": moon.name,
-                "view": moon.label,
+                "view": moon.name,
                 "labels": _panel_labels(doc, moon.name),
-                "seconds": [0.0, build.planet_day(moon) / 2 / (stop - start) * seconds],
+                "seconds": [0.0, _moon_day(source, moon) / 2 / (stop - start) * seconds],
                 "outside": [] if planet.rings else [planet.label],
                 "unchecked": list(build.L_POINTS),
             }
@@ -913,7 +1005,7 @@ def test_the_trail_of_a_planet_about_the_sun_runs_from_the_center_of_its_globe_w
     job = {
         "page": str(tmp_path / "page.html"),
         "size": [1280, 720],
-        "view": planet.capitalize(),
+        "view": planet,
         "seconds": (5000.0 - start) / (stop - start) * seconds,
         "step": doc["panels"][planet]["speed"] / 60.0,
         "frames": 20,
@@ -1012,11 +1104,12 @@ def test_the_pairs_of_the_page_are_the_sun_with_each_planet_and_each_planet_with
 
 
 @NEEDS_EPHEMERIS
-@pytest.mark.parametrize("moon", build.MOONS, ids=[m.name for m in build.MOONS])
+@pytest.mark.parametrize("moon", build.ALL_MOONS, ids=[m.name for m in build.ALL_MOONS])
 def test_a_moon_view_draws_the_path_of_the_moon_about_its_planet_over_about_one_revolution(solar_system_ephemeris, moon):
     scene, _, source = solar_system_ephemeris
     doc = scene.to_document()
-    trails = [layer for layer in doc["panels"][moon.name]["layers"] if layer["kind"] == "body" and layer["body"] == moon.name]
+    path = f"{moon.name}-path" if moon.name in UNTIL_2050 else moon.name
+    trails = [layer for layer in doc["panels"][moon.name]["layers"] if layer["kind"] == "body" and layer["body"] == path]
     assert [layer.get("trail_origins") for layer in trails] == ["clock"]
     assert [s["positions"] for s in doc["trajectory_sets"].values()].count(doc["trajectory_sets"][moon.name]["positions"]) == 1
     meta = source.meta["bodies"][moon.name]
@@ -1028,7 +1121,10 @@ def test_a_moon_view_draws_the_path_of_the_moon_about_its_planet_over_about_one_
 @NEEDS_EPHEMERIS
 @pytest.mark.skipif(not (ROOT / "src" / "pytycho" / "_static" / "tycho.js").is_file(), reason="needs the built runtime")
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
-@pytest.mark.parametrize(("planet", "moon", "day"), [("Earth", "moon", 4995.0), ("Pluto", "charon", 5000.0)])
+@pytest.mark.parametrize(
+    ("planet", "moon", "day"),
+    [("earth", "moon", 4995.0), ("pluto", "charon", 5000.0), ("saturn", "aegaeon", 5000.35), ("neptune", "naiad", 5000.1)],
+)
 def test_the_path_of_a_moon_about_its_planet_runs_from_the_center_of_its_globe_without_jitter(
     solar_system_ephemeris, tmp_path, planet, moon, day
 ):
@@ -1040,7 +1136,7 @@ def test_the_path_of_a_moon_about_its_planet_runs_from_the_center_of_its_globe_w
         "page": str(tmp_path / "page.html"),
         "size": [1280, 720],
         "via": planet,
-        "view": doc["panels"][moon]["label"],
+        "view": moon,
         "seconds": (day - start) / (stop - start) * seconds,
         "step": doc["panels"][moon]["speed"] / 60.0,
         "frames": 12,

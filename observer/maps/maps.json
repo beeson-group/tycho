@@ -100,6 +100,16 @@
     "note": "Close to the colors that the eye would see, from a blue and a near-infrared filter. Small gaps are filled."
   },
   {
+    "map": "amalthea",
+    "body": "Amalthea",
+    "source": "Stooke Small Bodies Maps",
+    "website": "https://sbn.psi.edu/pds/resource/stookemaps.html",
+    "captured": null,
+    "kind": "Artwork",
+    "imagery": "Artistic",
+    "note": "A relief map made by hand by Philip Stooke from Voyager images, and tinted. The large craters and ridges are real, and the shading is the artist's. Small features are uncertain."
+  },
+  {
     "map": "io",
     "body": "Io",
     "source": "Galileo and Voyager mosaic",
@@ -161,6 +171,16 @@
     "note": "The colors are a Cassini mosaic of 2008. The opacity is measured from the light of a star seen through the rings by Voyager 2 in 1981."
   },
   {
+    "map": "mimas",
+    "body": "Mimas",
+    "source": "Cassini PIA18437",
+    "website": "https://science.nasa.gov/photojournal/color-maps-of-mimas-2014/",
+    "captured": "2004–2014",
+    "kind": "Enhanced",
+    "imagery": "Enhanced color",
+    "note": "Colors from the ultraviolet to the infrared, stronger than the eye would see. The parts near the poles are blurrier."
+  },
+  {
     "map": "enceladus",
     "body": "Enceladus",
     "source": "Cassini PIA18435",
@@ -169,6 +189,36 @@
     "kind": "Enhanced",
     "imagery": "Enhanced color",
     "note": "Colors from the ultraviolet to the infrared, stronger than the eye would see."
+  },
+  {
+    "map": "tethys",
+    "body": "Tethys",
+    "source": "Cassini PIA18439",
+    "website": "https://science.nasa.gov/photojournal/color-maps-of-tethys-2014/",
+    "captured": "2004–2014",
+    "kind": "Enhanced",
+    "imagery": "Enhanced color",
+    "note": "Colors from the ultraviolet to the infrared, stronger than the eye would see. The equator of the leading side is bluish since it is brighter in the ultraviolet."
+  },
+  {
+    "map": "dione",
+    "body": "Dione",
+    "source": "Cassini PIA18434",
+    "website": "https://science.nasa.gov/photojournal/color-maps-of-dione-2014/",
+    "captured": "2004–2014",
+    "kind": "Enhanced",
+    "imagery": "Enhanced color",
+    "note": "Colors from the ultraviolet to the infrared, stronger than the eye would see. The trailing side is darker than the leading side."
+  },
+  {
+    "map": "rhea",
+    "body": "Rhea",
+    "source": "Cassini PIA18438",
+    "website": "https://science.nasa.gov/photojournal/color-maps-of-rhea-2014/",
+    "captured": "2004–2014",
+    "kind": "Enhanced",
+    "imagery": "Enhanced color",
+    "note": "Colors from the ultraviolet to the infrared, stronger than the eye would see. The trailing side is darker than the leading side."
   },
   {
     "map": "titan",
@@ -181,6 +231,16 @@
     "note": "Cassini images in the near infrared at 938 nm, which see through the haze. The color is a tint."
   },
   {
+    "map": "iapetus",
+    "body": "Iapetus",
+    "source": "Cassini PIA18436",
+    "website": "https://science.nasa.gov/photojournal/color-maps-of-iapetus-2014/",
+    "captured": "2004–2014",
+    "kind": "Enhanced",
+    "imagery": "Enhanced color",
+    "note": "Colors from the ultraviolet to the infrared, stronger than the eye would see. The dark leading side is real. The parts near the poles are blurrier."
+  },
+  {
     "map": "uranus",
     "body": "Uranus",
     "source": "Hubble OPAL 2024",
@@ -189,6 +249,36 @@
     "kind": "Enhanced",
     "imagery": "Enhanced color",
     "note": "Hubble images of one rotation in three narrow filters, at 467, 547, and 657 nm, shown as blue, green, and red, hence not in the colors that the eye would see. The south of about 7° S was not imaged and is filled."
+  },
+  {
+    "map": "miranda",
+    "body": "Miranda",
+    "source": "JPL Solar System Simulator",
+    "website": "https://maps.jpl.nasa.gov/tmaps/uranus.html",
+    "captured": "Jan 1986",
+    "kind": "Enhanced",
+    "imagery": "Tinted",
+    "note": "A gray mosaic of Voyager 2 images, tinted. Voyager 2 saw only the south, and the north of a line between 5° S and 30° S is filled."
+  },
+  {
+    "map": "ariel",
+    "body": "Ariel",
+    "source": "JPL Solar System Simulator",
+    "website": "https://maps.jpl.nasa.gov/tmaps/uranus.html",
+    "captured": "Jan 1986",
+    "kind": "Enhanced",
+    "imagery": "Tinted",
+    "note": "A gray mosaic of Voyager 2 images, tinted. Voyager 2 saw only the south, and the north of a line between 5° S and 65° S is filled."
+  },
+  {
+    "map": "umbriel",
+    "body": "Umbriel",
+    "source": "JPL Solar System Simulator",
+    "website": "https://maps.jpl.nasa.gov/tmaps/uranus.html",
+    "captured": "Jan 1986",
+    "kind": "Enhanced",
+    "imagery": "Tinted",
+    "note": "A gray mosaic of Voyager 2 images, tinted. Voyager 2 saw only the south, and the north of a line between 0° and 50° S is filled."
   },
   {
     "map": "titania",

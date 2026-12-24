@@ -15,8 +15,34 @@ env:
   OPENBLAS_CORETYPE: Haswell
 
 jobs:
+  changes:
+    name: Paths that tycho.observer is built from
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      pages: ${{ steps.paths.outputs.pages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: The pages are tested on a push, on a manual run, and on a pull request that changes a path outside talk/ or the brand
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          pages=true
+          if [ "$EVENT" = pull_request ]; then
+            changed=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            if ! grep -qvE '^talk/' <<< "$changed" && ! grep -qE '^talk/brand/' <<< "$changed"; then pages=false; fi
+          fi
+          echo "pages=$pages" >> "$GITHUB_OUTPUT"
+
   pages:
     name: Test the pages of tycho.observer
+    needs: [changes]
+    if: needs.changes.outputs.pages == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -36,9 +62,7 @@ jobs:
         run: uv run python -W error::ImportWarning -c "import numpy"
       - name: Download each input of tycho.observer from its GitHub Release, check its SHA-256, and build tycho.observer
         run: uv run python observer/build.py --fetch
-      - name: The landing page, the catalog tool with its release, and the object tool display their viewers under a path prefix, on a desktop and on a phone
-        working-directory: web
-        run: npx vitest run test/observer-page.test.ts test/observer-catalog-page.test.ts test/periodic-orbit-catalog-release.test.ts test/object-page.test.ts
+      - run: npm --prefix web run test:observer
       - name: The Solar system ephemeris page stays under its limits on bytes and matches its counts of draw calls
         run: node web/scripts/record.mjs
       - name: Find whether the push changes the release of the catalog or the rule of a candidate
@@ -98,7 +122,7 @@ jobs:
   build:
     name: Build tycho.observer
     if: always()
-    needs: [pages]
+    needs: [changes, pages]
     runs-on: ubuntu-slim
     timeout-minutes: 2
     permissions: {}
@@ -106,6 +130,7 @@ jobs:
       - name: Decide whether the needed jobs succeeded or failed
         uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35
         with:
+          allowed-skips: ${{ github.event_name == 'pull_request' && 'pages' || '' }}
           jobs: ${{ toJSON(needs) }}
 
   deploy:

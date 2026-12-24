@@ -30,14 +30,29 @@ jobs:
       - run: uvx pre-commit run --all-files --show-diff-on-failure
 
   tests:
+    name: Python 3.15
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          python-version: "3.15"
+      - run: uv run pytest --durations=10
+
+  versions:
     name: Python ${{ matrix.python-version }} on ${{ matrix.runs-on }}
+    if: github.event_name != 'pull_request'
     runs-on: ${{ matrix.runs-on }}
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
         runs-on: [ubuntu-latest]
         include:
           - python-version: "3.10"
@@ -51,7 +66,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           python-version: ${{ matrix.python-version }}
-      - run: uv run pytest --durations=10
+      - run: uv run pytest
 
   lowest:
     name: Python 3.10 at the lowest direct dependencies
@@ -74,55 +89,25 @@ jobs:
       contents: read
     outputs:
       web: ${{ steps.paths.outputs.web }}
-      observer: ${{ steps.paths.outputs.observer }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Every runtime test runs on a push, on a manual run, and on a pull request that changes a path that they read, and those that read tycho.observer run on a pull request that changes observer/ alone
+      - name: The runtime tests run on a push, on a manual run, and on a pull request that changes a path that they read
         id: paths
         env:
           EVENT: ${{ github.event_name }}
         run: |
           web=true
-          observer=false
           if [ "$EVENT" = pull_request ]; then
-            changed=$(git diff --name-only HEAD^1 HEAD)
-            if ! grep -qE '^(web/|spec/|src/|examples/|docs/|talk/brand/)|^(\.github/workflows/ci\.yml|pyproject\.toml|uv\.lock|hatch_build\.py|LICENSE|NOTICE|AUTHORS|THIRD_PARTY_NOTICES\.md)$' <<< "$changed"; then
-              web=false
-              if grep -qE '^observer/' <<< "$changed"; then observer=true; fi
-            fi
+            changed=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            if ! grep -qE '^(web/|spec/|src/|examples/|docs/|talk/brand/)|^(\.github/workflows/ci\.yml|pyproject\.toml|uv\.lock|hatch_build\.py|LICENSE|NOTICE|AUTHORS|THIRD_PARTY_NOTICES\.md)$' <<< "$changed"; then web=false; fi
           fi
           echo "web=$web" >> "$GITHUB_OUTPUT"
-          echo "observer=$observer" >> "$GITHUB_OUTPUT"
-
-  observer:
-    name: Runtime tests that read tycho.observer
-    needs: [changes]
-    if: needs.changes.outputs.observer == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    defaults:
-      run:
-        working-directory: web
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci
-      - run: npm run build
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
-      - run: npm run test:observer
 
   web:
-    name: Runtime, ${{ matrix.part }}
+    name: Runtime, ${{ matrix.part }} of 2
     needs: [changes]
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
@@ -131,13 +116,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - part: layout shift
-            tests: test/layout-shift
-          - part: other tests 1 of 2
-            tests: --exclude 'test/layout-shift*' --shard=1/2
-          - part: other tests 2 of 2
-            tests: --exclude 'test/layout-shift*' --shard=2/2
+        part: [1, 2]
     defaults:
       run:
         working-directory: web
@@ -154,7 +133,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
-      - run: npm test -- ${{ matrix.tests }}
+      - run: npx vitest run --project runtime --shard=${{ matrix.part }}/2
 
   dist:
     name: Distributions
@@ -214,7 +193,7 @@ jobs:
   pass:
     name: All checks pass
     if: always()
-    needs: [lint, tests, lowest, changes, observer, web, dist]
+    needs: [lint, tests, versions, lowest, changes, web, dist]
     runs-on: ubuntu-slim
     timeout-minutes: 2
     permissions: {}
@@ -222,5 +201,5 @@ jobs:
       - name: Decide whether the needed jobs succeeded or failed
         uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35
         with:
-          allowed-skips: web, observer
+          allowed-skips: versions, web
           jobs: ${{ toJSON(needs) }}

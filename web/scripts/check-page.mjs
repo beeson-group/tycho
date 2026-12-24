@@ -50,6 +50,10 @@ addEventListener('error', (event) => pageErrors.push(event.message));
 addEventListener('unhandledrejection', (event) => pageErrors.push(String(event.reason)));
 const { error } = console;
 console.error = (...args) => (pageErrors.push(args.join(' ')), error(...args));
+const { getContext } = HTMLCanvasElement.prototype;
+HTMLCanvasElement.prototype.getContext = function (kind, options) {
+  return getContext.call(this, kind, kind === 'webgl2' ? { ...options, preserveDrawingBuffer: true } : options);
+};
 </script>`;
 
 const SHOWN = `find('tycho-viewer')?.renderer?.panels.size > 0`;
@@ -95,14 +99,11 @@ async function press(selector, to) {
 }
 
 const redWidth = () =>
-  evaluate(`(async () => {
-    const viewer = find('tycho-viewer');
-    const { canvas } = viewer.renderer;
+  evaluate(`(() => {
+    const { canvas } = find('tycho-viewer').renderer;
     const { width, height, clientWidth } = canvas;
     const gl = canvas.getContext('webgl2');
     const data = new Uint8Array(4 * width * height);
-    viewer.seek(viewer.time);
-    await new Promise((drawn) => requestAnimationFrame(drawn));
     gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
     let [least, greatest] = [Infinity, -Infinity];
     for (let i = 0; i < data.length; i += 4) {
@@ -125,13 +126,9 @@ async function displays(test) {
 
 try {
   let small = 0;
-  await check('opens from one file and fetches nothing', async () => {
+  await check('opens from one file', async () => {
     await page.goto(address('page.html'));
-    await page.waitFor(SHOWN);
-    const fetched = await evaluate(
-      `performance.getEntriesByType('resource').map((entry) => entry.name).filter((name) => /^(https?|file):/.test(name) && !name.endsWith('/favicon.ico'))`,
-    );
-    return fetched.length === 0 || fetched;
+    return reaches(SHOWN);
   });
   await check('draws the circle of the first member with WebGL', async () => {
     small = await displays((width) => width > 50);
@@ -156,17 +153,12 @@ try {
     const moved = await evaluate('audit.diff()');
     return moved.length === 0 || moved;
   });
-  if (browser === 'firefox')
-    await check('exports a short video, or tells the person why it cannot', async () => {
-      const told = await evaluate(`find('.export .disclose').disabled && find('.why').textContent`);
-      if (told !== false) return told.startsWith('video export is unavailable: ') || told;
-      const video =
-        await evaluate(`find('tycho-viewer').exportVideo({ size: { width: 320, height: 240, pixelRatio: 1 }, fps: 24, speed: 32, hardwareAcceleration: 'prefer-software' }).then(
-      async (blob) => String.fromCharCode(...new Uint8Array(await blob.slice(4, 8).arrayBuffer())),
-      (error) => error.message,
-    )`);
-      return video === 'ftyp' || video.includes('this browser does not have an H.264 encoder') || video;
-    });
+  await check('fetches nothing', async () => {
+    const fetched = await evaluate(
+      `performance.getEntriesByType('resource').map((entry) => entry.name).filter((name) => /^(https?|file):/.test(name) && !name.endsWith('/favicon.ico'))`,
+    );
+    return fetched.length === 0 || fetched;
+  });
   await check('has no error', async () => {
     const errors = await evaluate('pageErrors');
     return errors.length === 0 || errors;

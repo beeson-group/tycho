@@ -372,6 +372,20 @@ export class BodySphere {
     faint.visible = shown;
   }
 
+  hides(point: THREE.Vector3): boolean {
+    const s = this.sphere;
+    if (!s.visible || s.material.transparent) return false;
+    s.updateWorldMatrix(true, false);
+    const at = point.clone().applyMatrix4(s.matrixWorld.clone().invert());
+    const { x, y, z, w } = this.uniforms.viewer.value as THREE.Vector4;
+    const toViewer = new THREE.Vector3(x, y, z).addScaledVector(at, -w);
+    const outside = at.lengthSq() - 1;
+    if (outside < 0) return true;
+    const along = at.dot(toViewer);
+    const root = along * along - toViewer.lengthSq() * outside;
+    return along < 0 && root > 0 && (w === 0 || -along - Math.sqrt(root) < toViewer.lengthSq());
+  }
+
   dispose(): void {
     this.sphere.material.dispose();
     this.rings[0]?.geometry.dispose();

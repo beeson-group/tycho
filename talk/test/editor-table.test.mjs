@@ -1802,14 +1802,16 @@ describe('a table selected as an object', () => {
   const shape = (page) => page.evaluate(`[...document.querySelector('.reveal section.present table').rows].map((r) => r.cells.length)`);
 
   for (const platform of ['other']) {
-    test(`the Table pane has fields with steppers for the counts of rows and columns, each change one entry of the history (${platform})`, async (t) => {
+    test(`the Table pane has typed fields for the counts of rows and columns, each change one entry of the history (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: 'test/pages/editor-tables.html', n: 1 });
       await clickText(page, cellOf(2, 2));
       await frames(page);
       assert.deepEqual(await page.evaluate(COUNTS), { rows: '4', columns: '3' }, 'the Table pane does not show the counts of rows and columns in fields');
-      await click(page, '#beeson-edit-panel-format button[aria-label="Increase Rows"]');
+      assert.equal(await page.evaluate(`document.querySelectorAll('#beeson-edit-panel-format .ed-num button').length`), 0, 'a number field has step buttons');
+      await click(page, '#beeson-edit-panel-format #beeson-edit-num-rows');
+      await press(page, 'ArrowUp');
       await frames(page);
-      assert.deepEqual(await shape(page), [3, 3, 3, 3, 3], 'the stepper of Rows does not add a row at the end');
+      assert.deepEqual(await shape(page), [3, 3, 3, 3, 3], 'the arrow key in Rows does not add a row at the end');
       assert.deepEqual(await page.evaluate(COUNTS), { rows: '5', columns: '3' });
       assert.equal((await state(page, 'edit.undo')).label, 'Undo Set Row Count');
       await roundTrip(page);

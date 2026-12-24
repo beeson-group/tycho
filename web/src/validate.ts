@@ -28,6 +28,7 @@ import {
   SUPPORTED_FEATURES,
   isParameterPanel,
   type Body,
+  type Camera,
   type ConstantScalar,
   type Layout,
   type MemberRef,
@@ -167,6 +168,18 @@ function checkViews(scene: Scene, c: Extract<Control, { kind: 'views' }>): void 
       once.add(id);
     }
   }
+}
+
+function checkWide(scene: Scene, id: string, camera: Extract<Camera, { kind: '3d' }>): void {
+  const wide = camera.wide as { input?: unknown; width?: unknown } | null;
+  if (typeof wide !== 'object' || wide === null || typeof wide.input !== 'string')
+    fail('camera-wide', `the camera of panel ${id} has the wide ${JSON.stringify(wide)}, not an input and a width`);
+  const input = inputDef(scene, wide.input);
+  if (input?.kind !== 'toggle') fail('camera-wide', `the camera of panel ${id} names ${JSON.stringify(wide.input)}, which is not a declared toggle`);
+  if (input.scope === 'per_panel') fail('camera-wide', `the camera of panel ${id} names toggle ${wide.input}, whose scope is per_panel, not shared`);
+  if (!finite(wide.width) || wide.width <= 0)
+    fail('camera-wide', `the camera of panel ${id} has the wide width ${JSON.stringify(wide.width)}, not a positive number`);
+  if (camera.keyframes === undefined) fail('camera-wide', `the camera of panel ${id} has a wide without keyframes`);
 }
 
 function checkBodyRadius(id: string, b: Body): void {
@@ -764,6 +777,12 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
     if (!isFrame(s!.frame)) fail('trajectory-set', `trajectory set ${id} is in frame ${s!.frame}, which is not declared`);
     if (!Number.isInteger(s!.trajectories) || s!.trajectories < 1)
       fail('trajectory-set', `trajectory set ${id} has trajectories ${String(s!.trajectories)}, not a count of at least one`);
+    if (s!.labels !== undefined) {
+      if (!Array.isArray(s!.labels) || !s!.labels.every((l) => typeof l === 'string'))
+        fail('trajectory-set', `the labels of trajectory set ${id} are not a list of texts`);
+      if (s!.labels.length !== s!.trajectories)
+        fail('trajectory-set', `trajectory set ${id} has ${s!.labels.length} labels for ${s!.trajectories} trajectories`);
+    }
     if (Object.hasOwn(s!.channels ?? {}, INDEX_CHANNEL))
       fail('identifier', `trajectory set ${id} declares a channel named ${INDEX_CHANNEL}, which is reserved`);
     if (Object.hasOwn(s!.parameters ?? {}, INDEX_PARAMETER))
@@ -913,6 +932,7 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
         checkCameraKeyframes3d(panel!.camera.keyframes, `the camera of panel ${id}`);
         if (auto_rotate !== undefined) fail('camera-keyframes-3d', `panel ${id}: a 3d camera has both keyframes and auto_rotate`);
       }
+      if (panel!.camera.wide !== undefined) checkWide(scene, id, panel!.camera);
     }
     for (const layer of panel!.layers) {
       if (!Object.keys(LAYER_KEYS).includes(layer.kind)) fail('version', `panel ${id}: layer kind ${JSON.stringify(layer.kind)} is not implemented`);

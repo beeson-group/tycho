@@ -102,6 +102,24 @@ describe.skipIf(chromePath === null)('the image export of the viewer', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write: ${write} } });
   })()`;
 
+  it('saves the picture of two panels without the handle of the divider between them', async () => {
+    const seen = await chrome.evaluate<{ panels: number; lit: number }>(`(async () => {
+      const layout = { kind: 'split', dir: 'row', ratio: 0.5, a: { kind: 'panel', id: 'p1' }, b: { kind: 'panel', id: 'p2' } };
+      const two = { ...scene, initial: { ...scene.initial, panels: { p1: { panel: 'main' }, p2: { panel: 'main' } }, layout } };
+      const other = document.createElement('tycho-viewer');
+      document.body.append(other);
+      await other.loadArrays(two, { off: Uint32Array.of(0, n), pos: { data: pos, shape: [n, 3] }, time });
+      const image = await createImageBitmap(await other.exportImage({ pixelRatio: 1 }));
+      const panels = other.shadowRoot.querySelectorAll('.panel').length;
+      other.remove();
+      const g = new OffscreenCanvas(image.width, image.height).getContext('2d');
+      g.drawImage(image, 0, 0);
+      const { data } = g.getImageData(image.width / 2 - 10, 0, 20, 40);
+      return { panels, lit: data.filter((value, i) => i % 4 === 0 && value > 80).length };
+    })()`);
+    expect(seen).toEqual({ panels: 2, lit: 0 });
+  });
+
   it('writes the PNG to the clipboard as the promise of a ClipboardItem, made before the call returns', async () => {
     await chrome.evaluate(clipboard(`(items) => { written.push(items); return Promise.resolve(); }`, 'saved'));
     const got = await chrome.evaluate<{

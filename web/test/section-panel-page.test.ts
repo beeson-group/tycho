@@ -36,7 +36,7 @@ function make(patch = {}) {
     };
   };
   const list = Array.from({ length: count }, (_, k) => k);
-  put('early', list.map((k) => 2 + (k % 8) / 4), list.map((k) => (Math.floor(k / 8) % 5) / 10), list);
+  put('early', list.map((k) => (count === 1 ? -100 : 2 + (k % 8) / 4)), list.map((k) => (Math.floor(k / 8) % 5) / 10), list);
   put('late', [7], [1], [80]);
   put('last', [6], [-1], [0]);
   arrays['curve/x'] = Float64Array.from(CURVE.x);
@@ -362,6 +362,25 @@ describe.skipIf(chromePath === null)('a parameter panel of the crossings of a se
         expect(
           await chrome.evaluate<[number, number, number]>(`[viewer.shadowRoot.querySelectorAll('.cbar').length, inner().box.right, q('.pbody').clientWidth]`),
         ).toEqual([0, s.width - 16, s.width]);
+      });
+
+      it('does not display a member outside the range, with which the colorbar is in its place before the first crossing', async () => {
+        await open(s, '{ count: 1, late: false }');
+        const places = () => chrome.evaluate<number[][]>(`[[...Object.values(inner().box)], rect(q('.cbar-g')), rect(q('.cbar-t'))]`);
+        const before = await places();
+        expect(await chrome.evaluate<string>(`q('.perror').textContent`)).toBe('');
+        expect(await chrome.evaluate<number>(`inner().hits.length`)).toBe(2);
+        const painted = () =>
+          chrome.evaluate<number>(`(() => {
+            const c = q('canvas.plot'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+            let n = 0;
+            for (let i = 0; i < d.length; i += 4) if (d[i + 3] === 255 && d[i] > d[i + 1] + 60) n++;
+            return n;
+          })()`);
+        expect(await painted()).toBe(0);
+        await chrome.evaluate(`load({ count: 40, late: false }, { keepView: true })`);
+        expect(await painted()).toBeGreaterThan(50);
+        expect(await places()).toEqual(before);
       });
 
       it('does not move any part when the numbers of the colorbar change, when members are added, on a tap, or with the cursor', async () => {

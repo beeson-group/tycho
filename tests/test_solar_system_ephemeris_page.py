@@ -1071,7 +1071,7 @@ def test_a_hold_of_saturn_hides_it_in_place_a_second_shows_it_and_presses_fly_to
     globe = next(k for k, layer in enumerate(doc["panels"]["jupiter"]["layers"]) if layer.get("body") == "jupiter-globe")
     for size, (first, held, back, flown, inner) in _node_fixture(tmp_path, "view-toggles.ts", job).items():
         assert first["shown"] == held["shown"] == back["shown"] == "full", size
-        assert all(first["toggles"].values()), size
+        assert first["toggles"] == {id: not id.startswith("small-moons-of-") for id in doc["inputs"]}, size
         assert held["toggles"] == first["toggles"] | {"show-saturn": False}, size
         assert set(saturn) <= set(first["drawn"]), size
         assert held["drawn"] == [k for k in first["drawn"] if k not in saturn], size

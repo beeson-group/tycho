@@ -103,12 +103,11 @@ try {
       await new Promise((r) => setTimeout(r, 300));
       ${frames}
     })()`);
-    const step = async (act: () => Promise<unknown>, wait: number) => {
+    const step = async (act: () => Promise<unknown>) => {
       await chrome.evaluate("audit.snap()");
       await act();
       return chrome.evaluate<Seen>(`(async () => {
         ${frames}
-        await new Promise((r) => setTimeout(r, ${wait}));
         ${frames}
         return { ...seen(), moved: audit.diff() };
       })()`);
@@ -137,11 +136,11 @@ try {
     const fly = JSON.stringify(job.fly);
     const inner = JSON.stringify(job.inner);
     out[`${w}x${h}`] = [
-      await step(async () => {}, 0),
-      await step(() => hold(name), 0),
-      await step(() => hold(name), 0),
-      await step(() => press(fly), 300),
-      await step(() => press(inner), 300),
+      await step(async () => {}),
+      await step(() => hold(name)),
+      await step(() => hold(name)),
+      await step(() => press(fly)),
+      await step(() => press(inner)),
     ];
   }
 } finally {

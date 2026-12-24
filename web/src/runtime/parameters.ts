@@ -617,8 +617,12 @@ export class ParameterPlot {
     this.host.invalidate();
   }
 
+  get tapsOnly(): boolean {
+    return this.data !== null && this.data.layers.every((l) => l.input === null);
+  }
+
   private cursorKey(e: KeyboardEvent): boolean {
-    if (this.data === null || this.data.layers.some((l) => l.input !== null)) return false;
+    if (!this.tapsOnly) return false;
     const by = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowDown: [0, -1], ArrowUp: [0, 1] } as Record<string, [number, number]>)[e.key];
     if (by === undefined && e.key !== 'Enter') return false;
     const { box, cursor } = this;

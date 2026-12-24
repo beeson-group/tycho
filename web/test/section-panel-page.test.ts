@@ -228,6 +228,52 @@ describe.skipIf(chromePath === null)('a parameter panel of the crossings of a se
         expect(await taps()).toEqual([near(7.5, -3)]);
       });
 
+      it('keeps a zoomed view on two quick taps, and resets it on a double click only in a panel with a layer that has an input', async () => {
+        const quick = async (p: Point) => {
+          for (const clickCount of [1, 2]) {
+            const place = { x: p.x + 2 * (clickCount - 1), y: p.y };
+            for (const [type, buttons] of [
+              ['mousePressed', 1],
+              ['mouseReleased', 0],
+            ] as const)
+              await chrome.send('Input.dispatchMouseEvent', { type, ...place, button: 'left', buttons, clickCount });
+          }
+          await settle();
+        };
+        const zoom = () =>
+          chrome.evaluate<number>(
+            `(async () => { window.doubles = 0; q('.pbody').addEventListener('dblclick', () => doubles++); inner().show({ x: [0.6, 0.8], y: [0.1, 0.3] }); await frames(); return views.length; })()`,
+          );
+        const view = () => chrome.evaluate<number[]>(`[...inner().window.x, ...inner().window.y]`);
+        await open(s);
+        const told = await zoom();
+        await quick(await at(7, -2.5));
+        expect(await chrome.evaluate<number>(`doubles`)).toBe(1);
+        expect(await taps()).toHaveLength(2);
+        expect(await view()).toEqual([0.6, 0.8, 0.1, 0.3]);
+        expect(await chrome.evaluate<number>(`views.length`)).toBe(told);
+        if (s.mobile) {
+          const p = await at(7, -2.5);
+          for (const x of [p.x, p.x + 6]) {
+            await touch('touchStart', [{ x, y: p.y }]);
+            await touch('touchEnd', []);
+          }
+          await settle();
+          expect(await taps()).toHaveLength(4);
+          expect(await view()).toEqual([0.6, 0.8, 0.1, 0.3]);
+        }
+        await key('0');
+        expect(await view()).toEqual([0, 1, 0, 1]);
+        await zoom();
+        await chrome.evaluate(`q('.pheader [aria-label="Reset view"]').click(); frames()`);
+        expect(await view()).toEqual([0, 1, 0, 1]);
+        await open(s, '{ input: true }');
+        await zoom();
+        await quick(await at(7, -2.5));
+        expect(await chrome.evaluate<number>(`doubles`)).toBe(1);
+        expect(await view()).toEqual([0, 1, 0, 1]);
+      });
+
       it('taps at a cursor that is moved with the arrow keys', async () => {
         await open(s);
         await chrome.evaluate(`q('canvas.plot').focus()`);

@@ -4086,6 +4086,7 @@ export class TychoViewerElement extends Base {
       if (this.hovered === pid) this.hovered = null;
     });
     body.addEventListener('dblclick', () => {
+      if (this.panelDom.get(pid)?.plot?.tapsOnly === true) return;
       if (this.board.mode(pid) === 'off' || this.board.mode(pid) === 'show') this.fitPanel(pid);
     });
     if (this.pageScroll && plotted === null) {

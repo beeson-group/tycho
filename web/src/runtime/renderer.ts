@@ -21,6 +21,7 @@ import {
   towardLight,
   trackFraction,
   trackTrail,
+  trailTail,
   trailOrigins,
   TRACK_TRAIL_POINTS,
   whole,
@@ -2181,6 +2182,42 @@ function imageTexture(bytes: Uint8Array): Promise<THREE.Texture> {
   return t;
 }
 
+const MOST_TRAIL_STEPS = 2 * (TRACK_TRAIL_POINTS - 1);
+
+class KeptTrail {
+  private readonly steps = new Float64Array(MOST_TRAIL_STEPS + 1);
+  private readonly points = new Float32Array(3 * (MOST_TRAIL_STEPS + 1));
+  private readonly scratch: Vec3 = [0, 0, 0];
+  private track: Track | null = null;
+  private display = '';
+  private step = 0;
+
+  write(env: LayerEnv, track: Track, u: number, fraction: number, head: Vec3, out: Float32Array): number {
+    const tail = trailTail(env, track, u, fraction);
+    const halvings = Math.max(0, Math.ceil(Math.log2(fraction / (u - tail)) - 1e-6));
+    const step = fraction / 2 ** halvings / (TRACK_TRAIL_POINTS - 1);
+    if (track !== this.track || env.display !== this.display || step !== this.step) this.steps.fill(-1);
+    this.track = track;
+    this.display = env.display;
+    this.step = step;
+    const { steps, points, scratch } = this;
+    out.set(env.frames.trackPosition(track, env.display, tail, scratch));
+    let n = 1;
+    const first = Math.floor(tail / step) + 1;
+    for (let k = first; n <= MOST_TRAIL_STEPS && k * step < u; k++) {
+      const at = k % steps.length;
+      if (steps[at] !== k) {
+        points.set(env.frames.trackPosition(track, env.display, k * step, scratch), 3 * at);
+        steps[at] = k;
+      }
+      for (let j = 0; j < 3; j++) out[3 * n + j] = points[3 * at + j]!;
+      n++;
+    }
+    out.set(head, 3 * n);
+    return n + 1;
+  }
+}
+
 export class BodyDraw implements Draw {
   readonly key: string;
   readonly group = new THREE.Group();
@@ -2204,6 +2241,7 @@ export class BodyDraw implements Draw {
   private readonly geometry: GeometryCache;
   private readonly scratch = new Float64Array(3);
   private readonly trackPoint: Vec3 = [0, 0, 0];
+  private readonly keptTrail = new KeptTrail();
   private readonly lightBody: string | null;
   private light: string | null = null;
   private readonly lightAt: Vec3 = [0, 0, 0];
@@ -2468,8 +2506,8 @@ export class BodyDraw implements Draw {
       this.trail.visible = false;
       return;
     }
-    if (this.capacity < TRACK_TRAIL_POINTS) {
-      this.capacity = TRACK_TRAIL_POINTS;
+    if (this.capacity < MOST_TRAIL_STEPS + 2) {
+      this.capacity = MOST_TRAIL_STEPS + 2;
       this.trail.geometry.dispose();
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * this.capacity), 3).setUsage(THREE.DynamicDrawUsage));
@@ -2477,11 +2515,14 @@ export class BodyDraw implements Draw {
     }
     const a = this.trail.geometry.getAttribute('position') as THREE.BufferAttribute;
     const out = a.array as Float32Array;
-    trackTrail(env, track, u, layer.trail.fraction, this.trackPoint, (q, i) => out.set(q, 3 * i), trailOrigins(env, layer, track));
+    const origins = trailOrigins(env, layer, track);
+    let count = TRACK_TRAIL_POINTS;
+    if (origins === undefined) count = this.keptTrail.write(env, track, u, layer.trail.fraction, p, out);
+    else trackTrail(env, track, u, layer.trail.fraction, this.trackPoint, (q, i) => out.set(q, 3 * i), origins);
     a.clearUpdateRanges();
-    a.addUpdateRange(0, 3 * TRACK_TRAIL_POINTS);
+    a.addUpdateRange(0, 3 * count);
     a.needsUpdate = true;
-    this.trail.geometry.setDrawRange(0, TRACK_TRAIL_POINTS);
+    this.trail.geometry.setDrawRange(0, count);
     this.trail.visible = true;
   }
 

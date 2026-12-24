@@ -336,6 +336,10 @@ export function trackFraction(env: LayerEnv, track: Track): number | null {
   return bound(track.clock.reading(env.clock, env.q), body.before, body.after);
 }
 
+export function trailTail(env: LayerEnv, track: Track, u: number, fraction: number): number {
+  return Math.max(0, u - fraction, Math.min(track.clock.reading(env.clock, 0), u));
+}
+
 export function trackTrail(
   env: LayerEnv,
   track: Track,
@@ -345,7 +349,7 @@ export function trackTrail(
   put: (p: Vec3, i: number) => void,
   origins?: ClockAt,
 ): void {
-  const tail = Math.max(0, u - fraction, Math.min(track.clock.reading(env.clock, 0), u));
+  const tail = trailTail(env, track, u, fraction);
   for (let i = 0; i < TRACK_TRAIL_POINTS; i++)
     put(env.frames.trackPosition(track, env.display, tail + ((u - tail) * i) / (TRACK_TRAIL_POINTS - 1), scratch, -1, 0, origins), i);
 }

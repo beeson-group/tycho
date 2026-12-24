@@ -2,6 +2,7 @@ import { constants, lstatSync, realpathSync, type Stats } from 'node:fs';
 import { lstat, mkdir, open, readdir, rm, unlink } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 import { folderRefusal, FOLDERS, inLayout, isWritten, outsideLayout, ROLE_FOLDERS } from '../layout.mjs';
+import type { Move } from '../references.ts';
 import { diff, type Patch } from '../session/patch.ts';
 import { NO_FOLLOW } from './disk.ts';
 import { sameName, servedSegment } from './http.ts';
@@ -160,8 +161,8 @@ export async function creatable(root: string, rel: string): Promise<string> {
   return checked.full;
 }
 
-export function submitDeck(session: Told, patches: Patch[], author: string): Failure | null {
-  const { answer } = session.authority.submit({ client: FILE_CLIENT, seq: nextFileSeq++, base: session.authority.version, patches }, author);
+export function submitDeck(session: Told, patches: Patch[], author: string, moves?: Move[]): Failure | null {
+  const { answer } = session.authority.submit({ client: FILE_CLIENT, seq: nextFileSeq++, base: session.authority.version, patches }, author, moves);
   return answer.ok ? null : { ok: false, status: 409, error: `the deck was not saved: ${answer.reason}` };
 }
 

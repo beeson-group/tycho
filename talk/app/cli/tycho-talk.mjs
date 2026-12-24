@@ -2,11 +2,11 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, constants, existsSync, lstatSync, mkdirSync, openSync, closeSync, fstatSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { sources } from '../../scripts/sources.mjs';
-import { FOLDERS, ROOT_FILES, inLayout, isWritten } from '../../src/layout.mjs';
+import { FOLDERS, ROOT_FILES, inLayout, isWritten, referenceKind } from '../../src/layout.mjs';
 import { applyMove, describePlan, planMove } from './migrate.mjs';
 
 const CLI_PATH = fileURLToPath(import.meta.url);
@@ -18,7 +18,7 @@ const VIDEO = /\.(mp4|m4v|webm|mov|ogv|avi|mkv)$/i;
 const LARGE_MEDIA_BYTES = 10 * 1024 * 1024;
 const MERGE_MAX_EDITS = 4000;
 const REFERENCES_MAX_BYTES = 16 * 1024 * 1024;
-const TEXT = /\.(html|tex|bib|csv|txt|json|svg|sty|cls|md)$/i;
+const isText = (rel) => /\.(bib|csv|txt|md)$/i.test(rel) || referenceKind(rel) !== null;
 const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const DEFER = Symbol('defer');
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -600,22 +600,25 @@ async function followRenames({ root, origin, token, agent, project, files, local
     [...from.keys()].filter((rel) => rel.includes('/') && wanted(rel)).map((rel) => ({ path: rel, key: `${(files[rel] ?? local.get(rel)).sha} ${from.get(rel).size ? '' : basename(rel)}` }));
   const gone = seen(remote, (rel) => files[rel] && !local.has(rel));
   const fresh = seen(local, (rel) => !files[rel] && !remote.has(rel));
-  if (!gone.length || !fresh.length) return [];
-  const { apply, follow, movedPath, movesOf, refers } = await sources(['references', 'session/patch']);
+  if (!gone.length || !fresh.length) return { renamed: [], left: [] };
+  const { apply, follow, movedPath, movesBack, movesOf, refers } = await sources(['references', 'session/patch']);
   const news = new Set(fresh.map((f) => f.path));
   const olds = new Set(gone.map((f) => f.path));
   const wanted = movesOf(gone, fresh, [...remote.keys(), ...local.keys()].filter((rel) => !news.has(rel) && !olds.has(rel)), listed.folders ?? []);
-  if (!wanted.length) return [];
-  let moves;
+  const kind = ({ path }) => ({ path, key: extname(path).toLowerCase() });
+  const edited = movesOf(gone.filter((f) => movedPath(f.path, wanted) === null).map(kind), fresh.filter((f) => movedPath(f.path, movesBack(wanted)) === null).map(kind), []);
+  const left = edited.map((move) => ({ ...move, error: 'the contents differ, hence both files are kept' }));
+  let answer = { moves: [], refused: [] };
   try {
-    ({ moves = [] } = await apiJson(origin, token, `${project}/files-rename`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...agentHeaders(agent) }, body: JSON.stringify({ moves: wanted }) }));
+    if (wanted.length) answer = await apiJson(origin, token, `${project}/files-rename`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...agentHeaders(agent) }, body: JSON.stringify({ moves: wanted }) });
   } catch (e) {
-    if (e instanceof HttpError) return [];
-    throw e;
+    if (!(e instanceof HttpError)) throw e;
+    answer.refused = wanted.map((move) => ({ ...move, error: e.message }));
   }
-  moves = moves.filter((move) => synced(move.from) && synced(move.to));
-  if (!moves.length) return [];
-  const back = moves.map(({ from, to, folder }) => ({ from: to, to: from, folder }));
+  left.push(...(answer.refused ?? []));
+  const moves = (answer.moves ?? []).filter((move) => synced(move.from) && synced(move.to));
+  if (!moves.length) return { renamed: [], left };
+  const back = movesBack(moves);
   const followed = (bytes, was) => {
     const text = textOf(bytes);
     const patches = text === null ? [] : follow(text, was, moves);
@@ -640,7 +643,7 @@ async function followRenames({ root, origin, token, agent, project, files, local
   for (const [rel, entry] of Object.entries({ ...files })) {
     const path = movedPath(rel, moves) ?? rel;
     if (path !== rel && contained(root, rel).exists) continue;
-    const base = refers(rel) && TEXT.test(rel) ? readBase(root, rel, entry.sha) : null;
+    const base = refers(rel) ? readBase(root, rel, entry.sha) : null;
     const edited = mine.get(path);
     let next = base && followed(base, rel);
     if (!base && edited) {
@@ -650,7 +653,7 @@ async function followRenames({ root, origin, token, agent, project, files, local
     const sha = next ? sha256(next) : entry.sha;
     if (path !== rel) {
       delete files[rel];
-      if (TEXT.test(rel)) {
+      if (isText(rel)) {
         const kept = readContained(root, basePath(rel));
         if (kept) writeContained(root, basePath(path), kept);
         removeContained(root, basePath(rel));
@@ -659,7 +662,7 @@ async function followRenames({ root, origin, token, agent, project, files, local
     files[path] = sha === entry.sha ? entry : { sha, remote: null, local: null };
     if (base && sha !== entry.sha) writeContained(root, basePath(path), next);
   }
-  return moves;
+  return { renamed: moves, left };
 }
 
 async function syncLocked(root, origin, token, agent, choose = null) {
@@ -667,7 +670,7 @@ async function syncLocked(root, origin, token, agent, choose = null) {
   const files = { ...state.files };
   const save = () => writeSyncState(root, { ...readSyncState(root), files });
   const project = `/api/projects/${encodeURIComponent(state.projectId)}`;
-  const result = { offline: false, uploaded: [], downloaded: [], removed: [], renamed: [], conflicts: [], skipped: [] };
+  const result = { offline: false, uploaded: [], downloaded: [], removed: [], renamed: [], left: [], conflicts: [], skipped: [] };
   const listed = await apiJson(origin, token, `${project}/files`);
   const linked = listed.git && typeof listed.git.repo === 'string' ? listed.git : null;
   const remote = remoteOf(listed);
@@ -683,7 +686,8 @@ async function syncLocked(root, origin, token, agent, choose = null) {
       throw e;
     }
   };
-  const renamed = await followRenames({ root, origin, token, agent, project, files, local, listed, remote, download });
+  const { renamed, left } = await followRenames({ root, origin, token, agent, project, files, local, listed, remote, download });
+  result.left = left;
   if (renamed.length) {
     save();
     const after = await syncLocked(root, origin, token, agent, choose);
@@ -699,14 +703,14 @@ async function syncLocked(root, origin, token, agent, choose = null) {
   const record = (rel, sha, there, bytes = null) => {
     if (sha === null) {
       delete files[rel];
-      if (TEXT.test(rel)) removeContained(root, basePath(rel));
+      if (isText(rel)) removeContained(root, basePath(rel));
     } else {
       const now = readContainedWithInfo(root, rel);
       const same = !!now && sha256(now.bytes) === sha;
       const info = same ? now.info : null;
       files[rel] = { sha, remote: there ? { size: there.size, mtimeMs: there.mtimeMs } : null, local: info ? { size: info.size, mtimeMs: info.mtimeMs } : null };
       const kept = bytes ?? (same ? now.bytes : null);
-      if (kept && TEXT.test(rel) && !readBase(root, rel, sha)) writeContained(root, basePath(rel), kept);
+      if (kept && isText(rel) && !readBase(root, rel, sha)) writeContained(root, basePath(rel), kept);
     }
     save();
   };
@@ -776,7 +780,7 @@ async function syncLocked(root, origin, token, agent, choose = null) {
       const mine = readContained(root, rel);
       if (!mine) return;
       offline.set(rel, mine);
-      const old = base !== null && TEXT.test(rel) ? readBase(root, rel, base) : null;
+      const old = base !== null && isText(rel) ? readBase(root, rel, base) : null;
       let sha = remoteSha;
       let theirs = remoteBytes;
       for (let tries = 0; tries < 3; tries++) {
@@ -790,7 +794,7 @@ async function syncLocked(root, origin, token, agent, choose = null) {
       pending.push({ rel, mine, theirs, there: sha === remoteSha ? there : null });
     };
     if (localSha === remoteSha) {
-      if (localSha !== base || !sameStat(known?.local, here) || !sameStat(known?.remote, there) || (localSha !== null && TEXT.test(rel) && !contained(root, basePath(rel)).exists)) record(rel, localSha, there);
+      if (localSha !== base || !sameStat(known?.local, here) || !sameStat(known?.remote, there) || (localSha !== null && isText(rel) && !contained(root, basePath(rel)).exists)) record(rel, localSha, there);
     } else if (remoteSha === base) {
       if (localSha === null) await takeRemote();
       else await reconcile();
@@ -863,7 +867,7 @@ export async function syncProjectCommand(dir = process.cwd(), env = process.env,
       return { ...result, leftOut: leftOutOf(root, new Set([...Object.keys(readSyncState(root).files), ...(result.deferred ?? [])])) };
     });
   } catch (e) {
-    if (e instanceof TypeError) return { offline: true, error: e.cause?.message ?? e.message, uploaded: [], downloaded: [], removed: [], renamed: [], conflicts: [], skipped: [] };
+    if (e instanceof TypeError) return { offline: true, error: e.cause?.message ?? e.message, uploaded: [], downloaded: [], removed: [], renamed: [], left: [], conflicts: [], skipped: [] };
     throw e;
   }
 }
@@ -1235,6 +1239,11 @@ export async function hookCommand(harness, event, rawStdin, dir = process.cwd(),
   }
 }
 
+function tellRenames({ renamed, left }) {
+  for (const { from, to } of renamed) console.log(`Renamed ${from} to ${to}, with the references to it`);
+  for (const { from, to, error } of left) console.error(`${from} was not renamed to ${to}: ${error}`);
+}
+
 function parseFlags(argv) {
   const flags = {};
   const pos = [];
@@ -1301,7 +1310,7 @@ async function main() {
   if (cmd === 'sync') {
     const res = await syncProjectCommand(pos[0] || process.cwd(), process.env, { branch: typeof flags.branch === 'string' ? flags.branch : null, ask: process.stdin.isTTY ? askBranch : async () => DEFER });
     if (res.offline) console.error(`Offline (${res.error}). Local files kept untouched.`);
-    for (const { from, to } of res.renamed) console.log(`Renamed ${from} to ${to}, with the references to it`);
+    tellRenames(res);
     if (!res.offline) console.log(`Synced: ${res.uploaded.length} uploaded, ${res.downloaded.length} downloaded, ${res.removed.length} removed`);
     if (res.leftOut?.length) {
       const folders = FOLDERS.map((d) => `${d}/`);
@@ -1335,6 +1344,7 @@ async function main() {
     const once = () =>
       syncProjectCommand(dir).then(
         (res) => {
+          tellRenames(res);
           for (const c of res.conflicts) console.error(`conflict: ${c.path} changed on the server too, your copy was kept in ${c.kept}`);
         },
         (e) => console.error(e instanceof Error ? e.message : String(e)),

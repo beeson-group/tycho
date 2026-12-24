@@ -350,6 +350,7 @@ export class History {
       try {
         await entry[way]();
       } catch (e) {
+        if (e !== REFUSED) from.push(entry);
         this.onChange();
         if (e !== REFUSED) throw e;
         this.refused?.(entry, way);

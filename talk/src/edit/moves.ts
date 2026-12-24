@@ -1,4 +1,4 @@
-import { stat } from 'node:fs/promises';
+import { lstat, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { FOLDERS } from '../layout.mjs';
 import { movesOf, type Move } from '../references.ts';
@@ -50,11 +50,15 @@ export class MoveWatcher {
 
   private async read(): Promise<Tree> {
     const folders = new Map<string, number>(await Promise.all(FOLDERS.map(async (path) => [path, await this.time(path)] as const)));
-    const files = new Map<string, string>();
+    const found: string[] = [];
     await walkProject(this.root, writtenFile, (path, info) => {
       if (info.isDirectory()) folders.set(path, info.mtimeMs);
-      else if (path.includes('/')) files.set(path, `${info.ino}:${info.size || path.slice(path.lastIndexOf('/'))}`);
+      else if (path.includes('/')) found.push(path);
     });
-    return { files, folders };
+    const keyed = await Promise.all(found.map(async (path) => {
+      const info = await lstat(join(this.root, path), { bigint: true }).catch(() => null);
+      return info && ([path, `${info.ino}:${info.mtimeNs}:${info.size || path.slice(path.lastIndexOf('/'))}`] as const);
+    }));
+    return { files: new Map(keyed.filter((file) => file !== null)), folders };
   }
 }

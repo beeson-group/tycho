@@ -1,36 +1,19 @@
 import { classesOf, decodeAttr, LOGO_ATTRS, REFERENCE_IN_ATTR, tokenize, type Attr } from './editor/tokens.ts';
-import { folderRefusal, ROLE_FOLDERS } from './layout.mjs';
+import { folderRefusal, referenceKind, ROLE_FOLDERS } from './layout.mjs';
+import { apply, diff, invert, shift } from './session/patch.ts';
 import type { Patch } from './session/protocol.ts';
 
 export type Move = { from: string; to: string; folder?: boolean };
 export type Seen = { path: string; key: string };
 
 export const CSS_IMPORT = /@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/gi;
+const IMAGE_SET = /(?:image-set\(|\d(?:x|dppx|dpi)\s*,)\s*["']([^"'\n]+)/gi;
 export const URL_ATTRS = new Set([...LOGO_ATTRS, 'src', 'poster', 'data-trajectories', 'data', 'data-src', 'data-background-iframe', 'data-preview-image', 'data-preview-video', 'background']);
 export const URL_LISTS = /^(srcset|imagesrcset|data-background(-image|-video)?)$/;
 export const CSS_ATTRS = /^(style|data-background(-gradient)?)$/;
 const HREF = /^(xlink:)?href$/;
 const HANDLER = /^on[a-z]+$/;
 
-const KINDS: Record<string, string> = {
-  html: 'html',
-  htm: 'html',
-  svg: 'html',
-  css: 'css',
-  tex: 'tex',
-  sty: 'tex',
-  cls: 'tex',
-  js: 'script',
-  mjs: 'script',
-  cjs: 'script',
-  ts: 'script',
-  json: 'text',
-  ipynb: 'text',
-  py: 'text',
-  jl: 'text',
-  m: 'text',
-  sh: 'text',
-};
 const WITHOUT_EXTENSION: Record<string, string[]> = {
   input: ['tex'],
   include: ['tex'],
@@ -40,8 +23,7 @@ const WITHOUT_EXTENSION: Record<string, string[]> = {
   includegraphics: ['pdf', 'png', 'jpg', 'jpeg', 'eps'],
 };
 
-const kindOf = (path: string): string | undefined => KINDS[path.slice(path.lastIndexOf('.') + 1).toLowerCase()];
-export const refers = (path: string): boolean => kindOf(path) !== undefined;
+export const refers = (path: string): boolean => referenceKind(path) !== null;
 
 export const figureName = (path: string): string | null => {
   const [folder, name, ...rest] = path.split('/');
@@ -59,6 +41,8 @@ export function movedPath(path: string, moves: readonly Move[]): string | null {
   }
   return null;
 }
+
+export const movesBack = (moves: readonly Move[]): Move[] => moves.map(({ from, to, folder }) => ({ from: to, to: from, folder }));
 
 function sharedTail(a: string, b: string): number {
   const [x, y] = [a.split('/').reverse(), b.split('/').reverse()];
@@ -178,8 +162,20 @@ function valueRange(text: string, a: Attr): { start: number; end: number; quote:
   return { start: end - length, end, quote: quoted ? quote : '' };
 }
 
+export function followBack(text: string, path: string, moves: readonly Move[], before: string): Patch[] {
+  const there = follow(before, movedPath(path, moves) ?? path, movesBack(moves));
+  const after = apply(before, there);
+  const replaced = new Map(invert(before, there).map((p) => [p.start, p.text]));
+  const since = diff(after, text);
+  const known = new Map(follow(after, path, moves).flatMap((p) => (shift([p], since) ?? []).map((q) => [q.start, replaced.get(p.start)] as const)));
+  return follow(text, path, moves).flatMap((p) => {
+    const was = known.has(p.start) ? known.get(p.start) : p.text;
+    return was === undefined ? [] : [{ ...p, text: was }];
+  });
+}
+
 export function follow(text: string, path: string, moves: readonly Move[]): Patch[] {
-  const kind = kindOf(path);
+  const kind = referenceKind(path);
   const moved = movedPath(path, moves);
   const before = folderOf(path);
   const after = folderOf(moved ?? path);
@@ -219,7 +215,7 @@ export function follow(text: string, path: string, moves: readonly Move[]): Patc
   const css = (from: string, at: number, out: Write): void => {
     const unsafe = /[%?#\s"'()\\]/g;
     for (const found of cssUrls(from)) url(found.value, at + found.at, out, { unsafe, rebase: true });
-    for (const m of from.matchAll(CSS_IMPORT)) url(m[1], at + m.index + m[0].length - m[1].length, out, { unsafe, rebase: true });
+    for (const m of [...from.matchAll(CSS_IMPORT), ...from.matchAll(IMAGE_SET)]) url(m[1], at + m.index + m[0].length - m[1].length, out, { unsafe, rebase: true });
   };
 
   const strings = (from: string, at: number, out: Write, plain = false): void => {
@@ -249,7 +245,7 @@ export function follow(text: string, path: string, moves: readonly Move[]): Patc
         if (next !== null) return write(start, start + name.length, lead + (next.endsWith(`.${extension}`) ? next.slice(0, -extension.length - 1) : next));
       }
     };
-    for (const m of code.matchAll(/(?:\\([a-zA-Z]+)\*?\s*(?:\[[^\]]*\]\s*)?)?\{([^{}]*)\}/g)) {
+    for (const m of code.matchAll(/(?:\\([a-zA-Z]+)\*?\s*(?:\[[^\][]*\]\s*)?)?\{([^{}]*)\}/g)) {
       let at = m.index + m[0].length - 1 - m[2].length;
       for (const part of m[2].split(',')) {
         one(part, at, m[1]);

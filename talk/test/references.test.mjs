@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { follow } from '../src/references.ts';
+import { follow, followBack } from '../src/references.ts';
 import { apply, valid } from '../src/session/patch.ts';
 
 const FILE = [{ from: 'figures/a.png', to: 'figures/b.png' }];
@@ -33,6 +33,7 @@ const ROWS = [
   ['index.html', [{ from: 'figures/é.png'.normalize('NFD'), to: 'figures/e.png' }], '<img src="figures/é.png"><img src="figures/%C3%A9.png">'.normalize('NFC'), '<img src="figures/e.png"><img src="figures/e.png">'],
   ['src/look.css', FILE, '@import "../figures/a.png"; .a { background: url(../figures/a.png) } .b { background: url(figures/a.png) }', '@import "../figures/b.png"; .a { background: url(../figures/b.png) } .b { background: url(figures/a.png) }'],
   ['src/look.css', CSS, '@import url("base.css"); .a { background: url(../figures/a.png), url(data:image/png;base64,ab/c), url(#x) }', '@import url("../base.css"); .a { background: url(../../figures/a.png), url(data:image/png;base64,ab/c), url(#x) }'],
+  ['src/look.css', FILE, '.a { background: image-set("../figures/a.png" 1x, "../figures/a.png" 2x) }', '.a { background: image-set("../figures/b.png" 1x, "../figures/b.png" 2x) }'],
   ['src/tycho/old/h.html', FOLDER, '<script src="h.js"></script><img src="../../../figures/a.png" data-x="0.5/2">', null],
   ['src/tycho/h.html', [{ from: 'src/tycho/h.html', to: 'src/tycho/new/h.html' }], '<script src="h.js"></script><img src="../../figures/a.png" data-x="0.5/2">', '<script src="../h.js"></script><img src="../../../figures/a.png" data-x="0.5/2">'],
   ['src/demos/d.js', FILE, `const a = 'figures/a.png'; b("../../figures/a.png", './figures/a.png', "figures/a.png.bak"); // don't "figures/a.png"`, `const a = 'figures/b.png'; b("../../figures/b.png", './figures/b.png', "figures/a.png.bak"); // don't "figures/b.png"`],
@@ -53,10 +54,22 @@ test('a renamed file or folder is renamed in each reference to it, and no other 
   }
 });
 
-test('a rename back restores each byte of the deck', () => {
-  const rows = ROWS.filter(([path, moves, , after]) => path === 'index.html' && moves === FILE && after);
-  const deck = rows.map(([, , before]) => before).join('\r\n').replaceAll('%61', 'a').replaceAll('&#47;a.png', '/a.png');
-  const there = apply(deck, follow(deck, 'index.html', FILE));
-  assert.notEqual(there, deck);
-  assert.equal(apply(there, follow(there, 'index.html', [{ from: 'figures/b.png', to: 'figures/a.png' }])), deck);
+test('a rename back puts back the text that was replaced, and keeps the later edits', () => {
+  const back = [{ from: 'figures/b.png', to: 'figures/a.png' }];
+  const was = ROWS.filter(([path, moves, , after]) => path === 'index.html' && moves === FILE && after).map(([, , before]) => before).join('\r\n') + '<img src="figures/b.png" alt="named before">';
+  const there = apply(was, follow(was, 'index.html', FILE));
+  const undone = (now) => apply(now, followBack(now, 'index.html', back, was));
+  assert.equal(undone(there), was);
+  const later = '<p>New</p><img src="figures/b.png" alt="added later">';
+  assert.equal(undone(`${later}${there.replace('<title>', '<title>Later ')}`), `${later.replace('b.png', 'a.png')}${was.replace('<title>', '<title>Later ')}`);
+});
+
+test('the references of 200 kB of unclosed brackets are found in well under a second', () => {
+  for (const [path, unit] of [['tikz/a.tex', '\\a['], ['tikz/a.tex', '\\input '], ['tikz/a.tex', '{'], ['src/a.css', '@import url( '], ['src/a.css', 'image-set( '], ['src/a.css', 'url("'], ['src/a.js', '"figures/'], ['index.html', '<p style="url(']]) {
+    const text = `a.png ${unit.repeat(200_000 / unit.length)} {figures/a.png}`;
+    const start = performance.now();
+    follow(text, path, [...FILE, { from: 'data/a.png', to: 'data/b.png' }]);
+    const took = performance.now() - start;
+    assert.ok(took < 1500, `${JSON.stringify(unit)} in ${path} took ${Math.round(took)} ms`);
+  }
 });

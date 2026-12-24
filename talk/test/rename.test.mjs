@@ -108,3 +108,32 @@ test('the references follow a file that is already renamed on the disk', async (
   assert.equal(s.state().state, 'current');
   assert.equal(s.files()['src/look.css'], '.a { background: url(../figures/b.png) }\n');
 });
+
+test('an Undo puts back the exact text of each reference in the deck and in the files, and keeps what was edited in between', async (t) => {
+  const refs = '<img src="figures/my%20plot.png"><img src="figures/a&b.png"><img src="figures/new.png">';
+  const s = talk(t, DECK.replace('<section>', `<section>${refs}`));
+  s.put('figures/my plot.png', PNG);
+  s.put('figures/a&b.png', PNG);
+  s.put('src/look.css', '.a { background: url("../figures/my%20plot.png") }\n');
+  const deck = s.authority.text;
+  const files = s.files();
+  const move = async (from, to) => assert.deepEqual(await renameInProject(s.root, { from, to }, s.told), { ok: true, from, to });
+  await move('figures/my plot.png', 'figures/x.png');
+  await move('figures/a&b.png', 'figures/new.png');
+  const at = s.authority.text.indexOf('<p>');
+  s.authority.enter([{ start: at, end: at, text: '<h2>Later</h2>' }], 'bob');
+  s.put('src/look.css', `h2 { color: red }\n${s.files()['src/look.css']}`);
+  await move('figures/new.png', 'figures/a&b.png');
+  await move('figures/x.png', 'figures/my plot.png');
+  assert.equal(s.authority.text, deck.replace('<p>', '<h2>Later</h2><p>'));
+  assert.deepEqual(s.files(), { ...files, 'src/look.css': `h2 { color: red }\n${files['src/look.css']}` });
+});
+
+test('a TikZ figure does not take the name of a compiled figure that is there', async (t) => {
+  const s = talk(t);
+  s.put('tikz/halo.js', 'kept');
+  const files = s.files();
+  assert.deepEqual(await renameInProject(s.root, { from: 'tikz/ring.tex', to: 'tikz/halo.tex' }, s.told), { ok: false, status: 409, error: 'tikz/halo.js exists' });
+  assert.deepEqual(s.files(), files);
+  assert.equal(s.authority.text, DECK);
+});

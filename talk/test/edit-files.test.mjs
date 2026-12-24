@@ -80,6 +80,10 @@ test('a plain mv in the folder of a running edit command changes the references 
   assert.equal(s.read('src/look.css').toString(), 'p { background: url(../figures/b.png) }');
   renameSync(join(s.talk, 'src/tycho/old'), join(s.talk, 'src/tycho/new'));
   await until(() => s.read('index.html').toString() === names('b', 'new'), 'the deck to name the new folder');
+  renameSync(join(s.talk, 'figures/b.png'), join(s.talk, 'figures/d.png'));
+  writeFileSync(join(s.talk, 'figures/d.png'), Buffer.alloc(PNG.length, 7));
+  await new Promise((done) => setTimeout(done, 1600));
+  assert.equal(s.read('index.html').toString(), names('b', 'new'), 'another file of the same size in the same inode is not the renamed file');
   assert.equal((await s.host.send({ op: 'rename', path: 'src/look.css', to: 'src/styles/look.css' })).status, 200);
   await new Promise((done) => setTimeout(done, 1200));
   assert.equal(s.read('src/styles/look.css').toString(), 'p { background: url(../../figures/b.png) }');

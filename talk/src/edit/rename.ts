@@ -4,7 +4,8 @@ import { dirname, join, relative, sep } from 'node:path';
 import { deckFigures, figureHash, figureScript, figureStates, insideReader, parseFigure, readFigure } from '../../scripts/figures.mjs';
 import { pdfSlug, renderTail } from '../files/tree.ts';
 import { folderRefusal, inLayout, outsideLayout, ROLE_FOLDERS } from '../layout.mjs';
-import { figureName, follow, movedPath, refers, type Move } from '../references.ts';
+import { figureName, follow, followBack, movedPath, movesBack, refers, type Move } from '../references.ts';
+import type { Authority } from '../session/authority.ts';
 import { apply } from '../session/patch.ts';
 import { renameRetried } from './disk.ts';
 import { assertSafeProjectPath, changedFolder, creatable, editablePath, failure, listProjectTree, ProjectPathError, submitDeck, writeNoFollow, writtenFile, type Failure, type Told } from './files.ts';
@@ -16,6 +17,8 @@ type Figure = { hash: string; inputs?: string[]; dark: string; light: string };
 
 const TEXT_MAX = 16 * 1024 * 1024;
 const DECK = 'index.html';
+const RENAMES_KEPT = 100;
+const renames = new WeakMap<Authority, { key: string; n: number; texts: Map<string, string> }[]>();
 const outputOf = (name: string): string => `${ROLE_FOLDERS.tikz}/${name}.js`;
 
 function companionsOf(root: string, moves: readonly Move[], paths: string[]): Move[] {
@@ -24,7 +27,7 @@ function companionsOf(root: string, moves: readonly Move[], paths: string[]): Mo
   for (const { from, to, folder } of moves) {
     if (folder) continue;
     const [name, next] = [figureName(from), figureName(to)];
-    if (name && next && movedPath(outputOf(name), moves) === null && existsSync(join(root, outputOf(name)))) out.push({ from: outputOf(name), to: outputOf(next) });
+    if (name && next && movedPath(outputOf(name), moves) === null && existsSync(join(root, outputOf(name))) && !taken(outputOf(next))) out.push({ from: outputOf(name), to: outputOf(next) });
     if (!/\.pdf$/i.test(from) || !/\.pdf$/i.test(to)) continue;
     const [slug, renamed] = [pdfSlug(from), pdfSlug(to)];
     if (!renamed || slug === renamed || paths.some((path) => path !== from && path !== to && /\.pdf$/i.test(path) && pdfSlug(path) === slug)) continue;
@@ -56,6 +59,10 @@ export async function followMoves(root: string, moves: Move[], session: Told, by
     const path = relative(real, file).split(sep).join('/');
     return reader(join(real, movedPath(path, all) ?? path), encoding);
   };
+  const kept = renames.get(session.authority) ?? [];
+  const mine = { key: JSON.stringify(moves), n: session.authority.n, texts: new Map<string, string>() };
+  const undone = [...kept].reverse().find((rename) => rename.key === JSON.stringify(movesBack(moves)));
+  const patchesOf = (text: string, path: string, was?: string | null) => (was == null ? follow(text, path, all) : followBack(text, path, all, was));
   let tex = false;
   try {
     for (const { from, to } of pending) {
@@ -65,14 +72,16 @@ export async function followMoves(root: string, moves: Move[], session: Told, by
     }
     const states = figureStates(real, session.authority.text, (name: string) => readFigure(real, name, wasReader), wasReader) as Current[];
     const figures = states.filter((figure) => figure.state === 'current');
-    const back = all.map(({ from, to, folder }) => ({ from: to, to: from, folder }));
+    const back = movesBack(all);
     for (const listed of paths) {
       const path = movedPath(listed, pending) ?? listed;
       if (path === DECK || !refers(path)) continue;
       const bytes = await readFile(join(real, path));
       const text = bytes.toString('utf8');
-      const patches = follow(text, movedPath(path, back) ?? path, all);
+      const old = movedPath(path, back) ?? path;
+      const patches = patchesOf(text, old, undone?.texts.get(path));
       if (!patches.length || !Buffer.from(text).equals(bytes)) continue;
+      mine.texts.set(old, text);
       await write(path, apply(text, patches));
       tex ||= /\.(tex|sty|cls)$/i.test(path);
     }
@@ -95,9 +104,10 @@ export async function followMoves(root: string, moves: Move[], session: Told, by
       if (text !== old) await write(outputOf(next), text);
     }
     const deck = session.authority.text;
-    const patches = follow(deck, DECK, all);
-    const refused = patches.length ? (by.within ?? ((work) => work()))(() => submitDeck(session, patches, by.person)) : null;
+    const patches = patchesOf(deck, DECK, undone && session.authority.textAt(undone.n));
+    const refused = patches.length ? (by.within ?? ((work) => work()))(() => submitDeck(session, patches, by.person, all)) : null;
     if (refused) throw new ProjectPathError(refused.status, refused.error);
+    renames.set(session.authority, [...kept.filter((rename) => rename !== undone), mine].slice(-RENAMES_KEPT));
     return all;
   } catch (e) {
     for (const step of undo.reverse()) await step().catch(() => {});
@@ -121,6 +131,8 @@ async function checkedFile(root: string, fromPath: string, toPath: string, sessi
   if (name && !figureName(to) && deckFigures(session.authority.text).some((figure: { name: string | null }) => figure.name === name)) {
     throw new ProjectPathError(400, `${from} is on a slide, hence it stays in tikz/, with a name of letters, digits, - and _`);
   }
+  const next = figureName(to);
+  if (next && existsSync(join(root, outputOf(next)))) throw new ProjectPathError(409, `${outputOf(next)} exists`);
   if (existsSync(await creatable(root, to))) throw new ProjectPathError(409, 'destination file already exists');
   return { from, to };
 }

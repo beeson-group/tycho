@@ -180,6 +180,32 @@ test('a sync after a plain mv renames the file in the app and changes the refere
   await quiet();
 });
 
+test('a sync keeps the local edits of a script and a style sheet in which the app renamed a file, and names each rename that it does not follow', async () => {
+  const { dir, project } = await makeProject(false);
+  const files = { 'figures/a.png': 'a', 'figures/c.png': 'c', 'tikz/ring.tex': 'x', 'src/plot.py': "save('figures/a.png')\n\n\nprint(1)\n", 'src/look.css': 'p { background: url(../figures/a.png) }\n\n\nh1 { color: red }\n' };
+  for (const [rel, bytes] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), bytes);
+  }
+  const read = (rel) => readFileSync(join(dir, rel), 'utf8');
+  await syncProjectCommand(dir, env);
+  const [plot, look] = [files['src/plot.py'].replace('print(1)', 'print(2)'), files['src/look.css'].replace('red', 'blue')];
+  writeFileSync(join(dir, 'src/plot.py'), plot);
+  writeFileSync(join(dir, 'src/look.css'), look);
+  assert.equal((await send(srv.url, cookie, `/api/projects/${project.id}/files-rename`, { from: 'figures/a.png', to: 'figures/b.png' })).status, 200);
+  assert.deepEqual((await syncProjectCommand(dir, env)).conflicts, []);
+  assert.deepEqual([read('src/plot.py'), read('src/look.css')], [plot.replace('a.png', 'b.png'), look.replace('a.png', 'b.png')]);
+
+  writeFileSync(join(srv.pool.projectDir(project.id), 'tikz/halo.js'), 'kept');
+  renameSync(join(dir, 'tikz/ring.tex'), join(dir, 'tikz/halo.tex'));
+  renameSync(join(dir, 'figures/c.png'), join(dir, 'figures/d.png'));
+  writeFileSync(join(dir, 'figures/d.png'), 'edited');
+  const told = await new Promise((done, fail) => execFile(process.execPath, [CLI, 'sync', dir], { env, encoding: 'utf8' }, (e, stdout, stderr) => (e ? fail(e) : done(stderr))));
+  assert.match(told, /^figures\/c\.png was not renamed to figures\/d\.png: .*$/m);
+  assert.match(told, /^tikz\/ring\.tex was not renamed to tikz\/halo\.tex: tikz\/halo\.js exists$/m);
+  assert.deepEqual(['figures/c.png', 'figures/d.png', 'tikz/ring.tex', 'tikz/halo.tex'].map((rel) => existsSync(join(dir, rel))), [true, true, true, true]);
+});
+
 test('tycho-talk open finds a project by its slug, its title, or its slug without the suffix, and lists the candidates otherwise', async () => {
   const create = async (title) => (await (await send(srv.url, cookie, '/api/projects', { title, template: 'blank' })).json()).project;
   const sol = await create('Sol full test');

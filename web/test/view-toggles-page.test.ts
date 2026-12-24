@@ -70,7 +70,7 @@ window.marks = () => Object.fromEntries(buttons().map((b) => {
   const after = getComputedStyle(b, '::after'), before = getComputedStyle(b, '::before');
   return [b.getAttribute('aria-label'), {
     ring: after.content !== 'none' && after.boxShadow !== 'none' ? after.boxShadow : null,
-    image: getComputedStyle(b.querySelector('img')).opacity,
+    image: getComputedStyle(b.querySelector('img, .disc') ?? b).opacity,
     view: before.content !== 'none' && before.borderTopStyle !== 'none' ? before.borderTopStyle + ' ' + before.borderTopColor : null,
     pressed: b.getAttribute('aria-pressed'),
     current: b.getAttribute('aria-current'),
@@ -138,6 +138,8 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     writeFileSync(join(dir, 'kiosk.html'), page(scene, data, ' kiosk="views camera"'));
     const values = await viewToggles('view-values');
     writeFileSync(join(dir, 'values.html'), page(values.scene, values.data));
+    const list = await viewToggles('view-list');
+    writeFileSync(join(dir, 'list.html'), page(list.scene, list.data));
     chrome = await Chrome.launch(chromePath!);
     await chrome.send('Page.enable');
     await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: LOGS });
@@ -496,6 +498,54 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     await press('click', 'Moon two');
     expect(await chrome.evaluate(`[shown(), ${state}]`)).toEqual(['moon2', '']);
   });
+
+  for (const how of ['click', 'tap'] as const)
+    it(`flips the toggle of an entry of the list with a long press of ${pointer(how)}, leaves the list open, and marks the entry and the button of the list as the round buttons are marked`, async () => {
+      await open(device(how), true, false, 'list.html');
+      const more = '1 more of Planet';
+      const state = '[shown(), toggles().show_moon2, drawn("moon2"), marks()["Moon two"]?.pressed]';
+      await press(how, 'Planet');
+      await press(how, more);
+      const on = (await chrome.evaluate<Record<string, Marks>>('marks()'))['Moon two']!;
+      expect(on.ring).toContain(COLORS.moon2);
+      expect(on.description).toMatch(/^until 2050\. Press .* Long press /);
+      await hold(how, 'Moon two');
+      expect(await chrome.evaluate(state)).toEqual(['planet', false, false, 'false']);
+      const off = (await chrome.evaluate<Record<string, Marks>>('marks()'))['Moon two']!;
+      expect([off.ring, off.box]).toEqual([null, on.box]);
+      expect(Number(off.image)).toBeLessThan(0.6);
+      if (how === 'click') {
+        const at = await center('Moon two');
+        await mouse('mousePressed', at, shift);
+        await mouse('mouseReleased', at, shift);
+        await settle();
+        expect(await chrome.evaluate(state)).toEqual(['planet', true, true, 'true']);
+        await chrome.evaluate(`button('Moon two').focus()`);
+        await key(' ');
+        await settle();
+        expect(await chrome.evaluate(state)).toEqual(['planet', false, false, 'false']);
+      }
+      await hold(how, 'Moon two');
+      expect(await chrome.evaluate(state)).toEqual(['planet', true, true, 'true']);
+      const flip = await chrome.evaluate<At>(
+        `(() => { const r = v.shadowRoot.querySelector('.menu input').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
+      );
+      await down(how, flip);
+      await up(how, flip);
+      await settle();
+      expect(await chrome.evaluate('[toggles().show_small, drawn("small"), !!v.shadowRoot.querySelector(".menu")]')).toEqual([true, true, true]);
+      await press(how, 'Moon two');
+      expect(await chrome.evaluate('[shown(), v.shadowRoot.querySelector(".menu")]')).toEqual(['moon2', null]);
+      const m = await chrome.evaluate<Record<string, Marks>>('marks()');
+      expect([m.Planet!.view, m[more]!.view]).toEqual([expect.stringMatching(/^dashed /), expect.stringMatching(/^dashed /)]);
+      expect(m[more]!.description).toBe('Moon two is shown.');
+      await press(how, more);
+      const current = (await chrome.evaluate<Record<string, Marks>>('marks()'))['Moon two']!;
+      expect([current.current, current.view]).toEqual(['true', expect.stringMatching(/^solid /)]);
+      await press(how, more);
+      await press(how, 'Home');
+      expect(await chrome.evaluate('[shown(), toggles().show_small]')).toEqual(['full', true]);
+    });
 
   it('does not print the label of the control, and the row keeps its height of one button', async () => {
     await open(SIZES[0]);

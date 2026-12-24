@@ -1,0 +1,383 @@
+[
+ {
+  "name": "views-control: an inner view has a note and is not listed",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun",
+       "toggle": "show_sun",
+       "list_toggle": {
+        "input": "show_belt",
+        "label": "Asteroid belt"
+       }
+      },
+      {
+       "panel": "planet",
+       "body": "planet",
+       "toggle": "show_planet",
+       "views": [
+        {
+         "panel": "moon",
+         "body": "moon",
+         "toggle": "show_moon"
+        },
+        {
+         "panel": "moon2",
+         "body": "moon2",
+         "toggle": "show_moon2",
+         "note": "until 2050"
+        }
+       ],
+       "list_toggle": {
+        "input": "show_small",
+        "label": "3 small moons"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "views-control: the note of a listed inner view is not a text",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun",
+       "toggle": "show_sun",
+       "list_toggle": {
+        "input": "show_belt",
+        "label": "Asteroid belt"
+       }
+      },
+      {
+       "panel": "planet",
+       "body": "planet",
+       "toggle": "show_planet",
+       "views": [
+        {
+         "panel": "moon",
+         "body": "moon",
+         "toggle": "show_moon"
+        },
+        {
+         "panel": "moon2",
+         "body": "moon2",
+         "toggle": "show_moon2",
+         "listed": true,
+         "note": 2050
+        }
+       ],
+       "list_toggle": {
+        "input": "show_small",
+        "label": "3 small moons"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "views-control: the listed of an inner view is not true or false",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun",
+       "toggle": "show_sun",
+       "list_toggle": {
+        "input": "show_belt",
+        "label": "Asteroid belt"
+       }
+      },
+      {
+       "panel": "planet",
+       "body": "planet",
+       "toggle": "show_planet",
+       "views": [
+        {
+         "panel": "moon",
+         "body": "moon",
+         "toggle": "show_moon"
+        },
+        {
+         "panel": "moon2",
+         "body": "moon2",
+         "toggle": "show_moon2",
+         "listed": "yes"
+        }
+       ],
+       "list_toggle": {
+        "input": "show_small",
+        "label": "3 small moons"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "views-control: an inner view has a list_toggle",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun",
+       "toggle": "show_sun",
+       "list_toggle": {
+        "input": "show_belt",
+        "label": "Asteroid belt"
+       }
+      },
+      {
+       "panel": "planet",
+       "body": "planet",
+       "toggle": "show_planet",
+       "views": [
+        {
+         "panel": "moon",
+         "body": "moon",
+         "toggle": "show_moon"
+        },
+        {
+         "panel": "moon2",
+         "body": "moon2",
+         "toggle": "show_moon2",
+         "listed": true,
+         "note": "until 2050",
+         "list_toggle": {
+          "input": "show_small",
+          "label": "3 small moons"
+         }
+        }
+       ],
+       "list_toggle": {
+        "input": "show_small",
+        "label": "3 small moons"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "views-control: a view that is not an inner view is listed",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun",
+       "toggle": "show_sun",
+       "list_toggle": {
+        "input": "show_belt",
+        "label": "Asteroid belt"
+       }
+      },
+      {
+       "panel": "planet",
+       "body": "planet",
+       "toggle": "show_planet",
+       "views": [
+        {
+         "panel": "moon",
+         "body": "moon",
+         "toggle": "show_moon"
+        },
+        {
+         "panel": "moon2",
+         "body": "moon2",
+         "toggle": "show_moon2",
+         "listed": true,
+         "note": "until 2050"
+        }
+       ],
+       "list_toggle": {
+        "input": "show_small",
+        "label": "3 small moons"
+       },
+       "listed": true
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "views-control: a list_toggle does not have a label",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun",
+       "toggle": "show_sun",
+       "list_toggle": {
+        "input": "show_belt",
+        "label": "Asteroid belt"
+       }
+      },
+      {
+       "panel": "planet",
+       "body": "planet",
+       "toggle": "show_planet",
+       "views": [
+        {
+         "panel": "moon",
+         "body": "moon",
+         "toggle": "show_moon"
+        },
+        {
+         "panel": "moon2",
+         "body": "moon2",
+         "toggle": "show_moon2",
+         "listed": true,
+         "note": "until 2050"
+        }
+       ],
+       "list_toggle": {
+        "input": "show_small"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "views-control: a list_toggle names a toggle that is not declared",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun",
+       "toggle": "show_sun",
+       "list_toggle": {
+        "input": "show_belt",
+        "label": "Asteroid belt"
+       }
+      },
+      {
+       "panel": "planet",
+       "body": "planet",
+       "toggle": "show_planet",
+       "views": [
+        {
+         "panel": "moon",
+         "body": "moon",
+         "toggle": "show_moon"
+        },
+        {
+         "panel": "moon2",
+         "body": "moon2",
+         "toggle": "show_moon2",
+         "listed": true,
+         "note": "until 2050"
+        }
+       ],
+       "list_toggle": {
+        "input": "gone",
+        "label": "3 small moons"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "views-control: a list_toggle names a toggle with the scope per_panel",
+  "rule": "views-control",
+  "scene": {
+   "inputs": {
+    "show_small": {
+     "scope": "per_panel"
+    }
+   }
+  }
+ },
+ {
+  "name": "views-control: a list_toggle names the toggle of a view of the control",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun",
+       "toggle": "show_sun",
+       "list_toggle": {
+        "input": "show_belt",
+        "label": "Asteroid belt"
+       }
+      },
+      {
+       "panel": "planet",
+       "body": "planet",
+       "toggle": "show_planet",
+       "views": [
+        {
+         "panel": "moon",
+         "body": "moon",
+         "toggle": "show_moon"
+        },
+        {
+         "panel": "moon2",
+         "body": "moon2",
+         "toggle": "show_moon2",
+         "listed": true,
+         "note": "until 2050"
+        }
+       ],
+       "list_toggle": {
+        "input": "show_moon",
+        "label": "3 small moons"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ }
+]

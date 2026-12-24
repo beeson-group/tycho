@@ -57,6 +57,7 @@ import { TychoObjectMenuElement } from './object-menu.js';
 import { attachTip, TychoInfoElement, TychoTipElement } from './info.js';
 import { addBuiltInTool, ONE_ROW_STRIP_PX, setDisabledByViewer, TychoToolStripElement, type ToolDetail } from './tool-strip.js';
 import { TychoManifoldsElement } from './manifolds.js';
+import { placePopup } from './popup.js';
 import { GRID_CSS, gridCell, gridList, reserveChars, TychoReadoutsElement } from './readout-grid.js';
 import { icon, SVG, type IconName } from './icons.js';
 import { zoneFor, type DropZone } from './layout.js';
@@ -217,22 +218,26 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .views { display: grid; gap: ${VIEW_GAP}px; }
 .views button { position: relative; width: ${VIEW_BUTTON}px; height: ${VIEW_BUTTON}px; padding: 0; border: 0; border-radius: 50%; background: var(--surface); cursor: pointer; touch-action: manipulation; }
 .views button, .views button * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-.views img { display: block; width: 100%; height: 100%; border-radius: 50%; pointer-events: none; }
-.views button[aria-pressed="true"]::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--highlight); }
-.views button:hover img { filter: brightness(1.2); }
+.views img, .views .disc { display: block; width: 100%; height: 100%; border-radius: 50%; pointer-events: none; }
+.views .disc { background: radial-gradient(circle farthest-side at 36% 32%, color-mix(in srgb, var(--body) 80%, #fff), var(--body) 40%, color-mix(in srgb, var(--body) 35%, #000)); }
+.views button[aria-pressed="true"]::after { content: ''; position: absolute; inset: var(--on-disc, 0); border-radius: 50%; box-shadow: inset 0 0 0 2px var(--highlight); }
+.views button:hover :is(img, .disc) { filter: brightness(1.2); }
+.field:not(.toggles) .views button.holds::after,
 .views button[aria-pressed="mixed"]::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px dashed var(--highlight); }
+.views button.more { box-shadow: inset 0 0 0 1px var(--line); font-size: 12px; font-variant-numeric: tabular-nums; }
+.views button.more:hover, .views button.more[aria-expanded="true"] { background: var(--raised); }
 .viewrows { display: flex; flex-wrap: wrap; align-items: flex-start; gap: ${VIEW_GAP}px ${INNER_GAP}px; min-width: 0; }
 .inner { display: grid; }
 .inner > .views { grid-area: 1 / 1; }
 .inner > .views.off { visibility: hidden; opacity: 0; pointer-events: none; }
 .inner.fade > .views { transition: opacity ${FLIGHT_MS}ms ease-in-out, visibility ${FLIGHT_MS}ms; }
-.toggles .views button[aria-pressed="true"]::after { box-shadow: inset 0 0 0 1px var(--ring); }
-.toggles .views button[aria-pressed="false"] img { opacity: 0.3; filter: saturate(0.4); }
-.toggles .views button[aria-pressed="false"]:hover img { filter: saturate(0.4) brightness(1.2); }
-.toggles .views button[aria-current="true"]::before, .toggles .views button.holds::before { content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 1px solid var(--fg); pointer-events: none; }
+.toggles .views button[aria-pressed="true"]::after { box-shadow: inset 0 0 0 1px var(--body); }
+.toggles .views button[aria-pressed="false"] :is(img, .disc) { opacity: 0.3; filter: saturate(0.4); }
+.toggles .views button[aria-pressed="false"]:hover :is(img, .disc) { filter: saturate(0.4) brightness(1.2); }
+.toggles .views button[aria-current="true"]::before, .toggles .views button.holds::before { content: ''; position: absolute; inset: var(--around-disc, -3px); border-radius: 50%; border: 1px solid var(--fg); pointer-events: none; }
 .toggles .views button.holds::before { border-style: dashed; }
 .views .hold { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); pointer-events: none; overflow: visible; }
-.views .hold circle { fill: none; stroke: var(--ring); stroke-width: 3; stroke-dasharray: ${HOLD_RING_LENGTH}; stroke-dashoffset: ${HOLD_RING_LENGTH}; opacity: 0; }
+.views .hold circle { fill: none; stroke: var(--body); stroke-width: 3; stroke-dasharray: ${HOLD_RING_LENGTH}; stroke-dashoffset: ${HOLD_RING_LENGTH}; opacity: 0; }
 .views button.charging .hold circle { stroke-dashoffset: 0; opacity: 1;
   transition: stroke-dashoffset ${HOLD_MS - HOLD_SHOWN_AFTER_MS}ms linear ${HOLD_SHOWN_AFTER_MS}ms, opacity 0s linear ${HOLD_SHOWN_AFTER_MS}ms; }
 .seg { display: inline-flex; flex-wrap: wrap; gap: 1px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--line); }
@@ -283,11 +288,21 @@ input[type=checkbox] { accent-color: var(--accent); }
 .ghost { position: fixed; left: 0; top: 0; z-index: 30; pointer-events: none; transform: translate(12px, 12px);
   border-color: var(--highlight); background: var(--raised); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5); }
 
-.menu { position: fixed; z-index: 40; min-width: 180px; max-height: 70vh; overflow: auto; display: flex; flex-direction: column; padding: 4px;
+.menu { position: fixed; z-index: 40; width: max-content; min-width: 180px; overflow: hidden auto; overscroll-behavior: contain; display: flex; flex-direction: column; padding: 4px;
   background: var(--raised); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); }
-.menu button { text-align: left; background: none; border: 0; border-radius: 4px; padding: 5px 10px; color: var(--fg); cursor: pointer; white-space: nowrap; }
+.menu button { flex: none; text-align: left; background: none; border: 0; border-radius: 4px; padding: 5px 10px; color: var(--fg); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .menu button:hover { background: color-mix(in srgb, var(--highlight) 16%, transparent); }
 .menu button:focus-visible { outline-offset: -2px; }
+.menu .list { gap: 0; }
+.menu .list button { --on-disc: 4px calc(100% - 34px) 4px 6px; --around-disc: 1px calc(100% - 37px) 1px 3px;
+  display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 10px 0 6px; }
+.list :is(img, .disc) { flex: none; width: 28px; height: 28px; }
+.list .hold { inset: 4px auto auto 6px; width: 28px; height: 28px; }
+.list .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.list .note { flex: none; margin-left: auto; padding-left: 14px; font-size: 12px; color: var(--dim); }
+.menu > .field { gap: 10px; min-height: 36px; padding: 0 10px 0 6px; cursor: pointer; }
+.menu > .field input { margin: 0 8px; }
+.menu > .list + .field { margin-top: 4px; border-top: 1px solid var(--line); }
 
 .panel-area { position: relative; min-height: 120px; overflow: hidden; background: var(--gutter); }
 .panel-area > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -961,6 +976,7 @@ export class TychoViewerElement extends Base {
   private keepReplay = false;
   private keepViews = false;
   private viewRows: { row: HTMLElement; groups: HTMLElement[]; most: number }[] = [];
+  private viewNames: (() => void)[] = [];
   private viewImages: { img: HTMLImageElement; array: string; bytes: Uint8Array }[] = [];
   private viewsBar: HTMLElement | null = null;
   private anchorRate = 1;
@@ -1402,7 +1418,10 @@ export class TychoViewerElement extends Base {
     } else if (scene !== old) {
       setText(this.titleEl, scene.title ?? '');
       this.placeEnd();
-      if (panelLabels(scene) !== panelLabels(old!)) this.closeMenu(false);
+      if (panelLabels(scene) !== panelLabels(old!)) {
+        this.closeMenu(false);
+        for (const rename of this.viewNames) rename();
+      }
     }
     if (fresh) {
       this.start();
@@ -3425,34 +3444,58 @@ export class TychoViewerElement extends Base {
     return null;
   }
 
+  private nameView(panel: string, put: (name: string) => void): void {
+    const rename = () => put(this.scene!.panels[panel]?.label ?? panel);
+    this.viewNames.push(rename);
+    rename();
+  }
+
   private viewButton(control: ViewsControl, v: View | InnerView): HTMLButtonElement {
     const scene = this.scene!;
+    const body = scene.bodies![v.body]!;
     const b = el('button');
     b.type = 'button';
-    const name = scene.panels[v.panel]?.label ?? v.panel;
-    b.setAttribute('aria-label', name);
-    b.title = name;
     b.setAttribute('aria-pressed', 'false');
-    const img = el('img');
-    img.alt = '';
-    img.draggable = false;
-    const array = scene.bodies![v.body]!.image!;
-    const bytes = this.geometry!.bytes(array);
-    img.src = imageDataUrl(bytes);
-    this.viewImages.push({ img, array, bytes });
-    b.append(img);
+    b.style.setProperty('--body', body.color ?? 'var(--fg)');
+    if (body.image === undefined) b.append(el('span', 'disc'));
+    else {
+      const img = el('img');
+      img.alt = '';
+      img.draggable = false;
+      const bytes = this.geometry!.bytes(body.image);
+      img.src = imageDataUrl(bytes);
+      this.viewImages.push({ img, array: body.image, bytes });
+      b.append(img);
+    }
+    const printed = el('span', 'name');
+    this.nameView(v.panel, (name) => {
+      b.setAttribute('aria-label', name);
+      b.title = name;
+      printed.textContent = name;
+    });
+    if ('listed' in v && v.listed === true) {
+      b.append(printed);
+      if (v.note !== undefined) {
+        b.append(el('span', 'note', v.note));
+        b.setAttribute('aria-description', v.note);
+      }
+    }
+    const show = () => {
+      this.closeMenu(true);
+      this.goToView(control, v.panel);
+    };
     const toggle = v.toggle;
     if (toggle === undefined) {
-      b.addEventListener('click', () => this.goToView(control, v.panel));
+      b.addEventListener('click', show);
       return b;
     }
-    b.style.setProperty('--ring', scene.bodies![v.body]!.color ?? 'var(--fg)');
-    this.holdToFlip(b, toggle, () => this.goToView(control, v.panel));
+    this.holdToFlip(b, toggle, show);
     b.addEventListener('keydown', (ev) => {
       if (ev.key !== 'Enter' && ev.key !== ' ') return;
       ev.preventDefault();
-      if (ev.key === 'Enter') this.goToView(control, v.panel);
-      else if (!ev.repeat && this.flippable(toggle)) this.flipToggle(toggle);
+      if (ev.repeat) return;
+      if (ev.key === 'Enter') show();
+      else if (this.flippable(toggle)) this.flipToggle(toggle);
     });
     b.addEventListener('keyup', (ev) => {
       if (ev.key === 'Enter' || ev.key === ' ') ev.preventDefault();
@@ -3524,6 +3567,31 @@ export class TychoViewerElement extends Base {
     });
   }
 
+  private viewList(v: View, entries: HTMLButtonElement[], toggles: boolean): { button: HTMLButtonElement; flip: Widget | null } {
+    const button = el('button', 'more', `+${entries.length === 0 ? '' : entries.length}`);
+    button.type = 'button';
+    button.setAttribute('aria-expanded', 'false');
+    const menu = el('div', toggles ? 'menu toggles' : 'menu');
+    menu.setAttribute('role', 'group');
+    const more = entries.length === 0 ? 'More' : `${entries.length} more`;
+    this.nameView(v.panel, (name) => {
+      for (const part of [button, menu]) part.setAttribute('aria-label', `${more} of ${name}`);
+    });
+    if (entries.length > 0) {
+      const list = el('div', 'views list');
+      list.append(...entries);
+      menu.append(list);
+    }
+    const flip = v.list_toggle === undefined ? null : this.makeWidget({ kind: 'toggle', ...v.list_toggle }, undefined);
+    if (flip !== null) menu.append(flip.el);
+    const items = [...entries, ...(flip === null ? [] : flip.el.querySelectorAll('input'))];
+    button.addEventListener('click', () => {
+      const current = entries.find((b) => b.getAttribute(toggles ? 'aria-current' : 'aria-pressed') === 'true');
+      this.showMenu(button, menu, items, current);
+    });
+    return { button, flip };
+  }
+
   private viewsWidget(control: ViewsControl): Widget {
     const row = el('div', 'views');
     row.setAttribute('role', 'group');
@@ -3534,13 +3602,16 @@ export class TychoViewerElement extends Base {
     const f = el('span', toggles ? 'field toggles' : 'field');
     f.addEventListener('pointerdown', stop);
     const groups = control.views.flatMap((v) => {
-      if (v.views === undefined) return [];
+      if (v.views === undefined && v.list_toggle === undefined) return [];
       const group = el('div', 'views off');
       group.setAttribute('role', 'group');
-      group.setAttribute('aria-label', this.scene!.panels[v.panel]?.label ?? v.panel);
-      const inner = v.views.map((w) => this.viewButton(control, w));
-      group.append(...inner);
-      return [{ view: v, el: group, buttons: inner }];
+      this.nameView(v.panel, (name) => group.setAttribute('aria-label', name));
+      const inner = (v.views ?? []).map((w) => ({ view: w, button: this.viewButton(control, w) }));
+      const entries = inner.filter((w) => w.view.listed === true).map((w) => w.button);
+      group.append(...inner.map((w) => w.button).filter((b) => !entries.includes(b)));
+      const list = entries.length === 0 && v.list_toggle === undefined ? null : this.viewList(v, entries, toggles);
+      if (list !== null) group.append(list.button);
+      return [{ view: v, el: group, inner, list }];
     });
     const stack = el('div', 'inner');
     if (groups.length === 0) f.append(row);
@@ -3550,7 +3621,7 @@ export class TychoViewerElement extends Base {
       rows.append(row, stack);
       f.append(rows);
     }
-    this.viewRows.push({ row, groups: groups.map((g) => g.el), most: Math.max(0, ...groups.map((g) => g.buttons.length)) });
+    this.viewRows.push({ row, groups: groups.map((g) => g.el), most: Math.max(0, ...groups.map((g) => g.el.children.length)) });
     const name = (panel: string) => this.scene!.panels[panel]?.label ?? panel;
     const mark = (b: HTMLButtonElement, v: View | InnerView, shown: string, holds: boolean) => {
       const flips = this.reads(shown).has(v.toggle!);
@@ -3560,7 +3631,8 @@ export class TychoViewerElement extends Base {
       b.classList.toggle('holds', holds);
       const told = flips ? `${PRESS_SHOWS} ${HOLD_FLIPS}` : PRESS_SHOWS;
       b.title = `${name(v.panel)}\n${told}`;
-      b.setAttribute('aria-description', holds ? `${name(shown)} is shown, an inner view of this view. ${told}` : told);
+      const note = 'note' in v && v.note !== undefined ? `${v.note}. ` : '';
+      b.setAttribute('aria-description', holds ? `${name(shown)} is shown, an inner view of this view. ${told}` : `${note}${told}`);
     };
     return {
       el: f,
@@ -3575,13 +3647,23 @@ export class TychoViewerElement extends Base {
         if (groups.length === 0) return;
         const first = this.firstPanel();
         stack.classList.toggle('fade', first !== null && this.renderer?.flightOf(first) != null);
-        for (const g of groups) {
-          g.el.classList.toggle('off', g.view !== owner);
-          g.buttons.forEach((b, j) => {
-            const w = g.view.views![j]!;
+        for (const { view, el: group, inner, list } of groups) {
+          group.classList.toggle('off', view !== owner);
+          for (const { view: w, button: b } of inner) {
             if (toggles) mark(b, w, shown, false);
             else b.setAttribute('aria-pressed', String(w.panel === shown));
-          });
+          }
+          if (list === null) continue;
+          if (view !== owner && this.menu?.anchor === list.button) {
+            const focused = this.shadowRoot!.activeElement?.closest('.menu') != null;
+            this.closeMenu(false);
+            if (focused) buttons[control.views.indexOf(owner!)]?.focus({ preventScroll: true });
+          }
+          const holds = inner.some(({ view: w }) => w.listed === true && w.panel === shown);
+          list.button.classList.toggle('holds', holds);
+          if (holds) list.button.setAttribute('aria-description', `${name(shown)} is shown.`);
+          else list.button.removeAttribute('aria-description');
+          list.flip?.sync(scope);
         }
       },
     };
@@ -3592,9 +3674,14 @@ export class TychoViewerElement extends Base {
       const host = this.viewsBar ?? this.header;
       const style = getComputedStyle(host);
       const room = host.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 6;
-      row.style.gridTemplateColumns = `repeat(${viewColumns(row.children.length, room)}, ${VIEW_BUTTON}px)`;
+      const count = row.children.length;
+      const outer = viewColumns(count, room);
+      row.style.gridTemplateColumns = `repeat(${outer}, ${VIEW_BUTTON}px)`;
       if (most === 0) continue;
-      const columns = viewColumns(most, room);
+      const roomBeside = room - outer * (VIEW_BUTTON + VIEW_GAP) + VIEW_GAP - INNER_GAP;
+      const beside = viewColumns(most, roomBeside);
+      const fits = roomBeside >= VIEW_BUTTON && Math.ceil(most / beside) <= Math.ceil(count / outer);
+      const columns = fits ? beside : viewColumns(most, room);
       for (const g of groups) {
         g.style.gridTemplateColumns = `repeat(${columns}, ${VIEW_BUTTON}px)`;
         g.style.gridTemplateRows = `repeat(${Math.ceil(most / columns)}, ${VIEW_BUTTON}px)`;
@@ -3626,6 +3713,7 @@ export class TychoViewerElement extends Base {
     this.varsEl.replaceChildren();
     this.sceneWidgets = [];
     this.viewRows = [];
+    this.viewNames = [];
     this.viewImages = [];
     this.viewsBar?.remove();
     this.viewsBar = null;
@@ -3963,13 +4051,9 @@ export class TychoViewerElement extends Base {
   }
 
   private openMenu(anchor: HTMLElement, entries: MenuEntry[]): void {
-    const again = this.menu?.anchor === anchor;
-    this.closeMenu(false);
-    if (again) return;
     const menu = el('div', 'menu');
     menu.setAttribute('role', 'menu');
-    const items: HTMLButtonElement[] = [];
-    for (const e of entries) {
+    const items = entries.map((e) => {
       const b = el('button', undefined, e.label);
       b.type = 'button';
       b.setAttribute('role', 'menuitem');
@@ -3978,29 +4062,38 @@ export class TychoViewerElement extends Base {
         this.closeMenu(true);
         e.run();
       });
-      menu.appendChild(b);
-      items.push(b);
-    }
-    menu.addEventListener('pointerdown', stop);
-    menu.addEventListener('keydown', (ev) => {
-      const i = items.indexOf(this.shadowRoot!.activeElement as HTMLButtonElement);
-      const n = items.length;
-      const go = (k: number) => items[((k % n) + n) % n]?.focus();
-      if (ev.key === 'ArrowDown') go(i + 1);
-      else if (ev.key === 'ArrowUp') go(i - 1);
-      else if (ev.key === 'Home') go(0);
-      else if (ev.key === 'End') go(n - 1);
-      else if (ev.key === 'Escape') this.closeMenu(true);
-      else if (ev.key === 'Tab') this.closeMenu(false);
-      else return;
-      if (ev.key !== 'Tab') ev.preventDefault();
-      ev.stopPropagation();
+      return b;
     });
+    menu.append(...items);
+    this.showMenu(anchor, menu, items);
+  }
+
+  private showMenu(anchor: HTMLElement, menu: HTMLElement, items: HTMLElement[], first = items[0]): void {
+    const again = this.menu?.anchor === anchor;
+    this.closeMenu(false);
+    if (again) return;
+    const closed = new AbortController();
+    const { signal } = closed;
+    menu.addEventListener('pointerdown', stop, { signal });
+    menu.addEventListener(
+      'keydown',
+      (ev) => {
+        const i = items.indexOf(this.shadowRoot!.activeElement as HTMLElement);
+        const n = items.length;
+        const go = (k: number) => items[((k % n) + n) % n]?.focus();
+        if (ev.key === 'ArrowDown') go(i + 1);
+        else if (ev.key === 'ArrowUp') go(i - 1);
+        else if (ev.key === 'Home') go(0);
+        else if (ev.key === 'End') go(n - 1);
+        else if (ev.key === 'Escape' || ev.key === 'Tab') this.closeMenu(true);
+        else if (ev.key !== 'Enter' || !ev.repeat) return;
+        if (ev.key !== 'Tab') ev.preventDefault();
+        ev.stopPropagation();
+      },
+      { signal },
+    );
     this.root.appendChild(menu);
-    const r = anchor.getBoundingClientRect();
-    const below = r.bottom + 4 + menu.offsetHeight <= window.innerHeight;
-    menu.style.left = `${Math.max(4, Math.min(r.left, window.innerWidth - menu.offsetWidth - 4))}px`;
-    menu.style.top = `${below ? r.bottom + 4 : Math.max(4, r.top - menu.offsetHeight - 4)}px`;
+    placePopup(menu, anchor);
     anchor.setAttribute('aria-expanded', 'true');
     const outside = (ev: Event) => {
       const path = ev.composedPath();
@@ -4009,17 +4102,24 @@ export class TychoViewerElement extends Base {
       const takesFocus = path.some((t) => t !== this && t instanceof HTMLElement && t.matches(FOCUSABLE));
       if (!takesFocus) ev.preventDefault();
     };
-    window.addEventListener('pointerdown', outside, true);
+    window.addEventListener('pointerdown', outside, { capture: true, signal });
+    const at = anchor.getBoundingClientRect();
+    const scrolled = () => {
+      const now = anchor.getBoundingClientRect();
+      if (now.left !== at.left || now.top !== at.top) this.closeMenu(true);
+    };
+    for (const scroller of [window, this.root]) scroller.addEventListener('scroll', scrolled, { capture: true, passive: true, signal });
+    window.addEventListener('resize', () => this.closeMenu(true), { signal });
     this.menu = {
       anchor,
       close: (focus) => {
         menu.remove();
         anchor.setAttribute('aria-expanded', 'false');
-        window.removeEventListener('pointerdown', outside, true);
-        if (focus) anchor.focus();
+        closed.abort();
+        if (focus) anchor.focus({ preventScroll: true });
       },
     };
-    items[0]?.focus();
+    first?.focus();
   }
 
   private closeMenu(focus: boolean): void {

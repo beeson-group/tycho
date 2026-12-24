@@ -1,3 +1,3 @@
 # Solar system ephemeris
 
-The ephemeris file `ephemeris.tyd` is not in the repository. Write it with `uv run python examples/solar-system-ephemeris/fetch.py`, which downloads about 3.7 GB of SPICE kernels, or download it from the GitHub Release of the version into this folder, then run the build script with `uv run python examples/solar-system-ephemeris/build.py`.
+The data files `ephemeris.tyd` and `inner-moons.tyd` are not in the repository. Download them from the GitHub Release `ephemeris-2026-12` into this folder, or write them with `uv run python examples/solar-system-ephemeris/fetch.py` and `uv run python examples/solar-system-ephemeris/fetch_moons.py`, which download about 3.7 GB and 7.6 GB of SPICE kernels. Then run the build script with `uv run python examples/solar-system-ephemeris/build.py`.

@@ -15,7 +15,7 @@ from pytycho.container import ContainerWriter
 
 HERE = Path(__file__).resolve().parent
 KERNELS = HERE / "moon-kernels.json"
-UNTIL_2050 = datetime(2049, 12, 30)
+UNTIL_2050 = datetime(2050, 1, 1)
 ORBIT_SHARE = 0.001
 CHECK_STEP_MINUTES = 5917
 SMALL_STEPS_DAYS = (64.0, 32.0, 16.0, 8.0, 4.0, 2.0, 1.0, 0.5)
@@ -31,7 +31,7 @@ INNER_MOONS = (
     inner("adrastea", 515, 129000.0, 0.29826043),
     inner("amalthea", 505, 181400.0, 0.49817907),
     inner("thebe", 514, 221900.0, 0.67453591),
-    inner("s-2009-s-2", 65304, 117061.0, 0.47302622, UNTIL_2050),
+    inner("s-2009-s-2", 65304, 117061.0, 0.47302622, datetime(2049, 12, 30)),
     inner("pan", 618, 133600.0, 0.57505072, UNTIL_2050),
     inner("daphnis", 635, 136500.0, 0.59408009, UNTIL_2050),
     inner("atlas", 615, 137700.0, 0.60168961, UNTIL_2050),

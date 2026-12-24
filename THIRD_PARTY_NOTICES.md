@@ -138,11 +138,11 @@ part, flat, with a soft edge. The filled parts are listed below.
 | `ganymede.webp` | Voyager and Galileo SSI global color mosaic, https://planetarymaps.usgs.gov/mosaic/Ganymede_Voyager_GalileoSSI_Global_ClrMosaic_1435m.tif | NASA/JPL/USGS |
 | `callisto.webp` | Voyager and Galileo SSI global mosaic, https://planetarymaps.usgs.gov/mosaic/Callisto_Voyager_GalileoSSI_global_mosaic_1km.tif | NASA/JPL/USGS |
 | `uranus.webp` | OPAL global map of 2024, https://archive.stsci.edu/missions/hlsp/opal/cycle32/uranus/hlsp_opal_hst_wfc3-uvis_uranus-2024a_f657n-f547m-f467m_v1_globalmap.tif, DOI 10.17909/T9G593 | NASA, ESA, A.A. Simon, M.H. Wong, CC BY 4.0 |
-| `miranda.webp` | JPL Solar System Simulator map, https://maps.jpl.nasa.gov/tmaps/pix/ura5vuu2.jpg | NASA/JPL-Caltech |
-| `ariel.webp` | JPL Solar System Simulator map, https://maps.jpl.nasa.gov/tmaps/pix/ura1vuu2.jpg | NASA/JPL-Caltech |
-| `umbriel.webp` | JPL Solar System Simulator map, https://maps.jpl.nasa.gov/tmaps/pix/ura2vuu2.jpg | NASA/JPL-Caltech |
-| `titania.webp` | JPL Solar System Simulator map, https://maps.jpl.nasa.gov/tmaps/pix/ura3vuu2.jpg | NASA/JPL-Caltech |
-| `oberon.webp` | JPL Solar System Simulator map, https://maps.jpl.nasa.gov/tmaps/pix/ura4vuu2.jpg | NASA/JPL-Caltech |
+| `miranda.webp` | JPL Solar System Simulator map, https://maps.jpl.nasa.gov/tmaps/pix/ura5vuu2.jpg | NASA/JPL-Caltech/USGS |
+| `ariel.webp` | JPL Solar System Simulator map, https://maps.jpl.nasa.gov/tmaps/pix/ura1vuu2.jpg | NASA/JPL-Caltech/USGS |
+| `umbriel.webp` | JPL Solar System Simulator map, https://maps.jpl.nasa.gov/tmaps/pix/ura2vuu2.jpg | NASA/JPL-Caltech/USGS |
+| `titania.webp` | JPL Solar System Simulator map, https://maps.jpl.nasa.gov/tmaps/pix/ura3vuu2.jpg | NASA/JPL-Caltech/USGS |
+| `oberon.webp` | JPL Solar System Simulator map, https://maps.jpl.nasa.gov/tmaps/pix/ura4vuu2.jpg | NASA/JPL-Caltech/USGS |
 | `neptune.webp` | OPAL global map of 2025, https://archive.stsci.edu/missions/hlsp/opal/cycle32/neptune/hlsp_opal_hst_wfc3-uvis_neptune-2025b_f467m-f547m-f657n_v1_globalmap.tif, DOI 10.17909/T9G593 | NASA, ESA, A.A. Simon, M.H. Wong, CC BY 4.0 |
 | `triton.webp` | PIA18668, https://science.nasa.gov/photojournal/map-of-triton/ | NASA/JPL-Caltech/Lunar & Planetary Institute |
 | `pluto.webp` | PIA11707, https://science.nasa.gov/photojournal/pluto-color-map/ | NASA/JHUAPL/SwRI |

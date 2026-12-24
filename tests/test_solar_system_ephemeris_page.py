@@ -226,7 +226,7 @@ def test_eleven_moons_of_saturn_end_with_2049_and_are_hidden_with_their_paths_an
         drawn = {layer.get("body") for pid in (moon.name, moon.planet) for layer in doc["panels"][pid]["layers"]}
         assert (f"{moon.name}-path" in drawn, moon.name in drawn) == (early, not early)
         if early:
-            assert abs(source.meta["bodies"][moon.name]["last"] - new_year) < 3.0
+            assert -1.0 < source.meta["bodies"][moon.name]["last"] - new_year < 2.0
             hidden = [f"{moon.name}-path", *(b for b in doc["bodies"] if b.startswith(f"{moon.name}-view-l"))]
             assert all(doc["bodies"][b]["after"] == "hidden" for b in hidden)
 

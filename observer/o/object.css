@@ -235,7 +235,7 @@
 }
 
 .object select,
-.object input[type="text"] {
+.object input[name="address"] {
   min-width: 0;
   width: 100%;
   font: 0.9375rem/1.2 var(--serif);

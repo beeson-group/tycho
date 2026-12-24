@@ -1243,6 +1243,7 @@ export class ParameterPanel {
       step: (by) => this.#step(by),
       onchange: () => this.draw(),
     });
+    tycho.keepNextTap(this.canvas);
     this.window = this.gestures.window;
     new ResizeObserver(() => this.draw()).observe(this.box);
     this.mode = tag("span", { class: "mode", role: "img" });

@@ -25,8 +25,7 @@ if (path === null) {
 const SETUP = `(async (views) => {
   const v = document.querySelector('tycho-viewer');
   for (const view of views) {
-    const b = [...v.shadowRoot.querySelectorAll('.views button')].find((x) => x.getAttribute('aria-label') === view);
-    b.click();
+    v.showView(view);
     v.pause();
     for (let k = 0; k < 6; k++) await new Promise((r) => requestAnimationFrame(r));
     await new Promise((r) => setTimeout(r, 300));

@@ -93,34 +93,64 @@ const CATALOG = `(async () => {
   return branches;
 })()`;
 
-const SOLAR_SYSTEM_EPHEMERIS = `(async () => {
+const VIEWS = `
+  const { views } = v.scene.controls.find((c) => c.kind === 'views');
+  const names = (view) => [view.panel, ...(view.views ?? []).map((inner) => inner.panel)];`;
+
+const EPHEMERIS_READY = `
   const t0 = Date.now();
   let v;
   while (!(v = document.querySelector('tycho-viewer[data-arrays]'))?.state || !window.solarSystemEphemerisPage?.history || v.dataset.shown === undefined) {
     if (Date.now() - t0 > 30000) throw new Error('the Solar system ephemeris page did not load');
     await new Promise((r) => setTimeout(r, 50));
-  }
+  }`;
+
+const SOLAR_SYSTEM_EPHEMERIS = `(async () => {
+  ${EPHEMERIS_READY}
+  ${VIEWS}
   const settle = async () => {
     await solarSystemEphemerisPage.settled();
     for (let k = 0; k < 4; k++) await new Promise((r) => requestAnimationFrame(r));
     await solarSystemEphemerisPage.settled();
   };
-  const views = () => [...v.shadowRoot.querySelectorAll('.views button[aria-label]')].map((b) => b.getAttribute('aria-label'));
   collect('the first view');
-  const seen = new Set();
-  for (let label; (label = views().find((l) => !seen.has(l))) !== undefined; ) {
-    seen.add(label);
-    v.shadowRoot.querySelector('.views button[aria-label="' + label + '"]').click();
+  for (const view of views) {
+    for (const name of names(view)) {
+      v.showView(name);
+      await settle();
+      collect('the view ' + name);
+    }
+    const more = v.shadowRoot.querySelector('.inner .views:not(.off) .more');
+    if (more === null) continue;
+    more.click();
     await settle();
-    collect('the view ' + label);
+    collect('the list of the view ' + view.panel);
+    more.click();
   }
   document.querySelector('tycho-object-menu').shadowRoot.querySelector('button').click();
   await settle();
   collect('the Objects menu open');
-  return [...seen];
+  return views.flatMap(names);
 })()`;
 
-describe.skipIf(chromePath === null || !buildable)('the tooltips of the catalog tool and of the Solar system ephemeris page', { timeout: 600_000 }, () => {
+const PLACES = `(async () => {
+  ${EPHEMERIS_READY}
+  ${VIEWS}
+  const parts = () => JSON.stringify([...v.shadowRoot.querySelectorAll('header, footer, .pheader, .pheader .tools > *, .readout')].map((e) => {
+    const r = e.getBoundingClientRect();
+    return [r.left, r.top, r.width, r.height].map(Math.round);
+  }));
+  const places = {};
+  for (const name of views.flatMap(names)) {
+    v.showView(name);
+    for (let k = 0; k < 3; k++) await new Promise((r) => requestAnimationFrame(r));
+    if (v.state.panels[Object.keys(v.state.panels)[0]].panel !== name) throw new Error(name + ' is not shown');
+    (places[parts()] ??= []).push(name);
+  }
+  return Object.values(places);
+})()`;
+
+describe.skipIf(chromePath === null || !buildable)('the parts of the catalog tool and of the Solar system ephemeris page', { timeout: 600_000 }, () => {
   let chrome: Chrome;
   let server: Server;
   let origin: string;
@@ -169,7 +199,7 @@ describe.skipIf(chromePath === null || !buildable)('the tooltips of the catalog 
         .map((line) => `${t.where}: ${line}`),
     );
 
-  it(`have at most ${LONGEST} characters in each line on the catalog tool, for every branch of every family of Earth and Moon, with the About section and the settings open`, async () => {
+  it(`have tooltips with at most ${LONGEST} characters in each line on the catalog tool, for every branch of every family of Earth and Moon, with the About section and the settings open`, async () => {
     const { states, tips } = await sweep('/catalog/', CATALOG);
     expect(states.length).toBeGreaterThan(3);
     expect(tips.map((t) => t.text)).toEqual(expect.arrayContaining(["DyLAN: continued past the ends of JPL's family", 'Settings']));
@@ -179,10 +209,19 @@ describe.skipIf(chromePath === null || !buildable)('the tooltips of the catalog 
     expect(tooLong([...tips, ...ends.map((text) => ({ text, where: 'the end of a family' }))])).toEqual([]);
   });
 
-  it(`have at most ${LONGEST} characters in each line on the Solar system ephemeris page, in every view and with the Objects menu open`, async () => {
+  it(`have tooltips with at most ${LONGEST} characters in each line on the Solar system ephemeris page, in every view, in every list of views, and with the Objects menu open`, async () => {
     const { states, tips } = await sweep('/solar-system-ephemeris/', SOLAR_SYSTEM_EPHEMERIS);
-    expect(states.length).toBeGreaterThan(1);
+    expect(states.length).toBeGreaterThan(fullObserver ? 70 : 1);
     expect(tips.length).toBeGreaterThan(5);
     expect(tooLong(tips)).toEqual([]);
+  });
+
+  it('stay in place on the Solar system ephemeris page over all views on a phone 320 px wide', async () => {
+    await chrome.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 844, deviceScaleFactor: 1, mobile: true });
+    await chrome.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await chrome.send('Page.navigate', { url: `${origin}/solar-system-ephemeris/` });
+    const [together, ...moved] = await chrome.evaluate<string[][]>(PLACES);
+    expect(moved).toEqual([]);
+    expect(together!.length).toBeGreaterThan(fullObserver ? 70 : 1);
   });
 });

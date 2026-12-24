@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -83,6 +84,7 @@ INNER_MOONS = (
     inner("hydra", 903, 64719.0, 38.20202475),
 )
 HORIZONS_STEP_MINUTES = {"thalassa": 120, "despina": 130, "galatea": 165}
+SMALL_MOONS_OF_HORIZONS = (65249, 65254, 65259, 65263, 65266, 65271, 65273, 65276, 65279, 65282)
 
 
 def from_horizons(horizons: fetch.Horizons, body: Body, minutes: int) -> tuple[np.ndarray, dict]:
@@ -120,6 +122,23 @@ def from_horizons(horizons: fetch.Horizons, body: Body, minutes: int) -> tuple[n
     }
 
 
+def small_moon_from_horizons(horizons: fetch.Horizons, target: str) -> tuple[int, float, float, np.ndarray]:
+    center = f"500@{target[0]}99"
+    checks = horizons.series(f"{target}-check", target, center, fetch.START, fetch.STOP, CHECK_STEP_MINUTES)["rows"]
+    checks = checks[fetch.days(checks) <= fetch.days_of(fetch.STOP)]
+    distance_km = float(np.median(np.linalg.norm(checks[:, 1:4], axis=1)))
+    q = fetch.quantum(ORBIT_SHARE * distance_km)
+    for step in SMALL_STEPS_DAYS:
+        pads = timedelta(days=fetch.PAD_STEPS * step)
+        rows = horizons.series(target, target, center, fetch.START - pads, fetch.STOP + pads, round(step * fetch.DAY_MINUTES))["rows"]
+        y = np.round(rows[:, 1:4] / q) * q
+        read = fetch.read_through_8(float(fetch.days(rows)[0]), step, y, fetch.days(checks))
+        error = float(np.linalg.norm(read - checks[:, 1:4], axis=1).max()) / distance_km
+        if error <= ORBIT_SHARE:
+            return int(target), step, error, y
+    raise fetch.SamplingError(f"{target}: no step reaches {ORBIT_SHARE:g} of its distance")
+
+
 def small_moon(target: str) -> tuple[int, float, float, np.ndarray]:
     first, last = fetch.days_of(fetch.START), fetch.days_of(fetch.STOP)
     body = Body(target, target, f"{target[0]}99", 0.0, None, "", False)
@@ -138,13 +157,13 @@ def small_moon(target: str) -> tuple[int, float, float, np.ndarray]:
     return int(target), step, error, np.round(fetch.position(body, t) / q) * q
 
 
-def small_moons(kernels: Path, listed: dict) -> tuple[dict[str, np.ndarray], dict[str, dict]]:
+def small_moons(kernels: Path, listed: dict, horizons: fetch.Horizons) -> tuple[dict[str, np.ndarray], dict[str, dict]]:
     found: dict[tuple[str, float], list[tuple]] = {}
     for name, moons in listed["small_moons"].items():
         load_kernel(kernels, name)
         for target, label in moons.items():
-            member = small_moon(target)
-            found.setdefault((PLANETS[target[0]], member[1]), []).append((*member, label))
+            member = small_moon_from_horizons(horizons, target) if int(target) in SMALL_MOONS_OF_HORIZONS else small_moon(target)
+            found.setdefault((PLANETS[target[0]], member[1]), []).append((*member, re.sub(r" 0(\d)$", r" \1", label)))
         print(f"{name}: {len(moons)} small moons", flush=True)
     stored, sets = {}, {}
     for (planet, step), members in sorted(found.items()):
@@ -155,6 +174,7 @@ def small_moons(kernels: Path, listed: dict) -> tuple[dict[str, np.ndarray], dic
             "source": "SPICE",
             "planet": planet,
             "targets": targets,
+            "targets_of_horizons": [target for target in targets if target in SMALL_MOONS_OF_HORIZONS],
             "labels": labels,
             "largest_error_share": max(errors),
             "start": fetch.days_of(fetch.START) - fetch.PAD_STEPS * step,
@@ -216,11 +236,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=HERE, help="the folder of the files to write")
     args = parser.parse_args(argv)
     listed = json.loads(KERNELS.read_text(encoding="utf-8"))
+    horizons = fetch.Horizons(args.cache)
     try:
         if args.only != "small":
-            write(args.out / "inner-moons.tyd", *inner_moons(args.kernels, listed, fetch.Horizons(args.cache)))
+            write(args.out / "inner-moons.tyd", *inner_moons(args.kernels, listed, horizons))
         if args.only != "inner":
-            write(args.out / "small-moons.tyd", *small_moons(args.kernels, listed))
+            write(args.out / "small-moons.tyd", *small_moons(args.kernels, listed, horizons))
     except (fetch.HorizonsError, fetch.KernelError, fetch.SamplingError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

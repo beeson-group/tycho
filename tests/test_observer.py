@@ -730,7 +730,8 @@ def test_the_sample_writes_the_arrays_of_the_solar_system_ephemeris_page_as_one_
     small, switched = document["trajectory_sets"]["uranus-small"], arrays_of(folder / "small-moons-of-uranus.tyd")
     assert sorted(switched) == sorted([small["offsets"], small["positions"]])
     assert home[small["offsets"]].tolist() == [0, observer.STUB_SAMPLES, 2 * observer.STUB_SAMPLES]
-    assert not home[small["positions"]].any()
+    first, full = home[small["positions"]].reshape(2, -1, 3), whole.array(small["positions"]).reshape(2, -1, 3)
+    assert first.tolist() == full[:, : observer.STUB_SAMPLES].tolist()
     for name in whole.names:
         assert np.array_equal((home | late | switched)[name], whole.array(name)), name
     assert ty.Container((folder / "home.tyd").read_bytes()).header["arrays"].keys() == whole.header["arrays"].keys()

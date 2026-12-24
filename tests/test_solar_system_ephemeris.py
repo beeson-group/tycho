@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 from collections import Counter
 from datetime import datetime
@@ -257,7 +258,8 @@ def test_the_393_small_moons_are_written_with_their_names_over_all_years_within_
     listed = json.loads((EPHEMERIS.parent / "moon-kernels.json").read_text(encoding="utf-8"))["small_moons"]
     sets = container.meta["bodies"]
     written = {(str(t), label) for meta in sets.values() for t, label in zip(meta["targets"], meta["labels"], strict=True)}
-    assert written == {(target, label) for moons in listed.values() for target, label in moons.items()}
+    assert written == {(target, re.sub(" 0", " ", label)) for moons in listed.values() for target, label in moons.items()}
+    assert {t for meta in sets.values() for t in meta["targets_of_horizons"]} == set(fetch_moons.SMALL_MOONS_OF_HORIZONS)
     assert len(written) == sum(len(meta["targets"]) for meta in sets.values()) == 393
     for name, meta in sets.items():
         assert {fetch_moons.PLANETS[str(target)[0]] for target in meta["targets"]} == {meta["planet"]}

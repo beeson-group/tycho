@@ -108,7 +108,7 @@ INPUTS = (
     Input(CATALOG_INPUT, "v0.5.0", "b0003e623ac863114010f43337a226f7bb626e08f3b5c42f11a3e97ce3f935a3"),
     Input(SOLAR_SYSTEM_EPHEMERIS_INPUT, "ephemeris-2026-12", "275b4633ae19e3eaea9006a24137815f3c468fc6d2a62137a1893f7d9785f15b"),
     Input(SOLAR_SYSTEM_MOONS_INPUT, "ephemeris-2026-12", "e8b3f60e9111f96b8eafa3306182f0bce06e4000648fd642b342a3713007de6c"),
-    Input(SOLAR_SYSTEM_SMALL_MOONS_INPUT, "ephemeris-2026-12", "be90d420b5e3c0208e2746d2797a94d41599ed792e4f72498ba39cbd0e0ccfd2"),
+    Input(SOLAR_SYSTEM_SMALL_MOONS_INPUT, "ephemeris-2026-12", "cd0a15393fa3cdebb87054f4ab15700733e022dc198ffab39d94162899bd4217"),
 )
 
 
@@ -508,7 +508,9 @@ def arrays_by_view(
                 layer["sets"]["set"] for layer in document["panels"][view["panel"]]["layers"] if layer.get("visible") == {"input": toggle}
             ]
             later[toggle] = {sets[name][part]: whole[sets[name][part]] for name in hidden for part in ("positions", "offsets")}
-            home.update({sets[name]["positions"]: np.zeros((STUB_SAMPLES * sets[name]["trajectories"], 3)) for name in hidden})
+            for name in hidden:
+                y = whole[sets[name]["positions"]]
+                home[sets[name]["positions"]] = y.reshape(sets[name]["trajectories"], -1, 3)[:, :STUB_SAMPLES].reshape(-1, 3)
             home.update({sets[name]["offsets"]: STUB_SAMPLES * np.arange(sets[name]["trajectories"] + 1) for name in hidden})
         inner = [v["panel"] for v in view.get("views", ())]
         maps = [f"maps/{name}" for name in inner if f"maps/{name}" in whole]

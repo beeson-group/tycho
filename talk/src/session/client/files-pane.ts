@@ -3,6 +3,7 @@ import type { OpenMenu } from '../../editor/ui/menu.ts';
 import type { Client } from './client.ts';
 import type { Column } from './column.ts';
 import { make, style } from './dom.ts';
+import type { Rename } from './renames.ts';
 
 const CSS = `
 html.beeson-editor body > .beeson-file-tree { z-index: 51; }
@@ -16,7 +17,7 @@ const RELAY_MAX = 16 * MB;
 const STOPPED = 'The edit command does not answer. Start it again, then try once more.';
 
 export type FilesPane = { place(): void };
-export type FilesTools = { zip(folder: string): Promise<{ name: string; blob: Blob }>; unanswered(e: unknown): boolean };
+export type FilesTools = { keepRename(rename: Rename, from: string, to: string, folder: boolean): Promise<void>; zip(folder: string): Promise<{ name: string; blob: Blob }>; unanswered(e: unknown): boolean };
 export type FilesEntry = { install(client: Client, column: Column, tools: FilesTools): FilesPane };
 
 const pathUrl = (path: string) => new URL(path.split('/').map(encodeURIComponent).join('/'), document.baseURI).href;
@@ -44,6 +45,7 @@ function install(client: Client, column: Column, tools: FilesTools): FilesPane {
     listing = await answered(client.transport.get<Listing>('files', { token: client.token }));
     panel.update({ files: listing.files, folders: listing.folders });
   };
+  const rename = (path: string, to: string, folder: boolean) => change({ op: 'rename', path, to, folder });
   const siblings = (path: string) => {
     const folder = path.slice(0, path.lastIndexOf('/') + 1);
     return listing.files.map((f) => f.path).filter((p) => p.startsWith(folder) && !p.slice(folder.length).includes('/'));
@@ -57,7 +59,10 @@ function install(client: Client, column: Column, tools: FilesTools): FilesPane {
         await answered(client.transport.put(`files/${path.split('/').map(encodeURIComponent).join('/')}`, { token: client.token, ...(fresh ? { new: '1' } : {}) }, body));
       },
       makeFolder: (path) => change({ op: 'make', path }),
-      rename: (path, to, folder) => change({ op: 'rename', path, to, folder }),
+      async rename(path, to, folder) {
+        await rename(path, to, folder);
+        void tools.keepRename((...move) => rename(...move).then(refresh), path, to, folder);
+      },
       remove: (path, folder) => change({ op: 'delete', path, folder }),
       changed: refresh,
       save(path, folder) {

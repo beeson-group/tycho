@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { startRelay } from '../scripts/relay.mjs';
@@ -10,8 +10,8 @@ import { entries } from './helpers/zip.mjs';
 const PNG = Buffer.from([137, 80, 78, 71, 1, 2, 3]);
 const SECRET = 'correct-horse-battery-staple';
 
-async function session(t, { files = {}, env = {} } = {}) {
-  const { root, talk, config } = talkFolder(t, DECK);
+async function session(t, { files = {}, env = {}, deck = DECK } = {}) {
+  const { root, talk, config } = talkFolder(t, deck);
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const [name, bytes] of Object.entries(files)) {
     mkdirSync(join(talk, name, '..'), { recursive: true });
@@ -69,6 +69,24 @@ test('the host writes, renames, moves, and deletes files and folders of the talk
   assert.equal((await s.host.send({ op: 'delete', folder: true, path: 'data/logos' })).status, 200);
   assert.equal(s.has('data/logos'), false);
   assert.equal(s.read('index.html').toString(), DECK);
+});
+
+test('a plain mv in the folder of a running edit command changes the references in the deck and in the files', async (t) => {
+  const names = (figure, folder) => DECK.replace('  <h2>One</h2>', `  <h2>One</h2>\n  <img src="figures/${figure}.png" alt="figures/a.png">\n  <iframe data-src="src/tycho/${folder}/h.html"></iframe>`);
+  const s = await session(t, { deck: names('a', 'old'), files: { 'figures/a.png': PNG, 'figures/c.png': Buffer.from('other'), 'src/tycho/old/h.html': 'halo', 'src/look.css': 'p { background: url(../figures/a.png) }' } });
+  await new Promise((done) => setTimeout(done, 1200));
+  renameSync(join(s.talk, 'figures/a.png'), join(s.talk, 'figures/b.png'));
+  await until(() => s.read('index.html').toString() === names('b', 'old'), 'the deck to name b.png');
+  assert.equal(s.read('src/look.css').toString(), 'p { background: url(../figures/b.png) }');
+  renameSync(join(s.talk, 'src/tycho/old'), join(s.talk, 'src/tycho/new'));
+  await until(() => s.read('index.html').toString() === names('b', 'new'), 'the deck to name the new folder');
+  renameSync(join(s.talk, 'figures/b.png'), join(s.talk, 'figures/d.png'));
+  writeFileSync(join(s.talk, 'figures/d.png'), Buffer.alloc(PNG.length, 7));
+  await new Promise((done) => setTimeout(done, 1600));
+  assert.equal(s.read('index.html').toString(), names('b', 'new'), 'another file of the same size in the same inode is not the renamed file');
+  assert.equal((await s.host.send({ op: 'rename', path: 'src/look.css', to: 'src/styles/look.css' })).status, 200);
+  await new Promise((done) => setTimeout(done, 1200));
+  assert.equal(s.read('src/styles/look.css').toString(), 'p { background: url(../../figures/b.png) }');
 });
 
 test('a dropped index.html becomes the deck of the session', async (t) => {

@@ -568,6 +568,9 @@ function sheets(host: TexHost): TexSheets {
     dirtied();
     void update();
   }
+  const moved = (which: Which, states: () => State[]): NonNullable<Step['moved']> => (by) => {
+    for (const state of states()) state.text = by.text(state.text, SOURCE[which]);
+  };
   function edited(which: Which, next: State): void {
     const before = stateOf(which);
     text[which] = next.text;
@@ -577,7 +580,7 @@ function sheets(host: TexHost): TexSheets {
       typing.after = next;
       typing.at = at;
     } else {
-      const t: { which: Which; at: number; entry: Step; after: State } = { which, at, after: next, entry: { label: LABEL[which], undo: () => put(which, before), redo: () => put(which, t.after) } };
+      const t: { which: Which; at: number; entry: Step; after: State } = { which, at, after: next, entry: { label: LABEL[which], undo: () => put(which, before), redo: () => put(which, t.after), moved: moved(which, () => [before, t.after]) } };
       typing = t;
       app.history.push(t.entry);
     }
@@ -753,7 +756,7 @@ function sheets(host: TexHost): TexSheets {
     if (which === 'bibliography') refind(theirs);
     const after = { text: theirs, ...(which === 'bibliography' ? range : { start: -1, end: -1 }) };
     put(which, after);
-    app.history.push({ label: LABEL[which], undo: () => put(which, before), redo: () => put(which, after) });
+    app.history.push({ label: LABEL[which], undo: () => put(which, before), redo: () => put(which, after), moved: moved(which, () => [before, after]) });
   });
   mineButton.addEventListener('click', () => {
     held[shown] = null;

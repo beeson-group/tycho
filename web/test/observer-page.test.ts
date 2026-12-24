@@ -1445,12 +1445,12 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
         });
         return { moved, drawn, over, wide: document.documentElement.scrollWidth > innerWidth, count: images.length, facts, outside };`);
       slow.delete('mars.webp');
-      expect(seen.count).toBe(25);
+      expect(seen.count).toBe(34);
       expect(seen.drawn).toEqual([]);
       expect(seen.moved).toEqual([]);
       expect(seen.over).toEqual([]);
       expect(seen.wide).toBe(false);
-      expect(seen.facts).toHaveLength(25);
+      expect(seen.facts).toHaveLength(34);
       expect(seen.facts[0]).toMatch(/^[\d,]+ × [\d,]+ \| [\d.,]+ \| .+$/);
       expect(seen.outside, 'each fact is on one line inside its card').toEqual([]);
       expect(await run<string[]>('return window.__errors;')).toEqual([]);

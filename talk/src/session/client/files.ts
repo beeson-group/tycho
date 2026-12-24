@@ -1,6 +1,7 @@
 import type { FilesEntry, FilesPane } from './files-pane.ts';
 import type { Client } from './client.ts';
 import { Column } from './column.ts';
+import { keepRename } from './renames.ts';
 import { loadScript } from './script.ts';
 import { Failure } from './transport.ts';
 import { folderZip } from './zip.ts';
@@ -20,7 +21,7 @@ export function install(client: Client): void {
       .then(() => {
         const entry = (window as { BeesonFiles?: FilesEntry }).BeesonFiles;
         if (!entry) throw new Error('theme/session-files.js did not start');
-        pane = entry.install(client, column, { zip: (folder) => folderZip(client, folder), unanswered: (e) => e instanceof Failure && e.status === 0 });
+        pane = entry.install(client, column, { keepRename: (...move) => keepRename(client.app, ...move), zip: (folder) => folderZip(client, folder), unanswered: (e) => e instanceof Failure && e.status === 0 });
         pane.place();
       })
       .catch((e: unknown) => {

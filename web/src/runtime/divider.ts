@@ -1,4 +1,5 @@
 import { partStyle } from './tokens.js';
+import { keepNextTap } from './touch.js';
 
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
 const STEP = 16;
@@ -91,6 +92,7 @@ export class TychoDividerElement extends Base {
     hit.append(line);
     root.append(partStyle(CSS), hit);
     hit.addEventListener('pointerdown', (e) => this.press(e, hit));
+    keepNextTap(hit);
     hit.addEventListener('dblclick', () => this.reset());
     this.addEventListener('keydown', (e) => this.key(e));
   }

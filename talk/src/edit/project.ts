@@ -12,11 +12,13 @@ import { classesOf, decodeAttr, deferMedia, rewriteThemeUrls, tokenize } from '.
 import { AppliedTable, readApplied } from './applied.ts';
 import { coldHtml, warmTheme } from './cold.ts';
 import { Comments, isCommentId, isFailure, type CommentsOptions, type Failure } from './comments.ts';
-import { Disk, readOwnFile, readText, renameRetried } from './disk.ts';
+import { AUTHOR, Disk, readOwnFile, readText, renameRetried } from './disk.ts';
 import { Files, Shared, toFull, toShort } from './embedded.ts';
 import { UNCONFINED } from '../../scripts/figures.mjs';
 import { FigureWatcher, type Box } from './figures.ts';
-import { assertSafeProjectPath, deleteProjectFile, deleteProjectSubfolder, editablePath, listProjectTree, makeProjectFolder, normalizeRelPath, ProjectPathError, renameProjectFile, renameProjectFolder, writeProjectFile, writtenFile } from './files.ts';
+import { assertSafeProjectPath, deleteProjectFile, deleteProjectSubfolder, editablePath, listProjectTree, makeProjectFolder, normalizeRelPath, ProjectPathError, writeProjectFile, writtenFile } from './files.ts';
+import { MoveWatcher } from './moves.ts';
+import { followMoves, renameInProject } from './rename.ts';
 import { isWritten, ROLE_FOLDERS } from '../layout.mjs';
 import { History, type HistoryOptions } from './history.ts';
 import { error, fileInside, hiddenSegment, json, paramNames, segmentsOf, servedSegment, serveFile, withParam, type Overlays, type Request, type Response } from './http.ts';
@@ -433,6 +435,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     onPoll: () => {
       tex.poll();
       figures.poll();
+      lookForMoves();
     },
     onWriteError: (e) => people.writeFailed(e),
   });
@@ -702,6 +705,19 @@ export function openProject(options: ProjectOptions): ProjectSession {
     return run;
   };
 
+  const told = { authority, tex, figures, mediaWatcher };
+  const moves = managed ? null : new MoveWatcher(root, (found) => disk.nudge().then(() => followMoves(root, found, told, { person: AUTHOR }, true)));
+  let looking = false;
+  function lookForMoves(): void {
+    if (!moves || looking || closed) return;
+    looking = true;
+    void moves
+      .changed()
+      .then((changed) => (changed ? oneAtATime(() => moves.look()) : undefined))
+      .catch((e) => log(`the references to a renamed file were not changed: ${(e as Error).message}`))
+      .finally(() => (looking = false));
+  }
+
   async function figuresApi(route: string, request: Request, caller?: Caller): Promise<Response> {
     if (!['preview', 'source', 'data'].includes(route)) return error(404, 'not found');
     if (request.method !== 'POST') return error(405, 'POST');
@@ -816,7 +832,6 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (rel === null) return error(400, 'invalid file path');
       if (writtenFile(folder === true ? `${rel}/_` : rel)) return error(403, `${rel} is written by tycho.talk, and is not changed by hand`);
     }
-    const told = { authority, tex, figures, mediaWatcher };
     return oneAtATime(async () => {
       if (write) {
         const fresh = !existsSync(join(root, path as string));
@@ -836,7 +851,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
         op === 'make'
           ? await makeProjectFolder(root, from)
           : op === 'rename'
-            ? await (folder === true ? renameProjectFolder : renameProjectFile)(root, from, to as string, told)
+            ? await renameInProject(root, { from, to: to as string, folder: folder === true }, told, { person: people.personOf(client) ?? AUTHOR }).finally(() => moves?.reset())
             : op === 'delete'
               ? await (folder === true ? deleteProjectSubfolder : deleteProjectFile)(root, from, told)
               : ({ ok: false, status: 400, error: 'op must be make, rename, or delete' } as const);

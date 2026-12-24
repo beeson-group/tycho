@@ -603,10 +603,14 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
         expect(await run<boolean>(`return panel.strip.pressed('zoom');`)).toBe(true);
         const [x0, y0, x1, y1] = start.corner as [number, number, number, number];
         if (phone) {
+          await run(`globalThis.canceled = []; addEventListener('touchmove', (e) => canceled.push(e.defaultPrevented));`);
           await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }] });
           await chrome.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }] });
           await chrome.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x1, y: y1 }] });
           await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+          const canceled = await run<boolean[]>('return canceled;');
+          expect(canceled.length).toBeGreaterThan(0);
+          expect(canceled, 'the browser starts no scroll from a drag of the chart').not.toContain(false);
         } else {
           await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x0, y: y0, button: 'left', clickCount: 1 });
           await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: (x0 + x1) / 2, y: (y0 + y1) / 2, button: 'left', buttons: 1 });

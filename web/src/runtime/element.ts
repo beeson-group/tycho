@@ -113,6 +113,7 @@ import {
   type DropPayload,
 } from './state.js';
 import { SMALLEST_SHARE, tile, withRatio, type Rect } from './tiles.js';
+import { keepNextTap } from './touch.js';
 import { PoleZeroPicker, type Points2dControl } from './picker.js';
 import { defineSlider } from './slider.js';
 import { defineUnits } from './units.js';
@@ -342,6 +343,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .pheader .cam:has(select:open) .chev { transform: rotate(90deg); color: var(--highlight); }
 .pheader .cam select { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
 .pheader .cam:has(select:focus-visible) { outline: 2px solid var(--highlight); outline-offset: 2px; }
+@media (max-width: 340px) { .pheader, .pheader .pc, .pheader .tools { column-gap: 3px; } }
 @media (pointer: coarse) { .pheader .cam select { left: -1px; top: -4px; width: calc(100% + 2px); max-width: none; height: calc(100% + 14px); } }
 .slot { display: inline-grid; grid-template-columns: minmax(0, max-content); min-width: 0; }
 .slot > * { grid-area: 1 / 1; }
@@ -1055,6 +1057,7 @@ export class TychoViewerElement extends Base {
   private hovered: string | null = null;
   private pageScroll = false;
   private pressed: string | null = null;
+  private pressEnd: AbortController | null = null;
   private readonly releaseOn = (ev: Event): void => {
     if (ev.type === 'keydown' && (ev as KeyboardEvent).key !== 'Escape') return;
     if (ev.type === 'pointerdown' && ev.composedPath().includes(this)) return;
@@ -1114,12 +1117,16 @@ export class TychoViewerElement extends Base {
     this.release();
     this.pressed = pid;
     this.panelDom.get(pid)?.host.classList.add('pressed');
+    this.pressEnd = new AbortController();
+    const body = this.panelDom.get(pid)?.body;
+    if (body !== undefined) keepNextTap(body, { signal: this.pressEnd.signal });
     for (const type of RELEASED_BY) window.addEventListener(type, this.releaseOn, { capture: true, passive: true });
   }
 
   private release(): void {
     if (this.pressed === null) return;
     this.panelDom.get(this.pressed)?.host.classList.remove('pressed');
+    this.pressEnd?.abort();
     this.pressed = null;
     for (const type of RELEASED_BY) window.removeEventListener(type, this.releaseOn, { capture: true });
   }
@@ -3907,6 +3914,7 @@ export class TychoViewerElement extends Base {
       Object.assign(box.style, { left: `${x0 - area.left}px`, top: `${y0 - area.top}px`, width: `${x1 - x0}px`, height: `${y1 - y0}px` });
       box.hidden = false;
     };
+    keepNextTap(veil);
     veil.addEventListener('pointerdown', (ev) => {
       ev.stopPropagation();
       if (drag !== null || ev.button > 0) return;
@@ -4257,7 +4265,8 @@ export class TychoViewerElement extends Base {
       if (this.panelDom.get(pid)?.plot?.tapsOnly === true || dotClicked()) return;
       if (this.board.mode(pid) === 'off' || this.board.mode(pid) === 'show') this.fitPanel(pid);
     });
-    if (this.pageScroll && plotted === null) {
+    if (!this.pageScroll || plotted !== null) keepNextTap(body);
+    else {
       body.addEventListener('pointerdown', (ev) => {
         if (ev.pointerType === 'mouse') this.press(pid);
       });
@@ -4337,6 +4346,7 @@ export class TychoViewerElement extends Base {
     tools.append(...[sun, camera?.root ?? null].filter((b) => b !== null), home, close);
     header.append(title, handle.root, meta, pc, el('span', 'sp'), tools);
     header.addEventListener('pointerdown', (ev) => this.startDrag(ev, { kind: 'panel', id: pid }, header, handle.root));
+    keepNextTap(header);
     host.append(body, header);
     this.panelsEl.appendChild(host);
     this.panelDom.set(pid, {
@@ -4866,6 +4876,7 @@ export class TychoViewerElement extends Base {
         () => {},
       );
     });
+    keepNextTap(grad);
     grad.addEventListener('dblclick', stop);
     grad.addEventListener('keydown', (ev) => {
       if (d.link === null && d.seek === null) return;

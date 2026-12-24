@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import type { Move } from '../../../../src/references.ts';
 import { api, HttpError } from '../api.ts';
 import type { Code } from '../codemirror.ts';
 import { glyph } from '../../../../src/files/glyphs.ts';
@@ -6,7 +7,7 @@ import { kindOf } from '../../../../src/files/tree.ts';
 import { sizeOf } from '../tree.ts';
 import { failure } from './ui.tsx';
 
-export type Draft = { text: string; version: string };
+export type Draft = { text: string; version: string; base: string; renames: number };
 
 type Props = {
   projectId: string;
@@ -16,17 +17,18 @@ type Props = {
   sheet: boolean;
   style?: CSSProperties;
   drafts: Map<string, Draft>;
+  renames: readonly Move[];
   onClose: () => void;
   onSaved: () => void;
 };
 
-export function FileView({ projectId, path, size, canEdit, sheet, style, drafts, onClose, onSaved }: Props) {
+export function FileView({ projectId, path, size, canEdit, sheet, style, drafts, renames, onClose, onSaved }: Props) {
   const kind = kindOf(path);
   const name = path.slice(path.lastIndexOf('/') + 1);
   const url = api.rawFileUrl(projectId, path);
   const host = useRef<HTMLDivElement>(null);
   const code = useRef<Code | null>(null);
-  const file = useRef<Draft>({ text: '', version: '' });
+  const file = useRef<Draft>({ text: '', version: '', base: '', renames: 0 });
   const [dirty, setDirty] = useState(false);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -39,7 +41,7 @@ export function FileView({ projectId, path, size, canEdit, sheet, style, drafts,
     setNote(null);
     const draft = drafts.get(path);
     setDirty(!!draft);
-    const opened = draft ? Promise.resolve(draft) : api.readFile(projectId, path).then((res) => ({ text: res.text ?? '', version: res.version }));
+    const opened = draft ? Promise.resolve(draft) : api.readFile(projectId, path).then(({ text = '', version }) => ({ text, version, base: text, renames: renames.length }));
     const editor = import('../codemirror.ts').then(async (m) => ({ mount: m.mount, language: await m.languageOf(path) }));
     Promise.all([opened, editor]).then(
       ([loaded, { mount, language }]) => {
@@ -79,15 +81,33 @@ export function FileView({ projectId, path, size, canEdit, sheet, style, drafts,
     };
   }, [url, kind]);
 
+  const followed = async (): Promise<boolean> => {
+    const { base, renames: known } = file.current;
+    const count = renames.length;
+    if (count === known) return false;
+    const [{ rebased }, now] = await Promise.all([import('../rebased.ts'), api.readFile(projectId, path)]);
+    const text = rebased(base, now.text ?? '', file.current.text, path, renames.slice(known, count));
+    if (text === null) return false;
+    Object.assign(file.current, { version: now.version, base: now.text ?? '', renames: count });
+    code.current?.set(text);
+    return true;
+  };
+
   const save = async () => {
     if (!canEdit || !ready || busy || !drafts.has(path)) return;
-    const sent = { ...file.current };
     setBusy(true);
     setNote(null);
     try {
-      await api.writeFile(projectId, path, sent.text, sent.version);
+      let sent = { ...file.current };
+      let known = renames.length;
+      await api.writeFile(projectId, path, sent.text, sent.version).catch(async (err: unknown) => {
+        if (!(err instanceof HttpError && err.status === 412 && (await followed()))) throw err;
+        sent = { ...file.current };
+        known = renames.length;
+        await api.writeFile(projectId, path, sent.text, sent.version);
+      });
       const now = await api.readFile(projectId, path);
-      file.current.version = now.text === sent.text ? now.version : sent.version;
+      Object.assign(file.current, { version: now.text === sent.text ? now.version : sent.version, base: sent.text, renames: known });
       if (file.current.text === sent.text) {
         drafts.delete(path);
         setDirty(false);

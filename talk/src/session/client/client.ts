@@ -408,10 +408,13 @@ export class Client {
           this.fresh = null;
           if (this.resync(text, v) !== null) stale = true;
         }
-        if (this.inbox.length && this.merge(this.inbox.splice(0)) !== null) stale = true;
-        if (!stale && !this.rewrites.length) break;
+        const renamed = this.inbox.findIndex((op) => op.moves);
+        const ops = this.inbox.splice(0, renamed < 0 ? this.inbox.length : renamed || 1);
+        if (ops.length && this.merge(ops) !== null) stale = true;
+        const moves = ops[0]?.moves;
+        if (!stale && !moves && !this.rewrites.length && !this.inbox.length) break;
         read = sync.version;
-        if (!(await this.applyMine())) break;
+        if (!(await this.applyMine(moves))) break;
       }
     } finally {
       this.driving = false;
@@ -442,13 +445,13 @@ export class Client {
     return out;
   }
 
-  private async applyMine(): Promise<boolean> {
+  private async applyMine(moves?: AppliedOp['moves']): Promise<boolean> {
     if (this.frozen) return false;
     const text = this.sync!.mine;
     const before = this.changes;
     let applied: Applied;
     try {
-      applied = await this.port.apply(text, this.sync!.takeOthers());
+      applied = await this.port.apply(text, this.sync!.takeOthers(), moves);
     } catch (e) {
       const target = (e as { target?: unknown } | null)?.target;
       if (typeof target === 'string') {

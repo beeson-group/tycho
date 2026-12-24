@@ -3,6 +3,7 @@ import { extname, join } from 'node:path';
 import { decodeAttr, LOGO_ATTRS, tokenize, withTheme, type Attr } from '../editor/tokens.ts';
 import { dataFileOf } from '../backdrop-files.ts';
 import { ROLE_FOLDERS } from '../layout.mjs';
+import { CSS_ATTRS, CSS_IMPORT, cssUrls, URL_ATTRS, URL_LISTS } from '../references.ts';
 import { dirInside, fileInside, MIME, segmentsOf, type Overlays } from './http.ts';
 import { Changed } from './zip.ts';
 
@@ -23,58 +24,12 @@ const base64Length = (size: number) => 4 * Math.ceil(size / 3);
 const ONE_MAX = 384 * 1024 * 1024;
 const LARGE = ' (over 384 MB)';
 const EXTERNAL = /^\s*(?:(?:https?|ftp|wss?):|(?:[a-z][a-z0-9+.-]*:)?\/\/)/i;
-const CSS_IMPORT = /@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/gi;
-const URL_ATTRS = new Set([...LOGO_ATTRS, 'src', 'poster', 'data-trajectories', 'data', 'data-src', 'data-background-iframe', 'data-preview-image', 'data-preview-video', 'background']);
-const URL_LISTS = /^(srcset|imagesrcset|data-background(-image|-video)?)$/;
-const CSS_ATTRS = /^(style|data-background(-gradient)?)$/;
 const FETCHED = /^(pre(load|fetch|render|connect)|modulepreload|dns-prefetch)$/i;
 const HREFS = new Set(['base', 'image', 'use', 'feimage']);
 const SRCSET: Record<string, string> = { img: 'srcset', source: 'srcset', link: 'imagesrcset' };
 const CSS_MAX = 16 * 1024 * 1024;
 
 const isExternal = (url: string) => EXTERNAL.test(url) && !/^\s*(data|blob):/i.test(url);
-
-const stopAt = (text: string, stop: RegExp) => {
-  let from = -1;
-  let to = -1;
-  return (at: number): number => {
-    if (at < from || at > to) {
-      stop.lastIndex = from = at;
-      to = stop.exec(text)?.index ?? text.length;
-    }
-    return to;
-  };
-};
-
-function cssUrls(css: string): { start: number; end: number; value: string }[] {
-  const out: { start: number; end: number; value: string }[] = [];
-  const open = /url\(/gi;
-  const ends = { '"': stopAt(css, /"/g), "'": stopAt(css, /'/g) };
-  const word = stopAt(css, /[)'"\s]/g);
-  const spaced = stopAt(css, /\S/g);
-  const after = new Map<number, number>();
-  for (let found = open.exec(css); found; found = open.exec(css)) {
-    let i = spaced(open.lastIndex);
-    let value: string;
-    const quote = css[i];
-    if (quote === '"' || quote === "'") {
-      const end = ends[quote](i + 1);
-      if (end >= css.length) continue;
-      value = css.slice(i + 1, end);
-      i = end + 1;
-    } else {
-      const end = word(i);
-      value = css.slice(i, end);
-      i = end;
-    }
-    if (!after.has(i)) after.set(i, spaced(i));
-    i = after.get(i)!;
-    if (css[i] !== ')') continue;
-    out.push({ start: found.index, end: i + 1, value });
-    open.lastIndex = i + 1;
-  }
-  return out;
-}
 
 export function cssExternalUrls(css: string): string[] {
   const out = new Set<string>();

@@ -123,6 +123,23 @@ test('an entry of typing is kept when another person writes into its text elemen
   assert.equal(el.content, 'Now: Plan the complete slide first.');
 });
 
+test('the entries of typing, done and undone, follow a file that is renamed', async () => {
+  const { h } = texts();
+  const link = (name) => `<a href="figures/${name}.svg">Plot</a>`;
+  const [el, other] = [textEl(`${link('ring')} one`), textEl(`${link('ring')} two`)];
+  typeInto(h, el, `${link('ring')} one, typed`);
+  typeInto(h, other, `${link('ring')} two, typed`);
+  await h.undo();
+  el.content = `${link('halo')} one, typed`;
+  other.content = `${link('halo')} two`;
+  h.moved([{ from: 'figures/ring.svg', to: 'figures/halo.svg' }]);
+  await h.redo();
+  assert.equal(other.content, `${link('halo')} two, typed`);
+  await h.undo();
+  await h.undo();
+  assert.deepEqual([el.content, other.content], [`${link('halo')} one`, `${link('halo')} two`]);
+});
+
 test('a change of the text element by another person drops every other entry that names it, and the typing when it is not in texts', async () => {
   const { h } = texts();
   const el = textEl('Plan the slide.');
@@ -527,14 +544,18 @@ for (const [word, ending] of [[' two', 'which does not end with the e of "slide"
   });
 }
 
-test('an error of an undo other than a refusal is passed on, and the entry before it is not undone', async () => {
+test('an error of an undo other than a refusal is passed on, and the entry stays for the next undo', async () => {
   const { h } = texts();
   const state = { a: 0 };
   h.push(change(state, 'a', 1));
-  h.push({ label: 'broken', undo: () => { throw new Error('broken'); }, redo: () => {} });
+  let taken = true;
+  h.push({ label: 'broken', undo: () => { if (taken) throw new Error('broken'); }, redo: () => {} });
   await assert.rejects(h.undo(), /broken/);
   assert.deepEqual(state, { a: 1 });
-  assert.equal(h.undoLabel, 'a');
+  assert.deepEqual([h.undoLabel, h.canRedo], ['broken', false]);
+  taken = false;
+  await h.undo();
+  assert.deepEqual([h.undoLabel, h.redoLabel], ['a', 'broken']);
 });
 
 test('typing inside a transaction is undone with the transaction over the changes of others', async () => {

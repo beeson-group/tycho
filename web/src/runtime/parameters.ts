@@ -82,7 +82,8 @@ export function axisTicks(log: boolean, lo: number, hi: number, count: number): 
 function decimalFormat(least: number, most: number): Intl.NumberFormat {
   const key = `${least} ${most}`;
   let f = formats.get(key);
-  if (f === undefined) formats.set(key, (f = new Intl.NumberFormat('en-US', { minimumFractionDigits: least, maximumFractionDigits: most })));
+  if (f === undefined)
+    formats.set(key, (f = new Intl.NumberFormat('en-US', { minimumFractionDigits: least, maximumFractionDigits: most, useGrouping: false })));
   return f;
 }
 const formats = new Map<string, Intl.NumberFormat>();

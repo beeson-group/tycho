@@ -342,6 +342,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .pheader .cam:has(select:open) .chev { transform: rotate(90deg); color: var(--highlight); }
 .pheader .cam select { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
 .pheader .cam:has(select:focus-visible) { outline: 2px solid var(--highlight); outline-offset: 2px; }
+@media (max-width: 340px) { .pheader, .pheader .pc, .pheader .tools { column-gap: 3px; } }
 @media (pointer: coarse) { .pheader .cam select { left: -1px; top: -4px; width: calc(100% + 2px); max-width: none; height: calc(100% + 14px); } }
 .slot { display: inline-grid; grid-template-columns: minmax(0, max-content); min-width: 0; }
 .slot > * { grid-area: 1 / 1; }

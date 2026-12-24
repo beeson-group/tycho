@@ -41,7 +41,7 @@ The periodic orbits of JPL's [Three-Body Periodic Orbit Catalog](https://ssd.jpl
 
 :::{grid-item-card} Solar system ephemeris, 1972 to 2062
 
-The planets, Ceres, comet Halley, thirteen moons, and five spacecraft, built by [`examples/solar-system-ephemeris/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/solar-system-ephemeris/build.py).
+The planets, Ceres, comet Halley, 67 moons, and five spacecraft, built by [`examples/solar-system-ephemeris/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/solar-system-ephemeris/build.py).
 
 ```{only} solar_system_ephemeris_page and solar_system_ephemeris_poster
 <a href="examples/solar-system-ephemeris.html"><img class="tycho-poster" src="examples/solar-system-ephemeris.png" alt="A still of the Solar system ephemeris page"></a>

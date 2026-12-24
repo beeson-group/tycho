@@ -6,7 +6,7 @@ import { createServer, request } from 'node:http';
 import { createSecureServer } from 'node:http2';
 import { connect, createServer as createTcpServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { crc32, deflateSync } from 'node:zlib';
 import { launch } from '../../scripts/chrome.mjs';
@@ -26,6 +26,7 @@ const LARGEST_BLOCK = 7_000_000;
 const BLOCK_RATIO = 0.74;
 const FIGURES = 35;
 const FIGURE = { width: 640, height: 460 };
+const TRAJECTORIES = { path: 'src/backdrops/large.js', count: 400, points: 1950 };
 
 const LINK = { rtt: 170, streamMbit: 50, mbit: 100 };
 
@@ -260,7 +261,9 @@ export function largeDeck(demo) {
   const added = [];
   for (let n = 0; n < SLIDES - own; n++) {
     const [turn, at] = [n % 3, Math.floor(n / 3)];
-    const figure = turn === 0 && at < VIEWERS - ownViewers
+    const figure = n === SLIDES - own - 1
+      ? `<div class="backdrop" data-trajectories="${TRAJECTORIES.path}"></div>`
+      : turn === 0 && at < VIEWERS - ownViewers
       ? large(at)
       : turn === 1 && at < FIGURES
         ? `<figure class="figure-box"><img class="for-dark" src="figures/large-${at}-dark.png" alt="Figure ${at}, for dark mode"><img class="for-light" src="figures/large-${at}-light.png" alt="Figure ${at}, for light mode"></figure>`
@@ -270,10 +273,20 @@ export function largeDeck(demo) {
   return demo.slice(0, end) + added.join('') + demo.slice(end);
 }
 
+function largeTrajectories() {
+  const { count, points } = TRAJECTORIES;
+  const values = noise('trajectories', count * points * 8);
+  const at = (n) => (values.readUInt32LE(n * 4) / 2 ** 31 - 1).toFixed(9);
+  const families = Array.from({ length: count }, (_, k) => `{"points":[${Array.from({ length: points }, (__, i) => `[${at(2 * (k * points + i))},${at(2 * (k * points + i) + 1)}]`).join(',')}]}`);
+  return `Beeson.trajectories({"families":[${families.join(',')}]});\n`;
+}
+
 function enlarge(dir) {
   const index = join(dir, 'index.html');
   writeFileSync(index, largeDeck(readFileSync(index, 'utf8')));
   mkdirSync(join(dir, 'figures'), { recursive: true });
+  mkdirSync(dirname(join(dir, TRAJECTORIES.path)), { recursive: true });
+  writeFileSync(join(dir, TRAJECTORIES.path), largeTrajectories());
   for (let n = 0; n < FIGURES; n++) for (const mode of ['dark', 'light']) writeFileSync(join(dir, 'figures', `large-${n}-${mode}.png`), pngOf(`figure ${n} ${mode}`));
 }
 

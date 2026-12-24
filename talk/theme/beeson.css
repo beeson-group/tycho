@@ -113,6 +113,7 @@ html[data-theme="light"] .reveal ::selection { background-color: #d3dced; }
   font-weight: inherit;
   overflow: hidden;
 }
+.reveal .slides section[data-loading], .reveal .slides section[data-loading] * { visibility: hidden !important; }
 .reveal .slides section .backdrop,
 .reveal .slides section .surface,
 .reveal .slides section .figure-box,

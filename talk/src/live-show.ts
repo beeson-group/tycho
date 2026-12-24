@@ -147,7 +147,7 @@ function initLiveShow(): void {
     }
     if (!changed.size) return;
     for (const el of document.querySelectorAll('img, video, source')) {
-      for (const attr of ['src', 'poster']) {
+      for (const attr of ['src', 'poster', 'data-defer-src', 'data-defer-poster']) {
         const val = el.getAttribute(attr);
         if (!val || val.startsWith('data:') || val.startsWith('blob:')) continue;
         const hash = changed.get(mediaPathOf(val));

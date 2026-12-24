@@ -277,7 +277,7 @@ function bodyOf(request: Request): Record<string, unknown> | Response {
 
 const isResponse = (x: unknown): x is Response => !!x && typeof (x as Response).status === 'number' && typeof (x as Response).headers === 'object';
 
-function deferEditHtml(html: string, root: string): { html: string; injectDefer: string } {
+function deferEditHtml(html: string, root: string, editing: boolean): { html: string; injectDefer: string } {
   const tokens = tokenize(html);
   let slideDepth = 0;
   let slideIndex = -1;
@@ -329,7 +329,7 @@ function deferEditHtml(html: string, root: string): { html: string; injectDefer:
       }
       if (/^(?:\.\/)?tex\.js$/.test(src) && texInline !== null) {
         edits.push({ start: t.start, end: endToken, text: `<script data-slides-tex>${texInline}</script>` });
-      } else if (/(?:^|\/)(?:highlight|notes)\.js$/.test(src)) {
+      } else if (editing && /(?:^|\/)(?:highlight|notes)\.js$/.test(src)) {
         defer.rest.push(src);
         edits.push({ start: t.start, end: endToken, text: '' });
       } else if (!needsThree && /(?:^|\/)tycho\.js$/.test(src)) {
@@ -352,7 +352,7 @@ function deferEditHtml(html: string, root: string): { html: string; injectDefer:
   return { html: out, injectDefer };
 }
 
-function servesFiles(overlays: Overlays | undefined): boolean {
+function isRecent(overlays: Overlays | undefined): boolean {
   try {
     return !!overlays?.theme && readFileSync(join(overlays.theme, 'beeson.js'), 'utf8').includes(NAMED);
   } catch {
@@ -398,7 +398,8 @@ export function openProject(options: ProjectOptions): ProjectSession {
   const appliedFile = join(sessionDir, 'applied.json');
   const authority = new Authority(text, { applied: readApplied(appliedFile) });
   const files = new Files();
-  const short = managed && !text.includes(NAMED) && servesFiles(overlays) ? files.short(text) : text;
+  const recent = managed && isRecent(overlays);
+  const short = recent && !text.includes(NAMED) ? files.short(text) : text;
   const split = short === text ? null : new Shared(authority, files, short);
   const shared = split?.authority ?? authority;
   const appliedTable = new AppliedTable(appliedFile, log);
@@ -1176,7 +1177,8 @@ export function openProject(options: ProjectOptions): ProjectSession {
         }
       }
     }
-    if (managed && options.liveShow && !names.has('edit') && !names.has('session') && !names.has('print-pdf') && !names.has('version') && !names.has('aside')) {
+    const shown = managed && !!options.liveShow && !names.has('edit') && !names.has('session') && !names.has('print-pdf') && !names.has('version') && !names.has('aside');
+    if (shown) {
       const tag = `<script defer src=".session/live-show.js" data-slides-version="${version.replace(/[^A-Za-z0-9._-]/g, '')}" data-slides-media-rev="${mediaWatcher.rev}"></script>`;
       const closeBody = html.lastIndexOf('</body>');
       html = closeBody >= 0 ? `${html.slice(0, closeBody)}${tag}\n${html.slice(closeBody)}` : `${html}\n${tag}\n`;
@@ -1184,17 +1186,13 @@ export function openProject(options: ProjectOptions): ProjectSession {
     if (managed && options.themeFingerprint && (names.has('session') || names.has('from-editor'))) {
       html = rewriteThemeUrls(html, options.themeFingerprint);
     }
-    if (injectHead) {
-      const deferred = deferEditHtml(html, root);
+    if (injectHead || (recent && shown && navigation)) {
+      const deferred = deferEditHtml(html, root, !!injectHead);
       html = deferred.html;
       injectHead += deferred.injectDefer;
-      const headEnd = html.search(/<head(\s[^>]*)?>/i);
-      if (headEnd >= 0) {
-        const gt = html.indexOf('>', headEnd);
-        html = `${html.slice(0, gt + 1)}\n${injectHead}${html.slice(gt + 1)}`;
-      } else {
-        html = `${injectHead}${html}`;
-      }
+      const opened = /<head(\s[^>]*)?>/i.exec(html) ?? /<html(\s[^>]*)?>/i.exec(html) ?? /<!doctype[^>]*>/i.exec(html);
+      const at = opened ? opened.index + opened[0].length : 0;
+      html = `${html.slice(0, at)}${at ? '\n' : ''}${injectHead}${html.slice(at)}`;
     }
     const tag = `${bootJson ? `<script type="application/json" id="beeson-session-boot">${bootJson}</script>\n` : ''}${cold ? editorScripts : ''}`;
     if (tag) {

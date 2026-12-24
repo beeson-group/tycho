@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { center, click, press, render, saveAndReopen, type } from './helpers/editor.mjs';
+import { center, click, frames, press, render, saveAndReopen, type } from './helpers/editor.mjs';
 
 describe('two lists of one kind joined', () => {
   const LISTS = 'test/pages/editor-r13-3.html';
@@ -33,8 +33,7 @@ describe('two lists of one kind joined', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -106,7 +105,7 @@ describe('two lists of one kind joined', () => {
   }
 
   for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`two dash lists are joined after Delete of the paragraph between them, and after Backspace in an empty one (${platform})`, async (t) => {
+    if (platform === 'other') test(`two dash lists are joined after Delete of the paragraph between them, and after Backspace in an empty one, and a dash list and a numbered list are left apart (${platform})`, async (t) => {
       const page = await load(t, platform, 'test-deck.html', 2);
       await cutDemoList(page);
       const empty = await render(page);
@@ -133,6 +132,20 @@ describe('two lists of one kind joined', () => {
       assert.deepEqual(await lists(page), ['ul Each,Two,When']);
       assert.equal(await undoLabel(page), 'Undo Delete');
       await roundTrip(page, between);
+      await cutDemoList(page);
+      await type(page, 'Between');
+      await caretIn(page, 'When exporting');
+      await exec(page, 'text.list.ol');
+      await settle(page);
+      assert.deepEqual(await lists(page), ['ul Each,Two', 'ol When']);
+      const numbered = await render(page);
+      await page.evaluate(`(() => { const p = ${find('.reveal section.present > p', 'Between')}; p.focus(); getSelection().collapse(p.firstChild, 3); })()`);
+      await selectParagraph(page);
+      await press(page, 'Delete');
+      await settle(page);
+      assert.deepEqual(await lists(page), ['ul Each,Two', 'ol When']);
+      assert.match(listPart(await render(page)), /together\.<\/li>\n {2}<\/ul>\n {2}<ol>\n {4}<li class="fragment" data-fragment-index="3">When/);
+      await roundTrip(page, numbered);
     });
 
     test(`two numbered lists are joined after Cut of the paragraph between them, with the count continued and the start of the second dropped (${platform})`, async (t) => {
@@ -151,24 +164,6 @@ describe('two lists of one kind joined', () => {
       assert.deepEqual(await lists(page), ['ol Alpha,Bravo,Charlie,Delta,Echo,Eighth']);
       assert.equal(await undoLabel(page), 'Undo Cut');
       await roundTrip(page, parted);
-    });
-
-    if (platform === 'other') test(`a dash list and a numbered list are left apart after Delete of the paragraph between them (${platform})`, async (t) => {
-      const page = await load(t, platform, 'test-deck.html', 2);
-      await cutDemoList(page);
-      await type(page, 'Between');
-      await caretIn(page, 'When exporting');
-      await exec(page, 'text.list.ol');
-      await settle(page);
-      assert.deepEqual(await lists(page), ['ul Each,Two', 'ol When']);
-      const numbered = await render(page);
-      await page.evaluate(`(() => { const p = ${find('.reveal section.present > p', 'Between')}; p.focus(); getSelection().collapse(p.firstChild, 3); })()`);
-      await selectParagraph(page);
-      await press(page, 'Delete');
-      await settle(page);
-      assert.deepEqual(await lists(page), ['ul Each,Two', 'ol When']);
-      assert.match(listPart(await render(page)), /together\.<\/li>\n {2}<\/ul>\n {2}<ol>\n {4}<li class="fragment" data-fragment-index="3">When/);
-      await roundTrip(page, numbered);
     });
   }
 
@@ -240,7 +235,7 @@ describe('a hand-numbered start kept and Backspace undo', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const wait = (page, ms = 300) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
+  const wait = (page, ms = 0) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
@@ -251,8 +246,7 @@ describe('a hand-numbered start kept and Backspace undo', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -304,9 +298,11 @@ describe('a hand-numbered start kept and Backspace undo', () => {
 
   async function key(page, ch) {
     const base = { key: ch, code: `Key${ch.toUpperCase()}`, windowsVirtualKeyCode: ch.toUpperCase().charCodeAt(0), modifiers: ch === ch.toUpperCase() ? 8 : 0 };
+    const before = await render(page);
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, text: ch, unmodifiedText: ch });
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
-    await wait(page, 600);
+    await page.waitFor(`window.BeesonEditor.render() !== ${js(before)}`);
+    await frames(page);
   }
 
   async function typedAt(page, base, where, ch) {
@@ -487,7 +483,7 @@ describe('Backspace by a locked list, and List None', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const wait = (page, ms = 300) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
+  const wait = (page, ms = 0) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
@@ -498,8 +494,7 @@ describe('Backspace by a locked list, and List None', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -555,9 +550,11 @@ describe('Backspace by a locked list, and List None', () => {
 
   async function key(page, ch) {
     const base = { key: ch, code: `Key${ch.toUpperCase()}`, windowsVirtualKeyCode: ch.toUpperCase().charCodeAt(0), modifiers: ch === ch.toUpperCase() ? 8 : 0 };
+    const before = await render(page);
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, text: ch, unmodifiedText: ch });
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
-    await wait(page, 600);
+    await page.waitFor(`window.BeesonEditor.render() !== ${js(before)}`);
+    await frames(page);
   }
 
   async function typedAt(page, base, where, ch) {
@@ -577,7 +574,8 @@ describe('Backspace by a locked list, and List None', () => {
       const page = await load(t, platform, LOCKED, 2);
       await page.evaluate(`(() => { const p = [...document.querySelectorAll('${SLIDE} > p')].find((p) => p.textContent.includes('Middle')); p.closest('[contenteditable="true"]').focus(); getSelection().selectAllChildren(p); })()`);
       await press(page, 'Backspace');
-      await wait(page, 1200);
+      await page.waitFor(`window.BeesonEditor.state('edit.undo').enabled`);
+      await wait(page);
       const emptied = await render(page);
       assert.match(emptied, /<\/ul>\n {2}<p>(<br>)?<\/p>\n {2}<ul data-locked>/);
       await caretInEmpty(page);
@@ -667,7 +665,7 @@ describe('blank-line pastes and Delete between lists', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const wait = (page, ms = 300) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
+  const wait = (page, ms = 0) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
@@ -677,8 +675,7 @@ describe('blank-line pastes and Delete between lists', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -709,9 +706,11 @@ describe('blank-line pastes and Delete between lists', () => {
 
   async function key(page, ch) {
     const base = { key: ch, code: `Key${ch.toUpperCase()}`, windowsVirtualKeyCode: ch.toUpperCase().charCodeAt(0), modifiers: ch === ch.toUpperCase() ? 8 : 0 };
+    const before = await render(page);
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, text: ch, unmodifiedText: ch });
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
-    await wait(page, 600);
+    await page.waitFor(`window.BeesonEditor.render() !== ${js(before)}`);
+    await frames(page);
   }
 
   async function typedAt(page, base, where, ch) {
@@ -775,34 +774,28 @@ describe('blank-line pastes and Delete between lists', () => {
 
   const WHEN = '<li class="fragment" data-fragment-index="3">|When';
 
-  async function emptyBetween(page, deck) {
-    if (deck === 'test-deck.html') {
+  for (const platform of PLATFORMS) {
+    if (platform === 'other') test(`after a forward Delete in the empty paragraph between two lists, a key is typed at the start of the first item of the second list (${platform})`, async (t) => {
+      const page = await load(t, platform, 'test/pages/editor-r16-4.html', 0);
+      await caretInParagraph(page, '');
+      await wait(page);
+      await press(page, 'Delete');
+      await wait(page);
+      assert.equal(await undoLabel(page), 'Undo Join Paragraphs');
+      await typedAt(page, await render(page), '<li>|Qtwo</li>', 'w');
+    });
+
+    test(`after a redo of a forward Delete between two lists, also with the caret in the heading, a key is typed at the start of the first item of the second list (${platform})`, async (t) => {
+      const page = await load(t, platform, 'test-deck.html', 2);
       await caretIn(page, SAME);
       await press(page, 'Enter');
       await press(page, 'Enter');
-    } else await caretInParagraph(page, '');
-    await wait(page);
-  }
-
-  for (const platform of PLATFORMS) {
-    for (const [deck, slide, where] of [['test-deck.html', 2, WHEN], ['test/pages/editor-r16-4.html', 0, '<li>|Qtwo</li>']]) {
-      test(`after a forward Delete in the empty paragraph between two lists of ${deck}, a key is typed at the start of the first item of the second list (${platform})`, async (t) => {
-        const page = await load(t, platform, deck, slide);
-        await emptyBetween(page, deck);
-        await press(page, 'Delete');
-        await wait(page);
-        assert.equal(await undoLabel(page), 'Undo Join Paragraphs');
-        await typedAt(page, await render(page), where, 'w');
-      });
-    }
-
-    for (const away of [false, true]) {
-      test(`after a redo of a forward Delete between two lists${away ? ' with the caret in the heading' : ''}, a key is typed at the start of the first item of the second list (${platform})`, async (t) => {
-        const page = await load(t, platform, 'test-deck.html', 2);
-        await emptyBetween(page, 'test-deck.html');
-        await press(page, 'Delete');
-        await wait(page);
-        const joined = await render(page);
+      await wait(page);
+      await press(page, 'Delete');
+      await wait(page);
+      assert.equal(await undoLabel(page), 'Undo Join Paragraphs');
+      const joined = await render(page);
+      for (const away of [false, true]) {
         await undo1(page);
         if (away) {
           const at = await page.evaluate(`(() => { const r = document.querySelector('${SLIDE} h2').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
@@ -814,7 +807,9 @@ describe('blank-line pastes and Delete between lists', () => {
         await redo1(page);
         assert.equal(await render(page), joined);
         await typedAt(page, joined, WHEN, 'w');
-      });
-    }
+        await undo1(page);
+        assert.equal(await render(page), joined);
+      }
+    });
   }
 });

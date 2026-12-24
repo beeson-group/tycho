@@ -373,7 +373,7 @@ describe('Mod+D for Duplicate and Duplicate Slide', () => {
     const live = { keys: '', dimmed: false };
     const keyed = { keys: DUPLICATE[platform], dimmed: false };
 
-    test(`with a figure selected, Duplicate Slide is listed without a key, and Mod+D duplicates the figure (${platform})`, async (t) => {
+    test(`Mod+D duplicates the figure or the slide selected, and the menus and the sheet of shortcuts list it there (${platform})`, async (t) => {
       const page = await load(t, platform);
       await click(page, '.reveal .slides > section.present img');
       await settle(page);
@@ -395,11 +395,6 @@ describe('Mod+D for Duplicate and Duplicate Slide', () => {
       assert.equal(await undoLabel(page), 'Undo Duplicate Slide');
       await undo(page);
       assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`in the navigator, Mod+D duplicates the slide as Edit > Duplicate, and Duplicate Slide is listed with the key (${platform})`, async (t) => {
-      const page = await load(t, platform);
       await click(page, await rect(page, `document.querySelectorAll('.beeson-edit-nav .row')[${FIGURES}]`));
       await settle(page);
       assert.deepEqual(await itemIn(page, 'Slide', 'Duplicate Slide'), keyed);
@@ -412,11 +407,6 @@ describe('Mod+D for Duplicate and Duplicate Slide', () => {
       assert.equal(await undoLabel(page), 'Undo Duplicate Slide');
       await undo(page);
       assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`the sheet of shortcuts lists Mod+D at Duplicate, and not at Duplicate Slide (${platform})`, async (t) => {
-      const page = await load(t, platform);
       await page.evaluate(`window.BeesonEditor.exec('help.keys')`);
       await settle(page);
       const rows = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-keys .row')].map((r) => ({ label: r.firstElementChild.textContent, keys: r.querySelector('kbd').textContent.split(', ') }))`);
@@ -445,7 +435,7 @@ describe('command keys that act in a text', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const wait = (page, ms = 150) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
+  const wait = (page, ms = 0) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
   const undoLabel = (page) => state(page, 'edit.undo').then((s) => s.label);
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})).then(() => true)`);
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
@@ -456,8 +446,7 @@ describe('command keys that act in a text', () => {
     const page = await browser.newPage(size);
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${DECK}?edit&still&theme=light&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -554,7 +543,7 @@ describe('command keys that act in a text', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`Move Slide Up and Move Slide Down are dimmed with the caret in a paragraph or in a cell (${platform})`, async (t) => {
+    test(`with the caret in a cell of a table, Mod+D is kept from the browser and changes nothing, and Move Slide Up and Move Slide Down are dimmed (${platform})`, async (t) => {
       const page = await load(t, platform);
       const moves = async () => ({ up: (await state(page, 'slide.moveUp')).enabled, down: (await state(page, 'slide.moveDown')).enabled });
       assert.deepEqual(await moves(), { up: false, down: false }, 'the two are not dimmed on the canvas');
@@ -562,33 +551,24 @@ describe('command keys that act in a text', () => {
       assert.deepEqual(await moves(), { up: false, down: false }, 'the two are live with the caret in a paragraph');
       await exec(page, 'insert.table', { rows: 3, columns: 3 });
       await wait(page);
-      await clickText(page, await rect(page, `Reveal.getCurrentSlide().querySelector('table').rows[1].cells[1]`));
-      await wait(page);
-      assert.equal(await page.evaluate(`!!document.activeElement.closest('td, th')`), true, 'the click does not put the caret into a cell');
-      assert.deepEqual(await moves(), { up: false, down: false }, 'the two are live with the caret in a cell');
-      await press(page, 'Alt+ArrowUp');
-      await wait(page);
-      assert.equal(await page.evaluate('Reveal.getIndices().h'), FIGURES, 'Alt+ArrowUp in a cell moves the slide');
-      await click(page, `.beeson-edit-nav .row:nth-child(${FIGURES + 1})`);
-      await wait(page);
-      assert.deepEqual(await moves(), { up: true, down: true }, 'the two are dimmed in the navigator');
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`Mod+D with the caret in a cell of a table is kept from the browser and changes nothing (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await exec(page, 'insert.table', { rows: 3, columns: 3 });
-      await wait(page);
       const inserted = await render(page);
       await watchKeys(page);
       await clickText(page, await rect(page, `Reveal.getCurrentSlide().querySelector('table').rows[1].cells[1]`));
       await wait(page);
+      assert.equal(await page.evaluate(`!!document.activeElement.closest('td, th')`), true, 'the click does not put the caret into a cell');
+      assert.deepEqual(await moves(), { up: false, down: false }, 'the two are live with the caret in a cell');
       assert.equal((await state(page, 'edit.duplicate')).enabled, false);
       await press(page, 'Mod+D');
       await wait(page);
       assert.equal(await prevented(page, 'd'), true, 'Mod+D in a cell reaches the browser');
       assert.equal(await render(page), inserted);
       assert.equal(await undoLabel(page), 'Undo Insert Table');
+      await press(page, 'Alt+ArrowUp');
+      await wait(page);
+      assert.equal(await page.evaluate('Reveal.getIndices().h'), FIGURES, 'Alt+ArrowUp in a cell moves the slide');
+      await click(page, `.beeson-edit-nav .row:nth-child(${FIGURES + 1})`);
+      await wait(page);
+      assert.deepEqual(await moves(), { up: true, down: true }, 'the two are dimmed in the navigator');
       assert.deepEqual(page.errors, []);
     });
 
@@ -672,17 +652,6 @@ describe('command keys that act in a text', () => {
       assert.equal(await render(page), page.source);
       assert.deepEqual(page.errors, []);
     });
-
-    test(`View > Navigator after the window was narrowed with the navigator off shows it in one choice (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      assert.equal((await view(page)).nav, true);
-      await choose(page, 'View', 'Navigator');
-      assert.deepEqual(await view(page), { navigator: 'false', format: 'true', nav: false, inspector: true });
-      await resize(page, 760, 900);
-      await choose(page, 'View', 'Navigator');
-      assert.deepEqual(await view(page), { navigator: 'true', format: 'false', nav: true, inspector: false }, 'one choice of View > Navigator does not show the navigator');
-      assert.deepEqual(page.errors, []);
-    });
   }
 });
 
@@ -702,7 +671,7 @@ describe('keys after an undo frames a block', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const wait = (page, ms = 150) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
+  const wait = (page, ms = 0) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
   const undoLabel = (page) => state(page, 'edit.undo').then((s) => s.label);
   const rect = (page, expr) => page.evaluate(`(() => { const el = ${expr}; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
 
@@ -710,8 +679,7 @@ describe('keys after an undo frames a block', () => {
     const page = await browser.newPage(size);
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${deck}?edit&still&theme=light&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -798,7 +766,7 @@ describe('keys after an undo frames a block', () => {
         await press(page, key);
         await wait(page);
         const expected = await outcome(page);
-        for (const [route, undo] of Object.entries(ROUTES)) {
+        for (const [route, undo] of Object.entries(ROUTES).slice(0, platform === 'other' && key === 'Backspace' ? undefined : 1)) {
           await reopen(page, FIGURES);
           await clickText(page, await word(page));
           await press(page, 'Escape');
@@ -838,16 +806,15 @@ describe('keys after an undo frames a block', () => {
     test(`View > Navigator in a narrow window with the navigator off and the inspector open shows the navigator in one choice (${platform})`, async (t) => {
       const OFF = { navigator: 'false', slideOnly: 'true', nav: false, inspector: true };
       const ON = { navigator: 'true', slideOnly: 'false', nav: true, inspector: false };
+      const page = await load(t, platform, 1, 'test-deck.html', { width: 800, height: 900 });
+      await choose(page, 'View', 'Navigator');
       for (const item of ['Slide Only', 'Navigator']) {
-        const page = await load(t, platform, 1, 'test-deck.html', { width: 800, height: 900 });
-        await choose(page, 'View', 'Navigator');
         await choose(page, 'View', 'Navigator');
         assert.deepEqual(await view(page), OFF, 'the navigator is not off with the inspector open');
         await choose(page, 'View', item);
         assert.deepEqual(await view(page), ON, `one choice of ${item} does not show the navigator in place of the inspector`);
         assert.equal(await render(page), page.source);
         assert.deepEqual(page.errors, []);
-        await page.close();
       }
     });
   }

@@ -1,4 +1,4 @@
-import { TABLE } from '../../../src/table-icon.ts';
+import { TABLE } from '../table-icon.ts';
 
 export type Glyph = { d: string[]; base?: string[]; tint?: string; baseTint?: string; grid?: number; width?: number };
 
@@ -107,3 +107,20 @@ export const GLYPHS: Record<string, Glyph> = {
   },
   'folder-vendor': { tint: 'slate', base: [BADGED], d: ['M9.25 9v6', 'M11.75 9v6', 'M13.6 9.4l1.6 5.4'] },
 };
+
+const SVG = 'http://www.w3.org/2000/svg';
+
+export function glyph(name: string): SVGSVGElement {
+  const { d, base = [], tint, baseTint, grid = 16, width = 1.25 } = GLYPHS[name]!;
+  const svg = document.createElementNS(SVG, 'svg');
+  const set = (el: Element, attrs: Record<string, string>) => Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
+  set(svg, { viewBox: `0 0 ${grid} ${grid}`, width: '16', height: '16', 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', 'stroke-width': String((width * grid) / 16), 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'data-icon': name });
+  if (tint) set(svg, { class: `tint-${tint}` });
+  for (const [part, behind] of [...base.map((p) => [p, true] as const), ...d.map((p) => [p, false] as const)]) {
+    const path = document.createElementNS(SVG, 'path');
+    if (behind) set(path, { class: baseTint ? `tint-${baseTint}` : 'base' });
+    set(path, part.startsWith('F') ? { d: `M${part.slice(1)}`, fill: 'currentColor', stroke: 'none' } : { d: part });
+    svg.append(path);
+  }
+  return svg;
+}

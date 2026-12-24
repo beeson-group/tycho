@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { api, HttpError } from '../api.ts';
 import type { Code } from '../codemirror.ts';
-import { kindOf, sizeOf } from '../tree.ts';
+import { kindOf } from '../../../../src/files/tree.ts';
+import { sizeOf } from '../tree.ts';
 import { Icon } from './FileTree.tsx';
 import { failure } from './ui.tsx';
 

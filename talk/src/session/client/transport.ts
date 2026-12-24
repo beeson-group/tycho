@@ -15,6 +15,8 @@ export class Failure extends Error {
 
 const POST_WAIT = 30_000;
 const POLL_WAIT = 45_000;
+const MB = 1024 * 1024;
+const PER_MB = 1000;
 const UNDER_KEEPALIVE_QUOTA = 60_000;
 
 export class Transport {
@@ -79,6 +81,10 @@ export class Transport {
 
   post<T>(route: string, body: unknown): Promise<T> {
     return this.send(this.url(route), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, POST_WAIT);
+  }
+
+  put<T>(route: string, query: Record<string, string>, body: Blob): Promise<T> {
+    return this.send(this.url(route, query), { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body }, POST_WAIT + (body.size / MB) * PER_MB);
   }
 
   private async send<T>(url: string, init: RequestInit, wait: number, renewed = false): Promise<T> {

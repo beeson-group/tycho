@@ -1566,7 +1566,7 @@ export async function startAppServer(
           if (!session) return;
           let slideOffset: number | null = null;
           const selected: number[] = [];
-          const html = session.authority.text;
+          const html = session.shared.text;
           let offset = -1;
           const snippet = typeof body.snippet === 'string' ? body.snippet.trim() : '';
           if (snippet) offset = html.indexOf(snippet);

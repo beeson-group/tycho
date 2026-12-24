@@ -7,6 +7,7 @@ import { DRAFT, isDraft } from '../draft-slide.ts';
 import { groupsOf, sectionHeading } from '../navigator/sorter.ts';
 import { drawInto } from '../navigator/thumbs.ts';
 import { setOwnTex } from '../text/elements.ts';
+import { fullText, LOADING, unloaded } from '../scenes.ts';
 import { tokenize } from '../tokens.ts';
 import { nextShown, setTransition, transitionOf } from '../review/transitions.ts';
 import { sample } from './layout.ts';
@@ -126,7 +127,7 @@ export function clipText(app: App, slides: Element[]): string {
   const doc = docOf(app);
   const eol = app.source?.crlf ? '\r\n' : '\n';
   const texts = slides.map((s) => doc.elementText(s));
-  return [MARK, originComment(texts.join(eol)), ...texts].join(eol);
+  return fullText([MARK, originComment(texts.join(eol)), ...texts].join(eol));
 }
 
 export function slidesIn(text: string): string[] | null {
@@ -171,6 +172,10 @@ function copySlides(app: App, data?: DataTransfer | null): string {
     data.setData('text/plain', text);
     data.setData('text/html', text);
   } else void navigator.clipboard?.writeText(text).catch(() => {});
+  if (unloaded(text)) {
+    app.note = { text: LOADING, warn: true };
+    app.report();
+  }
   return text;
 }
 

@@ -2092,7 +2092,7 @@ def _offers_camera_switch(panel: Mapping[str, Any]) -> bool:
 def _check_parameter_layer(layer: Any) -> dict[str, Any]:
     if not isinstance(layer, Mapping) or "sets" not in layer:
         raise SceneError(f"parameter-panel: a layer of a parameter panel is {layer!r}, not parameter_layer(sets)")
-    if extra := set(layer) - {"sets", "input", "color", "line"}:
+    if extra := set(layer) - {"sets", "input", "color", "line", "marker", "colorbar"}:
         raise SceneError(f"parameter-panel: a layer of a parameter panel has unknown keys {sorted(extra)}")
     out: dict[str, Any] = {"sets": _query(layer["sets"])}
     if "input" in layer:
@@ -2106,20 +2106,37 @@ def _check_parameter_layer(layer: Any) -> dict[str, Any]:
         out["color"] = _color_spec(color, "a parameter layer's color")
     if "line" in layer:
         out["line"] = _bool(layer["line"], "a parameter layer's line", "parameter-panel")
+    if "marker" in layer:
+        if layer["marker"] != {"shape": "ring"}:
+            raise SceneError(f'parameter-panel: a parameter layer\'s marker is {layer["marker"]!r}, not {{"shape": "ring"}}')
+        out["marker"] = {"shape": "ring"}
+    if "colorbar" in layer:
+        out["colorbar"] = _bool(layer["colorbar"], "a parameter layer's colorbar", "parameter-panel")
+        if out["colorbar"] and not isinstance(out.get("color"), Mapping):
+            raise SceneError("parameter-panel: a parameter layer with a colorbar has a fixed color, not a colormap over a parameter")
     return out
 
 
-def parameter_layer(sets: Any, *, input: Any = None, color: Any = None, line: bool | None = None) -> dict[str, Any]:
+def parameter_layer(
+    sets: Any,
+    *,
+    input: Any = None,
+    color: Any = None,
+    line: bool | None = None,
+    marker: Mapping[str, Any] | None = None,
+    colorbar: bool | None = None,
+) -> dict[str, Any]:
     """A layer of a parameter panel (rule `parameter-panel`), in which every member of the trajectory sets matched by ``sets`` is
     plotted as one point.
 
     ``input`` is a shared parameter input. The member that it selects is marked, and a click, a drag, or an arrow key on the panel sets
     it to the value of its parameter at the member that is picked. ``color`` is a ``#rrggbb`` color or a colormap over a parameter,
     e.g. ``{"colormap": "viridis", "parameter": "e"}``, and the foreground color of the theme by default. With ``line=False``, the
-    members of a set are not joined by a line.
+    members of a set are not joined by a line. With ``marker={"shape": "ring"}``, each member is marked with a ring in place of a
+    small square. With ``colorbar=True``, the colorbar of a layer with a colormap is shown beside the plot.
     """
     layer: dict[str, Any] = {"sets": sets}
-    for key, value in (("input", input), ("color", color), ("line", line)):
+    for key, value in (("input", input), ("color", color), ("line", line), ("marker", marker), ("colorbar", colorbar)):
         if value is not None:
             layer[key] = value
     return _check_parameter_layer(layer)
@@ -3259,6 +3276,8 @@ class Scene:
         y: Any,
         layers: Sequence[Mapping[str, Any]],
         log: Sequence[str] = (),
+        range: Mapping[str, Sequence[float]] | None = None,
+        forbidden_region: Mapping[str, Any] | None = None,
         label: str | None = None,
     ) -> str:
         """Declares a parameter panel (rule `parameter-panel`), in which one parameter is plotted against another for the members of
@@ -3266,6 +3285,9 @@ class Scene:
 
         ``x`` and ``y`` are each the name of a parameter, or a choice input whose values are names of parameters. For an axis given
         by a choice, the header of the panel has a menu of the parameters. The axis of each parameter named in ``log`` is logarithmic.
+        ``range`` gives the values [lo, hi] over which an axis spans, e.g. ``{"x": [0, 1]}``, and an axis without a range spans its
+        members. ``forbidden_region`` gives equally long arrays ``x``, ``lower``, and ``upper``. The values of the vertical axis below
+        ``lower`` and above ``upper`` cannot be reached and are shaded, as is every value where a curve is NaN.
         ``layers`` are made by :func:`parameter_layer`. The panel is put on the page as every declared panel, by :meth:`show` or by
         naming its id in the :meth:`layout`.
         """
@@ -3287,11 +3309,56 @@ class Scene:
         out.update({"x": axis(x, "x"), "y": axis(y, "y")})
         if log:
             out["log"] = list(log)
+        if range is not None:
+            out["range"] = self._parameter_range(id, out, range)
+        curves: dict[str, tuple[np.ndarray, str]] = {}
+        if forbidden_region is not None:
+            out["forbidden_region"], curves = self._forbidden_region(id, out, forbidden_region)
         if isinstance(layers, (str, bytes, Mapping)) or not isinstance(layers, Sequence):
             raise SceneError(f"parameter-panel: the layers of parameter panel {id!r} are {layers!r}, not a list of parameter_layer(sets)")
         out["layers"] = [_check_parameter_layer(x) for x in layers]
+        self._arrays.update(curves)
         self._panels[id] = out
         return id
+
+    @staticmethod
+    def _parameter_range(id: str, panel: Mapping[str, Any], given: Any) -> dict[str, list[float]]:
+        if not isinstance(given, Mapping) or not given or set(given) - {"x", "y"}:
+            raise SceneError(f"parameter-panel: the range of parameter panel {id!r} is {given!r}, not a dict with x or y")
+        out = {}
+        for key, pair in given.items():
+            what = f"the range of the {key} axis of parameter panel {id!r}"
+            if not isinstance(panel[key], str):
+                raise SceneError(f"parameter-panel: {what} is given, and this axis is given by an input")
+            lo, hi = _pair(pair, what, "parameter-panel")
+            if not lo < hi:
+                raise SceneError(f"parameter-panel: {what} is {[lo, hi]}, which does not increase")
+            if panel[key] in panel.get("log", ()) and not lo > 0.0:
+                raise SceneError(f"parameter-panel: {what} starts at {lo}, and this axis is logarithmic")
+            out[key] = [lo, hi]
+        return out
+
+    @staticmethod
+    def _forbidden_region(id: str, panel: Mapping[str, Any], given: Any) -> tuple[dict[str, str], dict[str, tuple[np.ndarray, str]]]:
+        what = f"the forbidden region of parameter panel {id!r}"
+        if not isinstance(given, Mapping) or set(given) != {"x", "lower", "upper"}:
+            raise SceneError(f"parameter-panel: {what} is not a dict with x, lower, and upper")
+        if not all(isinstance(panel[key], str) for key in ("x", "y")):
+            raise SceneError(f"parameter-panel: {what} is given, and an axis is given by an input")
+        curves = {key: np.array(given[key], dtype=np.float64) for key in ("x", "lower", "upper")}
+        x, lower, upper = curves["x"], curves["lower"], curves["upper"]
+        if x.ndim != 1 or x.size < 2 or lower.shape != x.shape or upper.shape != x.shape:
+            raise SceneError(
+                f"parameter-panel: {what} has shapes {x.shape}, {lower.shape}, and {upper.shape}, not one length of two or more"
+            )
+        if not np.all(np.isfinite(x)) or not np.all(np.diff(x) > 0.0):
+            raise SceneError(f"parameter-panel: the values of x of {what} are not finite and increasing")
+        if panel["x"] in panel.get("log", ()) and not x[0] > 0.0:
+            raise SceneError(f"parameter-panel: the values of x of {what} start at {x[0]}, and this axis is logarithmic")
+        if np.any(lower > upper):
+            raise SceneError(f"parameter-panel: the lower curve of {what} is above the upper one")
+        names = {key: f"panels/{id}/forbidden_region/{key}" for key in curves}
+        return names, {names[key]: (curves[key], "float64") for key in curves}
 
     def network_diagram(
         self,

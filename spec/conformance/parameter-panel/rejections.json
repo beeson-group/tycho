@@ -138,6 +138,217 @@
   }
  },
  {
+  "name": "parameter-panel: the range of an axis does not increase",
+  "rule": "parameter-panel",
+  "scene": {
+   "panels": {
+    "section": {
+     "range": {
+      "x": [
+       9.0,
+       0.5
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "parameter-panel: the range of a logarithmic axis starts at zero",
+  "rule": "parameter-panel",
+  "scene": {
+   "panels": {
+    "section": {
+     "range": {
+      "y": [
+       0.0,
+       1.0
+      ]
+     },
+     "log": [
+      "ecc"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "parameter-panel: an axis with a range is given by a choice",
+  "rule": "parameter-panel",
+  "scene": {
+   "panels": {
+    "axes": {
+     "range": {
+      "x": [
+       1.0,
+       2.0
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "parameter-panel: an axis of a panel with a forbidden region is given by a choice",
+  "rule": "parameter-panel",
+  "scene": {
+   "panels": {
+    "axes": {
+     "forbidden_region": {
+      "x": "curve/x",
+      "lower": "curve/lower",
+      "upper": "curve/upper"
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "parameter-panel: a forbidden region lacks its upper curve",
+  "rule": "parameter-panel",
+  "scene": {
+   "panels": {
+    "section": {
+     "forbidden_region": {
+      "upper": null
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "parameter-panel: the curves of a forbidden region differ in length",
+  "rule": "parameter-panel",
+  "scene": {
+   "panels": {
+    "section": {
+     "forbidden_region": {
+      "upper": "fam-b/ecc"
+     }
+    }
+   }
+  },
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "section": {
+     "panel": "section"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "section"
+   }
+  }
+ },
+ {
+  "name": "parameter-panel: the lower curve of a forbidden region is above the upper one",
+  "rule": "parameter-panel",
+  "scene": {
+   "panels": {
+    "section": {
+     "forbidden_region": {
+      "lower": "curve/upper",
+      "upper": "curve/lower"
+     }
+    }
+   }
+  },
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "section": {
+     "panel": "section"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "section"
+   }
+  }
+ },
+ {
+  "name": "parameter-panel: the places at which a forbidden region is given do not increase",
+  "rule": "parameter-panel",
+  "scene": {
+   "panels": {
+    "section": {
+     "forbidden_region": {
+      "x": "curve/upper"
+     }
+    }
+   }
+  },
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "section": {
+     "panel": "section"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "section"
+   }
+  }
+ },
+ {
+  "name": "parameter-panel: the marker of a layer has a shape other than a ring",
+  "rule": "parameter-panel",
+  "scene": {
+   "panels": {
+    "chart": {
+     "layers": [
+      {
+       "sets": {
+        "tags": {
+         "family": {
+          "input": "family"
+         }
+        }
+       },
+       "marker": {
+        "shape": "star"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "parameter-panel: a layer of a fixed color has a colorbar",
+  "rule": "parameter-panel",
+  "scene": {
+   "panels": {
+    "chart": {
+     "layers": [
+      {
+       "sets": {
+        "tags": {
+         "family": {
+          "input": "family"
+         }
+        }
+       },
+       "color": "#aa3300",
+       "colorbar": true
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
   "name": "state: a camera of a shown parameter panel, which leaves the camera switch out",
   "rule": "state",
   "state": {

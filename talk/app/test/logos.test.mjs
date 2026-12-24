@@ -13,8 +13,7 @@ import { FileStore } from '../server/store.ts';
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="20"><script>document.title = "ran"</script><rect width="80" height="20" fill="#2a8c82"/></svg>';
 
-async function boot(t) {
-  const dataDir = mkdtempSync(join(tmpdir(), 'tycho-talk-logos-'));
+async function boot(t, dataDir = mkdtempSync(join(tmpdir(), 'tycho-talk-logos-'))) {
   const config = loadConfig({}, { port: 0, host: '127.0.0.1', repoRoot: REPO_ROOT, dataDir, devAuth: true, secureCookies: false, idleEvictMs: 0 });
   const running = await startAppServer(config, { log: () => {} });
   t.after(async () => {
@@ -167,6 +166,35 @@ test('a store file written before the default logos is loaded, and its users kee
   assert.deepEqual(await logos(), both);
 });
 
+test('a talk made before the default logos keeps every byte and shows both logos, also when its owner becomes an outsider', { timeout: 60_000 }, async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'tycho-talk-logos-'));
+  const old = await boot(t, dataDir);
+  const cookie = await signIn(old.url, 'owner');
+  const { project } = (await call(old.url, '/api/projects', { method: 'POST', cookie, body: { title: 'Old', template: 'demo' } })).data;
+  const { showLinkToken } = (await call(old.url, `/api/projects/${project.id}/show-link`, { method: 'POST', cookie, body: { enabled: true } })).data;
+  const deck = join(old.pool.projectDir(project.id), 'index.html');
+  const bytes = readFileSync(deck);
+  await old.close();
+  const file = join(dataDir, 'store.json');
+  const state = JSON.parse(readFileSync(file, 'utf8'));
+  for (const user of state.users) delete user.isOrgMember;
+  writeFileSync(file, JSON.stringify(state));
+
+  const running = await boot(t, dataDir);
+  assert.equal((await newTalk(running, cookie)).read(), '<body>');
+  const outsider = await signIn(running.url, 'owner', false);
+  assert.equal((await newTalk(running, outsider)).read(), '<body class="no-lockup no-logo">');
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(`${running.url}/s/${showLinkToken}/`);
+  await page.waitFor(`!!window.Reveal?.isReady?.()`, 15_000);
+  const [lockup, logo] = await page.evaluate(`['--lockup', '--logo'].map((name) => getComputedStyle(document.querySelector('.reveal')).getPropertyValue(name))`);
+  assert.match(lockup, /brand\/lockup-(dark|light)\.png/);
+  assert.match(logo, /brand\/logo\.png/);
+  assert.deepEqual(readFileSync(deck), bytes);
+});
+
 test('the membership is stored from the answer of GitHub, and is left open when GitHub does not give one', async (t) => {
   const real = globalThis.fetch;
   t.after(() => (globalThis.fetch = real));
@@ -190,7 +218,7 @@ test('the membership is stored from the answer of GitHub, and is left open when 
 });
 
 for (const [width, scheme] of [[1280, 'light'], [390, 'dark']]) {
-  test(`the dialog of the default logos keeps its parts in place at ${width} px while logos are set and removed`, { timeout: 60_000 }, async (t) => {
+  test(`the dialog of the default logos and the dashboard keep their parts in place at ${width} px while logos are set and removed`, { timeout: 60_000 }, async (t) => {
     const running = await boot(t);
     const browser = await launch({ offline: false });
     t.after(() => browser.close());
@@ -213,8 +241,9 @@ for (const [width, scheme] of [[1280, 'light'], [390, 'dark']]) {
     await page.waitFor(`${shown} === 'lockup-${scheme}.png,logo.png'`, 15_000);
     const options = `[...document.querySelectorAll('.dialog select')].map((s) => [...s.options].map((o) => o.text).join()).join('|')`;
     assert.equal(await page.evaluate(options), 'Princeton Engineering,None|Beeson Group,None');
-    const boxes = `[...document.querySelectorAll('.dialog, .dialog *:not(option, img, picture, source, input)')].map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); })`;
+    const boxes = `[...document.querySelectorAll('.browser, .browser *:not(option, .logo *, input)')].map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); })`;
     const at = await page.evaluate(boxes);
+    assert.ok(await page.evaluate(`['.side', '.me', '.tool h1', '.content', '.dialog', '.logo', '.end'].every((part) => document.querySelector('.browser ' + part))`));
     for (const [left, , right] of at) assert.ok(left >= 0 && right <= width, `${left} to ${right}`);
     const pick = (name, value) => page.evaluate(`(() => { const s = document.querySelector('#logo-${name}'); s.value = '${value}'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     const give = (name, text) => page.evaluate(`(() => { const i = document.querySelectorAll('.dialog input[type=file]')[1]; const d = new DataTransfer(); d.items.add(new File([${JSON.stringify(text)}], '${name}')); i.files = d.files; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);

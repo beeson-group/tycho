@@ -172,6 +172,7 @@ export type {
   ViewDetail,
 } from './runtime/board.js';
 export type { InputDetail } from './runtime/state.js';
+export type { TapDetail } from './runtime/parameters.js';
 export { EXPORT_LIMITS, sizePreset } from './runtime/export.js';
 export type { ExportLimits, ExportOptions, ExportSize, ImageOptions, SizePreset } from './runtime/export.js';
 export { barStep, followValue, formatNumber, stepStop } from './runtime/readouts.js';

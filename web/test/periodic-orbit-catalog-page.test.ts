@@ -299,12 +299,17 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
     expect(before.panels).toEqual(['inertial-primary', 'inertial-secondary']);
     expect(before).toMatchObject({ same: true, minimal: true, table: true, time: 2 });
     const placed = await parts();
-    expect(await rotate(844, 390)).toEqual({ ...before, minimal: false });
+    expect(await rotate(844, 390)).toEqual(before);
     const buttons = `return [...document.querySelector('tycho-viewer').shadowRoot.querySelectorAll('footer *')].map((e) => {
       const r = e.getBoundingClientRect();
       return e.tagName + ' ' + [r.left, r.width, r.height].map(Math.round).join(' ');
     });`;
     const turned = await run<string[]>(buttons);
+    expect(
+      await run<number[]>(`
+        const v = document.querySelector('tycho-viewer');
+        return [v, v.shadowRoot.querySelector('.panel-area')].map((e) => e.getBoundingClientRect().width);`),
+    ).toEqual([844, 844]);
     expect(await rotate(390, 844)).toEqual(before);
     expect(await parts()).toEqual(placed);
     expect(await errors()).toEqual([]);

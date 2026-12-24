@@ -654,6 +654,23 @@ function checkParameterPanel(scene: Scene, id: string, panel: ParameterPanel): v
   }
   if (panel.log !== undefined && !(Array.isArray(panel.log) && panel.log.every((name) => typeof name === 'string')))
     fail('parameter-panel', `the log of parameter panel ${id} is ${JSON.stringify(panel.log)}, not a list of parameters`);
+  for (const key of ['x', 'y'] as const) {
+    const range: unknown = panel.range?.[key];
+    if (range === undefined) continue;
+    const name = panel[key];
+    if (typeof name !== 'string') fail('parameter-panel', `the ${key} axis of parameter panel ${id} has a range and is given by an input`);
+    if (!(Array.isArray(range) && range.length === 2 && range.every(finite) && range[0] < range[1]))
+      fail('parameter-panel', `the range of the ${key} axis of parameter panel ${id} is ${JSON.stringify(range)}, not two increasing numbers`);
+    if ((panel.log ?? []).includes(name) && !(range[0] > 0))
+      fail('parameter-panel', `the range of the logarithmic ${key} axis of parameter panel ${id} starts at ${range[0]}, which is not positive`);
+  }
+  if (panel.forbidden_region !== undefined) {
+    const region: Partial<Record<string, unknown>> | null = panel.forbidden_region;
+    if (region === null || !(['x', 'lower', 'upper'] as const).every((key) => typeof region[key] === 'string' && region[key] !== ''))
+      fail('parameter-panel', `the forbidden region of parameter panel ${id} does not name the arrays x, lower, and upper`);
+    if (typeof panel.x !== 'string' || typeof panel.y !== 'string')
+      fail('parameter-panel', `parameter panel ${id} has a forbidden region and an axis that is given by an input`);
+  }
   for (const layer of panel.layers) {
     if (layer === null || typeof layer !== 'object' || layer.sets === undefined) fail('parameter-panel', `a layer of parameter panel ${id} lacks sets`);
     checkQuery(scene, layer.sets);
@@ -664,6 +681,12 @@ function checkParameterPanel(scene: Scene, id: string, panel: ParameterPanel): v
     checkColor(scene, id, layer.color);
     if (layer.line !== undefined && typeof layer.line !== 'boolean')
       fail('parameter-panel', `panel ${id}: the line of a layer is ${JSON.stringify(layer.line)}, not a boolean`);
+    if (layer.marker !== undefined && layer.marker?.shape !== 'ring')
+      fail('parameter-panel', `panel ${id}: the marker of a layer is ${JSON.stringify(layer.marker)}, not one of shape "ring"`);
+    if (layer.colorbar !== undefined && typeof layer.colorbar !== 'boolean')
+      fail('parameter-panel', `panel ${id}: the colorbar of a layer is ${JSON.stringify(layer.colorbar)}, not a boolean`);
+    if (layer.colorbar === true && typeof layer.color !== 'object')
+      fail('parameter-panel', `panel ${id}: a layer with a colorbar has a fixed color, not a colormap over a parameter`);
   }
 }
 

@@ -46,6 +46,10 @@ jobs:
       - name: Build the theme bundle
         working-directory: talk
         run: npm ci && npm run vendor && npm run build && npm run bundle
+      - name: Export the demo deck once at full size, since the tests of tycho.talk record at a small size
+        working-directory: talk
+        timeout-minutes: 45
+        run: node --test test/release/full-size.test.mjs
       - name: Create the release of the tag, never the latest release, which is the one of pytycho, or replace its asset
         env:
           GH_TOKEN: ${{ github.token }}

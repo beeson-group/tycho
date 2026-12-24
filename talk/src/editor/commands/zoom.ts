@@ -1,6 +1,7 @@
 import type { App, Region } from '../app.ts';
 import { frameRect } from '../canvas/hit.ts';
-import { MAX_ZOOM, MIN_ZOOM } from '../shell/canvas.ts';
+import { MAX_ZOOM } from '../shell/canvas.ts';
+import { MIN_ZOOM } from '../shell/places.ts';
 import { ask } from '../ui/dialog.ts';
 import { make } from '../ui/dom.ts';
 

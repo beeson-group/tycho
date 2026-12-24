@@ -98,6 +98,7 @@ export function install(client: Client): void {
       button.replaceChildren(client.shell.icon(icon, 14), name);
     }
     button.classList.toggle('warn', v.warn);
+    button.hidden = client.connection === 'joining' && !v.action;
     action.hidden = !v.action;
     if (v.action && v.action !== doing) [label.textContent, action.title] = ACTIONS[v.action];
     doing = v.action;

@@ -1023,12 +1023,11 @@ export function install(client: Client): void {
   const live = () => client.connection !== 'ended';
   client.shell.define({
     id: 'insert.comment',
-    label: 'Comment',
+    label: client.app.commands.label('insert.comment'),
     keys: { mac: ['Mod+Alt+M'], other: ['Shift+F2'] },
     in: ['canvas', 'text', 'navigator', 'inspector'],
     inText: true,
     menu: { bar: 'Insert', group: 'comment', order: 40 },
-    toolbar: { group: 'insert', order: 30, icon: 'comment', label: 'Comment' },
     context: ['element', 'text', 'canvas', 'slide'],
     enabled: live,
     why: () => (live() ? null : ENDED),

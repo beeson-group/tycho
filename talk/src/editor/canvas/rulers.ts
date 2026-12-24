@@ -1,11 +1,10 @@
 import type { App } from '../app.ts';
 import { OUTSIDE_DIALOGS } from '../commands.ts';
-import { injectStyle, make, store, stored } from '../ui/dom.ts';
+import { RULER, RULERS_KEY, rulersShown } from '../shell/places.ts';
+import { injectStyle, make, store } from '../ui/dom.ts';
 import { previewPlays } from './frames.ts';
 import { frameOf, frameRect } from './hit.ts';
 
-export const RULER = 18;
-const KEY = 'beeson-edit-rulers';
 const STEPS = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000];
 const LABEL = 48;
 
@@ -32,7 +31,7 @@ export function install(app: App): void {
   left.dataset.axis = 'y';
   const corner = make('div', 'beeson-ruler-corner');
   stage.el.append(top, left, corner);
-  let shown = stored(KEY) === '1';
+  let shown = rulersShown();
 
   const color = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
@@ -114,7 +113,7 @@ export function install(app: App): void {
 
   const set = (on: boolean) => {
     shown = on;
-    store(KEY, on ? '1' : null);
+    store(RULERS_KEY, on ? '1' : null);
     stage.setRoom(on ? { top: RULER, left: RULER } : { top: 0, left: 0 });
     draw();
   };

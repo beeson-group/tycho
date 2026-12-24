@@ -1,7 +1,7 @@
 import type { App } from '../app.ts';
 import type { Command, Context } from '../commands.ts';
 import { ask, type DialogOptions } from '../ui/dialog.ts';
-import { injectStyle, make, phone, PHONE, store, stored } from '../ui/dom.ts';
+import { injectStyle, make, phone, PHONE, store } from '../ui/dom.ts';
 import { fillFormat as fillPanes } from '../inspector/inspector.ts';
 import { closeMenus, openContextMenu, openMenu, menuItems, type MenuItem } from '../ui/menu.ts';
 import { keyClashes, sheetClashes } from './keys-sheet.ts';
@@ -13,28 +13,13 @@ import { describeObject } from '../navigator/objects.ts';
 import { backdropAt } from '../commands/backdrop.ts';
 import { PANE_KEYS } from '../commands/view.ts';
 import { tileSlide } from '../navigator/sorter.ts';
-
-const NAV_KEY = 'beeson-nav-w';
-const NAV_MIN = 140;
-const NAV_MAX = 360;
-const NAV_DEFAULT = 200;
-const INSPECTOR_KEY = 'beeson-inspector';
-const INSPECTOR_W = 288;
-const SOLO_BELOW = 2 * (NAV_MIN + INSPECTOR_W);
-
-const TOKENS_LIGHT = `--ed-bg: #f7f7f8; --ed-panel: #fff; --ed-text: #1d1d1f; --ed-muted: #636368; --ed-faint: #a9a9ae; --ed-line: #e2e2e4; --ed-canvas: #ededef; --ed-select: #8a2be2; --ed-on-select: #fff; --ed-highlight: #e2e2e5; --ed-ink: #1d1d1f; --ed-on-ink: #fff; --ed-guide: #e0651f; --ed-error: #d70015; --ed-menu: rgba(255, 255, 255, 0.97); --ed-menu-line: rgba(0, 0, 0, 0.14); --ed-control: #fff; --ed-control-line: #c6c6ca; --ed-segment: #fff; --ed-focus: #8a2be2; --ed-hover: rgba(0, 0, 0, 0.06); --ed-pressed: rgba(0, 0, 0, 0.11); --ed-edge: rgba(0, 0, 0, 0.16); color-scheme: light;`;
-const TOKENS_DARK = `--ed-bg: #2b2b2d; --ed-panel: #232325; --ed-text: #ececee; --ed-muted: #a6a6ab; --ed-faint: #5e5e63; --ed-line: #3b3b3e; --ed-canvas: #1a1a1c; --ed-select: #9d47d8; --ed-on-select: #fff; --ed-highlight: #48484c; --ed-ink: #f2f2f4; --ed-on-ink: #1d1d1f; --ed-guide: #f08050; --ed-error: #ff6961; --ed-menu: rgba(44, 44, 46, 0.94); --ed-menu-line: rgba(255, 255, 255, 0.12); --ed-control: #3a3a3c; --ed-control-line: #4a4a4e; --ed-segment: #636366; --ed-focus: #c94fe6; --ed-hover: rgba(255, 255, 255, 0.07); --ed-pressed: rgba(255, 255, 255, 0.13); --ed-edge: rgba(255, 255, 255, 0.14); color-scheme: dark;`;
+import { formatShown, INSPECTOR_KEY, NAV_DEFAULT, NAV_MAX, NAV_MIN, NAV_WIDTH_KEY, navWidth as keptNavWidth, SOLO, STATUS_H } from './places.ts';
 
 const CHROME = 'html.beeson-editor .beeson-edit-header, html.beeson-editor .beeson-edit-inspector, html.beeson-editor .beeson-edit-bottom, html.beeson-editor .beeson-edit-pane, html.beeson-editor dialog.beeson-edit-dialog, html.beeson-editor .beeson-edit-menus';
 
 const CSS = `
-html.beeson-editor { ${TOKENS_LIGHT} --ed-nav-col: 0px; --ed-insp-col: 0px; --ed-insp-row: 0px; --ed-notes-row: 0px; --ed-font: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; }
-@media (prefers-color-scheme: dark) { html.beeson-editor { ${TOKENS_DARK} } }
-html.beeson-editor.beeson-nav { --ed-nav-col: clamp(${NAV_MIN}px, calc(50vw - var(--ed-insp-col)), var(--ed-nav-w, ${NAV_DEFAULT}px)); }
-html.beeson-editor:is(.beeson-steps, .beeson-format, .beeson-comments) { --ed-insp-col: ${INSPECTOR_W}px; }
-html.beeson-editor.beeson-notes { --ed-notes-row: var(--beeson-pane, 200px); }
 ${CHROME} { --bg: var(--ed-panel); --text: var(--ed-text); --subtle: var(--ed-muted); --muted: var(--ed-muted); --line: var(--ed-line); --violet: var(--ed-select); --accent: var(--ed-guide); }
-html.beeson-editor body.reveal-viewport { display: grid !important; grid-template-columns: var(--ed-nav-col) minmax(0, 1fr) var(--ed-insp-col); grid-template-rows: auto minmax(0, 1fr) var(--ed-notes-row) 28px; grid-template-areas: "top top top" "nav canvas insp" "nav notes insp" "status status status"; width: 100vw; height: 100vh; height: 100dvh; margin: 0; overflow: hidden; color: var(--ed-text); font: 12px/1.35 var(--ed-font); }
+html.beeson-editor body.reveal-viewport { display: grid !important; grid-template-columns: var(--ed-nav-col) minmax(0, 1fr) var(--ed-insp-col); grid-template-rows: minmax(var(--ed-top-row), auto) minmax(0, 1fr) var(--ed-notes-row) ${STATUS_H}px; grid-template-areas: "top top top" "nav canvas insp" "nav notes insp" "status status status"; width: 100vw; height: 100vh; height: 100dvh; margin: 0; overflow: hidden; color: var(--ed-text); font: 12px/1.35 var(--ed-font); }
 html.beeson-editor body > * { grid-area: canvas; }
 html.beeson-editor ::placeholder { color: var(--ed-muted); opacity: 1; }
 html.beeson-editor body > .beeson-edit-bottom { grid-area: status; }
@@ -48,15 +33,11 @@ html.beeson-editor .beeson-edit-peek { left: calc(var(--ed-nav-col) + 8px); }
 html.beeson-editor body > .beeson-edit-pane { grid-area: notes; position: relative; inset: auto; height: auto; min-height: 0; z-index: 0; background: var(--ed-panel); border-top: 1px solid var(--ed-line); color: var(--ed-faint); font: 11px/1.4 var(--ed-font); padding: 6px 12px; }
 html.beeson-editor body > .beeson-edit-inspector { grid-area: insp; position: relative; z-index: 50; min-width: 0; min-height: 0; display: none; flex-direction: column; background: var(--ed-panel); border-left: 1px solid var(--ed-line); color: var(--ed-text); font: 12px/1.4 var(--ed-font); }
 html.beeson-editor:is(.beeson-steps, .beeson-format, .beeson-comments) body > .beeson-edit-inspector { display: flex; }
-@media (max-width: ${SOLO_BELOW - 0.02}px) {
-  html.beeson-editor.beeson-nav { --ed-nav-col: ${NAV_MIN}px; }
-  html.beeson-editor.beeson-nav:is(.beeson-steps, .beeson-format, .beeson-comments) { --ed-nav-col: 0px; }
+@media ${SOLO} {
   html.beeson-editor.beeson-nav:is(.beeson-steps, .beeson-format, .beeson-comments) body > :is(.beeson-edit-nav, .beeson-edit-nav-edge) { display: none; }
 }
 @media ${PHONE} {
-  html.beeson-editor:is(.beeson-steps, .beeson-format, .beeson-comments) { --ed-insp-col: 0px; }
-  html.beeson-editor:is(.beeson-steps, .beeson-format, .beeson-comments):not(.beeson-history) { --ed-insp-row: 45%; }
-  html.beeson-editor body.reveal-viewport { grid-template-rows: auto minmax(160px, 1fr) minmax(0, var(--ed-notes-row)) minmax(0, var(--ed-insp-row)) 28px; grid-template-areas: "top top top" "nav canvas canvas" "nav notes notes" "insp insp insp" "status status status"; }
+  html.beeson-editor body.reveal-viewport { grid-template-rows: minmax(var(--ed-top-row), auto) minmax(160px, 1fr) minmax(0, var(--ed-notes-row)) minmax(0, var(--ed-insp-row)) ${STATUS_H}px; grid-template-areas: "top top top" "nav canvas canvas" "nav notes notes" "insp insp insp" "status status status"; }
   html.beeson-editor body > .beeson-edit-inspector { border-left: 0; border-top: 1px solid var(--ed-line); }
 }
 .beeson-edit-inspector .tabs { display: flex; margin: 10px 12px 6px; padding: 2px; border-radius: 7px; background: var(--ed-pressed); }
@@ -98,7 +79,7 @@ export function install(app: App): void {
   const formatPanel = make('div', 'panel format');
   const stepsPanel = make('div', 'panel steps');
   const commentsPanel = make('div', 'panel comments');
-  commentsButton.hidden = true;
+  commentsButton.hidden = !html.classList.contains('beeson-in-session');
   const ids = ['format', 'steps', 'comments'] as const;
   const buttons = [formatTab, stepsTab, commentsButton];
   const panels = [formatPanel, stepsPanel, commentsPanel];
@@ -122,7 +103,7 @@ export function install(app: App): void {
   edge.setAttribute('aria-label', 'Width of the navigator');
   edge.setAttribute('aria-valuemin', String(NAV_MIN));
   edge.setAttribute('aria-valuemax', String(NAV_MAX));
-  let navWidth = NAV_DEFAULT;
+  let navWidth = keptNavWidth();
   const setNavWidth = (w: number, keep = true) => {
     navWidth = Math.round(Math.min(NAV_MAX, Math.max(NAV_MIN, w)));
     html.style.setProperty('--ed-nav-w', `${navWidth}px`);
@@ -132,12 +113,9 @@ export function install(app: App): void {
       html.style.setProperty('--ed-nav-w', `${navWidth}px`);
     }
     edge.setAttribute('aria-valuenow', String(navWidth));
-    if (keep) store(NAV_KEY, String(navWidth));
+    if (keep) store(NAV_WIDTH_KEY, String(navWidth));
     app.relayout();
   };
-  const kept = Number(stored(NAV_KEY));
-  navWidth = Number.isFinite(kept) && kept >= NAV_MIN && kept <= NAV_MAX ? kept : NAV_DEFAULT;
-  html.style.setProperty('--ed-nav-w', `${navWidth}px`);
   edge.setAttribute('aria-valuenow', String(navWidth));
   edge.addEventListener('keydown', (ev) => {
     const step = ev.key === 'ArrowLeft' ? -10 : ev.key === 'ArrowRight' ? 10 : 0;
@@ -159,7 +137,7 @@ export function install(app: App): void {
       html.classList.remove('beeson-resizing');
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      store(NAV_KEY, String(navWidth));
+      store(NAV_WIDTH_KEY, String(navWidth));
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -168,6 +146,7 @@ export function install(app: App): void {
 
   let format = false;
   let comments = false;
+  let commentsReady = false;
   const onComments: (() => void)[] = [];
   let stepsBefore = false;
   let started = false;
@@ -183,7 +162,7 @@ export function install(app: App): void {
       forNav = false;
     }
   };
-  const narrow = () => matchMedia(`(max-width: ${SOLO_BELOW - 0.02}px)`).matches;
+  const narrow = () => matchMedia(SOLO).matches;
   const commandOf = (tab: string | null) => (tab === 'steps' ? 'view.steps' : tab === 'comments' ? 'view.comments' : 'shell.format');
   const setTab = (tab: 'format' | 'comments', on: boolean) => {
     format = tab === 'format' ? on : on ? false : format;
@@ -241,7 +220,10 @@ export function install(app: App): void {
   });
   commentsTab = {
     panel: commentsPanel,
-    enable: () => void (commentsButton.hidden = false),
+    enable: () => {
+      commentsReady = true;
+      commentsButton.hidden = commentsButton.disabled = false;
+    },
     shown: () => shownTab === 'comments',
     set: (on) => setTab('comments', on),
     onShown: (fn) => void onComments.push(fn),
@@ -260,6 +242,17 @@ export function install(app: App): void {
     menu: { bar: 'View', group: 'panes', order: 11 },
     toolbar: { group: 'inspector', order: 60, icon: 'format' },
   });
+
+  if (html.classList.contains('beeson-in-session'))
+    app.commands.define({
+      id: 'insert.comment',
+      label: 'Comment',
+      get toolbar() {
+        return app.session || commentsReady ? { group: 'insert', order: 30, icon: 'comment', label: 'Comment' } : undefined;
+      },
+      enabled: () => false,
+      run: () => {},
+    });
 
   const slideOnly = () => !app.nav.seen;
   let reopen: string | null = null;
@@ -303,16 +296,17 @@ export function install(app: App): void {
     const peek = document.querySelector('.beeson-edit-peek');
     if (peek) document.body.append(peek);
     started = true;
-    if (stored(INSPECTOR_KEY) !== '0' && !app.steps.shown && !phone()) setFormat(true);
+    if (formatShown() && !app.steps.shown) setFormat(true);
     syncInspector();
   }
 
   document.body.append(header, inspector, edge);
   app.listen('resize', () => app.stage.live || syncInspector());
+  app.listen('session', () => void (commentsButton.hidden = !commentsReady && !app.session));
   app.listen('report', () => {
     ids.forEach((id, i) => {
       const s = app.commands.get(commandOf(id)) ? app.commands.state(commandOf(id)) : null;
-      buttons[i].disabled = !!s && !s.enabled;
+      buttons[i].disabled = s ? !s.enabled : id === 'comments' && !commentsReady;
       buttons[i].title = s?.why ?? '';
     });
     if (format && formatTab.disabled) setFormat(false);

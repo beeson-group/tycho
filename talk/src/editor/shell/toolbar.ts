@@ -8,6 +8,7 @@ import { icon, itemIcon } from '../ui/icons.ts';
 import { playing } from '../commands/preview.ts';
 import { closeMenus, commandKeys, menuItems, openMenu, splitButton, type MenuItem } from '../ui/menu.ts';
 import { ZOOMS } from './canvas.ts';
+import { TOOLBAR_H, TOOLBAR_KEY } from './places.ts';
 
 const POPUPS = new Set(['toolbar.zoom']);
 const percent = (z: number) => `${Math.round(z * 100)}%`;
@@ -58,7 +59,7 @@ function glyph(face: string | string[]): SVGSVGElement {
 }
 
 const CSS = `
-.beeson-edit-top { display: flex; align-items: center; gap: 2px; height: 52px; padding: 0 10px; box-sizing: border-box; font: 11px/1.2 var(--ed-font); color: var(--ed-text); user-select: none; -webkit-user-select: none; }
+.beeson-edit-top { display: flex; align-items: center; gap: 2px; height: ${TOOLBAR_H}px; padding: 0 10px; box-sizing: border-box; font: 11px/1.2 var(--ed-font); color: var(--ed-text); user-select: none; -webkit-user-select: none; }
 html.beeson-no-toolbar .beeson-edit-top { display: none; }
 .beeson-edit-top .group { display: flex; align-items: center; gap: 2px; }
 .beeson-edit-top .group + .group::before { content: ''; align-self: center; width: 1px; height: 28px; margin: 0 4px; background: var(--ed-line); }
@@ -551,10 +552,9 @@ export function install(app: App): void {
   const setHidden = (on: boolean) => {
     if (on && top.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
     document.documentElement.classList.toggle('beeson-no-toolbar', on);
-    store('beeson-toolbar-hidden', on ? '1' : null);
+    store(TOOLBAR_KEY, on ? '1' : null);
     app.relayout();
   };
-  if (stored('beeson-toolbar-hidden') === '1') document.documentElement.classList.add('beeson-no-toolbar');
   app.commands.define({
     id: 'view.toolbar',
     label: () => (hidden() ? 'Show Toolbar' : 'Hide Toolbar'),

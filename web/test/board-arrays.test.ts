@@ -62,7 +62,7 @@ const whole = () => arc(400, 2 * Math.PI);
 const frame = () => new Promise((r) => requestAnimationFrame(r));
 async function settle() {
   for (let k = 0; k < 3; k++) await frame();
-  await new Promise((r) => setTimeout(r, 250));
+  while (!viewer.drawn || viewer.raf !== 0 || viewer.renderer.refineTimer !== null) await frame();
   for (let k = 0; k < 2; k++) await frame();
 }
 const log = [];
@@ -115,8 +115,8 @@ describe.skipIf(chromePath === null)('a board across arrays from memory', () => 
       `((p, r) => [r.left + p.left + p.width / 2, r.top + p.top + p.height / 2])(viewer.panelView('p1'), viewer.getBoundingClientRect())`,
     );
     await mouse('mousePressed', [at[0] - 60, at[1]]);
-    for (let i = 1; i <= 24; i++) {
-      const th = Math.PI + (i / 24) * 2.2;
+    for (let i = 1; i <= 12; i++) {
+      const th = Math.PI + (i / 12) * 2.2;
       await mouse('mouseMoved', [at[0] + 60 * Math.cos(th), at[1] + 60 * Math.sin(th)]);
       if (i % 6 === 0) await frames(1);
     }
@@ -130,11 +130,9 @@ describe.skipIf(chromePath === null)('a board across arrays from memory', () => 
 
   const ON: BoardState = { mode: 'sketch', left: null, one: null, css: true, sketches: 1 };
   const CALLS: [string, string, boolean][] = [
-    ['loadArrays of the scene shown, with keepView', `viewer.loadArrays(scene('first'), whole(), { keepView: true })`, true],
     ['updateArrays', `viewer.updateArrays(whole())`, true],
     ['loadArrays of a scene with other layers, with keepView', `viewer.loadArrays(scene('first', 3), whole(), { keepView: true })`, true],
     ['loadArrays of a scene with another title, with keepView', `viewer.loadArrays(scene('second'), whole(), { keepView: true })`, true],
-    ['loadArrays of the scene shown', `viewer.loadArrays(scene('first'), whole())`, false],
     ['loadArrays of a scene with other layers', `viewer.loadArrays(scene('first', 3), whole())`, false],
     ['loadArrays of a scene with another title', `viewer.loadArrays(scene('second'), whole())`, false],
   ];

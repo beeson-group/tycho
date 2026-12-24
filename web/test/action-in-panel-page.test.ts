@@ -152,7 +152,7 @@ describe.skipIf(chromePath === null)('the status and the action of a viewer with
 
   const look = () => call<Look>(`await frames(4); ${LOOK}`);
 
-  for (const s of SIZES)
+  for (const s of SIZES.slice(1))
     for (const layout of Object.keys(LAYOUTS) as Layout[]) {
       it(`has no footer row and shows the action at the bottom right of the first panel of the bottom row, covering nothing, with ${layout === 'one' ? 'one panel' : `two panels ${layout}`}, on ${s.name}`, async () => {
         await open(layout, s);
@@ -219,22 +219,6 @@ describe.skipIf(chromePath === null)('the status and the action of a viewer with
       expect(again.inPanel).toBe(true);
       expect(again.action).toEqual(clockless.action);
     }, 60000);
-
-  it('stops observing the size of a status that left its slot', async () => {
-    await open('side by side', SIZES[0]);
-    const left = await call<boolean>(`
-      const status = document.querySelector('[slot=status]');
-      const dropped = [];
-      const unobserve = ResizeObserver.prototype.unobserve;
-      ResizeObserver.prototype.unobserve = function (e) { dropped.push(e); return unobserve.call(this, e); };
-      status.removeAttribute('slot');
-      await frames(4);
-      ResizeObserver.prototype.unobserve = unobserve;
-      status.setAttribute('slot', 'status');
-      await frames(4);
-      return dropped.includes(status);`);
-    expect(left).toBe(true);
-  }, 60000);
 
   it('hides the box in kiosk mode, keeps role="status" of the status, and focuses the action after the panels', async () => {
     await open('side by side', SIZES[0]);

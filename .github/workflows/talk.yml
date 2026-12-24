@@ -123,9 +123,10 @@ jobs:
         if: ${{ matrix.browser == 'safari' }}
       - run: npm run pdf
         if: ${{ !cancelled() && matrix.browser == 'chrome' }}
-      - run: npm run pptx
+      - name: Record the deck at a small size, with node since npm does not pass options to a script in PowerShell
+        run: node scripts/export-pptx.mjs --scale 0.5 --fps 10
         if: ${{ !cancelled() && matrix.browser == 'chrome' && matrix.record }}
-      - run: npm run pptx -- --still
+      - run: node scripts/export-pptx.mjs --still --scale 0.5 --fps 10
         if: ${{ !cancelled() && matrix.browser == 'chrome' && !matrix.record }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: ${{ !cancelled() }}

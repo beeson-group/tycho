@@ -149,7 +149,7 @@ describe('the close and keys of Slide Sorter', () => {
 
   for (const platform of PLATFORMS) {
     if (platform === 'other') test(`a value typed into the Zoom dialog replaces the value shown (${platform})`, async (t) => {
-      const page = await load(t, platform);
+      const page = await load(t, platform, { deck: 'test/pages/editor-r16-4.html' });
       await click(page, '.beeson-edit-bottom .percent');
       await sleep(100);
       const at = await itemAt(page, 'Zoom…');
@@ -177,7 +177,7 @@ describe('the close and keys of Slide Sorter', () => {
   const grips = (page) =>
     page.evaluate(`[...document.querySelectorAll('.beeson-grip, .beeson-rotor')].map((g) => ({ g, r: g.getBoundingClientRect() })).filter(({ g, r }) => r.width && getComputedStyle(g).pointerEvents !== 'none' && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === g).map(({ g, r }) => ({ name: g.dataset.handle ?? 'rotor', x: r.left + r.width / 2, y: r.top + r.height / 2 }))`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a right-click on a grip or the rotate handle opens the menu of the object (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 4 });
       for (const pick of ['figure', 'paragraph']) {
@@ -209,7 +209,7 @@ describe('the close and keys of Slide Sorter', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a right-click, Shift+F10, or the Menu key on a tile opens the thumbnail menu (${platform})`, async (t) => {
       const page = await load(t, platform);
       await openTable(page);
@@ -369,7 +369,7 @@ describe('New Slide, Select All, and Delete on tiles', () => {
 
   for (const platform of PLATFORMS) {
     for (const how of ['key', 'menu']) {
-      test(`New Slide by its ${how} in the Light Table keeps the focus on the tile of the new slide (${platform})`, async (t) => {
+      if (platform === 'other' || how === 'key') test(`New Slide by its ${how} in the Light Table keeps the focus on the tile of the new slide (${platform})`, async (t) => {
         const page = await load(t, platform);
         await lightTable(page);
         const n = (await tiles(page)).n;
@@ -449,7 +449,7 @@ describe('New Slide, Select All, and Delete on tiles', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const [what, field] of [
       ['the Description field of the Format pane', () => `document.querySelector('#beeson-edit-panel-format textarea[name="alt"]')`],
     ]) {

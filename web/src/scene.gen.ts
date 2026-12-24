@@ -1961,6 +1961,19 @@ export type Camera =
           ease?: Ease;
         }[]
       ];
+      /**
+       * While a toggle is true, the view is at least as wide as this width, e.g. so that distant moons are inside the picture. A camera with a wide has keyframes. (rule `camera-wide`)
+       */
+      wide?: {
+        /**
+         * The toggle input with this id has the scope shared.
+         */
+        input: Id;
+        /**
+         * This width takes the place of a smaller width of the keyframes, in the same units.
+         */
+        width: number;
+      };
     };
 /**
  * A layout node contains one shown panel or splits its area into two parts.
@@ -2406,6 +2419,10 @@ export interface TrajectorySet {
    * The number of trajectories in the set is at least 1.
    */
   trajectories: number;
+  /**
+   * The labels are plain texts, one per trajectory in the order of the set, e.g. the names of moons. After a click or a tap on the head of a trajectory, its label is shown beside the head. (rule `trajectory-set`)
+   */
+  labels?: string[];
   /**
    * A uint32 array of shape (trajectories + 1,) with this name marks where each trajectory begins in the arrays of the set. Each trajectory has at least two samples. (rule `two-samples`)
    */
@@ -3295,7 +3312,7 @@ export const PART_KEYS = {
   body: ['label', 'frame', 'position', 'trajectory', 'before', 'after', 'color', 'image', 'radius', 'texture', 'rings', 'portrait'],
   rings: ['inner', 'outer', 'texture'],
   portrait: ['longitude', 'latitude'],
-  trajectorySet: ['label', 'frame', 'tags', 'attrs', 'trajectories', 'offsets', 'positions', 'channels', 'interpolation', 'parameters', 'periodic'],
+  trajectorySet: ['label', 'frame', 'tags', 'attrs', 'trajectories', 'labels', 'offsets', 'positions', 'channels', 'interpolation', 'parameters', 'periodic'],
   clock: ['mode', 'channels', 'labels', 'frame_count', 'range', 'revolutions', 'seconds', 'keyframes', 'end'],
   panel: ['label', 'frame', 'camera', 'camera_switch', 'speed', 'reference', 'layers', 'opacity', 'margin'],
   parameterPanel: ['kind', 'label', 'x', 'y', 'log', 'range', 'forbidden_region', 'layers'],
@@ -3304,7 +3321,7 @@ export const PART_KEYS = {
 
 export const CAMERA_KEYS = {
   '2d': ['kind', 'plane', 'aspect', 'keyframes'],
-  '3d': ['kind', 'projection', 'up', 'stretch', 'auto_rotate', 'keyframes'],
+  '3d': ['kind', 'projection', 'up', 'stretch', 'auto_rotate', 'keyframes', 'wide'],
 } as const;
 
 export const LAYER_KEYS = {

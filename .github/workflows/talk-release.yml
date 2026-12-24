@@ -21,8 +21,17 @@ env:
   FORCE_COLOR: 3
 
 jobs:
+  windows:
+    name: Windows
+    permissions:
+      contents: read
+    uses: $/.github/workflows/talk.yml
+    with:
+      windows: refs/tags/${{ inputs.tag || github.ref_name }}
+
   release:
     name: Build the theme bundle and attach it to the release of the tag
+    needs: windows
     runs-on: ubuntu-latest
     permissions:
       contents: write

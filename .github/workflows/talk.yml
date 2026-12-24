@@ -6,7 +6,19 @@ on:
     paths: [talk/**, .github/workflows/talk.yml]
   pull_request:
     paths: [talk/**, .github/workflows/talk.yml]
+  schedule:
+    - cron: 17 2 * * *
+  workflow_call:
+    inputs:
+      windows:
+        description: The branch or tag to test on Windows
+        required: true
+        type: string
   workflow_dispatch:
+    inputs:
+      windows:
+        description: The branch or tag to test on Windows, in place of the checks of a push
+        type: string
 
 permissions: {}
 
@@ -26,13 +38,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
+        os: ["${{ (inputs.windows || github.event_name == 'schedule') && 'windows-latest' || 'ubuntu-latest' }}"]
         shard: [1, 2, 3, 4, 5, 6, 7]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ inputs.windows }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -62,7 +75,7 @@ jobs:
         if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
 
   tex:
-    if: ${{ github.repository == 'beeson-group/tycho' }}
+    if: ${{ github.repository == 'beeson-group/tycho' && !inputs.windows && github.event_name != 'schedule' }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -99,12 +112,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"ubuntu-latest","browser":"chrome"},{"os":"ubuntu-latest","browser":"firefox"}]' || '[{"os":"ubuntu-latest","browser":"chrome"},{"os":"ubuntu-latest","browser":"firefox"},{"os":"macos-latest","browser":"chrome"},{"os":"macos-latest","browser":"safari"},{"os":"windows-latest","browser":"chrome","record":true}]') }}
+        include: ${{ fromJSON((inputs.windows || github.event_name == 'schedule') && '[{"os":"windows-latest","browser":"chrome","record":true}]' || github.event_name == 'pull_request' && '[{"os":"ubuntu-latest","browser":"chrome"},{"os":"ubuntu-latest","browser":"firefox"}]' || '[{"os":"ubuntu-latest","browser":"chrome"},{"os":"ubuntu-latest","browser":"firefox"},{"os":"macos-latest","browser":"chrome"},{"os":"macos-latest","browser":"safari"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ inputs.windows }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -139,7 +153,7 @@ jobs:
           if-no-files-found: warn
 
   app:
-    if: ${{ github.repository == 'beeson-group/tycho' }}
+    if: ${{ github.repository == 'beeson-group/tycho' && !inputs.windows && github.event_name != 'schedule' }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -164,7 +178,7 @@ jobs:
       - run: npm test -- app/test/*.test.mjs
 
   load-time:
-    if: ${{ github.repository == 'beeson-group/tycho' }}
+    if: ${{ github.repository == 'beeson-group/tycho' && !inputs.windows && github.event_name != 'schedule' }}
     permissions:
       contents: read
     runs-on: ubuntu-latest

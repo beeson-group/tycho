@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, copyText, HttpError, type ExportJob, type FileEntry, type GitPullResult, type Member, type PreloadedProject, type Project } from '../api.ts';
+import type { Move } from '../../../../src/references.ts';
 import { kindOf } from '../../../../src/files/tree.ts';
 import { uncovered } from '../tree.ts';
 import { Files } from './Files.tsx';
@@ -156,6 +157,7 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
   const phone = usePhone();
   const [opened, setOpened] = useState<string | null>(null);
   const drafts = useRef(new Map<string, Draft>());
+  const renames = useRef<Move[]>([]);
   const [openFolders] = useState(() => new Set<string>());
   const [showShare, setShowShare] = useState(false);
   const [members, setMembers] = useState<Member[]>([]);
@@ -539,6 +541,7 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
     },
     rename: async ({ path, to, folder }) => {
       await (folder === true ? api.renameFolder : api.renameFile)(projectId, String(path), String(to));
+      renames.current.push({ from: String(path), to: String(to), folder: folder === true });
       await loadFiles();
     },
     diff: () => api.gitDiff(projectId),
@@ -616,7 +619,10 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
           onOpen={openFromTree}
           onChanged={loadFiles}
           onClose={() => showTree(false)}
-          onRenamed={(path, to, folder) => toDeck({ type: 'slides:renamed', path, to, folder })}
+          onRenamed={(path, to, folder) => {
+            renames.current.push({ from: path, to, folder });
+            toDeck({ type: 'slides:renamed', path, to, folder });
+          }}
           onHistory={(redo) => toDeck({ type: 'slides:history', redo })}
           onInsert={insertOnSlide}
           onHint={hintOnSlide}
@@ -634,6 +640,7 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
           sheet={phone}
           style={phone || !tree.main ? undefined : { ...frameRect(tree.main), clipPath: uncovered(tree.main, tree.covers) }}
           drafts={drafts.current}
+          renames={renames.current}
           onClose={() => setOpened(null)}
           onSaved={loadFiles}
         />

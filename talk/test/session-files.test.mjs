@@ -59,6 +59,7 @@ async function rename(page, path, to) {
   await page.waitFor(`document.activeElement.matches('${TREE} .name-field')`, 5000);
   await typeKeys(page, to);
   await press(page, 'Enter');
+  await page.waitFor(`!document.querySelector('${TREE} .name-field') && ${has(row(`${folder}/${to}${path.slice(path.lastIndexOf('.'))}`))}`, 10_000);
 }
 
 async function dropOn(page, at, paths) {

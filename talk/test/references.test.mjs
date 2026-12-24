@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { follow, followBack } from '../src/references.ts';
+import { follow, followBack, onlyMoved } from '../src/references.ts';
 import { apply, valid } from '../src/session/patch.ts';
 
 const FILE = [{ from: 'figures/a.png', to: 'figures/b.png' }];
@@ -72,4 +72,11 @@ test('the references of 200 kB of unclosed brackets are found in well under a se
     const took = performance.now() - start;
     assert.ok(took < 1500, `${JSON.stringify(unit)} in ${path} took ${Math.round(took)} ms`);
   }
+});
+
+test('a text that differs from the earlier one only by a rename is told from one with another change', () => {
+  const moves = [{ from: 'figures/ring.svg', to: 'figures/a plot.svg' }];
+  const was = '<img src="figures/ring.svg"><img src="./figures/ring.svg">';
+  assert.equal(onlyMoved(was, '<img src="figures/a plot.svg"><img src="./figures/a%20plot.svg">', 'index.html', moves), true);
+  assert.equal(onlyMoved(was, '<img src="figures/a plot.svg"><img src="./figures/a%20plot.svg" alt="">', 'index.html', moves), false);
 });

@@ -4,6 +4,7 @@ import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { basics, type Colors } from '../../../src/codemirror.ts';
+import { diff } from '../../../src/session/patch.ts';
 
 const tex = () => import('@codemirror/legacy-modes/mode/stex').then((m) => StreamLanguage.define(m.stex));
 const script = () => import('@codemirror/lang-javascript').then((m) => m.javascript());
@@ -44,7 +45,7 @@ const COLORS: Colors = {
 };
 const sized = EditorView.theme({ '&': { height: '100%', fontSize: '13px' } });
 
-export type Code = { text(): string; destroy(): void };
+export type Code = { text(): string; set(text: string): void; destroy(): void };
 
 export function mount(parent: HTMLElement, o: { text: string; language: Extension; readOnly: boolean; onChange(text: string): void }): Code {
   const view = new EditorView({
@@ -65,6 +66,7 @@ export function mount(parent: HTMLElement, o: { text: string; language: Extensio
   });
   return {
     text: () => view.state.doc.toString(),
+    set: (text) => view.dispatch({ changes: diff(view.state.doc.toString(), text).map((p) => ({ from: p.start, to: p.end, insert: p.text })) }),
     destroy: () => view.destroy(),
   };
 }

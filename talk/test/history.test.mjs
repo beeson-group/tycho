@@ -123,6 +123,23 @@ test('an entry of typing is kept when another person writes into its text elemen
   assert.equal(el.content, 'Now: Plan the complete slide first.');
 });
 
+test('the entries of typing, done and undone, follow a file that is renamed', async () => {
+  const { h } = texts();
+  const link = (name) => `<a href="figures/${name}.svg">Plot</a>`;
+  const [el, other] = [textEl(`${link('ring')} one`), textEl(`${link('ring')} two`)];
+  typeInto(h, el, `${link('ring')} one, typed`);
+  typeInto(h, other, `${link('ring')} two, typed`);
+  await h.undo();
+  el.content = `${link('halo')} one, typed`;
+  other.content = `${link('halo')} two`;
+  h.moved([{ from: 'figures/ring.svg', to: 'figures/halo.svg' }]);
+  await h.redo();
+  assert.equal(other.content, `${link('halo')} two, typed`);
+  await h.undo();
+  await h.undo();
+  assert.deepEqual([el.content, other.content], [`${link('halo')} one`, `${link('halo')} two`]);
+});
+
 test('a change of the text element by another person drops every other entry that names it, and the typing when it is not in texts', async () => {
   const { h } = texts();
   const el = textEl('Plan the slide.');

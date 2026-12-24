@@ -250,7 +250,7 @@ test('a row has the icon of its kind, and each folder of the layout has an icon 
     'src/demos/orbit.js': 'js',
     'src/a.mjs': 'js',
     'src/tycho/halo.html': 'html',
-    'src/look.css': 'css',
+    'src/plot.py': 'css',
     'src/run.py': 'python',
     'src/a.ts': 'code',
     'data/t.json': 'code',
@@ -1087,7 +1087,7 @@ test('a file of the tree goes onto the slide from its menu or by a drag, as one 
   assert.deepEqual(await menuOf('figures/box.svg'), ['Download']);
 });
 
-test('a renamed file stays on its slide in each open editor and after a reload, and one Undo renames it back, also from the sheet on a phone', { timeout: 120_000 }, async (t) => {
+test('a renamed file stays on its slide in each open editor and after a reload, and one Undo renames it back, also from the sheet on a phone, and an open script with unsaved edits is saved under the new name', { timeout: 120_000 }, async (t) => {
   const running = await boot(t, { deckPort: 0 });
   const deck = new URL(running.deckOrigin).origin;
   const browser = await launch({ offline: false });
@@ -1158,4 +1158,36 @@ test('a renamed file stays on its slide in each open editor and after a reload, 
   await seen('ring');
   await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
   await until(() => inDeck(shown('ring')), 'the image after a reload');
+
+  const line = (part, name) => `${part} = 'figures/${name}.svg'\n`;
+  const script = join(file, '..', 'src', 'plot.py');
+  await page.evaluate(`fetch('/api/projects/${id}/files/src/plot.py', { method: 'PUT', headers: { 'x-slides-app': '1' }, body: ${JSON.stringify(line('a', 'ring'))} }).then((r) => r.status)`);
+  await page.send('Page.bringToFront');
+  await inDeck(`${SWITCH('Files')}.click()`);
+  await page.waitFor(`!!${ROW('src')}`, 10_000);
+  await page.evaluate(`${ROW('src')}.click()`);
+  await page.waitFor(`!!${ROW('src/plot.py')}`, 5000);
+  await page.evaluate(`${ROW('src/plot.py')}.click()`);
+  await page.waitFor(`!!${VIEW('.cm-editor')}`, 20_000);
+  const type = async (text) => {
+    await page.evaluate(`${VIEW('.cm-content')}.focus()`);
+    await page.send('Input.insertText', { text });
+    await page.waitFor(`!${VIEW('button.save')}.disabled`, 5000);
+  };
+  const saved = async (text) => {
+    await page.evaluate(`${VIEW('button.save')}.click()`);
+    await page.waitFor(`!!${VIEW('.note')}`, 10_000);
+    assert.equal(await page.evaluate(`${VIEW('.note')}.textContent`), 'Saved src/plot.py');
+    assert.equal(readFileSync(script, 'utf8'), text);
+    assert.equal(await page.evaluate(`[...document.querySelectorAll('.file-view .cm-line')].map((l) => l.textContent).join('\\n')`), text);
+    assert.equal(await page.evaluate(`${VIEW('button.save')}.disabled`), true);
+  };
+  await type(line('b', 'ring'));
+  await rename(page, inDeck, 'ring', 'oval');
+  await saved(line('b', 'oval') + line('a', 'oval'));
+  await type(line('c', 'oval'));
+  await page.evaluate(`${ROW('figures/oval.svg')}.focus()`);
+  await key(page, 'z', MOD);
+  await page.waitFor(`!!${ROW('figures/ring.svg')}`, 10_000);
+  await saved(['b', 'c', 'a'].map((part) => line(part, 'ring')).join(''));
 });

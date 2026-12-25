@@ -12,6 +12,7 @@ type View = {
   outside?: string[];
   reveal?: string[];
   revealed?: string[];
+  anywhere?: string[];
 };
 type Job = {
   page: string;
@@ -131,7 +132,6 @@ try {
               `(async () => { for (const id of ${JSON.stringify(view.reveal)}) document.querySelector('tycho-viewer').setInput(id, true); for (let k = 0; k < 4; k++) await new Promise((r) => requestAnimationFrame(r)); })()`,
             );
           const wanted = pass === "revealed" ? view.revealed! : view.labels;
-          const added = wanted.filter((x) => !view.labels.includes(x));
           let m = await measure();
           let notches = 0;
           if (job.zoomOut !== undefined) {
@@ -207,7 +207,7 @@ try {
             if (
               (job.zoomOut !== undefined && b.text !== job.zoomOut) ||
               (view.unchecked ?? []).includes(b.text) ||
-              added.includes(b.text)
+              (view.anywhere ?? []).includes(b.text)
             )
               continue;
             const away =

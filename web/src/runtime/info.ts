@@ -1,4 +1,5 @@
 import { icon } from './icons.js';
+import { plainLabel, writeLabel } from './math.js';
 import { partStyle } from './tokens.js';
 
 const TIP_ID = 'tycho-tip';
@@ -64,7 +65,7 @@ function show(anchor: HTMLElement): void {
   const text = anchor.dataset.tip ?? '';
   if (text === '') return hide();
   const tip = tipBubble();
-  if (tip.textContent !== text) tip.textContent = text;
+  writeLabel(tip, text);
   tip.hidden = false;
   if (shown !== anchor) {
     shown = anchor;
@@ -232,7 +233,7 @@ export class TychoInfoElement extends Base {
 
   private update(): void {
     if (this.button === null) return;
-    this.button.setAttribute('aria-label', this.getAttribute('label') ?? 'About');
-    this.button.setAttribute('aria-description', this.text);
+    this.button.setAttribute('aria-label', plainLabel(this.getAttribute('label') ?? 'About'));
+    this.button.setAttribute('aria-description', plainLabel(this.text));
   }
 }

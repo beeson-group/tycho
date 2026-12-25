@@ -3,6 +3,8 @@ import { inputDef, inputValue, type PanelScope } from '../evaluate/resolve.js';
 import type { Control, InputValue, Points2DValue } from '../scene.js';
 import { hexRgb, type Theme } from './colors.js';
 import { icon } from './icons.js';
+import { labelRuns, writeLabel } from './math.js';
+import { paintLabel } from './paint.js';
 import { formatNumber } from './readouts.js';
 import { keepNextTap } from './touch.js';
 
@@ -19,6 +21,7 @@ const TIME_W = 224;
 const TIME_H = 68;
 const SNAP_PX = 10;
 const HIT_RADIUS = 22;
+const CANVAS_TEXT = { size: 10, font: 'system-ui, sans-serif' };
 
 export function snapPickerPoint(
   px: number,
@@ -601,9 +604,8 @@ export class PoleZeroPicker {
     g.restore();
 
     g.fillStyle = dark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.5)';
-    g.font = '10px system-ui, sans-serif';
-    g.fillText('σ', PAD_W - 12, Math.max(11, Math.min(PAD_H - 4, oy - 4)));
-    g.fillText('jω', Math.min(PAD_W - 18, Math.max(4, ox + 4)), 11);
+    paintLabel(g, '$\\sigma$', PAD_W - 12, Math.max(11, Math.min(PAD_H - 4, oy - 4)), CANVAS_TEXT);
+    paintLabel(g, '$j\\omega$', Math.min(PAD_W - 18, Math.max(4, ox + 4)), 11, CANVAS_TEXT);
 
     const drawHalo = (px: number, py: number) => {
       g.save();
@@ -649,16 +651,12 @@ export class PoleZeroPicker {
     const angle = omega * this.period;
     const zr = magZ * Math.cos(angle);
     const zi = magZ * Math.sin(angle);
-    const sStr =
-      Math.abs(omega) < 1e-4
-        ? `s = ${formatNumber(sigma, undefined, 2)}`
-        : `s = ${formatNumber(sigma, undefined, 2)} ${omega >= 0 ? '+' : '−'} j${formatNumber(Math.abs(omega), undefined, 2)}`;
-    const zStr =
-      Math.abs(zi) < 1e-4
-        ? `z = ${formatNumber(zr, undefined, 2)}`
-        : `z = ${formatNumber(zr, undefined, 2)} ${zi >= 0 ? '+' : '−'} j${formatNumber(Math.abs(zi), undefined, 2)}`;
+    const written = (symbol: string, re: number, im: number) => {
+      const real = `$${symbol}$ = ${formatNumber(re, undefined, 2)}`;
+      return Math.abs(im) < 1e-4 ? [real] : [`${real} ${im >= 0 ? '+' : '−'} $j$`, formatNumber(Math.abs(im), undefined, 2)];
+    };
     const tag = this.selected.kind === 'zero' && this.zeros.length > 0 ? 'Zero' : 'Pole';
-    this.coordsEl.textContent = `${tag}: ${sStr}  ·  ${zStr}`;
+    writeLabel(this.coordsEl, [`${tag}: `, ...written('s', sigma, omega), '  ·  ', ...written('z', zr, zi)].flatMap(labelRuns));
   }
 
   private drawTimeStrip(): void {
@@ -748,8 +746,7 @@ export class PoleZeroPicker {
     }
 
     g.fillStyle = dark ? 'rgba(255,255,255,0.6)' : 'rgba(0,0,0,0.65)';
-    g.font = '10px system-ui, sans-serif';
-    g.fillText(clipped ? 'f(t), f(kT) · clipped' : 'f(t), f(kT)', 6, 11);
+    paintLabel(g, `$f(t)$, $f(kT)$${clipped ? ' · clipped' : ''}`, 6, 11, CANVAS_TEXT);
   }
 
   dispose(): void {

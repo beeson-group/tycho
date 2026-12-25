@@ -8,4 +8,4 @@ import '@beeson-group/tycho'; // registers <tycho-viewer>
 const [scene, data] = await Promise.all([fetch('scene.tys').then((r) => r.text()), fetch('data.tyd').then((r) => r.arrayBuffer())]);
 await document.querySelector('tycho-viewer').load(scene, new Uint8Array(data));
 ```
-License: Apache-2.0 AND MIT, with the third-party notices in `THIRD_PARTY_NOTICES.md`.
+License: Apache-2.0 AND MIT AND OFL-1.1, with the third-party notices in `THIRD_PARTY_NOTICES.md`.

@@ -20,7 +20,7 @@
   },
   "author": "Claudio Vestini",
   "contributors": ["Jannik Graebner", "Nina Karampela", "Jack Sydney Schwartz"],
-  "license": "Apache-2.0 AND MIT",
+  "license": "Apache-2.0 AND MIT AND OFL-1.1",
   "type": "module",
   "main": "./dist/tycho.esm.js",
   "module": "./dist/tycho.esm.js",

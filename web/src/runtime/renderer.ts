@@ -90,19 +90,8 @@ import {
   type Theme,
 } from './colors.js';
 import type { ContextHolder } from './contexts.js';
-import {
-  LABEL_SIZE,
-  linesRect,
-  markerCanvas,
-  markerStroke,
-  plainText,
-  SCRIPT_SIZE,
-  staticRuns,
-  SUB_DROP,
-  SUP_RISE,
-  TICK_SIZE,
-  type BoxPaint,
-} from './paint.js';
+import { LABEL_SIZE, linesRect, markerCanvas, markerStroke, plainText, runFont, staticRuns, TICK_SIZE, type BoxPaint, type TextRun } from './paint.js';
+import { labelRuns, writeLabel } from './math.js';
 import {
   EMPTY_RANGE,
   GeometryCache,
@@ -862,19 +851,23 @@ let measureContext: CanvasRenderingContext2D | null | undefined;
 
 export const canvasLabelMeasure: LabelMeasure = (font, text) => {
   measureContext ??= document.createElement('canvas').getContext('2d');
-  if (measureContext === null) return (tickWidth(text) * parseFloat(font)) / 12;
+  if (measureContext === null) return (tickWidth(text) * Number(/([\d.]+)px/.exec(font)![1])) / 12;
   measureContext.font = font;
   return measureContext.measureText(text).width;
 };
 
-function labelWidth(text: string, size: number): number {
-  if (labelMeasure === null || labelFamily === null) return (tickWidth(text) * size) / 12;
-  const font = `${size}px ${labelFamily}`;
-  const key = `${font}\u0000${text}`;
+function labelWidth(text: PanelLabel['text'], size: number): number {
+  return (typeof text === 'string' ? labelRuns(text) : text).reduce((width, run) => width + runWidth(run, size), 0);
+}
+
+function runWidth(run: TextRun, size: number): number {
+  if (labelMeasure === null || labelFamily === null) return (tickWidth(run.text) * size) / 12;
+  const font = runFont(run, size, labelFamily);
+  const key = `${font}\u0000${run.text}`;
   let w = labelWidths.get(key);
   if (w === undefined) {
     if (labelWidths.size >= LABEL_WIDTHS_KEPT) labelWidths.clear();
-    w = labelMeasure(font, text);
+    w = labelMeasure(font, run.text);
     labelWidths.set(key, w);
   }
   return w;
@@ -882,7 +875,7 @@ function labelWidth(text: string, size: number): number {
 
 export function labelBox(l: PanelLabel): [number, number, number, number] {
   const size = l.kind === 'title' ? 13 : 12;
-  const along = labelWidth(plainText(l.text), size);
+  const along = labelWidth(l.text, size);
   const from = l.align === 'center' ? -along / 2 : l.align === 'end' ? -along : 0;
   return l.rotate ? [l.x - size / 2, l.y - from - along, l.x + size / 2, l.y - from] : [l.x + from, l.y - size / 2, l.x + from + along, l.y + size / 2];
 }
@@ -914,30 +907,6 @@ export function axisTitle(name: StaticText | undefined, unit: string | undefined
   if (name === undefined) return '';
   const t = typeof name === 'string' ? name : staticRuns(name);
   return unit && plainText(t) !== '' ? withSuffix(t, ` [${unit}]`) : t;
-}
-
-const lastWrittenKey = new WeakMap<HTMLElement, string>();
-
-export function writeLabel(span: HTMLElement, text: PanelLabel['text']): void {
-  const key = typeof text === 'string' ? text : '\u0002' + text.map((r) => `${r.shift ?? ''}\u0000${r.text}`).join('\u0001');
-  if (lastWrittenKey.get(span) === key) return;
-  lastWrittenKey.set(span, key);
-  if (typeof text === 'string') {
-    span.textContent = text;
-    return;
-  }
-  span.replaceChildren(
-    ...text.map((r) => {
-      const run = document.createElement('span');
-      run.textContent = r.text;
-      if (r.shift !== undefined) {
-        run.style.fontSize = `${SCRIPT_SIZE * 100}%`;
-        run.style.position = 'relative';
-        run.style.top = `${Number(((r.shift === 'sub' ? SUB_DROP : -SUP_RISE) / SCRIPT_SIZE).toFixed(4))}em`;
-      }
-      return run;
-    }),
-  );
 }
 
 function boxesOverlap(a: readonly number[], b: readonly number[], clear = 0): boolean {
@@ -4884,7 +4853,7 @@ export class PanelAreaRenderer implements ContextHolder {
     const bodies: { item: Item; disc: number[] | null; draw: BodyDraw; index: number }[] = [];
     const labelLayerBoxes: number[][] = [];
     const frame = this.ctx.scene.frames[p.plan.display];
-    const names: StaticText[] = frame?.axes ?? ['x', 'y', 'z'];
+    const names: StaticText[] = frame?.axes ?? ['$x$', '$y$', '$z$'];
     const sight = p.camera.getWorldDirection(new THREE.Vector3());
     const k = stretchOf(p.cameraSpec);
     const ox = p.rect.x - p.outer.x;

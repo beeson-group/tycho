@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { plainLabel } from '../src/runtime/math';
 import { Chrome, findChrome } from './chrome-driver';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -176,7 +177,7 @@ describe.skipIf(chromePath === null || !buildable)('the parts of the catalog too
 
   const tooLong = (tips: { text: string; where: string }[]) =>
     tips.flatMap((t) =>
-      t.text
+      plainLabel(t.text)
         .split('\n')
         .filter((line) => [...line].length > LONGEST)
         .map((line) => `${t.where}: ${line}`),

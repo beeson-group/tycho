@@ -499,13 +499,14 @@ LOCAL_STABILITY = MappingProxyType(
     {
         "label": "Local stability",
         "title": "Local stability (FTLE)",
-        "formula": "ln σₘₐₓ(Φ(t+Δt, t))/Δt",
+        "formula": r"$\ln\sigma_\max(\Phi(t+\Delta t, t))/\Delta t$",
         "unit": "TU⁻¹",
         "colormap": "magma",
         "truncate": {"dark": [0.2, 1], "light": [0.2, 0.85]},
         "span": 0.05,
-        "info": "The finite-time Lyapunov exponent over the horizon Δt, ln σₘₐₓ(Φ(t+Δt, t))/Δt.\n"
-        "Φ is the state transition matrix, and σₘₐₓ is its largest singular value.",
+        "info": r"The finite-time Lyapunov exponent over the horizon $\Delta t$, $\ln\sigma_\max(\Phi(t+\Delta t, t))/\Delta t$."
+        "\n"
+        r"$\Phi$ is the state transition matrix, and $\sigma_\max$ is its largest singular value.",
     }
 )
 """The label, the title of a section or an axis, the formula, the unit, the colormap, the part of the colormap used in each theme, the least

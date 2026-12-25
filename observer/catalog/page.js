@@ -11,7 +11,7 @@ const CLOCK = { mode: 'fraction', channels: ['time'], frame_count: 720, seconds:
 const COLORMAP = ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403'];
 
 const TIP = {
-  jacobi: 'C = x² + y² + 2(1 − μ)/r₁ + 2μ/r₂ − v² [DU²/TU²]',
+  jacobi: '$C = x^2 + y^2 + 2(1 − \\mu)/r_1 + 2\\mu/r_2 − v^2$ [DU²/TU²]',
   source: "DyLAN: continued past the ends of JPL's family",
   drawn: 'Members displayed, at equal steps of arc length on a long branch',
   jpl: "Members displayed from JPL's catalog",
@@ -19,7 +19,7 @@ const TIP = {
 };
 const END = {
   'natural: libration point': "JPL's family ends at the libration point",
-  'natural: returned to the family': "JPL's rows past a planar orbit are mirror images in the plane z = 0",
+  'natural: returned to the family': "JPL's rows past a planar orbit are mirror images in the plane $z = 0$",
   'natural: surface of the primary': "JPL's end member passes below the surface of the primary",
   'natural: surface of the secondary': "JPL's end member passes below the surface of the secondary",
   'corrector failed': "pydylan did not close JPL's end member as a seed",
@@ -50,14 +50,14 @@ const HORIZON = {
   min: 1 / 16,
   max: 4,
   step: 1 / 16,
-  info: 'Δt is given in periods T of each member.',
+  info: '$\\Delta t$ is given in periods $T$ of each member.',
   stops: [
-    { value: 1 / 16, label: 'T/16' },
-    { value: 1 / 4, label: 'T/4' },
-    { value: 1 / 2, label: 'T/2' },
-    { value: 1, label: 'T' },
-    { value: 2, label: '2T' },
-    { value: 4, label: '4T' },
+    { value: 1 / 16, label: '$T/16$' },
+    { value: 1 / 4, label: '$T/4$' },
+    { value: 1 / 2, label: '$T/2$' },
+    { value: 1, label: '$T$' },
+    { value: 2, label: '$2T$' },
+    { value: 4, label: '$4T$' },
   ],
 };
 const LOCAL_CHANNEL = tycho.LOCAL_STABILITY.label;
@@ -483,7 +483,7 @@ function sceneOf(arrays) {
     { kind: 'grid' },
   ];
   const reference = { sets: { set: 'orbit' }, member: { index: 0 } };
-  const frame = (label, rest) => ({ label, axes: ['x', 'y', 'z'], unit: u.lengthUnit, ...rest });
+  const frame = (label, rest) => ({ label, axes: ['$x$', '$y$', '$z$'], unit: u.lengthUnit, ...rest });
   const above = catalog.families.find((f) => f.id === slot.record.family).planar ? camerasAbove(arrays, u.length) : null;
   const panel = (label, frameId, inertial) => ({ label, frame: frameId, camera: above?.[frameId] ?? { kind: '3d' }, reference, layers: layers(inertial) });
 
@@ -725,7 +725,7 @@ function buildSettings() {
   });
   fill(
     color.control,
-    [...['jacobi', 'period', 'stability'].map((p) => [p, PARAMETER[p].name]), [LOCAL, tycho.LOCAL_STABILITY.label.toLowerCase()]],
+    [...['jacobi', 'period', 'stability'].map((p) => [p, tycho.plainLabel(PARAMETER[p].name)]), [LOCAL, tycho.LOCAL_STABILITY.label.toLowerCase()]],
     view.colormapVariable,
   );
   const horizonInfo = info(HORIZON.info, 'the horizon');
@@ -744,7 +744,7 @@ function buildSettings() {
     },
     horizonInfo,
   );
-  Object.assign(horizon, { label: 'Horizon, Δt', unit: 'T', min: HORIZON.min, max: HORIZON.max, step: HORIZON.step, decimals: 4 });
+  Object.assign(horizon, { label: 'Horizon, $\\Delta t$', unit: '$T$', min: HORIZON.min, max: HORIZON.max, step: HORIZON.step, decimals: 4 });
   horizon.stops = HORIZON.stops;
   horizon.value = view.horizon;
   const count = select('preview', 'Number of orbits', (n) => {
@@ -1671,13 +1671,13 @@ function syncAbout() {
   ui.systemName.textContent = s.name;
   ui.unitValues.values = { length: s.lunit, time: s.tunit };
   ui.aboutSystem.items = [
-    { key: 'mu', label: 'μ', format: { decimals: 10 } },
+    { key: 'mu', label: '$\\mu$', format: { decimals: 10 } },
     { key: 'du', label: 'DU', unit: 'km', format: ABOUT.du },
     { key: 'tu-s', label: 'TU', unit: 's', format: ABOUT.tus },
     { key: 'tu-d', label: 'TU', unit: 'days', format: ABOUT.tud },
     { key: 'r1', label: `${s.primary} radius`, unit: 'km', format: ABOUT.radius },
     { key: 'r2', label: `${s.secondary} radius`, unit: 'km', format: ABOUT.radius },
-    ...s.L.map((_, k) => ({ key: `L${k + 1}`, label: `L${k + 1} (x, y)`, unit: u.lengthUnit, chars: pointChars })),
+    ...s.L.map((_, k) => ({ key: `L${k + 1}`, label: `L${k + 1} ($x$, $y$)`, unit: u.lengthUnit, chars: pointChars })),
   ];
   ui.aboutSystem.set('mu', s.mass_ratio);
   ui.aboutSystem.set('du', s.lunit);

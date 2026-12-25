@@ -19,9 +19,9 @@ async function testScene(): Promise<{ scene: Scene; data: Uint8Array }> {
   const layers = scene.panels.main!.layers;
   layers[0] = { ...layers[0]!, color: { colormap: 'viridis', parameter: 'eccentricity' }, highlight: { input: 'e' } } as (typeof layers)[0];
   layers.push({ kind: 'axes' });
-  scene.frames['inertial-m1']!.axes = [['initial x', { sub: '0' }], ['initial y', { sup: '2' }, { sub: 'k' }], 'z'];
+  scene.frames['inertial-m1']!.axes = [['initial x', { sub: '0' }], ['initial $y$', { sup: '2' }, { sub: 'k' }], 'z'];
   scene.readouts = [
-    { place: 'panel', parts: ['true anomaly ', { channel: 'true_anomaly', digits: 4 }] },
+    { place: 'panel', parts: ['true anomaly $\\nu$ ', { channel: 'true_anomaly', digits: 4 }] },
     { place: 'caption', parts: ['frame ', { clock: 'frame_index' }, ' of ', { clock: 'frame_count' }] },
   ];
   scene.initial.panels = { p1: { panel: 'main' }, p2: { panel: 'main', inputs: { frame: 'inertial-m1' } } };

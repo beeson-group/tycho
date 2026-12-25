@@ -265,7 +265,7 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
         const seen = await run<{ options: string[]; titles: string[] }>(`
           panel.draw(given(40));
           await frames();
-          return { options: [...panel.menus.x.options].map((o) => o.textContent), titles: PARAMETERS.map((p) => p.title) };`);
+          return { options: [...panel.menus.x.options].map((o) => o.textContent), titles: PARAMETERS.map((p) => tycho.plainLabel(p.title)) };`);
         expect(seen.options).toEqual(['C', 'T', 'stability', 'x₀', 'ẏ₀', 'μ', 'ε']);
         expect(seen.titles.slice(0, 5)).toEqual([
           'Jacobi constant, C',
@@ -464,8 +464,8 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
           expect(x).toBeCloseTo(seen.hits[17]![1]!, 3);
           expect(y).toBeCloseTo(seen.hits[17]![2]!, 3);
         }
-        expect(seen.texts).toContain('Jacobi constant, C');
-        expect(seen.texts).toContain('Period, T [TU]');
+        expect(seen.texts.join('')).toContain('Jacobi constant, C');
+        expect(seen.texts.join('')).toContain('Period, T [TU]');
       });
 
       it('reports a click as the nearest member, and an arrow key as the member beside the current one', async () => {
@@ -501,7 +501,7 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
             const [x, y] = [px[i] + f * (px[i + 1] - px[i]), py[i] + f * (py[i + 1] - py[i])];
             return {
               classes: m.className,
-              tip: m.dataset.tip,
+              tip: tycho.plainLabel(m.dataset.tip),
               label: m.getAttribute('aria-label'),
               off: Math.hypot(r.left + r.width / 2 - box.left - x, r.top + r.height / 2 - box.top - y),
               size: r.width,
@@ -544,28 +544,29 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
       });
 
       it('writes the title of the ordinate turned upward and centered on the axis, left of the numbers of its ticks', async () => {
-        const seen = await run<{ title: { x: number; y: number; turn: number[]; align: string }; ticks: number; plot: number[] }>(`
-          let title;
+        const seen = await run<{ title: { text: string; x: number; y: number; turn: number[] }; ticks: number; plot: number[] }>(`
+          const turned = [];
           let ticks = Infinity;
           const proto = CanvasRenderingContext2D.prototype;
           const { fillText } = proto;
           proto.fillText = function (text, x, y, most, ...rest) {
             const t = this.getTransform();
             const ratio = devicePixelRatio;
-            if (text === 'Period, T [TU]') {
-              const at = new DOMPoint(x, y).matrixTransform(t);
-              const m = this.measureText(text);
-              title = { x: at.x / ratio, y: at.y / ratio, turn: [t.a, t.b].map((v) => Math.round(v / ratio)), align: this.textAlign, half: (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) / 2 };
+            if (t.b !== 0) {
+              const end = x + Math.min(this.measureText(text).width, most ?? Infinity);
+              const [from, to] = [x, end].map((u) => new DOMPoint(u, y).matrixTransform(t));
+              turned.push({ text, x: from.x / ratio, from: from.y / ratio, to: to.y / ratio, turn: [t.a, t.b].map((v) => Math.round(v / ratio)) });
             } else if (this.textAlign === 'right') ticks = Math.min(ticks, x - Math.min(this.measureText(text).width, most ?? Infinity));
             return fillText.call(this, text, x, y, most, ...rest);
           };
           panel.draw(given(60));
           proto.fillText = fillText;
           const p = panel.plot;
+          const title = { text: turned.map((r) => r.text).join(''), x: turned[0].x, y: (turned[0].from + turned.at(-1).to) / 2, turn: turned[0].turn };
           return { title, ticks, plot: [p.left, p.top, p.right, p.bottom] };`);
         const [left, top, , bottom] = seen.plot as [number, number, number, number];
         expect(seen.title.turn).toEqual([0, -1]);
-        expect(seen.title.align).toBe('center');
+        expect(seen.title.text).toBe('Period, T [TU]');
         expect(Math.abs(seen.title.y - (top + bottom) / 2)).toBeLessThan(1);
         expect(seen.title.x).toBeGreaterThan(0);
         expect(seen.title.x + 8).toBeLessThanOrEqual(seen.ticks);
@@ -872,7 +873,7 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
           CanvasRenderingContext2D.prototype.fillText = fill;
           const out = {
             options: [...other.menus.x.options].map((o) => o.textContent),
-            title: parameters[0].title,
+            title: tycho.plainLabel(parameters[0].title),
             spacing: px.slice(1).map((x, k) => x - px[k]),
             ticks: ticks.map((all) => all.filter((t) => /^[-−]?[0-9.,]+$/.test(t))),
             one: other.hits.members.length,
@@ -928,8 +929,8 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
           }
           const names = [...panel.menus.x.options].map((o) => o.textContent);
           const ids = ['phase', 'local', 'time', 'orbit-x', 'orbit-vz'];
-          const titles = axisParameters(UNITS, ids).map((p) => p.title);
-          const days = axisParameters({ ...UNITS, dimensional: true, time: 2, timeUnit: 'days', length: 3, lengthUnit: 'km' }, ['local', 'time', 'orbit-y']).map((p) => p.title + ' ×' + p.factor);
+          const titles = axisParameters(UNITS, ids).map((p) => tycho.plainLabel(p.title));
+          const days = axisParameters({ ...UNITS, dimensional: true, time: 2, timeUnit: 'days', length: 3, lengthUnit: 'km' }, ['local', 'time', 'orbit-y']).map((p) => tycho.plainLabel(p.title) + ' ×' + p.factor);
           await set(panel.menus.x, 'jacobi');
           panel.draw(given(20, { parameters: axisParameters(UNITS) }));
           await frames();

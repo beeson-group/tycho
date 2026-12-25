@@ -297,7 +297,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
           document.querySelector('button[name=settings]').click();
           await settle();
           const slider = control('horizon');
-          const names = [...slider.shadowRoot.querySelectorAll('.below span')].map((e) => e.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+          const names = [...slider.shadowRoot.querySelectorAll('.below > span')].map((e) => e.getBoundingClientRect()).sort((a, b) => a.left - b.left);
           const thumb = slider.shadowRoot.querySelector('.thumb');
           const press = (key) => thumb.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
           press('Home');
@@ -333,11 +333,15 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
           let key = '';
           const fill = CanvasRenderingContext2D.prototype.fillText;
           CanvasRenderingContext2D.prototype.fillText = function (text, x, ...rest) {
+            const title = titles[key];
+            const end = x + this.measureText(text).width;
             if (this.canvas === panel.canvas && String(text).startsWith('Local stability')) {
               const { left, right, top, bottom } = panel.plot;
-              const center = (top + bottom) / 2;
-              const room = 2 * (key !== 'x' ? Math.min(center, panel.box.clientHeight - center) : Math.min(x, panel.box.clientWidth - x));
-              titles[key] = { text: String(text), width: this.measureText(text).width, room };
+              const [center, middle] = [(top + bottom) / 2, (left + right) / 2];
+              const room = 2 * (key !== 'x' ? Math.min(center, panel.box.clientHeight - center) : Math.min(middle, panel.box.clientWidth - middle));
+              titles[key] = { text: String(text), width: end - x, room, start: x, end };
+            } else if (title && Math.abs(title.end - x) < 0.01) {
+              Object.assign(title, { text: title.text + text, width: end - title.start, end });
             }
             return fill.call(this, text, x, ...rest);
           };

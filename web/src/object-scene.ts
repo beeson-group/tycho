@@ -368,7 +368,7 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
   families.forEach(({ shown, orbits, values }, n) => {
     const id = `family-${n}`;
     Object.assign(arrays, pack(id, orbits), { [`${id}/jacobi`]: Float64Array.from(values) });
-    trajectory_sets[id] = set(id, orbits.length, { parameters: { jacobi: { array: `${id}/jacobi`, label: 'C' } } });
+    trajectory_sets[id] = set(id, orbits.length, { parameters: { jacobi: { array: `${id}/jacobi`, label: '$C$' } } });
     layers.push({
       kind: 'trajectories',
       sets: { set: id },

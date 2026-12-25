@@ -10,6 +10,7 @@ import { members, sparse } from '../src/evaluate/resolve';
 import type { SetData } from '../src/evaluate/sets';
 import { sceneTheme } from '../src/runtime/colors';
 import { GeometryCache, pairReadings, pairs, readingPairs, revealSpec, revealTrajectory, slicePairs, vertexReading } from '../src/runtime/geometry';
+import { writeLabel } from '../src/runtime/math';
 import { mergeColorbars, type Colorbar } from '../src/runtime/overlay';
 import {
   barsBox,
@@ -31,7 +32,6 @@ import {
   PanelAreaRenderer,
   TrajectoryDraw,
   type TrajectoryPlan,
-  writeLabel,
 } from '../src/runtime/renderer';
 import { installDom } from './dom-shim';
 import { withInput } from '../src/runtime/state';
@@ -213,7 +213,7 @@ describe("an 3d camera's stretch and turn (2.7)", () => {
   it('titles a stretched axis with its factor and places every label at the stretched point', () => {
     const { stage, p } = boxPanel({ kind: '3d', stretch: [1, 1, 2.5] });
     const items = stage.labelItems(p);
-    expect(items.map((l: { text: string }) => l.text)).toEqual(['x', 'y', 'z ×2.5']);
+    expect(items.map((l: { text: string }) => l.text)).toEqual(['$x$', '$y$', '$z$ ×2.5']);
     const tip = p.draws
       .get(1)
       .tips[2].clone()
@@ -222,7 +222,7 @@ describe("an 3d camera's stretch and turn (2.7)", () => {
     expect(items[2].x).toBeCloseTo(((tip.x + 1) / 2) * 400 + 4, 9);
     expect(items[2].y).toBeCloseTo(((1 - tip.y) / 2) * 400, 9);
     const plain = boxPanel({ kind: '3d' });
-    expect(plain.stage.labelItems(plain.p).map((l: { text: string }) => l.text)).toEqual(['x', 'y', 'z']);
+    expect(plain.stage.labelItems(plain.p).map((l: { text: string }) => l.text)).toEqual(['$x$', '$y$', '$z$']);
   });
   it('titles a stretched axis whose frame title has parts with the runs of the title and its factor', () => {
     const { stage, p } = boxPanel({ kind: '3d', stretch: [1, 1, 2.5] }, (scene) => {
@@ -667,8 +667,8 @@ function moonPanel(camera: Camera, place: (p: any) => [number, number, number]) 
 describe('an axis title under the label of a body', () => {
   it('is hidden under an 3d camera, where the Moon is at the tip of the x axis, and the other titles are kept', () => {
     const tip = (i: number) => (p: any) => p.draws.get(1).tips[i].toArray();
-    expect(moonPanel({ kind: '3d' }, tip(0)).shown()).toEqual(['y', 'z', 'Moon']);
-    expect(moonPanel({ kind: '3d' }, () => [0, 0, 0]).shown()).toEqual(['x', 'y', 'z', 'Moon']);
+    expect(moonPanel({ kind: '3d' }, tip(0)).shown()).toEqual(['$y$', '$z$', 'Moon']);
+    expect(moonPanel({ kind: '3d' }, () => [0, 0, 0]).shown()).toEqual(['$x$', '$y$', '$z$', 'Moon']);
   });
   it('is hidden under a 2d camera, where the Moon is on the row of the x title just left of it, and the y title and the ticks are kept', () => {
     const beside = (p: any): [number, number, number] => {
@@ -678,10 +678,10 @@ describe('an axis title under the label of a body', () => {
     };
     const { stage, p, shown } = moonPanel({ kind: '2d', plane: 'xy' }, beside);
     const items = stage.labelItems(p).filter((l: { hidden: boolean }) => !l.hidden);
-    expect(items.filter((l: { kind?: string }) => l.kind === 'title').map((l: { text: string }) => l.text)).toEqual(['y']);
+    expect(items.filter((l: { kind?: string }) => l.kind === 'title').map((l: { text: string }) => l.text)).toEqual(['$y$']);
     expect(items.some((l: { kind?: string }) => l.kind === 'tick')).toBe(true);
     expect(shown()).toContain('Moon');
-    expect(moonPanel({ kind: '2d', plane: 'xy' }, () => [5, 0.5, 0]).shown()).toEqual(expect.arrayContaining(['x', 'y', 'Moon']));
+    expect(moonPanel({ kind: '2d', plane: 'xy' }, () => [5, 0.5, 0]).shown()).toEqual(expect.arrayContaining(['$x$', '$y$', 'Moon']));
   });
   it('is shown when the label of the body is hidden, as for a body just below the bottom edge', () => {
     const below = (p: any): [number, number, number] => {
@@ -689,7 +689,7 @@ describe('an axis title under the label of a body', () => {
       const x = planeLabels(v, true, ['x', 'y']).find((l) => l.kind === 'title' && !l.rotate)!;
       return [v.x0 + ((x.x - 12) / v.w) * (v.x1 - v.x0), v.y0 - (1 / v.h) * (v.y1 - v.y0), 0];
     };
-    expect(moonPanel({ kind: '2d', plane: 'xy' }, below).shown()).toEqual(expect.arrayContaining(['x', 'y']));
+    expect(moonPanel({ kind: '2d', plane: 'xy' }, below).shown()).toEqual(expect.arrayContaining(['$x$', '$y$']));
     expect(moonPanel({ kind: '2d', plane: 'xy' }, below).shown()).not.toContain('Moon');
   });
   it('is found from boxes estimated from the text at 12 px, or 13 px for a title, turned with a rotated label', () => {
@@ -726,10 +726,10 @@ describe('an axis title at the tip of an axis along the line of sight', () => {
     const { stage, p, shown } = moonPanel({ kind: '3d', keyframes: [{ at: 0, center: [5, 0.5, 0], width: 16, azimuth: -90, elevation: 90 }] }, far);
     stage.keyed3d(p, 0);
     p.camera.updateMatrixWorld();
-    expect(shown()).toEqual(['x', 'y', 'Moon']);
+    expect(shown()).toEqual(['$x$', '$y$', 'Moon']);
   });
   it('is shown under a 3d camera that looks across the axis', () => {
-    expect(moonPanel({ kind: '3d' }, far).shown()).toEqual(['x', 'y', 'z', 'Moon']);
+    expect(moonPanel({ kind: '3d' }, far).shown()).toEqual(['$x$', '$y$', '$z$', 'Moon']);
   });
 });
 
@@ -899,7 +899,7 @@ describe('the label of a body under the label of another body', () => {
       true,
     );
     const items = stage.labelItems(p);
-    const [x, aa, bb] = ['x', 'AA', 'BB'].map((text) => items.find((l: { text: string }) => l.text === text));
+    const [x, aa, bb] = ['$x$', 'AA', 'BB'].map((text) => items.find((l: { text: string }) => l.text === text));
     expect([labelsOverlap(x, aa), labelsOverlap(x, bb), labelsOverlap(aa, bb)]).toEqual([false, true, true]);
     expect([x.hidden, aa.hidden, bb.hidden]).toEqual([false, false, true]);
   });
@@ -1055,7 +1055,7 @@ describe('a tick number under the label of a body', () => {
     const { stage, p, shown } = pixelPanel([{ label: 'Saturn', at: [90, -172], size: 4 }], true);
     expect(ticks(stage, p)).not.toContain('100');
     expect(ticks(stage, p)).toEqual(expect.arrayContaining(['200', '300']));
-    expect(shown()).toEqual(expect.arrayContaining(['x', 'y', 'Saturn']));
+    expect(shown()).toEqual(expect.arrayContaining(['$x$', '$y$', 'Saturn']));
     expect(
       stage
         .labels('p1')
@@ -1136,11 +1136,11 @@ describe('an axis title under the text of a label layer', () => {
       .map((l: { text: string }) => l.text);
   };
   it('is hidden, as the x title under L5 written just left of its center, and the y title is kept', () => {
-    expect(titles({ kind: 'label', text: 'L5', at: { point: [196, -190, 0] } })).toEqual(['y']);
-    expect(titles({ kind: 'label', text: 'L5', at: { point: [196, -100, 0] } })).toEqual(['x', 'y']);
+    expect(titles({ kind: 'label', text: 'L5', at: { point: [196, -190, 0] } })).toEqual(['$y$']);
+    expect(titles({ kind: 'label', text: 'L5', at: { point: [196, -100, 0] } })).toEqual(['$x$', '$y$']);
   });
   it('is shown while the text is not displayed, as for an anchor just below the bottom edge', () => {
-    expect(titles({ kind: 'label', text: 'L5', at: { point: [196, -202, 0] } })).toEqual(['x', 'y']);
+    expect(titles({ kind: 'label', text: 'L5', at: { point: [196, -202, 0] } })).toEqual(['$x$', '$y$']);
   });
 });
 

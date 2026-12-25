@@ -1,6 +1,8 @@
 import type { Box, LabelLayer, Marker, Readout, Scene, State, StaticText } from '../scene.js';
 import type { PanelAreaRenderer } from './renderer.js';
 import { loopSeconds, opacityAt } from '../evaluate/timeline.js';
+import { labelRuns, plainLabel, SCRIPT_SIZE, SUB_DROP, SUP_RISE } from './math.js';
+import { MATH_FONT, MATH_SIZE } from './math-font.js';
 import { hexRgb, themed, type Theme } from './colors.js';
 import { captionPanel } from './readouts.js';
 import type { Rect } from './tiles.js';
@@ -121,6 +123,7 @@ export interface TextStyle {
   opacity: number;
   box?: Box;
   linespacing?: number;
+  maxWidth?: number;
 }
 
 export function linePitch(linespacing = 1.2): number {
@@ -130,26 +133,30 @@ export function linePitch(linespacing = 1.2): number {
 export interface TextRun {
   text: string;
   shift?: 'sub' | 'sup';
+  math?: 'roman' | 'italic';
 }
 
-export const SCRIPT_SIZE = 0.7;
-export const SUB_DROP = 0.18;
-export const SUP_RISE = 0.42;
-
 function runLines(text: string | TextRun[]): TextRun[][] {
-  const runs = typeof text === 'string' ? [{ text }] : text;
+  const runs = typeof text === 'string' ? labelRuns(text) : text;
   const lines: TextRun[][] = [[]];
   for (const r of runs) {
     r.text.split('\n').forEach((piece, i) => {
       if (i > 0) lines.push([]);
-      if (piece !== '') lines[lines.length - 1]!.push({ text: piece, ...(r.shift ? { shift: r.shift } : {}) });
+      if (piece !== '') lines[lines.length - 1]!.push({ ...r, text: piece });
     });
   }
   return lines;
 }
 
-const fontOf = (style: TextStyle, run?: TextRun): string =>
-  `${style.weight === 'bold' ? 'bold ' : ''}${run?.shift ? SCRIPT_SIZE * style.size : style.size}px ${style.font}`;
+export function runFont(run: TextRun | undefined, size: number, font: string, weight: 'normal' | 'bold' = 'normal'): string {
+  const height = size * (run?.shift ? SCRIPT_SIZE : 1) * (run?.math ? MATH_SIZE : 1);
+  if (run?.math) return `${run.math === 'italic' ? 'italic ' : ''}${height}px ${MATH_FONT}`;
+  return `${weight === 'bold' ? 'bold ' : ''}${height}px ${font}`;
+}
+
+const fontOf = (style: TextStyle, run?: TextRun): string => runFont(run, style.size, style.font, style.weight);
+
+const PLAIN_STYLE: TextStyle = { size: TICK_SIZE, color: '', weight: 'normal', font: FONT, align: 'start', baseline: 'alphabetic', opacity: 1 };
 
 function lineWidth(g: G, line: TextRun[], style: TextStyle): number {
   let w = 0;
@@ -160,7 +167,7 @@ function lineWidth(g: G, line: TextRun[], style: TextStyle): number {
   return w;
 }
 
-export const plainText = (text: string | TextRun[]): string => (typeof text === 'string' ? text : text.map((r) => r.text).join(''));
+export const plainText = (text: string | TextRun[]): string => (typeof text === 'string' ? plainLabel(text) : text.map((r) => r.text).join(''));
 
 export function linesRect(
   w: number,
@@ -178,7 +185,7 @@ export function linesRect(
 
 export function textRect(g: G, text: string | TextRun[], x: number, y: number, style: TextStyle): [number, number, number, number] {
   const lines = runLines(text);
-  const w = Math.max(0, ...lines.map((l) => lineWidth(g, l, style)));
+  const w = Math.min(style.maxWidth ?? Infinity, Math.max(0, ...lines.map((l) => lineWidth(g, l, style))));
   g.font = fontOf(style);
   return linesRect(w, lines.length, x, y, style);
 }
@@ -208,17 +215,33 @@ export function drawText(g: G, text: string | TextRun[], x: number, y: number, s
   g.textBaseline = 'alphabetic';
   g.textAlign = 'left';
   runLines(text).forEach((line, i) => {
-    const lw = lineWidth(g, line, style);
+    const full = lineWidth(g, line, style);
+    const lw = Math.min(style.maxWidth ?? Infinity, full);
     let lx = style.align === 'center' ? left + (w - lw) / 2 : style.align === 'end' ? left + w - lw : left;
     const base = top + (TEXT_ASCENT + linePitch(style.linespacing) * i) * style.size;
     for (const r of line) {
       g.font = fontOf(style, r);
       const dy = r.shift === 'sub' ? SUB_DROP * style.size : r.shift === 'sup' ? -SUP_RISE * style.size : 0;
-      g.fillText(r.text, lx, base + dy);
-      lx += g.measureText(r.text).width;
+      const width = g.measureText(r.text).width * (full > 0 ? lw / full : 1);
+      if (lw < full) g.fillText(r.text, lx, base + dy, width);
+      else g.fillText(r.text, lx, base + dy);
+      lx += width;
     }
   });
   g.restore();
+}
+
+/**
+ * Writes the label `label` on the canvas of `g` at (`x`, `y`) in the current `fillStyle`. A symbol between dollar signs, e.g. the `$\mu$` of
+ * `Mass ratio, $\mu$`, is set in the font of the symbols. A label wider than `maxWidth` is condensed to that width.
+ */
+export function paintLabel(g: G, label: string, x: number, y: number, style: Partial<TextStyle> = {}): void {
+  drawText(g, label, x, y, { ...PLAIN_STYLE, color: g.fillStyle as string, ...style });
+}
+
+/** The width in px of the label `label` as it is written by {@link paintLabel}, without the limit of `maxWidth`. */
+export function paintedWidth(g: G, label: string, style: Partial<TextStyle> = {}): number {
+  return textRect(g, label, 0, 0, { ...PLAIN_STYLE, ...style, maxWidth: undefined })[2];
 }
 
 function roundRect(g: G, x: number, y: number, w: number, h: number, r: number): void {
@@ -453,15 +476,17 @@ export function paintPanelArea(
 }
 
 export function runsOf(parts: Readout['parts'], pieces: string[]): TextRun[] {
-  return pieces.map((text, i) => {
+  return pieces.flatMap((text, i) => {
     const p = parts[i] as object | string | undefined;
     if (typeof p === 'object' && p !== null && 'sub' in p) return { text, shift: 'sub' as const };
     if (typeof p === 'object' && p !== null && 'sup' in p) return { text, shift: 'sup' as const };
-    return { text };
+    return labelRuns(text);
   });
 }
 
 export function staticRuns(label: StaticText): TextRun[] {
-  if (typeof label === 'string') return [{ text: label }];
-  return label.map((p) => (typeof p === 'string' ? { text: p } : 'sub' in p ? { text: p.sub, shift: 'sub' as const } : { text: p.sup, shift: 'sup' as const }));
+  if (typeof label === 'string') return labelRuns(label);
+  return label.flatMap((p) =>
+    typeof p === 'string' ? labelRuns(p) : 'sub' in p ? { text: p.sub, shift: 'sub' as const } : { text: p.sup, shift: 'sup' as const },
+  );
 }

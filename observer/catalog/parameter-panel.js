@@ -706,7 +706,7 @@ function ticksOf(log, lo, hi, count, integer = false) {
     )
       out.push(10 ** e);
     if (out.length > 1)
-      return { values: out, text: (v) => v.toLocaleString("en-US") };
+      return { values: out, text: (v) => tycho.formatNumber(v) };
   }
   const raw = (hi - lo) / Math.max(count, 2);
   const power = 10 ** Math.floor(Math.log10(raw));
@@ -726,11 +726,7 @@ function ticksOf(log, lo, hi, count, integer = false) {
   );
   return {
     values,
-    text: (v) =>
-      v.toLocaleString("en-US", {
-        minimumFractionDigits: decimals,
-        maximumFractionDigits: decimals,
-      }),
+    text: (v) => tycho.formatNumber(v, undefined, decimals),
   };
 }
 
@@ -1151,6 +1147,7 @@ export class ParameterPanel {
   #orbitEnvelope = { orbit: null, job: null, range: null };
   #orbitEnvelopeShown = false;
   #redraw = 0;
+  #mark = null;
 
   constructor(container, { x, y, horizons = null, onpick, onaxes, onclock } = {}) {
     if (!styled) document.head.prepend(tag("style", { text: STYLE }));
@@ -1697,6 +1694,7 @@ export class ParameterPanel {
     g.beginPath();
     g.rect(plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top);
     g.clip();
+    this.#mark = null;
     const count = columnOf(data.members, "member").length;
     if (this.#everyMember.length !== count)
       this.#everyMember = Int32Array.from({ length: count }, (_, i) => i);
@@ -1732,6 +1730,7 @@ export class ParameterPanel {
         py: new Float32Array(0),
       });
       g.restore();
+      this.#ring(g);
       this.#place([]);
       return;
     }
@@ -1739,6 +1738,7 @@ export class ParameterPanel {
     if (envelope) {
       this.#drawEnvelope(g, { px, py, ax, ay, ink, data, floquets });
       g.restore();
+      this.#ring(g);
       this.#place([]);
       return;
     }
@@ -1822,6 +1822,7 @@ export class ParameterPanel {
     if (family && data.current >= 0 && data.current < count)
       this.#target(g, ...at(data.current), ink);
     g.restore();
+    this.#ring(g);
     this.#place(
       (data.marks ?? [])
         .filter(
@@ -2060,8 +2061,16 @@ export class ParameterPanel {
     g.lineTo(plot.right, Math.round(y) + 0.5);
     g.stroke();
     g.globalAlpha = 1;
+    this.#mark = { x, y, ink };
+  }
+
+  #ring(g) {
+    if (this.#mark === null) return;
+    const { x, y, ink } = this.#mark;
+    const { left, right, top, bottom } = this.plot;
+    if (x < left || x > right || y < top || y > bottom) return;
     g.lineWidth = 2;
-    g.fillStyle = ink;
+    g.strokeStyle = g.fillStyle = ink;
     g.beginPath();
     g.arc(x, y, 3, 0, 2 * Math.PI);
     g.fill();

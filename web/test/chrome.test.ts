@@ -1218,6 +1218,42 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       v.goto('c');
       expect(v.next()).toBeNull();
     });
+    it('reaches the next step where rounding places the step just below a whole frame index', async () => {
+      const { v } = await staged(undefined, (scene) => {
+        scene.clock.frame_count = 47337120;
+        scene.clock.seconds = 900.0136892539357;
+        scene.steps = [
+          { id: 'a', at: 1.7008898015058178 },
+          { id: 'b', at: 12.624914442162902 },
+          { id: 'c', at: 20 },
+        ];
+      });
+      v.seek(0);
+      for (const { id, at } of v.steps) {
+        expect(v.next()).toBe(id);
+        v.tick(v.anchor.time + 1000 * at);
+        expect([v.playing, v.currentStep]).toEqual([false, id]);
+        expect(v.time).toBeCloseTo(at, 9);
+      }
+    });
+    it('shows 0 as the number of the step in the list of steps before the first step', async () => {
+      const { v, L } = await staged(undefined, (scene, L) => {
+        scene.steps![0]!.at = L / 8;
+      });
+      v.renderer = { ...v.renderer, connected: true, live: true, colorbars: () => [] };
+      v.panelAreaSize = { w: 400, h: 300 };
+      const list = byClass(v.footer as unknown as FakeElement, 'step-select')[0]!;
+      const shown = (t: number) => {
+        v.seek(t);
+        v.draw();
+        const entry = list.options.find((o) => o.value === list.value)!;
+        return [entry.textContent, entry.hidden];
+      };
+      expect(shown(0)).toEqual(['0/3', true]);
+      expect(shown(L / 8)).toEqual(['1/3 · a', false]);
+      expect(shown((3 * L) / 4)).toEqual(['3/3 · c', false]);
+      expect(shown(0)).toEqual(['0/3', true]);
+    });
     it('shows the next step at once, paused, and fires tycho-step, when next is called while the clock plays', async () => {
       const { v, L } = await staged();
       v.goto('a');

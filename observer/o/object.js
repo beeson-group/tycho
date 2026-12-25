@@ -11,7 +11,6 @@ const CLOCK = {
   seconds: 12,
 };
 const FRAME = "rotating, barycenter";
-const VIEW = { azimuth: -58, elevation: 22 };
 const KINDS = {
   "periodic-orbit": "periodic orbit",
   family: "family",
@@ -151,42 +150,6 @@ function failure(error, what) {
   return `${what} could not be shown.`;
 }
 
-function framing(points, aspect) {
-  const a = (VIEW.azimuth * Math.PI) / 180;
-  const e = (VIEW.elevation * Math.PI) / 180;
-  const normal = [
-    Math.cos(e) * Math.cos(a),
-    Math.cos(e) * Math.sin(a),
-    Math.sin(e),
-  ];
-  const right = [-normal[1], normal[0], 0].map(
-    (v) => v / Math.hypot(normal[0], normal[1]),
-  );
-  const up = [
-    -normal[2] * right[1],
-    normal[2] * right[0],
-    normal[0] * right[1] - normal[1] * right[0],
-  ];
-  const dot = (p, d) => p[0] * d[0] + p[1] * d[1] + p[2] * d[2];
-  const box = [Infinity, -Infinity, Infinity, -Infinity];
-  const middle = [0, 0, 0];
-  for (const p of points) {
-    const x = dot(p, right);
-    const y = dot(p, up);
-    box[0] = Math.min(box[0], x);
-    box[1] = Math.max(box[1], x);
-    box[2] = Math.min(box[2], y);
-    box[3] = Math.max(box[3], y);
-    for (let c = 0; c < 3; c++) middle[c] += p[c] / points.length;
-  }
-  const dx = (box[0] + box[1]) / 2 - dot(middle, right);
-  const dy = (box[2] + box[3]) / 2 - dot(middle, up);
-  const center = middle.map((m, c) => m + right[c] * dx + up[c] * dy);
-  const width =
-    1.3 * Math.max(box[1] - box[0], (box[3] - box[2]) * aspect, 1e-6);
-  return { at: 0, center, width, ...VIEW };
-}
-
 function sceneOf(group, selected) {
   const {
     bodies,
@@ -196,23 +159,14 @@ function sceneOf(group, selected) {
     arrays,
     entries,
     reference,
-    points,
   } = tycho.objectScene(
     group.map((s) => ({ ...s, hidden: page.hidden.has(s.identifier) })),
     { frame: "rotating", selected: group.indexOf(selected) },
   );
-  const area = ui.viewer.shadowRoot
-    ?.querySelector(".panel-area")
-    ?.getBoundingClientRect();
-  const aspect =
-    area && area.height > 0
-      ? area.width / area.height
-      : ui.stage.clientWidth / Math.max(1, ui.stage.clientHeight);
   return {
     scene: {
       format: "tycho-scene",
       version: `${tycho.SCENE_MAJOR}.${tycho.SCENE_MINOR}`,
-      requires: ["camera.keyframes_3d"],
       frames: {
         rotating: { label: FRAME, axes: ["x", "y", "z"], unit: "DU" },
       },
@@ -225,7 +179,7 @@ function sceneOf(group, selected) {
         rotating: {
           label: FRAME,
           frame: "rotating",
-          camera: { kind: "3d", keyframes: [framing(points, aspect)] },
+          camera: { kind: "3d" },
           reference,
           layers,
         },

@@ -738,6 +738,92 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     expect(at.errors).toEqual([]);
   }, 60_000);
 
+  const sampleOrbit = (family: string, row: number) => {
+    const { system, fields, data } = JSON.parse(readFileSync(join(root, `observer/catalog/sample/earth-moon_${family}.json`), 'utf-8')) as {
+      system: { mass_ratio: string };
+      fields: string[];
+      data: string[][];
+    };
+    const [x, y, z, vx, vy, vz, period] = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'period'].map((name) => Number(data[row]![fields.indexOf(name)]));
+    return JSON.stringify({
+      kind: 'periodic-orbit',
+      recipe: { model: 'cr3bp/1', mass_ratio: Number(system.mass_ratio), state: [x, y, z, vx, vy, vz], period },
+    });
+  };
+  const equilibriumPoint = (point: number) => {
+    const { mass_ratio } = (JSON.parse(sampleOrbit('lyapunov_L1', 0)) as { recipe: { mass_ratio: number } }).recipe;
+    return JSON.stringify({ kind: 'equilibrium-point', recipe: { model: 'cr3bp/1', mass_ratio, point } });
+  };
+  const FARTHEST = `(() => {
+    const { group } = globalThis.objectPage;
+    const { arrays } = tycho.objectScene(group, { frame: 'rotating' });
+    const mu = group[0].object.recipe.mass_ratio;
+    const libration = tycho.librationPoints(mu);
+    const kinds = group.map((s) => s.object.kind);
+    const points = group.filter((s) => s.object.kind === 'equilibrium-point').map((s) => libration[s.object.recipe.point - 1]);
+    if (kinds.includes('system')) points.push([-mu, 0, 0], [1 - mu, 0, 0], ...libration);
+    for (const [id, array] of Object.entries(arrays))
+      if (/^(orbit|ends-\\d+|family-\\d+)\\/positions$/.test(id)) for (let k = 0; k < array.data.length; k += 3) points.push([...array.data.subarray(k, k + 3)]);
+    const { camera } = document.getElementById('viewer').renderer.panels.get('p1');
+    camera.updateMatrixWorld();
+    return Math.max(...points.map((p) => {
+      const seen = camera.position.clone().set(...p).project(camera);
+      return Math.max(Math.abs(seen.x), Math.abs(seen.y));
+    }));
+  })()`;
+  const RENDERED = `new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))`;
+
+  for (const size of SIZES)
+    it(`displays every object whole when it is opened on ${size.name}, after Reset views, and in a panel of another shape`, async () => {
+      const cases: Record<string, string> = {
+        'the largest Lyapunov orbit': sampleOrbit('lyapunov_L1', 0),
+        'a Lyapunov orbit': sampleOrbit('lyapunov_L1', 20),
+        'the smallest Lyapunov orbit': sampleOrbit('lyapunov_L1', 40),
+        'the first halo orbit': sampleOrbit('halo_L1_N', 0),
+        'a halo orbit': sampleOrbit('halo_L1_N', 20),
+        'the last halo orbit': sampleOrbit('halo_L1_N', 40),
+        'a vertical orbit about L4': sampleOrbit('vertical_L4', 20),
+        'a trajectory': TRAJECTORY,
+        'a transfer': TRANSFER,
+        'two orbits': `${sampleOrbit('halo_L1_N', 20)}, ${sampleOrbit('lyapunov_L1', 20)}`,
+        'a system': SYSTEM,
+        'an equilibrium point': equilibriumPoint(4),
+        'an orbit and an equilibrium point far from it': `${sampleOrbit('lyapunov_L1', 40)}, ${equilibriumPoint(3)}`,
+        'an equilibrium point and an orbit far from it': `${equilibriumPoint(5)}, ${sampleOrbit('halo_L1_N', 40)}`,
+      };
+      const shapes = [
+        size,
+        ...SIZES,
+        { width: 1000, height: 800, phone: false },
+        { width: 320, height: 568, phone: true },
+        { width: 844, height: 390, phone: true },
+      ];
+      const cut: Record<string, number> = {};
+      const look = async (when: string) => {
+        const farthest = await chrome.evaluate<number>(FARTHEST);
+        if (!(farthest <= 1)) cut[when] = farthest;
+      };
+      await open('', size);
+      const opened = async (name: string, fragment: string) => {
+        await go(fragment);
+        await look(`${name}, opened`);
+        await chrome.evaluate(
+          `(async () => { document.getElementById('viewer').toolStrip.shadowRoot.querySelector('[data-tool="reset"]').click(); await ${RENDERED}; })()`,
+        );
+        await look(`${name}, after Reset views`);
+        for (const { width, height, phone } of shapes.slice(1)) {
+          await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
+          await chrome.evaluate(RENDERED);
+          await look(`${name}, at ${width} x ${height} px`);
+        }
+        await chrome.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.phone });
+        await chrome.evaluate(RENDERED);
+      };
+      for (const [name, objects] of Object.entries(cases)) await opened(name, await linkOf(objects));
+      await opened('a family', '#earth-moon/halo/L1/N');
+      expect(cut).toEqual({});
+    }, 90_000);
+
   for (const size of SIZES) {
     it(`shows Reset views, the zoom tool, and Play, a hide/show legend entry per object, and keeps the parts in place on ${size.name} when they are used`, async () => {
       await open('', size);

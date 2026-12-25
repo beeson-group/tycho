@@ -11,7 +11,17 @@ import { Chrome, findChrome } from './chrome-driver';
 const chromePath = findChrome();
 if (chromePath === null && process.env.CI) throw new Error('the tests of the symbols need Google Chrome, which CI provides at /usr/bin/google-chrome');
 
-const corpus = fileURLToPath(new URL('../../spec/conformance/symbols/', import.meta.url));
+function corpus(name: string): { scene: Scene; data: Uint8Array } {
+  const file = (part: string) => readFileSync(fileURLToPath(new URL(`../../spec/conformance/${name}/${part}`, import.meta.url)));
+  return { scene: JSON.parse(file('scene.tys').toString()) as Scene, data: new Uint8Array(file('data.tyd')) };
+}
+
+function withNamedViews(scene: Scene): Scene {
+  for (const [i, panel] of Object.values(scene.panels).entries()) panel!.label = `Moon $m_${i}$`;
+  for (const view of scene.controls!.flatMap((c) => (c.kind === 'views' ? c.views : []))) if (view.list_toggle) view.list_toggle.label = 'Small moons, $\\mu$';
+  scene.initial.panels = { p1: { panel: 'planet' } };
+  return scene;
+}
 
 function withPicker(scene: Scene): Scene {
   scene.inputs!.poles = { kind: 'points_2d', default: [[-0.7, 0]], scope: 'shared' };
@@ -69,11 +79,12 @@ describe.skipIf(chromePath === null)('the symbols of the labels of a scene', () 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-symbols-'));
     copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
-    const scene = JSON.parse(readFileSync(join(corpus, 'scene.tys'), 'utf-8')) as Scene;
-    const data = new Uint8Array(readFileSync(join(corpus, 'data.tyd')));
+    const { scene, data } = corpus('symbols');
+    const views = corpus('view-list');
     writeFileSync(join(dir, 'symbols.html'), page(scene, data));
     writeFileSync(join(dir, 'plain.html'), page(inPlainText(scene), data));
     writeFileSync(join(dir, 'picker.html'), page(withPicker(scene), data));
+    writeFileSync(join(dir, 'views.html'), page(withNamedViews(views.scene), views.data));
     chrome = await Chrome.launch(chromePath!);
     await chrome.send('Page.enable');
   }, 60_000);
@@ -171,6 +182,26 @@ describe.skipIf(chromePath === null)('the symbols of the labels of a scene', () 
     expect(await header()).toEqual(['Poles, <σ>']);
     await chrome.evaluate(`v.shadowRoot.querySelector('.picker [aria-label="Collapse pole-zero pad"]').click()`);
     expect(await header()).toEqual(['Poles, <σ> (1P)']);
+  });
+
+  it('are set in the embedded font in the list of the views, whose buttons are named in plain text', async () => {
+    await open('views.html', 1440);
+    const seen = await chrome.evaluate<{ names: (string | null)[]; list: string[]; toggle: string }>(`(async () => {
+      const root = v.shadowRoot;
+      [...root.querySelectorAll('.views .more')].find((b) => b.checkVisibility({ visibilityProperty: true })).click();
+      await frames2();
+      const runs = ${RUNS};
+      return {
+        names: [...root.querySelectorAll('.views button, .views[aria-label], .menu')].flatMap((e) => [e.getAttribute('aria-label'), e.title, e.getAttribute('aria-description')]).filter(Boolean),
+        list: [...root.querySelectorAll('.menu .name')].map(runs),
+        toggle: [...root.querySelectorAll('.menu .field .k')].map(runs).join(),
+      };
+    })()`);
+    expect(seen.names.filter((name) => name!.includes('$'))).toEqual([]);
+    expect(seen.names.some((name) => name === 'Moon m₁')).toBe(true);
+    expect(seen.list.length).toBeGreaterThan(0);
+    for (const name of seen.list) expect(name).toMatch(/^Moon <m><[₀-₉]>$/);
+    expect(seen.toggle).toBe('Small moons, <μ>');
   });
 
   it('are not written again while the clock runs', async () => {

@@ -518,9 +518,18 @@ describe.skipIf(chromePath === null)('a parameter panel of the crossings of a se
             right: c.left + inner().box.right, left: q('.cbar-b').getBoundingClientRect().left, gray: pixel(p.x, p.y),
           };
         })()`);
-        expect(shown.bars).toEqual(['Time, t [TU] 60 0']);
+        expect(shown.bars).toEqual(['Time, t [TU] 60.00 0.00']);
         expect(shown.right).toBeLessThan(shown.left);
         expect(shown.gray).toEqual([128, 128, 128, 255]);
+        await chrome.evaluate(`load({ bar: [0, 259200] }, { keepView: true })`);
+        await settle();
+        const long = await chrome.evaluate<{ text: string; cut: boolean; left: number; plot: { left: number; right: number } }>(`(() => {
+          const c = q('canvas.plot').getBoundingClientRect(), n = q('.cbar-n'), box = inner().box;
+          return { text: n.firstChild.textContent, cut: n.scrollWidth > n.clientWidth, left: n.getBoundingClientRect().left, plot: { left: c.left + box.left, right: c.left + box.right } };
+        })()`);
+        expect([long.text, long.cut]).toEqual(['259200.00', false]);
+        expect(long.plot.right).toBeLessThan(long.left);
+        expect(long.plot.right - long.plot.left).toBeGreaterThan(0.4 * s.width);
         await chrome.evaluate(`load({ bar: null }, { keepView: true })`);
         expect(
           await chrome.evaluate<[number, number, number]>(`[viewer.shadowRoot.querySelectorAll('.cbar').length, inner().box.right, q('.pbody').clientWidth]`),

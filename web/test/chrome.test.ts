@@ -393,9 +393,14 @@ describe('a colorbar as a slider', () => {
     expect(barValue(0.2, 1, 7)).toBe(1);
     expect(barValue(3, 3, 0.4)).toBe(3);
   });
-  it('writes the two ends of a bar with as many significant digits as show their difference, and at least three', () => {
-    expect(barEnds(0, 1)).toEqual(['0', '1']);
-    expect(barEnds(0, 0.9)).toEqual(['0.00', '0.900']);
+  it('writes the two ends of a bar with one count of decimals, at least two, and as many as show three digits and their difference', () => {
+    for (const hi of [9.999, 10, 10.001]) expect(barEnds(0, hi)).toEqual(['0.00', '10.00']);
+    expect(barEnds(0, 1)).toEqual(['0.00', '1.00']);
+    expect(barEnds(0, 0)).toEqual(['0.00', '0.00']);
+    expect(barEnds(-5, 12)).toEqual(['−5.00', '12.00']);
+    expect(barEnds(0, 259200)).toEqual(['0.00', '259200.00']);
+    expect(barEnds(0, 0.9)).toEqual(['0.000', '0.900']);
+    expect(barEnds(0, 2e-8)).toEqual(['0.00', '2.00e−8']);
     expect(barEnds(3.000034, 3.000132)).toEqual(['3.00003', '3.00013']);
     expect(barEnds(-1.0000001, -1)).toEqual(['−1.0000001', '−1.0000000']);
     expect(barEnds(3.00004, 3.00006)).toEqual(['3.00004', '3.00006']);
@@ -667,10 +672,10 @@ describe('the chrome under a DOM stand-in', () => {
       const grad = one('cbar-g', panels[0]);
       expect([grad.classList.contains('live'), grad.getAttribute('role'), grad.getAttribute('aria-label')]).toEqual([true, 'slider', 'eccentricity']);
       const ticks = one('cbar-n', panels[0]);
-      expect(ticks.children.map((c: FakeElement) => c.textContent)).toEqual(['1', '0']);
+      expect(ticks.children.map((c: FakeElement) => c.textContent)).toEqual(['1.00', '0.00']);
       bars[0]!.hi = 0.9;
       v.syncBars('pulsating', dom);
-      expect(ticks.children.map((c: FakeElement) => c.textContent)).toEqual(['0.900', '0.00']);
+      expect(ticks.children.map((c: FakeElement) => c.textContent)).toEqual(['0.900', '0.000']);
       [bars[0]!.lo, bars[0]!.hi] = [3.000034, 3.000132];
       v.syncBars('pulsating', dom);
       expect(ticks.children.map((c: FakeElement) => c.textContent)).toEqual(['3.00013', '3.00003']);

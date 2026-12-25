@@ -115,6 +115,28 @@ describe.skipIf(chromePath === null)('a page that hears the inputs of a viewer s
     expect(await chrome.evaluate<boolean>(`bar().classList.contains('live')`)).toBe(true);
   });
 
+  it.each([false, true])('keeps the colorbar in its place when its numbers have more digits than its title is wide, on a phone: %s', async (phone) => {
+    await open(phone);
+    const place = (scale: number) =>
+      chrome.evaluate<{ hi: string; box: number[] }>(`(async () => {
+        const v = structuredClone(scene);
+        v.trajectory_sets.family.parameters.radius = { array: 'family/radius', label: 'r' };
+        await viewer.loadArrays(v, { ...family(), ...orbit(0.2), 'family/radius': Float64Array.from(RADII, (r) => r * ${scale}) }, { keepView: true });
+        for (let i = 0; i < 4; i++) await frame();
+        const { left, top, width, height } = viewer.shadowRoot.querySelector('.cbars').getBoundingClientRect();
+        return { hi: viewer.shadowRoot.querySelector('.cbar-n').firstChild.textContent, box: [left, top, width, height] };
+      })()`);
+    const before = await place(1);
+    expect(before.hi).toBe('1.00');
+    for (const [scale, hi] of [
+      [500.12, '500.12'],
+      [1000, '1000.00'],
+      [259200, '259200.00'],
+      [-99999, '−19999.80'],
+    ] as const)
+      expect(await place(scale)).toEqual({ hi, box: before.box });
+  });
+
   it('fires the event at most once per animation frame during a drag', async () => {
     await open();
     await mouse('mousePressed', 0.02);

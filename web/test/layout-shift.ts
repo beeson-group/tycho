@@ -76,7 +76,7 @@ export async function testScene(): Promise<{ scene: Scene; data: Uint8Array }> {
     { place: 'panel', parts: ['true anomaly = ', { channel: 'true_anomaly', digits: 3 }, ' rad, time = ', { channel: 'time', digits: 3 }, ' TU'] },
   ];
   scene.steps = [
-    { id: 'a', at: 0, label: 'Start' },
+    { id: 'a', at: L / 16, label: 'Start' },
     { id: 'b', at: L / 2, label: 'Half of the loop' },
     { id: 'c', at: (3 * L) / 4, label: 'Three quarters' },
   ];
@@ -379,6 +379,12 @@ export const CHANGES: Change[] = [
   { name: 'pick a step', when: has('.cap.steps select'), setup: frame(5), act: pick('.cap.steps select', 's.options[s.options.length - 1].value') },
   { name: 'go to the next step', when: has('.cap.steps select'), setup: 'v.goto(0);', act: `${q('.cap.steps [aria-label="Next step"]')}.click();` },
   { name: 'go to the previous step', when: has('.cap.steps select'), setup: 'v.goto(1);', act: `${q('.cap.steps [aria-label="Previous step"]')}.click();` },
+  {
+    name: 'go back before the first step',
+    when: has('.cap.steps select'),
+    setup: 'v.goto(1);',
+    act: `v.seek(0); ${wait(100)} if (${q('.cap.steps select')}.selectedOptions[0]?.textContent !== '0/3') throw new Error('the list does not show 0/3');`,
+  },
   { name: 'drag a colorbar', when: visible('.cbar-g.live'), setup: frame(5), act: dragColorbar },
   {
     name: 'pick the frame of a panel',

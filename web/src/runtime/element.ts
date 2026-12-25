@@ -1019,7 +1019,7 @@ export class TychoViewerElement extends Base {
 
   private set heldProgress(q: number | null) {
     this.heldValue = q;
-    if (q !== null && this.scene !== null) this.heldFrame = Math.min(this.scene.clock.frame_count - 1, Math.floor(q * this.scene.clock.frame_count));
+    if (q !== null && this.store !== null) this.heldFrame = this.store.frame;
   }
   private heldValue: number | null = null;
   private heldFrame = -1;
@@ -2441,7 +2441,7 @@ export class TychoViewerElement extends Base {
       const steps = scene.steps ?? [];
       const cur = this.currentStep;
       const idx = steps.findIndex((st) => st.id === cur);
-      if (cur !== null && this.stepsCap.select.value !== cur) this.stepsCap.select.value = cur;
+      if (this.stepsCap.select.value !== (cur ?? '')) this.stepsCap.select.value = cur ?? '';
       const first = idx <= 0 && tSec <= (steps[0]?.at ?? 0) + 1e-6;
       const last = idx >= steps.length - 1;
       if (this.stepsCap.prev.disabled !== first) this.stepsCap.prev.disabled = first;
@@ -2668,9 +2668,9 @@ export class TychoViewerElement extends Base {
     const q = Math.min(Math.max(t / L, 0), 1 - 1e-9);
     this.stopAt = null;
     this.pause();
-    this.heldProgress = q;
     this.reached = null;
     store.setFrame(Math.min(scene.clock.frame_count - 1, Math.floor(q * scene.clock.frame_count)));
+    this.heldProgress = q;
     this.invalidate();
   }
 
@@ -2964,6 +2964,12 @@ export class TychoViewerElement extends Base {
       prev.addEventListener('click', () => this.previous());
       const select = el('select', 'step-select');
       select.setAttribute('aria-label', 'Step');
+      if (scene.steps![0]!.at > 0) {
+        const none = el('option', undefined, `0/${scene.steps!.length}`);
+        none.value = '';
+        none.hidden = none.disabled = true;
+        select.appendChild(none);
+      }
       scene.steps!.forEach((st, i) => {
         const o = el('option', undefined, `${i + 1}/${scene.steps!.length} · ${st.label ?? st.id}`);
         o.value = st.id;
@@ -3135,8 +3141,7 @@ export class TychoViewerElement extends Base {
 
   private drawAt(index: number, q: number, ratio: number): void {
     this.store!.setFrame(index);
-    this.heldValue = q;
-    this.heldFrame = index;
+    this.heldProgress = q;
     this.measurePanelArea();
     this.layoutDom(q);
     for (const [pid, dom] of this.panelDom) this.measureOverlay(pid, dom);

@@ -31,6 +31,13 @@ NEEDS_EPHEMERIS = pytest.mark.skipif(
 SMALL_MOONS = {"jupiter": 107, "saturn": 268, "uranus": 10, "neptune": 8}
 
 
+def _moons_without_a_map() -> set[str]:
+    maps = {entry["map"] for entry in json.loads((ROOT / "observer" / "maps" / "maps.json").read_text(encoding="utf-8"))}
+    moons = {moon.name for moon in build.ALL_MOONS}
+    assert len(moons & maps) == 22
+    return moons - maps
+
+
 def _build():
     spec = importlib.util.spec_from_file_location("solar_system_ephemeris_build", ROOT / "examples" / "solar-system-ephemeris" / "build.py")
     assert spec is not None
@@ -361,13 +368,17 @@ def test_a_planet_view_starts_with_the_other_planets_off_and_a_moon_view_with_th
 
 
 @NEEDS_EPHEMERIS
-def test_every_view_names_a_shared_toggle_that_is_true_at_first_and_hides_its_body_where_it_is_not_the_view(solar_system_ephemeris):
+def test_every_view_names_a_shared_toggle_that_is_true_at_first_except_for_a_moon_without_a_map_and_hides_its_body_where_it_is_not_the_view(
+    solar_system_ephemeris,
+):
     doc = solar_system_ephemeris[0].to_document()
     (views,) = [c for c in doc["controls"] if c["kind"] == "views"]
     every = [*views["views"], *(w for v in views["views"] for w in v.get("views", []))]
     named = {v["panel"]: v["toggle"] for v in every}
     assert set(named) == set(doc["panels"])
-    assert all(doc["inputs"][t] == {"kind": "toggle", "default": True, "scope": "shared"} for t in named.values())
+    assert {name: doc["inputs"][t] for name, t in named.items()} == {
+        name: {"kind": "toggle", "default": name not in _moons_without_a_map(), "scope": "shared"} for name in named
+    }
     expected: dict[str, list[tuple[str, str, Any]]] = {named["full"]: [(pid, "sun", None) for pid in doc["panels"]]}
     for k, planet in enumerate(build.PLANETS):
         expected[named[planet.name]] = [("full", "orbits", {"index": k}), ("full", planet.name, None)]
@@ -833,10 +844,15 @@ def _off(doc, panel: str) -> list[str]:
     return next(v.get("off", []) for v in _every_view(doc) if v["panel"] == panel)
 
 
-def _panel_labels(doc, panel: str, opened: bool = True) -> list[str]:
+def _hidden_at_first(doc, panel: str) -> list[str]:
+    off = _off(doc, panel)
+    return [*off, *(f"show-{name}" for name in sorted(_moons_without_a_map()) if f"show-{name}" not in off)]
+
+
+def _panel_labels(doc, panel: str, hidden: list[str] | None = None) -> list[str]:
     labels = []
     for layer in doc["panels"][panel]["layers"]:
-        if opened and layer.get("visible", {}).get("input") in _off(doc, panel):
+        if layer.get("visible", {}).get("input") in (_hidden_at_first(doc, panel) if hidden is None else hidden):
             continue
         if layer["kind"] == "label":
             labels.append(layer["text"])
@@ -868,7 +884,14 @@ def _label_boxes(solar_system_ephemeris, tmp_path, sizes, flybys=False, **job) -
         return (day - start) / (stop - start) * seconds
 
     def reveal(panel: str) -> dict[str, Any]:
-        return {} if "zoomOut" in job else {"reveal": _off(doc, panel), "revealed": _panel_labels(doc, panel, opened=False)}
+        if "zoomOut" in job:
+            return {}
+        revealed = _panel_labels(doc, panel, hidden=[])
+        return {
+            "reveal": _hidden_at_first(doc, panel),
+            "revealed": revealed,
+            "anywhere": sorted(set(revealed) - set(_panel_labels(doc, panel, hidden=_off(doc, panel)))),
+        }
 
     for _, label, flyby in _flybys(source) if flybys else []:
         planet = flyby["planet"]
@@ -956,7 +979,7 @@ def test_every_label_but_the_sun_lies_in_its_panel_in_planet_views_at_every_size
         if found is None:
             return False
         panel, a, b = found.groups()
-        return bool({a, b} & (set(_panel_labels(doc, panel, opened=False)) - set(_panel_labels(doc, panel))))
+        return bool({a, b} & (set(_panel_labels(doc, panel, hidden=[])) - set(_panel_labels(doc, panel))))
 
     revealed = [o for o in result["overlaps"] if added(o)]
     assert revealed == []
@@ -1075,12 +1098,13 @@ def test_a_hold_of_saturn_hides_it_in_place_a_second_shows_it_and_presses_fly_to
         "fly": "Jupiter",
         "inner": "Europa",
     }
+    off = {f"small-moons-of-{planet}" for planet in SMALL_MOONS} | {f"show-{moon}" for moon in _moons_without_a_map()}
     full = doc["panels"]["full"]["layers"]
     saturn = [k for k, layer in enumerate(full) if layer.get("visible") == {"input": "show-saturn"}]
     globe = next(k for k, layer in enumerate(doc["panels"]["jupiter"]["layers"]) if layer.get("body") == "jupiter-globe")
     for size, (first, held, back, flown, inner) in _node_fixture(tmp_path, "view-toggles.ts", job).items():
         assert first["shown"] == held["shown"] == back["shown"] == "full", size
-        assert first["toggles"] == {id: not id.startswith("small-moons-of-") for id in doc["inputs"]}, size
+        assert first["toggles"] == {id: id not in off for id in doc["inputs"]}, size
         assert held["toggles"] == first["toggles"] | {"show-saturn": False}, size
         assert set(saturn) <= set(first["drawn"]), size
         assert held["drawn"] == [k for k in first["drawn"] if k not in saturn], size

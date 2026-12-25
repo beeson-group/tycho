@@ -806,7 +806,7 @@ export class TychoSliderElement extends Base {
       const shown = this.text(v);
       const stop = this.stopAt(at);
       thumb.setAttribute('aria-valuenow', String(v));
-      thumb.setAttribute('aria-valuetext', shown.trim() + (this._unit ? ` ${this._unit}` : '') + (stop ? ` (${plainLabel(stop.label)})` : ''));
+      thumb.setAttribute('aria-valuetext', shown.trim() + (this._unit ? ` ${plainLabel(this._unit)}` : '') + (stop ? ` (${plainLabel(stop.label)})` : ''));
       if (!editing && box.value !== shown) box.value = shown;
     };
     told(this.thumb, this.box, this.editing[1]!, this._value, q);
@@ -907,7 +907,7 @@ export class TychoSliderElement extends Base {
   }
 
   private read(text: string): number | null {
-    return this._parse !== null ? this._parse(text) : parseNumber(text, this._unit);
+    return this._parse !== null ? this._parse(text) : parseNumber(text, plainLabel(this._unit));
   }
 
   private shown(v: number): number {

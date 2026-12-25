@@ -135,6 +135,22 @@ describe.skipIf(chromePath === null)('the symbols of a label', () => {
     });
   });
 
+  it('are read as plain text in the unit of a slider, by a screen reader and in a number typed into its box', async () => {
+    await open(1000);
+    const seen = await chrome.evaluate<{ told: string; value: number }>(`(async () => {
+      slider.unit = '$T$';
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const told = slider.shadowRoot.querySelector('.thumb').getAttribute('aria-valuetext');
+      const box = slider.shadowRoot.querySelector('input');
+      box.focus();
+      box.value = '2.5 T';
+      box.dispatchEvent(new InputEvent('input', { bubbles: true }));
+      box.blur();
+      return { told, value: slider.value };
+    })()`);
+    expect(seen).toEqual({ told: '1.00 T (2T)', value: 2.5 });
+  });
+
   it.each([320, 375, 390, 1440])(
     'take no more lines or height than plain text in a window of %i px, and no part moves when the units change',
     async (width) => {

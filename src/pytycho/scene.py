@@ -2667,7 +2667,11 @@ class TrajectorySet:
 
 
 class Scene:
-    """A TyCHO scene under construction.
+    r"""A TyCHO scene under construction.
+
+    The title, the labels, and the texts of a scene can contain symbols between dollar signs, as in matplotlib, e.g.
+    ``label=r"Velocity, $\dot{x}_0$"``. The supported commands are listed in the definition ``label`` of the scene reference. A dollar sign
+    itself is written as ``\$``.
 
     With ``light``, a body or its id, the spheres of the bodies with a ``radius`` are lit from the position of this body under a 3d
     camera, e.g. from the Sun, so that a planet has a day side and a night side. The sphere of this body is displayed bright over its whole

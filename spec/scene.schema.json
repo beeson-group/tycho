@@ -37,8 +37,8 @@
       "type": "string"
     },
     "title": {
-      "description": "The title of the page is plain text. (rule `plain-text`)",
-      "type": "string"
+      "description": "The title of the page is shown at the top of the page and as the title of the document.",
+      "$ref": "#/$defs/label"
     },
     "theme": {
       "description": "The colors and the font of the page are given here.",
@@ -150,8 +150,8 @@
             "type": "number"
           },
           "label": {
-            "description": "The name of the step is plain text, and it may be left out.",
-            "type": "string"
+            "description": "The name of the step may be left out.",
+            "$ref": "#/$defs/label"
           }
         }
       }
@@ -283,8 +283,8 @@
       "additionalProperties": false,
       "properties": {
         "label": {
-          "description": "The name shown for the frame is plain text, and it does not affect any computation.",
-          "type": "string"
+          "description": "The name shown for the frame does not affect any computation.",
+          "$ref": "#/$defs/label"
         },
         "axes": {
           "description": "The three axis titles, e.g. [\"x\", \"y\", \"z\"] or [\"C\", [\"x\", {\"sub\": \"0\"}], \"z\"], are static texts.",
@@ -297,7 +297,7 @@
         },
         "unit": {
           "description": "The unit label, e.g. \"DU\", is appended to the titles of the axes.",
-          "type": "string"
+          "$ref": "#/$defs/label"
         },
         "parent": {
           "description": "The frame is defined against the frame with this id, and only the root frame lacks a parent. (rule `frame`)",
@@ -420,8 +420,8 @@
       "additionalProperties": false,
       "properties": {
         "label": {
-          "description": "The name shown for the body is plain text.",
-          "type": "string"
+          "description": "This name is shown beside the body.",
+          "$ref": "#/$defs/label"
         },
         "frame": {
           "description": "The position of the body is given in the frame with this id. A body with a trajectory is in the frame of its trajectory set by default. (rules `body` and `body-trajectory`)",
@@ -569,8 +569,8 @@
       ]
     },
     "channelUnit": {
-      "description": "The unit of the channel is plain text, e.g. \"TU\". It is appended to the title of a colorbar over the channel.",
-      "type": "string"
+      "description": "The unit of the channel, e.g. \"TU\", is appended to the title of a colorbar over the channel.",
+      "$ref": "#/$defs/label"
     },
     "trajectorySet": {
       "description": "A trajectory set contains trajectories that share a frame and a meaning, e.g. the members of a family of periodic orbits. (rule `trajectory-set`)",
@@ -584,8 +584,8 @@
       ],
       "properties": {
         "label": {
-          "description": "The name of the set is plain text. It is written by pytycho and not displayed by the runtime.",
-          "type": "string"
+          "description": "The name of the set is written by pytycho and not displayed by the runtime.",
+          "$ref": "#/$defs/label"
         },
         "frame": {
           "description": "The positions of the set are given in the frame with this id.",
@@ -611,10 +611,10 @@
           "minimum": 1
         },
         "labels": {
-          "description": "The labels are plain texts, one per trajectory in the order of the set, e.g. the names of moons. After a click or a tap on the head of a trajectory, its label is shown beside the head. (rule `trajectory-set`)",
+          "description": "The labels are given one per trajectory in the order of the set, e.g. the names of moons. After a click or a tap on the head of a trajectory, its label is shown beside the head. (rule `trajectory-set`)",
           "type": "array",
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/label"
           }
         },
         "offsets": {
@@ -712,12 +712,12 @@
                 "$ref": "#/$defs/name"
               },
               "label": {
-                "description": "The name shown for the parameter, e.g. in the title of a colorbar, is plain text. The name of the parameter is shown by default.",
-                "type": "string"
+                "description": "This name is shown for the parameter, e.g. in the title of a colorbar. The name of the parameter is shown by default.",
+                "$ref": "#/$defs/label"
               },
               "unit": {
-                "description": "The unit of the parameter is plain text, and it is appended to the title of a colorbar over the parameter.",
-                "type": "string"
+                "description": "The unit of the parameter is appended to the title of a colorbar over the parameter.",
+                "$ref": "#/$defs/label"
               }
             }
           },
@@ -794,7 +794,7 @@
               "description": "The text shown for each value is given here, one entry per value. The value itself is shown by default.",
               "type": "array",
               "items": {
-                "type": "string"
+                "$ref": "#/$defs/label"
               }
             },
             "default": {
@@ -1122,7 +1122,7 @@
           "description": "The text shown for each clock channel is given here, one entry per channel.",
           "type": "array",
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/label"
           }
         },
         "frame_count": {
@@ -3077,8 +3077,8 @@
       ],
       "properties": {
         "label": {
-          "description": "The name shown in the header of the panel is plain text, and the id of the panel by default.",
-          "type": "string"
+          "description": "This name is shown in the header of the panel, and it is the id of the panel by default.",
+          "$ref": "#/$defs/label"
         },
         "frame": {
           "description": "The display frame, in which everything is displayed, is given by a frame id or by an input whose values are frame ids.",
@@ -3168,8 +3168,8 @@
           "const": "parameters"
         },
         "label": {
-          "description": "The name shown in the header of the panel is plain text, and the id of the panel by default.",
-          "type": "string"
+          "description": "This name is shown in the header of the panel, and it is the id of the panel by default.",
+          "$ref": "#/$defs/label"
         },
         "x": {
           "description": "The parameter of the horizontal axis is given by its name or by an input of kind choice whose values are names of parameters.",
@@ -3328,7 +3328,7 @@
         },
         "label": {
           "description": "The display name of the preset.",
-          "type": "string"
+          "$ref": "#/$defs/label"
         },
         "poles": {
           "description": "The list of [sigma, omega] pole pairs for this preset.",
@@ -3366,8 +3366,8 @@
               "$ref": "#/$defs/id"
             },
             "label": {
-              "description": "The name shown beside the slider is plain text.",
-              "type": "string"
+              "description": "This name is shown beside the slider.",
+              "$ref": "#/$defs/label"
             },
             "domain": {
               "description": "For a parameter input, the slider stops at the distinct values of the parameter over the sets that this query matches.",
@@ -3406,8 +3406,8 @@
               "$ref": "#/$defs/id"
             },
             "label": {
-              "description": "The name shown beside the control is plain text.",
-              "type": "string"
+              "description": "This name is shown beside the control.",
+              "$ref": "#/$defs/label"
             },
             "color": {
               "description": "An optional accent color #rrggbb displayed beside a toggle control.",
@@ -3444,7 +3444,7 @@
             },
             "label": {
               "description": "The title shown on the 2D picker pad.",
-              "type": "string"
+              "$ref": "#/$defs/label"
             },
             "secondary_input": {
               "description": "The optional points_2d input id with the zeros.",
@@ -3505,7 +3505,7 @@
             },
             "label": {
               "description": "The button text.",
-              "type": "string"
+              "$ref": "#/$defs/label"
             },
             "from": {
               "description": "The start time in seconds or step id to seek to.",
@@ -3547,8 +3547,8 @@
               "const": "views"
             },
             "label": {
-              "description": "The name of the group of buttons, which is not printed, is plain text.",
-              "type": "string"
+              "description": "The name of the group of buttons is given to a screen reader and not printed.",
+              "$ref": "#/$defs/label"
             },
             "views": {
               "description": "The views are listed in the order of their buttons, and the first is the home view.",
@@ -3627,8 +3627,8 @@
               "$ref": "#/$defs/id"
             },
             "label": {
-              "description": "The label of the switch is plain text, e.g. \"268 small moons\".",
-              "type": "string"
+              "description": "The label of the switch is e.g. \"268 small moons\".",
+              "$ref": "#/$defs/label"
             }
           }
         }
@@ -3669,7 +3669,7 @@
         },
         "note": {
           "description": "This short text, e.g. \"until 2050\", is displayed at the right of the entry of a listed inner view. (rule `views-control`)",
-          "type": "string"
+          "$ref": "#/$defs/label"
         }
       }
     },
@@ -4122,10 +4122,10 @@
       }
     },
     "textPart": {
-      "description": "A part of a text is a string, shown as it is, or a value, a subscript, or a superscript. (rule `timeline-parts`)",
+      "description": "A part of a text is a label, a value, a subscript, or a superscript. (rule `timeline-parts`)",
       "anyOf": [
         {
-          "type": "string"
+          "$ref": "#/$defs/label"
         },
         {
           "description": "The part shows the value of an input, a choice by its label and a toggle as on or off.",
@@ -4511,11 +4511,15 @@
         }
       ]
     },
+    "label": {
+      "description": "A label is a string in which symbols are written between dollar signs, as in matplotlib, e.g. `Velocity, $\\dot{x}_0$`. Letters, digits, spaces, semicolons, and the signs `+ - ± × · = < > ( ) [ ] | / , . : ½` are read between the dollar signs. The first dollar sign is not followed by a space, and the second one is not preceded by a space or followed by a digit. A subscript is written after `_` and a superscript after `^`, with braces around more than one character, e.g. `$x_{10}$`. The Greek letters are the lowercase `\\alpha` to `\\omega` and the uppercase `\\Gamma`, `\\Delta`, `\\Theta`, `\\Lambda`, `\\Xi`, `\\Pi`, `\\Sigma`, `\\Upsilon`, `\\Phi`, `\\Psi`, and `\\Omega`. The other commands are `\\cdot`, `\\times`, `\\pm`, `\\ln`, `\\log`, `\\max`, `\\mathrm{...}` for upright text, and `\\dot{...}` for a dot above one of the letters `a` to `h`, `m` to `p`, `r` to `t`, and `w` to `z`. A symbol with any other command is displayed as its source. A dollar sign is written as `\\$`.",
+      "type": "string"
+    },
     "text": {
-      "description": "A text is a string or a list of parts. A newline character starts a new line. (rule `plain-text`)",
+      "description": "A text is a label or a list of parts. A newline character starts a new line.",
       "anyOf": [
         {
-          "type": "string"
+          "$ref": "#/$defs/label"
         },
         {
           "type": "array",
@@ -4526,17 +4530,17 @@
       ]
     },
     "staticText": {
-      "description": "A static text is a string, or a list of strings and subscript and superscript parts, which do not change with the state or the time. (rule `timeline-parts`)",
+      "description": "A static text is a label, or a list of labels and subscript and superscript parts, which do not change with the state or the time. (rule `timeline-parts`)",
       "anyOf": [
         {
-          "type": "string"
+          "$ref": "#/$defs/label"
         },
         {
           "type": "array",
           "items": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/$defs/label"
               },
               {
                 "description": "The part is set as a subscript.",

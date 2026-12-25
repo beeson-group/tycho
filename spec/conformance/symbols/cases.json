@@ -1,0 +1,79 @@
+[
+ {
+  "name": "symbols: labels with symbols, with an unknown command, and with a dollar sign",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "main"
+    },
+    "p2": {
+     "panel": "family"
+    }
+   },
+   "layout": {
+    "kind": "split",
+    "dir": "row",
+    "ratio": 0.6,
+    "a": {
+     "kind": "panel",
+     "id": "p1"
+    },
+    "b": {
+     "kind": "panel",
+     "id": "p2"
+    }
+   }
+  },
+  "frame_index": 50,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      null,
+      {
+       "kind": "label",
+       "position": [
+        0.5,
+        0.25,
+        0.0
+       ]
+      },
+      {
+       "kind": "label",
+       "position": [
+        1.0,
+        0.5,
+        0.0
+       ]
+      },
+      {
+       "kind": "label",
+       "position": [
+        1.5,
+        0.25,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      null
+     ]
+    }
+   }
+  }
+ }
+]

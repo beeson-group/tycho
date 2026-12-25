@@ -1,7 +1,7 @@
 import type { TextRun } from './paint.js';
 
 export interface PanelLabel {
-  text: string | TextRun[];
+  text: string | readonly TextRun[];
   x: number;
   y: number;
   align?: 'start' | 'center' | 'end';

@@ -95,8 +95,8 @@ import {
 import { FLIGHT_MS, GUTTER, HALF_LINE_HEIGHT, layoutAt, PanelAreaRenderer, type PanelPlane } from './renderer.js';
 import { imageType } from './sphere.js';
 import { viewerContexts } from './contexts.js';
-import { plainLabel, writeLabel } from './math.js';
-import { paintPanelArea, staticRuns } from './paint.js';
+import { labelRuns, plainLabel, writeLabel } from './math.js';
+import { paintPanelArea } from './paint.js';
 import { ParameterPlot, plotData, TAP_SLOP, type PlotData, type PlotView, type ShownPlane, type TapDetail } from './parameters.js';
 import { rasterize } from './raster.js';
 import { loopSeconds as timelineSeconds, opacityAt, planeAxes, sizeAt } from '../evaluate/timeline.js';
@@ -640,6 +640,12 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   return e;
 }
 
+function labelEl<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string | undefined, label: string): HTMLElementTagNameMap[K] {
+  const e = el(tag, cls);
+  writeLabel(e, label);
+  return e;
+}
+
 function buildHint(): HTMLElement {
   const hint = el('div', 'hint');
   for (const g of ORBIT_KEYS) {
@@ -703,10 +709,10 @@ function capsule(name: string, cls?: string): HTMLDivElement {
 function seg(items: { id: string; label: string }[], onPick: (id: string) => void, name?: string): { el: HTMLDivElement; set(id: string): void } {
   const root = el('div', 'seg');
   root.setAttribute('role', 'group');
-  if (name !== undefined) root.setAttribute('aria-label', name);
+  if (name !== undefined) root.setAttribute('aria-label', plainLabel(name));
   const buttons = new Map<string, HTMLButtonElement>();
   for (const it of items) {
-    const b = el('button', undefined, it.label);
+    const b = labelEl('button', undefined, it.label);
     b.type = 'button';
     b.setAttribute('aria-pressed', 'false');
     b.addEventListener('pointerdown', stop);
@@ -725,10 +731,10 @@ function seg(items: { id: string; label: string }[], onPick: (id: string) => voi
 export function buildHandle(text: string, withSelect: boolean, labels: readonly string[] = []) {
   const root = el('div', 'handle');
   const body = el('span', 'body');
-  const label = el('span', 'lbl', text);
+  const label = labelEl('span', 'lbl', text);
   if (labels.length > 0) {
     const slot = el('span', 'slot');
-    slot.append(label, ...labels.map((l) => el('span', 'lbl', l)));
+    slot.append(label, ...labels.map((l) => labelEl('span', 'lbl', l)));
     for (const sizer of [...slot.children].slice(1)) sizer.setAttribute('aria-hidden', 'true');
     body.append(icon('grip', 'grip'), slot);
   } else body.append(icon('grip', 'grip'), label);
@@ -811,7 +817,7 @@ export function fillReadout(r: ReadoutDom, pieces: string[] | { error: string })
   }
   if (r.list !== null) r.list.hidden = true;
   r.line.hidden = false;
-  writeLabel(r.line, ok ? pieces.join('') : pieces.error);
+  writeLabel(r.line, ok ? pieces.flatMap(labelRuns) : pieces.error);
 }
 
 export function dropText(zone: DropZone): string {
@@ -1317,7 +1323,7 @@ export class TychoViewerElement extends Base {
     this.choice = this.templateChoice();
     this.statusEl.hidden = true;
     this.applyTheme();
-    this.titleEl.textContent = scene.title ?? '';
+    this.writeTitle();
     this.buildTopBar();
     this.buildFooter();
     this.start();
@@ -1428,11 +1434,11 @@ export class TychoViewerElement extends Base {
       this.choice = this.templateChoice();
       this.statusEl.hidden = true;
       this.applyTheme();
-      this.titleEl.textContent = scene.title ?? '';
+      this.writeTitle();
       this.buildTopBar();
       this.buildFooter();
     } else if (scene !== old) {
-      setText(this.titleEl, scene.title ?? '');
+      this.writeTitle();
       this.placeEnd();
       if (panelLabels(scene) !== panelLabels(old!)) {
         this.closeMenu(false);
@@ -2981,7 +2987,7 @@ export class TychoViewerElement extends Base {
         select.appendChild(none);
       }
       scene.steps!.forEach((st, i) => {
-        const o = el('option', undefined, `${i + 1}/${scene.steps!.length} · ${st.label ?? st.id}`);
+        const o = el('option', undefined, `${i + 1}/${scene.steps!.length} · ${plainLabel(st.label ?? st.id)}`);
         o.value = st.id;
         select.appendChild(o);
       });
@@ -3117,7 +3123,7 @@ export class TychoViewerElement extends Base {
     twin.choice = twin.templateChoice();
     twin.legends = new Map([...this.legends].map(([pid, set]) => [pid, { entries: set.entries.map((e) => ({ ...e })), collapsed: set.collapsed }]));
     twin.statusEl.hidden = true;
-    twin.titleEl.textContent = this.scene!.title ?? '';
+    twin.writeTitle();
     this.root.appendChild(twin);
     try {
       twin.applyTheme();
@@ -3302,7 +3308,7 @@ export class TychoViewerElement extends Base {
       meter.style.width = '0%';
       const preset = size.value as SizePreset;
       const name = `${
-        (this.scene!.title ?? 'tycho')
+        plainLabel(this.scene!.title ?? 'tycho')
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
           .replace(/^-|-$/g, '')
@@ -3356,7 +3362,8 @@ export class TychoViewerElement extends Base {
     const scene = this.scene!;
     const showRange = 'show_range' in control ? control.show_range : undefined;
     if (control.kind === 'action') {
-      const btn = el('button', 'btn', control.label);
+      const btn = el('button', 'btn');
+      btn.append(labelEl('span', undefined, control.label));
       btn.type = 'button';
       btn.addEventListener('pointerdown', stop);
       btn.addEventListener('click', () => this.runAction(control.from, control.to));
@@ -3373,7 +3380,7 @@ export class TychoViewerElement extends Base {
     };
     const field = (): HTMLLabelElement => {
       const f = el('label', 'field');
-      f.appendChild(el('span', 'k', control.label));
+      f.appendChild(labelEl('span', 'k', control.label));
       f.addEventListener('pointerdown', stop);
       return f;
     };
@@ -3382,7 +3389,7 @@ export class TychoViewerElement extends Base {
       const c = v as Choice;
       const select = el('select');
       c.values.forEach((value, i) => {
-        const o = el('option', undefined, c.labels?.[i] ?? value);
+        const o = el('option', undefined, plainLabel(c.labels?.[i] ?? value));
         o.value = value;
         select.appendChild(o);
       });
@@ -3399,7 +3406,7 @@ export class TychoViewerElement extends Base {
         control.label,
       );
       const wrapper = el('span', 'field');
-      wrapper.append(el('span', 'k', control.label), s.el);
+      wrapper.append(labelEl('span', 'k', control.label), s.el);
       wrapper.addEventListener('pointerdown', stop);
       return { el: wrapper, showRange, sync: (scope) => s.set(String(current(scope))) };
     }
@@ -3493,15 +3500,15 @@ export class TychoViewerElement extends Base {
     }
     const printed = el('span', 'name');
     this.nameView(v.panel, (name) => {
-      b.setAttribute('aria-label', name);
-      b.title = name;
-      printed.textContent = name;
+      b.setAttribute('aria-label', plainLabel(name));
+      b.title = plainLabel(name);
+      writeLabel(printed, name);
     });
     if ('listed' in v && v.listed === true) {
       b.append(printed);
       if (v.note !== undefined) {
-        b.append(el('span', 'note', v.note));
-        b.setAttribute('aria-description', v.note);
+        b.append(labelEl('span', 'note', v.note));
+        b.setAttribute('aria-description', plainLabel(v.note));
       }
     }
     const show = () => {
@@ -3599,7 +3606,7 @@ export class TychoViewerElement extends Base {
     menu.setAttribute('role', 'group');
     const more = entries.length === 0 ? 'More' : `${entries.length} more`;
     this.nameView(v.panel, (name) => {
-      for (const part of [button, menu]) part.setAttribute('aria-label', `${more} of ${name}`);
+      for (const part of [button, menu]) part.setAttribute('aria-label', `${more} of ${plainLabel(name)}`);
     });
     if (entries.length > 0) {
       const list = el('div', 'views list');
@@ -3619,7 +3626,7 @@ export class TychoViewerElement extends Base {
   private viewsWidget(control: ViewsControl): Widget {
     const row = el('div', 'views');
     row.setAttribute('role', 'group');
-    row.setAttribute('aria-label', control.label);
+    row.setAttribute('aria-label', plainLabel(control.label));
     const buttons = control.views.map((v) => this.viewButton(control, v));
     row.append(...buttons);
     const toggles = control.views[0].toggle !== undefined;
@@ -3629,7 +3636,7 @@ export class TychoViewerElement extends Base {
       if (v.views === undefined && v.list_toggle === undefined) return [];
       const group = el('div', 'views off');
       group.setAttribute('role', 'group');
-      this.nameView(v.panel, (name) => group.setAttribute('aria-label', name));
+      this.nameView(v.panel, (name) => group.setAttribute('aria-label', plainLabel(name)));
       const inner = (v.views ?? []).map((w) => ({ view: w, button: this.viewButton(control, w) }));
       const entries = inner.filter((w) => w.view.listed === true).map((w) => w.button);
       group.append(...inner.map((w) => w.button).filter((b) => !entries.includes(b)));
@@ -3646,7 +3653,7 @@ export class TychoViewerElement extends Base {
       f.append(rows);
     }
     this.viewRows.push({ row, groups: groups.map((g) => g.el), most: Math.max(0, ...groups.map((g) => g.el.children.length)) });
-    const name = (panel: string) => this.scene!.panels[panel]?.label ?? panel;
+    const name = (panel: string) => plainLabel(this.scene!.panels[panel]?.label ?? panel);
     const mark = (b: HTMLButtonElement, v: View | InnerView, shown: string, holds: boolean) => {
       const flips = this.reads(shown).has(v.toggle!);
       b.setAttribute('aria-pressed', String(!flips || this.toggleValue(v.toggle!)));
@@ -3655,7 +3662,7 @@ export class TychoViewerElement extends Base {
       b.classList.toggle('holds', holds);
       const told = flips ? `${PRESS_SHOWS} ${HOLD_FLIPS}` : PRESS_SHOWS;
       b.title = `${name(v.panel)}\n${told}`;
-      const note = 'note' in v && v.note !== undefined ? `${v.note}. ` : '';
+      const note = 'note' in v && v.note !== undefined ? `${plainLabel(v.note)}. ` : '';
       b.setAttribute('aria-description', holds ? `${name(shown)} is shown, an inner view of this view. ${told}` : `${note}${told}`);
     };
     return {
@@ -3730,6 +3737,12 @@ export class TychoViewerElement extends Base {
 
   private templates(): Template[] {
     return Object.entries(this.scene!.panels).map(([id, p]) => ({ kind: 'declared' as const, panel: id, label: p!.label ?? id }));
+  }
+
+  private writeTitle(): void {
+    const title = this.scene!.title ?? '';
+    writeLabel(this.titleEl, title);
+    if (document.title === title) document.title = plainLabel(title);
   }
 
   private buildTopBar(): void {
@@ -4079,7 +4092,7 @@ export class TychoViewerElement extends Base {
     const menu = el('div', 'menu');
     menu.setAttribute('role', 'menu');
     const items = entries.map((e) => {
-      const b = el('button', undefined, e.label);
+      const b = labelEl('button', undefined, e.label);
       b.type = 'button';
       b.setAttribute('role', 'menuitem');
       b.tabIndex = -1;
@@ -4186,21 +4199,22 @@ export class TychoViewerElement extends Base {
       const declared = scene.panels[panel.panel]!;
       dom.close.hidden = Object.keys(st.panels).length < 2;
       if (isParameterPanel(declared)) {
-        setText(dom.handleLabel, declared.label ?? panel.panel);
+        writeLabel(dom.handleLabel, declared.label ?? panel.panel);
         continue;
       }
       const frame = typeof declared.frame === 'string' ? declared.frame : String(this.panelValue(scope, declared.frame.input));
       const f = Object.hasOwn(scene.frames, frame) ? scene.frames[frame] : undefined;
       const frameLabel = f?.label ?? frame;
-      dom.title.textContent = declared.label ?? panel.panel;
-      dom.title.hidden = declaredCount < 2 || dom.title.textContent === '' || dom.title.textContent === frameLabel;
+      const name = declared.label ?? panel.panel;
+      writeLabel(dom.title, name);
+      dom.title.hidden = declaredCount < 2 || name === '' || name === frameLabel;
       const vf = declared.frame;
       const framedBy = typeof vf === 'string' ? null : vf.input;
       if (choice !== null && dom.select !== null) {
         const value = String(this.panelValue(scope, choice.id));
         dom.select.value = value;
-        setText(dom.handleLabel, choice.def.labels?.[choice.def.values.indexOf(value)] ?? value);
-        dom.meta.textContent = frameLabel;
+        writeLabel(dom.handleLabel, choice.def.labels?.[choice.def.values.indexOf(value)] ?? value);
+        writeLabel(dom.meta, frameLabel);
         dom.meta.hidden =
           framedBy === choice.id ||
           (framedBy !== null &&
@@ -4208,7 +4222,7 @@ export class TychoViewerElement extends Base {
               (c) => 'input' in c && c.kind !== 'points_2d' && c.input === framedBy && inputDef(scene, framedBy)?.scope === 'per_panel',
             ));
       } else {
-        setText(dom.handleLabel, frameLabel);
+        writeLabel(dom.handleLabel, frameLabel);
         dom.meta.hidden = true;
       }
       const camera = shownCamera(declared, panel);
@@ -4296,9 +4310,9 @@ export class TychoViewerElement extends Base {
     handle.body.title = 'Drag onto an edge of another panel to place it, onto its center to swap';
     if (choice !== null && handle.select !== null) {
       const select = handle.select;
-      select.setAttribute('aria-label', choice.label);
+      select.setAttribute('aria-label', plainLabel(choice.label));
       choice.def.values.forEach((value, i) => {
-        const o = el('option', undefined, choice.def.labels?.[i] ?? value);
+        const o = el('option', undefined, plainLabel(choice.def.labels?.[i] ?? value));
         o.value = value;
         select.appendChild(o);
       });
@@ -4408,7 +4422,7 @@ export class TychoViewerElement extends Base {
     select.setAttribute('aria-label', label);
     select.title = label;
     def.values.forEach((value, i) => {
-      const o = el('option', undefined, def.labels?.[i] ?? value);
+      const o = el('option', undefined, plainLabel(def.labels?.[i] ?? value));
       o.value = value;
       select.appendChild(o);
     });
@@ -4685,9 +4699,7 @@ export class TychoViewerElement extends Base {
       legend.entries = overlay.entries.map((e, i): LegendEntry => {
         const out: LegendEntry = {
           id: String(i),
-          label: staticRuns(e.label)
-            .map((run) => run.text)
-            .join(''),
+          label: typeof e.label === 'string' ? e.label : e.label.flatMap((p) => labelRuns(typeof p === 'string' ? p : 'sub' in p ? p.sub : p.sup)),
         };
         if (e.line !== undefined) out.line = { ...e.line, color: color(e.line.color), dash: e.line.dash as [number, number] | undefined };
         const m = e.marker;

@@ -349,9 +349,6 @@ button[name='play'] {
 }
 
 tycho-settings {
-  --surface: inherit;
-  --line: inherit;
-  --dim: inherit;
   flex: 0 1 var(--control);
   min-width: 0;
   font-family: inherit;

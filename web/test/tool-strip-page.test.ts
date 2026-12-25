@@ -472,7 +472,7 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
   }, 30000);
 
   it.each(SIZES)(
-    'puts the menu of a page beside the title, centered on it, without moving the panels, on $name',
+    'puts the menu of a page at the right end of the row of the title, centered on it, without moving the panels, on $name',
     async (size) => {
       const measure = () =>
         call<{
@@ -486,9 +486,10 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
       const plain = await measure();
       await open('titled', size);
       const got = await measure();
-      const [left, top, , bottom] = got.menu!;
+      const [left, top, right, bottom] = got.menu!;
       expect(left - got.title[2]!).toBeGreaterThanOrEqual(4);
-      expect(left - got.title[2]!).toBeLessThanOrEqual(12);
+      expect(got.panels[2]! - right!).toBeGreaterThanOrEqual(0);
+      expect(got.panels[2]! - right!).toBeLessThanOrEqual(16);
       expect(Math.abs(top + bottom - got.title[1]! - got.title[3]!)).toBeLessThanOrEqual(2);
       expect(got.title).toEqual(plain.title);
       expect(got.panels).toEqual(plain.panels);

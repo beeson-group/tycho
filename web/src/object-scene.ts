@@ -38,7 +38,7 @@ export interface ObjectSceneOptions {
 
 /**
  * The parts of a scene in which objects are displayed. A page places them into its scene, and gives the arrays to `loadArrays` and the entries
- * to `setLegend`. The input of the same id is toggled by each legend entry, and the camera of the page is fitted to `points`.
+ * to `setLegend`. The input of the same id is toggled by each legend entry, and `points` are positions on the objects.
  */
 export interface ObjectScene {
   bodies: Record<string, Body>;
@@ -488,7 +488,7 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
   }
   const bodies: Record<string, Body> = {};
   const marked = new Set<number>();
-  const librationMarks = (id: string, ks: readonly number[], color: string, visible: Layer['visible'] | undefined) => {
+  const librationMarks = (id: string, ks: readonly number[], color: string, visible: Layer['visible'] | undefined, fit = false) => {
     trajectory_sets[id] = set(id, ks.length, { periodic: true });
     const positions = new Float64Array(6 * ks.length);
     ks.forEach((k, n) => {
@@ -500,7 +500,7 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
       [`${id}/positions`]: { data: positions, shape: [2 * ks.length, 3] },
       [`${id}/time`]: Float64Array.from({ length: 2 * ks.length }, (_, n) => n % 2),
     });
-    layers.push({ ...librationLayer(id, color), ...(visible ? { visible } : {}) });
+    layers.push({ ...librationLayer(id, color), fit, ...(visible ? { visible } : {}) });
   };
   objects.forEach((shown, n) => {
     if (shown.object.kind !== 'equilibrium-point') return;
@@ -511,7 +511,7 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
       marker: { shape: LIBRATION_POINTS.marker.shape, size: LIBRATION_POINTS.marker.size, edgeWidth: LIBRATION_POINTS.marker.edge_width, color },
     });
     layers.push({ kind: 'body', body: `point-${n}`, size: 7, opacity: 0, visible });
-    librationMarks(`point-${n}-marker`, [k], color, visible);
+    librationMarks(`point-${n}-marker`, [k], color, visible, !pair && followed !== 'anchor');
     points.push(libration[k]!);
     marked.add(k);
   });

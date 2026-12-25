@@ -737,7 +737,7 @@ def test_the_landing_page_shows_the_solar_system_ephemeris_page_as_a_preview_wit
     assert landing.index('<section class="tools"') < landing.index('<section class="preview"') < landing.index('<section class="install"')
     assert ("solar-system-ephemeris/", "Solar system", False) in entries(header_of(out / "index.html"))
     page = (out / "solar-system-ephemeris" / "index.html").read_text(encoding="utf-8")
-    assert '<tycho-viewer data-arrays="" autoplay theme="dark" tools="reset zoom"><tycho-object-menu slot="title"' in page
+    assert '<tycho-viewer data-arrays="" autoplay theme="dark" tools="reset zoom"><tycho-history-buttons slot="title"' in page
     assert "kiosk" not in page
 
 

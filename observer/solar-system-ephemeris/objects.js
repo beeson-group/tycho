@@ -183,7 +183,7 @@ export function attach({
   showView = (panel) => viewer.showView(panel),
   changed = () => undefined,
 }) {
-  const nameOf = (body) => base.bodies[body]?.label ?? body;
+  const nameOf = (body) => base.panels[body]?.label ?? base.bodies[body]?.label ?? body;
   const shelf = new Shelf(storage, menu.dataset.key, tycho.identifier);
   const pairs_ = new Map();
   const samples = new Map();

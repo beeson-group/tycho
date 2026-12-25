@@ -778,7 +778,7 @@ function buildSettings() {
   ];
   const panel = el(
     'div',
-    { id: 'settings', role: 'group', 'aria-label': 'Settings', hidden: true },
+    { id: 'settings' },
     segmented('units', 'Units', units, view.dimensional ? 'km' : 'du', switched),
     color.field,
     count.field,
@@ -796,21 +796,8 @@ function buildSettings() {
       horizon,
     ),
   );
-  const toggle = el(
-    'button',
-    {
-      type: 'button',
-      name: 'settings',
-      title: 'Settings',
-      'aria-label': 'Settings',
-      'aria-expanded': 'false',
-      'aria-controls': 'settings',
-    },
-    tycho.icon('settings'),
-  );
-  popup(toggle, panel);
   ui.settings = { units: panel.querySelector('#units'), color: color.control, count: count.control, bodies, horizon };
-  return el('header', { id: 'title' }, el('h1', { text: document.title }), el('tycho-history-buttons'), buildMenu(), toggle, panel);
+  return el('header', { id: 'title' }, el('h1', { text: document.title }), el('tycho-history-buttons'), buildMenu(), el('tycho-settings', {}, panel));
 }
 
 function download(blob, name) {
@@ -910,23 +897,6 @@ function syncSend() {
     }
     ui.menu.targets = targets();
   });
-}
-
-let openPopup = null;
-
-function popup(toggle, panel, onopen) {
-  const opened = (open) => {
-    if (open && openPopup !== null && openPopup !== opened) openPopup(false);
-    panel.hidden = !open;
-    toggle.setAttribute('aria-expanded', String(open));
-    if (open) openPopup = opened;
-    else if (openPopup === opened) openPopup = null;
-    if (open) onopen?.();
-  };
-  toggle.addEventListener('click', () => opened(panel.hidden));
-  document.addEventListener('pointerdown', (event) => panel.hidden || panel.contains(event.target) || toggle.contains(event.target) || opened(false));
-  document.addEventListener('keydown', (event) => event.key === 'Escape' && !panel.hidden && (opened(false), toggle.focus()));
-  return opened;
 }
 
 const BINS = 40;

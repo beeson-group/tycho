@@ -20,6 +20,8 @@ export function refreshHeads(host: Element): void {
   (window as unknown as Page).Beeson?.refreshChrome?.();
 }
 
+type Caret = { content: string; place: number | null };
+
 const PAUSE = 1000;
 const LANDING = 5000;
 
@@ -28,7 +30,7 @@ const REFUSED = new Error('the typing cannot be undone over the changes of other
 export class History {
   private done: Entry[] = [];
   private undone: Entry[] = [];
-  private typing: { host: Element; state: { before: string; after: string }; entry: Entry; at: number } | null = null;
+  private typing: { host: Element; state: { before: string; after: string }; carets: Record<'undo' | 'redo', Caret>; entry: Entry; at: number } | null = null;
   private readonly latest = new WeakMap<Element, NonNullable<History['typing']>>();
   private busy = false;
   private still = false;
@@ -44,7 +46,8 @@ export class History {
   private readonly dead = new WeakSet<Entry>();
   private readonly alone: () => boolean;
   private readonly snapshot: (host: Element) => string;
-  private readonly restore: (host: Element, content: string) => Promise<void>;
+  private readonly restore: (host: Element, content: string, place: number | null) => Promise<void>;
+  private readonly place: (host: Element) => number | null;
   private readonly onChange: () => void;
   private readonly selected: () => Element[] | null;
   private readonly reselect: (els: Element[]) => void;
@@ -55,9 +58,10 @@ export class History {
   private readonly typers: ((entry: Entry) => void)[] = [];
   private readonly changed: () => (el: Element) => void;
 
-  constructor(options: { snapshot(host: Element): string; restore(host: Element, content: string): Promise<void>; onChange(): void; selected?(): Element[] | null; reselect?(els: Element[]): void; view?(): (() => void) | null; changed?(): (el: Element) => void; alone?(): boolean }) {
+  constructor(options: { snapshot(host: Element): string; restore(host: Element, content: string, place: number | null): Promise<void>; place?(host: Element): number | null; onChange(): void; selected?(): Element[] | null; reselect?(els: Element[]): void; view?(): (() => void) | null; changed?(): (el: Element) => void; alone?(): boolean }) {
     this.snapshot = options.snapshot;
     this.restore = options.restore;
+    this.place = options.place ?? (() => null);
     this.onChange = options.onChange;
     this.selected = options.selected ?? (() => null);
     this.reselect = options.reselect ?? (() => {});
@@ -269,16 +273,21 @@ export class History {
     if (this.busy) return;
     const now = performance.now();
     if (label !== 'typing') this.typing = null;
-    if (this.typing && this.typing.host === host && now - this.typing.at < PAUSE && this.typing.entry.label === 'typing') return;
-    this.start(host, this.snapshot(host), now, label);
+    if (this.typing && this.typing.host === host && now - this.typing.at < PAUSE && this.typing.entry.label === 'typing') {
+      const { state, carets } = this.typing;
+      if (state.after === state.before) carets.undo = { content: state.before, place: this.place(host) };
+      return;
+    }
+    this.start(host, this.snapshot(host), now, label, this.place(host));
   }
 
-  private start(host: Element, before: string, at: number, label = 'typing'): void {
+  private start(host: Element, before: string, at: number, label = 'typing', place: number | null = null): void {
     const state = { before, after: before };
+    const carets = { undo: { content: before, place }, redo: { content: before, place } };
     const restore = async (content: string, way: 'undo' | 'redo') => {
       const a = document.activeElement;
       const moves = !!a && a !== host && a.matches('[contenteditable="true"]') && !!a.closest('.reveal .slides');
-      await this.put(host, content);
+      await this.put(host, content, carets[way].content === content ? carets[way].place : null);
       entry.selects = moves && host.isConnected ? way : undefined;
     };
     const write = async (from: string, to: string, way: 'undo' | 'redo') => {
@@ -297,13 +306,13 @@ export class History {
       els: [host],
     };
     this.typed.set(entry, state);
-    this.typing = { host, state, entry, at };
+    this.typing = { host, state, carets, entry, at };
     this.latest.set(host, this.typing);
     this.known.set(host, before);
   }
 
-  private async put(host: Element, content: string): Promise<void> {
-    await this.restore(host, content);
+  private async put(host: Element, content: string, place: number | null): Promise<void> {
+    await this.restore(host, content, place);
     this.known.set(host, content);
     refreshHeads(host);
   }
@@ -321,6 +330,7 @@ export class History {
     }
     const typing = this.typing as NonNullable<typeof this.typing>;
     typing.state.after = this.snapshot(host);
+    typing.carets.redo = { content: typing.state.after, place: this.place(host) };
     typing.at = now;
     this.known.set(host, typing.state.after);
     const same = typing.state.after === typing.state.before;

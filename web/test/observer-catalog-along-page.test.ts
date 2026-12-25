@@ -201,7 +201,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
         >(`
           await set(control('color'), 'local');
           await axis('x', 'phase');
-          document.querySelector('button[name=settings]').click();
+          document.querySelector('tycho-settings').shadowRoot.querySelector('button').click();
           await settle();
           const slider = control('horizon');
           const { panel } = catalogPage.ui;
@@ -256,7 +256,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
       it('moves no part of the page and of the settings when the colormap variable, the units, and the member change', async () => {
         await open(size);
         const seen = await run<{ moves: string[]; menus: string[]; left: boolean }>(`
-          document.querySelector('button[name=settings]').click();
+          document.querySelector('tycho-settings').shadowRoot.querySelector('button').click();
           await settle();
           const slider = control('horizon');
           const inside = () =>
@@ -294,7 +294,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
       it('names the stops of the horizon in one row without an overlap, reaches every sixteenth of a period, and has the color of the sliders of the manifolds', async () => {
         await open(size);
         const seen = await run<{ stops: number[]; gaps: number[]; tops: number; values: number[]; colors: string[] }>(`
-          document.querySelector('button[name=settings]').click();
+          document.querySelector('tycho-settings').shadowRoot.querySelector('button').click();
           await settle();
           const slider = control('horizon');
           const names = [...slider.shadowRoot.querySelectorAll('.below > span')].map((e) => e.getBoundingClientRect()).sort((a, b) => a.left - b.left);
@@ -1058,7 +1058,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
   it('takes a typed horizon within 1/16 and 4 periods, undoes it, and keeps it after a reload', async () => {
     await open(SIZES[0]!);
     const typed = await run<number[]>(`
-      document.querySelector('button[name=settings]').click();
+      document.querySelector('tycho-settings').shadowRoot.querySelector('button').click();
       await settle();
       const slider = control('horizon');
       const type = async (text) => {

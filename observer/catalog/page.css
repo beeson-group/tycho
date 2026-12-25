@@ -341,7 +341,6 @@ tycho-viewer {
   transform: rotate(90deg);
 }
 
-button[name='settings'],
 button[name='play'] {
   display: grid;
   place-items: center;
@@ -349,7 +348,17 @@ button[name='play'] {
   padding: 0;
 }
 
-button[name='settings'] .i,
+tycho-settings {
+  flex: 0 1 var(--control);
+  min-width: 0;
+  font-family: inherit;
+}
+
+tycho-settings::part(button) {
+  width: 100%;
+  height: var(--control);
+}
+
 button[name='play'] .i {
   width: 16px;
   height: 16px;
@@ -362,17 +371,8 @@ button[name='play'] .i {
 }
 
 #settings {
-  position: absolute;
-  z-index: 5;
-  top: calc(100% + 6px);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--bg);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
-  right: 0;
-  width: min(420px, calc(100vw - 24px));
+  width: min(394px, calc(100vw - 50px));
   grid-template-columns: auto 1fr 1fr;
-  padding: 12px;
 }
 
 #settings .switch,
@@ -589,10 +589,6 @@ button[name='play'] .i {
 
   #chart header {
     padding: 8px 12px 4px;
-  }
-
-  #settings {
-    right: 12px;
   }
 
   #filters {

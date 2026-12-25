@@ -310,8 +310,12 @@ def _hidden_by(doc) -> dict[str, list[tuple[str, str, Any]]]:
     return found
 
 
+def _far_globe(name: str) -> str:
+    return "saturn-far" if name == "saturn" else f"{name}-globe"
+
+
 def _far_planet(panel: str, name: str) -> list[tuple[str, str, Any]]:
-    return [(panel, name, {"index": 0}), (panel, name, None)]
+    return [(panel, name, {"index": 0}), (panel, _far_globe(name), None)]
 
 
 def _every_view(doc) -> list[dict[str, Any]]:
@@ -341,7 +345,8 @@ def test_in_every_view_the_button_of_a_body_is_lit_exactly_while_the_body_is_dra
         panel = doc["panels"][view["panel"]]
         read = _named(panel)
         for button in _buttons_shown(doc, view["panel"]):
-            drawing = [layer for layer in panel["layers"] if layer.get("body") in {button["body"], f"{button['body']}-globe"}]
+            bodies = {button["body"], f"{button['body']}-globe", _far_globe(button["body"])}
+            drawing = [layer for layer in panel["layers"] if layer.get("body") in bodies]
             always = [layer for layer in drawing if "visible" not in layer]
             toggled = [layer for layer in drawing if layer.get("visible") == {"input": button["toggle"]}]
             if button["toggle"] in read and (always or not toggled):
@@ -381,7 +386,8 @@ def test_every_view_names_a_shared_toggle_that_is_true_at_first_except_for_a_moo
     }
     expected: dict[str, list[tuple[str, str, Any]]] = {named["full"]: [(pid, "sun", None) for pid in doc["panels"]]}
     for k, planet in enumerate(build.PLANETS):
-        expected[named[planet.name]] = [("full", "orbits", {"index": k}), ("full", planet.name, None)]
+        bodies = [("full", id, None) for id in (planet.name, _far_globe(planet.name))]
+        expected[named[planet.name]] = [("full", "orbits", {"index": k}), *bodies]
         for other in build.PLANETS:
             if other != planet:
                 expected[named[planet.name]] += _far_planet(other.name, planet.name)
@@ -463,7 +469,7 @@ def test_a_moon_view_is_centered_on_the_moon_and_draws_its_globe_its_planet_and_
     siblings = [f"{m.name}-globe" for m in build.ALL_MOONS if m.planet == moon.planet and m != moon]
     assert sorted(spheres) == sorted([f"{moon.name}-globe", f"{moon.planet}-globe", "sun", *siblings])
     dots = [layer["body"] for layer in panel["layers"] if layer["kind"] == "body" and doc["bodies"][layer["body"]].get("radius")]
-    assert sorted(set(dots) - set(spheres)) == sorted(p.name for p in build.PLANETS if p.name != moon.planet)
+    assert sorted(set(dots) - set(spheres)) == sorted(_far_globe(p.name) for p in build.PLANETS if p.name != moon.planet)
     day = 1000.0
     _, ctx = tree.track_context(moon.planet, np.array([day]))
     moon_at = tree.transform(np.zeros((1, 3)), f"{moon.name}-center", panel["frame"], ctx)[0]
@@ -542,6 +548,53 @@ def test_the_sun_is_drawn_true_to_size_once_in_every_view(solar_system_ephemeris
     assert set(suns) == {"full", *(p.name for p in build.PLANETS), *(m.name for m in build.ALL_MOONS)}
     drawn = {"kind": "body", "body": "sun", "size": build.SUN_SIZE, "true_size": True, "visible": {"input": "show-sun"}}
     assert all(layers == [drawn] for layers in suns.values())
+
+
+@NEEDS_EPHEMERIS
+def test_the_sun_the_planets_ceres_and_the_moons_with_a_view_have_a_radius_and_no_other_body_has_one(solar_system_ephemeris):
+    doc = solar_system_ephemeris[0].to_document()
+    moons = {f"{m.name}-globe" for m in build.ALL_MOONS}
+    assert len(moons) == 67
+    planets = {f"{p.name}-globe" for p in build.PLANETS}
+    assert {id for id, body in doc["bodies"].items() if "radius" in body} == {"sun", "ceres", "saturn-far"} | planets | moons
+
+
+@NEEDS_EPHEMERIS
+def test_a_body_that_only_has_a_trail_beside_a_globe_is_displayed_without_a_dot(solar_system_ephemeris):
+    doc = solar_system_ephemeris[0].to_document()
+    globes = {id.removesuffix("-globe") for id in doc["bodies"] if id.endswith("-globe")}
+    trails = [
+        layer
+        for panel in doc["panels"].values()
+        for layer in panel["layers"]
+        if layer["kind"] == "body" and layer["body"].removesuffix("-path") in globes
+    ]
+    assert len(trails) == 2 * len(build.ALL_MOONS) + len(build.PLANETS)
+    assert all("trail" in layer and layer["size"] < 1 for layer in trails)
+
+
+@NEEDS_EPHEMERIS
+def test_a_planet_in_the_view_of_the_sun_is_the_globe_of_its_own_view_at_its_place_about_the_sun_and_saturn_has_its_rings(
+    solar_system_ephemeris,
+):
+    scene, tree, source = solar_system_ephemeris
+    doc = scene.to_document()
+    displayed = {layer["body"] for layer in doc["panels"]["full"]["layers"] if layer["kind"] == "body"}
+    for planet in build.PLANETS:
+        id = _far_globe(planet.name)
+        assert id in displayed
+        far, near = doc["bodies"][id], doc["bodies"][f"{planet.name}-globe"]
+        assert {**far, "label": None} == {**near, "label": None}
+        assert far["label"] == planet.label
+        assert ("rings" in far) == (planet.name == "saturn")
+        if planet.name == "pluto":
+            continue
+        meta = source.meta["bodies"][planet.name]
+        samples = np.linspace(4, len(source.array(f"{planet.name}/positions")) - 5, 5).astype(int)
+        _, ctx = tree.track_context(id, meta["start"] + meta["step"] * samples)
+        at = tree.transform(np.zeros((5, 3)), far["frame"], "ecliptic-km", ctx)
+        off = np.linalg.norm(at - source.array(f"{planet.name}/positions")[samples], axis=1)
+        assert off.max() < planet.radius_km / 100, planet.name
 
 
 def _moon_day(source, moon) -> float:

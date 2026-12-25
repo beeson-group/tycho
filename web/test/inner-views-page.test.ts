@@ -358,6 +358,7 @@ describe.skipIf(chromePath === null)('the inner views of a views control', () =>
           last: menu().lastElementChild.textContent,
           inside: m.left >= 0 && m.top >= 0 && m.right <= innerWidth && m.bottom <= innerHeight,
           clear: m.top >= b.bottom || m.bottom <= b.top,
+          held: box(menu().lastElementChild).top >= m.top && box(menu().lastElementChild).bottom <= m.bottom,
           low: Math.min(...[...entries(), menu().lastElementChild].map((e) => box(e).height)) >= 36,
           discs: [...new Set(entries().map((e) => { const d = box(e.querySelector('img, .disc')); return d.width + 'x' + d.height; }))],
           moved: outside(),
@@ -369,6 +370,7 @@ describe.skipIf(chromePath === null)('the inner views of a views control', () =>
         last: '268 small moons',
         inside: true,
         clear: true,
+        held: true,
         low: true,
         discs: ['28x28'],
         moved: [],
@@ -380,7 +382,10 @@ describe.skipIf(chromePath === null)('the inner views of a views control', () =>
       else await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...at, deltaX: 0, deltaY: 90 });
       const scrolls = await chrome.evaluate<boolean>('menu().scrollHeight > menu().clientHeight');
       if (scrolls) await expect.poll(() => chrome.evaluate<number>('menu().scrollTop')).toBeGreaterThan(20);
-      await chrome.evaluate(`flip().scrollIntoView({ block: 'nearest' })`);
+      const covered = await chrome.evaluate<number>(
+        `(() => { menu().scrollTop = 0; const last = entries().at(-1); last.focus(); return last.getBoundingClientRect().bottom - menu().lastElementChild.getBoundingClientRect().top; })()`,
+      );
+      expect(covered, 'the last entry with the focus is not behind the switch').toBeLessThanOrEqual(0);
       await pressOn(how, 'flip()');
       expect(await chrome.evaluate('[v.state.inputs.small, menu() !== null, outside()]')).toEqual([true, true, []]);
       await pressOn(how, `button('Fourth k')`);

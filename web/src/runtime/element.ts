@@ -303,7 +303,8 @@ input[type=checkbox] { accent-color: var(--accent); }
 .list .note { flex: none; margin-left: auto; padding-left: 14px; font-size: 12px; color: var(--dim); }
 .menu > .field { gap: 10px; min-height: 36px; padding: 0 10px 0 6px; cursor: pointer; }
 .menu > .field input { margin: 0 8px; }
-.menu > .list + .field { margin-top: 4px; border-top: 1px solid var(--line); }
+.menu:has(> .list + .field) { padding-bottom: 0; scroll-padding-bottom: 45px; }
+.menu > .list + .field { position: sticky; bottom: 0; flex: none; min-height: 40px; margin-top: 4px; padding-bottom: 4px; border-top: 1px solid var(--line); background: var(--raised); }
 
 .panel-area { position: relative; min-height: 120px; overflow: hidden; background: var(--gutter); }
 .panel-area > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -384,8 +385,8 @@ input[type=checkbox] { accent-color: var(--accent); }
 .preadout > tycho-legend { align-self: flex-start; }
 .panel-area > tycho-legend { position: absolute; z-index: 2; }
 .perror { position: absolute; inset: max(34px, calc(var(--header-height, 30px) + 4px)) 12px auto 12px; z-index: 1; color: var(--error); white-space: pre-wrap; }
-.perror.said { color: var(--dim); }
-.root:not(.kiosk) .panel:has(> tycho-tool-strip:not([hidden])) .perror.said { left: 48px; }
+.perror.said { inset: max(34px, calc(var(--header-height, 30px) + 20px)) 24px auto 24px; color: var(--dim); }
+.root:not(.kiosk) .panel:has(> tycho-tool-strip:not([hidden])) .perror.said { left: 66px; }
 .drop { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: var(--accent-2-tint); border: 2px solid var(--accent-2); }
 .pbody .follow { position: absolute; left: 50%; top: calc(var(--header-height, 30px) + 6px); transform: translateX(-50%); z-index: 2; white-space: nowrap; padding: 3px 10px 3px 8px; font: inherit; font-size: 12px; cursor: pointer; }
 .pbody .follow[hidden] { display: none; }
@@ -2430,7 +2431,8 @@ export class TychoViewerElement extends Base {
     for (const r of this.captions) fillReadout(r, this.pieces(first, r.parts, q));
     if (this.playback) {
       this.playback.clock.value = store.frame;
-      setText(this.playback.frame, `${store.frame} / ${scene.clock.frame_count}`);
+      const count = String(scene.clock.frame_count);
+      setText(this.playback.frame, `${String(store.frame).padStart(count.length, '0')} / ${count}`);
     }
     const tSec = q * timelineSeconds(scene.clock);
     this.fadeSceneLegends();

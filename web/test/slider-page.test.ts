@@ -146,6 +146,44 @@ describe.skipIf(chromePath === null)('the slider', () => {
     expect(sizes).toEqual(s.mobile ? ['16px', '16px', '16px', '16px'] : ['12px', '12px', '12px', '14px']);
   });
 
+  it('has a box on a touch screen that is only as wide as its longest number, and keeps its width when the value changes', async () => {
+    for (const [page, ids] of [
+      ['slider.html', ['mass', 'a', 'crowd', 'span']],
+      ['forms.html', ['ga', 'ge', 'gw', 'sigma', 'mu', 'member']],
+    ] as const) {
+      await open(SIZES[1], page);
+      const boxes = await chrome.evaluate<{ id: string; widths: number[]; cut: number; spare: number }[]>(`(async () => {
+        const out = [];
+        for (const id of ${JSON.stringify(ids)}) {
+          const slider = document.getElementById(id), box = slider.shadowRoot.querySelector('.box:not(.low)');
+          const ruler = box.cloneNode();
+          ruler.style.cssText = 'position: absolute; width: 100ch; min-width: 0; padding: 0; border: 0; font-size: 16px;';
+          box.after(ruler);
+          const digit = ruler.getBoundingClientRect().width / 100;
+          ruler.remove();
+          if (slider.range) slider.values = [slider.min, slider.max];
+          const widths = new Set();
+          const steps = Array.from({ length: 17 }, (_, i) => i / 16);
+          const values = steps.map((t) => (slider.scale === 'log' ? slider.min * (slider.max / slider.min) ** t : slider.min + (slider.max - slider.min) * t));
+          let longest = 0, cut = 0;
+          for (const value of [...values, ...slider.stops.map((stop) => stop.value)]) {
+            slider.value = value;
+            await new Promise((r) => requestAnimationFrame(r));
+            widths.add(box.getBoundingClientRect().width);
+            cut = Math.max(cut, box.scrollWidth - box.clientWidth);
+            longest = Math.max(longest, box.value.length);
+          }
+          out.push({ id, widths: [...widths], cut, spare: Math.max(...widths) - Math.max(longest * digit, box.offsetHeight) });
+        }
+        return out;
+      })()`);
+      for (const box of boxes) {
+        expect(box, box.id).toMatchObject({ widths: [expect.any(Number)], cut: 0 });
+        expect(box.spare, box.id).toBeLessThanOrEqual(10.5);
+      }
+    }
+  });
+
   it('has the two boxes of a range under the track in a slider without room for them beside it', async () => {
     await open(SIZES[1]);
     const places = (width: number) =>

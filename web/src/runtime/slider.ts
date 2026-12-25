@@ -76,8 +76,9 @@ const SLIDER_CSS = `
 .variants { display: inline-grid; }
 .variants > * { grid-area: 1 / 1; }
 .alt { visibility: hidden; white-space: nowrap; }
-.box { grid-column: -2 / -1; grid-row: 1; justify-self: end; height: var(--box); padding: 0 6px; font: inherit;
+.box { grid-column: -2 / -1; grid-row: 1; justify-self: end; width: calc((var(--chars) + 1) * 1ch + 14px); height: var(--box); padding: 0 6px; font: inherit;
   font-variant-numeric: lining-nums tabular-nums; color: var(--fg); text-align: right; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; }
+@media (pointer: coarse) { .box { width: calc(var(--chars) * 1ch + 9px); min-width: var(--box); padding: 0 3px; } }
 .box:hover:enabled { border-color: var(--dim); }
 .box:focus { outline: none; }
 .box:focus-visible { outline: 2px solid var(--highlight); outline-offset: 1px; }
@@ -680,7 +681,7 @@ export class TychoSliderElement extends Base {
     const samples = [lo, this._max, ...this.kept.map((s) => s.value)];
     for (let i = 0; i <= SAMPLES_FOR_WIDTH; i++) samples.push(this.fit(this.tr.val((i / SAMPLES_FOR_WIDTH) * this.tr.end)));
     const widest = this._chars ?? samples.reduce((n, x) => Math.max(n, this.text(x).length), 1);
-    this.box.style.width = this.lowBox.style.width = `calc(${widest + 1}ch + 14px)`;
+    for (const b of [this.box, this.lowBox]) b.style.setProperty('--chars', String(widest));
     this.rail.querySelectorAll('.dk').forEach((d) => d.remove());
     this.docks = this.tr.values.flatMap((_, j) => {
       if (this.nameAt(j) === null) return [];

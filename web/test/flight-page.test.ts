@@ -94,7 +94,7 @@ window.where = () => {
     const n = d.at.clone().project(q.drawn);
     return [((n.x + 1) / 2) * q.rect.w + q.rect.x, ((1 - n.y) / 2) * q.rect.h + q.rect.y];
   };
-  return { b: at(p), a: p.flight === null ? null : at(p.flight.from), s: p.flight?.s ?? null, drawn: r.panels.size + (p.flight === null ? 0 : 1) };
+  return { b: at(p), a: p.flight === null ? null : at(p.flight.from), s: p.flight?.s ?? null, marks: [p.flight?.from.lightMarkAt ?? null, p.lightMarkAt], drawn: r.panels.size + (p.flight === null ? 0 : 1) };
 };
 window.fly = async (button, steps, stride = 1) => {
   window.fake = realNow();
@@ -119,6 +119,7 @@ interface Sample {
   b: [number, number] | null;
   a: [number, number] | null;
   s: number | null;
+  marks: [[number, number] | null, [number, number] | null];
   drawn: number;
   shown: string;
 }
@@ -213,6 +214,17 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
       expect(await differing(await shot(s), cut)).toBeLessThan(0.001);
     }, 120000);
   }
+
+  for (const s of SIZES)
+    it(`displays the mark of the light at one place while both views are displayed, at the size of a ${s.size}`, async () => {
+      await open(s, true);
+      await chrome.evaluate(`(async () => { ${press(1)} ${frames} })()`);
+      await chrome.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+      await chrome.evaluate(`(async () => { v.renderer.transitions = true; ${frames} })()`);
+      const both = (await chrome.evaluate<Sample[]>(`fly(2, ${STEPS})`)).filter((x) => x.s !== null && x.marks.every((m) => m !== null));
+      expect(both.length).toBeGreaterThan(0);
+      expect(Math.max(...both.map((x) => dist(x.marks[0]!, x.marks[1]!)))).toBeLessThan(0.5);
+    }, 60000);
 
   it('starts from a camera that was orbited before the press, without a jump', async () => {
     const s = SIZES[0];

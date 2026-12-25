@@ -1187,6 +1187,19 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(drawnAfter((0.5 / steps) * L, 'Home')).toEqual([0, 0, true]);
       expect(drawnAfter(((steps / 2 + 0.5) / steps) * L, '5')).toEqual([steps / 2, L / 2, true]);
     });
+    it('shows the frame index with the count of digits of the frame count', async () => {
+      const { v, steps } = await staged(undefined, (scene) => {
+        scene.clock.frame_count = 720;
+      });
+      v.renderer = { ...v.renderer, connected: true, live: true, colorbars: () => [] };
+      v.panelAreaSize = { w: 400, h: 300 };
+      const shown = (index: number) => {
+        v.seekFrame(index);
+        v.draw();
+        return byClass(v.footer as unknown as FakeElement, 'frame')[0]!.textContent;
+      };
+      expect([0, 5, steps - 1].map(shown)).toEqual(['000 / 720', '005 / 720', '719 / 720']);
+    });
     it('goes to a stage by id or index, and refuses one it does not have', async () => {
       const { v, L } = await staged();
       v.goto('c');

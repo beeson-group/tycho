@@ -261,13 +261,14 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
 
   for (const s of SIZES) {
     for (const name of ['plain.html', 'kiosk-views-camera.html']) {
-      it(`shows the text of the attribute status below the header of the first panel of ${name}, clear of the other parts and without moving them, at the size of a ${s.size}`, async () => {
+      it(`shows the text of the attribute status below the header of the first panel of ${name}, clear of the other parts and of the place of the mark of the light, and without moving the other parts, at the size of a ${s.size}`, async () => {
         await open(name, s);
         const said = await chrome.evaluate<{
           texts: string[];
           dim: boolean;
           clear: boolean;
           inside: boolean;
+          unmarked: boolean;
           moved: unknown[];
           after: string[];
           back: unknown[];
@@ -288,6 +289,8 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
           range.selectNodeContents(line);
           const text = range.getBoundingClientRect();
           const area = root.querySelector('.panel-area').getBoundingClientRect();
+          const host = line.closest('.panel').getBoundingClientRect();
+          const { header, strip = 0 } = v.renderer.panels.get(line.closest('.panel').dataset.id).clearance;
           const others = [...root.querySelectorAll('.pheader > *, .pheader .tools > *, .preadout, .views, .follow, tycho-tool-strip')].filter(
             (e) => seen(e) && !e.classList.contains('sp') && !e.classList.contains('tools'),
           );
@@ -298,6 +301,7 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
               const o = e.getBoundingClientRect();
               return o.right <= text.left || text.right <= o.left || o.bottom <= text.top || text.bottom <= o.top;
             }),
+            unmarked: text.top >= host.top + header + 18 && text.left >= host.left + strip + 18 && text.right <= host.right - 18,
             inside: text.width > 0 && text.left >= area.left && text.right <= area.right && text.top >= area.top && text.bottom <= area.bottom,
             moved: audit.diff(),
           };
@@ -306,7 +310,7 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
           ${frames}
           return { ...result, after: lines().map((e) => e.textContent), back: audit.diff() };
         })()`);
-        expect(said).toEqual({ texts: ['Earth is loading…'], dim: true, clear: true, inside: true, moved: [], after: [''], back: [] });
+        expect(said).toEqual({ texts: ['Earth is loading…'], dim: true, clear: true, unmarked: true, inside: true, moved: [], after: [''], back: [] });
       }, 60000);
     }
   }

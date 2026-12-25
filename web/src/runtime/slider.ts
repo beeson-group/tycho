@@ -941,8 +941,14 @@ export class TychoSliderElement extends Base {
     const value = this.active ? this._value : this._low;
     if (key === 'Home') return 0;
     if (key === 'End') return end;
-    if (key === 'PageUp') return Math.min(end, Math.floor(q) + 1);
-    if (key === 'PageDown') return Math.max(0, Math.ceil(q) - 1);
+    const page = ({ PageUp: 1, PageDown: -1 } as Record<string, number>)[key];
+    if (page !== undefined) {
+      if (end > 1) return page > 0 ? Math.min(end, Math.floor(q) + 1) : Math.max(0, Math.ceil(q) - 1);
+      const tenth = Math.max(0, Math.min(1, q + page / 10));
+      if (this._step === 0) return tenth;
+      const step = this.tr.pos(this.fit(value + page * this._step));
+      return page > 0 ? Math.max(tenth, step) : Math.min(tenth, step);
+    }
     const sign = ({ ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 } as Record<string, number>)[key];
     if (sign === undefined) return null;
     const crossed = sign > 0 ? Math.floor(q) + 1 : Math.ceil(q) - 1;

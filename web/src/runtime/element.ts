@@ -303,7 +303,8 @@ input[type=checkbox] { accent-color: var(--accent); }
 .list .note { flex: none; margin-left: auto; padding-left: 14px; font-size: 12px; color: var(--dim); }
 .menu > .field { gap: 10px; min-height: 36px; padding: 0 10px 0 6px; cursor: pointer; }
 .menu > .field input { margin: 0 8px; }
-.menu > .list + .field { margin-top: 4px; border-top: 1px solid var(--line); }
+.menu:has(> .list + .field) { padding-bottom: 0; scroll-padding-bottom: 45px; }
+.menu > .list + .field { position: sticky; bottom: 0; flex: none; min-height: 40px; margin-top: 4px; padding-bottom: 4px; border-top: 1px solid var(--line); background: var(--raised); }
 
 .panel-area { position: relative; min-height: 120px; overflow: hidden; background: var(--gutter); }
 .panel-area > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -358,7 +359,6 @@ input[type=checkbox] { accent-color: var(--accent); }
 .labels > span { position: absolute; left: 0; top: 0; white-space: nowrap; color: var(--fg); font-size: 12px; line-height: ${2 * HALF_LINE_HEIGHT}px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
 .cbars { position: absolute; right: 10px; top: calc(var(--header-height, 30px) + 10px); bottom: max(40px, var(--end-room, 0px)); z-index: 1; display: flex; align-items: flex-start; gap: 12px; max-width: calc(100% - 20px); }
 .cbars.tight > .cbar { display: none; }
-.cbars.beside .cbar-n { min-width: 6ch; }
 .cbar { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; max-height: 100%; font-size: 11px; color: var(--dim); }
 .cbar-t { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cbar-b { display: flex; gap: 10px; height: 120px; flex: 0 1 auto; min-height: 0; }
@@ -370,7 +370,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .cbar-g i::before { content: ""; position: absolute; left: 0; top: -4px; border: 4px solid transparent; border-left: 6px solid var(--highlight); border-right: 0; }
 .cbar-g.live i::after { content: ""; position: absolute; left: 9px; right: 0; top: -1px; height: 2px; background: var(--highlight); box-shadow: 0 0 0 1px var(--bg); }
 @media (pointer: coarse) { .cbar-g.live::before { content: ""; position: absolute; inset: 0 -14px; } }
-.cbar-n { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-variant-numeric: tabular-nums; }
+.cbar-n { min-width: 9ch; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-variant-numeric: tabular-nums; }
 .preadout { position: absolute; left: 8px; bottom: 6px; z-index: 2; display: flex; flex-direction: column; gap: 6px;
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
 .panel-area > .end { position: absolute; right: var(--end-right, 8px); bottom: var(--end-bottom, 6px); z-index: 3; display: flex; align-items: center; justify-content: flex-end;
@@ -384,8 +384,8 @@ input[type=checkbox] { accent-color: var(--accent); }
 .preadout > tycho-legend { align-self: flex-start; }
 .panel-area > tycho-legend { position: absolute; z-index: 2; }
 .perror { position: absolute; inset: max(34px, calc(var(--header-height, 30px) + 4px)) 12px auto 12px; z-index: 1; color: var(--error); white-space: pre-wrap; }
-.perror.said { color: var(--dim); }
-.root:not(.kiosk) .panel:has(> tycho-tool-strip:not([hidden])) .perror.said { left: 48px; }
+.perror.said { inset: max(34px, calc(var(--header-height, 30px) + 20px)) 24px auto 24px; color: var(--dim); }
+.root:not(.kiosk) .panel:has(> tycho-tool-strip:not([hidden])) .perror.said { left: 66px; }
 .drop { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: var(--accent-2-tint); border: 2px solid var(--accent-2); }
 .pbody .follow { position: absolute; left: 50%; top: calc(var(--header-height, 30px) + 6px); transform: translateX(-50%); z-index: 2; white-space: nowrap; padding: 3px 10px 3px 8px; font: inherit; font-size: 12px; cursor: pointer; }
 .pbody .follow[hidden] { display: none; }
@@ -1019,7 +1019,7 @@ export class TychoViewerElement extends Base {
 
   private set heldProgress(q: number | null) {
     this.heldValue = q;
-    if (q !== null && this.scene !== null) this.heldFrame = Math.min(this.scene.clock.frame_count - 1, Math.floor(q * this.scene.clock.frame_count));
+    if (q !== null && this.store !== null) this.heldFrame = this.store.frame;
   }
   private heldValue: number | null = null;
   private heldFrame = -1;
@@ -2430,7 +2430,8 @@ export class TychoViewerElement extends Base {
     for (const r of this.captions) fillReadout(r, this.pieces(first, r.parts, q));
     if (this.playback) {
       this.playback.clock.value = store.frame;
-      setText(this.playback.frame, `${store.frame} / ${scene.clock.frame_count}`);
+      const count = String(scene.clock.frame_count);
+      setText(this.playback.frame, `${String(store.frame).padStart(count.length, '0')} / ${count}`);
     }
     const tSec = q * timelineSeconds(scene.clock);
     this.fadeSceneLegends();
@@ -2441,7 +2442,7 @@ export class TychoViewerElement extends Base {
       const steps = scene.steps ?? [];
       const cur = this.currentStep;
       const idx = steps.findIndex((st) => st.id === cur);
-      if (cur !== null && this.stepsCap.select.value !== cur) this.stepsCap.select.value = cur;
+      if (this.stepsCap.select.value !== (cur ?? '')) this.stepsCap.select.value = cur ?? '';
       const first = idx <= 0 && tSec <= (steps[0]?.at ?? 0) + 1e-6;
       const last = idx >= steps.length - 1;
       if (this.stepsCap.prev.disabled !== first) this.stepsCap.prev.disabled = first;
@@ -2668,9 +2669,9 @@ export class TychoViewerElement extends Base {
     const q = Math.min(Math.max(t / L, 0), 1 - 1e-9);
     this.stopAt = null;
     this.pause();
-    this.heldProgress = q;
     this.reached = null;
     store.setFrame(Math.min(scene.clock.frame_count - 1, Math.floor(q * scene.clock.frame_count)));
+    this.heldProgress = q;
     this.invalidate();
   }
 
@@ -2964,6 +2965,12 @@ export class TychoViewerElement extends Base {
       prev.addEventListener('click', () => this.previous());
       const select = el('select', 'step-select');
       select.setAttribute('aria-label', 'Step');
+      if (scene.steps![0]!.at > 0) {
+        const none = el('option', undefined, `0/${scene.steps!.length}`);
+        none.value = '';
+        none.hidden = none.disabled = true;
+        select.appendChild(none);
+      }
       scene.steps!.forEach((st, i) => {
         const o = el('option', undefined, `${i + 1}/${scene.steps!.length} · ${st.label ?? st.id}`);
         o.value = st.id;
@@ -3135,8 +3142,7 @@ export class TychoViewerElement extends Base {
 
   private drawAt(index: number, q: number, ratio: number): void {
     this.store!.setFrame(index);
-    this.heldValue = q;
-    this.heldFrame = index;
+    this.heldProgress = q;
     this.measurePanelArea();
     this.layoutDom(q);
     for (const [pid, dom] of this.panelDom) this.measureOverlay(pid, dom);
@@ -4328,7 +4334,6 @@ export class TychoViewerElement extends Base {
         kept?.panel === panel.panel ? kept.view : undefined,
       );
       body.prepend(plot.canvas);
-      bars.classList.add('beside');
     }
     const close = iconButton('x', 'Close panel', 'Close panel');
     close.addEventListener('click', () => this.store!.update((s) => withoutPanel(s, pid)));

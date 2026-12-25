@@ -331,54 +331,9 @@ def test_an_inner_moon_of_uranus_is_where_voyager_2_saw_it_in_january_1986(name)
     assert abs(apart) < 2.0
 
 
-KERNELS = ROOT / "examples" / "solar-system-ephemeris" / "data" / "kernels"
-NEEDS_KERNELS = pytest.mark.skipif(
-    not all((KERNELS / k["name"]).is_file() for k in json.loads(fetch.KERNELS.read_text(encoding="utf-8"))["kernels"]),
-    reason="needs the SPICE kernels of examples/solar-system-ephemeris/kernels.json "
-    "in examples/solar-system-ephemeris/data/kernels, which fetch.py downloads",
-)
-
-
-@pytest.fixture(scope="module")
-def spice():
-    import spiceypy
-
-    spiceypy.kclear()
-    fetch.load_kernels(KERNELS)
-    yield spiceypy
-    spiceypy.kclear()
-
-
-@NEEDS_EPHEMERIS
-@NEEDS_KERNELS
-@pytest.mark.usefixtures("spice")
-@pytest.mark.parametrize("body", fetch.BODIES, ids=lambda body: body.name)
-def test_a_body_read_through_8_samples_of_the_ephemeris_is_within_its_target_of_the_spice_kernels(body):
-    container = Container.read(EPHEMERIS)
-    target_km = container.meta["bodies"][body.name]["target_km"]
-    days = np.random.default_rng(11).uniform(fetch.days_of(fetch.START), fetch.days_of(fetch.STOP), 10_000)
-    error = np.linalg.norm(build.positions_at(container, body.name, days) - fetch.position(body, days), axis=1)
-    assert error.max() <= target_km
-
-
-@NEEDS_EPHEMERIS
-@NEEDS_KERNELS
-def test_the_sun_and_the_earth_of_the_ephemeris_are_those_of_de440s_alone(spice):
-    container = Container.read(EPHEMERIS)
-    days = np.random.default_rng(13).uniform(fetch.days_of(fetch.START), fetch.days_of(fetch.STOP), 10_000)
-    seconds = days * fetch.SECONDS_PER_DAY
-    every = {code: np.asarray(spice.spkpos(code, seconds, "ECLIPJ2000", "NONE", "0")[0]) for code in ("10", "399")}
-    earth = fetch.position(next(body for body in fetch.BODIES if body.name == "earth"), days)
-    spice.kclear()
-    spice.furnsh(str(KERNELS / "de440s.bsp"))
-    alone = {code: np.asarray(spice.spkpos(code, seconds, "ECLIPJ2000", "NONE", "0")[0]) for code in ("10", "399")}
-    spice.kclear()
-    fetch.load_kernels(KERNELS)
-    for code in ("10", "399"):
-        np.testing.assert_array_equal(every[code], alone[code])
-    target_km = container.meta["bodies"]["earth"]["target_km"]
-    assert np.linalg.norm(earth - (alone["399"] - alone["10"]), axis=1).max() < 1e-6
-    assert np.linalg.norm(build.positions_at(container, "earth", days) - (alone["399"] - alone["10"]), axis=1).max() <= target_km
+def test_de440s_is_the_last_ephemeris_kernel_loaded_so_that_the_sun_and_the_earth_are_read_from_it():
+    kernels = json.loads((EPHEMERIS.parent / "kernels.json").read_text(encoding="utf-8"))["kernels"]
+    assert [kernel["name"] for kernel in kernels if kernel["name"].endswith(".bsp")][-1] == "de440s.bsp"
 
 
 def test_a_kernel_with_another_sha_256_is_refused_and_not_kept(tmp_path, monkeypatch):

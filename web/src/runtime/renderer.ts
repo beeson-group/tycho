@@ -4418,6 +4418,7 @@ export class PanelAreaRenderer implements ContextHolder {
     const a = f.from;
     a.rect = p.rect;
     a.outer = p.outer;
+    a.clearance = p.clearance;
     this.advance(a, state, q);
     f.start ??= now;
     const t = (now - f.start) / FLIGHT_MS;

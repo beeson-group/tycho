@@ -133,6 +133,22 @@ describe.skipIf(chromePath === null)('the member strip', () => {
     ).toEqual({ right: true, overflow: true, slider: true });
   }, 60000);
 
+  it('moves by a tenth of the family with Page Up and Page Down, and by at least one member, without moving another part', async () => {
+    await open('strip.html', SIZES[0]);
+    const press = (key: string) =>
+      `strip.shadowRoot.querySelector('tycho-slider').shadowRoot.querySelector('.thumb').dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true, composed: true, cancelable: true }));`;
+    await chrome.evaluate(`(strip.count = 1500, 0)`);
+    expect(await moved(press('PageUp'))).toEqual([]);
+    expect(await text(ownCount)).toBe('member 0151 of 1500');
+    expect(await moved(press('PageDown'))).toEqual([]);
+    expect(await text(ownCount)).toBe('member 0001 of 1500');
+    await chrome.evaluate(`(strip.count = 5, 0)`);
+    expect(await moved(press('PageUp'))).toEqual([]);
+    expect(await text(ownCount)).toBe('member 2 of 5');
+    expect(await moved(press('PageDown'))).toEqual([]);
+    expect(await text(ownCount)).toBe('member 1 of 5');
+  }, 60000);
+
   for (const s of SIZES) {
     it(`steps the member strip from the first to the last member without moving a part, and goes to the first or the last member by a press on an end of its slider, at the size of a ${s.size}`, async () => {
       await open('strip.html', s);

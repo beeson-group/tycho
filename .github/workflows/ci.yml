@@ -30,10 +30,18 @@ jobs:
       - run: uvx pre-commit run --all-files --show-diff-on-failure
 
   tests:
-    name: Python 3.15
+    name: Python 3.15, ${{ matrix.part }} of 2
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: 1
+            files: tests/test_solar_system_ephemeris_page.py
+          - part: 2
+            files: --ignore=tests/test_solar_system_ephemeris_page.py
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -41,7 +49,23 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           python-version: "3.15"
-      - run: uv run pytest --durations=10
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci && npm --prefix web run build
+      - name: Download each input of tycho.observer and of the examples from its GitHub Release
+        run: |
+          uv run python -c 'import runpy; runpy.run_path("observer/build.py")["fetch"]()'
+          for example in broucke manifolds; do
+            curl -fsSL --retry 3 -o "examples/$example/$example-input.tyd" "https://github.com/beeson-group/tycho/releases/download/v0.6.1/$example-input.tyd"
+          done
+      - name: No test fails, and no test is skipped
+        shell: bash
+        run: |
+          uv run pytest --durations=20 ${{ matrix.files }} | tee pytest.log
+          if grep -E '[0-9]+ skipped' pytest.log; then exit 1; fi
 
   versions:
     name: Python ${{ matrix.python-version }} on ${{ matrix.runs-on }}

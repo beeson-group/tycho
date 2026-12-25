@@ -103,7 +103,7 @@ const set = async (control, value) => {
   control.dispatchEvent(new Event('change', { bubbles: true }));
   await frames();
 };
-Object.assign(globalThis, { COLORMAP, UNITS, axisParameters, PARAMETERS, ParameterPanel, divider, family, given, picked, panel, frames, places, moved, entry, set, bifurcations, scaleOf, stabilityExtent });
+Object.assign(globalThis, { COLORMAP, UNITS, column, axisParameters, PARAMETERS, ParameterPanel, divider, family, given, picked, panel, frames, places, moved, entry, set, bifurcations, scaleOf, stabilityExtent });
 Object.assign(globalThis, { clocks, MU, orbitOf, along, alongOrbit, alongCached, atClock, PARAMETER });
 </script>
 </body>
@@ -767,6 +767,86 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
         expect(seen).toEqual({ outside: [[], []], moved: [] });
       });
 
+      it('displays the whole ring of the current member at the ends of both axes of a low plot, and not of a member outside a zoomed plot', async () => {
+        const seen = await run<{ height: number; dark: Record<string, number>; zoomed: number[]; outside: number }>(`
+          const section = document.createElement('section');
+          section.style.height = '300px';
+          document.querySelector('#side').append(section);
+          const low = new ParameterPanel(section, { x: 'jacobi', y: 'period' });
+          const dark = {};
+          const look = (name) => {
+            const [x, y] = [low.hits.px, low.hits.py].map((all) => all[low.hits.members.indexOf(current)]);
+            const g = low.canvas.getContext('2d');
+            const ratio = low.canvas.width / low.canvas.getBoundingClientRect().width;
+            dark[name] = Array.from({ length: 24 }, (_, k) => ((k + 0.5) * Math.PI) / 12).filter((angle) => {
+              const at = [x + 8 * Math.cos(angle), y + 8 * Math.sin(angle)].map((v) => Math.floor(v * ratio));
+              const [red, , , alpha] = g.getImageData(...at, 1, 1).data;
+              return (red * alpha) / 255 < 110;
+            }).length;
+          };
+          let current = 0;
+          const members = family(60);
+          const show = async (more = {}) => { low.draw({ ...given(60), members, current, ...more }); await frames(); };
+          for (current of [0, 59]) { await show(); look('period ' + current); }
+          const height = low.plot.bottom - low.plot.top;
+          const rings = [];
+          const { arc } = CanvasRenderingContext2D.prototype;
+          CanvasRenderingContext2D.prototype.arc = function (x, y, radius, ...rest) {
+            if (this.canvas === low.canvas) rings.push(radius);
+            return arc.call(this, x, y, radius, ...rest);
+          };
+          low.window.x = [0.3, 0.6];
+          await show();
+          const zoomed = rings.splice(0);
+          low.window.x = [0, 1];
+          await show();
+          const outside = rings.filter((radius) => radius === 8).length;
+          CanvasRenderingContext2D.prototype.arc = arc;
+          low.axes.y = 'local';
+          const stability = members.stability.map((v) => v + 1);
+          for (current of [0, 59]) {
+            await show({ parameters: axisParameters(UNITS), members: { ...members, stability }, orbit: orbitOf, massRatio: MU });
+            look('local ' + current);
+          }
+          section.remove();
+          return { height, dark, zoomed, outside };`);
+        expect(seen.height).toBeLessThan(225);
+        expect(seen.dark).toEqual({ 'period 0': 0, 'period 59': 0, 'local 0': 0, 'local 59': 0 });
+        expect(seen.zoomed).toEqual([]);
+        expect(seen.outside).toBe(1);
+      });
+
+      it('writes the numbers of an axis without commas, with a minus sign, and with every power of ten of a logarithmic axis', async () => {
+        const seen = await run<{ linear: string[]; log: string[] }>(`
+          const section = document.createElement('section');
+          section.style.height = '400px';
+          document.querySelector('#side').append(section);
+          const other = new ParameterPanel(section, { x: 'x', y: 'stability' });
+          const texts = [];
+          const fill = CanvasRenderingContext2D.prototype.fillText;
+          CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
+            if (this.canvas === other.canvas) texts.push(String(text));
+            return fill.call(this, text, ...rest);
+          };
+          const numbers = async (log, x, stability) => {
+            const parameters = axisParameters({ ...UNITS, length: 389703, lengthUnit: 'km' }, ['x', 'stability']).map((p) => (p.id === 'stability' ? { ...p, log } : p));
+            texts.length = 0;
+            other.draw({ parameters, members: { ...family(5), x, stability }, current: 0 });
+            await frames();
+            return texts.filter((t) => /^[-−]?[0-9.,e−]+$/.test(t));
+          };
+          const out = {
+            linear: await numbers(true, column(5, (s) => -0.6 + 212 * s), column(5, (s) => 1 + s)),
+            log: await numbers(true, column(5, () => 0.8), column(5, (s) => 10 ** (-4.2 + 1000 * s))),
+          };
+          CanvasRenderingContext2D.prototype.fillText = fill;
+          section.remove();
+          return out;`);
+        expect(seen.linear).toEqual(expect.arrayContaining(['−200000', '0', '200000', '400000']));
+        expect(seen.log).toEqual(expect.arrayContaining(['0.0001', '0.001', '0.01', '1', '1000']));
+        for (const t of [...seen.linear, ...seen.log]) expect(t).not.toMatch(/[,-]/);
+      });
+
       it('offers the member as an axis, numbered from 1 in the order of the family without a column of its own, with integer ticks', async () => {
         const seen = await run<{ options: string[]; title: string; spacing: number[]; ticks: string[][]; one: number }>(`
           const section = document.createElement('section');
@@ -1131,6 +1211,44 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
           return { computed, settled };`);
         expect(seen).toEqual({ computed: 0, settled: true });
       });
+
+      if (!phone)
+        it('paints 500 members with one square each and one stroke per shade, and moves the marker of the clock with one stroke per orbit', async () => {
+          const seen = await run<Record<'members' | 'clock', Record<'stroke' | 'lineTo' | 'fillRect', number>> & { samples: number }>(`
+            const canvas = CanvasRenderingContext2D.prototype;
+            const { stroke, lineTo, fillRect } = canvas;
+            const calls = (step) => {
+              const count = { stroke: 0, lineTo: 0, fillRect: 0 };
+              for (const [name, call] of Object.entries({ stroke, lineTo, fillRect }))
+                canvas[name] = function (...args) {
+                  count[name]++;
+                  return call.apply(this, args);
+                };
+              step();
+              Object.assign(canvas, { stroke, lineTo, fillRect });
+              return count;
+            };
+            const data = given(500, { marks: [{ type: 'tangent', at: 120.4 }, { type: 'doubling', at: 200.2 }] });
+            panel.draw(data);
+            const members = calls(() => panel.draw({ ...data, current: 250 }));
+            const shown = [7, 1, 2, 3, 4, 5, 6, 8, 9, 10];
+            panel.draw(given(500, along({ current: shown[0], selected: shown.slice(1) })));
+            await set(panel.menus.x, 'phase');
+            await set(panel.menus.y, 'orbit-x');
+            const clock = calls(() => (panel.clock = 0.4));
+            await set(panel.menus.x, 'jacobi');
+            panel.clock = 0;
+            panel.draw(given(20));
+            await frames();
+            return { members, clock, samples: shown.reduce((sum, i) => sum + alongOrbit(orbitOf(i), 'time').length, 0) };`);
+          const grid = 30;
+          expect(seen.members.fillRect).toBe(500);
+          expect(seen.members.lineTo).toBeLessThan(500 + grid);
+          expect(seen.members.stroke).toBeLessThan(129 + grid);
+          expect(seen.clock.lineTo).toBeGreaterThanOrEqual(seen.samples);
+          expect(seen.clock.lineTo).toBeLessThan(seen.samples + grid);
+          expect(seen.clock.stroke).toBeLessThan(10 + grid);
+        });
 
       it('computes the local stability of 10 members one member per task, and draws them once all are computed', async () => {
         const seen = await run<{ cold: number; shown: boolean }>(`

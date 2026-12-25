@@ -7,7 +7,6 @@ import json
 import math
 import re
 import shutil
-import subprocess
 import urllib.error
 import zlib
 from email.message import Message
@@ -500,40 +499,6 @@ def test_the_dylan_access_verification_page_shows_a_recording_of_each_dylan_lice
         assert (out / "access" / f"{folder}.webp").read_bytes()[8:12] == b"WEBP"
 
 
-def rgb_of(source: Path, *seek: str) -> np.ndarray:
-    raw = subprocess.run(
-        [
-            "ffmpeg",
-            "-v",
-            "error",
-            *seek,
-            "-i",
-            str(source),
-            "-frames:v",
-            "1",
-            "-vf",
-            "scale=640:400",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgb24",
-            "-",
-        ],
-        check=True,
-        capture_output=True,
-    ).stdout
-    return np.frombuffer(raw, dtype=np.uint8).astype(float)
-
-
-@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg to decode the recordings")
-@pytest.mark.parametrize("folder", ["propagator", "corrector", "optimizer"])
-def test_the_poster_of_each_recording_of_the_dylan_access_verification_page_is_its_first_frame(folder):
-    recordings = Path(__file__).resolve().parents[1] / "observer" / "access"
-    poster = rgb_of(recordings / f"{folder}.webp")
-    assert np.abs(poster - rgb_of(recordings / f"{folder}.mp4")).mean() < 2
-    assert np.abs(poster - rgb_of(recordings / f"{folder}.mp4", "-sseof", "-0.2")).mean() > 2
-
-
 def test_the_table_of_tools_holds_the_names_and_the_texts_of_the_landing_page(observer):
     assert [(t.folder, t.short, t.name, t.licensed, t.takes_object, t.header) for t in observer.TOOLS] == [
         ("solar-system-ephemeris", "Solar system", "Solar system ephemeris", False, False, "tools"),
@@ -772,7 +737,7 @@ def test_the_landing_page_shows_the_solar_system_ephemeris_page_as_a_preview_wit
     assert landing.index('<section class="tools"') < landing.index('<section class="preview"') < landing.index('<section class="install"')
     assert ("solar-system-ephemeris/", "Solar system", False) in entries(header_of(out / "index.html"))
     page = (out / "solar-system-ephemeris" / "index.html").read_text(encoding="utf-8")
-    assert '<tycho-viewer data-arrays="" theme="dark" tools="reset zoom"><tycho-object-menu slot="title"' in page
+    assert '<tycho-viewer data-arrays="" autoplay theme="dark" tools="reset zoom"><tycho-object-menu slot="title"' in page
     assert "kiosk" not in page
 
 

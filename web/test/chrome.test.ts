@@ -393,9 +393,14 @@ describe('a colorbar as a slider', () => {
     expect(barValue(0.2, 1, 7)).toBe(1);
     expect(barValue(3, 3, 0.4)).toBe(3);
   });
-  it('writes the two ends of a bar with as many significant digits as show their difference, and at least three', () => {
-    expect(barEnds(0, 1)).toEqual(['0', '1']);
-    expect(barEnds(0, 0.9)).toEqual(['0.00', '0.900']);
+  it('writes the two ends of a bar with one count of decimals, at least two, and as many as show three digits and their difference', () => {
+    for (const hi of [9.999, 10, 10.001]) expect(barEnds(0, hi)).toEqual(['0.00', '10.00']);
+    expect(barEnds(0, 1)).toEqual(['0.00', '1.00']);
+    expect(barEnds(0, 0)).toEqual(['0.00', '0.00']);
+    expect(barEnds(-5, 12)).toEqual(['−5.00', '12.00']);
+    expect(barEnds(0, 259200)).toEqual(['0.00', '259200.00']);
+    expect(barEnds(0, 0.9)).toEqual(['0.000', '0.900']);
+    expect(barEnds(0, 2e-8)).toEqual(['0.00', '2.00e−8']);
     expect(barEnds(3.000034, 3.000132)).toEqual(['3.00003', '3.00013']);
     expect(barEnds(-1.0000001, -1)).toEqual(['−1.0000001', '−1.0000000']);
     expect(barEnds(3.00004, 3.00006)).toEqual(['3.00004', '3.00006']);
@@ -667,10 +672,10 @@ describe('the chrome under a DOM stand-in', () => {
       const grad = one('cbar-g', panels[0]);
       expect([grad.classList.contains('live'), grad.getAttribute('role'), grad.getAttribute('aria-label')]).toEqual([true, 'slider', 'eccentricity']);
       const ticks = one('cbar-n', panels[0]);
-      expect(ticks.children.map((c: FakeElement) => c.textContent)).toEqual(['1', '0']);
+      expect(ticks.children.map((c: FakeElement) => c.textContent)).toEqual(['1.00', '0.00']);
       bars[0]!.hi = 0.9;
       v.syncBars('pulsating', dom);
-      expect(ticks.children.map((c: FakeElement) => c.textContent)).toEqual(['0.900', '0.00']);
+      expect(ticks.children.map((c: FakeElement) => c.textContent)).toEqual(['0.900', '0.000']);
       [bars[0]!.lo, bars[0]!.hi] = [3.000034, 3.000132];
       v.syncBars('pulsating', dom);
       expect(ticks.children.map((c: FakeElement) => c.textContent)).toEqual(['3.00013', '3.00003']);
@@ -1187,6 +1192,19 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(drawnAfter((0.5 / steps) * L, 'Home')).toEqual([0, 0, true]);
       expect(drawnAfter(((steps / 2 + 0.5) / steps) * L, '5')).toEqual([steps / 2, L / 2, true]);
     });
+    it('shows the frame index with the count of digits of the frame count', async () => {
+      const { v, steps } = await staged(undefined, (scene) => {
+        scene.clock.frame_count = 720;
+      });
+      v.renderer = { ...v.renderer, connected: true, live: true, colorbars: () => [] };
+      v.panelAreaSize = { w: 400, h: 300 };
+      const shown = (index: number) => {
+        v.seekFrame(index);
+        v.draw();
+        return byClass(v.footer as unknown as FakeElement, 'frame')[0]!.textContent;
+      };
+      expect([0, 5, steps - 1].map(shown)).toEqual(['000 / 720', '005 / 720', '719 / 720']);
+    });
     it('goes to a stage by id or index, and refuses one it does not have', async () => {
       const { v, L } = await staged();
       v.goto('c');
@@ -1217,6 +1235,42 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(v.time).toBe(0);
       v.goto('c');
       expect(v.next()).toBeNull();
+    });
+    it('reaches the next step where rounding places the step just below a whole frame index', async () => {
+      const { v } = await staged(undefined, (scene) => {
+        scene.clock.frame_count = 47337120;
+        scene.clock.seconds = 900.0136892539357;
+        scene.steps = [
+          { id: 'a', at: 1.7008898015058178 },
+          { id: 'b', at: 12.624914442162902 },
+          { id: 'c', at: 20 },
+        ];
+      });
+      v.seek(0);
+      for (const { id, at } of v.steps) {
+        expect(v.next()).toBe(id);
+        v.tick(v.anchor.time + 1000 * at);
+        expect([v.playing, v.currentStep]).toEqual([false, id]);
+        expect(v.time).toBeCloseTo(at, 9);
+      }
+    });
+    it('shows 0 as the number of the step in the list of steps before the first step', async () => {
+      const { v, L } = await staged(undefined, (scene, L) => {
+        scene.steps![0]!.at = L / 8;
+      });
+      v.renderer = { ...v.renderer, connected: true, live: true, colorbars: () => [] };
+      v.panelAreaSize = { w: 400, h: 300 };
+      const list = byClass(v.footer as unknown as FakeElement, 'step-select')[0]!;
+      const shown = (t: number) => {
+        v.seek(t);
+        v.draw();
+        const entry = list.options.find((o) => o.value === list.value)!;
+        return [entry.textContent, entry.hidden];
+      };
+      expect(shown(0)).toEqual(['0/3', true]);
+      expect(shown(L / 8)).toEqual(['1/3 · a', false]);
+      expect(shown((3 * L) / 4)).toEqual(['3/3 · c', false]);
+      expect(shown(0)).toEqual(['0/3', true]);
     });
     it('shows the next step at once, paused, and fires tycho-step, when next is called while the clock plays', async () => {
       const { v, L } = await staged();

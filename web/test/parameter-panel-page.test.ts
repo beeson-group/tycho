@@ -442,10 +442,10 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
     });
   }
 
-  it('names the member under the pointer of a mouse, and keeps the name after a click', async () => {
+  it('names the member under the pointer of a mouse, keeps the name after a click, and names the member at the end of a drag', async () => {
     await open(SIZES[0]);
-    const named = () => chrome.evaluate<number>(`pixel(${at.x + 12}, ${at.y - 30})[3]`);
-    const at = await member(12);
+    const named = (p = at) => chrome.evaluate<number>(`pixel(${p.x + 12}, ${p.y - 30})[3]`);
+    const [at, to] = [await member(12), await member(24)];
     expect(await named()).toBe(0);
     await mouse('mouseMoved', { x: at.x + 3, y: at.y + 3 }, 0, 'none');
     await settle();
@@ -455,6 +455,12 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
     await settle();
     expect(await radius()).toBeCloseTo(RADIUS(12), 12);
     expect(await named()).toBe(204);
+    await mouse('mousePressed', at, 1);
+    await mouse('mouseMoved', to, 1);
+    await mouse('mouseReleased', to);
+    await settle();
+    expect(await radius()).toBeCloseTo(RADIUS(24), 12);
+    expect([await named(), await named(to)]).toEqual([0, 204]);
   });
 
   it('is displayed in a video export', async () => {

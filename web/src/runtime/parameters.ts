@@ -555,6 +555,7 @@ export class ParameterPlot {
   private picture = new ImageData(1, 1);
   private places: Places[] = [];
   private repaint = true;
+  private mouse: [number, number] | null = null;
   private hover: { at: number; k: number } | null = null;
   private cursor: [number, number] | null = null;
   private ratio = 0;
@@ -747,13 +748,14 @@ export class ParameterPlot {
     });
     c.addEventListener('pointermove', (e) => {
       const was = held.get(e.pointerId);
+      const at = place(e);
       if (was === undefined) {
-        if (e.pointerType === 'mouse') this.point(place(e));
+        if (e.pointerType === 'mouse') this.point(at);
         return;
       }
-      const at = place(e);
       if (tapping !== null && apart([tapping.from, at]) > TAP_SLOP[tapping.how]) tapping = null;
       if (selecting !== null) return pickSoon(at);
+      if (e.pointerType === 'mouse') this.mouse = at;
       const before = [...held.values()];
       held.set(e.pointerId, at);
       const after = [...held.values()];
@@ -763,6 +765,7 @@ export class ParameterPlot {
     });
     const lifted = (e: PointerEvent) => {
       if (e.type === 'pointerup') pickNow();
+      if (e.type === 'pointerup' && e.pointerType === 'mouse') this.point(place(e));
       if (e.type === 'pointerup' && tapping !== null) this.tap(fractions(place(e)), TAP_REACH[tapping.how]);
       tapping = null;
       held.delete(e.pointerId);
@@ -800,10 +803,14 @@ export class ParameterPlot {
     });
   }
 
+  private hovered(): { at: number; k: number } | null {
+    return this.mouse === null ? null : this.nearest(this.mouse, this.tapsOnly ? TAP_REACH.mouse : HOVER_REACH);
+  }
+
   private point(at: [number, number] | null): void {
-    const hover = at === null ? null : this.nearest(at, this.tapsOnly ? TAP_REACH.mouse : HOVER_REACH);
+    this.mouse = at;
+    const hover = this.hovered();
     if (hover?.at === this.hover?.at && hover?.k === this.hover?.k) return;
-    this.hover = hover;
     this.stale = true;
     this.host.invalidate();
   }
@@ -826,6 +833,7 @@ export class ParameterPlot {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, bw, bh);
     this.hits = [];
+    this.hover = null;
     const whole = [...this.window.x, ...this.window.y].join() === '0,1,0,1';
     if (this.home.disabled !== whole) this.home.disabled = whole;
     const box = (this.box = plotBox(w, h - foot, header, inset, end));
@@ -857,8 +865,9 @@ export class ParameterPlot {
       g.stroke();
     }
     g.globalAlpha = 1;
+    this.hover = this.hovered();
     const hover = this.hover === null ? undefined : this.hits[this.hover.at];
-    if (hover !== undefined && this.hover!.k < hover.px.length) {
+    if (hover !== undefined) {
       g.lineWidth = 1.5;
       g.beginPath();
       g.arc(hover.px[this.hover!.k]!, hover.py[this.hover!.k]!, 5.5, 0, 2 * Math.PI);
@@ -889,7 +898,7 @@ export class ParameterPlot {
       g.fillStyle = ink;
       lines.forEach((t, i) => g.fillText(t, left + 6, top + 4 + 16 * i));
     };
-    if (hover !== undefined && this.hover!.k < hover.px.length) {
+    if (hover !== undefined) {
       note(this.namedMember(data, hover, this.hover!.k), hover.px[this.hover!.k]!, hover.py[this.hover!.k]!);
     }
     const under = this.cursor === null ? null : this.valuesAt(this.cursor);

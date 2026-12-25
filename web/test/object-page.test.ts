@@ -329,7 +329,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
   ])
     it(`shows the label of Send to ephemeris whole and the button beside its info icon on ${size.name}`, async () => {
       await open(`#${ADDRESS}`, size);
-      const seen = await chrome.evaluate<{ cut: number; apart: number; fields: number; inside: boolean }>(`(() => {
+      const seen = await chrome.evaluate<{ cut: number; apart: number; fields: number; inside: boolean; text: string[] }>(`(() => {
         const box = (s) => document.querySelector(s).getBoundingClientRect();
         const label = document.querySelector('#send-label');
         return {
@@ -337,12 +337,14 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
           apart: box('#send-info').left - box('#send-button').right,
           fields: Math.min(box('#start').width, box('#duration').width),
           inside: box('#send-info').right <= box('.stage').right + 0.5,
+          text: ['#duration', '#address', '#start'].map((s) => getComputedStyle(document.querySelector(s)).fontSize),
         };
       })()`);
       expect(seen.cut).toBeLessThanOrEqual(0);
       expect(seen.apart).toBeGreaterThanOrEqual(0);
       expect(seen.fields).toBeGreaterThanOrEqual(128);
       expect(seen.inside).toBe(true);
+      if (size.phone) expect(seen.text, 'Safari zooms the page on a tap below 16 px').toEqual(['16px', '16px', '15px']);
     }, 60_000);
 
   it('shows how an object is opened without a fragment', async () => {

@@ -1,5 +1,5 @@
 import type { App, Typing } from '../app.ts';
-import { mathReady, setContentWithTex } from '../math.ts';
+import { mathIn, mathReady, setContentWithTex, type MathLookup } from '../math.ts';
 import { hasTex } from '../typeset.ts';
 import { fromPoint } from './flow.ts';
 import { showTex } from './shown-tex.ts';
@@ -60,6 +60,53 @@ export function placeCaret(host: Element, offset: number | null = null): void {
   }
   selection.removeAllRanges();
   selection.addRange(range);
+}
+
+function sizeOf(node: Node, math: MathLookup): number {
+  if (node instanceof Text) return node.length;
+  const tex = node instanceof Element ? math(node) : null;
+  if (tex) return tex.open.length + tex.tex.length + tex.close.length;
+  return [...node.childNodes].reduce((n, child) => n + sizeOf(child, math), 2);
+}
+
+export function placeOf(host: Element): number | null {
+  const selection = window.getSelection();
+  if (!selection?.rangeCount) return null;
+  const range = selection.getRangeAt(0).cloneRange();
+  range.collapse(false);
+  const { startContainer: at } = range;
+  const el = at instanceof Element ? at : at.parentElement;
+  if (!host.contains(at) || el?.matches('ul, ol')) return null;
+  const formula = el?.closest('mjx-container');
+  if (formula) range.setStartAfter(formula);
+  const math = mathIn(host);
+  let node = range.startContainer;
+  let place = node instanceof Text ? range.startOffset : [...node.childNodes].slice(0, range.startOffset).reduce((n, child) => n + sizeOf(child, math), 0);
+  for (; node !== host; node = node.parentNode!) {
+    for (let before = node.previousSibling; before; before = before.previousSibling) place += sizeOf(before, math);
+    if (!(node instanceof Text)) place += 1;
+  }
+  return place;
+}
+
+function pointOf(host: Element, place: number): [Node, number] | null {
+  const math = mathIn(host);
+  let left = place;
+  const within = (el: Node): [Node, number] | null => {
+    for (const [i, node] of [...el.childNodes].entries()) {
+      if (node instanceof Text && left <= node.length) return [node, left];
+      if (left === 0) return [el, i];
+      const size = sizeOf(node, math);
+      if (left < size) {
+        if (node instanceof Element && math(node)) return [el, i + 1];
+        left -= 1;
+        return within(node);
+      }
+      left -= size;
+    }
+    return left === 0 ? [el, el.childNodes.length] : null;
+  };
+  return within(host);
 }
 
 const wordsOf = (host: Element): Text[] => {
@@ -313,7 +360,7 @@ export function install(app: App): void {
     app.notes.ensure();
   }
 
-  async function restoreHost(host: Element, content: string): Promise<void> {
+  async function restoreHost(host: Element, content: string, place: number | null = null): Promise<void> {
     app.showSlide(host);
     if (host.matches('aside.notes') && !app.notes.shown()) app.notes.toggle();
     const before = host.textContent ?? '';
@@ -323,7 +370,11 @@ export function install(app: App): void {
     history.track(host);
     app.markDirty();
     const framed = app.selection.kind === 'elements' && app.selection.items.includes(host);
-    if (!framed) placeCaret(host, changeEnd(before, host.textContent ?? ''));
+    const point = place === null ? null : pointOf(host, place);
+    if (!framed && point) {
+      (host as HTMLElement).focus({ preventScroll: true });
+      window.getSelection()?.collapse(...point);
+    } else if (!framed) placeCaret(host, changeEnd(before, host.textContent ?? ''));
     app.invalidate('content');
   }
 
@@ -396,7 +447,7 @@ export function install(app: App): void {
     s.collapse(n, k - 1);
   }
 
-  const typing: Typing = { attach, markMath, restoreHost };
+  const typing: Typing = { attach, markMath, placeOf, restoreHost };
   app.typing = typing;
   document.addEventListener('beforeinput', onBeforeInput);
   document.addEventListener('input', (ev) => {

@@ -902,7 +902,7 @@ export function layerLabelBox(layer: LabelLayer): [number, number, number, numbe
   return [left - pad, top - pad, left + w + pad, top + h + pad];
 }
 
-const withSuffix = (t: PanelLabel['text'], suffix: string): PanelLabel['text'] => (typeof t === 'string' ? t + suffix : [...t, { text: suffix }]);
+const withSuffix = (t: PanelLabel['text'], suffix: string): PanelLabel['text'] => (typeof t === 'string' ? t + suffix : [...t, ...labelRuns(suffix)]);
 
 export function axisTitle(name: StaticText | undefined, unit: string | undefined): PanelLabel['text'] {
   if (name === undefined) return '';

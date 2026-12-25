@@ -1,7 +1,7 @@
 import type { Box, LabelLayer, Marker, Readout, Scene, State, StaticText } from '../scene.js';
 import type { PanelAreaRenderer } from './renderer.js';
 import { loopSeconds, opacityAt } from '../evaluate/timeline.js';
-import { labelRuns, plainLabel, SCRIPT_SIZE, SUB_DROP, SUP_RISE } from './math.js';
+import { labelRuns, runText, SCRIPT_SIZE, SUB_DROP, SUP_RISE } from './math.js';
 import { MATH_FONT, MATH_SIZE } from './math-font.js';
 import { hexRgb, themed, type Theme } from './colors.js';
 import { captionPanel } from './readouts.js';
@@ -167,7 +167,7 @@ function lineWidth(g: G, line: TextRun[], style: TextStyle): number {
   return w;
 }
 
-export const plainText = (text: string | TextRun[]): string => (typeof text === 'string' ? plainLabel(text) : text.map((r) => r.text).join(''));
+export const plainText = (text: string | TextRun[]): string => runText(typeof text === 'string' ? labelRuns(text) : text);
 
 export function linesRect(
   w: number,

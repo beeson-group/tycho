@@ -129,7 +129,7 @@ export class PoleZeroPicker {
     this.el.addEventListener('pointerdown', (ev) => ev.stopPropagation());
 
     const head = makeEl('div', 'picker-head');
-    this.headerTitle = makeEl('span', 'picker-title', control.label);
+    this.headerTitle = makeEl('span', 'picker-title');
     this.headerToggle = makeEl('button', 'picker-toggle');
     this.headerToggle.type = 'button';
     this.headerToggle.appendChild(icon('chevronRight'));
@@ -211,11 +211,11 @@ export class PoleZeroPicker {
   private syncHeader(): void {
     if (this.collapsed) {
       const zTxt = this.control.secondary_input !== undefined ? `, ${this.zeros.length}Z` : '';
-      this.headerTitle.textContent = `${this.control.label} (${this.poles.length}P${zTxt})`;
+      writeLabel(this.headerTitle, `${this.control.label} (${this.poles.length}P${zTxt})`);
       this.headerToggle.setAttribute('aria-label', 'Expand pole-zero pad');
       this.headerToggle.setAttribute('aria-expanded', 'false');
     } else {
-      this.headerTitle.textContent = this.control.label;
+      writeLabel(this.headerTitle, this.control.label);
       this.headerToggle.setAttribute('aria-label', 'Collapse pole-zero pad');
       this.headerToggle.setAttribute('aria-expanded', 'true');
     }

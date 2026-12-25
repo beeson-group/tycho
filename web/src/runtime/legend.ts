@@ -1,7 +1,8 @@
 import type { ColormapName } from '../scene.js';
 import { colormapCss } from './colormaps.js';
 import { icon } from './icons.js';
-import { drawMarker } from './paint.js';
+import { plainLabel, writeLabel } from './math.js';
+import { drawMarker, plainText, type TextRun } from './paint.js';
 import { partStyle } from './tokens.js';
 
 /** The shape of the marker of a legend entry, as in the `shape` of a marker of a scene. */
@@ -21,7 +22,7 @@ export type LegendMarkerShape = 'disc' | 'ring' | 'square' | 'diamond' | 'triang
  */
 export interface LegendEntry {
   id: string;
-  label: string;
+  label: string | TextRun[];
   alternate?: string;
   detail?: string;
   line?: { color?: string; width?: number; dash?: readonly [number, number]; opacity?: number; band?: boolean; heads?: number };
@@ -82,7 +83,7 @@ button:focus-visible { outline: 2px solid var(--highlight); outline-offset: -1px
 .smp svg { width: 14px; height: 14px; }
 .probe { display: none; }
 .lb { padding: 0 6px 0 var(--pad, ${PAD_PX}px); white-space: nowrap; }
-.lb[data-alternate]::after { content: attr(data-alternate); display: block; height: 0; overflow: hidden; visibility: hidden; }
+.alt { display: block; height: 0; overflow: hidden; visibility: hidden; }
 .off .smp, .off .lb { color: var(--dim); }
 .grp { display: flex; align-items: center; box-sizing: border-box; min-height: 24px; margin-top: 2px; padding: 0 4px 0 2px; border-top: 1px solid var(--line);
   color: var(--dim); white-space: nowrap; }
@@ -329,7 +330,8 @@ export class TychoLegendElement extends Base {
       }
       const fixed = e.fixed === true;
       const hidden = e.hidden === true;
-      const name = e.detail === undefined ? e.label : `${e.label} · ${e.detail}`;
+      const label = plainText(e.label);
+      const name = e.detail === undefined ? label : `${label} · ${plainLabel(e.detail)}`;
       const row = document.createElement(fixed ? 'div' : 'button');
       row.className = hidden ? 'row off' : 'row';
       row.dataset.id = e.id;
@@ -348,13 +350,19 @@ export class TychoLegendElement extends Base {
       }
       const lb = document.createElement('span');
       lb.className = 'lb';
-      lb.textContent = e.label;
-      if (e.alternate !== undefined) lb.dataset.alternate = e.alternate;
+      writeLabel(lb, e.label);
+      if (e.alternate !== undefined) {
+        const alternate = document.createElement('span');
+        alternate.className = 'alt';
+        alternate.setAttribute('aria-hidden', 'true');
+        writeLabel(alternate, e.alternate);
+        lb.append(alternate);
+      }
       if (e.detail === undefined) row.append(smp, lb);
       else {
         const dt = document.createElement('span');
         dt.className = 'lb dt';
-        dt.textContent = e.detail;
+        writeLabel(dt, e.detail);
         const two = document.createElement('span');
         two.className = 'two';
         two.append(lb, dt);
@@ -397,7 +405,9 @@ export class TychoLegendElement extends Base {
     if (heading === undefined) {
       heading = document.createElement('div');
       heading.className = 'grp';
-      heading.textContent = name;
+      const text = document.createElement('span');
+      writeLabel(text, name);
+      heading.append(text);
       this.headings.set(name, heading);
     }
     return heading;

@@ -5605,6 +5605,171 @@ def wide_camera():
     _write_scene("wide-camera", scene, cases, rejections)
 
 
+def symbols():
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    w.add_array("orbits/offsets", np.array([0, 3, 6]), dtype="uint32")
+    w.add_array(
+        "orbits/positions",
+        np.array([[0.0, 0.0, 0.0], [1.0, 1.0, 0.0], [2.0, 0.0, 0.0], [0.0, 0.0, 0.0], [1.0, -1.0, 0.0], [2.0, 0.0, 0.0]]),
+        dtype="float64",
+    )
+    w.add_array("orbits/t", np.array([0.0, 1.0, 2.0, 0.0, 1.0, 2.0]), dtype="float64")
+    w.add_array("orbits/jacobi", np.array([3.0, 3.5]), dtype="float64")
+    w.add_array("orbits/velocity", np.array([0.25, 0.75]), dtype="float64")
+    query = {"set": "orbits"}
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": ["layers.label", "inputs.number", "controls.action", "panels.parameters"],
+        "generator": w.generator,
+        "title": "Orbits about $L_1$",
+        "frames": {
+            "rot": {"label": "Rotating, $\\xi$", "axes": ["Initial $x_0$", ["$\\dot{y}$", {"sub": "0"}], "$z$"], "unit": "DU"},
+            "turned": {
+                "label": "Turned by $\\theta$",
+                "axes": ["$\\xi$", "$\\eta$", "$\\zeta$"],
+                "parent": "rot",
+                "rotation": {"axis": "z", "angle": 0.5},
+            },
+        },
+        "bodies": {"b1": {"label": "Body, $m_1$", "frame": "rot", "position": [0.5, 0.0, 0.0]}},
+        "trajectory_sets": {
+            "orbits": {
+                "label": "Orbits, $\\gamma$",
+                "labels": ["Orbit $\\alpha$", "Orbit $\\beta$"],
+                "frame": "rot",
+                "trajectories": 2,
+                "offsets": "orbits/offsets",
+                "positions": "orbits/positions",
+                "channels": {"t": {"array": "orbits/t", "interp": "linear", "unit": "TU"}},
+                "parameters": {
+                    "jacobi": {"array": "orbits/jacobi", "label": "Jacobi constant, $C$"},
+                    "velocity": {"array": "orbits/velocity", "label": "Velocity, $\\dot{x}_0$", "unit": "VU"},
+                },
+                "periodic": False,
+            }
+        },
+        "inputs": {
+            "frame": {
+                "kind": "choice",
+                "values": ["rot", "turned"],
+                "labels": ["Frame, $\\xi$", "Frame, $\\theta$"],
+                "default": "rot",
+                "scope": "per_panel",
+            },
+            "side": {
+                "kind": "choice",
+                "values": ["a", "b"],
+                "labels": ["Side $\\alpha$", "Side $\\beta$"],
+                "default": "a",
+                "scope": "shared",
+            },
+            "jacobi": {"kind": "parameter", "parameter": "jacobi", "default": 3.0, "scope": "shared"},
+            "angle": {"kind": "number", "min": 0.0, "max": 1.0, "default": 0.5, "scope": "shared"},
+            "shown": {"kind": "toggle", "default": True, "scope": "shared"},
+        },
+        "clock": {
+            "mode": "fraction",
+            "channels": ["t", "@index"],
+            "labels": ["Time, $t$", "Sample, $k$"],
+            "frame_count": 100,
+            "seconds": 10.0,
+        },
+        "panels": {
+            "main": {
+                "label": "Plane of $x$ and $\\dot{y}$",
+                "frame": {"input": "frame"},
+                "reference": {"sets": query, "member": {"input": "jacobi"}},
+                "camera": {"kind": "2d", "plane": "xy"},
+                "layers": [
+                    {
+                        "kind": "trajectories",
+                        "sets": query,
+                        "members": "all",
+                        "reveal": "none",
+                        "color": {"parameter": "velocity", "colormap": "viridis"},
+                        "head": True,
+                    },
+                    {
+                        "kind": "label",
+                        "text": ["Point $\\lambda_\\max$ = ", {"input": "angle", "decimals": 2}],
+                        "at": {"point": [0.5, 0.25, 0.0]},
+                    },
+                    {"kind": "label", "text": "Unknown $\\frac{1}{2}$", "at": {"point": [1.0, 0.5, 0.0]}},
+                    {"kind": "label", "text": "Price \\$5 and \\$6", "at": {"point": [1.5, 0.25, 0.0]}},
+                    {"kind": "body", "body": "b1", "visible": {"input": "shown"}},
+                    {"kind": "axes"},
+                ],
+            },
+            "family": {
+                "kind": "parameters",
+                "label": "Family of $L_1$",
+                "x": "jacobi",
+                "y": "velocity",
+                "layers": [{"sets": query, "line": True, "input": "jacobi"}],
+            },
+        },
+        "controls": [
+            {"kind": "slider", "input": "jacobi", "label": "Constant, $C$", "domain": query},
+            {"kind": "slider", "input": "angle", "label": "Angle, $\\theta$"},
+            {"kind": "toggle", "input": "shown", "label": "Show $m_1$"},
+            {"kind": "tabs", "input": "side", "label": "Side of $\\Sigma$"},
+            {"kind": "action", "label": "Go to $t_1$", "from": 0.0, "to": "first"},
+            {"kind": "playback"},
+        ],
+        "readouts": [
+            {"place": "caption", "parts": ["Time $t$ = ", {"channel": "t", "decimals": 2}, " TU"]},
+            {"place": "panel", "parts": ["Speed $v$ ", {"channel": "t", "decimals": 2}]},
+        ],
+        "steps": [{"id": "first", "at": 5.0, "label": "First, $t_1$"}],
+        "overlays": [
+            {"kind": "text", "text": "Overlay $\\omega^2$", "at": [0.25, 0.95]},
+            {
+                "kind": "legend",
+                "at": [0.02, 0.5],
+                "align": "start",
+                "columns": 1,
+                "entries": [
+                    {"label": "Shown $m_1$", "marker": {"shape": "disc", "color": "#5b8bd0"}, "toggle": "shown"},
+                    {"label": ["Orbit $\\dot{x}$", {"sub": "0"}], "line": {"color": "#5b8bd0"}},
+                ],
+            },
+        ],
+        "initial": {
+            "inputs": {},
+            "clock": {"channel": "t"},
+            "panels": {"p1": {"panel": "main"}, "p2": {"panel": "family"}},
+            "layout": {"kind": "split", "dir": "row", "ratio": 0.6, "a": {"kind": "panel", "id": "p1"}, "b": {"kind": "panel", "id": "p2"}},
+        },
+    }
+    label = {"kind": "label"}
+    cases = [
+        {
+            "name": "symbols: labels with symbols, with an unknown command, and with a dollar sign",
+            "source": "analytic",
+            "state": doc["initial"],
+            "frame_index": 50,
+            "tolerance": 1e-12,
+            "expected": {
+                "panels": {
+                    "p1": {
+                        "frame": "rot",
+                        "layers": [
+                            None,
+                            {**label, "position": [0.5, 0.25, 0.0]},
+                            {**label, "position": [1.0, 0.5, 0.0]},
+                            {**label, "position": [1.5, 0.25, 0.0]},
+                            {"kind": "body", "body": "b1", "position": [0.5, 0.0, 0.0]},
+                            None,
+                        ],
+                    }
+                }
+            },
+        }
+    ]
+    write("symbols", doc, w, cases)
+
+
 def main():
     rotating_loop()
     epoch_clock()
@@ -5638,6 +5803,7 @@ def main():
     pair_frame()
     trail_start()
     wide_camera()
+    symbols()
 
 
 if __name__ == "__main__":

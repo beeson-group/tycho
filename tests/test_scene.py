@@ -1617,3 +1617,55 @@ def test_trail_origins_is_checked():
     scene._panels["v"]["layers"].append(ty.body("sun", trail=0.5, trail_origins="clock"))
     with pytest.raises(ty.SceneError, match=r"trail-origins: .*'sun'"):
         scene.to_document()
+
+
+def test_a_label_with_symbols_is_stored_as_typed():
+    jsonschema = pytest.importorskip("jsonschema")
+    label = r"Initial $\dot{x}_0$ for \$5"
+    scene = ty.Scene(title=label)
+    frame = scene.frame("root", label=label, axes=[label, [label, ty.sub("0")], "z"])
+    scene.body("b", frame=frame, position=[0, 0, 0], label=label)
+    ts = scene.trajectory_set("s", frame=frame, label=label)
+    ts.add(np.array([[0.0, 0, 0], [1.0, 0, 0]]), channels={"t": [0.0, 1.0]}, parameters={"jacobi": 3.0}, label=label)
+    ts.describe("jacobi", label=label)
+    choice = scene.choice("side", ["a", "b"], labels=[label, label])
+    member = scene.parameter("member", parameter="jacobi", default=3.0)
+    shown = scene.toggle("shown", default=True)
+    scene.clock(channels=["t"], labels=[label], frame_count=4, seconds=4)
+    scene.panel(
+        "v",
+        label=label,
+        frame=frame,
+        reference=ty.reference(ts, member),
+        layers=[ty.trajectories(ts), ty.label(label, ty.at_point(0, 0))],
+    )
+    scene.slider(member, label=label, domain=ts)
+    scene.tabs(choice, label=label)
+    scene.toggle_control(shown, label=label)
+    scene.action_control(label, 0, 1)
+    scene.step("first", 1, label=label)
+    scene.text(label, at=[0.5, 0.5])
+    scene.legend([ty.entry(label, line={"color": "#ffffff"}), ty.entry([label, ty.sub("0")], colors=["#ffffff"])], at=[0.5, 0.5])
+    scene.show("p", panel="v")
+    doc = scene.to_document()
+    stored = [
+        doc["title"],
+        doc["frames"]["root"]["label"],
+        doc["frames"]["root"]["axes"][0],
+        doc["frames"]["root"]["axes"][1][0],
+        doc["bodies"]["b"]["label"],
+        doc["trajectory_sets"]["s"]["label"],
+        *doc["trajectory_sets"]["s"]["labels"],
+        doc["trajectory_sets"]["s"]["parameters"]["jacobi"]["label"],
+        *doc["inputs"]["side"]["labels"],
+        *doc["clock"]["labels"],
+        doc["panels"]["v"]["label"],
+        doc["panels"]["v"]["layers"][1]["text"],
+        *(c["label"] for c in doc["controls"]),
+        doc["steps"][0]["label"],
+        doc["overlays"][0]["text"],
+        doc["overlays"][1]["entries"][0]["label"],
+        doc["overlays"][1]["entries"][1]["label"][0],
+    ]
+    assert stored == [label] * len(stored)
+    jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(doc)

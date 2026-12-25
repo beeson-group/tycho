@@ -149,7 +149,7 @@ const READY = `(async () => {
     if (lg.collapsed) lg.collapsed = false;
     return [...lg.shadowRoot.querySelectorAll('.row')].map((r) => {
       const b = r.getBoundingClientRect();
-      return { row: r, label: r.querySelector('.lb').textContent, off: r.classList.contains('off'), box: [b.left, b.top, b.width, b.height] };
+      return { row: r, label: r.querySelector('.lb').innerText.trim(), off: r.classList.contains('off'), box: [b.left, b.top, b.width, b.height] };
     });
   };
   window.entries = () => legend().map((r) => r.label + (r.off ? ' (off)' : ''));

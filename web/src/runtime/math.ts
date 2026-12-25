@@ -86,38 +86,45 @@ function mathRuns(source: string): TextRun[] | null {
   return runs;
 }
 
+const PARSED_LABELS = 256;
+const parsed = new Map<string, TextRun[]>();
+
 export function labelRuns(label: string): TextRun[] {
+  if (!label.includes('$')) return label === '' ? [] : [{ text: label }];
+  const known = parsed.get(label);
+  if (known !== undefined) return known;
   const runs: TextRun[] = [];
-  label.split(/(\$(?!\s)[^$]+(?<!\s)\$(?!\d))/).forEach((part, i) => {
+  label.split(/((?<!\\)\$(?!\s)[^$]+(?<![\s\\])\$(?!\d))/).forEach((part, i) => {
     const symbols = i % 2 === 1 ? mathRuns(part.slice(1, -1)) : null;
-    for (const run of symbols ?? (part === '' ? [] : [{ text: part }])) join(runs, run);
+    for (const run of symbols ?? (part === '' ? [] : [{ text: part.replaceAll('\\$', '$') }])) join(runs, run);
   });
+  if (parsed.size >= PARSED_LABELS) parsed.clear();
+  parsed.set(label, runs);
   return runs;
 }
 
+export const runText = (runs: readonly TextRun[]): string => runs.map((run) => run.text).join('');
+
 /** The label `label` as plain text with Unicode symbols, e.g. `Initial x, x₀` for `Initial $x$, $x_0$`. It is used where a font cannot be set, e.g. in a menu. */
-export const plainLabel = (label: string): string =>
-  labelRuns(label)
-    .map((run) => run.text)
-    .join('');
+export const plainLabel = (label: string): string => runText(labelRuns(label));
 
 export const SCRIPT_SIZE = 0.7;
 export const SUB_DROP = 0.18;
 export const SUP_RISE = 0.42;
 
-const lastWrittenKey = new WeakMap<HTMLElement, string>();
+const lastWritten = new WeakMap<HTMLElement, string>();
 
 /**
  * Writes the label `label` into the element `element`, with each symbol between dollar signs, e.g. the `$\mu$` of `Mass ratio, $\mu$`, set in the font of
- * the symbols. The commands are those of LaTeX. A symbol with a command that is not supported is written as its source.
+ * the symbols. The commands are those of LaTeX. A symbol with a command that is not supported is written as its source, and a dollar sign is written as `\$`.
  */
 export function writeLabel(element: HTMLElement, label: string | TextRun[]): void {
+  const key = typeof label === 'string' ? label : label.map((r) => `${r.shift ?? ''}\u0000${r.math ?? ''}\u0000${r.text}`).join('\u0001');
+  if (lastWritten.get(element) === key) return;
+  lastWritten.set(element, key);
   const runs = typeof label === 'string' ? labelRuns(label) : label;
-  const key = runs.map((r) => `${r.shift ?? ''}\u0000${r.math ?? ''}\u0000${r.text}`).join('\u0001');
-  if (lastWrittenKey.get(element) === key) return;
-  lastWrittenKey.set(element, key);
-  if (typeof label === 'string' && runs.every((r) => r.math === undefined)) {
-    element.textContent = label;
+  if (runs.every((r) => r.math === undefined && r.shift === undefined)) {
+    element.textContent = runText(runs);
     return;
   }
   element.replaceChildren(

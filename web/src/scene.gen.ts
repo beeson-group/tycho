@@ -4,15 +4,15 @@
  */
 
 /**
- * A static text is a string, or a list of strings and subscript and superscript parts, which do not change with the state or the time. (rule `timeline-parts`)
+ * A static text is a label, or a list of labels and subscript and superscript parts, which do not change with the state or the time. (rule `timeline-parts`)
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "staticText".
  */
 export type StaticText =
-  | string
+  | Label
   | (
-      | string
+      | Label
       | {
           /**
            * This text is set as a subscript.
@@ -26,6 +26,13 @@ export type StaticText =
           sup: string;
         }
     )[];
+/**
+ * A label is a string in which symbols are written between dollar signs, as in matplotlib, e.g. `Velocity, $\dot{x}_0$`. Letters, digits, spaces, semicolons, and the signs `+ - ± × · = < > ( ) [ ] | / , . : ½` are read between the dollar signs. The first dollar sign is not followed by a space, and the second one is not preceded by a space or followed by a digit. A subscript is written after `_` and a superscript after `^`, with braces around more than one character, e.g. `$x_{10}$`. The Greek letters are the lowercase `\alpha` to `\omega` and the uppercase `\Gamma`, `\Delta`, `\Theta`, `\Lambda`, `\Xi`, `\Pi`, `\Sigma`, `\Upsilon`, `\Phi`, `\Psi`, and `\Omega`. The other commands are `\cdot`, `\times`, `\pm`, `\ln`, `\log`, `\max`, `\mathrm{...}` for upright text, and `\dot{...}` for a dot above one of the letters `a` to `h`, `m` to `p`, `r` to `t`, and `w` to `z`. A symbol with any other command is displayed as its source. A dollar sign is written as `\$`.
+ *
+ * This interface was referenced by `Scene`'s JSON-Schema
+ * via the `definition` "label".
+ */
+export type Label = string;
 /**
  * A scalar is a number, an attribute, or a channel, and the field that contains it determines which forms are allowed. (rule `context-number`)
  *
@@ -72,7 +79,7 @@ export type Input =
       /**
        * The text shown for each value is given here, one entry per value. The value itself is shown by default.
        */
-      labels?: string[];
+      labels?: Label[];
       /**
        * The value at the start is one of the values.
        */
@@ -768,20 +775,20 @@ export type Layer =
  */
 export type Name = string;
 /**
- * A text is a string or a list of parts. A newline character starts a new line. (rule `plain-text`)
+ * A text is a label or a list of parts. A newline character starts a new line.
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "text".
  */
-export type Text = string | TextPart[];
+export type Text = Label | TextPart[];
 /**
- * A part of a text is a string, shown as it is, or a value, a subscript, or a superscript. (rule `timeline-parts`)
+ * A part of a text is a label, a value, a subscript, or a superscript. (rule `timeline-parts`)
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "textPart".
  */
 export type TextPart =
-  | string
+  | Label
   | {
       /**
        * The value of the input with this id is shown.
@@ -1179,9 +1186,9 @@ export type Control =
        */
       input: Id;
       /**
-       * The name shown beside the slider is plain text.
+       * This name is shown beside the slider.
        */
-      label: string;
+      label: Label;
       /**
        * For a parameter input, the slider stops at the distinct values of the parameter over the sets that this query matches.
        */
@@ -1204,9 +1211,9 @@ export type Control =
        */
       input: Id;
       /**
-       * The name shown beside the control is plain text.
+       * This name is shown beside the control.
        */
-      label: string;
+      label: Label;
       /**
        * An optional accent color #rrggbb displayed beside a toggle control.
        */
@@ -1231,7 +1238,7 @@ export type Control =
       /**
        * The title shown on the 2D picker pad.
        */
-      label: string;
+      label: Label;
       /**
        * The optional points_2d input id with the zeros.
        */
@@ -1276,7 +1283,7 @@ export type Control =
       /**
        * The button text.
        */
-      label: string;
+      label: Label;
       /**
        * The start time in seconds or step id to seek to.
        */
@@ -1299,9 +1306,9 @@ export type Control =
        */
       kind: 'views';
       /**
-       * The name of the group of buttons, which is not printed, is plain text.
+       * The name of the group of buttons is given to a screen reader and not printed.
        */
-      label: string;
+      label: Label;
       /**
        * The views are listed in the order of their buttons, and the first is the home view.
        *
@@ -1496,12 +1503,12 @@ export type Point = [ConstantScalar, ConstantScalar, ConstantScalar];
  */
 export type ChannelInterp = 'linear' | 'hold';
 /**
- * The unit of the channel is plain text, e.g. "TU". It is appended to the title of a colorbar over the channel.
+ * The unit of the channel, e.g. "TU", is appended to the title of a colorbar over the channel.
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "channelUnit".
  */
-export type ChannelUnit = string;
+export type ChannelUnit = Label;
 /**
  * A list of [x, y] pairs of finite numbers for an input of kind points_2d. (rule `points-2d`)
  *
@@ -2112,9 +2119,9 @@ export interface Scene {
    */
   generator?: string;
   /**
-   * The title of the page is plain text. (rule `plain-text`)
+   * The title of the page is shown at the top of the page and as the title of the document.
    */
-  title?: string;
+  title?: Label;
   /**
    * The colors and the font of the page are given here.
    */
@@ -2182,9 +2189,9 @@ export interface Scene {
      */
     at: number;
     /**
-     * The name of the step is plain text, and it may be left out.
+     * The name of the step may be left out.
      */
-    label?: string;
+    label?: Label;
   }[];
   /**
    * The overlays are texts and legends displayed over the whole panel area rather than in one panel.
@@ -2199,9 +2206,9 @@ export interface Scene {
  */
 export interface Frame {
   /**
-   * The name shown for the frame is plain text, and it does not affect any computation.
+   * The name shown for the frame does not affect any computation.
    */
-  label?: string;
+  label?: Label;
   /**
    * The three axis titles, e.g. ["x", "y", "z"] or ["C", ["x", {"sub": "0"}], "z"], are static texts.
    *
@@ -2212,7 +2219,7 @@ export interface Frame {
   /**
    * The unit label, e.g. "DU", is appended to the titles of the axes.
    */
-  unit?: string;
+  unit?: Label;
   /**
    * The frame is defined against the frame with this id, and only the root frame lacks a parent. (rule `frame`)
    */
@@ -2309,9 +2316,9 @@ export interface ChannelRef {
  */
 export interface Body {
   /**
-   * The name shown for the body is plain text.
+   * This name is shown beside the body.
    */
-  label?: string;
+  label?: Label;
   /**
    * The position of the body is given in the frame with this id. A body with a trajectory is in the frame of its trajectory set by default. (rules `body` and `body-trajectory`)
    */
@@ -2396,9 +2403,9 @@ export interface Body {
  */
 export interface TrajectorySet {
   /**
-   * The name of the set is plain text. It is written by pytycho and not displayed by the runtime.
+   * The name of the set is written by pytycho and not displayed by the runtime.
    */
-  label?: string;
+  label?: Label;
   /**
    * The positions of the set are given in the frame with this id.
    */
@@ -2420,9 +2427,9 @@ export interface TrajectorySet {
    */
   trajectories: number;
   /**
-   * The labels are plain texts, one per trajectory in the order of the set, e.g. the names of moons. After a click or a tap on the head of a trajectory, its label is shown beside the head. (rule `trajectory-set`)
+   * The labels are given one per trajectory in the order of the set, e.g. the names of moons. After a click or a tap on the head of a trajectory, its label is shown beside the head. (rule `trajectory-set`)
    */
-  labels?: string[];
+  labels?: Label[];
   /**
    * A uint32 array of shape (trajectories + 1,) with this name marks where each trajectory begins in the arrays of the set. Each trajectory has at least two samples. (rule `two-samples`)
    */
@@ -2485,13 +2492,13 @@ export interface TrajectorySet {
            */
           array: Name;
           /**
-           * The name shown for the parameter, e.g. in the title of a colorbar, is plain text. The name of the parameter is shown by default.
+           * This name is shown for the parameter, e.g. in the title of a colorbar. The name of the parameter is shown by default.
            */
-          label?: string;
+          label?: Label;
           /**
-           * The unit of the parameter is plain text, and it is appended to the title of a colorbar over the parameter.
+           * The unit of the parameter is appended to the title of a colorbar over the parameter.
            */
-          unit?: string;
+          unit?: Label;
         }
       | undefined;
   };
@@ -2508,9 +2515,9 @@ export interface TrajectorySet {
  */
 export interface Panel {
   /**
-   * The name shown in the header of the panel is plain text, and the id of the panel by default.
+   * This name is shown in the header of the panel, and it is the id of the panel by default.
    */
-  label?: string;
+  label?: Label;
   /**
    * The display frame, in which everything is displayed, is given by a frame id or by an input whose values are frame ids.
    */
@@ -2597,9 +2604,9 @@ export interface ParameterPanel {
    */
   kind: 'parameters';
   /**
-   * The name shown in the header of the panel is plain text, and the id of the panel by default.
+   * This name is shown in the header of the panel, and it is the id of the panel by default.
    */
-  label?: string;
+  label?: Label;
   /**
    * The parameter of the horizontal axis is given by its name or by an input of kind choice whose values are names of parameters.
    */
@@ -2752,7 +2759,7 @@ export interface Points2DPreset {
   /**
    * The display name of the preset.
    */
-  label: string;
+  label: Label;
   /**
    * The list of [sigma, omega] pole pairs for this preset.
    */
@@ -2804,9 +2811,9 @@ export interface View {
      */
     input: Id;
     /**
-     * The label of the switch is plain text, e.g. "268 small moons".
+     * The label of the switch is e.g. "268 small moons".
      */
-    label: string;
+    label: Label;
   };
 }
 /**
@@ -2839,7 +2846,7 @@ export interface InnerView {
   /**
    * This short text, e.g. "until 2050", is displayed at the right of the entry of a listed inner view. (rule `views-control`)
    */
-  note?: string;
+  note?: Label;
 }
 /**
  * A readout is a text that shows current values, read at the reference trajectory.
@@ -2905,7 +2912,7 @@ export interface Clock {
   /**
    * The text shown for each clock channel is given here, one entry per channel.
    */
-  labels?: string[];
+  labels?: Label[];
   /**
    * The number of frame indices in one loop is an integer of at least 1. (rule `clock`)
    */

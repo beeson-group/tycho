@@ -4,6 +4,7 @@ import type { Layer, Overlay, TrajectorySet } from '../scene.js';
 import { INTERACTION } from './colors.js';
 import { fixedChars, formatFixed, type FixedFormat } from './fixed.js';
 import { icon } from './icons.js';
+import { plainLabel, writeLabel } from './math.js';
 import { MATH_FONT } from './math-font.js';
 import { MANIFOLD_PERIODS } from './manifold-computation.js';
 import type { ObjectMenuTarget, TychoObjectMenuElement } from './object-menu.js';
@@ -542,7 +543,7 @@ export class TychoManifoldsElement extends Base {
 
   set status(s: ManifoldStatus | null) {
     this._status = s === null ? null : { ...s };
-    this.statusText.textContent = s?.label ?? '';
+    writeLabel(this.statusText, s?.label ?? '');
     const tip = s?.info ?? '';
     this.statusInfo.hidden = tip === '';
     this.statusInfo.setAttribute('text', tip);
@@ -635,7 +636,7 @@ export class TychoManifoldsElement extends Base {
     const options = this._sources.map((s) => {
       const o = document.createElement('option');
       o.value = s.value;
-      o.textContent = s.label;
+      o.textContent = plainLabel(s.label);
       o.disabled = s.disabled === true;
       return o;
     });

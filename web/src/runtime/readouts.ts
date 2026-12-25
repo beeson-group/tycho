@@ -631,12 +631,10 @@ export function stepStop(stops: readonly number[], value: number, by: number): n
 }
 
 export function barEnds(lo: number, hi: number): [string, string] {
-  if (Number.isInteger(lo) && Number.isInteger(hi)) return [formatNumber(lo), formatNumber(hi)];
-  const span = Math.abs(hi - lo);
   const scale = Math.max(Math.abs(lo), Math.abs(hi));
-  let digits = span > 0 ? Math.min(17, Math.max(3, Math.floor(Math.log10(scale)) - Math.floor(Math.log10(span) + 1e-9) + 1)) : 3;
-  for (; ; digits++) {
-    const ends: [string, string] = [formatNumber(lo, digits), formatNumber(hi, digits)];
-    if (lo === hi || ends[0] !== ends[1] || digits >= 17) return ends;
-  }
+  const place = (x: number) => (x > 0 ? Math.floor(Math.log10(x) + 1e-9) : 0);
+  const decimals = Math.max(2, 2 - place(scale), -place(Math.abs(hi - lo)));
+  const tiny = scale > 0 && scale < 1e-6;
+  const write = (x: number) => (tiny ? formatNumber(x, Math.min(17, decimals + place(scale) + 1)) : formatNumber(x, undefined, Math.min(100, decimals)));
+  return [write(lo), write(hi)];
 }

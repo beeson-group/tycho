@@ -176,6 +176,22 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
     expect(await places()).toEqual(before);
   });
 
+  it('sets a symbol in the reason of a refusal, each time the reason is given', async () => {
+    await open(SIZES[0]!);
+    const seen = await chrome.evaluate<[string, boolean][][]>(`[1, 2].map(() => {
+      m.refuse('The mass ratio $\\\\mu$ is too large.');
+      const runs = [...q('.note').children].map((e) => [e.textContent, e.style.fontFamily.includes('Tycho Math')]);
+      m.refuse(null);
+      return runs;
+    })`);
+    const runs = [
+      ['The mass ratio ', false],
+      ['μ', true],
+      [' is too large.', false],
+    ];
+    expect(seen).toEqual([runs, runs]);
+  });
+
   it.each(SIZES)(
     'shows a refusal in a note below its button, in the window, without moving the other parts, and closes it with a press, on $name',
     async (size) => {

@@ -5672,7 +5672,7 @@ def symbols():
             "mode": "fraction",
             "channels": ["t", "@index"],
             "labels": ["Time, $t$", "Sample, $k$"],
-            "frame_count": 100,
+            "frame_count": 101,
             "seconds": 10.0,
         },
         "panels": {

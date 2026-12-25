@@ -22,7 +22,7 @@ export type LegendMarkerShape = 'disc' | 'ring' | 'square' | 'diamond' | 'triang
  */
 export interface LegendEntry {
   id: string;
-  label: string | TextRun[];
+  label: string | readonly TextRun[];
   alternate?: string;
   detail?: string;
   line?: { color?: string; width?: number; dash?: readonly [number, number]; opacity?: number; band?: boolean; heads?: number };

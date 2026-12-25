@@ -87,9 +87,9 @@ function mathRuns(source: string): TextRun[] | null {
 }
 
 const PARSED_LABELS = 256;
-const parsed = new Map<string, TextRun[]>();
+const parsed = new Map<string, readonly TextRun[]>();
 
-export function labelRuns(label: string): TextRun[] {
+export function labelRuns(label: string): readonly TextRun[] {
   if (!label.includes('$')) return label === '' ? [] : [{ text: label }];
   const known = parsed.get(label);
   if (known !== undefined) return known;
@@ -118,7 +118,7 @@ const lastWritten = new WeakMap<HTMLElement, string>();
  * Writes the label `label` into the element `element`, with each symbol between dollar signs, e.g. the `$\mu$` of `Mass ratio, $\mu$`, set in the font of
  * the symbols. The commands are those of LaTeX. A symbol with a command that is not supported is written as its source, and a dollar sign is written as `\$`.
  */
-export function writeLabel(element: HTMLElement, label: string | TextRun[]): void {
+export function writeLabel(element: HTMLElement, label: string | readonly TextRun[]): void {
   const key = typeof label === 'string' ? label : label.map((r) => `${r.shift ?? ''}\u0000${r.math ?? ''}\u0000${r.text}`).join('\u0001');
   if (lastWritten.get(element) === key) return;
   lastWritten.set(element, key);

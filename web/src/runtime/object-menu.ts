@@ -1,6 +1,7 @@
 import { save } from '../links.js';
 import { fileRefusal, identifier, read, write, type TychoObject } from '../objects.js';
 import { icon, type IconName } from './icons.js';
+import { writeLabel } from './math.js';
 import { pickFromCatalog } from './pick.js';
 import { placePopup } from './popup.js';
 import { partStyle } from './tokens.js';
@@ -212,14 +213,14 @@ export class TychoObjectMenuElement extends Base {
     if (reason === null || reason === '') {
       if (!shown) return;
       this.note.hidden = true;
-      this.note.textContent = '';
+      writeLabel(this.note, '');
       document.removeEventListener('pointerdown', this.closeNote, true);
       document.removeEventListener('keydown', this.closeNote, true);
       window.removeEventListener('resize', this.moveNote);
       window.removeEventListener('scroll', this.moveNote, true);
       return;
     }
-    this.note.textContent = reason;
+    writeLabel(this.note, reason);
     this.note.hidden = false;
     this.placeNote();
     if (shown) return;

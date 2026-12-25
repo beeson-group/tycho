@@ -136,7 +136,7 @@ export interface TextRun {
   math?: 'roman' | 'italic';
 }
 
-function runLines(text: string | TextRun[]): TextRun[][] {
+function runLines(text: string | readonly TextRun[]): TextRun[][] {
   const runs = typeof text === 'string' ? labelRuns(text) : text;
   const lines: TextRun[][] = [[]];
   for (const r of runs) {
@@ -158,7 +158,7 @@ const fontOf = (style: TextStyle, run?: TextRun): string => runFont(run, style.s
 
 const PLAIN_STYLE: TextStyle = { size: TICK_SIZE, color: '', weight: 'normal', font: FONT, align: 'start', baseline: 'alphabetic', opacity: 1 };
 
-function lineWidth(g: G, line: TextRun[], style: TextStyle): number {
+function lineWidth(g: G, line: readonly TextRun[], style: TextStyle): number {
   let w = 0;
   for (const r of line) {
     g.font = fontOf(style, r);
@@ -167,7 +167,7 @@ function lineWidth(g: G, line: TextRun[], style: TextStyle): number {
   return w;
 }
 
-export const plainText = (text: string | TextRun[]): string => runText(typeof text === 'string' ? labelRuns(text) : text);
+export const plainText = (text: string | readonly TextRun[]): string => runText(typeof text === 'string' ? labelRuns(text) : text);
 
 export function linesRect(
   w: number,
@@ -183,14 +183,14 @@ export function linesRect(
   return [left, top, w, h];
 }
 
-export function textRect(g: G, text: string | TextRun[], x: number, y: number, style: TextStyle): [number, number, number, number] {
+export function textRect(g: G, text: string | readonly TextRun[], x: number, y: number, style: TextStyle): [number, number, number, number] {
   const lines = runLines(text);
   const w = Math.min(style.maxWidth ?? Infinity, Math.max(0, ...lines.map((l) => lineWidth(g, l, style))));
   g.font = fontOf(style);
   return linesRect(w, lines.length, x, y, style);
 }
 
-export function drawText(g: G, text: string | TextRun[], x: number, y: number, style: TextStyle): void {
+export function drawText(g: G, text: string | readonly TextRun[], x: number, y: number, style: TextStyle): void {
   if (style.opacity <= 0 || plainText(text) === '') return;
   const [left, top, w, h] = textRect(g, text, x, y, style);
   g.save();
@@ -280,7 +280,7 @@ export function styleOf(
   };
 }
 
-export function drawLabel(g: G, layer: LabelLayer, text: string | TextRun[], ax: number, ay: number, theme: Theme, s: number): void {
+export function drawLabel(g: G, layer: LabelLayer, text: string | readonly TextRun[], ax: number, ay: number, theme: Theme, s: number): void {
   const style = styleOf(layer, theme, s);
   if (style.opacity <= 0 || plainText(text) === '') return;
   const [dx, dy] = layer.offset ?? [0, 0];
@@ -356,7 +356,7 @@ export interface BoxPaint {
   y1: number;
   ticks: { x: boolean; y: boolean };
   size: number;
-  titles: [string | TextRun[], string | TextRun[]];
+  titles: [string | readonly TextRun[], string | readonly TextRun[]];
   opacity: number;
 }
 
@@ -484,7 +484,7 @@ export function runsOf(parts: Readout['parts'], pieces: string[]): TextRun[] {
   });
 }
 
-export function staticRuns(label: StaticText): TextRun[] {
+export function staticRuns(label: StaticText): readonly TextRun[] {
   if (typeof label === 'string') return labelRuns(label);
   return label.flatMap((p) =>
     typeof p === 'string' ? labelRuns(p) : 'sub' in p ? { text: p.sub, shift: 'sub' as const } : { text: p.sup, shift: 'sup' as const },

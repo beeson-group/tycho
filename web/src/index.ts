@@ -213,7 +213,8 @@ export const history = { create: createHistory };
 /**
  * Marks a text field of a page so that password managers do not offer to fill it, and returns the field. It sets `autocomplete="off"` and
  * the attributes with which NordPass, 1Password, LastPass, Bitwarden, Dashlane, and Proton Pass skip a field. Call it when the field is
- * created, before it is shown, since a password manager keeps what it has read of a field.
+ * created, before it is shown, since a password manager keeps what it has read of a field. On a touch screen it also sets the text to 16 px,
+ * below which Safari on an iPhone zooms the page when the field is tapped. The text of a date field is not changed, since it is not zoomed.
  */
 export function ignoreAutofill<T extends HTMLInputElement | HTMLTextAreaElement>(field: T): T {
   return skipAutofill(field);

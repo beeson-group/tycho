@@ -2516,6 +2516,23 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         });
 
       if (phone)
+        it('has room for the filters in a window 320 px wide', async () => {
+          await open(320, height, phone);
+          const seen = await run<{ over: number; tracks: number[]; outside: string[] }>(`
+            control('filters').click();
+            await settle();
+            const sliders = [...document.querySelectorAll('#filters tycho-slider')];
+            const parts = sliders.flatMap((s) => [...s.shadowRoot.querySelectorAll('.rail, .box')]);
+            return {
+              over: document.documentElement.scrollWidth - innerWidth,
+              tracks: sliders.map((s) => s.shadowRoot.querySelector('.rail').clientWidth),
+              outside: parts.filter((e) => e.getBoundingClientRect().left < 0 || e.getBoundingClientRect().right > innerWidth).map((e) => e.className),
+            };`);
+          expect([seen.over, seen.outside]).toEqual([0, []]);
+          expect(Math.min(...seen.tracks)).toBeGreaterThanOrEqual(96);
+        });
+
+      if (phone)
         it('has no line to drag between columns in its one column', async () => {
           expect(await run(`return document.querySelector('#first > tycho-divider').getClientRects().length;`)).toBe(0);
         });

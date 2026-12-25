@@ -10,5 +10,6 @@ const IGNORED_BY_PASSWORD_MANAGERS: readonly (readonly [string, string])[] = [
 
 export function ignoreAutofill<T extends HTMLInputElement | HTMLTextAreaElement>(field: T): T {
   for (const [name, value] of IGNORED_BY_PASSWORD_MANAGERS) field.setAttribute(name, value);
+  if (field.type !== 'date' && typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) field.style.fontSize = '16px';
   return field;
 }

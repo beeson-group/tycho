@@ -76,8 +76,9 @@ const SLIDER_CSS = `
 .variants { display: inline-grid; }
 .variants > * { grid-area: 1 / 1; }
 .alt { visibility: hidden; white-space: nowrap; }
-.box { grid-column: -2 / -1; grid-row: 1; justify-self: end; height: var(--box); padding: 0 6px; font: inherit;
+.box { grid-column: -2 / -1; grid-row: 1; justify-self: end; width: calc((var(--chars) + 1) * 1ch + 14px); height: var(--box); padding: 0 6px; font: inherit;
   font-variant-numeric: lining-nums tabular-nums; color: var(--fg); text-align: right; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; }
+@media (pointer: coarse) { .box { width: calc(var(--chars) * 1ch + 9px); min-width: var(--box); padding: 0 3px; } }
 .box:hover:enabled { border-color: var(--dim); }
 .box:focus { outline: none; }
 .box:focus-visible { outline: 2px solid var(--highlight); outline-offset: 1px; }
@@ -112,6 +113,11 @@ const SLIDER_CSS = `
 :host([stacked]) .label, :host([narrow]) .label, :host([stacked]) .alt, :host([narrow]) .alt { white-space: normal; }
 :host([stacked]) .rail, :host([narrow]) .rail { grid-column: 1 / -1; grid-row: 2; }
 :host([stacked]) .below, :host([narrow]) .below { grid-column: 1 / -1; grid-row: 3; }
+:host([range][narrow]) { grid-template-columns: auto minmax(0, 1fr) auto; }
+:host([range][narrow]) .name, :host([range][narrow]) .above, :host([range][narrow]) .rail, :host([range][narrow]) .below { grid-column: 1 / -1; }
+:host([range][narrow]) .rail { grid-row: 3; }
+:host([range][narrow]) .below { grid-row: 4; }
+:host([range][narrow]) .box { grid-row: 5; }
 :host([compact]) { display: block; }
 :host([compact]) .name, :host([compact]) .box, :host([compact]) .below { display: none; }
 :host([disabled]) { opacity: 0.55; }
@@ -675,7 +681,7 @@ export class TychoSliderElement extends Base {
     const samples = [lo, this._max, ...this.kept.map((s) => s.value)];
     for (let i = 0; i <= SAMPLES_FOR_WIDTH; i++) samples.push(this.fit(this.tr.val((i / SAMPLES_FOR_WIDTH) * this.tr.end)));
     const widest = this._chars ?? samples.reduce((n, x) => Math.max(n, this.text(x).length), 1);
-    this.box.style.width = this.lowBox.style.width = `calc(${widest + 1}ch + 14px)`;
+    for (const b of [this.box, this.lowBox]) b.style.setProperty('--chars', String(widest));
     this.rail.querySelectorAll('.dk').forEach((d) => d.remove());
     this.docks = this.tr.values.flatMap((_, j) => {
       if (this.nameAt(j) === null) return [];
@@ -715,7 +721,8 @@ export class TychoSliderElement extends Base {
     if (group !== null && group.localName === GROUP_TAG) return (group as TychoSliderGroupElement).fit();
     if (this.clientWidth === 0) return;
     const [name, box] = this.measure();
-    this.toggleAttribute('narrow', !this.compact && !this.range && (this.stacked || name + box + TRACK_MIN_PX + 2 * GAP_PX > this.clientWidth));
+    const beside = this.range ? box : name;
+    this.toggleAttribute('narrow', !this.compact && ((this.stacked && !this.range) || beside + box + TRACK_MIN_PX + 2 * GAP_PX > this.clientWidth));
   }
 
   private paintMap(changed = true): void {

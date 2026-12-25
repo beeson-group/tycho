@@ -112,6 +112,11 @@ const SLIDER_CSS = `
 :host([stacked]) .label, :host([narrow]) .label, :host([stacked]) .alt, :host([narrow]) .alt { white-space: normal; }
 :host([stacked]) .rail, :host([narrow]) .rail { grid-column: 1 / -1; grid-row: 2; }
 :host([stacked]) .below, :host([narrow]) .below { grid-column: 1 / -1; grid-row: 3; }
+:host([range][narrow]) { grid-template-columns: auto minmax(0, 1fr) auto; }
+:host([range][narrow]) .name, :host([range][narrow]) .above, :host([range][narrow]) .rail, :host([range][narrow]) .below { grid-column: 1 / -1; }
+:host([range][narrow]) .rail { grid-row: 3; }
+:host([range][narrow]) .below { grid-row: 4; }
+:host([range][narrow]) .box { grid-row: 5; }
 :host([compact]) { display: block; }
 :host([compact]) .name, :host([compact]) .box, :host([compact]) .below { display: none; }
 :host([disabled]) { opacity: 0.55; }
@@ -715,7 +720,8 @@ export class TychoSliderElement extends Base {
     if (group !== null && group.localName === GROUP_TAG) return (group as TychoSliderGroupElement).fit();
     if (this.clientWidth === 0) return;
     const [name, box] = this.measure();
-    this.toggleAttribute('narrow', !this.compact && !this.range && (this.stacked || name + box + TRACK_MIN_PX + 2 * GAP_PX > this.clientWidth));
+    const beside = this.range ? box : name;
+    this.toggleAttribute('narrow', !this.compact && ((this.stacked && !this.range) || beside + box + TRACK_MIN_PX + 2 * GAP_PX > this.clientWidth));
   }
 
   private paintMap(changed = true): void {

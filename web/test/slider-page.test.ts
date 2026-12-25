@@ -135,6 +135,35 @@ describe.skipIf(chromePath === null)('the slider', () => {
     expect(await chrome.evaluate(`(() => { const f = tycho.ignoreAutofill(document.createElement('input')); return ${read('f')}; })()`)).toEqual(IGNORED);
   }, 60000);
 
+  it.each(SIZES)('has 16 px text in the fields on a touch screen, below which Safari zooms the page on a tap, at the size of a $size', async (s) => {
+    await open(s);
+    const sizes = await chrome.evaluate<string[]>(`(() => {
+      const field = document.createElement('input');
+      field.style.font = '14px Arial';
+      document.body.append(tycho.ignoreAutofill(field));
+      return [${part('a', '.box')}, ${part('span', '.box')}, ${part('span', '.box.low')}, field].map((e) => getComputedStyle(e).fontSize);
+    })()`);
+    expect(sizes).toEqual(s.mobile ? ['16px', '16px', '16px', '16px'] : ['12px', '12px', '12px', '14px']);
+  });
+
+  it('has the two boxes of a range under the track in a slider without room for them beside it', async () => {
+    await open(SIZES[1]);
+    const places = (width: number) =>
+      chrome.evaluate<{ track: number; inside: boolean; under: boolean[]; apart: boolean; tall: number }>(`(async () => {
+        document.getElementById('span').style.width = '${width}px';
+        ${frames}
+        const r = (e) => e.getBoundingClientRect();
+        const [host, rail, low, high] = [r(document.getElementById('span')), r(${part('span', '.rail')}), r(${part('span', '.box.low')}), r(${part('span', '.box:not(.low)')})];
+        return {
+          track: rail.width, inside: [rail, low, high].every((b) => b.left >= host.left - 0.5 && b.right <= host.right + 0.5),
+          under: [low, high].map((b) => b.top >= rail.bottom), apart: low.right < high.left, tall: low.height,
+        };
+      })()`);
+    expect(await places(340)).toMatchObject({ inside: true, under: [false, false], apart: true });
+    expect(await places(200)).toEqual({ track: 200, inside: true, under: [true, true], apart: true, tall: 30 });
+    expect(await places(340)).toMatchObject({ inside: true, under: [false, false], apart: true });
+  });
+
   it('reaches both bounds with End and Home, and rounds to the step, when the step is finer than 12 significant digits', async () => {
     await open(SIZES[0]!);
     await chrome.evaluate(`(() => {

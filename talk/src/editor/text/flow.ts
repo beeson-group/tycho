@@ -387,7 +387,8 @@ export function mark(app: App): (() => void) | null {
   const p = places(app);
   const slide = app.current();
   if (!p || !slide || !p.every(([host]) => slide.contains(host) && !host.closest('aside.notes'))) return null;
-  const [a, f] = p.map(([host, at]) => countTo(slide, ...pointAt(host, at)));
+  const s = getSelection()!;
+  const [a, f] = span ? p.map(([host, at]) => countTo(slide, ...pointAt(host, at))) : [countTo(slide, s.anchorNode!, s.anchorOffset), countTo(slide, s.focusNode!, s.focusOffset)];
   return () => {
     const ends = [a, f].map((n) => pointOf(slide, n));
     const at = ends.map((e) => {

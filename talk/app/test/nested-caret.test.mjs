@@ -33,6 +33,63 @@ const DECK = TALK.replace(
     <li>Beta</li>
     <li>Gamma</li>
   </ul>`,
+).replace(
+  '</section>\n\n</div>',
+  `</section>
+
+<section>
+  <h2>Three</h2>
+  <ul><li>Red<ul><li>Ruby</li><li>Rose<ol><li>Petal</li><li>Thorn</li></ol></li><li>Wine</li></ul></li><li>Green</li><li></li><li>Blue</li></ul>
+  <aside class="notes"><ul><li>First note</li><li>Second note</li><li>Third note</li></ul></aside>
+</section>
+
+<section>
+  <h2>Four</h2>
+  <ul>
+    <li>Planets
+      <ul>
+        <li>\\(x\\) is small</li>
+        <li><img src="brand/favicon-32x32.png" alt=""> is an icon</li>
+        <li>Comet</li>
+        <li>Nested four</li>
+        <li>Nested five</li>
+        <li><br>
+          <ol>
+            <li>Inner</li>
+          </ol>
+        </li>
+      </ul>
+    </li>
+    <li>\\(y\\) is large</li>
+    <li>Moons</li>
+    <li>Rings</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Five</h2>
+  <ul><li>Trees <ul><li>Oak</li> <li>Elm <ol><li>Leaf</li> <li>Bark</li></ol></li> <li>Fir</li></ul></li></ul>
+  <ul>
+<li>Metals
+<ul>
+<li>Tin</li>
+<li>Steel
+<ol>
+<li>Grain</li>
+</ol>
+</li>
+<li>Brass</li>
+</ul>
+</li>
+</ul>
+</section>
+
+</div>`,
+).replace(
+  '<script src="theme/vendor/reveal/reveal.js"></script>',
+  `<script src="theme/mathjax-config.js"></script>
+<script src="theme/vendor/mathjax/tex-svg.js"></script>
+$&`,
 );
 
 const PLACES = {
@@ -40,7 +97,8 @@ const PLACES = {
   'the second item of a nested list': '<li>|Nested two',
   'the first item of a list two levels down': '<li>|Third one</li>',
   'the second item of a list two levels down, in bold': '<li><strong>|Third</strong> two</li>',
-  'an empty nested item': '<li>|</li>',
+  'an empty nested item': '<li>|</li>\n',
+  'an empty item on one line': '<li>|</li><li>Blue',
   'a nested item after a space on the same line': '<li>|Lead</li>',
   'the middle of a nested item': '<li>Nes|ted one</li>',
   'the end of a nested item': '<li>Third one|</li>',
@@ -48,6 +106,16 @@ const PLACES = {
   'the first item of the list': '<li>|Alpha\n',
   'an item after a nested list': '<li>|Beta</li>',
   'the last item of the list': '<li>|Gamma</li>',
+  'the first item of a nested list on one line': '<li>|Ruby</li>',
+  'the second item of a nested list on one line': '<li>|Rose<ol>',
+  'the end of an item above a nested list on one line': '<li>Rose|<ol>',
+  'the second item two levels down on one line': '<li>|Thorn</li>',
+  'an item after a list two levels down on one line': '<li>|Wine</li>',
+  'an item of the speaker notes': '<li>|Second note</li>',
+  'a nested item, before its formula': '<li>|\\(x\\) is small</li>',
+  'an item, before its formula': '<li>|\\(y\\) is large</li>',
+  'a nested item, before its picture': '<li>|<img src="brand/favicon-32x32.png" alt=""> is an icon</li>',
+  'an item without text that contains a list': '<li>|<br>\n',
 };
 
 const undo = [];
@@ -108,25 +176,32 @@ async function opened(t, url) {
   await page.goto(url);
   await page.waitFor(READY, 60_000);
   if (url.endsWith('?edit')) assert.deepEqual((await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(DECK)})`)).problems, []);
+  await page.waitFor(`${F}.document.querySelectorAll('.reveal .slides li > mjx-container').length === 2`);
+  if (!url.endsWith('?edit')) await page.evaluate(`${F}.BeesonSession.client().app.typing.attach()`);
+  await page.evaluate(`${F}.BeesonEditor.exec('view.notes')`);
   await frames(page);
   return page;
 }
 
 const pointAt = (place) => `(() => {
-  const item = ${F}.document.querySelectorAll('.reveal .slides > section.present li')[${DECK.split(place.replace('|', ''))[0].split('<li>').length - 1}];
+  const item = ${F}.document.querySelectorAll('.reveal .slides li')[${DECK.split(place.replace('|', ''))[0].split('<li>').length - 1}];
   const first = item.firstElementChild?.localName === 'strong' ? item.firstElementChild.firstChild : item.firstChild;
+  ${F}.Reveal.slide([...${F}.document.querySelectorAll('.reveal .slides > section')].indexOf(item.closest('section')));
   item.closest('[contenteditable="true"]').focus();
   return [first?.nodeType === 3 ? first : item, ${place.replace(/<[^>]*>/g, '').indexOf('|')}];
 })()`;
 const select = (page, from, to = from) => page.evaluate(`${F}.getSelection().setBaseAndExtent(...${pointAt(from)}, ...${pointAt(to)})`);
 
+const META = 4;
 async function key(page, keys, expected, what) {
-  if (keys.length === 1) await typeKeys(page, keys);
+  if (keys === 'Cut') await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'x', code: 'KeyX', windowsVirtualKeyCode: 88, modifiers: META, commands: ['cut'] });
+  else if (keys.length === 1) await typeKeys(page, keys);
   else await press(page, keys);
-  await page.waitFor(`${F}.BeesonEditor.render() !== ${JSON.stringify(page.shown)}`);
+  await page.waitFor(`${F}.BeesonEditor.render() !== ${JSON.stringify(page.shown)}`, 5000);
   await frames(page);
   page.shown = await text(page);
-  assert.equal(listOf(page.shown), listOf(expected), what);
+  if (expected !== null) assert.equal(listOf(page.shown), listOf(expected), what);
+  return page.shown;
 }
 
 for (const [editor, url] of [
@@ -206,6 +281,62 @@ for (const [editor, url] of [
         await key(page, 'q', source.replace(first, `${first}q`), 'a key after the undo');
       });
       await undoAll('two joined items');
+    }
+    for (const [name, first, second] of [
+      ['on lines of their own', '<li>Nested one|</li>', '<li>Nested two|'],
+      ['with spaces on one line', '<li>Oak|</li>', '<li>Elm| <ol>'],
+      ['on lines without indentation', '<li>Tin|</li>', '<li>Steel|\n<ol>'],
+      ['without white space', '<li>Ruby|</li>', '<li>Rose|<ol>'],
+      ['before an item with the same first letters', '<li>Comet|</li>', '<li>Nested four|</li>'],
+    ]) {
+      for (const keys of ['Backspace', 'Delete', 'Cut']) {
+        await t.test(`a nested item removed with ${keys}, its list kept, the undo, and the redo, ${name}`, async () => {
+          await select(page, first, second);
+          const removed = await key(page, keys, null);
+          await key(page, 'Mod+Z', source, 'the undo');
+          await key(page, 'q', source.replace(second.replace('|', ''), second.replace('|', 'q')), 'a key after the undo');
+          await key(page, 'Mod+Z', source, 'the undo of this key');
+          await select(page, first, second);
+          await key(page, keys, removed, 'the second removal');
+          await key(page, 'Mod+Z', source, 'the second undo');
+          await key(page, 'Mod+Shift+Z', removed, 'the redo');
+          const word = first.replace(/<[^>]*>|\|/g, '');
+          await key(page, 'z', removed.replace(word, `${word}z`), 'a key after the redo');
+        });
+        await undoAll('a removed item with a list');
+      }
+    }
+    await t.test('Return in the speaker notes', async () => {
+      const split = source.replace('<li>First note</li>', '<li>First</li><li> note</li>');
+      await select(page, '<li>First| note</li>');
+      await key(page, 'Enter', split, 'the new item');
+      await key(page, 'Mod+Z', source, 'the undo');
+      await key(page, 'q', source.replace('First note', 'Firstq note'), 'a key after the undo');
+      await key(page, 'Mod+Z', source, 'the undo of this key');
+      await select(page, '<li>First| note</li>');
+      await key(page, 'Enter', split, 'the second new item');
+      await key(page, 'Mod+Z', source, 'the second undo');
+      await key(page, 'Mod+Shift+Z', split, 'the redo');
+      await key(page, 'z', split.replace('<li> note', '<li>z note'), 'a key after the redo');
+    });
+    await undoAll('Return in the speaker notes');
+    for (const [name, item] of [
+      ['a list on one line', 'Green'],
+      ['a nested list on one line', 'Wine'],
+      ['a list on lines of its own', 'Moons'],
+      ['a nested list on lines of its own', 'Copper'],
+    ]) {
+      await t.test(`Tab at the start of an item of ${name}, the undo, and the redo`, async () => {
+        await select(page, `<li>|${item}</li>`);
+        const indented = await key(page, 'Tab', null);
+        await key(page, 'Mod+Z', source, 'the undo');
+        await key(page, 'Mod+Shift+Z', indented, 'the redo');
+        await key(page, 'q', indented.replace(item, `q${item}`), 'a key after the redo');
+        await key(page, 'Mod+Z', indented, 'the undo of this key');
+        await key(page, 'Mod+Z', source, 'the second undo of Tab');
+        await key(page, 'z', source.replace(item, `z${item}`), 'a key after the undo');
+      });
+      await undoAll('Tab');
     }
     assert.deepEqual(page.errors, []);
   });

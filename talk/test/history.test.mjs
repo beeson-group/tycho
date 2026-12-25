@@ -620,3 +620,51 @@ test('a wait for the history to settle during an amend sets no timer, and ends w
   assert.equal(settled, true);
   assert.equal(timers, 0);
 });
+
+function carets() {
+  const h = new History({
+    snapshot: (el) => el.content,
+    place: (el) => el.caret,
+    restore: async (el, content, place) => void Object.assign(el, { content, caret: place }),
+    onChange: () => {},
+  });
+  const el = textEl('Plan the slide.');
+  const type = (at, content, caret) => {
+    el.caret = at;
+    h.beforeTyping(el);
+    Object.assign(el, { content, caret });
+    h.afterTyping(el);
+  };
+  h.track(el);
+  return { h, el, type };
+}
+
+test('the caret is put back where it was before the first key at an undo of typing, and after the last key at the redo', async () => {
+  const { h, el, type } = carets();
+  type(5, 'Plan a the slide.', 6);
+  type(6, 'Plan ab the slide.', 7);
+  await h.undo();
+  assert.deepEqual([el.content, el.caret], ['Plan the slide.', 5]);
+  await h.redo();
+  assert.deepEqual([el.content, el.caret], ['Plan ab the slide.', 7]);
+});
+
+test('a key that changed nothing does not leave its place to the typing after it', async () => {
+  const { h, el, type } = carets();
+  type(0, 'Plan the slide.', 0);
+  type(15, 'Plan the slide.!', 16);
+  await h.undo();
+  assert.deepEqual([el.content, el.caret], ['Plan the slide.', 15]);
+});
+
+test('the caret is not put back to its old place in a text element that another person changed', async () => {
+  const { h, el, type } = carets();
+  type(5, 'Plan a the slide.', 6);
+  h.break();
+  el.content = 'Now: Plan a the slide.';
+  h.carry(el);
+  await h.undo();
+  assert.deepEqual([el.content, el.caret], ['Now: Plan the slide.', null]);
+  await h.redo();
+  assert.deepEqual([el.content, el.caret], ['Now: Plan a the slide.', null]);
+});

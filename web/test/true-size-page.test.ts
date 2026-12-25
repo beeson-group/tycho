@@ -21,6 +21,10 @@ interface Page {
   guides?: boolean;
   frozen?: boolean;
   enters?: boolean;
+  dot?: number;
+  orbit?: boolean;
+  attributes?: string;
+  layer?: string;
 }
 
 const page = ({
@@ -30,10 +34,14 @@ const page = ({
   guides = false,
   frozen = false,
   enters = false,
+  dot = DOT,
+  orbit = true,
+  attributes = '',
+  layer = ', true_size: true',
 }: Page): string => `<!doctype html><html><head><meta charset="utf-8">
 <style>html, body { margin: 0; height: 100%; background: #000; } tycho-viewer { display: block; width: 100vw; height: 100vh; }</style>
 <script>${frozen ? 'window.fake = 1000; const realNow = performance.now.bind(performance); performance.now = () => window.fake ?? realNow();' : ''}</script>
-<script src="tycho.js"></script></head><body><tycho-viewer theme="dark"></tycho-viewer><script>
+<script src="tycho.js"></script></head><body><tycho-viewer theme="dark"${attributes}></tycho-viewer><script>
 const viewer = document.querySelector('tycho-viewer');
 const SAMPLES = 361;
 const positions = new Float64Array(3 * SAMPLES), time = new Float64Array(SAMPLES);
@@ -56,8 +64,8 @@ const scene = {
     main: {
       frame: 'a', camera, reference: { sets: { set: 'orbit' }, member: { index: 0 } },
       layers: [
-        { kind: 'trajectories', sets: { set: 'orbit' }, members: 'all', color: '#ffffff', width: 3, head: { size: 7 } },
-        { kind: 'body', body: 'b', size: ${DOT}, true_size: true },
+        ${orbit ? `{ kind: 'trajectories', sets: { set: 'orbit' }, members: 'all', color: '#ffffff', width: 3, head: { size: 7 } },` : ''}
+        { kind: 'body', body: 'b', size: ${dot}${layer} },
         ${guides ? `{ kind: 'axes' }, { kind: 'grid' },` : ''}
       ],
     },
@@ -74,7 +82,7 @@ async function quadrants() {
   return new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
 }
 const frame = () => new Promise((r) => requestAnimationFrame(r));
-const body = () => [...viewer.renderer.panels.get('p1').draws.values()].find((d) => d.trueSize);
+const body = () => [...viewer.renderer.panels.get('p1').draws.values()].find((d) => d.label === 'Body');
 const ready = (async () => {
   await viewer.loadArrays(scene, {
     'orbit/offsets': Uint32Array.of(0, SAMPLES),
@@ -84,7 +92,7 @@ const ready = (async () => {
   });
   while (body() === undefined) await frame();
   await body().ready;
-  ${frozen ? '' : 'while (body().sphere.sphere.visible && body().sphere.uniforms.textured.value < 1) await frame();'}
+  ${frozen ? '' : 'while (body().sphere?.sphere.visible && body().sphere.uniforms.textured.value < 1) await frame();'}
   for (let i = 0; i < 3; i++) await frame();
 })();
 async function pixels(png) {
@@ -112,6 +120,12 @@ describe.skipIf(chromePath === null)('a body at its true size', () => {
       fading: { camera: `{ kind: '2d' }`, width: (2 * RADIUS * W) / (1.5 * DOT) },
       near: { camera: `{ kind: '2d' }`, width: 0.5 },
       edge: { camera: `{ kind: '2d' }`, width: 3, center: [-1.05, 0] },
+      farther: { camera: `{ kind: '2d' }`, width: (2 * RADIUS * W) / 0.8, orbit: false },
+      'mark farther': { camera: `{ kind: '2d' }`, width: (2 * RADIUS * W) / 0.8, orbit: false, layer: '' },
+      'mark near': { camera: `{ kind: '2d' }`, width: 3, layer: '' },
+      'mark between': { camera: `{ kind: '2d' }`, width: (2 * RADIUS * W) / 20, orbit: false, layer: '', dot: 40 },
+      loaded: { camera: `{ kind: '2d' }`, width: 3, layer: '', attributes: ' true-size' },
+      thin: { camera: `{ kind: '2d' }`, width: 3, layer: '', dot: 0.5 },
       outside: { camera: `{ kind: '2d' }`, width: 3, center: [-2.1, 0], enters: true },
     };
     for (const [name, p] of Object.entries(pages)) writeFileSync(join(dir, `${name}.html`), page(p));
@@ -139,7 +153,7 @@ describe.skipIf(chromePath === null)('a body at its true size', () => {
   const labels = (): Promise<{ text: string; x: number; y: number; align?: string }[]> => chrome.evaluate(`viewer.renderer.labels('p1')`);
   const state = (): Promise<{ sphere: boolean; dot: number; extent: number; covers: boolean }> =>
     chrome.evaluate(
-      `(() => { const d = body(); return { sphere: d.sphere.sphere.visible, dot: d.point.visible ? d.point.material.opacity : 0, extent: d.extent, covers: d.covers }; })()`,
+      `(() => { const d = body(); return { sphere: d.sphere?.sphere.visible ?? false, dot: d.point.visible ? d.point.material.opacity : 0, extent: d.extent, covers: d.covers }; })()`,
     );
   const panel = (): Promise<{ cx: number; cy: number; lx: number; ly: number }> =>
     chrome.evaluate(`(() => {
@@ -255,6 +269,88 @@ describe.skipIf(chromePath === null)('a body at its true size', () => {
     for (const c of outside) expect(Math.max(...c), JSON.stringify(outside)).toBeLessThan(40);
     await open('far');
     expect(await chrome.evaluate<number>(`body().point.material.size`)).toBe(DOT);
+  }, 60000);
+
+  const switchTo = (on: boolean) =>
+    chrome.evaluate(`(async () => {
+      viewer.toggleAttribute('true-size', ${on});
+      for (let i = 0; i < 3; i++) await frame();
+      await body().ready;
+      while (body().sphere?.sphere.visible && body().sphere.uniforms.textured.value < 1) await frame();
+      for (let i = 0; i < 3; i++) await frame();
+    })()`);
+
+  for (const name of ['farther', 'mark farther'])
+    it(`with the attribute true-size leaves only the label of a body smaller than 1 px, and shows its dot again without the attribute, on the page ${name}`, async () => {
+      await open(name);
+      const { cx, cy } = await panel();
+      const center = async () => Math.max(...(await colors([[cx, cy]]))[0]!);
+      const off = await state();
+      expect([off.sphere, off.dot, off.extent]).toEqual([false, 1, DOT / 2]);
+      expect(await center()).toBeGreaterThan(80);
+      await switchTo(true);
+      const on = await state();
+      expect([on.sphere, on.dot]).toEqual([false, 0]);
+      expect(on.extent).toBeLessThan(0.5);
+      expect(await center()).toBeLessThan(40);
+      const [l] = await labels();
+      expect(l!.text).toBe('Body');
+      expect(l!.x).toBeCloseTo((await panel()).lx + 3, 0);
+      await switchTo(false);
+      expect(await state()).toEqual(off);
+    }, 60000);
+
+  it('with the attribute true-size shows a body between 1 px and the size of its dot at its true diameter', async () => {
+    await open('mark between');
+    expect((await state()).extent).toBe(20);
+    await switchTo(true);
+    const s = await state();
+    expect([s.sphere, s.dot]).toEqual([false, 1]);
+    expect(s.extent).toBeCloseTo(10, 3);
+    const { cx, cy } = await panel();
+    const [inside, outside] = await colors([
+      [cx + 8, cy],
+      [cx + 12, cy],
+    ]);
+    expect(Math.min(...inside!), `${inside}`).toBeGreaterThan(80);
+    expect(Math.max(...outside!), `${outside}`).toBeLessThan(40);
+  }, 60000);
+
+  it('shows the sphere of a layer without true_size only with the attribute true-size', async () => {
+    await open('mark near');
+    expect(await state()).toMatchObject({ sphere: false, dot: 1, extent: DOT / 2 });
+    await switchTo(true);
+    const s = await state();
+    expect([s.sphere, s.dot]).toEqual([true, 0]);
+    expect(s.extent).toBeCloseTo((RADIUS * W) / 3, 3);
+    await switchTo(false);
+    expect(await state()).toMatchObject({ sphere: false, dot: 1, extent: DOT / 2 });
+  }, 60000);
+
+  it('shows the sphere from the start when the page has the attribute true-size as it loads', async () => {
+    await open('loaded');
+    expect(await state()).toMatchObject({ sphere: true, dot: 0 });
+  }, 60000);
+
+  it('exports a picture with the body at the size it has on the page', async () => {
+    await open('mark near');
+    const besideTheDot = `(async () => {
+      const shot = await createImageBitmap(await viewer.exportImage());
+      const c = new OffscreenCanvas(shot.width, shot.height).getContext('2d');
+      c.drawImage(shot, 0, 0);
+      const { rect } = viewer.renderer.panels.get('p1');
+      const scale = shot.width / viewer.renderer.canvas.getBoundingClientRect().width;
+      const [x, y] = [rect.x + rect.w / 2 + 40, rect.y + rect.h / 2 + 40].map((q) => Math.round(q * scale));
+      return Math.max(...c.getImageData(x, y, 1, 1).data.slice(0, 3));
+    })()`;
+    expect(await chrome.evaluate<number>(besideTheDot)).toBeLessThan(60);
+    await switchTo(true);
+    expect(await chrome.evaluate<number>(besideTheDot)).toBeGreaterThan(200);
+  }, 60000);
+
+  it('does not show a dot whose size is below 1 px', async () => {
+    await open('thin');
+    expect((await state()).dot).toBe(0);
   }, 60000);
 
   it('hides the label when the body covers the panel', async () => {

@@ -63,6 +63,7 @@ L_POINT_COLOR = "#8c8c8c"
 SUN_SIZE = 14.0
 PLANET_SIZE = 10.0
 DOT_SIZE = 5.0
+NO_DOT_SIZE = 0.5
 MOON_SIZE = 7.0
 LISTED_MOON_SIZE = 3.0
 SMALL_MOON_SIZE = 4.0
@@ -594,8 +595,7 @@ def declare_sun_bodies(scene: ty.Scene, source: Ephemeris) -> tuple[dict[str, fl
             uniform_channels={"t": (start, step)},
         )
         path.add(y)
-        sphere = {"radius": planet.radius_km, "texture": planet.name, "image": planet.name}
-        scene.body(planet.name, trajectory=(path, 0), label=planet.label, color=planet.color, **sphere)
+        scene.body(planet.name, trajectory=(path, 0), color=planet.color, image=planet.name)
     for name, label, radius, color in SMALL_BODIES:
         sphere = {} if radius is None else {"radius": radius / AU_KM, "texture": name, "image": name}
         member = bodies.add(source.array(f"{name}/positions") / AU_KM, channels={"t": source.array(f"{name}/time")})
@@ -613,6 +613,30 @@ def declare_sun_bodies(scene: ty.Scene, source: Ephemeris) -> tuple[dict[str, fl
         scene.body(name, trajectory=(craft, member), before="hidden", label=label, color=color)
     craft.thin(tolerance=SUN_TOLERANCE_AU / extent(craft.positions))
     return periods, np.vstack(planet_orbits)
+
+
+def far_globe(planet: Planet) -> str:
+    return f"{planet.name}-far" if planet.rings else f"{planet.name}-globe"
+
+
+def declare_globes(scene: ty.Scene) -> None:
+    for planet in PLANETS:
+        centered = scene.frame(
+            planet.name, label=f"{planet.label}, ecliptic", parent="ecliptic", origin={"body": planet.name}, scale=AU_KM, unit="km"
+        )
+        spin = spin_frame(scene, f"{planet.name}-fixed", centered, *held_rotation(planet))
+        for id in dict.fromkeys((f"{planet.name}-globe", far_globe(planet))):
+            scene.body(
+                id,
+                trajectory=spin,
+                frame=f"{planet.name}-fixed",
+                label=planet.label if id == far_globe(planet) else None,
+                color=planet.color,
+                image=planet.name,
+                radius=planet.radius_km,
+                texture=planet.name,
+                rings="saturn" if planet.rings else None,
+            )
 
 
 def extent(positions: list[np.ndarray]) -> float:
@@ -645,7 +669,8 @@ def full_panel(scene: ty.Scene, periods: dict[str, float], planet_orbits: np.nda
     )
     for planet in PLANETS:
         trail = trail_fraction(TRAIL_REVOLUTIONS, periods[planet.name], span)
-        layers.append(ty.body(planet.name, size=PLANET_SIZE, trail=trail, visible=shown[planet.name]))
+        layers.append(ty.body(planet.name, size=NO_DOT_SIZE, trail=trail, visible=shown[planet.name]))
+        layers.append(ty.body(far_globe(planet), size=PLANET_SIZE, visible=shown[planet.name]))
     layers.append(
         ty.body("ceres", size=DOT_SIZE + 2, trail=trail_fraction(TRAIL_REVOLUTIONS, periods["ceres"], span), visible=shown["ceres"])
     )
@@ -752,7 +777,7 @@ def far_planets(near: str, periods: dict[str, float], shown: dict[str, Any]) -> 
     for planet in PLANETS:
         if planet.name != near:
             layers.append(path_about_the_sun(planet, periods) | {"visible": shown[planet.name]})
-            layers.append(ty.body(planet.name, size=PLANET_SIZE, visible=shown[planet.name]))
+            layers.append(ty.body(far_globe(planet), size=PLANET_SIZE, visible=shown[planet.name]))
     return layers
 
 
@@ -818,32 +843,17 @@ def moon_globe(moon: Moon | InnerMoon, visible: Any = None) -> dict[str, Any]:
 
 def planet_panel(scene: ty.Scene, source: Ephemeris, planet: Planet, periods: dict[str, float], shown: dict[str, Any]) -> dict[str, Any]:
     span = STOP_DAY - START_DAY
-    centered = scene.frame(
-        planet.name, label=f"{planet.label}, ecliptic", parent="ecliptic", origin={"body": planet.name}, scale=AU_KM, unit="km"
-    )
-    spin = spin_frame(scene, f"{planet.name}-fixed", centered, *held_rotation(planet))
-    globe = scene.body(
-        f"{planet.name}-globe",
-        trajectory=spin,
-        frame=f"{planet.name}-fixed",
-        label=None if planet.rings else planet.label,
-        color=planet.color,
-        image=planet.name,
-        radius=planet.radius_km,
-        texture=planet.name,
-        rings="saturn" if planet.rings else None,
-    )
     layers = [
         ty.grid(opacity=GRID_OPACITY),
         ty.stars(STARS, frame="ecliptic"),
         *far_planets(planet.name, periods, shown),
         path_about_the_sun(planet, periods),
-        ty.body(globe, size=PLANET_SIZE, true_size=True),
+        ty.body(f"{planet.name}-globe", size=PLANET_SIZE, true_size=True),
         ty.body("sun", size=SUN_SIZE, true_size=True, visible=shown["sun"]),
     ]
-    moons = [(moon, declare_moon(scene, source, moon, planet, centered)) for moon in MOONS if moon.planet == planet.name]
-    inner = [(moon, declare_moon(scene, source, moon, planet, centered)) for moon in INNER_MOONS if moon.planet == planet.name]
-    small = declare_small_moons(scene, source, planet, centered)
+    moons = [(moon, declare_moon(scene, source, moon, planet, planet.name)) for moon in MOONS if moon.planet == planet.name]
+    inner = [(moon, declare_moon(scene, source, moon, planet, planet.name)) for moon in INNER_MOONS if moon.planet == planet.name]
+    small = declare_small_moons(scene, source, planet, planet.name)
     distant = [] if small is None else small.layers
     layers += distant
     r, v = state_at_j2000(source, planet.name)
@@ -860,11 +870,11 @@ def planet_panel(scene: ty.Scene, source: Ephemeris, planet: Planet, periods: di
         layers.append(ty.label(planet.label, ty.at_point(*tip), offset=(3.0, 0.0), size=12.0, color=THEME["foreground"]))
     for moon, found in moons:
         trail = trail_fraction(MOON_TRAIL_REVOLUTIONS, found["period"], span)
-        layers.append(ty.body(moon.name, size=1.0, trail=trail, visible=shown[moon.name]))
+        layers.append(ty.body(moon.name, size=NO_DOT_SIZE, trail=trail, visible=shown[moon.name]))
         layers.append(moon_globe(moon, shown[moon.name]))
     for moon, found in inner:
         trail = trail_fraction(MOON_TRAIL_REVOLUTIONS, found["period"], trail_span(source, moon))
-        layers.append(ty.body(path_body(source, moon), size=1.0, trail=trail, visible=shown[moon.name]))
+        layers.append(ty.body(path_body(source, moon), size=NO_DOT_SIZE, trail=trail, visible=shown[moon.name]))
         layers.append(moon_globe(moon, shown[moon.name]))
     for moon, found in moons:
         collinear = found["gap"] * found["distance"] / width * PHONE_WIDTH_PX >= LABEL_SEPARATION_PX
@@ -883,7 +893,7 @@ def planet_panel(scene: ty.Scene, source: Ephemeris, planet: Planet, periods: di
         (f, label, color) for name, label, color in SPACECRAFT for f in source.meta["bodies"][name]["flybys"] if f["planet"] == planet.name
     ]
     if flybys:
-        passages = scene.trajectory_set(f"{planet.name}-passages", frame=centered, label=f"passages of {planet.label}")
+        passages = scene.trajectory_set(f"{planet.name}-passages", frame=planet.name, label=f"passages of {planet.label}")
         for flyby, label, color in flybys:
             path = flyby["passage"]
             member = passages.add(source.array(f"{path}/positions"), channels={"t": source.array(f"{path}/time")})
@@ -905,7 +915,7 @@ def planet_panel(scene: ty.Scene, source: Ephemeris, planet: Planet, periods: di
             )
         )
         layers += [ty.body(flyby["passage"], size=DOT_SIZE, visible=shown["spacecraft"]) for flyby, _, _ in flybys]
-    view = plane_frame(scene, f"{planet.name}-view", centered, normal, f"inertial, {planet.label}")
+    view = plane_frame(scene, f"{planet.name}-view", planet.name, normal, f"inertial, {planet.label}")
     camera = {
         "kind": "3d",
         "keyframes": [ty.camera_keyframe_3d(0.0, center=(0.0, 0.0, 0.0), width=width, azimuth=azimuth, elevation=elevation)],
@@ -992,7 +1002,7 @@ def moon_panel(
 
 def path_about_the_planet(source: Ephemeris, moon: Moon | InnerMoon) -> dict[str, Any]:
     trail = trail_fraction(MOON_TRAIL_REVOLUTIONS, sidereal_period(source.meta["bodies"][moon.name]["frame"]), trail_span(source, moon))
-    return ty.body(path_body(source, moon), size=1.0, trail=trail, trail_origins="clock")
+    return ty.body(path_body(source, moon), size=NO_DOT_SIZE, trail=trail, trail_origins="clock")
 
 
 def view_speed(day: float, innermost_period: float | None) -> float:
@@ -1071,6 +1081,7 @@ def solar_system_ephemeris(source: Ephemeris, show: str = "full") -> ty.Scene:
     span = STOP_DAY - START_DAY
     scene = ty.Scene(title=TITLE, theme=THEME, light="sun")
     periods, planet_orbits = declare_sun_bodies(scene, source)
+    declare_globes(scene)
     scene.clock(
         "epoch",
         channels=["t"],

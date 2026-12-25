@@ -80,6 +80,7 @@ export type * from './evaluate/types.js';
 export { PHONE_SIDEWAYS, TychoViewerElement, define } from './runtime/element.js';
 export { TychoObjectMenuElement } from './runtime/object-menu.js';
 export type { ObjectLoadDetail, ObjectMenuEntry, ObjectMenuTarget } from './runtime/object-menu.js';
+export { TychoSettingsElement } from './runtime/settings.js';
 export { TychoLegendElement } from './runtime/legend.js';
 export type { LegendEntry, LegendMarkerShape, LegendRemoveDetail, LegendToggleDetail } from './runtime/legend.js';
 export { catalogRef, pickFromCatalog, pickedRef, pickRequest, returnPick } from './runtime/pick.js';

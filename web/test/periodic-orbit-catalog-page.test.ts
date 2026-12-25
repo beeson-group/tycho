@@ -71,6 +71,7 @@ const READY = `(async () => {
     await settle();
   };
   window.control = (name) => document.querySelector('#first [name=' + name + ']');
+  window.cog = () => document.querySelector('tycho-settings').shadowRoot.querySelector('button');
   window.toggleHollow = () => {
     for (const id of ['tripling', 'quadrupling']) catalogPage.ui.panel.legend.shadowRoot.querySelector('button.row[data-id=' + id + ']').click();
   };
@@ -319,7 +320,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
   ])('at %i by %i px lays out the labels of the settings on one line each, apart from each other and from the controls', async (width, height) => {
     await open(width, height, true);
     const seen = await run<{ overlaps: string[]; wrapped: string[]; inside: boolean; covered: string[] }>(`
-      control('settings').click();
+      cog().click();
       await settle();
       const panel = document.querySelector('#settings');
       const box = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
@@ -343,7 +344,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
       const p = panel.getBoundingClientRect();
       const inside = names.every(({ r }) => r.left >= p.left && r.right <= p.right);
       const covered = [...names, ...controls].filter(({ r }) => !panel.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2))).map((n) => n.text);
-      control('settings').click();
+      cog().click();
       return { overlaps, wrapped: names.filter((n) => n.lines > 1).map((n) => n.text), inside, covered };`);
     expect(await errors()).toEqual([]);
     expect(seen).toEqual({ overlaps: [], wrapped: [], inside: true, covered: [] });
@@ -475,7 +476,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           return {
             sentences: [...document.querySelectorAll('p')].filter((p) => !p.closest('.credits') && p.id !== 'status').map((p) => p.textContent),
             untold: infos.filter((i) => i.style.visibility !== 'hidden' && !i.dataset.tip).map((i) => i.getAttribute('aria-label')),
-            elsewhere: document.querySelectorAll('[data-tip]:not(.info, tycho-info, .mark, .observer *), [title]:not([name=settings], [name=home], [name=play])').length,
+            elsewhere: document.querySelectorAll('[data-tip]:not(.info, tycho-info, .mark, .observer *), [title]:not([name=home], [name=play])').length,
             first: [...infos.filter((i) => i.closest('#first')), ...catalogPage.ui.readouts.shadowRoot.querySelectorAll('tycho-info')].map((i) => i.getAttribute('aria-label') ?? i.getAttribute('label')),
             icons: infos.filter((i) => i.querySelector('svg.i-info') && i.textContent === '').length - infos.length,
             lu: [...document.querySelectorAll('body *')].filter((e) => e.children.length === 0 && /\\bLU\\b|property|properties/i.test(e.textContent) && !e.closest('.credits, script')).map((e) => e.textContent),
@@ -2006,7 +2007,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         }>(`
           scrollTo(0, 0);
           const panel = document.querySelector('#settings');
-          const toggle = control('settings');
+          const toggle = cog();
           const shown = () => panel.getClientRects().length > 0;
           const closed = !shown();
           const before = places();
@@ -2059,7 +2060,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         }>(`
           scrollTo(0, 0);
           const v = document.querySelector('tycho-viewer');
-          control('settings').click();
+          cog().click();
           await settle();
           const bodies = control('bodies');
           const row = bodies.closest('label');

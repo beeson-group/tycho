@@ -34,6 +34,7 @@ const READY = `(async () => {
       legend: legend.join(' | '),
       undo: !buttons.querySelector('[name=undo]').disabled,
       redo: !buttons.querySelector('[name=redo]').disabled,
+      trueSize: document.querySelector('input[name=true-size]').checked && v.hasAttribute('true-size'),
     };
   };
   await settle();
@@ -75,6 +76,7 @@ describe.skipIf(chromePath === null || !buildable)('undo and redo on the Solar s
     legend: string;
     undo: boolean;
     redo: boolean;
+    trueSize: boolean;
   }
   const run = <T>(code: string): Promise<T> => chrome.evaluate<T>(`(async () => { ${code} })()`);
   const snap = (): Promise<Snap> => run('await settle(); return snap();');
@@ -136,6 +138,74 @@ describe.skipIf(chromePath === null || !buildable)('undo and redo on the Solar s
     await key('z', META | SHIFT);
     expect(await snap()).toEqual({ ...hidden, redo: true });
   });
+
+  it('shows every body at its true size with the switch in the settings, which is off at first, and undoes and redoes the switch', async () => {
+    await open();
+    const first = await snap();
+    expect([first.trueSize, first.undo]).toEqual([false, false]);
+    const label = await run<string>(`
+      document.querySelector('tycho-settings').shadowRoot.querySelector('button').click();
+      const row = document.querySelector('tycho-settings label');
+      row.click();
+      return row.textContent;`);
+    expect(label).toBe('Always show bodies at true size');
+    const on = await snap();
+    expect(on).toEqual({ ...first, trueSize: true, undo: true });
+    await key('z', META);
+    expect(await snap()).toEqual({ ...first, redo: true });
+    await key('z', META | SHIFT);
+    expect(await snap()).toEqual(on);
+    await hideNeptune();
+    await key('z', META);
+    expect(await snap()).toEqual({ ...on, redo: true });
+  });
+
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+    [320, 640],
+    [844, 390],
+  ] as const)
+    it(`puts Undo, Redo, Object, and the settings in this order at the right end of the header, and moves no part with the settings and their switch, at ${width} by ${height} px`, async () => {
+      await open();
+      const phone = width !== 1440;
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
+      await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
+      await chrome.send('Page.reload', {});
+      await chrome.evaluate(READY);
+      const seen = await run<Record<string, unknown>>(`
+        v.pause();
+        await settle();
+        const box = (e) => e.getBoundingClientRect();
+        const inner = (tag, sel) => box(document.querySelector(tag).shadowRoot.querySelector(sel));
+        const cog = document.querySelector('tycho-settings').shadowRoot.querySelector('button');
+        const [title, header] = [v.shadowRoot.querySelector('header h1'), v.shadowRoot.querySelector('header')].map(box);
+        const buttons = [inner('tycho-history-buttons', '[name=undo]'), inner('tycho-history-buttons', '[name=redo]'), inner('tycho-object-menu', 'button'), box(cog)];
+        const parts = () => [...v.shadowRoot.querySelectorAll('header, header h1, footer, .views button, .pheader, .pheader .tools > *, .readout, .panel-area, tycho-legend, tycho-tool-strip'), ...v.querySelectorAll('[slot=title]')].map((e) => {
+          const r = box(e);
+          return e.tagName + ' ' + [r.left, r.top, r.width, r.height].join(' ');
+        });
+        const before = parts();
+        const moved = [];
+        const check = async () => { await settle(); moved.push(...parts().filter((place, k) => place !== before[k])); };
+        cog.click();
+        await check();
+        const popup = inner('tycho-settings', '[role=group]');
+        document.querySelector('input[name=true-size]').click();
+        await check();
+        cog.click();
+        await check();
+        const middle = (r) => (r.top + r.bottom) / 2;
+        return {
+          order: buttons.every((r, k) => k === 0 || (r.left >= buttons[k - 1].right && Math.abs(middle(r) - middle(buttons[0])) <= 1)),
+          right: header.right - buttons.at(-1).right <= 14,
+          row: Math.abs(middle(buttons[0]) - middle(title)) <= 2 && title.right <= buttons[0].left,
+          inside: popup.left >= 0 && popup.right <= innerWidth && popup.top >= 0 && popup.bottom <= innerHeight,
+          moved,
+        };`);
+      await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+      expect(seen).toEqual({ order: true, right: true, row: width !== 844, inside: true, moved: [] });
+    });
 
   it('undoes with Back until nothing is left, redoes with Forward, and then leaves the page with Back', async () => {
     await open(true);

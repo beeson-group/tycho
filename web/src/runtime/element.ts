@@ -54,6 +54,7 @@ import { channelAtReading, GeometryCache } from './geometry.js';
 import type { Colorbar } from './overlay.js';
 import { TychoLegendElement, type LegendEntry, type LegendRemoveDetail, type LegendToggleDetail } from './legend.js';
 import { TychoObjectMenuElement } from './object-menu.js';
+import { TychoSettingsElement } from './settings.js';
 import { attachTip, TychoInfoElement, TychoTipElement } from './info.js';
 import { addBuiltInTool, ONE_ROW_STRIP_PX, setDisabledByViewer, TychoToolStripElement, type ToolDetail } from './tool-strip.js';
 import { TychoManifoldsElement } from './manifolds.js';
@@ -201,8 +202,9 @@ button, select, input { font: inherit; color: inherit; margin: 0; }
 .root.picture header, .root.picture footer, .root.picture .panel-area > .end, .root.picture .pheader, .root.picture .picker, .root.picture tycho-tool-strip { display: none; }
 .root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .t, .root.minimal:not(.keep-panels) .pheader .icon, .root.minimal:not(.keep-panels) .pheader .cam, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide, .keep-reset) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
 header h1:empty { display: none; }
-.ttl { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.ttl:has(> h1:empty) { display: contents; }
+header.own > slot[name="title"] { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+@media (min-width: 1100px) { header.own > slot[name="title"] { order: 1; } }
+@media (max-width: 1099px) { header.own > .vars { flex-basis: 100%; } }
 slot[name="title"]::slotted(*) { margin-block: -4px; }
 header:not(:has(h1:not(:empty), .vars:not(:empty))) { padding: 0; }
 .root.dragging, .root.dragging * { cursor: grabbing !important; }
@@ -935,11 +937,14 @@ const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as ty
  * The class of the `<tycho-viewer>` element. A scene that cannot be read shows its error, with the name of the broken rule, in place of
  * the panels.
  *
- * A child with `slot="title"` is shown beside the title. Children with `slot="status"` and `slot="action"` are shown at the right end of the
+ * Children with `slot="title"` are shown at the right end of the row of the title. Children with `slot="status"` and `slot="action"` are shown at the right end of the
  * footer, or at the bottom right corner of the first panel of the bottom row when nothing else would be shown in the footer, which is then left out.
+ *
+ * With the attribute `true-size`, every body with a radius is shown at its true size, without a least size in CSS pixels. Only the label and the trail are
+ * shown for a body whose diameter is below 1 px.
  */
 export class TychoViewerElement extends Base {
-  static readonly observedAttributes = ['theme', 'noexport', 'status', 'tools', 'minimal'];
+  static readonly observedAttributes = ['theme', 'noexport', 'status', 'tools', 'minimal', 'true-size'];
 
   private scene: Scene | null = null;
   private sceneText = '';
@@ -1143,6 +1148,9 @@ export class TychoViewerElement extends Base {
       if (this.shadowRoot === null) return;
       this.syncMinimal();
       this.placeEnd();
+    } else if (name === 'true-size') {
+      this.renderer?.setTrueSize(this.hasAttribute('true-size'));
+      this.invalidate();
     } else if (name !== 'noexport') this.applyTheme();
     else if (this.store !== null) {
       this.cancelExport?.();
@@ -1182,15 +1190,14 @@ export class TychoViewerElement extends Base {
     this.varsEl = el('div', 'vars');
     this.varsEl.setAttribute('role', 'group');
     this.varsEl.setAttribute('aria-label', 'Scene');
-    const titled = el('div', 'ttl');
     const menu = el('slot');
     menu.name = 'title';
     menu.addEventListener('slotchange', () => {
       this.titleSlotted = menu.assignedNodes().length > 0;
+      this.header.classList.toggle('own', this.titleSlotted);
       this.placeEnd();
     });
-    titled.append(this.titleEl, menu);
-    this.header.append(titled, this.varsEl);
+    this.header.append(this.titleEl, menu, this.varsEl);
     const strip = document.createElement('tycho-tool-strip');
     this.strip = strip instanceof TychoToolStripElement ? strip : null;
     if (this.strip !== null) this.strip.defaultAction = (detail) => this.useTool(detail);
@@ -1487,6 +1494,7 @@ export class TychoViewerElement extends Base {
     this.buildSceneLegends();
     const twin = this.twin === null ? { transitions: !reducedMotion() } : { preserveDrawingBuffer: true, coarseDrags: false };
     this.renderer = new PanelAreaRenderer(this.canvas, this.scene, this.geometry!, { theme: this.theme!, ...twin });
+    this.renderer.setTrueSize(this.hasAttribute('true-size'));
     this.renderer.onChange = () => this.invalidate();
     this.renderer.pressed = (pid) => !this.pageScroll || this.pressed === pid;
     this.renderer.onContext = () => {
@@ -3096,6 +3104,7 @@ export class TychoViewerElement extends Base {
     twin.twin = kind;
     const theme = this.getAttribute('theme');
     if (theme !== null) twin.setAttribute('theme', theme);
+    twin.toggleAttribute('true-size', this.hasAttribute('true-size'));
     twin.style.cssText = `position: absolute; left: 0; top: 0; width: ${w}px; height: ${h}px; min-height: 0; visibility: hidden; pointer-events: none;`;
     twin.tabIndex = -1;
     twin.setAttribute('aria-hidden', 'true');
@@ -5030,6 +5039,7 @@ export function define(tag = 'tycho-viewer'): void {
   if (!customElements.get('tycho-tool-strip')) customElements.define('tycho-tool-strip', TychoToolStripElement);
   if (!customElements.get('tycho-legend')) customElements.define('tycho-legend', TychoLegendElement);
   if (!customElements.get('tycho-object-menu')) customElements.define('tycho-object-menu', TychoObjectMenuElement);
+  if (!customElements.get('tycho-settings')) customElements.define('tycho-settings', TychoSettingsElement);
   if (!customElements.get('tycho-readouts')) customElements.define('tycho-readouts', TychoReadoutsElement);
   if (!customElements.get('tycho-tip')) customElements.define('tycho-tip', TychoTipElement);
   if (!customElements.get('tycho-info')) customElements.define('tycho-info', TychoInfoElement);

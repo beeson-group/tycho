@@ -454,7 +454,7 @@ export type Layer =
        */
       trail_origins?: 'vertex' | 'clock';
       /**
-       * The diameter of the body, or the width of its image, is given in CSS pixels, and it is 8 by default.
+       * The diameter of the body, or the width of its image, is given in CSS pixels, and it is 8 by default. A dot smaller than 1 px is not displayed.
        */
       size?: number;
       /**

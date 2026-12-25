@@ -557,8 +557,8 @@ describe('the chrome under a DOM stand-in', () => {
       expect(hostEvents.style['--accent']).toBe('#f0a050');
 
       const header = byTag(root, 'header')[0]!;
-      expect(header.childNodes.map((c) => c.className)).toEqual(['ttl', 'vars']);
-      expect(header.childNodes[0]!.childNodes.map((c) => c.tagName)).toEqual(['H1', 'SLOT']);
+      expect(header.childNodes.map((c) => c.tagName)).toEqual(['H1', 'SLOT', 'DIV']);
+      expect(header.childNodes[2]!.className).toBe('vars');
       expect(byTag(header, 'h1')[0]!.textContent).toBe('Broucke families, mini');
       const vars = one('vars');
       expect(vars.getAttribute('aria-label')).toBe('Scene');
@@ -934,7 +934,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect([host.style['--accent-2'], host.style['--accent-2-text'], host.style['--accent-2-tint']]).toEqual(['#d6d3d1', '#d6d3d1', '#d6d3d129']);
     });
     it('observes the attribute and does not need a scene to be set', () => {
-      expect(TychoViewerElement.observedAttributes).toEqual(['theme', 'noexport', 'status', 'tools', 'minimal']);
+      expect(TychoViewerElement.observedAttributes).toEqual(['theme', 'noexport', 'status', 'tools', 'minimal', 'true-size']);
       expect(() => viewer({ theme: 'dark' }).v.attributeChangedCallback()).not.toThrow();
       expect(() => viewer({ noexport: '' }).v.attributeChangedCallback('noexport', null, '')).not.toThrow();
       expect(() => viewer({ minimal: 'panels' }).v.attributeChangedCallback('minimal', null, 'panels')).not.toThrow();

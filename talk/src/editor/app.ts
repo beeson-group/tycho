@@ -97,7 +97,8 @@ export interface MathPop {
 export interface Typing {
   attach(): void;
   markMath(root: Element): void;
-  restoreHost(host: Element, content: string): Promise<void>;
+  placeOf(host: Element): number | null;
+  restoreHost(host: Element, content: string, place?: number | null): Promise<void>;
 }
 
 export interface Selector {
@@ -182,7 +183,8 @@ export class App {
   constructor() {
     this.history = new History({
       snapshot: contentWithTex,
-      restore: (host, content) => this.typing.restoreHost(host, content),
+      restore: (host, content, place) => this.typing.restoreHost(host, content, place),
+      place: (host) => this.typing.placeOf(host),
       onChange: () => this.emit('history'),
       alone: () => !this.session,
       selected: () => (this.selection?.kind === 'elements' ? this.selection.elements() : null),

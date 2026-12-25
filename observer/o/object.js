@@ -49,19 +49,19 @@ const FACTS = [
   { key: "system", label: "System", chars: 16 },
   {
     key: "mass-ratio",
-    label: "Mass ratio, μ",
+    label: "Mass ratio, $\\mu$",
     chars: tycho.fixedChars(FORMATS.massRatio),
   },
   { key: "members", label: "Members", chars: 5 },
   {
     key: "period",
-    label: "Period, T",
+    label: "Period, $T$",
     unit: "TU",
     chars: rangeChars(FORMATS.period),
   },
   {
     key: "jacobi",
-    label: "Jacobi constant, C",
+    label: "Jacobi constant, $C$",
     chars: rangeChars(FORMATS.jacobi),
   },
   {
@@ -78,7 +78,7 @@ const FACTS = [
   },
   {
     key: "dv",
-    label: "Total Δv",
+    label: "Total $\\Delta v$",
     unit: "VU",
     chars: tycho.fixedChars(FORMATS.dv),
   },
@@ -168,7 +168,7 @@ function sceneOf(group, selected) {
       format: "tycho-scene",
       version: `${tycho.SCENE_MAJOR}.${tycho.SCENE_MINOR}`,
       frames: {
-        rotating: { label: FRAME, axes: ["x", "y", "z"], unit: "DU" },
+        rotating: { label: FRAME, axes: ["$x$", "$y$", "$z$"], unit: "DU" },
       },
       inputs,
       bodies,

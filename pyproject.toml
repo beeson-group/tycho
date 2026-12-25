@@ -7,7 +7,7 @@ name = "pytycho"
 dynamic = ["version"]
 description = "Animated, interactive astrodynamics visualizations in a single HTML file"
 readme = "README.md"
-license = "Apache-2.0 AND MIT"
+license = "Apache-2.0 AND MIT AND OFL-1.1"
 license-files = ["LICENSE", "NOTICE", "AUTHORS", "THIRD_PARTY_NOTICES.md"]
 requires-python = ">=3.10"
 authors = [{ name = "Claudio Vestini" }, { name = "Jannik Graebner" }, { name = "Nina Karampela" }, { name = "Jack Sydney Schwartz" }]

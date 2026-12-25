@@ -347,7 +347,7 @@ describe.skipIf(chromePath === null)('the section <tycho-manifolds>', () => {
           m.periods = periods;
           ${frames}
           const moved = audit.diff().filter((o) => !o.element.includes('tycho-slider')).map((o) => o.element);
-          const names = [...slider.shadowRoot.querySelectorAll('.below span')].filter((s) => s.textContent !== '');
+          const names = [...slider.shadowRoot.querySelectorAll('.below > span')].filter((s) => s.textContent !== '');
           const boxes = names.map((s) => s.getBoundingClientRect()).sort((a, b) => a.left - b.left);
           const clamped = m.value.duration;
           m.periods = 15;

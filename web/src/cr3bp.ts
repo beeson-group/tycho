@@ -611,7 +611,7 @@ function complexSqrt(re: number, im: number): [number, number] {
 /** The label and the text of the info tooltip of the stability index, as displayed on every page that shows a {@link stabilityIndex}. */
 export const STABILITY_INDEX = Object.freeze({
   label: 'Stability',
-  info: 'ν = ½(|λₘₐₓ| + 1/|λₘₐₓ|), with λₘₐₓ the largest Floquet multiplier',
+  info: '$\\nu = ½(|\\lambda_\\max| + 1/|\\lambda_\\max|)$, with $\\lambda_\\max$ the largest Floquet multiplier',
 } as const);
 
 /**
@@ -622,12 +622,12 @@ export const STABILITY_INDEX = Object.freeze({
 export const LOCAL_STABILITY = Object.freeze({
   label: 'Local stability',
   title: 'Local stability (FTLE)',
-  formula: 'ln σₘₐₓ(Φ(t+Δt, t))/Δt',
+  formula: '$\\ln\\sigma_\\max(\\Phi(t+\\Delta t, t))/\\Delta t$',
   unit: 'TU⁻¹',
   colormap: 'magma',
   truncate: { dark: [0.2, 1], light: [0.2, 0.85] },
   span: 0.05,
-  info: 'The finite-time Lyapunov exponent over the horizon Δt, ln σₘₐₓ(Φ(t+Δt, t))/Δt.\nΦ is the state transition matrix, and σₘₐₓ is its largest singular value.',
+  info: 'The finite-time Lyapunov exponent over the horizon $\\Delta t$, $\\ln\\sigma_\\max(\\Phi(t+\\Delta t, t))/\\Delta t$.\n$\\Phi$ is the state transition matrix, and $\\sigma_\\max$ is its largest singular value.',
 } as const);
 
 /** The Routh critical mass ratio, `(1 - sqrt(23 / 27)) / 2` or about 0.0385. Above it, L4 and L5 are unstable and their manifolds are spirals. */

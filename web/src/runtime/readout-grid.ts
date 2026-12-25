@@ -1,4 +1,5 @@
 import { fixedChars, formatFixed, type FixedFormat } from './fixed.js';
+import { plainLabel, writeLabel } from './math.js';
 import { partStyle } from './tokens.js';
 
 const CELL = 190;
@@ -13,8 +14,8 @@ export const GRID_CSS = `
 .rgrid.stack > div { min-height: 20px; }
 .rgrid dt { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--dim); font-size: 12px; white-space: nowrap; }
 .rgrid dt > span { overflow: hidden; text-overflow: ellipsis; }
-.rgrid dt > span[data-alt] { display: inline-flex; flex-direction: column; }
-.rgrid dt > span[data-alt]::after { content: attr(data-alt); height: 0; overflow: hidden; visibility: hidden; white-space: pre; }
+.rgrid dt span[data-alt] { display: inline-flex; flex-direction: column; }
+.rgrid dt span[data-alt]::after { content: attr(data-alt); height: 0; overflow: hidden; visibility: hidden; white-space: pre; }
 .rgrid dt > tycho-info { margin: -4px 0; }
 .rgrid dd { display: flex; flex: none; margin: 0; white-space: nowrap; }
 .rgrid b { display: block; height: 1.25em; overflow: visible; font-size: 13px; font-weight: 500; line-height: 1.25; text-align: right; white-space: pre;
@@ -40,9 +41,15 @@ export function gridCell(label: string, unit: string, units: readonly string[] =
   const root = document.createElement('div');
   const dt = document.createElement('dt');
   const name = document.createElement('span');
-  name.textContent = unit === '' ? label : `${label} [${unit}]`;
-  const others = units.filter((u) => u !== unit).map((u) => `${label} [${u}]`);
-  if (others.length > 0) name.dataset.alt = others.join('\n');
+  const others = units.filter((u) => u !== unit);
+  if (others.length === 0) writeLabel(name, unit === '' ? label : `${label} [${unit}]`);
+  else {
+    const [quantity, switched] = [document.createElement('span'), document.createElement('span')];
+    writeLabel(quantity, `${label} `);
+    switched.textContent = `[${unit}]`;
+    switched.dataset.alt = others.map((u) => `[${u}]`).join('\n');
+    name.append(quantity, switched);
+  }
   dt.appendChild(name);
   const dd = document.createElement('dd');
   const value = document.createElement('b');
@@ -124,7 +131,7 @@ export class TychoReadoutsElement extends Base {
       if (item.info !== undefined) {
         const info = document.createElement('tycho-info');
         info.setAttribute('text', item.info);
-        info.setAttribute('label', `About ${item.label}`);
+        info.setAttribute('label', `About ${plainLabel(item.label)}`);
         cell.label.appendChild(info);
       }
       this.cells.set(item.key, { item, cell });

@@ -2,10 +2,10 @@ export const phoneQuery = () =>
   matchMedia(`(max-width: 760px), ${tycho.PHONE_SIDEWAYS}`);
 
 export const PARAMETER = {
-  jacobi: { name: "C", long: "Jacobi constant, C", log: false, unit: () => "" },
+  jacobi: { name: "$C$", long: "Jacobi constant, $C$", log: false, unit: () => "" },
   period: {
-    name: "T",
-    long: "Period, T",
+    name: "$T$",
+    long: "Period, $T$",
     log: false,
     unit: (u) => u.timeUnit,
     factor: (u) => u.time,
@@ -17,62 +17,62 @@ export const PARAMETER = {
     long: "Stability index",
     log: true,
     unit: () => "",
-    axis: "Stability index, ½(|λₘₐₓ| + 1/|λₘₐₓ|)",
+    axis: "Stability index, $½(|\\lambda_\\max| + 1/|\\lambda_\\max|)$",
     bar: "Stability index",
-    logarithm: "log₁₀ stability index",
+    logarithm: "$\\log_{10}$ stability index",
   },
   x: {
-    name: "x₀",
-    long: "Initial x, x₀",
+    name: "$x_0$",
+    long: "Initial $x$, $x_0$",
     log: false,
     unit: (u) => u.lengthUnit,
     factor: (u) => u.length,
   },
   y: {
-    name: "y₀",
-    long: "Initial y, y₀",
+    name: "$y_0$",
+    long: "Initial $y$, $y_0$",
     log: false,
     unit: (u) => u.lengthUnit,
     factor: (u) => u.length,
   },
   z: {
-    name: "z₀",
-    long: "Initial z, z₀",
+    name: "$z_0$",
+    long: "Initial $z$, $z_0$",
     log: false,
     unit: (u) => u.lengthUnit,
     factor: (u) => u.length,
   },
   vx: {
-    name: "ẋ₀",
-    long: "Initial x-velocity, ẋ₀",
+    name: "$\\dot{x}_0$",
+    long: "Initial $x$-velocity, $\\dot{x}_0$",
     log: false,
     unit: (u) => u.velocityUnit,
     factor: (u) => u.velocity,
   },
   vy: {
-    name: "ẏ₀",
-    long: "Initial y-velocity, ẏ₀",
+    name: "$\\dot{y}_0$",
+    long: "Initial $y$-velocity, $\\dot{y}_0$",
     log: false,
     unit: (u) => u.velocityUnit,
     factor: (u) => u.velocity,
   },
   vz: {
-    name: "ż₀",
-    long: "Initial z-velocity, ż₀",
+    name: "$\\dot{z}_0$",
+    long: "Initial $z$-velocity, $\\dot{z}_0$",
     log: false,
     unit: (u) => u.velocityUnit,
     factor: (u) => u.velocity,
   },
   member: {
     name: "member",
-    long: "Member, n",
+    long: "Member, $n$",
     log: false,
     unit: () => "",
     integer: true,
   },
   phase: {
     name: "phase",
-    long: "Phase along the orbit, θ",
+    long: "Phase along the orbit, $\\theta$",
     log: false,
     unit: () => "deg",
     along: true,
@@ -96,16 +96,16 @@ export const PARAMETER = {
     },
   },
   time: {
-    name: "t",
-    long: "Time along the orbit, t",
+    name: "$t$",
+    long: "Time along the orbit, $t$",
     log: false,
     unit: (u) => u.timeUnit,
     factor: (u) => u.time,
     along: true,
   },
   "orbit-x": {
-    name: "x",
-    long: "Position along the orbit, x",
+    name: "$x$",
+    long: "Position along the orbit, $x$",
     log: false,
     unit: (u) => u.lengthUnit,
     factor: (u) => u.length,
@@ -113,8 +113,8 @@ export const PARAMETER = {
     column: 0,
   },
   "orbit-y": {
-    name: "y",
-    long: "Position along the orbit, y",
+    name: "$y$",
+    long: "Position along the orbit, $y$",
     log: false,
     unit: (u) => u.lengthUnit,
     factor: (u) => u.length,
@@ -122,8 +122,8 @@ export const PARAMETER = {
     column: 1,
   },
   "orbit-z": {
-    name: "z",
-    long: "Position along the orbit, z",
+    name: "$z$",
+    long: "Position along the orbit, $z$",
     log: false,
     unit: (u) => u.lengthUnit,
     factor: (u) => u.length,
@@ -131,8 +131,8 @@ export const PARAMETER = {
     column: 2,
   },
   "orbit-vx": {
-    name: "ẋ",
-    long: "Velocity along the orbit, ẋ",
+    name: "$\\dot{x}$",
+    long: "Velocity along the orbit, $\\dot{x}$",
     log: false,
     unit: (u) => u.velocityUnit,
     factor: (u) => u.velocity,
@@ -140,8 +140,8 @@ export const PARAMETER = {
     column: 3,
   },
   "orbit-vy": {
-    name: "ẏ",
-    long: "Velocity along the orbit, ẏ",
+    name: "$\\dot{y}$",
+    long: "Velocity along the orbit, $\\dot{y}$",
     log: false,
     unit: (u) => u.velocityUnit,
     factor: (u) => u.velocity,
@@ -149,8 +149,8 @@ export const PARAMETER = {
     column: 4,
   },
   "orbit-vz": {
-    name: "ż",
-    long: "Velocity along the orbit, ż",
+    name: "$\\dot{z}$",
+    long: "Velocity along the orbit, $\\dot{z}$",
     log: false,
     unit: (u) => u.velocityUnit,
     factor: (u) => u.velocity,
@@ -279,7 +279,7 @@ export function titled(parameter, u, of = "name") {
 export function axisParameters(u, ids = Object.keys(PARAMETER)) {
   return ids.map((id) => ({
     id,
-    name: PARAMETER[id].name,
+    name: tycho.plainLabel(PARAMETER[id].name),
     title: titled(id, u, "axis" in PARAMETER[id] ? "axis" : "long"),
     shorter: PARAMETER[id].shorter?.map((text) => withUnit(text, id, u)),
     log: PARAMETER[id].log,
@@ -296,20 +296,20 @@ export const BIFURCATION = {
     label: "Doubling",
     marker: "diamond",
     name: "Period-doubling bifurcation",
-    detail: "a family of period 2T starts here",
+    detail: "a family of period $2T$ starts here",
   },
   tripling: {
     label: "Tripling",
     marker: "ring",
     name: "Period-tripling bifurcation",
-    detail: "a family of period 3T starts here",
+    detail: "a family of period $3T$ starts here",
     hollow: true,
   },
   quadrupling: {
     label: "Quadrupling",
     marker: "star",
     name: "Period-quadrupling bifurcation",
-    detail: "a family of period 4T starts here",
+    detail: "a family of period $4T$ starts here",
     hollow: true,
   },
   krein: {
@@ -1559,7 +1559,8 @@ export class ParameterPanel {
       inScheme.remove();
       return color;
     });
-    g.font = `12px ${style.fontFamily}`;
+    const font = style.fontFamily;
+    g.font = `12px ${font}`;
 
     const extentOf = (id) => {
       if (data.extents?.[id]) return data.extents[id];
@@ -1674,20 +1675,26 @@ export class ParameterPanel {
     });
     g.fillStyle = ink;
     const fitting = ({ titles }, room) =>
-      titles.find((text) => g.measureText(text).width <= room) ?? titles.at(-1);
+      titles.find((text) => tycho.paintedWidth(g, text, { font }) <= room) ?? titles.at(-1);
     const middle = (plot.left + plot.right) / 2;
-    g.fillText(
+    tycho.paintLabel(
+      g,
       fitting(ax, 2 * Math.min(middle, box.width - middle)),
       middle,
       plot.bottom + 22,
+      { font, align: "center", baseline: "top" },
     );
     g.save();
     g.translate(10, (plot.top + plot.bottom) / 2);
     g.rotate(-Math.PI / 2);
-    g.textBaseline = "middle";
     const center = (plot.top + plot.bottom) / 2;
     const height = 2 * Math.min(center, box.height - center);
-    g.fillText(fitting(ay, height), 0, 0, height);
+    tycho.paintLabel(g, fitting(ay, height), 0, 0, {
+      font,
+      align: "center",
+      baseline: "middle",
+      maxWidth: height,
+    });
     g.restore();
 
     g.save();
@@ -2226,7 +2233,7 @@ export class ParameterPanel {
             .filter((other) => under(mark, other))
             .map((other) => other.tip),
         );
-        node.setAttribute("aria-label", node.dataset.tip);
+        node.setAttribute("aria-label", tycho.plainLabel(node.dataset.tip));
         node.removeAttribute("aria-hidden");
       } else {
         delete node.dataset.tip;

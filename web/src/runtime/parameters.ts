@@ -7,7 +7,8 @@ import { colormapCss } from './colormaps.js';
 import { chosenColormap, colormapPosition, colorScale, colorScaleTitle, gradientCss, gradientStops, hexRgb, mixHex, themed, type Theme } from './colors.js';
 import { formatFixed, type FixedFormat } from './fixed.js';
 import { colorbarLabel, mergeColorbars, type Colorbar } from './overlay.js';
-import { FONT } from './paint.js';
+import { plainLabel } from './math.js';
+import { FONT, paintedWidth, paintLabel } from './paint.js';
 import { formatNumber } from './readouts.js';
 import type { Rect } from './tiles.js';
 
@@ -884,7 +885,7 @@ export class ParameterPlot {
       ring(g, x, y, 8);
     }
     const note = (lines: string[], x: number, y: number) => {
-      const [width, height] = [Math.max(...lines.map((t) => g.measureText(t).width)) + 12, 16 * lines.length + 4];
+      const [width, height] = [Math.max(...lines.map((t) => paintedWidth(g, t, { font: theme.font ?? FONT }))) + 12, 16 * lines.length + 4];
       const corners = [
         [x + 10, y - 10 - height],
         [x - 10 - width, y - 10 - height],
@@ -896,7 +897,7 @@ export class ParameterPlot {
       g.fillStyle = `${theme.background}cc`;
       g.fillRect(left, top, width, height);
       g.fillStyle = ink;
-      lines.forEach((t, i) => g.fillText(t, left + 6, top + 4 + 16 * i));
+      lines.forEach((t, i) => paintLabel(g, t, left + 6, top + 4 + 16 * i, { font: theme.font ?? FONT, baseline: 'top' }));
     };
     if (hover !== undefined) {
       note(this.namedMember(data, hover, this.hover!.k), hover.px[this.hover!.k]!, hover.py[this.hover!.k]!);
@@ -914,7 +915,7 @@ export class ParameterPlot {
     }
     const named = current.map((hits) => ` Current member: ${this.namedMember(data, hits, hits.set.current!).join(', ')}.`);
     if (under !== null) named.push(` Cursor: ${this.namedCursor(data, under).join(', ')}.`);
-    this.describe(`Parameter panel, ${data.y.title} against ${data.x.title}.${named.join('')}`);
+    this.describe(plainLabel(`Parameter panel, ${data.y.title} against ${data.x.title}.${named.join('')}`));
   }
 
   private paintMembers(data: PlotData, theme: Theme, box: Box, ratio: number): void {
@@ -985,13 +986,13 @@ export class ParameterPlot {
       if (!box.bare && x - wide[k]! / 2 >= 0 && x + wide[k]! / 2 <= w) g.fillText(xTicks.text(v), x, box.bottom + 6);
     });
     g.fillStyle = ink;
-    if (!box.bare) g.fillText(data.x.title, (box.left + box.right) / 2, box.bottom + 22, box.right - box.left);
     if (!box.bare) {
+      const title = { font: theme.font ?? FONT, align: 'center' } as const;
+      paintLabel(g, data.x.title, (box.left + box.right) / 2, box.bottom + 22, { ...title, baseline: 'top', maxWidth: box.right - box.left });
       g.save();
       g.translate(box.left - 70, (box.top + box.bottom) / 2);
       g.rotate(-Math.PI / 2);
-      g.textBaseline = 'middle';
-      g.fillText(data.y.title, 0, 0, box.bottom - box.top);
+      paintLabel(g, data.y.title, 0, 0, { ...title, baseline: 'middle', maxWidth: box.bottom - box.top });
       g.restore();
     }
 

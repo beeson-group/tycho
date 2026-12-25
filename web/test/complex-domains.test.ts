@@ -354,14 +354,14 @@ describe('complex-domain evaluation and 0.6 controls', () => {
     const geo = new GeometryCache(scene, data);
     const parts = scene.readouts![0]!.parts;
     const stableText = readoutText({ scene, geometry: geo, state: scene.initial, panel: 'main', frameIndex: 0 }, parts);
-    expect(stableText).toContain('Causal ROC: σ > −0.80, |z| > 0.45 (FT & DTFT converge)');
+    expect(stableText).toContain('Causal ROC: $\\sigma$ > −0.80, $|z|$ > 0.45 (FT & DTFT converge)');
     expect(stableText).not.toContain('⚠');
 
     const unstableState = withInput(scene, scene.initial, 'poles', [[0.2, 0.0]]);
     expect(scene.initial.inputs?.poles).toBeUndefined();
     const pieces = readoutPieces({ scene, geometry: geo, state: unstableState, panel: 'main', frameIndex: 0 }, parts);
     const joined = pieces.join('');
-    expect(joined).toContain('Causal ROC: σ > 0.20, |z| > 1.22 (FT & DTFT diverge) ⚠');
+    expect(joined).toContain('Causal ROC: $\\sigma$ > 0.20, $|z|$ > 1.22 (FT & DTFT diverge) ⚠');
     expect(joined.endsWith('⚠')).toBe(true);
   });
 

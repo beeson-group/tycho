@@ -388,7 +388,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
       });
 
       it('plots x₀ against the Jacobi constant on the parameter panel at first', async () => {
-        const seen = await run<{ axes: string[]; titles: string[] }>(`
+        const seen = await run<{ axes: string[]; titles: string }>(`
           const { ui } = catalogPage;
           const axes = [control('chart-x').value, control('chart-y').value];
           const texts = [];
@@ -399,10 +399,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           };
           await set(control('chart-x'), axes[0]);
           CanvasRenderingContext2D.prototype.fillText = fill;
-          return { axes, titles: texts.slice(-2) };`);
+          return { axes, titles: texts.join('') };`);
         expect(await errors()).toEqual([]);
         expect(seen.axes).toEqual(['jacobi', 'x']);
-        expect(seen.titles).toEqual(['Jacobi constant, C', 'Initial x, x₀ [DU]']);
+        expect(seen.titles).toMatch(/Jacobi constant, CInitial x, x₀ \[DU\]$/);
       });
 
       it('starts a planar family above its plane, with its displayed orbits, the secondary, and its libration point in view, and a spatial family as before', async () => {
@@ -951,8 +951,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           'Stability index, ½(|λₘₐₓ| + 1/|λₘₐₓ|)',
           'Member, n',
         ])
-          expect(seen.texts).toContain(title);
-        for (const short of ['stability', 'C', 'T [TU]', 'ẋ₀ [DU/TU]']) expect(seen.texts).not.toContain(short);
+          expect(seen.texts.join('')).toContain(title);
+        for (const short of ['stability', 'C', 'T \\[TU\\]', 'ẋ₀ \\[DU/TU\\]']) expect(seen.texts.join('')).not.toMatch(new RegExp(`(?<!, )${short}`));
         expect(seen.options).toEqual([
           'C',
           'T',
@@ -1059,7 +1059,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('chart-x'), 'jacobi');
           const read = () =>
             [...document.querySelectorAll('#chart .mark')].map((m) => ({
-              tip: m.dataset.tip ?? null,
+              tip: m.dataset.tip === undefined ? null : tycho.plainLabel(m.dataset.tip),
               hollow: m.classList.contains('hollow'),
               shape: m.dataset.shape,
               glyph: m.querySelector('svg').getBoundingClientRect().width,
@@ -1220,7 +1220,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             before,
             after: marks.length,
             covered: [cross, marker].map((m) => m.classList.contains('covered')),
-            tips: marker.dataset.tip.split('\\n'),
+            tips: tycho.plainLabel(marker.dataset.tip).split('\\n'),
             label: marker.getAttribute('aria-label'),
             reached: document.elementFromPoint(...center(cross)) === marker,
             over: [cross, marker].map((m) => getComputedStyle(m).zIndex),
@@ -1880,8 +1880,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             ratio: drawn / branch.state[6 * member],
             length: branch.system.lunit,
             period: ui.readouts.shadowRoot.querySelector('[data-key=period]').textContent,
-            filter: ui.filters.period.slider.label,
-            head: catalogPage.ui.table.columns.map((c) => c.label).join(' '),
+            filter: tycho.plainLabel(ui.filters.period.slider.label),
+            head: catalogPage.ui.table.columns.map((c) => tycho.plainLabel(c.label)).join(' '),
             x0: branch.state[0],
             moved: moved(before),
             titles: [],
@@ -1906,7 +1906,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(km.filter).toBe('Period, T [days]');
         expect(km.head).toContain('x₀ [km]');
         for (const title of ['Initial x, x₀ [km]', 'Initial x-velocity, ẋ₀ [km/s]', 'Initial z, z₀ [km]', 'Initial z-velocity, ż₀ [km/s]'])
-          expect(km.titles).toContain(title);
+          expect(km.titles.join('')).toContain(title);
         expect(km.moved).toEqual([]);
 
         const plain = await run<{ unit: string; period: string; head: string }>(`
@@ -1916,7 +1916,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           return {
             unit: document.querySelector('tycho-viewer').scene.frames.rotating.unit,
             period: ui.readouts.shadowRoot.querySelector('[data-key=period]').textContent,
-            head: catalogPage.ui.table.columns.map((c) => c.label).join(' '),
+            head: catalogPage.ui.table.columns.map((c) => tycho.plainLabel(c.label)).join(' '),
           };`);
         expect(await errors()).toEqual([]);
         expect(plain.unit).toBe('DU');
@@ -1970,8 +1970,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
               by,
               color: layer.color,
               bold: bold.color,
-              label: v.scene.trajectory_sets.family.parameters.value.label,
-              boldLabel: v.scene.trajectory_sets.orbit.parameters.value.label,
+              label: tycho.plainLabel(v.scene.trajectory_sets.family.parameters.value.label),
+              boldLabel: tycho.plainLabel(v.scene.trajectory_sets.orbit.parameters.value.label),
               value: catalogPage.coloring().value(catalogPage.slot.member),
               boldValue: sent[0],
               bars: [...v.shadowRoot.querySelectorAll('.cbars')].filter(shown).length,
@@ -2190,7 +2190,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           out.shown.push(v.tableShown());
           out.pressed.push(toggle.getAttribute('aria-pressed'));
           out.moved.push(moved(before));
-          out.labels = ui.table.columns.map((c) => c.label);
+          out.labels = ui.table.columns.map((c) => tycho.plainLabel(c.label));
           out.selected = ui.table.selected;
           out.member = slot.member;
           const t = ui.table.getBoundingClientRect();
@@ -2361,7 +2361,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             about: [document.querySelector('#about'), ...[...document.querySelectorAll('#about tycho-readouts')].map((g) => g.shadowRoot)].map((e) => e.textContent).join(' '),
             points: [...control('libr').options].map((o) => o.textContent),
             x: [...control('chart-x').options].find((o) => o.value === 'x').textContent,
-            head: catalogPage.ui.table.columns.map((c) => c.label).join(' '),
+            head: catalogPage.ui.table.columns.map((c) => tycho.plainLabel(c.label)).join(' '),
           };`);
         expect(await errors()).toEqual([]);
         expect(seen.terms).toEqual(['C', 'T [TU]', 'stability', 'source']);
@@ -2734,6 +2734,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           capsules: number;
           readouts: number;
           states: Clock[];
+          symbol: [string, boolean][];
           moved: string[];
           inside: boolean;
           below: boolean;
@@ -2786,6 +2787,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           v.seek(3);
           await settle();
           out.states.push(read());
+          out.symbol = [...bar.querySelectorAll('.time > span > span')].map((e) => [e.textContent, getComputedStyle(e).fontFamily.includes('Tycho Math')]);
           out.moved = moved(before);
           const [b, s, p] = [bar, document.querySelector('#stage'), v.shadowRoot.querySelector('.panel-area')].map((e) => e.getBoundingClientRect());
           out.inside = b.left >= s.left && b.right <= s.right && b.top >= s.top && b.bottom <= s.bottom && b.width > 0;
@@ -2834,6 +2836,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(scrubbed.playing).toBe(false);
         expect(scrubbed.time).toBeCloseTo(6, 6);
         expect(sought).toMatchObject({ playing: false, scrub: 180 });
+        expect(seen.symbol).toEqual([
+          ['t', true],
+          [' = ', false],
+        ]);
         expect(seen.moved).toEqual([]);
         expect(seen.inside).toBe(true);
         expect(seen.below).toBe(true);

@@ -95,6 +95,7 @@ import {
 import { FLIGHT_MS, GUTTER, HALF_LINE_HEIGHT, layoutAt, PanelAreaRenderer, type PanelPlane } from './renderer.js';
 import { imageType } from './sphere.js';
 import { viewerContexts } from './contexts.js';
+import { plainLabel, writeLabel } from './math.js';
 import { paintPanelArea, staticRuns } from './paint.js';
 import { ParameterPlot, plotData, TAP_SLOP, type PlotData, type PlotView, type ShownPlane, type TapDetail } from './parameters.js';
 import { rasterize } from './raster.js';
@@ -810,7 +811,7 @@ export function fillReadout(r: ReadoutDom, pieces: string[] | { error: string })
   }
   if (r.list !== null) r.list.hidden = true;
   r.line.hidden = false;
-  setText(r.line, ok ? pieces.join('') : pieces.error);
+  writeLabel(r.line, ok ? pieces.join('') : pieces.error);
 }
 
 export function dropText(zone: DropZone): string {
@@ -4809,7 +4810,7 @@ export class TychoViewerElement extends Base {
     const declared = panel === undefined ? undefined : scene.panels[panel.panel];
     bars.forEach((b, i) => {
       const d = dom.barDom[i]!;
-      setText(d.title, b.label);
+      writeLabel(d.title, b.label);
       if (d.gradient !== b.gradient) {
         d.gradient = b.gradient;
         d.grad.style.background = b.gradient;
@@ -4839,7 +4840,7 @@ export class TychoViewerElement extends Base {
       g.setAttribute('role', 'slider');
       g.setAttribute('tabindex', '0');
       g.setAttribute('aria-orientation', 'vertical');
-      g.setAttribute('aria-label', d.link?.label ?? b.label);
+      g.setAttribute('aria-label', plainLabel(d.link?.label ?? b.label));
       g.setAttribute('aria-valuemin', String(b.lo));
       g.setAttribute('aria-valuemax', String(b.hi));
       if (d.seek !== null) {
@@ -4848,7 +4849,7 @@ export class TychoViewerElement extends Base {
       }
       g.setAttribute('aria-valuenow', String(value));
       g.setAttribute('aria-valuetext', formatNumber(value!));
-      g.title = `Drag or click to set ${d.link!.label}`;
+      g.title = `Drag or click to set ${plainLabel(d.link!.label)}`;
     });
   }
 

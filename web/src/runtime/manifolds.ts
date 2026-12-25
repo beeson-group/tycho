@@ -4,6 +4,7 @@ import type { Layer, Overlay, TrajectorySet } from '../scene.js';
 import { INTERACTION } from './colors.js';
 import { fixedChars, formatFixed, type FixedFormat } from './fixed.js';
 import { icon } from './icons.js';
+import { MATH_FONT } from './math-font.js';
 import { MANIFOLD_PERIODS } from './manifold-computation.js';
 import type { ObjectMenuTarget, TychoObjectMenuElement } from './object-menu.js';
 import type { TychoReadoutsElement } from './readout-grid.js';
@@ -256,7 +257,7 @@ const DU: ManifoldUnits = { length: 1, lengthUnit: 'DU', velocity: 1, velocityUn
 const timeUnits = (unit: string) => [...new Set(['TU', 'days', unit])];
 const TIPS = {
   offset: 'Each arc starts this far along the eigenvector from the periodic orbit or point.',
-  phase: 'The phase τ is the time from the initial state of the orbit to the base point.',
+  phase: 'The phase $\\tau$ is the time from the initial state of the orbit to the base point.',
   stop: 'An arc is stopped at the duration, at 5 DU from the barycenter, or at a body.',
 };
 
@@ -293,7 +294,7 @@ select:disabled { opacity: 0.55; }
 .sw { flex: none; width: 10px; height: 10px; border: 2px solid var(--c); border-radius: 50%; background: var(--c); }
 .stable { --c: light-dark(${MANIFOLD_COLORS.stable[1]}, ${MANIFOLD_COLORS.stable[0]}); }
 .unstable { --c: light-dark(${MANIFOLD_COLORS.unstable[1]}, ${MANIFOLD_COLORS.unstable[0]}); }
-.w { display: inline-flex; align-items: center; font-family: 'Times New Roman', serif; font-size: 15px; font-style: italic; }
+.w { display: inline-flex; align-items: center; font-family: ${MATH_FONT}; font-size: 15px; font-style: italic; }
 .ix { display: inline-grid; grid-template-rows: 1fr 1fr; width: 0.7em; margin-left: 1px; font-family: inherit; font-size: 10px; line-height: 1; text-align: left; }
 .ix span:last-child { font-style: normal; }
 .status { position: relative; display: flex; flex: 1 1 0; height: 100%; justify-content: flex-end; align-items: center; gap: 2px; min-width: 0; color: var(--dim); white-space: nowrap; }
@@ -685,7 +686,7 @@ export class TychoManifoldsElement extends Base {
     const n = this._periods;
     this.duration.max = n * t;
     const every = Math.ceil(n / MOST_NAMES);
-    const stops = Array.from({ length: n }, (_, i) => ({ value: (i + 1) * t, label: (n - i - 1) % every === 0 ? `${i + 1}T` : '' }));
+    const stops = Array.from({ length: n }, (_, i) => ({ value: (i + 1) * t, label: (n - i - 1) % every === 0 ? `$${i + 1}T$` : '' }));
     const before = this.duration.stops;
     if (before.length !== stops.length || before.some((s, i) => s.value !== stops[i]!.value || s.label !== stops[i]!.label)) this.duration.stops = stops;
     this.duration.value = v.duration * t;
@@ -705,11 +706,11 @@ export class TychoManifoldsElement extends Base {
       this.readouts.dataset.units = key;
       this.duration.chars = fixedChars(formats.duration);
       this.duration.format = (v) => formatFixed(v, formats.duration);
-      const axis = (name: string, unit: string, format: FixedFormat) => ({ key: name, label: name, unit, format });
+      const axis = (key: string, label: string, unit: string, format: FixedFormat) => ({ key, label, unit, format });
       this.readouts.items = [
-        { key: 'phase', label: 'Phase, τ', unit: u.timeUnit, units: timeUnits(u.timeUnit), format: formats.phase, info: TIPS.phase },
+        { key: 'phase', label: 'Phase, $\\tau$', unit: u.timeUnit, units: timeUnits(u.timeUnit), format: formats.phase, info: TIPS.phase },
         { key: 'stop', label: 'Stop', chars: STOP_CHARS, info: TIPS.stop },
-        ...['x', 'y', 'z'].flatMap((c) => [axis(c, u.lengthUnit, formats.length), axis(`v${c}`, u.velocityUnit, formats.velocity)]),
+        ...['x', 'y', 'z'].flatMap((c) => [axis(c, `$${c}$`, u.lengthUnit, formats.length), axis(`v${c}`, `$v_${c}$`, u.velocityUnit, formats.velocity)]),
       ];
     }
     const a = this._arc;

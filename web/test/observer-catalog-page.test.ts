@@ -1087,9 +1087,10 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
                 await new Promise((r) => requestAnimationFrame(r));
                 texts.push(time.textContent);
                 const range = document.createRange();
-                const dot = time.textContent.indexOf('.');
-                range.setStart(time.firstChild, dot);
-                range.setEnd(time.firstChild, dot + 1);
+                const value = time.querySelector('.now').firstChild;
+                const dot = value.data.indexOf('.');
+                range.setStart(value, dot);
+                range.setEnd(value, dot + 1);
                 at.add(String(Math.round(range.getBoundingClientRect().left * 2) / 2));
                 bars.add(box(time) + ' | ' + box(document.querySelector('#clock tycho-clock')));
                 range.selectNodeContents(time);

@@ -1,5 +1,6 @@
 import { ignoreAutofill } from './autofill.js';
 import { colormapCss, isColormap, type ColormapId } from './colormaps.js';
+import { plainLabel, writeLabel } from './math.js';
 import { formatNumber, sliderDecimals } from './readouts.js';
 import { partStyle } from './tokens.js';
 import { keepNextTap } from './touch.js';
@@ -655,25 +656,25 @@ export class TychoSliderElement extends Base {
       this.lowBox.remove();
     }
     const name = this._unit ? `${this._label} [${this._unit}]` : this._label;
-    this.labelEl.textContent = name;
+    writeLabel(this.labelEl, name);
     const others = this._units.filter((u) => u !== this._unit).map((u) => `${this._label} [${u}]`);
     const alts = others.map((text) => {
       const a = document.createElement('span');
       a.className = 'alt';
       a.setAttribute('aria-hidden', 'true');
-      a.textContent = text;
+      writeLabel(a, text);
       return a;
     });
     this.variants.replaceChildren(this.labelEl, ...alts);
     this.ruler.replaceChildren(
       ...[name, ...others].map((text) => {
         const r = document.createElement('span');
-        r.textContent = text;
+        writeLabel(r, text);
         return r;
       }),
     );
     const ends = range ? [`${name}, lowest`, `${name}, highest`] : [name, name];
-    for (const [k, part] of [this.lowBox, this.lowThumb, this.box, this.thumb].entries()) part.setAttribute('aria-label', ends[k >> 1]!);
+    for (const [k, part] of [this.lowBox, this.lowThumb, this.box, this.thumb].entries()) part.setAttribute('aria-label', plainLabel(ends[k >> 1]!));
     for (const t of [this.lowThumb, this.thumb]) {
       t.setAttribute('aria-valuemin', String(lo));
       t.setAttribute('aria-valuemax', String(this._max));
@@ -696,7 +697,7 @@ export class TychoSliderElement extends Base {
       const name = this.nameAt(j);
       if (name === null) return null;
       const s = document.createElement('span');
-      s.textContent = name;
+      writeLabel(s, name);
       return s;
     });
     this.below.replaceChildren(...this.names.filter((n) => n !== null));
@@ -755,7 +756,7 @@ export class TychoSliderElement extends Base {
     const order = [0, this.tr.end, ...this.names.map((_, j) => j).slice(1, -1)];
     for (const j of order) {
       const s = this.names[j];
-      if (s === null || s === undefined) continue;
+      if (s === null || s === undefined || s.textContent === '') continue;
       const sw = s.offsetWidth;
       const c = this.r + (this.w - 2 * this.r) * (j / this.tr.end);
       const left = Math.max(0, Math.min(this.w - sw, c - sw / 2));
@@ -805,7 +806,7 @@ export class TychoSliderElement extends Base {
       const shown = this.text(v);
       const stop = this.stopAt(at);
       thumb.setAttribute('aria-valuenow', String(v));
-      thumb.setAttribute('aria-valuetext', shown.trim() + (this._unit ? ` ${this._unit}` : '') + (stop ? ` (${stop.label})` : ''));
+      thumb.setAttribute('aria-valuetext', shown.trim() + (this._unit ? ` ${this._unit}` : '') + (stop ? ` (${plainLabel(stop.label)})` : ''));
       if (!editing && box.value !== shown) box.value = shown;
     };
     told(this.thumb, this.box, this.editing[1]!, this._value, q);

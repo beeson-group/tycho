@@ -1,0 +1,142 @@
+import type { TextRun } from './paint.js';
+import { MATH_FONT, MATH_SIZE } from './math-font.js';
+
+type Face = NonNullable<TextRun['math']>;
+type Shift = TextRun['shift'];
+
+const named = (names: string, characters: string) => names.split(' ').map((name, i) => [name, [...characters][i]!] as const);
+
+const SYMBOLS = new Map([
+  ...named(
+    'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega',
+    'αβγδεζηθικλμνξοπρστυφχψω',
+  ),
+  ...named('Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega cdot times pm', 'ΓΔΘΛΞΠΣΥΦΨΩ·×±'),
+]);
+const LETTERS = new Set('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzαβγδεζηθικλμνξοπρστυφχψω');
+const FUNCTIONS = new Set(['ln', 'log', 'max']);
+const UPRIGHT = new Set('0123456789 ()[]|/,.:;=<>+−×·±½ΓΔΘΛΞΠΣΥΦΨΩ');
+const DOTTED = new Set('ȧḃċḋėḟġḣṁṅȯṗṙṡṫẇẋẏż');
+const SCRIPTS = {
+  sub: new Map(named('0 1 2 3 4 5 6 7 8 9 + − a e h k l m n o p s t x', '₀₁₂₃₄₅₆₇₈₉₊₋ₐₑₕₖₗₘₙₒₚₛₜₓ')),
+  sup: new Map(named('0 1 2 3 4 5 6 7 8 9 + −', '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻')),
+};
+
+function join(runs: TextRun[], run: TextRun): void {
+  const last = runs.at(-1);
+  if (last !== undefined && last.math === run.math && last.shift === run.shift) last.text += run.text;
+  else runs.push({ ...run });
+}
+
+function mathRuns(source: string): TextRun[] | null {
+  const tokens = [...source.matchAll(/\\[A-Za-z]+ *|[^]/gu)].map((m) => (m[0].length > 1 ? m[0].trimEnd() : m[0]));
+  let at = 0;
+
+  const group = (): string[] | null => {
+    if (tokens[at] !== '{') return at < tokens.length ? [tokens[at++]!] : null;
+    const end = tokens.indexOf('}', at);
+    const inside = tokens.slice(at + 1, end);
+    at = end + 1;
+    return end < 0 || inside.length === 0 ? null : inside;
+  };
+
+  const symbol = (token: string): [string, Face] | null => {
+    const character = token === '-' ? '−' : token.length > 1 ? SYMBOLS.get(token.slice(1)) : token;
+    if (character === undefined) return FUNCTIONS.has(token.slice(1)) ? [token.slice(1), 'roman'] : null;
+    if (UPRIGHT.has(character)) return [character, 'roman'];
+    return LETTERS.has(character) ? [character, 'italic'] : null;
+  };
+
+  const scripted = (inside: string[], shift: NonNullable<Shift>): TextRun[] | null => {
+    const runs: TextRun[] = [];
+    for (const token of inside) {
+      const found = symbol(token);
+      if (found === null) return null;
+      join(runs, { text: found[0], math: found[1], shift });
+    }
+    return runs.map((run) => {
+      const characters = [...run.text].map((c) => SCRIPTS[shift].get(c));
+      return run.math === 'roman' && !characters.includes(undefined) ? { ...run, text: characters.join('') } : run;
+    });
+  };
+
+  const runs: TextRun[] = [];
+  while (at < tokens.length) {
+    const token = tokens[at++]!;
+    if (token === '_' || token === '^') {
+      const inside = group();
+      const shifted = inside && scripted(inside, token === '_' ? 'sub' : 'sup');
+      if (!shifted) return null;
+      shifted.forEach((run) => join(runs, run));
+    } else if (token === '\\dot') {
+      const letter = `${group()?.join('')}\u0307`.normalize('NFC');
+      if (!DOTTED.has(letter)) return null;
+      join(runs, { text: letter, math: 'italic' });
+    } else if (token === '\\mathrm') {
+      const text = group()?.join('') ?? '';
+      if (!/^[A-Za-z0-9 ]+$/.test(text)) return null;
+      join(runs, { text, math: 'roman' });
+    } else {
+      const found = symbol(token);
+      if (found === null) return null;
+      const spaced = FUNCTIONS.has(found[0]) && /^(\\|[A-Za-z0-9])/.test(tokens[at] ?? '');
+      join(runs, { text: spaced ? `${found[0]} ` : found[0], math: found[1] });
+    }
+  }
+  return runs;
+}
+
+export function labelRuns(label: string): TextRun[] {
+  const runs: TextRun[] = [];
+  label.split(/(\$(?!\s)[^$]+(?<!\s)\$(?!\d))/).forEach((part, i) => {
+    const symbols = i % 2 === 1 ? mathRuns(part.slice(1, -1)) : null;
+    for (const run of symbols ?? (part === '' ? [] : [{ text: part }])) join(runs, run);
+  });
+  return runs;
+}
+
+/** The label `label` as plain text with Unicode symbols, e.g. `Initial x, x₀` for `Initial $x$, $x_0$`. It is used where a font cannot be set, e.g. in a menu. */
+export const plainLabel = (label: string): string =>
+  labelRuns(label)
+    .map((run) => run.text)
+    .join('');
+
+export const SCRIPT_SIZE = 0.7;
+export const SUB_DROP = 0.18;
+export const SUP_RISE = 0.42;
+
+const lastWrittenKey = new WeakMap<HTMLElement, string>();
+
+/**
+ * Writes the label `label` into the element `element`, with each symbol between dollar signs, e.g. the `$\mu$` of `Mass ratio, $\mu$`, set in the font of
+ * the symbols. The commands are those of LaTeX. A symbol with a command that is not supported is written as its source.
+ */
+export function writeLabel(element: HTMLElement, label: string | TextRun[]): void {
+  const runs = typeof label === 'string' ? labelRuns(label) : label;
+  const key = runs.map((r) => `${r.shift ?? ''}\u0000${r.math ?? ''}\u0000${r.text}`).join('\u0001');
+  if (lastWrittenKey.get(element) === key) return;
+  lastWrittenKey.set(element, key);
+  if (typeof label === 'string' && runs.every((r) => r.math === undefined)) {
+    element.textContent = label;
+    return;
+  }
+  element.replaceChildren(
+    ...runs.map((r) => {
+      const run = document.createElement('span');
+      const scale = (r.shift === undefined ? 1 : SCRIPT_SIZE) * (r.math === undefined ? 1 : MATH_SIZE);
+      run.textContent = r.text;
+      if (r.math !== undefined) {
+        run.style.fontFamily = MATH_FONT;
+        run.style.fontStyle = r.math === 'italic' ? 'italic' : 'normal';
+        run.style.fontWeight = 'normal';
+        run.style.lineHeight = '0';
+      }
+      if (scale !== 1) run.style.fontSize = `${Number((scale * 100).toFixed(2))}%`;
+      if (r.shift !== undefined) {
+        run.style.position = 'relative';
+        run.style.top = `${Number(((r.shift === 'sub' ? SUB_DROP : -SUP_RISE) / scale).toFixed(4))}em`;
+      }
+      return run;
+    }),
+  );
+}

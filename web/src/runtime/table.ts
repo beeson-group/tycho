@@ -1,5 +1,6 @@
 import { fixedChars, formatFixed, type FixedFormat } from './fixed.js';
 import { icon, type IconName } from './icons.js';
+import { plainLabel, writeLabel } from './math.js';
 import { partStyle } from './tokens.js';
 
 /**
@@ -186,7 +187,7 @@ tr.spacer > td { height: auto; padding: 0; border: 0; background: none; }
 
 function charsOf(column: TableColumn): number {
   const value = column.format !== undefined ? fixedChars(column.format) : (column.chars ?? 4);
-  return Math.max(value, Math.ceil(0.92 * [...column.label].length));
+  return Math.max(value, Math.ceil(0.92 * [...plainLabel(column.label)].length));
 }
 
 function written(column: TableColumn, value: number | string | undefined): string {
@@ -670,8 +671,8 @@ export class TychoTableElement extends Base {
     const heads = columns.map((c) => {
       const th = document.createElement('th');
       th.scope = 'col';
-      th.textContent = c.label;
-      th.title = c.label;
+      writeLabel(th, c.label);
+      th.title = plainLabel(c.label);
       return th;
     });
     if (eye) {
@@ -717,7 +718,7 @@ export class TychoTableElement extends Base {
       chip.type = 'button';
       chip.className = 'chip';
       chip.dataset.key = c.key;
-      chip.textContent = c.label;
+      writeLabel(chip, c.label);
       chip.setAttribute('aria-pressed', String(!this.hiddenKeys.has(c.key)));
       lines.at(-1)!.appendChild(chip);
     });

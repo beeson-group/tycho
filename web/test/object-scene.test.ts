@@ -93,7 +93,7 @@ describe('objectScene', () => {
     const found = await lookup(FAMILY, { catalog: CATALOG });
     const family = await members(found.path, { catalog: CATALOG, release: found.release });
     const drawn = objectScene([{ object: found.object, members: family, hidden: true }], { frame: 'rotating' });
-    expect(drawn.trajectory_sets['family-0']!.parameters).toEqual({ jacobi: { array: 'family-0/jacobi', label: 'C' } });
+    expect(drawn.trajectory_sets['family-0']!.parameters).toEqual({ jacobi: { array: 'family-0/jacobi', label: '$C$' } });
     expect(drawn.reference.sets).toEqual({ set: 'family-0' });
     expect(drawn.entries[0]).toMatchObject({ id: 'show-0', hidden: true, colormap: {} });
     expect(drawn.inputs['show-0']).toMatchObject({ default: false });

@@ -29,7 +29,7 @@ member = scene.parameter("member", parameter="radius", default=0.5)
 scene.clock(channels=["@index"], frame_count=240, seconds=4)
 layers = [ty.trajectories(circles), ty.trajectories(circles, member, color="#ff2020", width=4.0), ty.axes()]
 scene.panel("main", frame=frame, reference=ty.reference(circles, member), layers=layers)
-scene.slider(member, label="radius", domain=circles)
+scene.slider(member, label="radius, $r$", domain=circles)
 scene.playback()
 scene.readout("caption", "radius ", {"parameter": "radius", "digits": 4}, ", frame ", {"clock": "frame_index"})
 scene.write_html(sys.argv[1])
@@ -136,6 +136,19 @@ try {
     return true;
   });
   await evaluate(`document.fonts.ready.then(() => { window.audit = ${AUDIT}; audit.snap(); })`);
+  await check('sets a symbol in the embedded font, in a label and on a canvas', async () => {
+    const symbol = await evaluate(`(() => {
+      const g = document.createElement('canvas').getContext('2d');
+      const width = (font) => ((g.font = 'italic 40px ' + font), g.measureText('λ').width);
+      const run = [...find('tycho-slider').shadowRoot.querySelectorAll('.label span')].find((part) => part.textContent === 'r');
+      return {
+        font: getComputedStyle(run).fontFamily,
+        loaded: [...document.fonts].filter((face) => face.family.includes('Tycho Math') && face.status === 'loaded').length,
+        canvas: width('"Tycho Math", monospace') !== width('monospace'),
+      };
+    })()`);
+    return (/Tycho Math/.test(symbol.font) && symbol.loaded === 2 && symbol.canvas) || symbol;
+  });
   await check('plays on a click, and the frame in the readout advances', async () => {
     await press(PLAY);
     return reaches(`Number(${READOUTS}.at(-1)) > 5`);

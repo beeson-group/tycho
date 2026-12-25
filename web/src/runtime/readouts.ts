@@ -185,7 +185,11 @@ export function readoutPieces(ctx: ReadoutContext, parts: readonly Part[]): stri
       const converges = sigmaMax < -1e-9;
       const sStr = formatNumber(sigmaMax, undefined, 2);
       const rStr = formatNumber(rMax, undefined, 2);
-      out.push(converges ? `Causal ROC: σ > ${sStr}, |z| > ${rStr} (FT & DTFT converge)` : `Causal ROC: σ > ${sStr}, |z| > ${rStr} (FT & DTFT diverge) ⚠`);
+      out.push(
+        converges
+          ? `Causal ROC: $\\sigma$ > ${sStr}, $|z|$ > ${rStr} (FT & DTFT converge)`
+          : `Causal ROC: $\\sigma$ > ${sStr}, $|z|$ > ${rStr} (FT & DTFT diverge) ⚠`,
+      );
     } else if ('input' in p) {
       const v = inputValue(scope, p.input);
       const def = inputDef(scene, p.input);

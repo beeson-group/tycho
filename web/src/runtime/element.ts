@@ -358,7 +358,6 @@ input[type=checkbox] { accent-color: var(--accent); }
 .labels > span { position: absolute; left: 0; top: 0; white-space: nowrap; color: var(--fg); font-size: 12px; line-height: ${2 * HALF_LINE_HEIGHT}px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
 .cbars { position: absolute; right: 10px; top: calc(var(--header-height, 30px) + 10px); bottom: max(40px, var(--end-room, 0px)); z-index: 1; display: flex; align-items: flex-start; gap: 12px; max-width: calc(100% - 20px); }
 .cbars.tight > .cbar { display: none; }
-.cbars.beside .cbar-n { min-width: 6ch; }
 .cbar { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; max-height: 100%; font-size: 11px; color: var(--dim); }
 .cbar-t { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cbar-b { display: flex; gap: 10px; height: 120px; flex: 0 1 auto; min-height: 0; }
@@ -370,7 +369,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .cbar-g i::before { content: ""; position: absolute; left: 0; top: -4px; border: 4px solid transparent; border-left: 6px solid var(--highlight); border-right: 0; }
 .cbar-g.live i::after { content: ""; position: absolute; left: 9px; right: 0; top: -1px; height: 2px; background: var(--highlight); box-shadow: 0 0 0 1px var(--bg); }
 @media (pointer: coarse) { .cbar-g.live::before { content: ""; position: absolute; inset: 0 -14px; } }
-.cbar-n { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-variant-numeric: tabular-nums; }
+.cbar-n { min-width: 9ch; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-variant-numeric: tabular-nums; }
 .preadout { position: absolute; left: 8px; bottom: 6px; z-index: 2; display: flex; flex-direction: column; gap: 6px;
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
 .panel-area > .end { position: absolute; right: var(--end-right, 8px); bottom: var(--end-bottom, 6px); z-index: 3; display: flex; align-items: center; justify-content: flex-end;
@@ -4333,7 +4332,6 @@ export class TychoViewerElement extends Base {
         kept?.panel === panel.panel ? kept.view : undefined,
       );
       body.prepend(plot.canvas);
-      bars.classList.add('beside');
     }
     const close = iconButton('x', 'Close panel', 'Close panel');
     close.addEventListener('click', () => this.store!.update((s) => withoutPanel(s, pid)));

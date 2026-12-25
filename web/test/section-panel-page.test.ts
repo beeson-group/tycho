@@ -252,6 +252,38 @@ describe.skipIf(chromePath === null)('a parameter panel of the crossings of a se
         expect(empty!.hit).toBeNull();
       });
 
+      it.skipIf(s.mobile)(
+        'names the member at the place of a resting mouse after the members are replaced, also after a pan, and none after the mouse has left',
+        async () => {
+          await open(s);
+          const named = async () => (await chrome.evaluate<Look>(`look('p1')`)).written.map((t) => t.text).filter((t) => t.includes(' DU'));
+          const rest = await at(2.75, 0.2);
+          await mouse('mouseMoved', rest);
+          await settle();
+          const before = await named();
+          expect(before).toEqual(['x 2.75 DU', 'ẋ 0.2 DU/TU']);
+          await chrome.evaluate(`load({ late: false }, { keepView: true })`);
+          expect(await named()).toEqual(before);
+          await chrome.evaluate(`load({ count: 8 }, { keepView: true })`);
+          expect(await named()).toEqual([]);
+          await chrome.evaluate(`load({}, { keepView: true })`);
+          expect(await named()).toEqual(before);
+          await chrome.evaluate(`viewer.setPanelView('p1', { x0: 1, x1: 6, y0: -1, y1: 2 }); frames()`);
+          const [from, away] = [await at(2.75, 0.2), await at(3.5, 0.5)];
+          await mouse('mouseMoved', from);
+          await mouse('mousePressed', from, 1);
+          await mouse('mouseMoved', { x: (from.x + away.x) / 2, y: (from.y + away.y) / 2 }, 1);
+          await mouse('mouseMoved', away, 1);
+          await settle();
+          await chrome.evaluate(`load({ late: false }, { keepView: true })`);
+          expect(await named()).toEqual(before);
+          await mouse('mouseReleased', away);
+          await mouse('mouseMoved', { x: 2, y: 2 });
+          await settle();
+          expect(await named()).toEqual([]);
+        },
+      );
+
       it('writes the title of the vertical axis upward along the axis, left of its numbers', async () => {
         await open(s);
         const { box, written } = await chrome.evaluate<Look>(`look('p1')`);

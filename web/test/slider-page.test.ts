@@ -565,6 +565,29 @@ describe.skipIf(chromePath === null)('the slider', () => {
         expect(await chrome.evaluate(`document.getElementById('a').value`)).toBe(0.301);
       }, 60000);
 
+      it('moves a slider without stops between its ends by a tenth of its track with Page Up and Page Down, without moving another part', async () => {
+        await open(s);
+        const value = (id: string) => chrome.evaluate<number>(`document.getElementById('${id}').value`);
+        expect(await moved(() => chrome.evaluate(key('a', 'PageUp')))).toEqual([]);
+        expect(await value('a')).toBeCloseTo(0.798, 9);
+        expect(await moved(() => chrome.evaluate(key('a', 'PageDown')))).toEqual([]);
+        expect(await value('a')).toBeCloseTo(0.3, 9);
+        await chrome.evaluate(key('a', 'PageDown'));
+        expect(await value('a')).toBe(0.02);
+        await chrome.evaluate(`Object.assign(document.getElementById('a'), { min: 0, max: 4, step: 1, value: 1 })`);
+        await chrome.evaluate(key('a', 'PageUp'));
+        expect(await value('a')).toBe(2);
+        await chrome.evaluate(key('a', 'PageDown'));
+        expect(await value('a')).toBe(1);
+        await chrome.evaluate(`Object.assign(document.getElementById('a'), { min: 1e-6, max: 1, step: 0, scale: 'log', value: 1e-3 })`);
+        await chrome.evaluate(key('a', 'PageUp'));
+        expect(Math.log10(await value('a'))).toBeCloseTo(-2.4, 6);
+        const thumb = (k: number, name: string) =>
+          `document.getElementById('span').shadowRoot.querySelectorAll('.thumb')[${k}].dispatchEvent(new KeyboardEvent('keydown', { key: '${name}', bubbles: true, composed: true, cancelable: true }));`;
+        expect(await moved(() => chrome.evaluate(thumb(0, 'PageUp') + thumb(1, 'PageDown')))).toEqual([]);
+        expect(await chrome.evaluate('span.values')).toEqual([3, 7]);
+      }, 60000);
+
       it('keeps its row and its place when it is disabled and enabled', async () => {
         await open(s);
         expect(await moved(() => chrome.evaluate(`document.getElementById('a').disabled = true`))).toEqual([]);

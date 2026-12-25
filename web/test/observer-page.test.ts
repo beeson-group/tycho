@@ -828,6 +828,19 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     }, 60_000);
   }
 
+  for (const reduced of [false, true]) {
+    it(`${reduced ? 'keeps the clock of the Solar system ephemeris page paused on arrival under reduced motion' : 'runs the clock of the Solar system ephemeris page on arrival'}`, async () => {
+      await emulate(1440, 900, false, reduced);
+      await open('public/solar-system-ephemeris/');
+      await solarSystemEphemerisReady();
+      const clock = await run<{ playing: boolean; moved: boolean }>(`
+        const first = solarSystemEphemeris.store.frame;
+        for (const t0 = Date.now(); solarSystemEphemeris.store.frame === first && Date.now() - t0 < ${reduced ? 1000 : 10000}; ) await new Promise((r) => setTimeout(r, 20));
+        return { playing: solarSystemEphemeris.playing, moved: solarSystemEphemeris.store.frame !== ${reduced ? '0' : 'first'} };`);
+      expect(clock).toEqual({ playing: !reduced, moved: !reduced });
+    }, 60_000);
+  }
+
   for (const { name, width, height, phone } of VIEWS) {
     it(`shows Reset views, the zoom tool, and Play on the Solar system ephemeris page on ${name}, a legend entry per toggle of a body, and keeps the camera and the other parts in place when they are used`, async () => {
       await emulate(width, height, phone);
@@ -1052,8 +1065,10 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
         await run(`${legend}.shadowRoot.querySelector('.item .row[data-id$="${identifier}"]').click(); ${settle} ${settle}`);
         expect(await run<string[]>(everything), `${hidden ? 'hiding' : 'showing'} the ephemeris trajectory moves no part`).toEqual(before);
       }
+      expect(await run<boolean>('return solarSystemEphemeris.playing;'), 'a clock that was paused stays paused while Objects are hidden and shown').toBe(false);
       await open('public/solar-system-ephemeris/');
       await solarSystemEphemerisReady();
+      expect(await run<boolean>('return solarSystemEphemeris.playing;'), 'the clock runs after a reload with kept Objects').toBe(true);
       await run(opened);
       expect((await run<Lines>(lines)).ids).toEqual(shown.ids);
       await run(`${legend}.shadowRoot.querySelector('.rm[data-id$="${shown.ids[0]}"]').click(); ${items(0)}`);

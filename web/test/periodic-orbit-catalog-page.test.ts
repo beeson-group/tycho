@@ -2734,6 +2734,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           capsules: number;
           readouts: number;
           states: Clock[];
+          symbol: [string, boolean][];
           moved: string[];
           inside: boolean;
           below: boolean;
@@ -2786,6 +2787,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           v.seek(3);
           await settle();
           out.states.push(read());
+          out.symbol = [...bar.querySelectorAll('.time > span > span')].map((e) => [e.textContent, getComputedStyle(e).fontFamily.includes('Tycho Math')]);
           out.moved = moved(before);
           const [b, s, p] = [bar, document.querySelector('#stage'), v.shadowRoot.querySelector('.panel-area')].map((e) => e.getBoundingClientRect());
           out.inside = b.left >= s.left && b.right <= s.right && b.top >= s.top && b.bottom <= s.bottom && b.width > 0;
@@ -2834,6 +2836,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(scrubbed.playing).toBe(false);
         expect(scrubbed.time).toBeCloseTo(6, 6);
         expect(sought).toMatchObject({ playing: false, scrub: 180 });
+        expect(seen.symbol).toEqual([
+          ['t', true],
+          [' = ', false],
+        ]);
         expect(seen.moved).toEqual([]);
         expect(seen.inside).toBe(true);
         expect(seen.below).toBe(true);

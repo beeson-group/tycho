@@ -1157,7 +1157,10 @@ function buildClock() {
     else viewer.pause();
     syncPlay();
   });
-  ui.time = el('span', { class: 'time', 'data-widest': clockText(0, 'days') });
+  const symbol = el('span');
+  tycho.writeLabel(symbol, '$t$ = ');
+  ui.now = el('span', { class: 'now', 'data-widest': clockText(0, 'days') });
+  ui.time = el('span', { class: 'time' }, symbol, ui.now);
   ui.use =
     request === null
       ? null
@@ -1198,7 +1201,7 @@ function follow() {
 }
 
 function clockText(time, timeUnit) {
-  return `t = ${tycho.formatFixed(time, ABOUT.clock[timeUnit])} ${timeUnit}`;
+  return `${tycho.formatFixed(time, ABOUT.clock[timeUnit])} ${timeUnit}`;
 }
 
 function syncClock() {
@@ -1209,7 +1212,7 @@ function syncClock() {
   const { time } = boldOrbit();
   const u = unit();
   const text = clockText((time[0] + q * (time[time.length - 1] - time[0])) * u.time, u.timeUnit);
-  if (ui.time.textContent !== text) ui.time.textContent = text;
+  if (ui.now.textContent !== text) ui.now.textContent = text;
 }
 
 function placeClock() {

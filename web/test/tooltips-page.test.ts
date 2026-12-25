@@ -80,7 +80,7 @@ const CATALOG = `(async () => {
       }
     }
   }
-  document.querySelector('button[name=settings]').click();
+  document.querySelector('tycho-settings').shadowRoot.querySelector('button').click();
   await settle();
   collect('settings open');
   document.querySelector('#units input[value=km]').click();
@@ -130,6 +130,9 @@ const SOLAR_SYSTEM_EPHEMERIS = `(async () => {
   document.querySelector('tycho-object-menu').shadowRoot.querySelector('button').click();
   await settle();
   collect('the Objects menu open');
+  document.querySelector('tycho-settings').shadowRoot.querySelector('button').click();
+  await settle();
+  collect('the settings open');
   return Object.values(places);
 })()`;
 

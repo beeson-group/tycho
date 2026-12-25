@@ -1812,7 +1812,7 @@
               ]
             },
             "size": {
-              "description": "The diameter of the body, or the width of its image, is given in CSS pixels, and it is 8 by default.",
+              "description": "The diameter of the body, or the width of its image, is given in CSS pixels, and it is 8 by default. A dot smaller than 1 px is not displayed.",
               "type": "number",
               "exclusiveMinimum": 0
             },

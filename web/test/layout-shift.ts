@@ -527,7 +527,8 @@ export const SLOTTED = [
 const HEADER = `<header style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px"><h1 style="margin: 0 auto 0 0; font-size: 16px">Page</h1>
 <tycho-history-buttons></tycho-history-buttons><button type="button">Send</button><button type="button">Save</button></header>`;
 
-const TITLED = '<tycho-object-menu slot="title"></tycho-object-menu><tycho-history-buttons slot="title"></tycho-history-buttons>';
+const TITLED =
+  '<tycho-history-buttons slot="title"></tycho-history-buttons><tycho-object-menu slot="title"></tycho-object-menu><tycho-settings slot="title"><label><input type="checkbox">Always show bodies at true size</label></tycho-settings>';
 const LONG = 'Converged after 12 iterations, with a residual of 0.0000012 and a period of 6.2831 TU';
 
 export const FOOTER_STATUS: Change[] = [

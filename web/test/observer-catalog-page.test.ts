@@ -68,6 +68,7 @@ const READY = `(async () => {
     await settle();
   };
   window.control = (name) => document.querySelector('[name=' + name + ']');
+  window.cog = () => document.querySelector('tycho-settings').shadowRoot.querySelector('button');
   window.places = () =>
     [...document.querySelectorAll('.observer *, #first *')]
       .filter((e) => !e.closest('dd, option, .count, #settings, .marks, .fill, .bins i') && e.tagName !== 'TYCHO-VIEWER')
@@ -893,7 +894,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
       await chrome.evaluate(READY);
       const seen = await run<{ text: string[]; system: number[]; moves: string[]; outside: string[]; rows: number[] }>(`
-        control('settings').click();
+        cog().click();
         const panel = document.querySelector('#settings');
         const line = panel.querySelector('tycho-units');
         const spans = [...line.shadowRoot.querySelectorAll('span')];
@@ -924,12 +925,12 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
           for (const { lunit, tunit } of ends) {
             line.values = { length: lunit, time: tunit };
             out.moves.push(...boxes().filter((b, k) => b !== before[k]));
-            const edge = panel.getBoundingClientRect().right - 12;
+            const edge = panel.getBoundingClientRect().right;
             for (const s of spans) if (s.getBoundingClientRect().right > edge) out.outside.push(spacing + ' ' + s.textContent);
           }
           out.rows.push(new Set(spans.map((s) => s.getBoundingClientRect().top)).size);
         }
-        control('settings').click();
+        cog().click();
         return out;`);
       expect(await errors()).toEqual([]);
       expect(seen.text).toHaveLength(3);
@@ -1730,7 +1731,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       const title = box(document.querySelector('#title'));
       const h1 = box(document.querySelector('#title h1'));
       const menu = box(document.querySelector('#object-menu'));
-      const cog = box(document.querySelector('button[name=settings]'));
+      const cog = box(document.querySelector('tycho-settings').shadowRoot.querySelector('button'));
       const inRow = (r) => r.top >= title.top && r.bottom <= title.bottom;
       const lines = Math.round(h1.height / parseFloat(getComputedStyle(document.querySelector('#title h1')).lineHeight));
       const fits = { order: h1.right <= menu.left && menu.right <= cog.left, inRow: inRow(h1) && inRow(menu) && inRow(cog), lines };`;

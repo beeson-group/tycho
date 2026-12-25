@@ -1,7 +1,7 @@
 const EDGE = 8;
 const GAP = 4;
 
-export function placePopup(popup: HTMLElement, anchor: HTMLElement): void {
+export function placePopup(popup: HTMLElement, anchor: HTMLElement, atRight?: boolean): void {
   const width = document.documentElement.clientWidth;
   popup.style.width = '';
   popup.style.maxHeight = '';
@@ -15,7 +15,7 @@ export function placePopup(popup: HTMLElement, anchor: HTMLElement): void {
   const height = Math.min(tall, up ? roomAbove : roomBelow);
   popup.style.maxHeight = `${Math.floor(height)}px`;
   const m = popup.getBoundingClientRect();
-  const right = b.left + b.width / 2 > width / 2;
+  const right = atRight ?? b.left + b.width / 2 > width / 2;
   const left = Math.max(EDGE, Math.min(width - EDGE - m.width, right ? b.right - m.width : b.left));
   popup.style.left = `${Math.round(left)}px`;
   popup.style.top = `${Math.round(up ? b.top - GAP - height : below)}px`;

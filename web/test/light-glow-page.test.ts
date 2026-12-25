@@ -246,6 +246,24 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     expect(glow, JSON.stringify(lit)).toBeGreaterThan(80);
   }, 60000);
 
+  it('is not displayed with the attribute true-size around a light smaller than 1 px, and is displayed at the size of a larger one', async () => {
+    const trueSize = `(async () => {
+      document.querySelector('tycho-viewer').setAttribute('true-size', '');
+      for (let k = 0; k < 4; k++) await frame();
+      return measure();
+    })()`;
+    const small = await at(far);
+    expect(await red(small, 3)).toBeGreaterThan(200);
+    const hidden = await chrome.evaluate<Measure>(trueSize);
+    expect(hidden.radius).toBeNull();
+    for (const r of [1, 3, 10, 40]) expect(await red(hidden, r), `${r} px`).toBeLessThan(12);
+    const large = await at(near);
+    const before = await red(large, 1.5 * large.radius!);
+    const shown = await chrome.evaluate<Measure>(trueSize);
+    expect(shown.radius).toBeCloseTo(large.radius!, 6);
+    expect(await red(shown, 1.5 * shown.radius!)).toBeCloseTo(before!, 0);
+  }, 60000);
+
   it('displays the light as an emitter, bright up to its limb', async () => {
     const lit = await at(near);
     const limb = await red(lit, 0.9 * lit.radius!);

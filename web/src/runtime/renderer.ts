@@ -490,6 +490,7 @@ export interface DrawContext {
   theme: Theme;
   disc: THREE.Texture;
   maps?: { limit: number; fade: boolean };
+  trueSize?: boolean;
 }
 
 export interface TrajectoryPlan {
@@ -2236,6 +2237,7 @@ export class BodyDraw implements Draw {
   private readonly trail: THREE.Line;
   private readonly sphere: BodySphere | null;
   private readonly radius: number | undefined;
+  private readonly atTrueSize: boolean;
   private readonly portrait: THREE.Matrix4 | null;
   private readonly baseAlphaTest: number;
   private readonly geometry: GeometryCache;
@@ -2328,7 +2330,8 @@ export class BodyDraw implements Draw {
     );
     this.trail.frustumCulled = false;
     this.group.add(this.trail, this.point);
-    this.radius = layer.true_size === true ? body?.radius : undefined;
+    this.atTrueSize = ctx.trueSize === true;
+    this.radius = layer.true_size === true || this.atTrueSize ? body?.radius : undefined;
     const light = ctx.scene.light;
     this.isLight = light === layer.body;
     this.lightBody = this.radius === undefined || light === undefined || light === layer.body ? null : light;
@@ -2552,6 +2555,7 @@ export class BodyDraw implements Draw {
     this.point.position.set(0, 0, 0);
     const m = this.point.material as THREE.PointsMaterial;
     m.size = this.size;
+    if (this.size < 1) this.point.visible = false;
     if (this.hasImage && this.at !== null) {
       const v = this.at.clone().project(camera);
       if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1) this.point.visible = false;
@@ -2594,7 +2598,13 @@ export class BodyDraw implements Draw {
     const flat = seen ? Math.sqrt(rx * ry) : lens === null ? 0 : tangent;
     const rs = outline === null ? flat : Math.sqrt(outline.long * outline.short);
     const [x, y] = [outline?.x ?? (c.x * rect.w) / 2, outline?.y ?? (c.y * rect.h) / 2];
-    if (rs > 0) this.disc = { x, y, radius: rs, depth: c.z, sphere: lens };
+    const shown = !this.atTrueSize || 2 * rs >= 1;
+    if (rs > 0 && shown) this.disc = { x, y, radius: rs, depth: c.z, sphere: lens };
+    if (this.atTrueSize) {
+      this.extent = rs;
+      m.size = this.dotSize(rs);
+      if (!shown) this.point.visible = false;
+    }
     const fade = dotFade(this.size, onlyRingsReachIn ? tangent : rs);
     const hull = perspective ? (away > wide ? sphereOutline(view, wide, focal) : null) : { x, y, long: rs * sphere.reach };
     const outside = hull !== null && (Math.abs(hull.x) - hull.long > rect.w / 2 || Math.abs(hull.y) - hull.long > rect.h / 2);
@@ -2609,7 +2619,7 @@ export class BodyDraw implements Draw {
     this.fading = this.fadeFrom !== null && mix < 1;
     const dot = this.opacity * (1 - fade);
     m.opacity = dot;
-    m.size = Math.max(this.size, (2 * rs) / (this.hasImage ? 1 : DISC_FILL));
+    m.size = Math.max(this.size, this.dotSize(rs));
     m.alphaTest = this.baseAlphaTest * Math.max(dot, 1e-3);
     if (dot <= 0) this.point.visible = false;
     const linear =
@@ -2629,6 +2639,10 @@ export class BodyDraw implements Draw {
     const cx = ((c.x + 1) / 2) * rect.w;
     const cy = ((1 - c.y) / 2) * rect.h;
     this.covers = rs > Math.hypot(Math.max(cx, rect.w - cx), Math.max(cy, rect.h - cy));
+  }
+
+  private dotSize(radius: number): number {
+    return (2 * radius) / (this.hasImage ? 1 : DISC_FILL);
   }
 
   testDepth(on: boolean): void {
@@ -3717,6 +3731,12 @@ export class PanelAreaRenderer implements ContextHolder {
     for (const p of this.panels.values()) p.underlayDirty = true;
   }
 
+  setTrueSize(on: boolean): void {
+    if (this.ctx.trueSize === on) return;
+    this.ctx.trueSize = on;
+    this.lastState = null;
+  }
+
   setScene(scene: Scene, geometry: GeometryCache, keepView: boolean): void {
     this.retireDraws();
     for (const p of this.panels.values()) {
@@ -4529,7 +4549,8 @@ export class PanelAreaRenderer implements ContextHolder {
           key = `${lp.kind}\0${plan.declaredId}\0${lp.index}\0${lp.set?.id ?? ''}\0${plan.display}\0${JSON.stringify(lp.layer)}\0${color}\0${theme}`;
         } else if (lp.kind === 'morph' || lp.kind === 'surface' || lp.kind === 'stars') {
           key = `${lp.kind}\0${plan.declaredId}\0${lp.index}\0${JSON.stringify(lp.layer)}\0${theme}`;
-        } else if (lp.kind === 'body') key = `body\0${plan.declaredId}\0${lp.index}\0${plan.display}\0${theme}\0${lp.layer.true_size === true}`;
+        } else if (lp.kind === 'body')
+          key = `body\0${plan.declaredId}\0${lp.index}\0${plan.display}\0${theme}\0${lp.layer.true_size === true}\0${this.ctx.trueSize === true}`;
         else key = `${lp.kind}\0${plan.declaredId}\0${lp.index}\0${plan.display}\0${theme}\0${cameraKey(spec)}`;
         keep.add(lp.index);
         const old = p.draws.get(lp.index);
@@ -4872,7 +4893,7 @@ export class PanelAreaRenderer implements ContextHolder {
     const light = emitter.disc;
     const seen = emitter.opacity * Math.min(1, ...bodies.filter((d) => d !== emitter).map((d) => lightSeen(light, d.disc)));
     const fov = p.drawn instanceof THREE.PerspectiveCamera ? p.drawn.fov : PERSPECTIVE_FOV_DEGREES;
-    if (this.lightGlow.set(p.rect.w, p.rect.h, light, emitter.size / 2, lightGlowStrength(light.radius, p.rect.h / 2, fov), seen))
+    if (this.lightGlow.set(p.rect.w, p.rect.h, light, this.ctx.trueSize ? 0 : emitter.size / 2, lightGlowStrength(light.radius, p.rect.h / 2, fov), seen))
       this.gl!.render(this.lightGlow.scene, p.drawn);
   }
 

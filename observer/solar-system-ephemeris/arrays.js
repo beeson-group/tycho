@@ -88,7 +88,7 @@ const showArraysByView = async (viewer) => {
   return { scene, json, showArraysOfViews };
 };
 const frame = () => new Promise((done) => requestAnimationFrame(done));
-const keepHistory = (viewer, loaded) => {
+const keepHistory = (viewer, trueSize, loaded) => {
   const page = { history: null, glued: null };
   let base = null;
   let viewsShown = () => undefined;
@@ -101,9 +101,10 @@ const keepHistory = (viewer, loaded) => {
   const now = () => ({
     view: shown(),
     inputs: inputs(),
+    trueSize: trueSize.checked,
     objects: page.glued?.snapshot() ?? { items: [], samples: new Map(), pairs: new Map() },
   });
-  const key = (state) => JSON.stringify([state.view, state.inputs, state.objects.items]);
+  const key = (state) => JSON.stringify([state.view, state.inputs, state.trueSize, state.objects.items]);
   const commit = () => {
     if (page.history === null || restoring > 0 || travelling !== null) return;
     const before = present;
@@ -139,6 +140,8 @@ const keepHistory = (viewer, loaded) => {
           viewsShown();
           await arrive(state.view);
         }
+        trueSize.checked = state.trueSize;
+        viewer.toggleAttribute('true-size', state.trueSize);
         const held = inputs();
         for (const [id, value] of Object.entries(state.inputs)) if (JSON.stringify(held[id]) !== JSON.stringify(value)) viewer.setInput(id, value);
         if (page.glued !== null && JSON.stringify(page.glued.snapshot().items) !== JSON.stringify(state.objects.items)) await page.glued.apply(state.objects);
@@ -168,6 +171,10 @@ const keepHistory = (viewer, loaded) => {
     true,
   );
   viewer.addEventListener('tycho-input', () => queueMicrotask(commit));
+  trueSize.addEventListener('change', () => {
+    viewer.toggleAttribute('true-size', trueSize.checked);
+    page.changed();
+  });
   loaded.then(({ scene, showArraysOfViews }) => {
     base = scene;
     viewsShown = showArraysOfViews;
@@ -226,7 +233,7 @@ for (const viewer of document.querySelectorAll('tycho-viewer[data-arrays]')) {
   const loaded = showArraysByView(viewer);
   const menu = viewer.querySelector('tycho-object-menu');
   if (menu === null) continue;
-  const page = keepHistory(viewer, loaded);
+  const page = keepHistory(viewer, viewer.querySelector('input[name=true-size]'), loaded);
   globalThis.solarSystemEphemerisPage = page;
   showObjects(viewer, menu, loaded, page);
 }

@@ -186,7 +186,7 @@ describe('objectScene', () => {
     for (const pair of [false, true]) {
       const drawn = objectScene([{ object, color: '#ff8a3d' }], { frame: 'rotating', pair, prefix: 'e-' });
       const id = Object.keys(drawn.bodies).find((b) => drawn.bodies[b]!.color === '#ff8a3d')!;
-      expect(drawn.bodies[id]).toMatchObject({ frame: 'rotating', label: 'L4' });
+      expect(drawn.bodies[id]).toMatchObject({ frame: 'rotating', label: '$\\mathcal{L}_4$' });
       expect((drawn.bodies[id] as { position: number[] }).position.map((x) => +x.toFixed(6))).toEqual([0.4, 0.866025, 0]);
       expect(drawn.layers).toContainEqual(expect.objectContaining({ kind: 'body', body: id, visible: { input: 'e-show-0' } }));
       expect(drawn.entries).toEqual([
@@ -215,7 +215,9 @@ describe('objectScene', () => {
     scene.panels.rotating!.frame = 'inertial';
     for (const frame of [100, 400]) {
       const { layers } = evaluate(scene, new MemoryArrays(drawn.arrays), scene.initial, frame).panels.p1 as { layers: LayerResult[] };
-      const labelled = layers.filter((l): l is BodyLayerResult => l.kind === 'body' && /^L[1-5]$/.test(drawn.bodies[(l as BodyLayerResult).body]!.label ?? ''));
+      const labelled = layers.filter(
+        (l): l is BodyLayerResult => l.kind === 'body' && /^\$\\mathcal\{L\}_[1-5]\$$/.test(drawn.bodies[(l as BodyLayerResult).body]!.label ?? ''),
+      );
       const crosses = layers.flatMap((l, i) =>
         JSON.stringify(drawn.layers[i]).includes('"cross"')
           ? l.kind === 'points'
@@ -231,7 +233,7 @@ describe('objectScene', () => {
   it('names every model in capitals, and keeps an unknown id as it is', () => {
     expect(['cr3bp/1', 'cr3bp/2', 's2bp/1', 'er3bp/1', 'bcr4bp/1', 'hr4bp/1', 'xyz/1'].map(modelName)).toEqual([
       'CR3BP',
-      'CR3BP with σ',
+      'CR3BP with $\\sigma$',
       'S2BP',
       'ER3BP',
       'BCR4BP',
@@ -244,7 +246,9 @@ describe('objectScene', () => {
     const { object } = await lookup(ORBIT, { catalog: CATALOG });
     const other: TychoObject = { kind: 'periodic-orbit', recipe: { ...object.recipe, model: 'cr3bp/2', secondary_parameter: 0.5 } };
     expect(objectRefusal(object)).toBeNull();
-    expect(objectRefusal(other)).toBe('This periodic orbit was computed in the CR3BP with the secondary parameter σ, but this page only supports the CR3BP.');
+    expect(objectRefusal(other)).toBe(
+      'This periodic orbit was computed in the CR3BP with the secondary parameter $\\sigma$, but this page only supports the CR3BP.',
+    );
     expect(objectRefusal({ kind: 'periodic-orbit', recipe: { ...object.recipe, model: 's2bp/1' } })).toBe(
       'This periodic orbit was computed in the S2BP, but this page only supports the CR3BP.',
     );

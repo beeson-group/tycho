@@ -5622,7 +5622,7 @@ def symbols():
         "version": "0.6",
         "requires": ["layers.label", "inputs.number", "controls.action", "panels.parameters"],
         "generator": w.generator,
-        "title": "Orbits about $L_1$",
+        "title": "Orbits about $\\mathcal{L}_1$",
         "frames": {
             "rot": {"label": "Rotating, $\\xi$", "axes": ["Initial $x_0$", ["$\\dot{y}$", {"sub": "0"}], "$z$"], "unit": "DU"},
             "turned": {
@@ -5692,10 +5692,10 @@ def symbols():
                     },
                     {
                         "kind": "label",
-                        "text": ["Point $\\lambda_\\max$ = ", {"input": "angle", "decimals": 2}],
+                        "text": ["Point $\\frac{1}{2}\\lambda_\\max$ = ", {"input": "angle", "decimals": 2}],
                         "at": {"point": [0.5, 0.25, 0.0]},
                     },
-                    {"kind": "label", "text": "Unknown $\\frac{1}{2}$", "at": {"point": [1.0, 0.5, 0.0]}},
+                    {"kind": "label", "text": "Unknown $\\sqrt{2}$", "at": {"point": [1.0, 0.5, 0.0]}},
                     {"kind": "label", "text": "Price \\$5 and \\$6", "at": {"point": [1.5, 0.25, 0.0]}},
                     {"kind": "body", "body": "b1", "visible": {"input": "shown"}},
                     {"kind": "axes"},
@@ -5703,7 +5703,7 @@ def symbols():
             },
             "family": {
                 "kind": "parameters",
-                "label": "Family of $L_1$",
+                "label": "Family of $\\mathcal{L}_1$",
                 "x": "jacobi",
                 "y": "velocity",
                 "layers": [{"sets": query, "line": True, "input": "jacobi"}],

@@ -125,7 +125,7 @@ export class TychoReadoutsElement extends Base {
     for (const item of this.shown) {
       const cell = gridCell(item.label, item.unit ?? '', item.units);
       reserveChars(cell.value, item.format !== undefined ? fixedChars(item.format) : (item.chars ?? 1));
-      cell.value.textContent = item.format !== undefined ? formatFixed(NaN, item.format) : '';
+      writeLabel(cell.value, item.format !== undefined ? formatFixed(NaN, item.format) : '');
       cell.root.dataset.key = item.key;
       cell.root.classList.toggle('text', item.format === undefined);
       if (item.info !== undefined) {
@@ -140,7 +140,7 @@ export class TychoReadoutsElement extends Base {
   }
 
   /**
-   * Sets the value of the item `key`. A number is written in the format of the item, and text is written as it is. With `warn`, the
+   * Sets the value of the item `key`. A number is written in the format of the item, and text is written as a label, with symbols between dollar signs. With `warn`, the
    * value is shown in the accent color, e.g. for a value out of its range.
    */
   set(key: string, value: number | string, warn = false): void {
@@ -148,8 +148,8 @@ export class TychoReadoutsElement extends Base {
     if (entry === undefined) throw new Error(`tycho-readouts does not have an item ${JSON.stringify(key)}`);
     const number = typeof value === 'number' && entry.item.format !== undefined ? formatFixed(value, entry.item.format) : null;
     const text = number ?? String(value);
-    const title = number === null ? text : '';
-    if (entry.cell.value.textContent !== text) entry.cell.value.textContent = text;
+    const title = number === null ? plainLabel(text) : '';
+    writeLabel(entry.cell.value, text);
     if (entry.cell.value.title !== title) entry.cell.value.title = title;
     entry.cell.root.classList.toggle('text', number === null);
     entry.cell.value.classList.toggle('warn', warn);

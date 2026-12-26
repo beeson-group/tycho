@@ -32,6 +32,7 @@ describe('labels with symbols between dollar signs', () => {
     ['$\\frac{2\\pi}{T}$, $\\frac ab$', '2π/T, a/b'],
     ['$\\frac{a+b}{c-1}$', '(a+b)/(c−1)'],
     ['$\\nu = \\mu - x$', 'ν = μ − x'],
+    ['$\\mathcal{L}_1$ and $m_2$', 'ℒ₁ and m₂'],
     ['$2T$ and $-x$', '2T and −x'],
     ['$\\mathrm{ab} x$', 'ab x'],
   ])('are written as %s in plain text %s', (label, plain) => {
@@ -46,6 +47,7 @@ describe('labels with symbols between dollar signs', () => {
     'costs $5 to $10',
     '$ x $',
     'a $$ b',
+    '$\\mathcal{M}$',
     '$\\frac{1}$',
     '$\\frac{1}{x_0}$',
     '$\\frac{}{2}$',

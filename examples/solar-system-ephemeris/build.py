@@ -274,6 +274,7 @@ POSES_PER_ORBIT = 16
 UNTIL = "until 2050"
 ASSUMED_SPIN = "assumed spin"
 L_POINTS = ("L1", "L2", "L3", "L4", "L5")
+L_LABELS = {name: rf"$\mathcal{{L}}_{name[1]}$" for name in L_POINTS}
 WINDOW = np.arange(-3, 5)
 
 
@@ -885,7 +886,7 @@ def planet_panel(scene: ty.Scene, source: Ephemeris, planet: Planet, periods: di
                 f"{moon.name}-{name.lower()}",
                 frame=f"pair-{moon.name}",
                 position=position,
-                label=name if labeled else None,
+                label=L_LABELS[name] if labeled else None,
                 color=L_POINT_COLOR,
             )
             layers.append(ty.body(point, size=L_POINT_SIZE, opacity=0.8, visible=shown[moon.name]))
@@ -944,13 +945,13 @@ def libration_layers(scene: ty.Scene, source: Ephemeris, moon: Moon | InnerMoon,
     points = [f"{moon.name}-view-{name.lower()}" for name in L_POINTS]
     if isinstance(moon, Moon):
         for point, name, position in zip(points, L_POINTS, positions, strict=True):
-            scene.body(point, frame=frame, position=position, label=name, color=L_POINT_COLOR)
+            scene.body(point, frame=frame, position=position, label=L_LABELS[name], color=L_POINT_COLOR)
     else:
         still = scene.trajectory_set(f"{moon.name}-points", frame=frame, label=f"libration points of {moon.label}")
         span = np.array([START_DAY, min(STOP_DAY, source.meta["bodies"][moon.name]["last"])])
         for point, name, position in zip(points, L_POINTS, positions, strict=True):
             member = still.add(np.array([position, position]), channels={"t": span})
-            scene.body(point, trajectory=(still, member), after="hidden", label=name, color=L_POINT_COLOR)
+            scene.body(point, trajectory=(still, member), after="hidden", label=L_LABELS[name], color=L_POINT_COLOR)
     return [ty.body(point, size=L_POINT_SIZE, opacity=0.8) for point in points]
 
 

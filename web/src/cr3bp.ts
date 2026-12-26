@@ -511,11 +511,12 @@ function collinear(mu: number, x: number): number {
 }
 
 /**
- * The marker and the legend label of the libration points L1 to L5, as displayed on every page that marks them. The marker is a cross 7 CSS pixels wide, stroked
+ * The marker, the names, and the legend label of the libration points L1 to L5, as displayed on every page that marks them. The marker is a cross 7 CSS pixels wide, stroked
  * 1 CSS pixel wide. The color is left to the page.
  */
 export const LIBRATION_POINTS = Object.freeze({
   label: 'Libration points',
+  names: Object.freeze([1, 2, 3, 4, 5].map((k) => `$\\mathcal{L}_${k}$`)),
   marker: Object.freeze({ shape: 'cross', size: 7, edge_width: 1 }),
 } as const);
 

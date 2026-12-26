@@ -282,7 +282,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--highlight)
 .body[hidden] { display: none; }
 .name { display: flex; align-items: center; gap: 2px; min-width: 0; height: 24px; color: var(--dim); white-space: nowrap; }
 .field { display: grid; gap: 2px; min-width: 0; }
-select { flex: none; height: var(--control); margin: 0 4px; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }
+select { flex: none; font-family: var(--font), ${MATH_FONT}; height: var(--control); margin: 0 4px; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }
 select:disabled { opacity: 0.55; }
 .chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
 .chip { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; height: var(--control); padding: 0 4px; border: 1px solid var(--line);

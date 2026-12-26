@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import re
 import sys
 import time
 from pathlib import Path
@@ -46,11 +47,11 @@ def read_input(path: Path) -> ty.Container:
 
 
 def declare_frames(scene: ty.Scene, slide: str | None):
-    rotating = scene.frame("rotating", label="rotating", axes=("x", "y", "z"), unit="DU")
+    rotating = scene.frame("rotating", label="rotating", axes=("$x$", "$y$", "$z$"), unit="DU")
     scene.frame(
         "barycentric-inertial",
         label="barycentric inertial",
-        axes=("X", "Y", "Z"),
+        axes=("$X$", "$Y$", "$Z$"),
         unit="DU",
         parent=rotating,
         rotation=ty.rotation("z", ty.channel("time")),
@@ -83,7 +84,9 @@ def build(
     runtime: str | None = None,
 ) -> Path:
     source = read_input(input_path)
-    cases = source.meta["cases"]
+    cases = {
+        case: {**meta, "label": re.sub(r"\bL([1-5])\b", r"$\\mathcal{L}_\1$", meta["label"])} for case, meta in source.meta["cases"].items()
+    }
     if slide is not None:
         cases = {SLIDE_CASE: cases[SLIDE_CASE]}
     colors = COLORS if slide is None else SLIDE_COLORS[slide]

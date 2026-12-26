@@ -116,8 +116,8 @@ describe.skipIf(chromePath === null)('the symbols of the labels of a scene', () 
     await open('symbols.html', width);
     const seen = await written();
     expect(seen).toEqual({
-      title: ['Orbits about <L><₁>'],
-      panels: ['Plane of <x> and <ẏ>', 'Frame, <ξ>', 'Frame, <ξ>', 'Frame, <θ>', 'Family of <L><₁>'],
+      title: ['Orbits about <ℒ><₁>'],
+      panels: ['Plane of <x> and <ẏ>', 'Frame, <ξ>', 'Frame, <ξ>', 'Frame, <θ>', 'Family of <ℒ><₁>'],
       legend: ['Shown <m><₁>', 'Orbit <ẋ>0'],
       sliders: ['Constant, <C>', 'Angle, <θ>'],
       controls: ['Show <m><₁>', 'Side of <Σ>', 'Side <α>', 'Side <β>', 'Go to <t><₁>'],
@@ -141,7 +141,7 @@ describe.skipIf(chromePath === null)('the symbols of the labels of a scene', () 
         names: all.flatMap((e) => ['aria-label', 'title', 'aria-description', 'aria-valuetext'].map((a) => e.getAttribute(a)).filter((t) => t !== null)),
       };
     })()`);
-    expect(seen.document).toEqual(['Orbits about L₁']);
+    expect(seen.document).toEqual(['Orbits about ℒ₁']);
     expect(seen.options).toEqual(expect.arrayContaining(['Frame, ξ', 'Frame, θ', '1/1 · First, t₁']));
     expect(seen.names).toEqual(expect.arrayContaining(['Constant, C', 'Angle, θ', 'Side of Σ', 'Hide Shown m₁']));
     expect(
@@ -202,6 +202,36 @@ describe.skipIf(chromePath === null)('the symbols of the labels of a scene', () 
     expect(seen.list.length).toBeGreaterThan(0);
     for (const name of seen.list) expect(name).toMatch(/^Moon <m><[₀-₉]>$/);
     expect(seen.toggle).toBe('Small moons, <μ>');
+  });
+
+  it('have a larger and lower subscript in the label of a body or a point than in every other label, on the page and in a picture', async () => {
+    await open('symbols.html', 1440);
+    const seen = await chrome.evaluate<{ page: Record<string, number[]>; picture: Record<string, number[]> }>(`(async () => {
+      const px = (e) => parseFloat(getComputedStyle(e).fontSize);
+      const page = {};
+      for (const label of v.shadowRoot.querySelectorAll('.labels > span')) {
+        const [letter, sub] = [...label.querySelectorAll('span')].filter((e) => getComputedStyle(e).fontFamily.includes('Tycho Math'));
+        if (sub) page[letter.textContent + sub.textContent] = [px(sub) / px(letter), parseFloat(getComputedStyle(sub).top) / px(label)];
+      }
+      const proto = CanvasRenderingContext2D.prototype;
+      const { fillText } = proto;
+      const drawn = [];
+      proto.fillText = function (text, x, y, ...rest) {
+        if (this.font.includes('Tycho Math')) drawn.push({ text, y, size: parseFloat(this.font.match(/([\\d.]+)px/)[1]) });
+        return fillText.call(this, text, x, y, ...rest);
+      };
+      await v.exportImage();
+      proto.fillText = fillText;
+      const picture = {};
+      for (const [i, sub] of drawn.entries()) {
+        const letter = drawn[i - 1];
+        if (/^[₀-₉ₘ]/.test(sub.text) && letter.text.length === 1) picture[letter.text + sub.text] ??= [sub.size / letter.size, ((sub.y - letter.y) / letter.size) * 1.15];
+      }
+      return { page, picture };
+    })()`);
+    const round = (sizes: Record<string, number[]>) => Object.fromEntries(Object.entries(sizes).map(([k, list]) => [k, list.map((x) => +x.toFixed(2))]));
+    expect(round(seen.page)).toEqual({ 'x₀': [0.7, 0.18], 'm₁': [0.88, 0.2] });
+    expect(round(seen.picture)).toMatchObject({ 'x₀': [0.7, expect.any(Number)], 'm₁': [0.88, expect.any(Number)], λₘₐₓ: [0.88, 0.2] });
   });
 
   it('are not written again while the clock runs', async () => {

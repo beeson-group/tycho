@@ -805,7 +805,9 @@ def inputs_of(observer, tmp_path, monkeypatch, served: dict[str, bytes], named: 
         return Answer(served[name])
 
     monkeypatch.setattr(observer.urllib.request, "urlopen", urlopen)
-    table = tuple(observer.Input(tmp_path / name, "v9.9.9", hashlib.sha256(data).hexdigest()) for name, data in named.items())
+    table = tuple(
+        observer.Input(tmp_path / name, "releases/download/v9.9.9", hashlib.sha256(data).hexdigest()) for name, data in named.items()
+    )
     monkeypatch.setattr(observer, "INPUTS", table)
     return asked
 
@@ -823,6 +825,12 @@ def test_fetch_downloads_an_input_that_is_missing_or_has_another_sha_256_and_lea
     assert {name: (tmp_path / name).read_bytes() for name in named} == named
     assert sorted(p.name for p in tmp_path.iterdir() if p.suffix != ".js") == sorted(named)
     assert capsys.readouterr().out == "fetched missing.tyd\nfetched stale.tyd\n"
+
+
+def test_fetch_makes_the_folder_of_an_input_that_is_missing(observer, tmp_path, monkeypatch):
+    inputs_of(observer, tmp_path, monkeypatch, {"mars.webp": b"a map"}, {"maps/mars.webp": b"a map"})
+    observer.fetch()
+    assert (tmp_path / "maps" / "mars.webp").read_bytes() == b"a map"
 
 
 def test_fetch_keeps_the_input_it_has_and_ends_the_build_when_the_download_has_another_sha_256(observer, tmp_path, monkeypatch):
@@ -920,7 +928,7 @@ def test_a_map_is_real_enhanced_or_artwork_and_its_info_names_the_finer_imagery_
 
 def test_the_size_of_a_webp_file_is_read_from_its_header_for_each_kind_of_webp():
     observer = load_observer()
-    assert observer.webp_size((ROOT / "src" / "pytycho" / "_maps" / "mars.webp").read_bytes()) == (8192, 4096)
+    assert observer.webp_size((ROOT / "src" / "pytycho" / "_maps" / "mars.webp").read_bytes()) == (4096, 2048)
     assert observer.webp_size((ROOT / "src" / "pytycho" / "_maps" / "saturn-rings.webp").read_bytes()) == (1024, 4)
     extended = b"RIFF\0\0\0\0WEBPVP8X" + bytes(8) + (639).to_bytes(3, "little") + (479).to_bytes(3, "little")
     assert observer.webp_size(extended) == (640, 480)

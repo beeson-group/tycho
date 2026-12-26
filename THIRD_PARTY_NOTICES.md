@@ -195,13 +195,14 @@ for the bodies that are declared with it. We made each map from a work of
 NASA, the Jet Propulsion Laboratory (JPL), the U.S. Geological Survey (USGS),
 the Planetary Data System (PDS), or the Outer Planet Atmospheres Legacy
 program (OPAL) of the Hubble Space Telescope, and saved it as WebP. We resized
-each map to 2048 by 1024 pixels, or the map of Mars to 8192 by 4096 pixels,
+each map to 2048 by 1024 pixels, or the map of Mars to 4096 by 2048 pixels,
 and kept the maps of Deimos, Miranda, Ariel, Umbriel, Titania, Oberon, Uranus,
 and Neptune at the size of their sources. We also rendered a disk of 128 by
-128 pixels from each map, in `pytycho/_maps/disks/`. We tinted the gray maps
-of Mercury, Phobos, Deimos, Ceres, Amalthea, Europa, Callisto, Titan, Miranda,
-Ariel, Umbriel, Titania, Oberon, and Charon. We scaled the brightness of the
-maps of Amalthea, Miranda, Ariel, and Umbriel toward the brightness of these
+128 pixels from each map, in `pytycho/_maps/disks/`. The map of Mars of the
+catalog release 2026.12 has 8192 by 4096 pixels and the same source.
+We tinted the gray maps of Mercury, Phobos, Deimos, Ceres, Amalthea, Europa,
+Callisto, Titan, Miranda, Ariel, Umbriel, Titania, Oberon, and Charon. We scaled
+the brightness of the maps of Amalthea, Miranda, Ariel, and Umbriel toward the brightness of these
 moons. We turned the maps of Amalthea, Europa, Saturn, Mimas, Enceladus,
 Tethys, Dione, Rhea, Titan, Iapetus, Ceres, Ganymede, Callisto, and Pluto by
 180 degrees of longitude, so that longitude 0 is at the center of every map.

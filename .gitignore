@@ -22,6 +22,7 @@ web/*.tgz
 examples/**/data/
 observer/catalog/data/
 observer/catalog/*.tyd
+observer/catalog/maps/
 
 examples/**/*.tyd
 examples/**/*.tys

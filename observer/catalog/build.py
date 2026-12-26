@@ -227,7 +227,8 @@ def bodies_and_maps(names: list[str]) -> tuple[dict[str, dict[str, Any]], dict[s
     maps: dict[str, bytes] = {}
 
     def named(texture: str) -> str:
-        data = container.array(texture).tobytes()
+        kept = HERE / "maps" / f"{Path(texture).name}.webp"
+        data = kept.read_bytes() if kept.is_file() else container.array(texture).tobytes()
         maps[f"map/{sha256(data)}.webp"] = data
         return sha256(data)
 

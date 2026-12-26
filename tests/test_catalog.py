@@ -591,11 +591,11 @@ def _shipped_map(name: str) -> bytes:
     return (ROOT / "src" / "pytycho" / "_maps" / f"{name}.webp").read_bytes()
 
 
-def test_the_maps_of_the_bodies_are_the_maps_that_pytycho_ships_each_named_by_its_sha256(catalog):
+def test_each_body_has_its_radius_and_the_map_that_pytycho_ships_named_by_its_sha256(catalog):
     earth, moon = (hashlib.sha256(_shipped_map(name)).hexdigest() for name in ("earth", "moon"))
     assert _manifest(catalog)["bodies"] == {
-        "Earth": {"texture": earth, "portrait": {"longitude": -np.pi / 2, "latitude": 0.0}},
-        "Moon": {"texture": moon},
+        "Earth": {"radius_km": 6378.1, "texture": earth, "portrait": {"longitude": -np.pi / 2, "latitude": 0.0}},
+        "Moon": {"radius_km": 1738.1, "texture": moon},
     }
     assert (catalog / "map" / f"{moon}.webp").read_bytes() == _shipped_map("moon")
 

@@ -359,7 +359,7 @@ function selectedArrays(length) {
 }
 
 function sphere(name, radius) {
-  const { rings, ...rest } = catalog.meta.bodies[name];
+  const { rings, radius_km: _, ...rest } = catalog.meta.bodies[name];
   return { ...rest, radius, ...(rings ? { rings: { ...rings, inner: rings.inner * radius, outer: rings.outer * radius } } : {}) };
 }
 

@@ -38,6 +38,7 @@ INTERACTION = re.compile(r"^export const INTERACTION = \{ dark: '(#[0-9a-f]{6})'
 BRAND = ROOT / "talk" / "brand"
 ICONS = ("favicon-32x32.png", "favicon-192x192.png", "apple-touch-icon-180x180.png")
 CATALOG = OBSERVER / "catalog"
+UNITS = json.loads((CATALOG / "units.json").read_text(encoding="utf-8"))
 CATALOG_INPUT = CATALOG / "periodic-orbit-catalog-input.tyd"
 CATALOG_FIXTURE = ROOT / "spec" / "catalog" / "fixture"
 CATALOG_TOOL = ("index.html", "tool.css", "page.js", "catalog.js", "parameter-panel.js", "page.css")
@@ -412,7 +413,7 @@ def hero_scene(source: ty.Container, layout: dict, aspect: float) -> ty.Scene:
         "primary-fixed", label=f"{system['primary']}-fixed", parent=inertial, rotation=ty.rotation("z", ty.channel("spin"))
     )
     for key, frame in (("primary", earth_fixed), ("secondary", moon_fixed)):
-        name, radius = system[key], system[f"radius_{key}"] / system["lunit"]
+        name, radius = system[key], UNITS["bodies"][system[key]]["radius_km"] / UNITS["systems"][system["id"]]["length_km"]
         scene.body(key, frame=frame, position=(0, 0, 0), label=name, color=body_color[name][0], radius=radius, texture=name.lower())
     for k in (0, 1):
         scene.body(f"L{k + 1}", frame=rotating, position=system["L"][k], label=rf"$\mathcal{{L}}_{k + 1}$", color=palette["dim"])

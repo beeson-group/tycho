@@ -178,7 +178,8 @@ def test_the_bold_orbit_of_the_landing_page_closes_in_the_rotating_frame_and_cle
     mu = system["mass_ratio"]
     run = ty.propagate(observer.HERO_STATE, mu, observer.HERO_PERIOD, rtol=1e-13, atol=1e-13, min_samples=4000, max_samples=4000)
     assert np.abs(run.states[-1] - observer.HERO_STATE).max() < 1e-8
-    lowest = np.linalg.norm(run.states[:, :3] - [1 - mu, 0, 0], axis=1).min() * system["lunit"] - system["radius_secondary"]
+    lowest = np.linalg.norm(run.states[:, :3] - [1 - mu, 0, 0], axis=1).min() * observer.UNITS["systems"]["earth-moon"]["length_km"]
+    lowest -= observer.UNITS["bodies"]["Moon"]["radius_km"]
     assert lowest > 20_000, f"the bold orbit passes {lowest:.0f} km above the surface of the Moon"
 
 

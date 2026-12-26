@@ -1,0 +1,124 @@
+{
+  "bodies": {
+    "Earth": {
+      "radius_km": 6378.1
+    },
+    "Enceladus": {
+      "radius_km": 252.04
+    },
+    "Europa": {
+      "radius_km": 1561.0
+    },
+    "Jupiter": {
+      "radius_km": 71492.0
+    },
+    "Mars": {
+      "radius_km": 3396.2
+    },
+    "Moon": {
+      "radius_km": 1738.1
+    },
+    "Phobos": {
+      "radius_km": 11.08
+    },
+    "Saturn": {
+      "radius_km": 60268.0
+    },
+    "Sun": {
+      "radius_km": 695700.0
+    },
+    "Titan": {
+      "radius_km": 2574.765
+    }
+  },
+  "systems": {
+    "sun-mercury": {
+      "length_km": 57909050.0,
+      "time_s": 1209661.357657579
+    },
+    "sun-venus": {
+      "length_km": 108208000.0,
+      "time_s": 3089816.6314157574
+    },
+    "sun-earth": {
+      "length_km": 149597800.0,
+      "time_s": 5022059.5731086945
+    },
+    "sun-mars": {
+      "length_km": 227939200.0,
+      "time_s": 9445461.292287024
+    },
+    "sun-jupiter": {
+      "length_km": 778567100.0,
+      "time_s": 59604776.78193646
+    },
+    "sun-saturn": {
+      "length_km": 1433530000.0,
+      "time_s": 148967766.67570066
+    },
+    "sun-uranus": {
+      "length_km": 2870971632.1,
+      "time_s": 422258163.8173965
+    },
+    "sun-neptune": {
+      "length_km": 4498410000.0,
+      "time_s": 828173926.376575
+    },
+    "sun-pluto": {
+      "length_km": 5906423000.0,
+      "time_s": 1246037180.3693492
+    },
+    "earth-moon": {
+      "length_km": 384400.0,
+      "time_s": 375202.5130743922
+    },
+    "mars-phobos": {
+      "length_km": 9374.96,
+      "time_s": 4386.284859717675
+    },
+    "mars-deimos": {
+      "length_km": 23457.564171818864,
+      "time_s": 17360.353596859848
+    },
+    "jupiter-io": {
+      "length_km": 421671.0,
+      "time_s": 24326.80992281666
+    },
+    "jupiter-europa": {
+      "length_km": 670899.9,
+      "time_s": 48822.7481311805
+    },
+    "jupiter-ganymede": {
+      "length_km": 1070400.0,
+      "time_s": 98386.83259540018
+    },
+    "jupiter-callisto": {
+      "length_km": 1882700.0,
+      "time_s": 229506.05871466172
+    },
+    "saturn-enceladus": {
+      "length_km": 238037.0,
+      "time_s": 18857.089147872517
+    },
+    "saturn-titan": {
+      "length_km": 1221870.0,
+      "time_s": 219277.51681936448
+    },
+    "uranus-titania": {
+      "length_km": 436288.49640576076,
+      "time_s": 119719.43875702149
+    },
+    "uranus-oberon": {
+      "length_km": 583456.2075357498,
+      "time_s": 185147.46401842727
+    },
+    "neptune-triton": {
+      "length_km": 354758.27668991743,
+      "time_s": 80812.95578251262
+    },
+    "pluto-charon": {
+      "length_km": 19595.764,
+      "time_s": 87828.22703174247
+    }
+  }
+}

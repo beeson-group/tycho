@@ -14,6 +14,7 @@ import shutil
 import struct
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 import zlib
@@ -1257,14 +1258,20 @@ def fetch() -> None:
         url = f"{GITHUB}/{folder}/{path.name}"
         path.parent.mkdir(parents=True, exist_ok=True)
         beside = path.with_name(f"{path.name}.download")
-        try:
-            with urllib.request.urlopen(url) as response, beside.open("wb") as file:
-                shutil.copyfileobj(response, file)
-        except OSError as error:
-            beside.unlink(missing_ok=True)
-            if isinstance(error, urllib.error.HTTPError):
-                error.close()
-            raise SystemExit(f"{url} was not downloaded: {error}") from error
+        for wait in (1, 2, 4, None):
+            try:
+                with urllib.request.urlopen(url) as response, beside.open("wb") as file:
+                    shutil.copyfileobj(response, file)
+                break
+            except OSError as error:
+                beside.unlink(missing_ok=True)
+                temporary = isinstance(error, (urllib.error.URLError, TimeoutError, ConnectionError))
+                if isinstance(error, urllib.error.HTTPError):
+                    error.close()
+                    temporary = error.code == 429 or error.code >= 500
+                if wait is None or not temporary:
+                    raise SystemExit(f"{url} was not downloaded: {error}") from error
+                time.sleep(wait)
         found = hashlib.sha256(beside.read_bytes()).hexdigest()
         if found != sha256:
             beside.unlink()

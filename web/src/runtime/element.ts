@@ -1401,7 +1401,7 @@ export class TychoViewerElement extends Base {
     this.loads++;
     const replace = (): void => this.swap(scene, this.sceneText, data, true);
     this.pending = replace;
-    await nextTask();
+    if (this.flying()) await nextTask();
     if (this.pending === replace) this.applyPending();
   }
 
@@ -2596,6 +2596,11 @@ export class TychoViewerElement extends Base {
   private flippable(toggle: string): boolean {
     const first = this.firstPanel();
     return first !== null && this.reads(this.store!.state.panels[first]!.panel).has(toggle);
+  }
+
+  private flying(): boolean {
+    const first = this.firstPanel();
+    return first !== null && (this.route !== null || this.renderer?.flightOf(first) != null);
   }
 
   private continueRoute(): void {

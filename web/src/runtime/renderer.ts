@@ -3761,13 +3761,14 @@ export class PanelAreaRenderer implements ContextHolder {
       this.retired.push(d);
     }
     p.draws.clear();
-    p.ctx = null;
     p.underlayDirty = true;
   }
 
   private dropRetired(): void {
     if (this.retired.length === 0) return;
-    const used = new Set<unknown>([...this.panels.values()].flatMap((p) => [p.ctx?.shared, p.flight?.from.ctx?.shared]));
+    const used = new Set<unknown>(
+      [...this.panels.values()].flatMap((p) => [p, p.flight?.from]).flatMap((p) => (p === undefined || p.draws.size === 0 ? [] : [p.ctx?.shared])),
+    );
     const kept = this.retired.splice(0).filter((d) => {
       if (used.has(d)) return true;
       d.dispose();

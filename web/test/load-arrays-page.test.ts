@@ -525,6 +525,28 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     await chrome.evaluate(`viewer.loadArrays(scene('first'), half())`);
   });
 
+  it('displays no error when the buffers of the arrays shown are reused for the next call of updateArrays', async () => {
+    const said = await chrome.evaluate<string[]>(`(async () => {
+      await viewer.loadArrays(scene('first'), half());
+      await settle();
+      const said = [];
+      const observer = new MutationObserver((changes) => said.push(...changes.map((c) => c.target.textContent)));
+      for (const e of viewer.shadowRoot.querySelectorAll('.perror')) observer.observe(e, { childList: true });
+      const { off, pos, time } = whole();
+      const reused = (n) => {
+        off[1] = n;
+        return { off, pos: { data: pos.data.subarray(0, 3 * n), shape: [n, 3] }, time: time.subarray(0, n) };
+      };
+      requestAnimationFrame(() => viewer.updateArrays(reused(400)));
+      await viewer.updateArrays(reused(100));
+      await settle();
+      observer.disconnect();
+      await viewer.loadArrays(scene('first'), half());
+      return said;
+    })()`);
+    expect(said).toEqual([]);
+  });
+
   it('displays the arrays of two calls of updateArrays that were made at once, also in a scene that is loaded right after them', async () => {
     const got = await chrome.evaluate<(number | string)[]>(`(async () => {
       const { off, pos, time } = half();

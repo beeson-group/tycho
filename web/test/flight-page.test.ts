@@ -490,6 +490,23 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
     expect(got.a).not.toBeNull();
   }, 60000);
 
+  it('starts a flight whose scene is replaced between the press and the next frame', async () => {
+    await open(SIZES[0]);
+    const got = await chrome.evaluate<{ title: string; from: string | null; a: number; errors: string[] }>(`(async () => {
+      ${REPLACE}
+      const errors = [];
+      addEventListener('error', (event) => errors.push(event.message));
+      window.fake = performance.now();
+      await v.loadArrays({ ...v.scene, title: 'Another scene' }, arrays, { keepView: true });
+      ${press(1)}
+      await step(0);
+      await step(${FLIGHT_MS / 4});
+      const from = v.renderer.panels.get(first).flight?.from;
+      return { title: v.scene.title, from: state().from, a: from?.draws.size ?? 0, errors };
+    })()`);
+    expect(got).toEqual({ title: 'Another scene', from: 'full', a: 0, errors: [] });
+  }, 60000);
+
   it('displays a map that arrives during a flight on the frame of the landing without a fade, and decodes it before its sphere is displayed', async () => {
     await open(SIZES[0]);
     const got = await chrome.evaluate<{ early: boolean[]; decoded: number; landed: { mix: number; pending: boolean; map: boolean } }>(`(async () => {

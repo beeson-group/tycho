@@ -9,7 +9,7 @@
   "layers.clock",
   "frames.pair"
  ],
- "generator": "pytycho 0.6.0, spec/conformance/generate.py",
+ "generator": "pytycho 0.6.1, spec/conformance/generate.py",
  "frames": {
   "ecl": {},
   "c": {
@@ -248,6 +248,19 @@
     }
    }
   },
+  "coarse": {
+   "frame": "ecl",
+   "trajectories": 1,
+   "offsets": "coarse/offsets",
+   "positions": "coarse/positions",
+   "channels": {
+    "t": {
+     "start": 10.0,
+     "step": 4.487989505128276
+    }
+   },
+   "interpolation": "lagrange-8"
+  },
   "loop_c": {
    "frame": "c",
    "trajectories": 1,
@@ -372,6 +385,54 @@
       "channel": "tau",
       "frame": "k"
      }
+    }
+   ]
+  },
+  "coarse": {
+   "frame": "ecl",
+   "camera": {
+    "kind": "3d"
+   },
+   "reference": {
+    "sets": {
+     "set": "coarse"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "body",
+     "body": "m0"
+    },
+    {
+     "kind": "body",
+     "body": "y0"
+    },
+    {
+     "kind": "body",
+     "body": "f0"
+    },
+    {
+     "kind": "body",
+     "body": "m1"
+    },
+    {
+     "kind": "body",
+     "body": "y1"
+    },
+    {
+     "kind": "body",
+     "body": "f1"
+    },
+    {
+     "kind": "body",
+     "body": "m2"
+    },
+    {
+     "kind": "body",
+     "body": "y2"
     }
    ]
   }

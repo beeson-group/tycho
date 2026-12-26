@@ -860,12 +860,14 @@ def test_fetch_ends_the_build_when_an_input_is_not_downloaded_also_for_the_tools
     assert not out.exists()
 
 
-def answers_in_turn(observer, tmp_path, monkeypatch, answers: list[bytes | OSError]) -> list[float]:
+def answers_in_turn(observer, tmp_path, monkeypatch, answers: list[bytes | int | OSError]) -> list[float]:
     inputs_of(observer, tmp_path, monkeypatch, {}, {"mars.webp": b"a map"})
     waits = []
 
-    def urlopen(_url: str):
+    def urlopen(url: str):
         answer = answers.pop(0)
+        if isinstance(answer, int):
+            raise urllib.error.HTTPError(url, answer, "Backend.max_conn reached", Message(), io.BytesIO())
         if isinstance(answer, OSError):
             raise answer
         return Answer(answer)
@@ -875,13 +877,7 @@ def answers_in_turn(observer, tmp_path, monkeypatch, answers: list[bytes | OSErr
     return waits
 
 
-def refused(status: int) -> urllib.error.HTTPError:
-    return urllib.error.HTTPError("https://github.com", status, "Backend.max_conn reached", Message(), io.BytesIO())
-
-
-@pytest.mark.parametrize(
-    "error", [refused(503), refused(429), urllib.error.URLError("no route to host"), TimeoutError("timed out")], ids=str
-)
+@pytest.mark.parametrize("error", [503, 429, urllib.error.URLError("no route to host"), TimeoutError("timed out")], ids=str)
 def test_fetch_tries_again_after_a_temporary_error(observer, tmp_path, monkeypatch, error):
     waits = answers_in_turn(observer, tmp_path, monkeypatch, [error, b"a map"])
     observer.fetch()
@@ -893,7 +889,7 @@ def test_fetch_tries_again_after_a_temporary_error(observer, tmp_path, monkeypat
 def test_fetch_ends_the_build_after_one_attempt_at_a_missing_file_and_after_four_at_a_busy_server(
     observer, tmp_path, monkeypatch, status, attempts
 ):
-    answers: list[bytes | OSError] = [refused(status) for _ in range(5)]
+    answers: list[bytes | int | OSError] = [status] * 5
     waits = answers_in_turn(observer, tmp_path, monkeypatch, answers)
     with pytest.raises(SystemExit, match=rf"mars\.webp was not downloaded: HTTP Error {status}: Backend\.max_conn reached$"):
         observer.fetch()

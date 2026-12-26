@@ -1,7 +1,7 @@
 import type { Box, LabelLayer, Marker, Readout, Scene, State, StaticText } from '../scene.js';
 import type { PanelAreaRenderer } from './renderer.js';
 import { loopSeconds, opacityAt } from '../evaluate/timeline.js';
-import { labelRuns, runText, SCRIPT_SIZE, SUB_DROP, SUP_RISE } from './math.js';
+import { FRACTION, labelRuns, runText, SCRIPT_SIZE, SUB_DROP, SUP_RISE } from './math.js';
 import { MATH_FONT, MATH_SIZE } from './math-font.js';
 import { hexRgb, themed, type Theme } from './colors.js';
 import { captionPanel } from './readouts.js';
@@ -134,6 +134,7 @@ export interface TextRun {
   text: string;
   shift?: 'sub' | 'sup';
   math?: 'roman' | 'italic';
+  over?: readonly [readonly TextRun[], readonly TextRun[]];
 }
 
 function runLines(text: string | readonly TextRun[]): TextRun[][] {
@@ -158,13 +159,29 @@ const fontOf = (style: TextStyle, run?: TextRun): string => runFont(run, style.s
 
 const PLAIN_STYLE: TextStyle = { size: TICK_SIZE, color: '', weight: 'normal', font: FONT, align: 'start', baseline: 'alphabetic', opacity: 1 };
 
+export function runsWidth(runs: readonly TextRun[], size: number, width: (run: TextRun, size: number) => number): number {
+  return runs.reduce((sum, run) => {
+    if (run.over === undefined) return sum + width(run, size);
+    return sum + 2 * FRACTION.space * size * MATH_SIZE + Math.max(...run.over.map((part) => runsWidth(part, size * FRACTION.size, width)));
+  }, 0);
+}
+
 function lineWidth(g: G, line: readonly TextRun[], style: TextStyle): number {
-  let w = 0;
-  for (const r of line) {
-    g.font = fontOf(style, r);
-    w += g.measureText(r.text).width;
-  }
-  return w;
+  return runsWidth(line, style.size, (run, size) => {
+    g.font = runFont(run, size, style.font, style.weight);
+    return g.measureText(run.text).width;
+  });
+}
+
+function drawFraction(g: G, over: NonNullable<TextRun['over']>, x: number, base: number, width: number, style: TextStyle): void {
+  const em = style.size * MATH_SIZE;
+  const inner = width - 2 * FRACTION.space * em;
+  const part = { ...style, size: style.size * FRACTION.size, align: 'center', baseline: 'alphabetic', box: undefined, opacity: 1, maxWidth: inner } as const;
+  const { a, b } = g.getTransform();
+  const rule = Math.max(FRACTION.rule * em, 1 / Math.hypot(a, b));
+  drawText(g, over[0], x + width / 2, base - FRACTION.rise * em, part);
+  drawText(g, over[1], x + width / 2, base + FRACTION.drop * em, part);
+  g.fillRect(x + FRACTION.space * em, base - FRACTION.axis * em - rule / 2, inner, rule);
 }
 
 export const plainText = (text: string | readonly TextRun[]): string => runText(typeof text === 'string' ? labelRuns(text) : text);
@@ -220,6 +237,12 @@ export function drawText(g: G, text: string | readonly TextRun[], x: number, y: 
     let lx = style.align === 'center' ? left + (w - lw) / 2 : style.align === 'end' ? left + w - lw : left;
     const base = top + (TEXT_ASCENT + linePitch(style.linespacing) * i) * style.size;
     for (const r of line) {
+      if (r.over !== undefined) {
+        const width = lineWidth(g, [r], style) * (full > 0 ? lw / full : 1);
+        drawFraction(g, r.over, lx, base, width, style);
+        lx += width;
+        continue;
+      }
       g.font = fontOf(style, r);
       const dy = r.shift === 'sub' ? SUB_DROP * style.size : r.shift === 'sup' ? -SUP_RISE * style.size : 0;
       const width = g.measureText(r.text).width * (full > 0 ? lw / full : 1);

@@ -948,7 +948,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           'Initial z-velocity, ż₀ [DU/TU]',
           'Period, T [TU]',
           'Jacobi constant, C',
-          'Stability index, ½(|λₘₐₓ| + 1/|λₘₐₓ|)',
+          'Stability index, 12(|λₘₐₓ| + 1/|λₘₐₓ|)',
           'Member, n',
         ])
           expect(seen.texts.join('')).toContain(title);

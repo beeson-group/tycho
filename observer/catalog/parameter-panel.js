@@ -17,7 +17,7 @@ export const PARAMETER = {
     long: "Stability index",
     log: true,
     unit: () => "",
-    axis: "Stability index, $½(|\\lambda_\\max| + 1/|\\lambda_\\max|)$",
+    axis: "Stability index, $\\frac{1}{2}(|\\lambda_\\max| + 1/|\\lambda_\\max|)$",
     bar: "Stability index",
     logarithm: "$\\log_{10}$ stability index",
   },

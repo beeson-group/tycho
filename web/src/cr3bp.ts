@@ -611,7 +611,7 @@ function complexSqrt(re: number, im: number): [number, number] {
 /** The label and the text of the info tooltip of the stability index, as displayed on every page that shows a {@link stabilityIndex}. */
 export const STABILITY_INDEX = Object.freeze({
   label: 'Stability',
-  info: '$\\nu = ½(|\\lambda_\\max| + 1/|\\lambda_\\max|)$, with $\\lambda_\\max$ the largest Floquet multiplier',
+  info: '$\\nu = \\frac{1}{2}(|\\lambda_\\max| + 1/|\\lambda_\\max|)$, with $\\lambda_\\max$ the largest Floquet multiplier',
 } as const);
 
 /**

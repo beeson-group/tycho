@@ -64,14 +64,29 @@ const showArraysByView = async (viewer) => {
       .filter((view) => view.list_toggle !== undefined)
       .map((view) => [view.list_toggle.input, view.list_toggle.label]),
   );
-  const showArraysOfViews = () => {
+  const every = (list) => list.flatMap((view) => [view, ...every(view.views ?? [])]);
+  const views = new Map(
+    (scene.controls ?? [])
+      .flatMap((control) => (control.kind === 'views' ? every(control.views) : []))
+      .map((view) => [scene.panels[view.panel]?.label ?? view.panel, view.panel]),
+  );
+  const viewOf = (event) =>
+    views.get(
+      event
+        .composedPath()
+        .find((node) => node.tagName === 'BUTTON' && node.closest('.views') !== null)
+        ?.getAttribute('aria-label'),
+    );
+  const showArraysOfViews = (wanted) => {
     const panels = Object.values(viewer.state?.panels ?? {}).map(({ panel }) => panel);
     const inputs = viewer.state?.inputs ?? {};
-    for (const name of [...panels, ...[...switches.keys()].filter((id) => inputs[id] === true)]) {
+    for (const name of [...panels, wanted, ...[...switches.keys()].filter((id) => inputs[id] === true)]) {
       const file = files[name];
       if (file === undefined || asked.has(file)) continue;
       asked.add(file);
-      const label = switches.has(name) ? `The data of the ${switches.get(name)}` : scene.panels[Object.keys(files).find((first) => files[first] === file)].label;
+      const label = switches.has(name)
+        ? `The data of the ${switches.get(name)}`
+        : scene.panels[Object.keys(files).find((first) => files[first] === file)].label;
       read(
         label,
         (cache) => arrays(file, cache),
@@ -83,15 +98,16 @@ const showArraysByView = async (viewer) => {
     }
   };
   viewer.dataset.shown = '';
-  for (const type of ['tycho-input', 'click']) viewer.addEventListener(type, showArraysOfViews);
+  for (const type of ['tycho-input', 'pointerover', 'focusin', 'click']) viewer.addEventListener(type, (event) => showArraysOfViews(viewOf(event)));
   showArraysOfViews();
-  return { scene, json, showArraysOfViews };
+  return { scene, json, viewOf, showArraysOfViews };
 };
 const frame = () => new Promise((done) => requestAnimationFrame(done));
 const keepHistory = (viewer, trueSize, loaded) => {
   const page = { history: null, glued: null };
   let base = null;
   let viewsShown = () => undefined;
+  let viewOf = () => undefined;
   let present = null;
   let restoring = 0;
   let travelling = null;
@@ -137,7 +153,7 @@ const keepHistory = (viewer, trueSize, loaded) => {
       try {
         if (shown() !== state.view) {
           viewer.showView(state.view);
-          viewsShown();
+          viewsShown(state.view);
           await arrive(state.view);
         }
         trueSize.checked = state.trueSize;
@@ -151,9 +167,6 @@ const keepHistory = (viewer, trueSize, loaded) => {
       }
     });
   };
-  const views = new Map();
-  const button = (event) => event.composedPath().find((node) => node.tagName === 'BUTTON' && node.closest?.('.views') !== null);
-  const viewOf = (event) => views.get(button(event)?.getAttribute('aria-label'));
   viewer.addEventListener(
     'click',
     (event) => {
@@ -175,12 +188,9 @@ const keepHistory = (viewer, trueSize, loaded) => {
     viewer.toggleAttribute('true-size', trueSize.checked);
     page.changed();
   });
-  loaded.then(({ scene, showArraysOfViews }) => {
-    base = scene;
-    viewsShown = showArraysOfViews;
-    const every = (list) => list.flatMap((view) => [view, ...every(view.views ?? [])]);
-    for (const control of scene.controls ?? [])
-      if (control.kind === 'views') for (const view of every(control.views)) views.set(scene.panels[view.panel]?.label ?? view.panel, view.panel);
+  loaded.then((found) => {
+    base = found.scene;
+    ({ viewOf, showArraysOfViews: viewsShown } = found);
     present = now();
     page.history = tycho.history.create({ root: viewer.closest('main') ?? document.body });
   });

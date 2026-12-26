@@ -291,7 +291,7 @@ export function attach({
     if (last === undefined) return;
     await show();
     showView(last.views[0]);
-    viewsShown();
+    viewsShown(last.views[0]);
     changed();
   };
   const openKept = async (id) => {
@@ -315,7 +315,7 @@ export function attach({
     await show();
     showView(found.pair.views[0]);
     seekEpoch(object);
-    viewsShown();
+    viewsShown(found.pair.views[0]);
     changed();
   };
   const openLink = async () => {

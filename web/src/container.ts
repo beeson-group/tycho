@@ -115,6 +115,18 @@ function copyLittleEndian(bytes: DataView, byteOffset: number, count: number, dt
 
 const reportedOnReadableSide = (): void => {};
 
+const UNBROKEN_MS = 8;
+
+const nextTask = (): Promise<void> =>
+  new Promise((done) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      done();
+    };
+    port2.postMessage(null);
+  });
+
 async function inflate(src: Uint8Array, out: Uint8Array, where: string): Promise<void> {
   const expected = out.length;
   const stream = new DecompressionStream('deflate');
@@ -296,7 +308,12 @@ export class Container implements DataStore {
       if (typeof DecompressionStream === 'undefined') fail('shuffle-delta-deflate', 'this runtime lacks DecompressionStream, which encoded arrays need');
       const payload = new Uint8Array(bytes.buffer, bytes.byteOffset + payloadStart, payloadSize);
       const scratch = new Uint8Array(Math.max(...encoded.map(([, info]) => longestChunkBytes(info))));
+      let since = performance.now();
       for (const [name, info] of encoded) {
+        if (performance.now() - since > UNBROKEN_MS) {
+          await nextTask();
+          since = performance.now();
+        }
         const data = await decodeArray(name, info, payload, scratch);
         container.cache.set(name, { name, dtype: info.dtype, shape: [...info.shape], data });
       }

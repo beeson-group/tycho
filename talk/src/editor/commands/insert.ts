@@ -232,6 +232,7 @@ export function install(app: App): void {
   let own = false;
   let keep = false;
   let leaving = false;
+  let settleLeft: (() => void) | null = null;
 
   const renumber = (kind: Kind) => {
     if (kind === 'theorem') (window as { Beeson?: { refreshChrome?(): void } }).Beeson?.refreshChrome?.();
@@ -302,16 +303,24 @@ export function install(app: App): void {
       placeCaret(el);
       app.invalidate('content');
     };
-    el.addEventListener('focusout', () => setTimeout(() => {
-      if (pending?.el !== el || document.activeElement === el || leaving || app.math.isOpen()) return;
-      if (kind === 'text') void write('', 'typing', true).catch(fail);
-      else drop();
-    }, 0));
+    el.addEventListener('focusout', () => {
+      const settle = () => {
+        if (settleLeft !== settle) return;
+        settleLeft = null;
+        if (pending?.el !== el || document.activeElement === el || leaving || app.math.isOpen()) return;
+        if (kind === 'text') void write('', 'typing', true).catch(fail);
+        else drop();
+      };
+      settleLeft = settle;
+      setTimeout(settle, 0);
+    });
     show();
     own = true;
     app.history.push(entry);
     onTop = true;
   };
+
+  for (const type of ['keyup', 'pointerup', 'mouseup']) window.addEventListener(type, () => settleLeft?.(), true);
 
   const caretHost = () => {
     const n = window.getSelection()?.anchorNode;

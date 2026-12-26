@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Chrome, findChrome } from './chrome-driver';
+import { encodeTyd } from './helpers';
 
 const chromePath = findChrome();
 if (chromePath === null && process.env.CI) throw new Error('the test of arrays from memory needs Google Chrome, which CI provides at /usr/bin/google-chrome');
@@ -523,6 +524,29 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(got).toEqual({ refused: expect.not.stringMatching(/^shown$/), frame: 0, sets: ['s', 't'] });
     await chrome.evaluate(`viewer.loadArrays(scene('first'), half())`);
   });
+
+  it('displays frames while a large data container is parsed', async () => {
+    const values = Array.from({ length: 30000 }, (_, i) => i % 97);
+    const bytes = encodeTyd(Array.from({ length: 200 }, (_, k) => ({ name: `a${k}`, dtype: 'float64', shape: [10000, 3], values, chunkRows: 10000 })));
+    await chrome.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+    const got = await chrome.evaluate<{ longest: number; whole: number }>(`(async () => {
+      const bytes = Uint8Array.from(atob('${Buffer.from(bytes).toString('base64')}'), (c) => c.charCodeAt(0));
+      await frame();
+      const from = performance.now();
+      let longest = 0, last = from, parsed = false;
+      const parse = tycho.Container.parse(bytes).then(() => { parsed = true; });
+      while (!parsed) {
+        await frame();
+        const now = performance.now();
+        longest = Math.max(longest, now - last);
+        last = now;
+      }
+      await parse;
+      return { longest, whole: last - from };
+    })()`);
+    await chrome.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    expect(got.longest, JSON.stringify(got)).toBeLessThan(got.whole / 2);
+  }, 60000);
 
   it('keeps the scene shown when a call is rejected', async () => {
     const before = await after(`await viewer.loadArrays(scene('first'), half())`);

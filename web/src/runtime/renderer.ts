@@ -2660,6 +2660,7 @@ export class BodyDraw implements Draw {
       o.geometry.dispose();
       (o.material as THREE.Material).dispose();
     }
+    this.land();
     this.holdMaps(false);
     this.sphere?.dispose();
   }

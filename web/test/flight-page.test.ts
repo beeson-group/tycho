@@ -515,6 +515,26 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
     expect(got.decoded).toBeGreaterThan(0);
   }, 60000);
 
+  it('releases the maps that were decoded ahead for a flight when its arrays or its scene are replaced', async () => {
+    await open(SIZES[0]);
+    const got = await chrome.evaluate<boolean[]>(`(async () => {
+      ${REPLACE}
+      const holding = () => [...v.renderer.panels.get(first).draws.values()].filter((d) => d.holding);
+      window.fake = performance.now();
+      ${press(1)}
+      await step(0);
+      const ahead = holding();
+      await v.updateArrays({ 'sun/image': bytes('planet/image') });
+      await step(0);
+      const replaced = holding();
+      const kept = ahead.some((d) => d.holding);
+      await v.loadArrays({ ...v.scene, title: 'Another scene' }, arrays);
+      await step(0);
+      return [ahead.length > 0, kept, replaced.length > 0, replaced.some((d) => d.holding)];
+    })()`);
+    expect(got).toEqual([true, false, true, false]);
+  }, 60000);
+
   it('cuts in place of the flight under reduced motion', async () => {
     await open(SIZES[0], true);
     const got = await chrome.evaluate<{ shown: string; flight: unknown }>(

@@ -5040,12 +5040,15 @@ def lagrange():
         weights = [np.prod([(xi - i) / (j - i) for i in window if i != j]) for j in window]
         return sum(w * f(float(j)) for w, j in zip(weights, window, strict=True))
 
-    def along(f, tail, xi):
+    def along(f, tail, xi, read=through_8):
         if tail == xi:
-            return [V(through_8(f, xi))]
+            return [V(read(f, xi))]
         head = [xi - 2.0**-j for j in range(17)]
-        inner = sorted([(float(i), f(float(i))) for i in range(m) if tail < i < xi] + [(x, through_8(f, x)) for x in head if x > tail])
-        return [V(through_8(f, tail)), *(V(p) for _, p in inner), V(through_8(f, xi))]
+        inner = sorted([(float(i), f(float(i))) for i in range(m) if tail < i < xi] + [(x, read(f, x)) for x in head if x > tail])
+        return [V(read(f, tail)), *(V(p) for _, p in inner), V(read(f, xi))]
+
+    def exactly(f, xi):
+        return f(xi)
 
     cases = []
     for i, where in (
@@ -5062,7 +5065,8 @@ def lagrange():
                 "name": (
                     f"lagrange-8, uniform-channel, and polyline, frame {i}, {where}:"
                     " a polynomial of degree 7 and an angle of a uniform channel are read exactly,"
-                    " at the head, and the polyline to the head passes through 17 points read as the head is"
+                    " at the head, the polyline to the head passes through 17 points read as the head is,"
+                    " and a body with a position in a frame is placed at the date of the clock"
                 ),
                 "source": "analytic",
                 "state": doc["initial"],
@@ -5084,7 +5088,12 @@ def lagrange():
                                     "set": "turned",
                                     "members": [{"index": 0, "line": along(turned, tail, xi), "head": V(through_8(turned, xi))}],
                                 },
-                                {"kind": "body", "body": "fixed", "position": V(through_8(fixed, xi)), "trail": along(fixed, tail, xi)},
+                                {
+                                    "kind": "body",
+                                    "body": "fixed",
+                                    "position": V(fixed(xi)),
+                                    "trail": along(fixed, tail, xi, exactly),
+                                },
                             ],
                         }
                     }

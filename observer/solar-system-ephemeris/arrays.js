@@ -84,9 +84,7 @@ const showArraysByView = async (viewer) => {
       const file = files[name];
       if (file === undefined || asked.has(file)) continue;
       asked.add(file);
-      const label = switches.has(name)
-        ? `The data of the ${switches.get(name)}`
-        : scene.panels[Object.keys(files).find((first) => files[first] === file)].label;
+      const label = switches.has(name) ? `The data of the ${switches.get(name)}` : scene.panels[Object.keys(files).find((first) => files[first] === file)].label;
       read(
         label,
         (cache) => arrays(file, cache),

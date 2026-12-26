@@ -285,6 +285,108 @@
   }
  },
  {
+  "name": "pair-frame, frame 0: a body with a position in a pair frame is placed at the date of the clock, also when the samples of the reference trajectory are further apart than a revolution of the pair allows",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p": {
+     "panel": "coarse"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-08,
+  "expected": {
+   "panels": {
+    "p": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "m0",
+       "position": [
+        2.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "y0",
+       "position": [
+        0.2,
+        1.7320508075688774,
+        0.9999999999999999
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "f0",
+       "position": [
+        -0.6788062382216578,
+        -0.8241661192112771,
+        -0.2448924231077496
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "m1",
+       "position": [
+        0.27283555768526774,
+        0.4545585445949272,
+        0.18038095242655344
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "y1",
+       "position": [
+        -0.5959127209963536,
+        0.2514508728401681,
+        0.2676947655495709
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "f1",
+       "position": [
+        0.05819938439995741,
+        -0.7632833735679088,
+        -0.2715150903203608
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "m2",
+       "position": [
+        1.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "y2",
+       "position": [
+        0.0,
+        1.0,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
   "name": "pair-frame, pair-frozen, and pair-angle, frame 13: a body at (1 - mu, 0, 0) is the secondary, the axes follow r and r x v, the frozen frame keeps its axes and moves with the primary, and the head of a loop is moved by the angle of the pair",
   "source": "analytic",
   "state": {
@@ -562,6 +664,108 @@
           -0.13078390236257934
          ]
         }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "pair-frame, frame 13: a body with a position in a pair frame is placed at the date of the clock, also when the samples of the reference trajectory are further apart than a revolution of the pair allows",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p": {
+     "panel": "coarse"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p"
+   }
+  },
+  "frame_index": 13,
+  "tolerance": 1e-08,
+  "expected": {
+   "panels": {
+    "p": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "m0",
+       "position": [
+        -0.9079809994790935,
+        1.5432685697696011,
+        0.8910065241883678
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "y0",
+       "position": [
+        -1.872811148324645,
+        -0.63200775472552,
+        -0.36488984732070984
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "f0",
+       "position": [
+        -0.6788062382216578,
+        -0.8241661192112771,
+        -0.2448924231077496
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "m1",
+       "position": [
+        -0.8648510415485866,
+        -0.40386551733832476,
+        -0.020320371518874582
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "y1",
+       "position": [
+        0.448894935652969,
+        -0.9312830122181488,
+        -0.5961582501691798
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "f1",
+       "position": [
+        0.342621034208421,
+        -0.5486773580845957,
+        -0.2213397593340038
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "m2",
+       "position": [
+        0.8767947482214362,
+        0.820434210187699,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "y2",
+       "position": [
+        -0.8204342101876989,
+        0.8767947482214362,
+        0.0
        ]
       }
      ]
@@ -855,6 +1059,108 @@
   }
  },
  {
+  "name": "pair-frame, frame 50: a body with a position in a pair frame is placed at the date of the clock, also when the samples of the reference trajectory are further apart than a revolution of the pair allows",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p": {
+     "panel": "coarse"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p"
+   }
+  },
+  "frame_index": 50,
+  "tolerance": 1e-08,
+  "expected": {
+   "panels": {
+    "p": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "m0",
+       "position": [
+        6.123233995736766e-16,
+        1.7320508075688774,
+        0.9999999999999999
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "y0",
+       "position": [
+        -2.0,
+        0.17320508075688829,
+        0.1000000000000003
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "f0",
+       "position": [
+        -0.6788062382216578,
+        -0.8241661192112771,
+        -0.2448924231077496
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "m1",
+       "position": [
+        -0.8504906093095402,
+        -0.11617961281176231,
+        0.12943507926409833
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "y1",
+       "position": [
+        0.05125711839238735,
+        -0.9521858379299686,
+        -0.5178726238949886
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "f1",
+       "position": [
+        0.3390309261486594,
+        -0.6205988342162363,
+        -0.258778622029747
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "m2",
+       "position": [
+        -0.7374815188998286,
+        0.2988341975810235,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "y2",
+       "position": [
+        -0.2988341975810235,
+        -0.7374815188998286,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
   "name": "pair-frame, pair-frozen, and pair-angle, frame 87: a body at (1 - mu, 0, 0) is the secondary, the axes follow r and r x v, the frozen frame keeps its axes and moves with the primary, and the head of a loop is moved by the angle of the pair",
   "source": "analytic",
   "state": {
@@ -1132,6 +1438,108 @@
           0.25131727056953224
          ]
         }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "pair-frame, frame 87: a body with a position in a pair frame is placed at the date of the clock, also when the samples of the reference trajectory are further apart than a revolution of the pair allows",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p": {
+     "panel": "coarse"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p"
+   }
+  },
+  "frame_index": 87,
+  "tolerance": 1e-08,
+  "expected": {
+   "panels": {
+    "p": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "m0",
+       "position": [
+        0.9079809994790962,
+        1.5432685697696,
+        0.8910065241883671
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "y0",
+       "position": [
+        -1.691214948428825,
+        0.9406614686794426,
+        0.5430911521583848
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "f0",
+       "position": [
+        -0.6788062382216578,
+        -0.8241661192112771,
+        -0.2448924231077496
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "m1",
+       "position": [
+        -0.6883885069462315,
+        0.18871096561485043,
+        0.25512266665434674
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "y1",
+       "position": [
+        -0.35115032333226476,
+        -0.8072958220695325,
+        -0.3503501819142863
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "f1",
+       "position": [
+        0.29850540055783226,
+        -0.6968214788228895,
+        -0.29020051887730913
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "m2",
+       "position": [
+        -0.32621557229538617,
+        -0.725797700707714,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "y2",
+       "position": [
+        0.725797700707714,
+        -0.32621557229538617,
+        0.0
        ]
       }
      ]

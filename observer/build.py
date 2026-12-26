@@ -675,7 +675,7 @@ def solar_system_ephemeris(out: Path, *, sample: bool = False) -> None:
     views = next(control for control in document["controls"] if control["kind"] == "views")["views"]
     files = {v["panel"]: f"{view['panel']}.tyd" for view in views if view["panel"] in later for v in (view, *view.get("views", ()))}
     files |= {name: f"{name}.tyd" for name in later if name in document["inputs"]}
-    (folder / "scene.tys").write_text(json.dumps(document, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+    (folder / "scene.tys").write_text(json.dumps(document, ensure_ascii=False, allow_nan=False, separators=(",", ":")), encoding="utf-8")
     (folder / "views.json").write_text(json.dumps(files), encoding="utf-8")
     kernels = hashlib.sha256(KERNELS.read_bytes()).hexdigest()
     (folder / "pairs.json").write_text(json.dumps({"kernels": kernels, "pairs": pairs}, allow_nan=False), encoding="utf-8")

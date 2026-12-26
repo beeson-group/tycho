@@ -395,7 +395,7 @@ def test_every_view_names_a_shared_toggle_that_is_true_at_first_except_for_a_moo
             drawn = [(moon.name, f"{planet.name}-globe", None)] if moon.planet == planet.name else _far_planet(moon.name, planet.name)
             expected[named[planet.name]] += drawn
     for moon in build.ALL_MOONS:
-        points = [(moon.planet, f"{moon.name}-l{k}", None) for k in range(1, 6)] if moon in build.MOONS else []
+        points = [(moon.planet, f"{moon.name}-l{k}", None) for k in range(1, 6)] if moon.gm is not None else []
         siblings = [(m.name, f"{moon.name}-globe", None) for m in build.ALL_MOONS if m.planet == moon.planet and m != moon]
         path = f"{moon.name}-path" if moon.name in UNTIL_2050 else moon.name
         expected[named[moon.name]] = [(moon.planet, path, None), (moon.planet, f"{moon.name}-globe", None), *points, *siblings]
@@ -772,7 +772,7 @@ def test_the_sun_lights_the_scene_and_the_date_reads_1972_at_the_first_image_and
 
 
 def _l_labels(doc, planet: str) -> list[str]:
-    points = [doc["bodies"][f"{m.name}-l{k}"] for m in build.MOONS if m.planet == planet for k in range(1, 6)]
+    points = [doc["bodies"][f"{m.name}-l{k}"] for m in build.ALL_MOONS if m.planet == planet and m.gm is not None for k in range(1, 6)]
     return sorted(p["label"] for p in points if p.get("label"))
 
 
@@ -784,6 +784,19 @@ def test_the_collinear_l1_and_l2_are_labeled_where_they_stand_apart_and_l3_to_l5
     assert _l_labels(doc, "neptune") == [rf"$\mathcal{{L}}_{k}$" for k in (3, 4, 5)]
     assert _l_labels(doc, "mars") == []
     assert _l_labels(doc, "jupiter") == []
+    assert _l_labels(doc, "saturn") == []
+    assert _l_labels(doc, "uranus") == []
+
+
+@NEEDS_EPHEMERIS
+def test_the_libration_points_of_a_moon_are_at_the_same_places_in_the_view_of_its_planet_as_in_its_own_view(solar_system_ephemeris):
+    doc = solar_system_ephemeris[0].to_document()
+    known = [m for m in build.ALL_MOONS if m.gm is not None]
+    assert {"amalthea", "mimas", "tethys", "dione", "rhea", "iapetus", "miranda", "ariel", "umbriel", "hyperion"} < {m.name for m in known}
+    for moon in known:
+        for k in range(1, 6):
+            far, near = doc["bodies"][f"{moon.name}-l{k}"], doc["bodies"][f"{moon.name}-view-l{k}"]
+            assert {key: far.get(key) for key in near if key != "label"} == {key: near[key] for key in near if key != "label"}
 
 
 def _view_normal(tree, planet: str) -> np.ndarray:
@@ -1027,7 +1040,7 @@ def test_every_label_but_the_sun_lies_in_its_panel_in_planet_views_at_every_size
 ):
     result = _label_boxes(solar_system_ephemeris, tmp_path, PANEL_SIZES, outside=["Sun"])
     assert result["failures"] == [], "\n".join(result["failures"])
-    assert [o for o in result["overlaps"] if re.search(r"(L3|L4|L5) at ", o)] == []
+    assert [o for o in result["overlaps"] if re.search(r"[₃₄₅] at ", o)] == []
     assert [o for o in result["overlaps"] if o.split(" ")[1] in {m.name for m in build.MOONS}] == []
     doc = solar_system_ephemeris[0].to_document()
 

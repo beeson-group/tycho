@@ -100,15 +100,30 @@ OBJECT_MAIN = re.compile(r'<main class="object"[^>]*>')
 
 class Input(NamedTuple):
     path: Path
-    release: str
+    folder: str
     sha256: str
 
 
 INPUTS = (
-    Input(CATALOG_INPUT, "v0.5.0", "b0003e623ac863114010f43337a226f7bb626e08f3b5c42f11a3e97ce3f935a3"),
-    Input(SOLAR_SYSTEM_EPHEMERIS_INPUT, "ephemeris-2026-12", "275b4633ae19e3eaea9006a24137815f3c468fc6d2a62137a1893f7d9785f15b"),
-    Input(SOLAR_SYSTEM_MOONS_INPUT, "ephemeris-2026-12", "e8b3f60e9111f96b8eafa3306182f0bce06e4000648fd642b342a3713007de6c"),
-    Input(SOLAR_SYSTEM_SMALL_MOONS_INPUT, "ephemeris-2026-12", "d1d4d64f828c7b47e64cd479d8d79d884a6730f639fe93dbbc7dac74513cc715"),
+    Input(CATALOG_INPUT, "releases/download/v0.5.0", "b0003e623ac863114010f43337a226f7bb626e08f3b5c42f11a3e97ce3f935a3"),
+    Input(
+        SOLAR_SYSTEM_EPHEMERIS_INPUT,
+        "releases/download/ephemeris-2026-12",
+        "275b4633ae19e3eaea9006a24137815f3c468fc6d2a62137a1893f7d9785f15b",
+    ),
+    Input(
+        SOLAR_SYSTEM_MOONS_INPUT, "releases/download/ephemeris-2026-12", "e8b3f60e9111f96b8eafa3306182f0bce06e4000648fd642b342a3713007de6c"
+    ),
+    Input(
+        SOLAR_SYSTEM_SMALL_MOONS_INPUT,
+        "releases/download/ephemeris-2026-12",
+        "d1d4d64f828c7b47e64cd479d8d79d884a6730f639fe93dbbc7dac74513cc715",
+    ),
+    Input(
+        CATALOG / "maps" / "mars.webp",
+        "raw/fcd1b189807ae9cafc91a0a68c960e92e2fa2bd1/src/pytycho/_maps",
+        "8f3a0e5b6ff2e03f9a2e33204b85e083818fa532267b5368c855b5c86c529a15",
+    ),
 )
 
 
@@ -1236,10 +1251,11 @@ def build(out: Path = OUT, *, sample: bool = False, given: Path | None = None) -
 
 
 def fetch() -> None:
-    for path, release, sha256 in INPUTS:
+    for path, folder, sha256 in INPUTS:
         if path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == sha256:
             continue
-        url = f"{GITHUB}/releases/download/{release}/{path.name}"
+        url = f"{GITHUB}/{folder}/{path.name}"
+        path.parent.mkdir(parents=True, exist_ok=True)
         beside = path.with_name(f"{path.name}.download")
         try:
             with urllib.request.urlopen(url) as response, beside.open("wb") as file:
@@ -1271,7 +1287,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--fetch",
         action="store_true",
-        help="first download each input that is missing, or that differs from its SHA-256 in INPUTS, from its GitHub Release",
+        help="first download each input that is missing, or that differs from its SHA-256 in INPUTS, from GitHub",
     )
     args = parser.parse_args(argv)
     if args.fetch:

@@ -5193,7 +5193,11 @@ def pair_frame():
     w.add_array("fixed/offsets", np.array([0, 2]), dtype="uint32")
     w.add_array("fixed/positions", np.zeros((2, 3)), dtype="float64")
     w.add_array("fixed/t", np.array([t0, t0 + span]), dtype="float64")
+    w.add_array("coarse/offsets", np.array([0, 8]), dtype="uint32")
+    w.add_array("coarse/positions", np.outer(np.arange(8.0), [1.0, 0.0, 0.0]), dtype="float64")
     uniform_t = {"start": t0, "step": h}
+
+    body_layers = [{"kind": "body", "body": b} for b in ("m0", "y0", "f0", "m1", "y1", "f1", "m2", "y2")]
 
     def lagrange_set(name, frame, channels=None):
         return {
@@ -5278,6 +5282,7 @@ def pair_frame():
             "ksecondary": lagrange_set("ksecondary", "kspin", {"phase": {"start": kphase0, "step": kphase_step}}),
             "fixed": linear_set("fixed"),
             "poly": linear_set("poly"),
+            "coarse": lagrange_set("coarse", "ecl", {"t": {"start": t0, "step": span / 7}}),
             "loop_c": loop_set("c"),
             "loop_k": loop_set("k"),
         },
@@ -5288,11 +5293,17 @@ def pair_frame():
                 "camera": {"kind": "3d"},
                 "reference": {"sets": {"set": "circ"}, "member": {"index": 0}},
                 "layers": [
-                    *({"kind": "body", "body": b} for b in ("m0", "y0", "f0", "m1", "y1", "f1", "m2", "y2")),
+                    *body_layers,
                     angled("c"),
                     angled("c", since=since),
                     angled("k"),
                 ],
+            },
+            "coarse": {
+                "frame": "ecl",
+                "camera": {"kind": "3d"},
+                "reference": {"sets": {"set": "coarse"}, "member": {"index": 0}},
+                "layers": body_layers,
             },
         },
         "initial": {"inputs": {}, "clock": {"channel": "t"}, "panels": {"p": {"panel": "ecl"}}, "layout": {"kind": "panel", "id": "p"}},
@@ -5351,6 +5362,16 @@ def pair_frame():
         theta_k = float(unwrapped(t) - unwrapped(t0))
         loop_c = [V(place(o, rows, d, q)) for q in loop]
         loop_k = [V(place(ko, krows, kd, q)) for q in loop]
+        bodies = [
+            {"kind": "body", "body": "m0", "position": V(circ(t))},
+            {"kind": "body", "body": "y0", "position": V(place(o, rows, d, [0.0, 1.0, 0.0]))},
+            {"kind": "body", "body": "f0", "position": V(place(np.zeros(3), frows, fd, [0.5, 0.2, 0.1]))},
+            {"kind": "body", "body": "m1", "position": V((1 - kmu) * kepler(t))},
+            {"kind": "body", "body": "y1", "position": V(place(ko, krows, kd, [0.0, 1.0, 0.0]))},
+            {"kind": "body", "body": "f1", "position": V(place(-kmu * kepler(t), kfrows, kfd, [0.5, 0.2, 0.1]))},
+            {"kind": "body", "body": "m2", "position": V(r2)},
+            {"kind": "body", "body": "y2", "position": V(place(np.zeros(3), lrows, ld, [0.0, 1.0, 0.0]))},
+        ]
         cases.append(
             {
                 "name": (
@@ -5367,14 +5388,7 @@ def pair_frame():
                         "p": {
                             "frame": "ecl",
                             "layers": [
-                                {"kind": "body", "body": "m0", "position": V(circ(t))},
-                                {"kind": "body", "body": "y0", "position": V(place(o, rows, d, [0.0, 1.0, 0.0]))},
-                                {"kind": "body", "body": "f0", "position": V(place(np.zeros(3), frows, fd, [0.5, 0.2, 0.1]))},
-                                {"kind": "body", "body": "m1", "position": V((1 - kmu) * kepler(t))},
-                                {"kind": "body", "body": "y1", "position": V(place(ko, krows, kd, [0.0, 1.0, 0.0]))},
-                                {"kind": "body", "body": "f1", "position": V(place(-kmu * kepler(t), kfrows, kfd, [0.5, 0.2, 0.1]))},
-                                {"kind": "body", "body": "m2", "position": V(r2)},
-                                {"kind": "body", "body": "y2", "position": V(place(np.zeros(3), lrows, ld, [0.0, 1.0, 0.0]))},
+                                *bodies,
                                 {
                                     "kind": "trajectories",
                                     "set": "loop_c",
@@ -5396,6 +5410,19 @@ def pair_frame():
                         }
                     }
                 },
+            }
+        )
+        cases.append(
+            {
+                "name": (
+                    f"pair-frame, frame {i}: a body with a position in a pair frame is placed at the date of the clock,"
+                    " also when the samples of the reference trajectory are further apart than a revolution of the pair allows"
+                ),
+                "source": "analytic",
+                "state": doc["initial"] | {"panels": {"p": {"panel": "coarse"}}},
+                "frame_index": i,
+                "tolerance": 1e-8,
+                "expected": {"panels": {"p": {"frame": "ecl", "layers": bodies}}},
             }
         )
     rejections = [

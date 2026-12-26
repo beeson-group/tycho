@@ -114,7 +114,7 @@ export function vertexPosition(v: Vertex, set: SetData, trajectory: number, f: (
   if ('sample' in v) return f({ set, trajectory, sample: v.sample, shifted: v.shifted, revolution });
   if (set.lagrange) {
     const first = lagrangeWindow(v.k, v.w, set.count(trajectory), lagrangeWeights);
-    const ctx: Context = { set, trajectory, sample: first, shifted: v.shifted, revolution };
+    const ctx: Context = { set, trajectory, sample: first, shifted: v.shifted, revolution, clock: v.clock };
     let x = 0;
     let y = 0;
     let z = 0;

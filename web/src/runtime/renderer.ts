@@ -90,7 +90,19 @@ import {
   type Theme,
 } from './colors.js';
 import type { ContextHolder } from './contexts.js';
-import { LABEL_SIZE, linesRect, markerCanvas, markerStroke, plainText, runFont, staticRuns, TICK_SIZE, type BoxPaint, type TextRun } from './paint.js';
+import {
+  LABEL_SIZE,
+  linesRect,
+  markerCanvas,
+  markerStroke,
+  plainText,
+  runFont,
+  runsWidth,
+  staticRuns,
+  TICK_SIZE,
+  type BoxPaint,
+  type TextRun,
+} from './paint.js';
 import { labelRuns, writeLabel } from './math.js';
 import {
   EMPTY_RANGE,
@@ -858,7 +870,7 @@ export const canvasLabelMeasure: LabelMeasure = (font, text) => {
 };
 
 function labelWidth(text: PanelLabel['text'], size: number): number {
-  return (typeof text === 'string' ? labelRuns(text) : text).reduce((width, run) => width + runWidth(run, size), 0);
+  return runsWidth(typeof text === 'string' ? labelRuns(text) : text, size, runWidth);
 }
 
 function runWidth(run: TextRun, size: number): number {

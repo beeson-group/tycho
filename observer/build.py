@@ -643,30 +643,30 @@ SAMPLE_PAIRS = [
         "secondary": "uranus",
         "naif": [10, 799],
         "mu": 4.365e-5,
-        "period": 360.0,
+        "time_s": 4950355.3,
         "parent": "ecliptic",
         "views": ["full", "uranus"],
-        "distance": {"full": 1.0, "uranus": 1.0},
+        "length_km": 149597870.7,
     },
     {
         "primary": "sun",
         "secondary": "neptune",
         "naif": [10, 899],
         "mu": 5.150e-5,
-        "period": 720.0,
+        "time_s": 9900710.7,
         "parent": "ecliptic",
         "views": ["full", "neptune"],
-        "distance": {"full": 1.5, "neptune": 1.5},
+        "length_km": 224396806,
     },
     {
         "primary": "uranus",
         "secondary": "oberon",
         "naif": [799, 704],
         "mu": 3.321e-5,
-        "period": 30.0,
+        "time_s": 412529.6,
         "parent": "uranus-centered",
         "views": ["uranus"],
-        "distance": {"uranus": 0.2},
+        "length_km": 29919574.14,
     },
 ]
 
@@ -685,7 +685,8 @@ def solar_system_ephemeris(out: Path, *, sample: bool = False) -> None:
         except example.OlderInput as error:
             shutil.rmtree(folder)
             raise Skipped(str(error)) from None
-        scene, pairs = example.solar_system_ephemeris(source), example.pairs(source)
+        scene = example.solar_system_ephemeris(source)
+        pairs = [{**pair, **UNITS["systems"][f"{pair['primary']}-{pair['secondary']}"]} for pair in example.pairs()]
     document = {**scene.to_document(), "title": next(t.name for t in TOOLS if t.folder == SOLAR_SYSTEM_EPHEMERIS)}
     source = ty.Container(scene.to_container())
     home, later = arrays_by_view(document, source, HOME_MAP_BYTES)

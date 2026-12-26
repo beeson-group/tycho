@@ -678,8 +678,7 @@ def test_the_sample_writes_the_arrays_of_the_solar_system_ephemeris_page_as_one_
         ("sun", "neptune", [10, 899], "ecliptic", ["full", "neptune"]),
         ("uranus", "oberon", [799, 704], "uranus-centered", ["uranus"]),
     ]
-    assert [p["distance"] for p in pairs] == [{"full": 1.0, "uranus": 1.0}, {"full": 1.5, "neptune": 1.5}, {"uranus": 0.2}]
-    assert all(list(p["distance"]) == p["views"] for p in pairs)
+    assert [p["length_km"] / 1.495978707e8 for p in pairs] == pytest.approx([1.0, 1.5, 0.2])
     views = {w["panel"] for c in document["controls"] if c["kind"] == "views" for v in c["views"] for w in [v, *v.get("views", [])]}
     assert {view for p in pairs for view in p["views"]} <= views
     assert {name for p in pairs for name in (p["primary"], p["secondary"])} <= set(document["bodies"])

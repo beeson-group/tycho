@@ -1211,8 +1211,7 @@ def test_the_sun_and_the_planets_have_the_colors_that_the_views_ring_their_butto
 
 @NEEDS_EPHEMERIS
 def test_the_pairs_of_the_page_are_the_sun_with_each_planet_and_each_planet_with_its_moons(solar_system_ephemeris):
-    _, _, source = solar_system_ephemeris
-    pairs = {(p["primary"], p["secondary"]): p for p in build.pairs(source)}
+    pairs = {(p["primary"], p["secondary"]): p for p in build.pairs()}
     assert len(pairs) == len(build.PLANETS) + len(build.MOONS)
     document = solar_system_ephemeris[0].to_document()
     views = {w["panel"] for c in document["controls"] if c["kind"] == "views" for v in c["views"] for w in [v, *v.get("views", [])]}
@@ -1222,15 +1221,17 @@ def test_the_pairs_of_the_page_are_the_sun_with_each_planet_and_each_planet_with
     assert earth["parent"] == "ecliptic"
     assert earth["views"] == ["full", "earth"]
     assert earth["mu"] == pytest.approx(3.0035e-6, rel=1e-3)
-    assert earth["period"] == pytest.approx(365.25, abs=1.0)
-    assert earth["distance"]["full"] == pytest.approx(1.0, abs=0.01)
-    assert earth["distance"]["earth"] == pytest.approx(1.496e8, rel=0.01)
+    assert earth["gm_km3_s2"] == pytest.approx([1.32712440041e11, 398600.4], rel=1e-6)
     assert moon["naif"] == [399, 301]
     assert moon["parent"] == "earth"
     assert moon["views"] == ["earth"]
     assert moon["mu"] == pytest.approx(0.012150, rel=1e-3)
-    assert moon["period"] == pytest.approx(27.32, abs=0.05)
-    assert moon["distance"] == {"earth": pytest.approx(384400, rel=0.02)}
+    assert moon["gm_km3_s2"] == pytest.approx([398600.4, 4902.8], rel=1e-6)
+    units = json.loads((ROOT / "observer" / "catalog" / "units.json").read_text(encoding="utf-8"))["systems"]
+    assert set(units) == {"-".join(names) for names in pairs}
+    for names, p in pairs.items():
+        unit = units["-".join(names)]
+        assert unit["time_s"] == pytest.approx((unit["length_km"] ** 3 / sum(p["gm_km3_s2"])) ** 0.5, rel=2e-3)
     assert pairs["pluto", "charon"]["naif"] == [999, 901]
     assert len({code for p in pairs.values() for code in p["naif"]}) == 1 + len(build.PLANETS) + len(build.MOONS)
 
@@ -1304,9 +1305,9 @@ def _libration_points_of_an_object(tree, pair: dict[str, Any], day: float) -> np
 @NEEDS_EPHEMERIS
 @pytest.mark.parametrize("day", [-8000.0, 0.0, 20000.0])
 def test_the_libration_points_of_the_page_and_of_an_object_of_the_same_pair_coincide(solar_system_ephemeris, day):
-    scene, tree, source = solar_system_ephemeris
+    scene, tree, _source = solar_system_ephemeris
     document = scene.to_document()
-    for pair in build.pairs(source):
+    for pair in build.pairs():
         if pair["primary"] == "sun":
             continue
         moon = pair["secondary"]

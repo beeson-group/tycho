@@ -22,32 +22,32 @@ const PAIRS = [
     secondary: 'earth',
     naif: [10, 399],
     mu: 3.0035e-6,
-    period: 365.25,
+    time_s: 5022548,
     parent: 'ecliptic',
     views: ['full', 'earth'],
-    distance: { full: 1, earth: 1.496e8 },
+    length_km: 1.496e8,
   },
   {
     primary: 'sun',
     secondary: 'jupiter',
     naif: [10, 599],
     mu: 9.5388e-4,
-    period: 4332.6,
+    time_s: 59577527,
     parent: 'ecliptic',
     views: ['full', 'jupiter'],
-    distance: { full: 5.2, jupiter: 7.78e8 },
+    length_km: 7.78e8,
   },
-  { primary: 'earth', secondary: 'moon', naif: [399, 301], mu: 0.01215, period: 27.32, parent: 'earth', views: ['earth'], distance: { earth: 384400 } },
-  { primary: 'jupiter', secondary: 'io', naif: [599, 501], mu: 4.7044e-5, period: 1.769, parent: 'jupiter', views: ['jupiter'], distance: { jupiter: 421700 } },
+  { primary: 'earth', secondary: 'moon', naif: [399, 301], mu: 0.01215, time_s: 375677, parent: 'earth', views: ['earth'], length_km: 384400 },
+  { primary: 'jupiter', secondary: 'io', naif: [599, 501], mu: 4.7044e-5, time_s: 24325, parent: 'jupiter', views: ['jupiter'], length_km: 421700 },
   {
     primary: 'jupiter',
     secondary: 'europa',
     naif: [599, 502],
     mu: 4.7044e-5,
-    period: 3.551,
+    time_s: 48830,
     parent: 'jupiter',
     views: ['jupiter'],
-    distance: { jupiter: 671000 },
+    length_km: 671000,
   },
 ];
 
@@ -265,10 +265,10 @@ describe('the scene of the Solar system ephemeris page with its Objects', () => 
 
   it('never narrows the camera, and slows a view to a revolution of the orbit in 4 s when its speed was faster', async () => {
     const { object } = await lookup(ORBIT, { catalog: CATALOG });
-    const pair = { ...PAIRS[2]!, distance: { earth: 1 } };
+    const pair = { ...PAIRS[2]!, length_km: 1 };
     const { scene } = compose(base(), [{ id: 'a', object, pair, color: '#ff8a3d' }], tycho);
     expect((scene.panels.earth!.camera as { keyframes: { width: number }[] }).keyframes[0]!.width).toBe(100);
-    const days = ((object.recipe.period as number) * pair.period) / (2 * Math.PI);
+    const days = ((object.recipe.period as number) * pair.time_s) / DAY;
     expect(scene.panels.earth!.speed).toBeCloseTo(Math.min(0.5, days / 4 / 36.525), 10);
     expect(scene.panels.full!.speed).toBeUndefined();
   });

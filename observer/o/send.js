@@ -160,7 +160,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
   function defaults(keys) {
     const { object } = state.shown;
     const pair = state.pair;
-    const unit = pair.period / (2 * Math.PI);
+    const unit = pair.time_s / DAY;
     const duration =
       keys.duration ??
       days(timeOf(object) * unit);
@@ -260,7 +260,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
       object: text,
       arrays: {},
       pair: { primary: state.pair.naif[0], secondary: state.pair.naif[1] },
-      unit: (state.pair.period / (2 * Math.PI)) * DAY,
+      unit: state.pair.time_s,
       epoch: secondsOf(ui.start.value),
       duration: Number(ui.duration.value) * DAY,
     });

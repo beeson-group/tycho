@@ -460,6 +460,45 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     }
   });
 
+  it('replaces the arrays in the call of updateArrays itself', async () => {
+    const { v } = await shown();
+    void v.updateArrays({ time: Float64Array.of(0, 2, 4) });
+    expect([...v.geometry.data.array('time').data]).toEqual([0, 2, 4]);
+  });
+
+  it.each([false, true])('keeps the arrays of the last call when updateArrays is not awaited, during a flight: %s', async (flying) => {
+    const { v } = await shown();
+    v.flying = () => flying;
+    const time = (k: number): ArrayInput => Float64Array.of(0, k, 2 * k);
+    const shownTime = (): number[] => [...v.geometry.data.array('time').data];
+    const outer = Object.defineProperty({}, 'time', {
+      enumerable: true,
+      get: () => {
+        void v.updateArrays({ time: time(5) });
+        return time(4);
+      },
+    });
+
+    await Promise.all([v.updateArrays({ time: time(2) }), v.loadArrays(scene({ title: 'second' }), { ...arrays(), time: time(3) })]);
+    expect([v.scene.title, ...shownTime()]).toEqual(['second', 0, 3, 6]);
+    await Promise.all([v.updateArrays({ time: time(6) }), v.updateArrays({ time: time(7) })]);
+    expect(shownTime()).toEqual([0, 7, 14]);
+    await v.updateArrays(outer);
+    await v.updateArrays({});
+    expect(shownTime()).toEqual([0, 5, 10]);
+  });
+
+  it.each([false, true])('resolves an updateArrays that is not awaited when the next scene has other arrays, during a flight: %s', async (flying) => {
+    const { v } = await shown();
+    v.flying = () => flying;
+    const time = Float64Array.of(0, 2, 4);
+    await Promise.all([v.updateArrays({ time }), v.loadArrays(scene({ title: 'longer' }), arrays(5))]);
+    expect([v.scene.title, v.geometry.data.array('time').data.length]).toEqual(['longer', 5]);
+    await v.loadArrays(scene(), arrays());
+    await Promise.all([v.updateArrays({ time }), v.load(JSON.stringify(scene({ title: 'loaded' })), tyd())]);
+    expect([v.scene.title, ...v.geometry.data.array('time').data]).toEqual(['loaded', 0, 1, 2]);
+  });
+
   it('shows the scene of a call that the getter of keepView or a warning of load made, which is the later call', async () => {
     const { v } = await shown();
     const newer = scene({ title: 'newer' });

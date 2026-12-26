@@ -413,15 +413,7 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
     }
   }, 60000);
 
-  it('replaces the arrays of updateArrays only when the flight has ended, also a flight through the home view', async () => {
-    await open(SIZES[0]);
-    interface At {
-      sun: number;
-      flying: boolean;
-      shown: string;
-      done?: boolean;
-    }
-    const got = await chrome.evaluate<{ wanted: [number, number]; during: At; landed: At; between: At; after: At }>(`(async () => {
+  const REPLACE = `
       const d = v.geometry.data;
       const arrays = Object.fromEntries(d.names().map((n) => { const a = d.array(n); return [n, a.shape.length > 1 ? { data: a.data, shape: a.shape } : a.data]; }));
       await v.loadArrays(v.scene, arrays);
@@ -429,57 +421,135 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
       ${frames}
       const bytes = (name) => v.geometry.data.array(name).data.slice();
       const sum = (name) => bytes(name).reduce((a, b) => a + b, 0);
-      const state = () => ({ sun: sum('sun/image'), flying: v.renderer.flightOf(Object.keys(v.state.panels)[0]) !== null, shown: ${shown} });
-      const step = async (ms) => { window.fake += ms; ${frames} };
+      const first = Object.keys(v.state.panels)[0];
+      const state = () => ({ sun: sum('sun/image'), s: v.renderer.flightOf(first)?.s ?? null, from: v.renderer.flightOf(first)?.from ?? null, shown: ${shown} });
+      const step = async (ms) => { window.fake += ms; ${frames} };`;
+
+  it('replaces the arrays of updateArrays during a flight, whose path and end stay, also in a flight through the home view', async () => {
+    await open(SIZES[0]);
+    interface At {
+      sun: number;
+      s: number | null;
+      from: string | null;
+      shown: string;
+    }
+    const got = await chrome.evaluate<{ wanted: [number, number]; during: At[]; places: unknown[]; landed: At; between: At[]; after: At }>(`(async () => {
+      ${REPLACE}
       const [sun, planet] = [bytes('sun/image'), bytes('planet/image')];
       const wanted = [sum('sun/image'), sum('planet/image')];
       window.fake = performance.now();
       ${press(1)}
+      await step(0);
       await step(${FLIGHT_MS / 2});
-      const done = [false, false];
-      const direct = v.updateArrays({ 'sun/image': planet }).then(() => { done[0] = true; });
-      await step(${FLIGHT_MS / 4});
-      const during = { ...state(), done: done[0] };
-      await step(${FLIGHT_MS});
-      await direct;
+      const during = [state()];
+      const places = [where()];
+      await v.updateArrays({ 'sun/image': planet });
+      await step(0);
+      during.push(state());
+      places.push(where());
+      await step(${FLIGHT_MS / 2 + 20});
       const landed = state();
       ${press(2)}
+      await step(0);
       await step(${FLIGHT_MS / 2});
-      const routed = v.updateArrays({ 'sun/image': sun }).then(() => { done[1] = true; });
+      const between = [state()];
+      await v.updateArrays({ 'sun/image': sun });
+      await step(0);
+      between.push(state());
+      await step(${FLIGHT_MS / 2 + 20});
+      await step(${FLIGHT_MS / 2});
+      between.push(state());
       await step(${FLIGHT_MS});
-      const between = { ...state(), done: done[1] };
-      await step(${2 * FLIGHT_MS});
-      await routed;
-      return { wanted, during, landed, between, after: state() };
+      return { wanted, during, places, landed, between, after: state() };
     })()`);
     const [sun, planet] = got.wanted;
     expect(sun).not.toBe(planet);
-    expect(got.during).toEqual({ sun, flying: true, shown: 'planet', done: false });
-    expect(got.landed).toEqual({ sun: planet, flying: false, shown: 'planet' });
-    expect(got.between).toEqual({ sun: planet, flying: true, shown: 'planet2', done: false });
-    expect(got.after).toEqual({ sun, flying: false, shown: 'planet2' });
+    expect(got.during[0]).toEqual({ sun, s: expect.closeTo(0.5, 2) as number, from: 'full', shown: 'planet' });
+    expect(got.during[1]).toEqual({ ...got.during[0], sun: planet });
+    expect(got.places[1]).toEqual(got.places[0]);
+    expect(got.landed).toEqual({ sun: planet, s: null, from: null, shown: 'planet' });
+    expect(got.between[0]).toEqual({ sun: planet, s: expect.closeTo(0.5, 2) as number, from: 'planet', shown: 'full' });
+    expect(got.between[1]).toEqual({ ...got.between[0], sun });
+    expect(got.between[2]).toMatchObject({ sun, from: 'full', shown: 'planet2' });
+    expect(got.after).toEqual({ sun, s: null, from: null, shown: 'planet2' });
   }, 60000);
 
-  it('rejects an updateArrays whose scene was replaced by loadArrays during the flight, and leaves the arrays of the new scene', async () => {
+  it('starts a flight whose arrays are replaced between the press and the next frame', async () => {
     await open(SIZES[0]);
-    const got = await chrome.evaluate<{ wanted: number; rule: string; sun: number; title: string }>(`(async () => {
-      const d = v.geometry.data;
-      const arrays = Object.fromEntries(d.names().map((n) => { const a = d.array(n); return [n, a.shape.length > 1 ? { data: a.data, shape: a.shape } : a.data]; }));
-      await v.loadArrays(v.scene, arrays);
-      v.pause();
-      ${frames}
-      const sum = (name) => v.geometry.data.array(name).data.reduce((a, b) => a + b, 0);
-      const step = async (ms) => { window.fake += ms; ${frames} };
-      const wanted = sum('sun/image');
+    const got = await chrome.evaluate<{ from: string | null; drawn: number; a: unknown }>(`(async () => {
+      ${REPLACE}
       window.fake = performance.now();
       ${press(1)}
-      await step(${FLIGHT_MS / 2});
-      const late = v.updateArrays({ 'sun/image': v.geometry.data.array('planet/image').data.slice() }).then(() => 'resolved', (e) => e.rule);
-      await v.loadArrays({ ...v.scene, title: 'Another scene' }, arrays);
-      await step(${2 * FLIGHT_MS});
-      return { wanted, rule: await late, sun: sum('sun/image'), title: v.scene.title };
+      await v.updateArrays({ 'sun/image': bytes('planet/image') });
+      await step(0);
+      await step(${FLIGHT_MS / 4});
+      return { from: state().from, drawn: v.renderer.panels.get(first).flight?.from.draws.size ?? 0, a: where().a };
     })()`);
-    expect(got).toEqual({ wanted: got.wanted, rule: 'scene', sun: got.wanted, title: 'Another scene' });
+    expect(got.from).toBe('full');
+    expect(got.drawn).toBeGreaterThan(0);
+    expect(got.a).not.toBeNull();
+  }, 60000);
+
+  it('starts a flight whose scene is replaced between the press and the next frame', async () => {
+    await open(SIZES[0]);
+    const got = await chrome.evaluate<{ title: string; from: string | null; a: number; errors: string[] }>(`(async () => {
+      ${REPLACE}
+      const errors = [];
+      addEventListener('error', (event) => errors.push(event.message));
+      window.fake = performance.now();
+      await v.loadArrays({ ...v.scene, title: 'Another scene' }, arrays, { keepView: true });
+      ${press(1)}
+      await step(0);
+      await step(${FLIGHT_MS / 4});
+      const from = v.renderer.panels.get(first).flight?.from;
+      return { title: v.scene.title, from: state().from, a: from?.draws.size ?? 0, errors };
+    })()`);
+    expect(got).toEqual({ title: 'Another scene', from: 'full', a: 0, errors: [] });
+  }, 60000);
+
+  it('displays a map that arrives during a flight on the frame of the landing without a fade, and decodes it before its sphere is displayed', async () => {
+    await open(SIZES[0]);
+    const got = await chrome.evaluate<{ early: boolean[]; decoded: number; landed: { mix: number; pending: boolean; map: boolean } }>(`(async () => {
+      ${REPLACE}
+      const body = () => [...v.renderer.panels.get(first).draws.values()].find((d) => d.layer?.body === 'planet');
+      window.fake = performance.now();
+      ${press(1)}
+      await step(0);
+      const before = decodes;
+      await v.updateArrays({ 'planet/image': bytes('sun/image') });
+      await step(1);
+      const early = [body().sphere.sphere.visible];
+      await v.renderer.ready();
+      const decoded = decodes - before;
+      early.push(body().sphere.sphere.visible);
+      await step(${FLIGHT_MS / 2});
+      await step(${FLIGHT_MS / 2 - 20});
+      await step(40);
+      const u = body().sphere.sphere.material.uniforms;
+      return { early, decoded, landed: { mix: u.textured.value, pending: v.renderer.mapsPending, map: u.map.value !== null, s: state().s } };
+    })()`);
+    expect(got).toEqual({ early: [false, false], decoded: expect.any(Number) as number, landed: { mix: 1, pending: false, map: true, s: null } });
+    expect(got.decoded).toBeGreaterThan(0);
+  }, 60000);
+
+  it('releases the maps that were decoded ahead for a flight when its arrays or its scene are replaced', async () => {
+    await open(SIZES[0]);
+    const got = await chrome.evaluate<boolean[]>(`(async () => {
+      ${REPLACE}
+      const holding = () => [...v.renderer.panels.get(first).draws.values()].filter((d) => d.holding);
+      window.fake = performance.now();
+      ${press(1)}
+      await step(0);
+      const ahead = holding();
+      await v.updateArrays({ 'sun/image': bytes('planet/image') });
+      await step(0);
+      const replaced = holding();
+      const kept = ahead.some((d) => d.holding);
+      await v.loadArrays({ ...v.scene, title: 'Another scene' }, arrays);
+      await step(0);
+      return [ahead.length > 0, kept, replaced.length > 0, replaced.some((d) => d.holding)];
+    })()`);
+    expect(got).toEqual([true, false, true, false]);
   }, 60000);
 
   it('cuts in place of the flight under reduced motion', async () => {

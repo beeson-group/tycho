@@ -139,6 +139,40 @@ describe.skipIf(chromePath === null || !buildable)('undo and redo on the Solar s
     expect(await snap()).toEqual({ ...hidden, redo: true });
   });
 
+  it('requests the file of a view once, when its button is hovered, focused, or pressed, also when the flight leads through the view of the Sun', async () => {
+    const FETCHED = `const uranus = () => performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/uranus.tyd')).length;
+      const button = (label) => v.shadowRoot.querySelector('.views button[aria-label=' + label + ']');
+      const arrive = async () => {
+        for (const t0 = Date.now(); !v.dataset.shown.split(' ').includes('uranus.tyd'); await new Promise((r) => setTimeout(r, 20)))
+          if (Date.now() - t0 > 10000) throw new Error('uranus.tyd did not arrive');
+      };`;
+    const shown = 'v.state.panels[Object.keys(v.state.panels)[0]].panel';
+    for (const first of [`button('Uranus').dispatchEvent(new PointerEvent('pointerover', { bubbles: true, composed: true }));`, `button('Uranus').focus();`]) {
+      await open();
+      const got = await run<(number | string)[]>(`${FETCHED}
+        const idle = uranus();
+        ${first}
+        await arrive();
+        const early = [uranus(), ${shown}];
+        button('Uranus').click();
+        await settle();
+        return [idle, ...early, uranus(), ${shown}];`);
+      expect(got, first).toEqual([0, 1, 'full', 1, 'uranus']);
+    }
+    await open();
+    const routed = await run<(number | string)[]>(`${FETCHED}
+      button('Neptune').click();
+      await settle();
+      while (v.renderer.flightOf(Object.keys(v.state.panels)[0]) !== null) await new Promise((r) => requestAnimationFrame(r));
+      const before = uranus();
+      button('Uranus').click();
+      await arrive();
+      const arrived = ${shown};
+      await settle();
+      return [before, arrived, uranus(), ${shown}];`);
+    expect(routed).toEqual([0, 'full', 1, 'uranus']);
+  });
+
   it('shows every body at its true size from the first frame, and undoes and redoes the switch in the settings, which is on again after a reload', async () => {
     await open();
     const written = await run<boolean[]>(`

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Chrome, findChrome } from './chrome-driver';
+import { encodeTyd } from './helpers';
 
 const chromePath = findChrome();
 if (chromePath === null && process.env.CI) throw new Error('the test of arrays from memory needs Google Chrome, which CI provides at /usr/bin/google-chrome');
@@ -523,6 +524,69 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(got).toEqual({ refused: expect.not.stringMatching(/^shown$/), frame: 0, sets: ['s', 't'] });
     await chrome.evaluate(`viewer.loadArrays(scene('first'), half())`);
   });
+
+  it('displays no error when the buffers of the arrays shown are reused for the next call of updateArrays', async () => {
+    const said = await chrome.evaluate<string[]>(`(async () => {
+      await viewer.loadArrays(scene('first'), half());
+      await settle();
+      const said = [];
+      const observer = new MutationObserver((changes) => said.push(...changes.map((c) => c.target.textContent)));
+      for (const e of viewer.shadowRoot.querySelectorAll('.perror')) observer.observe(e, { childList: true });
+      const { off, pos, time } = whole();
+      const reused = (n) => {
+        off[1] = n;
+        return { off, pos: { data: pos.data.subarray(0, 3 * n), shape: [n, 3] }, time: time.subarray(0, n) };
+      };
+      requestAnimationFrame(() => viewer.updateArrays(reused(400)));
+      await viewer.updateArrays(reused(100));
+      await settle();
+      observer.disconnect();
+      await viewer.loadArrays(scene('first'), half());
+      return said;
+    })()`);
+    expect(said).toEqual([]);
+  });
+
+  it('displays the arrays of two calls of updateArrays that were made at once, also in a scene that is loaded right after them', async () => {
+    const got = await chrome.evaluate<(number | string)[]>(`(async () => {
+      const { off, pos, time } = half();
+      await viewer.loadArrays(scene('first'), { off, pos, time });
+      const scaled = (data, k) => data.map((x) => k * x);
+      await Promise.all([viewer.updateArrays({ pos: { ...pos, data: scaled(pos.data, 2) } }), viewer.updateArrays({ time: scaled(time, 3) })]);
+      const { data } = viewer.geometry;
+      const result = [data.array('pos').data[0], data.array('time').data[1]];
+      const late = viewer.updateArrays({ pos: { ...pos, data: scaled(pos.data, 4) } });
+      await viewer.loadArrays(scene('next'), {}, { keepArrays: true });
+      await late;
+      result.push(viewer.scene.title, viewer.geometry.data.array('pos').data[0]);
+      await viewer.loadArrays(scene('first'), half());
+      return result;
+    })()`);
+    expect(got).toEqual([2, 3, 'next', 4]);
+  });
+
+  it('displays frames while a large data container is parsed', async () => {
+    const values = Array.from({ length: 30000 }, (_, i) => i % 97);
+    const bytes = encodeTyd(Array.from({ length: 200 }, (_, k) => ({ name: `a${k}`, dtype: 'float64', shape: [10000, 3], values, chunkRows: 10000 })));
+    await chrome.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+    const got = await chrome.evaluate<{ longest: number; whole: number }>(`(async () => {
+      const bytes = Uint8Array.from(atob('${Buffer.from(bytes).toString('base64')}'), (c) => c.charCodeAt(0));
+      await frame();
+      const from = performance.now();
+      let longest = 0, last = from, parsed = false;
+      const parse = tycho.Container.parse(bytes).then(() => { parsed = true; });
+      while (!parsed) {
+        await frame();
+        const now = performance.now();
+        longest = Math.max(longest, now - last);
+        last = now;
+      }
+      await parse;
+      return { longest, whole: last - from };
+    })()`);
+    await chrome.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    expect(got.longest, JSON.stringify(got)).toBeLessThan(got.whole / 2);
+  }, 60000);
 
   it('keeps the scene shown when a call is rejected', async () => {
     const before = await after(`await viewer.loadArrays(scene('first'), half())`);

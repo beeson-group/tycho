@@ -2241,6 +2241,8 @@ export class BodyDraw implements Draw {
   private held: HeldMap[] = [];
   private mapsShown: Promise<void> = Promise.resolve();
   private fadeFrom: number | null = null;
+  private prepared = false;
+  private heldAhead = false;
   fading = false;
 
   constructor(ctx: DrawContext, layer: BodyLayer, key: string, onImage: () => void = () => undefined) {
@@ -2344,8 +2346,22 @@ export class BodyDraw implements Draw {
     return this.holding && this.fadeFrom === null && this.imageError === null;
   }
 
+  prepare(camera: AnyCamera, spec: Camera, rect: Rect, stretch: THREE.Vector3): void {
+    if (this.prepared || this.sphere === null) return;
+    const { visible } = this.point;
+    this.place(camera, spec, rect, stretch);
+    this.point.visible = visible;
+    this.prepared = true;
+    this.heldAhead = this.holding;
+  }
+
+  land(): void {
+    this.prepared = false;
+    this.heldAhead = false;
+  }
+
   private holdMaps(on: boolean): void {
-    if (on === this.holding || this.sphere === null) return;
+    if ((!on && this.heldAhead) || on === this.holding || this.sphere === null) return;
     this.holding = on;
     this.fading = false;
     const sphere = this.sphere;
@@ -2644,6 +2660,7 @@ export class BodyDraw implements Draw {
       o.geometry.dispose();
       (o.material as THREE.Material).dispose();
     }
+    this.land();
     this.holdMaps(false);
     this.sphere?.dispose();
   }
@@ -3178,6 +3195,7 @@ class PanelRender {
   labels: HTMLElement | null = null;
   labelFamily: string | null = null;
   clearance: Clearance = { header: 0, bars: null };
+  ctx: DrawContext | null = null;
   plan: PanelPlan | null = null;
   planBeforeError: PanelPlan | null = null;
   error: string | null = null;
@@ -3719,7 +3737,8 @@ export class PanelAreaRenderer implements ContextHolder {
   }
 
   setScene(scene: Scene, geometry: GeometryCache, keepView: boolean): void {
-    this.retireDraws();
+    if (scene === this.ctx.scene && keepView) this.lastState = null;
+    else this.retireDraws();
     for (const p of this.panels.values()) {
       p.keepView = keepView;
       if (!keepView) this.refit(p.id);
@@ -3731,19 +3750,31 @@ export class PanelAreaRenderer implements ContextHolder {
   private retireDraws(): void {
     for (const p of this.panels.values()) {
       this.endFlight(p);
-      for (const d of p.draws.values()) {
-        d.group.removeFromParent();
-        this.retired.push(d);
-      }
-      p.draws.clear();
-      p.underlayDirty = true;
+      this.retireDrawsOf(p);
     }
     this.lastState = null;
   }
 
+  private retireDrawsOf(p: PanelRender): void {
+    for (const d of p.draws.values()) {
+      d.group.removeFromParent();
+      this.retired.push(d);
+    }
+    p.draws.clear();
+    p.underlayDirty = true;
+  }
+
   private dropRetired(): void {
-    for (const d of this.retired) d.dispose();
-    this.retired.length = 0;
+    if (this.retired.length === 0) return;
+    const used = new Set<unknown>(
+      [...this.panels.values()].flatMap((p) => [p, p.flight?.from]).flatMap((p) => (p === undefined || p.draws.size === 0 ? [] : [p.ctx?.shared])),
+    );
+    const kept = this.retired.splice(0).filter((d) => {
+      if (used.has(d)) return true;
+      d.dispose();
+      return false;
+    });
+    this.retired.push(...kept);
   }
 
   private panel(pid: string): PanelRender {
@@ -4349,6 +4380,7 @@ export class PanelAreaRenderer implements ContextHolder {
 
   private leave(p: PanelRender): PanelRender {
     const a = new PanelRender(p.id);
+    a.ctx = p.ctx;
     a.plan = p.plan;
     a.cameraSpec = p.cameraSpec;
     a.camera = p.camera;
@@ -4380,6 +4412,7 @@ export class PanelAreaRenderer implements ContextHolder {
       d.group.removeFromParent();
       this.retired.push(d);
     }
+    for (const d of p.draws.values()) if (d instanceof BodyDraw) d.land();
     if (p.controls !== null) p.controls.enabled = true;
     p.underlayDirty = true;
     this.onChange();
@@ -4395,17 +4428,17 @@ export class PanelAreaRenderer implements ContextHolder {
       out.scale = 1;
       return true;
     }
-    const env = (plan: PanelPlan): LayerEnv => ({
+    const env = (p: PanelRender, plan: PanelPlan): LayerEnv => ({
       scope: plan.scope,
-      frames: this.ctx.geometry.frames,
+      frames: p.ctx!.geometry.frames,
       clock: this.ctx.scene.clock,
       channel: state.clock.channel,
       q,
       display: plan.display,
     });
     const m = out.matrix;
-    if (pa.reference !== null) referenceMatrix(env(pa), pb.display, pa.reference, m);
-    else if (pb.reference !== null) referenceMatrix(env(pb), pa.display, pb.reference, m).invert();
+    if (pa.reference !== null) referenceMatrix(env(a, pa), pb.display, pa.reference, m);
+    else if (pb.reference !== null) referenceMatrix(env(b, pb), pa.display, pb.reference, m).invert();
     else return false;
     const k = flightScratch.k;
     m.decompose(flightScratch.p, out.rotation, k);
@@ -4480,6 +4513,10 @@ export class PanelAreaRenderer implements ContextHolder {
         ta: new THREE.Vector3(),
         tb: new THREE.Vector3(),
       };
+    if (p.ctx !== this.ctx) {
+      this.retireDrawsOf(p);
+      p.ctx = this.ctx;
+    }
     if (!same) p.keptViews.clear();
     const kept = (dot: Dot | null): Dot | null =>
       same &&
@@ -4611,9 +4648,9 @@ export class PanelAreaRenderer implements ContextHolder {
 
   private advance(p: PanelRender, state: State, q: number): void {
     const plan = p.plan;
-    if (plan === null) return;
+    if (plan === null || p.ctx === null) return;
     const scene = this.ctx.scene;
-    const env: LayerEnv = { scope: plan.scope, frames: this.ctx.geometry.frames, clock: scene.clock, channel: state.clock.channel, q, display: plan.display };
+    const env: LayerEnv = { scope: plan.scope, frames: p.ctx.geometry.frames, clock: scene.clock, channel: state.clock.channel, q, display: plan.display };
     p.error = null;
     const axes = p.cameraSpec.kind === '2d' ? planeAxes(p.cameraSpec) : ([0, 1] as [number, number]);
     p.light = null;
@@ -4826,7 +4863,11 @@ export class PanelAreaRenderer implements ContextHolder {
 
   private dress(p: PanelRender, q: number, w: number, h: number, pixelRatio: number): void {
     p.drawn.updateMatrixWorld();
-    for (const d of p.draws.values()) if (d instanceof BodyDraw) d.place(p.drawn, p.cameraSpec, p.rect, p.scene.scale);
+    for (const d of p.draws.values()) {
+      if (!(d instanceof BodyDraw)) continue;
+      if (p.flight !== null) d.prepare(p.camera, p.cameraSpec, p.rect, p.scene.scale);
+      d.place(p.drawn, p.cameraSpec, p.rect, p.scene.scale);
+    }
     for (const d of p.draws.values())
       if (d instanceof MarkDraw && d.plane !== null) {
         d.plane.target.copy(p.controls?.target ?? p.target);

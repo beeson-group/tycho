@@ -1,4 +1,4 @@
-import { decodeEmbedded, Container, MemoryArrays, type ArrayInput } from '../container.js';
+import { decodeEmbedded, Container, MemoryArrays, nextTask, type ArrayInput } from '../container.js';
 import { fail, TychoError } from '../errors.js';
 import { fits, inputDef, inputValue, shownCamera, type PanelScope } from '../evaluate/resolve.js';
 import {
@@ -997,12 +997,12 @@ export class TychoViewerElement extends Base {
   private anchorRate = 1;
   private exportRate = 1;
   private route: { control: ViewsControl; panel: string } | null = null;
-  private landings: (() => void)[] = [];
   private viewValues = new WeakMap<ViewsControl, Map<string, Record<string, boolean>>>();
   private panelReads = new WeakMap<object, Set<string>>();
   private drawn = false;
   private loading = false;
   private loads = 0;
+  private pending: (() => void) | null = null;
   private readonly warned = new Set<string>();
   private choice: { id: string; def: Choice; label: string } | null = null;
 
@@ -1298,6 +1298,7 @@ export class TychoViewerElement extends Base {
    */
   async load(sceneText: string, dataBytes: Uint8Array): Promise<void> {
     if (this.shadowRoot === null) this.buildShell();
+    this.applyPending();
     const ticket = ++this.loads;
     let scene: Scene;
     let data: Container;
@@ -1366,6 +1367,7 @@ export class TychoViewerElement extends Base {
     arrays: Readonly<Record<string, ArrayInput>>,
     options: { keepView?: boolean; keepArrays?: boolean } = {},
   ): Promise<void> {
+    this.applyPending();
     const ticket = this.loads;
     const { text, next, data, keepView } = checked(() => {
       const text = typeof scene === 'string' ? scene : JSON.stringify(scene);
@@ -1383,25 +1385,30 @@ export class TychoViewerElement extends Base {
 
   /**
    * Replaces the named arrays of the scene shown by `loadArrays`, whose lengths may change, and resolves once the viewer has them. The
-   * views and the state stay. While the camera flies between two views of a views control, the arrays are replaced when the flight has
-   * ended. On a failed check, without a scene of `loadArrays`, or when `loadArrays` showed another scene during the flight, the promise is
-   * rejected with a TychoError and the viewer stays as it was.
+   * views, the state, and a flight of the camera between two views stay. On a failed check, or without a scene of `loadArrays`, the promise
+   * is rejected with a TychoError and the viewer stays as it was.
    */
   async updateArrays(arrays: Readonly<Record<string, ArrayInput>>): Promise<void> {
-    const flown = this.scene;
-    if (this.flying()) await new Promise<void>((landed) => this.landings.push(landed));
-    const scene = this.scene;
-    if (scene !== flown)
-      fail('scene', 'updateArrays replaces arrays of the scene that was shown when it was called, and loadArrays showed another scene during the flight');
-    const shown = this.memory;
-    if (scene === null || shown === null) fail('scene', 'updateArrays replaces arrays of a scene that loadArrays showed, and the viewer does not show one');
-    const ticket = this.loads;
+    this.applyPending();
+    const { scene, memory, loads } = this;
+    if (scene === null || memory === null) fail('scene', 'updateArrays replaces arrays of a scene that loadArrays showed, and the viewer does not show one');
     const data = checked(() => {
-      const data = new MemoryArrays(arrays, shown);
+      const data = new MemoryArrays(arrays, memory);
       validate(scene, data);
       return data;
     });
-    if (ticket === this.loads) this.swap(scene, this.sceneText, data, true);
+    if (loads !== this.loads) return;
+    this.loads++;
+    const replace = (): void => this.swap(scene, this.sceneText, data, true);
+    this.pending = replace;
+    if (this.flying()) await nextTask();
+    if (this.pending === replace) this.applyPending();
+  }
+
+  private applyPending(): void {
+    const replace = this.pending;
+    this.pending = null;
+    replace?.();
   }
 
   private swap(scene: Scene, text: string, data: MemoryArrays, keepView: boolean): void {
@@ -1579,7 +1586,6 @@ export class TychoViewerElement extends Base {
       this.rateTimer = 0;
       this.showRate(null);
     }
-    for (const landed of this.landings.splice(0)) landed();
     this.shown = false;
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.viewObserver?.disconnect();
@@ -2601,10 +2607,7 @@ export class TychoViewerElement extends Base {
     const route = this.route;
     const first = this.firstPanel();
     if (first !== null && this.renderer?.flightOf(first) != null) return;
-    if (route === null || first === null) {
-      for (const landed of this.landings.splice(0)) landed();
-      return;
-    }
+    if (route === null || first === null) return;
     this.route = null;
     queueMicrotask(() => this.goToView(route.control, route.panel));
   }

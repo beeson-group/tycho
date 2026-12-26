@@ -182,16 +182,6 @@ export const FAMILIES = [
   ['resonant', 'Resonant', true],
 ].map(([id, name, planar]) => ({ id, name, planar }));
 
-const RADII = {
-  'sun-earth': [695700, 6378],
-  'sun-mars': [695700, 3389.5],
-  'earth-moon': [6378.1366, 1737.1],
-  'mars-phobos': [3396.19, 11.267],
-  'jupiter-europa': [71492, 1560.8],
-  'saturn-enceladus': [60268, 252.1],
-  'saturn-titan': [60268, 2574.7],
-};
-
 export function librationPoints(mu) {
   const collinear = (x) => {
     for (let k = 0; k < 50; k++) {
@@ -392,7 +382,6 @@ export class Catalog {
   static async open(catalog, release) {
     const manifest = await tycho.manifest({ catalog, release });
     const systems = manifest.systems.map(({ name, identifier, mass_ratio, system }) => {
-      const [radius_primary, radius_secondary] = RADII[name] ?? [0, 0];
       const { primary, secondary, length_km: lunit, time_s: tunit } = system;
       const L = librationPoints(mass_ratio);
       return {
@@ -403,8 +392,8 @@ export class Catalog {
         mass_ratio,
         lunit,
         tunit,
-        radius_primary,
-        radius_secondary,
+        radius_primary: manifest.bodies[primary].radius_km,
+        radius_secondary: manifest.bodies[secondary].radius_km,
         L,
         identifier,
         system,

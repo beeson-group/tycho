@@ -22,6 +22,7 @@ INPUT = HERE / "periodic-orbit-catalog-input.tyd"
 RELEASES = HERE / "releases.json"
 EXCLUDED = HERE / "excluded.json"
 CORRECTED = HERE / "corrected.json"
+UNITS = json.loads((HERE / "units.json").read_text(encoding="utf-8"))
 CORRECTION = ("state", "period", "jacobi", "stability")
 RELEASE = "2026.12"
 DRAWN = 1000
@@ -95,8 +96,7 @@ def system_entry(meta: dict[str, Any]) -> dict[str, Any]:
         "secondary": meta["secondary"],
         "primary_naif": NAIF[meta["primary"]],
         "secondary_naif": NAIF[meta["secondary"]],
-        "length_km": meta["lunit"],
-        "time_s": meta["tunit"],
+        **UNITS["systems"][meta["id"]],
     }
     recipe = {"model": MODEL, "mass_ratio": meta["mass_ratio"], "primary": block["primary_naif"], "secondary": block["secondary_naif"]}
     obj = {"kind": "system", "recipe": recipe, "system": block}
@@ -234,7 +234,11 @@ def bodies_and_maps(names: list[str]) -> tuple[dict[str, dict[str, Any]], dict[s
 
     bodies = {}
     for name, body in scene.to_document()["bodies"].items():
-        bodies[name] = {"texture": named(body["texture"]), **({"portrait": body["portrait"]} if "portrait" in body else {})}
+        bodies[name] = {
+            **UNITS["bodies"][name],
+            "texture": named(body["texture"]),
+            **({"portrait": body["portrait"]} if "portrait" in body else {}),
+        }
         if "rings" in body:
             bodies[name]["rings"] = {**body["rings"], "texture": named(body["rings"]["texture"])}
     return bodies, maps

@@ -135,9 +135,9 @@ export function compose(base, shown, tycho) {
     for (const view of pair.views) {
       const panel = scene.panels[view];
       panel.layers = [...panel.layers, ...drawn.layers];
-      if (typeof period === 'number') panel.speed = Math.min(panel.speed ?? 1, (period * pair.period) / (2 * Math.PI) / SECONDS_PER_REVOLUTION / rate);
+      if (typeof period === 'number') panel.speed = Math.min(panel.speed ?? 1, (period * pair.time_s) / DAY / SECONDS_PER_REVOLUTION / rate);
       const center = pair.primary === view || (view === 'full' && pair.primary === 'sun') ? -pair.mu : 1 - pair.mu;
-      const width = 2 * MARGIN * reach(drawn, center) * pair.distance[view];
+      const width = 2 * MARGIN * reach(drawn, center) * pair.length_km / (scene.frames[panel.frame].unit === 'km' ? 1 : AU_KM);
       for (const keyframe of panel.camera?.keyframes ?? []) keyframe.width = Math.max(keyframe.width ?? 0, width);
     }
   }

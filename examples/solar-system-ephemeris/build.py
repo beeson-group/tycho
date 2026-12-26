@@ -1053,33 +1053,23 @@ def legend(scene: ty.Scene, bodies: Sequence[tuple[str, str, Any]]) -> None:
     scene.legend(entries, LEGEND_AT, columns=1, align="end", baseline="bottom")
 
 
-def pair(primary: str, secondary: str, gm: tuple[float, float], period: float, parent: str, distance: dict[str, float]) -> dict[str, Any]:
+def pair(primary: str, secondary: str, gm: tuple[float, float], parent: str, views: list[str]) -> dict[str, Any]:
     return {
         "primary": primary,
         "secondary": secondary,
         "naif": [NAIF_ID[primary], NAIF_ID[secondary]],
+        "gm_km3_s2": list(gm),
         "mu": mass_ratio(*gm),
-        "period": period,
         "parent": parent,
-        "views": list(distance),
-        "distance": distance,
+        "views": views,
     }
 
 
-def pairs(source: Ephemeris) -> list[dict[str, Any]]:
+def pairs() -> list[dict[str, Any]]:
     gm_sun = GM_SUN_AU3_PER_DAY2 * AU_KM**3 / SECONDS_PER_DAY**2
-    found = []
-    for planet in PLANETS:
-        position, velocity = (x / AU_KM for x in state_at_j2000(source, planet.name))
-        period = period_days(position, velocity)
-        au = float(np.cbrt(GM_SUN_AU3_PER_DAY2 * (period / (2 * np.pi)) ** 2))
-        found.append(pair("sun", planet.name, (gm_sun, planet.gm), period, "ecliptic", {"full": au, planet.name: au * AU_KM}))
-    for moon in MOONS:
-        planet = next(p for p in PLANETS if p.name == moon.planet)
-        period = sidereal_period(source.meta["bodies"][moon.name]["frame"])
-        km = float(np.median(np.linalg.norm(source.array(f"{moon.name}/positions"), axis=1)))
-        found.append(pair(planet.name, moon.name, (planet.gm, moon.gm), period, planet.name, {planet.name: km}))
-    return found
+    planets = {planet.name: planet for planet in PLANETS}
+    around_sun = [pair("sun", name, (gm_sun, planet.gm), "ecliptic", ["full", name]) for name, planet in planets.items()]
+    return around_sun + [pair(m.planet, m.name, (planets[m.planet].gm, m.gm), m.planet, [m.planet]) for m in MOONS]
 
 
 def solar_system_ephemeris(source: Ephemeris, show: str = "full") -> ty.Scene:

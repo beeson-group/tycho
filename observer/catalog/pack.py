@@ -18,13 +18,13 @@ OUT = HERE / "periodic-orbit-catalog-input.tyd"
 TITLE = "Three-Body Periodic Orbit Catalog"
 ADDRESS = "https://ssd.jpl.nasa.gov/tools/periodic_orbits.html"
 SYSTEMS = {
-    "sun-earth": ("Sun-Earth", "Sun", "Earth", 695700.0),
-    "sun-mars": ("Sun-Mars", "Sun", "Mars", 695700.0),
-    "earth-moon": ("Earth-Moon", "Earth", "Moon", 6378.1366),
-    "mars-phobos": ("Mars-Phobos", "Mars", "Phobos", 3396.19),
-    "jupiter-europa": ("Jupiter-Europa", "Jupiter", "Europa", 71492.0),
-    "saturn-enceladus": ("Saturn-Enceladus", "Saturn", "Enceladus", 60268.0),
-    "saturn-titan": ("Saturn-Titan", "Saturn", "Titan", 60268.0),
+    "sun-earth": ("Sun-Earth", "Sun", "Earth"),
+    "sun-mars": ("Sun-Mars", "Sun", "Mars"),
+    "earth-moon": ("Earth-Moon", "Earth", "Moon"),
+    "mars-phobos": ("Mars-Phobos", "Mars", "Phobos"),
+    "jupiter-europa": ("Jupiter-Europa", "Jupiter", "Europa"),
+    "saturn-enceladus": ("Saturn-Enceladus", "Saturn", "Enceladus"),
+    "saturn-titan": ("Saturn-Titan", "Saturn", "Titan"),
 }
 FAMILIES = {
     "lyapunov": "Lyapunov",
@@ -297,7 +297,7 @@ def limits(rows: np.ndarray) -> dict[str, list[float]]:
 
 
 def system_meta(system: str, answer: dict) -> dict:
-    name, primary, secondary, radius = SYSTEMS[system]
+    name, primary, secondary = SYSTEMS[system]
     s = answer["system"]
     return {
         "id": system,
@@ -305,10 +305,6 @@ def system_meta(system: str, answer: dict) -> dict:
         "primary": primary,
         "secondary": secondary,
         "mass_ratio": float(s["mass_ratio"]),
-        "lunit": float(s["lunit"]),
-        "tunit": float(s["tunit"]),
-        "radius_primary": radius,
-        "radius_secondary": float(s["radius_secondary"]),
         "L": [[float(v) for v in s[f"L{i}"]] for i in range(1, 6)],
     }
 

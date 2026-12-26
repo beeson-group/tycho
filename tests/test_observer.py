@@ -178,7 +178,8 @@ def test_the_bold_orbit_of_the_landing_page_closes_in_the_rotating_frame_and_cle
     mu = system["mass_ratio"]
     run = ty.propagate(observer.HERO_STATE, mu, observer.HERO_PERIOD, rtol=1e-13, atol=1e-13, min_samples=4000, max_samples=4000)
     assert np.abs(run.states[-1] - observer.HERO_STATE).max() < 1e-8
-    lowest = np.linalg.norm(run.states[:, :3] - [1 - mu, 0, 0], axis=1).min() * system["lunit"] - system["radius_secondary"]
+    lowest = np.linalg.norm(run.states[:, :3] - [1 - mu, 0, 0], axis=1).min() * observer.UNITS["systems"]["earth-moon"]["length_km"]
+    lowest -= observer.UNITS["bodies"]["Moon"]["radius_km"]
     assert lowest > 20_000, f"the bold orbit passes {lowest:.0f} km above the surface of the Moon"
 
 
@@ -677,8 +678,7 @@ def test_the_sample_writes_the_arrays_of_the_solar_system_ephemeris_page_as_one_
         ("sun", "neptune", [10, 899], "ecliptic", ["full", "neptune"]),
         ("uranus", "oberon", [799, 704], "uranus-centered", ["uranus"]),
     ]
-    assert [p["distance"] for p in pairs] == [{"full": 1.0, "uranus": 1.0}, {"full": 1.5, "neptune": 1.5}, {"uranus": 0.2}]
-    assert all(list(p["distance"]) == p["views"] for p in pairs)
+    assert [p["length_km"] / 1.495978707e8 for p in pairs] == pytest.approx([1.0, 1.5, 0.2])
     views = {w["panel"] for c in document["controls"] if c["kind"] == "views" for v in c["views"] for w in [v, *v.get("views", [])]}
     assert {view for p in pairs for view in p["views"]} <= views
     assert {name for p in pairs for name in (p["primary"], p["secondary"])} <= set(document["bodies"])

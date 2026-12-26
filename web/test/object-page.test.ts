@@ -999,7 +999,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       chrome.evaluate<string>(`(async () => {
         const o = await tycho.get(${JSON.stringify(ORBIT)}, { catalog: '../catalog/' });
         const pair = (await (await fetch('../solar-system-ephemeris/pairs.json')).json()).pairs.find((p) => p.naif.join() === '399,301');
-        return String(Math.round(((4 * o.recipe.period * pair.period) / (2 * Math.PI)) * 100) / 100);
+        return String(Math.round(((4 * o.recipe.period * pair.time_s) / 86400) * 100) / 100);
       })()`);
     const press = () => chrome.evaluate(`document.getElementById('send-button').click()`);
     const enter = (id: string, value: string) =>
@@ -1059,7 +1059,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       await go(await linkOf(transfer));
       await enabled();
       const unit = await chrome.evaluate<number>(
-        `(async () => (await (await fetch('../solar-system-ephemeris/pairs.json')).json()).pairs.find((p) => p.naif.join() === '399,301').period / (2 * Math.PI))()`,
+        `(async () => (await (await fetch('../solar-system-ephemeris/pairs.json')).json()).pairs.find((p) => p.naif.join() === '399,301').time_s / 86400)()`,
       );
       expect(await row()).toMatchObject({ disabled: false, fields: false, info: TEXT.about, duration: String(Math.round(1.75 * unit * 100) / 100) });
       await press();

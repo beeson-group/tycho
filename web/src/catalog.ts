@@ -104,7 +104,8 @@ export interface CatalogEnd {
  * which the release was built. `excluded` lists the members of the input that were left out of the release, and `corrected` those whose state was moved
  * onto the nearest periodic orbit. `input`, `locator`, and `objects` are the SHA-256 of the input of the build, of all the locator files, and of all the
  * object files of the release. They pin the release as a whole, and {@link get}, {@link query}, and {@link members} do not check them, since each reads
- * only a few files of the release. `bodies` gives the map of each body of the systems as `texture`, the SHA-256 of the WebP image at `map/<sha256>.webp`.
+ * only a few files of the release. `bodies` gives the equatorial radius of each body of the systems as `radius_km`, in km, and its map as `texture`,
+ * the SHA-256 of the WebP image at `map/<sha256>.webp`.
  */
 export interface Manifest {
   format: 'tycho-catalog';
@@ -117,7 +118,10 @@ export interface Manifest {
   branches: CatalogBranch[];
   excluded: { path: string; row: number; reason: string }[];
   corrected: { path: string; row: number; moved: number }[];
-  bodies: Record<string, { texture: string; portrait?: { longitude: number; latitude: number }; rings?: { inner: number; outer: number; texture: string } }>;
+  bodies: Record<
+    string,
+    { radius_km: number; texture: string; portrait?: { longitude: number; latitude: number }; rings?: { inner: number; outer: number; texture: string } }
+  >;
   locator: string;
   objects: string;
 }

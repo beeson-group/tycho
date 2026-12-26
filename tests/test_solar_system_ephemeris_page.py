@@ -426,7 +426,7 @@ def _drawing(layer: dict[str, Any]) -> tuple[str, Any]:
 
 
 @NEEDS_EPHEMERIS
-def test_the_legend_hides_the_spacecraft_halley_and_ceres_with_their_labels_trails_paths_and_orbits_in_the_full_and_flyby_views(
+def test_the_legend_shows_the_spacecraft_halley_and_ceres_hidden_at_first_with_their_trails_and_orbits_in_the_full_and_flyby_views(
     solar_system_ephemeris,
 ):
     doc = solar_system_ephemeris[0].to_document()
@@ -434,7 +434,7 @@ def test_the_legend_hides_the_spacecraft_halley_and_ceres_with_their_labels_trai
     entries = {e["label"]: e["toggle"] for e in legend["entries"]}
     assert [entries.get(label) for label in ("Spacecraft", "Halley", "Ceres")] == ["show-spacecraft", "show-halley", "show-ceres"]
     for toggle, drawn in _small_body_layers(solar_system_ephemeris[2]).items():
-        assert doc["inputs"][toggle] == {"kind": "toggle", "default": True, "scope": "shared"}
+        assert doc["inputs"][toggle] == {"kind": "toggle", "default": False, "scope": "shared"}
         panels = {panel for panel, _, _ in drawn}
         assert "full" in panels
         assert toggle != "show-spacecraft" or panels > {"full"}
@@ -1082,7 +1082,7 @@ def test_every_flyby_has_one_hidden_body_and_one_member_in_a_set_of_passages_in_
 def test_at_each_flyby_step_the_spacecraft_is_in_its_planet_panel_but_the_distant_flyby_at_its_closest_distance_and_hidden_a_day_outside(
     solar_system_ephemeris, tmp_path
 ):
-    result = _label_boxes(solar_system_ephemeris, tmp_path, PANEL_SIZES, flybys=True, outside=["Sun"])
+    result = _label_boxes(solar_system_ephemeris, tmp_path, PANEL_SIZES, flybys=True, show=["show-spacecraft"], outside=["Sun"])
     assert result["failures"] == [], "\n".join(result["failures"])
     assert result["overlaps"] == [], "\n".join(result["overlaps"])
 
@@ -1156,6 +1156,7 @@ def test_a_hold_of_saturn_hides_it_in_place_a_second_shows_it_and_presses_fly_to
         "inner": "Europa",
     }
     off = {f"small-moons-of-{planet}" for planet in SMALL_MOONS} | {f"show-{moon}" for moon in _moons_without_a_map()}
+    off |= set(_small_body_layers(solar_system_ephemeris[2]))
     full = doc["panels"]["full"]["layers"]
     saturn = [k for k, layer in enumerate(full) if layer.get("visible") == {"input": "show-saturn"}]
     globe = next(k for k, layer in enumerate(doc["panels"]["jupiter"]["layers"]) if layer.get("body") == "jupiter-globe")

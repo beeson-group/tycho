@@ -18,6 +18,7 @@ type Job = {
   page: string;
   sizes: [number, number][];
   views: View[];
+  show?: string[];
   outside?: string[];
   zoomOut?: string;
 };
@@ -118,6 +119,7 @@ try {
         if (Date.now() - t0 > 90000) throw new Error('the page did not load');
         await new Promise((r) => setTimeout(r, 50));
       }
+      for (const id of ${JSON.stringify(job.show ?? [])}) document.querySelector('tycho-viewer').setInput(id, true);
     })()`);
     for (const view of job.views) {
       for (const seconds of view.seconds) {

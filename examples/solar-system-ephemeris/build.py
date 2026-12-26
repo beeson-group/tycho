@@ -1092,8 +1092,8 @@ def solar_system_ephemeris(source: Ephemeris, show: str = "full") -> ty.Scene:
         seconds=SECONDS_PER_YEAR * span / DAYS_PER_YEAR,
     )
     names = ["sun", *(p.name for p in PLANETS), *(m.name for m in ALL_MOONS), "spacecraft", "halley", "ceres"]
-    without_map = {m.name for m in INNER_MOONS if not m.mapped}
-    shown = {name: scene.toggle(f"show-{name}", default=name not in without_map) for name in names}
+    hidden = {"spacecraft", "halley", "ceres", *(m.name for m in INNER_MOONS if not m.mapped)}
+    shown = {name: scene.toggle(f"show-{name}", default=name not in hidden) for name in names}
     home = full_panel(scene, periods, planet_orbits, shown)
     views = [planet_panel(scene, source, planet, periods, shown) for planet in PLANETS]
     panels = [home] + [id for planet in views for id in (planet["panel"], *(moon["panel"] for moon in planet["views"]))]

@@ -1002,6 +1002,7 @@ export class TychoViewerElement extends Base {
   private drawn = false;
   private loading = false;
   private loads = 0;
+  private pending: (() => void) | null = null;
   private readonly warned = new Set<string>();
   private choice: { id: string; def: Choice; label: string } | null = null;
 
@@ -1297,6 +1298,7 @@ export class TychoViewerElement extends Base {
    */
   async load(sceneText: string, dataBytes: Uint8Array): Promise<void> {
     if (this.shadowRoot === null) this.buildShell();
+    this.applyPending();
     const ticket = ++this.loads;
     let scene: Scene;
     let data: Container;
@@ -1365,6 +1367,7 @@ export class TychoViewerElement extends Base {
     arrays: Readonly<Record<string, ArrayInput>>,
     options: { keepView?: boolean; keepArrays?: boolean } = {},
   ): Promise<void> {
+    this.applyPending();
     const ticket = this.loads;
     const { text, next, data, keepView } = checked(() => {
       const text = typeof scene === 'string' ? scene : JSON.stringify(scene);
@@ -1386,18 +1389,26 @@ export class TychoViewerElement extends Base {
    * is rejected with a TychoError and the viewer stays as it was.
    */
   async updateArrays(arrays: Readonly<Record<string, ArrayInput>>): Promise<void> {
-    for (;;) {
-      const { scene, memory, loads } = this;
-      if (scene === null || memory === null) fail('scene', 'updateArrays replaces arrays of a scene that loadArrays showed, and the viewer does not show one');
-      const data = checked(() => {
-        const data = new MemoryArrays(arrays, memory);
-        validate(scene, data);
-        return data;
-      });
-      if (loads !== this.loads) return;
-      await nextTask();
-      if (loads === this.loads) return this.swap(scene, this.sceneText, data, true);
-    }
+    this.applyPending();
+    const { scene, memory, loads } = this;
+    if (scene === null || memory === null) fail('scene', 'updateArrays replaces arrays of a scene that loadArrays showed, and the viewer does not show one');
+    const data = checked(() => {
+      const data = new MemoryArrays(arrays, memory);
+      validate(scene, data);
+      return data;
+    });
+    if (loads !== this.loads) return;
+    this.loads++;
+    const replace = (): void => this.swap(scene, this.sceneText, data, true);
+    this.pending = replace;
+    await nextTask();
+    if (this.pending === replace) this.applyPending();
+  }
+
+  private applyPending(): void {
+    const replace = this.pending;
+    this.pending = null;
+    replace?.();
   }
 
   private swap(scene: Scene, text: string, data: MemoryArrays, keepView: boolean): void {

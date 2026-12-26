@@ -30,8 +30,15 @@ before(async () => {
 after(() => browser?.close());
 
 const wait = (page) => page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), 50))');
-const message = (page) => page.evaluate(`${E}.status().message`);
-const clear = (page) => page.evaluate(`${C}.app.note = null, ${C}.app.report()`);
+const NOTE = `document.querySelector('.beeson-edit-note:not([hidden]) span')?.textContent ?? null`;
+const TITLE_BAR = `document.querySelector('.beeson-edit-titlebar').textContent`;
+async function refused(page, by) {
+  await wait(page);
+  assert.equal(await page.evaluate(NOTE), ONLY, by);
+  assert.ok(!(await page.evaluate(TITLE_BAR)).includes(ONLY), `${by}: the title bar repeats the message`);
+  await click(page, '.beeson-edit-note button.close');
+  assert.equal(await page.evaluate(NOTE), null, by);
+}
 
 test('a guest is told that only the host changes a TikZ figure, and sees the figures and their state', { skip: WITHOUT_TEX, timeout: 240000 }, async (t) => {
   const folder = talkFolder(t, DECK);
@@ -57,22 +64,18 @@ test('a guest is told that only the host changes a TikZ figure, and sees the fig
   const text = await page.evaluate(`${E}.render()`);
 
   for (const id of ['insert.tikzData', 'insert.tikzFile', 'insert.tikzBlank']) {
-    await clear(page);
     await page.evaluate(`${E}.exec(${JSON.stringify(id)}, { files: [new File(['t,x\\n0,1\\n'], 'a.csv')] })`);
-    await wait(page);
-    assert.equal(await message(page), ONLY, id);
+    await refused(page, id);
     assert.equal(await page.evaluate(`${E}.render()`), text);
   }
 
   await click(page, await center(page, FIGURE('orbit')));
   await wait(page);
-  await clear(page);
   await page.evaluate(`${E}.exec('format.tikzSource')`);
-  await wait(page);
-  assert.equal(await message(page), ONLY);
+  await refused(page, 'format.tikzSource');
   assert.equal(await page.evaluate(`!!document.querySelector('dialog.beeson-edit-tikz')?.open`), false);
   await click(page, await center(page, FIGURE('orbit')), { count: 2 });
-  await wait(page);
+  await refused(page, 'a double click');
   assert.equal(await page.evaluate(`!!document.querySelector('dialog.beeson-edit-tikz')?.open`), false);
 
   await page.evaluate(`${E}.state('shell.format').checked || ${E}.exec('shell.format')`);

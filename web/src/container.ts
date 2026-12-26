@@ -117,7 +117,7 @@ const reportedOnReadableSide = (): void => {};
 
 const UNBROKEN_MS = 8;
 
-const nextTask = (): Promise<void> =>
+export const nextTask = (): Promise<void> =>
   new Promise((done) => {
     const { port1, port2 } = new MessageChannel();
     port1.onmessage = () => {

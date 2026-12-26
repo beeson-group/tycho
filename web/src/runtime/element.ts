@@ -1,4 +1,4 @@
-import { decodeEmbedded, Container, MemoryArrays, type ArrayInput } from '../container.js';
+import { decodeEmbedded, Container, MemoryArrays, nextTask, type ArrayInput } from '../container.js';
 import { fail, TychoError } from '../errors.js';
 import { fits, inputDef, inputValue, shownCamera, type PanelScope } from '../evaluate/resolve.js';
 import {
@@ -1386,15 +1386,18 @@ export class TychoViewerElement extends Base {
    * is rejected with a TychoError and the viewer stays as it was.
    */
   async updateArrays(arrays: Readonly<Record<string, ArrayInput>>): Promise<void> {
-    const { scene, memory } = this;
-    if (scene === null || memory === null) fail('scene', 'updateArrays replaces arrays of a scene that loadArrays showed, and the viewer does not show one');
-    const ticket = this.loads;
-    const data = checked(() => {
-      const data = new MemoryArrays(arrays, memory);
-      validate(scene, data);
-      return data;
-    });
-    if (ticket === this.loads) this.swap(scene, this.sceneText, data, true);
+    for (;;) {
+      const { scene, memory, loads } = this;
+      if (scene === null || memory === null) fail('scene', 'updateArrays replaces arrays of a scene that loadArrays showed, and the viewer does not show one');
+      const data = checked(() => {
+        const data = new MemoryArrays(arrays, memory);
+        validate(scene, data);
+        return data;
+      });
+      if (loads !== this.loads) return;
+      await nextTask();
+      if (loads === this.loads) return this.swap(scene, this.sceneText, data, true);
+    }
   }
 
   private swap(scene: Scene, text: string, data: MemoryArrays, keepView: boolean): void {

@@ -525,6 +525,24 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     await chrome.evaluate(`viewer.loadArrays(scene('first'), half())`);
   });
 
+  it('displays the arrays of two calls of updateArrays that were made at once, also in a scene that is loaded right after them', async () => {
+    const got = await chrome.evaluate<(number | string)[]>(`(async () => {
+      const { off, pos, time } = half();
+      await viewer.loadArrays(scene('first'), { off, pos, time });
+      const scaled = (data, k) => data.map((x) => k * x);
+      await Promise.all([viewer.updateArrays({ pos: { ...pos, data: scaled(pos.data, 2) } }), viewer.updateArrays({ time: scaled(time, 3) })]);
+      const { data } = viewer.geometry;
+      const result = [data.array('pos').data[0], data.array('time').data[1]];
+      const late = viewer.updateArrays({ pos: { ...pos, data: scaled(pos.data, 4) } });
+      await viewer.loadArrays(scene('next'), {}, { keepArrays: true });
+      await late;
+      result.push(viewer.scene.title, viewer.geometry.data.array('pos').data[0]);
+      await viewer.loadArrays(scene('first'), half());
+      return result;
+    })()`);
+    expect(got).toEqual([2, 3, 'next', 4]);
+  });
+
   it('displays frames while a large data container is parsed', async () => {
     const values = Array.from({ length: 30000 }, (_, i) => i % 97);
     const bytes = encodeTyd(Array.from({ length: 200 }, (_, k) => ({ name: `a${k}`, dtype: 'float64', shape: [10000, 3], values, chunkRows: 10000 })));

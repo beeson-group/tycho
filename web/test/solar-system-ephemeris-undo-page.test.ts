@@ -139,25 +139,32 @@ describe.skipIf(chromePath === null || !buildable)('undo and redo on the Solar s
     expect(await snap()).toEqual({ ...hidden, redo: true });
   });
 
-  it('shows every body at its true size with the switch in the settings, which is off at first, and undoes and redoes the switch', async () => {
+  it('shows every body at its true size from the first frame, and undoes and redoes the switch in the settings, which is on again after a reload', async () => {
     await open();
+    const written = await run<boolean[]>(`
+      const viewer = new DOMParser().parseFromString(await (await fetch(location.href)).text(), 'text/html').querySelector('tycho-viewer');
+      return [viewer.hasAttribute('true-size'), viewer.querySelector('input[name=true-size]').checked];`);
+    expect(written).toEqual([true, true]);
     const first = await snap();
-    expect([first.trueSize, first.undo]).toEqual([false, false]);
+    expect([first.trueSize, first.undo]).toEqual([true, false]);
     const label = await run<string>(`
       document.querySelector('tycho-settings').shadowRoot.querySelector('button').click();
       const row = document.querySelector('tycho-settings label');
       row.click();
       return row.textContent;`);
     expect(label).toBe('Always show bodies at true size');
-    const on = await snap();
-    expect(on).toEqual({ ...first, trueSize: true, undo: true });
+    const off = await snap();
+    expect(off).toEqual({ ...first, trueSize: false, undo: true });
     await key('z', META);
     expect(await snap()).toEqual({ ...first, redo: true });
     await key('z', META | SHIFT);
-    expect(await snap()).toEqual(on);
+    expect(await snap()).toEqual(off);
     await hideNeptune();
     await key('z', META);
-    expect(await snap()).toEqual({ ...on, redo: true });
+    expect(await snap()).toEqual({ ...off, redo: true });
+    await chrome.send('Page.reload', {});
+    await chrome.evaluate(READY);
+    expect(await snap()).toEqual(first);
   });
 
   for (const [width, height] of [

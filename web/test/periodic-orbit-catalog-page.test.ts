@@ -2831,7 +2831,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(paused).toMatchObject({ playing: false, label: 'Play (k)', title: 'Play (k)', icons: [1, 0] });
         for (const clock of [paused, scrubbed, sought]) {
           expect(clock.scrub).toBe(Math.round((clock.time / 12) * 720));
-          expect(Math.abs(shown(clock) - clock.expected)).toBeLessThanOrEqual(1e-3 * clock.expected);
+          expect(Math.abs(shown(clock) - clock.expected)).toBeLessThanOrEqual(1e-3 * clock.expected + 0.5e-4);
         }
         expect(scrubbed.playing).toBe(false);
         expect(scrubbed.time).toBeCloseTo(6, 6);

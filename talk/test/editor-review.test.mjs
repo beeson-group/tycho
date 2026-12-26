@@ -527,6 +527,10 @@ describe('Present in place over the editor', () => {
     })()`);
       await page.evaluate(inShow(`(() => { const real = w.open; w.open = function (...a) { const v = real.apply(w, a); w.__speaker = v; return v; }; return true; })()`));
       await press(page, 's');
+      if ((await page.send('Browser.getVersion')).product.startsWith('HeadlessChrome/')) {
+        await page.waitFor(inShow('!!w.__speaker'));
+        await page.evaluate('document.exitFullscreen()');
+      }
       await page.waitFor(`window.__late !== undefined`, 60000);
       const up = await page.evaluate('window.__late');
       await page.evaluate(inShow('(w.__speaker?.close(), true)')).catch(() => {});

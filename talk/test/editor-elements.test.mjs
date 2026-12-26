@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, drag, press, render, saveAndReopen, selectFigure, type, typeKeys } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, press, render, saveAndReopen, selectFigure, type, typeKeys } from './helpers/editor.mjs';
 
 const LAYOUTS_DECK = 'test/pages/editor-layouts.html';
 const FIGURE = '<figure class="figure-box">';
@@ -231,6 +231,33 @@ test('a text box is a p after the last block of the column, with the caret in it
   assert.equal(await page.evaluate(`document.activeElement.textContent`), 'A new text box');
   await roundTrip(page, 2);
 });
+
+const CHANGES = {
+  'New Paragraph': async (page) => {
+    await clickText(page, '#shared');
+    await press(page, 'Enter');
+  },
+  'New Slide': (page) => press(page, 'Ctrl+M'),
+};
+for (const [label, change] of Object.entries(CHANGES)) {
+  test(`an empty text box left by Esc is written before the next change is made, also when the timers of the page are late (${label})`, async (t) => {
+    const page = await open('other', 'test/pages/stacks.html');
+    t.after(() => page.close?.());
+    const undoIs = (text) => page.waitFor(`window.BeesonEditor.state('edit.undo').label === ${JSON.stringify(text)}`, 5000);
+    await page.evaluate(`window.BeesonEditor.exec('insert.text')`);
+    await settle(page);
+    await page.evaluate(`(() => { const set = window.setTimeout.bind(window); window.setTimeout = (fn, ms, ...args) => set(fn, ms || 1000, ...args); return true; })()`);
+    await press(page, 'Escape');
+    await change(page);
+    await undoIs(`Undo ${label}`);
+    await page.evaluate('window.BeesonEditor.undo()');
+    await undoIs('Undo Insert Text Box');
+    assert.equal((await render(page)).match(/<p( [^>]*)?><\/p>/g)?.length, 1, 'the empty box is not written');
+    await page.evaluate('window.BeesonEditor.undo()');
+    assert.equal(await render(page), page.source);
+    assert.deepEqual(page.errors, []);
+  });
+}
 
 test('a text box is put into the text column of each layout', async (t) => {
   const page = await open('other', LAYOUTS_DECK);

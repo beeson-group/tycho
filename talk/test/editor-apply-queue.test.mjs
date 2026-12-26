@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { click, editorPage, typeKeys } from './helpers/editor.mjs';
-import { E, applyOn, caretAtEnd, frame, front, sessionPage, showSlide } from './helpers/apply.mjs';
+import { E, applyOn, caretAtEnd, frame, hide, sessionPage, showSlide } from './helpers/apply.mjs';
 import { closeGate, openGate } from './helpers/gate.mjs';
 
 let browser;
@@ -400,7 +400,7 @@ test('a composing text on a page that is hidden without the end of its compositi
   const want = once(text, 'viewer\'s attention.</p>', 'viewer\'s attention.q</p>');
   const other = await browser.newPage();
   t.after(() => other.close());
-  await front(other);
+  await hide(b, other);
   await b.waitFor('document.hidden');
   await b.waitFor(`${P1}?.textContent.startsWith('Plan the complete')`);
   assert.equal(await render(b), want);

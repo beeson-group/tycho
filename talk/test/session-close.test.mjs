@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import v8 from 'node:v8';
 import vm from 'node:vm';
 import { launch } from '../scripts/chrome.mjs';
-import { caretAtEnd, front } from './helpers/apply.mjs';
+import { caretAtEnd, hide } from './helpers/apply.mjs';
 import { C, clean, converge, ONLINE, open, ops, sessionUrl, show, talk, TALK } from './helpers/client.mjs';
 import { type } from './helpers/editor.mjs';
 import { copied, crash, el, released, ROWS, rows, tab } from './helpers/offline.mjs';
@@ -271,7 +271,7 @@ test('a page that is hidden without a key that it has not read does not read the
     return true;
   })()`);
   const other = await browser.newPage({ width: 1280, height: 800 });
-  await front(other);
+  await hide(page, other);
   await page.waitFor('document.hidden');
   assert.equal(await page.evaluate('window.__reads'), 0);
   clean(page);
@@ -295,7 +295,7 @@ test('a page hidden right after a key reads the deck once for this key', { timeo
   await still(page);
   await type(page, ' once');
   const other = await browser.newPage({ width: 1280, height: 800 });
-  await front(other);
+  await hide(page, other);
   await page.waitFor('document.hidden');
   await page.evaluate('setTimeout(() => (window.__later = true), 2000), true');
   await page.send('Emulation.setVirtualTimePolicy', { policy: 'advance', budget: 10_000 });
@@ -690,7 +690,7 @@ test('a page hidden right after a key keeps this key in its copy', { timeout: 30
   await still(page);
   await type(page, ' hidden');
   const other = await browser.newPage({ width: 1280, height: 800 });
-  await front(other);
+  await hide(page, other);
   await until(() => net.held.some((r) => r.body.includes('hidden')), 'the hidden page to have sent the key');
   assert.deepEqual(await page.evaluate('window.__puts'), [true]);
 });

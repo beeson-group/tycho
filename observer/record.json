@@ -5,7 +5,7 @@
     "view": 7000000
   },
   "draw_calls": {
-    "full": 20,
+    "full": 10,
     "mercury": 6,
     "venus": 7,
     "earth": 12,

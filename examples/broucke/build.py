@@ -24,8 +24,8 @@ PANELS = {
     "pulsating": ("rotating-pulsating", "rotating-pulsating"),
     "inertial": ("barycentric-inertial", "barycentric inertial"),
     "rotating": ("rotating", "rotating"),
-    "inertial-m1": ("inertial-m1", "inertial, centered on m1"),
-    "inertial-m2": ("inertial-m2", "inertial, centered on m2"),
+    "inertial-m1": ("inertial-m1", "inertial, centered on $m_1$"),
+    "inertial-m2": ("inertial-m2", "inertial, centered on $m_2$"),
 }
 BRANCHES = [("periapsis", 0.0), ("apoapsis", float(np.pi))]
 PHONE_COLORBARS = (
@@ -55,10 +55,10 @@ def declare_frames(scene: ty.Scene, titled: bool = True):
         parent=rotating,
         rotation=ty.rotation("z", ty.channel("true_anomaly")),
     )
-    m1 = scene.body("m1", frame=pulsating, position=[-ty.attr("mu"), 0.0, 0.0], label="m1", color="#e69f00")
-    m2 = scene.body("m2", frame=pulsating, position=[1 - ty.attr("mu"), 0.0, 0.0], label="m2", color="#56b4e9")
-    scene.frame("inertial-m1", label="inertial, centered on m1", axes=axes("inertial-m1"), unit="DU", parent=inertial, origin=m1)
-    scene.frame("inertial-m2", label="inertial, centered on m2", axes=axes("inertial-m2"), unit="DU", parent=inertial, origin=m2)
+    m1 = scene.body("m1", frame=pulsating, position=[-ty.attr("mu"), 0.0, 0.0], label="$m_1$", color="#e69f00")
+    m2 = scene.body("m2", frame=pulsating, position=[1 - ty.attr("mu"), 0.0, 0.0], label="$m_2$", color="#56b4e9")
+    scene.frame("inertial-m1", label="inertial, centered on $m_1$", axes=axes("inertial-m1"), unit="DU", parent=inertial, origin=m1)
+    scene.frame("inertial-m2", label="inertial, centered on $m_2$", axes=axes("inertial-m2"), unit="DU", parent=inertial, origin=m2)
     return pulsating, m1, m2
 
 

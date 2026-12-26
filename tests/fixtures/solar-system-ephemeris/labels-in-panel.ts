@@ -51,7 +51,7 @@ const MEASURE = `(async () => {
   const canvas = v.renderer.canvas.getBoundingClientRect();
   const x0 = canvas.left + p.rect.x;
   const y0 = canvas.top + p.rect.y;
-  const text = (t) => (typeof t === 'string' ? t : t.map((part) => (typeof part === 'string' ? part : (part.sub ?? part.sup ?? ''))).join(''));
+  const text = (t) => (typeof t === 'string' ? t : t.map((part) => (typeof part === 'string' ? part : (part.text ?? part.sub ?? part.sup ?? ''))).join(''));
   const anchors = [];
   for (const d of p.draws.values()) {
     if (d.layer?.kind === 'label') {

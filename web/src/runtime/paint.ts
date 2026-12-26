@@ -1,7 +1,7 @@
 import type { Box, LabelLayer, Marker, Readout, Scene, State, StaticText } from '../scene.js';
 import type { PanelAreaRenderer } from './renderer.js';
 import { loopSeconds, opacityAt } from '../evaluate/timeline.js';
-import { FRACTION, labelRuns, runText, SCRIPT_SIZE, SUB_DROP, SUP_RISE } from './math.js';
+import { FRACTION, labelRuns, pointRuns, runText, SHIFTS } from './math.js';
 import { MATH_FONT, MATH_SIZE } from './math-font.js';
 import { hexRgb, themed, type Theme } from './colors.js';
 import { captionPanel } from './readouts.js';
@@ -132,7 +132,7 @@ export function linePitch(linespacing = 1.2): number {
 
 export interface TextRun {
   text: string;
-  shift?: 'sub' | 'sup';
+  shift?: 'sub' | 'point-sub' | 'sup';
   math?: 'roman' | 'italic';
   over?: readonly [readonly TextRun[], readonly TextRun[]];
 }
@@ -150,7 +150,7 @@ function runLines(text: string | readonly TextRun[]): TextRun[][] {
 }
 
 export function runFont(run: TextRun | undefined, size: number, font: string, weight: 'normal' | 'bold' = 'normal'): string {
-  const height = size * (run?.shift ? SCRIPT_SIZE : 1) * (run?.math ? MATH_SIZE : 1);
+  const height = size * (run?.shift ? SHIFTS[run.shift].size : 1) * (run?.math ? MATH_SIZE : 1);
   if (run?.math) return `${run.math === 'italic' ? 'italic ' : ''}${height}px ${MATH_FONT}`;
   return `${weight === 'bold' ? 'bold ' : ''}${height}px ${font}`;
 }
@@ -244,7 +244,7 @@ export function drawText(g: G, text: string | readonly TextRun[], x: number, y: 
         continue;
       }
       g.font = fontOf(style, r);
-      const dy = r.shift === 'sub' ? SUB_DROP * style.size : r.shift === 'sup' ? -SUP_RISE * style.size : 0;
+      const dy = r.shift === undefined ? 0 : SHIFTS[r.shift].drop * style.size;
       const width = g.measureText(r.text).width * (full > 0 ? lw / full : 1);
       if (lw < full) g.fillText(r.text, lx, base + dy, width);
       else g.fillText(r.text, lx, base + dy);
@@ -486,7 +486,8 @@ export function paintPanelArea(
     }
     for (const l of info.labels) {
       const parts = typeof l.layer.text === 'string' ? [l.layer.text] : l.layer.text;
-      drawLabel(g, l.layer, runsOf(parts, text(pid, parts)), l.x, l.y, theme, s);
+      const runs = runsOf(parts, text(pid, parts));
+      drawLabel(g, l.layer, 'screen' in l.layer.at ? runs : pointRuns(runs), l.x, l.y, theme, s);
     }
     g.restore();
   }

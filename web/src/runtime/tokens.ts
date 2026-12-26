@@ -15,7 +15,8 @@ export const PART_CSS = [
   '--accent-text: var(--tycho-ui-accent-text, var(--tycho-accent-text, #000000));',
   `--error: ${ACCENT.error};`,
   'color: var(--fg);',
-  'font-family: var(--tycho-font, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif);',
+  '--font: var(--tycho-font, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif);',
+  'font-family: var(--font);',
   'font-variant-numeric: tabular-nums;',
   '}',
 ].join('\n');

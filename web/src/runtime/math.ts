@@ -2,7 +2,7 @@ import type { TextRun } from './paint.js';
 import { MATH_FONT, MATH_SIZE } from './math-font.js';
 
 type Face = NonNullable<TextRun['math']>;
-type Shift = TextRun['shift'];
+type Shift = 'sub' | 'sup';
 
 const named = (names: string, characters: string) => names.split(' ').map((name, i) => [name, [...characters][i]!] as const);
 
@@ -15,7 +15,7 @@ const SYMBOLS = new Map([
 ]);
 const LETTERS = new Set('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzαβγδεζηθικλμνξοπρστυφχψω');
 const FUNCTIONS = new Set(['ln', 'log', 'max']);
-const UPRIGHT = new Set('0123456789 ()[]|/,.:;=<>+−×·±ΓΔΘΛΞΠΣΥΦΨΩ');
+const UPRIGHT = new Set('0123456789 ()[]|/,.:;=<>+−×·±ℒΓΔΘΛΞΠΣΥΦΨΩ');
 const DOTTED = new Set('ȧḃċḋėḟġḣṁṅȯṗṙṡṫẇẋẏż');
 const SCRIPTS = {
   sub: new Map(named('0 1 2 3 4 5 6 7 8 9 + − a e h k l m n o p s t x', '₀₁₂₃₄₅₆₇₈₉₊₋ₐₑₕₖₗₘₙₒₚₛₜₓ')),
@@ -66,7 +66,7 @@ function mathRuns(source: string): TextRun[] | null {
     return { text: text === '1/2' ? '½' : text, math: 'roman', over: [top, bottom] };
   };
 
-  const scripted = (inside: string[], shift: NonNullable<Shift>): TextRun[] | null => {
+  const scripted = (inside: string[], shift: Shift): TextRun[] | null => {
     const runs: TextRun[] = [];
     for (const token of inside) {
       const found = symbol(token);
@@ -95,6 +95,9 @@ function mathRuns(source: string): TextRun[] | null {
       const run = fraction(token === '½' ? [['1'], ['2']] : [group(), group()]);
       if (run === null) return null;
       join(runs, run);
+    } else if (token === '\\mathcal') {
+      if (group()?.join('') !== 'L') return null;
+      join(runs, { text: 'ℒ', math: 'roman' });
     } else if (token === '\\mathrm') {
       const text = group()?.join('') ?? '';
       if (!/^[A-Za-z0-9 ]+$/.test(text)) return null;
@@ -131,9 +134,18 @@ export const runText = (runs: readonly TextRun[]): string => runs.map((run) => r
 /** The label `label` as plain text with Unicode symbols, e.g. `Initial x, x₀` for `Initial $x$, $x_0$`. It is used where a font cannot be set, e.g. in a menu. */
 export const plainLabel = (label: string): string => runText(labelRuns(label));
 
-export const SCRIPT_SIZE = 0.7;
-export const SUB_DROP = 0.18;
-export const SUP_RISE = 0.42;
+export const SHIFTS = {
+  sub: { size: 0.7, drop: 0.18 },
+  'point-sub': { size: 0.88, drop: 0.2 },
+  sup: { size: 0.7, drop: -0.42 },
+};
+
+export const pointRuns = (runs: readonly TextRun[]): readonly TextRun[] => runs.map((run) => (run.shift === 'sub' ? { ...run, shift: 'point-sub' } : run));
+export function pointLabel(label: string): string | readonly TextRun[] {
+  const runs = labelRuns(label);
+  return runs.some((run) => run.shift === 'sub') ? pointRuns(runs) : label;
+}
+
 export const FRACTION = { size: 0.7, rise: 0.43, drop: 0.42, axis: 0.25, rule: 0.04, space: 0.12 };
 const LINE_CENTER = 0.3425;
 
@@ -177,7 +189,7 @@ export function writeLabel(element: HTMLElement, label: string | readonly TextRu
   element.replaceChildren(
     ...runs.map((r) => {
       const run = document.createElement('span');
-      const scale = (r.shift === undefined ? 1 : SCRIPT_SIZE) * (r.math === undefined ? 1 : MATH_SIZE);
+      const scale = (r.shift === undefined ? 1 : SHIFTS[r.shift].size) * (r.math === undefined ? 1 : MATH_SIZE);
       run.textContent = r.text;
       if (r.math !== undefined) {
         run.style.fontFamily = MATH_FONT;
@@ -196,7 +208,7 @@ export function writeLabel(element: HTMLElement, label: string | readonly TextRu
       if (scale !== 1) run.style.fontSize = `${Number((scale * 100).toFixed(2))}%`;
       if (r.shift !== undefined) {
         run.style.position = 'relative';
-        run.style.top = em((r.shift === 'sub' ? SUB_DROP : -SUP_RISE) / scale);
+        run.style.top = em(SHIFTS[r.shift].drop / scale);
       }
       return run;
     }),

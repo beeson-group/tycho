@@ -8,7 +8,7 @@
   "panels.parameters"
  ],
  "generator": "pytycho 0.6.1, spec/conformance/generate.py",
- "title": "Orbits about $L_1$",
+ "title": "Orbits about $\\mathcal{L}_1$",
  "frames": {
   "rot": {
    "label": "Rotating, $\\xi$",
@@ -175,7 +175,7 @@
     {
      "kind": "label",
      "text": [
-      "Point $\\lambda_\\max$ = ",
+      "Point $\\frac{1}{2}\\lambda_\\max$ = ",
       {
        "input": "angle",
        "decimals": 2
@@ -191,7 +191,7 @@
     },
     {
      "kind": "label",
-     "text": "Unknown $\\frac{1}{2}$",
+     "text": "Unknown $\\sqrt{2}$",
      "at": {
       "point": [
        1.0,
@@ -225,7 +225,7 @@
   },
   "family": {
    "kind": "parameters",
-   "label": "Family of $L_1$",
+   "label": "Family of $\\mathcal{L}_1$",
    "x": "jacobi",
    "y": "velocity",
    "layers": [

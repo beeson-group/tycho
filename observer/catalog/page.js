@@ -97,7 +97,7 @@ function el(tag, props = {}, ...children) {
 }
 
 function nameOf(record, joint = ', ') {
-  return [catalog.families.find((f) => f.id === record.family)?.name, record.libr === null ? null : `L${record.libr}`, branchName(record.branch) || null]
+  return [catalog.families.find((f) => f.id === record.family)?.name, record.libr === null ? null : tycho.LIBRATION_POINTS.names[record.libr - 1], branchName(record.branch) || null]
     .filter(Boolean)
     .join(joint);
 }
@@ -514,7 +514,7 @@ function sceneOf(arrays) {
         ...sphere(secondary, (radius_secondary / lunit) * u.length),
       },
       ...Object.fromEntries(
-        L.map((p, k) => [`L${k + 1}`, { label: `L${k + 1}`, frame: 'rotating', position: p.map((v) => v * u.length), color: palette.dim }]),
+        L.map((p, k) => [`L${k + 1}`, { label: tycho.LIBRATION_POINTS.names[k], frame: 'rotating', position: p.map((v) => v * u.length), color: palette.dim }]),
       ),
     },
     trajectory_sets: sets,
@@ -1367,7 +1367,7 @@ function syncChoice() {
   );
   fill(
     ui.libr,
-    points.map((p) => [p, `L${p}`]),
+    points.map((p) => [p, tycho.plainLabel(tycho.LIBRATION_POINTS.names[p - 1])]),
     libr,
   );
   fill(
@@ -1549,13 +1549,13 @@ function buildAbout() {
   const thinning = `The members are those of release ${catalog.release.name} of the catalog of TyCHO, in which the members that do not close are left out.`;
   ui.systemName = el('h2');
   ui.aboutSystem = el('tycho-readouts', { stack: '' });
-  ui.familyName = el('h2');
+  ui.familyName = el('span');
   ui.aboutFamily = el('tycho-readouts', { stack: '' });
   const details = el(
     'div',
     { id: 'details' },
     el('section', { 'aria-label': 'System' }, ui.systemName, ui.aboutSystem),
-    el('section', { 'aria-label': 'Family' }, ui.familyName, ui.aboutFamily),
+    el('section', { 'aria-label': 'Family' }, el('h2', {}, ui.familyName), ui.aboutFamily),
     el(
       'section',
       { class: 'credits', 'aria-label': 'Credits' },
@@ -1593,7 +1593,7 @@ const ABOUT = (() => {
   const range = (parameter, scale) =>
     digitsOf(records.flatMap((r) => (r.limits?.[parameter] ?? []).flatMap((v) => scale(catalog.system(r.system)).map((f) => v * f))));
   const ends = records.flatMap((r) => r.ends.map((e) => (e === null ? '' : endText(e))));
-  const mirrors = records.map((r) => catalog.records.get(r.mirror_of)).filter(Boolean).map((m) => nameOf(m));
+  const mirrors = records.map((r) => catalog.records.get(r.mirror_of)).filter(Boolean).map((m) => tycho.plainLabel(nameOf(m)));
   const periodTu = range('period', () => [1]);
   const periodDays = range('period', (s) => [days(s)]);
   const durationTu = range('period', () => [tycho.MANIFOLD_PERIODS[1]]);
@@ -1650,7 +1650,7 @@ function syncAbout() {
     { key: 'tu-d', label: 'TU', unit: 'days', format: ABOUT.tud },
     { key: 'r1', label: `${s.primary} radius`, unit: 'km', format: ABOUT.radius },
     { key: 'r2', label: `${s.secondary} radius`, unit: 'km', format: ABOUT.radius },
-    ...s.L.map((_, k) => ({ key: `L${k + 1}`, label: `L${k + 1} ($x$, $y$)`, unit: u.lengthUnit, chars: pointChars })),
+    ...s.L.map((_, k) => ({ key: `L${k + 1}`, label: `${tycho.LIBRATION_POINTS.names[k]} ($x$, $y$)`, unit: u.lengthUnit, chars: pointChars })),
   ];
   ui.aboutSystem.set('mu', s.mass_ratio);
   ui.aboutSystem.set('du', s.lunit);
@@ -1675,7 +1675,7 @@ function syncAbout() {
     return { key: `end-${k}`, label: k === 0 ? 'first member' : 'last member', chars: ABOUT.end, info: END[given?.reason] ?? '' };
   };
   const mirrored = r.mirror_of ? catalog.records.get(r.mirror_of) : undefined;
-  ui.familyName.textContent = nameOf(r);
+  tycho.writeLabel(ui.familyName, nameOf(r));
   ui.aboutFamily.items = [
     { key: 'members', label: 'members', format: ABOUT.count, info: TIP.drawn },
     { key: 'jpl', label: 'JPL', format: ABOUT.count, info: TIP.jpl },

@@ -103,7 +103,7 @@ import {
   type BoxPaint,
   type TextRun,
 } from './paint.js';
-import { labelRuns, writeLabel } from './math.js';
+import { labelRuns, pointLabel, writeLabel } from './math.js';
 import {
   EMPTY_RANGE,
   GeometryCache,
@@ -2203,7 +2203,7 @@ class KeptTrail {
 export class BodyDraw implements Draw {
   readonly key: string;
   readonly group = new THREE.Group();
-  readonly label: string | null;
+  readonly label: PanelLabel['text'] | null;
   readonly size: number;
   at: THREE.Vector3 | null = null;
   extent: number;
@@ -2253,7 +2253,7 @@ export class BodyDraw implements Draw {
     this.geometry = ctx.geometry;
     const bodies = ctx.scene.bodies ?? {};
     const body = Object.hasOwn(bodies, layer.body) ? bodies[layer.body] : undefined;
-    this.label = body?.label ?? null;
+    this.label = body?.label === undefined ? null : pointLabel(body.label);
     this.labelRank = body?.radius !== undefined ? 1 : body?.position !== undefined ? 0 : 2;
     this.size = layer.size ?? BODY_SIZE;
     this.extent = this.size / 2;
@@ -4939,7 +4939,7 @@ export class PanelAreaRenderer implements ContextHolder {
       items.push(item);
       return item;
     };
-    const onLeft = (text: string, at: THREE.Vector3, gap: number, hide: boolean): Item => {
+    const onLeft = (text: PanelLabel['text'], at: THREE.Vector3, gap: number, hide: boolean): Item => {
       items.pop();
       const item = add(text, at, -gap, hide);
       item.align = 'end';
@@ -4979,7 +4979,8 @@ export class PanelAreaRenderer implements ContextHolder {
       }
     }
     const covered = [bars, p.clearance.end ?? null].filter((box) => box !== null);
-    const dots = this.namedDots(p).map(({ text, at, radius }) => {
+    const dots = this.namedDots(p).map(({ text: name, at, radius }) => {
+      const text = pointLabel(name);
       const item = add(text, at.divide(k), radius + 3, false);
       return cut(item) || covered.some((box) => labelOver(item, box)) ? onLeft(text, at, radius + 3, false) : item;
     });

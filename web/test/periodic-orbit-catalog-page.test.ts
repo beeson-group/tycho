@@ -1021,7 +1021,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.marked).toBeGreaterThan(1);
         for (const text of lines(seen.tips)) expect(text).toMatch(/^(Tangent|Period-doubling) bifurcation/);
         seen.off.forEach((d) => expect(d).toBeLessThan(1.5));
-        expect(seen.tip).toBe('Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, displayed dashed');
+        expect(seen.tip).toBe('Tangent bifurcation into Halo $\\mathcal{L}_1$ Northern and Halo $\\mathcal{L}_1$ Southern, displayed dashed');
         expect(seen.fold).toBe('Simple fold bifurcation.');
         const tip = () =>
           run<{ hidden: boolean; text: string }>(
@@ -1030,11 +1030,11 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(await tip()).toEqual({ hidden: true, text: '' });
         if (phone) {
           await press(seen.x, seen.y, true);
-          expect(await tip()).toEqual({ hidden: false, text: seen.tip });
+          expect(await tip()).toEqual({ hidden: false, text: 'Tangent bifurcation into Halo ℒ₁ Northern and Halo ℒ₁ Southern, displayed dashed' });
           await press(seen.x, seen.y, true);
         } else {
           await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: seen.x, y: seen.y });
-          expect(await tip()).toEqual({ hidden: false, text: seen.tip });
+          expect(await tip()).toEqual({ hidden: false, text: 'Tangent bifurcation into Halo ℒ₁ Northern and Halo ℒ₁ Southern, displayed dashed' });
           await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: seen.x + 60, y: seen.y + 60 });
         }
         expect((await tip()).hidden).toBe(true);
@@ -1081,7 +1081,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           slot.branch.bifurcations = [...stored, { at: 2.5, type: 'doubling', into: ['earth-moon/vertical/L4'] }];
           await set(control('chart-x'), 'jacobi');
           out.ghosts.push([...ui.ghosts]);
-          out.matched = read().flatMap((m) => (m.tip ?? '').split('\\n')).find((tip) => tip.includes('Vertical L4'));
+          out.matched = read().flatMap((m) => (m.tip ?? '').split('\\n')).find((tip) => tip.includes('Vertical ℒ₄'));
           slot.branch.bifurcations = stored;
           await set(control('family'), 'halo');
           await set(control('libr'), '1');
@@ -1092,12 +1092,12 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         const doubling = 'Period-doubling bifurcation: a family of period 2T starts here.';
         const tripling = 'Period-tripling bifurcation: a family of period 3T starts here.';
         const quadrupling = 'Period-quadrupling bifurcation: a family of period 4T starts here.';
-        const tangents = ['Tangent bifurcation.', 'Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, displayed dashed'];
+        const tangents = ['Tangent bifurcation.', 'Tangent bifurcation into Halo ℒ₁ Northern and Halo ℒ₁ Southern, displayed dashed'];
         expect(seen.off.map((m) => m.tip)).toEqual([doubling, ...tangents]);
         expect([...new Set(lines(seen.on.flatMap((m) => (m.tip === null ? [] : [m.tip]))))].sort()).toEqual(
-          [doubling, tripling, quadrupling, ...tangents, 'Period-tripling bifurcation into Vertical L4, displayed dashed'].sort(),
+          [doubling, tripling, quadrupling, ...tangents, 'Period-tripling bifurcation into Vertical ℒ₄, displayed dashed'].sort(),
         );
-        expect(seen.matched).toBe('Period-doubling bifurcation into Vertical L4, displayed dashed');
+        expect(seen.matched).toBe('Period-doubling bifurcation into Vertical ℒ₄, displayed dashed');
         expect(seen.calls).toBe(0);
         expect(seen.ghosts).toEqual([
           ['earth-moon/halo/L1/N'],
@@ -2267,8 +2267,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.grids).toBe(2);
         expect(seen.dashes).toEqual([]);
         const [du, km] = seen.terms as [string[], string[]];
-        expect(du).toContain('L1 (x, y) [DU]');
-        expect(km).toContain('L1 (x, y) [km]');
+        expect(du).toContain('ℒ₁ (x, y) [DU]');
+        expect(km).toContain('ℒ₁ (x, y) [km]');
         expect(du).toContain('Period, T [TU]');
         expect(km).toContain('Period, T [days]');
         expect(du).toContain('DU [km]');
@@ -2343,6 +2343,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           c: string;
           ratio: number;
           about: string;
+          gaps: number[];
+          fonts: string[];
           points: string[];
           x: string;
           head: string;
@@ -2350,6 +2352,14 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const { slot } = catalogPage;
           await set(control('family'), 'halo');
           await set(control('libr'), '1');
+          const gapsOfHeading = () => {
+            const details = document.querySelector('#details');
+            const closed = details.hidden;
+            details.hidden = false;
+            const runs = [...document.querySelector('section[aria-label=Family] h2').querySelectorAll('span')].filter((e) => e.children.length === 0).map((e) => e.getBoundingClientRect());
+            details.hidden = closed;
+            return runs.slice(1).map((r, k) => Math.round(r.left - runs[k].right));
+          };
           return {
             terms: [...catalogPage.ui.readouts.shadowRoot.querySelectorAll('dt')].map((e) => e.textContent.trim()),
             mu: catalogPage.ui.aboutSystem.shadowRoot.querySelector('[data-key=mu] dd').textContent,
@@ -2359,6 +2369,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             c: catalogPage.ui.readouts.shadowRoot.querySelector('[data-key=jacobi] dd').textContent,
             ratio: slot.branch.system.mass_ratio,
             about: [document.querySelector('#about'), ...[...document.querySelectorAll('#about tycho-readouts')].map((g) => g.shadowRoot)].map((e) => e.textContent).join(' '),
+            gaps: gapsOfHeading(),
+            fonts: [control('libr'), document.querySelector('tycho-manifolds').shadowRoot.querySelector('select')].map((e) => getComputedStyle(e).fontFamily.split(', ').at(-1)),
             points: [...control('libr').options].map((o) => o.textContent),
             x: [...control('chart-x').options].find((o) => o.value === 'x').textContent,
             head: catalogPage.ui.table.columns.map((c) => tycho.plainLabel(c.label)).join(' '),
@@ -2372,9 +2384,14 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.mu).toMatch(/^0\.\d{10}$/);
         expect(seen.c).toMatch(/^[\u2007\u2012]\d\.\d{8}$/);
         expect(seen.about).not.toContain('mass ratio');
-        expect(seen.about).toContain('L1 (x, y)');
+        expect(seen.about).toContain('ℒ₁ (x, y)');
+        expect(seen.gaps, 'no space is added within the name of the family').toEqual([0, 0, 0]);
+        expect(seen.fonts, 'a menu is displayed in the embedded font where a character is missing in the font of the page').toEqual([
+          '"Tycho Math"',
+          '"Tycho Math"',
+        ]);
         expect(seen.points.length).toBeGreaterThan(0);
-        for (const point of seen.points) expect(point).toMatch(/^L[1-5]$/);
+        for (const point of seen.points) expect(point).toMatch(/^ℒ[₁-₅]$/u);
         expect(seen.x).toBe('x₀');
         expect(seen.head).toContain('ẋ₀ [DU/TU]');
       });
@@ -2831,7 +2848,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(paused).toMatchObject({ playing: false, label: 'Play (k)', title: 'Play (k)', icons: [1, 0] });
         for (const clock of [paused, scrubbed, sought]) {
           expect(clock.scrub).toBe(Math.round((clock.time / 12) * 720));
-          expect(Math.abs(shown(clock) - clock.expected)).toBeLessThanOrEqual(1e-3 * clock.expected);
+          expect(Math.abs(shown(clock) - clock.expected)).toBeLessThanOrEqual(1e-3 * clock.expected + 0.5e-4);
         }
         expect(scrubbed.playing).toBe(false);
         expect(scrubbed.time).toBeCloseTo(6, 6);

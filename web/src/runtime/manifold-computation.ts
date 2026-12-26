@@ -1,4 +1,5 @@
 import {
+  LIBRATION_POINTS,
   equilibriumStarts,
   MANIFOLD_OFFSET,
   manifoldArcStepwise,
@@ -31,7 +32,10 @@ export const MANIFOLD_POINTS = [1, 2, 3, 4, 5] as const;
 /** The sources of a `<tycho-manifolds>`: the current member, and the libration points, of which L4 and L5 are disabled up to {@link ROUTH_MASS_RATIO}. */
 export function manifoldSources(massRatio: number): ManifoldSource[] {
   const spiral = massRatio > ROUTH_MASS_RATIO;
-  return [{ value: 'member', label: 'Member' }, ...MANIFOLD_POINTS.map((k) => ({ value: `L${k}`, label: `L${k}`, disabled: k > 3 && !spiral }))];
+  return [
+    { value: 'member', label: 'Member' },
+    ...MANIFOLD_POINTS.map((k) => ({ value: `L${k}`, label: LIBRATION_POINTS.names[k - 1]!, disabled: k > 3 && !spiral })),
+  ];
 }
 
 /** The least and the largest number of periods of the longest duration of the manifolds. */

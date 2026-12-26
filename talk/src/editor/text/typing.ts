@@ -130,7 +130,6 @@ export async function typesetTyped(app: App, host: Element): Promise<void> {
   }
   await mathReady();
   await mj.typesetPromise([host]);
-  app.typing.markMath(host);
   app.invalidate('content');
   if (left < 0 || !inside()) return;
   const r = document.createRange();
@@ -337,8 +336,8 @@ export function install(app: App): void {
   const history = app.history;
   let hosts: Element[] = [];
 
-  function markMath(root: Element): void {
-    for (const c of root.querySelectorAll('mjx-container')) {
+  function markMath(formulas: Iterable<Element>): void {
+    for (const c of formulas) {
       c.setAttribute('contenteditable', 'false');
       if (!app.hostOf(c)) continue;
       c.setAttribute('tabindex', '0');
@@ -355,7 +354,7 @@ export function install(app: App): void {
     hosts = next;
     for (const h of next) if (h.matches('aside.notes')) h.setAttribute('aria-label', 'Speaker notes');
     app.move.mark(app.pairing);
-    markMath(app.slides());
+    markMath(app.slides().querySelectorAll('mjx-container'));
     document.documentElement.classList.toggle('beeson-editing', paired.length > 0);
     app.notes.ensure();
   }
@@ -366,7 +365,6 @@ export function install(app: App): void {
     const before = host.textContent ?? '';
     await setContentWithTex(host, content);
     (window as { Beeson?: { refreshChrome?(): void } }).Beeson?.refreshChrome?.();
-    markMath(host);
     history.track(host);
     app.markDirty();
     const framed = app.selection.kind === 'elements' && app.selection.items.includes(host);
@@ -447,8 +445,13 @@ export function install(app: App): void {
     s.collapse(n, k - 1);
   }
 
-  const typing: Typing = { attach, markMath, placeOf, restoreHost };
+  const typing: Typing = { attach, placeOf, restoreHost };
   app.typing = typing;
+  new MutationObserver((records) => {
+    for (const node of records.flatMap((r) => [...r.addedNodes])) {
+      if (node instanceof Element) markMath(node.matches('mjx-container') ? [node] : node.querySelectorAll('mjx-container'));
+    }
+  }).observe(app.slides(), { childList: true, subtree: true });
   document.addEventListener('beforeinput', onBeforeInput);
   document.addEventListener('input', (ev) => {
     const host = app.hostOf(ev.target);

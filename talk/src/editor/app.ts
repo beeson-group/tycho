@@ -96,7 +96,6 @@ export interface MathPop {
 
 export interface Typing {
   attach(): void;
-  markMath(root: Element): void;
   placeOf(host: Element): number | null;
   restoreHost(host: Element, content: string, place?: number | null): Promise<void>;
 }

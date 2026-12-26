@@ -159,7 +159,7 @@ describe.skipIf(chromePath === null)('the symbols of a label', () => {
       const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const label = document.querySelector('#label');
       const heights = [];
-      for (const text of ['Initial $x$-velocity, $\\\\dot{x}_0$ [DU/TU]', 'Stability index, $½(|\\\\lambda_\\\\max| + 1/|\\\\lambda_\\\\max|)$', '$T^2$', 'Horizon, $\\\\Delta t$ [$T$]']) {
+      for (const text of ['Initial $x$-velocity, $\\\\dot{x}_0$ [DU/TU]', 'Stability index, $\\\\frac{1}{2}(|\\\\lambda_\\\\max| + 1/|\\\\lambda_\\\\max|)$', '$T^2$', 'Horizon, $\\\\Delta t$ [$T$]']) {
         label.textContent = tycho.plainLabel(text);
         const plain = label.getBoundingClientRect().height;
         tycho.writeLabel(label, text);
@@ -177,6 +177,59 @@ describe.skipIf(chromePath === null)('the symbols of a label', () => {
     })()`);
       for (const [text, plain, height] of seen.heights) expect(height, text).toBe(plain);
       expect(seen.moved).toEqual([]);
+    },
+  );
+
+  it.each([1, 2, 3])(
+    'are not run together in a fraction, on the page and on a canvas, upright and turned, at %i device pixels per pixel',
+    async (deviceScaleFactor) => {
+      await open(390);
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 900, deviceScaleFactor, mobile: true });
+      await chrome.evaluate(`(async () => {
+      const at = (left, top, turned) => 'position: absolute; background: #fff; left: ' + left + 'px; top: ' + top + 'px; width: 40px; height: 40px; line-height: 40px; text-align: center; font-size: 12px;' + (turned ? 'transform: rotate(-90deg);' : '');
+      document.body.replaceChildren(
+        ...[false, true].map((turned, i) => {
+          const e = document.createElement('div');
+          e.style.cssText = at(40 * i, 0, turned);
+          tycho.writeLabel(e, '$\\\\frac{1}{2}$');
+          return e;
+        }),
+        ...[false, true].map((turned, i) => {
+          const c = document.createElement('canvas');
+          c.style.cssText = at(80 + 40 * i, 0, false);
+          c.width = c.height = 40 * devicePixelRatio;
+          const g = c.getContext('2d');
+          g.scale(devicePixelRatio, devicePixelRatio);
+          g.translate(20, 20);
+          if (turned) g.rotate(-Math.PI / 2);
+          g.fillStyle = '#111';
+          tycho.paintLabel(g, '$\\\\frac{1}{2}$', 0, 0, { align: 'center', baseline: 'middle', size: 12 });
+          return c;
+        }),
+      );
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    })()`);
+      const { data } = (await chrome.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: 160, height: 40, scale: 1 } })) as {
+        data: string;
+      };
+      const parts = await chrome.evaluate<number[]>(`(async () => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,${data}';
+      await image.decode();
+      const c = document.createElement('canvas');
+      [c.width, c.height] = [image.width, image.height];
+      const g = c.getContext('2d');
+      g.drawImage(image, 0, 0);
+      const n = image.height;
+      return [0, 1, 2, 3].map((k) => {
+        const { data } = g.getImageData(k * n, 0, n, n);
+        const dark = (along, across) => data[4 * (k % 2 === 0 ? n * along + across : n * across + along)];
+        const rows = Array.from({ length: n }, (_, i) => Math.min(...Array.from({ length: n }, (_, j) => dark(i, j))));
+        const paper = Math.max(...rows);
+        return rows.filter((v, i) => v < paper - 40 && !(rows[i - 1] < paper - 40)).length;
+      });
+    })()`);
+      expect(parts).toEqual([3, 3, 3, 3]);
     },
   );
 

@@ -762,7 +762,12 @@ def declare_moon(scene: ty.Scene, source: Ephemeris, moon: Moon | InnerMoon, pla
     if moon.gm is None:
         return found | {"reach": path}
     mu = mass_ratio(planet.gm, moon.gm)
-    scene.frame(f"pair-{moon.name}", parent=parent, pair=ty.pair(planet.name, moon.name, mu=mu))
+    pair = scene.frame(f"pair-{moon.name}", parent=parent, pair=ty.pair(planet.name, moon.name, mu=mu))
+    if isinstance(moon, InnerMoon):
+        still = scene.trajectory_set(f"{moon.name}-points", frame=pair, label=f"libration points of {moon.label}")
+        for position in libration_points(mu):
+            still.add(np.array([position, position]), channels={"t": np.array([START_DAY, min(STOP_DAY, meta["last"])])})
+        found["points"] = still
     r1, r2, r3 = collinear_points(mu)
     return found | {"gap": r2 - r1, "reach": np.vstack([path * r for r in (1.0, r1, r2, r3)])}
 
@@ -876,19 +881,13 @@ def planet_panel(scene: ty.Scene, source: Ephemeris, planet: Planet, periods: di
         trail = trail_fraction(MOON_TRAIL_REVOLUTIONS, found["period"], trail_span(source, moon))
         layers.append(ty.body(path_body(source, moon), size=NO_DOT_SIZE, trail=trail, visible=shown[moon.name]))
         layers.append(moon_globe(moon, shown[moon.name]))
-    for moon, found in moons:
+    for moon, found in [*moons, *inner]:
+        if moon.gm is None:
+            continue
         collinear = found["gap"] * found["distance"] / width * PHONE_WIDTH_PX >= LABEL_SEPARATION_PX
-        far = len(moons) == 1 and found["distance"] / width * PHONE_WIDTH_PX >= LABEL_SEPARATION_PX
-        for name, position in zip(L_POINTS, libration_points(mass_ratio(planet.gm, moon.gm)), strict=True):
-            labeled = collinear if name in ("L1", "L2") else far
-            point = scene.body(
-                f"{moon.name}-{name.lower()}",
-                frame=f"pair-{moon.name}",
-                position=position,
-                label=name if labeled else None,
-                color=L_POINT_COLOR,
-            )
-            layers.append(ty.body(point, size=L_POINT_SIZE, opacity=0.8, visible=shown[moon.name]))
+        far = [moon] == [m for m, _ in moons] and found["distance"] / width * PHONE_WIDTH_PX >= LABEL_SEPARATION_PX
+        labels = [name if (collinear if name in ("L1", "L2") else far) else None for name in L_POINTS]
+        layers += libration_layers(scene, moon, planet, found, moon.name, labels, shown[moon.name])
     flybys = [
         (f, label, color) for name, label, color in SPACECRAFT for f in source.meta["bodies"][name]["flybys"] if f["planet"] == planet.name
     ]
@@ -937,21 +936,26 @@ def planet_panel(scene: ty.Scene, source: Ephemeris, planet: Planet, periods: di
     return {"panel": planet.name, "views": inner_views} | switch
 
 
-def libration_layers(scene: ty.Scene, source: Ephemeris, moon: Moon | InnerMoon, planet: Planet) -> list[dict[str, Any]]:
+def libration_layers(
+    scene: ty.Scene,
+    moon: Moon | InnerMoon,
+    planet: Planet,
+    found: dict[str, Any],
+    prefix: str,
+    labels: Sequence[str | None] = L_POINTS,
+    visible: Any = None,
+) -> list[dict[str, Any]]:
     if moon.gm is None:
         return []
-    frame, positions = f"pair-{moon.name}", libration_points(mass_ratio(planet.gm, moon.gm))
-    points = [f"{moon.name}-view-{name.lower()}" for name in L_POINTS]
-    if isinstance(moon, Moon):
-        for point, name, position in zip(points, L_POINTS, positions, strict=True):
-            scene.body(point, frame=frame, position=position, label=name, color=L_POINT_COLOR)
-    else:
-        still = scene.trajectory_set(f"{moon.name}-points", frame=frame, label=f"libration points of {moon.label}")
-        span = np.array([START_DAY, min(STOP_DAY, source.meta["bodies"][moon.name]["last"])])
-        for point, name, position in zip(points, L_POINTS, positions, strict=True):
-            member = still.add(np.array([position, position]), channels={"t": span})
-            scene.body(point, trajectory=(still, member), after="hidden", label=name, color=L_POINT_COLOR)
-    return [ty.body(point, size=L_POINT_SIZE, opacity=0.8) for point in points]
+    layers = []
+    for k, position in enumerate(libration_points(mass_ratio(planet.gm, moon.gm))):
+        id = f"{prefix}-{L_POINTS[k].lower()}"
+        if isinstance(moon, Moon):
+            scene.body(id, frame=f"pair-{moon.name}", position=position, label=labels[k], color=L_POINT_COLOR)
+        else:
+            scene.body(id, trajectory=(found["points"], k), after="hidden", label=labels[k], color=L_POINT_COLOR)
+        layers.append(ty.body(id, size=L_POINT_SIZE, opacity=0.8, visible=visible))
+    return layers
 
 
 def assumed_spin(source: Ephemeris, moon: Moon | InnerMoon) -> list[dict[str, Any]]:
@@ -987,7 +991,7 @@ def moon_panel(
         *(moon_globe(m, shown[m.name]) for m in siblings),
         moon_globe(moon),
         path_about_the_planet(source, moon),
-        *libration_layers(scene, source, moon, planet),
+        *libration_layers(scene, moon, planet, found, f"{moon.name}-view"),
         *assumed_spin(source, moon),
     ]
     width = MOON_VIEW_GLOBES * 2 * moon.radius_km * MOON_VIEW_ASPECT

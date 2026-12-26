@@ -524,7 +524,7 @@ export class BodyTrailTable {
       out[o + 2] = buf[a + 2]!;
       return;
     }
-    if (this.set.lagrange) {
+    if (this.set.lagrange && v.clock === undefined) {
       const buf = this.revolution(vertexRevolution(v));
       lagrangeInto(buf, lagrangeWindow(v.k, v.w, this.m, this.weights), this.weights, out, o);
       return;

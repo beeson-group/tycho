@@ -108,7 +108,7 @@ function listen(): void {
   const hovered = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse') return;
     const anchor = anchorOf(e);
-    if (anchor === shown) return;
+    if (anchor === shown || (e.movementX === 0 && e.movementY === 0 && shown?.matches(':focus-within'))) return;
     if (anchor === null) {
       if (shown !== null) hide();
     } else show(anchor);

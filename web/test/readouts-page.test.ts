@@ -275,6 +275,27 @@ describe.skipIf(chromePath === null)('the readouts of a page', () => {
     expect(await chrome.evaluate('shown()')).toBeNull();
   }, 60_000);
 
+  it('keeps the tooltip of an info icon that has the focus of the keyboard while the page is scrolled under a mouse at rest, and closes it when the mouse is moved', async () => {
+    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await open('grid.html', 1200, 300, false);
+    await chrome.evaluate(`(() => {
+      const space = document.createElement('div');
+      space.style.cssText = 'height: 1200px; background: linear-gradient(#222, #444)';
+      document.body.prepend(space);
+      document.body.append(space.cloneNode());
+    })()`);
+    await hover({ x: 1000, y: 150 });
+    await chrome.evaluate(
+      `window.entered = new Promise((r) => document.addEventListener('pointerover', (e) => r(e.target.localName + ' ' + (e.movementX || e.movementY)))); 0`,
+    );
+    await key('Tab', 9);
+    expect(await chrome.evaluate('entered')).toBe('body 0');
+    expect(await chrome.evaluate('scrollY')).toBeGreaterThan(900);
+    expect(await chrome.evaluate('shown()')).toBe(INFO);
+    await hover({ x: 1010, y: 160 });
+    expect(await chrome.evaluate('shown()')).toBeNull();
+  }, 60_000);
+
   it('opens the tooltip of an info icon by a tap, closes it by a second tap and by a tap elsewhere, keeps it inside the window, and moves nothing, on a phone', async () => {
     await open('grid.html', 390, 844, true);
     await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });

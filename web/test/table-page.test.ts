@@ -34,6 +34,11 @@ const [dock, stripHeight] = (location.hash.slice(1) || 'bottom').split('-');
 const table = document.createElement('tycho-table');
 window.table = table;
 window.events = [];
+if (location.search === '?bars') {
+  const style = document.createElement('style');
+  style.textContent = '.sc::-webkit-scrollbar { width: 15px; height: 15px; }';
+  table.shadowRoot.append(style);
+}
 if (dock === 'bottom') {
   table.setAttribute('dock', 'bottom');
   table.columns = [
@@ -543,7 +548,7 @@ describe.skipIf(chromePath === null)('the table', () => {
     const shown = await Chrome.launch(chromePath!, [], true);
     try {
       await shown.send('Emulation.setDeviceMetricsOverride', { width: 2000, height: 900, deviceScaleFactor: 1, mobile: false });
-      await shown.send('Page.navigate', { url: `file://${join(dir, 'viewer.html')}#bottom` });
+      await shown.send('Page.navigate', { url: `file://${join(dir, 'viewer.html')}?bars#bottom` });
       const sc = await shown.evaluate<{ bar: number; scroll: number; client: number }>(`(async () => {
         while (!customElements.get('tycho-table') || !window.table?.isConnected) await new Promise((r) => setTimeout(r, 20));
         await document.fonts.ready;
@@ -570,7 +575,7 @@ describe.skipIf(chromePath === null)('the table', () => {
     const shown = await Chrome.launch(chromePath!, [], true);
     try {
       await shown.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-      await shown.send('Page.navigate', { url: `file://${join(dir, 'viewer.html')}#tree` });
+      await shown.send('Page.navigate', { url: `file://${join(dir, 'viewer.html')}?bars#tree` });
       const read = `(() => { const sc = ${inTable('.sc')}; return { scroll: sc.scrollWidth, client: sc.clientWidth, width: table.getBoundingClientRect().width }; })()`;
       const before = await shown.evaluate<{ scroll: number; client: number; width: number }>(`(async () => {
         while (!customElements.get('tycho-table') || !window.table?.isConnected) await new Promise((r) => setTimeout(r, 20));

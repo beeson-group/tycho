@@ -608,6 +608,13 @@ def test_saturn_has_the_map_of_its_rings_beside_its_own():
     assert 1 < rings["inner"] < rings["outer"]
 
 
+def test_the_release_keeps_its_map_of_mars_when_pytycho_ships_another_one():
+    bodies, maps = builder.bodies_and_maps(["Mars"])
+    kept = (ROOT / "observer" / "catalog" / "maps" / "mars.webp").read_bytes()
+    assert kept != _shipped_map("mars")
+    assert maps == {f"map/{bodies['Mars']['texture']}.webp": kept}
+
+
 def _release(case: dict) -> dict:
     return {"release": case["release"]} if "release" in case else {}
 

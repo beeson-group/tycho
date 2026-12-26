@@ -2,7 +2,7 @@
   "bytes_limit": {
     "runtime": 1650000,
     "opening": 4400000,
-    "view": 7000000
+    "view": 6200000
   },
   "draw_calls": {
     "full": 10,

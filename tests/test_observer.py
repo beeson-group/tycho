@@ -920,7 +920,7 @@ def test_a_map_is_real_enhanced_or_artwork_and_its_info_names_the_finer_imagery_
 
 def test_the_size_of_a_webp_file_is_read_from_its_header_for_each_kind_of_webp():
     observer = load_observer()
-    assert observer.webp_size((ROOT / "src" / "pytycho" / "_maps" / "mars.webp").read_bytes()) == (8192, 4096)
+    assert observer.webp_size((ROOT / "src" / "pytycho" / "_maps" / "mars.webp").read_bytes()) == (4096, 2048)
     assert observer.webp_size((ROOT / "src" / "pytycho" / "_maps" / "saturn-rings.webp").read_bytes()) == (1024, 4)
     extended = b"RIFF\0\0\0\0WEBPVP8X" + bytes(8) + (639).to_bytes(3, "little") + (479).to_bytes(3, "little")
     assert observer.webp_size(extended) == (640, 480)

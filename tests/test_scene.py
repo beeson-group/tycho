@@ -1498,7 +1498,7 @@ def test_a_shipped_map_is_stored_once_with_its_portrait(name):
 
 
 MAP_SIZES_OTHER_THAN_2048_BY_1024 = {
-    "mars": (8192, 4096),
+    "mars": (4096, 2048),
     "deimos": (1440, 720),
     "miranda": (1440, 720),
     "ariel": (1440, 720),

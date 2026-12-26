@@ -3761,6 +3761,7 @@ export class PanelAreaRenderer implements ContextHolder {
       this.retired.push(d);
     }
     p.draws.clear();
+    p.ctx = null;
     p.underlayDirty = true;
   }
 

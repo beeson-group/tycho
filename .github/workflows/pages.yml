@@ -151,6 +151,7 @@ jobs:
       pages: write
       id-token: write
       contents: read
+      deployments: read
     concurrency:
       group: pages
       cancel-in-progress: false
@@ -158,5 +159,24 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Find whether a newer commit of main was already deployed
+        id: live
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newer=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq '.commits[].sha')
+          deployed=$(gh api graphql -F owner="${GITHUB_REPOSITORY%/*}" -F name="${GITHUB_REPOSITORY#*/}" -f query='
+            query($owner: String!, $name: String!) {
+              repository(owner: $owner, name: $name) {
+                deployments(environments: ["github-pages"], last: 50) { nodes { commitOid latestStatus { state } } }
+              }
+            }' --jq '.data.repository.deployments.nodes[] | select(.latestStatus.state == "SUCCESS" or .latestStatus.state == "INACTIVE") | .commitOid')
+          if [ -n "$newer" ] && grep -qxF "$newer" <<< "$deployed"; then
+            echo "A newer commit of main was already deployed, hence $GITHUB_SHA is not deployed."
+            echo newer=true >> "$GITHUB_OUTPUT"
+          else
+            echo newer=false >> "$GITHUB_OUTPUT"
+          fi
       - id: deployment
+        if: steps.live.outputs.newer == 'false'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346

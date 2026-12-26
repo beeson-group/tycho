@@ -3,6 +3,7 @@ import { after, before, describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { click, clickText, contrast, editorPage, GROUND, INK, press, render, type } from './helpers/editor.mjs';
+import { hide, unhide } from './helpers/apply.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 
 const scheme = (page, value) => page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
@@ -258,9 +259,9 @@ test('a return to the tab of the editor keeps the focus in a dialog and in a fie
   const other = await browser.newPage({ width: 800, height: 600 });
   await page.send('Page.bringToFront');
   const away = async () => {
-    await other.send('Page.bringToFront');
+    await hide(page, other);
     await page.waitFor('document.hidden');
-    await page.send('Page.bringToFront');
+    await unhide(page);
     await page.waitFor('!document.hidden');
     await frames(page);
   };

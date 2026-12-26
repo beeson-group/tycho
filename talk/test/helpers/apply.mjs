@@ -16,6 +16,19 @@ export async function sessionPage(browser, options = {}) {
 
 export const front = (page) => page.send('Page.bringToFront');
 
+export async function hide(page, other) {
+  await front(other);
+  const { windowId } = await page.send('Browser.getWindowForTarget');
+  if (windowId === (await other.send('Browser.getWindowForTarget')).windowId) return;
+  await page.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } });
+}
+
+export async function unhide(page) {
+  const { windowId, bounds } = await page.send('Browser.getWindowForTarget');
+  if (bounds.windowState === 'minimized') await page.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
+  await front(page);
+}
+
 export const frame = (page) => page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
 
 export async function showSlide(page, heading) {

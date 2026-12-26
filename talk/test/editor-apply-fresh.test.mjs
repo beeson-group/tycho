@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { click, clickText, editorPage, press, typeKeys } from './helpers/editor.mjs';
-import { E, applied, applyOn, caretAtEnd, front, sessionPage, showSlide } from './helpers/apply.mjs';
+import { E, applied, applyOn, caretAtEnd, front, hide, sessionPage, showSlide } from './helpers/apply.mjs';
 import { deckWithFigures } from './helpers/figures.mjs';
 import { freshDeck, looksFresh } from './helpers/fresh.mjs';
 
@@ -88,7 +88,7 @@ test('the code box of a slide made a stack on a page in the background is number
   t.after(() => b.close());
   const other = await editorPage(browser);
   t.after(() => other.close());
-  await front(other);
+  await hide(b, other);
   const slide = slideWith(b.source, 'Code boxes');
   assert.ok(slide?.includes('data-line-numbers'), 'the slide of the code box is found');
   const text = once(b.source, slide, `<section>\n${slide}\n<section>\n  <h2>Below</h2>\n  <p>A slide below.</p>\n</section>\n</section>`);

@@ -434,7 +434,7 @@ def test_the_legend_hides_the_spacecraft_halley_and_ceres_with_their_labels_trai
     entries = {e["label"]: e["toggle"] for e in legend["entries"]}
     assert [entries.get(label) for label in ("Spacecraft", "Halley", "Ceres")] == ["show-spacecraft", "show-halley", "show-ceres"]
     for toggle, drawn in _small_body_layers(solar_system_ephemeris[2]).items():
-        assert doc["inputs"][toggle] == {"kind": "toggle", "default": True, "scope": "shared"}
+        assert doc["inputs"][toggle] == {"kind": "toggle", "default": False, "scope": "shared"}
         panels = {panel for panel, _, _ in drawn}
         assert "full" in panels
         assert toggle != "show-spacecraft" or panels > {"full"}

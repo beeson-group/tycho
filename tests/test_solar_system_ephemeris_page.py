@@ -506,7 +506,7 @@ def test_a_moon_view_draws_the_five_libration_points_of_its_own_planet_and_moon_
     if moon not in build.MOONS:
         points = [p | {"frame": doc["trajectory_sets"][p.pop("trajectory")["set"]]["frame"]} for p in points]
     assert [p["frame"] for p in points] == [f"pair-{moon.name}"] * 5
-    assert [p["label"] for p in points] == list(build.L_POINTS)
+    assert [p["label"] for p in points] == list(build.L_LABELS.values())
     assert all("trajectory" not in p for p in points)
     assert all(p["layer"]["size"] == build.L_POINT_SIZE and "visible" not in p["layer"] for p in points)
 
@@ -779,9 +779,9 @@ def _l_labels(doc, planet: str) -> list[str]:
 @NEEDS_EPHEMERIS
 def test_the_collinear_l1_and_l2_are_labeled_where_they_stand_apart_and_l3_to_l5_where_the_planet_has_one_moon(solar_system_ephemeris):
     doc = solar_system_ephemeris[0].to_document()
-    assert _l_labels(doc, "earth") == ["L3", "L4", "L5"]
+    assert _l_labels(doc, "earth") == [rf"$\mathcal{{L}}_{k}$" for k in (3, 4, 5)]
     assert _l_labels(doc, "pluto") == []
-    assert _l_labels(doc, "neptune") == ["L3", "L4", "L5"]
+    assert _l_labels(doc, "neptune") == [rf"$\mathcal{{L}}_{k}$" for k in (3, 4, 5)]
     assert _l_labels(doc, "mars") == []
     assert _l_labels(doc, "jupiter") == []
     assert _l_labels(doc, "saturn") == []
@@ -915,6 +915,9 @@ def _hidden_at_first(doc, panel: str) -> list[str]:
     return [*off, *(f"show-{name}" for name in sorted(_moons_without_a_map()) if f"show-{name}" not in off)]
 
 
+SHOWN_L_LABELS = dict(zip(build.L_LABELS.values(), ("ℒ₁", "ℒ₂", "ℒ₃", "ℒ₄", "ℒ₅"), strict=True))
+
+
 def _panel_labels(doc, panel: str, hidden: list[str] | None = None) -> list[str]:
     labels = []
     for layer in doc["panels"][panel]["layers"]:
@@ -925,7 +928,8 @@ def _panel_labels(doc, panel: str, hidden: list[str] | None = None) -> list[str]
         elif (
             layer["kind"] == "body" and doc["bodies"][layer["body"]].get("label") and doc["bodies"][layer["body"]].get("before") != "hidden"
         ):
-            labels.append(doc["bodies"][layer["body"]]["label"])
+            label = doc["bodies"][layer["body"]]["label"]
+            labels.append(SHOWN_L_LABELS.get(label, label))
     return labels
 
 
@@ -994,7 +998,7 @@ def _label_boxes(solar_system_ephemeris, tmp_path, sizes, flybys=False, **job) -
                 "labels": _panel_labels(doc, moon.name),
                 "seconds": [0.0, _moon_day(source, moon) / 2 / (stop - start) * seconds],
                 "outside": [] if planet.rings else [planet.label],
-                "unchecked": list(build.L_POINTS),
+                "unchecked": list(SHOWN_L_LABELS.values()),
             }
             | reveal(moon.name)
         )
@@ -1036,7 +1040,7 @@ def test_every_label_but_the_sun_lies_in_its_panel_in_planet_views_at_every_size
 ):
     result = _label_boxes(solar_system_ephemeris, tmp_path, PANEL_SIZES, outside=["Sun"])
     assert result["failures"] == [], "\n".join(result["failures"])
-    assert [o for o in result["overlaps"] if re.search(r"(L3|L4|L5) at ", o)] == []
+    assert [o for o in result["overlaps"] if re.search(r"[₃₄₅] at ", o)] == []
     assert [o for o in result["overlaps"] if o.split(" ")[1] in {m.name for m in build.MOONS}] == []
     doc = solar_system_ephemeris[0].to_document()
 

@@ -393,15 +393,15 @@ def hero_scene(source: ty.Container, layout: dict, aspect: float) -> ty.Scene:
     body_color = literal("BODY_COLOR")
     ground = "#05070a"
 
-    scene = ty.Scene(title="Earth-Moon L1 halo family", theme={"background": ground, "grid": "#1a1d22", "gutter": ground})
-    rotating = scene.frame("rotating", label="rotating", axes=("x", "y", "z"), unit="DU")
+    scene = ty.Scene(title=r"Earth-Moon $\mathcal{L}_1$ halo family", theme={"background": ground, "grid": "#1a1d22", "gutter": ground})
+    rotating = scene.frame("rotating", label="rotating", axes=("$x$", "$y$", "$z$"), unit="DU")
     moon_fixed = scene.frame(
         "secondary-fixed", label=f"{system['secondary']}-fixed", parent=rotating, origin=(1 - mu, 0, 0), rotation=ty.rotation("z", np.pi)
     )
     inertial = scene.frame(
         "inertial-primary",
         label=f"inertial, {system['primary']}",
-        axes=("x", "y", "z"),
+        axes=("$x$", "$y$", "$z$"),
         unit="DU",
         parent=rotating,
         origin=(-mu, 0, 0),
@@ -414,7 +414,7 @@ def hero_scene(source: ty.Container, layout: dict, aspect: float) -> ty.Scene:
         name, radius = system[key], system[f"radius_{key}"] / system["lunit"]
         scene.body(key, frame=frame, position=(0, 0, 0), label=name, color=body_color[name][0], radius=radius, texture=name.lower())
     for k in (0, 1):
-        scene.body(f"L{k + 1}", frame=rotating, position=system["L"][k], label=f"L{k + 1}", color=palette["dim"])
+        scene.body(f"L{k + 1}", frame=rotating, position=system["L"][k], label=rf"$\mathcal{{L}}_{k + 1}$", color=palette["dim"])
 
     family = scene.trajectory_set("family", frame=rotating)
     drawn = []
@@ -428,7 +428,7 @@ def hero_scene(source: ty.Container, layout: dict, aspect: float) -> ty.Scene:
     spin = -2 * math.pi * HERO_EARTH_TURNS / (HERO_REVOLUTIONS * HERO_PERIOD) * time
     orbit.add(positions, channels={"time": time, "spin": spin}, parameters={"jacobi": float(ty.jacobi(np.array(HERO_STATE), mu))})
     for trajectory_set in (family, orbit):
-        trajectory_set.describe("jacobi", label="C")
+        trajectory_set.describe("jacobi", label="$C$")
 
     color = {
         "parameter": "jacobi",

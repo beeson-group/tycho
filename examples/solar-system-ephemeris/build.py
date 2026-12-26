@@ -274,6 +274,7 @@ POSES_PER_ORBIT = 16
 UNTIL = "until 2050"
 ASSUMED_SPIN = "assumed spin"
 L_POINTS = ("L1", "L2", "L3", "L4", "L5")
+L_LABELS = {name: rf"$\mathcal{{L}}_{name[1]}$" for name in L_POINTS}
 WINDOW = np.arange(-3, 5)
 
 
@@ -886,7 +887,7 @@ def planet_panel(scene: ty.Scene, source: Ephemeris, planet: Planet, periods: di
             continue
         collinear = found["gap"] * found["distance"] / width * PHONE_WIDTH_PX >= LABEL_SEPARATION_PX
         far = [moon] == [m for m, _ in moons] and found["distance"] / width * PHONE_WIDTH_PX >= LABEL_SEPARATION_PX
-        labels = [name if (collinear if name in ("L1", "L2") else far) else None for name in L_POINTS]
+        labels = [L_LABELS[name] if (collinear if name in ("L1", "L2") else far) else None for name in L_POINTS]
         layers += libration_layers(scene, moon, planet, found, moon.name, labels, shown[moon.name])
     flybys = [
         (f, label, color) for name, label, color in SPACECRAFT for f in source.meta["bodies"][name]["flybys"] if f["planet"] == planet.name
@@ -942,7 +943,7 @@ def libration_layers(
     planet: Planet,
     found: dict[str, Any],
     prefix: str,
-    labels: Sequence[str | None] = L_POINTS,
+    labels: Sequence[str | None] = tuple(L_LABELS.values()),
     visible: Any = None,
 ) -> list[dict[str, Any]]:
     if moon.gm is None:

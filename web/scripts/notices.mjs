@@ -39,6 +39,7 @@ export async function banner() {
     'This bundle contains:',
     ...(await bundled()).map((p) => `${p.name} ${p.version}, ${p.license}, ${p.copyright}, ${p.source}`),
     'Tycho Math, a modified version of CMU Serif 0.7.0, OFL-1.1, Copyright 2003-2009 Andrey V. Panov, https://ctan.org/pkg/cm-unicode',
+    'with a character of CMSY10, OFL-1.1, Copyright 1997, 2009 American Mathematical Society, https://ctan.org/pkg/amsfonts',
     'Full license texts: https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md',
   ];
   return `/*! ${lines.join('\n * ')} */`;

@@ -13,4 +13,6 @@ writes) contains these third-party works, whose full license texts are in THIRD_
 - mp4-muxer 5.2.2, Copyright 2023 Vanilagy, MIT License,
   https://github.com/Vanilagy/mp4-muxer
 - Tycho Math, a modified version of CMU Serif 0.7.0, Copyright 2003-2009 Andrey V. Panov,
-  SIL Open Font License 1.1, https://ctan.org/pkg/cm-unicode
+  SIL Open Font License 1.1, https://ctan.org/pkg/cm-unicode, with a character of CMSY10,
+  Copyright 1997, 2009 American Mathematical Society, SIL Open Font License 1.1,
+  https://ctan.org/pkg/amsfonts

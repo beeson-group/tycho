@@ -11,6 +11,7 @@ each under its own license, reproduced in full below.
 | three.js | 0.187.0 | MIT | https://github.com/mrdoob/three.js |
 | mp4-muxer | 5.2.2 | MIT | https://github.com/Vanilagy/mp4-muxer |
 | CMU Serif | 0.7.0 | OFL-1.1 | https://ctan.org/pkg/cm-unicode |
+| CMSY10 | 003.002 | OFL-1.1 | https://ctan.org/pkg/amsfonts |
 
 ## three.js 0.187.0
 
@@ -74,7 +75,9 @@ Source: https://ctan.org/pkg/cm-unicode
 
 The symbols in the labels are set in Tycho Math, a modified version of the
 roman and the italic of CMU Serif. Only the characters of the symbols are kept
-in it, and the hinting is removed.
+in it, and the hinting is removed. The script letter ℒ is not in CMU Serif and is
+taken from CMSY10, the symbols of Computer Modern in the AMSFonts, whose
+copyright is stated below the one of CMU Serif.
 
 ```text
 Copyright (C) Authors of original metafont fonts:
@@ -88,6 +91,9 @@ Donald Ervin Knuth (cm, concrete fonts)
 
 Copyright (C) 2003-2009, Andrey V. Panov (panov@canopus.iacp.dvo.ru),
 with Reserved Font Family Name "Computer Modern Unicode fonts".
+
+Copyright (c) 1997, 2009 American Mathematical Society <http://www.ams.org>,
+with Reserved Font Name CMSY10.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

@@ -818,7 +818,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
         return { frames, first, last: pose(), reloads, steps };`);
       expect(seen.frames.length).toBeGreaterThan(2 * seen.steps);
       for (const [k, f] of seen.frames.entries()) {
-        expect(f.labels, `the labels in frame ${k}`).toMatch(/L1.*L2/);
+        expect(f.labels, `the labels in frame ${k}`).toMatch(/ℒ₁.*ℒ₂/);
         expect(f.bars, `the colorbar in frame ${k}`).toBe(1);
         expect(f.legend, `the legend in frame ${k}`).toBe(1);
         f.pose.forEach((x, j) => expect(x, `the camera in frame ${k}`).toBeCloseTo(seen.first[j]!, 9));

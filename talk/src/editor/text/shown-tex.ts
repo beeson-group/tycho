@@ -106,7 +106,6 @@ async function typesetAgain(app: App, host: HTMLElement): Promise<void> {
   } catch {
     await mj.typesetPromise([host]);
   }
-  app.typing.markMath(host);
   app.invalidate('content');
   if (!ends || !inside()) return;
   const units = unitsOf(host, mathIn(host));

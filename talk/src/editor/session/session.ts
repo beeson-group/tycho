@@ -338,7 +338,6 @@ export function install(app: App, tracked: Tracked): Engine {
     const math = mathLookup();
     const scratch: Pairing = { texts: [], byLive: new Map(), elements: new Map(), inner: new Map(), sections: [], problems: [], root: null };
     for (const t of pairing.texts) if (t.src.source === app.source && roots.some((r) => r.contains(t.live))) pairElement(t.src, t.live, t.slide, math, scratch);
-    for (const r of roots) app.typing.markMath(r);
   }
 
   function settle(target: string, done: Done, texts: readonly Element[]): void {

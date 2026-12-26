@@ -51,7 +51,7 @@ def libration_points(mu: float) -> np.ndarray:
 
 def build_scene() -> ty.Scene:
     scene = ty.Scene(title="Board on the Earth-Moon rotating frame")
-    rotating = scene.frame("rotating", label="Earth-Moon rotating", axes=("x", "y"), unit="DU")
+    rotating = scene.frame("rotating", label="Earth-Moon rotating", axes=("$x$", "$y$"), unit="DU")
     earth = scene.body("earth", frame=rotating, position=[-MU, 0.0, 0.0], color=EARTH)
     moon = scene.body("moon", frame=rotating, position=[1 - MU, 0.0, 0.0], color=MOON)
 
@@ -72,7 +72,7 @@ def build_scene() -> ty.Scene:
         ((0, -9), "center", "bottom"),
     ]
     names = [
-        ty.label(["L", ty.sub(str(k + 1))], ty.at_point(*points[k]), offset=offset, align=align, baseline=baseline, size=13, color=POINTS)
+        ty.label(rf"$\mathcal{{L}}_{k + 1}$", ty.at_point(*points[k]), offset=offset, align=align, baseline=baseline, size=13, color=POINTS)
         for k, (offset, align, baseline) in enumerate(places)
     ]
     names.append(ty.label("Earth", ty.at_point(-MU, 0.0), offset=(-10, 10), align="end", baseline="top", size=13))

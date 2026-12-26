@@ -4,6 +4,7 @@ import { LIBRATION_POINTS, librationLayer, librationPoints, propagate, type Prop
 import { TychoError } from './errors.js';
 import { identifier, resolveArray, type ArrayReference, type TychoObject } from './objects.js';
 import type { LegendEntry } from './runtime/legend.js';
+import { plainLabel } from './runtime/math.js';
 import type { Body, Input, Layer, Reference, TrajectorySet } from './scene.js';
 
 /**
@@ -65,7 +66,7 @@ const NOUNS: Record<string, [string, string]> = {
 };
 const MODEL_NAMES: Record<string, string> = {
   'cr3bp/1': 'CR3BP',
-  'cr3bp/2': 'CR3BP with σ',
+  'cr3bp/2': 'CR3BP with $\\sigma$',
   's2bp/1': 'S2BP',
   'er3bp/1': 'ER3BP',
   'bcr4bp/1': 'BCR4BP',
@@ -73,7 +74,7 @@ const MODEL_NAMES: Record<string, string> = {
   [EPHEMERIS]: 'Ephemeris',
 };
 const IN_WORDS: Record<string, string> = {
-  'cr3bp/2': 'the CR3BP with the secondary parameter σ',
+  'cr3bp/2': 'the CR3BP with the secondary parameter $\\sigma$',
   [EPHEMERIS]: 'the ephemeris model on the SPICE kernels of the Solar system ephemeris page',
 };
 const KINDS: Record<string, string> = {
@@ -315,7 +316,7 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
   if (objects.length > 0 && objects.every((s) => isEphemeris(s.object))) return ephemerisScene(objects, options);
   for (const { object } of objects) {
     const refusal = objectRefusal(object);
-    if (refusal !== null) throw new TychoError('object-drawn', refusal);
+    if (refusal !== null) throw new TychoError('object-drawn', plainLabel(refusal));
   }
   const { frame, pair = false } = options;
   const onPair: { read_from?: 'reference'; fit?: false } = pair ? { read_from: 'reference', fit: false } : {};
@@ -506,7 +507,7 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
     if (shown.object.kind !== 'equilibrium-point') return;
     const k = (shown.object.recipe.point as number) - 1;
     const color = shown.color ?? INK;
-    bodies[`point-${n}`] = { label: `L${k + 1}`, frame, position: libration[k] as [number, number, number], color };
+    bodies[`point-${n}`] = { label: LIBRATION_POINTS.names[k]!, frame, position: libration[k] as [number, number, number], color };
     const visible = shownBy(shown, {
       marker: { shape: LIBRATION_POINTS.marker.shape, size: LIBRATION_POINTS.marker.size, edgeWidth: LIBRATION_POINTS.marker.edge_width, color },
     });
@@ -519,7 +520,7 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
   if (!pair) {
     bodies.primary = { label: system.primary ?? 'primary', frame, position: [-mu, 0, 0], color: BODY_COLOR[system.primary ?? ''] ?? INK };
     bodies.secondary = { label: system.secondary ?? 'secondary', frame, position: [1 - mu, 0, 0], color: BODY_COLOR[system.secondary ?? ''] ?? INK };
-    for (const k of near) bodies[`L${k + 1}`] = { label: `L${k + 1}`, frame, position: libration[k] as [number, number, number], color: DIM };
+    for (const k of near) bodies[`L${k + 1}`] = { label: LIBRATION_POINTS.names[k]!, frame, position: libration[k] as [number, number, number], color: DIM };
     const systemShown = objects.find((s) => s.object.kind === 'system');
     const bodiesVisible =
       systemShown === undefined ? {} : { visible: shownBy(systemShown, { marker: { shape: 'disc', color: BODY_COLOR[system.secondary ?? ''] ?? INK } }) };

@@ -3,6 +3,7 @@
   --touch: var(--interaction);
   --control: 30px;
   --row: 28px;
+  --font: 'Avenir Next', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
 }
 
 :root[data-theme='dark'] {
@@ -25,12 +26,7 @@ body {
   min-height: 100dvh;
   background: var(--bg);
   color: var(--fg);
-  font:
-    13px/1.4 'Avenir Next',
-    'Segoe UI Variable Text',
-    'Segoe UI',
-    system-ui,
-    sans-serif;
+  font: 13px/1.4 var(--font);
   font-variant-numeric: tabular-nums;
 }
 
@@ -70,6 +66,7 @@ input[type='text'] {
 }
 
 select {
+  font-family: var(--font), 'Tycho Math';
   width: 100%;
   min-width: 0;
 }

@@ -67,7 +67,7 @@ describe.skipIf(chromePath === null)('the overlay of a panel', () => {
       `<!doctype html><html><head><meta charset="utf-8"><style>
 html, body { margin: 0; height: 100%; background: #000; }
 tycho-viewer { display: block; width: 100%; height: 100%; }
-</style><script src="tycho.js"></script></head><body>
+</style><script>addEventListener('tycho-drawn', () => (window.drawn = true));</script><script src="tycho.js"></script></head><body>
 <tycho-viewer minimal theme="dark">${block('scene', new TextEncoder().encode(JSON.stringify(scene)))}${block('data', data)}</tycho-viewer>
 </body></html>`,
     );
@@ -84,17 +84,16 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     await chrome.send('Page.navigate', { url: `file://${join(dir, 'page.html')}` });
     return chrome.evaluate(`(async () => {
       const t0 = Date.now();
-      let v;
-      while (!(v = document.querySelector('tycho-viewer'))?.state) {
-        if (Date.now() - t0 > 20000) throw new Error('the viewer did not load');
+      while (!window.drawn) {
+        if (Date.now() - t0 > 20000) throw new Error('the viewer was not drawn');
         await new Promise((r) => setTimeout(r, 50));
       }
       await document.fonts.ready;
+      const v = document.querySelector('tycho-viewer');
       v.pause();
       v.seek(${index} / 64 * 8);
-      for (let i = 0; i < 4; i++) await new Promise((r) => requestAnimationFrame(r));
       const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
-      return [...v.shadowRoot.querySelectorAll('.panel')].map((p, i) => ({
+      const measure = () => [...v.shadowRoot.querySelectorAll('.panel')].map((p, i) => ({
         panel: 'p' + i,
         body: box(p.querySelector('.pbody')),
         head: box(p.querySelector('.pheader')),
@@ -111,6 +110,14 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
           box: box(s),
         })),
       }));
+      let before;
+      let now = measure();
+      do {
+        before = JSON.stringify(now);
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        now = measure();
+      } while (JSON.stringify(now) !== before);
+      return now;
     })()`);
   }
 

@@ -17,7 +17,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ inputs.tag || github.ref_name }}
+  group: ${{ github.workflow }}-${{ inputs.tag || github.ref_name }}${{ inputs.dry-run && '-dry-run' || '' }}
   cancel-in-progress: false
 
 env:

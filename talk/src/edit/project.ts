@@ -3,7 +3,7 @@ import { lstat, mkdir, readdir, readFile, realpath, stat, unlink, writeFile } fr
 import { createHash, randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { basename, join, relative, resolve, sep } from 'node:path';
-import { readPreamble } from '../preamble.ts';
+import { MOST_TEXT, readPreamble } from '../preamble.ts';
 import { Authority } from '../session/authority.ts';
 import { FOLDER, NAMED } from '../embedded.ts';
 import { canEdit, FULL, isToken, type Comment, type HelloRequest, type NameRequest, type OpPost, type OpRequest, type Role } from '../session/protocol.ts';
@@ -122,6 +122,11 @@ export type ProjectSession = {
 };
 
 export const LOGO_CSP = "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; sandbox";
+
+const shortList = (names: string[]): string => {
+  const shown = names.slice(0, 3).map((name) => (name.length > 80 ? `${name.slice(0, 79)}…` : name));
+  return [...shown, ...(names.length > 3 ? [`and ${names.length - 3} more`] : [])].join(', ');
+};
 
 export function cleanName(raw: string): string | null {
   let name: string;
@@ -872,6 +877,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const { base, text: sourceText } = body;
     if (typeof base !== 'string' || typeof sourceText !== 'string') return error(400, 'base or text is missing');
     if (Buffer.byteLength(sourceText) > limits.sourceMax) return error(413, 'the file is larger than 16 MB');
+    if (name === 'preamble.tex' && sourceText.length > MOST_TEXT) return error(413, 'preamble.tex is larger than 1 MB, the most that is read');
     if ((managed || !request.direct) && name === 'preamble.tex') {
       const outside: string[] = [];
       readPreamble(sourceText, {
@@ -881,7 +887,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
           return null;
         },
       });
-      if (outside.length) return error(403, `a guest inputs only files of the talk folder in preamble.tex, not ${outside.join(', ')}`);
+      if (outside.length) return error(403, `a guest inputs only files of the talk folder in preamble.tex, not ${shortList(outside)}`);
     }
     return oneAtATime(async () => {
       let file = join(root, name);

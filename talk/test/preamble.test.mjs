@@ -211,8 +211,9 @@ test('a file is read once under all the spellings of its name, and the inputs st
   assert.match(deep.preamble.skipped.at(-1).reason, /100 files/);
 });
 
-test('a preamble of unclosed braces or brackets is read in linear time', () => {
-  const sources = [(n) => '{\n'.repeat(2 * n), (n) => '\\newcommand{\n'.repeat(2 * n), (n) => '\\x{\n}a{\n'.repeat(n), (n) => '\\newcommand\\x[}\n'.repeat(n), (n) => `${'\\def\\x\n'.repeat(n)}{}`];
+test('a preamble of unclosed braces or brackets, of many spaces, or of many copies of a command is read in linear time', () => {
+  const name = (i) => `x${[...i.toString(26)].map((c) => String.fromCharCode(97 + parseInt(c, 26))).join('')}`;
+  const sources = [(n) => '{\n'.repeat(2 * n), (n) => '\\newcommand{\n'.repeat(2 * n), (n) => '\\x{\n}a{\n'.repeat(n), (n) => '\\newcommand\\x[}\n'.repeat(n), (n) => `${'\\def\\x\n'.repeat(n)}{}`, (n) => `\\documentclass${' '.repeat(4 * n)}x`, (n) => `${'\\usepackage[\n'.repeat(n)}]${' '.repeat(12 * n)}x`, (n) => `x\n${Array.from({ length: n }, (_, i) => `\\let\\${name(i)}\\b\n`).join('')}${'\\def\\c{}\n'.repeat(n)}`];
   const cost = (source) => {
     const times = [];
     for (let k = 0; k < 3; k++) {
@@ -226,4 +227,39 @@ test('a preamble of unclosed braces or brackets is read in linear time', () => {
     const [small, large] = [cost(source(2_000)), cost(source(16_000))];
     assert.ok(large < 32 * small, `8 times the lines take ${large.toFixed(0)} ms of the processor in place of ${small.toFixed(0)} ms`);
   }
+});
+
+test('a preamble in which many definitions are not complete is read up to a bound, with a message for the rest', () => {
+  const nested = (n) => `\\newcommand{\\A}{a}\n${'\\let{\n'.repeat(n)}${'}'.repeat(n)}${'{'.repeat(n + 1)}\n\\newcommand{\\B}{b}`;
+  assert.deepEqual(readPreamble(nested(200)).macros, { A: 'a', B: 'b' });
+  const start = performance.now();
+  const { macros, skipped } = readPreamble(nested(120_000));
+  assert.ok(performance.now() - start < 5000, `the preamble was read in ${((performance.now() - start) / 1000).toFixed(1)} s`);
+  assert.deepEqual(macros, { A: 'a' });
+  assert.equal(skipped.at(-1).reason, 'the rest of the file is not read, since the braces of too many definitions above are not closed in place');
+  const long = readPreamble(`\\newenvironment{${'x'.repeat(5000)}}[y]{}{}`).skipped[0].reason;
+  assert.match(long, /^the number of arguments of the environment x+$/);
+  assert.equal(long.length, 500);
+});
+
+test('the files of a preamble are read up to 1 MB together, and a file above it is listed with the reason', () => {
+  const reason = 'the files of the preamble are larger than 1 MB together, the most that is read';
+  const large = '%'.repeat(1024 * 1024);
+  assert.deepEqual(readPreamble(`\\newcommand{\\A}{a}\n${large}`), { macros: {}, environments: {}, packages: [], theorems: {}, skipped: [{ file: 'preamble.tex', line: 1, text: '\\newcommand{\\A}{a}', reason }] });
+  const files = { 'preamble.tex': '\\input{large}\n\\input{small}', 'large.tex': large, 'small.tex': '\\newcommand{\\B}{b}' };
+  const { preamble } = folderTex((name) => files[name] ?? null, '');
+  assert.deepEqual(preamble.macros, { B: 'b' });
+  assert.deepEqual(preamble.skipped, [{ file: 'preamble.tex', line: 1, text: '\\input{large}', reason }]);
+});
+
+test('a file that is input many times is loaded once', () => {
+  let loads = 0;
+  const files = { 'preamble.tex': '\\input{defs}\n'.repeat(500), 'defs.tex': '\\newcommand{\\A}{a}' };
+  const { preamble } = folderTex((name) => {
+    if (name === 'defs.tex') loads++;
+    return files[name] ?? null;
+  }, '');
+  assert.deepEqual(preamble.macros, { A: 'a' });
+  assert.equal(preamble.skipped.length, 499);
+  assert.equal(loads, 1);
 });

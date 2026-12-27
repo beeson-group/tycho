@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { crc32 } from 'node:zlib';
 import { join, resolve } from 'node:path';
@@ -122,4 +122,55 @@ test('npm run tex renders a hand-written PDF figure, and npm run check reports i
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('PDF figures are read and written only in the talk folder, and each other one is reported by its name', { timeout: 300000 }, (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beeson-pdf-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const talk = join(root, 'talk');
+  for (const dir of ['figures', '.kept']) mkdirSync(join(talk, dir), { recursive: true });
+  mkdirSync(join(root, 'shared'));
+  for (const file of ['letter.pdf', 'shared/letter.pdf', 'talk/figures/plot.pdf', 'talk/.kept/plot.pdf']) copyFileSync(PDF, join(root, file));
+  for (const file of ['notes.txt', 'notes.png', 'shared/notes.png', 'talk/project.json', 'talk/.kept/notes.png', 'talk/figures/photo.png']) writeFileSync(join(root, file), 'a note\n');
+  const link = (to, from, type) => {
+    try {
+      symlinkSync(to, join(talk, from), type);
+      return true;
+    } catch (error) {
+      if (process.platform === 'win32' && error.code === 'EPERM') return false;
+      throw error;
+    }
+  };
+  link(join(root, 'shared'), 'linked', 'junction');
+  link(join(talk, 'figures'), 'inner', 'junction');
+  const files = link(join(root, 'letter.pdf'), 'figures/letter.pdf') && link(join(root, 'notes.png'), 'figures/notes.png') && link(join(root, 'new.png'), 'figures/new.png');
+  const outside = [
+    ['../letter.pdf', 'figures/a.png', '../letter.pdf'],
+    ['figures/../../letter.pdf', 'figures/b.png', 'figures/../../letter.pdf'],
+    ['linked/letter.pdf', 'figures/c.png', 'linked/letter.pdf'],
+    ['figures/plot.pdf', '../notes.png', '../notes.png'],
+    ['figures/plot.pdf', 'linked/notes.png', 'linked/notes.png'],
+    ['figures/plot.pdf', 'linked/new.png', 'linked/new.png'],
+    ['.kept/plot.pdf', 'figures/d.png', '.kept/plot.pdf'],
+    ['figures/plot.pdf', '.kept/notes.png', '.kept/notes.png'],
+    ...(files ? [['figures/letter.pdf', 'figures/e.png', 'figures/letter.pdf'], ['figures/plot.pdf', 'figures/notes.png', 'figures/notes.png'], ['figures/plot.pdf', 'figures/new.png', 'figures/new.png']] : []),
+  ];
+  const absolute = [[join(root, 'letter.pdf'), 'figures/f.png'], ['figures/plot.pdf', join(root, 'notes.png')]];
+  const invalid = [['figures/plot.pdf', '../notes.txt'], ['figures/plot.pdf', 'project.json']];
+  const named = [['figures/plot.pdf', 'C:\\\\talks\\\\notes.png'], ['figures/plot.pdf', `data:image/png;base64,${'A'.repeat(5000)}`]];
+  const kept = [['figures/plot.pdf', 'figures/photo.png']];
+  const figure = ([pdf, src]) => `<img data-pdf="${pdf}" src="${src}" alt="">\n`;
+  const deck = join(talk, 'index.html');
+  writeFileSync(deck, [...outside, ...absolute, ...invalid, ...named, ...kept, ['inner/plot.pdf', 'inner/plot.png']].map(figure).join(''));
+  const run = spawnSync(process.execPath, [resolve('scripts/tex.mjs'), deck], { encoding: 'utf8' });
+  assert.equal(run.status, 1, run.stderr);
+  for (const file of ['notes.txt', 'notes.png', 'shared/notes.png', 'talk/project.json', 'talk/.kept/notes.png', 'talk/figures/photo.png']) assert.equal(readFileSync(join(root, file), 'utf8'), 'a note\n', file);
+  for (const file of ['new.png', 'shared/new.png', ...['a', 'b', 'c', 'd', 'e', 'f'].map((name) => `talk/figures/${name}.png`)]) assert.equal(existsSync(join(root, file)), false, file);
+  for (const [, , named] of outside) assert.ok(run.stdout.includes(`${named} is outside the talk folder or hidden, hence this PDF figure of index.html is not rendered`), `${named}\n${run.stdout}`);
+  for (const [pdf, src] of absolute) assert.ok(run.stdout.includes(pdf.startsWith(root) ? pdf : src), run.stdout);
+  for (const [, src] of invalid) assert.ok(run.stdout.includes(`${src} is not a PNG file, hence this PDF figure of index.html is not rendered`), run.stdout);
+  for (const [, src] of named) assert.ok(run.stdout.includes(`index.html: a PDF figure without data-pdf or without a src next to the deck, for figures/plot.pdf and ${src.slice(0, 100)}\n`), run.stdout);
+  assert.ok(run.stdout.includes('figures/photo.png is not an image of a PDF figure, hence it is kept. To replace it with page 1 of figures/plot.pdf, delete it and run npm run tex\n'), run.stdout);
+  assert.match(run.stdout, /^inner\/plot\.png: page 1 of inner\/plot\.pdf, in its own colors$/m);
+  assert.equal(pdfFigureProblems(deck).length, outside.length + absolute.length + invalid.length + named.length + kept.length);
 });

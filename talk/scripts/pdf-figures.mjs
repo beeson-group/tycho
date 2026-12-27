@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { launch } from './chrome.mjs';
 import { attributes } from './figures.mjs';
+import { placeOf } from './folder.mjs';
 import { sources } from './sources.mjs';
 
 const { hashOf, modeOf, pageOf, renderHash, tonesOf } = await sources(['pdffigure']);
@@ -34,12 +35,17 @@ export function pdfFigureStatus(deck) {
   const tones = tonesOf(readFileSync(join(themeOf(dir), 'beeson.css'), 'utf8'));
   return figures.map((figure) => {
     if (!figure.pdf || !figure.src || /^[a-z]+:/i.test(figure.src)) return { ...figure, state: 'invalid' };
-    const pdf = read(join(dir, figure.pdf));
+    if (!/\.png$/i.test(figure.src)) return { ...figure, state: 'no PNG' };
+    const [from, to] = [figure.pdf, figure.src].map((path) => placeOf(deck, path));
+    if (!from || !to) return { ...figure, state: 'outside', path: from ? figure.src : figure.pdf };
+    const pdf = read(from);
     if (!pdf) return { ...figure, state: 'no source' };
-    const png = read(join(dir, figure.src));
-    if (!png) return { ...figure, state: 'missing' };
+    const png = read(to);
+    if (!png) return { ...figure, state: 'missing', from, to };
+    const mark = hashOf(new Uint8Array(png));
+    if (mark === null) return { ...figure, state: 'kept' };
     const hash = renderHash(new Uint8Array(pdf), figure.page, figure.mode, figure.mode ? tones[figure.mode] : null);
-    return { ...figure, state: hashOf(new Uint8Array(png)) === hash ? 'current' : 'stale' };
+    return { ...figure, state: mark === hash ? 'current' : 'stale', from, to };
   });
 }
 
@@ -48,7 +54,10 @@ const problem = (figure, deck) =>
     stale: `${figure.src} is not the render of page ${figure.page} of ${figure.pdf}, run npm run tex`,
     missing: `${figure.src} is missing, run npm run tex`,
     'no source': `${figure.pdf} is not found, for the PDF figure ${figure.src} of ${basename(deck)}`,
-    invalid: `${basename(deck)}: a PDF figure without data-pdf or without a src next to the deck, for ${figure.pdf || figure.src}`,
+    outside: `${figure.path} is outside the talk folder or hidden, hence this PDF figure of ${basename(deck)} is not rendered`,
+    'no PNG': `${figure.src} is not a PNG file, hence this PDF figure of ${basename(deck)} is not rendered`,
+    kept: `${figure.src} is not an image of a PDF figure, hence it is kept. To replace it with page ${figure.page} of ${figure.pdf}, delete it and run npm run tex`,
+    invalid: `${basename(deck)}: a PDF figure without data-pdf or without a src next to the deck, for ${[figure.pdf, figure.src].filter(Boolean).map((path) => path.slice(0, 100)).join(' and ')}`,
   })[figure.state];
 
 export function pdfFigureProblems(deck) {
@@ -61,7 +70,7 @@ export async function renderPdfFigures(deck, { log = console.log } = {}) {
   const dir = dirname(resolve(deck));
   const figures = pdfFigureStatus(deck);
   const todo = figures.filter((figure) => figure.state === 'stale' || figure.state === 'missing');
-  for (const figure of figures.filter((f) => f.state === 'no source' || f.state === 'invalid')) {
+  for (const figure of figures.filter((f) => !f.from)) {
     log(problem(figure, deck));
     process.exitCode = 1;
   }
@@ -74,7 +83,7 @@ export async function renderPdfFigures(deck, { log = console.log } = {}) {
     await page.goto('about:blank');
     for (const file of ['vendor/pdfjs/pdf.js', 'editor-pdf.js']) await page.evaluate(readFileSync(join(theme, file), 'utf8'));
     for (const figure of todo) {
-      const pdf = readFileSync(join(dir, figure.pdf)).toString('base64');
+      const pdf = readFileSync(figure.from).toString('base64');
       try {
         const png = await page.evaluate(`(async () => {
           const bytes = Uint8Array.from(atob(${JSON.stringify(pdf)}), (c) => c.charCodeAt(0));
@@ -83,7 +92,7 @@ export async function renderPdfFigures(deck, { log = console.log } = {}) {
           for (const b of renders[0].png) text += String.fromCharCode(b);
           return btoa(text);
         })()`);
-        writeFileSync(join(dir, figure.src), Buffer.from(png, 'base64'));
+        writeFileSync(figure.to, Buffer.from(png, 'base64'));
         log(`${figure.src}: page ${figure.page} of ${figure.pdf}, ${figure.mode ?? 'in its own colors'}`);
       } catch (error) {
         log(`${figure.src}: page ${figure.page} of ${figure.pdf} is not rendered: ${error.message.split('\n')[0]}`);

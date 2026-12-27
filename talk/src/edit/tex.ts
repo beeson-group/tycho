@@ -1,15 +1,27 @@
-import { readFileSync, statSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { createHash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { insideOf } from '../../scripts/figures.mjs';
+import { MOST_TEXT } from '../preamble.ts';
 import { citedKeys, folderTex, skippedLines, texScript } from '../texfile.ts';
 import { renameRetried, signature } from './disk.ts';
 
 const STABLE = 300;
 const RETRY = 500;
+const MOST_BYTES = 3 * MOST_TEXT + 1;
 
 const keysOf = (html: string) => citedKeys(html).sort().join(',');
+
+function startOf(file: string): string {
+  const bytes = Buffer.alloc(MOST_BYTES);
+  const opened = openSync(file, 'r');
+  try {
+    return bytes.toString('utf8', 0, readSync(opened, bytes, 0, MOST_BYTES, 0));
+  } finally {
+    closeSync(opened);
+  }
+}
 
 export type DerivedTex = {
   text: string;
@@ -31,7 +43,7 @@ export function deriveTex(dir: string, html: string): DerivedTex {
       const file = insideOf(dir, name);
       if (file === null) throw Object.assign(new Error(`${name} is outside the talk folder`), { code: 'ENOENT' });
       if (!info.isFile()) throw new Error(`${name} is not a regular file`);
-      const read = readFileSync(file, 'utf8');
+      const read = name !== 'references.bib' && info.size > MOST_BYTES ? startOf(file) : readFileSync(file, 'utf8');
       if (name === 'preamble.tex' || name === 'references.bib') hash.update(`${name}\n${read.length}\n${read}`);
       return read;
     } catch (e) {

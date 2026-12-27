@@ -80,9 +80,11 @@ export function folderTex(read: (name: string) => string | null, html: string): 
     }
     return (name.startsWith('/') ? '/' : '') + parts.join('/');
   };
+  const texts = new Map<string, string | null>();
   const find: Resolve = (name, kind) => {
     for (const file of names[kind](normal(name))) {
-      const found = read(file);
+      if (!texts.has(file)) texts.set(file, read(file));
+      const found = texts.get(file) ?? null;
       if (found !== null) return { file, text: found };
     }
     return null;

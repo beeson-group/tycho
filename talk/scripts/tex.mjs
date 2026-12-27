@@ -2,7 +2,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
-import { compileFigures } from './figures.mjs';
+import { compileFigures, printed, readerOf, unreadPreamble } from './figures.mjs';
 import { renderPdfFigures } from './pdf-figures.mjs';
 import { sources } from './sources.mjs';
 
@@ -10,13 +10,8 @@ const { folderTex, preambleOf, skippedLines, texScript } = await sources(['texfi
 
 export function deckTex(deck) {
   const dir = dirname(resolve(deck));
-  const text = (name) => {
-    try {
-      return readFileSync(join(dir, name), 'utf8');
-    } catch {
-      return null;
-    }
-  };
+  const read = readerOf(dir);
+  const text = (name) => read(join(dir, name));
   const { tex, preamble, bibliography, missing } = folderTex(text, readFileSync(deck, 'utf8'));
   return { file: join(dir, 'tex.js'), text: texScript(tex), tex, preamble, bibliography, missing };
 }
@@ -55,15 +50,21 @@ async function main() {
     console.error(`${deck} is not found`);
     process.exit(1);
   }
+  const unread = unreadPreamble(dirname(resolve(deck)));
+  if (unread) {
+    console.error(unread);
+    process.exit(1);
+  }
+  const log = (line) => console.log(printed(line));
   convertMacros(deck);
   const { file, text, tex, preamble, bibliography, missing } = deckTex(deck);
   writeFileSync(file, text);
   const count = (items, one, many = `${one}s`) => `${Object.keys(items).length} ${Object.keys(items).length === 1 ? one : many}`;
   console.log(`tex.js: ${count(tex.macros, 'macro')}, ${count(tex.environments, 'environment')}, ${count(tex.theorems, 'kind of theorem', 'kinds of theorem')}, and ${count(tex.references, 'reference')}`);
-  await compileFigures(deck);
-  await renderPdfFigures(deck);
+  await compileFigures(deck, { log });
+  await renderPdfFigures(deck, { log });
   const name = basename(deck);
-  for (const line of skippedLines(preamble, bibliography, missing, name)) console.log(line);
+  for (const line of skippedLines(preamble, bibliography, missing, name)) log(line);
   if (!/<script\b[^>]*\ssrc\s*=\s*["']tex\.js["']/.test(readFileSync(deck, 'utf8'))) {
     console.log(`${name} does not load tex.js: put <script src="tex.js"></script> before the script of theme/mathjax-config.js`);
   }

@@ -75,8 +75,10 @@ function draw(el: HTMLElement, mode: Mode): void {
     return;
   }
   const prefix = `tikz-${name}-${mode}-`;
-  el.insertAdjacentHTML('afterbegin', output[mode].split(prefix).join(`${prefix}${n}-`));
-  const svg = el.firstElementChild as SVGSVGElement;
+  const parsed = document.createElement('template');
+  parsed.innerHTML = output[mode].split(prefix).join(`${prefix}${n}-`);
+  const svg = parsed.content.firstElementChild as SVGSVGElement;
+  el.prepend(svg);
   svg.style.width = `${output.width}px`;
   svg.style.height = `${output.height}px`;
   svg.setAttribute('aria-hidden', 'true');

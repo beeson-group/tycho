@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 import vm from 'node:vm';
+import { gunzipSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { compileFigure, cutPreamble, deckFigures, figureHash, figureProblems, figureScript, figureStatus, findTools, finishSvg, wrapperOf } from '../scripts/figures.mjs';
+import { compileFigure, cutPreamble, deckFigures, figureHash, figureProblems, figureScript, figureStatus, findTools, finishSvg, LOCK_LINE, wrapperOf } from '../scripts/figures.mjs';
+import { deckTex } from '../scripts/tex.mjs';
 
 const STY = readFileSync('styles/beeson-tikz.sty', 'utf8');
 const CSS = readFileSync('theme/beeson.css', 'utf8');
@@ -402,4 +405,255 @@ test('an output compiled while its preamble or a file that it reads changes is n
     const source = readFileSync(join(dir, 'tikz/decay.tex'), 'utf8');
     assert.notEqual(figure.hash, figureHash({ dir, source, box, inputs: figure.inputs }), `${changed} changed during the compile`);
   }
+});
+
+const alone = (t) => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  if (process.platform === 'darwin') Object.defineProperty(process, 'platform', { value: 'linux' });
+  t.after(() => Object.defineProperty(process, 'platform', platform));
+};
+const setEnv = (t, values) => {
+  const before = Object.keys(values).map((key) => [key, process.env[key]]);
+  Object.assign(process.env, values);
+  t.after(() => before.forEach(([key, value]) => (value === undefined ? delete process.env[key] : (process.env[key] = value))));
+};
+const UNREAD = '. While tikz/locked.txt is in the talk, LaTeX reads only tikz/, data/, your TeX folders, and the .tex, .sty, .cls, and .def files beside the deck';
+const LINKED = 'preamble.tex is not read. While tikz/locked.txt is in the talk, preamble.tex has to be a file of the talk folder';
+const OUTSIDE = 'HARMLESSWORDOUTSIDE';
+const GUEST = {
+  'tikz/locked.txt': '',
+  'preamble.tex': '\\usepackage{tikz/shapes,look}\\input{macros}\\usetikzlibrary{calc}\n',
+  'look.sty': '\\ProvidesPackage{look}\\newcommand{\\speed}{v}\n',
+  'macros.tex': '\\input{names.def}\n',
+  'names.def': '\\newcommand{\\body}{Earth}\n',
+  'tikz/shapes.sty': '\\ProvidesPackage{tikz/shapes}\\newcommand{\\unit}{km/s}\n',
+  'tikz/part.tex': '\\draw (0,0) -- (2,1);\n',
+  'data/decay.csv': CSV,
+  'data/sweep.npz': '',
+  'data/long.csv': '',
+  '.session/people.json': `${OUTSIDE}\n`,
+  '.hidden.tex': `${OUTSIDE}\n`,
+  'tikz/.hidden.tex': `${OUTSIDE}\n`,
+  'data/unreadable.csv': '',
+};
+
+test('a talk locked to its files compiles its figures from them, with the output of an unlocked compile', { skip: WITHOUT_TEX }, async (t) => {
+  alone(t);
+  setEnv(t, { TEXMFHOME: folder(t, { 'tex/latex/own/ownpack.sty': '\\ProvidesPackage{ownpack}\\newcommand{\\own}{own}\n' }) });
+  const source = `\\begin{tikzpicture}\\input{tikz/part}\\node at (1,2) {$a/b$: 3 \\unit, \\speed, \\body, \\own};\\end{tikzpicture}\n${DECAY}`;
+  const files = { ...GUEST, 'preamble.tex': `${GUEST['preamble.tex']}\\usepackage{ownpack,natbib}\n` };
+  const [guest, host] = [folder(t, files), folder(t, files)];
+  rmSync(join(host, 'tikz/locked.txt'));
+  chmodSync(join(guest, 'data/unreadable.csv'), 0);
+  truncateSync(join(guest, 'data/sweep.npz'), 270e6);
+  truncateSync(join(guest, 'data/long.csv'), 17e6);
+  for (const dir of [guest, host]) for (const file of ['tikz/shapes.sty', 'tikz/part.tex', 'data/decay.csv', 'look.sty', 'macros.tex', 'names.def']) utimesSync(join(dir, file), 1, 1);
+  const [locked, preview, free, failed] = await Promise.all([
+    compileFigure({ dir: guest, name: 'x', source, tools }),
+    compileFigure({ dir: host, name: 'x', source, tools, locked: true }),
+    compileFigure({ dir: host, name: 'x', source, tools }),
+    compileFigure({ dir: guest, name: 'x', source: 'a: b\n\\input{tikz/none}\n', tools }),
+  ]);
+  assert.ok(locked.figure, JSON.stringify(locked.errors));
+  const sorted = ({ light, dark, ...rest }) => ({ ...rest, light: light.split('\n').sort(), dark: dark.split('\n').sort() });
+  assert.deepEqual(sorted(locked.figure), sorted(free.figure));
+  assert.deepEqual(sorted(preview.figure), sorted(free.figure));
+  assert.deepEqual(locked.figure.inputs, ['data/decay.csv', 'look.sty', 'macros.tex', 'names.def', 'tikz/part.tex', 'tikz/shapes.sty']);
+  assert.deepEqual(failed.errors, [{ file: 'tikz/x.tex', line: 2, message: `LaTeX Error: File \`tikz/none.tex' not found${UNREAD}` }]);
+});
+
+test('an error names tikz/locked.txt when a locked talk needs a file or a special that the lock refuses', { skip: WITHOUT_TEX }, async (t) => {
+  const root = folder(t, { 'trees/tex/latex/own/ownpack.sty': '\\newcommand{\\own}{own}', 'shared.sty': '', 'shared.csv': 'x y\n0 0\n1 1\n', 'talk/tikz/locked.txt': '', 'talk/styles/own.sty': '' });
+  const compiled = (source, preamble) => (writeFileSync(join(root, 'talk/preamble.tex'), preamble), compileFigure({ dir: join(root, 'talk'), name: 'x', source, tools }));
+  setEnv(t, { TEXMFHOME: join(root, 'trees') });
+  assert.ok((await compiled('\\own', '\\usepackage{ownpack}')).figure);
+  for (const name of ['../shared', '/no/shared', './styles/own', 'styles/own']) assert.ok((await compiled('x', `\\usepackage{${name}}`)).errors[0].message.endsWith(`${name}.sty' not found${UNREAD}`), name);
+  assert.ok((await compiled('\\begin{tikzpicture}\\begin{axis}\\addplot table {../shared.csv};\\end{axis}\\end{tikzpicture}', '')).errors[0].message.endsWith(UNREAD));
+  assert.deepEqual((await compiled('x\\special{psfile=tikz/a.eps}', '')).errors, [{ file: 'tikz/x.tex', line: null, message: '\\special{psfile=tikz/a.eps} is not allowed while tikz/locked.txt is in the talk' }]);
+  if (process.platform !== 'win32') {
+    rmSync(join(root, 'talk/preamble.tex'));
+    symlinkSync(join(root, 'shared.sty'), join(root, 'talk/preamble.tex'));
+    assert.deepEqual((await compileFigure({ dir: join(root, 'talk'), name: 'x', source: 'x', tools })).errors, [{ file: null, line: null, message: LINKED }]);
+    rmSync(join(root, 'talk/preamble.tex'));
+  }
+  mkdirSync(join(root, 'talk/data'));
+  writeFileSync(join(root, 'talk/data/long.csv'), '');
+  truncateSync(join(root, 'talk/data/long.csv'), 270e6);
+  assert.deepEqual((await compiled('x', '')).errors, [{ file: null, line: null, message: 'the files of tikz/ and data/ are larger than 256 MB together, the most that a figure reads while tikz/locked.txt is in the talk' }]);
+});
+
+test('a talk locked to its files gives its figures and its preamble no text of another file', { skip: WITHOUT_TEX }, async (t) => {
+  alone(t);
+  const outside = folder(t, { 'secret.tex': `${OUTSIDE}\n`, 'secret.ps': `/Helvetica findfont 9 scalefont setfont 0 0 moveto (${OUTSIDE}) show\n` });
+  setEnv(t, { HOME: outside, LC_ALL: join(outside, 'secret.tex') });
+  const up = `${relative(realpathSync(tmpdir()), realpathSync(outside)).split(sep).join('/')}/secret.tex`;
+  const secret = join(outside, 'secret.tex').split(sep).join('/');
+  const names = [secret, ...[1, 2, 3, 4].map((n) => `${'../'.repeat(n)}${up}`), '$LC_ALL', '$HOME/secret.tex', '\\string~/secret.tex', '.session/people.json', 'tikz/linked.tex', 'linked.tex', 'tikz/.hidden.tex', '.hidden.tex'];
+  const raw = ['pdffilesize', 'tex_filesize:D', '__file_size:n', 'pdffilemoddate', 'tex_filemoddate:D', '__file_timestamp:n', 'pdfmdfivesum file', 'tex_mdfivesum:D file', 'pdffiledump offset 0 length 99', 'tex_filedump:D offset 0 length 99', 'pdfmatch{.*}', 'tex_match:D{.*}', 'pdfprimitive\\pdffiledump offset 0 length 99', 'tex_primitive:D\\pdffilesize'];
+  const command = (call) => call.replace(/^[^ \\]+/, (name) => `\\csname ${name}\\endcsname`);
+  const sources = [
+    `\\newread\\r\\def\\found{}${names.map((name) => `\\openin\\r="${name}" \\ifeof\\r\\else\\read\\r to\\x\\edef\\found{\\found READ[\\meaning\\x]}\\closein\\r\\fi`).join('')}\\errmessage{ALL TRIED\\found}`,
+    ...names.map((name) => `\\input{${name}}`),
+    `\\input ${secret} `,
+    `\\edef\\found{${raw.map((call) => `[${command(call)}{${secret}}]`).join('')}}\\errmessage{ALL TRIED\\found}`,
+    `\\pdfoutput=1 \\immediate\\pdfobj stream file{${secret}}x`,
+    `x\\special{ps: (${outside}/secret.ps) run}\\special{psfile=${outside}/secret.ps llx=0 lly=0 urx=99 ury=99}\\special{pdf:mapfile ${secret}}`,
+    `\\newread\\r\\newwrite\\w\\immediate\\openout\\w=own.txt \\immediate\\write\\w{x}\\immediate\\closeout\\w\\openin\\r=own.txt \\ifeof\\r\\else\\errmessage{READ[own.txt]}\\fi`,
+    `\\catcode0=12 \\font\\x=cmr10^^00zz \\errmessage{READ[\\fontname\\x]}`,
+    `x\\special{dvisvgm:img 9 9 ${secret}}\\special{dvisvgm: img 9 9 ${secret}}`,
+    `x\\newwrite\\w\\immediate\\openout\\w=beeson-figure.tex \\immediate\\write\\w{\\string\\errmessage{\\string\\pdffiledump offset 0 length 99{${secret}}}}\\immediate\\closeout\\w`,
+  ];
+  const told = [];
+  const attacks = sources.flatMap((source) => [{ source, preamble: '' }, { source: 'x', preamble: source }]);
+  const attack = async () => {
+    for (let next = attacks.shift(); next; next = attacks.shift()) {
+      const dir = folder(t, { ...GUEST, 'preamble.tex': next.preamble });
+      for (const name of ['tikz/linked.tex', 'linked.tex']) symlinkSync(secret, join(dir, name));
+      const text = JSON.stringify(await compileFigure({ dir, name: 'x', source: next.source, tools }));
+      assert.ok(![OUTSIDE, Buffer.from(OUTSIDE).toString('hex').toUpperCase(), createHash('md5').update(`${OUTSIDE}\n`).digest('hex').toUpperCase(), 'READ[', 'D:20'].some((word) => text.includes(word)), `${JSON.stringify(next)}\n${text.slice(0, 500)}`);
+      told.push(text);
+    }
+  };
+  await Promise.all([1, 2, 3, 4].map(attack));
+  assert.equal(told.filter((text) => text.includes('ALL TRIED')).length, 4);
+});
+
+test('the lock knows each other name of its commands in the installed LaTeX', { skip: WITHOUT_TEX }, async (t) => {
+  const found = spawnSync(join(dirname(tools.latex), 'kpsewhich'), ['-engine=pdftex', 'latex.fmt'], { encoding: 'utf8' }).stdout.trim();
+  const packed = readFileSync(found);
+  const format = packed[0] === 0x1f ? gunzipSync(packed) : packed;
+  const pool = format.indexOf('^^@^^A^^B^^C');
+  const starts = [];
+  for (let at = pool - 4, next = Infinity; ; at -= 4) {
+    const start = format.readUInt32BE(at);
+    if (start > next) break;
+    starts.unshift((next = start));
+    if (start === 0) break;
+  }
+  const names = starts.slice(0, -1).map((start, i) => format.toString('latin1', pool + start, pool + starts[i + 1])).filter((name) => /^[!-~]+$/.test(name) && !/[%{}#^\\]/.test(name));
+  assert.ok(names.length > 10_000 && names.includes('IfFileExists'), `${names.length} names`);
+  const root = folder(t, {
+    'aliases.tex': [
+      '\\catcode`\\~=12 \\catcode`\\&=12 \\catcode`\\$=12 \\catcode`\\_=12',
+      '\\def\\same#1#2{\\expandafter\\ifx\\csname #1\\expandafter\\endcsname\\csname #2\\endcsname\\immediate\\write16{ALIAS #1}\\fi}',
+      ...['pdffiledump', 'pdfmdfivesum', 'pdffilesize', 'pdffilemoddate', 'pdfmatch', 'pdfprimitive', 'pdfoutput', 'openout'].map((name) => `\\expandafter\\let\\csname raw ${name}\\endcsname\\${name}`),
+      LOCK_LINE.replace(/^.*?\\fi/, ''),
+      '\\def\\all#1{\\ifcsname #1\\endcsname\\same{#1}{raw pdffiledump}\\same{#1}{raw pdfmdfivesum}\\same{#1}{raw pdffilesize}\\same{#1}{raw pdffilemoddate}\\same{#1}{raw pdfmatch}\\same{#1}{raw pdfprimitive}\\same{#1}{raw pdfoutput}\\same{#1}{raw openout}\\fi}',
+      ...names.map((name) => `\\all{${name}}`),
+      '\\immediate\\write16{ALL READ}\\csname @@end\\endcsname',
+    ].join('\n'),
+  });
+  const { stdout } = spawnSync(tools.latex, ['-interaction=nonstopmode', 'aliases.tex'], { cwd: root, encoding: 'utf8', maxBuffer: 1e8 });
+  assert.match(stdout, /ALL READ/);
+  assert.deepEqual([...stdout.matchAll(/ALIAS (.*)/g)].map((match) => match[1]), []);
+});
+
+const fakeLatex = (t, script) => {
+  const bin = folder(t, { latex: `#!/bin/sh\n${script}\n` });
+  chmodSync(join(bin, 'latex'), 0o755);
+  return { ...tools, latex: join(bin, 'latex') };
+};
+const NO_SHELL = process.platform === 'win32' ? 'the fake latex is a shell script' : false;
+
+test('a TeX that ignores the lock compiles nothing of a locked talk', { skip: WITHOUT_TEX || NO_SHELL }, async (t) => {
+  alone(t);
+  const fake = fakeLatex(t, `for a do shift; case "$a" in -translate-file=*) ;; *) set -- "$@" "$a";; esac; done\nexec '${tools.latex}' "$@"`);
+  const out = await compileFigure({ dir: folder(t, GUEST), name: 'x', source: ORBIT, tools: fake });
+  assert.deepEqual(out.errors, [{ file: 'tikz/x.tex', line: null, message: 'This TeX cannot be locked to the files of the talk' }]);
+});
+
+test('a locked talk is compiled with the option --strict of MiKTeX', { skip: WITHOUT_TEX || NO_SHELL }, async (t) => {
+  alone(t);
+  const fake = fakeLatex(t, `case "$*" in *--strict*) echo '! strict';; *) echo '! usual';; esac; exit 1`);
+  const messages = await Promise.all([GUEST, {}].map(async (files) => (await compileFigure({ dir: folder(t, files), name: 'x', source: ORBIT, tools: fake })).errors[0].message));
+  assert.deepEqual(messages, ['strict', 'usual']);
+});
+
+test('a figure of a locked talk has only specials for colors, sizes, links, and plain SVG', { skip: WITHOUT_TEX || NO_SHELL }, async (t) => {
+  alone(t);
+  const { latex: dvisvgm } = fakeLatex(t, `for a do case "$a" in *.dvi) echo $(LC_ALL=C grep -a -o 'LINK\\|SHOWN' "$a" | sort | uniq -c) >&2;; esac; done; exit 1`);
+  const compiled = async (texts) => {
+    const source = `\\font\\x=cmr10 at 7.3pt \\x steps: ps: \\char239 a! ${texts.map((text) => `\\kern1.234pt\\vrule height 1pt\\special{${text}}`).join('')}`;
+    return (await compileFigure({ dir: folder(t, GUEST), name: 'x', source, tools: { ...tools, dvisvgm } })).errors[0].message;
+  };
+  const shown = ['dvisvgm:raw <!-- SHOWN -->', 'color push SHOWN', 'papersize=9pt,9pt SHOWN', 'html:SHOWN'];
+  assert.equal(await compiled([...shown, '! LINK', 'header=LINK', 'ps:SDict begin LINK end', `! ${'x'.repeat(300)}LINK`]), 'dvisvgm failed: 4 SHOWN');
+  const refused = ['ps: x', 'ps:: x', 'PST: x', '" x', 'PSfile=x', 'ps:SDictx', 'pdffile=x', 'pdf:mapfile x', '  ps: x', `ps: ${'x'.repeat(300)}`, 'dvisvgm:img 9 9 x', 'dvisvgm: img 9 9 x', 'x'];
+  const next = async () => {
+    for (let text = refused.shift(); text; text = refused.shift()) assert.equal(await compiled([...shown, text, ...shown]), `\\special{${text.trim().slice(0, 80)}} is not allowed while tikz/locked.txt is in the talk`);
+  };
+  await Promise.all([next(), next(), next(), next()]);
+});
+
+test('a missing font of a locked talk starts no program', { skip: WITHOUT_TEX || NO_SHELL }, async (t) => {
+  alone(t);
+  const log = join(folder(t, { 'started.txt': '' }), 'started.txt');
+  const program = `#!/bin/sh\necho "$0 $@" >> '${log}'\nexit 1\n`;
+  const bin = folder(t, { mktextfm: program, mktexmf: program });
+  for (const name of ['mktextfm', 'mktexmf']) chmodSync(join(bin, name), 0o755);
+  const metric = spawnSync(join(dirname(tools.latex), 'kpsewhich'), ['cmr10.tfm'], { encoding: 'utf8' }).stdout.trim();
+  setEnv(t, { PATH: `${bin}:${process.env.PATH}`, TEXMFHOME: folder(t, { 'fonts/tfm/own/ownfont.tfm': readFileSync(metric) }) });
+  const compiled = (source) => compileFigure({ dir: folder(t, GUEST), name: 'x', source, tools });
+  assert.match(JSON.stringify((await compiled('\\font\\x=beeson-figure-source.tex.tfm \\x x')).errors), /not loadable/);
+  assert.ok((await compiled('\\font\\x=ownfont \\x x')).figure);
+  assert.equal(readFileSync(log, 'utf8'), '');
+});
+
+test('a compile during which a guest locks the talk is stopped, and is done again with the lock', { skip: WITHOUT_TEX || NO_SHELL }, async (t) => {
+  alone(t);
+  const dir = folder(t, { 'tikz/x.tex': ORBIT });
+  const fake = fakeLatex(t, `case "$*" in *-translate-file=*) echo '! locked'; exit 1;; esac; touch '${join(dir, 'tikz', 'locked.txt')}'; exec sleep 600`);
+  assert.equal((await compileFigure({ dir, name: 'x', tools: fake })).errors[0].message, 'locked');
+});
+
+test('a figure or a log that a guest made long is read in three seconds, and a figure without a size is an error', { skip: WITHOUT_TEX || NO_SHELL }, async (t) => {
+  alone(t);
+  const started = Date.now();
+  finishSvg(`<svg width='1pt' height='1pt'>${'<!--'.repeat(8e4)}</svg>`, 'x-');
+  finishSvg(`${'<?xml'.repeat(8e4)}<svg width='1pt' height='1pt'></svg>`, 'x-');
+  assert.ok(Date.now() - started < 3000, `${Date.now() - started} ms`);
+  assert.equal(cutPreamble(`\\documentclass${' '.repeat(2e5)}`), `\\documentclass${' '.repeat(2e5)}\n`);
+  assert.ok(Date.now() - started < 3000, `${Date.now() - started} ms`);
+  const long = folder(t, { 'long.log': `${`a.tex:1: ${"File `a".repeat(1400)}\n`.repeat(1000)}` });
+  const latex = fakeLatex(t, `for a do case "$a" in -output-directory=*) cp '${join(long, 'long.log')}' "\${a#*=}/beeson-figure.log";; esac; done; exit 1`);
+  const before = Date.now();
+  const { errors } = await compileFigure({ dir: folder(t, GUEST), name: 'x', source: ORBIT, tools: latex });
+  assert.equal(errors.length, 20);
+  assert.ok(Date.now() - before < 3000, `${Date.now() - before} ms`);
+  const forged = fakeLatex(t, `for a do case "$a" in -output-directory=*) yes "beeson-figure.tex:2: File \\\`none' not found" | head -20 > "\${a#*=}/beeson-figure.log";; esac; done; exit 1`);
+  const comments = Date.now();
+  assert.equal((await compileFigure({ dir: folder(t, GUEST), name: 'x', source: `${'a%'.repeat(4e4)}\rnone`, tools: forged })).errors.length, 20);
+  assert.ok(Date.now() - comments < 3000, `${Date.now() - comments} ms`);
+  const { latex: urls } = fakeLatex(t, `for a do case "$a" in --output=*) (echo "<svg width='1pt' height='1pt'>"; yes 'url(#a)' | head -400000; echo '</svg>') > "\${a#*=}";; esac; done`);
+  assert.match((await compileFigure({ dir: folder(t, GUEST), name: 'x'.repeat(2000), source: ORBIT, tools: { ...tools, dvisvgm: urls } })).errors[0].message, /x\.js would be larger than 16 MB/);
+  const { latex: large } = fakeLatex(t, `for a do case "$a" in -output-directory=*) head -c 17000000 /dev/zero > "\${a#*=}/beeson-figure.dvi";; esac; done`);
+  assert.match((await compileFigure({ dir: folder(t, GUEST), name: 'x', source: ORBIT, tools: { ...tools, latex: large } })).errors[0].message, /beeson-figure\.dvi would be larger than 16 MB/);
+  const { latex: dvisvgm } = fakeLatex(t, `for a do case "$a" in --output=*) echo "<svg width='nanpt' height='1pt'>" > "\${a#*=}";; esac; done`);
+  const sizeless = await compileFigure({ dir: folder(t, GUEST), name: 'x', source: ORBIT, tools: { ...tools, dvisvgm } });
+  assert.equal(sizeless.errors[0].message, 'dvisvgm wrote a figure without a size');
+});
+
+test('npm run tex reads no macros of a locked talk from a file outside of it', async (t) => {
+  const root = folder(t, { 'thesis.tex': `\\newcommand{\\hidden}{${OUTSIDE}}\n`, 'talk/index.html': '<p>$\\hidden$</p>', 'talk/preamble.tex': '\\input{../thesis.tex}\n' });
+  const deck = join(root, 'talk', 'index.html');
+  assert.ok(deckTex(deck).text.includes(OUTSIDE));
+  mkdirSync(join(root, 'talk', 'tikz'));
+  writeFileSync(join(root, 'talk', 'tikz', 'locked.txt'), '');
+  assert.ok(!deckTex(deck).text.includes(OUTSIDE));
+});
+
+test('npm run tex prints no control characters, and stops before it writes tex.js without the preamble of a locked talk', { skip: WITHOUT_TEX || NO_SHELL }, async (t) => {
+  const latex = fakeLatex(t, "printf '! a\\033[2Jb\\n'; exit 1").latex;
+  writeFileSync(join(dirname(latex), 'dvisvgm'), '');
+  const root = folder(t, { 'macros.tex': '', 'talk/index.html': '<div class="tikz" data-figure="x"></div>', 'talk/tikz/x.tex': ORBIT, 'talk/theme/beeson.css': '' });
+  const tex = () => spawnSync(process.execPath, [resolve('scripts/tex.mjs'), join(root, 'talk/index.html')], { encoding: 'utf8', env: { ...process.env, TYCHO_TALK_TEXBIN: dirname(latex) } });
+  const { stdout } = tex();
+  assert.match(stdout, /tikz\/x\.tex: a \[2Jb\n/);
+  rmSync(join(root, 'talk/tex.js'));
+  writeFileSync(join(root, 'talk/tikz/locked.txt'), '');
+  symlinkSync(join(root, 'macros.tex'), join(root, 'talk/preamble.tex'));
+  const refused = tex();
+  assert.equal(refused.stderr, `${LINKED}\n`);
+  assert.equal(refused.status, 1);
+  assert.ok(!existsSync(join(root, 'talk/tex.js')));
 });

@@ -61,6 +61,14 @@ test('a TikZ figure is displayed from its output in the mode of the deck, center
   assert.deepEqual(errors(page), []);
 });
 
+test('only the SVG of an output is added to the page', { timeout: 60000 }, async (t) => {
+  const page = await open(t, 'theme=light', '/1');
+  await page.evaluate(`for (const mode of ['light', 'dark']) window.beesonFigures.two[mode] = window.beesonFigures.two[mode].replace('</svg>', '<!--></svg><b>OUT</b><svg>--><g><b>OUT</b></g></svg>')`);
+  await page.evaluate(`Beeson.theme.set('dark')`);
+  await page.waitFor(`document.querySelector('.tikz > svg [id]').id.startsWith('tikz-two-dark-')`);
+  assert.deepEqual(await page.evaluate(`[...document.querySelector('.tikz').children].map((el) => el.localName)`), ['svg', 'span', 'span']);
+});
+
 test('reveal.js is started at once by Beeson.start, before the outputs of the figures are loaded, and a settled deck has its figures displayed', { timeout: 60000 }, async (t) => {
   const page = await open(t, '', '/1');
   assert.equal(await page.evaluate('window.startedAtOnce'), true);

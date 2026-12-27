@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -120,34 +120,122 @@ test('a preview is compiled without a write, and a saved source is compiled into
   assert.equal(again.figures.outputs.orbit, state.outputs.orbit);
 });
 
-test('only the host changes a TikZ figure, since TeX reads every file that the account of the host may read, and every route of the figures refuses a guest', { timeout: 60_000 }, async (t) => {
+async function shared(t, { bin, files = {}, env = {} } = {}) {
   const { root, talk, config } = talkFolder(t, DECK);
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, 'no-tex'));
+  mkdirSync(join(talk, 'tikz'));
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(talk, name), text);
   const secret = 'a secret of the group, long enough';
   const relay = await startRelay({ host: '127.0.0.1', secret });
   t.after(() => relay.close());
-  const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config, TYCHO_TALK_TEXBIN: join(root, 'no-tex') } });
+  const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config, TYCHO_TALK_TEXBIN: bin?.(root) ?? join(root, 'no-tex'), ...env } });
   t.after(() => stopEdit(edit));
   const api = (route) => `${edit.base}.session/${route}`;
-  const host = (await post(edit.port, api('hello'), { name: 'Ann' })).json();
+  const ann = (await post(edit.port, api('hello'), { name: 'Ann' })).json();
+  const host = (route, body) => post(edit.port, api(route), { token: ann.token, ...body });
   assert.equal((await post(edit.port, api('share'), { relay: relay.url, secret })).status, 200);
   const key = await guestKey(edit);
-  const guest = (route, body) => fetch(`${relay.url}/${key}/.session/${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  const ben = await (await guest('hello', { name: 'Ben' })).json();
+  const relayed = (route, body, method = 'POST') => fetch(`${relay.url}/${key}/.session/${route}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const ben = await (await relayed('hello', { name: 'Ben' })).json();
   assert.equal(ben.host, false);
-  for (const [route, body] of [
-    ['figures/preview', { name: 'orbit', source: DRAWING, box: { width: 600, height: 400 } }],
-    ['figures/source', { name: 'orbit', source: DRAWING, base: null }],
-    ['figures/data', { stem: 'data', text: '1\n' }],
-  ]) {
-    const refused = await guest(route, { token: ben.token, ...body });
-    assert.equal(refused.status, 403, route);
-    assert.match((await refused.json()).error, /only the host/, route);
-  }
-  assert.equal(existsSync(join(talk, 'tikz')), false);
-  assert.equal((await post(edit.port, api('figures/source'), { token: host.token, name: 'orbit', source: DRAWING, base: null })).status, 200);
-  assert.equal(readFileSync(join(talk, 'tikz', 'orbit.tex'), 'utf8'), DRAWING);
+  const guest = (route, body, method) => relayed(route, { token: ben.token, ...body }, method);
+  const upload = (name, body) => fetch(`${relay.url}/${key}/.session/media/${name}?token=${ben.token}`, { method: 'PUT', body });
+  return { root, talk, host, guest, upload, locked: () => existsSync(join(talk, 'tikz', 'locked.txt')) };
+}
+
+const fakeTex = (unlocked) => (root) => {
+  const bin = join(root, 'texlive');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'latex'), `#!/bin/sh\ncase "$*" in *-translate-file=*) echo '! compiled with the lock'; exit 1;; esac\n${unlocked.replace('ROOT', root)}\n`);
+  writeFileSync(join(bin, 'dvisvgm'), '#!/bin/sh\nexit 1\n');
+  for (const name of ['latex', 'dvisvgm']) chmodSync(join(bin, name), 0o755);
+  return bin;
+};
+const NO_SHELL = process.platform === 'win32' ? 'the fake latex is a shell script' : false;
+
+test('a talk is locked to its files before the first text of a guest that TeX reads is written, and not by a preview, which is compiled with the lock', { skip: NO_SHELL, timeout: 60_000 }, async (t) => {
+  const changes = {
+    'a figure': (s) => s.guest('figures/source', { name: 'orbit', source: DRAWING, base: null }),
+    'a new figure': (s) => s.guest('figures/source', { stem: 'new', source: DRAWING, base: null }),
+    'the data of a figure': (s) => s.guest('figures/data', { stem: 'data', text: '1\n' }),
+    'an uploaded table': (s) => s.upload('table.csv', 'x,y\n0,1\n'),
+    'the preamble': (s) => s.guest('source/preamble.tex', { text: '% by Ben\n', base: '% by Ann\n' }, 'PUT'),
+  };
+  await Promise.all(
+    Object.entries(changes).map(async ([name, change]) => {
+      const s = await shared(t, { files: { 'preamble.tex': '% by Ann\n' }, bin: fakeTex('echo "! usual"; exit 1') });
+      assert.equal((await s.host('figures/source', { name: 'other', source: DRAWING, base: null })).status, 200);
+      assert.equal((await s.host('figures/data', { stem: 'data', text: '2\n' })).status, 200);
+      assert.equal((await s.upload('photo.png', 'x')).status, 200);
+      const preview = { name: 'orbit', source: DRAWING, box: { width: 600, height: 400 } };
+      assert.equal((await s.host('figures/preview', preview)).json().errors[0].message, 'usual', name);
+      assert.equal((await (await s.guest('figures/preview', preview)).json()).errors[0].message, 'compiled with the lock', name);
+      assert.equal((await s.guest('figures/source', { name: 'other', source: 'x', base: 'an older text' })).status, 409);
+      assert.equal((await s.guest('source/preamble.tex', { text: '% by Ann\n', base: '% by Ann\n' }, 'PUT')).status, 200);
+      assert.equal(s.locked(), false, `${name}: the talk is locked without a change of a guest`);
+      const answer = await change(s);
+      assert.equal(answer.status, 200, `${name}: ${await answer.text()}`);
+      assert.equal(s.locked(), true, name);
+      assert.equal((await s.host('figures/preview', preview)).json().errors[0].message, 'compiled with the lock', name);
+    }),
+  );
+});
+
+test('the figures and the data that a guest adds count to the limit of new files, and an edit of a figure counts only the text that it adds', { timeout: 60_000 }, async (t) => {
+  const s = await shared(t, { env: { TYCHO_TALK_UPLOADS_MAX: '3', TYCHO_TALK_UPLOADS_MAX_BYTES: '2000' } });
+  assert.equal((await s.host('figures/source', { stem: 'd', source: DRAWING, base: null })).status, 200);
+  assert.equal((await s.host('figures/data', { stem: 'd', text: 'x'.repeat(2001) })).status, 200);
+  const status = async (route, body) => (await s.guest(`figures/${route}`, body)).status;
+  assert.equal(await status('data', { stem: 'long', text: 'x'.repeat(2001) }), 413);
+  assert.equal(await status('source', { stem: 'long', source: 'x'.repeat(2001), base: null }), 413);
+  assert.equal(await status('source', { name: 'orbit', source: 'x'.repeat(2001), base: null }), 413);
+  assert.equal(s.locked(), false);
+  assert.equal(await status('data', { stem: 'a', text: '1\n' }), 200);
+  assert.equal(await status('source', { stem: 'b', source: DRAWING, base: null }), 200);
+  assert.equal(await status('source', { name: 'orbit', source: 'x'.repeat(1000), base: null }), 200);
+  for (const [route, body] of [['data', { stem: 'c', text: '2\n' }], ['source', { stem: 'c', source: DRAWING, base: null }], ['source', { name: 'c', source: DRAWING, base: null }]]) assert.equal(await status(route, body), 413);
+  for (const [text, base] of [['y', 'x'], ['x', 'y'], ['y', 'x']]) assert.equal(await status('source', { name: 'orbit', source: text.repeat(1000), base: base.repeat(1000) }), 200);
+  assert.equal(await status('source', { name: 'orbit', source: 'y'.repeat(2001), base: 'y'.repeat(1000) }), 413);
+  assert.deepEqual(readdirSync(join(s.talk, 'tikz')).sort(), ['b.tex', 'd.tex', 'locked.txt', 'orbit.tex']);
+  assert.deepEqual(readdirSync(join(s.talk, 'data')).sort(), ['a.csv', 'd.csv']);
+});
+
+test('the edit command prints no control characters of a guest', { skip: NO_SHELL, timeout: 60_000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides texlive-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const s = await session(t, { texbin: fakeTex("printf '! a\\033[2Jb\\n'; exit 1")(root), files: { 'tikz/orbit.tex': DRAWING } });
+  await until(() => s.edit.stderr.includes('not compiled'), 'the error of the figure');
+  assert.match(s.edit.stderr, /^tikz\/orbit\.tex: a \[2Jb$/m);
+});
+
+test('a guest writes a figure of the talk folder, and no file behind a link', { timeout: 60_000 }, async (t) => {
+  const s = await shared(t);
+  assert.equal((await s.guest('figures/source', { name: 'orbit', source: DRAWING, base: null })).status, 200);
+  assert.equal(readFileSync(join(s.talk, 'tikz', 'orbit.tex'), 'utf8'), DRAWING);
+  assert.equal(s.locked(), true);
+  if (process.platform === 'win32') return;
+  writeFileSync(join(s.root, 'outside.tex'), 'of the host\n');
+  symlinkSync(join(s.root, 'outside.tex'), join(s.talk, 'tikz', 'linked.tex'));
+  const refused = await s.guest('figures/source', { name: 'linked', source: DRAWING, base: 'x' });
+  assert.equal(refused.status, 403);
+  assert.ok(!(await refused.text()).includes('of the host'));
+  rmSync(join(s.talk, 'tikz'), { recursive: true });
+  mkdirSync(join(s.talk, '.hidden'));
+  writeFileSync(join(s.talk, '.hidden', 'orbit.tex'), 'of the host\n');
+  symlinkSync('.hidden', join(s.talk, 'tikz'));
+  const hidden = await s.guest('figures/source', { name: 'orbit', source: DRAWING, base: 'x' });
+  assert.equal(hidden.status, 403);
+  assert.ok(!(await hidden.text()).includes('of the host'));
+});
+
+test('a preview of the host that runs when a guest locks the talk is stopped, and is answered with the lock', { skip: NO_SHELL, timeout: 60_000 }, async (t) => {
+  const s = await shared(t, { bin: fakeTex("echo $$ >> 'ROOT/pids'\nexec sleep 600") });
+  const preview = s.host('figures/preview', { name: 'orbit', source: DRAWING, box: { width: 600, height: 400 } });
+  const pid = await until(() => Number(readFileSync(join(s.root, 'pids'), { encoding: 'utf8', flag: 'a+' })), 'the compile of the host');
+  assert.equal((await s.guest('figures/data', { stem: 'data', text: '1\n' })).status, 200);
+  assert.equal((await preview).json().errors[0].message, 'compiled with the lock');
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
 });
 
 test('a source saved with a byte-order mark is written over the text that a page read from it, and keeps its mark', async (t) => {

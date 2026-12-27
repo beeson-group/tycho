@@ -9,6 +9,7 @@ import type { CommentsOptions } from './comments.ts';
 import { renameRetriedSync } from './disk.ts';
 import type { HistoryOptions } from './history.ts';
 import { error, json, serveFile, type Request, type Response } from './http.ts';
+import { printed } from '../../scripts/figures.mjs';
 import { hostPolicy } from './policy.ts';
 import { cleanName, GUEST_MEDIA_MAX, MEDIA_MAX, openProject, type ProjectSession } from './project.ts';
 import { ADDRESS_RULE, loadConfig, relayAddress, RelayLink, saveConfig, Taken } from './relay.ts';
@@ -146,7 +147,8 @@ function fromAnotherSite(method: string, headers: Record<string, string>): boole
 }
 
 export async function start(options: StartOptions = {}): Promise<Running> {
-  const log = options.log ?? ((m: string) => process.stderr.write(`${m}\n`));
+  const tell = options.log ?? ((m: string) => process.stderr.write(`${m}\n`));
+  const log = (m: string) => tell(printed(m));
   const root = realpathSync.native(resolve(options.folder ?? '.'));
   const key = savedKey(root, 'key') ?? saveKey(root, 'key', newKey());
   const lockFile = join(root, '.session', 'lock');

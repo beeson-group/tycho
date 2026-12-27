@@ -332,6 +332,7 @@ function joinParagraphs(host: Element, type: string): boolean {
   if (first.lastChild instanceof HTMLBRElement) first.lastChild.remove();
   const place = first.childNodes.length;
   first.append(...second.childNodes);
+  while (first.nextSibling !== second) first.nextSibling!.remove();
   second.remove();
   sel.collapse(first, place);
   host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: type }));

@@ -153,6 +153,7 @@ function openShare(client: Client): void {
   let form: { relay: Field; secret: Field; general: HTMLElement } | null = null;
   let copiedTimer = 0;
 
+  const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
   const request = async (method: string, payload?: object): Promise<{ status: number; answer: ShareAnswer }> => {
     try {
       const response = await fetch(client.url('share'), {
@@ -297,7 +298,7 @@ function openShare(client: Client): void {
     const message = answer.error || 'The relay could not be reached.';
     const at = fieldOf(status, message);
     const target = at === 'general' ? general : form[at].error;
-    target.textContent = message.charAt(0).toUpperCase() + message.slice(1);
+    target.textContent = sentence(message);
     if (at !== 'general') form[at].input.focus();
   };
 
@@ -320,6 +321,7 @@ function openShare(client: Client): void {
     showPeople();
     if (link) dialog.buttons.get('done')?.focus();
     else form?.relay.input.focus();
+    if (ended.error && form) form.general.textContent = sentence(ended.error);
   };
 
   if (client.host) dialog.setButtons([{ label: 'Done', value: 'done', primary: true }]);

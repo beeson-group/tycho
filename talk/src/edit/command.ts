@@ -79,20 +79,40 @@ async function holderOf(file: string, root: string, key: string, log: (message: 
   }
 }
 
-function keyOf(root: string, name: 'key' | 'guest-key'): string {
+function savedKey(root: string, name: 'key' | 'guest-key'): string | null {
+  try {
+    const key = readFileSync(join(root, '.session', name), 'utf8').trim();
+    return /^[A-Za-z0-9_-]{22,128}$/.test(key) ? key : null;
+  } catch {
+    return null;
+  }
+}
+
+const newKey = (): string => randomBytes(16).toString('base64url');
+
+function saveKey(root: string, name: 'key' | 'guest-key', key: string): string {
   const dir = join(root, '.session');
   mkdirSync(dir, { recursive: true });
   try {
     writeFileSync(join(dir, '.gitignore'), '*\n', { flag: 'wx' });
   } catch {}
-  const file = join(dir, name);
-  try {
-    const key = readFileSync(file, 'utf8').trim();
-    if (/^[A-Za-z0-9_-]{22,128}$/.test(key)) return key;
-  } catch {}
-  const key = randomBytes(16).toString('base64url');
-  writeFileSync(file, `${key}\n`, { mode: 0o600 });
+  writeFileSync(join(dir, name), `${key}\n`, { mode: 0o600 });
   return key;
+}
+
+function forgetGuestKey(root: string): string | null {
+  const file = join(root, '.session', 'guest-key');
+  try {
+    rmSync(file, { force: true });
+    return null;
+  } catch (e) {
+    try {
+      writeFileSync(file, '');
+      return null;
+    } catch {
+      return (e as Error).message;
+    }
+  }
 }
 
 function savedPort(root: string): number | null {
@@ -118,16 +138,25 @@ function exportPptx(folder: string, mode: 'dark' | 'light'): Promise<void> {
 
 const isJson = (request: Request) => (request.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase() === 'application/json';
 
+function fromAnotherSite(method: string, headers: Record<string, string>): boolean {
+  const site = headers['sec-fetch-site'];
+  if (site === undefined) return headers.origin !== undefined && headers.origin !== `http://${headers.host}`;
+  if (site === 'same-origin' || site === 'none') return false;
+  return method !== 'GET' || headers['sec-fetch-mode'] !== 'navigate' || headers['sec-fetch-dest'] !== 'document';
+}
+
 export async function start(options: StartOptions = {}): Promise<Running> {
   const log = options.log ?? ((m: string) => process.stderr.write(`${m}\n`));
   const root = realpathSync.native(resolve(options.folder ?? '.'));
-  const key = keyOf(root, 'key');
+  const key = savedKey(root, 'key') ?? saveKey(root, 'key', newKey());
   const lockFile = join(root, '.session', 'lock');
   const earlier = await holderOf(lockFile, root, key, log);
   if (earlier) throw new AlreadyRunning(earlier);
 
   let port = 0;
   let relay: RelayLink | null = null;
+  let guestKey: string | null = null;
+  let endedKeyOnDisk = false;
   let closed = false;
   let relayQueue: Promise<unknown> = Promise.resolve();
   const serial = <T>(task: () => Promise<T>): Promise<T> => {
@@ -143,7 +172,8 @@ export async function start(options: StartOptions = {}): Promise<Running> {
     if (request.method === 'GET') return json(200, { link: relay?.active ? relay.link : null });
     if (request.method === 'DELETE') {
       return serial(async () => {
-        rmSync(join(root, '.session', 'guest-key'), { recursive: true, force: true, maxRetries: 10 });
+        guestKey = null;
+        endedKeyOnDisk = true;
         const told = project.people.endGuests();
         if (relay) {
           let timer: ReturnType<typeof setTimeout> | undefined;
@@ -152,7 +182,12 @@ export async function start(options: StartOptions = {}): Promise<Running> {
         }
         await relay?.stop(project.people.endedBy());
         relay = null;
-        return json(200, { link: null });
+        const failed = forgetGuestKey(root);
+        endedKeyOnDisk = failed !== null;
+        if (failed === null) return json(200, { link: null });
+        const message = 'the session has ended, but the file .session/guest-key of the talk folder could not be deleted. Delete this file, since the earlier link may work again after a restart of the edit command.';
+        log(`${message} (${failed})`);
+        return json(200, { link: null, error: message });
       });
     }
     if (request.method !== 'POST') return error(405, 'GET, POST, or DELETE');
@@ -185,8 +220,18 @@ export async function start(options: StartOptions = {}): Promise<Running> {
     await relay?.stop();
     relay = null;
     if (closed) throw new Error('the edit command is stopping');
-    const guestKey = keyOf(root, 'guest-key');
-    const next = new RelayLink(address, secret, guestKey, (request) => handle(request, guestKey), log, { file: join(root, '.session', 'relay.json'), folder: root });
+    guestKey ??= endedKeyOnDisk ? null : savedKey(root, 'guest-key');
+    if (!guestKey) {
+      guestKey = newKey();
+      try {
+        saveKey(root, 'guest-key', guestKey);
+        endedKeyOnDisk = false;
+      } catch (e) {
+        log(`the link is not kept after a restart of the edit command, since .session/guest-key could not be written: ${(e as Error).message}`);
+      }
+    }
+    const shared = guestKey;
+    const next = new RelayLink(address, secret, shared, (request) => handle(request, shared), log, { file: join(root, '.session', 'relay.json'), folder: root });
     await next.start();
     if (closed) {
       await next.stop();
@@ -243,6 +288,7 @@ export async function start(options: StartOptions = {}): Promise<Running> {
     const headers: Record<string, string> = {};
     for (const [k, v] of Object.entries(req.headers)) if (v !== undefined) headers[k] = Array.isArray(v) ? v.join(', ') : v;
     if (headers.host !== `127.0.0.1:${port}` && headers.host !== `localhost:${port}`) return send(req, res, error(403, 'the Host header is not this computer'));
+    if (fromAnotherSite(req.method ?? 'GET', headers)) return send(req, res, error(403, 'a page of another site cannot use the edit command'));
     const limit = req.method === 'PUT' ? MEDIA_MAX : JSON_MAX;
     const chunks: Buffer[] = [];
     let length = 0;
@@ -372,7 +418,10 @@ export async function start(options: StartOptions = {}): Promise<Running> {
           closeWaitMs: CLOSE_WAIT,
           toldWaitMs: TOLD_WAIT,
           afterFlush: async () => {
-            await Promise.race([serial(async () => relay?.stop(project.people.endedBy())), new Promise((done) => setTimeout(done, 2500))]);
+            await Promise.race([serial(async () => {
+              await relay?.stop(project.people.endedBy());
+              if (endedKeyOnDisk) forgetGuestKey(root);
+            }), new Promise((done) => setTimeout(done, 2500))]);
           },
         });
         await new Promise<void>((done) => {

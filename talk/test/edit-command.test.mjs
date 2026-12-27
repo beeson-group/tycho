@@ -1201,6 +1201,91 @@ test('after End session the next sharing has a new link, which a restart keeps, 
   await refused(second, 'the earlier link after a restart');
 });
 
+const noChmod = (process.platform === 'win32' || process.getuid?.() === 0) && 'chmod does not refuse a write on Windows or to root';
+for (const [what, mode, told] of [
+  ['the folder of the key is only readable', 0o600, undefined],
+  ['the key can be neither deleted nor overwritten', 0o400, /^the session has ended, but the file \.session\/guest-key .* could not be deleted/],
+]) {
+  test(`End session ends the sharing and the next one has a new link while ${what}`, { timeout: 120_000, skip: noChmod }, async (t) => {
+    const { root, talk, config } = talkFolder(t);
+    const folder = join(talk, '.session');
+    const file = join(folder, 'guest-key');
+    const refuse = () => (chmodSync(file, mode), chmodSync(folder, 0o555));
+    const allow = () => (chmodSync(folder, 0o755), existsSync(file) && chmodSync(file, 0o600));
+    t.after(() => (allow(), rmSync(root, { recursive: true, force: true })));
+    const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });
+    t.after(() => relay.close());
+    const env = { XDG_CONFIG_HOME: config, APPDATA: config };
+    let edit = await startEdit(talk, { env });
+    t.after(() => stopEdit(edit));
+    const share = async (body = {}) => (await post(edit.port, `${edit.base}.session/share`, body)).json().link;
+    const guest = (link, route, body) => fetch(new URL(`.session/${route}`, link), body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    await post(edit.port, `${edit.base}.session/hello`, { name: 'Ana' });
+    const first = await share({ relay: relay.url, secret: SECRET });
+    const ben = await (await guest(first, 'hello', { name: 'Ben' })).json();
+    const seen = await (await guest(first, `events?token=${ben.token}&since=${ben.v}`)).json();
+    const waiting = guest(first, `events?token=${ben.token}&since=${seen.v}`).then((r) => r.json());
+    await until(() => relay.pulled() === 1, 'the edit command to pull the poll of the guest');
+
+    refuse();
+    const end = await raw(edit.port, 'DELETE', `${edit.base}.session/share`);
+    assert.equal(end.status, 200, end.text);
+    assert.equal(end.json().link, null);
+    if (told) assert.match(end.json().error, told);
+    else assert.equal(end.json().error, undefined);
+    assert.deepEqual((await waiting).ended, { by: 'Ana' });
+    const refused = async (when) => {
+      assert.equal((await fetch(first)).status, 502, when);
+      assert.equal((await guest(first, 'hello', { name: 'Ben' })).status, 410, when);
+    };
+    await refused('after End session');
+    const second = await share();
+    assert.notEqual(second, first);
+    assert.equal(await share(), second, 'a second sharing without End session has the same link');
+    assert.equal((await guest(second, 'hello', { name: 'Cleo' })).status, 200);
+    await refused('while the next session is shared');
+    allow();
+    await stopEdit(edit);
+
+    edit = await startEdit(talk, { env });
+    const third = await share();
+    assert.notEqual(third, first, 'the link after a restart');
+    if (!told) assert.equal(third, second, 'the link after a restart without End session');
+    await refused('after a restart');
+  });
+}
+
+test('a request of a page of another site is refused at the local address, apart from opening the deck', { timeout: 60_000 }, async (t) => {
+  const { root, talk, config } = talkFolder(t);
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(talk, 'tex.js'), 'window.beesonTex = {};');
+  const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config } });
+  t.after(() => stopEdit(edit));
+  const other = 'https://another.example';
+  const own = `http://127.0.0.1:${edit.port}`;
+  const site = (value, mode, dest) => ({ 'sec-fetch-site': value, 'sec-fetch-mode': mode, 'sec-fetch-dest': dest });
+  const json = { 'content-type': 'application/json' };
+  const hello = (headers) => ['POST', '.session/hello', { headers: { ...json, ...headers }, body: '{"name":"Ana"}' }];
+  for (const [what, [method, path, init], status] of [
+    ['a script of another site', ['GET', 'tex.js', { headers: site('cross-site', 'no-cors', 'script') }], 403],
+    ['a script of another port of this computer', ['GET', 'tex.js', { headers: site('same-site', 'no-cors', 'script') }], 403],
+    ['a frame', ['GET', 'index.html', { headers: site('cross-site', 'navigate', 'iframe') }], 403],
+    ['a form', ['POST', '.session/pptx?mode=dark', { headers: { origin: other, ...site('cross-site', 'navigate', 'document') } }], 403],
+    ['a post', ['POST', '.session/pptx?mode=dark', { headers: { origin: other, ...site('cross-site', 'no-cors', 'empty') } }], 403],
+    ['a post of a browser without Sec-Fetch-Site', ['POST', '.session/pptx?mode=dark', { headers: { origin: other } }], 403],
+    ['a post of a page without an origin', ['POST', '.session/pptx?mode=dark', { headers: { origin: 'null' } }], 403],
+    ['a poll', ['GET', '.session/events?token=t&since=v', { headers: { origin: other, ...site('cross-site', 'cors', 'empty') } }], 403],
+    ['a hello', hello({ origin: other }), 403],
+    ['no export has started', ['GET', '.session/pptx', {}], 404],
+    ['a link to the deck', ['GET', 'index.html', { headers: site('cross-site', 'navigate', 'document') }], 200],
+    ['the typed address', ['GET', 'index.html', { headers: site('none', 'navigate', 'document') }], 200],
+    ['a script of the deck', ['GET', 'tex.js', { headers: site('same-origin', 'no-cors', 'script') }], 200],
+    ['the page of the host', hello({ origin: own, ...site('same-origin', 'cors', 'empty') }), 200],
+    ['the page of the host in a browser without Sec-Fetch-Site', hello({ origin: own }), 200],
+  ])
+    assert.equal((await raw(edit.port, method, `${edit.base}${path}`, init)).status, status, what);
+});
+
 test('a start without --port takes the port of the last start in the talk folder, then the default port, then any port', { timeout: 60_000 }, async (t) => {
   const { root, talk, config } = talkFolder(t);
   t.after(() => rmSync(root, { recursive: true, force: true }));

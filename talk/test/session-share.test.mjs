@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { chmodSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { startRelay } from '../scripts/relay.mjs';
@@ -340,6 +342,40 @@ test('the Share dialog connects a host to the relay, and a guest joins through t
   });
   clean(host, [/\.session\/share/]);
   clean(guest, [/502/, /410/]);
+});
+
+test('the Share dialog tells the host that the session has ended while the key of its link could not be deleted', { timeout: 120_000, skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'chmod does not refuse a write on Windows or to root' }, async (t) => {
+  const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });
+  t.after(() => relay.close());
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const server = await talk(t);
+  const folder = join(server.talk, '.session');
+  const file = join(folder, 'guest-key');
+  const shared = await post(server.edit.port, `${server.edit.base}.session/share`, { relay: relay.url, secret: SECRET });
+  const link = shared.json().link;
+  const host = await open(browser, sessionUrl(server.edit), { name: 'Ann Smith' });
+  await press(host, '.beeson-session-share');
+  await host.waitFor(`!!document.querySelector('${SHARE} input[readonly]')`);
+  chmodSync(file, 0o400);
+  chmodSync(folder, 0o555);
+  try {
+    await press(host, dialogButton('beeson-session-share-dialog', 'End session'));
+    await host.waitFor(`[...document.querySelectorAll('dialog[open] p')].some((p) => p.textContent === 'Guests can no longer edit. The deck stays open for you.')`);
+    await press(host, `([...document.querySelectorAll('dialog[open]')].pop().querySelector('button.primary'))`);
+    await host.waitFor(`!!document.getElementById('beeson-session-relay')`);
+  } finally {
+    chmodSync(folder, 0o755);
+    chmodSync(file, 0o600);
+  }
+  const message = `[...document.querySelectorAll('${SHARE} [role="alert"]')].map((el) => el.textContent).join('')`;
+  await host.waitFor(`${message} !== ''`);
+  assert.equal(
+    await host.evaluate(message),
+    'The session has ended, but the file .session/guest-key of the talk folder could not be deleted. Delete this file, since the earlier link may work again after a restart of the edit command.',
+  );
+  assert.equal((await fetch(link)).status, 502);
+  assert.equal(await host.evaluate(ONLINE), true);
 });
 
 test('on a phone of 390 px the controls of the session are in view with a hit area of 32 px, and the dialogs fit', { timeout: 300_000 }, async (t) => {

@@ -313,6 +313,8 @@ function typeBeforeSpace(host: Element, text: string): boolean {
   return true;
 }
 
+const isBlank = (node: Node | null): node is Text => node instanceof Text && /^[\t\n\f\r ]*$/.test(node.data);
+
 function joinParagraphs(host: Element, type: string): boolean {
   const way = /^delete\w+(Back|For)ward$/.exec(type)?.[1];
   const sel = window.getSelection();
@@ -321,7 +323,7 @@ function joinParagraphs(host: Element, type: string): boolean {
   if (!way || !sel?.isCollapsed || !own || own === host || !host.contains(own)) return false;
   const step = way === 'For' ? 'nextSibling' : 'previousSibling';
   let near = own[step];
-  while (near instanceof Text && !near.data.trim()) near = near[step];
+  while (isBlank(near)) near = near[step];
   const between = document.createRange();
   between.selectNodeContents(own);
   if (way === 'For') between.setStart(node!, sel.focusOffset);
@@ -329,12 +331,22 @@ function joinParagraphs(host: Element, type: string): boolean {
   if (between.toString() || between.cloneContents().querySelector('img, mjx-container, br')) return false;
   if (!(near instanceof HTMLParagraphElement) || ![own, near].some((p) => p.querySelector('mjx-container'))) return false;
   const [first, second] = way === 'For' ? [own, near] : [near, own];
-  if (first.lastChild instanceof HTMLBRElement) first.lastChild.remove();
+  let last = first.lastChild;
+  while (isBlank(last)) last = last.previousSibling;
+  if (last instanceof HTMLBRElement) {
+    while (last.nextSibling) last.nextSibling.remove();
+    last.remove();
+  }
+  const added = [...second.childNodes].filter((n) => !isBlank(n));
+  if (added.length === 1 && added[0] instanceof HTMLBRElement) second.replaceChildren();
+  let end: Node = first;
+  while (end.lastChild && end.nodeName.toLowerCase() !== 'mjx-container') end = end.lastChild;
   const place = first.childNodes.length;
   first.append(...second.childNodes);
   while (first.nextSibling !== second) first.nextSibling!.remove();
   second.remove();
-  sel.collapse(first, place);
+  if (end instanceof Text) sel.collapse(end, end.length);
+  else sel.collapse(first, place);
   host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: type }));
   return true;
 }

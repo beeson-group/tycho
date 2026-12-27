@@ -35,19 +35,20 @@ function lookupOf(items: MathItem[]): MathLookup {
 }
 
 export const COPIED_TEX = 'data-copied-tex';
+const PAGE_KEY = crypto.getRandomValues(new Uint32Array(4)).join('-');
 
 function copiedInfo(el: Element): MathInfo | null {
-  const info = el.localName === 'mjx-container' ? el.getAttribute(COPIED_TEX) : null;
-  return info ? (JSON.parse(info) as MathInfo) : null;
+  const kept = el.localName === 'mjx-container' ? el.getAttribute(COPIED_TEX) : null;
+  return kept?.startsWith(PAGE_KEY) ? (JSON.parse(kept.slice(PAGE_KEY.length)) as MathInfo) : null;
 }
 
 export function keepTexOfCopies(formulas: readonly Element[]): void {
-  const unknown = formulas.filter((el) => !el.hasAttribute(COPIED_TEX));
+  const unknown = formulas.filter((el) => !copiedInfo(el));
   if (!unknown.length) return;
   const math = mathLookup();
   for (const el of unknown) {
     const info = math(el);
-    if (info) el.setAttribute(COPIED_TEX, JSON.stringify(info));
+    if (info) el.setAttribute(COPIED_TEX, PAGE_KEY + JSON.stringify(info));
   }
 }
 

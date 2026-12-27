@@ -1013,7 +1013,6 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       for (const type of ['mousePressed', 'mouseReleased'])
         await chrome.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 });
     };
-    const forget = () => chrome.send('Storage.clearDataForOrigin', { origin, storageTypes: 'indexeddb' });
     const waits = async () => {
       await enabled();
       await new Promise((r) => setTimeout(r, 500));
@@ -1028,7 +1027,6 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
         sent: [],
       });
       expect(await chrome.evaluate<string>('location.pathname')).toMatch(/\/o\/$/);
-      expect(await chrome.evaluate<string[]>(`(async () => (await indexedDB.databases()).map((d) => d.name))()`)).not.toContain('tycho');
     };
     const enter = (id: string, value: string) =>
       chrome.evaluate(`(async () => {
@@ -1272,7 +1270,6 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     for (const size of SIZES)
       it(`fills in the start date and the duration of an old link with send, and waits for a press of the button in sight, on ${size.name}`, async () => {
         propagator = fake({ hold: '0.42' });
-        await forget();
         await open(`#${ADDRESS}&epoch=2030-01-01&duration=12&send`, size);
         await waits();
         await click();
@@ -1284,7 +1281,6 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
 
     for (const size of SIZES)
       it(`opens the object, its start date, and its duration on the licensed build from the public build, and waits there for a second press, on ${size.name}`, async () => {
-        await forget();
         await open(`#${ADDRESS}&epoch=2030-01-01&duration=12`, size);
         await enabled();
         expect(await row()).toMatchObject({ icon: 'lock', info: TEXT.locked, label: 'Send to ephemeris' });

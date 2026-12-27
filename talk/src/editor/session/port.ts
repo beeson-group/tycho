@@ -48,7 +48,7 @@ export type Port = {
   figures(link: FigureLink): void;
 };
 
-export type FigureLink = { state(): FigureState | null; token(): string; on(fn: (state: FigureState) => void): void; host(): boolean };
+export type FigureLink = { state(): FigureState | null; token(): string; on(fn: (state: FigureState) => void): void };
 let figures: FigureLink | null = null;
 export const figureLink = (): FigureLink | null => figures;
 

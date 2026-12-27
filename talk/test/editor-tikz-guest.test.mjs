@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
@@ -8,14 +8,13 @@ import { startRelay } from '../scripts/relay.mjs';
 import { fromHeader, writeFigure } from '../src/editor/tex/from-data.ts';
 import { front } from './helpers/apply.mjs';
 import { C, open, TALK } from './helpers/client.mjs';
-import { center, click } from './helpers/editor.mjs';
-import { post, startEdit, stopEdit, talkFolder } from './helpers/session.mjs';
+import { center, click, press } from './helpers/editor.mjs';
+import { post, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
 const tools = findTools();
 const WITHOUT_TEX = !tools.latex || !tools.dvisvgm ? 'latex and dvisvgm are not installed, as on the test runners of CI' : false;
 const E = 'window.BeesonEditor';
 const SECRET = 'a secret of the relay of the tests';
-const ONLY = 'Only the host changes a TikZ figure';
 const CSV = 't,x,y\n0,1,0\n1,0.5,0.2\n2,0.25,0.3\n';
 const DECAY = writeFigure(fromHeader('data/decay.csv', ['t', 'x', 'y']));
 const ORBIT = '\\begin{tikzpicture}\n\\draw[accent] (0,0) circle (1);\n\\end{tikzpicture}\n';
@@ -29,18 +28,10 @@ before(async () => {
 });
 after(() => browser?.close());
 
+const typeSource = (page, text) => page.evaluate(`(() => { const t = document.querySelector('${SHEET} textarea'); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' })); })()`);
 const wait = (page) => page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), 50))');
-const NOTE = `document.querySelector('.beeson-edit-note:not([hidden]) span')?.textContent ?? null`;
-const TITLE_BAR = `document.querySelector('.beeson-edit-titlebar').textContent`;
-async function refused(page, by) {
-  await wait(page);
-  assert.equal(await page.evaluate(NOTE), ONLY, by);
-  assert.ok(!(await page.evaluate(TITLE_BAR)).includes(ONLY), `${by}: the title bar repeats the message`);
-  await click(page, '.beeson-edit-note button.close');
-  assert.equal(await page.evaluate(NOTE), null, by);
-}
-
-test('a guest is told that only the host changes a TikZ figure, and sees the figures and their state', { skip: WITHOUT_TEX, timeout: 240000 }, async (t) => {
+const SHEET = 'dialog.beeson-edit-tikz';
+test('a guest changes and adds TikZ figures, which are compiled on the host from the files of the talk only', { skip: WITHOUT_TEX, timeout: 240000 }, async (t) => {
   const folder = talkFolder(t, DECK);
   for (const dir of ['theme', 'brand']) cpSync(resolve(dir), join(folder.talk, dir), { recursive: true });
   for (const name of ['tikz', 'data']) mkdirSync(join(folder.talk, name));
@@ -61,40 +52,27 @@ test('a guest is told that only the host changes a TikZ figure, and sees the fig
   await front(page);
   assert.equal(await page.evaluate(`${C}.host`), false);
   await page.waitFor(`['decay', 'orbit'].every((n) => !!window.beesonFigures?.[n]) && !!document.querySelector('${FIGURE('orbit')} > svg')`, 90_000);
-  const text = await page.evaluate(`${E}.render()`);
 
-  for (const id of ['insert.tikzData', 'insert.tikzFile', 'insert.tikzBlank']) {
-    await page.evaluate(`${E}.exec(${JSON.stringify(id)}, { files: [new File(['t,x\\n0,1\\n'], 'a.csv')] })`);
-    await refused(page, id);
-    assert.equal(await page.evaluate(`${E}.render()`), text);
-  }
-
-  await click(page, await center(page, FIGURE('orbit')));
-  await wait(page);
-  await page.evaluate(`${E}.exec('format.tikzSource')`);
-  await refused(page, 'format.tikzSource');
-  assert.equal(await page.evaluate(`!!document.querySelector('dialog.beeson-edit-tikz')?.open`), false);
+  const hash = await page.evaluate('window.beesonFigures.orbit.hash');
+  const square = ORBIT.replace('circle (1)', '(1,1) rectangle (3,2)');
   await click(page, await center(page, FIGURE('orbit')), { count: 2 });
-  await refused(page, 'a double click');
-  assert.equal(await page.evaluate(`!!document.querySelector('dialog.beeson-edit-tikz')?.open`), false);
+  await page.waitFor(`document.querySelector('${SHEET}')?.open && document.querySelector('${SHEET} textarea').value !== ''`);
+  await typeSource(page, square);
+  await press(page, 'Mod+Enter');
+  await until(() => read('tikz/orbit.tex') === square, 'tikz/orbit.tex to hold the source of the guest');
+  assert.ok(existsSync(join(folder.talk, 'tikz', 'locked.txt')));
+  await page.waitFor(`!document.querySelector('${SHEET}')?.open && window.beesonFigures.orbit.hash !== ${JSON.stringify(hash)}`, 90_000);
 
   await page.evaluate(`${E}.state('shell.format').checked || ${E}.exec('shell.format')`);
   await click(page, await center(page, FIGURE('decay')));
   await wait(page);
   await page.waitFor(`document.querySelectorAll('${PANEL} .ed-tikz .curve').length === 2`);
-  const pane = await page.evaluate(`(() => {
-    const p = document.querySelector('${PANEL}');
-    return {
-      text: p.textContent,
-      off: p.querySelector('fieldset')?.disabled ?? null,
-      edit: [...p.querySelectorAll('button')].find((b) => b.textContent === 'Edit Source…')?.disabled ?? null,
-    };
-  })()`);
-  assert.ok(pane.text.includes(ONLY), pane.text);
-  assert.match(pane.text, /Compiled/);
-  assert.equal(pane.off, true);
-  assert.equal(pane.edit, true);
-  assert.ok(!pane.text.includes('no longer in the shape'), pane.text);
-  assert.equal(read('tikz/decay.tex'), DECAY);
-  assert.equal(read('tikz/orbit.tex'), ORBIT);
+  assert.equal(await page.evaluate(`document.querySelector('${PANEL} fieldset').disabled`), false);
+  assert.match(await page.evaluate(`document.querySelector('${PANEL}').textContent`), /Compiled/);
+
+  await page.evaluate(`${E}.exec('insert.tikzData', { files: [new File([${JSON.stringify(CSV)}], 'new.csv')] })`);
+  await until(() => /data-figure="new"/.test(read('index.html')), 'index.html to hold the figure of the guest');
+  assert.equal(read('data/new.csv'), CSV);
+  await page.waitFor(`!!window.beesonFigures.new`, 90_000);
+  await until(() => existsSync(join(folder.talk, 'tikz', 'new.js')), 'the output of the figure of the guest');
 });

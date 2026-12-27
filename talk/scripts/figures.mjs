@@ -16,11 +16,47 @@ const PREAMBLE = 'beeson-figure-preamble';
 const SLACK = 0.5;
 const PASS_TIME = 120_000;
 export const CONFINED_PASS_TIME = Number(process.env.TYCHO_TALK_TEX_TIMEOUT_MS) || 30_000;
-export const TEX_ENV_KEYS = ['PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'TEXMFHOME', 'TEXMFVAR', 'TEXMFCONFIG', 'TEXMFDIST', 'LANG', 'LC_ALL'];
+export const TEX_ENV_KEYS = ['PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'TEXMFHOME', 'TEXMFVAR', 'TEXMFCONFIG', 'TEXMFDIST', 'TEXMFLOCAL', 'LANG', 'LC_ALL'];
 const SANDBOX = '/usr/bin/sandbox-exec';
 const SYSTEM_READS = ['/System', '/usr/lib', '/usr/bin', '/bin', '/usr/share/locale', '/usr/share/zoneinfo', '/private/var/db/dyld', '/Library/TeX'];
 const DEVICES = ['/dev/null', '/dev/random', '/dev/urandom'];
 export const STAGED_MAX = 16 * 1024 * 1024;
+const FORGED = { '\xc0': '\x01', '\xc1': '\x02', '\xe0': '\x03', '\xf0': '\x04', '\xf1': '\x05', '\xf2': '\x06', '\xf3': '\x07', '\xf4': '\x08', '\xf8': '\x0b', '\xfc': '\x0e' };
+const LOCK = { '/': '\x7f', '\\': '\x10', ':': '\x11', '~': '\x12', $: '\x13', '\0': '\x14', ...(process.platform === 'win32' && FORGED) };
+const LOCK_TABLE = Object.entries(LOCK).map((pair) => pair.map((c) => c.charCodeAt(0)).reverse().join(' ')).join('\n');
+const aliasesOf = (name, short = name) => [name, `tex_${short}:D`, `pdftex_${short}:D`];
+const REMOVED = [...['filedump', 'mdfivesum', 'filesize', 'filemoddate', 'match', 'primitive'].flatMap((name) => aliasesOf(`pdf${name}`, name)), '__file_size:n', '__file_timestamp:n'];
+const named = (names, command) => names.map((name) => `${command}\\csname ${name}\\endcsname`);
+export const LOCK_LINE = [
+  '\\openin15=./lock.tcx \\ifeof15 \\else\\errmessage{This TeX cannot be locked to the files of the talk}\\fi',
+  ...named(REMOVED, '\\expandafter\\def').map((define) => `${define}#1{}`),
+  ...named(aliasesOf('openout'), '\\expandafter\\let').map((define) => `${define}\\openin`),
+  ...named(aliasesOf('pdfoutput'), '\\expandafter\\countdef').map((define) => `${define}=32767 `),
+  '\\nofiles\\makeatletter\\long\\def\\IfFileExists@#1{\\openin\\@inputcheck"#1" \\ifeof\\@inputcheck\\ifx\\input@path\\@undefined\\let\\reserved@a\\@secondoftwo\\else\\def\\reserved@a{\\@iffileonpath{#1}}\\fi\\expandafter\\reserved@a\\else\\closein\\@inputcheck\\edef\\@filef@und{"#1" }\\expandafter\\@firstoftwo\\fi}\\makeatother',
+].join('');
+const locked = (path) => path.replace(/[/\\:~$]/g, (c) => LOCK[c]);
+const UNLOCK = Object.fromEntries(Object.entries(LOCK).map(([c, code]) => [code, c]));
+const unlocked = (text) => Buffer.from(text.replace(/[\x01-\x14\x7f]/g, (code) => UNLOCK[code] ?? code), 'latin1').toString();
+const SHOWN_SPECIAL = /^\s*(?:color|background|papersize|html:|dvisvgm:(?!\s*img))/i;
+const LINK_SPECIAL = /^\s*(?:!|header=|ps:+\s*SDict\b)/i;
+const DVI_SIZES = { 132: 8, 137: 8, 139: 44 };
+for (const first of [128, 133, 143, 148, 153, 157, 162, 167, 235]) for (const size of [1, 2, 3, 4]) DVI_SIZES[first + size - 1] = size;
+function blankSpecials(dvi) {
+  let refused = null;
+  for (let at = 15 + dvi[14]; at < dvi.length && dvi[at] !== 248; ) {
+    const op = dvi[at++];
+    if (op >= 239 && op <= 242) {
+      const start = at + op - 238;
+      at = start + dvi.readUIntBE(at, op - 238);
+      const text = dvi.toString('latin1', start, at);
+      if (SHOWN_SPECIAL.test(text)) continue;
+      if (!LINK_SPECIAL.test(text)) refused ??= text;
+      dvi.fill(' ', start, at);
+    } else if (op >= 243 && op <= 246) at += op - 228 + dvi[at + op - 230] + dvi[at + op - 229];
+    else at += DVI_SIZES[op] ?? 0;
+  }
+  return refused;
+}
 const TIKZ = ROLE_FOLDERS.tikz;
 const DATA = ROLE_FOLDERS.table;
 
@@ -66,6 +102,14 @@ export const insideReader = (dir) => (file, encoding = 'utf8') => {
   const real = rel && !rel.startsWith('..') && !isAbsolute(rel) ? insideOf(dir, rel) : null;
   return real ? read(real, encoding) : null;
 };
+const LOCK_FILE = join(ROLE_FOLDERS.tikz, 'locked.txt');
+const LOCK_READS = 'LaTeX reads only tikz/, data/, your TeX folders, and the .tex, .sty, .cls, and .def files beside the deck';
+export const texLocked = (dir) => existsSync(join(dir, LOCK_FILE));
+export function lockTex(dir) {
+  mkdirSync(join(dir, ROLE_FOLDERS.tikz), { recursive: true });
+  writeFileSync(join(dir, LOCK_FILE), `A guest changed the TeX of this talk. While this file is here, ${LOCK_READS}. Commit this file with the talk. Read preamble.tex and the files in tikz/ and data/ before you delete it.\n`);
+}
+export const readerOf = (dir, isolated = false) => (isolated || texLocked(dir) ? insideReader(dir) : read);
 const list = (dir) => {
   try {
     return readdirSync(dir);
@@ -114,12 +158,13 @@ export function texEnv(env, stage) {
 const sbpl = (path) => JSON.stringify(path);
 
 const trees = new Map();
-function texTrees(real) {
-  if (trees.has(real)) return trees.get(real);
+function texTrees(real, personal) {
+  const key = `${personal} ${real}`;
+  if (trees.has(key)) return trees.get(key);
   const found = [];
   const kpsewhich = join(dirname(real), 'kpsewhich');
   if (isFile(kpsewhich)) {
-    const out = spawnSync(kpsewhich, ['-expand-var=$TEXMFROOT\n$TEXMFLOCAL'], { encoding: 'utf8', env: texEnv(process.env, tmpdir()), timeout: 10_000, windowsHide: true });
+    const out = spawnSync(kpsewhich, [`-expand-var=$TEXMFROOT\n$TEXMFLOCAL${personal ? '\n$TEXMFHOME\n$TEXMFVAR' : ''}`], { encoding: 'utf8', env: texEnv(process.env, tmpdir()), timeout: 10_000, windowsHide: true });
     for (const line of (out.stdout ?? '').split('\n')) {
       const path = line.trim().replace(/^!!/, '');
       if (isAbsolute(path) && !/[{},;]/.test(path) && isDir(path)) found.push(path);
@@ -130,11 +175,11 @@ function texTrees(real) {
     if (isDir(join(root, 'texmf-dist'))) found.push(root);
     if (isDir(join(dirname(root), 'texmf-local'))) found.push(join(dirname(root), 'texmf-local'));
   }
-  trees.set(real, found);
+  trees.set(key, found);
   return found;
 }
 
-export function sandboxProfile(stage, tools, project = null) {
+export function sandboxProfile(stage, tools, project = null, personal = false) {
   const both = (path) => [resolve(path), realOf(path)].filter(Boolean);
   const kept = [dirname(stage), process.cwd(), process.env.HOME].filter(Boolean).flatMap(both);
   const data = project ? both(project) : [];
@@ -142,7 +187,7 @@ export function sandboxProfile(stage, tools, project = null) {
   const reads = new Set([...SYSTEM_READS, stage]);
   for (const tool of tools) {
     const real = realOf(tool);
-    for (const path of [dirname(tool), ...(real ? [dirname(real), ...texTrees(real)] : [])]) if (safe(path) && safe(realOf(path) ?? path)) reads.add(path);
+    for (const path of [dirname(tool), ...(real ? [dirname(real), ...texTrees(real, personal)] : [])]) if (safe(path) && safe(realOf(path) ?? path)) reads.add(path);
   }
   const paths = [...reads].flatMap((path) => [...new Set([path, realOf(path) ?? path])]);
   return [
@@ -159,14 +204,15 @@ export function sandboxProfile(stage, tools, project = null) {
 
 function run(command, args, options, signal) {
   return new Promise((done) => {
-    if (signal?.aborted) {
+    if (signal?.aborted || options.ended?.()) {
       done({ error: new Error('the compile was stopped') });
       return;
     }
     let child;
     try {
-      const { confine, project, timeout, ...spawnOptions } = options;
-      const [file, argv] = confine ? ['/bin/sh', ['-c', `ulimit -f ${STAGED_MAX / 256} && exec "$@"`, 'sh', SANDBOX, '-p', sandboxProfile(confine, [command], project), command, ...args]] : [command, args];
+      const { confine, project, personal, timeout, ended, ...spawnOptions } = options;
+      const sandbox = confine && canConfine() ? [SANDBOX, '-p', sandboxProfile(confine, [command], project, personal)] : [];
+      const [file, argv] = confine && process.platform !== 'win32' ? ['/bin/sh', ['-c', `ulimit -v 4194304 2>/dev/null; ulimit -f ${STAGED_MAX / 256} && exec "$@"`, 'sh', ...sandbox, command, ...args]] : [command, args];
       child = spawn(file, argv, { ...spawnOptions, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     } catch (error) {
       done({ error });
@@ -187,9 +233,11 @@ function run(command, args, options, signal) {
       child.kill('SIGKILL');
     };
     signal?.addEventListener('abort', stop, { once: true });
+    const watch = options.ended && setInterval(() => options.ended() && stop(), 20);
     child.once('error', (error) => (out.error ??= error));
     child.once('close', (status) => {
       clearTimeout(timer);
+      clearInterval(watch);
       signal?.removeEventListener('abort', stop);
       done({ ...out, status });
     });
@@ -281,7 +329,7 @@ export function cutPreamble(text) {
       lines.push(code.slice(0, begin));
       break;
     }
-    lines.push(code.replace(/\\documentclass\s*(\[[^\]]*\])?\s*\{[^}]*\}/, '') + line.slice(end));
+    lines.push(code.replace(/\\documentclass\s*(?:\[[^[\]]*\]\s*)?\{[^{}]*\}/, '') + line.slice(end));
   }
   while (lines.length && lines[lines.length - 1] === '') lines.pop();
   return `${lines.join('\n')}\n`;
@@ -311,7 +359,7 @@ export function wrapperOf({ mode = 'light', preamble = false, width = null, heig
 }
 
 export function finishSvg(svg, prefix, factor = 1) {
-  let text = svg.replace(/<\?xml[\s\S]*?\?>\s*/g, '').replace(/<!--[\s\S]*?-->\s*/g, '').trim();
+  let text = svg.replace(/<\?xml[^?]*\?>\s*/g, '').replace(/<!--(?:(?!<!--)[\s\S])*?-->\s*/g, '').trim();
   text = text
     .replace(/(\s)id=(['"])/g, `$1id=$2${prefix}`)
     .replace(/(\shref|\sxlink:href)=(['"])#/g, `$1=$2#${prefix}`)
@@ -327,15 +375,17 @@ export function finishSvg(svg, prefix, factor = 1) {
 
 const axes = (source) => source.replace(/(^|[^\\])%.*$/gm, '$1').match(/\\begin\{(axis|semilogxaxis|semilogyaxis|loglogaxis|polaraxis|ternaryaxis|smithchart)\}/g)?.length ?? 0;
 
-function errorsOf(log, { name, dir, texts }) {
-  const located = [...log.matchAll(/^(.*?\.\w+):(\d+): (.*)$/gm)].map(([, path, line, message]) => ({ path, line: Number(line), message }));
+const UNREAD = /not found|can't find|could not (?:read|open|find)/i;
+function errorsOf(log, { name, dir, texts, lock }) {
+  const located = [...log.matchAll(/^(.*?\.\w+):(\d+): (.*)$/gm)].map(([, path, line, message]) => ({ path, line: Number(line), message })).slice(-20);
   let errors = located.filter((error) => !/^Emergency stop/.test(error.message));
   if (!errors.length) {
     const stop = located.find((error) => /^Emergency stop/.test(error.message));
     errors = [{ path: stop?.path ?? `${WRAPPER}.tex`, line: stop?.line ?? null, message: /^! (.*)$/m.exec(log)?.[1] ?? 'latex failed without an error in its log' }];
   }
   const source = `${TIKZ}/${name}.tex`;
-  return errors.map(({ path, line, message }) => {
+  return errors.map(({ path, line, message: said }) => {
+    const message = said.trim().replace(/\.$/, '');
     const base = path.split(/[\\/]/).pop();
     let file;
     if (base === `${SOURCE}.tex`) file = source;
@@ -350,10 +400,10 @@ function errorsOf(log, { name, dir, texts }) {
     const missing = /File `([^']+)' not found/.exec(message)?.[1].replace(/\.\w+$/, '');
     const text = { [source]: texts[SOURCE], 'preamble.tex': texts[PREAMBLE] }[file];
     if (line === null && missing && text) {
-      const at = text.split('\n').findIndex((code) => code.replace(/(^|[^\\])%.*$/, '$1').includes(missing));
+      const at = text.split('\n').findIndex((code) => code.replace(/(^|[^\\])%[\s\S]*$/, '$1').includes(missing));
       if (at >= 0) line = at + 1;
     }
-    return { file, line, message: message.trim().replace(/\.$/, '') };
+    return { file, line, message: lock && UNREAD.test(message) ? `${message}. While tikz/locked.txt is in the talk, ${LOCK_READS}` : message };
   });
 }
 
@@ -388,14 +438,15 @@ const sizeOf = (file) => {
   }
 };
 
-function stageFigures(dir, stage) {
+const hidden = (name) => name.startsWith('.') || (process.platform === 'win32' && /[~$]/.test(name));
+function stageFigures(dir, stage, lock) {
   const copied = new Set();
   let total = 0;
   const walk = (rel) => {
     const real = insideOf(dir, rel);
     if (!real) return;
     for (const name of list(real)) {
-      if (name.startsWith('.')) continue;
+      if (hidden(name)) continue;
       const path = `${rel}/${name}`;
       let info;
       try {
@@ -407,10 +458,10 @@ function stageFigures(dir, stage) {
       if (info.isDirectory()) {
         mkdirSync(join(stage, path), { recursive: true });
         walk(path);
-      } else if (info.isFile() && !/\.js$/i.test(name)) {
+      } else if (info.isFile() && !/\.(js|npy|npz|h5|mat)$/i.test(name)) {
         total += info.size;
-        if (info.size > STAGED_MAX || total > 4 * STAGED_MAX) throw new StagedTooLarge(`${path} is larger than ${STAGED_MAX / 1024 / 1024} MB, or the files of ${TIKZ}/ and ${DATA}/ are larger than ${(4 * STAGED_MAX) / 1024 / 1024} MB together, the most that a figure of a project reads`);
-        copyFileSync(join(real, name), join(stage, path), constants.COPYFILE_FICLONE);
+        if (!lock && (info.size > STAGED_MAX || total > 4 * STAGED_MAX)) throw new StagedTooLarge(`${path} is larger than ${STAGED_MAX / 1024 / 1024} MB, or the files of ${TIKZ}/ and ${DATA}/ are larger than ${(4 * STAGED_MAX) / 1024 / 1024} MB together, the most that a figure of a project reads`);
+        copyFileSync(join(real, name), join(stage, lock ? locked(path) : path), constants.COPYFILE_FICLONE);
         copied.add(path);
       }
     }
@@ -419,19 +470,26 @@ function stageFigures(dir, stage) {
     mkdirSync(join(stage, folder), { recursive: true });
     walk(folder);
   }
+  for (const name of lock ? list(dir) : []) {
+    if (hidden(name) || !/^(?!beeson-(?:figure|tikz)).*\.(?:tex|sty|cls|def)$/i.test(name) || !lstatSync(join(dir, name)).isFile()) continue;
+    copyFileSync(join(dir, name), join(stage, locked(name)), constants.COPYFILE_FICLONE);
+    copied.add(name);
+  }
   return copied;
 }
 
-export async function compileFigure({ dir, name, source, box = {}, tools = findTools(), signal, isolated = false, session = false }) {
+export async function compileFigure({ dir, name, source, box = {}, tools = findTools(), signal, isolated = false, locked: guest = false, session = false }) {
   const started = Date.now();
   dir = resolve(dir);
-  const reader = isolated ? insideReader(dir) : read;
+  const lock = !isolated && (guest || texLocked(dir));
+  isolated ||= lock;
+  const reader = readerOf(dir, isolated);
   source ??= isolated ? reader(join(dir, TIKZ, `${name}.tex`)) : readFileSync(join(dir, TIKZ, `${name}.tex`), 'utf8');
   if (source === null) return { errors: [{ file: `${TIKZ}/${name}.tex`, line: null, message: `${TIKZ}/${name}.tex is not read` }] };
   for (const tool of ['latex', 'dvisvgm']) {
     if (!tools[tool]) return { errors: [{ file: null, line: null, message: `${tool} is not found` }] };
   }
-  if (isolated && !canConfine()) return { errors: [{ file: null, line: null, message: UNCONFINED }], unsupported: true };
+  if (isolated && !lock && !canConfine()) return { errors: [{ file: null, line: null, message: UNCONFINED }], unsupported: true };
   if (isolated && (Buffer.byteLength(source) > STAGED_MAX || sizeOf(join(dir, 'preamble.tex')) > STAGED_MAX)) return { errors: [{ file: null, line: null, message: `${TIKZ}/${name}.tex or preamble.tex is larger than ${STAGED_MAX / 1024 / 1024} MB` }] };
   const preamble = reader(join(dir, 'preamble.tex'));
   const style = readFileSync(STYLE, 'utf8');
@@ -449,19 +507,24 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
   };
   const temporary = realOf(mkdtempSync(join(tmpdir(), 'beeson-figure-')));
   let copied = null;
-  const env = isolated ? texEnv(process.env, temporary) : { ...process.env, TEXINPUTS: `${temporary}${delimiter}${process.env.TEXINPUTS ?? ''}`, ...(session ? texEnv({}, temporary) : { max_print_line: '10000', error_line: '254', half_error_line: '238' }) };
+  const env = isolated ? { ...texEnv(process.env, temporary), ...(lock && { TEXMFCONFIG: temporary, MKTEXTFM: '0', MKTEXMF: '0', MIKTEX_LATEX_MPM_AUTOINSTALL: '0', MIKTEX_DVISVGM_MPM_AUTOINSTALL: '0' }) } : { ...process.env, TEXINPUTS: `${temporary}${delimiter}${process.env.TEXINPUTS ?? ''}`, ...(session ? texEnv({}, temporary) : { max_print_line: '10000', error_line: '254', half_error_line: '238' }) };
   const base = isolated ? temporary : dir;
-  const spawned = isolated ? { cwd: temporary, env, confine: temporary, project: dir, timeout: CONFINED_PASS_TIME } : { cwd: dir, env };
+  const spawned = isolated ? { cwd: temporary, env, confine: temporary, project: dir, personal: lock, timeout: CONFINED_PASS_TIME } : { cwd: dir, env, ended: () => texLocked(dir) };
   let passes = 0;
-  const bounded = (file) => (isolated && sizeOf(file) > STAGED_MAX ? false : read(file));
+  const bounded = (file, encoding) => (isolated && sizeOf(file) > STAGED_MAX ? false : read(file, encoding));
+  const told = (file) => {
+    const text = bounded(file, lock ? 'latin1' : 'utf8');
+    return lock && text ? unlocked(text) : text;
+  };
   const tooLarge = (what) => ({ errors: [{ file: `${TIKZ}/${name}.tex`, line: null, message: `${what} would be larger than ${STAGED_MAX / 1024 / 1024} MB` }] });
   const pass = async (mode, fit) => {
     passes += 1;
-    const wrapper = wrapperOf({ mode, preamble: preamble !== null, ...fit });
+    const wrapper = (lock ? LOCK_LINE : '') + wrapperOf({ mode, preamble: preamble !== null, ...fit });
     writeFileSync(join(temporary, `${WRAPPER}.tex`), wrapper);
-    const latex = await run(tools.latex, ['-interaction=nonstopmode', '-halt-on-error', '-no-shell-escape', '-file-line-error', '-recorder', `-output-directory=${temporary}`, `${WRAPPER}.tex`], spawned, signal);
+    const out = lock ? mkdtempSync(join(temporary, 'pass-')) : temporary;
+    const latex = await run(tools.latex, ['-interaction=nonstopmode', '-halt-on-error', '-no-shell-escape', '-file-line-error', '-recorder', `-output-directory=${out}`, ...(lock ? ['--strict', `-translate-file=${join(temporary, 'lock.tcx')}`, '\\input'] : []), `${WRAPPER}.tex`], spawned, signal);
     if (latex.error) return { errors: [{ file: null, line: null, message: `latex does not run: ${latex.error.message}` }] };
-    const fls = bounded(join(temporary, `${WRAPPER}.fls`));
+    const fls = told(join(out, `${WRAPPER}.fls`));
     if (fls === false) return tooLarge(`${WRAPPER}.fls`);
     const inputs = new Set();
     for (const [, path] of (fls ?? '').matchAll(/^INPUT (.+)$/gm)) {
@@ -470,16 +533,22 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
       const named = local.split('\\').join('/');
       if (!copied || copied.has(named)) inputs.add(named);
     }
-    if (latex.status !== 0) return { errors: errorsOf(bounded(join(temporary, `${WRAPPER}.log`)) || latex.stdout || '', { name, dir: base, texts: { [WRAPPER]: wrapper, [SOURCE]: source, [PREAMBLE]: preamble === null ? null : cutPreamble(preamble) } }), inputs: [...inputs].sort() };
-    const file = join(temporary, `${WRAPPER}.svg`);
-    const svg = await run(tools.dvisvgm, ['--no-fonts', '--precision=2', `--output=${file}`, join(temporary, `${WRAPPER}.dvi`)], spawned, signal);
+    if (latex.status !== 0) return { errors: errorsOf(told(join(out, `${WRAPPER}.log`)) || latex.stdout || '', { name, dir: base, lock, texts: { [WRAPPER]: wrapper, [SOURCE]: source, [PREAMBLE]: preamble === null ? null : cutPreamble(preamble) } }), inputs: [...inputs].sort() };
+    const dvi = lock && bounded(join(out, `${WRAPPER}.dvi`), null);
+    if (lock && dvi === false) return tooLarge(`${WRAPPER}.dvi`);
+    const refused = dvi ? blankSpecials(dvi) : null;
+    if (refused !== null) return { errors: [{ file: `${TIKZ}/${name}.tex`, line: null, message: `\\special{${unlocked(refused).trim().slice(0, 80)}} is not allowed while tikz/locked.txt is in the talk` }], inputs: [...inputs].sort() };
+    if (dvi) writeFileSync(join(out, `${WRAPPER}.dvi`), dvi);
+    const file = join(out, `${WRAPPER}.svg`);
+    const svg = await run(tools.dvisvgm, ['--no-fonts', ...(lock ? ['--no-mktexmf', '--cache=none'] : []), '--precision=2', `--output=${file}`, join(out, `${WRAPPER}.dvi`)], spawned, signal);
     const text = bounded(file);
     if (text === false) return tooLarge(`${TIKZ}/${name}.js`);
     if (svg.error || svg.status !== 0 || text === null) {
       return { errors: [{ file: `${TIKZ}/${name}.tex`, line: null, message: `dvisvgm failed: ${(svg.error?.message ?? svg.stderr ?? '').trim().split(/\r?\n/).pop()}` }] };
     }
-    const root = /<svg\b[^>]*>/.exec(text)[0];
-    const size = (key) => parseFloat(new RegExp(`\\s${key}=['"]([\\d.]+)`).exec(root)[1]) * PT_PER_BP;
+    const root = /<svg\b[^>]*>/.exec(text)?.[0];
+    const size = (key) => parseFloat(new RegExp(`\\s${key}=['"]([\\d.]+)`).exec(root)?.[1]) * PT_PER_BP;
+    if (Number.isNaN(size('width') + size('height'))) return { errors: [{ file: `${TIKZ}/${name}.tex`, line: null, message: 'dvisvgm wrote a figure without a size' }] };
     return { svg: text, width: size('width'), height: size('height'), inputs: [...inputs].sort() };
   };
   const compile = async () => {
@@ -529,6 +598,8 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
     const factor = shrink.length ? Math.floor(Math.min(...shrink) * 1e4) / 1e4 : 1;
     const dark = await pass('dark', fit);
     if (dark.errors) return dark;
+    const longer = (text) => text.length + (text.match(/\sid=|=['"]#|url\(#/g)?.length ?? 0) * `tikz-${name}-light-`.length;
+    if (isolated && longer(out.svg) + longer(dark.svg) > STAGED_MAX) return { ...tooLarge(`${TIKZ}/${name}.js`), inputs: out.inputs };
     const light = finishSvg(out.svg, `tikz-${name}-light-`, factor);
     const figure = {
       hash: used(out.inputs),
@@ -545,8 +616,10 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
     return { figure, text, passes, seconds: (Date.now() - started) / 1000 };
   };
   try {
-    if (isolated) copied = stageFigures(dir, temporary);
+    if (isolated) copied = stageFigures(dir, temporary, lock);
+    if (lock) writeFileSync(join(temporary, 'lock.tcx'), LOCK_TABLE);
     const out = await compile();
+    if (!isolated && texLocked(dir)) return await compileFigure({ dir, name, source, box, tools, signal, session });
     return out.errors ? { ...out, hash: used(out.inputs) } : out;
   } catch (e) {
     if (!(e instanceof StagedTooLarge)) throw e;
@@ -578,7 +651,7 @@ export function parseFigure(text, name) {
   return i < lines.length && lines.slice(i + 1).every((line) => line.trim() === '') ? figure : null;
 }
 
-export function readFigure(dir, name, reader = read) {
+export function readFigure(dir, name, reader = readerOf(dir)) {
   const text = reader(join(dir, TIKZ, `${name}.js`));
   return text === null ? null : parseFigure(text, name);
 }
@@ -587,7 +660,7 @@ export function figureStatus(deck) {
   return figureStates(dirname(resolve(deck)), readFileSync(deck, 'utf8')).map(({ text, output, ...figure }) => figure);
 }
 
-export function figureStates(dir, html, output = (name) => readFigure(dir, name), reader = read) {
+export function figureStates(dir, html, output = (name) => readFigure(dir, name), reader = readerOf(dir)) {
   const seen = new Set();
   const figures = [];
   for (const { name, box } of deckFigures(html)) {

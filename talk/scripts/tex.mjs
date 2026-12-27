@@ -2,7 +2,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
-import { compileFigures } from './figures.mjs';
+import { compileFigures, readerOf } from './figures.mjs';
 import { renderPdfFigures } from './pdf-figures.mjs';
 import { sources } from './sources.mjs';
 
@@ -10,13 +10,8 @@ const { folderTex, preambleOf, skippedLines, texScript } = await sources(['texfi
 
 export function deckTex(deck) {
   const dir = dirname(resolve(deck));
-  const text = (name) => {
-    try {
-      return readFileSync(join(dir, name), 'utf8');
-    } catch {
-      return null;
-    }
-  };
+  const read = readerOf(dir);
+  const text = (name) => read(join(dir, name));
   const { tex, preamble, bibliography, missing } = folderTex(text, readFileSync(deck, 'utf8'));
   return { file: join(dir, 'tex.js'), text: texScript(tex), tex, preamble, bibliography, missing };
 }

@@ -674,6 +674,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     }
     const full = uploadsFull(body.length);
     if (full) return full;
+    if (!managed && !request.direct && folder === ROLE_FOLDERS.table) figures.lock();
     uploads.files++;
     uploads.bytes += body.length;
     const dot = clean.lastIndexOf('.');
@@ -728,14 +729,14 @@ export function openProject(options: ProjectOptions): ProjectSession {
     if (isResponse(body)) return body;
     const client = clientFor(body.token, caller);
     if (client === null) return error(404, 'say hello first');
-    if (!managed && !request.direct) return error(403, 'only the host changes a TikZ figure');
+    const guest = !managed && !request.direct;
     if (route === 'preview') {
       const box = boxOf(body.box);
       if (typeof body.name !== 'string' || !FIGURE_NAME.test(body.name) || typeof body.source !== 'string' || !box) return error(400, 'name, source, or box is not valid');
       const compiler = figures.state().compiler;
       if (compiler === 'missing') return error(503, 'latex or dvisvgm is not found on the host machine');
       if (compiler === 'unsupported') return error(503, UNCONFINED);
-      return json(200, await figures.preview(client, body.name, body.source, box));
+      return json(200, await figures.preview(client, body.name, body.source, box, guest));
     }
     const textBody = route === 'data' ? body.text : body.source;
     if (typeof textBody !== 'string') return error(400, `${route === 'data' ? 'text' : 'source'} is missing`);
@@ -744,7 +745,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const dir = join(root, folder);
     await mkdir(dir, { recursive: true });
     const real = await realpath(dir);
-    if (!real.startsWith(root + sep)) return error(403, 'the path is outside the talk folder');
+    if (!real.startsWith(root + sep) || relative(root, real).split(sep).some(hiddenSegment)) return error(403, 'the path is outside the talk folder');
     if (route === 'data') {
       if (typeof body.stem !== 'string') return error(400, 'stem is missing');
       const clean = `${cleanStem((body.stem.split(/[\\/]/).pop() ?? '').replace(/\.csv$/i, ''), 'data')}.csv`;
@@ -752,6 +753,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       return oneAtATime(async () => {
         const same = await sameFile(real, clean, bytes.length, sha256(bytes));
         if (same) return json(200, { path: `${folder}/${same}` });
+        if (guest) figures.lock();
         for (let i = 1; i < 1000; i++) {
           const candidate = i === 1 ? clean : `${clean.slice(0, -4)}-${i}.csv`;
           try {
@@ -770,6 +772,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (typeof body.stem !== 'string') return error(400, 'name or stem is missing');
       const stem = cleanStem(body.stem.replace(/\.tex$/i, ''), 'figure');
       return oneAtATime(async () => {
+        if (guest) figures.lock();
         for (let i = 1; i < 1000; i++) {
           const name = i === 1 ? stem : `${stem}-${i}`;
           if ((await stat(join(real, `${name}.js`)).catch(() => null)) !== null) continue;
@@ -788,7 +791,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     if (typeof name !== 'string' || !FIGURE_NAME.test(name) || WINDOWS_DEVICES.test(name)) return error(400, 'the name of a figure is letters, digits, - and _');
     return oneAtATime(async () => {
       const file = join(real, `${name}.tex`);
-      if (managed && (await lstat(file).then((info) => !info.isFile(), () => false))) return error(403, `${folder}/${name}.tex is not a file of the talk folder`);
+      if ((managed || guest) && (await lstat(file).then((info) => !info.isFile(), () => false))) return error(403, `${folder}/${name}.tex is not a file of the talk folder`);
       const current = await readFile(file, 'utf8').catch((e) => {
         if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
         throw e;
@@ -796,6 +799,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       const bomMark = current?.startsWith('\ufeff') ? '\ufeff' : '';
       const unmarked = bomMark ? current!.slice(1) : current;
       if (unmarked !== body.base) return json(409, { error: `${folder}/${name}.tex changed since it was read`, text: unmarked });
+      if (guest) figures.lock();
       const tmp = join(real, `.${name}.tex.${randomBytes(6).toString('hex')}.tmp`);
       try {
         await writeFile(tmp, bomMark + textBody.replace(/^\ufeff/, ''));
@@ -897,6 +901,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       const unmarked = current.slice(bomMark.length);
       if (unmarked !== base) return json(409, { error: `${name} changed since it was read`, text: unmarked });
       if (sourceText === unmarked) return json(200, {});
+      if (!managed && !request.direct && name === 'preamble.tex') figures.lock();
       const tmp = join(root, `.${name}.${randomBytes(6).toString('hex')}.tmp`);
       try {
         await writeFile(tmp, bomMark + sourceText.replace(/^\ufeff/, ''));

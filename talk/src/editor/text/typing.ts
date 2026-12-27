@@ -323,6 +323,9 @@ export function install(app: App): void {
   const history = app.history;
   let hosts: Element[] = [];
   let breaks: Element[] | null = null;
+  const forgetBreaks = () => {
+    breaks = null;
+  };
 
   function markMath(formulas: Iterable<Element>): void {
     for (const c of formulas) {
@@ -369,7 +372,10 @@ export function install(app: App): void {
     const host = app.hostOf(ev.target);
     if (!host) return;
     const type = ev.inputType;
-    breaks = [...host.querySelectorAll('br')];
+    if (type.startsWith('delete')) {
+      breaks = [...host.querySelectorAll('br')];
+      setTimeout(forgetBreaks);
+    }
     if (type === 'historyUndo' || type === 'historyRedo') {
       ev.preventDefault();
       void app.commands.run(type === 'historyUndo' ? 'edit.undo' : 'edit.redo').catch((e) => app.fail(e));
@@ -417,10 +423,10 @@ export function install(app: App): void {
     }
   }
 
-  function dropBreaks(host: Element, before: readonly Element[] | null): void {
+  function dropNewBreaks(host: Element, before: readonly Element[]): void {
     for (const br of host.querySelectorAll('br')) {
-      const behind = isMath(br.previousSibling) && !br.nextSibling;
-      if (behind || (before && !before.includes(br) && isMath(br.nextSibling))) br.remove();
+      const besideMath = isMath(br.nextSibling) || (isMath(br.previousSibling) && !br.nextSibling);
+      if (besideMath && !before.includes(br)) br.remove();
     }
   }
 
@@ -454,8 +460,8 @@ export function install(app: App): void {
     if (!host) return;
     const type = (ev as InputEvent).inputType ?? '';
     const cut = type === 'deleteByCut';
-    if (type.startsWith('delete')) dropBreaks(host, breaks);
-    breaks = null;
+    if (breaks && type.startsWith('delete')) dropNewBreaks(host, breaks);
+    forgetBreaks();
     if (cut) smartCut();
     history.afterTyping(host);
     if (cut) history.break();
@@ -485,16 +491,19 @@ export function install(app: App): void {
     while (next instanceof Text && !next.data) next = forward ? next.nextSibling : next.previousSibling;
     return isMath(next) ? next : null;
   };
-  const onlyMath = (host: Element): Element | null => {
-    const other = wordsOf(host).some((t) => t.data.trim()) || host.querySelector('br, img');
-    return other ? null : ([...host.querySelectorAll('mjx-container')].at(-1) ?? null);
+  const onlyMath = (host: Element, key: KeyboardEvent): Element | null => {
+    const blockOf = (node: Node | null | undefined) => (node instanceof Element ? node : node?.parentElement)?.closest('li, p') ?? host;
+    const block = blockOf(getSelection()?.focusNode);
+    if (key.metaKey && getComputedStyle(block).direction === 'rtl') return null;
+    const own = [...wordsOf(host).filter((t) => t.data.trim()), ...host.querySelectorAll('br, img, ul, ol, mjx-container')].filter((node) => blockOf(node) === block);
+    return own.every(isMath) ? (own.at(-1) ?? null) : null;
   };
   let back = false;
   document.addEventListener('keydown', (ev) => {
     back = /^(ArrowLeft|ArrowUp|Home|PageUp)$/.test(ev.key);
     const host = app.hostOf(ev.target);
     if (!host || ev.shiftKey || ev.altKey || ev.ctrlKey) return;
-    const last = (ev.metaKey ? ev.key === 'ArrowRight' : ev.key === 'End') && !mathAt(ev.target as Node) ? onlyMath(host) : null;
+    const last = (ev.metaKey ? ev.key === 'ArrowRight' : ev.key === 'End') && !mathAt(ev.target as Node) ? onlyMath(host, ev) : null;
     if (last) {
       ev.preventDefault();
       besideMath(last, true);

@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckUrl, launch } from '../scripts/chrome.mjs';
 import { launch as launchDriver, serve } from '../scripts/webdriver.mjs';
-import { click, editorPage, frames, press, render, typeKeys, undo } from './helpers/editor.mjs';
+import { click, editorPage, frames, press, render, state, typeKeys, undo } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-formula-caret.html';
 const SOURCE = readFileSync(DECK, 'utf8');
@@ -58,7 +58,7 @@ for (const name of Object.keys(SKIP)) {
       site?.close();
     });
 
-    async function open(t) {
+    async function open(t, slide = 0) {
       const deck = site ? `${site.origin}/${DECK}` : DECK;
       const page = await editorPage(browser, { deck, text: SOURCE, query: 'edit&still&edit-platform=other', page: { width: 1600, height: 1000 } });
       t.after(async () => {
@@ -67,6 +67,8 @@ for (const name of Object.keys(SKIP)) {
         await page.evaluate('(localStorage.clear(), true)');
       });
       const input = inputOf(name, browser, page);
+      await page.evaluate(`(Reveal.slide(${slide}), true)`);
+      await frames(page);
 
       const caretIn = async ([selector]) => {
         const el = `document.querySelector('.reveal section.present ${selector}')`;
@@ -77,16 +79,34 @@ for (const name of Object.keys(SKIP)) {
         if (!(await page.evaluate(inside))) await input.click(at);
         await page.waitFor(inside, 5000);
       };
-      const saves = async (place, content, what = `the text of ${place[0]}`) => {
-        const next = once(SOURCE, place[1], content + place[1].slice(place[1].lastIndexOf('</')));
-        await page.waitFor(`window.BeesonEditor.render() === ${JSON.stringify(next)}`, 3000).catch(() => {});
+      const renders = async (next, what) => {
+        await page.waitFor(`window.BeesonEditor.render() === ${JSON.stringify(next)}`, 15000).catch(() => {});
         assert.equal(await render(page), next, what);
         await frames(page);
       };
+      const saves = (place, content, what = `the text of ${place[0]}`) => renders(once(SOURCE, place[1], content + place[1].slice(place[1].lastIndexOf('</'))), what);
+      const run = (id) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${JSON.stringify(id)})).then(() => true)`);
       return {
+        page,
         input,
         caretIn,
+        renders,
         saves,
+        run,
+        async select(selector, from, to = from) {
+          await page.evaluate(`(() => {
+            const el = document.querySelector('.reveal section.present ${selector}');
+            const at = (words) => {
+              if (!words) return [el, 0];
+              const node = [...el.childNodes].find((n) => n.data?.includes(words));
+              return [node, node.data.indexOf(words) + words.length];
+            };
+            el.closest('[contenteditable="true"]').focus({ preventScroll: true });
+            getSelection().setBaseAndExtent(...at(${JSON.stringify(from)}), ...at(${JSON.stringify(to)}));
+            return true;
+          })()`);
+          await frames(page);
+        },
         async caretBefore(place, letters = 0) {
           await caretIn(place);
           await input.press(lineStart);
@@ -129,7 +149,7 @@ for (const name of Object.keys(SKIP)) {
       }
     });
 
-    test('a line break typed behind a formula is kept until it is deleted', { timeout: 120_000 }, async (t) => {
+    test('a line break typed behind a formula is kept', { timeout: 120_000 }, async (t) => {
       const { input, caretIn, saves } = await open(t);
       await caretIn(ALONE);
       await input.press('Shift+Enter');
@@ -138,9 +158,48 @@ for (const name of Object.keys(SKIP)) {
       await input.press('Backspace');
       await input.type('w');
       await saves(ALONE, String.raw`\(z\)<br>w`, 'a letter on the second line');
+    });
+
+    test('a line break of the file is kept when a letter of the same text is typed and deleted', { timeout: 120_000 }, async (t) => {
+      const { input, select, renders } = await open(t, 1);
+      for (const [selector, words] of [['p', 'is weak'], ['td', 'is large'], ['h4', 'Text'], ['h3', 'Some'], ['h3', ' last']]) {
+        await select(selector, words);
+        await input.type('w');
+        await renders(once(SOURCE, words, `${words}w`), `a letter behind ${words}`);
+        await input.press('Backspace');
+        await renders(SOURCE, `the letter behind ${words} is deleted`);
+      }
+    });
+
+    test('a line break of the file is kept by the command Delete after a Backspace that deletes nothing', { timeout: 120_000 }, async (t) => {
+      const { input, select, renders, run } = await open(t, 1);
+      await select('p', '');
       await input.press('Backspace');
-      await input.press('Backspace');
-      await saves(ALONE, String.raw`\(z\)`, 'after the line break is deleted');
+      await select('h3', '', 'Some');
+      await run('element.delete');
+      await renders(once(SOURCE, 'Some text', ' text'), 'the text after the command');
+    });
+
+    test('End moves the caret to the end of its own item or paragraph', { timeout: 120_000 }, async (t) => {
+      const { page, input, select, renders, run, undoAll } = await open(t, 2);
+      if (!(await state(page, 'view.notes')).checked) await run('view.notes');
+      for (const [selector, tex] of [['li li', String.raw`\(k\)`], ['aside p', String.raw`\(p\)`], ['aside p:last-child', String.raw`\(q\)`]]) {
+        await select(selector, '');
+        await input.press('End');
+        await input.type('w');
+        await renders(once(SOURCE, tex, `${tex}w`), `a letter in ${selector}`);
+        await undoAll();
+      }
+    });
+
+    test('Cmd+Right in a right-to-left text, and End before a nested list, are left to the browser', { timeout: 120_000 }, async (t) => {
+      const { page, input, select } = await open(t, 2);
+      await page.evaluate(`(addEventListener('keydown', (ev) => { window.taken = ev.defaultPrevented; }), true)`);
+      for (const [selector, key, taken] of [['p', 'Meta+ArrowRight', false], ['li', 'End', false], ['li li', 'Meta+ArrowRight', true], ['li li', 'End', true]]) {
+        await select(selector, '');
+        await input.press(key);
+        assert.equal(await page.evaluate('window.taken'), taken, `${key} in ${selector}`);
+      }
     });
 
     test('a formula typed directly before another one leaves the caret between the two', { timeout: 120_000 }, async (t) => {

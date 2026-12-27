@@ -295,3 +295,21 @@ test('a stop ends the compile that runs, and a newer preview of a page ends the 
   await stop;
   assert.equal(signals[1].aborted, true);
 });
+
+test('a preview of the host is compiled before the previews of guests that wait, and a figure of the host after one of them', async (t) => {
+  const f = folder(t, { 'tikz/a.tex': DRAWING });
+  const names = [];
+  let open;
+  const first = new Promise((done) => (open = done));
+  const compile = async ({ name }) => (names.push(name), name === 'one' && (await first), { errors: [] });
+  const { w } = watcher(f, deck(), { compile });
+  const box = { width: null, height: null };
+  const previews = ['one', 'two', 'three'].map((name) => w.preview(name, name, DRAWING, box, true));
+  previews.push(w.preview('host', 'host', DRAWING, box));
+  w.written(deck(tag('a')));
+  open();
+  await Promise.all(previews);
+  await w.idle();
+  assert.deepEqual(names, ['one', 'a', 'host', 'two', 'three']);
+  await w.stop();
+});

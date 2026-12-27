@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { readdirSync, statSync, type Stats } from 'node:fs';
 import { readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { canConfine, compileFigure, deckFigures, figureHash, figureStates, findTools, insideOf, insideReader, readFigure, STYLE } from '../../scripts/figures.mjs';
+import { canConfine, compileFigure, deckFigures, figureHash, figureStates, findTools, insideOf, lockTex, readerOf, readFigure, STYLE, texLocked } from '../../scripts/figures.mjs';
 import { ROLE_FOLDERS } from '../layout.mjs';
 import type { FigureError, FigureState } from '../session/protocol.ts';
 import { renameRetried, signature } from './disk.ts';
@@ -16,10 +16,10 @@ const READ = [TIKZ, ROLE_FOLDERS.table];
 export type Box = { width: number | null; height: number | null };
 type Output = { hash: string; inputs?: string[] };
 type Compiled = { figure: Output; text: string } | { errors: FigureError[]; inputs?: string[]; hash?: string };
-type Compile = (args: { dir: string; name: string; source: string; box: Box; tools: Tools; signal: AbortSignal; isolated: boolean; session: boolean }) => Promise<Compiled>;
+type Compile = (args: { dir: string; name: string; source: string; box: Box; tools: Tools; signal: AbortSignal; isolated: boolean; locked: boolean; session: boolean }) => Promise<Compiled>;
 type Tools = { latex: string | null; dvisvgm: string | null };
 export type PreviewAnswer = { figure: Output } | { errors: FigureError[] } | { superseded: true };
-type Preview = { name: string; source: string; box: Box; done: (answer: PreviewAnswer) => void };
+type Preview = { name: string; source: string; box: Box; locked: boolean; done: (answer: PreviewAnswer) => void };
 type State = { name: string | null; box: Box; state: string; source?: string; file?: string; text?: string | null; output?: Output | null };
 
 export type FigureOptions = {
@@ -42,7 +42,6 @@ export class FigureWatcher {
   private compile: Compile;
   private tools: Tools;
   private isolated: boolean;
-  private reader: ReturnType<typeof insideReader> | undefined;
   private readonly compiler: FigureState['compiler'];
   private watched = new Map<string, string>();
   private seen: { sig: string; at: number } | null = null;
@@ -72,9 +71,12 @@ export class FigureWatcher {
     this.compile = options.compile ?? compileFigure;
     this.tools = options.tools ?? findTools();
     this.isolated = options.isolated === true;
-    this.reader = this.isolated ? insideReader(dir) : undefined;
     this.compiler = !(this.tools.latex && this.tools.dvisvgm) ? 'missing' : this.isolated && !options.compile && !canConfine() ? 'unsupported' : 'found';
     this.evaluate();
+  }
+
+  private get reader() {
+    return readerOf(this.dir, this.isolated);
   }
 
   state(): FigureState {
@@ -100,15 +102,21 @@ export class FigureWatcher {
       .finally(() => (this.polled = null));
   }
 
-  preview(client: string, name: string, source: string, box: Box): Promise<PreviewAnswer> {
+  preview(client: string, name: string, source: string, box: Box, locked = false): Promise<PreviewAnswer> {
     if (this.stopped) return Promise.resolve({ superseded: true });
     if (this.running?.client === client) this.running.controller.abort();
     return new Promise((done) => {
       this.previews.get(client)?.done({ superseded: true });
       this.previews.delete(client);
-      this.previews.set(client, { name, source, box, done });
+      this.previews.set(client, { name, source, box, locked, done });
       this.pump();
     });
+  }
+
+  lock(): void {
+    if (texLocked(this.dir)) return;
+    lockTex(this.dir);
+    this.log('a guest changes the TeX of the talk, hence LaTeX reads only the files of the talk and of TeX until you delete tikz/locked.txt');
   }
 
   async stop(): Promise<void> {
@@ -216,12 +224,13 @@ export class FigureWatcher {
     if (this.lane || this.stopped || (!this.previews.size && !this.stale.size)) return;
     this.lane = (async () => {
       while (!this.stopped) {
-        const [client, preview] = this.previews.entries().next().value ?? [];
+        const waiting = [...this.previews];
+        const [client, preview] = waiting.find(([, { locked }]) => !locked) ?? waiting[0] ?? [];
         if (preview) {
           this.previews.delete(client!);
-          const out = await this.compileOne(client!, { name: preview.name, source: preview.source, box: preview.box });
+          const out = await this.compileOne(client!, preview).catch((e) => ({ errors: [{ file: null, line: null, message: (e as Error).message }] }));
           preview.done(out === null ? { superseded: true } : 'errors' in out ? { errors: out.errors } : { figure: out.figure });
-          continue;
+          if (!preview.locked) continue;
         }
         const name = this.stale.values().next().value;
         if (name === undefined) break;
@@ -236,11 +245,11 @@ export class FigureWatcher {
       });
   }
 
-  private async compileOne(client: string | null, { name, source, box }: { name: string; source: string; box: Box }): Promise<Compiled | null> {
+  private async compileOne(client: string | null, { name, source, box, locked = false }: { name: string; source: string; box: Box; locked?: boolean }): Promise<Compiled | null> {
     const controller = new AbortController();
     this.running = { controller, client };
     try {
-      const out = await this.compile({ dir: this.dir, name, source, box, tools: this.tools, signal: controller.signal, isolated: this.isolated, session: true });
+      const out = await this.compile({ dir: this.dir, name, source, box, tools: this.tools, signal: controller.signal, isolated: this.isolated, locked, session: true });
       return controller.signal.aborted ? null : out;
     } finally {
       this.running = null;

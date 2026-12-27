@@ -140,7 +140,7 @@ async function start(given: Handover): Promise<boolean> {
   }
   current = client;
   for (const install of PARTS) install(client);
-  port.figures({ state: () => client.figures, token: () => client.token, on: (fn) => void client.on('figures', fn), host: () => client.host });
+  port.figures({ state: () => client.figures, token: () => client.token, on: (fn) => void client.on('figures', fn) });
   void restore(client)
     .then((kept) => join(client, text, v, kept, bootHello))
     .catch((e) => app.fail(e));

@@ -16,8 +16,11 @@ const decoded = (path) => {
   }
 };
 
+export const refuse = (response, status) => (response.headersSent ? response.destroy() : response.writeHead(status).end());
+
 export async function sendFile(request, response, path, most = Infinity) {
   const info = await stat(path);
+  if (response.destroyed) return;
   if (!info.isFile()) throw new Error(`${path} is not a file`);
   const { size } = info;
   const type = MIME[extname(path).toLowerCase()];
@@ -56,7 +59,7 @@ export async function serve(folder, { delay = () => 0, writable = false, placed 
       await (typeof hold === 'number' ? sleep(hold) : hold);
       await sendFile(request, response, placed(path));
     } catch {
-      response.writeHead(pathname === '/favicon.ico' ? 204 : 404).end();
+      refuse(response, pathname === '/favicon.ico' ? 204 : 404);
     }
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));

@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { insideOf } from './figures.mjs';
-import { sendFile } from './webdriver.mjs';
+import { refuse, sendFile } from './webdriver.mjs';
 
 const ABOVE = join(import.meta.dirname, '..');
 const THEME = existsSync(join(ABOVE, 'beeson.css')) ? ABOVE : join(ABOVE, 'theme');
@@ -55,7 +55,7 @@ export async function serveTalk(deck) {
       else if (!readFromDisk(request.headers)) response.writeHead(403, 'not read in a deck that is opened from the disk').end();
       else await sendFile(request, response.setHeader('Cache-Control', 'no-store'), file, PART);
     } catch {
-      response.writeHead(404).end();
+      refuse(response, 404);
     }
   });
   server.on('connect', (request, socket) => socket.on('error', () => {}).end('HTTP/1.1 403 Forbidden\r\n\r\n'));

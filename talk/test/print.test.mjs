@@ -2,14 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
+import { createServer, request } from 'node:http';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { deckUrl, launch, printView } from '../scripts/chrome.mjs';
 import { serveTalk } from '../scripts/folder.mjs';
-import { serve } from '../scripts/webdriver.mjs';
+import { sendFile, serve } from '../scripts/webdriver.mjs';
 import { decodePng } from './helpers/png.mjs';
 
 function pageImages(pdf) {
@@ -350,4 +351,37 @@ test('a talk is served in parts of 1 MB, and only under its own address', async 
   const answers = await Promise.all(['index.html', 'theme/beeson.css', 'linked/logo.png'].map((path) => fetch(`${direct.origin}/${path}`)));
   assert.deepEqual(answers.map(({ status }) => status), [200, 200, 404]);
   await assert.rejects(serveTalk(join(talk, 'gone.html')), /gone\.html is not found/);
+});
+
+test('a file is not sent for a request that was dropped, and both servers go on', { timeout: 60000 }, async (t) => {
+  const started = await new Promise((done) => {
+    const server = createServer(async (asked, response) => {
+      response.destroy();
+      await sendFile(asked, response, 'videos/clip-dark.mp4');
+      done(response.headersSent);
+    }).listen(0, '127.0.0.1', () => request({ host: '127.0.0.1', port: server.address().port }).on('error', () => {}).end());
+    t.after(() => server.close());
+  });
+  assert.equal(started, false);
+
+  const { proxy, url } = await serveTalk('index.html');
+  const direct = await serve('.');
+  t.after(() => direct.close());
+  for (const [address, path] of [[proxy, new URL('videos/clip-dark.mp4', url).href], [direct.origin, '/videos/clip-dark.mp4']]) {
+    const { port } = new URL(address);
+    let dropped = 0;
+    for (let n = 0; n < 100; n++) {
+      await new Promise((done) => {
+        const socket = connect(port, '127.0.0.1', () => {
+          dropped++;
+          socket.write(`GET ${path} HTTP/1.1\r\nHost: localhost\r\nRange: bytes=0-\r\n\r\n`);
+          setTimeout(() => socket.destroy(), Math.random());
+        });
+        socket.on('error', () => {}).on('close', done);
+      });
+    }
+    assert.equal(dropped, 100);
+    const status = await new Promise((done, fail) => request({ host: '127.0.0.1', port, path }, (response) => done(response.resume().statusCode)).on('error', fail).end());
+    assert.equal(status, 200);
+  }
 });

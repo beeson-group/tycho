@@ -109,40 +109,20 @@ function pointOf(host: Element, place: number): [Node, number] | null {
   return within(host);
 }
 
-const wordsOf = (host: Element): Text[] => {
-  const out: Text[] = [];
-  const w = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
-  for (let n = w.nextNode() as Text | null; n; n = w.nextNode() as Text | null) if (!n.parentElement?.closest('mjx-container')) out.push(n);
-  return out;
-};
+const isMath = (node: Node | null | undefined): node is Element => node instanceof Element && node.matches('mjx-container');
 
 export async function typesetTyped(app: App, host: Element): Promise<void> {
   const mj = window.MathJax;
-  const sel = window.getSelection();
   if (!mj?.typesetPromise) return;
-  const inside = () => !!sel?.rangeCount && host.contains(sel.anchorNode);
-  let left = -1;
-  if (inside()) {
-    const tail = sel!.getRangeAt(0).cloneRange();
-    tail.setEnd(host, host.childNodes.length);
-    const caret = tail.startContainer;
-    left = wordsOf(host).reduce((n, t) => n + (t === caret ? t.length - tail.startOffset : tail.comparePoint(t, 0) === 0 ? t.length : 0), 0);
-  }
+  const size = () => sizeOf(host, mathIn(host));
+  const place = placeOf(host);
+  const behind = place === null ? null : size() - place;
   await mathReady();
   await mj.typesetPromise([host]);
   app.invalidate('content');
-  if (left < 0 || !inside()) return;
-  const r = document.createRange();
-  r.selectNodeContents(host);
-  r.collapse(false);
-  for (const t of wordsOf(host).reverse()) {
-    if (left <= 0) break;
-    if (left <= t.length) r.setStart(t, t.length - left);
-    left -= t.length;
-  }
-  r.collapse(true);
-  sel!.removeAllRanges();
-  sel!.addRange(r);
+  if (behind === null || placeOf(host) === null) return;
+  const point = pointOf(host, size() - behind);
+  if (point) window.getSelection()?.collapse(...point);
 }
 
 export function toggleFormat(host: Element, tag: 'strong' | 'em'): void {
@@ -335,6 +315,10 @@ export function install(app: App): void {
   injectStyle('typing', CSS);
   const history = app.history;
   let hosts: Element[] = [];
+  let breaks: Element[] | null = null;
+  const forgetBreaks = () => {
+    breaks = null;
+  };
 
   function markMath(formulas: Iterable<Element>): void {
     for (const c of formulas) {
@@ -381,6 +365,10 @@ export function install(app: App): void {
     const host = app.hostOf(ev.target);
     if (!host) return;
     const type = ev.inputType;
+    if (type.startsWith('delete')) {
+      breaks = [...host.querySelectorAll('br')];
+      setTimeout(forgetBreaks);
+    }
     if (type === 'historyUndo' || type === 'historyRedo') {
       ev.preventDefault();
       void app.commands.run(type === 'historyUndo' ? 'edit.undo' : 'edit.redo').catch((e) => app.fail(e));
@@ -428,6 +416,13 @@ export function install(app: App): void {
     }
   }
 
+  function dropNewBreaks(host: Element, before: readonly Element[]): void {
+    for (const br of host.querySelectorAll('br')) {
+      const besideMath = isMath(br.nextSibling) || (isMath(br.previousSibling) && !br.nextSibling);
+      if (besideMath && !before.includes(br)) br.remove();
+    }
+  }
+
   function smartCut(): void {
     const s = getSelection();
     const n = s?.focusNode;
@@ -456,7 +451,10 @@ export function install(app: App): void {
   document.addEventListener('input', (ev) => {
     const host = app.hostOf(ev.target);
     if (!host) return;
-    const cut = (ev as InputEvent).inputType === 'deleteByCut';
+    const type = (ev as InputEvent).inputType ?? '';
+    const cut = type === 'deleteByCut';
+    if (breaks && type.startsWith('delete')) dropNewBreaks(host, breaks);
+    forgetBreaks();
     if (cut) smartCut();
     history.afterTyping(host);
     if (cut) history.break();
@@ -484,13 +482,27 @@ export function install(app: App): void {
     if (n instanceof Text) next = (forward ? o === n.length : o === 0) ? (forward ? n.nextSibling : n.previousSibling) : null;
     else next = n?.childNodes[forward ? o : o - 1];
     while (next instanceof Text && !next.data) next = forward ? next.nextSibling : next.previousSibling;
-    return next instanceof Element && next.matches('mjx-container') ? next : null;
+    return isMath(next) ? next : null;
+  };
+  const onlyMath = (key: KeyboardEvent): Element | null => {
+    const math = nextMath(true);
+    const block = math?.parentElement;
+    if (!block || [...block.childNodes].some((n) => n !== math && !(n instanceof Text && !n.data))) return null;
+    const { display, direction } = getComputedStyle(block);
+    return display === 'inline' || (key.metaKey && direction === 'rtl') ? null : math;
   };
   let back = false;
   document.addEventListener('keydown', (ev) => {
     back = /^(ArrowLeft|ArrowUp|Home|PageUp)$/.test(ev.key);
     const host = app.hostOf(ev.target);
-    if (!host || !/^Arrow(Left|Right)$/.test(ev.key) || ev.shiftKey || ev.altKey || ev.metaKey || ev.ctrlKey) return;
+    if (!host || ev.shiftKey || ev.altKey || ev.ctrlKey) return;
+    const last = (ev.metaKey ? ev.key === 'ArrowRight' : ev.key === 'End') && !mathAt(ev.target as Node) ? onlyMath(ev) : null;
+    if (last) {
+      ev.preventDefault();
+      besideMath(last, true);
+      return;
+    }
+    if (ev.metaKey || !/^Arrow(Left|Right)$/.test(ev.key)) return;
     const math = nextMath(ev.key === 'ArrowRight');
     if (!math || !host.contains(math)) return;
     ev.preventDefault();

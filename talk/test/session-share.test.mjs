@@ -7,7 +7,7 @@ import { caretAtEnd, front } from './helpers/apply.mjs';
 import { C, clean, converge, ONLINE, open, sessionUrl, show, STATE, talk, TALK } from './helpers/client.mjs';
 import { click, press as key, type, typeKeys } from './helpers/editor.mjs';
 import { goOffline, tab } from './helpers/offline.mjs';
-import { post, raw, until } from './helpers/session.mjs';
+import { guestKey, post, raw, until } from './helpers/session.mjs';
 import { avatars, dialogButton, FITS, HIT, hold, item, menu, press, tap } from './helpers/share.mjs';
 
 const SECRET = 'the secret of the group for this test';
@@ -243,7 +243,7 @@ test('the Share dialog connects a host to the relay, and a guest joins through t
 
   await connect(relay.url, SECRET);
   await host.waitFor(`!!document.querySelector('${SHARE} input[readonly]')`);
-  const link = `${relay.url}/${server.edit.key}/index.html?edit&session`;
+  const link = `${relay.url}/${await guestKey(server.edit)}/index.html?edit&session`;
   assert.equal(await host.evaluate(`document.querySelector('${SHARE} input[readonly]').value`), link);
   assert.equal(await host.evaluate(`document.querySelector('${SHARE} p').textContent`), 'Anyone with this link can edit the deck while the session runs.');
   assert.deepEqual(await host.evaluate(`[...document.querySelectorAll('${SHARE} .row button')].map((b) => b.textContent)`), ['End session', 'Done']);
@@ -321,6 +321,22 @@ test('the Share dialog connects a host to the relay, and a guest joins through t
     await guest.waitFor(`[...document.querySelectorAll('dialog[open] h3')].some((h) => h.textContent === 'Ann Smith ended the session')`);
     await until(async () => (await fetch(link)).status === 502, 'the link to answer 502');
     assert.equal(await host.evaluate(ONLINE), true);
+  });
+
+  await t.test('the next sharing from the same dialog shows a new link, the earlier link stays closed, and the page of the host stays online', async () => {
+    await front(host);
+    await connect(relay.url, SECRET);
+    await host.waitFor(`!!document.querySelector('${SHARE} input[readonly]')`);
+    const next = await host.evaluate(`document.querySelector('${SHARE} input[readonly]').value`);
+    assert.equal(next, `${relay.url}/${await guestKey(server.edit)}/index.html?edit&session`);
+    assert.notEqual(next, link);
+    assert.equal((await fetch(link)).status, 502);
+    const answer = await fetch(new URL('.session/hello', link), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Gus Grant' }) });
+    assert.deepEqual([answer.status, await answer.json()], [410, { ended: { by: 'Ann Smith' } }]);
+    const again = await open(browser, next, { name: 'Nia North' });
+    assert.equal(await again.evaluate(`${C}.host`), false);
+    assert.equal(await host.evaluate(ONLINE), true);
+    clean(again);
   });
   clean(host, [/\.session\/share/]);
   clean(guest, [/502/, /410/]);

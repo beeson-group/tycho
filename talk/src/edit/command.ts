@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { join, resolve } from 'node:path';
@@ -79,13 +79,13 @@ async function holderOf(file: string, root: string, key: string, log: (message: 
   }
 }
 
-function keyOf(root: string): string {
+function keyOf(root: string, name: 'key' | 'guest-key'): string {
   const dir = join(root, '.session');
   mkdirSync(dir, { recursive: true });
   try {
     writeFileSync(join(dir, '.gitignore'), '*\n', { flag: 'wx' });
   } catch {}
-  const file = join(dir, 'key');
+  const file = join(dir, name);
   try {
     const key = readFileSync(file, 'utf8').trim();
     if (/^[A-Za-z0-9_-]{22,128}$/.test(key)) return key;
@@ -121,7 +121,7 @@ const isJson = (request: Request) => (request.headers['content-type'] ?? '').spl
 export async function start(options: StartOptions = {}): Promise<Running> {
   const log = options.log ?? ((m: string) => process.stderr.write(`${m}\n`));
   const root = realpathSync.native(resolve(options.folder ?? '.'));
-  const key = keyOf(root);
+  const key = keyOf(root, 'key');
   const lockFile = join(root, '.session', 'lock');
   const earlier = await holderOf(lockFile, root, key, log);
   if (earlier) throw new AlreadyRunning(earlier);
@@ -143,6 +143,7 @@ export async function start(options: StartOptions = {}): Promise<Running> {
     if (request.method === 'GET') return json(200, { link: relay?.active ? relay.link : null });
     if (request.method === 'DELETE') {
       return serial(async () => {
+        rmSync(join(root, '.session', 'guest-key'), { recursive: true, force: true, maxRetries: 10 });
         const told = project.people.endGuests();
         if (relay) {
           let timer: ReturnType<typeof setTimeout> | undefined;
@@ -184,7 +185,8 @@ export async function start(options: StartOptions = {}): Promise<Running> {
     await relay?.stop();
     relay = null;
     if (closed) throw new Error('the edit command is stopping');
-    const next = new RelayLink(address, secret, key, handle, log, { file: join(root, '.session', 'relay.json'), folder: root });
+    const guestKey = keyOf(root, 'guest-key');
+    const next = new RelayLink(address, secret, guestKey, (request) => handle(request, guestKey), log, { file: join(root, '.session', 'relay.json'), folder: root });
     await next.start();
     if (closed) {
       await next.stop();
@@ -226,12 +228,12 @@ export async function start(options: StartOptions = {}): Promise<Running> {
     return json(202, { running: true });
   }
 
-  async function handle(request: Request): Promise<Response> {
-    const prefix = `/${key}/`;
+  async function handle(request: Request, ownKey: string): Promise<Response> {
+    const prefix = `/${ownKey}/`;
     if (!request.path.startsWith(prefix)) return error(404, 'not found');
     const rest = request.path.slice(prefix.length);
     const response = rest === '.session/pptx' ? await exportApi(request) : await project.handle(request, rest);
-    const guard: Record<string, string> = request.direct ? { 'Content-Security-Policy': hostPolicy(), ...(response.status < 400 && { 'X-Content-Type-Options': 'nosniff' }) } : {};
+    const guard: Record<string, string> = { 'Content-Security-Policy': hostPolicy(), ...(response.status < 400 && { 'X-Content-Type-Options': 'nosniff' }) };
     return { ...response, headers: { ...guard, ...response.headers, 'x-edit-command': '1' } };
   }
 
@@ -258,7 +260,7 @@ export async function start(options: StartOptions = {}): Promise<Running> {
     const request: Request = { method: req.method ?? 'GET', path: q < 0 ? url : url.slice(0, q), query: q < 0 ? '' : url.slice(q + 1), headers, body: Buffer.concat(chunks), direct: true };
     let response: Response;
     try {
-      response = await handle(request);
+      response = await handle(request, key);
     } catch (e) {
       log(`a request failed: ${(e as Error).message}`);
       response = error(500, 'the request failed');

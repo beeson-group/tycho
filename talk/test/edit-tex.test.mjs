@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { deckTex } from '../scripts/tex.mjs';
 import { deriveTex, TexWriter } from '../theme/edit.mjs';
-import { until } from './helpers/session.mjs';
+import { guestKey, until } from './helpers/session.mjs';
 
 const DIR = 'test/pages/tex-sheets';
 const SOURCES = ['preamble.tex', 'references.bib', 'tex.js', 'defs.tex', 'mymath.sty'];
@@ -420,13 +420,14 @@ test('a guest saves preamble.tex and references.bib through the relay as the hos
   t.after(() => relay.close());
   const ann = await s.hello('Ann');
   assert.equal((await s.post(s.edit.port, s.api('share'), { relay: relay.url, secret })).status, 200);
+  const link = `${relay.url}/${await guestKey(s.edit)}/`;
   const guest = async (method, route, body) => {
-    const r = await fetch(`${relay.url}${s.api(route)}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const r = await fetch(`${link}.session/${route}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     return { status: r.status, json: await r.json().catch(() => null) };
   };
   const ben = (await guest('POST', 'hello', { name: 'Ben' })).json;
   assert.equal(ben.host, false);
-  const read = await fetch(`${relay.url}${s.edit.base}references.bib`);
+  const read = await fetch(`${link}references.bib`);
   assert.equal(read.status, 200);
   const bib = await read.text();
   const added = `${bib}\n@book{szebehely1968, author = {Szebehely, Victor}, title = {Orbits}, year = {1968}}\n`;

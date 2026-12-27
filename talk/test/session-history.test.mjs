@@ -9,7 +9,7 @@ import { C, clean, converge, HISTORY_KEY, ONLINE, open, sessionUrl, show, talk, 
 import { click, drag, press, type, typeKeys } from './helpers/editor.mjs';
 import { downloads, goOffline, goOnline, press as pressConflict, tab } from './helpers/offline.mjs';
 import { BUBBLE, HOLDER, leave, select, session } from './helpers/presence.mjs';
-import { post, raw, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
+import { guestKey, post, raw, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
 const SECRET = 'the secret of the group for this test';
 const QUICK = { TYCHO_TALK_HISTORY: JSON.stringify({ quiet: 2000 }) };
@@ -82,8 +82,7 @@ test('the versions of a host and a guest are listed live, fold, are named, and t
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET, TYCHO_TALK_POLL_HOLD_MS: '1000', ...QUICK } });
-  const { key } = server.edit;
-  await until(async () => (await fetch(`${relay.url}/${key}/index.html`)).status === 200, 'the edit command to register with the relay');
+  const key = await guestKey(server.edit);
   const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
   const ben = await open(browser, `${relay.url}/${key}/index.html?edit&session`, { name: 'Ben' });
   assert.deepEqual([await ann.evaluate(`${C}.host`), await ben.evaluate(`${C}.host`)], [true, false]);

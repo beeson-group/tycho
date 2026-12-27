@@ -3,8 +3,12 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
+import { startRelay } from '../scripts/relay.mjs';
 import { hostPolicy, runsInSession } from '../theme/edit.mjs';
 import { open, sessionUrl, talk, TALK } from './helpers/client.mjs';
+import { guestKey } from './helpers/session.mjs';
+
+const SECRET = 'the secret of the group for this test';
 
 const MODE = `
 try {
@@ -71,8 +75,10 @@ const PLANTED = TALK.replace(
   <iframe id="planted-frame" srcdoc="<script>parent.__framed = 1</script>"></iframe>`,
 );
 
-test('a script that a guest writes into the deck does not run in the page of the host, and the deck and the editor start', async (t) => {
-  const server = await talk(t, { deck: PLANTED });
+test('a script that a guest writes into the deck does not run in the page of the host or of a guest, and the deck and the editor start', async (t) => {
+  const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });
+  t.after(() => relay.close());
+  const server = await talk(t, { deck: PLANTED, args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET } });
   mkdirSync(join(server.talk, 'media'), { recursive: true });
   writeFileSync(join(server.talk, 'media', 'planted.json'), 'window.__file = 1;');
   writeFileSync(join(server.talk, 'media', 'drawing.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><script>window.__svg = 1;</script><rect width="10" height="10"/></svg>');
@@ -83,11 +89,13 @@ test('a script that a guest writes into the deck does not run in the page of the
   assert.equal(file.headers.get('x-content-type-options'), 'nosniff');
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
-  const page = await open(browser, sessionUrl(server.edit));
-  await page.evaluate(`(document.querySelector('h2').click(), document.getElementById('planted-link').click(), true)`);
-  await new Promise((done) => setTimeout(done, 500));
-  assert.deepEqual(await page.evaluate(`[window.__handler, window.__inline, window.__file, window.__framed, typeof Reveal.isReady, !!window.BeesonEditor]`), [null, null, null, null, 'function', true]);
-  const drawing = await browser.newPage({ width: 400, height: 300 });
-  await drawing.goto(`${server.edit.url}media/drawing.svg`);
-  assert.equal(await drawing.evaluate(`window.__svg === undefined && document.documentElement.localName === 'svg'`), true);
+  for (const [who, base] of [['host', server.edit.url], ['guest', `${relay.url}/${await guestKey(server.edit)}/`]]) {
+    const page = await open(browser, sessionUrl({ url: base }), { name: who });
+    await page.evaluate(`(document.querySelector('h2').click(), document.getElementById('planted-link').click(), true)`);
+    await new Promise((done) => setTimeout(done, 500));
+    assert.deepEqual(await page.evaluate(`[window.__handler, window.__inline, window.__file, window.__framed, typeof Reveal.isReady, !!window.BeesonEditor]`), [null, null, null, null, 'function', true], who);
+    const drawing = await browser.newPage({ width: 400, height: 300 });
+    await drawing.goto(`${base}media/drawing.svg`);
+    assert.equal(await drawing.evaluate(`window.__svg === undefined && document.documentElement.localName === 'svg'`), true, who);
+  }
 });

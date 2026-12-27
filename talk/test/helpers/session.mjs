@@ -97,3 +97,8 @@ export async function until(fn, what, timeout = 20_000) {
     await sleep(25);
   }
 }
+
+export async function guestKey(edit) {
+  const link = await until(async () => (await raw(edit.port, 'GET', `/${edit.key}/.session/share`)).json().link, 'the edit command to share the session');
+  return link.split('/').at(-2);
+}

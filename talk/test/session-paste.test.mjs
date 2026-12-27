@@ -11,7 +11,7 @@ import { C, clean, converge, open, sessionUrl, talk, TALK, TEXT } from './helper
 import { A, B, BACKDROP, DIR, FILES, FIRST_B, PDF, QUERY, copySlide, openDeck, pasteSlides, pasted, render, status, withMacrosOfA } from './helpers/cross-deck.mjs';
 import { click } from './helpers/editor.mjs';
 import { edit } from './helpers/offline.mjs';
-import { post } from './helpers/session.mjs';
+import { guestKey, post } from './helpers/session.mjs';
 
 const MB = 1024 * 1024;
 const DIALOG = 'dialog.beeson-edit-dialog.deck-folder';
@@ -256,8 +256,8 @@ for (const through of ['the edit command', 'the relay']) {
     const server = await talk(t);
     mkdirSync(join(server.talk, 'old'));
     writeFileSync(join(server.talk, path), path === 'other.html' ? TALK : TALK.replaceAll('"theme/', '"../theme/').replaceAll('"brand/', '"../brand/'));
-    const { key } = server.edit;
-    let url = `${server.edit.url}${path}?edit&session`;
+    let { key, url } = server.edit;
+    url += `${path}?edit&session`;
     if (through === 'the relay') {
       const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });
       t.after(() => relay.close());
@@ -265,6 +265,7 @@ for (const through of ['the edit command', 'the relay']) {
       assert.equal(shared.status, 200, shared.text);
       url = shared.json().link.replace('index.html', path);
       assert.ok(url.startsWith(relay.url), url);
+      key = await guestKey(server.edit);
     }
     const page = await open(browser, url, { wait: false, ready: false });
     await page.waitFor(`[...document.querySelectorAll('dialog[open] h3')].some((h) => h.textContent === 'This page is not the deck of the session')`, 20_000);
@@ -303,7 +304,6 @@ test('a guest of a relay under a path names its deck by a hash of the key, and a
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
-  const { key } = server.edit;
   const up = (text) => text.replaceAll('"theme/', '"../theme/').replaceAll('"brand/', '"../brand/');
   const figure = (text) => text.replace('<p>First slide</p>', '<p>First slide</p>\n  <img src="media/fig.png" alt="A figure">');
   const folder = 'drafts_of_the_talk_2026';
@@ -319,6 +319,7 @@ test('a guest of a relay under a path names its deck by a hash of the key, and a
   const shared = await post(server.edit.port, `${server.edit.base}.session/share`, { relay: await proxy(t, relay.url), secret: SECRET });
   assert.equal(shared.status, 200, shared.text);
   const link = shared.json().link;
+  const key = await guestKey(server.edit);
   assert.ok(new URL(link).pathname.startsWith(`/pre/${key}/`), link);
   const keyless = (text) => !text.includes(key) && !text.includes(key.replaceAll('-', '\\u002d'));
 

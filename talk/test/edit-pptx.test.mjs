@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { startRelay } from "../scripts/relay.mjs";
 import { start } from "../src/edit/command.ts";
-import { post, raw, talkFolder, until } from "./helpers/session.mjs";
+import { guestKey, post, raw, talkFolder, until } from "./helpers/session.mjs";
 
 test(
   "the host exports the saved deck to PowerPoint in the mode of the request, and a guest cannot",
@@ -68,11 +68,12 @@ test(
       ).status,
       200,
     );
-    const guest = await fetch(`${relay.url}${api}?mode=dark`, {
+    const link = `${relay.url}/${await guestKey(edit)}/.session/pptx`;
+    const guest = await fetch(`${link}?mode=dark`, {
       method: "POST",
     });
     assert.equal(guest.status, 403);
-    assert.equal((await fetch(`${relay.url}${api}`)).status, 403);
+    assert.equal((await fetch(link)).status, 403);
     assert.equal(calls.length, 1);
   },
 );

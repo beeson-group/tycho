@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { startRelay } from '../scripts/relay.mjs';
 import { findTools } from '../scripts/figures.mjs';
-import { post, raw, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
+import { guestKey, post, raw, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
 const tools = findTools();
 const WITHOUT_TEX = !tools.latex || !tools.dvisvgm ? 'latex or dvisvgm is not installed' : false;
@@ -132,7 +132,8 @@ test('only the host changes a TikZ figure, since TeX reads every file that the a
   const api = (route) => `${edit.base}.session/${route}`;
   const host = (await post(edit.port, api('hello'), { name: 'Ann' })).json();
   assert.equal((await post(edit.port, api('share'), { relay: relay.url, secret })).status, 200);
-  const guest = (route, body) => fetch(`${relay.url}${api(route)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const key = await guestKey(edit);
+  const guest = (route, body) => fetch(`${relay.url}/${key}/.session/${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const ben = await (await guest('hello', { name: 'Ben' })).json();
   assert.equal(ben.host, false);
   for (const [route, body] of [

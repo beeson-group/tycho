@@ -543,6 +543,27 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     }, 60_000);
   }
 
+  it('goes back to the page that sent an object in one step after a reload, also when a press came before the object was displayed', async () => {
+    const { identifier } = (await chrome.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `const add = window.addEventListener;
+        window.addEventListener = function (type, ...rest) {
+          add.call(window, type, ...rest);
+          if (type === 'popstate') queueMicrotask(() => window.dispatchEvent(new Event('pointerdown')));
+        };`,
+    })) as { identifier: string };
+    try {
+      expect((await sendFromMaps(member)).identifier).toBe(ORBIT);
+      expect(await chrome.evaluate<string>('location.hash')).toMatch(/^#tyo=/);
+      await chrome.send('Page.reload');
+      await landed('/o/');
+      expect((await chrome.evaluate<Shown>(SETTLED)).identifier).toBe(ORBIT);
+      await chrome.evaluate('void setTimeout(() => history.back(), 0)');
+      await landed('/maps/');
+    } finally {
+      await chrome.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    }
+  }, 60_000);
+
   it('displays an object sent to it through the tab store whose link is too long for the address, and keeps the address without a fragment', async () => {
     const long = `{ ...${member}, source: { name: 'a test', note: Array.from({ length: 600 }, () => Math.random()).join() } }`;
     const at = await sendFromMaps(long, 1800);

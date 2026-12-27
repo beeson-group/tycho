@@ -205,6 +205,8 @@ function start(): Promise<void> {
   });
   for (const type of ['pointerdown', 'keydown']) addEventListener(type, markBack, true);
   addEventListener('popstate', (event) => {
+    leaving = false;
+    marked = valueIn(event.state, MARKER) ?? marked;
     if (marked === undefined || valueIn(event.state, BELOW_MARKER) !== marked) return;
     marked = undefined;
     leaving = true;
@@ -216,6 +218,7 @@ function start(): Promise<void> {
     if (link === undefined || link.hasAttribute('download') || (link.target !== '' && link.target !== '_self')) return;
     if (new URL(link.href, location.href).origin === location.origin) leaving = true;
   });
+  marked = valueIn(history.state, MARKER);
   started = refresh();
   return started;
 }
@@ -233,7 +236,8 @@ function markBack(): void {
   if (here !== undefined) marked = here;
   if (marked !== undefined || (valueIn(state, 'tychoUndo') ?? 0) !== 0) return;
   const id = Date.now();
-  const kept = typeof state === 'object' ? state : {};
+  const kept: Record<string, unknown> = { ...(state as object | null) };
+  delete kept[BELOW_MARKER];
   try {
     history.replaceState({ ...kept, [BELOW_MARKER]: id }, '');
     history.pushState({ ...kept, [MARKER]: id }, '');

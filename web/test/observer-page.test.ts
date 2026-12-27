@@ -860,6 +860,24 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     }, 60_000);
   }
 
+  it.each([320, 344, 360, 375, 390])(
+    'keeps the tools of the Solar system panel in place on a phone %i px wide when the body of the view has a long name',
+    async (width) => {
+      await emulate(width, 844, true);
+      await open('public/solar-system-ephemeris/');
+      await solarSystemEphemerisReady();
+      const seen = await run<{ before: number[][]; after: number[][] }>(`
+      solarSystemEphemeris.pause();
+      const header = solarSystemEphemeris.shadowRoot.querySelector('.pheader');
+      const places = () => [header, ...header.querySelectorAll('.tools > *')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; });
+      const before = places();
+      header.querySelector('.t').textContent = 'Prometheus';
+      header.querySelector('.handle .lbl').textContent = 'inertial, Prometheus';
+      return { before, after: places() };`);
+      expect(seen.after).toEqual(seen.before);
+    },
+  );
+
   for (const reduced of [false, true]) {
     it(`${reduced ? 'keeps the clock of the Solar system ephemeris page paused on arrival under reduced motion' : 'runs the clock of the Solar system ephemeris page on arrival'}`, async () => {
       await emulate(1440, 900, false, reduced);

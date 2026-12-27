@@ -31,9 +31,10 @@ test('a folder is served on a local port, without the files outside it', async (
   try {
     const page = await fetch(`${origin}/beeson.css?still`);
     assert.equal(page.status, 200);
-    assert.equal(page.headers.get('content-type'), 'text/css');
+    assert.equal(page.headers.get('content-type'), 'text/css; charset=utf-8');
     assert.equal((await fetch(`${origin}/missing.js`)).status, 404);
     assert.equal((await fetch(`${origin}/..%2fpackage.json`)).status, 404);
+    assert.equal((await fetch(`${origin}//`)).status, 404);
   } finally {
     close();
   }

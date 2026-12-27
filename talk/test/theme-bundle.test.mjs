@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -197,6 +197,20 @@ test('the scripts in the bundle read the tones of the theme they are in for a de
   assert.equal(talkOf(join(talk, 'drafts', 'deck.html')), drafts, 'a folder without an index.html is not the folder of a talk');
   writeFileSync(join(talk, 'index.html'), DECK);
   assert.equal(talkOf(join(talk, 'drafts', 'deck.html')), dirname(drafts));
+});
+
+test('a talk in the folder of another talk has only the files of its own folder', async (t) => {
+  const { talk } = unpacked(t);
+  const { placeOf, talkOf } = await import(pathToFileURL(join(talk, 'theme/scripts/folder.mjs')).href);
+  for (const dir of ['first/figures', 'second/figures']) mkdirSync(join(talk, dir), { recursive: true });
+  for (const file of ['index.html', 'first/index.html']) writeFileSync(join(talk, file), DECK);
+  for (const file of ['first/figures/a.svg', 'second/figures/b.svg']) writeFileSync(join(talk, file), '<svg/>');
+  symlinkSync(join(talk, 'theme'), join(talk, 'first', 'theme'), 'junction');
+  const deck = join(talk, 'first', 'index.html');
+  const first = realpathSync.native(dirname(deck));
+  assert.equal(talkOf(deck), first);
+  assert.equal(placeOf(deck, 'figures/a.svg'), join(first, 'figures', 'a.svg'));
+  assert.equal(placeOf(deck, '../second/figures/b.svg'), null);
 });
 
 const DECK = `<!doctype html>

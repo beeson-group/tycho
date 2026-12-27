@@ -479,8 +479,14 @@ export const deckSettled = `(async () => {
   return true;
 })()`;
 
-export async function printView(page, url) {
+export async function openDeck(page, url) {
   await page.goto(url);
+  if (!page.errors.length || (await page.evaluate('!!window.Reveal'))) return;
+  throw new Error(`reveal.js is not loaded in the deck\n${[...new Set(page.errors)].join('\n')}`);
+}
+
+export async function printView(page, url) {
+  await openDeck(page, url);
   await page.waitFor(`!!document.querySelector('.pdf-page')
     && !document.querySelector('.reveal-viewport.loading-scroll-mode')`, 120000);
   await page.waitFor(deckSettled);

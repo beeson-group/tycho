@@ -1,8 +1,12 @@
+import { isUtf8 } from 'node:buffer';
 import { spawn } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { extname, join, resolve, sep } from 'node:path';
+import { pipeline } from 'node:stream';
+import { MIME } from '../src/mime.mjs';
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const decoded = (path) => {
@@ -13,14 +17,37 @@ const decoded = (path) => {
   }
 };
 
-const contentTypes = { '.css': 'text/css', '.html': 'text/html', '.js': 'text/javascript', '.mp4': 'video/mp4', '.svg': 'image/svg+xml' };
+export const refuse = (response, status) => (response.headersSent ? response.destroy() : response.writeHead(status).end());
 
-export async function serve(folder, { delay = () => 0, writable = false } = {}) {
+export async function sendFile(request, response, path, most = Infinity) {
+  const info = await stat(path);
+  if (!info.isFile()) throw new Error(`${path} is not a file`);
+  const { size } = info;
+  let type = MIME[extname(path).toLowerCase()];
+  if (type?.includes('charset') && !isUtf8(await readFile(path))) type = type.replace(/;.*/, '');
+  if (response.destroyed) return;
+  const headers = { ...(type ? { 'Content-Type': type } : {}), 'Accept-Ranges': 'bytes' };
+  const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? '');
+  if (!range || (!range[1] && !range[2])) {
+    response.writeHead(200, { ...headers, 'Content-Length': size });
+    pipeline(createReadStream(path), response, () => {});
+    return;
+  }
+  const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+  const end = Math.min(range[1] && range[2] ? Number(range[2]) : size - 1, size - 1, start + most - 1);
+  if (start > end) {
+    response.writeHead(416, { 'Content-Range': `bytes */${size}` }).end();
+    return;
+  }
+  response.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
+  pipeline(createReadStream(path, { start, end }), response, () => {});
+}
+
+export async function serve(folder, { delay = () => 0, writable = false, placed = (path) => path } = {}) {
   const root = resolve(folder);
   const server = createHttpServer(async (request, response) => {
-    const { pathname } = new URL(request.url, 'http://localhost');
-    const path = join(root, decoded(pathname));
     try {
+      const path = join(root, decoded(new URL(request.url, 'http://localhost').pathname));
       if (!path.startsWith(root + sep)) throw new Error(`${path} is outside ${root}`);
       if (writable && request.method === 'PUT') {
         const chunks = [];
@@ -29,26 +56,11 @@ export async function serve(folder, { delay = () => 0, writable = false } = {}) 
         response.writeHead(204).end();
         return;
       }
-      const body = await readFile(path);
       const hold = delay(path);
       await (typeof hold === 'number' ? sleep(hold) : hold);
-      const type = { 'Content-Type': contentTypes[extname(path)] ?? 'application/octet-stream', 'Accept-Ranges': 'bytes' };
-      const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? '');
-      if (range && (range[1] || range[2])) {
-        const start = range[1] ? Number(range[1]) : Math.max(0, body.length - Number(range[2]));
-        const end = range[1] && range[2] ? Math.min(Number(range[2]), body.length - 1) : body.length - 1;
-        if (start > end || start >= body.length) {
-          response.writeHead(416, { 'Content-Range': `bytes */${body.length}` }).end();
-          return;
-        }
-        response.writeHead(206, { ...type, 'Content-Range': `bytes ${start}-${end}/${body.length}`, 'Content-Length': end - start + 1 });
-        response.end(body.subarray(start, end + 1));
-        return;
-      }
-      response.writeHead(200, { ...type, 'Content-Length': body.length });
-      response.end(body);
+      await sendFile(request, response, placed(path));
     } catch {
-      response.writeHead(pathname === '/favicon.ico' ? 204 : 404).end();
+      refuse(response, request.url.split('?')[0] === '/favicon.ico' ? 204 : 404);
     }
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
@@ -72,10 +84,11 @@ function freePort() {
   });
 }
 
-export function driverOf(browser, env) {
+export function driverOf(browser, env, proxy = null) {
   if (browser === 'safari') return { command: '/usr/bin/safaridriver', capabilities: { browserName: 'safari' } };
   if (browser !== 'firefox') throw new Error(`unknown browser ${browser}, use chrome, firefox, or safari`);
   const prefs = { 'network.proxy.type': 1, 'network.proxy.http': '127.0.0.1', 'network.proxy.http_port': 9, 'network.proxy.ssl': '127.0.0.1', 'network.proxy.ssl_port': 9 };
+  if (proxy) Object.assign(prefs, { 'network.proxy.http_port': Number(new URL(proxy).port), 'network.proxy.allow_hijacking_localhost': true });
   const options = { args: env.DISPLAY ? [] : ['-headless'], prefs, ...(env.FIREFOX_PATH ? { binary: env.FIREFOX_PATH } : {}) };
   return {
     command: env.GECKOWEBDRIVER ? join(env.GECKOWEBDRIVER, 'geckodriver') : 'geckodriver',
@@ -89,8 +102,8 @@ Promise.resolve().then(() => (0, eval)(arguments[0])).then(
   (error) => done({ error: String(error?.stack ?? error) }),
 );`;
 
-export async function launch(browser, { env = process.env, timeout = 120000 } = {}) {
-  const { command, capabilities } = driverOf(browser, env);
+export async function launch(browser, { env = process.env, timeout = 120000, proxy = null } = {}) {
+  const { command, capabilities } = driverOf(browser, env, proxy);
   const port = await freePort();
   const child = spawn(command, ['--port', String(port)], { stdio: ['ignore', 'ignore', 'pipe'] });
   let stderr = '';

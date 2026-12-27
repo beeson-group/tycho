@@ -1,4 +1,4 @@
-import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { basename, join } from 'node:path';
 import { finished } from 'node:stream/promises';
@@ -521,6 +521,7 @@ export class ExportQueue {
       keep(capturedBytes(scenes));
       await showFirstFrames(page, scenes);
       const animations = new Map();
+      const files = new Map<string, Buffer>();
       for (const slide of slides) {
         for (const { record, index, from } of slide.animations) {
           if (animations.has(record)) continue;
@@ -567,8 +568,10 @@ export class ExportQueue {
             continue;
           }
           if (video.data) continue;
-          video.path = await localVideoFile(video, deck);
-          keep(statSync(video.path).size);
+          const file = await localVideoFile(video, deck);
+          keep(statSync(file).size);
+          if (!files.has(file)) files.set(file, readFileSync(file));
+          video.data = files.get(file);
           const { x, y, width, height } = video;
           video.poster = await page.screenshot({ x, y: slide.offsets.at(-1) + y, width, height, scale: 1 });
           keep(video.poster.length);

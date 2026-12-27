@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { crc32, deflateRawSync } from 'node:zlib';
 
 const SLIDE = { width: 1920, height: 1080 };
@@ -198,6 +197,22 @@ export function zip(parts) {
   return Buffer.concat([...local, directory, end]);
 }
 
+const number = (value) => (typeof value === 'number' ? value : NaN);
+
+export const stepsOf = (steps) => steps.map(({ top, continues, name, notes, videos }) => ({
+  top: number(top),
+  continues: !!continues,
+  name: String(name),
+  notes: notes.map(String),
+  videos: videos.map(({ scene, sources, x, y, width, height, duration, loop, muted }) => ({
+    ...(scene === undefined ? { sources: sources.map(String), duration: number(duration), loop: !!loop, muted: !!muted } : { scene: number(scene) }),
+    x: number(x),
+    y: number(y),
+    width: number(width),
+    height: number(height),
+  })),
+}));
+
 export function pptx(slides) {
   const parts = [];
   const media = new Map();
@@ -206,12 +221,13 @@ export function pptx(slides) {
     parts.push([`ppt/media/image${++images}.png`, data]);
     return `../media/image${images}.png`;
   };
-  const clip = (source) => {
-    if (!media.has(source)) {
-      media.set(source, `../media/video${media.size + 1}.mp4`);
-      parts.push([`ppt/media/video${media.size}.mp4`, typeof source === 'string' ? readFileSync(source) : source]);
+  const clip = (data) => {
+    if (!Buffer.isBuffer(data)) throw new TypeError('a video is embedded from its bytes');
+    if (!media.has(data)) {
+      media.set(data, `../media/video${media.size + 1}.mp4`);
+      parts.push([`ppt/media/video${media.size}.mp4`, data]);
     }
-    return media.get(source);
+    return media.get(data);
   };
 
   const overrides = [];
@@ -241,7 +257,7 @@ export function pptx(slides) {
       throw new Error(`${slide.name}: a slide with tops, the images of its words, needs a recording under them`);
     }
     const embed = (video, shape) => {
-      const target = clip(video.data ?? video.path);
+      const target = clip(video.data);
       return {
         ...video,
         shape,

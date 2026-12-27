@@ -1,12 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer, request } from 'node:http';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { deckUrl, launch, printView } from '../scripts/chrome.mjs';
-import { serve } from '../scripts/webdriver.mjs';
+import { serveTalk, talkOf } from '../scripts/folder.mjs';
+import { sendFile, serve } from '../scripts/webdriver.mjs';
+import { decodePng } from './helpers/png.mjs';
 
 function pageImages(pdf) {
   const text = pdf.toString('latin1');
@@ -179,5 +184,242 @@ for (const [page, lost] of [['once', false], ['never', true]]) test(`the check o
     } else assert.equal(run.status, 0, run.stdout + run.stderr);
   } finally {
     rmSync(out, { recursive: true, force: true });
+  }
+});
+
+function talkFolder(t, sections, files) {
+  const root = mkdtempSync(join(tmpdir(), 'beeson-talk-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const talk = join(root, 'Vortrag über Bahnen');
+  for (const dir of ['../shared', 'brand', 'figures/alte Bilder', '.kept']) mkdirSync(join(talk, dir), { recursive: true });
+  symlinkSync(resolve('theme'), join(talk, 'theme'), 'junction');
+  symlinkSync(join(root, 'shared'), join(talk, 'linked'), 'junction');
+  for (const [to, from] of Object.entries(files)) {
+    if (from.startsWith('<')) writeFileSync(join(talk, to), from);
+    else copyFileSync(from, join(talk, to));
+  }
+  const deck = join(talk, 'index.html');
+  writeFileSync(deck, readFileSync('test/pages/video-steps.html', 'utf8').replaceAll('../../theme/', 'theme/').replace(/<section>[\s\S]*<\/section>/, () => sections));
+  const run = (script, ...options) => {
+    const output = join(root, script);
+    const { status, stdout, stderr } = spawnSync(process.execPath, [`scripts/${script}.mjs`, ...options, deck, output], { encoding: 'utf8' });
+    return { status, stdout, stderr, file: existsSync(output) ? readFileSync(output) : null };
+  };
+  return { root, talk, deck, run };
+}
+
+const imageSizes = (pdf) => new Set(pageImages(pdf).flat().map(({ width, height }) => `${width}x${height}`));
+
+test('a talk in a folder with spaces and umlauts is exported with its images, frames, videos, fonts, and links', { timeout: PRINT }, (t) => {
+  const { talk, run } = talkFolder(t, `
+    <section><h2>Größe</h2><style>@font-face { font-family: Eigen; src: url("figures/Schrift ä.woff2"); }</style><p style="font-family: Eigen">Eigene Schrift</p>
+      <p><a href="figures/seite.html#x">Datei</a> <a href="https://example.org/a">Netz</a></p><img src="figures/alte Bilder/Größe %231.png" alt=""></section>
+    <section><h2>Rahmen</h2><iframe src="figures/seite.html" width="600" height="300"></iframe></section>
+    <section><h2>Film</h2><div class="figure-box"><video src="figures/Übersicht 1.mp4"></video></div></section>`, {
+    'brand/logo.png': 'brand/logo.png',
+    'figures/alte Bilder/Größe #1.png': 'figures/figure-dark.png',
+    'figures/alte Bilder/inner.png': 'brand/favicon-192x192.png',
+    'figures/Übersicht 1.mp4': 'videos/clip-dark.mp4',
+    'figures/Schrift ä.woff2': 'theme/vendor/latin-modern/latin-modern-roman-400-italic.woff2',
+    'figures/seite.html': '<!doctype html><a href="mehr (1).html">Mehr</a><img src="alte Bilder/inner.png">',
+  });
+
+  const pdf = run('export-pdf');
+  const pptx = run('export-pptx', '--still');
+
+  assert.deepEqual([pdf.status, pdf.stderr, pptx.status, pptx.stderr], [0, '', 0, '']);
+  assert.match(pptx.stdout, /: 3 slides for 3 steps of .*, placed videos: 1$/m);
+  const sizes = imageSizes(pdf.file);
+  for (const size of ['1200x1440', '192x192', '750x1000']) assert.ok(sizes.has(size), `an image of ${size} is in the PDF`);
+  const text = pdf.file.toString('latin1');
+  assert.match(text, /\/FontName \/[A-Z]+\+LMRoman10-Italic/);
+  const links = [...text.matchAll(/\/URI \(((?:\\.|[^\\)])*)\)/g)].map(([, link]) => link.replace(/\\(.)/g, '$1'));
+  const figures = pathToFileURL(join(talk, 'figures')).href;
+  assert.deepEqual(links, [`${figures}/seite.html#x`, 'https://example.org/a', `${figures}/mehr%20(1).html`]);
+});
+
+test('an export has only files of the talk folder, and each other file is reported by its name', { timeout: PRINT }, (t) => {
+  const outside = ['../shared/lockup.png', 'linked/icon.png', '.kept/kept.png', '../shared/page.html'];
+  const sections = `<section><h2>Files</h2><img src="figures/own.png" alt=""><img src="${outside[0]}" alt=""><img src="${outside[1]}" alt=""><img src="${outside[2]}" alt=""><iframe src="${outside[3]}"></iframe></section>`;
+  const { root, talk, deck, run } = talkFolder(t, sections, {
+    'brand/logo.png': 'brand/logo.png',
+    'figures/own.png': 'figures/figure-dark.png',
+    '../shared/lockup.png': 'brand/lockup-dark.png',
+    '../shared/icon.png': 'brand/apple-touch-icon-180x180.png',
+    '../shared/inner.png': 'brand/favicon-192x192.png',
+    '../shared/page.html': '<!doctype html><img src="inner.png">',
+    '../shared/clip.mp4': 'videos/clip-dark.mp4',
+    '.kept/kept.png': 'videos/clip-dark.png',
+  });
+
+  for (const { status, stderr, file } of [run('export-pdf'), run('export-pptx', '--still')]) {
+    assert.equal(status, 1);
+    for (const name of outside) {
+      const address = pathToFileURL(resolve(talk, name)).href;
+      assert.equal(stderr.split('\n').filter((line) => line.includes('outside the talk folder or hidden') && line.endsWith(` ${address}`)).length, 1, `${name}\n${stderr}`);
+    }
+    if (file.subarray(0, 4).toString() === '%PDF') assert.deepEqual([...imageSizes(file)], ['1200x1440']);
+  }
+
+  writeFileSync(deck, readFileSync(deck, 'utf8').replace(/<img[\s\S]*<\/iframe>/, '<div class="figure-box"><video src="../shared/clip.mp4"></video></div>'));
+  const video = run('export-pptx', '--still');
+  assert.equal(video.status, 1);
+  assert.ok(video.stderr.includes(`a video is outside the talk folder or hidden: ${pathToFileURL(join(root, 'shared', 'clip.mp4')).href}`), video.stderr);
+});
+
+test('a deck in a folder of a talk is exported with the files of this talk, also when theme/ is a link', { timeout: PRINT }, (t) => {
+  const { root, talk } = talkFolder(t, '', { 'brand/logo.png': 'brand/logo.png', 'figures/own.png': 'figures/figure-dark.png', 'figures/own.mp4': 'videos/clip-dark.mp4' });
+  const real = realpathSync.native(root);
+  const named = realpathSync.native(talk);
+  const place = (...names) => {
+    mkdirSync(join(root, ...names), { recursive: true });
+    return talkOf(join(root, ...names, 'part.html'));
+  };
+  const inside = relative(root, talk);
+  assert.equal(place(inside), named);
+  assert.equal(place(inside, 'decks', 'first'), named);
+  assert.equal(place(inside, '.kept', 'decks'), join(named, '.kept', 'decks'));
+  assert.equal(place('second'), join(real, 'second'));
+  symlinkSync(resolve('theme'), join(root, 'theme'));
+  assert.equal(place('second'), join(real, 'second'), 'a folder without an index.html is not the folder of a talk');
+  rmSync(join(root, 'theme'));
+  writeFileSync(join(root, 'index.html'), '');
+  mkdirSync(join(root, 'theme'));
+  assert.equal(place('second'), join(real, 'second'), 'a folder without the theme of tycho.talk is not the folder of a talk');
+
+  const deck = join(talk, 'decks', 'part.html');
+  const page = readFileSync('test/pages/video-steps.html', 'utf8').replaceAll('../../theme/', '../theme/');
+  writeFileSync(deck, page.replace(/<section>[\s\S]*<\/section>/, () => '<section><h2>Part</h2><img src="../figures/own.png" alt=""><div class="figure-box"><video src="../figures/own.mp4"></video></div></section>'));
+  for (const [script, ...options] of [['export-pdf'], ['export-pptx', '--still']]) {
+    const { status, stderr } = spawnSync(process.execPath, [`scripts/${script}.mjs`, ...options, deck, join(root, script)], { encoding: 'utf8' });
+    assert.deepEqual([status, stderr], [0, ''], script);
+  }
+  assert.ok(imageSizes(readFileSync(join(root, 'export-pdf'))).has('1200x1440'));
+  assert.ok(readFileSync(join(root, 'export-pptx')).includes(readFileSync('videos/clip-dark.mp4')));
+});
+
+const square = (color) => `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="${color}"/></svg>`;
+
+function pixelsOf(file, [red, green, blue]) {
+  const { px, channels } = decodePng(readFileSync(file));
+  let found = 0;
+  for (let i = 0; i < px.length; i += channels) if (Math.abs(px[i] - red) + Math.abs(px[i + 1] - green) + Math.abs(px[i + 2] - blue) < 60) found++;
+  return found;
+}
+
+test('the pictures of the check have only files of the talk folder, and a file that cannot be read from the disk is still reported', { timeout: PRINT }, (t) => {
+  const { talk, deck } = talkFolder(t, `<section data-notes=""><h2>Files</h2><img src="figures/own.svg" alt=""><img src="linked/other.svg" alt=""><iframe src="figures/page.html" width="300" height="300"></iframe>
+    <script>fetch('figures/orbit.json').catch(() => {});</script></section>`, {
+    'brand/logo.png': 'brand/logo.png',
+    'figures/own.svg': square('#0000ff'),
+    '../shared/other.svg': square('#00ff00'),
+    'figures/page.html': '<!doctype html><img src="../../shared/other.svg">',
+    'figures/orbit.json': '<p>',
+  });
+  const out = join(talk, 'check');
+  const { status, stdout, stderr } = spawnSync(process.execPath, ['scripts/check.mjs', '--deck', deck, '--themes', 'dark', '--out', out], { encoding: 'utf8' });
+
+  assert.equal(status, 1);
+  for (const name of ['dark-01.png', 'steps-dark-01.png']) {
+    assert.ok(pixelsOf(join(out, name), [0, 0, 255]) > 1000, `${name} has the image of the talk folder`);
+    assert.equal(pixelsOf(join(out, name), [0, 255, 0]), 0, `${name} has an image from outside the talk folder`);
+  }
+  const lines = stderr.split('\n').filter((line) => line.trim().startsWith('dark-01.png (#/0/0): '));
+  const [linked, orbit] = ['linked/other.svg', 'figures/orbit.json'].map((path) => pathToFileURL(join(talk, path)).href);
+  assert.ok(lines.some((line) => line.includes('outside the talk folder or hidden') && line.endsWith(` ${linked}`)), stderr);
+  assert.ok(lines.some((line) => line.includes('not read in a deck that is opened from the disk') && line.endsWith(` ${orbit}`)), stderr);
+  assert.doesNotMatch(stdout + stderr, /\.localhost/);
+});
+
+test('a deck that loads its theme from outside the talk folder is refused at once, with the names of the files', { timeout: PRINT }, (t) => {
+  const { deck, root, run } = talkFolder(t, '<section><h2>Theme</h2></section>', {});
+  const theme = pathToFileURL(resolve('theme')).href;
+  writeFileSync(deck, readFileSync(deck, 'utf8').replaceAll('"theme/', `"${theme}/`));
+  const start = performance.now();
+  const check = spawnSync(process.execPath, ['scripts/check.mjs', '--deck', deck, '--themes', 'dark', '--out', join(root, 'check')], { encoding: 'utf8' });
+  for (const { status, stderr } of [run('export-pdf'), run('export-pptx', '--still'), check]) {
+    assert.equal(status, 1);
+    assert.match(stderr, /reveal\.js is not loaded in the deck/);
+    assert.ok(stderr.includes(`${theme}/vendor/reveal/reveal.js`), stderr);
+    assert.doesNotMatch(stderr, /\.localhost/);
+  }
+  assert.ok(performance.now() - start < 40_000, `the three commands took ${((performance.now() - start) / 1000).toFixed(0)} s`);
+});
+
+test('a talk is served in parts of 1 MB, and only under its own address', async (t) => {
+  const { talk, deck } = talkFolder(t, '', {});
+  const large = Buffer.alloc(1536 * 1024, 'abc');
+  writeFileSync(join(talk, 'figures', 'large.mp4'), large);
+  const { proxy, url, placed } = await serveTalk(deck);
+  const get = (path, headers = {}, method = 'GET') => new Promise((done, fail) => {
+    const asked = request({ host: '127.0.0.1', port: new URL(proxy).port, path, headers, method, agent: false }, async (response) => {
+      const parts = [];
+      for await (const part of response) parts.push(part);
+      done({ status: response.statusCode, type: response.headers['content-type'], range: response.headers['content-range'], body: Buffer.concat(parts) });
+    }).on('error', fail);
+    asked.on('connect', (response, socket) => {
+      socket.destroy();
+      done({ status: response.statusCode });
+    }).end();
+  });
+
+  assert.deepEqual((await get(url)).body, readFileSync(deck));
+  assert.equal((await get(new URL('/favicon.ico', url).href)).status, 204, 'the icon that a browser asks for by itself is not a file of the deck');
+  const page = new URL('figures/page.html', url).href;
+  for (const [encoding, type] of [['utf8', 'text/html; charset=utf-8'], ['latin1', 'text/html']]) {
+    writeFileSync(join(talk, 'figures', 'page.html'), Buffer.from('<p>Größe</p>', encoding));
+    assert.equal((await get(page)).type, type);
+  }
+  const read = async (mode, dest) => (await get(url, { 'Sec-Fetch-Mode': mode, 'Sec-Fetch-Dest': dest })).status;
+  assert.deepEqual([await read('no-cors', 'image'), await read('cors', 'font'), await read('cors', 'empty'), await read('cors', 'script'), await read('same-origin', 'worker')], [200, 200, 403, 403, 403]);
+  const file = new URL('figures/large.mp4', url).href;
+  const first = await get(file, { Range: 'bytes=0-' });
+  const second = await get(file, { Range: 'bytes=1048576-' });
+  assert.deepEqual([first.status, first.range, second.status, second.range], [206, 'bytes 0-1048575/1572864', 206, 'bytes 1048576-1572863/1572864']);
+  assert.ok(Buffer.concat([first.body, second.body]).equals(large));
+  const { pathname } = new URL(url);
+  for (const [path, method] of [[pathname], [`http://localhost${pathname}`], [`http://example.org${pathname}`], ['127.0.0.1:80', 'CONNECT']]) {
+    const answer = await get(path, {}, method);
+    assert.ok(answer.status === 403 || answer.status === 404, `${path}: ${answer.status}`);
+    assert.equal(answer.body?.length ?? 0, 0);
+  }
+  copyFileSync('brand/logo.png', join(talk, '../shared/logo.png'));
+  const direct = await serve(talk, { placed });
+  t.after(() => direct.close());
+  const answers = await Promise.all(['index.html', 'theme/beeson.css', 'linked/logo.png'].map((path) => fetch(`${direct.origin}/${path}`)));
+  assert.deepEqual(answers.map(({ status }) => status), [200, 200, 404]);
+  await assert.rejects(serveTalk(join(talk, 'gone.html')), /gone\.html is not found/);
+});
+
+test('a file is not sent for a request that was dropped, and both servers go on', { timeout: 60000 }, async (t) => {
+  const started = await new Promise((done) => {
+    const server = createServer(async (asked, response) => {
+      response.destroy();
+      await sendFile(asked, response, 'videos/clip-dark.mp4');
+      done(response.headersSent);
+    }).listen(0, '127.0.0.1', () => request({ host: '127.0.0.1', port: server.address().port }).on('error', () => {}).end());
+    t.after(() => server.close());
+  });
+  assert.equal(started, false);
+
+  const { proxy, url } = await serveTalk('index.html');
+  const direct = await serve('.');
+  t.after(() => direct.close());
+  for (const [address, path] of [[proxy, new URL('videos/clip-dark.mp4', url).href], [direct.origin, '/videos/clip-dark.mp4']]) {
+    const { port } = new URL(address);
+    let dropped = 0;
+    for (let n = 0; n < 100; n++) {
+      await new Promise((done) => {
+        const socket = connect(port, '127.0.0.1', () => {
+          dropped++;
+          socket.write(`GET ${path} HTTP/1.1\r\nHost: localhost\r\nRange: bytes=0-\r\n\r\n`);
+          setTimeout(() => socket.destroy(), Math.random());
+        });
+        socket.on('error', () => {}).on('close', done);
+      });
+    }
+    assert.equal(dropped, 100);
+    const status = await new Promise((done, fail) => request({ host: '127.0.0.1', port, path }, (response) => done(response.resume().statusCode)).on('error', fail).end());
+    assert.equal(status, 200);
   }
 });

@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { deckSettled, deckUrl, launch } from './chrome.mjs';
+import { deckSettled, deckUrl, launch, openDeck } from './chrome.mjs';
 import { figureProblems } from './figures.mjs';
+import { serveTalk } from './folder.mjs';
 import { pdfFigureProblems } from './pdf-figures.mjs';
 import { allowable, allowedOf, headingProblems, notesProblem, outsideProblems, overlapProblems, slideFacts, stepHalfway, stepProblems, stepResumed, stepSettled, stepsMeasured, stepsSheet, stepWatch } from './slide-problems.mjs';
 import { deckTex } from './tex.mjs';
@@ -67,14 +68,17 @@ const sources = ['preamble.tex', 'references.bib'].some((name) => existsSync(joi
 if (written === null ? sources : written !== fresh.text) failures.push('tex.js is not the one written from preamble.tex and references.bib: run npm run tex');
 failures.push(...figureProblems(options.deck));
 failures.push(...pdfFigureProblems(options.deck));
-const browser = await (options.browser === 'chrome' ? launch() : launchWebDriver(options.browser));
-const server = options.browser === 'safari' ? await serve(dirname(options.deck)) : null;
+const { proxy, url: talkUrl, placed, named: readable } = await serveTalk(options.deck);
+const browser = await (options.browser === 'chrome' ? launch({ proxy }) : launchWebDriver(options.browser, { proxy }));
+const server = options.browser === 'safari' ? await serve(dirname(options.deck), { placed }) : null;
 let drawer;
 
-function deckAt(query, hash) {
-  const url = new URL(deckUrl(options.deck, query, hash));
+function deckAt(query, hash, deck = options.deck) {
+  const url = new URL(deckUrl(deck, query, hash));
   return server ? `${server.origin}/${basename(options.deck)}${url.search}${url.hash}` : url.href;
 }
+
+const pictureAt = (query, hash) => deckAt(query, hash, talkUrl);
 
 async function checkPhone() {
   const page = await browser.newPage({ width: 390, height: 844, mobile: true });
@@ -207,7 +211,7 @@ try {
     }
 
     const first = await browser.newPage();
-    await first.goto(deckAt(`theme=${theme}&still`));
+    await openDeck(first, pictureAt(`theme=${theme}&still`));
     await first.waitFor(deckSettled);
     const slides = await first.evaluate(listSlides);
     await first.close();
@@ -218,7 +222,7 @@ try {
       const name = `${theme}-${String(n + 1).padStart(2, '0')}.png`;
       for (let opens = 1; ; opens++) {
         const page = await browser.newPage();
-        await page.goto(deckAt(`theme=${theme}&still`, `/${h}/${v}`));
+        await page.goto(pictureAt(`theme=${theme}&still`, `/${h}/${v}`));
         await page.waitFor(deckSettled);
         const at = await page.evaluate('Reveal.getIndices()');
         if (at.h !== h || (at.v ?? 0) !== v) {
@@ -250,7 +254,7 @@ try {
     }
 
     const animated = await browser.newPage({ motion: true });
-    await animated.goto(deckAt(`theme=${theme}`));
+    await animated.goto(pictureAt(`theme=${theme}`));
     await animated.waitFor(deckSettled);
     let steps = 1;
     const atEnd = 'Reveal.isLastSlide() && !Reveal.availableFragments().next';
@@ -314,6 +318,8 @@ try {
   await checkDesktop();
   await checkHeads();
   await checkEditor();
+} catch (error) {
+  failures.push(error.stack);
 } finally {
   try {
     await browser.close();
@@ -326,7 +332,7 @@ try {
 for (const problem of allowed) console.log(`allowed with data-allow: ${problem}`);
 if (failures.length) {
   console.error(`${failures.length} page errors:`);
-  for (const failure of failures) console.error(`  ${failure}`);
+  for (const failure of failures) console.error(`  ${readable(failure)}`);
   process.exit(1);
 }
 console.log('no page errors');

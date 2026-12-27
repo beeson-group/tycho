@@ -292,6 +292,82 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     await run(`await tycho.session.load('a'); tycho.session.markSaved('a');`);
   });
 
+  const press = async () => {
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await chrome.send('Input.dispatchMouseEvent', { type, x: 300, y: 300, button: 'left', clickCount: 1 });
+  };
+  const lands = (action: string) =>
+    run<string>(`await new Promise((done) => { addEventListener('popstate', done, { once: true }); ${action}; });
+      await new Promise((r) => setTimeout(r, 200));
+      return location.pathname + location.hash;`);
+  const reload = async () => {
+    await moved('location.reload()');
+    await run(`await tycho.session.load('a')`);
+  };
+  const unsavedPage = async () => {
+    await fresh('/b/');
+    await go('/a/#one');
+    await run(`tycho.session.save('a', { tyo: 'first', view: null }); await tycho.session.save('a', { tyo: 'changed', view: null });`);
+    const dialogs: string[] = [];
+    const off = chrome.on('Page.javascriptDialogOpening', (params) => {
+      dialogs.push(String(params.type));
+      void chrome.send('Page.handleJavaScriptDialog', { accept: true });
+    });
+    return { dialogs, off };
+  };
+
+  it('keeps a change of the fragment after a press, goes back and forward between the fragments, and leaves an unsaved page with one more Back and no dialog', async () => {
+    const { dialogs, off } = await unsavedPage();
+    await press();
+    expect(await lands(`location.hash = 'two'`)).toBe('/a/#two');
+    await press();
+    expect(await lands(`location.hash = 'one'`)).toBe('/a/#one');
+    expect(await lands('history.back()')).toBe('/a/#two');
+    expect(await lands('history.back()')).toBe('/a/#one');
+    await press();
+    expect(await lands('history.forward()')).toBe('/a/#two');
+    expect(await lands('history.back()')).toBe('/a/#one');
+    await moved('history.back()');
+    off();
+    expect(await run(`return location.pathname`)).toBe('/b/');
+    expect(dialogs).toEqual([]);
+    await run(`await tycho.session.load('a'); tycho.session.markSaved('a');`);
+  });
+
+  it('shows the leave dialog on a reload after Back to an earlier fragment of the same page', async () => {
+    const { dialogs, off } = await unsavedPage();
+    await press();
+    expect(await lands(`location.hash = 'two'`)).toBe('/a/#two');
+    await reload();
+    await press();
+    expect(await lands('history.back()')).toBe('/a/#one');
+    expect(dialogs).toHaveLength(1);
+    await reload();
+    off();
+    expect(dialogs).toHaveLength(2);
+    await run(`tycho.session.markSaved('a')`);
+  });
+
+  it.each([
+    { from: 'the first fragment', act: '' },
+    { from: 'an undo step', act: `tycho.history.create().record({ label: 'step', undo: () => {}, redo: () => {} });` },
+  ])('leaves an unsaved page with one Back and no dialog after a reload at $from, once the steps recorded since are undone', async ({ act }) => {
+    const { dialogs, off } = await unsavedPage();
+    await press();
+    await run(act);
+    await reload();
+    expect(dialogs).toHaveLength(1);
+    await run(`window.undone = 0; tycho.history.create().record({ label: 'step', undo: () => window.undone++, redo: () => {} });`);
+    await press();
+    expect(await lands('history.back()')).toBe('/a/#one');
+    expect(await run(`return window.undone`)).toBe(1);
+    await moved('history.back()');
+    off();
+    expect(await run(`return location.pathname`)).toBe('/b/');
+    expect(dialogs).toHaveLength(1);
+    await run(`await tycho.session.load('a'); tycho.session.markSaved('a');`);
+  });
+
   it('keeps nothing and attaches no guard in a page in a frame, and a link of the page around it opens no dialog', async () => {
     await fresh();
     await run(`tycho.session.save('a', { tyo: 'first', view: null }); await tycho.session.save('a', { tyo: 'changed', view: null });`);

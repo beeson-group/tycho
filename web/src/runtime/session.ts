@@ -38,7 +38,7 @@ let writeTimer: ReturnType<typeof setTimeout> | undefined;
 let leaving = false;
 let hidden = false;
 let guarded = false;
-let marked = false;
+let marked: unknown;
 
 function tab(): string | null {
   if (tabId !== undefined) return tabId;
@@ -205,8 +205,10 @@ function start(): Promise<void> {
   });
   for (const type of ['pointerdown', 'keydown']) addEventListener(type, markBack, true);
   addEventListener('popstate', (event) => {
-    if (!marked || isMarker(event.state) || !atBottom(event.state)) return;
-    marked = false;
+    leaving = false;
+    marked = valueIn(event.state, MARKER) ?? marked;
+    if (marked === undefined || valueIn(event.state, BELOW_MARKER) !== marked) return;
+    marked = undefined;
     leaving = true;
     history.back();
   });
@@ -216,30 +218,30 @@ function start(): Promise<void> {
     if (link === undefined || link.hasAttribute('download') || (link.target !== '' && link.target !== '_self')) return;
     if (new URL(link.href, location.href).origin === location.origin) leaving = true;
   });
+  marked = valueIn(history.state, MARKER);
   started = refresh();
   return started;
 }
 
 const MARKER = 'tychoBack';
+const BELOW_MARKER = 'tychoBelowBack';
 
-function isMarker(state: unknown): boolean {
-  return typeof state === 'object' && state !== null && MARKER in state;
-}
-
-function atBottom(state: unknown): boolean {
-  return typeof state !== 'object' || state === null || ((state as { tychoUndo?: unknown }).tychoUndo ?? 0) === 0;
+function valueIn(state: unknown, name: string): unknown {
+  return typeof state === 'object' && state !== null ? (state as Record<string, unknown>)[name] : undefined;
 }
 
 function markBack(): void {
-  if (isMarker(history.state)) {
-    marked = true;
-    return;
-  }
   const state: unknown = history.state;
-  if (marked || !atBottom(state)) return;
+  const here = valueIn(state, MARKER);
+  if (here !== undefined) marked = here;
+  if (marked !== undefined || (valueIn(state, 'tychoUndo') ?? 0) !== 0) return;
+  const id = Date.now();
+  const kept: Record<string, unknown> = { ...(state as object | null) };
+  delete kept[BELOW_MARKER];
   try {
-    history.pushState({ ...(typeof state === 'object' && state !== null ? state : {}), [MARKER]: true }, '');
-    marked = true;
+    history.replaceState({ ...kept, [BELOW_MARKER]: id }, '');
+    history.pushState({ ...kept, [MARKER]: id }, '');
+    marked = id;
   } catch {}
 }
 
@@ -306,7 +308,8 @@ function navigateTo(to: string | number): void {
  * `session.send`, and by a plain click on a link to the same origin. It is skipped for Back as well. At the first pointerdown or keydown, the
  * session puts a marker entry with the address of the page on the history of the tab, below the entries of the undo steps of `tycho.history`.
  * A Back from the marker lands on the entry of the page without unloading it, and the session then moves the tab one entry back without the
- * dialog, so that one Back still leaves the page.
+ * dialog, so that one Back still leaves the page. Both entries hold the id of the marker, so that a change of the fragment is not taken for
+ * a Back.
  *
  * The states pending when the page is hidden, or saved while it is left, are copied into sessionStorage as JSON as well, since a write into
  * IndexedDB started then may be lost when the page is unloaded. They are moved into IndexedDB by the next page of the tab that uses `session`.

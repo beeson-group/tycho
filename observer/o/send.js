@@ -336,6 +336,12 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
     }
   }
   ui.button.addEventListener("click", press);
+  addEventListener("pageshow", (event) => {
+    if (!event.persisted || state.run !== "done") return;
+    state.run = "idle";
+    say("");
+    render();
+  });
   ui.start.addEventListener("change", () => {
     if (!clamp(ui.start, secondsOf, dateOf)) defaults({});
     bounds();

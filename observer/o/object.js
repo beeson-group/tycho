@@ -523,7 +523,11 @@ async function openObjects(
     const objects = await reading;
     const link = await tycho.encodeLink(objects);
     if (load !== page.loads) return;
-    history[address](null, "", link.length <= 1800 ? link : location.pathname);
+    history[address](
+      address === "replaceState" ? history.state : null,
+      "",
+      link.length <= 1800 ? link : location.pathname,
+    );
     await show(
       objects.map((object) => ({ object })),
       what,

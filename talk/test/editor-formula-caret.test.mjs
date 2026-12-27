@@ -102,7 +102,7 @@ for (const name of Object.keys(SKIP)) {
     test('an item is its formula alone after the letters behind it are deleted, and the caret stays behind it', { timeout: 120_000 }, async (t) => {
       const { input, caretIn, saves, undoAll } = await open(t);
       for (const place of [ALONE, PAIR, CELL]) {
-        const tex = place[1].replace(/<.*/, '');
+        const tex = place[1].split('<')[0];
         for (const keys of [['Backspace', 'Backspace'], ['ArrowLeft', 'ArrowLeft', 'Delete', 'Delete']]) {
           await caretIn(place);
           if (place === PAIR) await input.press(lineEnd);
@@ -146,7 +146,7 @@ for (const name of Object.keys(SKIP)) {
     test('a formula typed directly before another one leaves the caret between the two', { timeout: 120_000 }, async (t) => {
       const { input, caretBefore, saves, undoAll } = await open(t);
       for (const [place, letters, head] of [[ALONE, 0, ''], [START, 0, ''], [MIDDLE, 4, 'The '], [END, 5, 'Mass '], [PAIR, 0, ''], [CELL, 0, ''], [CELL_END, 6, 'Speed '], [HEADING, 6, 'Angle ']]) {
-        const rest = place[1].slice(head.length).replace(/<.*/, '');
+        const rest = place[1].slice(head.length).split('<')[0];
         await caretBefore(place, letters);
         await input.type('$c$');
         await saves(place, String.raw`${head}\(c\)${rest}`, `the formula in ${place[0]}`);
@@ -179,7 +179,7 @@ for (const name of Object.keys(SKIP)) {
       const { input, caretBefore, saves, undoAll } = await open(t);
       for (const place of [ALONE, PAIR, CELL]) {
         for (const key of new Set(['End', lineEnd])) {
-          const tex = place[1].replace(/<.*/, '');
+          const tex = place[1].split('<')[0];
           await caretBefore(place);
           await input.press(key);
           await input.type('w');
@@ -201,7 +201,7 @@ for (const name of Object.keys(SKIP)) {
         await caretBefore(place);
         await input.press(lineEnd);
         await input.type('w');
-        await saves(place, `${place[1].replace(/<.*/, '')}w`, `a letter at the end of ${place[0]}`);
+        await saves(place, `${place[1].split('<')[0]}w`, `a letter at the end of ${place[0]}`);
         await undoAll();
       }
     });

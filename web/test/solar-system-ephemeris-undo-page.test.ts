@@ -278,7 +278,7 @@ describe.skipIf(chromePath === null || !buildable)('undo, redo, and the steps on
       list.dispatchEvent(new Event('change', { bubbles: true }));
       await settle();
     };
-    const shows = (label) => [...v.shadowRoot.querySelectorAll('.labels *')].some((e) => e.textContent === label && e.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+    const shows = (body) => [...v.renderer.panels.values()].some((p) => [...p.draws.values()].some((d) => d.layer?.body === body && d.group.visible && d.at !== null));
     const until = async (done) => {
       for (const t0 = Date.now(); !done(); await new Promise((r) => setTimeout(r, 20))) if (Date.now() - t0 > 10000) throw new Error('waited too long for ' + done);
     };`;
@@ -321,9 +321,10 @@ describe.skipIf(chromePath === null || !buildable)('undo, redo, and the steps on
         await say('first');
         await choose('equinox');
         await say('equinox');
+        const drawn = [shows('voyager-2')];
         await choose('voyager-2-launch');
         await say('voyager-2-launch');
-        const drawn = shows('Voyager 2');
+        drawn.push(shows('voyager-2'));
         row('Spacecraft').click();
         await say('pressed');
         await choose('voyager-2-uranus');
@@ -348,7 +349,7 @@ describe.skipIf(chromePath === null || !buildable)('undo, redo, and the steps on
           ['previous', 'Spacecraft Halley', true],
           ['next', 'Spacecraft', true],
         ],
-        drawn: true,
+        drawn: [false, true],
         playing: true,
         view: 'full',
         step: 'halley-2000',
@@ -396,7 +397,7 @@ describe.skipIf(chromePath === null || !buildable)('undo, redo, and the steps on
           const settle = () => solarSystemEphemerisPage.settled().then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
           ${STEPS}
           await choose('voyager-2-launch');
-          await until(() => shows('Voyager 2'));
+          await until(() => shows('voyager-2'));
           return on();
         })()`);
         expect(seen).toBe('Spacecraft');

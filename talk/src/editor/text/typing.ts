@@ -491,19 +491,19 @@ export function install(app: App): void {
     while (next instanceof Text && !next.data) next = forward ? next.nextSibling : next.previousSibling;
     return isMath(next) ? next : null;
   };
-  const onlyMath = (host: Element, key: KeyboardEvent): Element | null => {
-    const blockOf = (node: Node | null | undefined) => (node instanceof Element ? node : node?.parentElement)?.closest('li, p') ?? host;
-    const block = blockOf(getSelection()?.focusNode);
-    if (key.metaKey && getComputedStyle(block).direction === 'rtl') return null;
-    const own = [...wordsOf(host).filter((t) => t.data.trim()), ...host.querySelectorAll('br, img, ul, ol, mjx-container')].filter((node) => blockOf(node) === block);
-    return own.every(isMath) ? (own.at(-1) ?? null) : null;
+  const onlyMath = (key: KeyboardEvent): Element | null => {
+    const math = nextMath(true);
+    const block = math?.parentElement;
+    if (!block || [...block.childNodes].some((n) => n !== math && !(n instanceof Text && !n.data))) return null;
+    const { display, direction } = getComputedStyle(block);
+    return display === 'inline' || (key.metaKey && direction === 'rtl') ? null : math;
   };
   let back = false;
   document.addEventListener('keydown', (ev) => {
     back = /^(ArrowLeft|ArrowUp|Home|PageUp)$/.test(ev.key);
     const host = app.hostOf(ev.target);
     if (!host || ev.shiftKey || ev.altKey || ev.ctrlKey) return;
-    const last = (ev.metaKey ? ev.key === 'ArrowRight' : ev.key === 'End') && !mathAt(ev.target as Node) ? onlyMath(host, ev) : null;
+    const last = (ev.metaKey ? ev.key === 'ArrowRight' : ev.key === 'End') && !mathAt(ev.target as Node) ? onlyMath(ev) : null;
     if (last) {
       ev.preventDefault();
       besideMath(last, true);

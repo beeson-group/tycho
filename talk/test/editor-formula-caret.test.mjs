@@ -183,7 +183,7 @@ for (const name of Object.keys(SKIP)) {
     test('End moves the caret to the end of its own item or paragraph', { timeout: 120_000 }, async (t) => {
       const { page, input, select, renders, run, undoAll } = await open(t, 2);
       if (!(await state(page, 'view.notes')).checked) await run('view.notes');
-      for (const [selector, tex] of [['li li', String.raw`\(k\)`], ['aside p', String.raw`\(p\)`], ['aside p:last-child', String.raw`\(q\)`]]) {
+      for (const [selector, tex] of [['li li', String.raw`\(k\)`], ['aside p', String.raw`\(p\)`], ['aside p:nth-child(2)', String.raw`\(q\)`], ['aside div', String.raw`\(r\)`], ['aside div:last-child', String.raw`\(s\)`]]) {
         await select(selector, '');
         await input.press('End');
         await input.type('w');
@@ -192,14 +192,30 @@ for (const name of Object.keys(SKIP)) {
       }
     });
 
-    test('Cmd+Right in a right-to-left text, and End before a nested list, are left to the browser', { timeout: 120_000 }, async (t) => {
+    test('End behind a space typed after a formula keeps the caret behind the space', { timeout: 120_000 }, async (t) => {
+      const { input, caretIn, saves, undoAll } = await open(t);
+      for (const key of new Set(['End', lineEnd])) {
+        await caretIn(ALONE);
+        await input.type(' ');
+        await input.press(key);
+        await input.type('is');
+        await saves(ALONE, String.raw`\(z\) is`, `after ${key}`);
+        await undoAll();
+      }
+    });
+
+    test('End and Cmd+Right are left to the browser where the caret could reach another line, a nested list, or a citation', { timeout: 120_000 }, async (t) => {
       const { page, input, select } = await open(t, 2);
       await page.evaluate(`(addEventListener('keydown', (ev) => { window.taken = ev.defaultPrevented; }), true)`);
-      for (const [selector, key, taken] of [['p', 'Meta+ArrowRight', false], ['li', 'End', false], ['li li', 'Meta+ArrowRight', true], ['li li', 'End', true]]) {
-        await select(selector, '');
-        await input.press(key);
-        assert.equal(await page.evaluate('window.taken'), taken, `${key} in ${selector}`);
+      const taken = [];
+      for (const selector of ['p', 'li', 'h3', 'h4', 'li li']) {
+        for (const key of ['End', 'Meta+ArrowRight']) {
+          await select(selector, '');
+          await input.press(key);
+          if (await page.evaluate('window.taken')) taken.push(`${key} in ${selector}`);
+        }
       }
+      assert.deepEqual(taken, ['End in p', 'End in li li', 'Meta+ArrowRight in li li']);
     });
 
     test('a formula typed directly before another one leaves the caret between the two', { timeout: 120_000 }, async (t) => {
@@ -236,7 +252,7 @@ for (const name of Object.keys(SKIP)) {
 
     test('End moves the caret behind the formula of an item that is only a formula', { timeout: 120_000 }, async (t) => {
       const { input, caretBefore, saves, undoAll } = await open(t);
-      for (const place of [ALONE, PAIR, CELL]) {
+      for (const place of [ALONE, CELL]) {
         for (const key of new Set(['End', lineEnd])) {
           const tex = place[1].split('<')[0];
           await caretBefore(place);

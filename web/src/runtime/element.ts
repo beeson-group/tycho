@@ -2726,6 +2726,9 @@ export class TychoViewerElement extends Base {
   /**
    * Plays to the next step, and returns its id, or null when the time shown is at or past the last step. While the clock plays, the next
    * step is shown at once, paused, and the event `tycho-step` is fired.
+   *
+   * The event `tycho-step-choose` with the `id` of a step is fired when a person presses `Next step` or `Previous step` or picks a step in the
+   * list, already at the press, whereas `tycho-step` is fired on arrival. It is not fired by playback or by a call of a method.
    */
   next(): string | null {
     const t = this.time + 1e-6;
@@ -2979,8 +2982,11 @@ export class TychoViewerElement extends Base {
     }
     if ((scene.steps?.length ?? 0) > 0) {
       const stepsCap = capsule('Steps', 'steps');
+      const chosen = (id: string | null): void => {
+        if (id !== null) this.dispatchEvent(new CustomEvent('tycho-step-choose', { detail: { id }, bubbles: true, composed: true }));
+      };
       const prev = iconButton('chevronLeft', 'Previous step', 'Previous step');
-      prev.addEventListener('click', () => this.previous());
+      prev.addEventListener('click', () => chosen(this.previous()));
       const select = el('select', 'step-select');
       select.setAttribute('aria-label', 'Step');
       if (scene.steps![0]!.at > 0) {
@@ -2995,10 +3001,12 @@ export class TychoViewerElement extends Base {
         select.appendChild(o);
       });
       select.addEventListener('change', () => {
-        if (select.value !== '') this.goto(select.value);
+        if (select.value === '') return;
+        this.goto(select.value);
+        chosen(select.value);
       });
       const next = iconButton('chevronRight', 'Next step', 'Next step');
-      next.addEventListener('click', () => this.next());
+      next.addEventListener('click', () => chosen(this.next()));
       stepsCap.append(prev, withChevron(select), next);
       this.footer.append(stepsCap);
       this.stepsCap = { root: stepsCap, prev, next, select };

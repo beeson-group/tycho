@@ -1288,6 +1288,33 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(v.time).toBeCloseTo(L / 2, 6);
       expect(v.next()).toBeNull();
     });
+    it('fires tycho-step-choose once at each press of a step button and each choice in the list, and not by playback, goto, next, previous, or seek', async () => {
+      const { v, L } = await staged();
+      const chosen = () => v.dispatchEvent.mock.calls.filter(([e]: [Event]) => e.type === 'tycho-step-choose').map(([e]: [CustomEvent]) => e.detail);
+      const { prev, next, select } = v.stepsCap;
+      v.goto('a');
+      v.next();
+      v.next();
+      v.previous();
+      v.seek(0);
+      v.playTo('c');
+      v.tick(v.anchor.time + 1000 * L);
+      expect(v.currentStep).toBe('c');
+      expect(chosen()).toEqual([]);
+      v.goto('a');
+      next.click();
+      expect([v.playing, v.currentStep]).toEqual([true, 'a']);
+      expect(chosen()).toEqual([{ id: 'b' }]);
+      v.tick(v.anchor.time + 1000 * L);
+      expect([v.playing, v.currentStep]).toEqual([false, 'b']);
+      expect(chosen()).toEqual([{ id: 'b' }]);
+      prev.click();
+      select.value = 'c';
+      select.dispatchEvent({ type: 'change' });
+      expect(chosen()).toEqual([{ id: 'b' }, { id: 'a' }, { id: 'c' }]);
+      next.click();
+      expect(chosen()).toHaveLength(3);
+    });
     it('stays at the end of the loop under "end": "stop", rather than starting the next', async () => {
       const { v, L, steps } = await staged('stop');
       v.goto('c');

@@ -43,7 +43,7 @@ const READY = `(async () => {
 const META = 4;
 const SHIFT = 8;
 
-describe.skipIf(chromePath === null || !buildable)('undo and redo on the Solar system ephemeris page', { timeout: 120_000 }, () => {
+describe.skipIf(chromePath === null || !buildable)('undo, redo, and the steps on the Solar system ephemeris page', { timeout: 120_000 }, () => {
   let chrome: Chrome;
   let dir: string;
   let server: Server;
@@ -264,5 +264,151 @@ describe.skipIf(chromePath === null || !buildable)('undo and redo on the Solar s
     expect(await snap()).toEqual({ ...first, redo: true });
     await travel(-1);
     expect(await address()).toBe(BEFORE);
+  });
+
+  const STEPS = `
+    const list = v.shadowRoot.querySelector('.step-select');
+    const button = (name) => v.shadowRoot.querySelector('.cap.steps button[aria-label="' + name + ' step"]');
+    const row = (label) => [...v.shadowRoot.querySelector('tycho-legend').shadowRoot.querySelectorAll('button.row')].find((r) => r.textContent === label);
+    const on = () => ['Sun', 'Uranus', 'Neptune', 'Spacecraft', 'Halley'].filter((label) => row(label).getAttribute('aria-pressed') === 'true').slice(3).join(' ');
+    const choose = async (id) => {
+      list.value = id;
+      list.dispatchEvent(new Event('change', { bubbles: true }));
+      await settle();
+    };
+    const shows = (body) => [...v.renderer.panels.values()].some((p) => [...p.draws.values()].some((d) => d.layer?.body === body && d.group.visible && d.at !== null));
+    const until = async (done) => {
+      for (const t0 = Date.now(); !done(); await new Promise((r) => setTimeout(r, 20))) if (Date.now() - t0 > 10000) throw new Error('waited too long for ' + done);
+    };`;
+
+  for (const [name, width, height] of [
+    ['a desktop', 1440, 900],
+    ['a phone', 390, 844],
+  ] as const) {
+    const openAt = async (): Promise<void> => {
+      await open(true);
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 700 });
+      await chrome.send('Page.reload', {});
+      await chrome.evaluate(READY);
+    };
+    const press = async (key: string, code: number): Promise<void> => {
+      const text = key === 'Enter' ? '\r' : key;
+      await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key === ' ' ? 'Space' : key, text, windowsVirtualKeyCode: code });
+      await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key === ' ' ? 'Space' : key, windowsVirtualKeyCode: code });
+    };
+
+    it(`turns on the legend entry of a step chosen in the list, with the buttons, or by keyboard on ${name}, keeps the view and every part in place, and leaves the entry on until it is pressed`, async () => {
+      await openAt();
+      const seen = await run<Record<string, unknown>>(`${STEPS}
+        const head = v.shadowRoot.querySelector('tycho-legend').shadowRoot.querySelector('button.head');
+        if (head.getAttribute('aria-expanded') === 'false') head.click();
+        await settle();
+        const parts = () => [
+          ...v.shadowRoot.querySelectorAll('header, header h1, footer, footer .cap, footer button, footer select, .views button, .pheader, .pheader .tools > *, .readout, .panel-area, tycho-legend'),
+          ...v.shadowRoot.querySelector('tycho-legend').shadowRoot.querySelectorAll('button, .row > *'),
+        ].map((e) => {
+          const r = e.getBoundingClientRect();
+          return [e.tagName, r.left, r.top, r.width, r.height].join(' ');
+        });
+        const places = parts();
+        const said = [];
+        const say = async (what) => {
+          await settle();
+          said.push([what, on(), parts().every((place, k) => place === places[k])]);
+        };
+        await say('first');
+        await choose('equinox');
+        await say('equinox');
+        const drawn = [shows('voyager-2')];
+        await choose('voyager-2-launch');
+        await say('voyager-2-launch');
+        drawn.push(shows('voyager-2'));
+        row('Spacecraft').click();
+        await say('pressed');
+        await choose('voyager-2-uranus');
+        await say('voyager-2-uranus');
+        button('Previous').click();
+        await say('previous');
+        row('Spacecraft').click();
+        row('Halley').click();
+        await settle();
+        button('Next').click();
+        await say('next');
+        const playing = v.playing;
+        v.pause();
+        return { said, drawn, playing, view: snap().view, step: v.currentStep };`);
+      expect(seen).toEqual({
+        said: [
+          ['first', '', true],
+          ['equinox', '', true],
+          ['voyager-2-launch', 'Spacecraft', true],
+          ['pressed', '', true],
+          ['voyager-2-uranus', 'Spacecraft', true],
+          ['previous', 'Spacecraft Halley', true],
+          ['next', 'Spacecraft', true],
+        ],
+        drawn: [false, true],
+        playing: true,
+        view: 'full',
+        step: 'halley-2000',
+      });
+      for (const [key, code] of [
+        ['Enter', 13],
+        [' ', 32],
+      ] as const) {
+        await run(
+          `${STEPS} await choose('voyager-2-uranus'); if (row('Halley').getAttribute('aria-pressed') === 'true') row('Halley').click(); await settle(); button('Previous').focus();`,
+        );
+        expect(await run(`${STEPS} return on();`), key).toBe('Spacecraft');
+        await press(key, code);
+        expect(await run(`${STEPS} await settle(); return [on(), v.currentStep];`), key).toEqual(['Spacecraft Halley', 'halley-2000']);
+      }
+    });
+
+    it(`leaves the legend as it is on ${name} while playback runs over the time of a step`, async () => {
+      await openAt();
+      const seen = await run<unknown[]>(`${STEPS}
+        const over = [];
+        for (const id of ['voyager-2-launch', 'halley-2000']) {
+          v.seek(v.steps.find((step) => step.id === id).at - 0.2);
+          v.play();
+          await until(() => v.currentStep === id);
+          await settle();
+          over.push([on(), v.playing]);
+        }
+        return over;`);
+      expect(seen).toEqual([
+        ['', true],
+        ['', true],
+      ]);
+    });
+
+    it(`displays the spacecraft of a step chosen on ${name} as soon as the list of steps is there`, async () => {
+      await openAt();
+      await chrome.send('Page.reload', {});
+      const seen = await chrome.evaluate(`(async () => {
+        for (const t0 = Date.now(); !document.querySelector('tycho-viewer')?.shadowRoot?.querySelector('.step-select'); await new Promise((r) => setTimeout(r, 1)))
+          if (Date.now() - t0 > 20000) throw new Error('the list of steps did not appear');
+        window.v = document.querySelector('tycho-viewer');
+        const settle = () => solarSystemEphemerisPage.settled().then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        ${STEPS}
+        await choose('voyager-2-launch');
+        await until(() => shows('voyager-2'));
+        return on();
+      })()`);
+      expect(seen).toBe('Spacecraft');
+    });
+  }
+
+  it('undoes the entry turned on by a step in one step, and does not record a step whose entry is on', async () => {
+    await open(true);
+    const first = await snap();
+    const chosen = await run<Snap>(`${STEPS} await choose('halley-2000'); return snap();`);
+    expect(chosen).toEqual({ ...first, legend: 'true true true false true', undo: true });
+    await run(`${STEPS} await choose('equinox'); await choose('halley-2000');`);
+    await key('z', META);
+    expect(await snap()).toEqual({ ...first, redo: true });
+    await key('z', META | SHIFT);
+    expect(await snap()).toEqual(chosen);
   });
 });

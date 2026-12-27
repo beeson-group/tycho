@@ -8,7 +8,6 @@ import { refuse, sendFile } from './webdriver.mjs';
 
 const ABOVE = join(import.meta.dirname, '..');
 const THEME = existsSync(join(ABOVE, 'beeson.css')) ? ABOVE : join(ABOVE, 'theme');
-const OWN = realpathSync.native(join(THEME, '..'));
 const PART = 1024 * 1024;
 
 const isThere = (path) => {
@@ -23,7 +22,6 @@ const isTalk = (dir) => ['index.html', 'theme/beeson.css'].every((name) => exist
 
 export function talkOf(deck) {
   const dir = folderOf(deck);
-  if (existsSync(join(OWN, 'index.html')) && insideOf(OWN, relative(OWN, dir))) return OWN;
   for (let at = dir; at !== dirname(at) && !basename(at).startsWith('.'); at = dirname(at)) if (isTalk(at)) return at;
   return dir;
 }

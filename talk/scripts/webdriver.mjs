@@ -46,9 +46,8 @@ export async function sendFile(request, response, path, most = Infinity) {
 export async function serve(folder, { delay = () => 0, writable = false, placed = (path) => path } = {}) {
   const root = resolve(folder);
   const server = createHttpServer(async (request, response) => {
-    const { pathname } = new URL(request.url, 'http://localhost');
-    const path = join(root, decoded(pathname));
     try {
+      const path = join(root, decoded(new URL(request.url, 'http://localhost').pathname));
       if (!path.startsWith(root + sep)) throw new Error(`${path} is outside ${root}`);
       if (writable && request.method === 'PUT') {
         const chunks = [];
@@ -61,7 +60,7 @@ export async function serve(folder, { delay = () => 0, writable = false, placed 
       await (typeof hold === 'number' ? sleep(hold) : hold);
       await sendFile(request, response, placed(path));
     } catch {
-      refuse(response, pathname === '/favicon.ico' ? 204 : 404);
+      refuse(response, request.url.split('?')[0] === '/favicon.ico' ? 204 : 404);
     }
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));

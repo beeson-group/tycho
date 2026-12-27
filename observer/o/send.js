@@ -230,9 +230,10 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
       const link = await linkOf([state.shown]);
       if (link === null) return say(TEXT.long);
       const fragment = link.slice(link.indexOf("#"));
+      const epoch = dateOf(secondsOf(ui.start.value));
       const duration = Number(ui.duration.value);
       location.assign(
-        `${main.dataset.licensed}${fragment}&epoch=${ui.start.value}&duration=${duration}`,
+        `${main.dataset.licensed}${fragment}&epoch=${epoch}&duration=${duration}`,
       );
       return;
     }

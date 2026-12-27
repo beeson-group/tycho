@@ -473,7 +473,7 @@ test('an error names tikz/locked.txt when a locked talk needs a file or a specia
   if (process.platform !== 'win32') {
     rmSync(join(root, 'talk/preamble.tex'));
     symlinkSync(join(root, 'shared.sty'), join(root, 'talk/preamble.tex'));
-    assert.deepEqual((await compileFigure({ dir: join(root, 'talk'), name: 'x', source: 'x', tools })).errors, [{ file: 'preamble.tex', line: null, message: LINKED }]);
+    assert.deepEqual((await compileFigure({ dir: join(root, 'talk'), name: 'x', source: 'x', tools })).errors, [{ file: null, line: null, message: LINKED }]);
     rmSync(join(root, 'talk/preamble.tex'));
   }
   mkdirSync(join(root, 'talk/data'));

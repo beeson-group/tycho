@@ -500,7 +500,7 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
   if (isolated && !lock && !canConfine()) return { errors: [{ file: null, line: null, message: UNCONFINED }], unsupported: true };
   if (isolated && (Buffer.byteLength(source) > STAGED_MAX || sizeOf(join(dir, 'preamble.tex')) > STAGED_MAX)) return { errors: [{ file: null, line: null, message: `${TIKZ}/${name}.tex or preamble.tex is larger than ${STAGED_MAX / 1024 / 1024} MB` }] };
   const unread = unreadPreamble(dir, lock);
-  if (unread) return { errors: [{ file: 'preamble.tex', line: null, message: unread }] };
+  if (unread) return { errors: [{ file: null, line: null, message: unread }] };
   const preamble = reader(join(dir, 'preamble.tex'));
   const style = readFileSync(STYLE, 'utf8');
   const used = (inputs = []) => {

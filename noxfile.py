@@ -50,5 +50,4 @@ def build(session: nox.Session) -> None:
         session.run("npm", "--prefix", "web", "ci", external=True)
         session.run("npm", "--prefix", "web", "run", "build", external=True)
     shutil.rmtree(DIR / "build", ignore_errors=True)
-    session.install("build")
-    session.run("python", "-m", "build")
+    session.run("uv", "build", external=True)

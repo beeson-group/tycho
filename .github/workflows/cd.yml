@@ -67,6 +67,11 @@ jobs:
           enable-cache: false
       - run: uv run pytest
       - run: uv build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Packages
+          path: dist/*
+          if-no-files-found: error
       - run: uvx twine check --strict dist/*
       - name: The wheel carries the runtime and the notices
         run: |
@@ -74,11 +79,6 @@ jobs:
           for f in pytycho/_static/tycho.js licenses/LICENSE licenses/NOTICE licenses/THIRD_PARTY_NOTICES.md; do
             grep -q "$f" wheel.txt || { echo "::error::the wheel has no $f"; exit 1; }
           done
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: Packages
-          path: dist/*
-          if-no-files-found: error
 
   publish-pypi:
     name: Publish to PyPI

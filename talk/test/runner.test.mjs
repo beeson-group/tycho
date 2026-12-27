@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 const command = JSON.parse(readFileSync('package.json', 'utf8')).scripts.test;
 const options = command.split(' ').slice(1);
 const workflow = readFileSync('../.github/workflows/talk.yml', 'utf8').replaceAll('\r\n', '\n');
+const release = readFileSync('../.github/workflows/talk-release.yml', 'utf8').replaceAll('\r\n', '\n');
 const absolute = options.map((option, k) => (!option.endsWith('.mjs') ? option : options[k - 1] === '--import' ? pathToFileURL(resolve(option)).href : resolve(option)));
 
 function run(file, env = {}, cwd = undefined) {
@@ -228,4 +229,16 @@ test('the pass job needs every other job of the talk workflow, and is run after 
   const needs = /^    needs: \[(.+)\]$/m.exec(pass)?.[1].split(', ');
   assert.deepEqual(needs?.toSorted(), names.filter((name) => name !== 'pass').toSorted());
   assert.match(pass, /^    if: \$\{\{ always\(\)(?: && [^|]+)? \}\}$/m);
+});
+
+test('the theme bundle is built with read access, and in the job with write access it is only downloaded and attached', () => {
+  const jobs = release.slice(release.search(/^jobs:$/m)).split(/^  (?=[\w-]+:$)/m).slice(1);
+  const names = (pattern) => jobs.filter((job) => pattern.test(job)).map((job) => /^[\w-]+/.exec(job)[0]);
+  assert.deepEqual(names(/: write$/m), ['release']);
+  assert.deepEqual(names(/npm|node |actions\/checkout@/), ['build']);
+  const [build, attach] = ['build', 'release'].map((name) => jobs.find((job) => job.startsWith(`${name}:`)));
+  assert.ok(build.indexOf('test "$TAG" = "talk-v$version"') < build.indexOf('npm ci'), 'the tag is checked after the install');
+  assert.match(attach, /^    needs: build$/m);
+  assert.deepEqual([...attach.matchAll(/^      - (?:uses: ([^@\n]+)|name: (\w+))/gm)].map((row) => row[1] ?? row[2]), ['actions/download-artifact', 'Create']);
+  assert.match(attach, /^        if: \$\{\{ !inputs\.dry-run \}\}$/m);
 });

@@ -120,7 +120,7 @@ test('a preview is compiled without a write, and a saved source is compiled into
   assert.equal(again.figures.outputs.orbit, state.outputs.orbit);
 });
 
-async function shared(t, { bin, files = {} } = {}) {
+async function shared(t, { bin, files = {}, env = {} } = {}) {
   const { root, talk, config } = talkFolder(t, DECK);
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, 'no-tex'));
@@ -129,7 +129,7 @@ async function shared(t, { bin, files = {} } = {}) {
   const secret = 'a secret of the group, long enough';
   const relay = await startRelay({ host: '127.0.0.1', secret });
   t.after(() => relay.close());
-  const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config, TYCHO_TALK_TEXBIN: bin?.(root) ?? join(root, 'no-tex') } });
+  const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config, TYCHO_TALK_TEXBIN: bin?.(root) ?? join(root, 'no-tex'), ...env } });
   t.after(() => stopEdit(edit));
   const api = (route) => `${edit.base}.session/${route}`;
   const ann = (await post(edit.port, api('hello'), { name: 'Ann' })).json();
@@ -157,6 +157,7 @@ const NO_SHELL = process.platform === 'win32' ? 'the fake latex is a shell scrip
 test('a talk is locked to its files before the first text of a guest that TeX reads is written, and not by a preview, which is compiled with the lock', { skip: NO_SHELL, timeout: 60_000 }, async (t) => {
   const changes = {
     'a figure': (s) => s.guest('figures/source', { name: 'orbit', source: DRAWING, base: null }),
+    'a new figure': (s) => s.guest('figures/source', { stem: 'new', source: DRAWING, base: null }),
     'the data of a figure': (s) => s.guest('figures/data', { stem: 'data', text: '1\n' }),
     'an uploaded table': (s) => s.upload('table.csv', 'x,y\n0,1\n'),
     'the preamble': (s) => s.guest('source/preamble.tex', { text: '% by Ben\n', base: '% by Ann\n' }, 'PUT'),
@@ -179,6 +180,33 @@ test('a talk is locked to its files before the first text of a guest that TeX re
       assert.equal((await s.host('figures/preview', preview)).json().errors[0].message, 'compiled with the lock', name);
     }),
   );
+});
+
+test('the figures and the data that a guest adds count to the limit of new files, and an edit of a figure counts only the text that it adds', { timeout: 60_000 }, async (t) => {
+  const s = await shared(t, { env: { TYCHO_TALK_UPLOADS_MAX: '3', TYCHO_TALK_UPLOADS_MAX_BYTES: '2000' } });
+  assert.equal((await s.host('figures/source', { stem: 'd', source: DRAWING, base: null })).status, 200);
+  assert.equal((await s.host('figures/data', { stem: 'd', text: 'x'.repeat(2001) })).status, 200);
+  const status = async (route, body) => (await s.guest(`figures/${route}`, body)).status;
+  assert.equal(await status('data', { stem: 'long', text: 'x'.repeat(2001) }), 413);
+  assert.equal(await status('source', { stem: 'long', source: 'x'.repeat(2001), base: null }), 413);
+  assert.equal(await status('source', { name: 'orbit', source: 'x'.repeat(2001), base: null }), 413);
+  assert.equal(s.locked(), false);
+  assert.equal(await status('data', { stem: 'a', text: '1\n' }), 200);
+  assert.equal(await status('source', { stem: 'b', source: DRAWING, base: null }), 200);
+  assert.equal(await status('source', { name: 'orbit', source: 'x'.repeat(1000), base: null }), 200);
+  for (const [route, body] of [['data', { stem: 'c', text: '2\n' }], ['source', { stem: 'c', source: DRAWING, base: null }], ['source', { name: 'c', source: DRAWING, base: null }]]) assert.equal(await status(route, body), 413);
+  for (const [text, base] of [['y', 'x'], ['x', 'y'], ['y', 'x']]) assert.equal(await status('source', { name: 'orbit', source: text.repeat(1000), base: base.repeat(1000) }), 200);
+  assert.equal(await status('source', { name: 'orbit', source: 'y'.repeat(2001), base: 'y'.repeat(1000) }), 413);
+  assert.deepEqual(readdirSync(join(s.talk, 'tikz')).sort(), ['b.tex', 'd.tex', 'locked.txt', 'orbit.tex']);
+  assert.deepEqual(readdirSync(join(s.talk, 'data')).sort(), ['a.csv', 'd.csv']);
+});
+
+test('the edit command prints no control characters of a guest', { skip: NO_SHELL, timeout: 60_000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides texlive-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const s = await session(t, { texbin: fakeTex("printf '! a\\033[2Jb\\n'; exit 1")(root), files: { 'tikz/orbit.tex': DRAWING } });
+  await until(() => s.edit.stderr.includes('not compiled'), 'the error of the figure');
+  assert.match(s.edit.stderr, /^tikz\/orbit\.tex: a \[2Jb$/m);
 });
 
 test('a guest writes a figure of the talk folder, and no file behind a link', { timeout: 60_000 }, async (t) => {

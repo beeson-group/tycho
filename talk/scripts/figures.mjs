@@ -21,8 +21,9 @@ const SANDBOX = '/usr/bin/sandbox-exec';
 const SYSTEM_READS = ['/System', '/usr/lib', '/usr/bin', '/bin', '/usr/share/locale', '/usr/share/zoneinfo', '/private/var/db/dyld', '/Library/TeX'];
 const DEVICES = ['/dev/null', '/dev/random', '/dev/urandom'];
 export const STAGED_MAX = 16 * 1024 * 1024;
+const LOCKED_MAX = 16 * STAGED_MAX;
 const FORGED = { '\xc0': '\x01', '\xc1': '\x02', '\xe0': '\x03', '\xf0': '\x04', '\xf1': '\x05', '\xf2': '\x06', '\xf3': '\x07', '\xf4': '\x08', '\xf8': '\x0b', '\xfc': '\x0e' };
-const LOCK = { '/': '\x7f', '\\': '\x10', ':': '\x11', '~': '\x12', $: '\x13', '\0': '\x14', ...(process.platform === 'win32' && FORGED) };
+const LOCK = { '/': '\x7f', '\\': '\x10', ':': '\x11', $: '\x13', '\0': '\x14', ...(process.platform === 'win32' && FORGED) };
 const LOCK_TABLE = Object.entries(LOCK).map((pair) => pair.map((c) => c.charCodeAt(0)).reverse().join(' ')).join('\n');
 const aliasesOf = (name, short = name) => [name, `tex_${short}:D`, `pdftex_${short}:D`];
 const REMOVED = [...['filedump', 'mdfivesum', 'filesize', 'filemoddate', 'match', 'primitive'].flatMap((name) => aliasesOf(`pdf${name}`, name)), '__file_size:n', '__file_timestamp:n'];
@@ -32,9 +33,9 @@ export const LOCK_LINE = [
   ...named(REMOVED, '\\expandafter\\def').map((define) => `${define}#1{}`),
   ...named(aliasesOf('openout'), '\\expandafter\\let').map((define) => `${define}\\openin`),
   ...named(aliasesOf('pdfoutput'), '\\expandafter\\countdef').map((define) => `${define}=32767 `),
-  '\\nofiles\\makeatletter\\long\\def\\IfFileExists@#1{\\openin\\@inputcheck"#1" \\ifeof\\@inputcheck\\ifx\\input@path\\@undefined\\let\\reserved@a\\@secondoftwo\\else\\def\\reserved@a{\\@iffileonpath{#1}}\\fi\\expandafter\\reserved@a\\else\\closein\\@inputcheck\\edef\\@filef@und{"#1" }\\expandafter\\@firstoftwo\\fi}\\makeatother',
+  '\\nofiles\\makeatletter\\let\\makeindex\\@empty\\let\\makeglossary\\@empty\\long\\def\\IfFileExists@#1{\\openin\\@inputcheck"#1" \\ifeof\\@inputcheck\\ifx\\input@path\\@undefined\\let\\reserved@a\\@secondoftwo\\else\\def\\reserved@a{\\@iffileonpath{#1}}\\fi\\expandafter\\reserved@a\\else\\closein\\@inputcheck\\edef\\@filef@und{"#1" }\\expandafter\\@firstoftwo\\fi}\\makeatother',
 ].join('');
-const locked = (path) => path.replace(/[/\\:~$]/g, (c) => LOCK[c]);
+const locked = (path) => path.replace(/[/\\:$]/g, (c) => LOCK[c]);
 const UNLOCK = Object.fromEntries(Object.entries(LOCK).map(([c, code]) => [code, c]));
 const unlocked = (text) => Buffer.from(text.replace(/[\x01-\x14\x7f]/g, (code) => UNLOCK[code] ?? code), 'latin1').toString();
 const SHOWN_SPECIAL = /^\s*(?:color|background|papersize|html:|dvisvgm:(?!\s*img))/i;
@@ -107,8 +108,11 @@ const LOCK_READS = 'LaTeX reads only tikz/, data/, your TeX folders, and the .te
 export const texLocked = (dir) => existsSync(join(dir, LOCK_FILE));
 export function lockTex(dir) {
   mkdirSync(join(dir, ROLE_FOLDERS.tikz), { recursive: true });
-  writeFileSync(join(dir, LOCK_FILE), `A guest changed the TeX of this talk. While this file is here, ${LOCK_READS}. Commit this file with the talk. Read preamble.tex and the files in tikz/ and data/ before you delete it.\n`);
+  writeFileSync(join(dir, LOCK_FILE), `A guest changed the TeX of this talk. While this file is here, ${LOCK_READS}. Commit this file with the talk. To remove the lock, end the session first, since a guest can change a file after you read it. Then read preamble.tex and the files in tikz/ and data/, and delete this file last.\n`);
 }
+export const unreadPreamble = (dir, lock = texLocked(dir)) =>
+  lock && existsSync(join(dir, 'preamble.tex')) && insideReader(dir)(join(dir, 'preamble.tex')) === null ? 'preamble.tex is not read. While tikz/locked.txt is in the talk, preamble.tex has to be a file of the talk folder' : null;
+export const printed = (line) => line.replace(/\p{Cc}/gu, ' ');
 export const readerOf = (dir, isolated = false) => (isolated || texLocked(dir) ? insideReader(dir) : read);
 const list = (dir) => {
   try {
@@ -439,15 +443,20 @@ const sizeOf = (file) => {
   }
 };
 
-const hidden = (name) => name.startsWith('.') || (process.platform === 'win32' && /[~$]/.test(name));
 function stageFigures(dir, stage, lock) {
   const copied = new Set();
   let total = 0;
+  const copy = (from, path) => {
+    try {
+      copyFileSync(from, join(stage, lock ? locked(path) : path), constants.COPYFILE_FICLONE);
+      copied.add(path);
+    } catch {}
+  };
   const walk = (rel) => {
     const real = insideOf(dir, rel);
     if (!real) return;
     for (const name of list(real)) {
-      if (hidden(name)) continue;
+      if (name.startsWith('.')) continue;
       const path = `${rel}/${name}`;
       let info;
       try {
@@ -461,9 +470,9 @@ function stageFigures(dir, stage, lock) {
         walk(path);
       } else if (info.isFile() && !/\.(js|npy|npz|h5|mat)$/i.test(name)) {
         total += info.size;
+        if (lock && total > LOCKED_MAX) throw new StagedTooLarge(`the files of ${TIKZ}/ and ${DATA}/ are larger than ${LOCKED_MAX / 1024 / 1024} MB together, the most that a figure reads while tikz/locked.txt is in the talk`);
         if (!lock && (info.size > STAGED_MAX || total > 4 * STAGED_MAX)) throw new StagedTooLarge(`${path} is larger than ${STAGED_MAX / 1024 / 1024} MB, or the files of ${TIKZ}/ and ${DATA}/ are larger than ${(4 * STAGED_MAX) / 1024 / 1024} MB together, the most that a figure of a project reads`);
-        copyFileSync(join(real, name), join(stage, lock ? locked(path) : path), constants.COPYFILE_FICLONE);
-        copied.add(path);
+        copy(join(real, name), path);
       }
     }
   };
@@ -472,9 +481,7 @@ function stageFigures(dir, stage, lock) {
     walk(folder);
   }
   for (const name of lock ? list(dir) : []) {
-    if (hidden(name) || !/^(?!beeson-(?:figure|tikz)).*\.(?:tex|sty|cls|def)$/i.test(name) || !lstatSync(join(dir, name)).isFile()) continue;
-    copyFileSync(join(dir, name), join(stage, locked(name)), constants.COPYFILE_FICLONE);
-    copied.add(name);
+    if (/^(?!\.|beeson-(?:figure|tikz)).*\.(?:tex|sty|cls|def)$/i.test(name) && lstatSync(join(dir, name), { throwIfNoEntry: false })?.isFile()) copy(join(dir, name), name);
   }
   return copied;
 }
@@ -492,6 +499,8 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
   }
   if (isolated && !lock && !canConfine()) return { errors: [{ file: null, line: null, message: UNCONFINED }], unsupported: true };
   if (isolated && (Buffer.byteLength(source) > STAGED_MAX || sizeOf(join(dir, 'preamble.tex')) > STAGED_MAX)) return { errors: [{ file: null, line: null, message: `${TIKZ}/${name}.tex or preamble.tex is larger than ${STAGED_MAX / 1024 / 1024} MB` }] };
+  const unread = unreadPreamble(dir, lock);
+  if (unread) return { errors: [{ file: 'preamble.tex', line: null, message: unread }] };
   const preamble = reader(join(dir, 'preamble.tex'));
   const style = readFileSync(STYLE, 'utf8');
   const used = (inputs = []) => {
@@ -508,7 +517,7 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
   };
   const temporary = realOf(mkdtempSync(join(tmpdir(), 'beeson-figure-')));
   let copied = null;
-  const env = isolated ? { ...texEnv(process.env, temporary), ...(lock && { TEXMFCONFIG: temporary, MKTEXTFM: '0', MKTEXMF: '0', MIKTEX_LATEX_MPM_AUTOINSTALL: '0', MIKTEX_DVISVGM_MPM_AUTOINSTALL: '0' }) } : { ...process.env, TEXINPUTS: `${temporary}${delimiter}${process.env.TEXINPUTS ?? ''}`, ...(session ? texEnv({}, temporary) : { max_print_line: '10000', error_line: '254', half_error_line: '238' }) };
+  const env = isolated ? { ...texEnv(process.env, temporary), ...(lock && { MKTEXTFM: '0', MIKTEX_LATEX_MPM_AUTOINSTALL: '0', MIKTEX_DVISVGM_MPM_AUTOINSTALL: '0' }) } : { ...process.env, TEXINPUTS: `${temporary}${delimiter}${process.env.TEXINPUTS ?? ''}`, ...(session ? texEnv({}, temporary) : { max_print_line: '10000', error_line: '254', half_error_line: '238' }) };
   const base = isolated ? temporary : dir;
   const spawned = isolated ? { cwd: temporary, env, confine: temporary, project: dir, personal: lock, timeout: CONFINED_PASS_TIME } : { cwd: dir, env, ended: () => texLocked(dir) };
   let passes = 0;

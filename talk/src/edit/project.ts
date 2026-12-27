@@ -639,10 +639,14 @@ export function openProject(options: ProjectOptions): ProjectSession {
   }
 
   const uploads = { files: 0, bytes: 0 };
-  const uploadsFull = (bytes: number): Response | null => {
-    if (uploads.files >= limits.uploadsMax) return error(413, `the session took ${limits.uploadsMax} new files already, the most that it takes until the host starts it again`);
+  const uploadsFull = (bytes: number, files = 1): Response | null => {
+    if (uploads.files + files > limits.uploadsMax) return error(413, `the session took ${limits.uploadsMax} new files already, the most that it takes until the host starts it again`);
     if (uploads.bytes + bytes > limits.uploadsMaxBytes) return error(413, `the session took ${Math.round(uploads.bytes / MB)} MB of new files already, and it takes at most ${Math.round(limits.uploadsMaxBytes / MB)} MB until the host starts it again`);
     return null;
+  };
+  const uploaded = (bytes: number, files = 1) => {
+    uploads.files += files;
+    uploads.bytes += bytes;
   };
   async function media(name: string, request: Request, caller?: Caller): Promise<Response> {
     if (request.method !== 'PUT') return error(405, 'PUT');
@@ -753,11 +757,14 @@ export function openProject(options: ProjectOptions): ProjectSession {
       return oneAtATime(async () => {
         const same = await sameFile(real, clean, bytes.length, sha256(bytes));
         if (same) return json(200, { path: `${folder}/${same}` });
+        const full = guest ? uploadsFull(bytes.length) : null;
+        if (full) return full;
         if (guest) figures.lock();
         for (let i = 1; i < 1000; i++) {
           const candidate = i === 1 ? clean : `${clean.slice(0, -4)}-${i}.csv`;
           try {
             await writeFile(join(real, candidate), bytes, { flag: 'wx' });
+            if (guest) uploaded(bytes.length);
             figures.changed();
             return json(200, { path: `${folder}/${candidate}` });
           } catch (e) {
@@ -772,12 +779,15 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (typeof body.stem !== 'string') return error(400, 'name or stem is missing');
       const stem = cleanStem(body.stem.replace(/\.tex$/i, ''), 'figure');
       return oneAtATime(async () => {
+        const full = guest ? uploadsFull(Buffer.byteLength(textBody)) : null;
+        if (full) return full;
         if (guest) figures.lock();
         for (let i = 1; i < 1000; i++) {
           const name = i === 1 ? stem : `${stem}-${i}`;
           if ((await stat(join(real, `${name}.js`)).catch(() => null)) !== null) continue;
           try {
             await writeFile(join(real, `${name}.tex`), textBody, { flag: 'wx' });
+            if (guest) uploaded(Buffer.byteLength(textBody));
             figures.changed();
             return json(200, { name });
           } catch (e) {
@@ -799,6 +809,10 @@ export function openProject(options: ProjectOptions): ProjectSession {
       const bomMark = current?.startsWith('\ufeff') ? '\ufeff' : '';
       const unmarked = bomMark ? current!.slice(1) : current;
       if (unmarked !== body.base) return json(409, { error: `${folder}/${name}.tex changed since it was read`, text: unmarked });
+      const added = Math.max(0, Buffer.byteLength(textBody) - Buffer.byteLength(current ?? ''));
+      const files = current === null ? 1 : 0;
+      const full = guest ? uploadsFull(added, files) : null;
+      if (full) return full;
       if (guest) figures.lock();
       const tmp = join(real, `.${name}.tex.${randomBytes(6).toString('hex')}.tmp`);
       try {
@@ -808,6 +822,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
         await unlink(tmp).catch(() => {});
         return error(500, `could not write ${folder}/${name}.tex: ${(e as Error).message}`);
       }
+      if (guest) uploaded(added, files);
       figures.changed();
       return json(200, { name });
     });
@@ -844,10 +859,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
         if (full) return full;
         const written = await writeProjectFile(root, path as string, request.body, limits.mediaMax, told, people.personOf(client) ?? undefined);
         if (!written.ok) return error(written.status, written.error);
-        if (fresh) {
-          uploads.files++;
-          uploads.bytes += request.body.length;
-        }
+        if (fresh) uploaded(request.body.length);
         return json(200, { path: written.path });
       }
       const from = path as string;

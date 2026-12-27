@@ -206,6 +206,7 @@ header h1:empty { display: none; }
 header.own > slot[name="title"] { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 @media (min-width: 1100px) { header.own > slot[name="title"] { order: 1; } }
 @media (max-width: 1099px) { header.own > .vars { flex-basis: 100%; } }
+@media (max-width: 720px) and (orientation: portrait) { header.own > h1 { flex: 1 1 0; min-width: min-content; max-width: max-content; } }
 slot[name="title"]::slotted(*) { margin-block: -4px; }
 header:not(:has(h1:not(:empty), .vars:not(:empty))) { padding: 0; }
 .root.dragging, .root.dragging * { cursor: grabbing !important; }
@@ -497,6 +498,8 @@ footer { position: relative; }
 .status.error { color: var(--error); }
 
 @media ${PHONE} {
+  .root:has(header .views) .pheader .handle { flex: 1 1 6em; max-width: max-content; }
+  .root:has(header .views) .pheader .sp { display: none; }
   header { padding: 6px 10px; gap: 6px 10px; }
   header h1 { font-size: 15px; }
   .vars { gap: 6px 10px; }

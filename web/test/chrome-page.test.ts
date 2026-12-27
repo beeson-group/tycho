@@ -156,6 +156,15 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(await read()).toEqual({ ...rest, hover: true });
   }, 30000);
 
+  it('display the whole name of the frame in each of two panels side by side on a phone', async () => {
+    await open(true);
+    const cut = await chrome.evaluate<number[]>(`[...v.shadowRoot.querySelectorAll('.pheader .handle')].map((handle) => {
+      const label = handle.querySelector('.lbl');
+      label.textContent = 'inertial, centered on m₂';
+      return label.scrollWidth - label.clientWidth;
+    })`);
+    expect(cut).toEqual([0, 0]);
+  });
   it('display every select with the chevron of the runtime, which the stylesheet turns down while the select is open', async () => {
     await open();
     await chrome.evaluate(`v.shadowRoot.querySelector('.disclose').click()`);

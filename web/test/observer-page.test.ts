@@ -828,6 +828,59 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     }, 60_000);
   }
 
+  for (const { name, width, height, phone } of VIEWS) {
+    it(`displays the text of the Solar system ephemeris page in the font of the menu on ${name}, and keeps every part in place while the date changes`, async () => {
+      await emulate(width, height, phone);
+      await open('public/solar-system-ephemeris/');
+      await solarSystemEphemerisReady();
+      const seen = await run<{ menu: string; fonts: string[]; dates: number; places: number }>(`
+        solarSystemEphemeris.pause();
+        const root = solarSystemEphemeris.shadowRoot;
+        const legend = root.querySelector('tycho-legend').shadowRoot;
+        if (${phone}) legend.querySelector('button').click();
+        const every = (scope) => [...scope.querySelectorAll('*')].flatMap((e) => [e, ...(e.shadowRoot ? every(e.shadowRoot) : [])]);
+        const written = every(document.body).filter((e) => !['SCRIPT', 'STYLE'].includes(e.tagName) && [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim() !== ''));
+        const font = (e) => getComputedStyle(e).fontFamily;
+        const parts = [...root.querySelectorAll('header, header h1, footer, footer .cap, footer .cap > *, .pheader, .pheader > *, .readout'), ...legend.querySelectorAll('button, button > *')];
+        const date = document.createRange();
+        const places = new Set();
+        const dates = new Set();
+        for (let k = 0; k < 30; k++) {
+          solarSystemEphemeris.seek((k * 60) / 30.7);
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          dates.add(root.querySelector('.readout').textContent);
+          date.selectNodeContents(root.querySelector('.readout b'));
+          places.add(JSON.stringify([...parts, date].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })));
+        }
+        return {
+          menu: font(document.querySelector('header.observer')),
+          fonts: [...new Set(written.filter((e) => !e.matches('.observer-mark')).map(font))],
+          dates: dates.size,
+          places: places.size,
+        };`);
+      expect(seen).toEqual({ menu: seen.menu, fonts: [seen.menu], dates: 30, places: 1 });
+    }, 60_000);
+  }
+
+  it.each([320, 344, 360, 375])(
+    'keeps the tools of the Solar system panel in place on a phone %i px wide when the body of the view has a long name',
+    async (width) => {
+      await emulate(width, 844, true);
+      await open('public/solar-system-ephemeris/');
+      await solarSystemEphemerisReady();
+      const seen = await run<{ before: number[][]; after: number[][] }>(`
+      solarSystemEphemeris.pause();
+      const header = solarSystemEphemeris.shadowRoot.querySelector('.pheader');
+      const places = () => [header, ...header.querySelectorAll('.tools > *')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; });
+      const before = places();
+      header.querySelector('.t').textContent = 'Prometheus';
+      header.querySelector('.handle .lbl').textContent = 'inertial, Prometheus';
+      return { before, after: places() };`);
+      expect(seen.after).toEqual(seen.before);
+    },
+    60_000,
+  );
+
   for (const reduced of [false, true]) {
     it(`${reduced ? 'keeps the clock of the Solar system ephemeris page paused on arrival under reduced motion' : 'runs the clock of the Solar system ephemeris page on arrival'}`, async () => {
       await emulate(1440, 900, false, reduced);

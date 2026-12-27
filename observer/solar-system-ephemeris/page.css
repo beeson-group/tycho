@@ -8,6 +8,7 @@ body {
   flex-direction: column;
   margin: 0;
   background: var(--bg);
+  font-family: var(--sans);
 }
 
 main {

@@ -167,6 +167,6 @@ const files = await build({
   write: false,
   banner: { js: `/*! session-files.js ${version}, the File Tree of the synchronous editor of the beeson theme. AGPL-3.0 license, https://github.com/beeson-group/tycho/tree/main/talk. The table icon is taken from Lucide, https://lucide.dev (ISC). */` },
 });
-const PURE = ['src/layout.mjs', 'src/table-icon.ts'];
+const PURE = ['src/layout.mjs', 'src/shared-icons.ts'];
 writeApart(files, 'theme/session-files.js', { from: inputsOf(session), shared: [...PURE, 'src/session/client/dom.ts'], allowed: 'may share with theme/session.js only modules without state of their own, and takes the others from src/session/client/files.ts', write: false });
 writeApart(files, 'theme/session-files.js', { ...sessionToEditor, shared: [...sessionToEditor.shared, ...PURE] });

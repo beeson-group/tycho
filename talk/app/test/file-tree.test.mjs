@@ -12,7 +12,7 @@ import { dropped, iconOf, kindOf, made, moved, renamed, treeOf } from '../../src
 import { uncovered } from '../web/src/tree.ts';
 import { GLYPHS } from '../../src/files/glyphs.ts';
 import { CSS } from '../../src/files/panel.ts';
-import { TABLE } from '../../src/table-icon.ts';
+import { TABLE } from '../../src/shared-icons.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -320,7 +320,7 @@ test('a table has one icon, that of the TyCHO runtime, in the File Tree and in t
   assert.equal(GLYPHS.table.d, TABLE.d);
   assert.equal(GLYPHS.table.grid, TABLE.grid);
   const editor = readFileSync(join(REPO_ROOT, 'src/editor/ui/icons.ts'), 'utf8');
-  assert.match(editor, /table: TABLE\.d,/);
+  assert.match(editor, /table: TABLE,/);
 });
 
 test('a file opens by its kind, and index.html is the deck', () => {

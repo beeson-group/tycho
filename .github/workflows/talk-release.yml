@@ -56,9 +56,9 @@ jobs:
       - name: Build the theme bundle
         working-directory: talk
         run: npm ci && npm run vendor && npm run build && npm run bundle
-      - name: Export the demo deck once at full size, since the tests of tycho.talk record at a small size
+      - name: Export each kind of recording once at full size, since the tests of tycho.talk record at a small size
         working-directory: talk
-        timeout-minutes: 45
+        timeout-minutes: 7
         run: node --test test/release/full-size.test.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

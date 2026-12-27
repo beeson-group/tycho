@@ -38,7 +38,7 @@ export async function sendFile(request, response, path, most = Infinity) {
   pipeline(createReadStream(path, { start, end }), response, () => {});
 }
 
-export async function serve(folder, { delay = () => 0, writable = false } = {}) {
+export async function serve(folder, { delay = () => 0, writable = false, placed = (path) => path } = {}) {
   const root = resolve(folder);
   const server = createHttpServer(async (request, response) => {
     const { pathname } = new URL(request.url, 'http://localhost');
@@ -54,7 +54,7 @@ export async function serve(folder, { delay = () => 0, writable = false } = {}) 
       }
       const hold = delay(path);
       await (typeof hold === 'number' ? sleep(hold) : hold);
-      await sendFile(request, response, path);
+      await sendFile(request, response, placed(path));
     } catch {
       response.writeHead(pathname === '/favicon.ico' ? 204 : 404).end();
     }
@@ -80,10 +80,11 @@ function freePort() {
   });
 }
 
-export function driverOf(browser, env) {
+export function driverOf(browser, env, proxy = null) {
   if (browser === 'safari') return { command: '/usr/bin/safaridriver', capabilities: { browserName: 'safari' } };
   if (browser !== 'firefox') throw new Error(`unknown browser ${browser}, use chrome, firefox, or safari`);
   const prefs = { 'network.proxy.type': 1, 'network.proxy.http': '127.0.0.1', 'network.proxy.http_port': 9, 'network.proxy.ssl': '127.0.0.1', 'network.proxy.ssl_port': 9 };
+  if (proxy) Object.assign(prefs, { 'network.proxy.http_port': Number(new URL(proxy).port), 'network.proxy.allow_hijacking_localhost': true });
   const options = { args: env.DISPLAY ? [] : ['-headless'], prefs, ...(env.FIREFOX_PATH ? { binary: env.FIREFOX_PATH } : {}) };
   return {
     command: env.GECKOWEBDRIVER ? join(env.GECKOWEBDRIVER, 'geckodriver') : 'geckodriver',
@@ -97,8 +98,8 @@ Promise.resolve().then(() => (0, eval)(arguments[0])).then(
   (error) => done({ error: String(error?.stack ?? error) }),
 );`;
 
-export async function launch(browser, { env = process.env, timeout = 120000 } = {}) {
-  const { command, capabilities } = driverOf(browser, env);
+export async function launch(browser, { env = process.env, timeout = 120000, proxy = null } = {}) {
+  const { command, capabilities } = driverOf(browser, env, proxy);
   const port = await freePort();
   const child = spawn(command, ['--port', String(port)], { stdio: ['ignore', 'ignore', 'pipe'] });
   let stderr = '';

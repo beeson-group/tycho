@@ -37,20 +37,22 @@ export function placeOf(deck, path) {
   return place;
 }
 
+const readFromDisk = ({ 'sec-fetch-mode': mode, 'sec-fetch-dest': kind }) => kind === 'font' || !['cors', 'same-origin'].includes(mode);
+
 export async function serveTalk(deck) {
   if (!existsSync(deck)) throw new Error(`${deck} is not found`);
   const own = resolve(deck);
   const origin = `http://${randomBytes(16).toString('hex')}.localhost`;
+  const placed = (path) => (path === own ? own : placeOf(deck, relative(dirname(own), path)) ?? insideOf(THEME, relative(THEME, path)));
   const fileOf = (address) => {
     const url = new URL(address);
-    if (url.origin !== origin) return null;
-    const path = fileURLToPath(`file://${url.pathname}`);
-    return path === own ? own : placeOf(deck, relative(dirname(own), path)) ?? insideOf(THEME, relative(THEME, path));
+    return url.origin === origin ? placed(fileURLToPath(`file://${url.pathname}`)) : null;
   };
   const server = createServer(async (request, response) => {
     try {
       const file = fileOf(request.url);
       if (!file) response.writeHead(403, 'outside the talk folder or hidden').end();
+      else if (!readFromDisk(request.headers)) response.writeHead(403, 'not read in a deck that is opened from the disk').end();
       else await sendFile(request, response.setHeader('Cache-Control', 'no-store'), file, PART);
     } catch {
       response.writeHead(404).end();
@@ -63,6 +65,7 @@ export async function serveTalk(deck) {
   return {
     proxy: `http://127.0.0.1:${server.address().port}`,
     url: `${origin}${pathToFileURL(own).pathname}`,
+    placed,
     fileOf,
     named: (text) => text.replaceAll(origin, 'file://'),
   };

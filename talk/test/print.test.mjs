@@ -10,6 +10,7 @@ import { inflateSync } from 'node:zlib';
 import { deckUrl, launch, printView } from '../scripts/chrome.mjs';
 import { serveTalk } from '../scripts/folder.mjs';
 import { serve } from '../scripts/webdriver.mjs';
+import { decodePng } from './helpers/png.mjs';
 
 function pageImages(pdf) {
   const text = pdf.toString('latin1');
@@ -264,11 +265,44 @@ test('an export has only files of the talk folder, and each other file is report
   assert.ok(video.stderr.includes(`a video is outside the talk folder or hidden: ${pathToFileURL(join(root, 'shared', 'clip.mp4')).href}`), video.stderr);
 });
 
+const square = (color) => `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="${color}"/></svg>`;
+
+function pixelsOf(file, [red, green, blue]) {
+  const { px, channels } = decodePng(readFileSync(file));
+  let found = 0;
+  for (let i = 0; i < px.length; i += channels) if (Math.abs(px[i] - red) + Math.abs(px[i + 1] - green) + Math.abs(px[i + 2] - blue) < 60) found++;
+  return found;
+}
+
+test('the pictures of the check have only files of the talk folder, and a file that cannot be read from the disk is still reported', { timeout: PRINT }, (t) => {
+  const { talk, deck } = talkFolder(t, `<section data-notes=""><h2>Files</h2><img src="figures/own.svg" alt=""><img src="linked/other.svg" alt=""><iframe src="figures/page.html" width="300" height="300"></iframe>
+    <script>fetch('figures/orbit.json').catch(() => {});</script></section>`, {
+    'brand/logo.png': 'brand/logo.png',
+    'figures/own.svg': square('#0000ff'),
+    '../shared/other.svg': square('#00ff00'),
+    'figures/page.html': '<!doctype html><img src="../../shared/other.svg">',
+    'figures/orbit.json': '<p>',
+  });
+  const out = join(talk, 'check');
+  const { status, stdout, stderr } = spawnSync(process.execPath, ['scripts/check.mjs', '--deck', deck, '--themes', 'dark', '--out', out], { encoding: 'utf8' });
+
+  assert.equal(status, 1);
+  for (const name of ['dark-01.png', 'steps-dark-01.png']) {
+    assert.ok(pixelsOf(join(out, name), [0, 0, 255]) > 1000, `${name} has the image of the talk folder`);
+    assert.equal(pixelsOf(join(out, name), [0, 255, 0]), 0, `${name} has an image from outside the talk folder`);
+  }
+  const lines = stderr.split('\n').filter((line) => line.trim().startsWith('dark-01.png (#/0/0): '));
+  const [linked, orbit] = ['linked/other.svg', 'figures/orbit.json'].map((path) => pathToFileURL(join(talk, path)).href);
+  assert.ok(lines.some((line) => line.includes('outside the talk folder or hidden') && line.endsWith(` ${linked}`)), stderr);
+  assert.ok(lines.some((line) => line.includes('not read in a deck that is opened from the disk') && line.endsWith(` ${orbit}`)), stderr);
+  assert.doesNotMatch(stdout + stderr, /\.localhost/);
+});
+
 test('a talk is served in parts of 1 MB, and only under its own address', async (t) => {
   const { talk, deck } = talkFolder(t, '', {});
   const large = Buffer.alloc(1536 * 1024, 'abc');
   writeFileSync(join(talk, 'figures', 'large.mp4'), large);
-  const { proxy, url } = await serveTalk(deck);
+  const { proxy, url, placed } = await serveTalk(deck);
   const get = (path, headers = {}, method = 'GET') => new Promise((done, fail) => {
     const asked = request({ host: '127.0.0.1', port: new URL(proxy).port, path, headers, method, agent: false }, async (response) => {
       const parts = [];
@@ -282,6 +316,8 @@ test('a talk is served in parts of 1 MB, and only under its own address', async 
   });
 
   assert.deepEqual((await get(url)).body, readFileSync(deck));
+  const read = async (mode, dest) => (await get(url, { 'Sec-Fetch-Mode': mode, 'Sec-Fetch-Dest': dest })).status;
+  assert.deepEqual([await read('no-cors', 'image'), await read('cors', 'font'), await read('cors', 'empty'), await read('cors', 'script'), await read('same-origin', 'worker')], [200, 200, 403, 403, 403]);
   const file = new URL('figures/large.mp4', url).href;
   const first = await get(file, { Range: 'bytes=0-' });
   const second = await get(file, { Range: 'bytes=1048576-' });
@@ -293,5 +329,10 @@ test('a talk is served in parts of 1 MB, and only under its own address', async 
     assert.ok(answer.status === 403 || answer.status === 404, `${path}: ${answer.status}`);
     assert.equal(answer.body?.length ?? 0, 0);
   }
+  copyFileSync('brand/logo.png', join(talk, '../shared/logo.png'));
+  const direct = await serve(talk, { placed });
+  t.after(() => direct.close());
+  const answers = await Promise.all(['index.html', 'theme/beeson.css', 'linked/logo.png'].map((path) => fetch(`${direct.origin}/${path}`)));
+  assert.deepEqual(answers.map(({ status }) => status), [200, 200, 404]);
   await assert.rejects(serveTalk(join(talk, 'gone.html')), /gone\.html is not found/);
 });

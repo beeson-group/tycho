@@ -418,7 +418,7 @@ const personalTrees = (t, path) => {
   t.after(() => (TEXMFHOME === undefined ? delete process.env.TEXMFHOME : (process.env.TEXMFHOME = TEXMFHOME)));
 };
 const UNREAD = '. While tikz/locked.txt is in the talk, LaTeX reads only tikz/, data/, your TeX folders, and the .tex, .sty, .cls, and .def files beside the deck';
-const SECRET = 'HARMLESSWORDOUTSIDE';
+const OUTSIDE = 'HARMLESSWORDOUTSIDE';
 const GUEST = {
   'tikz/locked.txt': '',
   'preamble.tex': '\\usepackage{tikz/shapes,look}\\input{macros}\\usetikzlibrary{calc}\n',
@@ -430,7 +430,7 @@ const GUEST = {
   'data/decay.csv': CSV,
   'data/sweep.npz': '',
   'data/long.csv': '',
-  '.session/people.json': `${SECRET}\n`,
+  '.session/people.json': `${OUTSIDE}\n`,
 };
 
 test('a talk locked to its files compiles its figures from them, with the output of an unlocked compile', { skip: WITHOUT_TEX }, async (t) => {
@@ -469,7 +469,7 @@ test('an error names tikz/locked.txt when a locked talk needs a file or a specia
 
 test('a talk locked to its files gives its figures and its preamble no text of another file', { skip: WITHOUT_TEX }, async (t) => {
   alone(t);
-  const outside = folder(t, { 'secret.tex': `${SECRET}\n`, 'secret.ps': `/Helvetica findfont 9 scalefont setfont 0 0 moveto (${SECRET}) show\n` });
+  const outside = folder(t, { 'secret.tex': `${OUTSIDE}\n`, 'secret.ps': `/Helvetica findfont 9 scalefont setfont 0 0 moveto (${OUTSIDE}) show\n` });
   const { HOME } = process.env;
   Object.assign(process.env, { HOME: outside, TEX_LOCK_TEST: join(outside, 'secret.tex') });
   t.after(() => (delete process.env.TEX_LOCK_TEST, HOME === undefined ? delete process.env.HOME : (process.env.HOME = HOME)));
@@ -497,7 +497,7 @@ test('a talk locked to its files gives its figures and its preamble no text of a
       const dir = folder(t, { ...GUEST, 'preamble.tex': next.preamble });
       for (const name of ['tikz/linked.tex', 'linked.tex', '.linked.tex']) symlinkSync(secret, join(dir, name));
       const text = JSON.stringify(await compileFigure({ dir, name: 'x', source: next.source, tools }));
-      assert.ok(![SECRET, Buffer.from(SECRET).toString('hex').toUpperCase(), createHash('md5').update(`${SECRET}\n`).digest('hex').toUpperCase(), 'READ[', 'D:20'].some((word) => text.includes(word)), `${JSON.stringify(next)}\n${text.slice(0, 500)}`);
+      assert.ok(![OUTSIDE, Buffer.from(OUTSIDE).toString('hex').toUpperCase(), createHash('md5').update(`${OUTSIDE}\n`).digest('hex').toUpperCase(), 'READ[', 'D:20'].some((word) => text.includes(word)), `${JSON.stringify(next)}\n${text.slice(0, 500)}`);
       told.push(text);
     }
   };
@@ -620,10 +620,10 @@ test('a figure or a log that a guest made long is read in three seconds, and a f
 });
 
 test('npm run tex reads no macros of a locked talk from a file outside of it', async (t) => {
-  const root = folder(t, { 'thesis.tex': `\\newcommand{\\hidden}{${SECRET}}\n`, 'talk/index.html': '<p>$\\hidden$</p>', 'talk/preamble.tex': '\\input{../thesis.tex}\n' });
+  const root = folder(t, { 'thesis.tex': `\\newcommand{\\hidden}{${OUTSIDE}}\n`, 'talk/index.html': '<p>$\\hidden$</p>', 'talk/preamble.tex': '\\input{../thesis.tex}\n' });
   const deck = join(root, 'talk', 'index.html');
-  assert.ok(deckTex(deck).text.includes(SECRET));
+  assert.ok(deckTex(deck).text.includes(OUTSIDE));
   mkdirSync(join(root, 'talk', 'tikz'));
   writeFileSync(join(root, 'talk', 'tikz', 'locked.txt'), '');
-  assert.ok(!deckTex(deck).text.includes(SECRET));
+  assert.ok(!deckTex(deck).text.includes(OUTSIDE));
 });

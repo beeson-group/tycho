@@ -8,7 +8,7 @@ import { startRelay } from '../scripts/relay.mjs';
 import { fromHeader, writeFigure } from '../src/editor/tex/from-data.ts';
 import { front } from './helpers/apply.mjs';
 import { C, open, TALK } from './helpers/client.mjs';
-import { center, click, press } from './helpers/editor.mjs';
+import { center, click, press, type } from './helpers/editor.mjs';
 import { post, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
 const tools = findTools();
@@ -28,7 +28,6 @@ before(async () => {
 });
 after(() => browser?.close());
 
-const typeSource = (page, text) => page.evaluate(`(() => { const t = document.querySelector('${SHEET} textarea'); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' })); })()`);
 const wait = (page) => page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), 50))');
 const SHEET = 'dialog.beeson-edit-tikz';
 test('a guest changes and adds TikZ figures, which are compiled on the host from the files of the talk only', { skip: WITHOUT_TEX, timeout: 240000 }, async (t) => {
@@ -54,12 +53,12 @@ test('a guest changes and adds TikZ figures, which are compiled on the host from
   await page.waitFor(`['decay', 'orbit'].every((n) => !!window.beesonFigures?.[n]) && !!document.querySelector('${FIGURE('orbit')} > svg')`, 90_000);
 
   const hash = await page.evaluate('window.beesonFigures.orbit.hash');
-  const square = ORBIT.replace('circle (1)', '(1,1) rectangle (3,2)');
+  const changed = `\\bfseries ${ORBIT}`;
   await click(page, await center(page, FIGURE('orbit')), { count: 2 });
-  await page.waitFor(`document.querySelector('${SHEET}')?.open && document.querySelector('${SHEET} textarea').value !== ''`);
-  await typeSource(page, square);
+  await page.waitFor(`!!document.querySelector('${SHEET} .cm-content')?.contains(document.activeElement) && document.querySelector('${SHEET} textarea').value !== ''`);
+  await type(page, '\\bfseries ');
   await press(page, 'Mod+Enter');
-  await until(() => read('tikz/orbit.tex') === square, 'tikz/orbit.tex to hold the source of the guest');
+  await until(() => read('tikz/orbit.tex') === changed, 'tikz/orbit.tex to hold the source of the guest');
   assert.ok(existsSync(join(folder.talk, 'tikz', 'locked.txt')));
   await page.waitFor(`!document.querySelector('${SHEET}')?.open && window.beesonFigures.orbit.hash !== ${JSON.stringify(hash)}`, 90_000);
 

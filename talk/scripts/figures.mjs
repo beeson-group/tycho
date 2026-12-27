@@ -359,8 +359,9 @@ export function wrapperOf({ mode = 'light', preamble = false, width = null, heig
 }
 
 export function finishSvg(svg, prefix, factor = 1) {
-  let text = svg.replace(/<\?xml[^?]*\?>\s*/g, '').replace(/<!--(?:(?!<!--)[\s\S])*?-->\s*/g, '').trim();
-  text = text
+  let text = svg
+    .slice(svg.search(/<svg\b/))
+    .trim()
     .replace(/(\s)id=(['"])/g, `$1id=$2${prefix}`)
     .replace(/(\shref|\sxlink:href)=(['"])#/g, `$1=$2#${prefix}`)
     .replace(/url\(#/g, `url(#${prefix}`);

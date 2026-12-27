@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { pipeline } from 'node:stream';
 import { error, fileInside, sameName, segmentsOf, serveFile, type Overlays, type Request, type Response } from '../../src/edit/http.ts';
 
 const HEADER = 'x-tycho-stage';
@@ -54,6 +55,7 @@ async function respond(req: IncomingMessage, res: ServerResponse): Promise<void>
   } catch {
     response = error(404, 'not found');
   }
+  if (res.destroyed) return;
   const body = response.body;
   const file = body && typeof body === 'object' && !Buffer.isBuffer(body) ? body : null;
   const length = file ? Math.max(0, file.end - file.start + 1) : body === undefined ? 0 : Buffer.byteLength(body as Buffer | string);
@@ -61,10 +63,7 @@ async function respond(req: IncomingMessage, res: ServerResponse): Promise<void>
   if (req.method === 'HEAD' || !length) {
     res.end();
   } else if (file) {
-    const stream = createReadStream(file.file, { start: file.start, end: file.end });
-    stream.on('error', () => res.destroy());
-    res.on('close', () => stream.destroy());
-    stream.pipe(res);
+    pipeline(createReadStream(file.file, { start: file.start, end: file.end }), res, () => {});
   } else {
     res.end(body);
   }

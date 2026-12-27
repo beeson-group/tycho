@@ -579,12 +579,18 @@ def sample_solar_system_ephemeris() -> ty.Scene:
     for name, label, color, radius, period in planets:
         member = bodies.add(circle(radius, period), channels={"t": days})
         scene.body(name, trajectory=(bodies, member), label=label, color=color, radius=0.03, texture=name, image=name)
+    points = (("voyager-2", "Voyager 2", "#40d9c0", 1.2, 480.0), ("halley", "Halley", "#d8ecff", 0.7, 240.0))
+    for name, label, color, radius, period in points:
+        member = bodies.add(circle(radius, period), channels={"t": days})
+        scene.body(name, trajectory=(bodies, member), label=label, color=color)
     scene.clock("epoch", channels=["t"], labels=["days from J2000"], frame_count=3600, range=(0.0, 360.0), seconds=60.0)
     shown = {name: scene.toggle(f"show-{name}", default=True) for name in ("sun", "uranus", "neptune", "oberon")}
+    shown |= {name: scene.toggle(f"show-{name}", default=False) for name in ("spacecraft", "halley")}
     around = [ty.body("sun", size=14.0, true_size=True, visible=shown["sun"])]
     around += [ty.body(name, size=10.0, true_size=True, visible=shown[name]) for name in ("uranus", "neptune")]
     reference = ty.reference({"set": "bodies"}, {"index": 1})
-    scene.panel("full", frame=ecliptic, label="Solar system", reference=reference, layers=around, camera=camera(4.0))
+    hidden = [ty.body("voyager-2", size=5.0, visible=shown["spacecraft"]), ty.body("halley", size=5.0, visible=shown["halley"])]
+    scene.panel("full", frame=ecliptic, label="Solar system", reference=reference, layers=around + hidden, camera=camera(4.0))
     centered = scene.frame("uranus-centered", label="inertial, Uranus", parent=ecliptic, origin={"body": "uranus"})
     orbit = scene.trajectory_set("oberon", frame=centered, label="Oberon")
     orbit.add(circle(0.2, 30.0), channels={"t": days})
@@ -625,6 +631,7 @@ def sample_solar_system_ephemeris() -> ty.Scene:
         ]
     )
     entries = [("Sun", "#ffcc33", "sun"), *((label, color, name) for name, label, color, _, _ in planets)]
+    entries += [("Spacecraft", "#808080", "spacecraft"), ("Halley", "#d8ecff", "halley")]
     scene.legend(
         [ty.entry(label, marker=ty.marker("disc", color=color), toggle=shown[name]) for label, color, name in entries],
         (0.99, 0.99),
@@ -634,6 +641,10 @@ def sample_solar_system_ephemeris() -> ty.Scene:
     )
     scene.playback()
     scene.readout("panel", "Date [TDB] ", ty.clock_value(date={"epoch": "2000-01-01T12:00", "to": "minute"}))
+    scene.step("equinox", value=60.0, label="Equinox")
+    scene.step("voyager-2-launch", value=120.0, label="Voyager 2 launched")
+    scene.step("halley-2000", value=180.0, label="Halley at perihelion")
+    scene.step("voyager-2-uranus", value=240.0, label="Voyager 2 at Uranus")
     return scene
 
 

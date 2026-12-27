@@ -2979,8 +2979,11 @@ export class TychoViewerElement extends Base {
     }
     if ((scene.steps?.length ?? 0) > 0) {
       const stepsCap = capsule('Steps', 'steps');
+      const chosen = (id: string | null): void => {
+        if (id !== null) this.dispatchEvent(new CustomEvent('tycho-step-choose', { detail: { id }, bubbles: true, composed: true }));
+      };
       const prev = iconButton('chevronLeft', 'Previous step', 'Previous step');
-      prev.addEventListener('click', () => this.previous());
+      prev.addEventListener('click', () => chosen(this.previous()));
       const select = el('select', 'step-select');
       select.setAttribute('aria-label', 'Step');
       if (scene.steps![0]!.at > 0) {
@@ -2995,10 +2998,12 @@ export class TychoViewerElement extends Base {
         select.appendChild(o);
       });
       select.addEventListener('change', () => {
-        if (select.value !== '') this.goto(select.value);
+        if (select.value === '') return;
+        this.goto(select.value);
+        chosen(select.value);
       });
       const next = iconButton('chevronRight', 'Next step', 'Next step');
-      next.addEventListener('click', () => this.next());
+      next.addEventListener('click', () => chosen(this.next()));
       stepsCap.append(prev, withChevron(select), next);
       this.footer.append(stepsCap);
       this.stepsCap = { root: stepsCap, prev, next, select };

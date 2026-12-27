@@ -100,6 +100,10 @@ const showArraysByView = async (viewer) => {
   showArraysOfViews();
   return { scene, json, viewOf, showArraysOfViews };
 };
+const entryOfStep = (scene, step) =>
+  Object.values(scene.panels)
+    .flatMap((panel) => panel.layers)
+    .find((layer) => layer.kind === 'body' && step.startsWith(`${layer.body}-`))?.visible?.input;
 const frame = () => new Promise((done) => requestAnimationFrame(done));
 const keepHistory = (viewer, trueSize, loaded) => {
   const page = { history: null, glued: null };
@@ -182,6 +186,12 @@ const keepHistory = (viewer, trueSize, loaded) => {
     true,
   );
   viewer.addEventListener('tycho-input', () => queueMicrotask(commit));
+  viewer.addEventListener('tycho-step-choose', (event) => {
+    const entry = entryOfStep(base, event.detail.id);
+    if (entry === undefined) return;
+    viewer.setInput(entry, true);
+    page.changed();
+  });
   trueSize.addEventListener('change', () => {
     viewer.toggleAttribute('true-size', trueSize.checked);
     page.changed();

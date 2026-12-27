@@ -298,6 +298,21 @@ test('the pictures of the check have only files of the talk folder, and a file t
   assert.doesNotMatch(stdout + stderr, /\.localhost/);
 });
 
+test('a deck that loads its theme from outside the talk folder is refused at once, with the names of the files', { timeout: PRINT }, (t) => {
+  const { deck, root, run } = talkFolder(t, '<section><h2>Theme</h2></section>', {});
+  const theme = pathToFileURL(resolve('theme')).href;
+  writeFileSync(deck, readFileSync(deck, 'utf8').replaceAll('"theme/', `"${theme}/`));
+  const start = performance.now();
+  const check = spawnSync(process.execPath, ['scripts/check.mjs', '--deck', deck, '--themes', 'dark', '--out', join(root, 'check')], { encoding: 'utf8' });
+  for (const { status, stderr } of [run('export-pdf'), run('export-pptx', '--still'), check]) {
+    assert.equal(status, 1);
+    assert.match(stderr, /reveal\.js is not loaded in the deck/);
+    assert.ok(stderr.includes(`${theme}/vendor/reveal/reveal.js`), stderr);
+    assert.doesNotMatch(stderr, /\.localhost/);
+  }
+  assert.ok(performance.now() - start < 40_000, `the three commands took ${((performance.now() - start) / 1000).toFixed(0)} s`);
+});
+
 test('a talk is served in parts of 1 MB, and only under its own address', async (t) => {
   const { talk, deck } = talkFolder(t, '', {});
   const large = Buffer.alloc(1536 * 1024, 'abc');

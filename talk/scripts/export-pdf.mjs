@@ -52,6 +52,9 @@ try {
   }
   for (const error of new Set(page.errors.map(talk.named))) console.error(`page error: ${error}`);
   if (page.errors.length) failed = true;
+} catch (error) {
+  console.error(talk.named(error.stack));
+  failed = true;
 } finally {
   await browser.close();
 }

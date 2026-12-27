@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { deckSettled, deckUrl, launch } from './chrome.mjs';
+import { deckSettled, deckUrl, launch, openDeck } from './chrome.mjs';
 import { figureProblems } from './figures.mjs';
 import { serveTalk } from './folder.mjs';
 import { pdfFigureProblems } from './pdf-figures.mjs';
@@ -211,7 +211,7 @@ try {
     }
 
     const first = await browser.newPage();
-    await first.goto(pictureAt(`theme=${theme}&still`));
+    await openDeck(first, pictureAt(`theme=${theme}&still`));
     await first.waitFor(deckSettled);
     const slides = await first.evaluate(listSlides);
     await first.close();

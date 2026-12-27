@@ -111,13 +111,6 @@ function pointOf(host: Element, place: number): [Node, number] | null {
 
 const isMath = (node: Node | null | undefined): node is Element => node instanceof Element && node.matches('mjx-container');
 
-const wordsOf = (host: Element): Text[] => {
-  const out: Text[] = [];
-  const w = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
-  for (let n = w.nextNode() as Text | null; n; n = w.nextNode() as Text | null) if (!n.parentElement?.closest('mjx-container')) out.push(n);
-  return out;
-};
-
 export async function typesetTyped(app: App, host: Element): Promise<void> {
   const mj = window.MathJax;
   if (!mj?.typesetPromise) return;

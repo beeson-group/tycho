@@ -1116,14 +1116,13 @@ function syncArcSend(object) {
 }
 
 function buildDivider() {
-  ui.divider = el('tycho-divider', { grip: '', 'aria-label': 'Width of the columns', side: 'after', property: '--side', min: SIDE.min, default: SIDE.default });
+  ui.divider = el('tycho-divider', { 'aria-label': 'Width of the columns', side: 'after', property: '--side', min: SIDE.min, default: SIDE.default });
   return ui.divider;
 }
 
 function buildPlotDivider() {
   ui.plotDivider = el('tycho-divider', {
     id: 'above-chart',
-    grip: '',
     orientation: 'horizontal',
     'aria-label': 'Height of the plot',
     side: 'after',

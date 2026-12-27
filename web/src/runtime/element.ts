@@ -4772,7 +4772,6 @@ export class TychoViewerElement extends Base {
         const path = g.path;
         const divider = document.createElement('tycho-divider');
         divider.setAttribute('aria-label', 'Size of the panels');
-        if (this.twin === null) divider.setAttribute('grip', '');
         divider.addEventListener('input', () => {
           const extent = Number(divider.dataset.extent);
           if (extent > 0) this.store!.update((s) => withLayout(s, withRatio(s.layout, path, divider.value / extent)));

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { deckSettled, deckUrl, launch, printView } from '../scripts/chrome.mjs';
-import { pptx, zip } from '../scripts/pptx.mjs';
+import { pptx, stepsOf, zip } from '../scripts/pptx.mjs';
 import { recordScenes } from '../scripts/scenes.mjs';
 import { SURFACE, listAnimations, recordAnimation } from '../scripts/animations.mjs';
 import { color as mp4Color, stream as mp4Stream } from './helpers/mp4.mjs';
@@ -81,7 +81,7 @@ test('a zip is read back with its names and contents', () => {
 });
 
 test('a video that is shown on two slides is embedded once, and it starts by itself', () => {
-  const video = { path: 'videos/clip-dark.mp4', poster: Buffer.from([1]), x: 10, y: 20, width: 30, height: 40, duration: 6000, loop: true, muted: true };
+  const video = { data: readFileSync('videos/clip-dark.mp4'), poster: Buffer.from([1]), x: 10, y: 20, width: 30, height: 40, duration: 6000, loop: true, muted: true };
   const deckSlide = { name: 'A & B', images: [Buffer.from([2])], notes: ['One'], videos: [video] };
   const parts = unzip(pptx([deckSlide, deckSlide]));
   assertPackage(parts);
@@ -96,6 +96,19 @@ test('a video that is shown on two slides is embedded once, and it starts by its
   assert.match(slide, /<p:cMediaNode vol="80000" mute="1"><p:cTn id="\d+" repeatCount="indefinite"/);
   const ids = [...slide.matchAll(/<p:cTn id="(\d+)"/g)].map((m) => Number(m[1]));
   assert.deepEqual(ids, ids.map((_, n) => n + 1));
+});
+
+test('a step has the named texts, numbers, and videos of the page only, and a video is embedded from its bytes', () => {
+  const box = { x: 1, y: 2, width: 3, height: 4 };
+  const video = { sources: ['a.mp4'], ...box, duration: 5, loop: true, muted: false };
+  const step = { top: 0, continues: false, name: 'A', notes: ['One'], videos: [video, { scene: 6, ...box }] };
+  assert.deepEqual(stepsOf([step]), [step]);
+  const more = { ...step, images: 'b', recording: { data: 'b' }, tops: ['b'], videos: step.videos.map((v) => ({ ...v, data: 'b', path: 'b', poster: 'b', animation: 'b', after: true })) };
+  assert.deepEqual(stepsOf([more]), [step]);
+  const other = stepsOf([{ top: '1', continues: 1, name: 2, notes: [3], videos: [{ sources: [4], x: '5', y: null, width: {}, height: [], duration: null, loop: 'c', muted: 0 }] }]);
+  assert.deepEqual(other, [{ top: NaN, continues: true, name: '2', notes: ['3'], videos: [{ sources: ['4'], x: NaN, y: NaN, width: NaN, height: NaN, duration: NaN, loop: true, muted: false }] }]);
+  const slide = { name: 'A', images: [Buffer.from([1])], notes: [], videos: [{ ...video, data: 'videos/clip-dark.mp4', poster: Buffer.from([2]) }] };
+  assert.throws(() => pptx([slide]), /a video is embedded from its bytes/);
 });
 
 const recorded = ({ tops = 3, loop = true } = {}) => ({

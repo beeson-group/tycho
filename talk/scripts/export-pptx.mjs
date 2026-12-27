@@ -1,8 +1,8 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { deckUrl, launch, printView } from './chrome.mjs';
 import { serveTalk } from './folder.mjs';
-import { pptx } from './pptx.mjs';
+import { pptx, stepsOf } from './pptx.mjs';
 import { FULL_SIZE, recorder } from './record.mjs';
 import { recordScenes, showFirstFrames } from './scenes.mjs';
 import { listAnimations, recordAnimation } from './animations.mjs';
@@ -100,13 +100,16 @@ function stackSteps(steps, live) {
   return slides;
 }
 
-function localFile(video) {
+const files = new Map();
+
+function bytesOf(video) {
   const source = video.sources.find((url) => new URL(url).pathname.toLowerCase().endsWith('.mp4'));
   if (!source) throw new Error(`a video does not have an MP4 source, which PowerPoint needs: ${video.sources.join(', ') || 'no source'}`);
   const file = talk.fileOf(source);
   if (!file) throw new Error(`a video is outside the talk folder or hidden: ${source}`);
   if (!Number.isFinite(video.duration)) throw new Error(`a video did not load: ${source}`);
-  return file;
+  if (!files.has(file)) files.set(file, readFileSync(file));
+  return files.get(file);
 }
 
 function sceneBoxes(slides) {
@@ -132,7 +135,7 @@ let failed = false;
 try {
   const page = await browser.newPage({ scale: size.scale, motion: true });
   await printView(page, deckUrl(talk.url, `print-pdf&still&pdfPageHeightOffset=0${mode ? `&theme=${mode}` : ''}`));
-  const steps = await page.evaluate(listSteps);
+  const steps = stepsOf(await page.evaluate(listSteps));
   const shown = still ? [] : await listAnimations(page);
   let slideIndex = -1;
   for (const [n, step] of steps.entries()) {
@@ -193,14 +196,14 @@ try {
         continue;
       }
       if (video.data) continue;
-      video.path = localFile(video);
+      video.data = bytesOf(video);
       const { x, y, width, height } = video;
       video.poster = await page.screenshot({ x, y: slide.offsets.at(-1) + y, width, height, scale: 1 });
     }
   }
   if (backdrops) console.log(`recorded backdrops: ${backdrops} in ${seconds(recording)}`);
   writeFileSync(output, pptx(slides));
-  const videos = slides.reduce((total, slide) => total + slide.videos.filter((video) => video.path).length, 0);
+  const videos = slides.reduce((total, slide) => total + slide.videos.filter((video) => video.sources).length, 0);
   console.log(`${output}: ${slides.length} slides for ${steps.length} steps of ${deck}, placed videos: ${videos}`);
   for (const error of new Set(page.errors.map(talk.named))) console.error(`page error: ${error}`);
   if (page.errors.length) failed = true;

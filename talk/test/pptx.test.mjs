@@ -1,10 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { deckSettled, deckUrl, launch, printView } from '../scripts/chrome.mjs';
 import { pptx, zip } from '../scripts/pptx.mjs';
@@ -799,7 +798,9 @@ test('export-pptx and export-pdf honor --mode light, --mode dark, and the data-t
   const lightDeck = join(folder, 'light.html');
   writeFileSync(lightDeck, readFileSync('test/pages/record-none.html', 'utf8')
     .replace('data-theme="dark"', 'data-theme="light"')
-    .replaceAll('../../theme/', `${pathToFileURL(resolve('theme')).href}/`));
+    .replaceAll('../../theme/', 'theme/'));
+  symlinkSync(resolve('theme'), join(folder, 'theme'), 'junction');
+  cpSync('brand/logo.png', join(folder, 'brand', 'logo.png'));
 
   const darkPptx = exportDeck('test/pages/record-none.html', ['--still', '--mode', 'dark']);
   const lightPptx = exportDeck('test/pages/record-none.html', ['--still', '--mode', 'light']);

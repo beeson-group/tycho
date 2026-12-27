@@ -1,5 +1,5 @@
 import { shapePath } from '../../shapes.ts';
-import { TABLE } from '../../table-icon.ts';
+import { TABLE, TEX } from '../../shared-icons.ts';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -10,8 +10,6 @@ const PATHS: Record<string, string[]> = {
   slide: ['M3 5.5h14v9H3z'],
   'add-slide': ['M5 4.5h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z', 'M10 7.25v5.5', 'M7.25 10h5.5'],
   text: ['M4.5 5.5V4h11v1.5', 'M10 4v12', 'M7.5 16h5'],
-  formula: ['M14.5 4.5h-9l5 5.5-5 5.5h9'],
-  table: TABLE.d,
   image: ['M3 4.5h14v11H3z', 'M3.5 14l4-4.25 3.25 3.25 2.25-2.25L16.5 14', 'F13 8.25a1.25 1.25 0 1 1 0-.01z'],
   video: ['M2.5 5.5h10.5v9H2.5z', 'M13 9l4.5-2.5v7L13 11'],
   qr: ['M3.5 3.5h5v5h-5z', 'M11.5 3.5h5v5h-5z', 'M3.5 11.5h5v5h-5z', 'M11.5 11.5h2v2h-2z', 'M14.5 14.5h2v2h-2z', 'F5.25 5.25h1.5v1.5h-1.5z', 'F13.25 5.25h1.5v1.5h-1.5z', 'F5.25 13.25h1.5v1.5h-1.5z'],
@@ -53,6 +51,9 @@ const PATHS: Record<string, string[]> = {
   comment: ['M4.5 4h11a1.5 1.5 0 0 1 1.5 1.5v6.5a1.5 1.5 0 0 1-1.5 1.5H9.5L6 16.5v-3H4.5A1.5 1.5 0 0 1 3 12V5.5A1.5 1.5 0 0 1 4.5 4z'],
 };
 
+type Shared = { grid: number; d: string[]; width?: number };
+const SHARED: Record<string, Shared> = { table: TABLE, formula: { ...TEX, width: 1.25 } };
+
 const SHAPE_BOXES: Record<string, [number, number]> = {
   rounded: [16, 12], rectangle: [16, 12], ellipse: [16, 12], triangle: [16, 14], arrow: [16, 12],
   'arrow-both': [17, 11], brace: [7, 16], plus: [15, 15], equals: [15, 13],
@@ -75,7 +76,7 @@ export const itemIcon = (command: string): string | undefined => ITEM_ICONS.get(
 
 export function icon(name: string, size = 20): SVGSVGElement {
   const svg = document.createElementNS(SVG, 'svg');
-  const grid = name === 'table' ? TABLE.grid : 20;
+  const { grid, d: paths, width = 1.5 }: Shared = SHARED[name] ?? { grid: 20, d: PATHS[name] ?? PATHS.square! };
   svg.setAttribute('viewBox', `0 0 ${grid} ${grid}`);
   svg.setAttribute('width', String(size));
   svg.setAttribute('height', String(size));
@@ -84,7 +85,7 @@ export function icon(name: string, size = 20): SVGSVGElement {
   svg.classList.add('beeson-icon');
   const box = name.startsWith('shape:') ? SHAPE_BOXES[name.slice(6)] : undefined;
   if (box) svg.setAttribute('viewBox', `${(box[0] - 20) / 2} ${(box[1] - 20) / 2} 20 20`);
-  for (const d of box ? [shapeD(name.slice(6), ...box)] : (PATHS[name] ?? PATHS.square)) {
+  for (const d of box ? [shapeD(name.slice(6), ...box)] : paths) {
     const path = document.createElementNS(SVG, 'path');
     const filled = d.startsWith('F');
     path.setAttribute('d', filled ? `M${d.slice(1)}` : d);
@@ -93,7 +94,7 @@ export function icon(name: string, size = 20): SVGSVGElement {
     } else {
       path.setAttribute('fill', 'none');
       path.setAttribute('stroke', 'currentColor');
-      path.setAttribute('stroke-width', String((1.5 * grid) / 20));
+      path.setAttribute('stroke-width', String((width * grid) / 20));
       path.setAttribute('stroke-linecap', 'round');
       path.setAttribute('stroke-linejoin', 'round');
     }

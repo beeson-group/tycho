@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
+import { GLYPHS } from '../src/files/glyphs.ts';
 import { byteExact, click, drag, editorPage, frames, press, render, saveAndReopen, state, undo } from './helpers/editor.mjs';
 
 describe('the rows and selection of the Object List', () => {
@@ -76,6 +77,28 @@ describe('the rows and selection of the Object List', () => {
     '1 Text: The lead-in of a display',
     '1 Text: Math, an ordered list, and a zone',
   ];
+
+  test('the Formula button and the row of a formula display the TeX icon of the File Tree, in the size and the color of the icons beside it', async (t) => {
+    const page = await load(t, 'other');
+    await openList(page, 'other');
+    const icons = await page.evaluate(`(() => {
+      const button = (label) => [...document.querySelectorAll('.beeson-edit-top .tb')].find((b) => b.textContent.trim() === label);
+      const row = (kind) => document.querySelector(${js(ROW)} + '[data-kind="' + kind + '"] .kind');
+      const read = (el) => {
+        const svg = el.querySelector('svg');
+        const box = svg.getBoundingClientRect();
+        const lines = [...svg.querySelectorAll('path')].map((p) => getComputedStyle(p));
+        const line = [...new Set(lines.map((s) => [s.stroke, s.fill, s.strokeLinecap, s.strokeLinejoin].join(' ')))];
+        return { d: [...svg.querySelectorAll('path')].map((p) => p.getAttribute('d')), like: { width: box.width, height: box.height, top: box.top - el.getBoundingClientRect().top, line, hidden: svg.getAttribute('aria-hidden') } };
+      };
+      return { button: read(button('Formula')), besideButton: read(button('Text')), row: read(row('Formula')), besideRow: read(row('Text')) };
+    })()`);
+    assert.deepEqual(icons.button.d, GLYPHS.tex.d);
+    assert.deepEqual(icons.row.d, GLYPHS.tex.d);
+    assert.deepEqual(icons.button.like, icons.besideButton.like);
+    assert.deepEqual(icons.row.like, icons.besideRow.like);
+    assert.deepEqual(page.errors, []);
+  });
 
   for (const platform of PLATFORMS) {
     test(`${platform}: View > Object List shows a row for each object from front to back, reached with F6`, async (t) => {

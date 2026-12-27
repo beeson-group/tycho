@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { extname, join, resolve } from 'node:path';
+import { pipeline } from 'node:stream';
 import { promisify } from 'node:util';
 import { brotliCompress, brotliCompressSync, constants as zlibConstants, createBrotliCompress, gzip, gzipSync } from 'node:zlib';
 import { STYLE } from '../../scripts/figures.mjs';
@@ -372,7 +373,7 @@ function serveStaticSpa(req: IncomingMessage, res: ServerResponse, webDistDir: s
     res.end();
     return true;
   }
-  createReadStream(target).pipe(res);
+  if (!res.destroyed) pipeline(createReadStream(target), res, () => {});
   return true;
 }
 
@@ -1136,6 +1137,10 @@ export async function startAppServer(
             writeJson(res, 404, { error: 'file not found' });
             return;
           }
+          if (res.destroyed) {
+            await handle.close();
+            return;
+          }
           const range = rangeOf(req.headers.range, file.size);
           const headers = {
             'Content-Type': MIME[extname(file.rel).toLowerCase()] ?? 'application/octet-stream',
@@ -1306,6 +1311,7 @@ export async function startAppServer(
           writeJson(res, 404, { error: 'this export has expired, export it again' });
           return;
         }
+        if (res.destroyed) return;
         const info = statSync(filePath);
         const mime =
           job.format === 'pdf'

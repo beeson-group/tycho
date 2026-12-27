@@ -54,7 +54,8 @@ export async function serveTalk(deck) {
   const server = createServer(async (request, response) => {
     try {
       const file = fileOf(request.url);
-      if (!file) response.writeHead(403, 'outside the talk folder or hidden').end();
+      if (request.url === `${origin}/favicon.ico`) response.writeHead(204).end();
+      else if (!file) response.writeHead(403, 'outside the talk folder or hidden').end();
       else if (!readFromDisk(request.headers)) response.writeHead(403, 'not read in a deck that is opened from the disk').end();
       else await sendFile(request, response.setHeader('Cache-Control', 'no-store'), file, PART);
     } catch {

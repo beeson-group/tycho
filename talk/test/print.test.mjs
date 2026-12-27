@@ -364,6 +364,7 @@ test('a talk is served in parts of 1 MB, and only under its own address', async 
   });
 
   assert.deepEqual((await get(url)).body, readFileSync(deck));
+  assert.equal((await get(new URL('/favicon.ico', url).href)).status, 204, 'the icon that a browser asks for by itself is not a file of the deck');
   const page = new URL('figures/page.html', url).href;
   for (const [encoding, type] of [['utf8', 'text/html; charset=utf-8'], ['latin1', 'text/html']]) {
     writeFileSync(join(talk, 'figures', 'page.html'), Buffer.from('<p>Größe</p>', encoding));

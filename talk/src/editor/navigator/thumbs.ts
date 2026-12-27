@@ -1,4 +1,5 @@
 import type { App } from '../app.ts';
+import { COPIED_TEX } from '../math.ts';
 import { isRuntimeClass } from '../render.ts';
 import { completeRange, showRange } from '../shown-steps.ts';
 import { whenLoaded } from '../../viewers.ts';
@@ -303,7 +304,7 @@ export function drawInto(host: HTMLElement, slide: Element, deck: Size, width: n
   else drawBackdrops(slide, clone);
 }
 
-const QUIET = new Set(['contenteditable', 'tabindex', 'aria-hidden', 'hidden', 'role', 'aria-label', 'data-appendix', 'data-visibility', 'data-draft']);
+const QUIET = new Set(['contenteditable', 'tabindex', 'aria-hidden', 'hidden', 'role', 'aria-label', 'data-appendix', 'data-visibility', 'data-draft', COPIED_TEX]);
 
 function seen(m: MutationRecord): boolean {
   if (m.type !== 'attributes') return true;

@@ -34,20 +34,20 @@ function lookupOf(items: MathItem[]): MathLookup {
   return (el) => map.get(el) ?? faceInfo(el) ?? copiedInfo(el);
 }
 
-const COPIED = 'data-copied-tex';
+export const COPIED_TEX = 'data-copied-tex';
 
 function copiedInfo(el: Element): MathInfo | null {
-  const info = el.localName === 'mjx-container' ? el.getAttribute(COPIED) : null;
+  const info = el.localName === 'mjx-container' ? el.getAttribute(COPIED_TEX) : null;
   return info ? (JSON.parse(info) as MathInfo) : null;
 }
 
 export function keepTexOfCopies(formulas: readonly Element[]): void {
-  const unknown = formulas.filter((el) => !el.hasAttribute(COPIED));
+  const unknown = formulas.filter((el) => !el.hasAttribute(COPIED_TEX));
   if (!unknown.length) return;
   const math = mathLookup();
   for (const el of unknown) {
     const info = math(el);
-    if (info) el.setAttribute(COPIED, JSON.stringify(info));
+    if (info) el.setAttribute(COPIED_TEX, JSON.stringify(info));
   }
 }
 

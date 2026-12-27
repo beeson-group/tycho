@@ -435,7 +435,7 @@ export function install(app: App): void {
     }
     if (type === 'insertParagraph' || type === 'insertLineBreak') history.break();
     history.beforeTyping(host, type === 'insertFromPaste' ? 'Paste' : type === 'deleteByCut' ? 'Cut' : 'typing');
-    if (joinParagraphs(host, type) || (type === 'insertText' && ev.data && !host.closest('pre') && typeBeforeSpace(host, ev.data))) ev.preventDefault();
+    if ((ev.cancelable && joinParagraphs(host, type)) || (type === 'insertText' && ev.data && !host.closest('pre') && typeBeforeSpace(host, ev.data))) ev.preventDefault();
     else if (type === 'insertParagraph' || type === 'insertLineBreak') {
       ev.preventDefault();
       insertPlain(host, '\n');

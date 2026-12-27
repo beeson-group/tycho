@@ -855,7 +855,7 @@ async function relayed(t, server) {
   t.after(() => relay.close());
   const shared = await post(server.edit.port, `${server.edit.base}.session/share`, { relay: relay.url, secret: SECRET });
   assert.equal(shared.status, 200, shared.text);
-  return { port: Number(new URL(relay.url).port), url: `${relay.url}/${server.edit.key}/` };
+  return { port: Number(new URL(relay.url).port), url: new URL('.', shared.json().link).href };
 }
 
 for (const who of ['host', 'guest']) {

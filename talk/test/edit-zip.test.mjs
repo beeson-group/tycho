@@ -10,7 +10,7 @@ import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { startRelay } from '../scripts/relay.mjs';
 import { start } from '../theme/edit.mjs';
-import { DECK, post, raw, startEdit, talkFolder, until, within } from './helpers/session.mjs';
+import { DECK, guestKey, post, raw, startEdit, talkFolder, until, within } from './helpers/session.mjs';
 import { entries, unzipTo } from './helpers/zip.mjs';
 
 const MB = 1024 * 1024;
@@ -866,8 +866,7 @@ test('through the relay, a folder over 64 MB is downloaded, and a download gives
   const big = put(talk, 'big.bin', '');
   truncateSync(big, 65 * MB);
   const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
-  const { key } = edit;
-  await until(async () => (await raw(relay.port, 'GET', `/${key}/index.html`)).status === 200, 'the edit command to register with the relay');
+  const key = await guestKey(edit);
   const guest = await hello(t, relay.port, key, 'Guest');
 
   const large = await download(relay.port, key, guest);
@@ -882,12 +881,12 @@ test('through the relay, a folder over 64 MB is downloaded, and a download gives
   put(talk, 'notes.txt', 'notes\n'.repeat(1000));
   put(talk, 'Edit.command', '#!/bin/sh\n');
   const relayed = await download(relay.port, key, guest);
-  const host = await hello(t, edit.port, key, 'Host');
-  const local = await download(edit.port, key, host);
+  const host = await hello(t, edit.port, edit.key, 'Host');
+  const local = await download(edit.port, edit.key, host);
   const shape = (zip) => entries(zip).map(({ name, bytes, method, mode }) => ({ name, bytes: bytes.toString('base64'), method, mode }));
   assert.deepEqual(shape(relayed.zip), shape(local.zip));
   assert.equal((await dropZip(relay.port, key, guest, relayed.id)).status, 200);
-  assert.equal((await dropZip(edit.port, key, host, local.id)).status, 200);
+  assert.equal((await dropZip(edit.port, edit.key, host, local.id)).status, 200);
   await until(() => relay.held() === 0, 'the relay to hold nothing');
 });
 

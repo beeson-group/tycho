@@ -37,6 +37,7 @@ const ANSWER = new Set([
   'content-encoding',
   'content-language',
   'content-range',
+  'content-security-policy',
   'content-type',
   'etag',
   'expires',
@@ -113,7 +114,7 @@ const NOT_RUNNING = `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Not running</title></head>
 <body style="font: 16px/1.5 system-ui, sans-serif; margin: 0; padding: 32px 16px; max-width: 32em">
-<p>The host's edit command is not running. This link works again once the host starts it.</p>
+<p>This session is not running. If the host stopped the edit command, this link works again once the host starts it. If the host ended the session, ask the host for the new link.</p>
 </body>
 </html>
 `;

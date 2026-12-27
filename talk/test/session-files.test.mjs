@@ -7,7 +7,7 @@ import { startRelay } from '../scripts/relay.mjs';
 import { C, clean, loads, open, sessionUrl, TALK, talk } from './helpers/client.mjs';
 import { center, click, contrast, drag, press, typeKeys } from './helpers/editor.mjs';
 import { front } from './helpers/apply.mjs';
-import { stopEdit, until } from './helpers/session.mjs';
+import { guestKey, stopEdit, until } from './helpers/session.mjs';
 import { entries } from './helpers/zip.mjs';
 
 const SECRET = 'the secret of the group for this test';
@@ -392,10 +392,9 @@ test('a guest lists, downloads, and inserts the files of the talk, and changes n
   const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });
   t.after(() => relay.close());
   const server = await served(t, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET } });
-  await until(async () => (await fetch(`${relay.url}/${server.edit.key}/index.html`)).status === 200, 'the edit command to register with the relay');
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
-  const page = await open(browser, `${relay.url}/${server.edit.key}/index.html?edit&session`, { name: 'Bob', script: `HTMLAnchorElement.prototype.click = function () { if (this.download) (window.__saved ??= []).push([this.download, this.href]); };` });
+  const page = await open(browser, `${relay.url}/${await guestKey(server.edit)}/index.html?edit&session`, { name: 'Bob', script: `HTMLAnchorElement.prototype.click = function () { if (this.download) (window.__saved ??= []).push([this.download, this.href]); };` });
   await showFiles(page);
   assert.equal(await page.evaluate(has(`${TREE} .tools`)), false);
   await page.evaluate(`document.querySelector('${row('figures')}').click()`);

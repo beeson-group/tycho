@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer, get } from 'node:http';
 import { connect } from 'node:net';
@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { startRelay } from '../scripts/relay.mjs';
 import { RelayLink } from '../src/edit/relay.ts';
-import { DECK, raw, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
+import { DECK, guestKey, raw, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -24,16 +24,16 @@ test('a guest edits a deck through the relay', { timeout: 120_000 }, async (t) =
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
   t.after(() => stopEdit(edit));
-  const guest = (path, init) => fetch(`${relay.url}/${edit.key}/${path}`, init);
-  await until(async () => (await guest('index.html')).status === 200, 'the edit command to register with the relay');
+  const key = await guestKey(edit);
+  const guest = (path, init) => fetch(`${relay.url}/${key}/${path}`, init);
 
   await t.test('the guest loads index.html, says hello, and sends an operation', async () => {
     const navigate = { 'sec-fetch-mode': 'navigate' };
-    const page = await raw(relay.port, 'GET', `/${edit.key}/index.html?edit&session`, { headers: navigate });
+    const page = await raw(relay.port, 'GET', `/${key}/index.html?edit&session`, { headers: navigate });
     assert.equal(page.status, 302);
     const location = page.headers.location;
     assert.match(location, /^index\.html\?edit&session&v=/);
-    const loaded = await raw(relay.port, 'GET', `/${edit.key}/${location}`, { headers: navigate });
+    const loaded = await raw(relay.port, 'GET', `/${key}/${location}`, { headers: navigate });
     assert.equal(loaded.status, 200);
     assert.equal(loaded.text, DECK);
     const json = { 'content-type': 'application/json' };
@@ -50,7 +50,7 @@ test('a guest edits a deck through the relay', { timeout: 120_000 }, async (t) =
   await t.test('a wrong secret, an unknown key, and a body over the limit are refused', async () => {
     const wrong = await fetch(`${relay.url}/host/${'k'.repeat(22)}`, { method: 'POST', headers: { authorization: 'Bearer not the secret of the group' } });
     assert.equal(wrong.status, 401);
-    const pull = await fetch(`${relay.url}/host/${edit.key}/pull`, { method: 'POST', headers: { authorization: `Bearer ${SECRET}`, 'x-relay-token': 'a guess' } });
+    const pull = await fetch(`${relay.url}/host/${key}/pull`, { method: 'POST', headers: { authorization: `Bearer ${SECRET}`, 'x-relay-token': 'a guess' } });
     assert.equal(pull.status, 401);
     assert.equal((await fetch(`${relay.url}/${'u'.repeat(22)}/index.html`)).status, 502);
     assert.equal((await fetch(`${relay.url}/short/index.html`)).status, 404);
@@ -79,13 +79,13 @@ test('a guest loads and edits a deck of 24 MB through the relay', { timeout: 180
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
   t.after(() => stopEdit(edit));
-  const guest = (path, init) => fetch(`${relay.url}/${edit.key}/${path}`, init);
-  await until(async () => (await guest('none.txt')).status === 404, 'the edit command to register with the relay');
+  const key = await guestKey(edit);
+  const guest = (path, init) => fetch(`${relay.url}/${key}/${path}`, init);
 
   const navigate = { 'sec-fetch-mode': 'navigate' };
-  const page = await raw(relay.port, 'GET', `/${edit.key}/index.html?edit&session`, { headers: navigate });
+  const page = await raw(relay.port, 'GET', `/${key}/index.html?edit&session`, { headers: navigate });
   assert.equal(page.status, 302);
-  const loaded = await raw(relay.port, 'GET', `/${edit.key}/${page.headers.location}`, { headers: navigate });
+  const loaded = await raw(relay.port, 'GET', `/${key}/${page.headers.location}`, { headers: navigate });
   assert.equal(loaded.status, 200, loaded.text.slice(0, 80));
   assert.ok(loaded.text === deck, `the guest reads ${loaded.text.length} characters of ${deck.length}`);
 
@@ -143,7 +143,7 @@ test('the relay and the edit command read the secret from the former name SLIDES
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const edit = await startEdit(talk, { args: ['--relay', `http://127.0.0.1:${port}`], env: { ...env, XDG_CONFIG_HOME: config, APPDATA: config } });
   t.after(() => stopEdit(edit));
-  await until(async () => (await fetch(`http://127.0.0.1:${port}/${edit.key}/index.html`)).status === 200, 'the edit command to register with the relay');
+  assert.equal((await fetch(`http://127.0.0.1:${port}/${await guestKey(edit)}/index.html`)).status, 200);
 });
 
 test('a second registration of the key of a live session is refused', { timeout: 120_000 }, async (t) => {
@@ -154,10 +154,10 @@ test('a second registration of the key of a live session is refused', { timeout:
   const env = { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config };
   const first = await startEdit(talk, { args: ['--relay', relay.url], env });
   t.after(() => stopEdit(first));
-  const guest = () => fetch(`${relay.url}/${first.key}/index.html`);
-  await until(async () => (await guest()).status === 200, 'the first edit command to register');
+  const key = await guestKey(first);
+  const guest = () => fetch(`${relay.url}/${key}/index.html`);
 
-  const taken = await fetch(`${relay.url}/host/${first.key}`, { method: 'POST', headers: { authorization: `Bearer ${SECRET}` } });
+  const taken = await fetch(`${relay.url}/host/${key}`, { method: 'POST', headers: { authorization: `Bearer ${SECRET}` } });
   assert.equal(taken.status, 409);
 
   const copy = join(root, 'copy');
@@ -188,11 +188,48 @@ test('an answer through the relay carries one Content-Type and one Cache-Control
   writeFileSync(join(talk, 'plot.png'), 'png');
   const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
   t.after(() => stopEdit(edit));
-  await until(async () => (await fetch(`${relay.url}/${edit.key}/index.html`)).status === 200, 'the edit command to register');
+  const key = await guestKey(edit);
   for (const [path, type, cache] of [['index.html', 'text/html; charset=utf-8', 'no-store, no-transform'], ['plot.png', 'image/png', 'no-cache, no-transform']]) {
-    const headers = await rawHeaders(`${relay.url}/${edit.key}/${path}`);
+    const headers = await rawHeaders(`${relay.url}/${key}/${path}`);
     assert.deepEqual(headers.filter(([k]) => k === 'content-type').map(([, v]) => v), [type], path);
     assert.deepEqual(headers.filter(([k]) => k === 'cache-control').map(([, v]) => v), [cache], path);
+  }
+});
+
+test('the answers through the relay have the headers of the direct answers', { timeout: 60_000 }, async (t) => {
+  const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });
+  t.after(() => relay.close());
+  const { root, talk, config } = talkFolder(t, DECK.replace('</body>', '<script>Beeson.start({});</script>\n</body>'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(talk, 'figures', 'logos'), { recursive: true });
+  const drawing = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>';
+  for (const file of ['figures/drawing.svg', 'figures/logos/lab.svg']) writeFileSync(join(talk, file), drawing);
+  writeFileSync(join(talk, 'page.html'), '<!doctype html><script>window.x = 1;</script>');
+  const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
+  t.after(() => stopEdit(edit));
+  const key = await guestKey(edit);
+  const navigate = { 'sec-fetch-mode': 'navigate' };
+  const headersOf = async (port, base, path, headers) => {
+    const answer = await raw(port, 'GET', `${base}${path}`, { headers });
+    const { date, connection, 'keep-alive': _, ...kept } = answer.headers;
+    return { status: answer.status, ...kept };
+  };
+  const editor = (await headersOf(edit.port, edit.base, 'index.html?edit&session', navigate)).location;
+  for (const [what, path, headers, status] of [
+    ['the deck', 'index.html', navigate, 200],
+    ['the address without a version', 'index.html?edit&session', navigate, 302],
+    ['the editor', editor, navigate, 200],
+    ['a file', 'figures/drawing.svg', {}, 200],
+    ['a range of a file', 'figures/drawing.svg', { range: 'bytes=0-3' }, 206],
+    ['a logo', 'figures/logos/lab.svg', {}, 200],
+    ['a page of the talk', 'page.html', navigate, 200],
+    ['the comments', '.session/comments', {}, 404],
+    ['a missing file', 'figures/none.svg', {}, 404],
+  ]) {
+    const direct = await headersOf(edit.port, edit.base, path, headers);
+    assert.equal(direct.status, status, what);
+    assert.match(direct['content-security-policy'] ?? '', /\S/, what);
+    assert.deepEqual(await headersOf(relay.port, `/${key}/`, path, headers), { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...direct }, what);
   }
 });
 
@@ -268,13 +305,13 @@ test('a slow upload through the relay is not cut by the timeout of the answer', 
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
   t.after(() => stopEdit(edit));
-  await until(async () => (await fetch(`${relay.url}/${edit.key}/index.html`)).status === 200, 'the edit command to register');
-  const hello = await (await fetch(`${relay.url}/${edit.key}/.session/hello`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Guest' }) })).json();
+  const key = await guestKey(edit);
+  const hello = await (await fetch(`${relay.url}/${key}/.session/hello`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Guest' }) })).json();
   const socket = connect(relay.port, '127.0.0.1');
   t.after(() => socket.destroy());
   let got = '';
   socket.on('data', (d) => (got += d));
-  socket.write(`PUT /${edit.key}/.session/media/slow.png?token=${hello.token} HTTP/1.1\r\nHost: relay\r\nContent-Length: 6000\r\nConnection: close\r\n\r\n`);
+  socket.write(`PUT /${key}/.session/media/slow.png?token=${hello.token} HTTP/1.1\r\nHost: relay\r\nContent-Length: 6000\r\nConnection: close\r\n\r\n`);
   for (let i = 0; i < 6; i++) {
     socket.write('x'.repeat(1000));
     if (i < 5) await new Promise((done) => setTimeout(done, 500));
@@ -469,8 +506,9 @@ test('an edit command started again after it was killed gets its session back at
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const env = { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config };
   const first = await startEdit(talk, { args: ['--relay', relay.url], env });
-  const guest = () => fetch(`${relay.url}/${first.key}/index.html`);
-  await until(async () => (await guest()).status === 200, 'the first edit command to register');
+  const key = await guestKey(first);
+  const guest = () => fetch(`${relay.url}/${key}/index.html`);
+  assert.equal((await guest()).status, 200);
   first.child.kill('SIGKILL');
   await until(() => first.child.exitCode !== null || first.child.signalCode !== null, 'the edit command to be killed');
   const second = await startEdit(talk, { args: ['--relay', relay.url], env });
@@ -500,7 +538,7 @@ test('a registration without the token is refused while the pulls of the host ar
   await until(async () => (await register()) === 200, 'a registration after the session was dropped', 20_000);
 });
 
-test('a page of a session that is not registered says that the host is not running', { timeout: 60_000 }, async (t) => {
+test('a page of a session that is not registered says that the session is not running, and when the link works again', { timeout: 60_000 }, async (t) => {
   const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });
   t.after(() => relay.close());
   const key = 'k'.repeat(22);
@@ -508,7 +546,7 @@ test('a page of a session that is not registered says that the host is not runni
   const page = await raw(relay.port, 'GET', `/${key}/index.html?edit&session`, { headers: { accept } });
   assert.equal(page.status, 502);
   assert.match(page.headers['content-type'], /^text\/html/);
-  assert.ok(page.text.includes("The host's edit command is not running. This link works again once the host starts it."), page.text);
+  assert.ok(page.text.includes('This session is not running. If the host stopped the edit command, this link works again once the host starts it. If the host ended the session, ask the host for the new link.'), page.text);
   assert.doesNotMatch(page.text, /<script/i);
   const plain = 'no edit command is registered for this session';
   for (const [method, path, headers] of [
@@ -616,6 +654,7 @@ test('the relay forwards to guests only the answer headers of its allowlist', { 
     'x-content-type-options': 'nosniff',
     location: 'index.html',
     vary: 'accept',
+    'content-security-policy': "object-src 'none'",
     'x-edit-command': '1',
     'x-session-version': 'e.1',
     'x-slides-managed': '1',
@@ -626,7 +665,6 @@ test('the relay forwards to guests only the answer headers of its allowlist', { 
     'report-to': '{"group":"g","max_age":2592000,"endpoints":[{"url":"https://reports.example/r"}]}',
     'reporting-endpoints': 'g="https://reports.example/r"',
     'access-control-allow-origin': '*',
-    'content-security-policy': 'default-src *',
     'strict-transport-security': 'max-age=0',
     link: '<https://reports.example/>; rel=preconnect',
     refresh: '0; url=https://reports.example/',
@@ -716,16 +754,17 @@ test('with session hosts, the edit command shares a link under the label of its 
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
   t.after(() => stopEdit(edit));
-  const label = labelOf(edit.key);
-  const expected = `http://${label}.127.0.0.1:${relay.port}/${edit.key}/index.html?edit&session`;
+  const key = await guestKey(edit);
+  const label = labelOf(key);
+  const expected = `http://${label}.127.0.0.1:${relay.port}/${key}/index.html?edit&session`;
   const logged = await until(() => /shared at (\S+)/.exec(edit.stderr), 'the edit command to register with the relay');
   assert.equal(logged[1], expected);
   assert.equal((await raw(edit.port, 'GET', `${edit.base}.session/share`)).json().link, expected);
-  const page = await raw(relay.port, 'GET', `/${edit.key}/index.html`, { host: `${label}.127.0.0.1:${relay.port}` });
+  const page = await raw(relay.port, 'GET', `/${key}/index.html`, { host: `${label}.127.0.0.1:${relay.port}` });
   assert.equal(page.status, 200);
   assert.equal(page.text, DECK);
   for (const name of [`127.0.0.1:${relay.port}`, `${labelOf('y'.repeat(22))}.127.0.0.1:${relay.port}`])
-    assert.equal((await raw(relay.port, 'GET', `/${edit.key}/index.html`, { host: name })).status, 421, name);
+    assert.equal((await raw(relay.port, 'GET', `/${key}/index.html`, { host: name })).status, 421, name);
 });
 
 test('the link of the edit command carries the label of the relay only when it is 32 hexadecimal characters', { timeout: 60_000 }, async (t) => {

@@ -56,7 +56,7 @@ test('a guest is told that only the host changes a TikZ figure, and sees the fig
   assert.equal(shared.status, 200, shared.text);
   const read = (name) => readFileSync(join(folder.talk, name), 'utf8');
 
-  const page = await open(browser, `${relay.url}${edit.base}index.html?edit&session`, { name: 'Ben', width: 1600, height: 1000 });
+  const page = await open(browser, shared.json().link, { name: 'Ben', width: 1600, height: 1000 });
   t.after(() => page.close());
   await front(page);
   assert.equal(await page.evaluate(`${C}.host`), false);

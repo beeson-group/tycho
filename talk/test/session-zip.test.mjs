@@ -10,7 +10,7 @@ import { launch as launchWebDriver, serve } from '../scripts/webdriver.mjs';
 import { caretAtEnd, front } from './helpers/apply.mjs';
 import { C, clean, converge, ONLINE, open, sessionUrl, show, SIGTERM_TELLS_THE_PAGES } from './helpers/client.mjs';
 import { click, press as key, type } from './helpers/editor.mjs';
-import { startEdit, stopEdit, talkFolder, until, within } from './helpers/session.mjs';
+import { guestKey, startEdit, stopEdit, talkFolder, until, within } from './helpers/session.mjs';
 import { entries, unzipTo } from './helpers/zip.mjs';
 
 const SECRET = 'the secret of the group for this test';
@@ -92,13 +92,12 @@ async function zipTalk(t, { relay = null, env = {} } = {}) {
     await stopEdit(edit);
     rmSync(root, { recursive: true, force: true });
   });
-  if (relay) await until(async () => (await fetch(`${relay.url}/${edit.key}/index.html`)).status === 200, 'the edit command to register with the relay');
   return {
     root,
     folder,
     edit,
     read: () => readFileSync(join(folder, 'index.html'), 'utf8'),
-    guestUrl: relay ? `${relay.url}/${edit.key}/index.html?edit&session` : null,
+    guestUrl: relay ? `${relay.url}/${await guestKey(edit)}/index.html?edit&session` : null,
   };
 }
 
@@ -354,7 +353,7 @@ test('a guest downloads the talk folder through the relay with its last edit, an
     const requests = await guest.evaluate('window.__zip');
     const piece = requests.find((r) => r.method === 'GET');
     assert.ok(piece && requests.some((r) => r.method === 'DELETE'), JSON.stringify(requests));
-    assert.ok(piece.url.startsWith(`${relay.url}/${server.edit.key}/.session/zip/`), piece.url);
+    assert.ok(piece.url.startsWith(new URL('.session/zip/', server.guestUrl).href), piece.url);
     await until(async () => (await fetch(piece.url)).status === 404, 'a piece of the freed zip to be answered 404');
     await until(() => relay.held() === 0, 'the relay to hold no bytes');
 

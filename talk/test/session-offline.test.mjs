@@ -10,7 +10,7 @@ import { caretAtEnd, front } from './helpers/apply.mjs';
 import { C, clean, converge, ONLINE, open, sessionUrl, show, STATE, talk, TALK, TEXT } from './helpers/client.mjs';
 import { click, press as key, type } from './helpers/editor.mjs';
 import { ACTION, CONFLICTS, copied, crash, downloads, dropFiles, edit, el, goOffline, goOnline, press, released, ROWS, rows, SHOWN, tab } from './helpers/offline.mjs';
-import { post, raw, until } from './helpers/session.mjs';
+import { guestKey, post, raw, until } from './helpers/session.mjs';
 import { PAGE_KEY, pageKey, sealed } from './helpers/page-key.mjs';
 
 const SECRET = 'the secret of the group for this test';
@@ -37,8 +37,8 @@ test('the save state names the slides of the edits that wait, and the dialog of 
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET, TYCHO_TALK_POLL_HOLD_MS: '1000' } });
-  const { port, key } = server.edit;
-  await until(async () => (await fetch(`${relay.url}/${key}/index.html`)).status === 200, 'the edit command to register with the relay');
+  const { port, base } = server.edit;
+  const key = await guestKey(server.edit);
   const host = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
   const guest = await tab(browser, `${relay.url}/${key}/index.html?edit&session`, { name: 'Ben' });
   await converge(server, [host, guest]);
@@ -49,7 +49,7 @@ test('the save state names the slides of the edits that wait, and the dialog of 
   await edit(guest, 0, 'p', ' too');
   await guest.waitFor(`${STATE} === 'Offline. Changes on slides 1 and 2 are kept in this browser'`);
 
-  assert.equal((await raw(port, 'DELETE', `/${key}/.session/share`)).status, 200);
+  assert.equal((await raw(port, 'DELETE', `${base}.session/share`)).status, 200);
   await front(guest);
   await guest.waitFor(`document.querySelector('dialog.beeson-edit-dialog[open] h3')?.textContent === 'Ann ended the session'`);
   assert.equal(await guest.evaluate(`document.querySelector('dialog.beeson-edit-dialog[open] p').textContent`), "Your changes up to now are in Ann's deck. Your changes on slides 1 and 2 did not reach Ann.");
@@ -811,8 +811,8 @@ test('a guest offline while the host ends the session is shown the end once onli
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET } });
-  const { port, key } = server.edit;
-  await until(async () => (await fetch(`${relay.url}/${key}/index.html`)).status === 200, 'the edit command to register with the relay');
+  const { port, base } = server.edit;
+  const key = await guestKey(server.edit);
   const host = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
   const guest = await tab(browser, `${relay.url}/${key}/index.html?edit&session`, { name: 'Lea' });
   await converge(server, [host, guest]);
@@ -821,7 +821,7 @@ test('a guest offline while the host ends the session is shown the end once onli
   await guest.waitFor(`${C}.connection === 'offline'`);
   await edit(guest, 0, 'h2', ' offline');
   await guest.waitFor(`${STATE} === 'Offline. Changes on slide 1 are kept in this browser'`);
-  assert.equal((await raw(port, 'DELETE', `/${key}/.session/share`)).status, 200);
+  assert.equal((await raw(port, 'DELETE', `${base}.session/share`)).status, 200);
   await goOnline(guest);
   await front(guest);
   await guest.waitFor(`document.querySelector('dialog.beeson-edit-dialog[open] h3')?.textContent === 'Ann ended the session'`);
@@ -839,8 +839,7 @@ test('a guest offline while the host stops the edit command is shown the end onc
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET } });
-  const { key } = server.edit;
-  await until(async () => (await fetch(`${relay.url}/${key}/index.html`)).status === 200, 'the edit command to register with the relay');
+  const key = await guestKey(server.edit);
   const host = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
   const guest = await tab(browser, `${relay.url}/${key}/index.html?edit&session`, { name: 'Lea' });
   await converge(server, [host, guest]);

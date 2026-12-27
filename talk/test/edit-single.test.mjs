@@ -10,7 +10,7 @@ import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { start } from '../theme/edit.mjs';
 import { FILED } from '../src/backdrop-files.ts';
 import { deckWithFigures } from './helpers/figures.mjs';
-import { post, raw, startEdit, talkFolder, until } from './helpers/session.mjs';
+import { guestKey, post, raw, startEdit, talkFolder, until } from './helpers/session.mjs';
 
 const MB = 1024 * 1024;
 const SECRET = 'the secret of the group for this test';
@@ -198,12 +198,11 @@ test('through the relay, a guest gets the single web page of the host, with a vi
   const photo = randomBytes(5 * MB + 2);
   put(talk, 'media/photo.png', photo);
   const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
-  const { key } = edit;
-  await until(async () => (await raw(relay.port, 'GET', `/${key}/index.html`)).status === 200, 'the edit command to register with the relay');
+  const key = await guestKey(edit);
   const guest = await hello(t, relay.port, key, 'Guest');
   const relayed = await download(relay.port, key, guest);
-  const host = await hello(t, edit.port, key, 'Host');
-  const local = await download(edit.port, key, host);
+  const host = await hello(t, edit.port, edit.key, 'Host');
+  const local = await download(edit.port, edit.key, host);
   assert.ok(relayed.bytes.equals(local.bytes), 'the guest and the host get the same bytes');
   const html = local.bytes.toString('latin1');
   const video = Buffer.from(html.match(/src="data:video\/mp4;base64,([^"]*)"/)[1], 'base64');

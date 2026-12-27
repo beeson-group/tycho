@@ -1133,12 +1133,12 @@ export function openProject(options: ProjectOptions): ProjectSession {
     if (managed && caller?.role === 'show') html = withoutNotes(html);
     const extra: Record<string, string> = managed && caller ? { 'x-slides-managed': '1', 'x-slides-role': caller.role } : {};
     const guard = (text: string): Record<string, string> => {
-      if (managed || !request.direct) return {};
+      if (managed) return {};
       for (const script of refusedScripts(text)) {
         const line = script.replace(/\s+/g, ' ').trim().slice(0, 60);
         if (refused.has(line)) continue;
         refused.add(line);
-        log(`an inline script of index.html does not run in the page of the host while the session runs: ${line}. Move it into a file of the talk folder, and load it with src`);
+        log(`an inline script of index.html does not run while the session runs: ${line}. Move it into a file of the talk folder, and load it with src`);
       }
       return { 'Content-Security-Policy': hostPolicy(text) };
     };
@@ -1265,7 +1265,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const immutable = Boolean(versioned && mountDir && file.startsWith(mountDir + sep));
     const served = await serveFile(file, request, managed || request.direct ? Infinity : RELAY_BODY, immutable);
     if (relative(root, file).split(sep).join('/').toLowerCase().startsWith(`${ROLE_FOLDERS.logo}/`)) return { ...served, headers: { ...served.headers, 'Content-Security-Policy': LOGO_CSP } };
-    if (managed || !request.direct || !/\.html?$/i.test(file)) return served;
+    if (managed || !/\.html?$/i.test(file)) return served;
     return { ...served, headers: { ...served.headers, 'Content-Security-Policy': hostPolicy(await readFile(file, 'utf8'), true) } };
   }
 

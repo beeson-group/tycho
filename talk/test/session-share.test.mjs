@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { chmodSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { startRelay } from '../scripts/relay.mjs';
@@ -7,7 +9,7 @@ import { caretAtEnd, front } from './helpers/apply.mjs';
 import { C, clean, converge, ONLINE, open, sessionUrl, show, STATE, talk, TALK } from './helpers/client.mjs';
 import { click, press as key, type, typeKeys } from './helpers/editor.mjs';
 import { goOffline, tab } from './helpers/offline.mjs';
-import { post, raw, until } from './helpers/session.mjs';
+import { guestKey, post, raw, until } from './helpers/session.mjs';
 import { avatars, dialogButton, FITS, HIT, hold, item, menu, press, tap } from './helpers/share.mjs';
 
 const SECRET = 'the secret of the group for this test';
@@ -243,7 +245,7 @@ test('the Share dialog connects a host to the relay, and a guest joins through t
 
   await connect(relay.url, SECRET);
   await host.waitFor(`!!document.querySelector('${SHARE} input[readonly]')`);
-  const link = `${relay.url}/${server.edit.key}/index.html?edit&session`;
+  const link = `${relay.url}/${await guestKey(server.edit)}/index.html?edit&session`;
   assert.equal(await host.evaluate(`document.querySelector('${SHARE} input[readonly]').value`), link);
   assert.equal(await host.evaluate(`document.querySelector('${SHARE} p').textContent`), 'Anyone with this link can edit the deck while the session runs.');
   assert.deepEqual(await host.evaluate(`[...document.querySelectorAll('${SHARE} .row button')].map((b) => b.textContent)`), ['End session', 'Done']);
@@ -322,8 +324,81 @@ test('the Share dialog connects a host to the relay, and a guest joins through t
     await until(async () => (await fetch(link)).status === 502, 'the link to answer 502');
     assert.equal(await host.evaluate(ONLINE), true);
   });
+
+  await t.test('the next sharing from the same dialog shows a new link, the earlier link stays closed, and the page of the host stays online', async () => {
+    await front(host);
+    await connect(relay.url, SECRET);
+    await host.waitFor(`!!document.querySelector('${SHARE} input[readonly]')`);
+    const next = await host.evaluate(`document.querySelector('${SHARE} input[readonly]').value`);
+    assert.equal(next, `${relay.url}/${await guestKey(server.edit)}/index.html?edit&session`);
+    assert.notEqual(next, link);
+    assert.equal((await fetch(link)).status, 502);
+    const answer = await fetch(new URL('.session/hello', link), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Gus Grant' }) });
+    assert.deepEqual([answer.status, await answer.json()], [410, { ended: { by: 'Ann Smith' } }]);
+    const again = await open(browser, next, { name: 'Nia North' });
+    assert.equal(await again.evaluate(`${C}.host`), false);
+    assert.equal(await host.evaluate(ONLINE), true);
+    clean(again);
+  });
   clean(host, [/\.session\/share/]);
   clean(guest, [/502/, /410/]);
+});
+
+test('the Share dialog tells the host that the session has ended while the key of its link could not be deleted', { timeout: 120_000, skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'chmod does not refuse a write on Windows or to root' }, async (t) => {
+  const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });
+  t.after(() => relay.close());
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const server = await talk(t);
+  const folder = join(server.talk, '.session');
+  const file = join(folder, 'guest-key');
+  const shared = await post(server.edit.port, `${server.edit.base}.session/share`, { relay: relay.url, secret: SECRET });
+  const link = shared.json().link;
+  const host = await open(browser, sessionUrl(server.edit), { name: 'Ann Smith' });
+  await press(host, '.beeson-session-share');
+  await host.waitFor(`!!document.querySelector('${SHARE} input[readonly]')`);
+  await host.evaluate(`(() => {
+    const send = window.fetch;
+    window.fetch = (url, options) => options?.method !== 'DELETE' ? send(url, options) : new Promise((done) => (window.__answer = () => (delete window.__answer, done(send(url, options)))));
+  })()`);
+  const message = 'The session has ended, but the file .session/guest-key of the talk folder could not be deleted. Delete this file, since the earlier link may work again after a restart of the edit command.';
+  const buttons = `[...document.querySelectorAll('${SHARE} button')]`;
+  const places = () => host.evaluate(`Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))).then(() => [...document.querySelectorAll('${SHARE}, ${SHARE} *')].map((el) => { const r = el.getBoundingClientRect(); return [el.localName, r.left, r.top, r.width, r.height].join(' '); }))`);
+  const end = async () => {
+    await press(host, dialogButton('beeson-session-share-dialog', 'End session'));
+    await host.waitFor(`[...document.querySelectorAll('dialog[open] p')].some((p) => p.textContent === 'Guests can no longer edit. The deck stays open for you.')`);
+    await press(host, `([...document.querySelectorAll('dialog[open]')].pop().querySelector('button.primary'))`);
+    await host.waitFor('!!window.__answer');
+  };
+  chmodSync(file, 0o400);
+  chmodSync(folder, 0o555);
+  try {
+    const before = await places();
+    await end();
+    assert.deepEqual(await host.evaluate(`${buttons}.map((b) => [b.textContent, b.disabled])`), [['Copy', false], ['End session', true], ['Done', true]]);
+    assert.deepEqual(await places(), before, 'nothing moves while the session is being ended');
+    await press(host, dialogButton('beeson-session-share-dialog', 'Done'));
+    assert.equal(await host.evaluate(`document.querySelector('${SHARE}').open`), true);
+    await host.evaluate('(window.__answer(), true)');
+    await host.waitFor(`!!document.getElementById('beeson-session-relay')`);
+    assert.equal(await host.evaluate(`[...document.querySelectorAll('${SHARE} [role="alert"]')].map((el) => el.textContent).join('')`), message);
+    assert.deepEqual(await host.evaluate(`${buttons}.map((b) => [b.textContent, b.disabled])`), [['Show', false], ['Done', false], ['Connect', false]]);
+
+    await press(host, dialogButton('beeson-session-share-dialog', 'Connect'));
+    await host.waitFor(`!!document.querySelector('${SHARE} input[readonly]')`);
+    await end();
+    await key(host, 'Escape');
+    await host.waitFor(`!document.querySelector('${SHARE}')`);
+    await host.evaluate('(window.__answer(), true)');
+    await host.waitFor(`document.querySelector('dialog[open] p')?.textContent === ${JSON.stringify(message)}`);
+    await press(host, dialogButton('beeson-edit-dialog', 'OK'));
+    await host.waitFor(`!document.querySelector('dialog[open]')`);
+  } finally {
+    chmodSync(folder, 0o755);
+    chmodSync(file, 0o600);
+  }
+  assert.equal((await fetch(link)).status, 502);
+  assert.equal(await host.evaluate(ONLINE), true);
 });
 
 test('on a phone of 390 px the controls of the session are in view with a hit area of 32 px, and the dialogs fit', { timeout: 300_000 }, async (t) => {

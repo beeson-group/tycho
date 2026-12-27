@@ -8,7 +8,7 @@ import { connect, createServer as createNetServer } from 'node:net';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { startRelay } from '../scripts/relay.mjs';
-import { DECK, EDIT, post, raw, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
+import { DECK, EDIT, guestKey, post, raw, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
 const text = (file) => readFileSync(file, 'utf8');
 
@@ -242,15 +242,16 @@ test('the edit command serves a session and writes every edit into index.html', 
     t.after(() => relay.close());
     assert.equal((await raw(port, 'GET', api('share'))).json().link, null);
     const shared = (await post(port, api('share'), { relay: relay.url, secret })).json();
-    assert.equal(shared.link, `${relay.url}${base}index.html?edit&session`);
+    const link = `${relay.url}/${await guestKey(edit)}/`;
+    assert.equal(shared.link, `${link}index.html?edit&session`);
     const saved = JSON.parse(readFileSync(join(config, 'tycho-talk', 'relay.json'), 'utf8'));
     assert.deepEqual(saved, { relay: relay.url, secret });
-    const through = await fetch(`${relay.url}${api('share')}`);
+    const through = await fetch(`${link}.session/share`);
     assert.equal(through.status, 403);
-    const guest = await (await fetch(`${relay.url}${api('hello')}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"name":"Guest"}' })).json();
+    const guest = await (await fetch(`${link}.session/hello`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"name":"Guest"}' })).json();
     assert.equal(guest.host, false);
     assert.deepEqual((await raw(port, 'DELETE', api('share'))).json(), { link: null });
-    assert.equal((await fetch(`${relay.url}${base}index.html`)).status, 502);
+    assert.equal((await fetch(`${link}index.html`)).status, 502);
   });
 
   if (process.platform !== 'win32') {
@@ -404,10 +405,12 @@ test('the end of sharing tells the guests and keeps the session of the host', { 
   t.after(() => stopEdit(edit));
   const api = (route) => `${edit.base}.session/${route}`;
   const json = { 'content-type': 'application/json' };
-  const guest = (route, init) => fetch(`${relay.url}${api(route)}`, init);
 
   const host = (await post(edit.port, api('hello'), { name: 'Ana' })).json();
   assert.equal((await post(edit.port, api('share'), { relay: relay.url, secret })).status, 200);
+  const earlier = await guestKey(edit);
+  const through = (key) => (route, init) => fetch(`${relay.url}/${key}/.session/${route}`, init);
+  const guest = through(earlier);
   const ben = await (await guest('hello', { method: 'POST', headers: json, body: JSON.stringify({ name: 'Ben' }) })).json();
   assert.equal(ben.host, false);
   const hostFirst = (await raw(edit.port, 'GET', `${api('events')}?token=${host.token}&since=${host.v}`)).json();
@@ -421,13 +424,16 @@ test('the end of sharing tells the guests and keeps the session of the host', { 
   const hostEvents = await hostWaiting;
   assert.equal(hostEvents.ended, undefined);
   assert.deepEqual(hostEvents.people.map((p) => p.name), ['Ana']);
-  assert.equal((await fetch(`${relay.url}${edit.base}index.html`)).status, 502);
+  assert.equal((await fetch(`${relay.url}/${earlier}/index.html`)).status, 502);
 
   assert.equal((await post(edit.port, api('share'), {})).status, 200);
-  assert.deepEqual((await (await guest(`events?token=${ben.token}&since=${ben.v}`)).json()).ended, { by: 'Ana' });
-  const again = await (await guest('hello', { method: 'POST', headers: json, body: JSON.stringify({ name: 'Ben', person: ben.person, token: ben.token }) })).json();
+  const late = await guest(`events?token=${ben.token}&since=${ben.v}`);
+  assert.equal(late.status, 410);
+  assert.deepEqual((await late.json()).ended, { by: 'Ana' });
+  const next = through(await guestKey(edit));
+  const again = await (await next('hello', { method: 'POST', headers: json, body: JSON.stringify({ name: 'Ben', person: ben.person, token: ben.token }) })).json();
   assert.equal(again.person, ben.person);
-  const after = await (await guest(`events?token=${ben.token}&since=${ben.v}`)).json();
+  const after = await (await next(`events?token=${again.token}&since=${again.v}`)).json();
   assert.equal(after.ended, undefined);
 
   const at = DECK.indexOf('One');
@@ -592,13 +598,15 @@ test('share requests at the same time leave no relay link running after the end 
   const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config } });
   t.after(() => stopEdit(edit));
   const share = `${edit.base}.session/share`;
-  const guest = () => fetch(`${relay.url}${edit.base}index.html`).then((r) => r.status);
+  let link;
+  const guest = () => fetch(link).then((r) => r.status);
   const unreachable = async () => {
     for (let i = 0; i < 40; i++) assert.equal(await guest(), 502, `guest request ${i}`);
   };
 
   const both = await Promise.all([post(edit.port, share, { relay: via, secret }), post(edit.port, share, { relay: via, secret })]);
   assert.deepEqual(both.map((r) => r.status), [200, 200]);
+  link = both[1].json().link.replace(via, relay.url);
   assert.deepEqual((await raw(edit.port, 'DELETE', share)).json(), { link: null });
   await unreachable();
 
@@ -612,6 +620,7 @@ test('share requests at the same time leave no relay link running after the end 
   open();
   const [shared, stopped] = await Promise.all([sharing, stopping]);
   assert.equal(shared.status, 200);
+  link = shared.json().link.replace(via, relay.url);
   assert.deepEqual(stopped.json(), { link: null });
   assert.deepEqual((await raw(edit.port, 'GET', share)).json(), { link: null }, 'a stop sent during a share ends it');
   await unreachable();
@@ -655,7 +664,7 @@ test('the relay saved under the former config folder beeson-slides is read while
   const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config } });
   t.after(() => stopEdit(edit));
   const share = `${edit.base}.session/share`;
-  assert.equal((await post(edit.port, share, {})).json().link, `${relay.url}${edit.base}index.html?edit&session`);
+  assert.equal((await post(edit.port, share, {})).json().link, `${relay.url}/${await guestKey(edit)}/index.html?edit&session`);
   assert.deepEqual((await raw(edit.port, 'DELETE', share)).json(), { link: null });
   assert.equal(existsSync(join(config, 'tycho-talk', 'relay.json')), false);
 });
@@ -733,7 +742,7 @@ test('guests cannot fill the places of a session, and a page that never polls is
   const api = (route) => `${edit.base}.session/${route}`;
   const hello = async (body) => (await post(edit.port, api('hello'), body)).json();
   const guest = async (body) => {
-    const answer = await fetch(`${relay.url}${api('hello')}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const answer = await fetch(`${relay.url}/${await guestKey(edit)}/.session/hello`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     return { status: answer.status, body: await answer.json() };
   };
   assert.equal((await post(edit.port, api('share'), { relay: relay.url, secret })).status, 200);
@@ -898,7 +907,7 @@ test('a guest who knows the person id of the host cannot rename the host or drop
   const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config } });
   t.after(() => stopEdit(edit));
   const api = (route) => `${edit.base}.session/${route}`;
-  const guest = async (body) => (await fetch(`${relay.url}${api('hello')}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+  const guest = async (body) => (await fetch(`${relay.url}/${await guestKey(edit)}/.session/hello`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
   const host = (await post(edit.port, api('hello'), { name: 'Claudio' })).json();
   assert.equal((await raw(edit.port, 'GET', `${api('events')}?token=${host.token}&since=${host.v}`)).status, 200);
   assert.equal((await post(edit.port, api('share'), { relay: relay.url, secret: SECRET })).status, 200);
@@ -938,10 +947,11 @@ test('a move of the sharing to another relay tells the guests of the first relay
   const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config } });
   t.after(() => stopEdit(edit));
   const api = (route) => `${edit.base}.session/${route}`;
-  const events = (relay, who, since) => fetch(`${relay.url}${api(`events?token=${who.token}&since=${since}`)}`).then(async (r) => (r.status === 200 ? r.json() : { status: r.status, text: await r.text() }));
+  const events = (relay, who, since) => fetch(`${relay.url}/${key}/.session/events?token=${who.token}&since=${since}`).then(async (r) => (r.status === 200 ? r.json() : { status: r.status, text: await r.text() }));
   await post(edit.port, api('hello'), { name: 'Ana' });
   assert.equal((await post(edit.port, api('share'), { relay: first.url, secret: SECRET })).status, 200);
-  const ben = await (await fetch(`${first.url}${api('hello')}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Ben' }) })).json();
+  const key = await guestKey(edit);
+  const ben = await (await fetch(`${first.url}/${key}/.session/hello`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Ben' }) })).json();
   const seen = await events(first, ben, ben.v);
   const waiting = events(first, ben, seen.v);
   await until(() => first.pulled() === 1, 'the edit command to pull the poll of the guest');
@@ -1064,9 +1074,10 @@ test('a media upload through the relay is limited to 16 MB, and one of the host 
   const api = (route) => `${edit.base}.session/${route}`;
   const host = (await post(edit.port, api('hello'), { name: 'Ana' })).json();
   assert.equal((await post(edit.port, api('share'), { relay: relay.url, secret: SECRET })).status, 200);
-  const guest = await (await fetch(`${relay.url}${api('hello')}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Ben' }) })).json();
+  const link = `${relay.url}/${await guestKey(edit)}/`;
+  const guest = await (await fetch(`${link}.session/hello`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Ben' }) })).json();
   const body = Buffer.alloc(16 * 1024 * 1024 + 1);
-  const relayed = await fetch(`${relay.url}${api(`media/big.mp4?token=${guest.token}`)}`, { method: 'PUT', body });
+  const relayed = await fetch(`${link}.session/media/big.mp4?token=${guest.token}`, { method: 'PUT', body });
   assert.equal(relayed.status, 413);
   assert.match((await relayed.json()).error, /16 MB/);
   const direct = await raw(edit.port, 'PUT', api(`media/big.mp4?token=${host.token}`), { body });
@@ -1120,9 +1131,10 @@ test('End session tells a guest whose poll is on its way that the session ended'
   const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config, TYCHO_TALK_END_WAIT_MS: '600000' } });
   t.after(() => stopEdit(edit));
   const api = (route) => `${edit.base}.session/${route}`;
-  const guest = (route, init) => fetch(`${relay.url}${api(route)}`, init);
   const host = (await post(edit.port, api('hello'), { name: 'Ana' })).json();
   assert.equal((await post(edit.port, api('share'), { relay: relay.url, secret: SECRET })).status, 200);
+  const link = `${relay.url}/${await guestKey(edit)}/`;
+  const guest = (route, init) => fetch(`${link}.session/${route}`, init);
   const ben = await (await guest('hello', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Ben' }) })).json();
   const hostFirst = (await raw(edit.port, 'GET', `${api('events')}?token=${host.token}&since=${host.v}`)).json();
   const benFirst = await (await guest(`events?token=${ben.token}&since=${ben.v}`)).json();
@@ -1134,7 +1146,181 @@ test('End session tells a guest whose poll is on its way that the session ended'
   assert.equal(late.status, 200, text);
   assert.deepEqual(JSON.parse(text).ended, { by: 'Ana' });
   assert.deepEqual((await ending).json(), { link: null });
-  assert.equal((await fetch(`${relay.url}${edit.base}index.html`)).status, 502);
+  assert.equal((await fetch(`${link}index.html`)).status, 502);
+});
+
+test('after End session the next sharing has a new link, which a restart keeps, and the earlier link is refused', { timeout: 120_000 }, async (t) => {
+  const { root, talk, config } = talkFolder(t);
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });
+  t.after(() => relay.close());
+  const env = { XDG_CONFIG_HOME: config, APPDATA: config };
+  let edit = await startEdit(talk, { env });
+  t.after(() => stopEdit(edit));
+  const share = async (body = {}) => (await post(edit.port, `${edit.base}.session/share`, body)).json().link;
+  const end = async () => assert.deepEqual((await raw(edit.port, 'DELETE', `${edit.base}.session/share`)).json(), { link: null });
+  const page = (link) => fetch(link, { headers: { accept: 'text/html' }, redirect: 'manual' });
+  const hello = (link, name) => fetch(new URL('.session/hello', link), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) });
+  const refused = async (link, what) => {
+    const answer = await hello(link, 'Mia');
+    assert.deepEqual([answer.status, await answer.json()], [410, { ended: { by: 'Ana' } }], what);
+    assert.equal((await page(link)).status, 502, what);
+  };
+  await post(edit.port, `${edit.base}.session/hello`, { name: 'Ana' });
+
+  const first = await share({ relay: relay.url, secret: SECRET });
+  assert.ok(!first.includes(edit.key), 'the link does not contain the key of the local address');
+  assert.equal(await share(), first, 'a second sharing without End session has the same link');
+  const ben = await (await hello(first, 'Ben')).json();
+  const events = (since) => fetch(new URL(`.session/events?token=${ben.token}&since=${since}`, first)).then((r) => r.json());
+  const waiting = events((await events(ben.v)).v);
+  await until(() => relay.pulled() === 1, 'the edit command to pull the poll of the guest');
+  await end();
+  assert.deepEqual((await waiting).ended, { by: 'Ana' }, 'the guest who is connected');
+  await refused(first, 'the earlier link while the session is not shared');
+
+  const second = await share();
+  assert.notEqual(second, first);
+  await refused(first, 'the earlier link while the next session is shared');
+  assert.equal((await hello(second, 'Cleo')).status, 200);
+  assert.equal((await raw(edit.port, 'GET', `${edit.base}index.html`)).status, 200, 'the local address of the host');
+  const { key } = edit;
+  await stopEdit(edit);
+
+  edit = await startEdit(talk, { env });
+  assert.equal(edit.key, key, 'the local address after a restart');
+  assert.equal(await share(), second, 'the link after a restart without End session');
+  assert.equal((await hello(second, 'Cleo')).status, 200);
+  await post(edit.port, `${edit.base}.session/hello`, { name: 'Ana', claim: true });
+  await end();
+  await stopEdit(edit);
+
+  edit = await startEdit(talk, { env });
+  const third = await share();
+  assert.ok(![first, second].includes(third), 'the link after End session and a restart');
+  await refused(second, 'the earlier link after a restart');
+});
+
+const noChmod = (process.platform === 'win32' || process.getuid?.() === 0) && 'chmod does not refuse a write on Windows or to root';
+for (const [what, mode, told] of [
+  ['the folder of the key is only readable', 0o600, undefined],
+  ['the key can be neither deleted nor overwritten', 0o400, /^the session has ended, but the file \.session\/guest-key .* could not be deleted/],
+]) {
+  test(`End session ends the sharing and the next one has a new link while ${what}`, { timeout: 120_000, skip: noChmod }, async (t) => {
+    const { root, talk, config } = talkFolder(t);
+    const folder = join(talk, '.session');
+    const file = join(folder, 'guest-key');
+    const refuse = () => (chmodSync(file, mode), chmodSync(folder, 0o555));
+    const allow = () => (chmodSync(folder, 0o755), existsSync(file) && chmodSync(file, 0o600));
+    t.after(() => (allow(), rmSync(root, { recursive: true, force: true })));
+    const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });
+    t.after(() => relay.close());
+    const env = { XDG_CONFIG_HOME: config, APPDATA: config };
+    let edit = await startEdit(talk, { env });
+    t.after(() => stopEdit(edit));
+    const share = async (body = {}) => (await post(edit.port, `${edit.base}.session/share`, body)).json().link;
+    const guest = (link, route, body) => fetch(new URL(`.session/${route}`, link), body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    await post(edit.port, `${edit.base}.session/hello`, { name: 'Ana' });
+    const first = await share({ relay: relay.url, secret: SECRET });
+    const ben = await (await guest(first, 'hello', { name: 'Ben' })).json();
+    const seen = await (await guest(first, `events?token=${ben.token}&since=${ben.v}`)).json();
+    const waiting = guest(first, `events?token=${ben.token}&since=${seen.v}`).then((r) => r.json());
+    await until(() => relay.pulled() === 1, 'the edit command to pull the poll of the guest');
+
+    refuse();
+    const end = await raw(edit.port, 'DELETE', `${edit.base}.session/share`);
+    assert.equal(end.status, 200, end.text);
+    assert.equal(end.json().link, null);
+    if (told) assert.match(end.json().error, told);
+    else assert.equal(end.json().error, undefined);
+    assert.deepEqual((await waiting).ended, { by: 'Ana' });
+    const refused = async (when) => {
+      assert.equal((await fetch(first)).status, 502, when);
+      assert.equal((await guest(first, 'hello', { name: 'Ben' })).status, 410, when);
+    };
+    await refused('after End session');
+    const second = await share();
+    assert.notEqual(second, first);
+    assert.equal(await share(), second, 'a second sharing without End session has the same link');
+    assert.equal((await guest(second, 'hello', { name: 'Cleo' })).status, 200);
+    await refused('while the next session is shared');
+    allow();
+    await stopEdit(edit);
+
+    edit = await startEdit(talk, { env });
+    const third = await share();
+    assert.notEqual(third, first, 'the link after a restart');
+    if (!told) assert.equal(third, second, 'the link after a restart without End session');
+    await refused('after a restart');
+  });
+}
+
+test('the link is new after a restart when the edit command is ended while End session waits for the relay', { timeout: 60_000 }, async (t) => {
+  const { root, talk, config } = talkFolder(t);
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const relay = await startRelay({ host: '127.0.0.1', secret: SECRET, guestMs: 2000 });
+  t.after(() => relay.close());
+  const door = { shut: false, asked: '' };
+  const through = createNetServer((near) => {
+    const far = connect(Number(new URL(relay.url).port), '127.0.0.1');
+    near.on('data', (data) => (door.shut ? (door.asked += data) : far.write(data)));
+    far.on('data', (data) => door.shut || near.write(data));
+    for (const [one, other] of [[near, far], [far, near]]) one.on('error', () => other.destroy()).on('close', () => other.destroy());
+  });
+  await new Promise((done) => through.listen(0, '127.0.0.1', done));
+  t.after(() => through.close());
+  const env = { XDG_CONFIG_HOME: config, APPDATA: config };
+  let edit = await startEdit(talk, { env });
+  t.after(() => stopEdit(edit));
+  const share = async (body = {}) => (await post(edit.port, `${edit.base}.session/share`, body)).json().link;
+  const first = await share({ relay: `http://127.0.0.1:${through.address().port}`, secret: SECRET });
+  assert.ok(first);
+
+  door.shut = true;
+  const end = raw(edit.port, 'DELETE', `${edit.base}.session/share`).catch(() => null);
+  await until(() => door.asked.includes('DELETE /host/'), 'End session to ask the relay');
+  edit.child.kill('SIGKILL');
+  await edit.exited;
+  await end;
+  door.shut = false;
+
+  edit = await startEdit(talk, { env });
+  const second = await share();
+  assert.ok(second);
+  assert.notEqual(second, first);
+  assert.equal((await fetch(second)).status, 200);
+  assert.equal((await fetch(first)).status, 504);
+});
+
+test('a request of a page of another site is refused at the local address, apart from opening the deck', { timeout: 60_000 }, async (t) => {
+  const { root, talk, config } = talkFolder(t);
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(talk, 'tex.js'), 'window.beesonTex = {};');
+  const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config } });
+  t.after(() => stopEdit(edit));
+  const other = 'https://another.example';
+  const own = `http://127.0.0.1:${edit.port}`;
+  const site = (value, mode, dest) => ({ 'sec-fetch-site': value, 'sec-fetch-mode': mode, 'sec-fetch-dest': dest });
+  const json = { 'content-type': 'application/json' };
+  const hello = (headers) => ['POST', '.session/hello', { headers: { ...json, ...headers }, body: '{"name":"Ana"}' }];
+  for (const [what, [method, path, init], status] of [
+    ['a script of another site', ['GET', 'tex.js', { headers: site('cross-site', 'no-cors', 'script') }], 403],
+    ['a script of another port of this computer', ['GET', 'tex.js', { headers: site('same-site', 'no-cors', 'script') }], 403],
+    ['a frame', ['GET', 'index.html', { headers: site('cross-site', 'navigate', 'iframe') }], 403],
+    ['a form', ['POST', '.session/pptx?mode=dark', { headers: { origin: other, ...site('cross-site', 'navigate', 'document') } }], 403],
+    ['a post', ['POST', '.session/pptx?mode=dark', { headers: { origin: other, ...site('cross-site', 'no-cors', 'empty') } }], 403],
+    ['a post of a browser without Sec-Fetch-Site', ['POST', '.session/pptx?mode=dark', { headers: { origin: other } }], 403],
+    ['a post of a page without an origin', ['POST', '.session/pptx?mode=dark', { headers: { origin: 'null' } }], 403],
+    ['a poll', ['GET', '.session/events?token=t&since=v', { headers: { origin: other, ...site('cross-site', 'cors', 'empty') } }], 403],
+    ['a hello', hello({ origin: other }), 403],
+    ['no export has started', ['GET', '.session/pptx', {}], 404],
+    ['a link to the deck', ['GET', 'index.html', { headers: site('cross-site', 'navigate', 'document') }], 200],
+    ['the typed address', ['GET', 'index.html', { headers: site('none', 'navigate', 'document') }], 200],
+    ['a script of the deck', ['GET', 'tex.js', { headers: site('same-origin', 'no-cors', 'script') }], 200],
+    ['the page of the host', hello({ origin: own, ...site('same-origin', 'cors', 'empty') }), 200],
+    ['the page of the host in a browser without Sec-Fetch-Site', hello({ origin: own }), 200],
+  ])
+    assert.equal((await raw(edit.port, method, `${edit.base}${path}`, init)).status, status, what);
 });
 
 test('a start without --port takes the port of the last start in the talk folder, then the default port, then any port', { timeout: 60_000 }, async (t) => {

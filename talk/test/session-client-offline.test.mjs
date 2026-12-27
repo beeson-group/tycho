@@ -5,7 +5,7 @@ import { startRelay } from '../scripts/relay.mjs';
 import { caretAtEnd, frame, front } from './helpers/apply.mjs';
 import { C, clean, converge, loads, ONLINE, open, ops, sessionUrl, show, STATE, talk, TALK, TEXT } from './helpers/client.mjs';
 import { click, press, type } from './helpers/editor.mjs';
-import { post, raw, until } from './helpers/session.mjs';
+import { guestKey, post, raw, until } from './helpers/session.mjs';
 
 const SECRET = 'the secret of the group for this test';
 const el = (slide, selector) => `document.querySelectorAll('.reveal .slides > section')[${slide}].querySelector(${JSON.stringify(selector)})`;
@@ -47,9 +47,9 @@ test('a guest is told that the host is not running, and the end of the session b
   t.after(() => browser.close());
   const relayed = ['--relay', relay.url];
   const server = await talk(t, { args: relayed, env: { TYCHO_TALK_RELAY_SECRET: SECRET, TYCHO_TALK_POLL_HOLD_MS: '1000' } });
-  const { port, key } = server.edit;
+  const { port, base } = server.edit;
+  const key = await guestKey(server.edit);
   const guestUrl = `${relay.url}/${key}/index.html?edit&session`;
-  await until(async () => (await fetch(`${relay.url}/${key}/index.html`)).status === 200, 'the edit command to register with the relay');
   const host = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
   const guest = await open(browser, guestUrl, { name: 'Ben' });
   assert.deepEqual(await guest.evaluate(`({ host: ${C}.host, state: ${STATE} })`), { host: false, state: 'Saved' });
@@ -74,7 +74,7 @@ test('a guest is told that the host is not running, and the end of the session b
   });
 
   await t.test('the guest is told that Ann ended the session, and the host goes on', async () => {
-    const answer = await raw(port, 'DELETE', `/${key}/.session/share`);
+    const answer = await raw(port, 'DELETE', `${base}.session/share`);
     assert.equal(answer.status, 200);
     await front(guest);
     await guest.waitFor(`document.querySelector('dialog.beeson-edit-dialog[open] h3')?.textContent === 'Ann ended the session'`);

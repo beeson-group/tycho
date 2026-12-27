@@ -928,7 +928,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
         'The duration is the time in days over which the object is propagated in the ephemeris model from the start date. A negative duration propagates it backward in time. By default, the duration is four periods of a periodic orbit, the time of flight of a trajectory, or the time from the departure state of a transfer to its arrival.',
       about:
         'The object is propagated from the start date over the duration in the ephemeris model. The positions of the Sun, the planets, and the moons are read from the SPICE kernels of the Solar system ephemeris page. The Solar system ephemeris page is then opened with the ephemeris trajectory.',
-      locked: 'The object is opened on the Single object page of the licensed build, for holders of a DyLAN license, and propagated there.',
+      locked: 'The object is opened on the Single object page of the licensed build, for holders of a DyLAN license, and can be propagated there.',
       none: 'An object has not been opened.',
       kind: 'Only periodic orbits, trajectories, and transfers of the CR3BP are sent to the ephemeris model.',
       pair: 'The pair of bodies of this object is not one of the pairs of the Solar system ephemeris page.',
@@ -1002,6 +1002,34 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
         return String(Math.round(((4 * o.recipe.period * pair.time_s) / 86400) * 100) / 100);
       })()`);
     const press = () => chrome.evaluate(`document.getElementById('send-button').click()`);
+    const click = async () => {
+      const at = await chrome.evaluate<{ x: number; y: number; top: boolean }>(`(() => {
+        const button = document.getElementById('send-button');
+        const { left, top, width, height } = button.getBoundingClientRect();
+        const [x, y] = [left + width / 2, top + height / 2];
+        return { x, y, top: button.contains(document.elementFromPoint(x, y)) };
+      })()`);
+      expect(at.top, 'the button is in sight without scrolling').toBe(true);
+      for (const type of ['mousePressed', 'mouseReleased'])
+        await chrome.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 });
+    };
+    const forget = () => chrome.send('Storage.clearDataForOrigin', { origin, storageTypes: 'indexeddb' });
+    const waits = async () => {
+      await enabled();
+      await new Promise((r) => setTimeout(r, 500));
+      expect(await row()).toMatchObject({
+        run: 'idle',
+        label: 'Send to ephemeris',
+        start: '2030-01-01',
+        duration: '12',
+        disabled: false,
+        fields: false,
+        status: '',
+        sent: [],
+      });
+      expect(await chrome.evaluate<string>('location.pathname')).toMatch(/\/o\/$/);
+      expect(await chrome.evaluate<string[]>(`(async () => (await indexedDB.databases()).map((d) => d.name))()`)).not.toContain('tycho');
+    };
     const enter = (id: string, value: string) =>
       chrome.evaluate(`(async () => {
         const input = document.getElementById(${JSON.stringify(id)});
@@ -1241,23 +1269,32 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       expect(await chrome.evaluate<string[]>('window.__errors')).toEqual([]);
     }, 60_000);
 
-    it('starts at once on a link with send, and drops send from the address', async () => {
-      propagator = fake({ hold: '0.42' });
-      await open(`#${ADDRESS}&epoch=2030-01-01&send`);
-      await until(`document.getElementById('send-label').textContent === 'Propagation 042 %'`);
-      expect(await chrome.evaluate<string>('location.hash')).toBe(`#${ADDRESS}&epoch=2030-01-01`);
-      expect((await row()).sent[0]).toMatchObject({ type: 'propagate', epoch: secondsOf('2030-01-01') });
-    }, 60_000);
+    for (const size of SIZES)
+      it(`fills in the start date and the duration of an old link with send, and waits for a press of the button in sight, on ${size.name}`, async () => {
+        propagator = fake({ hold: '0.42' });
+        await forget();
+        await open(`#${ADDRESS}&epoch=2030-01-01&duration=12&send`, size);
+        await waits();
+        await click();
+        await until(`document.getElementById('send-label').textContent === 'Propagation 042 %'`);
+        const { sent } = await row();
+        expect(sent).toHaveLength(1);
+        expect(sent[0]).toMatchObject({ type: 'propagate', epoch: secondsOf('2030-01-01'), duration: 12 * DAY });
+      }, 60_000);
 
     for (const size of SIZES)
-      it(`opens the object, its start date, and its duration on the licensed build from the public build, where it starts at once, on ${size.name}`, async () => {
+      it(`opens the object, its start date, and its duration on the licensed build from the public build, and waits there for a second press, on ${size.name}`, async () => {
+        await forget();
         await open(`#${ADDRESS}&epoch=2030-01-01&duration=12`, size);
         await enabled();
         expect(await row()).toMatchObject({ icon: 'lock', info: TEXT.locked, label: 'Send to ephemeris' });
-        await press();
+        await click();
         await landed('/tycho/licensed/o/');
-        await until(`document.getElementById('send-label').textContent === 'Propagation 042 %'`);
+        await chrome.evaluate(SETTLED);
         expect(await chrome.evaluate<string>('location.hash')).toBe(`#${ADDRESS}&epoch=2030-01-01&duration=12`);
+        await waits();
+        await click();
+        await until(`document.getElementById('send-label').textContent === 'Propagation 042 %'`);
         expect(await row()).toMatchObject({ icon: 'send', start: '2030-01-01', duration: '12' });
       }, 60_000);
 
@@ -1272,8 +1309,10 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       await enabled();
       await press();
       await landed('/tycho/licensed/o/');
-      await until(`document.getElementById('send-label').textContent === 'Propagation 042 %'`);
+      await enabled();
       expect(await chrome.evaluate<number>(`document.getElementById('pick').options.length`)).toBe(1);
+      await press();
+      await until(`window.__sent.length === 1`);
       expect(await chrome.evaluate<string>(`tycho.identifier(JSON.parse(window.__sent[0].object).objects[0])`)).toBe(ORBIT);
     }, 60_000);
 

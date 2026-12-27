@@ -548,14 +548,12 @@ export async function encodeLink(objects: readonly TychoObject[]): Promise<strin
   return LINK + btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-/** The keys of a link after its objects, e.g. `&epoch=2026-12-09&duration=53.57&send`. */
+/** The keys of a link after its objects, e.g. `&epoch=2026-12-09&duration=53.57`. */
 export interface LinkKeys {
   /** The start date, `YYYY-MM-DD`, read as 00:00:00 TDB of that day. */
   epoch?: string;
   /** The duration in days, nonzero, negative for a propagation backward in time. */
   duration?: number;
-  /** Whether the object is sent to the ephemeris model at once. */
-  send: boolean;
 }
 
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -572,12 +570,12 @@ function isDate(text: string): boolean {
 
 /**
  * The keys of `link` after its objects or its address, i.e. after the first `&` of its fragment. `link` may be a whole URL or its fragment. It throws a
- * TychoError of rule `object-link` on a key other than `epoch=YYYY-MM-DD`, `duration=<days>`, and `send`, on a key given twice, and on a value that is not
- * a date of the Gregorian calendar or a nonzero decimal number.
+ * TychoError of rule `object-link` on a key other than `epoch=YYYY-MM-DD` and `duration=<days>`, on a key given twice, and on a value that is not a date of
+ * the Gregorian calendar or a nonzero decimal number. The key `send` of older links is accepted and is not returned.
  */
 export function linkKeys(link: string): LinkKeys {
   const fragment = link.slice(link.indexOf('#') + 1);
-  const keys: LinkKeys = { send: false };
+  const keys: LinkKeys = {};
   const seen = new Set<string>();
   for (const part of fragment.split('&').slice(1)) {
     const equals = part.indexOf('=');
@@ -585,10 +583,10 @@ export function linkKeys(link: string): LinkKeys {
     const value = equals < 0 ? undefined : part.slice(equals + 1);
     if (seen.has(name)) fail('object-link', `the key ${name} is given twice`);
     seen.add(name);
-    if (name === 'send' && value === undefined) keys.send = true;
-    else if (name === 'epoch' && value !== undefined && isDate(value)) keys.epoch = value;
+    if (name === 'send' && value === undefined) continue;
+    if (name === 'epoch' && value !== undefined && isDate(value)) keys.epoch = value;
     else if (name === 'duration' && value !== undefined && DECIMAL.test(value) && Number(value) !== 0) keys.duration = Number(value);
-    else fail('object-link', `the key ${part} is not one of epoch=YYYY-MM-DD, duration=<days>, and send`);
+    else fail('object-link', `the key ${part} is neither epoch=YYYY-MM-DD nor duration=<days>`);
   }
   return keys;
 }

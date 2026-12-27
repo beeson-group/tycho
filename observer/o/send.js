@@ -15,7 +15,7 @@ const TEXT = {
   about:
     "The object is propagated from the start date over the duration in the ephemeris model. The positions of the Sun, the planets, and the moons are read from the SPICE kernels of the Solar system ephemeris page. The Solar system ephemeris page is then opened with the ephemeris trajectory.",
   locked:
-    "The object is opened on the Single object page of the licensed build, for holders of a DyLAN license, and propagated there.",
+    "The object is opened on the Single object page of the licensed build, for holders of a DyLAN license, and can be propagated there.",
   none: "An object has not been opened.",
   kind: "Only periodic orbits, trajectories, and transfers of the CR3BP are sent to the ephemeris model.",
   pair: "The pair of bodies of this object is not one of the pairs of the Solar system ephemeris page.",
@@ -75,7 +75,6 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
     id: null,
     done: 0,
     stage: "kernels",
-    send: false,
     asks: 0,
   };
   let pairs;
@@ -185,13 +184,12 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
     cancel();
     state.shown = shown;
     state.pair = null;
-    let keys = { send: false };
+    let keys;
     try {
       keys = fragmentKeys();
     } catch {
-      keys = { send: false };
+      keys = {};
     }
-    state.send = keys.send;
     if (shown !== null && !shown.refused) {
       pairs ??= pairsOf();
       const found = await pairs;
@@ -209,14 +207,6 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
     if (state.pair !== null) defaults(keys);
     else ui.start.value = ui.duration.value = "";
     render();
-    go();
-  }
-
-  function go() {
-    if (!state.send || ui.button.disabled) return;
-    state.send = false;
-    history.replaceState(null, "", location.href.replace(/&send(?=&|$)/, ""));
-    press();
   }
 
   function prefetch() {
@@ -242,7 +232,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
       const fragment = link.slice(link.indexOf("#"));
       const duration = Number(ui.duration.value);
       location.assign(
-        `${main.dataset.licensed}${fragment}&epoch=${ui.start.value}&duration=${duration}&send`,
+        `${main.dataset.licensed}${fragment}&epoch=${ui.start.value}&duration=${duration}`,
       );
       return;
     }
@@ -310,7 +300,6 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
         bounds();
       }
       render();
-      go();
       return;
     }
     if (message?.id !== state.id || state.id === null) return;

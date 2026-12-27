@@ -555,13 +555,14 @@ def _is_date(text: str) -> bool:
 def link_keys(link: str) -> dict[str, Any]:
     """The keys of ``link`` after its objects or its address, i.e. after the first ``&`` of its fragment.
 
-    ``link`` may be a whole URL or its fragment. The keys are returned as ``{"send": bool}`` with ``"epoch"``, a date
-    ``YYYY-MM-DD`` read as 00:00:00 TDB of that day, and ``"duration"``, a span in days, when the link gives them.
-    Raises :class:`ObjectError` with rule `object-link` on a key other than ``epoch=YYYY-MM-DD``, ``duration=<days>``, and
-    ``send``, on a key given twice, and on a value that is not a date of the Gregorian calendar or a nonzero decimal number.
+    ``link`` may be a whole URL or its fragment. The keys are returned as a dictionary with ``"epoch"``, a date ``YYYY-MM-DD``
+    read as 00:00:00 TDB of that day, and ``"duration"``, a span in days, when the link gives them. Raises
+    :class:`ObjectError` with rule `object-link` on a key other than ``epoch=YYYY-MM-DD`` and ``duration=<days>``, on a key
+    given twice, and on a value that is not a date of the Gregorian calendar or a nonzero decimal number. The key ``send`` of
+    older links is accepted and is not returned.
     """
     fragment = link[link.find("#") + 1 :]
-    keys: dict[str, Any] = {"send": False}
+    keys: dict[str, Any] = {}
     seen: set[str] = set()
     for part in fragment.split("&")[1:]:
         name, equals, value = part.partition("=")
@@ -569,13 +570,13 @@ def link_keys(link: str) -> dict[str, Any]:
             _fail("object-link", f"the key {name} is given twice")
         seen.add(name)
         if name == "send" and not equals:
-            keys["send"] = True
-        elif name == "epoch" and equals and _is_date(value):
+            continue
+        if name == "epoch" and equals and _is_date(value):
             keys["epoch"] = value
         elif name == "duration" and equals and _DECIMAL.fullmatch(value) and float(value) != 0:
             keys["duration"] = float(value)
         else:
-            _fail("object-link", f"the key {part} is not one of epoch=YYYY-MM-DD, duration=<days>, and send")
+            _fail("object-link", f"the key {part} is neither epoch=YYYY-MM-DD nor duration=<days>")
     return keys
 
 

@@ -1335,15 +1335,12 @@
     {
       "name": "no key",
       "link": "#tyo=eNoDAAAAAAE",
-      "keys": {
-        "send": false
-      }
+      "keys": {}
     },
     {
-      "name": "every key, after an address of the catalog",
+      "name": "every key and the send of an older link, after an address of the catalog",
       "link": "https://tycho.observer/o/#p15hh57n9yv9yfjb9k1y17bx05b9ab22@2026.12/earth-moon/halo/L1/N&epoch=2026-12-09&duration=53.57&send",
       "keys": {
-        "send": true,
         "epoch": "2026-12-09",
         "duration": 53.57
       }
@@ -1352,7 +1349,6 @@
       "name": "a backward span on a leap day",
       "link": "#tyo=eNoDAAAAAAE&duration=-12&epoch=2028-02-29",
       "keys": {
-        "send": false,
         "epoch": "2028-02-29",
         "duration": -12
       }

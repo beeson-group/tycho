@@ -454,6 +454,8 @@ ${GRID_CSS}
   .pz-canvas { grid-row: 1 / span 4; }
   .root.beside:not(.kiosk, .picture) { grid-template-columns: minmax(0, 1fr) 240px; grid-template-rows: auto auto auto 1fr; overflow: hidden auto; }
   .root.beside:not(.kiosk, .picture) > .panel-area { grid-area: 1 / 1 / -1; position: sticky; top: 0; height: var(--root-height, 100%); }
+  .pheader .handle { flex: 1 1 6em; max-width: max-content; }
+  .pheader .sp { display: none; }
 }
 
 footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 14px 10px; }
@@ -496,8 +498,8 @@ footer { position: relative; }
 .status.error { color: var(--error); }
 
 @media ${PHONE} {
-  .pheader .handle { flex: 1 1 6em; max-width: max-content; }
-  .pheader .sp { display: none; }
+  .root:has(header .views) .pheader .handle { flex: 1 1 6em; max-width: max-content; }
+  .root:has(header .views) .pheader .sp { display: none; }
   header { padding: 6px 10px; gap: 6px 10px; }
   header h1 { font-size: 15px; }
   .vars { gap: 6px 10px; }

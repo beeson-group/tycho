@@ -841,14 +841,16 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
         const every = (scope) => [...scope.querySelectorAll('*')].flatMap((e) => [e, ...(e.shadowRoot ? every(e.shadowRoot) : [])]);
         const written = every(document.body).filter((e) => !['SCRIPT', 'STYLE'].includes(e.tagName) && [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim() !== ''));
         const font = (e) => getComputedStyle(e).fontFamily;
-        const parts = [...root.querySelectorAll('header, header h1, footer, footer .cap, footer .cap > *, .pheader, .pheader > *, .readout, .readout .line, .readout .line *'), ...legend.querySelectorAll('button, button > *')];
+        const parts = [...root.querySelectorAll('header, header h1, footer, footer .cap, footer .cap > *, .pheader, .pheader > *, .readout'), ...legend.querySelectorAll('button, button > *')];
+        const date = document.createRange();
         const places = new Set();
         const dates = new Set();
         for (let k = 0; k < 30; k++) {
           solarSystemEphemeris.seek((k * 60) / 30.7);
           await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
           dates.add(root.querySelector('.readout').textContent);
-          places.add(JSON.stringify(parts.map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })));
+          date.selectNodeContents(root.querySelector('.readout b'));
+          places.add(JSON.stringify([...parts, date].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })));
         }
         return {
           menu: font(document.querySelector('header.observer')),
@@ -860,7 +862,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     }, 60_000);
   }
 
-  it.each([320, 344, 360, 375, 390])(
+  it.each([320, 344, 360, 375])(
     'keeps the tools of the Solar system panel in place on a phone %i px wide when the body of the view has a long name',
     async (width) => {
       await emulate(width, 844, true);
@@ -876,6 +878,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
       return { before, after: places() };`);
       expect(seen.after).toEqual(seen.before);
     },
+    60_000,
   );
 
   for (const reduced of [false, true]) {

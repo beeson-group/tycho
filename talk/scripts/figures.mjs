@@ -532,7 +532,7 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
     const wrapper = (lock ? LOCK_LINE : '') + wrapperOf({ mode, preamble: preamble !== null, ...fit });
     writeFileSync(join(temporary, `${WRAPPER}.tex`), wrapper);
     const out = lock ? mkdtempSync(join(temporary, 'pass-')) : temporary;
-    const latex = await run(tools.latex, ['-interaction=nonstopmode', '-halt-on-error', '-no-shell-escape', '-file-line-error', '-recorder', `-output-directory=${out}`, ...(lock ? ['--strict', `-translate-file=${join(temporary, 'lock.tcx')}`, '\\input'] : []), `${WRAPPER}.tex`], spawned, signal);
+    const latex = await run(tools.latex, ['-interaction=nonstopmode', '-halt-on-error', '-no-shell-escape', '-file-line-error', '-max-print-line=10000', '-recorder', `-output-directory=${out}`, ...(lock ? ['--strict', `-translate-file=${join(temporary, 'lock.tcx')}`, '\\input'] : []), `${WRAPPER}.tex`], spawned, signal);
     if (latex.error) return { errors: [{ file: null, line: null, message: `latex does not run: ${latex.error.message}` }] };
     const fls = told(join(out, `${WRAPPER}.fls`));
     if (fls === false) return tooLarge(`${WRAPPER}.fls`);

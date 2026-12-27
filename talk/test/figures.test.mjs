@@ -562,9 +562,9 @@ test('a TeX that ignores the lock compiles nothing of a locked talk', { skip: WI
   assert.deepEqual(out.errors, [{ file: 'tikz/x.tex', line: null, message: 'This TeX cannot be locked to the files of the talk' }]);
 });
 
-test('a locked talk is compiled with the option --strict of MiKTeX', { skip: WITHOUT_TEX || NO_SHELL }, async (t) => {
+test('LaTeX is given the options of MiKTeX for lines that are not cut, and for a locked talk also --strict', { skip: WITHOUT_TEX || NO_SHELL }, async (t) => {
   alone(t);
-  const fake = fakeLatex(t, `case "$*" in *--strict*) echo '! strict';; *) echo '! usual';; esac; exit 1`);
+  const fake = fakeLatex(t, `case "$*" in *-max-print-line=10000*--strict*) echo '! strict';; *--strict*) echo '! cut';; *-max-print-line=10000*) echo '! usual';; *) echo '! cut';; esac; exit 1`);
   const messages = await Promise.all([GUEST, {}].map(async (files) => (await compileFigure({ dir: folder(t, files), name: 'x', source: ORBIT, tools: fake })).errors[0].message));
   assert.deepEqual(messages, ['strict', 'usual']);
 });

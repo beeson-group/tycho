@@ -1255,6 +1255,43 @@ for (const [what, mode, told] of [
   });
 }
 
+test('the link is new after a restart when the edit command is ended while End session waits for the relay', { timeout: 60_000 }, async (t) => {
+  const { root, talk, config } = talkFolder(t);
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const relay = await startRelay({ host: '127.0.0.1', secret: SECRET, guestMs: 2000 });
+  t.after(() => relay.close());
+  const door = { shut: false, asked: '' };
+  const through = createNetServer((near) => {
+    const far = connect(Number(new URL(relay.url).port), '127.0.0.1');
+    near.on('data', (data) => (door.shut ? (door.asked += data) : far.write(data)));
+    far.on('data', (data) => door.shut || near.write(data));
+    for (const [one, other] of [[near, far], [far, near]]) one.on('error', () => other.destroy()).on('close', () => other.destroy());
+  });
+  await new Promise((done) => through.listen(0, '127.0.0.1', done));
+  t.after(() => through.close());
+  const env = { XDG_CONFIG_HOME: config, APPDATA: config };
+  let edit = await startEdit(talk, { env });
+  t.after(() => stopEdit(edit));
+  const share = async (body = {}) => (await post(edit.port, `${edit.base}.session/share`, body)).json().link;
+  const first = await share({ relay: `http://127.0.0.1:${through.address().port}`, secret: SECRET });
+  assert.ok(first);
+
+  door.shut = true;
+  const end = raw(edit.port, 'DELETE', `${edit.base}.session/share`).catch(() => null);
+  await until(() => door.asked.includes('DELETE /host/'), 'End session to ask the relay');
+  edit.child.kill('SIGKILL');
+  await edit.exited;
+  await end;
+  door.shut = false;
+
+  edit = await startEdit(talk, { env });
+  const second = await share();
+  assert.ok(second);
+  assert.notEqual(second, first);
+  assert.equal((await fetch(second)).status, 200);
+  assert.equal((await fetch(first)).status, 504);
+});
+
 test('a request of a page of another site is refused at the local address, apart from opening the deck', { timeout: 60_000 }, async (t) => {
   const { root, talk, config } = talkFolder(t);
   t.after(() => rmSync(root, { recursive: true, force: true }));

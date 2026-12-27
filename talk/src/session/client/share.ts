@@ -315,7 +315,13 @@ function openShare(client: Client): void {
     const answer = await sure.open('cancel');
     sure.el.remove();
     if (answer !== 'end') return;
+    for (const button of dialog.buttons.values()) button.disabled = true;
     const { answer: ended } = await request('DELETE');
+    if (!dialog.el.isConnected) {
+      if (!ended.error) return;
+      const told = client.shell.dialog({ title: 'Share', text: sentence(ended.error), className: fitClass(), buttons: [{ label: 'OK', value: 'ok', primary: true }] });
+      return void told.open().then(() => told.el.remove());
+    }
     link = ended.link;
     show();
     showPeople();

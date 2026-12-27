@@ -173,7 +173,8 @@ export async function start(options: StartOptions = {}): Promise<Running> {
     if (request.method === 'DELETE') {
       return serial(async () => {
         guestKey = null;
-        endedKeyOnDisk = true;
+        const failed = forgetGuestKey(root);
+        endedKeyOnDisk = failed !== null;
         const told = project.people.endGuests();
         if (relay) {
           let timer: ReturnType<typeof setTimeout> | undefined;
@@ -182,8 +183,6 @@ export async function start(options: StartOptions = {}): Promise<Running> {
         }
         await relay?.stop(project.people.endedBy());
         relay = null;
-        const failed = forgetGuestKey(root);
-        endedKeyOnDisk = failed !== null;
         if (failed === null) return json(200, { link: null });
         const message = 'the session has ended, but the file .session/guest-key of the talk folder could not be deleted. Delete this file, since the earlier link may work again after a restart of the edit command.';
         log(`${message} (${failed})`);

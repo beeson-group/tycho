@@ -357,23 +357,46 @@ test('the Share dialog tells the host that the session has ended while the key o
   const host = await open(browser, sessionUrl(server.edit), { name: 'Ann Smith' });
   await press(host, '.beeson-session-share');
   await host.waitFor(`!!document.querySelector('${SHARE} input[readonly]')`);
-  chmodSync(file, 0o400);
-  chmodSync(folder, 0o555);
-  try {
+  await host.evaluate(`(() => {
+    const send = window.fetch;
+    window.fetch = (url, options) => options?.method !== 'DELETE' ? send(url, options) : new Promise((done) => (window.__answer = () => (delete window.__answer, done(send(url, options)))));
+  })()`);
+  const message = 'The session has ended, but the file .session/guest-key of the talk folder could not be deleted. Delete this file, since the earlier link may work again after a restart of the edit command.';
+  const buttons = `[...document.querySelectorAll('${SHARE} button')]`;
+  const places = () => host.evaluate(`Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))).then(() => [...document.querySelectorAll('${SHARE}, ${SHARE} *')].map((el) => { const r = el.getBoundingClientRect(); return [el.localName, r.left, r.top, r.width, r.height].join(' '); }))`);
+  const end = async () => {
     await press(host, dialogButton('beeson-session-share-dialog', 'End session'));
     await host.waitFor(`[...document.querySelectorAll('dialog[open] p')].some((p) => p.textContent === 'Guests can no longer edit. The deck stays open for you.')`);
     await press(host, `([...document.querySelectorAll('dialog[open]')].pop().querySelector('button.primary'))`);
+    await host.waitFor('!!window.__answer');
+  };
+  chmodSync(file, 0o400);
+  chmodSync(folder, 0o555);
+  try {
+    const before = await places();
+    await end();
+    assert.deepEqual(await host.evaluate(`${buttons}.map((b) => [b.textContent, b.disabled])`), [['Copy', false], ['End session', true], ['Done', true]]);
+    assert.deepEqual(await places(), before, 'nothing moves while the session is being ended');
+    await press(host, dialogButton('beeson-session-share-dialog', 'Done'));
+    assert.equal(await host.evaluate(`document.querySelector('${SHARE}').open`), true);
+    await host.evaluate('(window.__answer(), true)');
     await host.waitFor(`!!document.getElementById('beeson-session-relay')`);
+    assert.equal(await host.evaluate(`[...document.querySelectorAll('${SHARE} [role="alert"]')].map((el) => el.textContent).join('')`), message);
+    assert.deepEqual(await host.evaluate(`${buttons}.map((b) => [b.textContent, b.disabled])`), [['Show', false], ['Done', false], ['Connect', false]]);
+
+    await press(host, dialogButton('beeson-session-share-dialog', 'Connect'));
+    await host.waitFor(`!!document.querySelector('${SHARE} input[readonly]')`);
+    await end();
+    await key(host, 'Escape');
+    await host.waitFor(`!document.querySelector('${SHARE}')`);
+    await host.evaluate('(window.__answer(), true)');
+    await host.waitFor(`document.querySelector('dialog[open] p')?.textContent === ${JSON.stringify(message)}`);
+    await press(host, dialogButton('beeson-edit-dialog', 'OK'));
+    await host.waitFor(`!document.querySelector('dialog[open]')`);
   } finally {
     chmodSync(folder, 0o755);
     chmodSync(file, 0o600);
   }
-  const message = `[...document.querySelectorAll('${SHARE} [role="alert"]')].map((el) => el.textContent).join('')`;
-  await host.waitFor(`${message} !== ''`);
-  assert.equal(
-    await host.evaluate(message),
-    'The session has ended, but the file .session/guest-key of the talk folder could not be deleted. Delete this file, since the earlier link may work again after a restart of the edit command.',
-  );
   assert.equal((await fetch(link)).status, 502);
   assert.equal(await host.evaluate(ONLINE), true);
 });

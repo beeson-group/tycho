@@ -452,7 +452,14 @@ test('a guest saves preamble.tex and references.bib through the relay as the hos
     const refused = await guest('PUT', 'source/preamble.tex', { token: ben.token, base: preamble, text: `${preamble}${line}\n` });
     assert.equal(refused.status, 403, line);
   }
+  const large = await guest('PUT', 'source/preamble.tex', { token: ben.token, base: preamble, text: `${preamble}${'%'.repeat(1024 * 1024)}` });
+  assert.deepEqual(large, { status: 413, json: { error: 'preamble.tex is larger than 1 MB, the most that is read' } });
   assert.equal(s.read('preamble.tex'), preamble);
+  const start = performance.now();
+  const spaced = await guest('PUT', 'source/preamble.tex', { token: ben.token, base: preamble, text: `${preamble}\\documentclass${' '.repeat(900_000)}x` });
+  assert.equal(spaced.status, 200, JSON.stringify(spaced.json));
+  assert.ok(performance.now() - start < 10_000, `a preamble with many spaces was saved after ${((performance.now() - start) / 1000).toFixed(1)} s`);
+  s.write('preamble.tex', preamble);
   assert.equal((await guest('PUT', 'source/preamble.tex', { token: ben.token, base: preamble, text: `${preamble}\\input{defs}\n` })).status, 200);
   assert.equal((await s.save(ann.token, 'preamble.tex', `${preamble}\\input{defs}\n`, `${preamble}\\input{../shared/macros}\n`)).status, 200, 'the host inputs any file');
 });

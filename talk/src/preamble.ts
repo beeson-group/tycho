@@ -50,11 +50,13 @@ const EXTENSION: Record<string, string> = {
 const UNVENDORED = new Set(['bbm', 'bbold', 'bboldx', 'dsfont']);
 const STYLES = ['plain', 'definition', 'remark'];
 const MOST_FILES = 100;
+export const MOST_TEXT = 1024 * 1024;
+const TOO_LARGE = 'the files of the preamble are larger than 1 MB together, the most that is read';
 
 class Skip extends Error {}
 
 const listed = (names: string[]): string => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`);
-const tidy = (text: string): string => text.replace(/\s*\n\s*/g, ' ').trim();
+const tidy = (text: string): string => text.split('\n').map((line) => line.trim()).filter(Boolean).join(' ');
 
 function uncomment(source: string): { text: string; lines: number[] } {
   const src = source.replace(/\r\n?/g, '\n');
@@ -87,18 +89,23 @@ export function readPreamble(source: string, options: Options = {}): Preamble {
   const theorems: Record<string, Kind> = {};
   const skipped: (Skipped & { order: number })[] = [];
   const lets = new Map<string, { target: string; entry: Omit<Skipped, 'reason'> & { order: number } }>();
-  const files = new Set([options.file ?? 'preamble.tex']);
+  const copies = new Map<string, Set<string>>();
+  const main = options.file ?? 'preamble.tex';
+  const files = new Set([main]);
+  let size = source.length;
   let style: Style = 'plain';
   let order = 0;
   let done = false;
 
   const define = (macro: string, def: MacroDef): void => {
-    for (const [alias, { target, entry }] of lets) {
-      if (target !== macro) continue;
+    for (const alias of copies.get(macro) ?? []) {
+      const copy = lets.get(alias);
+      if (copy?.target !== macro) continue;
       delete macros[alias];
       lets.delete(alias);
-      skipped.push({ ...entry, reason: `\\${macro} is defined again later in the preamble, and its first meaning cannot be kept` });
+      skipped.push({ ...copy.entry, reason: `\\${macro} is defined again later in the preamble, and its first meaning cannot be kept` });
     }
+    copies.delete(macro);
     lets.delete(macro);
     macros[macro] = def;
   };
@@ -108,6 +115,7 @@ export function readPreamble(source: string, options: Options = {}): Preamble {
     const n = text.length;
     const close = new Int32Array(n).fill(-1);
     const open = new Int32Array(n);
+    const solid = new Int32Array(n + 1).fill(n);
     let opened = 0;
     let depth = 0;
     let low = 0;
@@ -124,6 +132,7 @@ export function readPreamble(source: string, options: Options = {}): Preamble {
     }
     const shut = new Int32Array(high - low + 1).fill(-1);
     for (let k = n - 1; k >= 0; k--) {
+      solid[k] = /\s/.test(text[k]) ? solid[k + 1] : k;
       if (close[k] === -2) continue;
       if (text[k] === '{') depth--;
       else if (text[k] === '}') depth++;
@@ -134,10 +143,7 @@ export function readPreamble(source: string, options: Options = {}): Preamble {
     let from = 0;
     let at = 0;
 
-    const space = (i: number): number => {
-      while (i < n && /\s/.test(text[i])) i++;
-      return i;
-    };
+    const space = (i: number): number => solid[i] ?? i;
     const entry = (end: number) => ({ order: at, file, line: lines[from], text: tidy(text.slice(from, end)) });
     const note = (end: number, reason: string): void => void skipped.push({ ...entry(end), reason });
     const control = (i: number): [string, number] => {
@@ -204,6 +210,8 @@ export function readPreamble(source: string, options: Options = {}): Preamble {
 
     const read = (found: { file: string; text: string }): void => {
       if (files.size >= MOST_FILES) throw new Skip(`${MOST_FILES} files are read already, the most that the preamble reads`);
+      if (size + found.text.length > MOST_TEXT) throw new Skip(TOO_LARGE);
+      size += found.text.length;
       files.add(found.file);
       scan(found.file, found.text);
     };
@@ -247,7 +255,11 @@ export function readPreamble(source: string, options: Options = {}): Preamble {
           const origin = lets.get(target)?.target ?? (target in macros ? null : target);
           const copy = macros[target];
           define(alias, origin !== null ? `\\${origin}` : Array.isArray(copy) ? ([...copy] as MacroDef) : copy);
-          if (origin !== null) lets.set(alias, { target: origin, entry: entry(end) });
+          if (origin !== null) {
+            lets.set(alias, { target: origin, entry: entry(end) });
+            if (!copies.has(origin)) copies.set(origin, new Set());
+            copies.get(origin)!.add(alias);
+          }
           return end;
         }
         case 'DeclareMathOperator': {
@@ -372,7 +384,8 @@ export function readPreamble(source: string, options: Options = {}): Preamble {
     }
   };
 
-  scan(options.file ?? 'preamble.tex', source);
+  if (size > MOST_TEXT) skipped.push({ order: 0, file: main, line: 1, text: tidy(source.slice(0, 100).split('\n')[0]), reason: TOO_LARGE });
+  else scan(main, source);
   skipped.sort((a, b) => a.order - b.order);
   return { macros, environments, packages, theorems, skipped: skipped.map(({ file, line, text, reason }) => ({ file, line, text, reason })) };
 }

@@ -24,6 +24,7 @@ const EARTH_MOON =
   existsSync(pairsFile) && (JSON.parse(readFileSync(pairsFile, 'utf-8')) as { pairs: { naif: number[] }[] }).pairs.some((p) => p.naif.join() === '399,301');
 const ORBIT = 'p15hh57n9yv9yfjb9k1y17bx05b9ab22';
 const ADDRESS = `${ORBIT}@2026.12/earth-moon/halo/L1/N`;
+const FAMILY = 'earth-moon/halo/L1/N';
 const types: Record<string, string> = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json' };
 
 const SIZES = [
@@ -412,6 +413,75 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     expect(at.contribute).toBe(false);
     expect(await chrome.evaluate<boolean>('window.__kept === true')).toBe(true);
   }, 60_000);
+
+  const pressAt = async (part: string): Promise<void> => {
+    const at = await chrome.evaluate<{ x: number; y: number }>(`(() => {
+      const { left, top, width, height } = document.querySelector(${JSON.stringify(part)}).getBoundingClientRect();
+      return { x: left + width / 2, y: top + height / 2 };
+    })()`);
+    for (const type of ['mousePressed', 'mouseReleased']) await chrome.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+  };
+  const enterAddress = async (address: string, by: 'Enter' | 'Open'): Promise<void> => {
+    await chrome.evaluate(`void (document.getElementById('address').value = '')`);
+    await pressAt('#address');
+    await chrome.send('Input.insertText', { text: address });
+    if (by === 'Open') return pressAt('#open button');
+    const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
+    await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', text: '\r', ...key });
+    await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
+  };
+  const travel = async (by: -1 | 1): Promise<void> => {
+    const { currentIndex, entries } = (await chrome.send('Page.getNavigationHistory')) as { currentIndex: number; entries: { id: number }[] };
+    await chrome.send('Page.navigateToHistoryEntry', { entryId: entries[currentIndex + by]!.id });
+  };
+  const at = async (address: string, kind: string): Promise<void> => {
+    const seen = () =>
+      chrome.evaluate<string[]>(`[
+        decodeURIComponent(location.hash.slice(1)),
+        document.getElementById('facts').shadowRoot.querySelector('[data-key="kind"] b').textContent,
+      ]`);
+    const t0 = Date.now();
+    while ((await seen()).join() !== [address, kind].join() && Date.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await seen()).toEqual([address, kind]);
+  };
+
+  for (const by of ['Enter', 'Open'] as const)
+    it(`opens the address of the form after a real press of ${by}, goes Back and Forward between the objects, and is left by Back from the first one`, async () => {
+      await open(`#${ADDRESS}`);
+      await enterAddress(FAMILY, by);
+      await at(FAMILY, 'family');
+      const entries = await chrome.evaluate<number>('history.length');
+      await enterAddress(FAMILY, by);
+      await at(FAMILY, 'family');
+      expect(await chrome.evaluate<number>('history.length')).toBe(entries);
+      await enterAddress(ADDRESS, by);
+      await at(ADDRESS, 'periodic orbit');
+      await travel(-1);
+      await at(FAMILY, 'family');
+      await travel(-1);
+      await at(ADDRESS, 'periodic orbit');
+      await travel(1);
+      await at(FAMILY, 'family');
+      await chrome.send('Page.reload');
+      await landed('/o/');
+      await at(FAMILY, 'family');
+      await pressAt('#address');
+      await travel(-1);
+      await at(ADDRESS, 'periodic orbit');
+      await pressAt('#address');
+      await travel(1);
+      await at(FAMILY, 'family');
+      await travel(-1);
+      await at(ADDRESS, 'periodic orbit');
+      expect(await chrome.evaluate<string[]>('window.__errors')).toEqual([]);
+      await travel(-1);
+      const t0 = Date.now();
+      while ((await chrome.evaluate<string>('location.href').catch(() => '')) !== 'about:blank') {
+        if (Date.now() - t0 > 5000) throw new Error('the page was not left by one Back');
+        await new Promise((r) => setTimeout(r, 50));
+      }
+    }, 60_000);
 
   it('offers an orbit that is not in the catalog for a contribution', async () => {
     await open('');
@@ -1272,6 +1342,34 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       expect(object.source.from).toBe(ORBIT);
       expect(Object.values(moved.kept.arrays).sort((a, b) => a - b)).toEqual([241 * 8, 241 * 48]);
       expect(await chrome.evaluate<string[]>('window.__errors')).toEqual([]);
+    }, 60_000);
+
+    it('offers the object again when Back restores the page from the back/forward cache after the propagation', async () => {
+      propagator = fake({ step: '5' });
+      await open(`#${ADDRESS}`);
+      await enabled();
+      const before = await row();
+      const places = await chrome.evaluate<string[]>(PLACES);
+      await chrome.evaluate(`addEventListener('pageshow', (event) => (window.__persisted = event.persisted))`);
+      await click();
+      await landed('/tycho/solar-system-ephemeris/');
+      await travel(-1);
+      await landed('/o/');
+      expect(await chrome.evaluate<boolean>('window.__persisted'), 'the page is restored from the back/forward cache').toBe(true);
+      expect(await row()).toMatchObject({
+        run: 'idle',
+        label: 'Send to ephemeris',
+        disabled: false,
+        fields: false,
+        start: before.start,
+        duration: before.duration,
+        done: '0',
+        width: before.width,
+        status: '',
+      });
+      expect(await chrome.evaluate<string[]>(PLACES)).toEqual(places);
+      await click();
+      await landed('/tycho/solar-system-ephemeris/');
     }, 60_000);
 
     for (const size of SIZES)

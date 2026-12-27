@@ -31,7 +31,24 @@ const mathjax = (): MathJaxApi | null => (window.MathJax?.startup?.document ? wi
 function lookupOf(items: MathItem[]): MathLookup {
   const map = new Map<Element, MathInfo>();
   for (const item of items) if (item.typesetRoot) map.set(item.typesetRoot, { tex: item.math, display: item.display, open: item.start.delim ?? '', close: item.end.delim ?? '' });
-  return (el) => map.get(el) ?? faceInfo(el);
+  return (el) => map.get(el) ?? faceInfo(el) ?? copiedInfo(el);
+}
+
+const COPIED = 'data-copied-tex';
+
+function copiedInfo(el: Element): MathInfo | null {
+  const info = el.localName === 'mjx-container' ? el.getAttribute(COPIED) : null;
+  return info ? (JSON.parse(info) as MathInfo) : null;
+}
+
+export function keepTexOfCopies(formulas: readonly Element[]): void {
+  const unknown = formulas.filter((el) => !el.hasAttribute(COPIED));
+  if (!unknown.length) return;
+  const math = mathLookup();
+  for (const el of unknown) {
+    const info = math(el);
+    if (info) el.setAttribute(COPIED, JSON.stringify(info));
+  }
 }
 
 export function mathLookup(): MathLookup {

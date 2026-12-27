@@ -1,5 +1,5 @@
 import type { App, Typing } from '../app.ts';
-import { mathIn, mathReady, setContentWithTex, type MathLookup } from '../math.ts';
+import { keepTexOfCopies, mathIn, mathReady, setContentWithTex, type MathLookup } from '../math.ts';
 import { hasTex } from '../typeset.ts';
 import { fromPoint } from './flow.ts';
 import { showTex } from './shown-tex.ts';
@@ -313,6 +313,31 @@ function typeBeforeSpace(host: Element, text: string): boolean {
   return true;
 }
 
+function joinParagraphs(host: Element, type: string): boolean {
+  const way = /^delete\w+(Back|For)ward$/.exec(type)?.[1];
+  const sel = window.getSelection();
+  const node = sel?.focusNode;
+  const own = (node instanceof Element ? node : node?.parentElement)?.closest('p');
+  if (!way || !sel?.isCollapsed || !own || own === host || !host.contains(own)) return false;
+  const step = way === 'For' ? 'nextSibling' : 'previousSibling';
+  let near = own[step];
+  while (near instanceof Text && !near.data.trim()) near = near[step];
+  const between = document.createRange();
+  between.selectNodeContents(own);
+  if (way === 'For') between.setStart(node!, sel.focusOffset);
+  else between.setEnd(node!, sel.focusOffset);
+  if (between.toString() || between.cloneContents().querySelector('img, mjx-container, br')) return false;
+  if (!(near instanceof HTMLParagraphElement) || ![own, near].some((p) => p.querySelector('mjx-container'))) return false;
+  const [first, second] = way === 'For' ? [own, near] : [near, own];
+  if (first.lastChild instanceof HTMLBRElement) first.lastChild.remove();
+  const place = first.childNodes.length;
+  first.append(...second.childNodes);
+  second.remove();
+  sel.collapse(first, place);
+  host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: type }));
+  return true;
+}
+
 function insertCode(host: Element, pre: Element, text: string): void {
   const sel = window.getSelection();
   if (!sel?.rangeCount) return;
@@ -336,7 +361,8 @@ export function install(app: App): void {
   const history = app.history;
   let hosts: Element[] = [];
 
-  function markMath(formulas: Iterable<Element>): void {
+  function markMath(formulas: readonly Element[]): void {
+    keepTexOfCopies(formulas);
     for (const c of formulas) {
       c.setAttribute('contenteditable', 'false');
       if (!app.hostOf(c)) continue;
@@ -354,7 +380,7 @@ export function install(app: App): void {
     hosts = next;
     for (const h of next) if (h.matches('aside.notes')) h.setAttribute('aria-label', 'Speaker notes');
     app.move.mark(app.pairing);
-    markMath(app.slides().querySelectorAll('mjx-container'));
+    markMath([...app.slides().querySelectorAll('mjx-container')]);
     document.documentElement.classList.toggle('beeson-editing', paired.length > 0);
     app.notes.ensure();
   }
@@ -409,7 +435,7 @@ export function install(app: App): void {
     }
     if (type === 'insertParagraph' || type === 'insertLineBreak') history.break();
     history.beforeTyping(host, type === 'insertFromPaste' ? 'Paste' : type === 'deleteByCut' ? 'Cut' : 'typing');
-    if (type === 'insertText' && ev.data && !host.closest('pre') && typeBeforeSpace(host, ev.data)) ev.preventDefault();
+    if (joinParagraphs(host, type) || (type === 'insertText' && ev.data && !host.closest('pre') && typeBeforeSpace(host, ev.data))) ev.preventDefault();
     else if (type === 'insertParagraph' || type === 'insertLineBreak') {
       ev.preventDefault();
       insertPlain(host, '\n');
@@ -448,9 +474,8 @@ export function install(app: App): void {
   const typing: Typing = { attach, placeOf, restoreHost };
   app.typing = typing;
   new MutationObserver((records) => {
-    for (const node of records.flatMap((r) => [...r.addedNodes])) {
-      if (node instanceof Element) markMath(node.matches('mjx-container') ? [node] : node.querySelectorAll('mjx-container'));
-    }
+    const added = records.flatMap((r) => [...r.addedNodes]).filter((node) => node instanceof Element);
+    markMath(added.flatMap((node) => (node.matches('mjx-container') ? [node] : [...node.querySelectorAll('mjx-container')])));
   }).observe(app.slides(), { childList: true, subtree: true });
   document.addEventListener('beforeinput', onBeforeInput);
   document.addEventListener('input', (ev) => {

@@ -641,7 +641,8 @@ def test_mars_turns_about_its_iau_pole_with_the_term_of_71000_years_and_not_abou
 @NEEDS_EPHEMERIS
 def test_the_steps_are_the_launches_the_flybys_and_the_perihelia_of_halley_in_order(solar_system_ephemeris):
     scene, _, source = solar_system_ephemeris
-    steps = scene.to_document()["steps"]
+    document = scene.to_document()
+    steps = document["steps"]
     flybys = sum(len(source.meta["bodies"][name]["flybys"]) for name, _, _ in build.SPACECRAFT)
     assert len(steps) == len(build.SPACECRAFT) + flybys + 2
     assert [s["at"] for s in steps] == sorted(s["at"] for s in steps)
@@ -649,6 +650,9 @@ def test_the_steps_are_the_launches_the_flybys_and_the_perihelia_of_halley_in_or
     assert "Voyager 2 at Neptune, 1989-08-25" in labels
     assert "Halley at perihelion, 1986-02-09" in labels
     assert "Halley at perihelion, 2061-07-28" in labels
+    bodies = [layer for panel in document["panels"].values() for layer in panel["layers"] if layer["kind"] == "body"]
+    entries = [next(layer["visible"]["input"] for layer in bodies if s["id"].startswith(f"{layer['body']}-")) for s in steps]
+    assert entries == ["show-halley" if label.startswith("Halley") else "show-spacecraft" for label in labels]
 
 
 @NEEDS_EPHEMERIS

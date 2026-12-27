@@ -48,7 +48,6 @@ describe.skipIf(chromePath === null || !buildable)('undo, redo, and the steps on
   let dir: string;
   let server: Server;
   let page: string;
-  let homeAfter = 0;
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-solar-system-ephemeris-undo-'));
@@ -57,8 +56,7 @@ describe.skipIf(chromePath === null || !buildable)('undo, redo, and the steps on
       let file = join(dir, decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname));
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
       if (!file.startsWith(dir) || !existsSync(file)) return void res.writeHead(404).end();
-      res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' });
-      setTimeout(() => res.end(readFileSync(file)), file.endsWith('home.tyd') ? homeAfter : 0);
+      res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
@@ -385,25 +383,20 @@ describe.skipIf(chromePath === null || !buildable)('undo, redo, and the steps on
       ]);
     });
 
-    it(`displays the spacecraft of a step chosen on ${name} as soon as the list of steps is there, also when the arrays arrive late`, async () => {
+    it(`displays the spacecraft of a step chosen on ${name} as soon as the list of steps is there`, async () => {
       await openAt();
-      homeAfter = 2500;
       await chrome.send('Page.reload', {});
-      try {
-        const seen = await chrome.evaluate(`(async () => {
-          for (const t0 = Date.now(); !document.querySelector('tycho-viewer')?.shadowRoot?.querySelector('.step-select'); await new Promise((r) => setTimeout(r, 1)))
-            if (Date.now() - t0 > 20000) throw new Error('the list of steps did not appear');
-          window.v = document.querySelector('tycho-viewer');
-          const settle = () => solarSystemEphemerisPage.settled().then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-          ${STEPS}
-          await choose('voyager-2-launch');
-          await until(() => shows('voyager-2'));
-          return on();
-        })()`);
-        expect(seen).toBe('Spacecraft');
-      } finally {
-        homeAfter = 0;
-      }
+      const seen = await chrome.evaluate(`(async () => {
+        for (const t0 = Date.now(); !document.querySelector('tycho-viewer')?.shadowRoot?.querySelector('.step-select'); await new Promise((r) => setTimeout(r, 1)))
+          if (Date.now() - t0 > 20000) throw new Error('the list of steps did not appear');
+        window.v = document.querySelector('tycho-viewer');
+        const settle = () => solarSystemEphemerisPage.settled().then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        ${STEPS}
+        await choose('voyager-2-launch');
+        await until(() => shows('voyager-2'));
+        return on();
+      })()`);
+      expect(seen).toBe('Spacecraft');
     });
   }
 

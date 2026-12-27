@@ -2726,6 +2726,9 @@ export class TychoViewerElement extends Base {
   /**
    * Plays to the next step, and returns its id, or null when the time shown is at or past the last step. While the clock plays, the next
    * step is shown at once, paused, and the event `tycho-step` is fired.
+   *
+   * The event `tycho-step-choose` with the `id` of a step is fired when a person presses `Next step` or `Previous step` or picks a step in the
+   * list, already at the press, whereas `tycho-step` is fired on arrival. It is not fired by playback or by a call of a method.
    */
   next(): string | null {
     const t = this.time + 1e-6;

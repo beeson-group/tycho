@@ -1,6 +1,7 @@
+import { isUtf8 } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
-import { stat, writeFile } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { extname, join, resolve, sep } from 'node:path';
@@ -20,10 +21,11 @@ export const refuse = (response, status) => (response.headersSent ? response.des
 
 export async function sendFile(request, response, path, most = Infinity) {
   const info = await stat(path);
-  if (response.destroyed) return;
   if (!info.isFile()) throw new Error(`${path} is not a file`);
   const { size } = info;
-  const type = MIME[extname(path).toLowerCase()];
+  let type = MIME[extname(path).toLowerCase()];
+  if (type?.includes('charset') && !isUtf8(await readFile(path))) type = type.replace(/;.*/, '');
+  if (response.destroyed) return;
   const headers = { ...(type ? { 'Content-Type': type } : {}), 'Accept-Ranges': 'bytes' };
   const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? '');
   if (!range || (!range[1] && !range[2])) {

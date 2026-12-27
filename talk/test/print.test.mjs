@@ -1,15 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { deckUrl, launch, printView } from '../scripts/chrome.mjs';
-import { serveTalk } from '../scripts/folder.mjs';
+import { serveTalk, talkOf } from '../scripts/folder.mjs';
 import { sendFile, serve } from '../scripts/webdriver.mjs';
 import { decodePng } from './helpers/png.mjs';
 
@@ -242,6 +242,7 @@ test('an export has only files of the talk folder, and each other file is report
   const outside = ['../shared/lockup.png', 'linked/icon.png', '.kept/kept.png', '../shared/page.html'];
   const sections = `<section><h2>Files</h2><img src="figures/own.png" alt=""><img src="${outside[0]}" alt=""><img src="${outside[1]}" alt=""><img src="${outside[2]}" alt=""><iframe src="${outside[3]}"></iframe></section>`;
   const { root, talk, deck, run } = talkFolder(t, sections, {
+    'brand/logo.png': 'brand/logo.png',
     'figures/own.png': 'figures/figure-dark.png',
     '../shared/lockup.png': 'brand/lockup-dark.png',
     '../shared/icon.png': 'brand/apple-touch-icon-180x180.png',
@@ -264,6 +265,37 @@ test('an export has only files of the talk folder, and each other file is report
   const video = run('export-pptx', '--still');
   assert.equal(video.status, 1);
   assert.ok(video.stderr.includes(`a video is outside the talk folder or hidden: ${pathToFileURL(join(root, 'shared', 'clip.mp4')).href}`), video.stderr);
+});
+
+test('a deck in a folder of a talk is exported with the files of this talk, also when theme/ is a link', { timeout: PRINT }, (t) => {
+  const { root, talk } = talkFolder(t, '', { 'brand/logo.png': 'brand/logo.png', 'figures/own.png': 'figures/figure-dark.png', 'figures/own.mp4': 'videos/clip-dark.mp4' });
+  const real = realpathSync.native(root);
+  const named = realpathSync.native(talk);
+  const place = (...names) => {
+    mkdirSync(join(root, ...names), { recursive: true });
+    return talkOf(join(root, ...names, 'part.html'));
+  };
+  const inside = relative(root, talk);
+  assert.equal(place(inside), named);
+  assert.equal(place(inside, 'decks', 'first'), named);
+  assert.equal(place(inside, '.kept', 'decks'), join(named, '.kept', 'decks'));
+  assert.equal(place('second'), join(real, 'second'));
+  symlinkSync(resolve('theme'), join(root, 'theme'));
+  assert.equal(place('second'), join(real, 'second'), 'a folder without an index.html is not the folder of a talk');
+  rmSync(join(root, 'theme'));
+  writeFileSync(join(root, 'index.html'), '');
+  mkdirSync(join(root, 'theme'));
+  assert.equal(place('second'), join(real, 'second'), 'a folder without the theme of tycho.talk is not the folder of a talk');
+
+  const deck = join(talk, 'decks', 'part.html');
+  const page = readFileSync('test/pages/video-steps.html', 'utf8').replaceAll('../../theme/', '../theme/');
+  writeFileSync(deck, page.replace(/<section>[\s\S]*<\/section>/, () => '<section><h2>Part</h2><img src="../figures/own.png" alt=""><div class="figure-box"><video src="../figures/own.mp4"></video></div></section>'));
+  for (const [script, ...options] of [['export-pdf'], ['export-pptx', '--still']]) {
+    const { status, stderr } = spawnSync(process.execPath, [`scripts/${script}.mjs`, ...options, deck, join(root, script)], { encoding: 'utf8' });
+    assert.deepEqual([status, stderr], [0, ''], script);
+  }
+  assert.ok(imageSizes(readFileSync(join(root, 'export-pdf'))).has('1200x1440'));
+  assert.ok(readFileSync(join(root, 'export-pptx')).includes(readFileSync('videos/clip-dark.mp4')));
 });
 
 const square = (color) => `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="${color}"/></svg>`;
@@ -323,7 +355,7 @@ test('a talk is served in parts of 1 MB, and only under its own address', async 
     const asked = request({ host: '127.0.0.1', port: new URL(proxy).port, path, headers, method, agent: false }, async (response) => {
       const parts = [];
       for await (const part of response) parts.push(part);
-      done({ status: response.statusCode, range: response.headers['content-range'], body: Buffer.concat(parts) });
+      done({ status: response.statusCode, type: response.headers['content-type'], range: response.headers['content-range'], body: Buffer.concat(parts) });
     }).on('error', fail);
     asked.on('connect', (response, socket) => {
       socket.destroy();
@@ -332,6 +364,11 @@ test('a talk is served in parts of 1 MB, and only under its own address', async 
   });
 
   assert.deepEqual((await get(url)).body, readFileSync(deck));
+  const page = new URL('figures/page.html', url).href;
+  for (const [encoding, type] of [['utf8', 'text/html; charset=utf-8'], ['latin1', 'text/html']]) {
+    writeFileSync(join(talk, 'figures', 'page.html'), Buffer.from('<p>Größe</p>', encoding));
+    assert.equal((await get(page)).type, type);
+  }
   const read = async (mode, dest) => (await get(url, { 'Sec-Fetch-Mode': mode, 'Sec-Fetch-Dest': dest })).status;
   assert.deepEqual([await read('no-cors', 'image'), await read('cors', 'font'), await read('cors', 'empty'), await read('cors', 'script'), await read('same-origin', 'worker')], [200, 200, 403, 403, 403]);
   const file = new URL('figures/large.mp4', url).href;

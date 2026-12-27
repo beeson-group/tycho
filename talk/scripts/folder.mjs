@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { insideOf } from './figures.mjs';
 import { refuse, sendFile } from './webdriver.mjs';
@@ -19,10 +19,13 @@ const isThere = (path) => {
   }
 };
 const folderOf = (deck) => realpathSync.native(dirname(resolve(deck)));
+const isTalk = (dir) => ['index.html', 'theme/beeson.css'].every((name) => existsSync(join(dir, name)));
 
 export function talkOf(deck) {
   const dir = folderOf(deck);
-  return existsSync(join(OWN, 'index.html')) && insideOf(OWN, relative(OWN, dir)) ? OWN : dir;
+  if (existsSync(join(OWN, 'index.html')) && insideOf(OWN, relative(OWN, dir))) return OWN;
+  for (let at = dir; at !== dirname(at) && !basename(at).startsWith('.'); at = dirname(at)) if (isTalk(at)) return at;
+  return dir;
 }
 
 export function placeOf(deck, path) {

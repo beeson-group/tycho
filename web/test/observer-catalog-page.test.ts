@@ -6,6 +6,7 @@ import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Chrome, findChrome } from './chrome-driver';
+import { plain, separators, type Separator } from './separators';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const built = join(root, 'observer/_build');
@@ -134,6 +135,12 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
         await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
         await chrome.evaluate(READY);
       }, 60_000);
+
+      it('displays its separators without a bar, and with the cursor of their direction', async () => {
+        expect(await run<Separator[]>(`return ${separators('document')};`)).toEqual(
+          (phone ? (['row-resize'] as const) : (['row-resize', 'col-resize'] as const)).map(plain),
+        );
+      });
 
       it('displays the first branch from the blobs of its displayed members and of the branches that it bifurcates into, without an error, a failed request, a sideways scroll, or a request to another origin', async () => {
         const seen = await run<{ drawn: boolean; wide: number; requests: string[]; failed: string[]; blobs: string[]; needed: string[]; box: number[] }>(`

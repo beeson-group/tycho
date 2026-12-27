@@ -5,6 +5,7 @@ import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Chrome, findChrome } from './chrome-driver';
+import { plain, separators, type Separator } from './separators';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const observer = join(root, 'observer/_build');
@@ -278,6 +279,12 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       }
     }, 60_000);
   }
+
+  for (const size of [SIZES[0]!, { name: 'a phone turned sideways', width: 844, height: 390, phone: true }])
+    it(`displays its separator without a bar, and with the cursor of its direction, on ${size.name}`, async () => {
+      await open(`#${ADDRESS}`, size);
+      expect(await chrome.evaluate<Separator[]>(separators('document'))).toEqual([plain('col-resize')]);
+    });
 
   it('moves the separation between the viewer and the side column by a drag and by the keys, keeps every part inside its column, and hides it in the one column of a phone', async () => {
     const seen = () =>

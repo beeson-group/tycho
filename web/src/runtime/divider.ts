@@ -21,10 +21,6 @@ const CSS = `
 @media (hover: hover) { .hit:hover .line { opacity: var(--tycho-divider-active, 1); } }
 :host(:focus-visible) .line { opacity: 1; }
 :host([dragged]) .line { opacity: var(--tycho-divider-active, 1); }
-:host([grip]) .hit::before { content: ''; position: absolute; inset: 0; margin: auto; border-radius: 2px; background: color-mix(in srgb, var(--highlight) 45%, transparent); }
-:host([grip]:not([orientation=horizontal])) .hit::before { width: 4px; height: 36px; }
-:host([grip][orientation=horizontal]) .hit::before { width: 36px; height: 4px; }
-@media print { :host([grip]) .hit::before { display: none; } }
 @media (pointer: coarse) {
   :host(:not([orientation=horizontal])) .hit { left: ${-HIT_COARSE / 2}px; width: ${HIT_COARSE}px; }
   :host([orientation=horizontal]) .hit { top: ${-HIT_COARSE / 2}px; height: ${HIT_COARSE}px; }
@@ -50,7 +46,7 @@ const number = (text: string | null, fallback: number) => {
  *
  * With `default="auto"`, the property is not set until the bar is moved, and is removed again by Home and a double click. The part is then
  * laid out by the page, e.g. in the room that the other parts leave, and the length is measured on the part, which is the element next to
- * the bar in the document. The attribute `grip` displays a short handle at the middle of the bar.
+ * the bar in the document.
  *
  * The bar is laid out with a width of zero, or a height of zero when horizontal, and is placed by the page on the edge between the two
  * parts. A pointer is caught within 12 px around this edge, and within 28 px on a touch screen. During a drag, the property is written

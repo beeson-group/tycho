@@ -123,6 +123,11 @@ export type ProjectSession = {
 
 export const LOGO_CSP = "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; sandbox";
 
+const shortList = (names: string[]): string => {
+  const shown = names.slice(0, 3).map((name) => (name.length > 80 ? `${name.slice(0, 79)}…` : name));
+  return [...shown, ...(names.length > 3 ? [`and ${names.length - 3} more`] : [])].join(', ');
+};
+
 export function cleanName(raw: string): string | null {
   let name: string;
   try {
@@ -882,7 +887,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
           return null;
         },
       });
-      if (outside.length) return error(403, `a guest inputs only files of the talk folder in preamble.tex, not ${outside.join(', ')}`);
+      if (outside.length) return error(403, `a guest inputs only files of the talk folder in preamble.tex, not ${shortList(outside)}`);
     }
     return oneAtATime(async () => {
       let file = join(root, name);

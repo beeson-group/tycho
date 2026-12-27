@@ -42,8 +42,10 @@ export function pdfFigureStatus(deck) {
     if (!pdf) return { ...figure, state: 'no source' };
     const png = read(to);
     if (!png) return { ...figure, state: 'missing', from, to };
+    const mark = hashOf(new Uint8Array(png));
+    if (mark === null) return { ...figure, state: 'kept' };
     const hash = renderHash(new Uint8Array(pdf), figure.page, figure.mode, figure.mode ? tones[figure.mode] : null);
-    return { ...figure, state: hashOf(new Uint8Array(png)) === hash ? 'current' : 'stale', from, to };
+    return { ...figure, state: mark === hash ? 'current' : 'stale', from, to };
   });
 }
 
@@ -54,7 +56,8 @@ const problem = (figure, deck) =>
     'no source': `${figure.pdf} is not found, for the PDF figure ${figure.src} of ${basename(deck)}`,
     outside: `${figure.path} is outside the talk folder or hidden, hence this PDF figure of ${basename(deck)} is not rendered`,
     'no PNG': `${figure.src} is not a PNG file, hence this PDF figure of ${basename(deck)} is not rendered`,
-    invalid: `${basename(deck)}: a PDF figure without data-pdf or without a src next to the deck, for ${figure.pdf || figure.src}`,
+    kept: `${figure.src} is not an image of a PDF figure, hence it is kept. To replace it with page ${figure.page} of ${figure.pdf}, delete it and run npm run tex`,
+    invalid: `${basename(deck)}: a PDF figure without data-pdf or without a src next to the deck, for ${[figure.pdf, figure.src].filter(Boolean).map((path) => path.slice(0, 100)).join(' and ')}`,
   })[figure.state];
 
 export function pdfFigureProblems(deck) {

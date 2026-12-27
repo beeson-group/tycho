@@ -51,6 +51,8 @@ const UNVENDORED = new Set(['bbm', 'bbold', 'bboldx', 'dsfont']);
 const STYLES = ['plain', 'definition', 'remark'];
 const MOST_FILES = 100;
 export const MOST_TEXT = 1024 * 1024;
+const MOST_REASON = 500;
+const MOST_WALKED = 16 * MOST_TEXT;
 const TOO_LARGE = 'the files of the preamble are larger than 1 MB together, the most that is read';
 
 class Skip extends Error {}
@@ -93,6 +95,7 @@ export function readPreamble(source: string, options: Options = {}): Preamble {
   const main = options.file ?? 'preamble.tex';
   const files = new Set([main]);
   let size = source.length;
+  let walked = 0;
   let style: Style = 'plain';
   let order = 0;
   let done = false;
@@ -142,6 +145,7 @@ export function readPreamble(source: string, options: Options = {}): Preamble {
     const lastBrace = text.lastIndexOf('{');
     let from = 0;
     let at = 0;
+    let reach = 0;
 
     const space = (i: number): number => solid[i] ?? i;
     const entry = (end: number) => ({ order: at, file, line: lines[from], text: tidy(text.slice(from, end)) });
@@ -155,12 +159,14 @@ export function readPreamble(source: string, options: Options = {}): Preamble {
     const group = (i: number): [string, number] => {
       if (text[i] !== '{') throw new Skip('a brace is expected');
       if (close[i] < 0) throw new Skip('a brace is not closed');
+      reach = Math.max(reach, close[i]);
       return [text.slice(i + 1, close[i]), close[i] + 1];
     };
     const bracket = (i: number): [string, number] | null => {
       const open = space(i);
       if (text[open] !== '[') return null;
       if (close[open] < 0) throw new Skip('a bracket is not closed');
+      reach = Math.max(reach, close[open]);
       return [text.slice(open + 1, close[open]), close[open] + 1];
     };
     const argument = (i: number): [string, number] => {
@@ -199,7 +205,10 @@ export function readPreamble(source: string, options: Options = {}): Preamble {
       for (let k = start; k < n; k++) {
         if (text[k] === '\\') k++;
         else if (text[k] === '{' && depth >= 0) {
-          if (close[k] < 0) return firstLine(start);
+          if (close[k] < 0) {
+            reach = Math.max(reach, k);
+            return firstLine(start);
+          }
           k = close[k];
         } else if (text[k] === '{') depth++;
         else if (text[k] === '}') depth--;
@@ -374,12 +383,18 @@ export function readPreamble(source: string, options: Options = {}): Preamble {
       from = space(i);
       if (from >= n) break;
       at = ++order;
+      reach = 0;
       try {
         i = statement();
       } catch (error) {
         if (!(error instanceof Skip)) throw error;
         i = lineEnd(from);
-        note(i, error.message);
+        note(i, error.message.slice(0, MOST_REASON));
+        walked += Math.max(0, reach - i);
+        if (walked > MOST_WALKED) {
+          note(i, 'the rest of the file is not read, since the braces of too many definitions above are not closed in place');
+          return;
+        }
       }
     }
   };

@@ -16,7 +16,7 @@ const folderOf = (deck) => realpathSync.native(dirname(resolve(deck)));
 
 export function talkOf(deck) {
   const dir = folderOf(deck);
-  return insideOf(OWN, relative(OWN, dir)) ? OWN : dir;
+  return existsSync(join(OWN, 'index.html')) && insideOf(OWN, relative(OWN, dir)) ? OWN : dir;
 }
 
 export function placeOf(deck, path) {

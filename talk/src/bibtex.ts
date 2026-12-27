@@ -18,6 +18,7 @@ const MONTHS: Record<string, string> = {
   nov: 'November',
   dec: 'December',
 };
+const MOST_INSERTED = 16 * 1024 * 1024;
 const NAME = /^[^\s,#{}()"=@]+/;
 
 class Skip extends Error {}
@@ -32,6 +33,7 @@ export function readBibtex(source: string): Bibliography {
   const entries: Entry[] = [];
   const skipped: SkippedEntry[] = [];
   const keys = new Set<string>();
+  let inserted = 0;
 
   const space = (i: number): number => {
     while (i < n && /\s/.test(source[i])) i++;
@@ -92,7 +94,10 @@ export function readBibtex(source: string): Bibliography {
       } else {
         const word = name(i);
         if (!word) throw new Skip(`the field ${field} does not have a value`);
-        text += /^\d+$/.test(word) ? word : (strings.get(word.toLowerCase()) ?? word);
+        const known = /^\d+$/.test(word) ? undefined : strings.get(word.toLowerCase());
+        if (inserted + (known?.length ?? 0) > MOST_INSERTED) throw new Skip('the texts of @string are longer than 16 MB together where they are used');
+        inserted += known?.length ?? 0;
+        text += known ?? word;
         i += word.length;
       }
       i = space(i);
@@ -123,12 +128,13 @@ export function readBibtex(source: string): Bibliography {
       i = space(i + 1);
       if (source[i] === shut) break;
       const [named, text, end] = field(i, shut);
-      if (!(named in fields)) fields[named] = tidy(text);
+      if (!(named in fields)) fields[named] = text;
       last = named;
       i = space(end);
     }
     if (keys.has(key)) throw new Skip(`the key ${key} is the key of an entry above`);
     keys.add(key);
+    for (const named in fields) fields[named] = tidy(fields[named]);
     entries.push({ type, key, fields, line, start, end: i + 1 });
     return i + 1;
   };

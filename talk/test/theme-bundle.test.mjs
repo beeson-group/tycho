@@ -192,6 +192,11 @@ test('the scripts in the bundle read the tones of the theme they are in for a de
   writeFileSync(join(talk, 'drafts', 'deck.html'), '<img data-pdf="plot.pdf" src="plot.png">');
   const { pdfFigureStatus } = await import(pathToFileURL(join(talk, 'theme/scripts/pdf-figures.mjs')).href);
   assert.deepEqual(pdfFigureStatus(join(talk, 'drafts', 'deck.html')).map((figure) => figure.state), ['no source']);
+  const { talkOf } = await import(pathToFileURL(join(talk, 'theme/scripts/folder.mjs')).href);
+  const drafts = realpathSync.native(join(talk, 'drafts'));
+  assert.equal(talkOf(join(talk, 'drafts', 'deck.html')), drafts, 'a folder without an index.html is not the folder of a talk');
+  writeFileSync(join(talk, 'index.html'), DECK);
+  assert.equal(talkOf(join(talk, 'drafts', 'deck.html')), dirname(drafts));
 });
 
 const DECK = `<!doctype html>

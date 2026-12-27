@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { deckUrl, launch, printView } from './chrome.mjs';
+import { serveTalk } from './folder.mjs';
 import { pptx } from './pptx.mjs';
 import { FULL_SIZE, recorder } from './record.mjs';
 import { recordScenes, showFirstFrames } from './scenes.mjs';
@@ -103,8 +103,10 @@ function stackSteps(steps, live) {
 function localFile(video) {
   const source = video.sources.find((url) => new URL(url).pathname.toLowerCase().endsWith('.mp4'));
   if (!source) throw new Error(`a video does not have an MP4 source, which PowerPoint needs: ${video.sources.join(', ') || 'no source'}`);
+  const file = talk.fileOf(source);
+  if (!file) throw new Error(`a video is outside the talk folder or hidden: ${source}`);
   if (!Number.isFinite(video.duration)) throw new Error(`a video did not load: ${source}`);
-  return fileURLToPath(source);
+  return file;
 }
 
 function sceneBoxes(slides) {
@@ -124,11 +126,12 @@ const traced = `[...document.querySelectorAll('.pdf-page .backdrop')].some((el) 
 
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
 
-const browser = await launch({ wholeFrames: true });
+const talk = await serveTalk(deck);
+const browser = await launch({ wholeFrames: true, proxy: talk.proxy });
 let failed = false;
 try {
   const page = await browser.newPage({ scale: size.scale, motion: true });
-  await printView(page, deckUrl(deck, `print-pdf&still&pdfPageHeightOffset=0${mode ? `&theme=${mode}` : ''}`));
+  await printView(page, deckUrl(talk.url, `print-pdf&still&pdfPageHeightOffset=0${mode ? `&theme=${mode}` : ''}`));
   const steps = await page.evaluate(listSteps);
   const shown = still ? [] : await listAnimations(page);
   let slideIndex = -1;
@@ -146,7 +149,7 @@ try {
   const rec = !still && (await page.evaluate(traced)) ? await recorder(browser, size) : null;
   const slides = stackSteps(steps, rec && (await rec.live(page)));
   let start = Date.now();
-  const scenes = await recordScenes(browser, deck, sceneBoxes(slides), mode, Infinity, size);
+  const scenes = await recordScenes(browser, talk.url, sceneBoxes(slides), mode, Infinity, size);
   if (scenes.size) console.log(`recorded scenes: ${scenes.size} in ${seconds(Date.now() - start)}`);
   await showFirstFrames(page, scenes);
   start = Date.now();
@@ -199,10 +202,10 @@ try {
   writeFileSync(output, pptx(slides));
   const videos = slides.reduce((total, slide) => total + slide.videos.filter((video) => video.path).length, 0);
   console.log(`${output}: ${slides.length} slides for ${steps.length} steps of ${deck}, placed videos: ${videos}`);
-  for (const error of page.errors) console.error(`page error: ${error}`);
+  for (const error of new Set(page.errors.map(talk.named))) console.error(`page error: ${error}`);
   if (page.errors.length) failed = true;
 } catch (error) {
-  console.error(error);
+  console.error(talk.named(error.stack));
   failed = true;
 } finally {
   await browser.close();

@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { deckUrl, launch, printView } from './chrome.mjs';
+import { serveTalk } from './folder.mjs';
 
 const USAGE = 'Usage: node scripts/export-pdf.mjs [--mode dark|light] [deck] [output]';
 let values, positionals;
@@ -31,13 +32,17 @@ function countPdfPages(pdf) {
   return text.match(/\/Type\s*\/Page\b(?!s)/g)?.length ?? 0;
 }
 
-const browser = await launch();
+const talk = await serveTalk(deck);
+const browser = await launch({ proxy: talk.proxy });
 let failed = false;
 try {
   const page = await browser.newPage();
-  await printView(page, deckUrl(deck, `print-pdf&still${mode ? `&theme=${mode}` : ''}`));
+  await printView(page, deckUrl(talk.url, `print-pdf&still${mode ? `&theme=${mode}` : ''}`));
   const steps = await page.evaluate(`document.querySelectorAll('.pdf-page').length`);
-  const pdf = await page.pdf();
+  const pdf = Buffer.from(
+    (await page.pdf()).toString('latin1').replace(/\/URI \((?:\\.|[^\\)])*\)/g, (uri) => talk.named(uri).padEnd(uri.length)),
+    'latin1',
+  );
   writeFileSync(output, pdf);
   const pages = countPdfPages(readFileSync(output));
   console.log(`${output}: ${pages} pages for ${steps} steps of ${deck}`);
@@ -45,7 +50,7 @@ try {
     console.error(`page count ${pages} is not equal to step count ${steps}, look for a page break inside a slide`);
     failed = true;
   }
-  for (const error of page.errors) console.error(`page error: ${error}`);
+  for (const error of new Set(page.errors.map(talk.named))) console.error(`page error: ${error}`);
   if (page.errors.length) failed = true;
 } finally {
   await browser.close();

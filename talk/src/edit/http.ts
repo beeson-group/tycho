@@ -1,5 +1,8 @@
 import { open, realpath, stat } from 'node:fs/promises';
 import { extname, join, relative, sep } from 'node:path';
+import { MIME as TYPES } from '../mime.mjs';
+
+export const MIME: Record<string, string> = TYPES;
 
 export type Request = {
   method: string;
@@ -13,44 +16,6 @@ export type Request = {
 export type FileBody = { file: string; start: number; end: number };
 
 export type Response = { status: number; headers: Record<string, string>; body?: Buffer | string | FileBody };
-
-export const MIME: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.json': 'application/json',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-  '.avif': 'image/avif',
-  '.bmp': 'image/bmp',
-  '.mp4': 'video/mp4',
-  '.m4v': 'video/mp4',
-  '.webm': 'video/webm',
-  '.mov': 'video/quicktime',
-  '.ogv': 'video/ogg',
-  '.woff': 'font/woff',
-  '.woff2': 'font/woff2',
-  '.ttf': 'font/ttf',
-  '.otf': 'font/otf',
-  '.txt': 'text/plain; charset=utf-8',
-  '.tex': 'text/plain; charset=utf-8',
-  '.bib': 'text/plain; charset=utf-8',
-  '.sty': 'text/plain; charset=utf-8',
-  '.cls': 'text/plain; charset=utf-8',
-  '.csv': 'text/plain; charset=utf-8',
-  '.tsv': 'text/plain; charset=utf-8',
-  '.md': 'text/plain; charset=utf-8',
-  '.py': 'text/plain; charset=utf-8',
-  '.ts': 'text/plain; charset=utf-8',
-  '.wasm': 'application/wasm',
-  '.pdf': 'application/pdf',
-  '.ico': 'image/x-icon',
-};
 
 export const json = (status: number, value: unknown): Response => ({
   status,

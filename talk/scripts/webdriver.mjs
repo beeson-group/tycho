@@ -1,8 +1,11 @@
 import { spawn } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { stat, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { extname, join, resolve, sep } from 'node:path';
+import { pipeline } from 'node:stream';
+import { MIME } from '../src/mime.mjs';
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const decoded = (path) => {
@@ -13,7 +16,27 @@ const decoded = (path) => {
   }
 };
 
-const contentTypes = { '.css': 'text/css', '.html': 'text/html', '.js': 'text/javascript', '.mp4': 'video/mp4', '.svg': 'image/svg+xml' };
+export async function sendFile(request, response, path, most = Infinity) {
+  const info = await stat(path);
+  if (!info.isFile()) throw new Error(`${path} is not a file`);
+  const { size } = info;
+  const type = MIME[extname(path).toLowerCase()];
+  const headers = { ...(type ? { 'Content-Type': type } : {}), 'Accept-Ranges': 'bytes' };
+  const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? '');
+  if (!range || (!range[1] && !range[2])) {
+    response.writeHead(200, { ...headers, 'Content-Length': size });
+    pipeline(createReadStream(path), response, () => {});
+    return;
+  }
+  const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+  const end = Math.min(range[1] && range[2] ? Number(range[2]) : size - 1, size - 1, start + most - 1);
+  if (start > end) {
+    response.writeHead(416, { 'Content-Range': `bytes */${size}` }).end();
+    return;
+  }
+  response.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
+  pipeline(createReadStream(path, { start, end }), response, () => {});
+}
 
 export async function serve(folder, { delay = () => 0, writable = false } = {}) {
   const root = resolve(folder);
@@ -29,24 +52,9 @@ export async function serve(folder, { delay = () => 0, writable = false } = {}) 
         response.writeHead(204).end();
         return;
       }
-      const body = await readFile(path);
       const hold = delay(path);
       await (typeof hold === 'number' ? sleep(hold) : hold);
-      const type = { 'Content-Type': contentTypes[extname(path)] ?? 'application/octet-stream', 'Accept-Ranges': 'bytes' };
-      const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? '');
-      if (range && (range[1] || range[2])) {
-        const start = range[1] ? Number(range[1]) : Math.max(0, body.length - Number(range[2]));
-        const end = range[1] && range[2] ? Math.min(Number(range[2]), body.length - 1) : body.length - 1;
-        if (start > end || start >= body.length) {
-          response.writeHead(416, { 'Content-Range': `bytes */${body.length}` }).end();
-          return;
-        }
-        response.writeHead(206, { ...type, 'Content-Range': `bytes ${start}-${end}/${body.length}`, 'Content-Length': end - start + 1 });
-        response.end(body.subarray(start, end + 1));
-        return;
-      }
-      response.writeHead(200, { ...type, 'Content-Length': body.length });
-      response.end(body);
+      await sendFile(request, response, path);
     } catch {
       response.writeHead(pathname === '/favicon.ico' ? 204 : 404).end();
     }

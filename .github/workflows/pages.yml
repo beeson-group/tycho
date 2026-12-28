@@ -15,8 +15,6 @@ concurrency:
 
 env:
   FORCE_COLOR: 3
-  NPY_DISABLE_CPU_FEATURES: X86_V4 AVX512_ICL AVX512_SPR
-  OPENBLAS_CORETYPE: Haswell
 
 jobs:
   changes:
@@ -66,8 +64,6 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           enable-cache: false
-      - name: NumPy knows each CPU feature that NPY_DISABLE_CPU_FEATURES names
-        run: uv run python -W error::ImportWarning -c "import numpy"
       - name: Download each input of tycho.observer from its GitHub Release, check its SHA-256, and build tycho.observer
         run: uv run python observer/build.py --fetch
       - run: npm --prefix web run test:observer -- --shard=${{ matrix.part }}/2

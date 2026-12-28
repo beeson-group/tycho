@@ -57,7 +57,8 @@ interface Part {
 
 interface Kept {
   parts: Part[];
-  link?: 'opening' | 'read';
+  link?: 'opening' | 'read' | 'left';
+  from?: number;
   reversed?: boolean;
 }
 
@@ -177,7 +178,8 @@ export class PageHistory extends EventTarget {
    * opened in the page, and for a link opened before a reload once Back or Forward reaches its entry. The action in which the object is displayed is
    * recorded with `opens: true` before the promise of `open` is settled. It belongs to the entry of the link, also when the page has moved to another
    * entry or was changed since. The object of each address is thus displayed after Back and Forward, and a link left before it has opened is
-   * brought by Forward. A link without such an action, e.g. a refused one, is passed by an undo and a redo.
+   * brought by Forward. A link without such an action, e.g. a refused one, is passed by an undo and a redo. When more actions follow a link than are
+   * given an entry, each of them is still undone by one Back, and the browser is returned to the address of the link.
    */
   openLinks(open: (address: string) => unknown): void {
     this.openLink = open;
@@ -201,13 +203,13 @@ export class PageHistory extends EventTarget {
     const kept: Kept = { parts: [part] };
     if (open !== null) open.kept = kept;
     if (link !== null) {
-      this.running = null;
       this.arriving = { kept, link };
       if (open === null) this.place();
       return;
     }
     this.keep(kept);
     this.undone = [];
+    this.ahead = this.wanted;
     this.pushEntry();
     this.changed();
   }
@@ -252,14 +254,14 @@ export class PageHistory extends EventTarget {
   private find(list: Kept[], scope: string | null | undefined): number {
     for (let i = list.length - 1; i >= 0; i--) {
       const kept = list[i]!;
-      if (scope == null ? kept.link === 'opening' || kept.parts.length > 0 : scopeOf(kept) === scope) return i;
+      if (scope == null ? kept.link === 'opening' || kept.link === 'left' || kept.parts.length > 0 : scopeOf(kept) === scope) return i;
     }
     return -1;
   }
 
   private keep(kept: Kept): void {
     this.done.push(kept);
-    if (this.done.length > this.depth) this.done.shift();
+    if (this.done.length > this.depth) this.loadedAt = this.done.shift()!.from ?? this.loadedAt;
   }
 
   private step(change: 'undo' | 'redo', scope: string | null | undefined, moveBrowser: boolean): boolean {
@@ -290,16 +292,22 @@ export class PageHistory extends EventTarget {
     this.arriving = null;
     const i = this.done.indexOf(link);
     const j = this.undone.indexOf(link);
-    const passed = link.reversed ? this.done.slice(i + 1) : this.undone.slice(j + 1);
-    if ((link.reversed ? i : j) >= 0 && passed.some((other) => other.parts.length > 0)) link.parts = [];
-    else link.parts = parts;
-    if (link.reversed ? i < 0 && j < 0 : i >= 0) {
+    const shown = link.reversed ? i < 0 : i >= 0;
+    const later = i >= 0 ? this.done.slice(i + 1) : j >= 0 ? this.undone.slice(j + 1) : [];
+    const passed = later.some((other) => other.parts.length > 0 && (!shown || other.from !== undefined));
+    link.parts = passed ? [] : parts;
+    if (passed) link.link = 'left';
+    else if (shown && j < 0) {
       const before = this.done.slice(i + 1);
       link.parts = [...before.flatMap((kept) => kept.parts), ...parts];
       for (const kept of before) kept.parts = [];
       this.undone = [];
-    } else if (!link.reversed && j >= 0) this.undone.splice(0, j);
-    if (link.reversed ? i >= 0 : i < 0)
+      this.ahead = this.wanted;
+    } else if (!shown && j >= 0) {
+      this.undone.splice(0, j);
+      this.ahead = link.from!;
+    }
+    if (passed || !shown)
       queueMicrotask(() => {
         for (const p of [...parts].reverse()) p.undo();
       });
@@ -317,8 +325,7 @@ export class PageHistory extends EventTarget {
       this.pushes += 1;
       return;
     }
-    const atLink = this.openLink !== null && this.address.startsWith(LINK);
-    if (!this.linked && !atLink && this.wanted - this.loadedAt >= this.backDepth) return;
+    if (!this.linked && this.wanted - this.loadedAt >= this.backDepth) return;
     const { history } = this.win;
     const next = this.at + 1;
     try {
@@ -344,6 +351,13 @@ export class PageHistory extends EventTarget {
     history.replaceState({ ...(history.state as object | null), tychoUndo: n }, '');
   }
 
+  private within(n: number): number {
+    if (this.openLink === null) return n;
+    const newest = (list: Kept[]) => list.filter((kept) => kept.from !== undefined).at(-1)?.from;
+    const last = Math.min(this.ahead, (newest(this.undone) ?? Infinity) - 1);
+    return Math.max(newest(this.done) ?? this.loadedAt, Math.min(n, last));
+  }
+
   private followBrowser(change: 'undo' | 'redo'): void {
     if (this.win === null) return;
     if (change === 'undo') {
@@ -352,8 +366,8 @@ export class PageHistory extends EventTarget {
         return;
       }
       if (this.wanted === this.loadedAt) return;
-      this.wanted -= 1;
-    } else if (this.wanted < this.ahead) this.wanted += 1;
+      this.wanted = this.within(this.wanted - 1);
+    } else if (this.wanted < this.ahead) this.wanted = this.within(this.wanted + 1);
     else return this.pushEntry();
     if (this.going) return;
     this.going = true;
@@ -374,9 +388,11 @@ export class PageHistory extends EventTarget {
       return;
     }
     for (; this.pushes > 0 && !this.moving; this.pushes--) this.pushEntry();
-    const after = this.undone.at(-1);
-    const entry = after?.reversed ? after : this.done.at(-1);
-    if (entry?.link === 'read' && entry.parts.length === 0 && (entry === after || !entry.reversed)) this.startOpening(entry);
+    const after = this.undone.filter((kept) => kept.link !== undefined).at(-1);
+    const entry = after?.reversed ? after : this.done.filter((kept) => kept.link !== undefined).at(-1);
+    if (entry === undefined || (entry !== after && entry.reversed)) return;
+    const unread = entry.link === 'read' && entry.parts.length === 0 && (entry === this.undone.at(-1) || entry === this.done.at(-1));
+    if (unread || entry.link === 'left') this.startOpening(entry);
   }
 
   private bindBrowser(win: BrowserWindow): void {
@@ -395,7 +411,7 @@ export class PageHistory extends EventTarget {
     const left = this.address;
     this.address = this.win.location?.hash ?? '';
     const link = this.openLink !== null && this.address.startsWith(LINK);
-    if (n === null && link) return this.address === left ? this.numberAgain() : this.enterLink();
+    if (n === null && this.openLink !== null) return this.address === left ? this.numberAgain() : this.enterLink(link);
     this.linked = n === null;
     this.stepped = n !== null && (this.moving || n !== this.wanted);
     if (n === null) {
@@ -406,7 +422,6 @@ export class PageHistory extends EventTarget {
       return;
     }
     if (this.going) this.flushGo();
-    this.ahead = Math.max(this.ahead, n);
     if (this.moving) {
       this.moving = false;
       this.at = n;
@@ -414,21 +429,20 @@ export class PageHistory extends EventTarget {
     }
     const from = this.wanted;
     const next = (n < from ? this.done : this.undone).at(-1);
-    const same = this.openLink !== null && this.address === left && Math.abs(n - from) === 1 && next?.parts.length === 0;
+    const same = this.openLink !== null && this.address === left && Math.abs(n - from) === 1 && next?.parts.length === 0 && next.link !== 'opening';
+    const change = n < from ? 'undo' : 'redo';
+    const by = Math.sign(n - from);
     let page = from;
-    for (; page > n; page--) {
-      if (!this.step('undo', null, false)) {
-        if (this.openLink !== null) return this.enterEarlier(n, page, link && (this.address !== left || page !== from));
+    while ((n - page) * by > 0) {
+      if (!this.step(change, null, false)) {
+        if (this.openLink !== null) return this.enterEarlier(n, page, link && (this.address !== left || n !== from + by));
+        if (change === 'redo') break;
         this.at = this.wanted = n;
         this.win.history.go(-1);
         return;
       }
-    }
-    for (; page < n; page++) {
-      if (!this.step('redo', null, false)) {
-        if (this.openLink !== null) return this.enterEarlier(n, page, link && (this.address !== left || page !== from));
-        break;
-      }
+      page = this.within(page + by);
+      if (n === from + by) break;
     }
     this.at = n;
     this.wanted = page;
@@ -436,29 +450,32 @@ export class PageHistory extends EventTarget {
     if (same) this.win.history.go(n - from);
   }
 
-  private enterLink(): void {
+  private enterLink(opening: boolean): void {
     this.stepped = this.linked = false;
-    for (; this.wanted < this.at; this.wanted++) this.keep({ parts: [] });
-    this.at = this.ahead = this.wanted += 1;
+    this.at = this.ahead = this.wanted = this.at + 1;
     try {
       this.numberEntry(this.at);
     } catch {}
-    const link: Kept = { parts: [] };
+    const link: Kept = { parts: [], from: this.at };
     this.undone = [];
     this.keep(link);
-    this.startOpening(link);
+    if (opening) this.startOpening(link);
+    else this.changed();
   }
 
   private enterEarlier(n: number, page: number, opening: boolean): void {
     const back = n < page;
     const near = Math.abs(n - page) === 1;
-    const entry: Kept = { parts: [], reversed: back || !near };
+    const entry: Kept = { parts: [], reversed: back || !near, from: Math.max(n, page) };
     if (!near) {
       this.done = [];
       this.undone = [];
       this.loadedAt = this.ahead = n;
     } else if (back) this.undone.push(entry);
-    else this.keep(entry);
+    else {
+      this.keep(entry);
+      this.ahead = Math.max(this.ahead, n);
+    }
     this.at = this.wanted = n;
     this.loadedAt = Math.min(this.loadedAt, n);
     if (opening) this.startOpening(entry);
@@ -484,7 +501,7 @@ export class PageHistory extends EventTarget {
           await this.openLink?.(address);
         } finally {
           this.running = null;
-          link.link = 'read';
+          if (link.link === 'opening') link.link = 'read';
           this.changed();
         }
       });

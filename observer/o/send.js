@@ -175,8 +175,20 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
   function cancel() {
     if (running() && state.run !== "done")
       state.worker?.postMessage({ type: "cancel", id: state.id });
-    state.run = "idle";
+    end("idle");
+  }
+
+  function end(run) {
+    state.run = run;
     state.id = null;
+    removeEventListener("beforeunload", leave);
+  }
+
+  function leave() {
+    if (state.id === null) return;
+    cancel();
+    say("");
+    render();
   }
 
   async function show(shown) {
@@ -239,15 +251,18 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
     }
     say("");
     const { object, identifier } = state.shown;
-    const text = await tycho.write([object]).text();
-    state.id = `${identifier}-${Date.now()}`;
+    const id = `${identifier}-${Date.now()}`;
+    state.id = id;
     state.run = "kernels";
     state.stage = "kernels";
     state.done = 0;
+    addEventListener("beforeunload", leave);
     render();
+    const text = await tycho.write([object]).text();
+    if (state.id !== id) return;
     state.worker.postMessage({
       type: "propagate",
-      id: state.id,
+      id,
       object: text,
       arrays: {},
       pair: { primary: state.pair.naif[0], secondary: state.pair.naif[1] },
@@ -259,12 +274,14 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
   }
 
   async function carry(message) {
-    state.id = null;
+    const { id } = message;
     const refuse = (text) => {
-      state.run = "error";
+      if (state.id !== id) return;
+      end("error");
       render();
       say(text);
     };
+    state.run = "done";
     let identifier;
     let text;
     try {
@@ -276,7 +293,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
     } catch {
       return refuse(TEXT.invalid);
     }
-    state.run = "done";
+    if (state.id !== id) return;
     render();
     say(TEXT.ready);
     try {
@@ -284,6 +301,8 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
     } catch {
       return refuse(TEXT.kept);
     }
+    if (state.id !== id) return;
+    end("done");
     location.assign(`${SOLAR_SYSTEM_EPHEMERIS}#tyk=${identifier}`);
   }
 
@@ -303,7 +322,8 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
       render();
       return;
     }
-    if (message?.id !== state.id || state.id === null) return;
+    if (message?.id !== state.id || state.id === null || state.run === "done")
+      return;
     if (message.type === "progress") {
       state.stage = message.stage === "propagation" ? "propagation" : "kernels";
       state.run = state.stage;
@@ -312,8 +332,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
     } else if (message.type === "trajectory") {
       carry(message);
     } else if (message.type === "error") {
-      state.run = "error";
-      state.id = null;
+      end("error");
       render();
       say(message.message);
     }
@@ -327,7 +346,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
       state.worker.addEventListener("message", receive);
       state.worker.addEventListener("error", () => {
         state.worker = null;
-        state.run = "idle";
+        end("idle");
         render();
         say(TEXT.start);
       });
@@ -336,6 +355,8 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
     }
   }
   ui.button.addEventListener("click", press);
+  addEventListener("popstate", leave);
+  addEventListener("pagehide", leave);
   addEventListener("pageshow", (event) => {
     if (!event.persisted || state.run !== "done") return;
     state.run = "idle";

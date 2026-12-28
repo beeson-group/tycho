@@ -70,6 +70,11 @@ const TEXT_TYPES = new Set(['text', 'search', 'email', 'url', 'tel', 'password',
 const live = new Set<PageHistory>();
 const shown = new Set<TychoHistoryButtonsElement>();
 
+function numberOf(state: unknown): number | null {
+  const n = (state as { tychoUndo?: unknown } | null)?.tychoUndo;
+  return typeof n === 'number' ? n : null;
+}
+
 function scopeOf(kept: Kept): string | undefined {
   const first = kept.parts[0]!.scope;
   return kept.parts.every((p) => p.scope === first) ? first : undefined;
@@ -111,6 +116,11 @@ export function pageHistory(node: Node): PageHistory | null {
  *
  * Each of the newest actions is given an entry in the history of the browser. Back undoes in the page scope and Forward redoes. Once no action is
  * left, the page is left by Back. The event `change` is sent after each change of the history.
+ *
+ * When a link that differs in its fragment is opened in the page, the browser itself makes an entry. This entry is given to the next action, e.g.
+ * to the opening of the object in the link, so that the action and the change of the address are undone by one Back. An undo or a redo brings back the
+ * page as it was at an address. The event `hashchange` of this address is therefore not passed to the listeners added after the history was made,
+ * which would open the link again.
  */
 export class PageHistory extends EventTarget {
   /** The element around the controls of the page, or null without a document. */
@@ -129,6 +139,8 @@ export class PageHistory extends EventTarget {
   private loadedAt = 0;
   private going = false;
   private moving = false;
+  private linked = false;
+  private stepped = false;
   private pushes = 0;
   private readonly listeners: [EventTarget, string, (ev: Event) => void, boolean][] = [];
 
@@ -243,15 +255,24 @@ export class PageHistory extends EventTarget {
       this.pushes += 1;
       return;
     }
-    if (this.wanted - this.loadedAt >= this.backDepth) return;
-    this.at += 1;
-    this.ahead = this.wanted = this.at;
+    if (!this.linked && this.wanted - this.loadedAt >= this.backDepth) return;
+    const { history } = this.win;
+    const next = this.at + 1;
     try {
-      this.win.history.pushState({ tychoUndo: this.at }, '');
-    } catch {
-      this.at -= 1;
-      this.ahead = this.wanted = this.at;
-    }
+      if (this.linked) this.numberEntry(next);
+      else {
+        if (numberOf(history.state) === null) this.numberEntry(this.at);
+        history.pushState({ tychoUndo: next }, '');
+      }
+      this.at = next;
+    } catch {}
+    this.linked = false;
+    this.ahead = this.wanted = this.at;
+  }
+
+  private numberEntry(n: number): void {
+    const { history } = this.win!;
+    history.replaceState({ ...(history.state as object | null), tychoUndo: n }, '');
   }
 
   private followBrowser(change: 'undo' | 'redo'): void {
@@ -287,16 +308,26 @@ export class PageHistory extends EventTarget {
   }
 
   private bindBrowser(win: BrowserWindow): void {
-    const state = win.history.state as { tychoUndo?: unknown } | null;
-    if (typeof state?.tychoUndo === 'number') this.at = this.ahead = this.wanted = this.loadedAt = state.tychoUndo;
-    else win.history.replaceState({ ...(typeof state === 'object' && state !== null ? state : {}), tychoUndo: 0 }, '');
+    const n = numberOf(win.history.state);
+    if (n === null) this.numberEntry(0);
+    else this.at = this.ahead = this.wanted = this.loadedAt = n;
     if (win.history.scrollRestoration !== undefined) win.history.scrollRestoration = 'manual';
     this.listen(win as unknown as EventTarget, 'popstate', (ev) => this.popped((ev as PopStateEvent).state));
+    this.listen(win as unknown as EventTarget, 'hashchange', (ev) => this.stepped && ev.stopImmediatePropagation());
   }
 
   private popped(state: unknown): void {
-    const n = (state as { tychoUndo?: unknown } | null)?.tychoUndo;
-    if (typeof n !== 'number' || this.win === null) return;
+    if (this.win === null) return;
+    const n = numberOf(state);
+    this.linked = n === null;
+    this.stepped = n !== null && (this.moving || n !== this.wanted);
+    if (n === null) {
+      try {
+        this.numberEntry(this.wanted);
+      } catch {}
+      if (!this.moving) this.ahead = this.wanted;
+      return;
+    }
     if (this.going) this.flushGo();
     this.ahead = Math.max(this.ahead, n);
     if (this.moving) {

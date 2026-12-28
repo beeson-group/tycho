@@ -111,6 +111,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
   let answered = 0;
   let propagator: string | null = null;
   let pairsRefused = 0;
+  let late = 0;
 
   const open = async (fragment: string, size = SIZES[0]!): Promise<Shown> => {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.phone });
@@ -175,6 +176,8 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
         pairsRefused--;
         return void res.writeHead(503).end();
       }
+      if (inner === 'late/')
+        return void setTimeout(() => res.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' }).end('<!doctype html>late'), late);
       if (inner === 'ephemeris/worker.js') return void res.writeHead(200, { 'content-type': 'text/javascript' }).end(readFileSync(FAKE_PROPAGATOR));
       if (inner === 'o/' || inner === 'o/index.html') {
         const worker = licensed ? fake({ hold: '0.42' }) : propagator;
@@ -1363,6 +1366,71 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       expect(object.source.from).toBe(ORBIT);
       expect(Object.values(moved.kept.arrays).sort((a, b) => a - b)).toEqual([241 * 8, 241 * 48]);
       expect(await chrome.evaluate<string[]>('window.__errors')).toEqual([]);
+    }, 60_000);
+
+    const holdStore = () =>
+      chrome.evaluate(`new Promise((held) => {
+        const request = indexedDB.open('tycho', 1);
+        request.onupgradeneeded = () => request.result.createObjectStore('objects');
+        request.onsuccess = () => {
+          const store = request.result.transaction('objects', 'readwrite').objectStore('objects');
+          let released = false;
+          window.__release = () => (released = true);
+          const wait = () => (released ? request.result.close() : (store.get('none').onsuccess = wait));
+          wait();
+          held();
+        };
+      })`);
+    const storing = async () => {
+      await holdStore();
+      await click();
+      await until(`document.getElementById('status').textContent === ${JSON.stringify(TEXT.ready)}`);
+    };
+    const idle = { run: 'idle', label: 'Send to ephemeris', disabled: false, fields: false, done: '0', status: '' };
+
+    for (const size of SIZES)
+      it(`stays on the page with the object before when Back is pressed while the ephemeris trajectory is stored, without moving a part, on ${size.name}`, async () => {
+        propagator = fake({ step: '5' });
+        await open(`#${ADDRESS}&duration=20`, size);
+        await go(`#${ADDRESS}&duration=10`);
+        await enabled();
+        const empty = await places();
+        await storing();
+        delay = 1000;
+        try {
+          await travel(-1);
+          await until(`location.hash.endsWith('duration=20')`);
+          await chrome.evaluate('__release()');
+          await new Promise((r) => setTimeout(r, 1500));
+          expect(await chrome.evaluate<string>('location.pathname + location.hash')).toBe(`${PREFIX}o/#${ADDRESS}&duration=20`);
+        } finally {
+          delay = 0;
+        }
+        await enabled();
+        expect(await row()).toMatchObject({ ...idle, duration: '20' });
+        expect(await places()).toEqual(empty);
+        await click();
+        await landed('/tycho/solar-system-ephemeris/');
+      }, 60_000);
+
+    it('goes back to a page that is answered late when Back is pressed while the ephemeris trajectory is stored', async () => {
+      propagator = fake({ step: '5' });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}late/` });
+      await landed('/late/');
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}o/#${ADDRESS}` });
+      await landed('/o/');
+      await enabled();
+      await storing();
+      late = 1000;
+      try {
+        await travel(-1);
+        await chrome.evaluate('__release()');
+        await landed('/late/');
+        await new Promise((r) => setTimeout(r, 500));
+        expect(await chrome.evaluate<string>('location.pathname')).toBe(`${PREFIX}late/`);
+      } finally {
+        late = 0;
+      }
     }, 60_000);
 
     it('offers the object again when Back restores the page from the back/forward cache after the propagation', async () => {

@@ -266,6 +266,32 @@ describe.skipIf(chromePath === null || !buildable)('undo, redo, and the steps on
     expect(await address()).toBe(BEFORE);
   });
 
+  it('undoes the opening of a link in the page with one press of Back, redoes it with Forward, and then leaves the page with Back', async () => {
+    await open(true);
+    const first = await snap();
+    const press = async (button: 'back' | 'forward'): Promise<void> => {
+      for (const type of ['mousePressed', 'mouseReleased']) await chrome.send('Input.dispatchMouseEvent', { type, x: 700, y: 450, button, clickCount: 1 });
+    };
+    const objects = async (count: number): Promise<void> => {
+      const kept = () => run<number>(`await settle(); return JSON.parse(localStorage.getItem('tycho.solar-system-ephemeris.objects') ?? '[]').length;`);
+      for (const t0 = Date.now(); (await kept()) !== count && Date.now() - t0 < 5000;) await new Promise((r) => setTimeout(r, 50));
+      expect(await kept()).toBe(count);
+    };
+    const link = await run<string>(`return tycho.encodeLink([{ kind: 'system', recipe: { model: 'cr3bp/1', mass_ratio: 4.365e-5 } }]);`);
+    await chrome.send('Page.navigate', { url: page + link });
+    await objects(1);
+    expect(await snap()).toMatchObject({ undo: true, redo: false });
+    await press('back');
+    await objects(0);
+    expect(await snap()).toEqual({ ...first, redo: true });
+    await press('forward');
+    await objects(1);
+    await press('back');
+    await objects(0);
+    await press('back');
+    expect(await address()).toBe(BEFORE);
+  });
+
   const STEPS = `
     const list = v.shadowRoot.querySelector('.step-select');
     const button = (name) => v.shadowRoot.querySelector('.cap.steps button[aria-label="' + name + ' step"]');

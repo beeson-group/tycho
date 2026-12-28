@@ -75,7 +75,7 @@ const isFile = (file) => {
     return false;
   }
 };
-const realOf = (path) => {
+export const realOf = (path) => {
   try {
     return realpathSync.native(path);
   } catch {

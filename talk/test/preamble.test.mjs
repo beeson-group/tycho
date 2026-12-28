@@ -215,17 +215,19 @@ test('a preamble of unclosed braces or brackets, of many spaces, or of many copi
   const name = (i) => `x${[...i.toString(26)].map((c) => String.fromCharCode(97 + parseInt(c, 26))).join('')}`;
   const sources = [(n) => '{\n'.repeat(2 * n), (n) => '\\newcommand{\n'.repeat(2 * n), (n) => '\\x{\n}a{\n'.repeat(n), (n) => '\\newcommand\\x[}\n'.repeat(n), (n) => `${'\\def\\x\n'.repeat(n)}{}`, (n) => `\\documentclass${' '.repeat(4 * n)}x`, (n) => `${'\\usepackage[\n'.repeat(n)}]${' '.repeat(12 * n)}x`, (n) => `x\n${Array.from({ length: n }, (_, i) => `\\let\\${name(i)}\\b\n`).join('')}${'\\def\\c{}\n'.repeat(n)}`];
   const cost = (source) => {
-    const times = [];
-    for (let k = 0; k < 3; k++) {
-      const before = process.cpuUsage();
+    const before = process.cpuUsage();
+    let reads = 0;
+    let used = 0;
+    while (used < 200) {
       assert.ok(readPreamble(source).skipped.length > 0);
-      times.push(process.cpuUsage(before).user / 1000);
+      reads++;
+      used = process.cpuUsage(before).user / 1000;
     }
-    return Math.min(...times);
+    return used / reads;
   };
   for (const source of sources) {
     const [small, large] = [cost(source(2_000)), cost(source(16_000))];
-    assert.ok(large < 32 * small, `8 times the lines take ${large.toFixed(0)} ms of the processor in place of ${small.toFixed(0)} ms`);
+    assert.ok(large < 32 * small, `8 times the lines take ${large.toFixed(2)} ms of the processor in place of ${small.toFixed(2)} ms`);
   }
 });
 

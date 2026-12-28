@@ -2449,8 +2449,7 @@ export class TychoViewerElement extends Base {
       }
       for (const r of dom.readouts) fillReadout(r, this.pieces(pid, r.parts, q));
       if (dom.barsFor !== st) {
-        if (dom.plot === null) this.syncBars(pid, dom);
-        else if (this.syncPlot(pid, dom)) this.measureOverlay(pid, dom);
+        if (dom.plot === null ? this.syncBars(pid, dom) : this.syncPlot(pid, dom)) this.measureOverlay(pid, dom);
         dom.barsFor = st;
       }
       if (dom.plot === null) for (const d of dom.barDom) if (d.seek !== null) this.trackBar(d, q);
@@ -4479,9 +4478,7 @@ export class TychoViewerElement extends Base {
       dom.plotError = e.message;
     }
     dom.plot.set(data, this.theme);
-    const shown = dom.barDom.length;
-    this.syncBars(pid, dom, data?.colorbars ?? []);
-    return dom.barDom.length !== shown;
+    return this.syncBars(pid, dom, data?.colorbars ?? []);
   }
 
   private observeOverlay(dom: PanelDom): void {
@@ -4841,9 +4838,10 @@ export class TychoViewerElement extends Base {
     }
   }
 
-  private syncBars(pid: string, dom: PanelDom, bars: Colorbar[] = this.renderer!.colorbars(pid)): void {
+  private syncBars(pid: string, dom: PanelDom, bars: Colorbar[] = this.renderer!.colorbars(pid)): boolean {
     const scene = this.scene!;
-    if (dom.barDom.length !== bars.length) {
+    const changed = dom.barDom.length !== bars.length;
+    if (changed) {
       dom.barDom = bars.map(() => this.makeBar(pid));
       dom.bars.replaceChildren(...dom.barDom.map((d) => d.root));
     }
@@ -4892,6 +4890,7 @@ export class TychoViewerElement extends Base {
       g.setAttribute('aria-valuetext', formatNumber(value!));
       g.title = `Drag or click to set ${plainLabel(d.link!.label)}`;
     });
+    return changed;
   }
 
   private makeBar(pid: string): BarDom {

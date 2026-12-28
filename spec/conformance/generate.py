@@ -5825,40 +5825,41 @@ def colors():
     earth = scene.body("earth", label="Earth", frame=plane, position=[-1.0, 0.0, 0.0], color="earth")
     moon = scene.body("moon", label="Moon", frame=plane, position=[1.0, 0.0, 0.0], color="moon")
     shown = scene.toggle("shown", default=True)
-    poles = scene.points_2d("poles", default=[[-0.5, 0.0]], min_points=1, max_points=6, bounds=[[-1.0, 1.0], [-1.0, 1.0]])
     scene.clock("epoch", channels=["t"], frame_count=5, range=(0.0, 4.0))
     layers = [
         ty.trajectories(legs[0], color="stable", head={"color": "text", "edge": "gray", "glow": {"channel": "vx", "color": "error"}}),
-        ty.trajectories(legs[1], color=ty.threshold_color("t", [2.0], ["gray", "unstable"]), fill={"base": -0.4, "color": "center"}),
+        ty.trajectories(legs[1], color=ty.threshold_color("t", [2.0], ["text", "unstable"]), fill={"base": -0.4, "color": "center"}),
         ty.trajectories(legs[2], color={"parameter": "rank", "colormap": ["stable", "gray", "text"], "range": (0.0, 3.0)}),
         ty.points(legs[3], marker=ty.marker("disc", size=8, color="center", edge="text")),
         ty.arrow(legs[3], ("vx", "vy"), scale=0.2, color="mars"),
-        ty.label("Unstable", ty.at_point(0.0, 0.8), color="unstable", box={"fill": "gray", "edge": "text"}, leader={"color": "error"}),
+        ty.label(
+            "Unstable",
+            ty.at_point(0.0, 0.4),
+            offset=(40.0, -10.0),
+            color="unstable",
+            box={"fill": "gray", "edge": "text"},
+            leader={"color": "error"},
+        ),
         ty.body(earth),
         ty.body(moon),
     ]
     scene.panel("main", frame=plane, reference=ty.reference(legs[0], 0), layers=layers)
-    surface = {"kind": "rational_s", "poles": poles, "period": 1.0, "x": [-2.0, 2.0], "y": [-2.0, 2.0], "resolution": [9, 9]}
-    scene.panel(
-        "surface",
-        frame=plane,
-        reference=ty.reference(legs[0], 0),
-        camera={"kind": "3d"},
-        layers=[
-            ty.surface(
-                surface,
-                colormap=["center", "sun"],
-                grooves={"color": "text"},
-                roc={"color": "stable"},
-                slices={"continuous": {"color": "center", "divergent_color": "error"}, "discrete": {"color": "gray"}},
-            ),
-            ty.morph(
-                alpha=0.5,
-                period=1.0,
-                items=[ty.morph_line([-1.0, 0.0], [1.0, 0.0], color="unstable"), ty.morph_region([-1.0, 0.0], [0.0, 1.0], color="center")],
-            ),
-        ],
+    surface = {"kind": "rational_s", "period": 1.0, "x": [-2.0, 2.0], "y": [-2.0, 2.0], "resolution": [9, 9]}
+    look = {
+        "colormap": ["center", "sun"],
+        "grooves": {"color": "text", "opacity": 0.5},
+        "roc": {"color": "stable"},
+        "slices": {"continuous": {"color": "center", "divergent_color": "error"}, "discrete": {"color": "gray"}},
+    }
+    lines = ty.morph(
+        alpha=0.0,
+        period=1.0,
+        items=[ty.morph_line([-3.0, -1.0], [-3.0, 1.0], color="unstable"), ty.morph_region([2.2, 3.0], [-1.0, 1.0], color="center")],
     )
+    for name, pole, others in (("surface", -0.5, [lines]), ("divergent", 0.5, [])):
+        poles = scene.points_2d(f"poles-{name}", default=[[pole, 0.0]], min_points=1, max_points=6, bounds=[[-1.0, 1.0], [-1.0, 1.0]])
+        layers = [ty.surface({**surface, "poles": poles}, **look), *others]
+        scene.panel(name, frame=plane, reference=ty.reference(legs[0], 0), camera={"kind": "3d"}, layers=layers)
     scene.toggle_control(shown, label="Shown", color="stable")
     scene.legend(
         [
@@ -5867,13 +5868,15 @@ def colors():
             ty.entry("Family", colormap=["stable", "unstable"]),
             ty.entry("Bodies", colors=["earth", "moon"]),
         ],
-        at=(0.02, 0.98),
+        at=(0.25, 0.85),
+        columns=2,
         color="gray",
     )
     scene.text("Overlay", at=(0.5, 0.05), color="unstable")
     scene.show("p1", panel="main")
     scene.show("p2", panel="surface")
-    scene.layout(ty.split("row", 0.5, "p1", "p2"))
+    scene.show("p3", panel="divergent")
+    scene.layout(ty.split("row", 0.5, "p1", ty.split("col", 0.5, "p2", "p3")))
     doc = scene.to_document()
     cases = [
         {
@@ -5923,6 +5926,11 @@ def colors():
             "name": "colors: the region of convergence of a surface has a name that is not of the list",
             "rule": "surface",
             "scene": {"panels": {"surface": {"layers": [{**surface_layer, "roc": {"color": "teal"}}]}}},
+        },
+        {
+            "name": "colors: the text of a legend has a name that is not of the list",
+            "rule": "timeline",
+            "scene": {"overlays": [{**doc["overlays"][0], "color": "teal"}]},
         },
         {"name": "colors: a color of the theme is a name", "rule": "scene", "scene": {"theme": {"foreground": "text"}}},
     ]

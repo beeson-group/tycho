@@ -25,23 +25,32 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8">
 <script src="tycho.js"></script></head><body><tycho-viewer></tycho-viewer><script>
 const viewer = document.querySelector('tycho-viewer');
 const data = Uint8Array.from(atob('${readFileSync(join(CASE, 'data.tyd')).toString('base64')}'), (c) => c.charCodeAt(0));
-async function picture(scene, theme) {
-  viewer.setAttribute('theme', theme);
-  await viewer.load(JSON.stringify(scene), data);
-  await new Promise((r) => setTimeout(r, 300));
+const settled = () => new Promise((r) => setTimeout(r, 300));
+async function picture() {
   const image = await createImageBitmap(await viewer.exportImage({ pixelRatio: 1 }));
   const g = new OffscreenCanvas(image.width, image.height).getContext('2d');
   g.drawImage(image, 0, 0);
   const { data: pixels } = g.getImageData(0, 0, image.width, image.height);
-  const box = viewer.shadowRoot.querySelector('input[type="checkbox"]');
-  const swatch = box.parentElement.querySelector('.swatch');
-  return { pixels, controls: [getComputedStyle(box).accentColor, getComputedStyle(swatch).backgroundColor] };
+  const styles = [...viewer.shadowRoot.querySelectorAll('*')].map((part) => getComputedStyle(part));
+  const box = getComputedStyle(viewer.shadowRoot.querySelector('input[type="checkbox"]'));
+  return { pixels, parts: [box.accentColor, ...styles.map((s) => [s.color, s.backgroundColor, s.backgroundImage].join(' ')).sort()] };
 }
-async function apart(a, b, theme) {
-  const [x, y] = [await picture(a, theme), await picture(b, theme)];
+async function loaded(scene, theme) {
+  viewer.setAttribute('theme', theme);
+  await viewer.load(JSON.stringify(scene), data);
+  await settled();
+}
+const fresh = async (scene, theme) => (await loaded(scene, theme), picture());
+async function switched(scene, theme) {
+  await loaded(scene, theme === 'dark' ? 'light' : 'dark');
+  viewer.setAttribute('theme', theme);
+  await settled();
+  return picture();
+}
+async function apart(x, y) {
   let pixels = x.pixels.length === y.pixels.length ? 0 : -1;
   for (let i = 0; i < x.pixels.length; i += 4) if ([0, 1, 2].some((c) => Math.abs(x.pixels[i + c] - y.pixels[i + c]) > 2)) pixels++;
-  return { pixels, controls: [x.controls, y.controls] };
+  return { pixels, parts: [x.parts, y.parts] };
 }
 </script></body></html>`;
 
@@ -67,14 +76,22 @@ describe.skipIf(chromePath === null)('the named colors of a scene', () => {
   for (const [theme, text] of [
     ['dark', '#f2f2ef'],
     ['light', '#141413'],
-  ])
+  ]) {
+    const same = async (a: string, b: string) => {
+      const { pixels, parts } = await chrome.evaluate<{ pixels: number; parts: string[][] }>(`(async () => apart(await ${a}, await ${b}))()`);
+      expect(parts[0]).toEqual(parts[1]);
+      expect(pixels).toBe(0);
+    };
+    const scene = JSON.stringify(named);
+
     it(`are displayed as their codes wherever a color is taken, in the ${theme} theme`, async () => {
       const codes = coded(named, '', text!) as object;
       expect(codes).not.toEqual(named);
-      const { pixels, controls } = await chrome.evaluate<{ pixels: number; controls: string[][] }>(
-        `apart(${JSON.stringify(named)}, ${JSON.stringify(codes)}, '${theme}')`,
-      );
-      expect(controls[0]).toEqual(controls[1]);
-      expect(pixels).toBe(0);
+      await same(`fresh(${scene}, '${theme}')`, `fresh(${JSON.stringify(codes)}, '${theme}')`);
     }, 60000);
+
+    it(`are displayed after a switch to the ${theme} theme as they are in a page that is opened in it`, async () => {
+      await same(`switched(${scene}, '${theme}')`, `fresh(${scene}, '${theme}')`);
+    }, 60000);
+  }
 });

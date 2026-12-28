@@ -1337,7 +1337,7 @@ def test_a_parameter_panel_fails_at_the_call():
         ({"color": "red"}, "a parameter layer's color"),
         (
             {"color": {"colormap": "viridis", "channel": "t"}},
-            "parameter-panel: a parameter layer's color is a #rrggbb color or a colormap over a parameter",
+            "parameter-panel: a parameter layer's color is a #rrggbb color, a name of the list, or a colormap over a parameter",
         ),
         (
             {"color": ty.threshold_color("t", [0.0], ["#000000", "#ffffff"])},

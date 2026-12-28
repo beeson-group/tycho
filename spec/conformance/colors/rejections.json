@@ -130,10 +130,14 @@
        "at": {
         "point": [
          0.0,
-         0.8,
+         0.4,
          0.0
         ]
        },
+       "offset": [
+        40.0,
+        -10.0
+       ],
        "color": "unstable",
        "box": {
         "fill": "gray",
@@ -193,7 +197,7 @@
          2.0
         ],
         "colors": [
-         "gray",
+         "text",
          "unstable"
         ]
        },
@@ -249,10 +253,14 @@
        "at": {
         "point": [
          0.0,
-         0.8,
+         0.4,
          0.0
         ]
        },
+       "offset": [
+        40.0,
+        -10.0
+       ],
        "color": "unstable",
        "box": {
         "fill": "gray",
@@ -287,7 +295,7 @@
        "source": {
         "kind": "rational_s",
         "poles": {
-         "input": "poles"
+         "input": "poles-surface"
         },
         "x": [
          -2.0,
@@ -308,7 +316,8 @@
         "sun"
        ],
        "grooves": {
-        "color": "text"
+        "color": "text",
+        "opacity": 0.5
        },
        "roc": {
         "color": "teal"
@@ -326,6 +335,54 @@
      ]
     }
    }
+  }
+ },
+ {
+  "name": "colors: the text of a legend has a name that is not of the list",
+  "rule": "timeline",
+  "scene": {
+   "overlays": [
+    {
+     "kind": "legend",
+     "at": [
+      0.25,
+      0.85
+     ],
+     "entries": [
+      {
+       "label": "Stable",
+       "line": {
+        "color": "stable"
+       },
+       "toggle": "shown"
+      },
+      {
+       "label": "Earth",
+       "marker": {
+        "shape": "disc",
+        "color": "earth",
+        "edge": "text"
+       }
+      },
+      {
+       "label": "Family",
+       "colormap": [
+        "stable",
+        "unstable"
+       ]
+      },
+      {
+       "label": "Bodies",
+       "colors": [
+        "earth",
+        "moon"
+       ]
+      }
+     ],
+     "columns": 2,
+     "color": "teal"
+    }
+   ]
   }
  },
  {

@@ -1662,7 +1662,7 @@ export class TychoViewerElement extends Base {
     this.theme = hostTheme(sceneTheme(this.scene), this.getAttribute('theme'), (name) => this.hostProperty(name));
     for (const [k, v] of Object.entries(controlsTokens(this.theme))) this.style.setProperty(k, v);
     this.renderer?.setTheme(this.theme);
-    for (const dom of this.panelDom.values()) if (dom.plot !== null) dom.barsFor = null;
+    for (const dom of this.panelDom.values()) dom.barsFor = null;
     for (const { legend } of this.sceneLegends) legend.repaint();
     for (const dom of this.panelDom.values()) this.panelLegends.get(dom.preadout)?.repaint();
     if (this.store !== null && this.panelDom.size > 0) this.syncWidgets();

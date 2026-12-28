@@ -641,7 +641,7 @@ function checkSurfaceLayer(scene: Scene, id: string, layer: SurfaceLayer, data?:
 
 function checkColor(scene: Scene, id: string, color: ColorSpec | undefined): void {
   if (typeof color !== 'object') return checkFixedColor('panel', color, `panel ${id}: a color`);
-  if (color === null) fail('panel', `panel ${id}: a color is null, not a #rrggbb color or a colormap`);
+  if (color === null) fail('panel', `panel ${id}: a color is null, not ${COLOR_FORM} or a colormap`);
   if ('thresholds' in color) {
     const c = color;
     const t = c.thresholds;
@@ -711,7 +711,7 @@ function checkParameterPanel(scene: Scene, id: string, panel: ParameterPanel): v
     layerInput({ scene }, id, layer);
     const color: unknown = layer.color;
     if (typeof color === 'string' ? !isColor(color) : color !== undefined && !(color !== null && typeof color === 'object' && 'parameter' in color))
-      fail('parameter-panel', `panel ${id}: the color of a layer is ${JSON.stringify(color)}, not a #rrggbb color or a colormap over a parameter`);
+      fail('parameter-panel', `panel ${id}: the color of a layer is ${JSON.stringify(color)}, not ${COLOR_FORM} or a colormap over a parameter`);
     checkColor(scene, id, layer.color);
     if (layer.line !== undefined && typeof layer.line !== 'boolean')
       fail('parameter-panel', `panel ${id}: the line of a layer is ${JSON.stringify(layer.line)}, not a boolean`);
@@ -878,6 +878,7 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
       checkTextStyle(where, o);
     } else if (o.kind === 'legend') {
       checkKeyframed(o.opacity, `${where}: the opacity`, isOpacity, 'timeline');
+      checkFixedColor('timeline', o.color, `${where}: the color of the text`);
       for (const e of o.entries) {
         if (!isStaticText(e.label)) fail('timeline', `${where} has an entry whose label is not a string or a list of strings and sub and sup parts`);
         if (e.marker !== undefined) checkMarker(where, e.marker, 'timeline');

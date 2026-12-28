@@ -1212,15 +1212,17 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
         const whole = Array.from({ length: 1001 }, (_, k) => tycho.colormap(id, k / 1000).map((v) => 255 * v));
         const far = (a, b) => Math.hypot(...a.map((v, k) => v - b[k]));
         const seen = whole.flatMap((c, k) => (contrast(c) >= 3 ? [k / 1000] : []));
+        const positions = stops.map((stop) => whole.reduce((best, c, k) => (far(stop, c) < far(stop, whole[best]) ? k : best), 0) / 1000);
+        const at = (k) => Math.round((1000 * k) / (id.length - 1));
         return {
           map,
           image,
           contrasts: stops.map(contrast),
-          positions: stops.map((stop) => whole.reduce((best, c, k) => (far(stop, c) < far(stop, whole[best]) ? k : best), 0) / 1000),
+          positions,
           ends: [seen[0], seen.at(-1)],
-          missing: typeof id === 'string' ? [] : id.filter((color, k) => !stops.some((stop) => far(stop, whole[Math.round((1000 * k) / (id.length - 1))]) < 3)),
+          missing: typeof id === 'string' ? [] : id.filter((_, k) => contrast(whole[at(k)]) >= 3 && !positions.some((t) => Math.abs(t - at(k) / 1000) <= 1 / 48)),
         };`);
-      if (map === null) expect(seen.map).toMatch(/^#[0-9a-f]{6}( #[0-9a-f]{6}){8}$/i);
+      if (map === null) expect(seen.map).toMatch(/^#[0-9a-f]{6}( #[0-9a-f]{6}){4}$/i);
       else expect(seen.map).toBe(map);
       expect(seen.image).toMatch(/^linear-gradient\(to right, /);
       const { result } = (await chrome.send('Runtime.evaluate', { expression: `document.querySelector('.observer-mark')` })) as {

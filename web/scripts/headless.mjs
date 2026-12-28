@@ -87,7 +87,7 @@ export async function startChrome(extra = []) {
     await closeChrome(chrome, port);
     rmSync(profile, { recursive: true, force: true });
   };
-  return { openTab, close };
+  return { port, openTab, close };
 }
 
 async function connect(url) {

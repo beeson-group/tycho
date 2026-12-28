@@ -19,6 +19,7 @@ export function chromeArgs(profile, port) {
     `--user-data-dir=${profile}`,
     '--no-first-run',
     '--no-default-browser-check',
+    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
     ...(process.platform === 'darwin' ? ['--disable-features=MacAppCodeSignClone'] : []),
   ];
 }

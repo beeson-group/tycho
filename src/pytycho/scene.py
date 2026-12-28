@@ -519,6 +519,12 @@ def _pair(value: Any, what: str, rule: str = "timeline") -> list[float]:
     return [_finite(x, what) for x in value]
 
 
+def _shift(value: Any, what: str) -> list[Any]:
+    if isinstance(value, (str, bytes, Mapping)) or not isinstance(value, (Sequence, np.ndarray)) or len(value) != 2:
+        raise SceneError(f"label: {what} is {value!r}, not two lengths")
+    return [_keyframed(x, what) if isinstance(x, (Mapping, list, tuple)) else _finite(x, what) for x in value]
+
+
 def _bool(value: Any, what: str, rule: str = "timeline") -> bool:
     if not isinstance(value, bool):
         raise SceneError(f"{rule}: {what} is {value!r}, not a boolean")
@@ -1306,7 +1312,7 @@ def _check_layer(layer: Any) -> dict[str, Any]:
         out["text"] = _text_parts(layer["text"], "a label")
         out["at"] = _anchor(layer["at"])
         if "offset" in layer:
-            out["offset"] = _pair(layer["offset"], "a label's offset", "label")
+            out["offset"] = _shift(layer["offset"], "a label's offset")
         _text_style(layer, "a label", out)
         if "max_width" in layer:
             if "screen" in out["at"]:
@@ -1922,7 +1928,7 @@ def label(
     text: Any,
     at: Mapping[str, Any],
     *,
-    offset: Sequence[float] | None = None,
+    offset: Sequence[Any] | None = None,
     align: str | None = None,
     baseline: str | None = None,
     size: float | None = None,
@@ -1941,9 +1947,10 @@ def label(
     ``text`` is a string or a list of parts, e.g. ``["t = ", clock_value(factor=4.34, decimals=1), " days"]``. It is displayed ``offset``
     CSS pixels from the anchor, ``(dx, dy)`` with ``dy`` down the screen, aligned by ``align`` (start, center, end) and ``baseline``
     (top, middle, bottom), ``size`` CSS pixels high, with a ``leader`` line from the anchor and a ``box`` behind it when given.
-    ``opacity`` may be keyframes, e.g. :func:`fade`, and ``clock`` is the clock of a member anchor (rule `layer-clock`).
-    ``linespacing`` spaces the lines of a text as matplotlib's does, 1.2 by default, and ``weight`` is light, normal, or bold. A text that
-    would be wider than ``max_width``, in the unit of the display frame, is written smaller, with its offset scaled alike.
+    ``opacity`` and each of ``dx`` and ``dy`` may be keyframes, e.g. :func:`fade`, and ``clock`` is the clock of a member anchor
+    (rule `layer-clock`). ``linespacing`` spaces the lines of a text as matplotlib's does, 1.2 by default, and ``weight`` is light,
+    normal, or bold. A text that would be wider than ``max_width``, in the unit of the display frame, is written smaller, with its
+    offset scaled alike.
     """
     layer: dict[str, Any] = {"kind": "label", "text": text, "at": at}
     for key, value in (

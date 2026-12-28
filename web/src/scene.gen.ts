@@ -572,12 +572,12 @@ export type Layer =
        */
       at: Anchor;
       /**
-       * The text is displayed [dx, dy] CSS pixels from the anchor, with dy pointing down the screen. The default is [0, 0].
+       * The text is displayed [dx, dy] CSS pixels from the anchor, with dy pointing down the screen. Each is a number or keyframed, and the default is [0, 0].
        *
        * @minItems 2
        * @maxItems 2
        */
-      offset?: [number, number];
+      offset?: [number | Keyframed, number | Keyframed];
       /**
        * The text is aligned along the line at its "start", the default, its "center", or its "end".
        */

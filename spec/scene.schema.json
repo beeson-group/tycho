@@ -1969,10 +1969,17 @@
               "$ref": "#/$defs/anchor"
             },
             "offset": {
-              "description": "The text is displayed [dx, dy] CSS pixels from the anchor, with dy pointing down the screen. The default is [0, 0].",
+              "description": "The text is displayed [dx, dy] CSS pixels from the anchor, with dy pointing down the screen. Each is a number or keyframed, and the default is [0, 0].",
               "type": "array",
               "items": {
-                "type": "number"
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "$ref": "#/$defs/keyframed"
+                  }
+                ]
               },
               "minItems": 2,
               "maxItems": 2

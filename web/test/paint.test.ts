@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { loopSeconds } from '../src/evaluate/timeline';
 import { drawLabel, drawMarker, drawText, paintPanelArea, runsOf, textRect, type TextStyle } from '../src/runtime/paint';
-import type { PanelAreaRenderer } from '../src/runtime/renderer';
+import { layerLabelBox, type PanelAreaRenderer } from '../src/runtime/renderer';
 import type { LabelLayer } from '../src/scene';
 import { loadCorpus } from './corpus';
 
@@ -80,6 +80,30 @@ describe('the paint of the stage (section 2.11)', () => {
     expect(half!.x).toBe(105);
     expect(half!.y - 200).toBeCloseTo((whole!.y - 200) / 2, 9);
     expect(drawn(1e6)).toEqual([whole]);
+  });
+
+  it('slides a label between the keyframes of its offset, and its box with it', () => {
+    const theme = { background: '#0f1e29', foreground: '#eef4f5', grid: '#31434e' };
+    const across = {
+      keyframes: [
+        [0, -30],
+        [1, 30],
+      ],
+    };
+    const layer = { kind: 'label', text: 'Earth', at: { point: [0, 0, 0] }, offset: [across, 10] } as unknown as LabelLayer;
+    const places: number[] = [];
+    const g = {
+      font: '',
+      save: () => undefined,
+      restore: () => undefined,
+      measureText: (t: string) => ({ width: 6 * t.length }),
+      fillText: (_t: string, x: number) => places.push(x),
+    };
+    const times = [0, 0.25, 0.5, 1];
+    for (const s of times) drawLabel(g as unknown as CanvasRenderingContext2D, layer, 'Earth', 100, 200, theme, s);
+    expect(places).toEqual([70, 85, 100, 130]);
+    const lefts = times.map((s) => layerLabelBox(layer, s)![0]);
+    expect(lefts.map((x) => x - lefts[0]!)).toEqual([0, 15, 30, 60]);
   });
 
   it('frames an inset in the color of its inset box, fades the frame with the panel, and does not cover what is below it', () => {

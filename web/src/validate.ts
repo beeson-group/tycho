@@ -382,8 +382,8 @@ function checkLabelLayer(scene: Scene, id: string, layer: LabelLayer): void {
       fail('label', `panel ${id}: a label's screen place is ${JSON.stringify(sc)}, not two fractions`);
   } else fail('label', `panel ${id}: a label's anchor is ${JSON.stringify(at)}, not a point, a member, or a place on the screen`);
   const off = layer.offset as unknown;
-  if (off !== undefined && !(Array.isArray(off) && off.length === 2 && off.every(finite)))
-    fail('label', `panel ${id}: a label's offset is ${JSON.stringify(off)}, not two lengths`);
+  if (off !== undefined && !(Array.isArray(off) && off.length === 2)) fail('label', `panel ${id}: a label's offset is ${JSON.stringify(off)}, not two lengths`);
+  for (const d of layer.offset ?? []) checkKeyframed(d, `panel ${id}: a length of a label's offset`, finite, 'label');
   const lead = layer.leader;
   if (lead !== undefined && typeof lead === 'object' && lead.color !== undefined && !COLOR.test(lead.color))
     fail('label', `panel ${id}: a leader's color is not #rrggbb`);

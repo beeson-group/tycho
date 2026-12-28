@@ -917,7 +917,7 @@ export function labelBox(l: PanelLabel): [number, number, number, number] {
   return l.rotate ? [l.x - size / 2, l.y - from - along, l.x + size / 2, l.y - from] : [l.x + from, l.y - size / 2, l.x + from + along, l.y + size / 2];
 }
 
-export function layerLabelBox(layer: LabelLayer): [number, number, number, number] | null {
+export function layerLabelBox(layer: LabelLayer, s = 0): [number, number, number, number] | null {
   const parts = typeof layer.text === 'string' ? [layer.text] : layer.text;
   const lines = parts
     .map((p) => (typeof p === 'string' ? p : 'sub' in p ? p.sub : 'sup' in p ? p.sup : ''))
@@ -926,7 +926,7 @@ export function layerLabelBox(layer: LabelLayer): [number, number, number, numbe
   const size = layer.size ?? LABEL_SIZE;
   const w = (Math.max(...lines.map(tickWidth)) * size) / 12;
   if (w <= 0) return null;
-  const [dx, dy] = layer.offset ?? [0, 0];
+  const [dx, dy] = (layer.offset ?? [0, 0]).map((d) => numberAt(d, s, 0));
   const style = {
     size,
     align: layer.align ?? 'start',
@@ -2164,7 +2164,7 @@ class LabelDraw implements Draw {
   readonly group = new THREE.Group();
   readonly layer: LabelLayer;
   at: THREE.Vector3 | null = null;
-  readonly box: [number, number, number, number] | null;
+  box: [number, number, number, number] | null;
   opacity = 1;
 
   constructor(layer: LabelLayer, key: string) {
@@ -2174,7 +2174,9 @@ class LabelDraw implements Draw {
   }
 
   update(env: LayerEnv, plan: LabelPlan, reference: Reference): void {
-    this.opacity = opacityAt(this.layer.opacity, timeAt(env.clock, env.q));
+    const s = timeAt(env.clock, env.q);
+    this.opacity = opacityAt(this.layer.opacity, s);
+    if (this.layer.offset?.some((d) => typeof d === 'object')) this.box = layerLabelBox(this.layer, s);
     const r = labelLayer(env, this.layer, plan.set, reference);
     this.at = r.position === null ? null : new THREE.Vector3(...r.position);
   }

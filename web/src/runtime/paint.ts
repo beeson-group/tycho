@@ -10,7 +10,7 @@ import {
   type StaticText,
 } from '../scene.js';
 import type { PanelAreaRenderer } from './renderer.js';
-import { loopSeconds, opacityAt } from '../evaluate/timeline.js';
+import { loopSeconds, numberAt, opacityAt } from '../evaluate/timeline.js';
 import { FRACTION, labelRuns, pointRuns, runText, SHIFTS } from './math.js';
 import { MATH_FONT, MATH_SIZE } from './math-font.js';
 import { hexRgb, mixHex, themed, type Theme } from './colors.js';
@@ -345,7 +345,7 @@ export function drawLabel(g: G, layer: LabelLayer, text: string | readonly TextR
   if (style.opacity <= 0 || plainText(text) === '') return;
   const scale = limit === Infinity ? 1 : Math.min(1, limit / textRect(g, text, 0, 0, style)[2]);
   style.size *= scale;
-  const [dx, dy] = (layer.offset ?? [0, 0]).map((d) => d * scale) as [number, number];
+  const [dx, dy] = (layer.offset ?? [0, 0]).map((d) => numberAt(d, s, 0) * scale) as [number, number];
   const x = ax + dx;
   const y = ay + dy;
   if (layer.leader !== undefined && layer.leader !== false && (dx !== 0 || dy !== 0)) {

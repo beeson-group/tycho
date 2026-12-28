@@ -1720,8 +1720,8 @@ def trajectories(
     of the ``opacity``, and a color by thresholds of a channel (:func:`threshold_color`).
 
     ``sheet={"opacity": o, "rim": r, "shade": channel}`` joins each member to the next one, and the last to the first, by a transparent
-    surface, e.g. the tube of an invariant manifold (rule `sheet`). The surface has the opacity ``o`` where neighboring members are at
-    their mean distance, and it is more opaque where they are seen closer to each other, e.g. at the edges of a tube. Its outline is
+    surface, e.g. an invariant manifold (rule `sheet`). The surface has the opacity ``o`` where neighboring members are at
+    their mean distance, and it is more opaque where they are seen closer to each other, e.g. at the edges of a manifold. Its outline is
     displayed as a line that fades inward over a few CSS pixels, with the opacity ``r``, by default 0. The optical depth is multiplied by
     the values of the channel ``shade`` in [0, 1], and the surface is not seen where the channel is 0.
     Every member has the same count of samples.

@@ -357,11 +357,11 @@ export type Layer =
         opacity?: number;
       };
       /**
-       * Each member is joined to the next one, and the last to the first, by a surface through their samples, e.g. the tube of an invariant manifold. The members have one count of samples. (rule `sheet`)
+       * Each member is joined to the next one, and the last to the first, by a surface through their samples, e.g. an invariant manifold. The members have one count of samples. (rule `sheet`)
        */
       sheet?: {
         /**
-         * The opacity is in [0, 1], or keyframed, and it is 0.12 by default. It is the opacity where the members are at their mean distance from each other. The surface is more opaque where the members are seen closer to each other, e.g. at the edges of a tube. (rule `sheet`)
+         * The opacity is in [0, 1], or keyframed, and it is 0.12 by default. It is the opacity where the members are at their mean distance from each other. The surface is more opaque where the members are seen closer to each other, e.g. at the edges of a manifold. (rule `sheet`)
          */
         opacity?: Opacity;
         /**

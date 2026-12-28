@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 import base64
 import contextlib
-import faulthandler
 import hashlib
 import importlib.util
 import io
@@ -13,7 +12,6 @@ import os
 import re
 import shutil
 import struct
-import subprocess
 import sys
 import tempfile
 import time
@@ -586,16 +584,6 @@ def moon_sums(document: dict, source: ty.Container) -> dict[str, dict]:
         widths |= dict.fromkeys(moons, width)
 
     positions = {moon: source.array(sets[moon]["positions"]) for moon in widths}
-    if Path("/proc/cpuinfo").exists():
-        faulthandler.enable()
-        sys.stderr.write("".join({x for x in Path("/proc/cpuinfo").read_text().splitlines(keepends=True) if x.startswith("model name")}))
-        pinned = dict(os.environ)
-        free = {k: v for k, v in pinned.items() if k != "OPENBLAS_CORETYPE"}
-        for rows in (256, 3000):
-            code = f"import numpy as np; np.ones((400, {rows})) @ np.full(({rows}, 400), 2.0)"
-            for name, env in (("pinned", pinned), ("free", free)):
-                ended = subprocess.run([sys.executable, "-c", code], env=env, check=False, capture_output=True)
-                sys.stderr.write(f"product over {rows} rows, {name}: exit code {ended.returncode}\n")
     return {moon: sum_of_sines(positions[moon], moon_tolerance(width, positions[moon])) for moon, width in widths.items()}
 
 

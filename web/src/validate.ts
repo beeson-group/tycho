@@ -1268,6 +1268,17 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
         const shade = layer.sheet?.shade;
         if (shade !== undefined && !Object.hasOwn(set.channels ?? {}, shade))
           fail('sheet', `panel ${pid}: trajectory set ${id} lacks channel ${shade} for a sheet`);
+        if (layer.sheet !== undefined && set.trajectories < 3)
+          fail('sheet', `panel ${pid}: a sheet joins the ${set.trajectories} members of trajectory set ${id}, fewer than three`);
+        if (layer.sheet !== undefined && sets !== undefined) {
+          const joined = sets.get(id);
+          for (let t = 1; t < joined.trajectories; t++)
+            if (joined.count(t) !== joined.count(0))
+              fail(
+                'sheet',
+                `panel ${pid}: a sheet joins members of trajectory set ${id} with ${joined.count(0)} and ${joined.count(t)} samples, not one count`,
+              );
+        }
         const glow = typeof layer.head === 'object' ? layer.head.glow : undefined;
         if (glow !== undefined && !Object.hasOwn(set.channels ?? {}, glow.channel))
           fail('timeline', `panel ${pid}: trajectory set ${id} lacks channel ${glow.channel} for a head's glow`);

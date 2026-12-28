@@ -1,0 +1,590 @@
+[
+ {
+  "name": "camera-keyframes-3d: a target that is not a body of the scene",
+  "rule": "camera-keyframes-3d",
+  "scene": {
+   "panels": {
+    "main": {
+     "camera": {
+      "keyframes": [
+       {
+        "at": 0.0,
+        "width": 2.0,
+        "azimuth": -90.0,
+        "elevation": 90.0,
+        "follow": {
+         "body": "gone"
+        },
+        "stretch": 0.0,
+        "ease": "smooth"
+       },
+       {
+        "at": 4.0,
+        "center": [
+         0.0,
+         0.1,
+         0.0
+        ],
+        "width": 8.0,
+        "azimuth": 0.0,
+        "elevation": 5.0,
+        "follow": {
+         "layer": 1,
+         "member": 0
+        },
+        "ease": "through"
+       },
+       {
+        "at": 8.0,
+        "center": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "width": 20.0,
+        "height": 12.0,
+        "azimuth": 90.0,
+        "elevation": 90.0,
+        "portrait": {
+         "width": 12.0
+        },
+        "ease": "smooth"
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "camera-keyframes-3d: a target in a layer that does not display trajectories",
+  "rule": "camera-keyframes-3d",
+  "scene": {
+   "panels": {
+    "main": {
+     "camera": {
+      "keyframes": [
+       {
+        "at": 0.0,
+        "width": 2.0,
+        "azimuth": -90.0,
+        "elevation": 90.0,
+        "follow": {
+         "layer": 2,
+         "member": 0
+        },
+        "stretch": 0.0,
+        "ease": "smooth"
+       },
+       {
+        "at": 4.0,
+        "center": [
+         0.0,
+         0.1,
+         0.0
+        ],
+        "width": 8.0,
+        "azimuth": 0.0,
+        "elevation": 5.0,
+        "follow": {
+         "layer": 1,
+         "member": 0
+        },
+        "ease": "through"
+       },
+       {
+        "at": 8.0,
+        "center": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "width": 20.0,
+        "height": 12.0,
+        "azimuth": 90.0,
+        "elevation": 90.0,
+        "portrait": {
+         "width": 12.0
+        },
+        "ease": "smooth"
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "camera-keyframes-3d: a target that is not a member of the set",
+  "rule": "camera-keyframes-3d",
+  "scene": {
+   "panels": {
+    "main": {
+     "camera": {
+      "keyframes": [
+       {
+        "at": 0.0,
+        "width": 2.0,
+        "azimuth": -90.0,
+        "elevation": 90.0,
+        "follow": {
+         "layer": 1,
+         "member": 1
+        },
+        "stretch": 0.0,
+        "ease": "smooth"
+       },
+       {
+        "at": 4.0,
+        "center": [
+         0.0,
+         0.1,
+         0.0
+        ],
+        "width": 8.0,
+        "azimuth": 0.0,
+        "elevation": 5.0,
+        "follow": {
+         "layer": 1,
+         "member": 0
+        },
+        "ease": "through"
+       },
+       {
+        "at": 8.0,
+        "center": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "width": 20.0,
+        "height": 12.0,
+        "azimuth": 90.0,
+        "elevation": 90.0,
+        "portrait": {
+         "width": 12.0
+        },
+        "ease": "smooth"
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "camera-keyframes-3d: a keyframe with neither a center nor a target",
+  "rule": "camera-keyframes-3d",
+  "scene": {
+   "panels": {
+    "main": {
+     "camera": {
+      "keyframes": [
+       {
+        "at": 0.0,
+        "width": 2.0,
+        "azimuth": -90.0,
+        "elevation": 90.0,
+        "stretch": 0.0,
+        "ease": "smooth"
+       },
+       {
+        "at": 4.0,
+        "center": [
+         0.0,
+         0.1,
+         0.0
+        ],
+        "width": 8.0,
+        "azimuth": 0.0,
+        "elevation": 5.0,
+        "follow": {
+         "layer": 1,
+         "member": 0
+        },
+        "ease": "through"
+       },
+       {
+        "at": 8.0,
+        "center": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "width": 20.0,
+        "height": 12.0,
+        "azimuth": 90.0,
+        "elevation": 90.0,
+        "portrait": {
+         "width": 12.0
+        },
+        "ease": "smooth"
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "camera-keyframes-3d: a negative stretch",
+  "rule": "camera-keyframes-3d",
+  "scene": {
+   "panels": {
+    "main": {
+     "camera": {
+      "keyframes": [
+       {
+        "at": 0.0,
+        "width": 2.0,
+        "azimuth": -90.0,
+        "elevation": 90.0,
+        "follow": {
+         "body": "planet"
+        },
+        "stretch": -1.0,
+        "ease": "smooth"
+       },
+       {
+        "at": 4.0,
+        "center": [
+         0.0,
+         0.1,
+         0.0
+        ],
+        "width": 8.0,
+        "azimuth": 0.0,
+        "elevation": 5.0,
+        "follow": {
+         "layer": 1,
+         "member": 0
+        },
+        "ease": "through"
+       },
+       {
+        "at": 8.0,
+        "center": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "width": 20.0,
+        "height": 12.0,
+        "azimuth": 90.0,
+        "elevation": 90.0,
+        "portrait": {
+         "width": 12.0
+        },
+        "ease": "smooth"
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "camera-keyframes-3d: a height of zero",
+  "rule": "camera-keyframes-3d",
+  "scene": {
+   "panels": {
+    "main": {
+     "camera": {
+      "keyframes": [
+       {
+        "at": 0.0,
+        "width": 2.0,
+        "azimuth": -90.0,
+        "elevation": 90.0,
+        "follow": {
+         "body": "planet"
+        },
+        "stretch": 0.0,
+        "ease": "smooth",
+        "height": 0.0
+       },
+       {
+        "at": 4.0,
+        "center": [
+         0.0,
+         0.1,
+         0.0
+        ],
+        "width": 8.0,
+        "azimuth": 0.0,
+        "elevation": 5.0,
+        "follow": {
+         "layer": 1,
+         "member": 0
+        },
+        "ease": "through"
+       },
+       {
+        "at": 8.0,
+        "center": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "width": 20.0,
+        "height": 12.0,
+        "azimuth": 90.0,
+        "elevation": 90.0,
+        "portrait": {
+         "width": 12.0
+        },
+        "ease": "smooth"
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "camera-keyframes-3d: a portrait of width zero",
+  "rule": "camera-keyframes-3d",
+  "scene": {
+   "panels": {
+    "main": {
+     "camera": {
+      "keyframes": [
+       {
+        "at": 0.0,
+        "width": 2.0,
+        "azimuth": -90.0,
+        "elevation": 90.0,
+        "follow": {
+         "body": "planet"
+        },
+        "stretch": 0.0,
+        "ease": "smooth",
+        "portrait": {
+         "width": 0.0
+        }
+       },
+       {
+        "at": 4.0,
+        "center": [
+         0.0,
+         0.1,
+         0.0
+        ],
+        "width": 8.0,
+        "azimuth": 0.0,
+        "elevation": 5.0,
+        "follow": {
+         "layer": 1,
+         "member": 0
+        },
+        "ease": "through"
+       },
+       {
+        "at": 8.0,
+        "center": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "width": 20.0,
+        "height": 12.0,
+        "azimuth": 90.0,
+        "elevation": 90.0,
+        "portrait": {
+         "width": 12.0
+        },
+        "ease": "smooth"
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "sheet: an opacity above 1",
+  "rule": "sheet",
+  "scene": {
+   "panels": {
+    "main": {
+     "layers": [
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "tube"
+       },
+       "members": "all",
+       "reveal": "none",
+       "read_from": "reference",
+       "line": false,
+       "sheet": {
+        "opacity": 1.5
+       }
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "craft"
+       },
+       "members": "all",
+       "reveal": "none",
+       "head": true
+      },
+      {
+       "kind": "body",
+       "body": "planet"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "sheet: a channel that the set lacks",
+  "rule": "sheet",
+  "scene": {
+   "panels": {
+    "main": {
+     "layers": [
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "tube"
+       },
+       "members": "all",
+       "reveal": "none",
+       "read_from": "reference",
+       "line": false,
+       "sheet": {
+        "shade": "gone"
+       }
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "craft"
+       },
+       "members": "all",
+       "reveal": "none",
+       "head": true
+      },
+      {
+       "kind": "body",
+       "body": "planet"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "sheet: a set of two members",
+  "rule": "sheet",
+  "scene": {
+   "panels": {
+    "main": {
+     "layers": [
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "pair"
+       },
+       "members": "all",
+       "reveal": "none",
+       "read_from": "reference",
+       "line": false,
+       "sheet": {}
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "craft"
+       },
+       "members": "all",
+       "reveal": "none",
+       "head": true
+      },
+      {
+       "kind": "body",
+       "body": "planet"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "sheet: members with different counts of samples",
+  "rule": "sheet",
+  "scene": {
+   "panels": {
+    "main": {
+     "layers": [
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "uneven"
+       },
+       "members": "all",
+       "reveal": "none",
+       "read_from": "reference",
+       "line": false,
+       "sheet": {}
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "craft"
+       },
+       "members": "all",
+       "reveal": "none",
+       "head": true
+      },
+      {
+       "kind": "body",
+       "body": "planet"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "inset: a place outside the area",
+  "rule": "inset",
+  "scene": {
+   "initial": {
+    "layout": {
+     "at": [
+      1.2,
+      0.5
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "inset: a size of zero",
+  "rule": "inset",
+  "scene": {
+   "initial": {
+    "layout": {
+     "size": 0.0
+    }
+   }
+  }
+ },
+ {
+  "name": "inset: a size above 1 in the portrait",
+  "rule": "inset",
+  "scene": {
+   "initial": {
+    "layout": {
+     "portrait": {
+      "size": 1.5
+     }
+    }
+   }
+  }
+ }
+]

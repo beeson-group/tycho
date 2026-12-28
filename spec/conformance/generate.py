@@ -5641,6 +5641,124 @@ def wide_camera():
     _write_scene("wide-camera", scene, cases, rejections)
 
 
+def follow_camera():
+    import pytycho as ty
+
+    scene = ty.Scene(title="a camera that follows")
+    ecl = scene.frame("ecl")
+    planet = scene.body("planet", frame=ecl, position=[0.0, 1.0, 0.0], label="planet")
+    s = np.arange(5.0)
+    tube = scene.trajectory_set("tube", frame=ecl, dtype="float64")
+    for angle in (0.0, 120.0, 240.0):
+        a = np.radians(angle)
+        tube.add(np.column_stack([s, np.full(5, np.cos(a)), np.full(5, np.sin(a))]), channels={"shade": 1.0 - s / 4.0})
+    craft = scene.trajectory_set("craft", frame=ecl, dtype="float64")
+    craft.add(np.column_stack([s, 0 * s, 0 * s]), channels={"t": s})
+    pair = scene.trajectory_set("pair", frame=ecl, dtype="float64")
+    for y in (0.0, 1.0):
+        pair.add(np.column_stack([s, np.full(5, y), 0 * s]))
+    uneven = scene.trajectory_set("uneven", frame=ecl, dtype="float64")
+    for n in (3, 4, 5):
+        uneven.add(np.column_stack([s, 0 * s, 0 * s])[:n])
+    pace = [(0.0, 0.0), (2.0, 1.0, "through"), (6.0, 2.0, "through"), (8.0, 4.0, "through")]
+    scene.clock("epoch", channels=["t"], frame_count=16, seconds=8.0, keyframes=pace)
+    camera = {
+        "kind": "3d",
+        "keyframes": [
+            ty.camera_keyframe_3d(0.0, follow={"body": "planet"}, width=2.0, azimuth=-90.0, elevation=90.0, stretch=0.0),
+            ty.camera_keyframe_3d(
+                4.0, follow=ty.follow(1, 0), center=[0.0, 0.1, 0.0], width=8.0, azimuth=0.0, elevation=5.0, ease="through"
+            ),
+            ty.camera_keyframe_3d(
+                8.0, center=[0.0, 0.0, 0.0], width=20.0, height=12.0, azimuth=90.0, elevation=90.0, portrait={"width": 12.0}
+            ),
+        ],
+    }
+    reference = ty.reference(craft, 0)
+    sheet = ty.trajectories(tube, "all", line=False, sheet={"opacity": 0.2, "shade": "shade"}, read_from="reference")
+    scene.panel("main", frame=ecl, reference=reference, layers=[sheet, ty.trajectories(craft, head=True), ty.body(planet)], camera=camera)
+    scene.panel("close", frame=ecl, reference=reference, layers=[ty.body(planet)])
+    scene.layout(ty.inset("main", "close", at=(0.2, 0.5), size=0.4, portrait={"at": [0.5, 0.2]}))
+    doc = scene.to_document()
+
+    def reading(seconds):
+        at, value = np.array([k[0] for k in pace]), np.array([k[1] for k in pace])
+        h, d = np.diff(at), np.diff(value) / np.diff(at)
+        inner = [(3 * (h[i] + h[i + 1])) / ((2 * h[i + 1] + h[i]) / d[i] + (h[i + 1] + 2 * h[i]) / d[i + 1]) for i in range(len(d) - 1)]
+        slope = np.array([0.0, *inner, 0.0])
+        i = min(int(np.searchsorted(at, seconds, side="right")) - 1, len(h) - 1)
+        x = (seconds - at[i]) / h[i]
+        basis = [(1 + 2 * x) * (1 - x) ** 2, x * (1 - x) ** 2, x * x * (3 - 2 * x), x * x * (x - 1)]
+        return float(np.dot(basis, [value[i], h[i] * slope[i], value[i + 1], h[i] * slope[i + 1]]))
+
+    members = [
+        {"index": k, "line": [[float(x), float(np.cos(np.radians(120.0 * k))), float(np.sin(np.radians(120.0 * k)))] for x in s]}
+        for k in range(3)
+    ]
+    line = [[float(x), 0.0, 0.0] for x in s]
+    body = {"kind": "body", "body": "planet", "position": [0.0, 1.0, 0.0]}
+    cases = [
+        {
+            "name": f"timeline, frame {i}: the ease through goes through its keyframes with one slope on both sides, {where}",
+            "source": "analytic",
+            "state": doc["initial"],
+            "frame_index": i,
+            "tolerance": TOL,
+            "expected": {
+                "panels": {
+                    "main": {
+                        "frame": "ecl",
+                        "layers": [
+                            {"kind": "trajectories", "set": "tube", "members": members},
+                            {
+                                "kind": "trajectories",
+                                "set": "craft",
+                                "members": [{"index": 0, "line": line, "head": [reading(i / 2), 0.0, 0.0]}],
+                            },
+                            body,
+                        ],
+                    },
+                    "close": {"frame": "ecl", "layers": [body]},
+                }
+            },
+        }
+        for i, where in ((3, "before the first of them"), (4, "at one of them"), (9, "between two of them"), (15, "after the last of them"))
+    ]
+    camera_rule, keys = "camera-keyframes-3d", doc["panels"]["main"]["camera"]["keyframes"]
+    layers = doc["panels"]["main"]["layers"]
+
+    def key(**changes):
+        kept = {k: v for k, v in {**keys[0], **changes}.items() if v is not None}
+        return {"panels": {"main": {"camera": {"keyframes": [kept, *keys[1:]]}}}}
+
+    def joined(**changes):
+        return {"panels": {"main": {"layers": [{**layers[0], **changes}, *layers[1:]]}}}
+
+    def placed(**changes):
+        return {"initial": {"layout": changes}}
+
+    rejections = [
+        {"name": f"{rule}: {name}", "rule": rule, "scene": patch}
+        for rule, name, patch in (
+            (camera_rule, "a target that is not a body of the scene", key(follow={"body": "gone"})),
+            (camera_rule, "a target in a layer that does not display trajectories", key(follow={"layer": 2, "member": 0})),
+            (camera_rule, "a target that is not a member of the set", key(follow={"layer": 1, "member": 1})),
+            (camera_rule, "a keyframe with neither a center nor a target", key(follow=None)),
+            (camera_rule, "a negative stretch", key(stretch=-1.0)),
+            (camera_rule, "a height of zero", key(height=0.0)),
+            (camera_rule, "a portrait of width zero", key(portrait={"width": 0.0})),
+            ("sheet", "an opacity above 1", joined(sheet={"opacity": 1.5})),
+            ("sheet", "a channel that the set lacks", joined(sheet={"shade": "gone"})),
+            ("sheet", "a set of two members", joined(sets={"set": "pair"}, sheet={})),
+            ("sheet", "members with different counts of samples", joined(sets={"set": "uneven"}, sheet={})),
+            ("inset", "a place outside the area", placed(at=[1.2, 0.5])),
+            ("inset", "a size of zero", placed(size=0.0)),
+            ("inset", "a size above 1 in the portrait", placed(portrait={"size": 1.5})),
+        )
+    ]
+    _write_scene("follow-camera", scene, cases, rejections)
+
+
 def symbols():
     w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
     w.add_array("orbits/offsets", np.array([0, 3, 6]), dtype="uint32")
@@ -5839,6 +5957,7 @@ def main():
     pair_frame()
     trail_start()
     wide_camera()
+    follow_camera()
     symbols()
 
 

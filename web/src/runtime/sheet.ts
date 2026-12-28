@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { fail } from '../errors.js';
 import type { SetData } from '../evaluate/sets.js';
 import type { Rgb } from './colors.js';
 
@@ -33,16 +32,8 @@ void main() {
 }
 `;
 
-export function checkSheet(set: SetData, what: string): number {
-  const n = set.count(0);
-  if (set.trajectories < 3) fail('sheet', `${what} joins the ${set.trajectories} members of trajectory set ${set.id}, fewer than three`);
-  for (let t = 1; t < set.trajectories; t++)
-    if (set.count(t) !== n) fail('sheet', `${what} joins members of trajectory set ${set.id} with ${n} and ${set.count(t)} samples, not one count`);
-  return n;
-}
-
 export function sheetGeometry(set: SetData, positions: ArrayLike<number>, shade: ArrayLike<number> | null): THREE.BufferGeometry {
-  const n = checkSheet(set, 'a sheet');
+  const n = set.count(0);
   const m = set.trajectories;
   const at = (t: number, i: number) => 3 * (((t + m) % m) * n + i);
   const areas = new Float32Array(3 * m * n);

@@ -1,0 +1,237 @@
+{
+ "format": "tycho-scene",
+ "version": "0.6",
+ "requires": [
+  "layers.read_from",
+  "clock.keyframes",
+  "camera.keyframes_3d"
+ ],
+ "generator": "pytycho 0.6.1",
+ "title": "a camera that follows",
+ "frames": {
+  "ecl": {}
+ },
+ "bodies": {
+  "planet": {
+   "frame": "ecl",
+   "position": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "label": "planet"
+  }
+ },
+ "trajectory_sets": {
+  "tube": {
+   "frame": "ecl",
+   "trajectories": 3,
+   "offsets": "tube/offsets",
+   "positions": "tube/positions",
+   "channels": {
+    "shade": {
+     "array": "tube/channels/shade"
+    }
+   },
+   "periodic": false
+  },
+  "craft": {
+   "frame": "ecl",
+   "trajectories": 1,
+   "offsets": "craft/offsets",
+   "positions": "craft/positions",
+   "channels": {
+    "t": {
+     "array": "craft/channels/t"
+    }
+   },
+   "periodic": false
+  },
+  "pair": {
+   "frame": "ecl",
+   "trajectories": 2,
+   "offsets": "pair/offsets",
+   "positions": "pair/positions",
+   "periodic": false
+  },
+  "uneven": {
+   "frame": "ecl",
+   "trajectories": 3,
+   "offsets": "uneven/offsets",
+   "positions": "uneven/positions",
+   "periodic": false
+  }
+ },
+ "clock": {
+  "mode": "epoch",
+  "channels": [
+   "t"
+  ],
+  "frame_count": 16,
+  "seconds": 8.0,
+  "keyframes": [
+   [
+    0.0,
+    0.0
+   ],
+   [
+    2.0,
+    1.0,
+    "through"
+   ],
+   [
+    6.0,
+    2.0,
+    "through"
+   ],
+   [
+    8.0,
+    4.0,
+    "through"
+   ]
+  ]
+ },
+ "panels": {
+  "main": {
+   "frame": "ecl",
+   "reference": {
+    "sets": {
+     "set": "craft"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "trajectories",
+     "sets": {
+      "set": "tube"
+     },
+     "members": "all",
+     "reveal": "none",
+     "read_from": "reference",
+     "line": false,
+     "sheet": {
+      "opacity": 0.2,
+      "shade": "shade"
+     }
+    },
+    {
+     "kind": "trajectories",
+     "sets": {
+      "set": "craft"
+     },
+     "members": "all",
+     "reveal": "none",
+     "head": true
+    },
+    {
+     "kind": "body",
+     "body": "planet"
+    }
+   ],
+   "camera": {
+    "kind": "3d",
+    "keyframes": [
+     {
+      "at": 0.0,
+      "width": 2.0,
+      "azimuth": -90.0,
+      "elevation": 90.0,
+      "follow": {
+       "body": "planet"
+      },
+      "stretch": 0.0,
+      "ease": "smooth"
+     },
+     {
+      "at": 4.0,
+      "center": [
+       0.0,
+       0.1,
+       0.0
+      ],
+      "width": 8.0,
+      "azimuth": 0.0,
+      "elevation": 5.0,
+      "follow": {
+       "layer": 1,
+       "member": 0
+      },
+      "ease": "through"
+     },
+     {
+      "at": 8.0,
+      "center": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "width": 20.0,
+      "height": 12.0,
+      "azimuth": 90.0,
+      "elevation": 90.0,
+      "portrait": {
+       "width": 12.0
+      },
+      "ease": "smooth"
+     }
+    ]
+   }
+  },
+  "close": {
+   "frame": "ecl",
+   "reference": {
+    "sets": {
+     "set": "craft"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "body",
+     "body": "planet"
+    }
+   ]
+  }
+ },
+ "initial": {
+  "inputs": {},
+  "clock": {
+   "channel": "t"
+  },
+  "panels": {
+   "main": {
+    "panel": "main"
+   },
+   "close": {
+    "panel": "close"
+   }
+  },
+  "layout": {
+   "kind": "inset",
+   "a": {
+    "kind": "panel",
+    "id": "main"
+   },
+   "b": {
+    "kind": "panel",
+    "id": "close"
+   },
+   "at": [
+    0.2,
+    0.5
+   ],
+   "size": 0.4,
+   "portrait": {
+    "at": [
+     0.5,
+     0.2
+    ]
+   }
+  }
+ }
+}

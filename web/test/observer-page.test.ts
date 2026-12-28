@@ -1779,16 +1779,18 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     expect(navigations.slice(before)).toEqual([`${tailnet}propagator/`]);
   }, 60_000);
 
-  for (const { when, setting, known, within } of [
-    { when: '10 s where the question of the browser was answered before', setting: 'granted', known: true, within: 10_000 },
-    { when: '10 s in a browser without this question', setting: 'prompt', known: false, within: 10_000 },
-    { when: '40 s where the question of the browser may be open', setting: 'prompt', known: true, within: 40_000 },
+  const unknown = `Permissions.prototype.query = () => Promise.reject(new TypeError('the name of the permission is not known'));`;
+  const missing = `Object.defineProperty(Navigator.prototype, 'permissions', { value: undefined });`;
+  for (const { when, setting, source, within } of [
+    { when: '10 s where the question of the browser was answered before', setting: 'granted', source: '', within: 10_000 },
+    { when: '10 s in a browser without this question', setting: 'prompt', source: unknown, within: 10_000 },
+    { when: '10 s in a browser without permissions, such as the WebView of Android', setting: 'prompt', source: missing, within: 10_000 },
+    { when: '40 s where the question of the browser may be open', setting: 'prompt', source: '', within: 40_000 },
   ] as const) {
     it(`tells a person without DyLAN access so within ${when}, and still verifies DyLAN access after a late answer`, async () => {
       await emulate(390, 844, true);
       await localNetwork(setting);
-      const unknown = `Permissions.prototype.query = () => Promise.reject(new TypeError('the name of the permission is not known'));`;
-      const { identifier } = (await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: known ? '' : unknown })) as { identifier: string };
+      const { identifier } = (await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source })) as { identifier: string };
       probe = 'hang';
       await open('public/access/?for=propagator');
       await chrome.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });

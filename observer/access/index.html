@@ -81,13 +81,14 @@
       play();
     };
     say('verifying');
-    navigator.permissions
-      .query({ name: 'local-network' })
-      .then(
-        ({ state }) => state === 'prompt',
-        () => false,
-      )
-      .then((maybeAsking) => setTimeout(unverified, maybeAsking ? 30000 : 4000));
+    const maybeAsking = async () => {
+      try {
+        return (await navigator.permissions.query({ name: 'local-network' })).state === 'prompt';
+      } catch {
+        return false;
+      }
+    };
+    maybeAsking().then((asking) => setTimeout(unverified, asking ? 30000 : 4000));
     fetch(page.dataset.address, { mode: 'no-cors', cache: 'no-store' }).then(() => {
       say('verified', name === undefined ? verified : opened(name));
       location.replace(target);

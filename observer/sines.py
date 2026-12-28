@@ -6,6 +6,7 @@ LINES = 100
 NODES = 3000
 APART = 0.8
 ROUNDS = 2
+BLOCK_ROWS = 256
 
 
 def evaluated(sum_: dict) -> np.ndarray:
@@ -36,10 +37,21 @@ def frequencies(residual: np.ndarray, known: np.ndarray, count: int) -> np.ndarr
     return np.array(found)
 
 
+def summed(left: np.ndarray, right: np.ndarray) -> np.ndarray:
+    return np.sum([left[row : row + BLOCK_ROWS].T @ right[row : row + BLOCK_ROWS] for row in range(0, len(left), BLOCK_ROWS)], axis=0)
+
+
+def least_squares(matrix: np.ndarray, right: np.ndarray, smallest: float) -> np.ndarray:
+    normal = summed(matrix, matrix)
+    sizes = np.sqrt(np.diag(normal))[:, None]
+    sizes[sizes == 0] = 1
+    return np.linalg.lstsq(normal / (sizes * sizes.T), summed(matrix, right) / sizes, rcond=smallest**2)[0] / sizes
+
+
 def weighted(rows: np.ndarray, positions: np.ndarray, rates: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     angles = np.outer(rows, rates)
     basis = np.hstack([np.ones((len(rows), 1)), np.cos(angles), np.sin(angles)])
-    return basis, np.linalg.lstsq(basis, positions, rcond=1e-5)[0]
+    return basis, least_squares(basis, positions, 1e-5)
 
 
 def refined(rows: np.ndarray, positions: np.ndarray, rates: np.ndarray, samples: int) -> np.ndarray:
@@ -47,10 +59,9 @@ def refined(rows: np.ndarray, positions: np.ndarray, rates: np.ndarray, samples:
     basis, weights = weighted(rows, positions, rates)
     cosines, sines = basis[:, 1 : 1 + count, None], basis[:, 1 + count :, None]
     slopes = (rows / samples)[:, None, None] * (cosines * weights[1 + count :] - sines * weights[1 : 1 + count])
-    orthonormal = np.linalg.qr(basis)[0]
-    slopes -= np.einsum("ij,jkl->ikl", orthonormal, np.einsum("ij,ikl->jkl", orthonormal, slopes))
-    left = (positions - basis @ weights).ravel()
-    step = np.linalg.lstsq(slopes.transpose(0, 2, 1).reshape(-1, count), left, rcond=1e-8)[0] / samples
+    slopes = slopes.reshape(len(rows), -1)
+    slopes = (slopes - basis @ least_squares(basis, slopes, 1e-5)).reshape(-1, count, 3).transpose(0, 2, 1).reshape(-1, count)
+    step = least_squares(slopes, (positions - basis @ weights).reshape(-1, 1), 1e-6)[:, 0] / samples
     return np.abs(rates + np.clip(step, -np.pi / samples, np.pi / samples))
 
 

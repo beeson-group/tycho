@@ -7,7 +7,6 @@ import json
 import math
 import re
 import shutil
-import threading
 import urllib.error
 import zlib
 from email.message import Message
@@ -771,6 +770,15 @@ def test_a_sum_of_sines_is_within_the_tolerance_of_the_positions_at_every_sample
     assert sorted(line[0] for line in sum_["sines"])[:3] == pytest.approx([0.0123 - 0.00171, 0.0123, 0.0123 + 0.00171], abs=1e-8)
 
 
+def test_a_fit_gives_no_product_over_more_rows_than_the_buffer_of_the_pinned_openblas_kernel_has(observer, monkeypatch):
+    sines = observer.load("sines", observer.OBSERVER / "sines.py")
+    rows, solve = [], np.linalg.lstsq
+    monkeypatch.setattr(np.linalg, "lstsq", lambda matrix, *args, **options: rows.append(len(matrix)) or solve(matrix, *args, **options))
+    angle = 0.0123 * np.arange(20_000)
+    sines.sum_of_sines(np.column_stack([np.cos(angle), np.sin(angle), np.sin(angle)]) * 400_000, 1.0)
+    assert max(2 * sines.LINES + 1, sines.BLOCK_ROWS, *rows) <= 298
+
+
 def test_the_build_ends_when_the_positions_of_a_moon_are_not_a_sum_of_sines(observer, monkeypatch):
     sines = observer.load("sines", observer.OBSERVER / "sines.py")
     monkeypatch.setattr(sines, "LINES", 5)
@@ -779,7 +787,7 @@ def test_the_build_ends_when_the_positions_of_a_moon_are_not_a_sum_of_sines(obse
         sines.sum_of_sines(walk, 1e-3)
 
 
-def test_the_sums_of_the_moons_are_fitted_one_after_another_in_the_thread_of_the_build(observer, monkeypatch):
+def test_a_moon_whose_positions_are_not_in_steps_of_time_has_no_sum_and_the_others_have_the_tolerance_of_their_view(observer, monkeypatch):
     moons = {name: {"channels": {"time": {"start": 0}}, "positions": name} for name in ("io", "europa", "ganymede")}
     document = {
         "controls": [
@@ -790,10 +798,10 @@ def test_the_sums_of_the_moons_are_fitted_one_after_another_in_the_thread_of_the
     }
     source = SimpleNamespace(array=lambda _name: np.array([[576.0, 0, 0]]))
     fits = []
-    fitted = SimpleNamespace(sum_of_sines=lambda _positions, tolerance: fits.append((threading.current_thread(), tolerance)))
+    fitted = SimpleNamespace(sum_of_sines=lambda _positions, tolerance: fits.append(tolerance))
     monkeypatch.setattr(observer, "load", lambda _name, _path: fitted)
     assert list(observer.moon_sums(document, source)) == list(moons)
-    assert fits == [(threading.main_thread(), pytest.approx(0.25))] * 3
+    assert fits == pytest.approx([0.25] * 3)
 
 
 def test_a_map_over_the_limit_of_the_home_file_is_written_into_the_file_of_its_view(observer):

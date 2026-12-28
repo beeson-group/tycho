@@ -32,6 +32,7 @@ describe.skipIf(chromePath === null)('a page with an inset, a readout on the pan
       [8, 4],
     ];
     scene.controls = [{ kind: 'playback' }];
+    scene.theme = { ...scene.theme!, font: 'Verdana, sans-serif' };
     const record = `<script>
       window.boxes = [];
       const { arcTo } = CanvasRenderingContext2D.prototype;
@@ -99,6 +100,17 @@ describe.skipIf(chromePath === null)('a page with an inset, a readout on the pan
       expect(now.boxes).toEqual(first.boxes);
       expect(now.inset).toEqual({ ...first.inset, visible: frame > 4 });
     }
+  });
+
+  it('writes the names of bodies in the font of the theme, as in a video, and the controls in the font of the page', async () => {
+    await open(DESKTOP);
+    await at(0);
+    const fonts = await chrome.evaluate<string[]>(
+      `[v.shadowRoot.querySelector('.panel:not(.floating) .labels > span'), v.shadowRoot.querySelector('button'), v].map((e) => getComputedStyle(e).fontFamily)`,
+    );
+    expect(fonts[0]).toBe('Verdana, sans-serif');
+    expect(fonts[1]).toBe(fonts[2]);
+    expect(fonts[1]).not.toBe(fonts[0]);
   });
 
   it('names a body only as long as the body is shown, and turns to the side at the angles of the keyframes', async () => {

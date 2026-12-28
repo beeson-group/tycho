@@ -364,7 +364,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .panel > tycho-tool-strip { position: absolute; left: 6px; top: calc(var(--header-height, 30px) + 6px); z-index: 7;
   max-height: calc(100% - var(--header-height, 30px) - 12px); }
 .labels, .preadout, .perror, .drop, .cbars { pointer-events: none; }
-.labels { position: absolute; inset: 0; z-index: 1; overflow: hidden; }
+.labels { position: absolute; inset: 0; z-index: 1; overflow: hidden; font-family: var(--label-font, inherit); }
 .labels > span { position: absolute; left: 0; top: 0; white-space: nowrap; color: var(--fg); font-size: 12px; line-height: ${2 * HALF_LINE_HEIGHT}px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
 .cbars { position: absolute; right: 10px; top: calc(var(--header-height, 30px) + 10px); bottom: max(40px, var(--end-room, 0px)); z-index: 1; display: flex; align-items: flex-start; gap: 12px; max-width: calc(100% - 20px); }
 .cbars.tight > .cbar { display: none; }
@@ -1653,6 +1653,7 @@ export class TychoViewerElement extends Base {
     if (this.scene === null) return;
     this.theme = hostTheme(sceneTheme(this.scene), this.getAttribute('theme'), (name) => this.hostProperty(name));
     for (const [k, v] of Object.entries(controlsTokens(this.theme))) this.style.setProperty(k, v);
+    this.style.setProperty('--label-font', this.theme.font ?? '');
     this.renderer?.setTheme(this.theme);
     for (const dom of this.panelDom.values()) if (dom.plot !== null) dom.barsFor = null;
     for (const { legend } of this.sceneLegends) legend.repaint();

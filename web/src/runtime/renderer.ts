@@ -2598,7 +2598,7 @@ export class BodyDraw implements Draw {
     m.size = this.size;
     if (this.size < 1) this.point.visible = false;
     if (this.hasImage && this.at !== null) {
-      const v = this.at.clone().project(camera);
+      const v = this.at.clone().multiply(stretch).project(camera);
       if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1) this.point.visible = false;
     }
     const sphere = this.sphere;

@@ -756,6 +756,22 @@ describe('the undo history of a page', () => {
       expect(page.now()).toEqual(at(A));
     });
 
+    it('does not redo a change made before a link while this link is being opened', async () => {
+      const b = browser();
+      const page = linkPage(b);
+      page.change('+1');
+      await b.back();
+      page.delay();
+      await b.link(A);
+      expect(page.h.can('redo')).toBe(false);
+      expect(page.h.redo()).toBe(false);
+      await b.settle();
+      expect(page.now()).toEqual([A, '']);
+      await page.arrive();
+      expect(page.now()).toEqual([A, A]);
+      expect(page.h.can('redo')).toBe(false);
+    });
+
     const seconds: SecondClick[] = ['keeps the state', 'clears the state without an event', 'clears the state'];
 
     it.each(seconds)('undoes and redoes the opening of a link that was opened a second time in a browser that then %s', async (second) => {

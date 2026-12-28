@@ -248,6 +248,7 @@ export class PageHistory extends EventTarget {
   }
 
   private find(list: Kept[], scope: string | null | undefined): number {
+    if (list === this.undone && this.done.at(-1)?.link === 'opening') return -1;
     for (let i = list.length - 1; i >= 0; i--) {
       const kept = list[i]!;
       if (scope == null ? kept.link === 'opening' || kept.parts.length > 0 : scopeOf(kept) === scope) return i;

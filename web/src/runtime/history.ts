@@ -152,7 +152,7 @@ export class PageHistory extends EventTarget {
   private openLink: ((address: string) => unknown) | null = null;
   private openings: Promise<unknown> = Promise.resolve();
   private running: Kept | null = null;
-  private arriving: Kept | null = null;
+  private arriving: { kept: Kept; link: Kept } | null = null;
   private readonly listeners: [EventTarget, string, (ev: Event) => void, boolean][] = [];
 
   constructor(options: HistoryOptions = {}, win: BrowserWindow | null = null) {
@@ -186,10 +186,10 @@ export class PageHistory extends EventTarget {
   /** Records an action. Inside an open gesture, the action is folded into the action of the gesture. */
   record(entry: HistoryEntry): void {
     const part: Part = { scope: entry.scope, label: entry.label, undo: entry.undo, redo: entry.redo };
-    const opens = entry.opens === true && this.running !== null;
-    if (opens && this.open?.kept != null) this.endGesture();
+    const link = entry.opens === true ? this.running : null;
+    if (link !== null && this.open?.kept != null) this.endGesture();
     const open = this.open;
-    if (open?.kept != null && (open.kept === this.arriving || this.done.at(-1) === open.kept)) {
+    if (open?.kept != null && (open.kept === this.arriving?.kept || this.done.at(-1) === open.kept)) {
       const last = open.kept.parts.at(-1)!;
       if (last.label === part.label && last.scope === part.scope) last.redo = part.redo;
       else open.kept.parts.push(part);
@@ -198,8 +198,9 @@ export class PageHistory extends EventTarget {
     }
     const kept: Kept = { parts: [part] };
     if (open !== null) open.kept = kept;
-    if (opens) {
-      this.arriving = kept;
+    if (link !== null) {
+      this.running = null;
+      this.arriving = { kept, link };
       if (open === null) this.place();
       return;
     }
@@ -240,7 +241,6 @@ export class PageHistory extends EventTarget {
   /** Removes the listeners of the history. Afterward, actions are still recorded, but keys, Back, and Forward are ignored. */
   dispose(): void {
     this.endGesture();
-    this.openLink = null;
     for (const [target, type, listener, capture] of this.listeners) target.removeEventListener(type, listener, capture);
     this.listeners.length = 0;
     live.delete(this);
@@ -248,7 +248,6 @@ export class PageHistory extends EventTarget {
   }
 
   private find(list: Kept[], scope: string | null | undefined): number {
-    if (list === this.undone && this.done.at(-1)?.link === 'opening') return -1;
     for (let i = list.length - 1; i >= 0; i--) {
       const kept = list[i]!;
       if (scope == null ? kept.link === 'opening' || kept.parts.length > 0 : scopeOf(kept) === scope) return i;
@@ -284,12 +283,14 @@ export class PageHistory extends EventTarget {
   }
 
   private place(): void {
-    const link = this.running!;
-    const { parts } = this.arriving!;
-    this.running = this.arriving = null;
+    const { kept, link } = this.arriving!;
+    const { parts } = kept;
+    this.arriving = null;
     const i = this.done.indexOf(link);
     const j = this.undone.indexOf(link);
-    link.parts = parts;
+    const passed = link.reversed ? this.done.slice(i + 1) : this.undone.slice(j + 1);
+    if ((link.reversed ? i : j) >= 0 && passed.some((other) => other.parts.length > 0)) link.parts = [];
+    else link.parts = parts;
     if (link.reversed ? i < 0 && j < 0 : i >= 0) {
       const before = this.done.slice(i + 1);
       link.parts = [...before.flatMap((kept) => kept.parts), ...parts];
@@ -314,7 +315,8 @@ export class PageHistory extends EventTarget {
       this.pushes += 1;
       return;
     }
-    if (!this.linked && this.wanted - this.loadedAt >= this.backDepth) return;
+    const atLink = this.openLink !== null && this.address.startsWith(LINK);
+    if (!this.linked && !atLink && this.wanted - this.loadedAt >= this.backDepth) return;
     const { history } = this.win;
     const next = this.at + 1;
     try {
@@ -411,7 +413,7 @@ export class PageHistory extends EventTarget {
     }
     const from = this.wanted;
     const next = (n < from ? this.done : this.undone).at(-1);
-    const same = this.openLink !== null && this.address === left && Math.abs(n - from) === 1 && next?.parts.length === 0 && next.link !== 'opening';
+    const same = this.openLink !== null && this.address === left && Math.abs(n - from) === 1 && next?.parts.length === 0;
     let page = from;
     for (; page > n; page--) {
       if (!this.step('undo', null, false)) {
@@ -441,7 +443,7 @@ export class PageHistory extends EventTarget {
       this.numberEntry(this.at);
     } catch {}
     const link: Kept = { parts: [] };
-    if (this.undone.some((kept) => kept.link !== undefined)) this.undone = [];
+    this.undone = [];
     this.keep(link);
     this.startOpening(link);
   }
@@ -472,6 +474,10 @@ export class PageHistory extends EventTarget {
     this.openings = this.openings
       .catch(() => undefined)
       .then(async () => {
+        if (this.arriving !== null) {
+          this.endGesture();
+          await Promise.resolve();
+        }
         this.running = link;
         try {
           await this.openLink?.(address);

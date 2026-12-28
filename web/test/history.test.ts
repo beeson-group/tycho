@@ -94,8 +94,8 @@ function browser(second: SecondClick = 'clears the state without an event') {
   return { win, entries, back, forward, link, settle, index: () => index, left: () => left, address: () => addresses[index]! };
 }
 
-function linkPage(b: ReturnType<typeof browser>) {
-  const h = new PageHistory({}, b.win);
+function linkPage(b: ReturnType<typeof browser>, backDepth?: number) {
+  const h = new PageHistory({ backDepth }, b.win);
   const read: string[] = [];
   const waiting: (() => void)[] = [];
   let shown = b.address();
@@ -581,7 +581,7 @@ describe('the undo history of a page', () => {
       expect(page.now()[1]).toBe(`${A}+1`);
     });
 
-    const reloaded = async (links: string[], load: (b: ReturnType<typeof browser>) => Promise<void> = async () => {}) => {
+    const reloaded = async (links: string[], load: (b: ReturnType<typeof browser>) => Promise<void> = async () => {}, backDepth?: number) => {
       const b = browser();
       const before = linkPage(b);
       for (const link of links) {
@@ -590,7 +590,7 @@ describe('the undo history of a page', () => {
       }
       await load(b);
       before.h.dispose();
-      return { b, page: linkPage(b) };
+      return { b, page: linkPage(b, backDepth) };
     };
 
     it('opens each link again that is reached after a reload, and keeps the change made after the reload', async () => {
@@ -772,6 +772,119 @@ describe('the undo history of a page', () => {
       expect(page.h.can('redo')).toBe(false);
     });
 
+    it('gives the opening of a link its entry when a gesture ends only after the link was opened, also while the next link is being opened', async () => {
+      for (const next of [false, true]) {
+        const b = browser();
+        const page = linkPage(b);
+        await b.link(A);
+        page.delay();
+        await b.link(B);
+        const gesture = page.h.gesture();
+        await page.arrive();
+        if (next) await b.link(C);
+        gesture.end();
+        if (next) {
+          await page.arrive();
+          await b.back();
+        }
+        expect(page.now()).toEqual(at(B));
+        await b.back();
+        expect(page.now()).toEqual(at(A));
+        await b.forward();
+        expect(page.now()).toEqual(at(B));
+      }
+    });
+
+    it('displays each link at its address after two links were left by Back before the second was opened', async () => {
+      const b = browser();
+      const page = linkPage(b);
+      await b.link(A);
+      page.delay();
+      await b.link(B);
+      await b.back();
+      await b.back();
+      await page.arrive();
+      expect(page.now()).toEqual(['', '']);
+      await b.forward();
+      expect(page.now()).toEqual(at(A));
+      await b.forward();
+      await page.arrive();
+      expect(page.now()).toEqual(at(B));
+      await b.back();
+      expect(page.now()).toEqual(at(A));
+    });
+
+    it('undoes a change after a link at the address of the link when more actions were made than get an entry', async () => {
+      for (const press of ['back', 'undo'] as const) {
+        const b = browser();
+        const page = linkPage(b, 3);
+        for (let k = 0; k < 2; k++) page.change('+1');
+        await b.link(A);
+        for (let k = 0; k < 5; k++) page.change('+1');
+        for (let k = 0; k < 5; k++) {
+          if (press === 'undo') page.h.undo();
+          await (press === 'undo' ? b.settle() : b.back());
+        }
+        expect(page.now()).toEqual(at(A));
+        await b.back();
+        expect(page.now()).toEqual(['', '+1+1']);
+      }
+      const { b, page } = await reloaded([B, C], undefined, 3);
+      for (let k = 0; k < 5; k++) page.change('+1');
+      for (let k = 0; k < 5; k++) await b.back();
+      expect(page.now()).toEqual(at(C));
+      await b.back();
+      expect(page.now()).toEqual(at(B));
+    });
+
+    it('returns to the first of two links of an earlier load after both were passed by Forward before they had opened again', async () => {
+      const { b, page } = await reloaded(['#tyo=0', B, C]);
+      page.delay();
+      for (const press of [b.back, b.back, b.forward, b.forward]) await press();
+      while (page.waits()) await page.arrive();
+      expect(page.now()).toEqual(at(C));
+      for (const address of [B, '#tyo=0']) {
+        await b.back();
+        while (page.waits()) await page.arrive();
+        expect(page.now()).toEqual(at(address));
+      }
+    });
+
+    it('does not open a refused link of an earlier load again when it is passed by Forward', async () => {
+      const { b, page } = await reloaded([B, '#tyo=refused', C]);
+      await b.back();
+      await b.forward();
+      expect([page.now(), page.read]).toEqual([at(C), ['#tyo=refused']]);
+    });
+
+    it('opens the next link after a link whose opening failed', async () => {
+      const b = browser();
+      const h = new PageHistory({}, b.win);
+      const read: string[] = [];
+      h.openLinks(async (address) => {
+        await b.settle();
+        read.push(address);
+        if (address === A) throw new Error('failed');
+      });
+      const first = b.link(A);
+      await Promise.all([first, b.link(B)]);
+      await b.settle();
+      await b.settle();
+      expect(read).toEqual([A, B]);
+    });
+
+    it('passes the event hashchange of a new link to the page after Back', async () => {
+      const b = browser();
+      const page = linkPage(b);
+      let events = 0;
+      b.win.addEventListener('hashchange', () => (events += 1));
+      await b.link(A);
+      await b.back();
+      expect(events).toBe(1);
+      await b.link(B);
+      expect([page.now(), events]).toEqual([at(B), 2]);
+    });
+
     const seconds: SecondClick[] = ['keeps the state', 'clears the state without an event', 'clears the state'];
 
     it.each(seconds)('undoes and redoes the opening of a link that was opened a second time in a browser that then %s', async (second) => {
@@ -795,11 +908,13 @@ describe('the undo history of a page', () => {
     });
 
     it.each(seconds)('displays the object of the address after 1000 random sequences in a browser that on a second click %s', async (second) => {
+      let checks = 0;
       for (let seed = 1; seed <= 1000; seed++) {
         let state = seed * 7919;
         const pick = (count: number) => Math.floor(((state = (state * 1664525 + 1013904223) >>> 0) / 2 ** 32) * count);
         const b = browser(second);
-        let page = linkPage(b);
+        const backDepth = 2 + pick(30);
+        let page = linkPage(b, backDepth);
         page.delay();
         const steps: string[] = [];
         const arrived = async () => {
@@ -817,20 +932,45 @@ describe('the undo history of a page', () => {
           reload: async () => {
             await arrived();
             page.h.dispose();
-            page = linkPage(b);
+            page = linkPage(b, backDepth);
             page.delay();
           },
+          gesture: () => page.h.gesture(),
+          release: () => page.h.gesture().end(),
         };
-        for (let k = 0; k < 10 && b.left() === 0; k++) {
-          const press = ['link', 'link', 'link', 'change', 'back', 'back', 'forward', 'undo', 'redo', 'jump', 'arrive', 'reload'][pick(12)]!;
+        for (let k = 0; k < 12 && b.left() === 0; k++) {
+          const press = [
+            'link',
+            'link',
+            'link',
+            'change',
+            'change',
+            'back',
+            'back',
+            'forward',
+            'undo',
+            'redo',
+            'jump',
+            'arrive',
+            'arrive',
+            'reload',
+            'gesture',
+            'release',
+          ][pick(16)]!;
+          if (b.index() <= { back: 1, jump: 2 }[press]!) continue;
           steps.push(press);
           await presses[press]!();
           await b.settle();
+          if (k === 11) await arrived();
+          if (b.left() > 0 || page.waits()) continue;
+          page.h.gesture().end();
+          await b.settle();
+          const [address, shown] = page.now();
+          expect(address === '' ? !shown!.includes('#') : shown!.startsWith(address!), `${seed}, ${backDepth} entries: ${steps.join(', ')}`).toBe(true);
+          checks += 1;
         }
-        await arrived();
-        const [address, shown] = page.now();
-        if (b.left() === 0) expect(address === '' ? !shown!.includes('#') : shown!.startsWith(address!), `${seed}: ${steps.join(', ')}`).toBe(true);
       }
+      expect(checks).toBeGreaterThan(3000);
     });
   });
 });

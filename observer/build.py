@@ -19,7 +19,6 @@ import urllib.error
 import urllib.request
 import zlib
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from html import escape
 from pathlib import Path
 from typing import NamedTuple
@@ -584,12 +583,8 @@ def moon_sums(document: dict, source: ty.Container) -> dict[str, dict]:
         moons = [v["panel"] for v in view.get("views", ()) if all("start" in c for c in sets[v["panel"]]["channels"].values())]
         widths |= dict.fromkeys(moons, width)
 
-    def sum_of(moon: str) -> dict:
-        positions = source.array(sets[moon]["positions"])
-        return sum_of_sines(positions, moon_tolerance(widths[moon], positions))
-
-    with ThreadPoolExecutor() as pool:
-        return dict(zip(widths, pool.map(sum_of, widths), strict=True))
+    positions = {moon: source.array(sets[moon]["positions"]) for moon in widths}
+    return {moon: sum_of_sines(positions[moon], moon_tolerance(width, positions[moon])) for moon, width in widths.items()}
 
 
 def container(arrays: dict[str, np.ndarray], source: ty.Container) -> bytes:

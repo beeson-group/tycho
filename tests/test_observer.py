@@ -7,12 +7,14 @@ import json
 import math
 import re
 import shutil
+import threading
 import urllib.error
 import zlib
 from email.message import Message
 from html import escape, unescape
 from html.parser import HTMLParser
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -775,6 +777,23 @@ def test_the_build_ends_when_the_positions_of_a_moon_are_not_a_sum_of_sines(obse
     walk = np.cumsum(np.random.default_rng(814).normal(size=(5_000, 3)), axis=0)
     with pytest.raises(ValueError, match="away from the positions"):
         sines.sum_of_sines(walk, 1e-3)
+
+
+def test_the_sums_of_the_moons_are_fitted_one_after_another_in_the_thread_of_the_build(observer, monkeypatch):
+    moons = {name: {"channels": {"time": {"start": 0}}, "positions": name} for name in ("io", "europa", "ganymede")}
+    document = {
+        "controls": [
+            {"kind": "views", "views": [{"panel": "full"}, {"panel": "jupiter", "views": [{"panel": m} for m in (*moons, "small")]}]}
+        ],
+        "panels": {"jupiter": {"camera": {"keyframes": [{"width": 1440.0}]}}},
+        "trajectory_sets": {**moons, "small": {"channels": {"time": {}}, "positions": "small"}},
+    }
+    source = SimpleNamespace(array=lambda _name: np.array([[576.0, 0, 0]]))
+    fits = []
+    fitted = SimpleNamespace(sum_of_sines=lambda _positions, tolerance: fits.append((threading.current_thread(), tolerance)))
+    monkeypatch.setattr(observer, "load", lambda _name, _path: fitted)
+    assert list(observer.moon_sums(document, source)) == list(moons)
+    assert fits == [(threading.main_thread(), pytest.approx(0.25))] * 3
 
 
 def test_a_map_over_the_limit_of_the_home_file_is_written_into_the_file_of_its_view(observer):

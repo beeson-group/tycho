@@ -12,6 +12,7 @@ const observer = join(root, 'observer/_build');
 const built = existsSync(join(observer, 'index.html')) && existsSync(join(observer, 'tycho.js'));
 const previewed = existsSync(join(observer, 'solar-system-ephemeris', 'scene.tys'));
 const chromePath = findChrome();
+const ONLY_THIS_MACHINE = ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'];
 if (!built) console.warn('the test of tycho.observer is skipped, since observer/_build is missing. Build it with `uv run python observer/build.py`');
 
 const PREFIX = '/tycho/';
@@ -76,7 +77,7 @@ describe.skipIf(chromePath === null || !built)('the landing page of tycho.observ
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
     origin = `http://127.0.0.1:${typeof address === 'object' && address !== null ? address.port : 0}`;
-    chrome = await Chrome.launch(chromePath!);
+    chrome = await Chrome.launch(chromePath!, ONLY_THIS_MACHINE);
     await chrome.send('Page.enable');
     await chrome.send('Page.addScriptToEvaluateOnNewDocument', {
       source: `window.__drawn = 0; window.__previews = 0; window.__errors = []; window.__drawnScenes = [];
@@ -499,7 +500,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     const address = server.address();
     origin = `http://127.0.0.1:${typeof address === 'object' && address !== null ? address.port : 0}`;
     tailnet = /<main class="access" data-address="([^"]+)">/.exec(readFileSync(join(scratch, 'public', 'access', 'index.html'), 'utf8'))![1]!;
-    chrome = await Chrome.launch(chromePath!);
+    chrome = await Chrome.launch(chromePath!, ONLY_THIS_MACHINE);
     await chrome.send('Page.enable');
     await chrome.send('Runtime.enable');
     await chrome.send('Runtime.addBinding', { name: 'reportVerified' });
@@ -1273,8 +1274,8 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
           return [origin + cut.x - letter.left, k < title.length - 1 ? 0 : cut.width / letter.width - 1];
         });`);
     const first = chrome;
-    for (const settings of [[], ['--blink-settings=minimumFontSize=24', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']]) {
-      if (settings.length) chrome = await Chrome.launch(findChrome()!, settings);
+    for (const settings of [[], ['--blink-settings=minimumFontSize=24']]) {
+      if (settings.length) chrome = await Chrome.launch(chromePath!, [...ONLY_THIS_MACHINE, ...settings]);
       try {
         await chrome.send('Page.enable');
         await emulate(1440, 900, false);
@@ -1369,18 +1370,21 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
 
   it('keeps the title plain and the menu in use on a phone when the map of a page is unknown, or is too dark for the header', async () => {
     await emulate(390, 844, true);
-    for (const map of ['unknown', '#101010 #202020']) {
+    for (const [map, error] of [
+      ['unknown', 'TypeError'],
+      ['#101010 #202020', 'RangeError: no color of data-colormap has a contrast of 3:1 against the header: #101010 #202020'],
+    ] as const) {
       const { identifier } = (await chrome.send('Page.addScriptToEvaluateOnNewDocument', {
         source: `document.addEventListener('readystatechange', () => (document.documentElement.dataset.colormap = '${map}'), { once: true });`,
       })) as { identifier: string };
       try {
         await open('licensed/access/');
-        const seen = await run<{ map: string; title: string; errors: number; open: string }>(`
+        const seen = await run<{ map: string; title: string; errors: string[]; open: string }>(`
           const menu = document.querySelector('.observer-menu');
           menu.click();
           const { colormap: map } = document.documentElement.dataset;
-          return { map, title: document.querySelector('.observer-mark').innerHTML, errors: window.__errors.length, open: menu.getAttribute('aria-expanded') };`);
-        expect(seen).toEqual({ map, title: 'TyCHO', errors: 1, open: 'true' });
+          return { map, title: document.querySelector('.observer-mark').innerHTML, errors: window.__errors, open: menu.getAttribute('aria-expanded') };`);
+        expect(seen).toEqual({ map, title: 'TyCHO', errors: [expect.stringContaining(error)], open: 'true' });
       } finally {
         await chrome.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
       }
@@ -2326,7 +2330,7 @@ describe.skipIf(chromePath === null || !built || !previewed || !existsSync(join(
       await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
       const address = server.address();
       origin = `http://127.0.0.1:${typeof address === 'object' && address !== null ? address.port : 0}`;
-      chrome = await Chrome.launch(chromePath!, ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']);
+      chrome = await Chrome.launch(chromePath!, ONLY_THIS_MACHINE);
       await chrome.send('Page.enable');
       chrome.on('Page.javascriptDialogOpening', () => void chrome.send('Page.handleJavaScriptDialog', { accept: true }));
       await chrome.send('Page.addScriptToEvaluateOnNewDocument', {

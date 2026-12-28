@@ -30,6 +30,7 @@ const titleGradient = (colormap, ground) => {
     return (Math.max(color, behind) + 0.05) / (Math.min(color, behind) + 0.05);
   };
   const seen = Array.from({ length: 101 }, (_, k) => k / 100).filter((t) => contrast(t) >= 3);
+  if (!seen.length) throw new RangeError(`no color of data-colormap has a contrast of 3:1 against the header: ${colormap}`);
   const [low, high] = [seen[0], seen.at(-1)];
   const stops = Array.from({ length: TITLE_STOPS }, (_, k) => tycho.colormapCss(map, low + ((high - low) * k) / (TITLE_STOPS - 1)));
   return `linear-gradient(to right, ${stops.join(', ')})`;

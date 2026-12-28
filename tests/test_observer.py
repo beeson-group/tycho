@@ -409,10 +409,8 @@ def test_the_title_is_marked_for_the_fire_only_while_a_dylan_licensed_tool_is_bu
 def test_each_page_names_the_colormap_of_its_title(sampled, observer):
     out, _skipped = sampled
     example = observer.load("solar_system_ephemeris_example", EPHEMERIS.with_name("build.py"))
-    planets = {planet.name: planet.color for planet in example.PLANETS}
-    order = ("mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune")
     maps = {f"{folder}/index.html": "turbo" for folder in (".", "catalog", "o", "maps", "access")}
-    maps["solar-system-ephemeris/index.html"] = " ".join([example.SUN_COLOR, *(planets[name] for name in order)])
+    maps["solar-system-ephemeris/index.html"] = f"#7a1f04 #c43c0c #f07a1a {example.SUN_COLOR} #fff1c4"
     for page, colors in maps.items():
         assert re.findall(r'<html [^>]*data-colormap="([^"]*)"', (out / page).read_text(encoding="utf-8")) == [colors], page
 

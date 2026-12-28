@@ -291,8 +291,9 @@ const SAID = {
 };
 const EXAMPLE = 'p15hh57n9yv9yfjb9k1y17bx05b9ab22@2026.12/earth-moon/halo/L1/N';
 
+const TOOL_MAPS = { propagator: 'batlow', corrector: 'plasma', optimizer: 'acton' };
 const TOOLS = `<!doctype html>
-<html lang="en">
+<html lang="en" data-colormap="">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -316,7 +317,7 @@ window.texts = (element) => {
   const boxes = [];
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node.parentElement.closest('.sr')) continue;
+    if (node.parentElement.closest('.sr, svg')) continue;
     const range = document.createRange();
     range.selectNodeContents(node);
     boxes.push(...[...range.getClientRects()].filter((r) => r.width > 0));
@@ -327,13 +328,18 @@ window.lines = (element) => {
   const tops = [];
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node.parentElement.closest('.sr')) continue;
+    if (node.parentElement.closest('.sr, svg')) continue;
     const range = document.createRange();
     range.selectNodeContents(node);
     for (const r of range.getClientRects()) if (r.width > 0 && !tops.some((t) => Math.abs(t - r.top) < r.height / 2)) tops.push(r.top);
   }
   return tops.length;
 };
+window.flames = () => [...document.querySelectorAll('.observer-flame')];
+window.fire = () => document.querySelector('.observer-mark').getAnimations({ subtree: true });
+window.seek = (ms) => fire().forEach((a) => { a.pause(); a.currentTime = ms; });
+window.levels = () => flames().map((e) => new DOMMatrix(getComputedStyle(e).transform).m42 / parseFloat(getComputedStyle(e).fontSize));
+window.wording = (element) => { const copy = element.cloneNode(true); copy.querySelectorAll('svg').forEach((svg) => svg.remove()); return copy.textContent; };
 window.shown = () => { const tip = document.getElementById('tycho-tip'); return tip && !tip.hidden ? tip.textContent : null; };
 window.center = (selector) => { const r = document.querySelector(selector).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
 `;
@@ -456,9 +462,9 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
 
   beforeAll(async () => {
     scratch = mkdtempSync(join(tmpdir(), 'tycho-observer-header-'));
-    for (const folder of ['propagator', 'corrector', 'optimizer']) {
+    for (const [folder, map] of Object.entries(TOOL_MAPS)) {
       mkdirSync(join(scratch, 'tools', folder), { recursive: true });
-      writeFileSync(join(scratch, 'tools', folder, 'index.html'), TOOLS);
+      writeFileSync(join(scratch, 'tools', folder, 'index.html'), TOOLS.replace('data-colormap=""', `data-colormap="${map}"`));
     }
     const build = (out: string, extra: string[]) =>
       new Promise<void>((resolve, reject) =>
@@ -597,6 +603,27 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
         expect(unlocked.logo.slice(0, 4)).toEqual([28, 28, 0, 0]);
         expect(unlocked.logo[4]).toBeGreaterThan(0);
         expect(unlocked.places).toEqual(locked.places);
+      }
+    }, 60_000);
+
+    it(`keeps every part of the header in place on ${name} when the fire of the title starts, burns at each level, is paused, and is still`, async () => {
+      for (const path of ['', 'solar-system-ephemeris/', 'propagator/']) {
+        await emulate(width, height, phone);
+        await open(`licensed/${path}`);
+        const read = `
+          const parts = 'header.observer, header.observer *:not(.observer-mark *), h1, main';
+          const read = () => [...places(parts), JSON.stringify(texts(document.querySelector('.observer-mark')).map((r) => [r.left, r.top, r.width, r.height].map(Math.round)))];`;
+        const seen = await run<{ burning: number; moved: string[] }>(`${read}
+          const burning = fire().length;
+          const states = [];
+          for (const ms of [0, 750, 1500, 3000, 8000, 13000, 14500, 15999]) { seek(ms); states.push(read()); }
+          fire().forEach((a) => a.cancel());
+          states.push(read());
+          document.querySelector('.observer-mark').textContent = 'TyCHO';
+          const plain = read();
+          return { burning, moved: states.flatMap((state) => state.filter((place, k) => place !== plain[k])) };`);
+        expect(seen.burning).toBeGreaterThan(0);
+        expect(seen.moved).toEqual([]);
       }
     }, 60_000);
 
@@ -1134,6 +1161,199 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     }, 120_000);
   }
 
+  const shares = async (): Promise<{ top: number; bottom: number }> => {
+    const clip = await run<{ x: number; y: number; width: number; height: number }>(
+      `const r = document.querySelector('.observer-mark').getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height };`,
+    );
+    const { data } = (await chrome.send('Page.captureScreenshot', { format: 'png', clip: { ...clip, scale: 4 } })) as { data: string };
+    return run(`
+      const img = Object.assign(new Image(), { src: 'data:image/png;base64,${data}' });
+      await img.decode();
+      const canvas = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height });
+      const context = canvas.getContext('2d');
+      context.drawImage(img, 0, 0);
+      const { data } = context.getImageData(0, 0, img.width, img.height);
+      const lit = [];
+      for (let k = 0; k < data.length; k += 4) {
+        const [most, least] = [Math.max(data[k], data[k + 1], data[k + 2]), Math.min(data[k], data[k + 1], data[k + 2])];
+        if (most > 120) lit.push({ y: Math.floor(k / 4 / img.width), colored: most - least > 50 });
+      }
+      const [first, last] = [lit[0].y, lit.at(-1).y];
+      const share = (from, to) => {
+        const part = lit.filter(({ y }) => (y - first) / (last - first) >= from && (y - first) / (last - first) <= to);
+        return part.filter((pixel) => pixel.colored).length / part.length;
+      };
+      return { top: share(0, 0.2), bottom: share(0.8, 1) };`);
+  };
+
+  for (const [path, map] of Object.entries({
+    '': 'turbo',
+    'catalog/': 'turbo',
+    'o/': 'turbo',
+    'maps/': 'turbo',
+    'access/': 'turbo',
+    'solar-system-ephemeris/': null,
+    'propagator/': 'batlow',
+    'corrector/': 'plasma',
+    'optimizer/': 'acton',
+  })) {
+    it(`displays the title of /${path} in the colormap of the page from left to right in the licensed build, where its contrast against the header is at least 3:1`, async () => {
+      await emulate(1440, 900, false);
+      await open(`licensed/${path}`);
+      const seen = await run<{ map: string; image: string; contrasts: number[]; positions: number[]; ends: number[]; missing: string[] }>(`
+        const map = document.documentElement.dataset.colormap;
+        const id = map.includes('#') ? map.split(' ') : map;
+        const image = getComputedStyle(document.querySelector('.observer-fire-map')).backgroundImage;
+        const rgb = (text) => text.match(/[\\d.]+/g).slice(0, 3).map(Number);
+        const stops = image.match(/rgb\\([^)]+\\)/g).map(rgb);
+        const light = (c) => c.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, k) => sum + v * [0.2126, 0.7152, 0.0722][k], 0);
+        const ground = light(rgb(getComputedStyle(document.querySelector('header.observer')).backgroundColor));
+        const contrast = (c) => (light(c) + 0.05) / (ground + 0.05);
+        const whole = Array.from({ length: 1001 }, (_, k) => tycho.colormap(id, k / 1000).map((v) => 255 * v));
+        const far = (a, b) => Math.hypot(...a.map((v, k) => v - b[k]));
+        const seen = whole.flatMap((c, k) => (contrast(c) >= 3 ? [k / 1000] : []));
+        return {
+          map,
+          image,
+          contrasts: stops.map(contrast),
+          positions: stops.map((stop) => whole.reduce((best, c, k) => (far(stop, c) < far(stop, whole[best]) ? k : best), 0) / 1000),
+          ends: [seen[0], seen.at(-1)],
+          missing: typeof id === 'string' ? [] : id.filter((color, k) => !stops.some((stop) => far(stop, whole[Math.round((1000 * k) / (id.length - 1))]) < 3)),
+        };`);
+      if (map === null) expect(seen.map).toMatch(/^#[0-9a-f]{6}( #[0-9a-f]{6}){8}$/i);
+      else expect(seen.map).toBe(map);
+      expect(seen.image).toMatch(/^linear-gradient\(to right, /);
+      const { result } = (await chrome.send('Runtime.evaluate', { expression: `document.querySelector('.observer-mark')` })) as {
+        result: { objectId: string };
+      };
+      const spoken = (await chrome.send('Accessibility.getPartialAXTree', { objectId: result.objectId, fetchRelatives: false })) as {
+        nodes: { name: { value: string } }[];
+      };
+      expect(spoken.nodes[0]!.name.value).toBe('TyCHO');
+      expect(Math.min(...seen.contrasts)).toBeGreaterThanOrEqual(3);
+      expect(seen.positions).toEqual([...seen.positions].sort((a, b) => a - b));
+      expect(seen.positions[0]! - seen.ends[0]!).toBeLessThan(0.012);
+      expect(seen.ends[1]! - seen.positions.at(-1)!).toBeLessThan(0.012);
+      expect(seen.missing).toEqual([]);
+    }, 60_000);
+  }
+
+  it('cuts each letter of the colored title out at the place of the same letter of the plain title', async () => {
+    for (const { width, height, phone } of VIEWS) {
+      await emulate(width, height, phone);
+      await open('licensed/access/');
+      const seen = await run<{ cut: number[]; plain: number[]; listed: number }>(`
+        const mark = document.querySelector('.observer-mark');
+        const hole = mark.querySelector('mask text');
+        const cut = [...hole.textContent].map((_, k) => mark.querySelector('svg').getBoundingClientRect().left + hole.getStartPositionOfChar(k).x);
+        const listed = hole.getAttribute('x').split(' ').length;
+        mark.textContent = 'TyCHO';
+        const range = document.createRange();
+        const plain = [...mark.textContent].map((_, k) => { range.setStart(mark.firstChild, k); range.setEnd(mark.firstChild, k + 1); return range.getBoundingClientRect().left; });
+        return { cut, plain, listed };`);
+      expect(seen.listed).toBe('TyCHO'.length);
+      expect(Math.max(...seen.cut.map((left, k) => Math.abs(left - seen.plain[k]!)))).toBeLessThan(0.05);
+    }
+  }, 60_000);
+
+  it('displays a plain title in the public build, and on a page that is shown as a preview without its header', async () => {
+    await emulate(1440, 900, false);
+    for (const path of ['', 'catalog/', 'solar-system-ephemeris/', 'access/']) {
+      await open(`public/${path}`);
+      const seen = await run<{ html: string; burning: number }>(`return { html: document.querySelector('.observer-mark').innerHTML, burning: fire().length };`);
+      expect(seen).toEqual({ html: 'TyCHO', burning: 0 });
+    }
+    await open('licensed/catalog/?preview=earth-moon/halo/L1/N');
+    expect(await run<number>(`return fire().length;`)).toBe(0);
+  }, 60_000);
+
+  it('raises the color of the title from the middle of the letters to the top in 3 s, lowers it in 3 s, and keeps each of the two levels for 10 s, again and again', async () => {
+    await emulate(1440, 900, false);
+    await open('licensed/access/');
+    const at: Record<number, { top: number; bottom: number }> = {};
+    for (const ms of [0, 1500, 3000, 8000, 13_000, 14_500, 15_999]) {
+      await run(`seek(${ms});`);
+      at[ms] = await shares();
+    }
+    for (const ms of [0, 15_999]) expect(at[ms], String(ms)).toEqual({ top: 1, bottom: 1 });
+    for (const ms of [3000, 8000, 13_000]) {
+      expect(at[ms]!.top, String(ms)).toBeLessThan(0.3);
+      expect(at[ms]!.bottom, String(ms)).toBeGreaterThan(0.95);
+    }
+    const { identifier } = (await chrome.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: 'const wait = window.setTimeout; window.setTimeout = (act, ms, ...given) => wait(act, ms / 10, ...given);',
+    })) as { identifier: string };
+    await chrome.send('Animation.enable');
+    await chrome.send('Animation.setPlaybackRate', { playbackRate: 10 });
+    try {
+      await open('licensed/access/');
+      const seen = await run<{ at: number; levels: number[] }[]>(`
+        const seen = [];
+        for (const t0 = performance.now(); performance.now() - t0 < 6500; await new Promise((r) => requestAnimationFrame(r)))
+          seen.push({ at: document.timeline.currentTime, levels: levels() });
+        return seen;`);
+      const [middle, top] = [Math.max(...seen.map((s) => s.levels[0]!)), Math.min(...seen.map((s) => s.levels[0]!))];
+      expect(middle).toBeCloseTo(0.325, 2);
+      expect(top).toBeCloseTo(-0.7, 2);
+      const phases: { name: string; from: number; to: number }[] = [];
+      for (const s of seen) {
+        const name = Math.abs(s.levels[0]! - middle) < 0.001 ? 'middle' : Math.abs(s.levels[0]! - top) < 0.001 ? 'top' : 'between';
+        if (phases.at(-1)?.name === name) phases.at(-1)!.to = s.at;
+        else phases.push({ name, from: s.at, to: s.at });
+      }
+      const whole = phases.slice(1, -1).map(({ name, from, to }) => ({ name, seconds: (to - from) / 1000 }));
+      expect(whole.length).toBeGreaterThanOrEqual(4);
+      expect(phases.map(({ name }) => name).join(' ')).toContain('middle between top between middle between top');
+      for (const { name, seconds } of whole) expect(Math.abs(seconds - (name === 'between' ? 3 : 10)), JSON.stringify(whole)).toBeLessThan(0.7);
+    } finally {
+      await chrome.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+      await chrome.send('Animation.setPlaybackRate', { playbackRate: 1 });
+      await chrome.send('Animation.disable');
+    }
+  }, 60_000);
+
+  it('gives the fire the flames of the mockup, and moves them without a mask, a blur, or a property other than transform and translate', async () => {
+    await emulate(1440, 900, false);
+    await open('licensed/access/');
+    const seen = await run<{ edges: string[]; sizes: string[]; periods: number[]; moved: string[]; styles: string[] }>(`
+      const looks = (e) => { const s = getComputedStyle(e); return [s.maskImage, s.filter, s.backdropFilter, s.clipPath, s.mixBlendMode].join(' '); };
+      const parents = (e) => (e.matches('.observer-mark') ? [e] : [e, ...parents(e.parentElement)]);
+      const skipped = ['offset', 'computedOffset', 'easing', 'composite'];
+      seek(8000);
+      const frames = fire().map((a) => ({ keys: Object.keys(a.effect.getKeyframes()[0]).filter((key) => !skipped.includes(key)), timing: a.effect.getTiming() }));
+      return {
+        edges: flames().map((e) => /<path[^>]* d='([^']+)'/.exec(decodeURIComponent(getComputedStyle(e).backgroundImage))[1]),
+        sizes: flames().map((e) => getComputedStyle(e).backgroundSize.split(' ').map((v) => (parseFloat(v) / parseFloat(getComputedStyle(e).fontSize)).toFixed(2)).join(' ')),
+        periods: frames.filter(({ keys }) => keys.includes('translate')).map(({ timing }) => timing.duration),
+        moved: [...new Set(frames.flatMap(({ keys }) => keys))].sort(),
+        styles: [...new Set(flames().flatMap(parents).map(looks))],
+      };`);
+    expect(seen.edges).toEqual([
+      'M0 40 C8 36 12 14 18 2 C22 18 26 30 34 36 C42 30 46 18 50 12 C54 24 58 34 66 38 C76 34 82 10 90 0 C96 16 100 30 112 36 C122 30 128 20 132 16 C136 26 142 34 152 38 C162 32 168 8 176 4 C182 20 190 32 200 38 C208 38 214 40 220 40 V-194 H0Z',
+      'M0 42 C10 38 16 20 22 10 C28 24 34 34 46 38 C56 32 62 16 70 6 C76 22 84 34 96 40 C106 34 112 22 118 18 C124 28 132 36 144 40 C154 40 162 42 170 42 V-194 H0Z',
+    ]);
+    expect(seen.sizes).toEqual(['2.20 2.40', '1.70 2.40']);
+    expect(seen.periods).toEqual([1600, 1100]);
+    expect(seen.moved).toEqual(['transform', 'translate']);
+    expect(seen.styles).toEqual(['none none none none normal']);
+  }, 60_000);
+
+  it('shows the title fully colored and still under reduced motion, also when the setting is changed while the page is open', async () => {
+    const still = async () => ({ burning: await run<number>('return fire().length;'), ...(await shares()) });
+    const reduce = async (value: string, burning: boolean) => {
+      await chrome.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
+      await run(`
+        for (const t0 = Date.now(); fire().length > 0 !== ${burning}; await new Promise((r) => setTimeout(r, 20)))
+          if (Date.now() - t0 > 5000) throw new Error('the fire did not ${burning ? 'start' : 'stop'}');`);
+    };
+    await emulate(1440, 900, false, true);
+    await open('licensed/access/');
+    expect(await still()).toEqual({ burning: 0, top: 1, bottom: 1 });
+    await reduce('no-preference', true);
+    await reduce('reduce', false);
+    expect(await still()).toEqual({ burning: 0, top: 1, bottom: 1 });
+  }, 60_000);
+
   it('asks again for the first files of the Solar system ephemeris page, and for the file of a view, when the viewer refuses their arrays, and says so', async () => {
     await emulate(1440, 900, false, true);
     swapped.set('home.tyd', 'uranus.tyd');
@@ -1438,7 +1658,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
         const read = () => {
           const labels = [...document.querySelectorAll('.observer-mark, .observer-links a, .observer-more-button, .observer-menu')]
             .filter((label) => label.getClientRects().length > 0)
-            .map((label) => ({ text: label.textContent, boxes: texts(label), lines: lines(label) }));
+            .map((label) => ({ text: wording(label), boxes: texts(label), lines: lines(label) }));
           const hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
           const over = labels.flatMap((a, k) =>
             labels.slice(k + 1).filter((b) => a.boxes.some((p) => b.boxes.some((q) => hit(p, q)))).map((b) => a.text + ' over ' + b.text));

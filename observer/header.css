@@ -61,6 +61,40 @@
   letter-spacing: 0.02em;
 }
 
+.observer-fire {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  margin: -0.35em 0;
+  padding: 0.35em 0;
+  color: transparent;
+  white-space: nowrap;
+  forced-color-adjust: none;
+}
+
+.observer-fire-map {
+  position: absolute;
+  inset: 0;
+}
+
+.observer-flame {
+  position: absolute;
+  top: -1.65em;
+  left: 0;
+  height: 2.4em;
+  will-change: transform;
+}
+
+.observer-fire-plate {
+  position: relative;
+  width: 1px;
+  height: 1px;
+  margin-right: -1px;
+  overflow: visible;
+  vertical-align: baseline;
+  fill: var(--bg);
+}
+
 .observer-logo {
   order: 2;
   flex: none;

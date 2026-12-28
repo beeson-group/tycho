@@ -16,3 +16,7 @@ writes) contains these third-party works, whose full license texts are in THIRD_
   SIL Open Font License 1.1, https://ctan.org/pkg/cm-unicode, with a character of CMSY10,
   Copyright 1997, 2009 American Mathematical Society, SIL Open Font License 1.1,
   https://ctan.org/pkg/amsfonts
+- colors of the maps acton and batlow of the Scientific colour maps 8.0.1,
+  Copyright 2023 Fabio Crameri, MIT License, https://doi.org/10.5281/zenodo.1243862
+- colors of the map Turbo, Copyright 2019 Google LLC, Apache License 2.0,
+  https://gist.github.com/mikhailov-work/ee72ba4191942acecc03fe6da94fc73f

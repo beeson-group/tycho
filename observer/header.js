@@ -54,7 +54,9 @@ const startFire = (mark, colormap) => {
   const places = placesOfLetters(mark.firstChild, parseFloat(fontSize));
   const area = 'x="-10" y="-60" width="400" height="120"';
   const gradient = titleGradient(colormap, getComputedStyle(mark.closest('.observer')).backgroundColor);
-  mark.innerHTML = `<span class="observer-fire"><span class="observer-fire-map"></span><span class="observer-flame"></span><span class="observer-flame"></span><svg class="observer-fire-plate" aria-hidden="true"><mask id="observer-title" maskUnits="userSpaceOnUse" ${area}><rect ${area} fill="#fff"/><text x="${places}" y="1" fill="#000">${text}</text></mask><rect ${area} mask="url(#observer-title)"/></svg>${text}</span>`;
+  mark.innerHTML = `<span class="observer-fire"><span class="observer-fire-map"></span><span class="observer-flame"></span><span class="observer-flame"></span><svg class="observer-fire-plate" aria-hidden="true"><mask id="observer-title" maskUnits="userSpaceOnUse" ${area}><rect ${area} fill="#fff"/><text x="${places}" y="1" fill="#000"></text></mask><rect ${area} mask="url(#observer-title)"/></svg></span>`;
+  mark.querySelector('mask text').textContent = text;
+  mark.firstChild.append(text);
   mark.querySelector('.observer-fire-map').style.background = gradient;
 
   const legs = LEVELS.length - 1;

@@ -1246,6 +1246,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
       const seen = await run<{ cut: number[]; plain: number[]; listed: number }>(`
         const mark = document.querySelector('.observer-mark');
         const hole = mark.querySelector('mask text');
+        for (const t0 = Date.now(); !hole.hasAttribute('x') && Date.now() - t0 < 5000; ) await new Promise((r) => setTimeout(r, 20));
         const cut = [...hole.textContent].map((_, k) => mark.querySelector('svg').getBoundingClientRect().left + hole.getStartPositionOfChar(k).x);
         const listed = hole.getAttribute('x').split(' ').length;
         mark.textContent = 'TyCHO';

@@ -3791,7 +3791,9 @@ export class PanelAreaRenderer implements ContextHolder {
   }
 
   setClearance(pid: string, clearance: Clearance): void {
-    this.panel(pid).clearance = clearance;
+    const p = this.panel(pid);
+    p.clearance = clearance;
+    if (p.labels?.hasChildNodes()) this.placeLabels(p);
   }
 
   refit(pid: string): void {

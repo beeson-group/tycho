@@ -50,6 +50,32 @@ interface PanelBoxes {
   labels: { text: string; kind: string; box: Box }[];
 }
 
+const PAGE_SCRIPT = `
+function measure() {
+  const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
+  return [...document.querySelector('tycho-viewer').shadowRoot.querySelectorAll('.panel')].map((p, i) => ({
+    panel: 'p' + i,
+    body: box(p.querySelector('.pbody')),
+    head: box(p.querySelector('.pheader')),
+    bars: [...p.querySelectorAll('.cbar')].map(box),
+    parts: [...p.querySelectorAll('.cbar')].map((c) => ({
+      title: box(c.querySelector('.cbar-t')),
+      bar: box(c.querySelector('.cbar-g')),
+      ends: box(c.querySelector('.cbar-n')),
+      mark: box(c.querySelector('.cbar-g i')),
+    })),
+    labels: [...p.querySelectorAll('.labels > span')].filter((s) => !s.hidden).map((s) => ({
+      text: s.textContent,
+      kind: s.style.fontSize === '13px' ? 'title' : /^[−\\d.]+$/.test(s.textContent) ? 'tick' : 'body',
+      box: box(s),
+    })),
+  }));
+}
+addEventListener('tycho-drawn', (e) => {
+  e.target.pause();
+  window.drawn = measure();
+});`;
+
 const overlap = (a: Box, b: Box): boolean => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
 
 describe.skipIf(chromePath === null)('the overlay of a panel', () => {
@@ -67,7 +93,7 @@ describe.skipIf(chromePath === null)('the overlay of a panel', () => {
       `<!doctype html><html><head><meta charset="utf-8"><style>
 html, body { margin: 0; height: 100%; background: #000; }
 tycho-viewer { display: block; width: 100%; height: 100%; }
-</style><script>addEventListener('tycho-drawn', () => (window.drawn = true));</script><script src="tycho.js"></script></head><body>
+</style><script>${PAGE_SCRIPT}</script><script src="tycho.js"></script></head><body>
 <tycho-viewer minimal theme="dark">${block('scene', new TextEncoder().encode(JSON.stringify(scene)))}${block('data', data)}</tycho-viewer>
 </body></html>`,
     );
@@ -79,37 +105,21 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  async function measured(width: number, height: number, index: number): Promise<PanelBoxes[]> {
+  async function open(width: number, height: number): Promise<void> {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 });
     await chrome.send('Page.navigate', { url: `file://${join(dir, 'page.html')}` });
-    return chrome.evaluate(`(async () => {
+  }
+
+  const settled = (index: number | null): Promise<{ first: PanelBoxes[]; now: PanelBoxes[] }> =>
+    chrome.evaluate(`(async () => {
       const t0 = Date.now();
       while (!window.drawn) {
         if (Date.now() - t0 > 20000) throw new Error('the viewer was not drawn');
         await new Promise((r) => setTimeout(r, 50));
       }
       await document.fonts.ready;
-      const v = document.querySelector('tycho-viewer');
-      v.pause();
-      v.seek(${index} / 64 * 8);
-      const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
-      const measure = () => [...v.shadowRoot.querySelectorAll('.panel')].map((p, i) => ({
-        panel: 'p' + i,
-        body: box(p.querySelector('.pbody')),
-        head: box(p.querySelector('.pheader')),
-        bars: [...p.querySelectorAll('.cbar')].map(box),
-        parts: [...p.querySelectorAll('.cbar')].map((c) => ({
-          title: box(c.querySelector('.cbar-t')),
-          bar: box(c.querySelector('.cbar-g')),
-          ends: box(c.querySelector('.cbar-n')),
-          mark: box(c.querySelector('.cbar-g i')),
-        })),
-        labels: [...p.querySelectorAll('.labels > span')].filter((s) => !s.hidden).map((s) => ({
-          text: s.textContent,
-          kind: s.style.fontSize === '13px' ? 'title' : /^[−\\d.]+$/.test(s.textContent) ? 'tick' : 'body',
-          box: box(s),
-        })),
-      }));
+      const index = ${index};
+      if (index !== null) document.querySelector('tycho-viewer').seek(index / 64 * 8);
       let before;
       let now = measure();
       do {
@@ -117,8 +127,12 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
         now = measure();
       } while (JSON.stringify(now) !== before);
-      return now;
+      return { first: window.drawn, now };
     })()`);
+
+  async function measured(width: number, height: number, index: number): Promise<PanelBoxes[]> {
+    await open(width, height);
+    return (await settled(index)).now;
   }
 
   const cache = new Map<string, Promise<PanelBoxes[]>>();
@@ -196,6 +210,25 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
           }
         }
       }
+    },
+    60000,
+  );
+
+  it.each([
+    [1280, 720],
+    [390, 844],
+  ])(
+    'places the body labels clear of the colorbars in the first frame and does not move them afterwards, at %i by %i',
+    async (width, height) => {
+      await open(width, height);
+      const { first, now } = await settled(null);
+      const bodies = (panels: PanelBoxes[]) => panels.map((p) => p.labels.filter((l) => l.kind === 'body'));
+      expect(bodies(first).flat().length).toBeGreaterThan(0);
+      for (const p of first)
+        for (const l of p.labels)
+          for (const b of p.bars) expect(overlap(l.box, b), `${p.panel}: ${l.text} at ${JSON.stringify(l.box)}, bar ${JSON.stringify(b)}`).toBe(false);
+      expect(bodies(first)).toEqual(bodies(now));
+      expect(first.map((p) => p.bars)).toEqual(now.map((p) => p.bars));
     },
     60000,
   );

@@ -21,43 +21,42 @@ function coded(node: unknown, key: string, text: string): unknown {
 }
 
 const PAGE = `<!doctype html><html><head><meta charset="utf-8">
-<style>html, body { margin: 0; } tycho-viewer { display: block; width: 1000px; height: 600px; }</style>
+<style>html, body { margin: 0; } tycho-viewer { display: block; width: 1000px; height: 800px; }</style>
 <script src="tycho.js"></script></head><body><tycho-viewer></tycho-viewer><script>
 const viewer = document.querySelector('tycho-viewer');
 const data = Uint8Array.from(atob('${readFileSync(join(CASE, 'data.tyd')).toString('base64')}'), (c) => c.charCodeAt(0));
-const settled = () => new Promise((r) => setTimeout(r, 300));
-async function picture() {
-  const image = await createImageBitmap(await viewer.exportImage({ pixelRatio: 1 }));
-  const g = new OffscreenCanvas(image.width, image.height).getContext('2d');
-  g.drawImage(image, 0, 0);
-  const { data: pixels } = g.getImageData(0, 0, image.width, image.height);
+async function settledColors() {
+  await new Promise((r) => setTimeout(r, 300));
   const styles = [...viewer.shadowRoot.querySelectorAll('*')].map((part) => getComputedStyle(part));
   const box = getComputedStyle(viewer.shadowRoot.querySelector('input[type="checkbox"]'));
-  return { pixels, parts: [box.accentColor, ...styles.map((s) => [s.color, s.backgroundColor, s.backgroundImage].join(' ')).sort()] };
+  return [box.accentColor, ...styles.map((s) => [s.color, s.backgroundColor, s.backgroundImage].join(' ')).sort()];
 }
-async function loaded(scene, theme) {
+async function opened(scene, theme) {
   viewer.setAttribute('theme', theme);
   await viewer.load(JSON.stringify(scene), data);
-  await settled();
+  return settledColors();
 }
-const fresh = async (scene, theme) => (await loaded(scene, theme), picture());
-async function switched(scene, theme) {
-  await loaded(scene, theme === 'dark' ? 'light' : 'dark');
+async function switched(theme) {
   viewer.setAttribute('theme', theme);
-  await settled();
-  return picture();
+  return settledColors();
 }
-async function apart(first, second) {
-  const [x, y] = [await first(), await second()];
-  let pixels = x.pixels.length === y.pixels.length ? 0 : -1;
-  for (let i = 0; i < x.pixels.length; i += 4) if ([0, 1, 2].some((c) => Math.abs(x.pixels[i + c] - y.pixels[i + c]) > 2)) pixels++;
-  return { pixels, parts: [x.parts, y.parts] };
+async function pixels(png) {
+  const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob());
+  const g = new OffscreenCanvas(image.width, image.height).getContext('2d');
+  g.drawImage(image, 0, 0);
+  return g.getImageData(0, 0, image.width, image.height).data;
+}
+async function differing(first, second) {
+  const [a, b] = [await pixels(first), await pixels(second)];
+  let count = a.length === b.length ? 0 : -1;
+  for (let i = 0; i < a.length; i += 4) if ([0, 1, 2].some((c) => Math.abs(a[i + c] - b[i + c]) > 2)) count++;
+  return count;
 }
 </script></body></html>`;
 
-interface Apart {
-  pixels: number;
-  parts: string[][];
+interface Look {
+  parts: string[];
+  png: string;
 }
 
 describe.skipIf(chromePath === null)('the named colors of a scene', () => {
@@ -69,9 +68,10 @@ describe.skipIf(chromePath === null)('the named colors of a scene', () => {
     copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     writeFileSync(join(dir, 'page.html'), PAGE);
     chrome = await Chrome.launch(chromePath!);
-    await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 600, deviceScaleFactor: 1, mobile: false });
+    await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 800, deviceScaleFactor: 1, mobile: false });
     await chrome.send('Page.navigate', { url: `file://${join(dir, 'page.html')}` });
-    await chrome.evaluate(`new Promise((r) => { const t = () => (typeof apart === 'function' ? r(1) : setTimeout(t, 30)); t(); })`);
+    await chrome.evaluate(`new Promise((r) => { const t = () => (typeof differing === 'function' ? r(1) : setTimeout(t, 30)); t(); })`);
+    await chrome.evaluate(`opened(${JSON.stringify(named)}, 'dark')`);
   }, 90000);
 
   afterAll(async () => {
@@ -79,23 +79,30 @@ describe.skipIf(chromePath === null)('the named colors of a scene', () => {
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  for (const [theme, text] of [
-    ['dark', '#f2f2ef'],
-    ['light', '#141413'],
-  ]) {
-    const equal = ({ pixels, parts }: Apart) => {
-      expect(parts[0]).toEqual(parts[1]);
-      expect(pixels).toBe(0);
-    };
+  const look = async (parts: string[]): Promise<Look> => ({
+    parts,
+    png: ((await chrome.send('Page.captureScreenshot', { format: 'png' })) as { data: string }).data,
+  });
+  const opened = async (scene: object, theme: string) => look(await chrome.evaluate<string[]>(`opened(${JSON.stringify(scene)}, '${theme}')`));
+  const switched = async (theme: string) => look(await chrome.evaluate<string[]>(`switched('${theme}')`));
+  const same = async (a: Look, b: Look) => {
+    expect(a.parts).toEqual(b.parts);
+    expect(await chrome.evaluate<number>(`differing('${a.png}', '${b.png}')`)).toBe(0);
+  };
 
+  for (const [theme, other, text] of [
+    ['dark', 'light', '#f2f2ef'],
+    ['light', 'dark', '#141413'],
+  ] as const) {
     it(`are displayed as their codes wherever a color is taken, in the ${theme} theme`, async () => {
-      const codes = coded(named, '', text!) as object;
+      const codes = coded(named, '', text) as object;
       expect(codes).not.toEqual(named);
-      equal(await chrome.evaluate<Apart>(`apart(() => fresh(${JSON.stringify(named)}, '${theme}'), () => fresh(${JSON.stringify(codes)}, '${theme}'))`));
+      await same(await opened(named, theme), await opened(codes, theme));
     }, 60000);
 
     it(`are displayed after a switch to the ${theme} theme as they are in a page that is opened in it`, async () => {
-      equal(await chrome.evaluate<Apart>(`apart(() => switched(${JSON.stringify(named)}, '${theme}'), () => fresh(${JSON.stringify(named)}, '${theme}'))`));
+      await opened(named, other);
+      await same(await switched(theme), await opened(named, theme));
     }, 60000);
   }
 });

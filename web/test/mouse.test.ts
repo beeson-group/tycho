@@ -30,7 +30,7 @@ interface Shot {
   kept: Point;
 }
 
-describe.skipIf(chromePath === null)('the middle and the right mouse button on a panel', () => {
+describe.skipIf(chromePath === null)('the middle and the right mouse button on a panel', { timeout: 60_000 }, () => {
   let chrome: Chrome;
   let dir: string;
 

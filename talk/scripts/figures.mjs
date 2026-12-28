@@ -24,7 +24,8 @@ export const STAGED_MAX = 16 * 1024 * 1024;
 const LOCKED_MAX = 16 * STAGED_MAX;
 const FORGED = { '\xc0': '\x01', '\xc1': '\x02', '\xe0': '\x03', '\xf0': '\x04', '\xf1': '\x05', '\xf2': '\x06', '\xf3': '\x07', '\xf4': '\x08', '\xf8': '\x0b', '\xfc': '\x0e' };
 const LOCK = { '/': '\x7f', '\\': '\x10', ':': '\x11', $: '\x13', '\0': '\x14', ...(process.platform === 'win32' && FORGED) };
-const LOCK_TABLE = Object.entries(LOCK).map((pair) => pair.map((c) => c.charCodeAt(0)).reverse().join(' ')).join('\n');
+const LETTERS = Object.fromEntries(Array.from({ length: 128 }, (_, i) => String.fromCharCode(128 + i)).map((c) => [c, c]));
+const LOCK_TABLE = Object.entries({ ...LETTERS, ...LOCK }).map((pair) => pair.map((c) => c.charCodeAt(0)).reverse().join(' ')).join('\n');
 const aliasesOf = (name, short = name) => [name, `tex_${short}:D`, `pdftex_${short}:D`];
 const REMOVED = [...['filedump', 'mdfivesum', 'filesize', 'filemoddate', 'match', 'primitive'].flatMap((name) => aliasesOf(`pdf${name}`, name)), '__file_size:n', '__file_timestamp:n'];
 const named = (names, command) => names.map((name) => `${command}\\csname ${name}\\endcsname`);
@@ -229,7 +230,7 @@ function run(command, args, options, signal) {
     }
     const limit = options.timeout ?? PASS_TIME;
     const timer = setTimeout(() => {
-      out.error = new Error(`it did not end within ${limit / 1000} s`);
+      out.error = new Error(`it did not end within ${limit / 1000} s${options.personal ? ', the limit while tikz/locked.txt is in the talk' : ''}`);
       child.kill('SIGKILL');
     }, limit);
     const stop = () => {
@@ -260,7 +261,7 @@ const px = (style, key) => {
   return match ? Number(match[1]) : null;
 };
 
-function withoutCommentsAndScripts(html) {
+export function withoutCommentsAndScripts(html) {
   const parts = [];
   let at = 0;
   for (let open = html.indexOf('<!--'); open >= 0; open = html.indexOf('<!--', at)) {
@@ -289,14 +290,14 @@ function withoutCommentsAndScripts(html) {
   return parts.join('');
 }
 
-function divTags(text) {
+export function tagsOf(text, name) {
   const tags = [];
-  const open = /<div\b/gi;
+  const open = new RegExp(`<${name}\\b`, 'gi');
   for (let at = 0; at < text.length; ) {
     open.lastIndex = at;
     const start = open.exec(text);
     if (!start) break;
-    let i = start.index + 4;
+    let i = open.lastIndex;
     while (i < text.length && text[i] !== '>') {
       if (text[i] !== '"' && text[i] !== "'") i++;
       else {
@@ -313,7 +314,7 @@ function divTags(text) {
 
 export function deckFigures(html) {
   const figures = [];
-  for (const tag of divTags(withoutCommentsAndScripts(html))) {
+  for (const tag of tagsOf(withoutCommentsAndScripts(html), 'div')) {
     const values = attributes(tag);
     if (!(values.class ?? '').split(/\s+/).includes('tikz')) continue;
     const style = values.style ?? '';

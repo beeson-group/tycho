@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { compileFigure, cutPreamble, deckFigures, figureHash, figureProblems, figureScript, figureStatus, findTools, finishSvg, LOCK_LINE, wrapperOf } from '../scripts/figures.mjs';
 import { deckTex } from '../scripts/tex.mjs';
+import { assertLinear, UNCLOSED } from './helpers/growth.mjs';
 
 const STY = readFileSync('styles/beeson-tikz.sty', 'utf8');
 const CSS = readFileSync('theme/beeson.css', 'utf8');
@@ -120,11 +121,10 @@ test('a TikZ figure of a deck is read with its name and the box of its style, wi
 });
 
 test('the figures of a deck are read in linear time when comments, scripts, or tags are not closed', () => {
-  const tikz = '<div class="tikz" data-figure="kept"></div>';
-  for (const tail of ['<!--', '<script>', '<div ', '<div a="x"']) {
-    const start = performance.now();
-    assert.deepEqual(deckFigures(tikz + tail.repeat(400_000 / tail.length)), [{ name: 'kept', box: { width: null, height: null } }]);
-    assert.ok(performance.now() - start < 5000, `${tail} took ${performance.now() - start} ms`);
+  const kept = '<div class="tikz" data-figure="kept"></div>';
+  for (const tail of UNCLOSED) {
+    const read = (text) => assert.deepEqual(deckFigures(text), [{ name: 'kept', box: { width: null, height: null } }]);
+    assertLinear(read, tail, kept);
   }
   assert.deepEqual(deckFigures(`<!-- a --><div class='tikz' data-figure="x>y"></div><div class="tikz" data-figure="z">`), [
     { name: 'x>y', box: { width: null, height: null } },
@@ -560,6 +560,31 @@ test('a TeX that ignores the lock compiles nothing of a locked talk', { skip: WI
   const fake = fakeLatex(t, `for a do shift; case "$a" in -translate-file=*) ;; *) set -- "$@" "$a";; esac; done\nexec '${tools.latex}' "$@"`);
   const out = await compileFigure({ dir: folder(t, GUEST), name: 'x', source: ORBIT, tools: fake });
   assert.deepEqual(out.errors, [{ file: 'tikz/x.tex', line: null, message: 'This TeX cannot be locked to the files of the talk' }]);
+});
+
+test('an error of a locked talk has each letter outside ASCII as it is written, with the lock of each system', { skip: WITHOUT_TEX }, async (t) => {
+  alone(t);
+  const said = 'α é ह 😀 À a/b\\c: $1';
+  const source = `a\\relax\n\\errmessage{${said.replace('\\', '\\string\\').replace('$', '\\string$')}}\n`;
+  for (const system of ['linux', 'win32']) {
+    const actual = Object.getOwnPropertyDescriptor(process, 'platform');
+    Object.defineProperty(process, 'platform', { value: system });
+    const figures = await import(`../scripts/figures.mjs?${system}`).finally(() => Object.defineProperty(process, 'platform', actual));
+    assert.deepEqual((await figures.compileFigure({ dir: folder(t, GUEST), name: 'x', source, tools })).errors, [{ file: 'tikz/x.tex', line: 2, message: said }], system);
+    assert.match((await figures.compileFigure({ dir: folder(t, GUEST), name: 'x', source: 'x \\nocommandα', tools })).errors[0].message, /^Undefined control sequence/, system);
+  }
+});
+
+test('a compile that is stopped at the limit of a locked talk names tikz/locked.txt', { skip: NO_SHELL }, async (t) => {
+  alone(t);
+  setEnv(t, { TYCHO_TALK_TEX_TIMEOUT_MS: '1000' });
+  const { compileFigure } = await import('../scripts/figures.mjs?limit');
+  const { latex: slow } = fakeLatex(t, 'exec sleep 600');
+  const { latex: quick } = fakeLatex(t, `for a do case "$a" in -output-directory=*) head -c 40 /dev/zero > "\${a#*=}/beeson-figure.dvi";; esac; done`);
+  const stopped = async (tools) => (await compileFigure({ dir: folder(t, GUEST), name: 'x', source: ORBIT, tools })).errors[0].message;
+  const LIMIT = 'it did not end within 1 s, the limit while tikz/locked.txt is in the talk';
+  assert.equal(await stopped({ latex: slow, dvisvgm: slow }), `latex does not run: ${LIMIT}`);
+  assert.equal(await stopped({ latex: quick, dvisvgm: slow }), `dvisvgm failed: ${LIMIT}`);
 });
 
 test('LaTeX is given the options of MiKTeX for lines that are not cut, and for a locked talk also --strict', { skip: WITHOUT_TEX || NO_SHELL }, async (t) => {

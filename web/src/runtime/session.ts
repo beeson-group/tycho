@@ -1,4 +1,5 @@
 import { read, write, type TychoObject } from '../objects.js';
+import { canRedo } from './history.js';
 
 /** The state of a page kept by {@link session}: the text of the `.tyo` file written by the Save of the page, and a view record that is not written into files. */
 export interface SessionState {
@@ -36,6 +37,7 @@ let opened = false;
 let started: Promise<void> | null = null;
 let writeTimer: ReturnType<typeof setTimeout> | undefined;
 let leaving = false;
+let belowMarker = false;
 let hidden = false;
 let guarded = false;
 let marked: unknown;
@@ -201,15 +203,18 @@ function start(): Promise<void> {
   addEventListener('pageshow', (event) => {
     leaving = false;
     hidden = false;
-    if (event.persisted) void refresh();
+    if (!event.persisted) return;
+    if (belowMarker) history.forward();
+    belowMarker = false;
+    void refresh();
   });
   for (const type of ['pointerdown', 'keydown']) addEventListener(type, markBack, true);
   addEventListener('popstate', (event) => {
-    leaving = false;
+    leaving = belowMarker = false;
     marked = valueIn(event.state, MARKER) ?? marked;
     if (marked === undefined || valueIn(event.state, BELOW_MARKER) !== marked) return;
     marked = undefined;
-    leaving = true;
+    leaving = belowMarker = true;
     history.back();
   });
   addEventListener('click', (event) => {
@@ -231,10 +236,11 @@ function valueIn(state: unknown, name: string): unknown {
 }
 
 function markBack(): void {
+  belowMarker = false;
   const state: unknown = history.state;
   const here = valueIn(state, MARKER);
   if (here !== undefined) marked = here;
-  if (marked !== undefined || (valueIn(state, 'tychoUndo') ?? 0) !== 0) return;
+  if (marked !== undefined || (valueIn(state, 'tychoUndo') ?? 0) !== 0 || canRedo()) return;
   const id = Date.now();
   const kept: Record<string, unknown> = { ...(state as object | null) };
   delete kept[BELOW_MARKER];

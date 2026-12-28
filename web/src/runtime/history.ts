@@ -73,6 +73,7 @@ const LINK = '#tyo=';
 const DEPTH = 100;
 const BACK_DEPTH = 30;
 const BURST_IDLE = 500;
+const STATE_CLEARED_MS = 100;
 const STEP_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End']);
 const TEXT_TYPES = new Set(['text', 'search', 'email', 'url', 'tel', 'password', 'number', 'date', 'time', 'datetime-local', 'month', 'week', '']);
 const live = new Set<PageHistory>();
@@ -109,6 +110,10 @@ export function pageHistory(node: Node): PageHistory | null {
   return null;
 }
 
+export function canRedo(): boolean {
+  return [...live].some((h) => h.can('redo'));
+}
+
 /**
  * The undo history of a page, made by `tycho.history.create`. Each change made through a control of the page is recorded as one action
  * with {@link record}, and {@link undo} and {@link redo} step through the actions. A new action drops every action that {@link redo} would bring back.
@@ -128,7 +133,8 @@ export function pageHistory(node: Node): PageHistory | null {
  * When a link that differs in its fragment is opened in the page, the browser itself makes an entry. This entry is given to the next action, e.g.
  * to the opening of the object in the link, so that the action and the change of the address are undone by one Back. An undo or a redo brings back the
  * page as it was at an address. The event `hashchange` of this address is therefore not passed to the listeners added after the history was made,
- * which would open the link again. In a page whose links are opened with {@link openLinks}, each link has its entry from the start.
+ * which would open the link again. The entry of a link already has its number when `hashchange` is sent. A link and an undo can therefore not be
+ * told apart by `history.state`. In a page whose links are opened with {@link openLinks}, each link has its entry from the start.
  */
 export class PageHistory extends EventTarget {
   /** The element around the controls of the page, or null without a document. */
@@ -185,7 +191,7 @@ export class PageHistory extends EventTarget {
   openLinks(open: (address: string) => unknown): void {
     this.openLink = open;
     const { win } = this;
-    if (win !== null) this.listen(win as unknown as EventTarget, 'click', () => win.setTimeout(() => this.numberAgain(), 0), true);
+    if (win !== null) this.listen(win as unknown as EventTarget, 'click', () => win.setTimeout(() => this.numberAgain(), STATE_CLEARED_MS), true);
   }
 
   /** Records an action. Inside an open gesture, the action is folded into the action of the gesture. */

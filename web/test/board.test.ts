@@ -2928,6 +2928,57 @@ ${head}</script><script src="tycho.js"></script></head><body>
     }
   }, 60000);
 
+  it('undoes and redoes the changes of the page with the buttons of the tool strip after an object was opened, and moves nothing', async () => {
+    for (const phone of [false, 'upright'] as const) {
+      await open('pencil.html', phone);
+      await call(`(() => {
+        window.h = tycho.history.create();
+        window.page = { object: '', setting: 0 };
+        window.change = (key, to, opens) => {
+          const from = page[key];
+          page[key] = to;
+          h.record({ label: key, opens, undo: () => (page[key] = from), redo: () => (page[key] = to) });
+        };
+      })()`);
+      const use = async (id: string): Promise<void> => {
+        await click(await middle(`v.toolStrip.button('${id}')`));
+        await frames();
+      };
+      const now = (): Promise<unknown[]> =>
+        call(`[page.object, page.setting, ...['undo', 'redo'].map((id) => !v.toolStrip.button(id).disabled), v.sketches.p1?.length ?? 0]`);
+      const places = (): Promise<number[][]> =>
+        call(`[v.toolStrip, ...['pencil', 'select', 'undo', 'redo', 'clear'].map((id) => v.toolStrip.button(id)), v.shadowRoot.querySelector('.panel')]
+          .map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })`);
+      await use('pencil');
+      const before = await places();
+      expect(await now()).toEqual(['', 0, false, false, 0]);
+      await call(`change('object', 'halo', true)`);
+      await call(`change('setting', 1)`);
+      await frames();
+      expect(await now()).toEqual(['halo', 1, true, false, 0]);
+      const states = [
+        ['halo', 0, true, true, 0],
+        ['', 0, false, true, 0],
+      ];
+      for (const state of states) {
+        await use('undo');
+        expect(await now()).toEqual(state);
+        expect(await places()).toEqual(before);
+      }
+      await use('redo');
+      expect(await now()).toEqual(states[0]);
+      await use('redo');
+      expect(await now()).toEqual(['halo', 1, true, false, 0]);
+      await call(`(v.addSketch('p1', [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], { controlPoints: true }), v.markSketchHistory('p1'))`);
+      await call(`change('setting', 2)`);
+      await use('undo');
+      expect(await now()).toEqual(['halo', 2, true, true, 0]);
+      await use('undo');
+      expect(await now()).toEqual(['halo', 1, true, true, 0]);
+      expect(await places()).toEqual(before);
+    }
+  }, 60000);
+
   const history = (panel = 'p1'): Promise<{ undo: number; redo: number; at: number }> => call(`v.sketchHistory('${panel}')`);
   const changes = async (): Promise<[string, string][]> => (await events<SketchEvent>()).filter((e) => !e.live).map((e) => [e.panel, e.change]);
 

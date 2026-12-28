@@ -3948,9 +3948,11 @@ export class TychoViewerElement extends Base {
     else if (id === 'reset') this.fitAll();
     else if (pid !== null && id === 'pencil') this.pressPencil(pid);
     else if (pid !== null && id === 'select') this.board.setSelecting(pid, !this.board.selecting(pid));
-    else if (pid !== null && id === 'undo') this.undoSketch(pid);
-    else if (pid !== null && id === 'redo') this.redoSketch(pid);
-    else if (pid !== null && id === 'clear') this.board.clear(pid);
+    else if (pid !== null && (id === 'undo' || id === 'redo')) {
+      const h = this.pageUndo();
+      if (h !== null) h[id]('sketch');
+      else this.board[id](pid);
+    } else if (pid !== null && id === 'clear') this.board.clear(pid);
     this.syncStrip();
   }
 

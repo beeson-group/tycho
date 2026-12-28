@@ -11,7 +11,7 @@ export interface HistoryEntry {
   scope?: string;
   /** The name of the action, e.g. the label of its control. */
   label: string;
-  /** Whether the object of the link that is being opened is displayed by this action, see {@link PageHistory.openLinks}. */
+  /** Whether an object is opened by this action, e.g. the object of the link that is being opened, see {@link PageHistory.openLinks}. */
   opens?: boolean;
   undo(): void;
   redo(): void;
@@ -51,6 +51,7 @@ export interface BrowserWindow {
 interface Part {
   scope: string | undefined;
   label: string;
+  opens: boolean;
   undo: () => void;
   redo: () => void;
 }
@@ -89,6 +90,10 @@ function scopeOf(kept: Kept): string | undefined {
   return kept.parts.every((p) => p.scope === first) ? first : undefined;
 }
 
+function opensObject(kept: Kept): boolean {
+  return kept.link === 'opening' || kept.link === 'left' || kept.parts.some((p) => p.opens);
+}
+
 function composedParent(node: Node): Node | null {
   return node.parentNode ?? (node as ShadowRoot).host ?? null;
 }
@@ -121,7 +126,8 @@ export function canRedo(): boolean {
  * An action may belong to a scope, e.g. `sketch` for a panel with a sketch, marked by `data-undo-scope="sketch"`. The scope of such a panel is
  * selected by a pointerdown or a focus inside it, and the page is selected again by a pointerdown elsewhere or by Escape. Cmd+Z and Cmd+Shift+Z on
  * macOS, and Ctrl+Z, Ctrl+Shift+Z, and Ctrl+Y elsewhere, undo and redo in the selected scope. In a scope, the newest action of the scope is undone.
- * For the page, the newest action of any scope is undone. In a text field, the text is undone by the browser.
+ * When an object was opened after this action, the newest action of the page is undone instead, so that the opening is never skipped. For the page,
+ * the newest action of any scope is undone. In a text field, the text is undone by the browser.
  *
  * The actions recorded from a pointerdown inside the root to its pointerup are folded into one action. So are the actions recorded during a burst
  * of arrow keys, which ends after 500 ms without a key. When two folded actions have the same label, the `undo` of the first and the `redo` of the
@@ -196,13 +202,13 @@ export class PageHistory extends EventTarget {
 
   /** Records an action. Inside an open gesture, the action is folded into the action of the gesture. */
   record(entry: HistoryEntry): void {
-    const part: Part = { scope: entry.scope, label: entry.label, undo: entry.undo, redo: entry.redo };
+    const part: Part = { scope: entry.scope, label: entry.label, opens: entry.opens === true, undo: entry.undo, redo: entry.redo };
     const link = entry.opens === true ? this.running : null;
     if (link !== null && this.open?.kept != null) this.endGesture();
     const open = this.open;
     if (open?.kept != null && (open.kept === this.arriving?.kept || this.done.at(-1) === open.kept)) {
       const last = open.kept.parts.at(-1)!;
-      if (last.label === part.label && last.scope === part.scope) last.redo = part.redo;
+      if (last.label === part.label && last.scope === part.scope) Object.assign(last, { redo: part.redo, opens: last.opens || part.opens });
       else open.kept.parts.push(part);
       this.changed();
       return;
@@ -236,15 +242,15 @@ export class PageHistory extends EventTarget {
 
   /** Whether an action can be undone or redone in `scope`, or for the page without a scope. */
   can(change: 'undo' | 'redo', scope?: string | null): boolean {
-    return this.find(change === 'undo' ? this.done : this.undone, scope) >= 0;
+    return this.find(change === 'undo' ? this.done : this.undone, this.scopeFor(change, scope)) >= 0;
   }
 
-  /** Undoes the newest action of `scope`, or of the page without a scope. Returns whether an action was undone. */
+  /** Undoes the newest action of `scope`, or of the page without a scope or when an object was opened after it. Returns whether an action was undone. */
   undo(scope?: string | null): boolean {
     return this.step('undo', scope, true);
   }
 
-  /** Redoes the action undone last in `scope`, or for the page without a scope. Returns whether an action was redone. */
+  /** Redoes the action undone last in `scope`, or for the page without a scope or when an object was opened before it. Returns whether an action was redone. */
   redo(scope?: string | null): boolean {
     return this.step('redo', scope, true);
   }
@@ -256,6 +262,14 @@ export class PageHistory extends EventTarget {
     this.listeners.length = 0;
     live.delete(this);
     for (const b of shown) b.rebind();
+  }
+
+  private scopeFor(change: 'undo' | 'redo', scope: string | null | undefined): string | null | undefined {
+    const opened = (list: Kept[]) => {
+      const newest = list.filter((kept) => opensObject(kept) || scopeOf(kept) === scope).at(-1);
+      return newest !== undefined && opensObject(newest);
+    };
+    return opened(this.done) || (change === 'redo' && opened(this.undone)) ? null : scope;
   }
 
   private find(list: Kept[], scope: string | null | undefined): number {
@@ -273,6 +287,7 @@ export class PageHistory extends EventTarget {
 
   private step(change: 'undo' | 'redo', scope: string | null | undefined, moveBrowser: boolean): boolean {
     this.endGesture(true);
+    scope = this.scopeFor(change, scope);
     const [from, to] = change === 'undo' ? [this.done, this.undone] : [this.undone, this.done];
     const i = moveBrowser ? this.find(from, scope) : from.length - 1;
     if (i < 0) return false;

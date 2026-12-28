@@ -75,7 +75,7 @@ describe.skipIf(chromePath === null || !built)('the moons on the Solar system ep
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
     page = `http://127.0.0.1:${typeof address === 'object' && address !== null ? address.port : 0}/solar-system-ephemeris/`;
-    chrome = await Chrome.launch(chromePath!, ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']);
+    chrome = await Chrome.launch(chromePath!);
     await chrome.send('Page.enable');
     await chrome.send('Network.enable');
     await chrome.send('Network.setCacheDisabled', { cacheDisabled: true });

@@ -115,6 +115,7 @@ import {
   type DropPayload,
 } from './state.js';
 import { SMALLEST_SHARE, tile, withRatio, type Rect } from './tiles.js';
+import { onRightButton, type RightPress } from './right-button.js';
 import { keepNextTap } from './touch.js';
 import { PoleZeroPicker, type Points2dControl } from './picker.js';
 import { defineSlider } from './slider.js';
@@ -152,7 +153,7 @@ const BUILT_IN_TOOLS: readonly [string, IconName, string, 'toggle' | 'action', s
   ['redo', 'redo', 'Redo', 'action', 'history', 'board'],
   ['clear', 'bin', 'Clear', 'action', 'history', 'board'],
   ['reset', 'house', 'Reset views (F)', 'action', 'view', true],
-  ['zoom', 'zoomIn', 'Zoom to a box', 'toggle', 'view', true],
+  ['zoom', 'zoomIn', 'Zoom to rectangle (right click)', 'toggle', 'view', true],
   ['table', 'table', 'Table', 'toggle', 'table', 'table'],
 ];
 
@@ -1061,6 +1062,7 @@ export class TychoViewerElement extends Base {
   private footerEnd!: HTMLDivElement;
   private viewCap: HTMLElement | null = null;
   private zoomVeil: HTMLDivElement | null = null;
+  private startZoom: ((from: RightPress) => void) | null = null;
   private stripPanel: string | null = null;
   private endPanel: string | null = null;
   private endAlone = false;
@@ -1233,6 +1235,17 @@ export class TychoViewerElement extends Base {
     this.statusEl = el('div', 'status', this.getAttribute('status') || 'loading…');
     this.panelArea.append(this.panelsEl, this.statusEl);
     this.board.listen(this.panelsEl);
+    const pressZoom = () => this.strip?.button('zoom')?.click();
+    onRightButton(this.panelArea, {
+      on: (target) => target === this.zoomVeil || [...this.panelDom.values()].some((dom) => target === dom.body || target === dom.plot?.canvas),
+      drag: (from) => {
+        if (this.zoomVeil === null) pressZoom();
+        this.startZoom?.(from);
+      },
+      click: () => {
+        if (this.strip?.button('zoom')?.getClientRects().length) pressZoom();
+      },
+    });
     this.statsEl = el('div', 'stats');
     this.footer = el('footer');
     this.root.append(this.header, this.panelArea, this.statsEl, this.footer);
@@ -2830,7 +2843,7 @@ export class TychoViewerElement extends Base {
     if (this.store === null) return false;
     const change = historyKey(ev.key, ev.ctrlKey, ev.metaKey, ev.shiftKey, ev.altKey);
     if (change !== null) return this.useHistoryKey(ev, change);
-    if (ev.metaKey || ev.ctrlKey || ev.altKey) return false;
+    if (ev.metaKey || ev.altKey || (ev.ctrlKey && (ev.key !== 'Escape' || this.zoomVeil === null))) return false;
     if (ev.key === 'Escape') {
       if (this.zoomVeil !== null) this.disarmZoom();
       else if (this.menu !== null) this.closeMenu(true);
@@ -3959,14 +3972,17 @@ export class TychoViewerElement extends Base {
       box.hidden = false;
     };
     keepNextTap(veil);
-    veil.addEventListener('pointerdown', (ev) => {
-      ev.stopPropagation();
-      if (drag !== null || ev.button > 0) return;
+    const start = (ev: RightPress) => {
+      if (drag !== null) return;
       const hit = this.zoomTarget(ev.clientX, ev.clientY);
       if (hit === null) return;
       veil.setPointerCapture?.(ev.pointerId);
       drag = { pointer: ev.pointerId, pid: hit.pid, bounds: hit.bounds, x: ev.clientX, y: ev.clientY, to: [ev.clientX, ev.clientY] };
       draw();
+    };
+    veil.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation();
+      if (ev.button <= 0) start(ev);
     });
     veil.addEventListener('pointermove', (ev) => {
       if (drag === null || ev.pointerId !== drag.pointer) return;
@@ -3987,6 +4003,7 @@ export class TychoViewerElement extends Base {
     veil.addEventListener('pointercancel', end);
     veil.addEventListener('wheel', (ev) => ev.preventDefault(), { passive: false });
     this.zoomVeil = veil;
+    this.startZoom = start;
     this.panelArea.append(veil);
     this.syncStrip();
   }
@@ -3994,7 +4011,7 @@ export class TychoViewerElement extends Base {
   private disarmZoom(): void {
     if (this.zoomVeil === null) return;
     this.zoomVeil.remove();
-    this.zoomVeil = null;
+    this.zoomVeil = this.startZoom = null;
     this.syncStrip();
   }
 
@@ -4306,8 +4323,8 @@ export class TychoViewerElement extends Base {
       if (this.hovered === pid) this.hovered = null;
     });
     const dotClicked = plotted === null ? this.nameDots(pid, body) : () => false;
-    body.addEventListener('dblclick', () => {
-      if (this.panelDom.get(pid)?.plot?.tapsOnly === true || dotClicked()) return;
+    body.addEventListener('dblclick', (ev) => {
+      if (ev.ctrlKey || this.panelDom.get(pid)?.plot?.tapsOnly === true || dotClicked()) return;
       if (this.board.mode(pid) === 'off' || this.board.mode(pid) === 'show') this.fitPanel(pid);
     });
     if (!this.pageScroll || plotted !== null) keepNextTap(body);

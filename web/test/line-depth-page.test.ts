@@ -35,7 +35,7 @@ const scene = {
   clock: { mode: 'fraction', channels: ['time'], frame_count: 120 },
   panels: {
     main: {
-      frame: 'a', camera: { kind: '3d', keyframes: [view(0, 4, -90), view(1, 12, -30)] },
+      frame: 'a', camera: { kind: '3d', keyframes: [view(0, 4, -90), view(1, 12, 90)] },
       reference: { sets: { set: 'below' }, member: { index: 0 } },
       layers: [{ kind: 'body', body: 'b', size: 1, true_size: true }, lines('below', '#00ff00'), lines('above', '#ff0000')],
     },
@@ -46,8 +46,8 @@ const frame = () => new Promise((r) => requestAnimationFrame(r));
 const ready = (async () => {
   await viewer.loadArrays(scene, {
     offsets: Uint32Array.of(0, N * N),
-    below: { data: rows(-1.2), shape: [N * N, 3] },
-    above: { data: rows(1.2), shape: [N * N, 3] },
+    below: { data: rows(-1.05), shape: [N * N, 3] },
+    above: { data: rows(1.05), shape: [N * N, 3] },
     time: Float64Array.from({ length: N * N }, (_, i) => i),
   });
   viewer.pause();
@@ -111,7 +111,7 @@ describe.skipIf(chromePath === null)('lines above and below a sphere at its true
     await chrome.evaluate(`ready`);
     const seen: Seen[] = [];
     for (let k = 0; k < VIEWS; k++) {
-      await chrome.evaluate(`show(${(2 * k) / VIEWS})`);
+      await chrome.evaluate(`show(${k / VIEWS})`);
       const { data } = (await chrome.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: W, height: H, scale: 1 } })) as {
         data: string;
       };
@@ -123,12 +123,9 @@ describe.skipIf(chromePath === null)('lines above and below a sphere at its true
   it.each([1, 3])('of width %d are hidden behind it and displayed in front of it in every view, also far from the origin of their frame', async (width) => {
     const near = await views([0, 0, 0], width);
     const far = await views(FAR_FROM_THE_ORIGIN, width);
-    expect(new Set(near.map(({ reach }) => Math.round(reach))).size).toBeGreaterThan(VIEWS / 2);
-    for (const [k, { below, above }] of far.entries()) {
-      expect({ k, below }).toEqual({ k, below: 0 });
-      expect(near[k]!.below).toBe(0);
-      expect(near[k]!.above).toBeGreaterThan(100);
-      expect(Math.abs(above / near[k]!.above - 1)).toBeLessThan(0.15);
-    }
+    expect(new Set(near.map(({ reach }) => reach.toFixed(1))).size).toBe(VIEWS);
+    expect([...near, ...far].map(({ below }) => below)).toEqual(Array(2 * VIEWS).fill(0));
+    expect(Math.min(...near.map(({ above }) => above))).toBeGreaterThan(100);
+    expect(Math.max(...far.map(({ above }, k) => Math.abs(above / near[k]!.above - 1)))).toBeLessThan(0.1);
   });
 });

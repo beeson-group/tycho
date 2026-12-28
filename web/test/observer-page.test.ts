@@ -12,7 +12,6 @@ const observer = join(root, 'observer/_build');
 const built = existsSync(join(observer, 'index.html')) && existsSync(join(observer, 'tycho.js'));
 const previewed = existsSync(join(observer, 'solar-system-ephemeris', 'scene.tys'));
 const chromePath = findChrome();
-const ONLY_THIS_MACHINE = ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'];
 if (!built) console.warn('the test of tycho.observer is skipped, since observer/_build is missing. Build it with `uv run python observer/build.py`');
 
 const PREFIX = '/tycho/';
@@ -77,7 +76,7 @@ describe.skipIf(chromePath === null || !built)('the landing page of tycho.observ
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
     origin = `http://127.0.0.1:${typeof address === 'object' && address !== null ? address.port : 0}`;
-    chrome = await Chrome.launch(chromePath!, ONLY_THIS_MACHINE);
+    chrome = await Chrome.launch(chromePath!);
     await chrome.send('Page.enable');
     await chrome.send('Page.addScriptToEvaluateOnNewDocument', {
       source: `window.__drawn = 0; window.__previews = 0; window.__errors = []; window.__drawnScenes = [];
@@ -500,7 +499,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     const address = server.address();
     origin = `http://127.0.0.1:${typeof address === 'object' && address !== null ? address.port : 0}`;
     tailnet = /<main class="access" data-address="([^"]+)">/.exec(readFileSync(join(scratch, 'public', 'access', 'index.html'), 'utf8'))![1]!;
-    chrome = await Chrome.launch(chromePath!, ONLY_THIS_MACHINE);
+    chrome = await Chrome.launch(chromePath!);
     await chrome.send('Page.enable');
     await chrome.send('Runtime.enable');
     await chrome.send('Runtime.addBinding', { name: 'reportVerified' });
@@ -1276,7 +1275,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
         });`);
     const first = chrome;
     for (const settings of [[], ['--blink-settings=minimumFontSize=24']]) {
-      if (settings.length) chrome = await Chrome.launch(chromePath!, [...ONLY_THIS_MACHINE, ...settings]);
+      if (settings.length) chrome = await Chrome.launch(chromePath!, settings);
       try {
         await chrome.send('Page.enable');
         await emulate(1440, 900, false);
@@ -2356,7 +2355,7 @@ describe.skipIf(chromePath === null || !built || !previewed || !existsSync(join(
       await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
       const address = server.address();
       origin = `http://127.0.0.1:${typeof address === 'object' && address !== null ? address.port : 0}`;
-      chrome = await Chrome.launch(chromePath!, ONLY_THIS_MACHINE);
+      chrome = await Chrome.launch(chromePath!);
       await chrome.send('Page.enable');
       chrome.on('Page.javascriptDialogOpening', () => void chrome.send('Page.handleJavaScriptDialog', { accept: true }));
       await chrome.send('Page.addScriptToEvaluateOnNewDocument', {

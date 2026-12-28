@@ -1,11 +1,12 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findChrome } from './chrome.mjs';
+import { startChrome } from './headless.mjs';
 
 const web = join(dirname(fileURLToPath(import.meta.url)), '..');
 const root = join(web, '..');
@@ -41,7 +42,6 @@ const types = {
   '.png': 'image/png',
 };
 const scratch = mkdtempSync(join(tmpdir(), 'tycho-fuzz-'));
-const env = { ...process.env };
 const shell = process.platform === 'win32';
 
 const darwin = process.platform === 'darwin';
@@ -52,15 +52,6 @@ const countClones = () =>
         .filter((name) => name.includes('code_sign_clone'))
         .reduce((sum, name) => sum + readdirSync(join(clones, name)).length, 0)
     : 0;
-
-if (darwin && !env.CHROME) {
-  const chrome = findChrome();
-  if (chrome === null) throw new Error('Chrome was not found. Set CHROME_PATH to its executable.');
-  const wrapper = join(scratch, 'chrome');
-  writeFileSync(wrapper, `#!/bin/sh\nexec "${chrome}" --disable-features=MacAppCodeSignClone "$@"\n`);
-  chmodSync(wrapper, 0o755);
-  env.CHROME = wrapper;
-}
 
 const dev = pages.includes('web/dev/index.html');
 if (dev && spawnSync('npm', ['--prefix', web, 'run', 'build:dev'], { stdio: 'inherit', shell }).status !== 0) process.exit(1);
@@ -85,11 +76,16 @@ for (const [index, page] of pages.entries()) {
   const spec = join(web, 'scripts', specs[page.split('#')[0]] ?? 'fuzz-spec.mjs');
   for (const [name, width, height] of viewports) {
     console.log(`\nbombadil, ${page}, ${name} at ${width}x${height}, for ${limit}`);
-    const args = ['--yes', bombadil, 'browser', 'test', `${origin}/${page}`, spec];
-    args.push('--headless', '--exit-on-violation', '--time-limit', limit, '--width', String(width), '--height', String(height));
+    const chrome = await startChrome();
+    const args = ['--yes', bombadil, 'browser', 'test-external', '--remote-debugger', `http://127.0.0.1:${chrome.port}`, '--create-target'];
+    args.push(`${origin}/${page}`, spec, '--exit-on-violation', '--time-limit', limit, '--width', String(width), '--height', String(height));
     args.push('--output-path', join(scratch, `${index}-${name}.bin`));
-    const code = await new Promise((done) => spawn('npx', args, { stdio: 'inherit', env, shell }).on('exit', done));
-    if (code !== 0) failed.push(`${page} (${name})`);
+    try {
+      const [code] = await once(spawn('npx', args, { stdio: 'inherit', shell }), 'exit');
+      if (code !== 0) failed.push(`${page} (${name})`);
+    } finally {
+      await chrome.close();
+    }
   }
 }
 server.close();

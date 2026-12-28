@@ -1152,6 +1152,23 @@ describe('the undo history of a page', () => {
         ['change', '#tyo=refused', B, A, C, A, 'back', 'two back', 'change', 'two forward', 'back', 'redo', 'change', B, 'two back'],
       ],
       ['two entries of the same link are passed at once by Forward', 1, [B, A, C, B, C, 'two back', 'change', 'two forward']],
+      [
+        'a link is opened again at an address that is not a link',
+        3,
+        [A, C, '#other', 'back', 'two back', 'arrive', 'arrive', 'redo', 'two forward', C, 'two back', '#tyo=refused', 'undo'],
+      ],
+      [
+        'a link is opened again after the next link was displayed',
+        1,
+        ['change', A, 'change', B, 'two back', 'back', 'arrive', 'arrive', 'forward', 'two forward', 'arrive', 'back', 'arrive', 'back', 'forward', 'forward'],
+      ],
+      ['a link is redone after a change before it was undone', 3, [B, A, 'change', 'arrive', 'undo', 'arrive', 'redo']],
+      [
+        'a link opens under the next link, which was undone',
+        2,
+        ['change', C, A, 'undo', 'two back', 'arrive', 'redo', 'redo', 'arrive', 'arrive', 'redo', 'back'],
+      ],
+      ['a link that was dropped opens', 1, [B, 'back', C, 'change', 'back', 'undo', 'arrive', 'redo']],
       ['a link of an earlier load is redone', 30, [A, 'undo', 'reload', 'forward', 'back', 'redo', 'arrive']],
       [
         'a link of an earlier load that was left is reached over its changes',
@@ -1176,6 +1193,88 @@ describe('the undo history of a page', () => {
       }
       expect(states).toEqual([['#other', `${A}+1`], at(A, '+1'), at(A), ['', ''], at(A), at(A, '+1')]);
       expect(page.read).toEqual([A]);
+    });
+
+    it('returns to the page before a link with one Back when a change without an entry was made before the link opened', async () => {
+      const b = browser();
+      const page = linkPage(b, 3);
+      for (let k = 0; k < 3; k++) page.change('+1');
+      page.delay();
+      await b.link(A);
+      for (let k = 0; k < 3; k++) page.change('+2');
+      await page.arrive();
+      expect(page.now()).toEqual(at(A));
+      await b.back();
+      expect(page.now()).toEqual(['', '+1+1+1']);
+    });
+
+    it('offers a redo for the next link after the link before it has opened', async () => {
+      for (const backs of [1, 2]) {
+        const b = browser();
+        const page = linkPage(b);
+        page.delay();
+        for (const link of [A, B]) await b.link(link);
+        for (let k = 0; k < backs; k++) await b.back();
+        for (let k = 0; k < 2; k++) await page.arrive();
+        if (backs === 2) page.h.redo();
+        await b.settle();
+        expect([page.now(), page.h.can('redo')], `${backs} times Back`).toEqual([at(A), true]);
+        page.h.redo();
+        await b.settle();
+        while (page.waits()) await page.arrive();
+        expect(page.now(), `${backs} times Back`).toEqual(at(B));
+      }
+    });
+
+    it('displays the object of the address after a step during a gesture in which a link has opened', async () => {
+      for (const [press, expected] of [
+        ['back', ['', '']],
+        ['forward', at(A)],
+      ] as const) {
+        const b = browser();
+        const page = linkPage(b);
+        page.change('+1');
+        page.delay();
+        await b.link(A);
+        await b.back();
+        page.h.gesture();
+        await page.arrive();
+        await b[press]();
+        expect(page.now(), press).toEqual(expected);
+      }
+    });
+
+    it('removes the object of a link that was left after the page has displayed it', async () => {
+      for (const inGesture of [false, true]) {
+        const b = browser();
+        const h = new PageHistory({}, b.win);
+        const state: string[] = [];
+        let opened = () => {};
+        h.openLinks(async () => {
+          await new Promise<void>((done) => (opened = done));
+          const gesture = inGesture ? h.gesture('sketch') : null;
+          h.record({ label: 'link', opens: true, undo: () => state.push('removed'), redo: () => state.push('redone') });
+          gesture?.end();
+          state.push('displayed');
+        });
+        await b.link(A);
+        await b.back();
+        opened();
+        await b.settle();
+        expect(state).toEqual(['displayed', 'removed']);
+      }
+    });
+
+    it('reports that the redo is dropped by an address that is not a link', async () => {
+      const b = browser();
+      const page = linkPage(b);
+      page.change('+1');
+      page.h.undo();
+      await b.settle();
+      const redo: boolean[] = [];
+      page.h.addEventListener('change', () => redo.push(page.h.can('redo')));
+      await b.link('#other');
+      expect(redo).toEqual([false]);
     });
 
     it('does not open a refused link again for the undo of a change after it', async () => {

@@ -58,6 +58,7 @@ interface Part {
 interface Kept {
   parts: Part[];
   link?: 'opening' | 'read' | 'left';
+  address?: string;
   from?: number;
   reversed?: boolean;
 }
@@ -265,7 +266,7 @@ export class PageHistory extends EventTarget {
   }
 
   private step(change: 'undo' | 'redo', scope: string | null | undefined, moveBrowser: boolean): boolean {
-    this.endGesture();
+    this.endGesture(true);
     const [from, to] = change === 'undo' ? [this.done, this.undone] : [this.undone, this.done];
     const i = moveBrowser ? this.find(from, scope) : from.length - 1;
     if (i < 0) return false;
@@ -279,14 +280,14 @@ export class PageHistory extends EventTarget {
     return true;
   }
 
-  private endGesture(): void {
+  private endGesture(atOnce = false): void {
     this.open = null;
     if (this.burst !== 0) this.win?.clearTimeout(this.burst);
     this.burst = 0;
-    if (this.arriving !== null) this.place();
+    if (this.arriving !== null) this.place(atOnce);
   }
 
-  private place(): void {
+  private place(atOnce = false): void {
     const { kept, link } = this.arriving!;
     const { parts } = kept;
     this.arriving = null;
@@ -297,20 +298,24 @@ export class PageHistory extends EventTarget {
     const passed = later.some((other) => other.parts.length > 0 && (!shown || other.from !== undefined));
     link.parts = passed ? [] : parts;
     if (passed) link.link = 'left';
-    else if (shown && j < 0) {
-      const before = this.done.slice(i + 1);
+    else if (!shown || j < 0) {
+      const before = shown ? this.done.slice(i + 1) : [];
       link.parts = [...before.flatMap((kept) => kept.parts), ...parts];
       for (const kept of before) kept.parts = [];
-      this.undone = [];
-      this.ahead = this.wanted;
-    } else if (!shown && j >= 0) {
-      this.undone.splice(0, j);
-      this.ahead = link.from!;
+      let first = shown ? this.undone.length : j;
+      while (this.undone[first - 1]?.from !== undefined && this.undone[first - 1]!.parts.length === 0) first -= 1;
+      if (shown || j >= 0) {
+        this.undone.splice(0, first);
+        this.ahead = this.undone[0]?.from ?? this.wanted;
+      }
     }
-    if (passed || !shown)
-      queueMicrotask(() => {
-        for (const p of [...parts].reverse()) p.undo();
-      });
+    const remove = () => {
+      for (const p of [...parts].reverse()) p.undo();
+    };
+    if (passed || !shown) {
+      if (atOnce) remove();
+      else queueMicrotask(remove);
+    }
     this.changed();
   }
 
@@ -442,7 +447,7 @@ export class PageHistory extends EventTarget {
         return;
       }
       page = this.within(page + by);
-      if (n === from + by) break;
+      if (n === from + by && (change === 'undo' ? this.undone : this.done).at(-1)!.parts.length > 0) break;
     }
     this.at = n;
     this.wanted = page;
@@ -486,16 +491,13 @@ export class PageHistory extends EventTarget {
   }
 
   private startOpening(link: Kept): void {
-    const { address } = this;
+    const address = (link.address ??= this.address);
     link.link = 'opening';
     this.changed();
     this.openings = this.openings
       .catch(() => undefined)
       .then(async () => {
-        if (this.arriving !== null) {
-          this.endGesture();
-          await Promise.resolve();
-        }
+        if (this.arriving !== null) this.endGesture(true);
         this.running = link;
         try {
           await this.openLink?.(address);

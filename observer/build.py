@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import base64
 import contextlib
+import faulthandler
 import hashlib
 import importlib.util
 import io
@@ -584,6 +585,9 @@ def moon_sums(document: dict, source: ty.Container) -> dict[str, dict]:
         widths |= dict.fromkeys(moons, width)
 
     positions = {moon: source.array(sets[moon]["positions"]) for moon in widths}
+    faulthandler.enable()
+    np.show_runtime()
+    sys.stderr.write("".join({x for x in Path("/proc/cpuinfo").read_text().splitlines(keepends=True) if x.startswith("model name")}))
     return {moon: sum_of_sines(positions[moon], moon_tolerance(width, positions[moon])) for moon, width in widths.items()}
 
 

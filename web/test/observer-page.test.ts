@@ -372,14 +372,18 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
   const release = async () => {
     for (const requestId of held.splice(0)) await chrome.send('Fetch.failRequest', { requestId, errorReason: 'Aborted' }).catch(() => {});
   };
+  const answer = async () => {
+    for (const requestId of held.splice(0)) await chrome.send('Fetch.fulfillRequest', { requestId, responseCode: 200, body: '' }).catch(() => {});
+  };
   const until = async (done: () => boolean, what: string) => {
     for (const t0 = Date.now(); !done(); await new Promise((r) => setTimeout(r, 50))) if (Date.now() - t0 > 10_000) throw new Error(`${what} did not happen`);
   };
-  const stateIs = (state: string) =>
+  const localNetwork = (setting: 'prompt' | 'granted') => chrome.send('Browser.setPermission', { origin, permission: { name: 'local-network' }, setting }, '');
+  const stateIs = (state: string, within = 10_000) =>
     run(`
       const t0 = Date.now();
       while (document.querySelector('.access').dataset.state !== '${state}') {
-        if (Date.now() - t0 > 10000) throw new Error('the page did not reach the state ${state}');
+        if (Date.now() - t0 > ${within}) throw new Error('the page did not reach the state ${state}');
         await new Promise((r) => setTimeout(r, 50));
       }`);
   const access = () =>
@@ -1757,6 +1761,48 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
       expect(forwarded).toEqual([`${tailnet}propagator/#tyo=sent`]);
       expect(unverified.places).toEqual(verifying.places);
       expect(report.places).toEqual(verifying.places);
+    }, 60_000);
+  }
+
+  it('waits for more than 4 s for the answer to the question of the browser on the local network, and then verifies DyLAN access', async () => {
+    await emulate(390, 844, true);
+    await localNetwork('prompt');
+    probe = 'hang';
+    await open('public/access/?for=propagator');
+    const [before, seen] = [navigations.length, reports.length];
+    await new Promise((r) => setTimeout(r, 6000));
+    const waiting = await access();
+    expect([waiting.state, waiting.said, waiting.open]).toEqual(['verifying', SAID.verifying, 'hidden']);
+    await answer();
+    await until(() => navigations.length > before && reports.length > seen, 'the forwarding');
+    expect(reports[seen]!.places).toEqual(waiting.places);
+    expect(navigations.slice(before)).toEqual([`${tailnet}propagator/`]);
+  }, 60_000);
+
+  const unknown = `Permissions.prototype.query = () => Promise.reject(new TypeError('the name of the permission is not known'));`;
+  const missing = `Object.defineProperty(Navigator.prototype, 'permissions', { value: undefined });`;
+  for (const { when, setting, source, within } of [
+    { when: '10 s where the question of the browser was answered before', setting: 'granted', source: '', within: 10_000 },
+    { when: '10 s in a browser without this question', setting: 'prompt', source: unknown, within: 10_000 },
+    { when: '10 s in a browser without permissions, such as the WebView of Android', setting: 'prompt', source: missing, within: 10_000 },
+    { when: '40 s where the question of the browser may be open', setting: 'prompt', source: '', within: 40_000 },
+  ] as const) {
+    it(`tells a person without DyLAN access so within ${when}, and still verifies DyLAN access after a late answer`, async () => {
+      await emulate(390, 844, true);
+      await localNetwork(setting);
+      const { identifier } = (await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source })) as { identifier: string };
+      probe = 'hang';
+      await open('public/access/?for=propagator');
+      await chrome.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+      await stateIs('unverified', within);
+      const unverified = await access();
+      const [before, seen] = [navigations.length, reports.length];
+      await answer();
+      await until(() => navigations.length > before && reports.length > seen, 'the forwarding');
+      await localNetwork('prompt');
+      expect([unverified.said, unverified.open]).toEqual([SAID.unverified, 'visible']);
+      expect(reports[seen]!.places).toEqual(unverified.places);
+      expect(navigations.slice(before)).toEqual([`${tailnet}propagator/`]);
     }, 60_000);
   }
 

@@ -3,6 +3,10 @@ import { type BrowserWindow, PageHistory } from '../src/runtime/history';
 
 type SecondClick = 'keeps the state' | 'clears the state without an event' | 'clears the state';
 
+async function turns(count: number): Promise<void> {
+  for (let i = 0; i < count; i++) await Promise.resolve();
+}
+
 function browser(second: SecondClick = 'clears the state without an event') {
   const entries: unknown[] = [{ page: 'before' }, null];
   const addresses = ['', ''];
@@ -62,15 +66,13 @@ function browser(second: SecondClick = 'clears the state without an event') {
       if (at >= 0) listeners.splice(at, 1);
     },
     setTimeout: (run, ms) => {
-      if (ms === 0) queueMicrotask(run);
+      if (ms < 500) void turns(ms === 0 ? 1 : 3).then(run);
       else timers.set(nextTimer, run);
       return nextTimer++;
     },
     clearTimeout: (handle) => void timers.delete(handle),
   };
-  const settle = async () => {
-    for (let i = 0; i < 20; i++) await Promise.resolve();
-  };
+  const settle = () => turns(20);
   const back = async () => {
     win.history.go(-1);
     await settle();
@@ -83,6 +85,7 @@ function browser(second: SecondClick = 'clears the state without an event') {
     const from = addresses[index]!;
     send('click');
     if (address === from) {
+      if (second === 'clears the state without an event') await turns(2);
       if (second !== 'keeps the state') entries[index] = null;
       if (second !== 'clears the state without an event') send('popstate');
     } else {

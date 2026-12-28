@@ -1,4 +1,5 @@
 import { read, write, type TychoObject } from '../objects.js';
+import { canRedo } from './history.js';
 
 /** The state of a page kept by {@link session}: the text of the `.tyo` file written by the Save of the page, and a view record that is not written into files. */
 export interface SessionState {
@@ -201,7 +202,9 @@ function start(): Promise<void> {
   addEventListener('pageshow', (event) => {
     leaving = false;
     hidden = false;
-    if (event.persisted) void refresh();
+    if (!event.persisted) return;
+    if (valueIn(history.state, BELOW_MARKER) !== undefined && canRedo()) history.forward();
+    void refresh();
   });
   for (const type of ['pointerdown', 'keydown']) addEventListener(type, markBack, true);
   addEventListener('popstate', (event) => {
@@ -234,7 +237,7 @@ function markBack(): void {
   const state: unknown = history.state;
   const here = valueIn(state, MARKER);
   if (here !== undefined) marked = here;
-  if (marked !== undefined || (valueIn(state, 'tychoUndo') ?? 0) !== 0) return;
+  if (marked !== undefined || (valueIn(state, 'tychoUndo') ?? 0) !== 0 || canRedo()) return;
   const id = Date.now();
   const kept: Record<string, unknown> = { ...(state as object | null) };
   delete kept[BELOW_MARKER];

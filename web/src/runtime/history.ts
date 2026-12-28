@@ -73,6 +73,7 @@ const LINK = '#tyo=';
 const DEPTH = 100;
 const BACK_DEPTH = 30;
 const BURST_IDLE = 500;
+const STATE_CLEARED_MS = 100;
 const STEP_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End']);
 const TEXT_TYPES = new Set(['text', 'search', 'email', 'url', 'tel', 'password', 'number', 'date', 'time', 'datetime-local', 'month', 'week', '']);
 const live = new Set<PageHistory>();
@@ -107,6 +108,10 @@ function typesText(target: EventTarget | undefined): boolean {
 export function pageHistory(node: Node): PageHistory | null {
   for (const h of live) if (h.root !== null && covers(h.root, node)) return h;
   return null;
+}
+
+export function canRedo(): boolean {
+  return [...live].some((h) => h.can('redo'));
 }
 
 /**
@@ -185,7 +190,7 @@ export class PageHistory extends EventTarget {
   openLinks(open: (address: string) => unknown): void {
     this.openLink = open;
     const { win } = this;
-    if (win !== null) this.listen(win as unknown as EventTarget, 'click', () => win.setTimeout(() => this.numberAgain(), 0), true);
+    if (win !== null) this.listen(win as unknown as EventTarget, 'click', () => win.setTimeout(() => this.numberAgain(), STATE_CLEARED_MS), true);
   }
 
   /** Records an action. Inside an open gesture, the action is folded into the action of the gesture. */

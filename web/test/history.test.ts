@@ -3,38 +3,53 @@ import { type BrowserWindow, PageHistory } from '../src/runtime/history';
 
 function browser() {
   const entries: unknown[] = [{ page: 'before' }, null];
+  const addresses = ['', ''];
   let index = 1;
   let left = 0;
-  const listeners: ((ev: Event) => void)[] = [];
+  const listeners: [string, (ev: Event) => void][] = [];
   const timers = new Map<number, () => void>();
   let nextTimer = 1;
+  const send = (type: string) => {
+    const ev = Object.assign(new Event(type, { cancelable: true }), { state: entries[index] });
+    let stopped = false;
+    ev.stopImmediatePropagation = () => void (stopped = true);
+    for (const [on, listener] of listeners) if (on === type && !stopped) listener(ev);
+  };
+  const arrive = (from: string) => {
+    send('popstate');
+    if (addresses[index] !== from) send('hashchange');
+  };
+  const push = (state: unknown, address: string) => {
+    entries.splice(index + 1, Infinity, state);
+    addresses.splice(index + 1, Infinity, address);
+    index += 1;
+  };
   const win: BrowserWindow = {
     history: {
       get state() {
         return entries[index];
       },
-      pushState(state) {
-        entries.splice(index + 1, Infinity, state);
-        index += 1;
-      },
+      pushState: (state) => push(state, addresses[index]!),
       replaceState(state) {
         entries[index] = state;
       },
       go(delta) {
         queueMicrotask(() => {
           const to = index + delta;
+          const from = addresses[index]!;
           if (to < 1) {
             left += 1;
             index = 0;
             return;
           }
-          index = Math.min(to, entries.length - 1);
-          for (const l of listeners) l(Object.assign(new Event('popstate'), { state: entries[index] }));
+          if (to >= entries.length) return;
+          index = to;
+          arrive(from);
         });
       },
       scrollRestoration: 'auto',
     },
-    addEventListener: (type, listener) => type === 'popstate' && listeners.push(listener),
+    addEventListener: (type, listener) => void listeners.push([type, listener]),
     removeEventListener: () => {},
     setTimeout: (run) => (timers.set(nextTimer, run), nextTimer++),
     clearTimeout: (handle) => void timers.delete(handle),
@@ -50,7 +65,16 @@ function browser() {
     win.history.go(1);
     await settle();
   };
-  return { win, entries, back, forward, settle, index: () => index, left: () => left };
+  const link = async (address: string) => {
+    const from = addresses[index]!;
+    if (address === from) entries[index] = null;
+    else {
+      push(null, address);
+      arrive(from);
+    }
+    await settle();
+  };
+  return { win, entries, back, forward, link, settle, index: () => index, left: () => left, address: () => addresses[index]! };
 }
 
 function counter(h: PageHistory, scope?: string, label = 'k') {
@@ -278,5 +302,91 @@ describe('the undo history of a page', () => {
     h.undo();
     await b.settle();
     expect([page.value.at, b.index()]).toEqual([0, 32]);
+  });
+
+  it('undoes the opening of a link in the page with the first Back, redoes it with Forward, and leaves the page with the next Back', async () => {
+    const b = browser();
+    const h = new PageHistory({}, b.win);
+    const page = counter(h);
+    await b.link('#tyo=a');
+    page.set(1);
+    await b.back();
+    expect([page.value.at, b.address(), b.left()]).toEqual([0, '', 0]);
+    await b.forward();
+    expect([page.value.at, b.address()]).toEqual([1, '#tyo=a']);
+    await b.back();
+    await b.back();
+    expect([page.value.at, b.left()]).toEqual([0, 1]);
+  });
+
+  it('undoes one action with each Back when links are opened between the actions, also when a link is opened twice or past the newest 30 actions', async () => {
+    const b = browser();
+    const h = new PageHistory({}, b.win);
+    const page = counter(h);
+    for (let v = 1; v <= 30; v++) page.set(v);
+    await b.link('#tyo=a');
+    page.set(31);
+    await b.back();
+    expect(page.value.at).toBe(30);
+    await b.back();
+    expect(page.value.at).toBe(29);
+    await b.link('#tyo=b');
+    page.set(40);
+    await b.link('#tyo=b');
+    page.set(41);
+    for (const v of [40, 29, 28]) {
+      await b.back();
+      expect(page.value.at).toBe(v);
+    }
+  });
+
+  it('goes back to the address before a link that is refused, without an undo, and keeps the undo and the redo of the actions before it', async () => {
+    const b = browser();
+    const h = new PageHistory({}, b.win);
+    const page = counter(h);
+    const opened: string[] = [];
+    b.win.addEventListener('hashchange', () => opened.push(b.address()));
+    page.set(1);
+    page.set(2);
+    await b.link('#tyo=refused');
+    await b.back();
+    expect([page.value.at, b.address(), opened]).toEqual([2, '', ['#tyo=refused', '']]);
+    h.undo();
+    await b.settle();
+    await b.link('#tyo=refused');
+    h.redo();
+    await b.settle();
+    expect(page.value.at).toBe(2);
+    page.set(3);
+    for (const v of [2, 1, 0]) {
+      await b.back();
+      expect(page.value.at).toBe(v);
+    }
+    expect(b.left()).toBe(0);
+  });
+
+  it('does not let a page open the link of its address again when an action is undone or redone, by Back, Forward, or a key', async () => {
+    const b = browser();
+    const h = new PageHistory({}, b.win);
+    const page = counter(h);
+    b.win.addEventListener('hashchange', () => page.set({ '#tyo=a': 10, '#tyo=b': 20 }[b.address()] ?? 0));
+    await b.link('#tyo=a');
+    page.set(11);
+    await b.link('#tyo=b');
+    expect(page.value.at).toBe(20);
+    await b.back();
+    expect([page.value.at, b.address()]).toEqual([11, '#tyo=a']);
+    await b.forward();
+    expect([page.value.at, b.address()]).toEqual([20, '#tyo=b']);
+    h.undo();
+    await b.settle();
+    expect([page.value.at, b.address()]).toEqual([11, '#tyo=a']);
+    h.redo();
+    await b.settle();
+    expect([page.value.at, b.address(), h.can('redo')]).toEqual([20, '#tyo=b', false]);
+    for (const v of [11, 10, 0]) {
+      await b.back();
+      expect(page.value.at).toBe(v);
+    }
   });
 });

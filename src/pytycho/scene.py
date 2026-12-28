@@ -36,7 +36,7 @@ HEX = re.compile(r"#[0-9a-fA-F]{6}")
 COLORMAPS = ("viridis", "plasma", "magma", "cividis", "blues", "reds")
 INDEX = "@index"
 EASES = ("linear", "smooth", "in", "out", "in-out", "hold", "through")
-SHAPES = ("disc", "ring", "square", "diamond", "triangle", "star", "cross", "plus")
+SHAPES = ("disc", "ring", "square", "diamond", "triangle", "star", "cross", "plus", "soft")
 THEME_DEFAULTS = {"background": "#000000", "foreground": "#d8d8d8"}
 COLUMN_SPACING = 2.5
 PULSE_TRAVEL = 0.7
@@ -1142,11 +1142,13 @@ def _check_layer(layer: Any) -> dict[str, Any]:
             out["fill"] = fill
         if "sheet" in layer:
             f = layer["sheet"]
-            if not isinstance(f, Mapping) or set(f) - {"opacity", "shade"}:
-                raise SceneError(f"sheet: a trajectories layer's sheet is a dict of opacity and shade, not {f!r}")
+            if not isinstance(f, Mapping) or set(f) - {"opacity", "rim", "shade"}:
+                raise SceneError(f"sheet: a trajectories layer's sheet is a dict of opacity, rim, and shade, not {f!r}")
             out["sheet"] = {}
             if "opacity" in f:
                 out["sheet"]["opacity"] = _opacity(f["opacity"], "the opacity of a sheet")
+            if "rim" in f:
+                out["sheet"]["rim"] = _opacity(f["rim"], "the opacity of the rim of a sheet")
             if "shade" in f:
                 out["sheet"]["shade"] = _check_id(_id(f["shade"]), "sheet: the shade of a sheet")
         if "width" in layer:
@@ -1706,10 +1708,11 @@ def trajectories(
     second axis where the line lies above it, a head with a ``shape``, ``edge``, ``edge_width``, ``opacity``, and ``glow``, keyframes
     of the ``opacity``, and a color by thresholds of a channel (:func:`threshold_color`).
 
-    ``sheet={"opacity": o, "shade": channel}`` joins each member to the next one, and the last to the first, by a transparent surface,
-    e.g. the tube of an invariant manifold (rule `sheet`). The surface has the opacity ``o`` where neighboring members are at their mean
-    distance, and it is more opaque where they are seen closer to each other, e.g. at the edges of a tube. The optical depth is
-    multiplied by the values of the channel ``shade`` in [0, 1], and the surface is not seen where the channel is 0.
+    ``sheet={"opacity": o, "rim": r, "shade": channel}`` joins each member to the next one, and the last to the first, by a transparent
+    surface, e.g. the tube of an invariant manifold (rule `sheet`). The surface has the opacity ``o`` where neighboring members are at
+    their mean distance, and it is more opaque where they are seen closer to each other, e.g. at the edges of a tube. Its outline is
+    displayed as a line that fades inward over a few CSS pixels, with the opacity ``r``, by default 0. The optical depth is multiplied by
+    the values of the channel ``shade`` in [0, 1], and the surface is not seen where the channel is 0.
     Every member has the same count of samples.
     """
     if taper is not None:

@@ -5676,11 +5676,11 @@ def follow_camera():
         ],
     }
     reference = ty.reference(craft, 0)
-    faded = {"opacity": ty.keyframes((0.0, 0.05), (4.0, 0.05), (6.0, 0.3)), "shade": "shade"}
+    faded = {"opacity": ty.keyframes((0.0, 0.05), (4.0, 0.05), (6.0, 0.3)), "rim": ty.keyframes((0.0, 0.0), (4.0, 0.8)), "shade": "shade"}
     boxed = {"fill": "#0f1e29", "edge": "#31434e", "pad": 5, "radius": 5, "opacity": 0.85}
     shown = [
         ty.trajectories(tube, "all", line=False, sheet=faded, color="#ffe680", read_from="reference"),
-        ty.trajectories(craft, head=True),
+        ty.trajectories(craft, head={"shape": "soft", "size": 24}),
         ty.body(planet, opacity=ty.keyframes((0.0, 1.0), (5.0, 1.0), (6.0, 0.0))),
         ty.label("Network", ty.at_point(0.0, 0.0, 0.0), offset=(0, -20), align="center", size=80, weight="light", max_width=2.0),
         ty.label(["Day ", ty.clock_value(decimals=0, width=4)], ty.at_screen(0.0, 1.0), offset=(14, -14), baseline="bottom", box=boxed),
@@ -5781,6 +5781,7 @@ def follow_camera():
             (camera_rule, "a height of zero", key(height=0.0)),
             (camera_rule, "a portrait of width zero", key(portrait={"width": 0.0})),
             ("sheet", "an opacity above 1", joined(sheet={"opacity": 1.5})),
+            ("sheet", "a rim whose opacity is above 1", joined(sheet={"rim": 1.5})),
             ("keyframes", "a sheet whose opacity goes above 1", joined(sheet={"opacity": {"keyframes": [[0.0, 0.0], [1.0, 1.5]]}})),
             ("label", "a max_width of zero", written(max_width=0.0)),
             ("label", "a max_width at a place on the screen", written(at={"screen": [0.5, 0.5]})),

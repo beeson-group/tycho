@@ -1691,7 +1691,12 @@ def test_a_camera_that_follows_a_sheet_and_an_inset_are_written_as_declared():
     layer = ty.label("Network", ty.at_point(0, 0, 0), weight="light", max_width=2)
     assert (layer["weight"], layer["max_width"]) == ("light", 2.0)
     fade = ty.keyframes((0.0, 0.05), (4.0, 0.3))
-    assert ty.trajectories("tube", "all", sheet={"opacity": fade, "shade": "shade"})["sheet"] == {"opacity": fade, "shade": "shade"}
+    assert ty.trajectories("tube", "all", sheet={"opacity": fade, "rim": fade, "shade": "shade"})["sheet"] == {
+        "opacity": fade,
+        "rim": fade,
+        "shade": "shade",
+    }
+    assert ty.marker("soft", 40)["shape"] == "soft"
 
 
 @pytest.mark.parametrize(
@@ -1701,10 +1706,11 @@ def test_a_camera_that_follows_a_sheet_and_an_inset_are_written_as_declared():
         (lambda: ty.label("a", ty.at_screen(0, 0), max_width=1), "label: a label at a place on the screen does not take a max_width"),
         (lambda: ty.label("a", ty.at_point(0, 0, 0), weight="heavy"), "timeline: the weight of a label"),
         (lambda: ty.trajectories("a", "all", sheet={"opacity": 1.5}), "the opacity of a sheet is 1.5"),
+        (lambda: ty.trajectories("a", "all", sheet={"rim": 1.5}), "the opacity of the rim of a sheet is 1.5"),
         (lambda: ty.trajectories("a", "all", sheet={"opacity": ty.keyframes((0.0, 0.0), (1.0, 1.5))}), "the opacity of a sheet"),
         (
             lambda: ty.trajectories("a", "all", sheet={"color": "#ffffff"}),
-            "sheet: a trajectories layer's sheet is a dict of opacity and shade",
+            "sheet: a trajectories layer's sheet is a dict of opacity, rim, and shade",
         ),
         (lambda: ty.inset("a", "b", at=(1.2, 0.5), size=0.4), "inset: an inset is placed at"),
         (lambda: ty.inset("a", "b", at=(0.2, 0.5), size=0), "inset: the size of an inset is 0.0"),

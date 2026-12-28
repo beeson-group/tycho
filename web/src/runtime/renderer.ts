@@ -109,6 +109,7 @@ import {
   markerStroke,
   plainText,
   runFont,
+  piecesWidth,
   runsWidth,
   staticRuns,
   TICK_SIZE,
@@ -894,12 +895,16 @@ function labelWidth(text: PanelLabel['text'], size: number): number {
 
 function runWidth(run: TextRun, size: number): number {
   if (labelMeasure === null || labelFamily === null) return (tickWidth(run.text) * size) / 12;
-  const font = runFont(run, size, labelFamily);
-  const key = `${font}\u0000${run.text}`;
+  return piecesWidth(run, (text) => textWidth(run, text, size));
+}
+
+function textWidth(run: TextRun, text: string, size: number): number {
+  const font = runFont(run, size, labelFamily!);
+  const key = `${font}\u0000${text}`;
   let w = labelWidths.get(key);
   if (w === undefined) {
     if (labelWidths.size >= LABEL_WIDTHS_KEPT) labelWidths.clear();
-    w = labelMeasure(font, run.text);
+    w = labelMeasure!(font, text);
     labelWidths.set(key, w);
   }
   return w;
@@ -1547,6 +1552,7 @@ export class TrajectoryDraw implements Draw {
     const marker = themedMarker(headMarker(layer), ctx.theme);
     this.keyframed =
       typeof layer.sheet?.opacity === 'object' ||
+      typeof layer.sheet?.rim === 'object' ||
       typeof layer.opacity === 'object' ||
       typeof marker.size === 'object' ||
       typeof marker.opacity === 'object' ||
@@ -1887,7 +1893,7 @@ export class TrajectoryDraw implements Draw {
     const layer = this.layer;
     const fade = typeof layer.opacity === 'object' ? opacityAt(layer.opacity, s) : 1;
     this.uniforms.uFade!.value = fade;
-    this.sheet?.setOpacity(opacityAt(layer.sheet?.opacity, s, DEFAULT_SHEET_OPACITY));
+    this.sheet?.setOpacity(opacityAt(layer.sheet?.opacity, s, DEFAULT_SHEET_OPACITY), opacityAt(layer.sheet?.rim, s, 0));
     const marker = headMarker(layer);
     this.heads?.setOpacity(fade * opacityAt(marker.opacity, s));
     if (this.heads !== null && (typeof marker.size === 'object' || typeof marker.edge_width === 'object'))

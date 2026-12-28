@@ -141,6 +141,18 @@
         ]
        ]
       },
+      "rim": {
+       "keyframes": [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         4.0,
+         0.8
+        ]
+       ]
+      },
       "shade": "shade"
      }
     },
@@ -151,7 +163,10 @@
      },
      "members": "all",
      "reveal": "none",
-     "head": true
+     "head": {
+      "size": 24.0,
+      "shape": "soft"
+     }
     },
     {
      "kind": "body",

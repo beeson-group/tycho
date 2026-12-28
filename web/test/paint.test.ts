@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loopSeconds } from '../src/evaluate/timeline';
-import { drawLabel, paintPanelArea } from '../src/runtime/paint';
+import { drawLabel, drawMarker, drawText, paintPanelArea, runsOf, textRect, type TextStyle } from '../src/runtime/paint';
 import type { PanelAreaRenderer } from '../src/runtime/renderer';
 import type { LabelLayer } from '../src/scene';
 import { loadCorpus } from './corpus';
@@ -124,5 +124,51 @@ describe('the paint of the stage (section 2.11)', () => {
     expect(at(1)).toEqual({ strokes: [], inside: [] });
     expect(at(2.5).strokes).toEqual([{ color: '#ffe680', alpha: 0.5, box: [20.5, 30.5, 39, 39] }]);
     expect(at(6)).toEqual({ strokes: [{ color: '#ffe680', alpha: 1, box: [20.5, 30.5, 39, 39] }], inside: [] });
+  });
+
+  it('keeps the width of a value and the places of its figures in a font whose figures differ in width', () => {
+    const wide: Record<string, number> = { '1': 4, ' ': 3, '\u2007': 3, '7': 9 };
+    const drawn: [string, number][] = [];
+    const g = {
+      font: '',
+      save: () => undefined,
+      restore: () => undefined,
+      measureText: (t: string) => ({ width: [...t].reduce((sum, c) => sum + (wide[c] ?? 10), 0) }),
+      fillText: (t: string, x: number) => drawn.push([t, x]),
+    } as unknown as CanvasRenderingContext2D;
+    const style: TextStyle = { size: 14, color: '#ffffff', weight: 'normal', font: 'serif', align: 'start', baseline: 'bottom', opacity: 1 };
+    const parts = ['Day ', { clock: 'value' as const, decimals: 0, width: 4 }];
+    const runs = (value: string) => runsOf(parts, ['Day ', value]);
+    const widths = ['   3', '  11', '\u2007171', '1782', '2300'].map((value) => textRect(g, runs(value), 0, 0, style)[2]);
+    expect(widths).toEqual(widths.map(() => 73));
+    drawText(g, runs('1782'), 0, 0, style);
+    expect(drawn).toEqual([
+      ['Day ', 0],
+      ['1', 36],
+      ['7', 43.5],
+      ['8', 53],
+      ['2', 63],
+    ]);
+  });
+
+  it('draws a soft marker as a disc that fades from its center to its edge', () => {
+    const stops: [number, number][] = [];
+    const placed: number[][] = [];
+    const g = {
+      createRadialGradient: (...at: number[]) => {
+        placed.push(at);
+        return { addColorStop: (at: number, color: string) => stops.push([at, Number(/([\d.e-]+)\)$/.exec(color)![1])]) };
+      },
+      beginPath: () => undefined,
+      fillRect: (...box: number[]) => placed.push(box),
+    } as unknown as CanvasRenderingContext2D;
+    drawMarker(g, 'soft', 50, 40, 20, '#ff7a3c', null, 0);
+    expect(placed).toEqual([
+      [50, 40, 0, 50, 40, 10],
+      [40, 30, 20, 20],
+    ]);
+    expect(stops[0]).toEqual([0, 1]);
+    expect(stops.at(-1)).toEqual([1, 0]);
+    for (let i = 1; i < stops.length; i++) expect(stops[i]![1]).toBeLessThan(stops[i - 1]![1]);
   });
 });

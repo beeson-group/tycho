@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cameraView, keyframesValue, type CameraKeyframe3d, type FollowTarget } from '../src/evaluate/timeline';
 import { SetData } from '../src/evaluate/sets';
 import { isLayoutNode, panelIds, removePanel, setRatio, splitAt, type LayoutInset, type LayoutNode } from '../src/runtime/layout';
-import { sheetGeometry } from '../src/runtime/sheet';
+import { Sheet, sheetGeometry } from '../src/runtime/sheet';
 import { insetRect, tile } from '../src/runtime/tiles';
 import { loadCorpus } from './corpus';
 
@@ -129,5 +129,14 @@ describe('a sheet (rule `sheet`)', () => {
       expect(Math.abs(normal.getY(i) * at.getY(i) + normal.getZ(i) * at.getZ(i))).toBeCloseTo(0.5, 6);
     }
     expect([...g.getAttribute('shade').array]).toEqual([...shade].map(Math.fround));
+  });
+
+  it('is displayed with the opacity of its surface and of its rim, which are set apart', () => {
+    const sheet = new Sheet(sheetGeometry(set, positions, null), [0, 0.5, 1], { value: 0.25 });
+    const { uniforms } = sheet.mesh.material;
+    expect([uniforms.uOpacity!.value, uniforms.uRim!.value, uniforms.uFade!.value]).toEqual([0, 0, 0.25]);
+    sheet.setOpacity(0.1, 0.8);
+    expect([uniforms.uOpacity!.value, uniforms.uRim!.value]).toEqual([0.1, 0.8]);
+    sheet.dispose();
   });
 });

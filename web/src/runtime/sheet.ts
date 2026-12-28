@@ -22,13 +22,18 @@ const FRAGMENT = `
 uniform vec3 uColor;
 uniform float uOpacity;
 uniform float uFade;
+uniform float uRim;
+uniform float uPixel;
 varying vec3 vNormal;
 varying vec3 vSight;
 varying float vShade;
 void main() {
-  float facing = max(abs(dot(normalize(vSight), vNormal)), 0.04);
-  float alpha = 1.0 - pow(1.0 - min(uOpacity, 0.999), vShade / facing);
-  gl_FragColor = vec4(uColor, alpha * uFade);
+  float facing = abs(dot(normalize(vSight), vNormal));
+  float through = pow(1.0 - min(uOpacity, 0.999), vShade / max(facing, 0.04));
+  float width = 1.0 / (max(fwidth(facing), 1e-6) * uPixel);
+  float inside = 0.5 * facing * width;
+  float rim = uRim * min(vShade, 1.0) * exp(-0.4 * inside) * smoothstep(2.0, 12.0, width);
+  gl_FragColor = vec4(uColor, (1.0 - through * (1.0 - rim)) * smoothstep(0.0, 1.0, inside) * uFade);
 }
 `;
 
@@ -80,11 +85,14 @@ export class Sheet {
       uColor: { value: new THREE.Vector3(...color) },
       uOpacity: { value: 0 },
       uFade: fade,
+      uRim: { value: 0 },
+      uPixel: { value: 1 },
     };
     const look = { transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide };
     this.mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT, ...look }));
     this.mesh.frustumCulled = false;
-    this.mesh.onBeforeRender = (_renderer, scene) => {
+    this.mesh.onBeforeRender = (renderer, scene) => {
+      uniforms.uPixel.value = renderer.getPixelRatio();
       this.turn.setFromMatrix4(this.mesh.parent!.matrix);
       this.turn.multiplyScalar(1 / Math.cbrt(Math.abs(this.turn.determinant()) || 1));
       const { x, y, z } = scene.scale;
@@ -93,8 +101,9 @@ export class Sheet {
     };
   }
 
-  setOpacity(opacity: number): void {
+  setOpacity(opacity: number, rim: number): void {
     this.mesh.material.uniforms.uOpacity!.value = opacity;
+    this.mesh.material.uniforms.uRim!.value = rim;
   }
 
   dispose(): void {

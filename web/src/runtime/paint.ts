@@ -21,6 +21,8 @@ export const FONT = '"Helvetica Neue", Arial, sans-serif';
 export const LABEL_SIZE = 13;
 export const TICK_SIZE = 12;
 
+const SOFT_STOPS = 16;
+
 type G = CanvasRenderingContext2D;
 
 export const rgba = (hex: string, a: number): string => {
@@ -74,6 +76,13 @@ export function drawMarker(g: G, shape: string, x: number, y: number, d: number,
       g.strokeStyle = fill ?? '#ffffff';
       g.lineCap = 'butt';
       g.stroke();
+      return;
+    }
+    case 'soft': {
+      const fade = g.createRadialGradient(x, y, 0, x, y, r);
+      for (let i = 0; i <= SOFT_STOPS; i++) fade.addColorStop(i / SOFT_STOPS, rgba(fill ?? '#ffffff', (1 - (i / SOFT_STOPS) ** 2) ** 3));
+      g.fillStyle = fade;
+      g.fillRect(x - r, y - r, d, d);
       return;
     }
     default:
@@ -144,6 +153,7 @@ export interface TextRun {
   text: string;
   shift?: 'sub' | 'point-sub' | 'sup';
   math?: 'roman' | 'italic';
+  figures?: boolean;
   over?: readonly [readonly TextRun[], readonly TextRun[]];
 }
 
@@ -176,10 +186,24 @@ export function runsWidth(runs: readonly TextRun[], size: number, width: (run: T
   }, 0);
 }
 
+const FIGURES = [...'0123456789'];
+const FIGURE = /([\d \u2007\u2012])/;
+
+export function runPieces(run: TextRun, width: (text: string) => number): { text: string; width: number; room: number }[] {
+  if (!run.figures) return [{ text: run.text, width: width(run.text), room: width(run.text) }];
+  const cell = Math.max(...FIGURES.map(width));
+  return run.text
+    .split(FIGURE)
+    .filter((text) => text !== '')
+    .map((text) => ({ text, width: width(text), room: FIGURE.test(text) ? cell : width(text) }));
+}
+
+export const piecesWidth = (run: TextRun, width: (text: string) => number): number => runPieces(run, width).reduce((sum, p) => sum + p.room, 0);
+
 function lineWidth(g: G, line: readonly TextRun[], style: TextStyle): number {
   return runsWidth(line, style.size, (run, size) => {
     g.font = runFont(run, size, style.font, style.weight);
-    return g.measureText(run.text).width;
+    return piecesWidth(run, (text) => g.measureText(text).width);
   });
 }
 
@@ -255,10 +279,13 @@ export function drawText(g: G, text: string | readonly TextRun[], x: number, y: 
       }
       g.font = fontOf(style, r);
       const dy = r.shift === undefined ? 0 : SHIFTS[r.shift].drop * style.size;
-      const width = g.measureText(r.text).width * (full > 0 ? lw / full : 1);
-      if (lw < full) g.fillText(r.text, lx, base + dy, width);
-      else g.fillText(r.text, lx, base + dy);
-      lx += width;
+      const squeeze = full > 0 ? lw / full : 1;
+      for (const piece of runPieces(r, (text) => g.measureText(text).width)) {
+        const at = lx + ((piece.room - piece.width) / 2) * squeeze;
+        if (lw < full) g.fillText(piece.text, at, base + dy, piece.width * squeeze);
+        else g.fillText(piece.text, at, base + dy);
+        lx += piece.room * squeeze;
+      }
     }
   });
   g.restore();
@@ -535,7 +562,8 @@ export function runsOf(parts: Readout['parts'], pieces: string[]): TextRun[] {
     const p = parts[i] as object | string | undefined;
     if (typeof p === 'object' && p !== null && 'sub' in p) return { text, shift: 'sub' as const };
     if (typeof p === 'object' && p !== null && 'sup' in p) return { text, shift: 'sup' as const };
-    return labelRuns(text);
+    const number = typeof p === 'object' && p !== null && !('timed_text' in p);
+    return number ? labelRuns(text).map((run) => (run.math === undefined ? { ...run, figures: true } : run)) : labelRuns(text);
   });
 }
 

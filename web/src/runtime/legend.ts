@@ -6,7 +6,7 @@ import { drawMarker, plainText, type TextRun } from './paint.js';
 import { partStyle } from './tokens.js';
 
 /** The shape of the marker of a legend entry, as in the `shape` of a marker of a scene. */
-export type LegendMarkerShape = 'disc' | 'ring' | 'square' | 'diamond' | 'triangle' | 'star' | 'cross' | 'plus';
+export type LegendMarkerShape = 'disc' | 'ring' | 'square' | 'diamond' | 'triangle' | 'star' | 'cross' | 'plus' | 'soft';
 
 /**
  * An entry of a legend, with its `id`, its `label`, e.g. "Catalog family, L1 Lyapunov", and one sample of what the panel displays. A `detail`, e.g. "CR3BP",

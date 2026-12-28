@@ -68,7 +68,7 @@ import {
   type InnerView,
 } from './scene.js';
 
-const SHAPES = ['disc', 'ring', 'square', 'diamond', 'triangle', 'star', 'cross', 'plus'];
+const SHAPES = ['disc', 'ring', 'square', 'diamond', 'triangle', 'star', 'cross', 'plus', 'soft'];
 const CONTROL_KINDS = ['slider', 'tabs', 'toggle', 'points_2d', 'action', 'views', 'playback'];
 const COLORMAPS = ['viridis', 'plasma', 'magma', 'cividis', 'blues', 'reds'];
 
@@ -491,8 +491,9 @@ function checkTrajectoryLayer(scene: Scene, id: string, layer: TrajectoriesLayer
   }
   if (layer.sheet !== undefined) {
     if (layer.sheet === null || typeof layer.sheet !== 'object') fail('sheet', `panel ${id}: a sheet is ${JSON.stringify(layer.sheet)}, not an object`);
-    const { opacity, shade } = layer.sheet;
+    const { opacity, rim, shade } = layer.sheet;
     checkKeyframed(opacity, `panel ${id}: a sheet's opacity`, isOpacity, 'sheet');
+    checkKeyframed(rim, `panel ${id}: the opacity of the rim of a sheet`, isOpacity, 'sheet');
     if (shade !== undefined && (typeof shade !== 'string' || shade === INDEX_CHANNEL))
       fail('sheet', `panel ${id}: a sheet names channel ${JSON.stringify(shade)}`);
   }

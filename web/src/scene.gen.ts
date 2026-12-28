@@ -208,9 +208,18 @@ export type Layer =
              */
             size?: Size;
             /**
-             * The shape is "disc", the default, "ring", "square", "diamond", "triangle", "star", "cross", or "plus".
+             * The shape is "disc", the default, "ring", "square", "diamond", "triangle", "star", "cross", "plus", or "soft", a disc that fades from its center to its edge.
              */
-            shape?: 'disc' | 'ring' | 'square' | 'diamond' | 'triangle' | 'star' | 'cross' | 'plus';
+            shape?:
+              | 'disc'
+              | 'ring'
+              | 'square'
+              | 'diamond'
+              | 'triangle'
+              | 'star'
+              | 'cross'
+              | 'plus'
+              | 'soft';
             /**
              * A filled shape is outlined in this color when it is given.
              */
@@ -355,6 +364,10 @@ export type Layer =
          * The optical depth of the surface is multiplied by the values of this channel, which lie in [0, 1]. The surface is not seen where the channel is 0.
          */
         shade?: Name;
+        /**
+         * The outline of the surface, i.e. where it is seen from the side, is displayed as a line that fades inward over a few CSS pixels, with this opacity in [0, 1], or keyframed, and 0 by default. (rule `sheet`)
+         */
+        rim?: Opacity;
       };
     }
   | {
@@ -3588,9 +3601,9 @@ export interface LayerClock {
  */
 export interface Marker {
   /**
-   * The shape is "disc", the default, "ring", "square", "diamond", "triangle", "star", "cross", or "plus".
+   * The shape is "disc", the default, "ring", "square", "diamond", "triangle", "star", "cross", "plus", or "soft", a disc that fades from its center to its edge.
    */
-  shape?: 'disc' | 'ring' | 'square' | 'diamond' | 'triangle' | 'star' | 'cross' | 'plus';
+  shape?: 'disc' | 'ring' | 'square' | 'diamond' | 'triangle' | 'star' | 'cross' | 'plus' | 'soft';
   /**
    * The width of the shape is given in CSS pixels, or keyframed. It is 0.6 times the size of the text for a legend entry by default.
    */
@@ -3620,9 +3633,9 @@ export interface Marker {
  */
 export interface PointsMarker {
   /**
-   * The shape is "disc", the default, "ring", "square", "diamond", "triangle", "star", "cross", or "plus".
+   * The shape is "disc", the default, "ring", "square", "diamond", "triangle", "star", "cross", "plus", or "soft", a disc that fades from its center to its edge.
    */
-  shape?: 'disc' | 'ring' | 'square' | 'diamond' | 'triangle' | 'star' | 'cross' | 'plus';
+  shape?: 'disc' | 'ring' | 'square' | 'diamond' | 'triangle' | 'star' | 'cross' | 'plus' | 'soft';
   /**
    * The width of the shape is given in CSS pixels, or keyframed, and it is 4 by default.
    */

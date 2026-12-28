@@ -183,6 +183,20 @@ describe('the undo history of a page', () => {
     }
   });
 
+  it.each([
+    [true, false],
+    [false, true],
+  ])('undoes a later change of the page before a gesture in which an object was opened, with opens %s and %s', (...opens) => {
+    const h = new PageHistory();
+    const page = counter(h);
+    const gesture = h.gesture('sketch', 'open');
+    for (const opened of opens) h.record({ scope: 'sketch', label: 'open', opens: opened, undo: () => undefined, redo: () => undefined });
+    gesture.end();
+    page.set(5);
+    h.undo('sketch');
+    expect([page.value.at, h.can('undo')]).toEqual([0, true]);
+  });
+
   it('skips the newer actions of the page in a scope when its newest action was made after an object was opened', () => {
     const h = new PageHistory();
     const page = counter(h);
@@ -1055,6 +1069,27 @@ describe('the undo history of a page', () => {
         await b.settle();
         expect(now()).toEqual(state);
       }
+    });
+
+    it('redoes a link that was left before it opened, after an earlier sketch', async () => {
+      const b = browser();
+      const page = linkPage(b);
+      const sketch = counter(page.h, 'sketch');
+      sketch.set(1);
+      page.delay();
+      await b.link(A);
+      await b.back();
+      page.h.undo('sketch');
+      await b.settle();
+      await page.arrive();
+      page.delay(false);
+      expect([sketch.value.at, ...page.now()]).toEqual([0, '', '']);
+      page.h.redo('sketch');
+      await b.settle();
+      expect([sketch.value.at, ...page.now(), page.h.can('redo', 'sketch')]).toEqual([1, '', '', true]);
+      page.h.redo('sketch');
+      await b.settle();
+      expect([sketch.value.at, ...page.now()]).toEqual([1, ...at(A)]);
     });
 
     it('leaves a link that is still being opened before an earlier action of a scope is undone', async () => {

@@ -1948,7 +1948,8 @@ export class TychoViewerElement extends Base {
 
   /**
    * Goes back to the state of the {@link SketchHistory} before the present one, with the change `undo`. A stroke or a drag under way is
-   * cancelled first. Nothing is done on a board without such a state.
+   * cancelled first. Nothing is done on a board without such a state. When an object was opened in a page with a {@link PageHistory} after the last
+   * sketch, the newest action of the page is undone instead.
    *
    * @throws A RangeError for a panel that is not shown or has a 3d camera.
    */
@@ -1960,7 +1961,8 @@ export class TychoViewerElement extends Base {
 
   /**
    * Returns to the state of the {@link SketchHistory} that the last `undoSketch` left, with the change `redo`. Nothing is done on a board
-   * without such a state.
+   * without such a state. When an object was opened in a page with a {@link PageHistory} after the last sketch, the action of the page undone last is
+   * redone instead.
    *
    * @throws A RangeError for a panel that is not shown or has a 3d camera.
    */

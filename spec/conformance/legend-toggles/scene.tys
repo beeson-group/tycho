@@ -1,7 +1,7 @@
 {
  "format": "tycho-scene",
  "version": "0.6",
- "generator": "pytycho 0.6.0",
+ "generator": "pytycho 0.6.1",
  "frames": {
   "ecl": {}
  },
@@ -141,6 +141,18 @@
     {
      "label": "Family",
      "colormap": "viridis"
+    },
+    {
+     "label": "turbo",
+     "colormap": "turbo"
+    },
+    {
+     "label": "acton",
+     "colormap": "acton"
+    },
+    {
+     "label": "batlow",
+     "colormap": "batlow"
     }
    ],
    "align": "start",

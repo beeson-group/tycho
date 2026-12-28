@@ -229,7 +229,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
         const wanted = new Set([
           "scene.tys",
           "home.tyd",
-          ...views.map((view) => files[view]).filter(Boolean),
+          ...views.flatMap((view) => files[view] ?? []),
         ]);
         for (const file of wanted)
           fetch(`${SOLAR_SYSTEM_EPHEMERIS}${file}`).catch(() => undefined);

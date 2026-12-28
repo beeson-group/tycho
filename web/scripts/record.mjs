@@ -5,7 +5,8 @@ import { serve, sleep, startChrome, waitFor } from './headless.mjs';
 const USAGE = `usage: node web/scripts/record.mjs [--observer observer/_build] [--record observer/record.json] [--base <build of the base>] [--rounds N]
 
   Measures the bytes and the draw calls of the Solar system ephemeris page, and fails when a limit on the bytes is passed or
-  when a count of draw calls differs from the record. The limits and the counts are changed by hand in the record.
+  when a count of draw calls differs from the record. The limits and the counts are changed by hand in the record. The bytes of
+  the moons are those that are sent after a view is asked for until its moons are in motion.
   With --base, it measures only the frame time of the page of --observer against the page of --base, in interleaved rounds,
   and fails when the page of --observer is slower beyond the threshold.`;
 
@@ -125,27 +126,34 @@ async function quiet(server, ms = 250, tries = 240) {
   }
 }
 
-const viewFiles = (folder) => JSON.parse(readFileSync(resolve(folder, 'solar-system-ephemeris/views.json'), 'utf8'));
+const viewFiles = (folder) => {
+  const files = JSON.parse(readFileSync(resolve(folder, 'solar-system-ephemeris/views.json'), 'utf8'));
+  return Object.fromEntries(Object.entries(files).map(([view, parts]) => [view, [parts].flat()]));
+};
+const shows = (file) => `${viewer}.dataset.shown.split(' ').includes(${JSON.stringify(file)})`;
 const viewPanels = (folder) => {
   const scene = JSON.parse(readFileSync(resolve(folder, 'solar-system-ephemeris/scene.tys'), 'utf8'));
   return scene.controls.find((c) => c.kind === 'views').views.flatMap((v) => [v.panel, ...(v.views ?? []).map((w) => w.panel)]);
 };
 
-async function exactCount(chrome, server, panel, file) {
+async function exactCount(chrome, server, panel, files) {
   server.served.length = 0;
   const tab = await openPage(chrome, server);
   await quiet(server);
   const opened = server.served.length;
   if (panel !== 'full') {
     await tab.evaluate(SHOW(panel));
-    await waitFor(tab, `${viewer}.dataset.shown.split(' ').includes(${JSON.stringify(file)})`, `the view ${panel} did not load its arrays`);
+    await waitFor(tab, shows(files.at(-1)), `the view ${panel} did not load its arrays`);
     await quiet(server);
   }
   await tab.evaluate(SETTLE);
   const draw_calls = await tab.evaluate(DRAW_CALLS);
   const fetched = server.served.slice(panel === 'full' ? 0 : opened).filter((r) => r.status === 200);
   await tab.close();
-  return { bytes: fetched.reduce((sum, r) => sum + r.bytes, 0), draw_calls };
+  const sum = (responses) => responses.reduce((total, r) => total + r.bytes, 0);
+  const moons =
+    files?.length > 1 && files.at(-1) === `${panel}.tyd` ? sum(fetched.slice(0, 1 + fetched.findIndex((r) => r.path.endsWith(`/${files[0]}`)))) : null;
+  return { bytes: sum(fetched), moons, draw_calls };
 }
 
 async function exactCounts(chrome) {
@@ -172,7 +180,7 @@ async function framePage(chrome, server, panel) {
   const tab = await openPage(chrome, server);
   if (panel !== 'full') {
     await tab.evaluate(SHOW(panel));
-    await waitFor(tab, `${viewer}.dataset.shown.split(' ').includes(${JSON.stringify(viewFiles(server.root)[panel])})`, `the view ${panel} did not load`);
+    await waitFor(tab, shows(viewFiles(server.root)[panel].at(-1)), `the view ${panel} did not load`);
   }
   await tab.evaluate(SETTLE);
   await sleep(1000);
@@ -216,7 +224,10 @@ async function checkCounts(chrome) {
     if (!(bytes <= limit)) faults.push(`${what}: ${bytes} bytes, over the limit of ${limit}`);
   };
   within('the runtime', statSync(resolve(observer, RUNTIME)).size, bytes_limit.runtime);
-  for (const [panel, { bytes }] of Object.entries(views)) within(`the view ${panel}`, bytes, panel === 'full' ? bytes_limit.opening : bytes_limit.view);
+  for (const [panel, { bytes, moons }] of Object.entries(views)) {
+    within(`the view ${panel}`, bytes, panel === 'full' ? bytes_limit.opening : bytes_limit.view);
+    if (moons !== null) within(`the moons of the view ${panel}`, moons, bytes_limit.moons);
+  }
   for (const panel of new Set([...Object.keys(draw_calls), ...Object.keys(views)])) {
     const now = views[panel]?.draw_calls;
     if (now !== draw_calls[panel]) faults.push(`the view ${panel}: ${now ?? 'missing'} draw calls, and the record is ${draw_calls[panel] ?? 'missing'}`);

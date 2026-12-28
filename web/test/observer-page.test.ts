@@ -761,8 +761,8 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
         }
         return { moved: [...moved], fetched: fetchedOfSolarSystemEphemeris(), shown: solarSystemEphemeris.dataset.shown, panel: Object.values(solarSystemEphemeris.state.panels)[0].panel };`);
       expect(opened.moved).toEqual([]);
-      expect(opened.fetched.sort()).toEqual(['arrays.js', 'home.tyd', 'scene.tys', 'uranus.tyd', 'views.json']);
-      expect(opened.shown).toBe('uranus.tyd');
+      expect(opened.fetched.sort()).toEqual(['arrays.js', 'home.tyd', 'scene.tys', 'uranus-moons.tyd', 'uranus.tyd', 'views.json']);
+      expect(opened.shown).toBe('uranus-moons.tyd uranus.tyd');
       expect(opened.panel).toBe('uranus');
       expect(await run<string[]>('return window.__errors;')).toEqual([]);
     }, 60_000);
@@ -800,7 +800,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
       await solarSystemEphemerisReady();
       const late = await press('Uranus is loading…');
       slow.clear();
-      expect(late).toMatchObject({ said: ['Uranus is loading…'], moved: [], shown: 'uranus.tyd', status: null, line: [''] });
+      expect(late).toMatchObject({ said: ['Uranus is loading…'], moved: [], shown: 'uranus-moons.tyd uranus.tyd', status: null, line: [''] });
       refused.set('uranus.tyd', 1);
       await open('public/');
       await solarSystemEphemerisReady();
@@ -808,7 +808,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
       expect(again).toMatchObject({
         said: expect.arrayContaining(['Uranus did not load. It is asked for again.']),
         moved: [],
-        shown: 'uranus.tyd',
+        shown: 'uranus-moons.tyd uranus.tyd',
         status: null,
         line: [''],
       });
@@ -1532,7 +1532,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
         await new Promise((r) => setTimeout(r, 20));
       }
       return { said, shown: solarSystemEphemeris.dataset.shown, status: solarSystemEphemeris.getAttribute('status') };`);
-    expect(view).toEqual({ said: expect.arrayContaining(['Uranus did not load. It is asked for again.']), shown: 'uranus.tyd', status: null });
+    expect(view).toEqual({ said: expect.arrayContaining(['Uranus did not load. It is asked for again.']), shown: 'uranus-moons.tyd uranus.tyd', status: null });
     expect(await run<string[]>('return window.__errors;')).toEqual([]);
   }, 60_000);
 
@@ -1643,7 +1643,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
         await new Promise((r) => setTimeout(r, 20));
       }
       return { panels: Object.values(solarSystemEphemeris.state.panels).map((p) => p.panel), shown: solarSystemEphemeris.dataset.shown };`);
-    expect(added).toEqual({ panels: ['full', 'uranus'], shown: 'uranus.tyd' });
+    expect(added).toEqual({ panels: ['full', 'uranus'], shown: 'uranus-moons.tyd uranus.tyd' });
     expect(await run<string[]>('return window.__errors;')).toEqual([]);
   }, 60_000);
 

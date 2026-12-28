@@ -54,11 +54,60 @@
 }
 
 .observer-mark {
+  position: relative;
+  z-index: 0;
   order: 1;
   flex: none;
   margin-right: 10px;
   font: 400 1.25rem/1 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', 'URW Palladio L', Georgia, serif;
   letter-spacing: 0.02em;
+}
+
+.observer-fire {
+  --room: clamp(0px, (47px - 1em) / 2, 0.2em);
+  position: relative;
+  z-index: -1;
+  display: block;
+  overflow: hidden;
+  margin: calc(-1 * var(--room)) -1px;
+  padding: var(--room) 1px;
+  color: transparent;
+  white-space: nowrap;
+}
+
+.observer-fire-map {
+  position: absolute;
+  inset: 0;
+}
+
+.observer-flame {
+  position: absolute;
+  top: calc(var(--room) - 2em);
+  left: 0;
+  height: 2.4em;
+  will-change: transform;
+}
+
+.observer-fire-plate {
+  position: relative;
+  width: 1px;
+  height: 1px;
+  margin-right: -1px;
+  overflow: visible;
+  vertical-align: baseline;
+  fill: var(--bg);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+@media print, (forced-colors: active) {
+  .observer-fire {
+    color: inherit;
+  }
+
+  .observer-fire > * {
+    display: none;
+  }
 }
 
 .observer-logo {

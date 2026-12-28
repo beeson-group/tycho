@@ -1197,12 +1197,13 @@ export type Color = string;
  */
 export type Colormap = ColormapName | [Color, Color, ...Color[]];
 /**
- * A colormap is named after its matplotlib equivalent.
+ * A colormap is named after its matplotlib equivalent, except for acton and batlow, which are maps of the Scientific colour maps of Fabio Crameri.
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "colormapName".
  */
-export type ColormapName = 'viridis' | 'plasma' | 'magma' | 'cividis' | 'blues' | 'reds';
+export type ColormapName =
+  'viridis' | 'plasma' | 'magma' | 'cividis' | 'blues' | 'reds' | 'turbo' | 'acton' | 'batlow';
 /**
  * A control is a widget on the page that sets an input or drives the clock. (rule `control`)
  *

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-colormap="turbo">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -75,21 +75,24 @@
       );
       for (const video of page.querySelectorAll('video')) seen.observe(video);
     };
+    const unverified = () => {
+      if (page.dataset.state !== 'verifying') return;
+      say('unverified');
+      play();
+    };
     say('verifying');
-    const timeout = new AbortController();
-    const timer = setTimeout(() => timeout.abort(), 4000);
-    fetch(page.dataset.address, { mode: 'no-cors', cache: 'no-store', signal: timeout.signal })
-      .then(
-        () => {
-          say('verified', name === undefined ? verified : opened(name));
-          location.replace(target);
-        },
-        () => {
-          say('unverified');
-          play();
-        },
-      )
-      .finally(() => clearTimeout(timer));
+    const maybeAsking = async () => {
+      try {
+        return (await navigator.permissions.query({ name: 'local-network' })).state === 'prompt';
+      } catch {
+        return false;
+      }
+    };
+    maybeAsking().then((asking) => setTimeout(unverified, asking ? 30000 : 4000));
+    fetch(page.dataset.address, { mode: 'no-cors', cache: 'no-store' }).then(() => {
+      say('verified', name === undefined ? verified : opened(name));
+      location.replace(target);
+    }, unverified);
   }
 </script>
 </body>

@@ -147,6 +147,48 @@ test('after a failed compile the errors are told, the last good output is kept, 
   await w.stop();
 });
 
+test('a figure is told as being compiled from its save to its output, and is never counted as not compiled, and a figure with an error is counted once its compile ended', async (t) => {
+  const f = folder(t, { 'tikz/a.tex': DRAWING, 'tikz/b.tex': DRAWING, 'tikz/c.tex': DRAWING });
+  const told = [];
+  let w = null;
+  const made = watcher(f, deck(tag('a'), tag('b'), tag('c')), { onChange: () => w && told.push(`${w.state().compiling} ${w.state().uncompiled}`) });
+  const { c } = made;
+  w = made.w;
+  await w.idle();
+  const states = () => told.splice(0);
+  states();
+  f.write('tikz/a.tex', `${DRAWING}% changed\n`);
+  w.changed();
+  await w.idle();
+  assert.deepEqual(states(), ['a 0', 'null 0']);
+
+  const release = c.hold('c');
+  const preview = w.preview('page', 'c', `${DRAWING}% preview\n`, { width: 100, height: 100 });
+  f.write('tikz/a.tex', DRAWING.replace('\\draw', '\\FAIL'));
+  f.write('tikz/b.tex', `${DRAWING}% changed\n`);
+  w.changed();
+  release();
+  await preview;
+  await w.idle();
+  assert.deepEqual(states(), ['a 0', 'b 1', 'null 1']);
+
+  f.write('tikz/a.tex', DRAWING);
+  w.changed();
+  await w.idle();
+  assert.deepEqual(states(), ['a 0', 'null 0']);
+  await w.stop();
+});
+
+test('a compile that ends without an answer is not told as running, and its figure is counted as not compiled', async (t) => {
+  const f = folder(t, { 'tikz/a.tex': DRAWING });
+  const { w, seen } = watcher(f, deck(tag('a')), { compiler: { compile: () => Promise.reject(new Error('the disk is full')) } });
+  await w.idle();
+  assert.deepEqual(seen.log, ['figures: the disk is full']);
+  assert.equal(w.state().compiling, null);
+  assert.equal(w.state().uncompiled, 1);
+  await w.stop();
+});
+
 test('a figure without a source or with an invalid name is not compiled, and is not counted as not compiled, since npm run check tells it', async (t) => {
   const f = folder(t, { 'tikz/a.tex': DRAWING, 'tikz/bad name.tex': DRAWING });
   const html = deck(tag('a'), tag('lost'), tag('bad name'), '<div class="tikz"></div>');

@@ -4886,6 +4886,7 @@ def legend_toggles_scene(toggle_b="show_b"):
             pytycho.entry("B", line={"color": "#808080", "dash": [4.0, 2.0]}, toggle=toggle_b),
             pytycho.entry("Reference", line={"color": "#808080"}),
             pytycho.entry("Family", colormap="viridis"),
+            *(pytycho.entry(name, colormap=name) for name in ("turbo", "acton", "batlow")),
         ],
         at=(0.02, 0.98),
         align="start",

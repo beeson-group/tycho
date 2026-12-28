@@ -8,7 +8,8 @@ import vm from 'node:vm';
 import { readBibtex } from '../src/bibtex.ts';
 import { readPreamble } from '../src/preamble.ts';
 import { citedKeys, preambleOf, texOf, texScript } from '../src/texfile.ts';
-import { deckTex } from '../scripts/tex.mjs';
+import { deckTex, scriptOf } from '../scripts/tex.mjs';
+import { assertLinear, UNCLOSED } from './helpers/growth.mjs';
 
 const BIB = `@article{koon2000, author = {Koon, Wang Sang and Lo, Martin W. and Marsden, Jerrold E. and Ross, Shane D.}, title = {Heteroclinic connections}, journal = {Chaos}, volume = 10, year = 2000, doi = {10.1063/1.166509}, abstract = {Never written into the script}}
 @article{gomez2004, author = {G{\\'o}mez, G. and Koon, W. S.}, title = {Connecting orbits}, journal = {Nonlinearity}, volume = 17, year = 2004}
@@ -49,12 +50,12 @@ test('the keys of a deck are those of its citations, each once, without those of
   assert.deepEqual(citedKeys('<section></section>'), []);
 });
 
-test('the keys of a deck are read in linear time when comments, scripts, or citations are not closed', () => {
-  for (const tail of ['<!--', '<script>', '<cite ', '<cite data-key="']) {
-    const start = performance.now();
-    assert.deepEqual(citedKeys(`<cite data-key="kept"></cite>${tail.repeat(400_000 / tail.length)}`).slice(0, 1), ['kept']);
-    assert.ok(performance.now() - start < 5000, `${tail} took ${performance.now() - start} ms`);
+test('the citations and the scripts of a deck are read in linear time when comments, scripts, or tags are not closed', () => {
+  for (const tail of UNCLOSED) {
+    assertLinear((text) => assert.deepEqual(citedKeys(text).slice(0, 1), ['kept']), tail, '<cite data-key="kept"></cite>');
+    assertLinear((text) => assert.equal(scriptOf('tex.js').test(text), false), tail, '<script src="theme/tycho.js"></script>');
   }
+  assert.ok(scriptOf('tex.js').test(`<script <script defer src = 'tex.js'></script>`));
 });
 
 test('the script contains the macros, the kinds, and only the cited entries, as references in the house form', () => {

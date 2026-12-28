@@ -1054,14 +1054,17 @@
       ]
     },
     "colormapName": {
-      "description": "A colormap is named after its matplotlib equivalent.",
+      "description": "A colormap is named after its matplotlib equivalent, except for acton and batlow, which are maps of the Scientific colour maps of Fabio Crameri.",
       "enum": [
         "viridis",
         "plasma",
         "magma",
         "cividis",
         "blues",
-        "reds"
+        "reds",
+        "turbo",
+        "acton",
+        "batlow"
       ]
     },
     "colormap": {

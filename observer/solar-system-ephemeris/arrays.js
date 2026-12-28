@@ -7,7 +7,7 @@ const showArraysByView = async (viewer) => {
     if (said.size === 0) viewer.removeAttribute('status');
     else viewer.setAttribute('status', [...said.values()].join('\n'));
   };
-  const read = async (label, files, show) => {
+  const read = async (label, files, show = () => undefined) => {
     const slow = setTimeout(() => say(label, `${label} is loading…`), 1000);
     for (let wait = 1000, cache = 'default'; ; wait = Math.min(2 * wait, 30000), cache = 'reload') {
       try {
@@ -81,17 +81,18 @@ const showArraysByView = async (viewer) => {
     const panels = Object.values(viewer.state?.panels ?? {}).map(({ panel }) => panel);
     const inputs = viewer.state?.inputs ?? {};
     for (const name of [...panels, wanted, ...[...switches.keys()].filter((id) => inputs[id] === true)]) {
-      const file = files[name];
-      if (file === undefined || asked.has(file)) continue;
-      asked.add(file);
-      const label = switches.has(name) ? `The data of the ${switches.get(name)}` : scene.panels[Object.keys(files).find((first) => files[first] === file)].label;
-      read(
-        label,
-        (cache) => arrays(file, cache),
-        (loaded) => viewer.updateArrays(loaded),
-      ).then(() => {
-        shown.push(file);
-        viewer.dataset.shown = shown.join(' ');
+      const parts = files[name];
+      if (parts === undefined || asked.has(parts[0])) continue;
+      asked.add(parts[0]);
+      const label = switches.has(name)
+        ? `The data of the ${switches.get(name)}`
+        : scene.panels[Object.keys(files).find((first) => files[first][0] === parts[0])].label;
+      read(label, async (cache) => {
+        for (const file of parts.filter((part) => !shown.includes(part))) {
+          await viewer.updateArrays(await arrays(file, cache));
+          shown.push(file);
+          viewer.dataset.shown = shown.join(' ');
+        }
       });
     }
   };

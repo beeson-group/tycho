@@ -469,7 +469,7 @@ h1 {
   }
 
   .lead {
-    font-size: min(1.125rem, 4.1vw);
+    font-size: min(1.125rem, 4vw);
   }
 
   .lead .narrow {

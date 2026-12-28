@@ -1272,6 +1272,26 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     }, 60_000);
   }
 
+  it('keeps the sentence below the claim of the landing page between the margins on phones, whichever phrase ends it', async () => {
+    for (const width of [305, 320, 360, 390, 430]) {
+      await emulate(width, 844, true);
+      await open('public/');
+      const beyond = await run<number[]>(`
+        const lead = document.querySelector('.lead');
+        const copy = lead.cloneNode(true);
+        copy.querySelector('.sr').remove();
+        lead.after(copy);
+        const own = document.createRange();
+        own.selectNodeContents(copy);
+        const edge = copy.parentElement.getBoundingClientRect().right - parseFloat(getComputedStyle(copy.parentElement).paddingRight);
+        return ${JSON.stringify(PHRASES)}.map((phrase) => {
+          copy.querySelector('.typed').textContent = phrase;
+          return Math.max(...[...own.getClientRects()].map((r) => r.right)) - edge;
+        });`);
+      expect(Math.max(...beyond), `${width} px`).toBeLessThanOrEqual(0);
+    }
+  }, 60_000);
+
   it('gives the plate with the letters a layer of its own above the layers of the flames, as is needed in Safari on iOS', async () => {
     await emulate(390, 844, true);
     await open('licensed/');

@@ -7,11 +7,14 @@ import { Chrome, findChrome } from './chrome-driver';
 
 const observer = fileURLToPath(new URL('../../observer/_build', import.meta.url));
 const chromePath = findChrome();
-const built = existsSync(join(observer, 'solar-system-ephemeris', 'saturn.tyd'));
+const folder = join(observer, 'solar-system-ephemeris');
+const built = existsSync(join(folder, 'saturn.tyd'));
 if (!built) console.warn('the test of the moons is skipped, since observer/_build lacks them. Build it with `uv run python observer/build.py --fetch`');
 
 const types: Record<string, string> = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
 const SLOWED = 4;
+const ERROR_PX = 1;
+const JUMP_PX = 0.01;
 const SIZES = [
   { name: 'a desktop', width: 1440, height: 900, mobile: false },
   { name: 'a phone', width: 390, height: 844, mobile: true },
@@ -22,10 +25,14 @@ const READY = `(async () => {
     if (Date.now() - t0 > 30000) throw new Error('the page did not load');
     await new Promise((r) => setTimeout(r, 50));
   }
-  const [id] = Object.keys(v.state.panels);
+  window.id = Object.keys(v.state.panels)[0];
   window.next = async () => {
     for (const frame = v.store.frame; v.store.frame === frame; ) await new Promise((r) => requestAnimationFrame(r));
     await new Promise((r) => setTimeout(r));
+  };
+  window.image = async () => {
+    v.invalidate();
+    for (let count = 0; count < 3; count++) await new Promise((r) => requestAnimationFrame(r));
   };
   window.fly = async (planet, onImage = () => undefined) => {
     v.shadowRoot.querySelector('.views button[aria-label="' + v.scene.panels[planet].label + '"]').click();
@@ -45,6 +52,14 @@ const READY = `(async () => {
     for (const t0 = Date.now(); !v.dataset.shown.split(' ').includes(file); await new Promise((r) => setTimeout(r, 20)))
       if (Date.now() - t0 > 30000) throw new Error(file + ' did not arrive');
     await next();
+  };
+  window.onScreen = () => {
+    const view = v.renderer.panels.get(id);
+    const { width, height } = v.shadowRoot.querySelector('canvas').getBoundingClientRect();
+    return Object.fromEntries([...view.draws.values()].filter((d) => d.layer?.body?.endsWith('-globe') && d.at).map((d) => {
+      const seen = d.at.clone().project(view.drawn);
+      return [d.layer.body.slice(0, -6), [(seen.x * width) / 2, (seen.y * height) / 2]];
+    }));
   };
   window.places = () => [...document.querySelectorAll('header, main, tycho-viewer'), ...v.shadowRoot.querySelectorAll('header, footer, button, .views, .readout, tycho-legend')]
     .map((e) => [e, e.getBoundingClientRect()])
@@ -86,6 +101,7 @@ describe.skipIf(chromePath === null || !built)('the moons on the Solar system ep
 
   const run = <T>(code: string): Promise<T> => chrome.evaluate<T>(`(async () => { ${code} })()`);
   const slow = (processor: number) => chrome.send('Emulation.setCPUThrottlingRate', { rate: processor });
+  const motion = (value: string) => chrome.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
   const release = async (file: string) => {
     for (const t0 = Date.now(); !held.has(file); await new Promise((r) => setTimeout(r, 20)))
       if (Date.now() - t0 > 10_000) throw new Error(`${file} was not asked for, and ${[...held.keys()].join(', ')} were`);
@@ -111,18 +127,21 @@ describe.skipIf(chromePath === null || !built)('the moons on the Solar system ep
 
   for (const { name, ...size } of SIZES) {
     for (const planet of ['jupiter', 'saturn', 'mars'])
-      it(`are all in motion on ${name} in the first image after the flight to ${planet}, on a slow processor, while the hidden moons and the maps are still on their way`, async () => {
-        await open(size, (file) => later(file) && file !== `${planet}-moons.tyd`);
+      it(`are never at rest on ${name} from the press of the button of ${planet} to the end of the flight, on a slow processor, while every file of the planet is still on its way`, async () => {
+        await open(size, later);
         await slow(SLOWED);
-        const seen = await run<{ shown: string[]; moved: string[]; files: string }>(`
-          let before;
-          await fly('${planet}', () => (before = moonsAt()));
+        const seen = await run<{ shown: string[]; images: number; still: string[]; files: string }>(`
+          const images = [];
+          await fly('${planet}', () => images.push(moonsAt()));
+          images.push(moonsAt());
           const { views } = v.scene.controls.find((c) => c.kind === 'views').views.find((view) => view.panel === '${planet}');
           const shown = views.filter((view) => v.scene.inputs[view.toggle].default).map((view) => view.panel);
-          return { shown, moved: moved(before).filter((moon) => shown.includes(moon)), files: v.dataset.shown };`);
+          const still = images.slice(1).flatMap((at, i) => shown.filter((moon) => images[i].has(moon) && at.get(moon) === images[i].get(moon)));
+          return { shown: shown.filter((moon) => images.at(-1).has(moon) && images.at(-2).has(moon)), images: images.length, still, files: v.dataset.shown };`);
         expect(seen.shown.length).toBeGreaterThan(1);
-        expect(seen.moved.sort()).toEqual(seen.shown.sort());
-        expect(seen.files).toBe(`${planet}-moons.tyd`);
+        expect(seen.images).toBeGreaterThan(2);
+        expect(seen.still).toEqual([]);
+        expect(seen.files).toBe('');
       });
 
     it(`leave every other part of the page in place on ${name} when their positions, the hidden moons, and the maps arrive one after the other`, async () => {
@@ -136,27 +155,103 @@ describe.skipIf(chromePath === null || !built)('the moons on the Solar system ep
       for (const after of places.slice(1)) expect(after).toEqual(places[0]);
     });
 
-    it(`that are hidden at first and switched on by a person on ${name} before their positions arrive are in motion once these arrive, before the maps do`, async () => {
-      await open(size, (file) => later(file) && file !== 'saturn-moons.tyd');
-      const early = await run<string[]>(`
+    it(`that are hidden at first and switched on by a person on ${name} are in motion before a file of the planet has arrived`, async () => {
+      await open(size, later);
+      await run(`
         await fly('saturn');
-        await arrived('saturn-moons.tyd');
-        v.setInput('show-hyperion', true);
+        v.shadowRoot.querySelector('.views button[aria-label="18 more of Saturn"]').click();
         await next();
-        const before = moonsAt();
-        await next();
-        return [before.has('hyperion') ? 'drawn' : 'missing', ...moved(before)];`);
-      expect(early[0]).toBe('drawn');
-      expect(early).toContain('titan');
-      expect(early).not.toContain('hyperion');
-      await release('saturn-hidden-moons.tyd');
-      const late = await run<string[]>(`
-        await arrived('saturn-hidden-moons.tyd');
+        v.shadowRoot.querySelector('button[aria-label="Hyperion"]').focus();`);
+      for (const type of ['keyDown', 'keyUp'])
+        await chrome.send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', text: type === 'keyDown' ? ' ' : undefined });
+      const seen = await run<string[]>(`
+        for (const t0 = Date.now(); !moonsAt().has('hyperion'); await next()) if (Date.now() - t0 > 10000) throw new Error('Hyperion is not displayed');
         const before = moonsAt();
         await next();
         return [v.dataset.shown, ...moved(before)];`);
-      expect(late[0]).toBe('saturn-moons.tyd saturn-hidden-moons.tyd');
-      expect(late).toContain('hyperion');
+      expect(seen[0]).toBe('');
+      expect(seen).toContain('hyperion');
     });
+
+    it(`are at most ${ERROR_PX} px away on ${name} from the positions in the files, at every sample of each of the 67 moons in the view of its planet`, async () => {
+      await motion('reduce');
+      await open(size, later);
+      await motion('no-preference');
+      holds = () => false;
+      const worst = await run<Record<string, number>>(`
+        const sums = await (await fetch('moons.json')).json();
+        const files = await (await fetch('views.json')).json();
+        const { views } = v.scene.controls.find((c) => c.kind === 'views');
+        const worst = {};
+        v.pause();
+        for (const planet of views.filter((view) => view.views)) {
+          v.showView(planet.panel);
+          for (const t0 = Date.now(); v.state.panels[id].panel !== planet.panel || v.renderer.flightOf(id) !== null; await new Promise((r) => setTimeout(r, 50)))
+            if (Date.now() - t0 > 20000) throw new Error('no view of ' + planet.panel);
+          await image();
+          const { drawn } = v.renderer.panels.get(id);
+          const focal = (drawn.projectionMatrix.elements[5] * v.shadowRoot.querySelector('canvas').getBoundingClientRect().height) / 2;
+          const away = drawn.position.length();
+          for (const file of files[planet.panel].filter((name) => name.includes('-moons')))  {
+            const exact = await tycho.Container.parse(await (await fetch(file)).arrayBuffer());
+            for (const { panel: moon } of planet.views) {
+              const { positions } = v.scene.trajectory_sets[moon];
+              if (!exact.names().includes(positions)) continue;
+              const [x, y] = [exact.array(positions).data, positionsOf(sums[moon])];
+              if (x.length !== y.length) throw new Error(moon + ' has ' + y.length / 3 + ' samples in place of ' + x.length / 3);
+              worst[moon] = 0;
+              for (let at = 0; at < x.length; at += 3)
+                worst[moon] = Math.max(
+                  worst[moon],
+                  (focal * Math.hypot(x[at] - y[at], x[at + 1] - y[at + 1], x[at + 2] - y[at + 2])) / (away - Math.hypot(x[at], x[at + 1], x[at + 2])),
+                );
+            }
+          }
+        }
+        return worst;`);
+      console.log(JSON.stringify(worst));
+      expect(Object.keys(worst)).toHaveLength(67);
+      expect(Math.max(...Object.values(worst))).toBeLessThan(ERROR_PX);
+      expect(Math.min(...Object.values(worst))).toBeGreaterThanOrEqual(0);
+    });
+
+    for (const view of ['Saturn', 'Titan'])
+      it(`do not jump on ${name} in the view of ${view} when the positions in the files replace the sums, at first near the clock and then everywhere`, async () => {
+        await open(size, later);
+        const before = await run<Record<string, [number, number]>>(`
+          await fly('saturn');
+          if ('${view}' === 'Titan') await fly('titan');
+          v.pause();
+          await image();
+          window.day = () => v.scene.clock.range[0] + (v.time / v.scene.clock.seconds) * (v.scene.clock.range[1] - v.scene.clock.range[0]);
+          window.paths = () => new Map(['titan', 'rhea', 'iapetus'].map((moon) => [moon, v.geometry.data.array(moon + '/positions').data]));
+          window.summed = paths();
+          return onScreen();`);
+        await release('saturn-moons.tyd');
+        const joined = await run<{ after: Record<string, [number, number]>; exact: number[] }>(`
+          for (const t0 = Date.now(); !v.dataset.shown.includes('saturn-moons.tyd'); await new Promise((r) => setTimeout(r, 20)))
+            if (Date.now() - t0 > 30000) throw new Error('the positions did not arrive');
+          await image();
+          window.joined = paths();
+          const steps = [];
+          const [, set] = Object.entries(v.scene.trajectory_sets).find(([moon]) => moon === 'titan');
+          const row = Math.floor((day() - set.channels.t.start) / set.channels.t.step);
+          const share = (k) => [0, 1, 2].reduce((most, axis) => Math.max(most, Math.abs(joined.get('titan')[3 * k + axis] - summed.get('titan')[3 * k + axis])), 0);
+          for (let k = row - 4; k <= row + 4; k++) steps.push(share(k));
+          return { after: onScreen(), exact: steps };`);
+        expect(Object.keys(before).length).toBeGreaterThan(1);
+        const shift = (moon: string) => Math.hypot(joined.after[moon]![0] - before[moon]![0], joined.after[moon]![1] - before[moon]![1]);
+        for (const moon of Object.keys(before)) expect(shift(moon), moon).toBeLessThan(JUMP_PX);
+        expect(joined.exact.every((distance) => distance === 0)).toBe(true);
+        holds = () => false;
+        const late = await run<{ first: boolean; last: boolean }>(`
+          const file = await tycho.Container.parse(await (await fetch('saturn-moons.tyd')).arrayBuffer());
+          const same = () => [...paths()].every(([moon, data]) => { const exact = file.array(moon + '/positions').data; return data.every((x, at) => x === exact[at]); });
+          const first = same();
+          v.seek(v.time + 20);
+          for (const t0 = Date.now(); !same() && Date.now() - t0 < 5000; ) await new Promise((r) => setTimeout(r, 100));
+          return { first, last: same() };`);
+        expect(late).toEqual({ first: false, last: true });
+      });
   }
 });

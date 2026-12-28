@@ -1,4 +1,75 @@
-const AT_LOAD = ['scene.tys', 'views.json', 'home.tyd'];
+const AT_LOAD = ['scene.tys', 'views.json', 'moons.json', 'home.tyd'];
+const SEAM_ROWS = 8;
+const NEAR_ROWS = 4;
+const AHEAD_DAYS = 1;
+const positionsOf = ({ samples, mean, sines }) => {
+  const sum = new Float64Array(3 * samples);
+  for (const [rate, xCos, yCos, zCos, xSin, ySin, zSin] of sines) {
+    const [turnCos, turnSin] = [Math.cos(rate), Math.sin(rate)];
+    let [cos, sin] = [Math.cos(rate * (samples >> 1)), -Math.sin(rate * (samples >> 1))];
+    for (let at = 0; at < sum.length; at += 3) {
+      sum[at] += xCos * cos + xSin * sin;
+      sum[at + 1] += yCos * cos + ySin * sin;
+      sum[at + 2] += zCos * cos + zSin * sin;
+      const next = cos * turnCos - sin * turnSin;
+      sin = sin * turnCos + cos * turnSin;
+      cos = next;
+    }
+  }
+  const positions = new Float32Array(sum.length);
+  for (let at = 0; at < sum.length; at += 3) for (let axis = 0; axis < 3; axis++) positions[at + axis] = sum[at + axis] + mean[axis];
+  return positions;
+};
+const moonsInMotion = (viewer, scene, sums) => {
+  const summed = new Map();
+  const [first, last] = scene.clock.range;
+  const day = () => first + (viewer.time / scene.clock.seconds) * (last - first);
+  const toggles = scene.controls.flatMap((control) => (control.kind === 'views' ? control.views : [])).flatMap((view) => view.views ?? []);
+  const trails = new Map();
+  for (const { body, trail } of Object.values(scene.panels).flatMap((panel) => panel.layers)) {
+    const set = scene.bodies[body]?.trajectory?.set;
+    if (trail !== undefined && sums[set] !== undefined) trails.set(set, Math.max(trails.get(set) ?? 0, trail.fraction * (last - first)));
+  }
+  const missing = (inputs, wanted = []) => {
+    const arrays = {};
+    for (const { panel, toggle } of toggles) {
+      if (sums[panel] === undefined || summed.has(panel) || !(inputs[toggle] === true || wanted.includes(panel))) continue;
+      const { positions, offsets } = scene.trajectory_sets[panel];
+      summed.set(panel, positionsOf(sums[panel]));
+      arrays[positions] = { data: summed.get(panel), shape: [sums[panel].samples, 3] };
+      arrays[offsets] = new Uint32Array([0, sums[panel].samples]);
+    }
+    return arrays;
+  };
+  const replaced = (arrays) => {
+    const joined = { ...arrays };
+    const seams = [];
+    for (const moon of Object.keys(sums)) {
+      const { positions, channels } = scene.trajectory_sets[moon];
+      if (arrays[positions] === undefined) continue;
+      const { data: exact, shape } = arrays[positions];
+      const near = summed.get(moon) ?? null;
+      summed.set(moon, null);
+      if (near === null) continue;
+      const { start, step } = channels.t;
+      const [rows] = shape;
+      const row = (time) => Math.min(rows, Math.max(0, Math.floor((time - start) / step)));
+      const from = row(day() - trails.get(moon) - NEAR_ROWS * step);
+      const to = row(day() + AHEAD_DAYS + (NEAR_ROWS + 1) * step);
+      const end = Math.min(rows, to + SEAM_ROWS);
+      const path = exact.slice();
+      path.set(near.subarray(3 * from, 3 * to), 3 * from);
+      for (let at = 3 * to; at < 3 * end; at++) {
+        const share = (Math.floor(at / 3) - to + 1) / (SEAM_ROWS + 1);
+        path[at] = near[at] + share * share * (3 - 2 * share) * (exact[at] - near[at]);
+      }
+      joined[positions] = { data: path, shape };
+      seams.push({ from: start + (from - NEAR_ROWS) * step, to: start + (end + NEAR_ROWS) * step + trails.get(moon) });
+    }
+    return { joined, seen: () => seams.some(({ from, to }) => day() >= from && day() <= to) };
+  };
+  return { missing, replaced };
+};
 const showArraysByView = async (viewer) => {
   const said = new Map();
   const say = (label, text) => {
@@ -51,11 +122,25 @@ const showArraysByView = async (viewer) => {
     const container = await tycho.Container.parse(await (await fetched(name, cache)).arrayBuffer());
     return Object.fromEntries(container.names().map((array) => [array, container.array(array)]));
   };
+  let moons;
   const [scene, files] = await read(
     'The solar system',
     (cache) => Promise.all(AT_LOAD.map((name) => (name.endsWith('.tyd') ? arrays : json)(name, cache))),
-    ([scene, , home]) => viewer.loadArrays(scene, home),
+    ([scene, , sums, home]) => {
+      moons = moonsInMotion(viewer, scene, sums);
+      return viewer.loadArrays(scene, { ...home, ...moons.missing(Object.fromEntries(Object.entries(scene.inputs).map(([id, input]) => [id, input.default]))) });
+    },
   );
+  const show = async (exact) => {
+    const { joined, seen } = moons.replaced(exact);
+    await viewer.updateArrays(joined);
+    if (!seen()) return;
+    const wait = setInterval(() => {
+      if (seen()) return;
+      clearInterval(wait);
+      viewer.updateArrays(exact);
+    }, 250);
+  };
   const asked = new Set();
   const shown = [];
   const switches = new Map(
@@ -80,6 +165,8 @@ const showArraysByView = async (viewer) => {
   const showArraysOfViews = (wanted) => {
     const panels = Object.values(viewer.state?.panels ?? {}).map(({ panel }) => panel);
     const inputs = viewer.state?.inputs ?? {};
+    const missing = moons.missing(inputs, [...panels, wanted]);
+    if (Object.keys(missing).length > 0) viewer.updateArrays(missing);
     for (const name of [...panels, wanted, ...[...switches.keys()].filter((id) => inputs[id] === true)]) {
       const parts = files[name];
       if (parts === undefined || asked.has(parts[0])) continue;
@@ -89,7 +176,7 @@ const showArraysByView = async (viewer) => {
         : scene.panels[Object.keys(files).find((first) => files[first][0] === parts[0])].label;
       read(label, async (cache) => {
         for (const file of parts.filter((part) => !shown.includes(part))) {
-          await viewer.updateArrays(await arrays(file, cache));
+          await show(await arrays(file, cache));
           shown.push(file);
           viewer.dataset.shown = shown.join(' ');
         }
@@ -163,6 +250,7 @@ const keepHistory = (viewer, trueSize, loaded) => {
         viewer.toggleAttribute('true-size', state.trueSize);
         const held = inputs();
         for (const [id, value] of Object.entries(state.inputs)) if (JSON.stringify(held[id]) !== JSON.stringify(value)) viewer.setInput(id, value);
+        viewsShown(state.view);
         if (page.glued !== null && JSON.stringify(page.glued.snapshot().items) !== JSON.stringify(state.objects.items)) await page.glued.apply(state.objects);
       } finally {
         present = state;

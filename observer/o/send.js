@@ -228,6 +228,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
       .then((files) => {
         const wanted = new Set([
           "scene.tys",
+          "moons.json",
           "home.tyd",
           ...views.flatMap((view) => files[view] ?? []),
         ]);

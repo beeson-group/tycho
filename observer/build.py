@@ -19,6 +19,7 @@ import urllib.error
 import urllib.request
 import zlib
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from html import escape
 from pathlib import Path
 from typing import NamedTuple
@@ -50,6 +51,8 @@ SOLAR_SYSTEM_SMALL_MOONS_INPUT = SOLAR_SYSTEM_EPHEMERIS_EXAMPLE / "small-moons.t
 KERNELS = SOLAR_SYSTEM_EPHEMERIS_EXAMPLE / "kernels.json"
 HOME_MAP_BYTES = 150_000
 STUB_SAMPLES = 8
+MOON_ERROR_PX = 0.5
+MOON_PICTURE_PX = 1440
 MAPS = "maps"
 SHIPPED_MAPS = ROOT / "src" / "pytycho" / "_maps"
 NOTICES = ROOT / "THIRD_PARTY_NOTICES.md"
@@ -551,6 +554,20 @@ def arrays_by_view(
     return home, later
 
 
+def moon_sums(document: dict, source: ty.Container) -> dict[str, dict]:
+    sum_of_sines = load("sines", OBSERVER / "sines.py").sum_of_sines
+    sets = document["trajectory_sets"]
+    views = next(control for control in document["controls"] if control["kind"] == "views")["views"]
+    tolerance = {}
+    for view in views[1:]:
+        width = document["panels"][view["panel"]]["camera"]["keyframes"][0]["width"]
+        moons = [v["panel"] for v in view.get("views", ()) if all("start" in c for c in sets[v["panel"]]["channels"].values())]
+        tolerance |= dict.fromkeys(moons, MOON_ERROR_PX * width / MOON_PICTURE_PX)
+    with ThreadPoolExecutor() as pool:
+        sums = pool.map(lambda moon: sum_of_sines(source.array(sets[moon]["positions"]), tolerance[moon]), tolerance)
+        return dict(zip(tolerance, sums, strict=True))
+
+
 def container(arrays: dict[str, np.ndarray], source: ty.Container) -> bytes:
     writer = ContainerWriter(generator=source.header["generator"])
     for name, array in arrays.items():
@@ -712,6 +729,7 @@ def solar_system_ephemeris(out: Path, *, sample: bool = False) -> None:
     files |= {name: [f"{name}.tyd"] for name in later if name in document["inputs"]}
     (folder / "scene.tys").write_text(json.dumps(document, ensure_ascii=False, allow_nan=False, separators=(",", ":")), encoding="utf-8")
     (folder / "views.json").write_text(json.dumps(files), encoding="utf-8")
+    (folder / "moons.json").write_text(json.dumps(moon_sums(document, source), separators=(",", ":")), encoding="utf-8")
     kernels = hashlib.sha256(KERNELS.read_bytes()).hexdigest()
     (folder / "pairs.json").write_text(json.dumps({"kernels": kernels, "pairs": pairs}, allow_nan=False), encoding="utf-8")
     (folder / "home.tyd").write_bytes(container(home, source))

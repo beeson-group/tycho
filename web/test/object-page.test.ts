@@ -177,7 +177,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
         return void res.writeHead(503).end();
       }
       if (inner === 'late/')
-        return void setTimeout(() => res.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' }).end('<!doctype html>late'), late);
+        return void setTimeout(() => res.writeHead(404, { 'content-type': 'text/html', 'cache-control': 'no-store' }).end('<!doctype html>late'), late);
       if (inner === 'ephemeris/worker.js') return void res.writeHead(200, { 'content-type': 'text/javascript' }).end(readFileSync(FAKE_PROPAGATOR));
       if (inner === 'o/' || inner === 'o/index.html') {
         const worker = licensed ? fake({ hold: '0.42' }) : propagator;
@@ -433,7 +433,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', text: '\r', ...key });
     await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
   };
-  const travel = async (by: -1 | 1): Promise<void> => {
+  const travel = async (by: number): Promise<void> => {
     const { currentIndex, entries } = (await chrome.send('Page.getNavigationHistory')) as { currentIndex: number; entries: { id: number }[] };
     await chrome.send('Page.navigateToHistoryEntry', { entryId: entries[currentIndex + by]!.id });
   };
@@ -1472,8 +1472,8 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     for (const refused of [false, true])
       it(`offers the object again when Back and Forward are pressed while the ephemeris trajectory is read, and this step then ${refused ? 'fails' : 'succeeds'}`, async () => {
         propagator = fake({ step: '5' });
-        await chrome.send('Page.navigate', { url: `${origin}${PREFIX}late/` });
-        await landed('/late/');
+        await chrome.send('Page.navigate', { url: `${origin}${PREFIX}maps/` });
+        await landed('/maps/');
         await chrome.send('Page.navigate', { url: `${origin}${PREFIX}o/#${ADDRESS}` });
         await landed('/o/');
         await enabled();
@@ -1482,7 +1482,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
         await press();
         await until('window.__waiting === true');
         await travel(-1);
-        await landed('/late/');
+        await landed('/maps/');
         await travel(1);
         await landed('/o/');
         expect(await chrome.evaluate<boolean>('window.__persisted'), 'the page is restored from the back/forward cache').toBe(true);
@@ -1524,25 +1524,33 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
         expect((await row()).sent.map((message) => message.type)).toEqual(['propagate', 'cancel']);
       }, 60_000);
 
-    it('goes back to a page that is answered late when Back is pressed while the ephemeris trajectory is stored', async () => {
-      propagator = fake({ step: '5' });
-      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}late/` });
-      await landed('/late/');
-      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}o/#${ADDRESS}` });
-      await landed('/o/');
-      await enabled();
-      await storing();
-      late = 1000;
-      try {
-        await travel(-1);
-        await chrome.evaluate('__release()');
+    for (const [steps, how] of [
+      [1, 'Back is pressed'],
+      [2, 'it is chosen in the list of the button Back'],
+    ] as const)
+      it(`goes back to a page that is answered late when ${how} while the ephemeris trajectory is stored`, async () => {
+        propagator = fake({ step: '5' });
+        await chrome.send('Page.navigate', { url: `${origin}${PREFIX}late/` });
         await landed('/late/');
-        await new Promise((r) => setTimeout(r, 500));
-        expect(await chrome.evaluate<string>('location.pathname')).toBe(`${PREFIX}late/`);
-      } finally {
-        late = 0;
-      }
-    }, 60_000);
+        await chrome.send('Page.navigate', { url: `${origin}${PREFIX}o/#${ADDRESS}` });
+        await landed('/o/');
+        await enabled();
+        await storing();
+        await chrome.evaluate(`addEventListener('beforeunload', () => __release())`);
+        late = 1000;
+        try {
+          await travel(-steps);
+          await landed('/late/');
+          expect(
+            await chrome.evaluate<number>(`performance.getEntriesByType('navigation')[0].responseStart`),
+            'the page is not restored from a cache',
+          ).toBeGreaterThan(late / 2);
+          await new Promise((r) => setTimeout(r, 500));
+          expect(await chrome.evaluate<string>('location.pathname')).toBe(`${PREFIX}late/`);
+        } finally {
+          late = 0;
+        }
+      }, 60_000);
 
     it('offers the object again when Back restores the page from the back/forward cache after the propagation', async () => {
       propagator = fake({ step: '5' });

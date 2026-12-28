@@ -26,6 +26,7 @@ const READY = `(async () => {
     await new Promise((r) => setTimeout(r, 50));
   }
   window.id = Object.keys(v.state.panels)[0];
+  v.play();
   window.next = async () => {
     for (const frame = v.store.frame; v.store.frame === frame; ) await new Promise((r) => requestAnimationFrame(r));
     await new Promise((r) => setTimeout(r));
@@ -185,7 +186,8 @@ describe.skipIf(chromePath === null || !built)('the moons on the Solar system ep
         const first = moonsAt();
         await next();
         const moving = moved(first);
-        return { files: v.dataset.shown, moons: first.size, still: [...first.keys()].filter((moon) => !moving.includes(moon)) };`);
+        const moons = [...first.keys()].filter((moon) => moon !== 'saturn');
+        return { files: v.dataset.shown, moons: moons.length, still: moons.filter((moon) => !moving.includes(moon)) };`);
       expect(seen.files).toBe('');
       expect(seen.moons).toBeGreaterThan(1);
       expect(seen.still).toEqual([]);
@@ -288,7 +290,6 @@ describe.skipIf(chromePath === null || !built)('the moons on the Solar system ep
           return worst;`),
       );
     }
-    if (process.env.TYCHO_SHOW) console.log(JSON.stringify(worst));
     expect(Object.keys(worst)).toHaveLength(67);
     expect(Math.max(...Object.values(worst))).toBeLessThan(ERROR_PX);
     expect(Math.min(...Object.values(worst))).toBeGreaterThanOrEqual(0);

@@ -181,6 +181,8 @@ export class PageHistory extends EventTarget {
    */
   openLinks(open: (address: string) => unknown): void {
     this.openLink = open;
+    const { win } = this;
+    if (win !== null) this.listen(win as unknown as EventTarget, 'click', () => win.setTimeout(() => this.numberAgain(), 0), true);
   }
 
   /** Records an action. Inside an open gesture, the action is folded into the action of the gesture. */
@@ -385,7 +387,6 @@ export class PageHistory extends EventTarget {
     if (win.history.scrollRestoration !== undefined) win.history.scrollRestoration = 'manual';
     this.listen(win as unknown as EventTarget, 'popstate', (ev) => this.popped((ev as PopStateEvent).state));
     this.listen(win as unknown as EventTarget, 'hashchange', (ev) => this.stepped && ev.stopImmediatePropagation());
-    this.listen(win as unknown as EventTarget, 'click', () => win.setTimeout(() => this.numberAgain(), 0), true);
   }
 
   private popped(state: unknown): void {

@@ -16,6 +16,8 @@
  * OF THIS SOFTWARE.
  */
 
+import { HOUSE } from './house';
+
 export const SVG = 'http://www.w3.org/2000/svg';
 
 interface Glyph {
@@ -27,14 +29,7 @@ interface Glyph {
 const dot = (x: number, y: number) => `M${x - 1} ${y}a1 1 0 1 0 2 0a1 1 0 1 0-2 0`;
 
 export const GLYPHS = {
-  house: {
-    grid: 24,
-    fill: false,
-    d: [
-      'M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8',
-      'M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
-    ],
-  },
+  house: HOUSE,
   chevronDown: { grid: 24, fill: false, d: ['m6 9 6 6 6-6'] },
   chevronLeft: { grid: 24, fill: false, d: ['m15 18-6-6 6-6'] },
   chevronRight: { grid: 24, fill: false, d: ['m9 18 6-6-6-6'] },

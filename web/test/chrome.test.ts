@@ -482,7 +482,7 @@ describe('the chrome under a DOM stand-in', () => {
   });
   afterEach(() => uninstall());
 
-  it('makes icons as inline SVG from path strings, the Lucide ones on 24 px with a stroke and the transport ones filled on 16 px', () => {
+  it('makes icons as inline SVG from path strings, the ones of Lucide and Tabler on 24 px with a stroke and the transport ones filled on 16 px', () => {
     const house = icon('house') as unknown as FakeElement;
     expect(house.namespaceURI).toBe('http://www.w3.org/2000/svg');
     expect(house.getAttribute('viewBox')).toBe('0 0 24 24');

@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { HOUSE } from '../../../web/src/runtime/house.ts';
 import { launch } from '../../scripts/chrome.mjs';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
@@ -495,6 +496,7 @@ test(
     const HOME = `(() => { const b = document.querySelector('.beeson-session-back'); return [getComputedStyle(b.querySelector('.logo')).display, getComputedStyle(b.querySelector('.home')).display]; })()`;
     await until(() => inDeck(`!!document.querySelector('.beeson-session-back:not([hidden]) .logo')?.naturalWidth`), 'the logo of the back button');
     assert.deepEqual(await inDeck(HOME), ['block', 'none']);
+    assert.deepEqual(await inDeck(`[...document.querySelectorAll('.beeson-session-back .home path')].map((p) => p.getAttribute('d'))`), HOUSE.d);
     const backAt = await inDeck(
       `(() => { const r = document.querySelector('.beeson-session-back').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`,
     );

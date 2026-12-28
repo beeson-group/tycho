@@ -5,7 +5,7 @@ import { kindOf } from '../../../../src/files/tree.ts';
 import { uncovered } from '../tree.ts';
 import { Files } from './Files.tsx';
 import { FileView, type Draft } from './FileView.tsx';
-import { Action, Dialog, failure, Segmented, Toast } from './ui.tsx';
+import { Action, Dialog, failure, HomeLogo, Segmented, Toast } from './ui.tsx';
 
 const listed = (n: string[]) => (n.length < 3 ? n.join(' and ') : `${n.slice(0, -1).join(', ')}, and ${n.at(-1)}`);
 
@@ -574,10 +574,7 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
   const titlebar = (
     <header className={over ? 'titlebar over' : 'titlebar'}>
       <button type="button" className="back" onClick={onBack} title="Back to the talks" aria-label="Back to the talks">
-        <img src="/brand/favicon-192x192.png" alt="" />
-        <svg className="home" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M3.5 9.25 10 3.75l6.5 5.5 M5.25 8v8.25h9.5V8 M8.5 16.25v-4.5h3v4.5" />
-        </svg>
+        <HomeLogo />
       </button>
       {titled && project && <strong>{project.title}</strong>}
       {titled && upgradeAvailable && canEdit && (

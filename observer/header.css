@@ -53,12 +53,18 @@
   gap: 30px;
 }
 
+.observer-home {
+  order: 1;
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+  margin-right: 24px;
+}
+
 .observer-mark {
   position: relative;
   z-index: 0;
-  order: 1;
-  flex: none;
-  margin-right: 10px;
   font: 400 1.25rem/1 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', 'URW Palladio L', Georgia, serif;
   letter-spacing: 0.02em;
 }
@@ -111,17 +117,39 @@
 }
 
 .observer-logo {
-  order: 2;
+  display: grid;
+  place-items: center;
   flex: none;
   width: 28px;
   height: 28px;
-  margin-right: 20px;
 }
 
-.observer-logo img {
-  display: block;
-  width: 28px;
-  height: 28px;
+.observer-logo > * {
+  grid-area: 1 / 1;
+}
+
+.observer-logo .observer-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.observer-logo img + .observer-icon,
+.observer-home:focus-visible img {
+  visibility: hidden;
+}
+
+.observer-home:focus-visible img + .observer-icon {
+  visibility: visible;
+}
+
+@media (hover: hover) {
+  .observer-home:hover img {
+    visibility: hidden;
+  }
+
+  .observer-home:hover img + .observer-icon {
+    visibility: visible;
+  }
 }
 
 .observer-links {
@@ -332,7 +360,7 @@
   height: 14px;
 }
 
-@media (max-width: 1099px) {
+@media (max-width: 1159px) {
   .observer-links {
     position: absolute;
     top: 100%;

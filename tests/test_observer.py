@@ -34,6 +34,13 @@ SDIST = f"{BRAND} is missing, as in the source distribution of pytycho, hence th
 needs_the_brand_files = pytest.mark.skipif(not BRAND.is_dir(), reason=SDIST)
 
 
+HOUSE = '<span class="observer-icon" data-observer-icon="house"></span>'
+
+
+def logo(root: str) -> str:
+    return f'<img src="{root}brand/favicon-192x192.png" width="28" height="28" alt="">'
+
+
 def load_observer() -> Any:
     spec = importlib.util.spec_from_file_location("observer_build", ROOT / "observer" / "build.py")
     assert spec is not None
@@ -276,6 +283,7 @@ def test_every_page_gets_the_one_header_with_the_tools_and_the_dylan_licensed_to
     }
     for page, root in pages.items():
         header = header_of(out / page)
+        here = "" if root else ' aria-current="page"'
         assert entries(header) == [
             (f"{root}solar-system-ephemeris/", "Solar system", False),
             (f"{root}catalog/", "Catalog", False),
@@ -291,7 +299,10 @@ def test_every_page_gets_the_one_header_with_the_tools_and_the_dylan_licensed_to
         assert re.findall(r'<nav class="observer-elsewhere".*?href="([^"]+)">Docs<.*?href="([^"]+)">GitHub<', header, re.DOTALL) == [
             ("https://pytycho.readthedocs.io/", "https://github.com/beeson-group/tycho")
         ]
-        assert '<span class="observer-logo"></span>' in header
+        assert (
+            f'<a class="observer-home" href="{root or "./"}"{here}><span class="observer-logo">{logo(root)}{HOUSE}</span>'
+            '<span class="observer-mark">tycho.observer</span></a>'
+        ) in header
         assert re.findall(r'<li[^>]* data-send="([^"]+)"', header) == [
             "Astrodynamics propagator",
             "Differential corrector",
@@ -313,9 +324,7 @@ def test_every_page_gets_the_one_header_with_the_tools_and_the_dylan_licensed_to
     assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "catalog" / "index.html")) == ["../catalog/"]
     assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "o" / "index.html")) == []
     assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "maps" / "index.html")) == ["../maps/"]
-    assert '<a class="observer-mark" href="./" aria-current="page">' in header_of(out / "index.html")
     assert 'class="single" href="periodic-orbit-catalog.html" download' in header_of(out / "catalog" / "index.html")
-    assert not (out / "brand" / "logo.png").exists()
 
 
 def test_the_header_is_written_once_in_the_builder_and_not_in_a_page():
@@ -359,8 +368,7 @@ def test_the_tools_of_another_folder_are_built_open_with_the_logo_of_the_group(o
             "Differential corrector",
             "Transfer optimizer",
         ]
-        assert f'<span class="observer-logo"><img src="{root}brand/logo.png" width="28" height="28" alt="Beeson Group"></span>' in header
-    assert (out / "brand" / "logo.png").read_bytes() == (BRAND / "logo.png").read_bytes()
+        assert f'<span class="observer-logo">{logo(root)}{HOUSE}</span>' in header
     assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "propagator" / "index.html")) == ["../propagator/"]
     landing = (out / "index.html").read_text(encoding="utf-8")
     assert 'class="tile locked"' not in landing
@@ -390,7 +398,8 @@ def test_a_tool_saved_as_html_shows_the_header_of_the_public_build_without_the_l
     assert entries(header, "observer-more") == [("../maps/", "Surface maps", False)]
     assert "../o/" not in header
     assert "<img" not in header
-    assert "brand/logo.png" not in saved.read_text(encoding="utf-8")
+    assert f'<span class="observer-logo">{HOUSE}</span>' in header
+    assert "brand/" not in header
     assert 'class="single" href="periodic-orbit-catalog.html" download' in header
 
 
@@ -400,10 +409,24 @@ def test_the_title_is_marked_for_the_fire_only_while_a_dylan_licensed_tool_is_bu
     observer.build(out, given=made_up_tools(tmp_path / "tools"))
     for folder in (".", "catalog", "o", "maps", "access", "solar-system-ephemeris"):
         page = f"{folder}/index.html"
-        assert " data-fire>TyCHO</a>" in header_of(out / page)
+        assert " data-fire>tycho.observer</span>" in header_of(out / page)
         assert "data-fire" not in header_of(sampled[0] / page)
-    assert " data-fire>TyCHO</a>" in header_of(out / "propagator" / "index.html")
+    assert " data-fire>tycho.observer</span>" in header_of(out / "propagator" / "index.html")
     assert "data-fire" not in header_of(out / "catalog" / "periodic-orbit-catalog.html")
+
+
+def test_the_title_of_the_landing_page_is_the_name_of_the_site_and_the_title_of_every_other_page_is_the_name_of_the_page(sampled):
+    out, _skipped = sampled
+    titles = {
+        ".": "tycho.observer",
+        "access": "DyLAN access verification",
+        "catalog": "Periodic orbit catalog",
+        "maps": "Surface maps",
+        "o": "Single object",
+        "solar-system-ephemeris": "Solar system ephemeris",
+    }
+    for folder, title in titles.items():
+        assert re.findall(r"<title>([^<]*)</title>", (out / folder / "index.html").read_text(encoding="utf-8")) == [title]
 
 
 def test_each_page_names_the_colormap_of_its_title(sampled, observer):

@@ -66,7 +66,7 @@ LICENSED_ADDRESS = "https://beeson-server.tail46620a.ts.net/"
 SAVED_PAGE_SCRIPT = OBSERVER / "saved-page.js"
 SAVED_TOOL = "saved.json"
 NOT_COPIED = ("build.py", "preview.py", "README.md", "record.json", "_build", "__pycache__", "catalog", "maps.json", SAVED_PAGE_SCRIPT.name)
-LOGO = "logo.png"
+LOGO = "favicon-192x192.png"
 DOCS = "https://pytycho.readthedocs.io/"
 GITHUB = "https://github.com/beeson-group/tycho"
 LOCKED = "For holders of a DyLAN license."
@@ -1059,16 +1059,17 @@ def more(root: str, current: str, present: set[str]) -> str:
 
 def observer_header(root: str, current: str, present: set[str], *, logo: bool, fire: bool = False, page: str = "") -> str:
     entries = "".join(entry(tool, root, current, present) for tool in shown(present) if tool.header == "tools")
-    picture = f'<img src="{root}brand/{LOGO}" width="28" height="28" alt="Beeson Group">' if logo else ""
-    mark = (' aria-current="page"' if current == "" else "") + (" data-fire" if fire else "")
+    picture = f'<img src="{root}brand/{LOGO}" width="28" height="28" alt="">' if logo else ""
+    here = ' aria-current="page"' if current == "" else ""
     elsewhere = f'<li><a href="{DOCS}">Docs</a></li><li><a href="{GITHUB}">GitHub</a></li>'
     menu = (
         f'<button type="button" class="observer-menu" aria-expanded="false" aria-controls="observer-links">'
         f"Tools{icon('chevronDown')}</button>"
     )
     return (
-        f'<header class="observer">\n<a class="observer-mark" href="{root or "./"}"{mark}>TyCHO</a>\n'
-        f'<span class="observer-logo">{picture}</span>\n{menu}\n'
+        f'<header class="observer">\n<a class="observer-home" href="{root or "./"}"{here}>'
+        f'<span class="observer-logo">{picture}{icon("house")}</span>'
+        f'<span class="observer-mark"{" data-fire" if fire else ""}>tycho.observer</span></a>\n{menu}\n'
         f'<div class="observer-links" id="observer-links">\n<nav class="observer-tools" aria-label="Tools"><ul>{entries}</ul></nav>\n'
         f'<div class="observer-page">{page}</div>\n{more(root, current, present)}'
         f'<nav class="observer-elsewhere" aria-label="Elsewhere"><ul>{elsewhere}</ul></nav>\n</div>\n</header>'
@@ -1138,10 +1139,7 @@ def recording(tool: Tool) -> str:
 def header(out: Path) -> None:
     present = {t.folder for t in TOOLS if (out / t.folder / "index.html").is_file()}
     fire = any(t.licensed for t in TOOLS if t.folder in present)
-    logo = fire and (BRAND / LOGO).is_file()
-    if logo:
-        (out / "brand").mkdir(exist_ok=True)
-        shutil.copyfile(BRAND / LOGO, out / "brand" / LOGO)
+    logo = (out / "brand" / LOGO).is_file()
     for page in sorted(out.rglob("*.html")):
         text = page.read_text(encoding="utf-8")
         if PLACEHOLDER.search(text) is None:

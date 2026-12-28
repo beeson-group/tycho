@@ -241,6 +241,17 @@ export function Toast({ text, error, onDone }: ToastProps) {
   );
 }
 
+export function HomeLogo() {
+  return (
+    <span className="home-logo">
+      <img src="/brand/favicon-192x192.png" alt="" />
+      <svg className="home" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3.5 9.25 10 3.75l6.5 5.5 M5.25 8v8.25h9.5V8 M8.5 16.25v-4.5h3v4.5" />
+      </svg>
+    </span>
+  );
+}
+
 export function initials(name: string): string {
   const words = name.split(/[\s._-]+/).filter(Boolean);
   if (words.length === 1) return Array.from(words[0]!).slice(0, 2).join('').toUpperCase();

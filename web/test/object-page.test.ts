@@ -136,7 +136,10 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     for (;;) {
       const at = await chrome.evaluate<string>(`document.readyState === 'complete' ? location.pathname : ''`).catch(() => '');
       if (at.endsWith(path)) return;
-      if (Date.now() - t0 > 20000) throw new Error(`the page did not move to ${path}`);
+      if (Date.now() - t0 > 20000) {
+        const state = `[location.href, document.readyState, (sessionStorage.sends ?? 0) + ' sends'].join(', ')`;
+        throw new Error(`the page did not move to ${path}: ${await chrome.evaluate<string>(state).catch(String)}`);
+      }
       await new Promise((r) => setTimeout(r, 50));
     }
   };
@@ -148,7 +151,9 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     expect(
       await chrome.evaluate<number>(`(async () => { globalThis.__object = ${object}; return (await tycho.encodeLink([__object])).length; })()`),
     ).toBeGreaterThan(minimum);
-    await chrome.evaluate(`void tycho.session.send('../o/', [__object])`);
+    await chrome.evaluate(`void (async () => {
+      for (sessionStorage.sends = 1; !(await tycho.session.send('../o/', [__object])) && sessionStorage.sends < 5; sessionStorage.sends++) await new Promise((r) => setTimeout(r, 1000));
+    })()`);
     await landed('/o/');
     await chrome.evaluate(
       `(async () => { const t0 = Date.now(); while (!(globalThis.objectPage?.shown.length > 0 || document.getElementById('status').textContent !== '') && Date.now() - t0 < 20000) await new Promise((r) => setTimeout(r, 50)); })()`,

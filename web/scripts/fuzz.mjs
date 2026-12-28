@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -79,9 +80,12 @@ for (const [index, page] of pages.entries()) {
     const args = ['--yes', bombadil, 'browser', 'test-external', '--remote-debugger', `http://127.0.0.1:${chrome.port}`, '--create-target'];
     args.push(`${origin}/${page}`, spec, '--exit-on-violation', '--time-limit', limit, '--width', String(width), '--height', String(height));
     args.push('--output-path', join(scratch, `${index}-${name}.bin`));
-    const code = await new Promise((done) => spawn('npx', args, { stdio: 'inherit', shell }).on('exit', done));
-    await chrome.close();
-    if (code !== 0) failed.push(`${page} (${name})`);
+    try {
+      const [code] = await once(spawn('npx', args, { stdio: 'inherit', shell }), 'exit');
+      if (code !== 0) failed.push(`${page} (${name})`);
+    } finally {
+      await chrome.close();
+    }
   }
 }
 server.close();

@@ -857,9 +857,10 @@ def test_the_home_file_of_the_solar_system_ephemeris_page_stays_under_2_mb_and_t
     evaluated = observer.load("sines", observer.OBSERVER / "sines.py").evaluated
     assert sorted(sums) == sorted(moon.name for moon in example.ALL_MOONS)
     for moon in example.ALL_MOONS:
-        pixel = document["panels"][moon.planet]["camera"]["keyframes"][0]["width"] / observer.MOON_PICTURE_PX
-        away = np.linalg.norm(evaluated(sums[moon.name]) - whole.array(f"{moon.name}/positions"), axis=1).max()
-        assert away <= observer.MOON_ERROR_PX * pixel, moon.name
+        width = document["panels"][moon.planet]["camera"]["keyframes"][0]["width"]
+        positions = whole.array(f"{moon.name}/positions")
+        away = np.linalg.norm(evaluated(sums[moon.name]) - positions, axis=1).max()
+        assert away <= observer.moon_tolerance(width, positions), moon.name
         part = "moons" if inputs[f"show-{moon.name}"]["default"] else "hidden-moons"
         assert f"{moon.name}/positions" in ty.Container((folder / f"{moon.planet}-{part}.tyd").read_bytes()).names, moon.name
     assert "full" not in files

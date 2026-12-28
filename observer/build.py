@@ -53,8 +53,9 @@ SOLAR_SYSTEM_SMALL_MOONS_INPUT = SOLAR_SYSTEM_EPHEMERIS_EXAMPLE / "small-moons.t
 KERNELS = SOLAR_SYSTEM_EPHEMERIS_EXAMPLE / "kernels.json"
 HOME_MAP_BYTES = 150_000
 STUB_SAMPLES = 8
-MOON_ERROR_PX = 0.4
+MOON_ERROR_PX = 0.5
 MOON_PICTURE_PX = 1440
+MOON_CAMERA_WIDTHS = 0.8
 MAPS = "maps"
 SHIPPED_MAPS = ROOT / "src" / "pytycho" / "_maps"
 NOTICES = ROOT / "THIRD_PARTY_NOTICES.md"
@@ -567,18 +568,28 @@ def arrays_by_view(
     return home, later
 
 
+def moon_tolerance(width: float, positions: np.ndarray) -> float:
+    camera = MOON_CAMERA_WIDTHS * width
+    nearest = camera - np.linalg.norm(positions, axis=1).max()
+    return MOON_ERROR_PX * width / MOON_PICTURE_PX * nearest / camera
+
+
 def moon_sums(document: dict, source: ty.Container) -> dict[str, dict]:
     sum_of_sines = load("sines", OBSERVER / "sines.py").sum_of_sines
     sets = document["trajectory_sets"]
     views = next(control for control in document["controls"] if control["kind"] == "views")["views"]
-    tolerance = {}
+    widths = {}
     for view in views[1:]:
         width = document["panels"][view["panel"]]["camera"]["keyframes"][0]["width"]
         moons = [v["panel"] for v in view.get("views", ()) if all("start" in c for c in sets[v["panel"]]["channels"].values())]
-        tolerance |= dict.fromkeys(moons, MOON_ERROR_PX * width / MOON_PICTURE_PX)
+        widths |= dict.fromkeys(moons, width)
+
+    def sum_of(moon: str) -> dict:
+        positions = source.array(sets[moon]["positions"])
+        return sum_of_sines(positions, moon_tolerance(widths[moon], positions))
+
     with ThreadPoolExecutor() as pool:
-        sums = pool.map(lambda moon: sum_of_sines(source.array(sets[moon]["positions"]), tolerance[moon]), tolerance)
-        return dict(zip(tolerance, sums, strict=True))
+        return dict(zip(widths, pool.map(sum_of, widths), strict=True))
 
 
 def container(arrays: dict[str, np.ndarray], source: ty.Container) -> bytes:

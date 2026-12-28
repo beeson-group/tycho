@@ -47,12 +47,18 @@ async function switched(scene, theme) {
   await settled();
   return picture();
 }
-async function apart(x, y) {
+async function apart(first, second) {
+  const [x, y] = [await first(), await second()];
   let pixels = x.pixels.length === y.pixels.length ? 0 : -1;
   for (let i = 0; i < x.pixels.length; i += 4) if ([0, 1, 2].some((c) => Math.abs(x.pixels[i + c] - y.pixels[i + c]) > 2)) pixels++;
   return { pixels, parts: [x.parts, y.parts] };
 }
 </script></body></html>`;
+
+interface Apart {
+  pixels: number;
+  parts: string[][];
+}
 
 describe.skipIf(chromePath === null)('the named colors of a scene', () => {
   let chrome: Chrome;
@@ -77,21 +83,19 @@ describe.skipIf(chromePath === null)('the named colors of a scene', () => {
     ['dark', '#f2f2ef'],
     ['light', '#141413'],
   ]) {
-    const same = async (a: string, b: string) => {
-      const { pixels, parts } = await chrome.evaluate<{ pixels: number; parts: string[][] }>(`(async () => apart(await ${a}, await ${b}))()`);
+    const equal = ({ pixels, parts }: Apart) => {
       expect(parts[0]).toEqual(parts[1]);
       expect(pixels).toBe(0);
     };
-    const scene = JSON.stringify(named);
 
     it(`are displayed as their codes wherever a color is taken, in the ${theme} theme`, async () => {
       const codes = coded(named, '', text!) as object;
       expect(codes).not.toEqual(named);
-      await same(`fresh(${scene}, '${theme}')`, `fresh(${JSON.stringify(codes)}, '${theme}')`);
+      equal(await chrome.evaluate<Apart>(`apart(() => fresh(${JSON.stringify(named)}, '${theme}'), () => fresh(${JSON.stringify(codes)}, '${theme}'))`));
     }, 60000);
 
     it(`are displayed after a switch to the ${theme} theme as they are in a page that is opened in it`, async () => {
-      await same(`switched(${scene}, '${theme}')`, `fresh(${scene}, '${theme}')`);
+      equal(await chrome.evaluate<Apart>(`apart(() => switched(${JSON.stringify(named)}, '${theme}'), () => fresh(${JSON.stringify(named)}, '${theme}'))`));
     }, 60000);
   }
 });

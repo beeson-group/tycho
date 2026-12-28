@@ -1149,12 +1149,57 @@ export type MorphCoord =
       nyquist: number;
     };
 /**
- * A fixed color is written #rrggbb, with two hexadecimal digits each for red, green, and blue.
+ * A fixed color is a named color or a color code.
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "color".
  */
-export type Color = string;
+export type Color = ColorName | ColorCode;
+/**
+ * A named color is one of the list of the runtime. `text` is the foreground of the theme, `gray` is for context, `stable`, `unstable`, and `center` are for directions and manifolds, `error` is for a message of an error, and each body has a color under its name.
+ *
+ * This interface was referenced by `Scene`'s JSON-Schema
+ * via the `definition` "colorName".
+ */
+export type ColorName =
+  | 'text'
+  | 'gray'
+  | 'stable'
+  | 'unstable'
+  | 'center'
+  | 'error'
+  | 'sun'
+  | 'mercury'
+  | 'venus'
+  | 'earth'
+  | 'moon'
+  | 'mars'
+  | 'phobos'
+  | 'deimos'
+  | 'ceres'
+  | 'jupiter'
+  | 'io'
+  | 'europa'
+  | 'ganymede'
+  | 'callisto'
+  | 'saturn'
+  | 'enceladus'
+  | 'titan'
+  | 'uranus'
+  | 'titania'
+  | 'oberon'
+  | 'neptune'
+  | 'triton'
+  | 'pluto'
+  | 'charon'
+  | 'halley';
+/**
+ * A color code is written #rrggbb, with two hexadecimal digits each for red, green, and blue.
+ *
+ * This interface was referenced by `Scene`'s JSON-Schema
+ * via the `definition` "colorCode".
+ */
+export type ColorCode = string;
 /**
  * A colormap is a name, or a list of at least two colors, which lie at equal steps from 0 for the first color to 1 for the last, and between which red, green, and blue are each interpolated linearly.
  *
@@ -1216,7 +1261,7 @@ export type Control =
        */
       label: Label;
       /**
-       * An optional accent color #rrggbb displayed beside a toggle control.
+       * An optional color displayed beside a toggle control.
        */
       color?: Color;
       /**
@@ -2875,15 +2920,15 @@ export interface Theme {
   /**
    * The background color of the page is #000000 by default.
    */
-  background?: Color;
+  background?: ColorCode;
   /**
    * The foreground color is used for text, axes, and every line without a color of its own, and it is #d8d8d8 by default.
    */
-  foreground?: Color;
+  foreground?: ColorCode;
   /**
    * The color of the lines of a grid layer is #262626 by default.
    */
-  grid?: Color;
+  grid?: ColorCode;
   /**
    * A CSS font family is used for every text of the page and of a video.
    */
@@ -2891,7 +2936,7 @@ export interface Theme {
   /**
    * The color of the panel area behind the panels and of the gutters between them, on the page and in a video, is a blend of the foreground and the background by default.
    */
-  gutter?: Color;
+  gutter?: ColorCode;
 }
 /**
  * The clock is the time of the animation, shared by every panel, so that all panels move together. (rule `clock`)

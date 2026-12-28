@@ -5807,6 +5807,136 @@ def symbols():
     write("symbols", doc, w, cases)
 
 
+def colors():
+    ty = pytycho
+    scene = ty.Scene(title="Named colors")
+    plane = scene.frame("plane", unit="DU")
+    x = np.linspace(-1.0, 1.0, 5)
+    legs = []
+    for k, offset in enumerate((-0.6, -0.2, 0.2, 0.6)):
+        leg = scene.trajectory_set(f"leg-{k}", frame=plane, dtype="float64")
+        leg.add(
+            np.column_stack([x, np.full(5, offset)]),
+            channels={"t": np.linspace(0.0, 4.0, 5), "vx": np.ones(5), "vy": np.full(5, 0.5)},
+            parameters={"rank": float(k)},
+        )
+        leg.describe("t", interp="linear", unit="TU")
+        legs.append(leg)
+    earth = scene.body("earth", label="Earth", frame=plane, position=[-1.0, 0.0, 0.0], color="earth")
+    moon = scene.body("moon", label="Moon", frame=plane, position=[1.0, 0.0, 0.0], color="moon")
+    shown = scene.toggle("shown", default=True)
+    scene.clock("epoch", channels=["t"], frame_count=5, range=(0.0, 4.0))
+    layers = [
+        ty.trajectories(legs[0], color="stable", head={"color": "text", "edge": "gray", "glow": {"channel": "vx", "color": "error"}}),
+        ty.trajectories(legs[1], color=ty.threshold_color("t", [2.0], ["text", "unstable"]), fill={"base": -0.4, "color": "center"}),
+        ty.trajectories(legs[2], color={"parameter": "rank", "colormap": ["stable", "gray", "text"], "range": (0.0, 3.0)}),
+        ty.points(legs[3], marker=ty.marker("disc", size=8, color="center", edge="text")),
+        ty.arrow(legs[3], ("vx", "vy"), scale=0.2, color="mars"),
+        ty.label(
+            "Unstable",
+            ty.at_point(0.0, 0.4),
+            offset=(40.0, -10.0),
+            color="unstable",
+            box={"fill": "gray", "edge": "text"},
+            leader={"color": "error"},
+        ),
+        ty.body(earth),
+        ty.body(moon),
+    ]
+    scene.panel("main", frame=plane, reference=ty.reference(legs[0], 0), layers=layers)
+    surface = {"kind": "rational_s", "period": 1.0, "x": [-2.0, 2.0], "y": [-2.0, 2.0], "resolution": [9, 9]}
+    look = {
+        "colormap": ["center", "sun"],
+        "grooves": {"color": "text", "opacity": 0.5},
+        "roc": {"color": "stable"},
+        "slices": {"continuous": {"color": "center", "divergent_color": "error"}, "discrete": {"color": "gray"}},
+    }
+    lines = ty.morph(
+        alpha=0.0,
+        period=1.0,
+        items=[ty.morph_line([-3.0, -1.0], [-3.0, 1.0], color="unstable"), ty.morph_region([2.2, 3.0], [-1.0, 1.0], color="center")],
+    )
+    for name, pole, others in (("surface", -0.5, [lines]), ("divergent", 0.5, [])):
+        poles = scene.points_2d(f"poles-{name}", default=[[pole, 0.0]], min_points=1, max_points=6, bounds=[[-1.0, 1.0], [-1.0, 1.0]])
+        layers = [ty.surface({**surface, "poles": poles}, **look), *others]
+        scene.panel(name, frame=plane, reference=ty.reference(legs[0], 0), camera={"kind": "3d"}, layers=layers)
+    scene.toggle_control(shown, label="Shown", color="stable")
+    scene.legend(
+        [
+            ty.entry("Stable", line={"color": "stable"}, toggle=shown),
+            ty.entry("Earth", marker=ty.marker("disc", color="earth", edge="text")),
+            ty.entry("Family", colormap=["stable", "unstable"]),
+            ty.entry("Bodies", colors=["earth", "moon"]),
+        ],
+        at=(0.25, 0.85),
+        columns=2,
+        color="gray",
+    )
+    scene.text("Overlay", at=(0.5, 0.05), color="unstable")
+    scene.show("p1", panel="main")
+    scene.show("p2", panel="surface")
+    scene.show("p3", panel="divergent")
+    scene.layout(ty.split("row", 0.5, "p1", ty.split("col", 0.5, "p2", "p3")))
+    doc = scene.to_document()
+    cases = [
+        {
+            "name": "colors: a scene whose colors are names of the list is read, and the names do not change its geometry",
+            "source": "analytic",
+            "state": doc["initial"],
+            "frame_index": 0,
+            "tolerance": TOL,
+            "expected": {
+                "panels": {
+                    "p1": {
+                        "frame": "plane",
+                        "layers": [
+                            *[None] * 6,
+                            {"kind": "body", "body": "earth", "position": [-1.0, 0.0, 0.0]},
+                            {"kind": "body", "body": "moon", "position": [1.0, 0.0, 0.0]},
+                        ],
+                    }
+                }
+            },
+        }
+    ]
+    surface_layer = doc["panels"]["surface"]["layers"][0]
+
+    def body(color):
+        return {"bodies": {"earth": {"color": color}}}
+
+    def main_layer(k, patch):
+        found = doc["panels"]["main"]["layers"]
+        return {"panels": {"main": {"layers": [*found[:k], {**found[k], **patch}, *found[k + 1 :]]}}}
+
+    rejections = [
+        {"name": "colors: the color of a body is not a name of the list", "rule": "body", "scene": body("teal")},
+        {"name": "colors: a name of the list is written with a capital letter", "rule": "body", "scene": body("Earth")},
+        {"name": "colors: the color of a body is a name that every object of JavaScript has", "rule": "body", "scene": body("constructor")},
+        {
+            "name": "colors: a color by thresholds has a name that is not of the list",
+            "rule": "timeline",
+            "scene": main_layer(1, {"color": {"channel": "t", "thresholds": [2.0], "colors": ["gray", "teal"]}}),
+        },
+        {
+            "name": "colors: a colormap has a name that is not of the list",
+            "rule": "panel",
+            "scene": main_layer(2, {"color": {"parameter": "rank", "colormap": ["stable", "teal"]}}),
+        },
+        {
+            "name": "colors: the region of convergence of a surface has a name that is not of the list",
+            "rule": "surface",
+            "scene": {"panels": {"surface": {"layers": [{**surface_layer, "roc": {"color": "teal"}}]}}},
+        },
+        {
+            "name": "colors: the text of a legend has a name that is not of the list",
+            "rule": "timeline",
+            "scene": {"overlays": [{**doc["overlays"][0], "color": "teal"}]},
+        },
+        {"name": "colors: a color of the theme is a name", "rule": "scene", "scene": {"theme": {"foreground": "text"}}},
+    ]
+    _write_scene("colors", scene, cases, rejections)
+
+
 def main():
     rotating_loop()
     epoch_clock()
@@ -5841,6 +5971,7 @@ def main():
     trail_start()
     wide_camera()
     symbols()
+    colors()
 
 
 if __name__ == "__main__":

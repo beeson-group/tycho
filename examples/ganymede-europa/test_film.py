@@ -123,6 +123,13 @@ def test_jupiter_turns_once_in_ten_hours():
     assert DOCUMENT["bodies"]["jupiter"]["frame"] == "jupiter-surface"
 
 
+def test_jupiter_and_the_moons_are_lit_from_the_sun():
+    sun = np.array(DOCUMENT["bodies"][DOCUMENT["light"]]["position"])
+    distance = np.linalg.norm(sun)
+    assert 4.95 < distance / 1.495978707e8 < 5.46
+    assert abs(np.degrees(np.arcsin(sun[2] / distance))) < 3.2
+
+
 def test_the_stars_are_where_they_are_seen_from_jupiter():
     assert {"kind": "stars", "array": "stars", "frame": "jupiter"} in PANEL["layers"]
     shown, *_ = SCENE._arrays["stars"]
@@ -185,12 +192,31 @@ def test_the_manifold_gets_longer_outside_of_the_picture(name, wide, high):
         assert not pictures(manifold, moon, picture, wide, high).any()
 
 
-def test_the_hohmann_path_starts_on_the_white_loop_and_ends_at_europa():
-    white, dashed, ring, end = (SCENE._sets[name].positions[0][:, :2] for name in ("craft", "two-burns", "ring", "two-burns-ring"))
+def at_the_end(name):
+    angle, off = build.line_angle(FLIGHT), build.off_circle(FLIGHT)
+    stop = np.searchsorted(FLIGHT.day, build.times(FLIGHT).clock[-1][1])
+    return build.turned_by(SCENE._sets[name].positions[0], angle[stop]) + off[stop]
+
+
+def test_the_hohmann_path_goes_from_loop_to_loop():
+    white, dashed, loop = (at_the_end(name) for name in ("craft", "two-burns", "two-burns-loop"))
     waiting = white[FLIGHT.day < 0]
-    assert np.linalg.norm(waiting - dashed[0], axis=1).min() < 300
-    assert np.linalg.norm(waiting - ring[0], axis=1).min() < FLIGHT.moons["ganymede"].hill
-    assert np.linalg.norm(dashed[-1] - end[0]) < FLIGHT.moons["europa"].hill
+    assert np.linalg.norm(waiting[:, :2] - dashed[0, :2], axis=1).min() < 300
+    assert np.linalg.norm(loop[:, :2] - dashed[-1, :2], axis=1).min() < 300
+    europa = SCENE._sets["europa-orbit"].positions[0][:, :2]
+    outside = np.linalg.norm(loop[:, :2], axis=1).max() - np.linalg.norm(europa, axis=1).max()
+    assert 0 < outside < FLIGHT.moons["europa"].hill
+
+
+def test_the_rings_of_the_hohmann_path_are_on_its_ends():
+    dashed = SCENE._sets["two-burns"].positions[0]
+    for name, end in (("two-burns-begin", 0), ("two-burns-end", -1)):
+        assert np.array_equal(SCENE._sets[name].positions[0][0], dashed[end])
+    seconds = build.times(FLIGHT)
+    ring = next(layer for layer in PANEL["layers"] if layer.get("sets") == {"set": "ring"})
+    second, opacity, _ = ring["opacity"]["keyframes"][-1]
+    assert opacity == 0
+    assert second < seconds.pull_out
 
 
 def test_the_film_lasts_about_forty_seconds():

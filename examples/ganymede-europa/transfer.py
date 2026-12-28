@@ -27,6 +27,7 @@ class TwoBurns(NamedTuple):
     path: np.ndarray
     ganymede: np.ndarray
     europa: np.ndarray
+    loop_at_europa: np.ndarray
     delta_v: float | None
     days: float | None
 
@@ -81,6 +82,7 @@ def load(path=FILE):
             file["two_burns_km"],
             file["ganymede_km"][first],
             file["europa_km"][last],
+            (file["orbit_europa"] - [1, 0, 0]) * np.linalg.norm(file["europa_km"][last]),
             number(file, "two_burns_delta_v_km_s"),
             number(file, "two_burns_duration_days"),
         ),

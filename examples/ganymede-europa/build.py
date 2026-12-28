@@ -23,6 +23,7 @@ COLORS = {
 MANIFOLD = {"ganymede": COLORS["unstable"], "europa": COLORS["stable"]}
 RADIUS_KM = {"jupiter": 69911.0, "ganymede": 2634.1, "europa": 1560.8}
 JUPITER_POLE_DEG, JUPITER_MERIDIAN_DEG = (268.056595, 64.495303), (284.95, 870.536)
+SUN_FROM_JUPITER_ICRF_KM = (-2.857e8, -6.447e8, -2.694e8)
 NAME_LEFT = 11
 MANIFOLD_DEGREES = {"ganymede": (80.0, 130.0), "europa": (120.0, 180.0)}
 LONGER_FROM = 13.3
@@ -206,6 +207,25 @@ def up_to(line, distance, degrees):
     return line._replace(place=line.place[:end], speed=line.speed[:end])
 
 
+def on_orbit(moon, at):
+    revolution = moon.angle < moon.angle[0] + 2 * np.pi
+    turned = moon.angle[revolution] - moon.angle[0]
+    return np.array([np.interp((at - moon.angle[0]) % (2 * np.pi), turned, x) for x in moon.place[revolution].T])
+
+
+def two_burns_on_the_line(flight, left, angle, off):
+    ganymede, europa = flight.two_burns.ganymede, flight.two_burns.europa
+    turn = np.arctan2(left[1], left[0]) - np.arctan2(ganymede[1], ganymede[0])
+    at_europa = turn + np.arctan2(europa[1], europa[0])
+    seen_europa = turned_by(on_orbit(flight.moons["europa"], at_europa + angle) - off, -angle)
+    from_loop = turned_by(ganymede, turn) * (flight.moons["ganymede"].distance / np.linalg.norm(ganymede) - 1)
+    onto_loop = seen_europa - turned_by(europa, turn)
+    way = np.linspace(0, 1, len(flight.two_burns.path))[:, None]
+    path = turned_by(flight.two_burns.path, turn) + (1 - way) * from_loop + way * onto_loop
+    loop = seen_europa + turned_by(flight.two_burns.loop_at_europa, at_europa)
+    return path * [1, 1, 0], np.vstack([loop, loop[:1]]) * [1, 1, 0]
+
+
 def written(value, empty):
     width, decimals = len(empty), len(empty.split(".")[1])
     return empty if value is None else f"{value:0{width}.{decimals}f}"
@@ -248,7 +268,7 @@ def scene_of(flight, note=""):
     let_go = int(np.flatnonzero(share["ganymede"] < 1)[0])
 
     theme = {"background": COLORS["background"], "foreground": COLORS["text"]}
-    scene = ty.Scene(title="Ganymede to Europa", theme=theme)
+    scene = ty.Scene(title="Ganymede to Europa", theme=theme, light="sun")
     jupiter = scene.frame("jupiter", label="Jupiter", unit="km")
 
     def moving_frame(name):
@@ -282,6 +302,7 @@ def scene_of(flight, note=""):
     stars = ty.bright_stars("equatorial")
     stars[:, :3] = stars[:, :3] @ flight.axes_from_icrf.T
     scene.array("stars", stars)
+    scene.body("sun", frame=jupiter, position=tuple(flight.axes_from_icrf @ SUN_FROM_JUPITER_ICRF_KM))
     turned = scene.frame("jupiter-surface", parent=jupiter, rotation=ty.rotation("z", ty.channel("jupiter-surface")), unit="km")
     scene.body("jupiter", frame=turned, position=(0, 0, 0), **surface("jupiter"))
     side = np.radians(film.azimuth[moving])
@@ -305,12 +326,12 @@ def scene_of(flight, note=""):
         strand = turned_by(flight.craft[way] - moon.place[way], -moon.angle[way])
         scene.trajectory_set(f"{name}-way", frame=turning[name]).add(lifted(strand, flight.speed[way]))
 
-    begin = flight.two_burns.ganymede
-    off_begin = begin * (1 - flight.moons["ganymede"].distance / np.linalg.norm(begin))
-    two_burns = flight.two_burns.path - off_begin * np.linspace(1, 0, len(flight.two_burns.path))[:, None]
-    onto_ring = np.arctan2(left[1], left[0]) - np.arctan2(begin[1], begin[0])
-    scene.trajectory_set("two-burns", frame=line).add(turned_by(two_burns, onto_ring) * [1, 1, 0])
-    still("two-burns-ring", turned_by(flight.two_burns.europa, onto_ring) * [1, 1, 0])
+    stop = int(np.searchsorted(day, at.clock[-1][1]))
+    two_burns, loop = two_burns_on_the_line(flight, left, angle[stop], off[stop])
+    scene.trajectory_set("two-burns", frame=line).add(two_burns)
+    scene.trajectory_set("two-burns-loop", frame=line).add(loop)
+    still("two-burns-begin", two_burns[0])
+    still("two-burns-end", two_burns[-1])
 
     gone = float(np.interp(day[let_go], film.day[moving], film.second[moving]))
     last = seen((0, 0), (at.stop - 1.2, 0), (at.stop, 1))
@@ -325,7 +346,7 @@ def scene_of(flight, note=""):
     }
     ways = {
         "ganymede": seen((0, 0.9), (BURN + 0.2, 0.9), (BURN + 3.0, 0)),
-        "europa": seen((0, 0), (BURN - 1.0, 0), (BURN + 0.4, 0.95)),
+        "europa": seen((0, 0), (BURN - 1.0, 0), (BURN + 0.4, 0.95), (at.stop - 1.6, 0.95), (at.stop + 0.4, 0)),
     }
     layers = [
         ty.trajectories("sight", 0, line=False, **here),
@@ -340,15 +361,17 @@ def scene_of(flight, note=""):
             )
         ),
         ty.trajectories("two-burns", 0, color=COLORS["gray"], dash=(9, 7), width=2.0, opacity=last, **here),
+        ty.trajectories("two-burns-loop", 0, color=COLORS["gray"], width=1.2, opacity=last, **here),
         *(ty.trajectories(f"{name}-way", 0, color=MANIFOLD[name], opacity=ways[name], width=1.6, **here) for name in flight.moons),
         ty.trajectories("craft", 0, reveal="grow", width=2.4, before="hidden", **here),
         *(
             ty.trajectories(
-                name, 0, line=False, head={"shape": "ring", "size": 14, "edge_width": 1.8, "color": COLORS[moon]}, opacity=shown, **here
+                name, 0, line=False, head={"shape": "ring", "size": 14, "edge_width": 1.8, "color": COLORS[color]}, opacity=shown, **here
             )
-            for name, moon, shown in (
-                ("ring", "ganymede", seen((0, 0), (gone, 0), (gone + 0.8, 1))),
-                ("two-burns-ring", "europa", last),
+            for name, color, shown in (
+                ("ring", "ganymede", seen((0, 0), (gone, 0), (gone + 0.8, 1), (at.arrival, 1), (at.arrival + 1.0, 0))),
+                ("two-burns-begin", "gray", last),
+                ("two-burns-end", "gray", last),
             )
         ),
         *(ty.body(name, size=1, true_size=True) for name in ("jupiter", *(f"{name}-globe" for name in flight.moons))),

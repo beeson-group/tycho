@@ -114,7 +114,7 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
         ['redo', 'Redo', 'Redo'],
         ['clear', 'Clear', 'Clear'],
         ['reset', 'Reset views (F)', 'Reset views (F)'],
-        ['zoom', 'Zoom to a box', 'Zoom to a box'],
+        ['zoom', 'Zoom to rectangle (right click)', 'Zoom to rectangle (right click)'],
       ],
     });
     await open('plain');

@@ -144,7 +144,6 @@ const BODY_SIZE = 8;
 const DEFAULT_OUTLINE_MIN_SIZE = 8;
 const DEFAULT_TAPER_WIDTH = 0.25;
 const DEFAULT_TAPER_OPACITY = 0.35;
-const ZOOM_SPEED_DOUBLING_PER_100_PX = Math.log(2) / -Math.log(0.95);
 
 const HIDDEN = 'vec4(2.0, 2.0, 2.0, 1.0)';
 
@@ -3334,17 +3333,6 @@ function leaveWheelAndTouchToPage(c: OrbitControls, pressed: () => boolean): voi
   };
 }
 
-function raiseZoomSpeedForDragAlone(c: OrbitControls): void {
-  const controls = c as unknown as { _handleMouseMoveDolly?: (e: PointerEvent) => void };
-  const dolly = controls._handleMouseMoveDolly?.bind(c);
-  if (dolly === undefined) return;
-  controls._handleMouseMoveDolly = (e) => {
-    c.zoomSpeed = ZOOM_SPEED_DOUBLING_PER_100_PX;
-    dolly(e);
-    c.zoomSpeed = 1;
-  };
-}
-
 interface KeptView {
   camera: AnyCamera;
   target: THREE.Vector3;
@@ -3959,8 +3947,7 @@ export class PanelAreaRenderer implements ContextHolder {
     c.connect(p.element);
     c.enableDamping = false;
     c.screenSpacePanning = true;
-    c.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.DOLLY };
-    raiseZoomSpeedForDragAlone(c);
+    c.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN };
     if (p.cameraSpec.kind === '2d') {
       c.enableRotate = false;
       c.zoomToCursor = true;

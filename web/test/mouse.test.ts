@@ -30,7 +30,7 @@ interface Shot {
   kept: Point;
 }
 
-describe.skipIf(chromePath === null)('a drag with the middle or the right mouse button on a panel', () => {
+describe.skipIf(chromePath === null)('the middle and the right mouse button on a panel', () => {
   let chrome: Chrome;
   let dir: string;
 
@@ -113,34 +113,70 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
   const toPlane = (p: View, [x, y]: Point): Point => [p.x0 + ((x - p.left) / p.width) * (p.x1 - p.x0), p.y1 - ((y - p.top) / p.height) * (p.y1 - p.y0)];
   const toPage = (p: View, [a, b]: Point): Point => [p.left + ((a - p.x0) / (p.x1 - p.x0)) * p.width, p.top + ((p.y1 - b) / (p.y1 - p.y0)) * p.height];
 
-  async function drag(button: Button, from: Point, by: Point): Promise<void> {
-    const buttons = button === 'right' ? 2 : 4;
-    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from[0], y: from[1] });
-    await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from[0], y: from[1], button, buttons, clickCount: 1 });
+  const send = (type: string, [x, y]: Point, button: 'none' | 'left' | Button, buttons: number, modifiers = 0) =>
+    chrome.send('Input.dispatchMouseEvent', { type, x, y, button, buttons, modifiers, clickCount: type === 'mouseMoved' ? 0 : 1 });
+
+  async function drag(button: 'left' | Button, from: Point, by: Point, during?: () => Promise<void>, modifiers = 0): Promise<void> {
+    const buttons = { left: 1, right: 2, middle: 4 }[button];
+    await send('mouseMoved', from, 'none', 0, modifiers);
+    await send('mousePressed', from, button, buttons, modifiers);
     for (let i = 1; i <= 10; i++) {
-      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from[0] + (by[0] * i) / 10, y: from[1] + (by[1] * i) / 10, button, buttons });
+      await send('mouseMoved', [from[0] + (by[0] * i) / 10, from[1] + (by[1] * i) / 10], button, buttons, modifiers);
       await frames(1);
     }
-    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: from[0] + by[0], y: from[1] + by[1], button, buttons: 0, clickCount: 1 });
+    await during?.();
+    await send('mouseReleased', [from[0] + by[0], from[1] + by[1]], button, 0, modifiers);
     await frames();
   }
+
+  const click = (button: 'left' | Button, at: Point, modifiers = 0) => drag(button, at, [2, 1], undefined, modifiers);
+
+  async function escape(): Promise<void> {
+    for (const type of ['keyDown', 'keyUp']) await chrome.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await frames();
+  }
+
+  interface Lens {
+    lit: boolean;
+    box: number[] | null;
+  }
+  const lens = (): Promise<Lens> =>
+    chrome.evaluate<Lens>(`(() => {
+      const box = v.shadowRoot.querySelector('.zoombox');
+      const r = box?.getBoundingClientRect();
+      return { lit: v.toolStrip.pressed('zoom'), box: box == null || box.hidden ? null : [r.left, r.top, r.width, r.height].map(Math.round) };
+    })()`);
+  const OFF: Lens = { lit: false, box: null };
+  const ON: Lens = { lit: true, box: null };
+  const pose = (): Promise<number[]> =>
+    chrome.evaluate<number[]>(
+      `(() => { const p = v.renderer.panels.get('p1'); return [...p.camera.quaternion.toArray(), ...p.camera.position.toArray(), p.camera.zoom, ...p.controls.target.toArray()]; })()`,
+    );
+  const settled = async () => {
+    await chrome.evaluate(`(async () => { while (v.renderer.panels.get('p1').transition != null) await new Promise((r) => requestAnimationFrame(r)); })()`);
+    await frames();
+  };
 
   const close = (a: Point, b: Point, px = 0.01) => Math.hypot(a[0] - b[0], a[1] - b[1]) < px;
 
   for (const page of ['3d.html', 'ortho.html']) {
     describe(`under a 3d camera, on ${page}`, () => {
-      it('zooms in by a factor of 2 for each 100 px of a drag up with the right button, about the target of the controls', async () => {
+      it('zooms to the rectangle of a drag with the right button, without a turn or a pan before the release', async () => {
         await open(page);
         const [x, y] = await middle();
         await chrome.evaluate('remember()');
-        const before = await shot();
-        await drag('right', [x - 120, y + 60], [30, -100]);
-        const up = await shot();
-        expect(up.scale / before.scale).toBeCloseTo(2, 6);
-        expect(close(up.kept, before.target), `the target of the controls moved to ${up.kept}`).toBe(true);
-        await drag('right', [x + 80, y - 100], [0, 200]);
-        expect((await shot()).scale / up.scale).toBeCloseTo(0.25, 6);
-        expect(await chrome.evaluate('menus')).toEqual({ opened: 0, prevented: 2 });
+        const before = [await shot(), await pose()] as const;
+        const from: Point = [x - 60, y - 40];
+        await drag('right', from, [120, 80], async () => {
+          expect(await lens()).toEqual({ lit: true, box: [from[0], from[1], 120, 80].map(Math.round) });
+          expect(await pose()).toEqual(before[1]);
+        });
+        await settled();
+        expect(await lens()).toEqual(OFF);
+        expect((await shot()).scale / before[0].scale).toBeGreaterThan(2);
+        const turn = (await pose()).slice(0, 4);
+        before[1].slice(0, 4).forEach((q, k) => expect(turn[k]).toBeCloseTo(q, 6));
+        expect(await chrome.evaluate('menus')).toEqual({ opened: 0, prevented: 1 });
       });
 
       it('pans by a drag with the middle button, moving the depth of the target as far as the pointer', async () => {
@@ -158,21 +194,23 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
 
   for (const board of [false, true]) {
     describe(`under a 2d camera${board ? ' on a board' : ''}`, () => {
-      it('zooms in by a factor of 2 for each 100 px of a drag up with the right button, about the point under the press', async () => {
+      it('zooms to the rectangle of a drag with the right button, and leaves the sketches as they are', async () => {
         await open('2d.html');
         if (board) await chrome.evaluate(`v.setBoardMode('p1', 'sketch')`);
         const [x, y] = await middle();
-        const press: Point = [x - 120, y + 60];
+        const from: Point = [x - 120, y + 60];
         const before = await view();
-        const under = toPlane(await view(), press);
-        await drag('right', press, [30, -100]);
+        const [a, b] = [toPlane(before, from), toPlane(before, [from[0] + 100, from[1] - 70])];
+        await drag('right', from, [100, -70], async () => {
+          expect(await lens()).toEqual({ lit: true, box: [from[0], from[1] - 70, 100, 70].map(Math.round) });
+          expect(await view()).toEqual(before);
+        });
+        expect(await lens()).toEqual(OFF);
         const zoomed = await view();
-        expect((zoomed.x1 - zoomed.x0) / (before.x1 - before.x0)).toBeCloseTo(0.5, 6);
-        expect(close(toPage(zoomed, under), press), `the point under the press moved to ${toPage(zoomed, under)}`).toBe(true);
-        await drag('right', press, [0, 100]);
-        const back = await view();
-        expect((back.x1 - back.x0) / (before.x1 - before.x0)).toBeCloseTo(1, 6);
-        expect(await chrome.evaluate('menus')).toEqual({ opened: 0, prevented: 2 });
+        expect((zoomed.x0 + zoomed.x1) / 2).toBeCloseTo((a[0] + b[0]) / 2, 3);
+        expect((zoomed.y0 + zoomed.y1) / 2).toBeCloseTo((a[1] + b[1]) / 2, 3);
+        expect((zoomed.x1 - zoomed.x0) / (before.x1 - before.x0)).toBeLessThan(0.5);
+        expect(await chrome.evaluate('menus')).toEqual({ opened: 0, prevented: 1 });
         expect(await chrome.evaluate(`v.sketches.p1 ?? []`)).toEqual([]);
       });
 
@@ -190,4 +228,108 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
       });
     });
   }
+
+  for (const page of ['2d.html', '3d.html']) {
+    describe(`a right click on ${page}`, () => {
+      const PLACES = `[...v.shadowRoot.querySelectorAll('*'), ...v.toolStrip.shadowRoot.querySelectorAll('button')].filter((e) => !e.closest('.zoomveil'))
+        .map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(); }).join(' ')`;
+
+      it('turns the zoom tool on and off, without moving a part', async () => {
+        await open(page);
+        const at = await middle();
+        const [places, before] = [await chrome.evaluate<string>(PLACES), await pose()];
+        await click('right', at);
+        expect(await lens()).toEqual(ON);
+        expect(await chrome.evaluate(PLACES)).toBe(places);
+        await click('right', at);
+        expect(await lens()).toEqual(OFF);
+        expect(await chrome.evaluate(PLACES)).toBe(places);
+        expect(await pose()).toEqual(before);
+        expect(await chrome.evaluate('menus')).toEqual({ opened: 0, prevented: 2 });
+      });
+
+      it('gives the rectangle to the next drag with the left button, and Escape turns the tool off, also during a drag', async () => {
+        await open(page);
+        const [x, y] = await middle();
+        const before = await pose();
+        await click('right', [x, y]);
+        await escape();
+        expect(await lens()).toEqual(OFF);
+        for (const button of ['left', 'right'] as const) {
+          await click('right', [x, y]);
+          await drag(button, [x - 50, y - 50], [100, 100], async () => {
+            expect(await lens()).toEqual({ lit: true, box: [x - 50, y - 50, 100, 100].map(Math.round) });
+            await escape();
+            expect(await lens()).toEqual(OFF);
+          });
+          expect(await lens()).toEqual(OFF);
+          expect(await pose()).toEqual(before);
+        }
+        await click('right', [x, y]);
+        await drag('left', [x - 50, y - 50], [100, 100]);
+        await settled();
+        expect(await lens()).toEqual(OFF);
+        expect(await pose()).not.toEqual(before);
+      });
+
+      it('is not told by a press with the right button during a drag with the left button', async () => {
+        await open(page);
+        const [x, y] = await middle();
+        await send('mousePressed', [x, y], 'left', 1);
+        await send('mouseMoved', [x + 20, y], 'left', 1);
+        await send('mousePressed', [x + 20, y], 'right', 3);
+        await send('mouseMoved', [x + 60, y + 60], 'left', 3);
+        await frames();
+        expect(await lens()).toEqual(OFF);
+        const during = await pose();
+        await send('mouseReleased', [x + 60, y + 60], 'right', 1);
+        await send('mouseMoved', [x + 90, y + 60], 'left', 1);
+        await frames();
+        expect(await pose()).not.toEqual(during);
+        await send('mouseReleased', [x + 90, y + 60], 'left', 0);
+        await frames();
+        expect(await lens()).toEqual(OFF);
+        expect(await chrome.evaluate('menus.opened')).toBe(0);
+      });
+
+      it('is a press with Control on macOS, and not on Windows', async () => {
+        for (const [platform, after] of [
+          ['MacIntel', ON],
+          ['Win32', OFF],
+        ] as const) {
+          await open(page);
+          await chrome.evaluate(`Object.defineProperty(navigator, 'platform', { configurable: true, get: () => '${platform}' })`);
+          await click('left', await middle(), 2);
+          expect(await lens(), platform).toEqual(after);
+        }
+      });
+    });
+  }
+
+  it('keeps the menu of the browser closed when it is asked for on the release, also outside the plot, until the next press', async () => {
+    await open('2d.html');
+    const prevented = () =>
+      chrome.evaluate<boolean>(
+        `(() => { const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); document.body.dispatchEvent(e); return e.defaultPrevented; })()`,
+      );
+    const [x, y] = await middle();
+    expect(await prevented()).toBe(false);
+    await drag('right', [x, y], [40, -2000]);
+    expect(await lens()).toEqual(OFF);
+    expect(await prevented()).toBe(true);
+    await drag('right', [x, y], [40, 40], escape);
+    expect(await prevented()).toBe(true);
+    await click('left', [x, y]);
+    expect(await prevented()).toBe(false);
+  });
+
+  it('leaves a right click on a control over the plot to this control', async () => {
+    await open('2d.html');
+    const at = await chrome.evaluate<Point>(
+      `(() => { const r = v.toolStrip.button('reset').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`,
+    );
+    await click('right', at);
+    await drag('right', at, [80, 80]);
+    expect(await lens()).toEqual(OFF);
+  });
 });

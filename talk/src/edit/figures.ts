@@ -50,7 +50,7 @@ export class FigureWatcher {
   private outputs: Record<string, string | null> = {};
   private errors: Record<string, FigureError[]> = {};
   private compiled: Record<string, number> = {};
-  private uncompiled = 0;
+  private uncompiled = new Set<string>();
   private compiling: string | null = null;
   private tried = new Map<string, { key: string; inputs: string[] }>();
   private stale = new Set<string>();
@@ -80,7 +80,9 @@ export class FigureWatcher {
   }
 
   state(): FigureState {
-    return { outputs: { ...this.outputs }, compiling: this.compiling, errors: { ...this.errors }, compiled: { ...this.compiled }, uncompiled: this.uncompiled, compiler: this.compiler };
+    const uncompiled = [...this.uncompiled].filter((name) => name !== this.compiling && !this.stale.has(name)).length;
+    const compiling = this.compiling ?? this.stale.values().next().value ?? null;
+    return { outputs: { ...this.outputs }, compiling, errors: { ...this.errors }, compiled: { ...this.compiled }, uncompiled, compiler: this.compiler };
   }
 
   written(html: string): void {
@@ -186,7 +188,7 @@ export class FigureWatcher {
     const names = new Set(states.flatMap((figure) => (figure.state === 'invalid' ? [] : [figure.name!])));
     this.update(() => {
       this.outputs = {};
-      this.uncompiled = states.filter((figure) => figure.state === 'stale' || figure.state === 'missing').length;
+      this.uncompiled = new Set(states.flatMap((figure) => (figure.state === 'stale' || figure.state === 'missing' ? [figure.name!] : [])));
       for (const name of Object.keys(this.errors)) if (!names.has(name)) delete this.errors[name];
       for (const name of this.stale) if (!names.has(name)) this.stale.delete(name);
       for (const figure of states) {
@@ -199,6 +201,7 @@ export class FigureWatcher {
         if (figure.state === 'current') {
           delete this.errors[name];
           this.tried.delete(name);
+          this.stale.delete(name);
         } else if (figure.state !== 'no source' && this.compiler === 'found' && tried?.key !== this.key(figure, tried?.inputs ?? [], listing)) this.stale.add(name);
       }
     });
@@ -236,11 +239,14 @@ export class FigureWatcher {
         if (name === undefined) break;
         this.stale.delete(name);
         await this.write(name);
+        this.compiling = null;
+        this.evaluate();
       }
     })()
       .catch((e) => this.log(`figures: ${(e as Error).message}`))
       .finally(() => {
         this.lane = null;
+        this.update(() => (this.compiling = null));
         this.pump();
       });
   }
@@ -263,12 +269,7 @@ export class FigureWatcher {
     const tried = this.tried.get(name);
     if (tried && tried.key === this.key(figure, tried.inputs, listing)) return;
     this.update(() => (this.compiling = name));
-    let out: Compiled | null;
-    try {
-      out = await this.compileOne(null, { name, source: figure.text!, box: figure.box });
-    } finally {
-      this.update(() => (this.compiling = null));
-    }
+    const out = await this.compileOne(null, { name, source: figure.text!, box: figure.box });
     if (out === null) return;
     this.compiled[name] = Date.now();
     const inputs = ('errors' in out ? out.inputs : out.figure.inputs) ?? [];
@@ -278,11 +279,10 @@ export class FigureWatcher {
       this.errors[name] = out.errors;
       for (const error of out.errors) this.log(`${error.file ?? figure.source}${error.line === null ? '' : `:${error.line}`}: ${error.message}`);
       this.log(`${figure.file}: not compiled${figure.state === 'stale' ? ', the last good output is kept' : ''}`);
-      this.evaluate();
       return;
     }
     const now = this.states().find((f) => f.name === name);
-    if (now?.text !== figure.text || JSON.stringify(now?.box) !== JSON.stringify(figure.box)) return this.evaluate();
+    if (now?.text !== figure.text || JSON.stringify(now?.box) !== JSON.stringify(figure.box)) return;
     const folder = this.isolated ? insideOf(this.dir, TIKZ) : join(this.dir, TIKZ);
     const file = join(folder ?? this.dir, `${name}.js`);
     const tmp = join(folder ?? this.dir, `.${name}.js.${randomBytes(6).toString('hex')}.tmp`);
@@ -297,7 +297,6 @@ export class FigureWatcher {
       this.errors[name] = [{ file: figure.file!, line: null, message: `could not write ${figure.file}: ${(e as Error).message}` }];
       this.log(`could not write ${file}: ${(e as Error).message}`);
     }
-    this.evaluate();
   }
 }
 

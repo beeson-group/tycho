@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { launch } from './chrome.mjs';
-import { attributes } from './figures.mjs';
+import { attributes, tagsOf, withoutCommentsAndScripts } from './figures.mjs';
 import { placeOf } from './folder.mjs';
 import { sources } from './sources.mjs';
 
@@ -16,9 +16,8 @@ const read = (file) => {
 };
 
 export function deckPdfFigures(html) {
-  const text = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<script\b[\s\S]*?<\/script\s*>/gi, '');
   const figures = [];
-  for (const [tag] of text.matchAll(/<img\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi)) {
+  for (const tag of tagsOf(withoutCommentsAndScripts(html), 'img')) {
     const values = attributes(tag);
     if (!('data-pdf' in values)) continue;
     figures.push({ pdf: values['data-pdf'], page: pageOf(values['data-page']), mode: modeOf((values.class ?? '').split(/\s+/)), src: values.src ?? '' });

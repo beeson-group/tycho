@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { type FakeElement, installDom } from './dom-shim';
 
 const PATHS: Record<string, string[]> = {
+  house: ['M5 12H3l9-9 9 9h-2', 'M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7', 'M9 21v-6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v6'],
   bin: ['M10 11v6', 'M14 11v6', 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6', 'M3 6h18', 'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'],
   table: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M3 8.5h18', 'M3 14.7h18', 'M9 8.5v12.5', 'M15 8.5v12.5'],
   zoomIn: ['M3 11a8 8 0 1 0 16 0a8 8 0 1 0-16 0', 'm21 21-4.34-4.34', 'M11 8v6', 'M8 11h6'],
@@ -70,7 +71,7 @@ describe('the icons that a page gets from the bundle', () => {
 
   afterAll(() => uninstall?.());
 
-  it.each(Object.keys(PATHS))('builds the icon %s as an <svg> with the paths of Lucide, hidden from assistive technology', (name) => {
+  it.each(Object.keys(PATHS))('builds the icon %s as an <svg> with the paths of its icon set, hidden from assistive technology', (name) => {
     expect(typeof tycho.icon).toBe('function');
     const svg = tycho.icon!(name);
     expect(svg.tagName).toBe('svg');

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
-import { fstatSync, globSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { subscribe } from 'node:diagnostics_channel';
+import { once } from 'node:events';
+import fs, { fstatSync, globSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import fsp from 'node:fs/promises';
 import { request } from 'node:http';
+import { syncBuiltinESMExports } from 'node:module';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -9,9 +13,16 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
 import { stage, stageProxy } from '../server/stage.ts';
+import { CHECK_MS } from '../server/verify.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LARGE = Buffer.alloc(12 * 1024 * 1024, 'abc');
+
+subscribe('http.server.request.start', ({ request, response, socket }) => {
+  if (request.headers['x-ends'] !== 'before its answer') return;
+  response.destroy();
+  socket.destroy();
+});
 
 function openCount(path) {
   const { dev, ino } = statSync(path);
@@ -25,15 +36,21 @@ function openCount(path) {
   }).length;
 }
 
-function drop({ host, port, path, headers }, ends) {
+async function openCountAfter(file, expected) {
+  for (let wait = 0; openCount(file) !== expected && wait < 200; wait++) await new Promise((done) => setTimeout(done, 25));
+  return openCount(file);
+}
+
+function ask({ host, port, path, headers }) {
+  const lines = Object.entries({ Host: `${host}:${port}`, ...headers }).map(([name, value]) => `${name}: ${value}\r\n`);
+  const socket = connect(port, host, () => socket.write(`GET ${path} HTTP/1.1\r\n${lines.join('')}\r\n`));
+  return socket.on('error', () => {});
+}
+
+function drop(address, ends) {
   return new Promise((done) => {
-    const lines = Object.entries({ Host: `${host}:${port}`, ...headers }).map(([name, value]) => `${name}: ${value}\r\n`);
-    const socket = connect(port, host, () => {
-      socket.write(`GET ${path} HTTP/1.1\r\n${lines.join('')}\r\n`);
-      if (ends === 'at once') setTimeout(() => socket.destroy(), Math.random() * 1.5);
-    });
+    const socket = ask({ ...address, headers: { ...address.headers, 'x-ends': ends } }).on('close', done);
     if (ends === 'after its first bytes') socket.once('data', () => socket.destroy());
-    socket.on('error', () => {}).on('close', done);
   });
 }
 
@@ -48,8 +65,18 @@ const whole = ({ host, port, path, headers }) =>
       .end(),
   );
 
-test('a file is closed when its download is complete or ends early', { timeout: 120_000 }, async (t) => {
-  const base = mkdtempSync(join(tmpdir(), 'slides-closed-files-'));
+function spyOn(t, module, name) {
+  const spy = t.mock.method(module, name);
+  syncBuiltinESMExports();
+  t.after(() => {
+    spy.mock.restore();
+    syncBuiltinESMExports();
+  });
+  return spy;
+}
+
+async function app(t) {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'slides-closed-files-')));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   for (const dir of ['web/assets', 'deck/media', 'data']) mkdirSync(join(base, dir), { recursive: true });
   for (const file of ['web/assets/large.bin', 'deck/media/large.mp4']) writeFileSync(join(base, file), LARGE);
@@ -94,23 +121,42 @@ test('a file is closed when its download is complete or ends early', { timeout: 
     'an export': [one('exports/**/*.zip'), { ...signedIn, path: `${api}/exports/${job.id}/download` }],
     'a file of a staged deck': [join(base, 'deck/media/large.mp4'), { host: proxy.hostname, port: proxy.port, headers: key, path: new URL('media/large.mp4', deck.url).href }],
   };
-  const left = {};
+  return { server, send, api, downloads };
+}
+
+test('a file is closed when its download is complete or ends early, and is not opened for a connection that is closed', { timeout: 120_000 }, async (t) => {
+  const { downloads } = await app(t);
+  const opened = spyOn(t, fs, 'createReadStream');
+  const handles = spyOn(t, fsp, 'open');
   for (const [name, [file, address]] of Object.entries(downloads)) {
     const complete = async () => {
       const { status, length, body } = await whole(address);
       assert.deepEqual([status, Number(length), body.length], [200, statSync(file).size, statSync(file).size], name);
     };
+    const streams = () => opened.mock.calls.filter(({ arguments: [path] }) => path === file).length;
+    opened.mock.resetCalls();
     await complete();
-    for (const [ends, rounds] of [['after its first bytes', 5], ['at once', 50]]) {
-      for (let n = 0; n < rounds; n++) await Promise.all(Array.from({ length: 6 }, () => drop(address, ends)));
+    const perDownload = streams();
+    for (const ends of ['after its first bytes', 'before its answer']) {
+      opened.mock.resetCalls();
+      for (let n = 0; n < 5; n++) await Promise.all(Array.from({ length: 6 }, () => drop(address, ends)));
       await complete();
-      let open = openCount(file);
-      for (let wait = 0; open && wait < 40; wait++) {
-        await new Promise((done) => setTimeout(done, 25));
-        open = openCount(file);
-      }
-      left[`${name}, ended ${ends}`] = open;
+      if (ends === 'before its answer') assert.equal(streams(), perDownload, `${name} is opened for a connection that is closed`);
+      assert.equal(await openCountAfter(file, 0), 0, `${name} stays open when its download ends ${ends}`);
     }
   }
-  assert.deepEqual(left, Object.fromEntries(Object.keys(left).map((name) => [name, 0])));
+  assert.ok(handles.mock.callCount(), 'the handles are referenced here, since a handle without a reference is closed by the garbage collection');
+});
+
+test('a connection on which nothing is read or sent is closed with its file, and a request that is silent for a shorter time is answered', { timeout: 60_000 }, async (t) => {
+  const { server, send, api, downloads } = await app(t);
+  assert.ok(server.server.timeout >= 2 * CHECK_MS, 'a check that waits until another check is complete is not cut');
+  server.server.timeout = 1500;
+  server.verifier.check = () => new Promise((done) => setTimeout(done, 500, { slidesChecked: [1] }));
+  assert.deepEqual(await (await send(`${api}/check`, 'POST', '{}')).json(), { slidesChecked: [1] });
+  const [file, address] = downloads['a file of the web app'];
+  const reader = ask(address).pause();
+  assert.equal(await openCountAfter(file, 1), 1);
+  assert.equal(await openCountAfter(file, 0), 0);
+  await Promise.all([once(reader, 'close'), reader.resume()]);
 });

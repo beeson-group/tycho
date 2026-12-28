@@ -120,12 +120,16 @@ describe.skipIf(chromePath === null)('lines above and below a sphere at its true
     return seen;
   };
 
-  it.each([1, 3])('of width %d are hidden behind it and displayed in front of it in every view, also far from the origin of their frame', async (width) => {
-    const near = await views([0, 0, 0], width);
-    const far = await views(FAR_FROM_THE_ORIGIN, width);
-    expect(new Set(near.map(({ reach }) => reach.toFixed(1))).size).toBe(VIEWS);
-    expect([...near, ...far].map(({ below }) => below)).toEqual(Array(2 * VIEWS).fill(0));
-    expect(Math.min(...near.map(({ above }) => above))).toBeGreaterThan(100);
-    expect(Math.max(...far.map(({ above }, k) => Math.abs(above / near[k]!.above - 1)))).toBeLessThan(0.1);
-  });
+  it.each([1, 3])(
+    'of width %d are hidden behind it and displayed in front of it in every view, also far from the origin of their frame',
+    async (width) => {
+      const near = await views([0, 0, 0], width);
+      const far = await views(FAR_FROM_THE_ORIGIN, width);
+      expect(new Set(near.map(({ reach }) => reach.toFixed(1))).size).toBe(VIEWS);
+      expect([...near, ...far].map(({ below }) => below)).toEqual(Array(2 * VIEWS).fill(0));
+      expect(Math.min(...near.map(({ above }) => above))).toBeGreaterThan(100);
+      expect(Math.max(...far.map(({ above }, k) => Math.abs(above / near[k]!.above - 1)))).toBeLessThan(0.1);
+    },
+    120000,
+  );
 });

@@ -9,7 +9,7 @@ PER_SECOND = 60
 MOST_JUMP = 1.6
 MOST_NAME = 2.0
 NEIGHBORS = 8
-SIZE = (320, 180)
+SIZE = (40, 24)
 
 
 def pictures(video):

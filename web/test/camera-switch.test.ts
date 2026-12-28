@@ -496,7 +496,7 @@ describe('a 3d camera whose switch widens it (rule camera-wide)', () => {
     const draw = (next: State, rect = t.p.rect) => {
       state = next;
       t.draw(state, rect);
-      t.stage.keyed3d(t.p, 0);
+      t.stage.keyed3d(t.p, state, 0);
     };
     draw(state);
     const flip = (value: boolean) => draw({ ...state, inputs: { ...state.inputs, far: value } });

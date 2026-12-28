@@ -76,6 +76,7 @@ RECORDING = (1280, 800)
 PLACEHOLDER = re.compile(r'<header class="observer">(.*?)</header>', re.DOTALL)
 GENERATED = re.compile(r'<header class="observer">.*?<div class="observer-page"[^>]*>(.*?)</div>.*?</header>', re.DOTALL)
 TILES = '<ul class="tiles" aria-label="Tools"></ul>'
+TITLE_COLORS = 'data-colormap=""'
 COLORMAP_OF_PAGE = re.compile(r'<html [^>]*data-colormap="([^"]+)"')
 PREVIEW = re.compile(r'<section class="preview" data-tool="([\w-]+)"></section>\n')
 RECORDINGS = '<ul class="recordings"></ul>'
@@ -699,10 +700,10 @@ def solar_system_ephemeris(out: Path, *, sample: bool = False) -> None:
     if not sample and not SOLAR_SYSTEM_EPHEMERIS_INPUT.is_file():
         shutil.rmtree(folder)
         raise Skipped(f"{SOLAR_SYSTEM_EPHEMERIS_INPUT} does not exist. Download it with --fetch")
-    example = load("solar_system_ephemeris_example", SOLAR_SYSTEM_EPHEMERIS_EXAMPLE / "build.py")
     if sample:
         scene, pairs = sample_solar_system_ephemeris(), SAMPLE_PAIRS
     else:
+        example = load("solar_system_ephemeris_example", SOLAR_SYSTEM_EPHEMERIS_EXAMPLE / "build.py")
         try:
             source = example.read_input(SOLAR_SYSTEM_EPHEMERIS_INPUT)
         except example.OlderInput as error:
@@ -723,9 +724,6 @@ def solar_system_ephemeris(out: Path, *, sample: bool = False) -> None:
     (folder / "home.tyd").write_bytes(container(home, source))
     for panel, arrays in later.items():
         (folder / f"{panel}.tyd").write_bytes(container(arrays, source))
-    page = folder / "index.html"
-    named = page.read_text(encoding="utf-8").replace('data-colormap=""', f'data-colormap="{" ".join(example.TITLE_COLORS)}"', 1)
-    page.write_text(named, encoding="utf-8")
 
 
 def webp_size(data: bytes) -> tuple[int, int]:
@@ -1156,6 +1154,9 @@ def header(out: Path) -> None:
         first = next(FIRST_STYLE.finditer(text)).start()
         text = f'{text[:first]}<link rel="stylesheet" href="{root}tokens.css">\n{text[first:]}'
         text = PREVIEW.sub(lambda m: "".join(preview(t) for t in TOOLS if t.folder == m[1] and t.folder in present), text)
+        if TITLE_COLORS in text:
+            example = load("solar_system_ephemeris_example", SOLAR_SYSTEM_EPHEMERIS_EXAMPLE / "build.py")
+            text = text.replace(TITLE_COLORS, f'data-colormap="{" ".join(example.TITLE_COLORS)}"', 1)
         if TILES in text:
             text = text.replace(TILES, tiles(out, present))
         if RECORDINGS in text:

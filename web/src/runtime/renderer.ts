@@ -72,6 +72,7 @@ import type {
 } from '../scene.js';
 import { INDEX_CHANNEL, isParameterPanel } from '../scene.js';
 import {
+  colorCode,
   colorScale,
   colorScaleTitle,
   coloring,
@@ -84,7 +85,6 @@ import {
   sceneTheme,
   themed,
   themedMarker,
-  themedSpec,
   type Coloring,
   type Rgb,
   type Theme,
@@ -1498,7 +1498,7 @@ export class TrajectoryDraw implements Draw {
     const readings = this.clocks ?? ctx.geometry.readings(set.id, INDEX_CHANNEL);
     this.spec = revealSpec(layer, set.periodic, clockRevolutions(plan.clock));
     this.color = plan.color;
-    const color = coloring(themedSpec(plan.color, ctx.theme), set, hexRgb(ctx.theme.foreground));
+    const color = coloring(plan.color, set, ctx.theme);
     this.kernel = kernelOf(ctx, layer, set);
     this.drawsLine = layer.line !== false;
     this.flatMark = layer.group_opacity === true ? (plan.index % 255) + 1 : 0;
@@ -1509,7 +1509,7 @@ export class TrajectoryDraw implements Draw {
       geo: this.geo,
       display: this.geo.frame,
       readings,
-      colorKey: JSON.stringify(plan.color ?? null),
+      colorKey: JSON.stringify(plan.color ?? null, (_, v: unknown) => (typeof v === 'string' ? v + themed(v, ctx.theme) : v)),
       coloring: color,
       kernel: this.kernel !== null,
       dist: dashed ? ctx.shared.get(`dist\0${set.id}\0${this.geo.frame}`, () => arclengths(set, this.geo.positions)) : null,
@@ -1577,7 +1577,7 @@ export class TrajectoryDraw implements Draw {
     if (hasHead(layer)) {
       if (marker.glow !== undefined) {
         const g = marker.glow;
-        this.glow = new MarkerSprites({ shape: 'disc', color: g.color ?? '#d62728' }, g.size ?? 2.4 * this.headSize, false);
+        this.glow = new MarkerSprites({ shape: 'disc', color: colorCode(g.color ?? '#d62728', ctx.theme.foreground) }, g.size ?? 2.4 * this.headSize, false);
         this.glow.setOpacity(g.opacity ?? 0.35);
         this.group.add(this.glow.points);
       }
@@ -1996,7 +1996,7 @@ export class TrajectoryDraw implements Draw {
   colorbar(): Colorbar | null {
     const spec = this.color;
     if (spec === undefined || typeof spec === 'string' || isThreshold(spec)) return null;
-    const scale = colorScale(spec, this.set);
+    const scale = colorScale(spec, this.set, this.src.ctx.theme);
     const [lo, hi] = scale.range;
     const at = (v: number) => (hi === lo ? 0.5 : clamp01((v - lo) / (hi - lo)));
     const member = this.highlight ?? (this.layer.members !== 'all' && this.members.length === 1 ? this.members[0]! : null);
@@ -2056,7 +2056,7 @@ class PointsDraw implements Draw {
     const layer = plan.layer;
     this.layer = layer;
     const m = layer.marker ?? {};
-    this.coloring = coloring(themedSpec(plan.color, ctx.theme), plan.set, hexRgb(ctx.theme.foreground));
+    this.coloring = coloring(plan.color, plan.set, ctx.theme);
     const fill = plan.color === undefined ? ctx.theme.foreground : typeof plan.color === 'string' ? plan.color : undefined;
     const tinted = this.coloring.kind === 'sample';
     this.sprites = new MarkerSprites(themedMarker({ ...m, color: fill }, ctx.theme), typeof m.size === 'number' ? m.size : 4, tinted);

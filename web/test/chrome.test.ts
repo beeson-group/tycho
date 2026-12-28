@@ -378,13 +378,13 @@ describe('a colorbar as a slider', () => {
   });
   it('names the colormap a choice picks, falling back to the first entry', () => {
     const byFrame = { input: 'frame', map: { rotating: 'blues' as const, inertial: 'plasma' as const } };
-    expect(chosenColormap('cividis')).toBe('cividis');
-    expect(chosenColormap(byFrame, (v) => (v === 'frame' ? 'inertial' : undefined))).toBe('plasma');
-    expect(chosenColormap(byFrame, () => 'other')).toBe('blues');
-    expect(chosenColormap(byFrame)).toBe('blues');
+    expect(chosenColormap('cividis', DEFAULT_THEME)).toBe('cividis');
+    expect(chosenColormap(byFrame, DEFAULT_THEME, (v) => (v === 'frame' ? 'inertial' : undefined))).toBe('plasma');
+    expect(chosenColormap(byFrame, DEFAULT_THEME, () => 'other')).toBe('blues');
+    expect(chosenColormap(byFrame, DEFAULT_THEME)).toBe('blues');
     const teal = ['#004552', '#ccf1eb'] as [string, string];
-    expect(chosenColormap(teal)).toBe(teal);
-    expect(chosenColormap({ input: 'frame', map: { rotating: teal } })).toBe(teal);
+    expect(chosenColormap(teal, DEFAULT_THEME)).toEqual(teal);
+    expect(chosenColormap({ input: 'frame', map: { rotating: teal } }, DEFAULT_THEME)).toEqual(teal);
   });
   it('takes the value under the pointer, clamped to the bar, as a range input does', () => {
     expect(barValue(0, 0.5, 0.45)).toBe(0.225);

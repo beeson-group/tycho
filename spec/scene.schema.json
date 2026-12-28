@@ -175,10 +175,57 @@
       "type": "string",
       "minLength": 1
     },
-    "color": {
-      "description": "A fixed color is written #rrggbb, with two hexadecimal digits each for red, green, and blue.",
+    "colorCode": {
+      "description": "A color code is written #rrggbb, with two hexadecimal digits each for red, green, and blue.",
       "type": "string",
       "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "colorName": {
+      "description": "A named color is one of the list of the runtime. `text` is the foreground of the theme, `gray` is for context, `stable`, `unstable`, and `center` are for directions and manifolds, `error` is for a message of an error, and each body has a color under its name.",
+      "enum": [
+        "text",
+        "gray",
+        "stable",
+        "unstable",
+        "center",
+        "error",
+        "sun",
+        "mercury",
+        "venus",
+        "earth",
+        "moon",
+        "mars",
+        "phobos",
+        "deimos",
+        "ceres",
+        "jupiter",
+        "io",
+        "europa",
+        "ganymede",
+        "callisto",
+        "saturn",
+        "enceladus",
+        "titan",
+        "uranus",
+        "titania",
+        "oberon",
+        "neptune",
+        "triton",
+        "pluto",
+        "charon",
+        "halley"
+      ]
+    },
+    "color": {
+      "description": "A fixed color is a named color or a color code.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/colorName"
+        },
+        {
+          "$ref": "#/$defs/colorCode"
+        }
+      ]
     },
     "theme": {
       "description": "The theme gives the colors and the font of the page.",
@@ -187,15 +234,15 @@
       "properties": {
         "background": {
           "description": "The background color of the page is #000000 by default.",
-          "$ref": "#/$defs/color"
+          "$ref": "#/$defs/colorCode"
         },
         "foreground": {
           "description": "The foreground color is used for text, axes, and every line without a color of its own, and it is #d8d8d8 by default.",
-          "$ref": "#/$defs/color"
+          "$ref": "#/$defs/colorCode"
         },
         "grid": {
           "description": "The color of the lines of a grid layer is #262626 by default.",
-          "$ref": "#/$defs/color"
+          "$ref": "#/$defs/colorCode"
         },
         "font": {
           "description": "A CSS font family is used for every text of the page and of a video.",
@@ -203,7 +250,7 @@
         },
         "gutter": {
           "description": "The color of the panel area behind the panels and of the gutters between them, on the page and in a video, is a blend of the foreground and the background by default.",
-          "$ref": "#/$defs/color"
+          "$ref": "#/$defs/colorCode"
         }
       }
     },
@@ -3413,7 +3460,7 @@
               "$ref": "#/$defs/label"
             },
             "color": {
-              "description": "An optional accent color #rrggbb displayed beside a toggle control.",
+              "description": "An optional color displayed beside a toggle control.",
               "$ref": "#/$defs/color"
             },
             "show_range": {

@@ -10,7 +10,7 @@ if (chromePath === null && process.env.CI) throw new Error('the test of the imag
 const W = 800;
 const H = 600;
 
-const page = (camera: string, keyed = true): string => `<!doctype html><html><head><meta charset="utf-8">
+const page = (camera: string, keyed = true, z = 0): string => `<!doctype html><html><head><meta charset="utf-8">
 <style>html, body { margin: 0; height: 100%; background: #000; } tycho-viewer { display: block; width: 100vw; height: 100vh; }</style>
 <script src="tycho.js"></script></head><body><tycho-viewer theme="dark"></tycho-viewer><script>
 const viewer = document.querySelector('tycho-viewer');
@@ -27,11 +27,11 @@ const orbit = (radius) => {
 const time = Float64Array.from({ length: SAMPLES }, (_, i) => i);
 const set = (name) => ({ frame: 'a', trajectories: 1, offsets: 'offsets', positions: name + '/positions', channels: { time: { array: 'time' } } });
 const camera = ${camera};
-if (${keyed}) camera.keyframes = [camera.kind === '2d' ? { at: 0, width: 4, center: [30, 0] } : { at: 0, center: [30, 0, 0], width: 4, azimuth: -90, elevation: 20 }];
+if (${keyed}) camera.keyframes = [camera.kind === '2d' ? { at: 0, width: 4, center: [30, 0] } : { at: 0, center: [30, 0, ${z}], width: 4, azimuth: -90, elevation: 20 }];
 const scene = {
   format: 'tycho-scene', version: '0.6', title: 'The image of a body',
   frames: { a: {} },
-  bodies: { b: { frame: 'a', position: [30, 0, 0], color: '#808080', label: 'Body', image: 'b/image' } },
+  bodies: { b: { frame: 'a', position: [30, 0, ${z}], color: '#808080', label: 'Body', image: 'b/image' } },
   trajectory_sets: { near: set('near'), far: set('far') },
   inputs: { show: { kind: 'toggle', default: true, scope: 'shared' } },
   clock: { mode: 'fraction', channels: ['time'], frame_count: 120 },
@@ -89,6 +89,7 @@ describe.skipIf(chromePath === null)('the image of a body', () => {
     copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     writeFileSync(join(dir, '3d.html'), page(`{ kind: '3d', projection: 'orthographic' }`));
     writeFileSync(join(dir, 'perspective.html'), page(`{ kind: '3d' }`));
+    writeFileSync(join(dir, 'stretched.html'), page(`{ kind: '3d', stretch: [1, 1, 0.01] }`, true, 50));
     writeFileSync(join(dir, '2d.html'), page(`{ kind: '2d' }`));
     writeFileSync(join(dir, '3d-unkeyed.html'), page(`{ kind: '3d', projection: 'orthographic' }`, false));
     writeFileSync(join(dir, '2d-unkeyed.html'), page(`{ kind: '2d' }`, false));
@@ -106,7 +107,7 @@ describe.skipIf(chromePath === null)('the image of a body', () => {
     return chrome.evaluate<number>(`reds('${data}')`);
   };
 
-  it.each(['3d', 'perspective', '2d'])(
+  it.each(['3d', 'perspective', 'stretched', '2d'])(
     'stays displayed in a %s panel with a keyed camera when a toggle changes the layers shown while the clock is paused',
     async (name) => {
       await chrome.send('Page.navigate', { url: `file://${join(dir, name)}.html` });

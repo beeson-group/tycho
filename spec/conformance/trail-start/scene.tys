@@ -4,7 +4,7 @@
  "requires": [
   "bodies.trajectory"
  ],
- "generator": "pytycho 0.6.0, spec/conformance/generate.py",
+ "generator": "pytycho 0.6.1, spec/conformance/generate.py",
  "frames": {
   "ecl": {}
  },
@@ -25,6 +25,19 @@
    "channels": {
     "t": {
      "array": "line/t",
+     "interp": "linear"
+    }
+   },
+   "periodic": false
+  },
+  "coarse": {
+   "frame": "ecl",
+   "trajectories": 1,
+   "offsets": "coarse/offsets",
+   "positions": "coarse/positions",
+   "channels": {
+    "t": {
+     "array": "coarse/t",
      "interp": "linear"
     }
    },
@@ -62,6 +75,28 @@
      "body": "b",
      "trail": {
       "fraction": 0.5
+     }
+    },
+    {
+     "kind": "trajectories",
+     "sets": {
+      "set": "coarse"
+     },
+     "members": "all",
+     "reveal": "trail",
+     "trail": {
+      "fraction": {
+       "keyframes": [
+        [
+         0.0,
+         0.12
+        ],
+        [
+         8.0,
+         0.62
+        ]
+       ]
+      }
      }
     }
    ]

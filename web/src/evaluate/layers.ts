@@ -22,7 +22,7 @@ import { LAGRANGE_POINTS, lagrangeWindow } from './lagrange.js';
 import { scalarValue, type ClockAt, type Context, type Frames, type Track } from './frames.js';
 import type { PanelScope } from './resolve.js';
 import { inputDef, inputValue, members, insetBoxTarget, shownCamera } from './resolve.js';
-import { checkKeyframed, clockValue, isOpacity, opacityAt, timeAt } from './timeline.js';
+import { checkKeyframed, clockValue, isOpacity, numberAt, opacityAt, timeAt } from './timeline.js';
 import type { SetData } from './sets.js';
 import type {
   ArrowLayerResult,
@@ -192,7 +192,7 @@ export function trajectoriesLayer(env: LayerEnv, layer: TrajectoriesLayer, set: 
     if (layer[key] !== undefined && layer[key] !== 'clamp' && layer[key] !== 'hidden')
       fail('before-after', `a trajectories layer's ${key} is ${JSON.stringify(layer[key])}, not clamp or hidden`);
   }
-  if (reveal === 'trail') layerTrailFraction(layer);
+  if (reveal === 'trail') layerTrailFraction(layer, env);
   const context = layer.read_from ?? 'own';
   if (context !== 'own' && context !== 'reference') fail('read-from', `a trajectories layer's read_from is ${JSON.stringify(context)}, not own or reference`);
   const revolutions = clockRevolutions(env.clock);
@@ -226,7 +226,7 @@ export function trajectoriesLayer(env: LayerEnv, layer: TrajectoriesLayer, set: 
     if (!hidden) {
       if (reveal === 'none') vertices.push(...whole(set.count(t), revolutions, set.periodic));
       else if (reveal === 'grow') vertices.push(...loopPolyline(tc!, 0, loopReading, revolutions));
-      else vertices.push(...trail(tc!, loopReading, revolutions, layerTrailFraction(layer), set.periodic));
+      else vertices.push(...trail(tc!, loopReading, revolutions, layerTrailFraction(layer, env), set.periodic));
     }
     const m: MemberResult = { index: t, line: vertices.map((v) => vertexPosition(v, set, t, f)) };
     if (head) {
@@ -323,9 +323,9 @@ export function insetBoxLayer(env: LayerEnv, layer: InsetBoxLayer, reference: Re
   return result;
 }
 
-function layerTrailFraction(layer: TrajectoriesLayer | BodyLayer): number {
+function layerTrailFraction(layer: TrajectoriesLayer | BodyLayer, env: LayerEnv): number {
   if (layer.trail === undefined) fail('panel', 'a layer displays a trail but lacks a trail fraction');
-  const f = layer.trail.fraction;
+  const f = numberAt(layer.trail.fraction, timeAt(env.clock, env.q), 1);
   if (typeof f !== 'number' || !(f > 0 && f <= 1)) fail('panel', `the trail fraction ${String(f)} is not in (0, 1]`);
   return f;
 }
@@ -399,7 +399,7 @@ export function bodyLayer(env: LayerEnv, layer: BodyLayer, reference: Reference)
   const origins = trailOrigins(env, layer, track);
   if (track !== null) {
     const u = trackFraction(env, track);
-    const fraction = layer.trail === undefined ? undefined : layerTrailFraction(layer);
+    const fraction = layer.trail === undefined ? undefined : layerTrailFraction(layer, env);
     if (fraction !== undefined) result.trail = [];
     if (u === null) return result;
     const p = env.frames.trackPosition(track, env.display, u);
@@ -440,7 +440,7 @@ export function bodyLayer(env: LayerEnv, layer: BodyLayer, reference: Reference)
             );
   }
   if (layer.trail !== undefined) {
-    result.trail = trail(tc, loopReading, revolutions, layerTrailFraction(layer), set.periodic).map((v) =>
+    result.trail = trail(tc, loopReading, revolutions, layerTrailFraction(layer, env), set.periodic).map((v) =>
       vertexPosition(clocked(tc, env.channel, v), set, trajectory, f),
     );
   }

@@ -10,6 +10,7 @@ import { GeometryCache } from '../src/runtime/geometry';
 import { planPanel, Shared, TrajectoryDraw, type TrajectoryPlan } from '../src/runtime/renderer';
 import type { Scene } from '../src/scene';
 import { MemoryStore } from './helpers';
+import { loadCorpus } from './corpus';
 
 const DISTANCE = 6e9;
 const AU = 1.495978707e8;
@@ -100,6 +101,29 @@ describe('a trail read from the reference in a frame about a body far from the o
         errors.push(Math.min(...drawn.map((p) => Math.hypot(p[0] - want[0], p[1] - want[1], p[2] - want[2]))));
       }
       expect(Math.max(...errors), errors.join(' ')).toBeLessThan(1);
+    });
+  }
+});
+
+describe('a trail whose length is keyframed (trail-wrap, keyframes)', () => {
+  for (const width of [1, 2]) {
+    it(`runs from the tail of the evaluator to its head on every frame, at width ${width}`, () => {
+      const { scene, data } = loadCorpus('trail-start');
+      const geometry = new GeometryCache(scene, data);
+      const ctx = { scene, geometry, shared: new Shared(), theme: sceneTheme(scene), disc: new THREE.Texture() };
+      const plan = planPanel(scene, geometry, scene.initial, 'p');
+      const layer = plan.layers.find((l) => l.kind === 'trajectories') as TrajectoryPlan & { set: SetData };
+      const draw = new TrajectoryDraw(ctx, { ...layer, layer: { ...layer.layer, width } }, plan.display, 'k');
+      const shares: number[] = [];
+      for (let i = 0; i < scene.clock.frame_count; i++) {
+        draw.update(layer, scene, progress(scene.clock.frame_count, i));
+        const line = (evaluate(scene, data, scene.initial, i).panels.p!.layers[1] as TrajectoriesLayerResult).members[0]!.line;
+        const { uniforms } = draw as unknown as { uniforms: Record<string, THREE.IUniform> };
+        shares.push(uniforms.uFraction!.value as number);
+        const [tail, head] = [line[0]![0], line.at(-1)![0]];
+        expect(head - tail, `frame ${i}`).toBeCloseTo(shares[i]!, 6);
+      }
+      expect(shares.map((x) => x.toFixed(2))).toEqual(['0.12', '0.17', '0.22', '0.27', '0.32', '0.37', '0.42', '0.47', '0.52', '0.57']);
     });
   }
 });

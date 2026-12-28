@@ -17,6 +17,7 @@ import {
   type Reveal,
   type TrajectoryGeometry,
 } from '../src/runtime/geometry';
+import { numberAt, timeAt } from '../src/evaluate/timeline';
 import { affineAt, referenceMatrix, planPanel } from '../src/runtime/renderer';
 import type { Frames } from '../src/evaluate/frames';
 import { isParameterPanel, type Layer, type Scene, type State, type TrajectoriesLayer } from '../src/scene';
@@ -210,7 +211,13 @@ describe('reveal, pieces, and the GPU comparison give the evaluator line (before
                   const u = reads ?? geo.readings(r.set, '@index');
                   const gpuU = rounding === 'float32' ? float32Readings(g, u.u) : u.u;
                   for (const m of r.members) {
-                    const rev = revealTrajectory(reads?.clocks[m.index] ?? null, lclock, q, revealSpec(def, g.set.periodic, clockRevolutions(lclock)), round);
+                    const rev = revealTrajectory(
+                      reads?.clocks[m.index] ?? null,
+                      lclock,
+                      q,
+                      revealSpec(def, g.set.periodic, clockRevolutions(lclock), timeAt(scene.clock, q)),
+                      round,
+                    );
                     if (rev.revolutions !== null && rev.revolutions[0] < 0) seen.wraps++;
                     if (rev.revolutions !== null && rev.revolutions[0] < rev.revolutions[1] && g.revolutions > 1) seen.revolutions++;
                     if (rev.revolutions !== null && rev.revolutions[0] < -1) seen.deep++;
@@ -292,9 +299,10 @@ describe('body trails from the per-revolution table are the evaluator trail (bod
                     seen.axes++;
                   }
                   if (def.trail !== undefined) {
-                    let tail = loopReading - n * def.trail.fraction;
+                    const fraction = numberAt(def.trail.fraction, timeAt(scene.clock, q), 1);
+                    let tail = loopReading - n * fraction;
                     if (tail < 0 && !reference.set.periodic) tail = 0;
-                    const out = new Float32Array(3 * trailCapacity(table.m, n, def.trail.fraction));
+                    const out = new Float32Array(3 * trailCapacity(table.m, n, fraction));
                     const count = table.polyline(tc, state.clock.channel, tail, loopReading, n, out);
                     const trail = want.trail!;
                     expect(count, `${pid} layer ${li} frame ${i}+${half}`).toBe(trail.length);

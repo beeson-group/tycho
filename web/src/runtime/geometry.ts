@@ -6,6 +6,7 @@ import { LAGRANGE_POINTS, lagrangeWindow } from '../evaluate/lagrange.js';
 import { clocked, HEAD_POINTS, hasHead, headPoints, point, vertexPosition, type Vertex } from '../evaluate/layers.js';
 import type { Vec3 } from '../evaluate/types.js';
 import { SetCache, type SetData } from '../evaluate/sets.js';
+import { numberAt } from '../evaluate/timeline.js';
 import type { Clock, Scene, TrajectoriesLayer } from '../scene.js';
 import { INDEX_CHANNEL } from '../scene.js';
 
@@ -365,10 +366,10 @@ export function needsReading(layer: TrajectoriesLayer, clock: Clock): boolean {
   return (layer.reveal ?? 'none') !== 'none' || hasHead(layer) || (clock.mode === 'epoch' && (layer.before === 'hidden' || layer.after === 'hidden'));
 }
 
-export function revealSpec(layer: TrajectoriesLayer, periodic: boolean, revolutions = 1): RevealSpec {
+export function revealSpec(layer: TrajectoriesLayer, periodic: boolean, revolutions = 1, s = 0): RevealSpec {
   return {
     reveal: layer.reveal ?? 'none',
-    fraction: layer.trail?.fraction ?? 1,
+    fraction: numberAt(layer.trail?.fraction, s, 1),
     before: layer.before,
     after: layer.after,
     head: hasHead(layer),

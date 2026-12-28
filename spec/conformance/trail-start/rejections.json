@@ -1,0 +1,70 @@
+[
+ {
+  "name": "keyframes: a trail whose length goes to 0",
+  "rule": "keyframes",
+  "scene": {
+   "panels": {
+    "ecl": {
+     "layers": [
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "coarse"
+       },
+       "members": "all",
+       "reveal": "trail",
+       "trail": {
+        "fraction": {
+         "keyframes": [
+          [
+           0.0,
+           0.5
+          ],
+          [
+           1.0,
+           0.0
+          ]
+         ]
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "keyframes: a trail whose length goes above 1",
+  "rule": "keyframes",
+  "scene": {
+   "panels": {
+    "ecl": {
+     "layers": [
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "coarse"
+       },
+       "members": "all",
+       "reveal": "trail",
+       "trail": {
+        "fraction": {
+         "keyframes": [
+          [
+           0.0,
+           0.5
+          ],
+          [
+           1.0,
+           1.5
+          ]
+         ]
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+]

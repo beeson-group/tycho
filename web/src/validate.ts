@@ -226,7 +226,7 @@ function checkBodyRadius(id: string, b: Body): void {
 }
 
 function checkTrail(id: string, trail: Trail): void {
-  if (!(trail.fraction > 0 && trail.fraction <= 1)) fail('panel', `panel ${id}: a trail fraction is ${trail.fraction}, not in (0, 1]`);
+  checkKeyframed(trail.fraction, `panel ${id}: a trail fraction`, (f) => isPositive(f) && isShare(f));
   if (trail.taper !== undefined && !(unit(trail.taper.width ?? 0) && unit(trail.taper.opacity ?? 0)))
     fail('panel', `panel ${id}: a trail taper is not in [0, 1]`);
 }

@@ -1695,6 +1695,8 @@ def test_a_camera_that_follows_a_sheet_and_an_inset_are_written_as_declared():
     slide = ty.keyframes((0.0, -12.0), (1.0, 12.0, "smooth"))
     assert ty.label("Earth", ty.at_point(0, 0, 0), offset=(slide, 10))["offset"] == [slide, 10.0]
     fade = ty.keyframes((0.0, 0.05), (4.0, 0.3))
+    assert ty.trajectories("craft", trail=fade, taper=(1, 0.7))["trail"] == {"fraction": fade, "taper": {"width": 1.0, "opacity": 0.7}}
+    assert ty.trajectories("craft", trail=fade)["trail"] == {"fraction": fade}
     assert ty.trajectories("tube", "all", sheet={"opacity": fade, "rim": fade, "shade": "shade"})["sheet"] == {
         "opacity": fade,
         "rim": fade,
@@ -1706,6 +1708,7 @@ def test_a_camera_that_follows_a_sheet_and_an_inset_are_written_as_declared():
 @pytest.mark.parametrize(
     ("make", "message"),
     [
+        (lambda: ty.trajectories("craft", trail=ty.keyframes((0, 0.5), (1, 0))), "trail fraction"),
         (lambda: ty.label("a", ty.at_point(0, 0, 0), offset=(1, 2, 3)), "label: a label's offset is [1, 2, 3], not two lengths"),
         (lambda: ty.label("a", ty.at_point(0, 0, 0), max_width=0), "the max_width of a label is 0"),
         (lambda: ty.label("a", ty.at_screen(0, 0), max_width=1), "label: a label at a place on the screen does not take a max_width"),

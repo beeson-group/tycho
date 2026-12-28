@@ -3340,16 +3340,16 @@ export interface Clock {
   end?: 'loop' | 'stop';
 }
 /**
- * A trail of fixed length follows the moving point. (rule `trail-wrap`)
+ * A trail follows the moving point. (rule `trail-wrap`)
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "trail".
  */
 export interface Trail {
   /**
-   * The length of the trail is a fraction of the whole loop, or of the span of the trajectory of a body with a trajectory, in (0, 1]. (rules `panel` and `body-layer`)
+   * The length of the trail is a fraction of the whole loop, or of the span of the trajectory of a body with a trajectory, in (0, 1]. It is a number or keyframed. (rules `panel` and `body-layer`)
    */
-  fraction: number;
+  fraction: number | Keyframed;
   /**
    * The width and the opacity fall linearly from the head to these fractions of themselves at the tail.
    */

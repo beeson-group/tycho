@@ -1,6 +1,6 @@
 [
  {
-  "name": "body-layer, frame 0, at the first frame: the trail of a body with a trajectory starts at the first value of an epoch clock",
+  "name": "body-layer, frame 0, at the first frame: the trail of a body with a trajectory starts at the first value of an epoch clock, and the length of the trail of a trajectory follows its keyframes",
   "source": "analytic",
   "state": {
    "inputs": {},
@@ -359,6 +359,32 @@
          0.0
         ]
        ]
+      },
+      {
+       "kind": "trajectories",
+       "set": "coarse",
+       "members": [
+        {
+         "index": 0,
+         "line": [
+          [
+           0.28,
+           0.56,
+           0.0
+          ],
+          [
+           0.375,
+           0.75,
+           0.0
+          ],
+          [
+           0.4,
+           0.8,
+           0.0
+          ]
+         ]
+        }
+       ]
       }
      ]
     }
@@ -366,7 +392,7 @@
   }
  },
  {
-  "name": "body-layer, frame 2, while the trail would reach before the first frame: the trail of a body with a trajectory starts at the first value of an epoch clock",
+  "name": "body-layer, frame 2, while the trail would reach before the first frame: the trail of a body with a trajectory starts at the first value of an epoch clock, and the length of the trail of a trajectory follows its keyframes",
   "source": "analytic",
   "state": {
    "inputs": {},
@@ -725,6 +751,37 @@
          0.0
         ]
        ]
+      },
+      {
+       "kind": "trajectories",
+       "set": "coarse",
+       "members": [
+        {
+         "index": 0,
+         "line": [
+          [
+           0.30000000000000004,
+           0.6000000000000001,
+           0.0
+          ],
+          [
+           0.375,
+           0.75,
+           0.0
+          ],
+          [
+           0.5,
+           1.0,
+           0.0
+          ],
+          [
+           0.52,
+           1.04,
+           0.0
+          ]
+         ]
+        }
+       ]
       }
      ]
     }
@@ -732,7 +789,7 @@
   }
  },
  {
-  "name": "body-layer, frame 9, once the trail is shorter: the trail of a body with a trajectory starts at the first value of an epoch clock",
+  "name": "body-layer, frame 9, once the trail is shorter: the trail of a body with a trajectory starts at the first value of an epoch clock, and the length of the trail of a trajectory follows its keyframes",
   "source": "analytic",
   "state": {
    "inputs": {},
@@ -1090,6 +1147,52 @@
          1.88,
          0.0
         ]
+       ]
+      },
+      {
+       "kind": "trajectories",
+       "set": "coarse",
+       "members": [
+        {
+         "index": 0,
+         "line": [
+          [
+           0.3699999999999999,
+           0.7399999999999998,
+           0.0
+          ],
+          [
+           0.375,
+           0.75,
+           0.0
+          ],
+          [
+           0.5,
+           1.0,
+           0.0
+          ],
+          [
+           0.625,
+           1.25,
+           0.0
+          ],
+          [
+           0.75,
+           1.5,
+           0.0
+          ],
+          [
+           0.875,
+           1.75,
+           0.0
+          ],
+          [
+           0.94,
+           1.88,
+           0.0
+          ]
+         ]
+        }
        ]
       }
      ]

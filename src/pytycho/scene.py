@@ -412,6 +412,8 @@ def reference(sets: Any, member: Any) -> dict[str, Any]:
 
 
 def _fraction(value: Any, what: str) -> dict[str, Any]:
+    if isinstance(value, (Mapping, list, tuple)):
+        return {"fraction": _keyframed(value, what, low=0.0, high=1.0, positive=True)}
     f = _finite(value, what)
     if not 0.0 < f <= 1.0:
         raise SceneError(f"panel: {what} is {f}, not in (0, 1]")
@@ -438,7 +440,7 @@ def _taper(value: Any, what: str) -> dict[str, float]:
 
 
 def _trail(value: Any, what: str) -> dict[str, Any]:
-    spec = dict(value) if isinstance(value, Mapping) else {"fraction": value}
+    spec = dict(value) if isinstance(value, Mapping) and "keyframes" not in value else {"fraction": value}
     if "fraction" not in spec or set(spec) - {"fraction", "taper"}:
         raise SceneError(f"panel: {what} is a fraction or a dict of fraction and taper, not {value!r}")
     out = _fraction(spec["fraction"], f"{what} fraction")
@@ -1697,7 +1699,7 @@ def trajectories(
     fill: Mapping[str, Any] | None = None,
     sheet: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """A trajectories layer. A ``trail`` fraction implies ``reveal="trail"``.
+    """A trajectories layer. A ``trail`` fraction, which may be keyframes, implies ``reveal="trail"``.
 
     ``color`` is a ``#rrggbb`` color or a colormap over a parameter or a channel, e.g. ``{"colormap": "viridis", "parameter": "e"}``.
     A colormap is the name of a matplotlib colormap or a list of at least two colors, e.g. ``["#004552", "#56d0cc", "#ccf1eb"]``,
@@ -1726,7 +1728,7 @@ def trajectories(
     if taper is not None:
         if trail is None:
             raise SceneError("panel: a taper is given without a trail")
-        spec = dict(trail) if isinstance(trail, Mapping) else {"fraction": trail}
+        spec = dict(trail) if isinstance(trail, Mapping) and "keyframes" not in trail else {"fraction": trail}
         if "taper" in spec:
             raise SceneError("panel: the taper is given twice, in the trail and as taper")
         trail = {**spec, "taper": taper}

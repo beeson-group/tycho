@@ -1351,7 +1351,7 @@
       ]
     },
     "trail": {
-      "description": "A trail of fixed length follows the moving point. (rule `trail-wrap`)",
+      "description": "A trail follows the moving point. (rule `trail-wrap`)",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -1359,10 +1359,17 @@
       ],
       "properties": {
         "fraction": {
-          "description": "The length of the trail is a fraction of the whole loop, or of the span of the trajectory of a body with a trajectory, in (0, 1]. (rules `panel` and `body-layer`)",
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "maximum": 1
+          "description": "The length of the trail is a fraction of the whole loop, or of the span of the trajectory of a body with a trajectory, in (0, 1]. It is a number or keyframed. (rules `panel` and `body-layer`)",
+          "anyOf": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1
+            },
+            {
+              "$ref": "#/$defs/keyframed"
+            }
+          ]
         },
         "taper": {
           "description": "The width and the opacity fall linearly from the head to these fractions of themselves at the tail.",

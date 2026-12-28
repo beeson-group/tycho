@@ -1468,7 +1468,7 @@ export class TrajectoryDraw implements Draw {
   private readonly hiWidth: number;
   private readonly opacity: number;
   private readonly hiOpacity: number;
-  private readonly fraction: number;
+  private fraction: number;
   private readonly taperWidth: number;
   private readonly taperOpacity: number;
   private readonly kernel: Kernel | null;
@@ -1891,6 +1891,14 @@ export class TrajectoryDraw implements Draw {
     out[o + 2] = p[2]! - this.anchor.z;
   }
 
+  private setTrail(s: number): void {
+    const { trail } = this.layer;
+    if (this.spec.reveal !== 'trail' || typeof trail?.fraction !== 'object') return;
+    this.spec.fraction = numberAt(trail.fraction, s, 1);
+    this.fraction = this.spec.revolutions * this.spec.fraction;
+    this.uniforms.uFraction!.value = this.fraction;
+  }
+
   private fade(s: number): number {
     const layer = this.layer;
     const fade = typeof layer.opacity === 'object' ? opacityAt(layer.opacity, s) : 1;
@@ -1908,6 +1916,7 @@ export class TrajectoryDraw implements Draw {
   update(plan: TrajectoryPlan, scene: Scene, q: number): boolean {
     const s = timeAt(scene.clock, q);
     const fadeNow = this.fade(s);
+    this.setTrail(s);
     this.group.visible = this.matched && fadeNow > 0;
     const h = plan.highlight;
     const changed =
@@ -2516,7 +2525,7 @@ export class BodyDraw implements Draw {
       this.trail.visible = false;
       return;
     }
-    const fraction = layer.trail.fraction;
+    const fraction = numberAt(layer.trail.fraction, timeAt(env.clock, env.q), 1);
     let tail = loopReading - revolutions * fraction;
     if (tail < 0 && !set.periodic) tail = 0;
     const need = trailCapacity(table.m, revolutions, fraction);
@@ -2567,9 +2576,10 @@ export class BodyDraw implements Draw {
     const a = this.trail.geometry.getAttribute('position') as THREE.BufferAttribute;
     const out = a.array as Float32Array;
     const origins = trailOrigins(env, layer, track);
+    const fraction = numberAt(layer.trail.fraction, timeAt(env.clock, env.q), 1);
     let count = TRACK_TRAIL_POINTS;
-    if (origins === undefined) count = this.keptTrail.write(env, track, u, layer.trail.fraction, p, out);
-    else trackTrail(env, track, u, layer.trail.fraction, this.trackPoint, (q, i) => out.set(q, 3 * i), origins);
+    if (origins === undefined) count = this.keptTrail.write(env, track, u, fraction, p, out);
+    else trackTrail(env, track, u, fraction, this.trackPoint, (q, i) => out.set(q, 3 * i), origins);
     a.clearUpdateRanges();
     a.addUpdateRange(0, 3 * count);
     a.needsUpdate = true;

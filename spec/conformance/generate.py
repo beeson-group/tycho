@@ -5507,14 +5507,34 @@ def pair_frame():
 def trail_start():
     t = np.linspace(0.0, 1.0, 11)
     first, frames, fraction = 0.4, 10, 0.5
+    grown = [[0.0, 0.12], [8.0, 0.62]]
 
     def line(x):
         return np.stack([x, 2 * x, np.zeros_like(x)], axis=-1)
+
+    def trajectory(fraction):
+        layer = {"kind": "trajectories", "sets": {"set": "coarse"}, "members": "all", "reveal": "trail"}
+        return {**layer, "trail": {"fraction": fraction}}
 
     w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
     w.add_array("line/offsets", np.array([0, len(t)]), dtype="uint32")
     w.add_array("line/positions", line(t), dtype="float64")
     w.add_array("line/t", t, dtype="float64")
+    few = np.linspace(0.0, 1.0, 9)
+    w.add_array("coarse/offsets", np.array([0, len(few)]), dtype="uint32")
+    w.add_array("coarse/positions", line(few), dtype="float64")
+    w.add_array("coarse/t", few, dtype="float64")
+    sets = {
+        name: {
+            "frame": "ecl",
+            "trajectories": 1,
+            "offsets": f"{name}/offsets",
+            "positions": f"{name}/positions",
+            "channels": {"t": {"array": f"{name}/t", "interp": "linear"}},
+            "periodic": False,
+        }
+        for name in ("line", "coarse")
+    }
     doc = {
         "format": "tycho-scene",
         "version": "0.6",
@@ -5522,23 +5542,14 @@ def trail_start():
         "generator": w.generator,
         "frames": {"ecl": {}},
         "bodies": {"b": {"trajectory": {"set": "line", "member": 0}}},
-        "trajectory_sets": {
-            "line": {
-                "frame": "ecl",
-                "trajectories": 1,
-                "offsets": "line/offsets",
-                "positions": "line/positions",
-                "channels": {"t": {"array": "line/t", "interp": "linear"}},
-                "periodic": False,
-            }
-        },
+        "trajectory_sets": sets,
         "clock": {"mode": "epoch", "channels": ["t"], "frame_count": frames, "range": [first, 1.0]},
         "panels": {
             "ecl": {
                 "frame": "ecl",
                 "camera": {"kind": "3d"},
                 "reference": {"sets": {"set": "line"}, "member": {"index": 0}},
-                "layers": [{"kind": "body", "body": "b", "trail": {"fraction": fraction}}],
+                "layers": [{"kind": "body", "body": "b", "trail": {"fraction": fraction}}, trajectory({"keyframes": grown})],
             }
         },
         "initial": {"inputs": {}, "clock": {"channel": "t"}, "panels": {"p": {"panel": "ecl"}}, "layout": {"kind": "panel", "id": "p"}},
@@ -5549,10 +5560,13 @@ def trail_start():
         u = first + (1.0 - first) * i / frames
         tail = max(0.0, u - fraction, first)
         trail = line(tail + (u - tail) * np.arange(65) / 64)
+        start = max(0.0, u - (0.12 + 0.5 * i / frames))
+        vertices = [start, *(x for x in few if start < x < u), u]
         cases.append(
             {
                 "name": f"body-layer, frame {i}, {where}: "
-                "the trail of a body with a trajectory starts at the first value of an epoch clock",
+                "the trail of a body with a trajectory starts at the first value of an epoch clock, "
+                "and the length of the trail of a trajectory follows its keyframes",
                 "source": "analytic",
                 "state": doc["initial"],
                 "frame_index": i,
@@ -5567,7 +5581,12 @@ def trail_start():
                                     "body": "b",
                                     "position": [float(c) for c in line(np.array(u))],
                                     "trail": [[float(c) for c in q] for q in trail],
-                                }
+                                },
+                                {
+                                    "kind": "trajectories",
+                                    "set": "coarse",
+                                    "members": [{"index": 0, "line": [[float(c) for c in q] for q in line(np.array(vertices))]}],
+                                },
                             ],
                         }
                     }
@@ -5575,6 +5594,16 @@ def trail_start():
             }
         )
     write("trail-start", doc, w, cases)
+    rejections = [
+        {
+            "name": f"keyframes: a trail whose length goes {where}",
+            "rule": "keyframes",
+            "scene": {"panels": {"ecl": {"layers": [trajectory({"keyframes": [[0.0, 0.5], [1.0, value]]})]}}},
+        }
+        for where, value in (("to 0", 0.0), ("above 1", 1.5))
+    ]
+    (OUT / "trail-start" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"trail-start: {len(rejections)} rejections")
 
 
 def wide_camera():

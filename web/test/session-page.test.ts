@@ -334,6 +334,32 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     await run(`await tycho.session.load('a'); tycho.session.markSaved('a');`);
   });
 
+  it('undoes one step with each Back in a page that opens the link of its address, does not open the link again, and leaves the page with one more Back', async () => {
+    await fresh('/b/');
+    await go('/a/');
+    await run(`await tycho.session.load('a');
+      const history = tycho.history.create();
+      window.shown = 'example';
+      window.show = (to) => {
+        const from = shown;
+        window.shown = to;
+        history.record({ label: 'show', undo: () => (window.shown = from), redo: () => (window.shown = to) });
+      };
+      addEventListener('hashchange', () => show(location.hash));`);
+    const shown = (action: string) => lands(action).then(() => run<string>('return shown'));
+    await press();
+    expect(await shown(`location.hash = 'one'`)).toBe('#one');
+    await run(`show('#one, adjusted')`);
+    expect(await shown(`location.hash = 'two'`)).toBe('#two');
+    expect(await shown('history.back()')).toBe('#one, adjusted');
+    expect(await shown('history.forward()')).toBe('#two');
+    expect(await shown('history.back()')).toBe('#one, adjusted');
+    expect(await shown('history.back()')).toBe('#one');
+    expect(await shown('history.back()')).toBe('example');
+    await moved('history.back()');
+    expect(await run(`return location.pathname`)).toBe('/b/');
+  });
+
   it('shows the leave dialog on a reload after Back to an earlier fragment of the same page', async () => {
     const { dialogs, off } = await unsavedPage();
     await press();

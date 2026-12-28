@@ -187,6 +187,7 @@ export { fixedChars, formatFixed } from './runtime/fixed.js';
 export type { FixedFormat } from './runtime/fixed.js';
 export type { FollowOptions, FrameReport } from './runtime/readouts.js';
 export { colormap, colormapCss } from './runtime/colormaps.js';
+export { COLORS } from './runtime/colors.js';
 export type { ColormapId } from './runtime/colormaps.js';
 export type { IconName } from './runtime/icons.js';
 export * as THREE from 'three';

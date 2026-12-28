@@ -1,0 +1,340 @@
+[
+ {
+  "name": "colors: the color of a body is not a name of the list",
+  "rule": "body",
+  "scene": {
+   "bodies": {
+    "earth": {
+     "color": "teal"
+    }
+   }
+  }
+ },
+ {
+  "name": "colors: a name of the list is written with a capital letter",
+  "rule": "body",
+  "scene": {
+   "bodies": {
+    "earth": {
+     "color": "Earth"
+    }
+   }
+  }
+ },
+ {
+  "name": "colors: the color of a body is a name that every object of JavaScript has",
+  "rule": "body",
+  "scene": {
+   "bodies": {
+    "earth": {
+     "color": "constructor"
+    }
+   }
+  }
+ },
+ {
+  "name": "colors: a color by thresholds has a name that is not of the list",
+  "rule": "timeline",
+  "scene": {
+   "panels": {
+    "main": {
+     "layers": [
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "leg-0"
+       },
+       "members": "all",
+       "reveal": "none",
+       "head": {
+        "color": "text",
+        "edge": "gray",
+        "glow": {
+         "channel": "vx",
+         "color": "error"
+        }
+       },
+       "color": "stable"
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "leg-1"
+       },
+       "members": "all",
+       "reveal": "none",
+       "color": {
+        "channel": "t",
+        "thresholds": [
+         2.0
+        ],
+        "colors": [
+         "gray",
+         "teal"
+        ]
+       },
+       "fill": {
+        "base": -0.4,
+        "color": "center"
+       }
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "leg-2"
+       },
+       "members": "all",
+       "reveal": "none",
+       "color": {
+        "colormap": [
+         "stable",
+         "gray",
+         "text"
+        ],
+        "parameter": "rank",
+        "range": [
+         0.0,
+         3.0
+        ]
+       }
+      },
+      {
+       "kind": "points",
+       "sets": {
+        "set": "leg-3"
+       },
+       "members": "all",
+       "marker": {
+        "shape": "disc",
+        "size": 8.0,
+        "color": "center",
+        "edge": "text"
+       }
+      },
+      {
+       "kind": "arrow",
+       "sets": {
+        "set": "leg-3"
+       },
+       "members": "all",
+       "vector": [
+        "vx",
+        "vy"
+       ],
+       "scale": 0.2,
+       "color": "mars"
+      },
+      {
+       "kind": "label",
+       "text": "Unstable",
+       "at": {
+        "point": [
+         0.0,
+         0.8,
+         0.0
+        ]
+       },
+       "color": "unstable",
+       "box": {
+        "fill": "gray",
+        "edge": "text"
+       },
+       "leader": {
+        "color": "error"
+       }
+      },
+      {
+       "kind": "body",
+       "body": "earth"
+      },
+      {
+       "kind": "body",
+       "body": "moon"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "colors: a colormap has a name that is not of the list",
+  "rule": "panel",
+  "scene": {
+   "panels": {
+    "main": {
+     "layers": [
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "leg-0"
+       },
+       "members": "all",
+       "reveal": "none",
+       "head": {
+        "color": "text",
+        "edge": "gray",
+        "glow": {
+         "channel": "vx",
+         "color": "error"
+        }
+       },
+       "color": "stable"
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "leg-1"
+       },
+       "members": "all",
+       "reveal": "none",
+       "color": {
+        "channel": "t",
+        "thresholds": [
+         2.0
+        ],
+        "colors": [
+         "gray",
+         "unstable"
+        ]
+       },
+       "fill": {
+        "base": -0.4,
+        "color": "center"
+       }
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "leg-2"
+       },
+       "members": "all",
+       "reveal": "none",
+       "color": {
+        "parameter": "rank",
+        "colormap": [
+         "stable",
+         "teal"
+        ]
+       }
+      },
+      {
+       "kind": "points",
+       "sets": {
+        "set": "leg-3"
+       },
+       "members": "all",
+       "marker": {
+        "shape": "disc",
+        "size": 8.0,
+        "color": "center",
+        "edge": "text"
+       }
+      },
+      {
+       "kind": "arrow",
+       "sets": {
+        "set": "leg-3"
+       },
+       "members": "all",
+       "vector": [
+        "vx",
+        "vy"
+       ],
+       "scale": 0.2,
+       "color": "mars"
+      },
+      {
+       "kind": "label",
+       "text": "Unstable",
+       "at": {
+        "point": [
+         0.0,
+         0.8,
+         0.0
+        ]
+       },
+       "color": "unstable",
+       "box": {
+        "fill": "gray",
+        "edge": "text"
+       },
+       "leader": {
+        "color": "error"
+       }
+      },
+      {
+       "kind": "body",
+       "body": "earth"
+      },
+      {
+       "kind": "body",
+       "body": "moon"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "colors: the region of convergence of a surface has a name that is not of the list",
+  "rule": "surface",
+  "scene": {
+   "panels": {
+    "surface": {
+     "layers": [
+      {
+       "kind": "surface",
+       "source": {
+        "kind": "rational_s",
+        "poles": {
+         "input": "poles"
+        },
+        "x": [
+         -2.0,
+         2.0
+        ],
+        "y": [
+         -2.0,
+         2.0
+        ],
+        "period": 1.0,
+        "resolution": [
+         9,
+         9
+        ]
+       },
+       "colormap": [
+        "center",
+        "sun"
+       ],
+       "grooves": {
+        "color": "text"
+       },
+       "roc": {
+        "color": "teal"
+       },
+       "slices": {
+        "continuous": {
+         "color": "center",
+         "divergent_color": "error"
+        },
+        "discrete": {
+         "color": "gray"
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "colors: a color of the theme is a name",
+  "rule": "scene",
+  "scene": {
+   "theme": {
+    "foreground": "text"
+   }
+  }
+ }
+]

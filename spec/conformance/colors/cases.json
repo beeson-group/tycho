@@ -1,0 +1,68 @@
+[
+ {
+  "name": "colors: a scene whose colors are names of the list is read, and the names do not change its geometry",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "main"
+    },
+    "p2": {
+     "panel": "surface"
+    }
+   },
+   "layout": {
+    "kind": "split",
+    "dir": "row",
+    "ratio": 0.5,
+    "a": {
+     "kind": "panel",
+     "id": "p1"
+    },
+    "b": {
+     "kind": "panel",
+     "id": "p2"
+    }
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "plane",
+     "layers": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      {
+       "kind": "body",
+       "body": "earth",
+       "position": [
+        -1.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "moon",
+       "position": [
+        1.0,
+        0.0,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ }
+]

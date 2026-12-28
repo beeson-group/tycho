@@ -1,0 +1,484 @@
+{
+ "format": "tycho-scene",
+ "version": "0.6",
+ "requires": [
+  "layers.arrows",
+  "layers.label",
+  "layers.points",
+  "inputs.points_2d",
+  "layers.morph",
+  "layers.surface"
+ ],
+ "generator": "pytycho 0.6.1",
+ "title": "Named colors",
+ "frames": {
+  "plane": {
+   "unit": "DU"
+  }
+ },
+ "bodies": {
+  "earth": {
+   "frame": "plane",
+   "position": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "label": "Earth",
+   "color": "earth"
+  },
+  "moon": {
+   "frame": "plane",
+   "position": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "label": "Moon",
+   "color": "moon"
+  }
+ },
+ "trajectory_sets": {
+  "leg-0": {
+   "frame": "plane",
+   "trajectories": 1,
+   "offsets": "leg-0/offsets",
+   "positions": "leg-0/positions",
+   "channels": {
+    "t": {
+     "array": "leg-0/channels/t",
+     "interp": "linear",
+     "unit": "TU"
+    },
+    "vx": {
+     "array": "leg-0/channels/vx"
+    },
+    "vy": {
+     "array": "leg-0/channels/vy"
+    }
+   },
+   "parameters": {
+    "rank": {
+     "array": "leg-0/parameters/rank"
+    }
+   },
+   "periodic": false
+  },
+  "leg-1": {
+   "frame": "plane",
+   "trajectories": 1,
+   "offsets": "leg-1/offsets",
+   "positions": "leg-1/positions",
+   "channels": {
+    "t": {
+     "array": "leg-1/channels/t",
+     "interp": "linear",
+     "unit": "TU"
+    },
+    "vx": {
+     "array": "leg-1/channels/vx"
+    },
+    "vy": {
+     "array": "leg-1/channels/vy"
+    }
+   },
+   "parameters": {
+    "rank": {
+     "array": "leg-1/parameters/rank"
+    }
+   },
+   "periodic": false
+  },
+  "leg-2": {
+   "frame": "plane",
+   "trajectories": 1,
+   "offsets": "leg-2/offsets",
+   "positions": "leg-2/positions",
+   "channels": {
+    "t": {
+     "array": "leg-2/channels/t",
+     "interp": "linear",
+     "unit": "TU"
+    },
+    "vx": {
+     "array": "leg-2/channels/vx"
+    },
+    "vy": {
+     "array": "leg-2/channels/vy"
+    }
+   },
+   "parameters": {
+    "rank": {
+     "array": "leg-2/parameters/rank"
+    }
+   },
+   "periodic": false
+  },
+  "leg-3": {
+   "frame": "plane",
+   "trajectories": 1,
+   "offsets": "leg-3/offsets",
+   "positions": "leg-3/positions",
+   "channels": {
+    "t": {
+     "array": "leg-3/channels/t",
+     "interp": "linear",
+     "unit": "TU"
+    },
+    "vx": {
+     "array": "leg-3/channels/vx"
+    },
+    "vy": {
+     "array": "leg-3/channels/vy"
+    }
+   },
+   "parameters": {
+    "rank": {
+     "array": "leg-3/parameters/rank"
+    }
+   },
+   "periodic": false
+  }
+ },
+ "inputs": {
+  "shown": {
+   "kind": "toggle",
+   "default": true,
+   "scope": "shared"
+  },
+  "poles": {
+   "kind": "points_2d",
+   "default": [
+    [
+     -0.5,
+     0.0
+    ]
+   ],
+   "scope": "shared",
+   "min_points": 1,
+   "max_points": 6,
+   "bounds": [
+    [
+     -1.0,
+     1.0
+    ],
+    [
+     -1.0,
+     1.0
+    ]
+   ]
+  }
+ },
+ "clock": {
+  "mode": "epoch",
+  "channels": [
+   "t"
+  ],
+  "frame_count": 5,
+  "range": [
+   0.0,
+   4.0
+  ]
+ },
+ "panels": {
+  "main": {
+   "frame": "plane",
+   "reference": {
+    "sets": {
+     "set": "leg-0"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "trajectories",
+     "sets": {
+      "set": "leg-0"
+     },
+     "members": "all",
+     "reveal": "none",
+     "head": {
+      "color": "text",
+      "edge": "gray",
+      "glow": {
+       "channel": "vx",
+       "color": "error"
+      }
+     },
+     "color": "stable"
+    },
+    {
+     "kind": "trajectories",
+     "sets": {
+      "set": "leg-1"
+     },
+     "members": "all",
+     "reveal": "none",
+     "color": {
+      "channel": "t",
+      "thresholds": [
+       2.0
+      ],
+      "colors": [
+       "gray",
+       "unstable"
+      ]
+     },
+     "fill": {
+      "base": -0.4,
+      "color": "center"
+     }
+    },
+    {
+     "kind": "trajectories",
+     "sets": {
+      "set": "leg-2"
+     },
+     "members": "all",
+     "reveal": "none",
+     "color": {
+      "colormap": [
+       "stable",
+       "gray",
+       "text"
+      ],
+      "parameter": "rank",
+      "range": [
+       0.0,
+       3.0
+      ]
+     }
+    },
+    {
+     "kind": "points",
+     "sets": {
+      "set": "leg-3"
+     },
+     "members": "all",
+     "marker": {
+      "shape": "disc",
+      "size": 8.0,
+      "color": "center",
+      "edge": "text"
+     }
+    },
+    {
+     "kind": "arrow",
+     "sets": {
+      "set": "leg-3"
+     },
+     "members": "all",
+     "vector": [
+      "vx",
+      "vy"
+     ],
+     "scale": 0.2,
+     "color": "mars"
+    },
+    {
+     "kind": "label",
+     "text": "Unstable",
+     "at": {
+      "point": [
+       0.0,
+       0.8,
+       0.0
+      ]
+     },
+     "color": "unstable",
+     "box": {
+      "fill": "gray",
+      "edge": "text"
+     },
+     "leader": {
+      "color": "error"
+     }
+    },
+    {
+     "kind": "body",
+     "body": "earth"
+    },
+    {
+     "kind": "body",
+     "body": "moon"
+    }
+   ]
+  },
+  "surface": {
+   "frame": "plane",
+   "reference": {
+    "sets": {
+     "set": "leg-0"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "surface",
+     "source": {
+      "kind": "rational_s",
+      "poles": {
+       "input": "poles"
+      },
+      "x": [
+       -2.0,
+       2.0
+      ],
+      "y": [
+       -2.0,
+       2.0
+      ],
+      "period": 1.0,
+      "resolution": [
+       9,
+       9
+      ]
+     },
+     "colormap": [
+      "center",
+      "sun"
+     ],
+     "grooves": {
+      "color": "text"
+     },
+     "roc": {
+      "color": "stable"
+     },
+     "slices": {
+      "continuous": {
+       "color": "center",
+       "divergent_color": "error"
+      },
+      "discrete": {
+       "color": "gray"
+      }
+     }
+    },
+    {
+     "kind": "morph",
+     "map": "conformal_exp",
+     "alpha": 0.5,
+     "period": 1.0,
+     "items": [
+      {
+       "kind": "line",
+       "color": "unstable",
+       "from": [
+        -1.0,
+        0.0
+       ],
+       "to": [
+        1.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "region",
+       "color": "center",
+       "u": [
+        -1.0,
+        0.0
+       ],
+       "v": [
+        0.0,
+        1.0
+       ]
+      }
+     ]
+    }
+   ],
+   "camera": {
+    "kind": "3d"
+   }
+  }
+ },
+ "controls": [
+  {
+   "kind": "toggle",
+   "input": "shown",
+   "label": "Shown",
+   "color": "stable"
+  }
+ ],
+ "initial": {
+  "inputs": {},
+  "clock": {
+   "channel": "t"
+  },
+  "panels": {
+   "p1": {
+    "panel": "main"
+   },
+   "p2": {
+    "panel": "surface"
+   }
+  },
+  "layout": {
+   "kind": "split",
+   "dir": "row",
+   "ratio": 0.5,
+   "a": {
+    "kind": "panel",
+    "id": "p1"
+   },
+   "b": {
+    "kind": "panel",
+    "id": "p2"
+   }
+  }
+ },
+ "overlays": [
+  {
+   "kind": "legend",
+   "at": [
+    0.02,
+    0.98
+   ],
+   "entries": [
+    {
+     "label": "Stable",
+     "line": {
+      "color": "stable"
+     },
+     "toggle": "shown"
+    },
+    {
+     "label": "Earth",
+     "marker": {
+      "shape": "disc",
+      "color": "earth",
+      "edge": "text"
+     }
+    },
+    {
+     "label": "Family",
+     "colormap": [
+      "stable",
+      "unstable"
+     ]
+    },
+    {
+     "label": "Bodies",
+     "colors": [
+      "earth",
+      "moon"
+     ]
+    }
+   ],
+   "color": "gray"
+  },
+  {
+   "kind": "text",
+   "text": "Overlay",
+   "at": [
+    0.5,
+    0.05
+   ],
+   "color": "unstable"
+  }
+ ]
+}

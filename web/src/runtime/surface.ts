@@ -6,7 +6,7 @@ import { inputDef, inputValue } from '../evaluate/resolve.js';
 import { opacityAt, timeAt } from '../evaluate/timeline.js';
 import type { SurfaceLayer } from '../scene.js';
 import { colormap, type ColormapId } from './colormaps.js';
-import { hexRgb, themed } from './colors.js';
+import { chosenColormap, colorCode, hexRgb, themed, type Rgb } from './colors.js';
 import { MarkerSprites, type Draw, type DrawContext } from './renderer.js';
 
 const COLOR_STABLE = '#b06ef3';
@@ -465,6 +465,8 @@ export class SurfaceDraw implements Draw {
   private cachedZPoles: [number, number][] = [];
   private cachedZNum: [number, number][] = [];
   private cachedZZeros: [number, number][] = [];
+  private continuousRgb: Rgb | null = null;
+  private divergentRgb: Rgb | null = null;
 
   constructor(ctx: DrawContext, layer: SurfaceLayer, key: string) {
     this.key = key;
@@ -475,8 +477,8 @@ export class SurfaceDraw implements Draw {
     this.domain = [x0, x1, y0, y1];
     this.maxBoxHeight = (layer.clamp?.max ?? 4) * (layer.height_scale ?? 1);
 
-    const cmap = layer.colormap ?? 'cividis';
-    this.rampTex = makeRampTexture(cmap);
+    this.rampTex = makeRampTexture(chosenColormap(layer.colormap ?? 'cividis', ctx.theme));
+    const codeOf = (color: string) => colorCode(color, ctx.theme.foreground);
     const grooveColor = hexRgb(themed(layer.grooves?.color ?? ctx.theme.background, ctx.theme));
     const grooveStep = layer.grooves?.step ?? [0.5, 0.5];
     const grooveOpacity = layer.grooves?.opacity ?? 0;
@@ -571,7 +573,7 @@ export class SurfaceDraw implements Draw {
       uGrooveOpacity: { value: grooveOpacity },
     };
     if (layer.roc !== undefined) {
-      const rColor = hexRgb(layer.roc.color ?? COLOR_STABLE);
+      const rColor = hexRgb(codeOf(layer.roc.color ?? COLOR_STABLE));
       const rocGeo = new THREE.PlaneGeometry(x1 - x0, y1 - y0);
       rocGeo.translate(0.5 * (x0 + x1), 0.5 * (y0 + y1), 0.002);
       this.rocMat = new THREE.ShaderMaterial({
@@ -623,7 +625,8 @@ export class SurfaceDraw implements Draw {
 
     if (layer.slices?.continuous !== undefined) {
       const cSpec = layer.slices.continuous;
-      const cRgb = hexRgb(cSpec.color ?? '#38d0e8');
+      const cRgb = (this.continuousRgb = hexRgb(codeOf(cSpec.color ?? '#38d0e8')));
+      this.divergentRgb = hexRgb(codeOf(cSpec.divergent_color ?? COLOR_UNSTABLE));
       this.contCurtainPos = new Float32Array(MAX_CONT_SAMPLES * 2 * 3);
       const cArc = new Float32Array(MAX_CONT_SAMPLES * 2);
       const cZOff = new Float32Array(MAX_CONT_SAMPLES * 2);
@@ -710,7 +713,7 @@ export class SurfaceDraw implements Draw {
     }
 
     if (layer.slices?.discrete !== undefined) {
-      const dColor = layer.slices.discrete.color ?? '#5b9bd5';
+      const dColor = codeOf(layer.slices.discrete.color ?? '#5b9bd5');
       const dRgb = hexRgb(dColor);
       this.stemPos = new Float32Array(MAX_STEMS * 8 * 3);
       const sZOff = new Float32Array(MAX_STEMS * 8);
@@ -764,7 +767,7 @@ export class SurfaceDraw implements Draw {
       this.poleSprites.grow(6);
       this.group.add(this.poleSprites.points);
 
-      this.zeroSprites = new MarkerSprites({ shape: 'ring', color: themed(ctx.theme.foreground, ctx.theme) }, 11, false);
+      this.zeroSprites = new MarkerSprites({ shape: 'ring', color: ctx.theme.foreground }, 11, false);
       this.zeroSprites.grow(6);
       this.group.add(this.zeroSprites.points);
     }
@@ -886,7 +889,7 @@ export class SurfaceDraw implements Draw {
         const contChanged = sliceKey !== this.lastContKey;
         if (contChanged) this.lastContKey = sliceKey;
         const diverges = !this.cachedConverges;
-        const cRgb = hexRgb(diverges ? (contSpec.divergent_color ?? COLOR_UNSTABLE) : (contSpec.color ?? '#38d0e8'));
+        const cRgb = (diverges ? this.divergentRgb : this.continuousRgb)!;
         const curU = this.contCurtainMat!.uniforms;
         (curU.uColor!.value as THREE.Color).setRGB(cRgb[0], cRgb[1], cRgb[2]);
         curU.uOpacity!.value = 0.28 * cOp;

@@ -979,6 +979,22 @@ def test_the_names_of_the_colormaps_are_those_of_the_schema():
     assert list(ty.scene.COLORMAPS) == schema["$defs"]["colormapName"]["enum"]
 
 
+def test_the_names_of_the_colors_are_those_of_the_schema():
+    schema = json.loads((Path(__file__).resolve().parents[1] / "spec" / "scene.schema.json").read_text(encoding="utf-8"))
+    assert list(ty.scene.COLORS) == schema["$defs"]["colorName"]["enum"]
+
+
+def test_a_color_is_a_code_or_a_name_of_the_list_and_a_color_of_the_theme_is_a_code():
+    assert ty.trajectories("a", color="stable")["color"] == "stable"
+    assert ty.marker(color="earth", edge="text") == {"color": "earth", "edge": "text"}
+    assert ty.trajectories("a", color={"parameter": "e", "colormap": ["stable", "#ffffff"]})["color"]["colormap"] == ["stable", "#ffffff"]
+    for unknown in ("teal", "Earth", "#82a2c", ""):
+        with pytest.raises(ty.SceneError, match=r"^scene: the color of .*, not a #rrggbb color or one of text, gray, stable, .*, halley$"):
+            ty.label("L", ty.at_point(0, 0), color=unknown)
+    with pytest.raises(ty.SceneError, match=r"^scene: theme foreground is 'text', not a #rrggbb color$"):
+        ty.Scene(theme={"foreground": "text"})
+
+
 def test_a_colormap_is_a_name_or_a_list_of_colors_wherever_a_name_is_taken():
     look = ty.Scene().choice("look", ["closed", "open"])
     over_e = ty.trajectories("a", color={"parameter": "e", "colormap": tuple(TEAL), "truncate": (1.0, 0.0)})

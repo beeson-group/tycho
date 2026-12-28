@@ -421,9 +421,9 @@ export function plotData(scope: PanelScope, panel: ParameterPanel, sets: SetCach
     const input = l.layer.input ?? null;
     const parameter = input === null ? null : (inputDef(scope.scene, input) as { parameter: string }).parameter;
     const mapped = spec !== undefined && typeof spec !== 'string' && 'parameter' in spec ? spec : null;
-    let colors = [spec === undefined || typeof spec !== 'string' ? theme.foreground : themed(spec, theme)];
+    let colors = [typeof spec === 'string' ? themed(spec, theme) : theme.foreground];
     if (mapped !== null) {
-      const id = chosenColormap(mapped.colormap, choice);
+      const id = chosenColormap(mapped.colormap, theme, choice);
       const [from, to] = mapped.truncate ?? [0, 1];
       const key = `${id} ${from} ${to}`;
       colors = shadeColors.get(key) ?? Array.from({ length: SHADES }, (_, k) => colormapCss(id, from + (k / (SHADES - 1)) * (to - from)));
@@ -431,7 +431,7 @@ export function plotData(scope: PanelScope, panel: ParameterPanel, sets: SetCach
     }
     if (mapped !== null && l.layer.colorbar === true) {
       for (const s of l.sets) {
-        const scale = colorScale(mapped, s.set, choice);
+        const scale = colorScale(mapped, s.set, theme, choice);
         const [lo, hi] = scale.range;
         if (!(lo <= hi)) continue;
         const marker = s.current === null || hi === lo ? null : colormapPosition(scale.values[s.current]!, scale.range);

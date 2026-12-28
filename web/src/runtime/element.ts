@@ -33,7 +33,7 @@ import {
   type SketchSnap,
   type ViewDetail,
 } from './board.js';
-import { controlsTokens, hostTheme, sceneTheme, themed, type Theme } from './colors.js';
+import { chosenColormap, colorCode, controlsTokens, hostTheme, sceneTheme, themed, type Theme } from './colors.js';
 import {
   EXPORT_FPS,
   EXPORT_LOOPS,
@@ -3440,12 +3440,11 @@ export class TychoViewerElement extends Base {
     if (control.kind === 'toggle' && v.kind === 'toggle') {
       const box = el('input');
       box.type = 'checkbox';
-      if (control.color !== undefined) box.style.accentColor = control.color;
       box.addEventListener('change', () => write(box.checked));
       const f = field();
       if (control.color !== undefined) {
         const sw = el('span', 'swatch');
-        sw.style.background = control.color;
+        sw.style.background = box.style.accentColor = colorCode(control.color, 'var(--fg)');
         f.insertBefore(sw, f.firstChild);
       }
       f.prepend(box);
@@ -3514,7 +3513,7 @@ export class TychoViewerElement extends Base {
     const b = el('button');
     b.type = 'button';
     b.setAttribute('aria-pressed', 'false');
-    b.style.setProperty('--body', body.color ?? 'var(--fg)');
+    b.style.setProperty('--body', colorCode(body.color ?? 'text', 'var(--fg)'));
     if (body.image === undefined) b.append(el('span', 'disc'));
     else {
       const img = el('img');
@@ -4744,7 +4743,7 @@ export class TychoViewerElement extends Base {
             opacity: opacityAt(m.opacity, s),
           };
         if (e.colors !== undefined) out.colors = e.colors.map((c) => themed(c, theme));
-        if (e.colormap !== undefined) out.colormap = { name: e.colormap };
+        if (e.colormap !== undefined) out.colormap = { name: chosenColormap(e.colormap, theme) };
         if (e.toggle === undefined) out.fixed = true;
         else out.hidden = inputValue(scope, e.toggle) === false;
         return out;

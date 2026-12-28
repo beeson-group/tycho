@@ -36,6 +36,8 @@ OUT = OBSERVER / "_build"
 RUNTIME = ROOT / "web" / "dist" / "tycho.js"
 RUNTIME_COLORS = ROOT / "web" / "src" / "runtime" / "colors.ts"
 INTERACTION = re.compile(r"^export const INTERACTION = \{ dark: '(#[0-9a-f]{6})', light: '(#[0-9a-f]{6})' \} as const;$", re.MULTILINE)
+RUNTIME_COLORMAPS = RUNTIME_COLORS.with_name("colormaps.ts")
+TURBO = re.compile(r"^  turbo: parsed\(\[(.+)\]\),$", re.MULTILINE)
 BRAND = ROOT / "talk" / "brand"
 ICONS = ("favicon-32x32.png", "favicon-192x192.png", "apple-touch-icon-180x180.png")
 CATALOG = OBSERVER / "catalog"
@@ -77,6 +79,8 @@ RECORDING = (1280, 800)
 PLACEHOLDER = re.compile(r'<header class="observer">(.*?)</header>', re.DOTALL)
 GENERATED = re.compile(r'<header class="observer">.*?<div class="observer-page"[^>]*>(.*?)</div>.*?</header>', re.DOTALL)
 TILES = '<ul class="tiles" aria-label="Tools"></ul>'
+TITLE_COLORS = 'data-colormap=""'
+COLORMAP_OF_PAGE = re.compile(r'<html [^>]*data-colormap="([^"]+)"')
 PREVIEW = re.compile(r'<section class="preview" data-tool="([\w-]+)"></section>\n')
 RECORDINGS = '<ul class="recordings"></ul>'
 ACCESS_PAGE = '<main class="access">'
@@ -268,11 +272,19 @@ def interaction_of_runtime() -> str:
     return f"light-dark({match[2]}, {match[1]})"
 
 
+def turbo_of_runtime() -> str:
+    match = TURBO.search(RUNTIME_COLORMAPS.read_text(encoding="utf-8"))
+    if match is None:
+        raise SystemExit(f"{RUNTIME_COLORMAPS.relative_to(ROOT)} does not declare turbo as parsed(['#rrggbb', ...]) on one line")
+    return ", ".join(re.findall(r"#[0-9a-f]{6}", match[1])[1:-1])
+
+
 def sources(out: Path) -> None:
     shutil.copytree(OBSERVER, out, ignore=shutil.ignore_patterns(*NOT_COPIED), dirs_exist_ok=True)
     tokens = out / "tokens.css"
     text = tokens.read_text(encoding="utf-8")
-    tokens.write_text(text.replace(":root {\n", f":root {{\n  --tycho-interaction: {interaction_of_runtime()};\n", 1), encoding="utf-8")
+    given = f"  --tycho-interaction: {interaction_of_runtime()};\n  --tycho-turbo: {turbo_of_runtime()};\n"
+    tokens.write_text(text.replace(":root {\n", f":root {{\n{given}", 1), encoding="utf-8")
 
 
 def icons(out: Path) -> None:
@@ -394,7 +406,8 @@ def hero_scene(source: ty.Container, layout: dict, aspect: float) -> ty.Scene:
     state, period, jacobi = (source.array(f"{HERO_BRANCH}/{name}") for name in ("state", "period", "jacobi"))
     faint = {**literal("FAINT"), "maxSamples": HERO_FAINT_SAMPLES}
     bold = {"minSamples": HERO_BOLD_SAMPLES, "maxSamples": HERO_BOLD_SAMPLES}
-    colormap, palette = literal("COLORMAP"), literal("PALETTE")["dark"]
+    [colormap] = COLORMAP_OF_PAGE.findall((OBSERVER / "index.html").read_text(encoding="utf-8"))
+    palette = literal("PALETTE")["dark"]
     body_color = literal("BODY_COLOR")
     ground = "#05070a"
 
@@ -1062,10 +1075,10 @@ def more(root: str, current: str, present: set[str]) -> str:
     return f'<nav class="observer-more" aria-label="More">{button}<ul id="observer-more-list">{entries}</ul></nav>\n'
 
 
-def observer_header(root: str, current: str, present: set[str], *, logo: bool, page: str = "") -> str:
+def observer_header(root: str, current: str, present: set[str], *, logo: bool, fire: bool = False, page: str = "") -> str:
     entries = "".join(entry(tool, root, current, present) for tool in shown(present) if tool.header == "tools")
     picture = f'<img src="{root}brand/{LOGO}" width="28" height="28" alt="Beeson Group">' if logo else ""
-    mark = ' aria-current="page"' if current == "" else ""
+    mark = (' aria-current="page"' if current == "" else "") + (" data-fire" if fire else "")
     elsewhere = f'<li><a href="{DOCS}">Docs</a></li><li><a href="{GITHUB}">GitHub</a></li>'
     menu = (
         f'<button type="button" class="observer-menu" aria-expanded="false" aria-controls="observer-links">'
@@ -1142,7 +1155,8 @@ def recording(tool: Tool) -> str:
 
 def header(out: Path) -> None:
     present = {t.folder for t in TOOLS if (out / t.folder / "index.html").is_file()}
-    logo = any(t.licensed for t in TOOLS if t.folder in present) and (BRAND / LOGO).is_file()
+    fire = any(t.licensed for t in TOOLS if t.folder in present)
+    logo = fire and (BRAND / LOGO).is_file()
     if logo:
         (out / "brand").mkdir(exist_ok=True)
         shutil.copyfile(BRAND / LOGO, out / "brand" / LOGO)
@@ -1153,7 +1167,9 @@ def header(out: Path) -> None:
         where = page.parent.relative_to(out).parts
         root = "../" * len(where)
         current = where[0] if where else ""
-        text = PLACEHOLDER.sub(lambda m, root=root, current=current: observer_header(root, current, present, logo=logo, page=m[1]), text, 1)
+        text = PLACEHOLDER.sub(
+            lambda m, root=root, current=current: observer_header(root, current, present, logo=logo, fire=fire, page=m[1]), text, 1
+        )
         links = (
             f'<meta name="tycho-observer" content="{OBSERVER_ADDRESS}">\n<link rel="stylesheet" href="{root}header.css">\n'
             f'<script src="{root}header.js" defer></script>\n</head>'
@@ -1162,6 +1178,9 @@ def header(out: Path) -> None:
         first = next(FIRST_STYLE.finditer(text)).start()
         text = f'{text[:first]}<link rel="stylesheet" href="{root}tokens.css">\n{text[first:]}'
         text = PREVIEW.sub(lambda m: "".join(preview(t) for t in TOOLS if t.folder == m[1] and t.folder in present), text)
+        if TITLE_COLORS in text:
+            example = load("solar_system_ephemeris_example", SOLAR_SYSTEM_EPHEMERIS_EXAMPLE / "build.py")
+            text = text.replace(TITLE_COLORS, f'data-colormap="{" ".join(example.TITLE_COLORS)}"', 1)
         if TILES in text:
             text = text.replace(TILES, tiles(out, present))
         if RECORDINGS in text:

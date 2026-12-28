@@ -316,7 +316,7 @@ export async function start(options: StartOptions = {}): Promise<Running> {
   }
 
   function send(req: IncomingMessage, res: ServerResponse, response: Response, close = false): void {
-    if (res.headersSent) return;
+    if (res.headersSent || res.destroyed) return;
     const headers = { ...response.headers };
     const b = response.body;
     if (close) headers.Connection = 'close';
@@ -332,6 +332,7 @@ export async function start(options: StartOptions = {}): Promise<Running> {
       const stream = createReadStream(b.file, { start: b.start, end: b.end });
       stream.on('error', () => res.destroy());
       stream.on('end', () => (stream.bytesRead < length ? res.destroy() : res.end()));
+      res.on('close', () => stream.destroy());
       stream.pipe(res, { end: false });
       return;
     }

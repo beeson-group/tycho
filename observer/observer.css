@@ -85,7 +85,7 @@ h1 {
   height: 3px;
   margin-top: 0.2em;
   border-radius: 2px;
-  background: linear-gradient(90deg, #4662d7, #36aaf9, #1ae4b6, #72fe5e, #c7ef34, #fabb39, #f66b19, #cb2a04);
+  background: linear-gradient(90deg, var(--tycho-turbo));
 }
 
 .lead {

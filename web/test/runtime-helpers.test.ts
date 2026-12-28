@@ -1,6 +1,10 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { SetCache } from '../src/evaluate/sets';
-import { colormap, colormapCss } from '../src/runtime/colormaps';
+import { colormap, colormapCss, isColormap } from '../src/runtime/colormaps';
 import { colormapPosition, colorScaleTitle, gradientStops, hexRgb, mixHex } from '../src/runtime/colors';
 import { GeometryCache } from '../src/runtime/geometry';
 import {
@@ -185,6 +189,46 @@ describe('colors', () => {
     expect(colormapPosition(-5, [0, 10])).toBe(0);
     expect(colormapPosition(5, [0, 10], [0.5, 1])).toBe(0.75);
     expect(colormapPosition(3, [3, 3])).toBe(0.5);
+  });
+});
+
+describe('the colormaps of the runtime', () => {
+  const root = fileURLToPath(new URL('../..', import.meta.url));
+  const ENDS = {
+    turbo: ['#30123b', '#36aaf9', '#72fe5e', '#7a0403'],
+    acton: ['#260d40', '#5d5884', '#d586aa', '#f0eafa'],
+    batlow: ['#011959', '#26635f', '#d29343', '#faccfa'],
+  } as const;
+  const AT = { turbo: [0, 2 / 9, 4 / 9, 1], acton: [0, 4 / 15, 10 / 15, 1], batlow: [0, 4 / 15, 10 / 15, 1] };
+  const css = (hex: string): string => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',')})`;
+
+  for (const name of ['turbo', 'acton', 'batlow'] as const) {
+    it(`contain ${name}`, () => {
+      expect(isColormap(name)).toBe(true);
+      expect(AT[name].map((t) => colormapCss(name, t))).toEqual(ENDS[name].map(css));
+    });
+  }
+
+  it('are the names of the schema, and each name is accepted in a scene', () => {
+    const schema = JSON.parse(readFileSync(join(root, 'spec/scene.schema.json'), 'utf8')) as { $defs: { colormapName: { enum: string[] } } };
+    const names = schema.$defs.colormapName.enum;
+    expect(names).toEqual(expect.arrayContaining(['turbo', 'acton', 'batlow']));
+    expect(names.filter((name) => !isColormap(name))).toEqual([]);
+    const corpus = readFileSync(join(root, 'spec/conformance/legend-toggles/scene.tys'), 'utf8');
+    for (const name of names) {
+      const scene = JSON.parse(corpus) as Scene;
+      (scene.overlays![0] as { entries: object[] }).entries.push({ label: name, colormap: name });
+      expect(() => validate(scene), name).not.toThrow();
+    }
+  });
+
+  it('are stored once, in the runtime', () => {
+    const sources = execFileSync('git', ['ls-files', 'web/src', 'observer', 'src', 'examples'], { cwd: root, encoding: 'utf8' })
+      .split('\n')
+      .filter((file) => /\.(ts|js|py|html|css)$/.test(file) && existsSync(join(root, file)));
+    expect(sources).toContain('observer/catalog/page.js');
+    const copies = Object.values(ENDS).map(([, second]) => sources.filter((file) => readFileSync(join(root, file), 'utf8').toLowerCase().includes(second)));
+    expect(copies).toEqual(Object.keys(ENDS).map(() => ['web/src/runtime/colormaps.ts']));
   });
 });
 

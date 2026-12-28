@@ -86,7 +86,7 @@ const KINDS: Record<string, string> = {
   transfer: 'transfer',
   'low-thrust-transfer': 'low-thrust transfer',
 };
-const COLORMAP: [string, string, ...string[]] = ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403'];
+const COLORMAP = 'turbo';
 const TRUNCATE: [number, number] = [0.1, 0.92];
 const INK = '#f2f2ef';
 const DASH: [number, number] = [5, 4];

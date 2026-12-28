@@ -102,6 +102,7 @@
   overflow: visible;
   vertical-align: baseline;
   fill: var(--bg);
+  will-change: transform;
   -webkit-user-select: none;
   user-select: none;
 }
@@ -360,7 +361,7 @@
   height: 14px;
 }
 
-@media (max-width: 1159px) {
+@media (max-width: 1199px) {
   .observer-home {
     margin-right: 10px;
   }

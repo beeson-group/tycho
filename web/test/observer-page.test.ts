@@ -281,7 +281,7 @@ const VIEWS = [
   { name: 'a desktop', width: 1440, height: 900, phone: false },
   { name: 'a phone', width: 390, height: 844, phone: true },
 ];
-const ONE_ROW = 1160;
+const ONE_ROW = 1200;
 const ACCESS_PARTS =
   '.observer-mark, .observer-tools li, .observer-elsewhere a, .observer-menu, .access h1, .access-lead, .access-status, .access-dot, .access-said, .access-open, ' +
   '.recordings li, .recordings video, .recordings h2, .recordings p, .foot';
@@ -624,9 +624,10 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
         ];
         expect(await read()).toEqual(rest);
         if (!phone) {
+          const hovered = (await chrome.evaluate<boolean>(`matchMedia('(hover: hover)').matches`)) ? house : rest;
           for (const part of ['.observer-logo', '.observer-mark']) {
             await hover(await chrome.evaluate(`center('${part}')`));
-            expect(await read(), part).toEqual(house);
+            expect(await read(), part).toEqual(hovered);
             await hover({ x: 5, y: height - 5 });
             expect(await read(), part).toEqual(rest);
           }
@@ -1268,6 +1269,15 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
       expect(seen.missing).toEqual([]);
     }, 60_000);
   }
+
+  it('gives the plate with the letters a layer of its own above the layers of the flames, as is needed in Safari on iOS', async () => {
+    await emulate(390, 844, true);
+    await open('licensed/');
+    const layers = await run<string[]>(
+      `return [...document.querySelectorAll('.observer-flame, .observer-fire-plate')].map((part) => getComputedStyle(part).willChange);`,
+    );
+    expect(layers).toEqual(['transform', 'transform', 'transform']);
+  }, 60_000);
 
   it('cuts each letter of the colored title out at the place of the same letter of the plain title', async () => {
     for (const { width, height, phone } of VIEWS) {

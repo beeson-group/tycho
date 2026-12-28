@@ -108,7 +108,8 @@ test('the logo and the name are the way home on every section, and the logo beco
     assert.deepEqual(rest.seen, ['visible', 'hidden']);
     const house = { seen: ['hidden', 'visible'], places: rest.places };
     await move(at.x, at.y);
-    assert.deepEqual(await look(), house, `on hover at ${width} px`);
+    const hovered = (await page.evaluate(`matchMedia('(hover: hover)').matches`)) ? house : rest;
+    assert.deepEqual(await look(), hovered, `on hover at ${width} px`);
     await move(width - 5, 795);
     assert.deepEqual(await look(), rest);
     await page.evaluate(`document.querySelector('.brand').focus({ focusVisible: true })`);

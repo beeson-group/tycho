@@ -1687,7 +1687,7 @@ def test_a_label_with_symbols_is_stored_as_typed():
     jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(doc)
 
 
-def test_a_camera_that_follows_a_sheet_and_an_inset_are_written_as_declared():
+def test_a_camera_that_follows_and_an_inset_are_written_as_declared():
     corpus = json.loads((CORPUS / "follow-camera" / "scene.tys").read_text())
     scene = ty.Scene(title="a camera that follows", theme=corpus["theme"])
     assert scene.theme == corpus["theme"]
@@ -1707,11 +1707,6 @@ def test_a_camera_that_follows_a_sheet_and_an_inset_are_written_as_declared():
     fade = ty.keyframes((0.0, 0.05), (4.0, 0.3))
     assert ty.trajectories("craft", trail=fade, taper=(1, 0.7))["trail"] == {"fraction": fade, "taper": {"width": 1.0, "opacity": 0.7}}
     assert ty.trajectories("craft", trail=fade)["trail"] == {"fraction": fade}
-    assert ty.trajectories("tube", "all", sheet={"opacity": fade, "rim": fade, "shade": "shade"})["sheet"] == {
-        "opacity": fade,
-        "rim": fade,
-        "shade": "shade",
-    }
     assert ty.marker("soft", 40)["shape"] == "soft"
 
 
@@ -1723,13 +1718,6 @@ def test_a_camera_that_follows_a_sheet_and_an_inset_are_written_as_declared():
         (lambda: ty.label("a", ty.at_point(0, 0, 0), max_width=0), "the max_width of a label is 0"),
         (lambda: ty.label("a", ty.at_screen(0, 0), max_width=1), "label: a label at a place on the screen does not take a max_width"),
         (lambda: ty.label("a", ty.at_point(0, 0, 0), weight="heavy"), "timeline: the weight of a label"),
-        (lambda: ty.trajectories("a", "all", sheet={"opacity": 1.5}), "the opacity of a sheet is 1.5"),
-        (lambda: ty.trajectories("a", "all", sheet={"rim": 1.5}), "the opacity of the rim of a sheet is 1.5"),
-        (lambda: ty.trajectories("a", "all", sheet={"opacity": ty.keyframes((0.0, 0.0), (1.0, 1.5))}), "the opacity of a sheet"),
-        (
-            lambda: ty.trajectories("a", "all", sheet={"color": "#ffffff"}),
-            "sheet: a trajectories layer's sheet is a dict of opacity, rim, and shade",
-        ),
         (lambda: ty.inset("a", "b", at=(1.2, 0.5), size=0.4), "inset: an inset is placed at"),
         (lambda: ty.inset("a", "b", at=(0.2, 0.5), size=0), "inset: the size of an inset is 0.0"),
         (
@@ -1740,6 +1728,6 @@ def test_a_camera_that_follows_a_sheet_and_an_inset_are_written_as_declared():
         (lambda: ty.Scene(theme={"light": {"#ffe680": "ochre"}}), "a light theme color"),
     ],
 )
-def test_the_fields_of_a_sheet_an_inset_a_fitted_label_and_a_light_theme_are_checked(make, message):
+def test_the_fields_of_an_inset_a_fitted_label_and_a_light_theme_are_checked(make, message):
     with pytest.raises(ty.SceneError, match=re.escape(message)):
         make()

@@ -34,16 +34,11 @@
   }
  },
  "trajectory_sets": {
-  "tube": {
+  "arcs": {
    "frame": "ecl",
    "trajectories": 3,
-   "offsets": "tube/offsets",
-   "positions": "tube/positions",
-   "channels": {
-    "shade": {
-     "array": "tube/channels/shade"
-    }
-   },
+   "offsets": "arcs/offsets",
+   "positions": "arcs/positions",
    "periodic": false
   },
   "craft": {
@@ -56,20 +51,6 @@
      "array": "craft/channels/t"
     }
    },
-   "periodic": false
-  },
-  "pair": {
-   "frame": "ecl",
-   "trajectories": 2,
-   "offsets": "pair/offsets",
-   "positions": "pair/positions",
-   "periodic": false
-  },
-  "uneven": {
-   "frame": "ecl",
-   "trajectories": 3,
-   "offsets": "uneven/offsets",
-   "positions": "uneven/positions",
    "periodic": false
   }
  },
@@ -117,44 +98,12 @@
     {
      "kind": "trajectories",
      "sets": {
-      "set": "tube"
+      "set": "arcs"
      },
      "members": "all",
      "reveal": "none",
      "read_from": "reference",
-     "color": "#ffe680",
-     "line": false,
-     "sheet": {
-      "opacity": {
-       "keyframes": [
-        [
-         0.0,
-         0.05
-        ],
-        [
-         4.0,
-         0.05
-        ],
-        [
-         6.0,
-         0.3
-        ]
-       ]
-      },
-      "rim": {
-       "keyframes": [
-        [
-         0.0,
-         0.0
-        ],
-        [
-         4.0,
-         0.8
-        ]
-       ]
-      },
-      "shade": "shade"
-     }
+     "color": "#ffe680"
     },
     {
      "kind": "trajectories",

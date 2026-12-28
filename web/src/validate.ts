@@ -491,14 +491,6 @@ function checkTrajectoryLayer(scene: Scene, id: string, layer: TrajectoriesLayer
     if (layer.fill.color !== undefined && !COLOR.test(layer.fill.color)) fail('panel', `panel ${id}: a fill's color is not #rrggbb`);
     if (layer.fill.opacity !== undefined && !unit(layer.fill.opacity)) fail('panel', `panel ${id}: a fill's opacity is not in [0, 1]`);
   }
-  if (layer.sheet !== undefined) {
-    if (layer.sheet === null || typeof layer.sheet !== 'object') fail('sheet', `panel ${id}: a sheet is ${JSON.stringify(layer.sheet)}, not an object`);
-    const { opacity, rim, shade } = layer.sheet;
-    checkKeyframed(opacity, `panel ${id}: a sheet's opacity`, isOpacity, 'sheet');
-    checkKeyframed(rim, `panel ${id}: the opacity of the rim of a sheet`, isOpacity, 'sheet');
-    if (shade !== undefined && (typeof shade !== 'string' || shade === INDEX_CHANNEL))
-      fail('sheet', `panel ${id}: a sheet names channel ${JSON.stringify(shade)}`);
-  }
   checkLayerClock(scene, id, layer.clock);
   for (const key of ['before', 'after'] as const) {
     if (layer[key] !== undefined && layer[key] !== 'clamp' && layer[key] !== 'hidden')
@@ -1279,20 +1271,6 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
         if (layer.highlight !== undefined) member(id, { input: layer.highlight.input });
         const set = scene.trajectory_sets[id]!;
         colorData(pid, id, set, layer.color);
-        const shade = layer.sheet?.shade;
-        if (shade !== undefined && !Object.hasOwn(set.channels ?? {}, shade))
-          fail('sheet', `panel ${pid}: trajectory set ${id} lacks channel ${shade} for a sheet`);
-        if (layer.sheet !== undefined && set.trajectories < 3)
-          fail('sheet', `panel ${pid}: a sheet joins the ${set.trajectories} members of trajectory set ${id}, fewer than three`);
-        if (layer.sheet !== undefined && sets !== undefined) {
-          const joined = sets.get(id);
-          for (let t = 1; t < joined.trajectories; t++)
-            if (joined.count(t) !== joined.count(0))
-              fail(
-                'sheet',
-                `panel ${pid}: a sheet joins members of trajectory set ${id} with ${joined.count(0)} and ${joined.count(t)} samples, not one count`,
-              );
-        }
         const glow = typeof layer.head === 'object' ? layer.head.glow : undefined;
         if (glow !== undefined && !Object.hasOwn(set.channels ?? {}, glow.channel))
           fail('timeline', `panel ${pid}: trajectory set ${id} lacks channel ${glow.channel} for a head's glow`);

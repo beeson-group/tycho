@@ -5679,18 +5679,12 @@ def follow_camera():
     ecl = scene.frame("ecl")
     planet = scene.body("planet", frame=ecl, position=[0.0, 1.0, 0.0], label="planet")
     s = np.arange(5.0)
-    tube = scene.trajectory_set("tube", frame=ecl, dtype="float64")
+    arcs = scene.trajectory_set("arcs", frame=ecl, dtype="float64")
     for angle in (0.0, 120.0, 240.0):
         a = np.radians(angle)
-        tube.add(np.column_stack([s, np.full(5, np.cos(a)), np.full(5, np.sin(a))]), channels={"shade": 1.0 - s / 4.0})
+        arcs.add(np.column_stack([s, np.full(5, np.cos(a)), np.full(5, np.sin(a))]))
     craft = scene.trajectory_set("craft", frame=ecl, dtype="float64")
     craft.add(np.column_stack([s, 0 * s, 0 * s]), channels={"t": s})
-    pair = scene.trajectory_set("pair", frame=ecl, dtype="float64")
-    for y in (0.0, 1.0):
-        pair.add(np.column_stack([s, np.full(5, y), 0 * s]))
-    uneven = scene.trajectory_set("uneven", frame=ecl, dtype="float64")
-    for n in (3, 4, 5):
-        uneven.add(np.column_stack([s, 0 * s, 0 * s])[:n])
     pace = [(0.0, 0.0), (2.0, 1.0, "through"), (6.0, 2.0, "through"), (8.0, 4.0, "through")]
     scene.clock("epoch", channels=["t"], frame_count=16, seconds=8.0, keyframes=pace)
     camera = {
@@ -5706,10 +5700,9 @@ def follow_camera():
         ],
     }
     reference = ty.reference(craft, 0)
-    faded = {"opacity": ty.keyframes((0.0, 0.05), (4.0, 0.05), (6.0, 0.3)), "rim": ty.keyframes((0.0, 0.0), (4.0, 0.8)), "shade": "shade"}
     boxed = {"fill": "#0f1e29", "edge": "#31434e", "pad": 5, "radius": 5, "opacity": 0.85}
     shown = [
-        ty.trajectories(tube, "all", line=False, sheet=faded, color="#ffe680", read_from="reference"),
+        ty.trajectories(arcs, "all", color="#ffe680", read_from="reference"),
         ty.trajectories(craft, head={"shape": "soft", "size": 24, "max_size": 0.5}),
         ty.body(planet, opacity=ty.keyframes((0.0, 1.0), (5.0, 1.0), (6.0, 0.0))),
         ty.label(
@@ -5767,7 +5760,7 @@ def follow_camera():
                     "main": {
                         "frame": "ecl",
                         "layers": [
-                            {"kind": "trajectories", "set": "tube", "members": members},
+                            {"kind": "trajectories", "set": "arcs", "members": members},
                             {
                                 "kind": "trajectories",
                                 "set": "craft",
@@ -5799,9 +5792,6 @@ def follow_camera():
         kept = {k: v for k, v in {**keys[0], **changes}.items() if v is not None}
         return {"panels": {"main": {"camera": {"keyframes": [kept, *keys[1:]]}}}}
 
-    def joined(**changes):
-        return {"panels": {"main": {"layers": [{**layers[0], **changes}, *layers[1:]]}}}
-
     def placed(**changes):
         return {"initial": {"layout": changes}}
 
@@ -5818,9 +5808,6 @@ def follow_camera():
             (camera_rule, "a negative stretch", key(stretch=-1.0)),
             (camera_rule, "a height of zero", key(height=0.0)),
             (camera_rule, "a portrait of width zero", key(portrait={"width": 0.0})),
-            ("sheet", "an opacity above 1", joined(sheet={"opacity": 1.5})),
-            ("sheet", "a rim whose opacity is above 1", joined(sheet={"rim": 1.5})),
-            ("keyframes", "a sheet whose opacity goes above 1", joined(sheet={"opacity": {"keyframes": [[0.0, 0.0], [1.0, 1.5]]}})),
             ("label", "an offset of three lengths", written(offset=[0.0, 0.0, 0.0])),
             ("label", "an offset that is not a number", written(offset=["left", 0.0])),
             ("label", "a max_width of zero", written(max_width=0.0)),
@@ -5832,9 +5819,6 @@ def follow_camera():
                 {"panels": {"main": {"layers": [layers[0], {**layers[1], "head": {"max_size": 0.0}}, *layers[2:]]}}},
             ),
             ("scene", "a light color that is not a color", {"theme": {"light": {"#ffe680": "ochre"}}}),
-            ("sheet", "a channel that the set lacks", joined(sheet={"shade": "gone"})),
-            ("sheet", "a set of two members", joined(sets={"set": "pair"}, sheet={})),
-            ("sheet", "members with different counts of samples", joined(sets={"set": "uneven"}, sheet={})),
             ("inset", "a place outside the area", placed(at=[1.2, 0.5])),
             ("inset", "a size of zero", placed(size=0.0)),
             ("inset", "a size above 1 in the portrait", placed(portrait={"size": 1.5})),

@@ -356,23 +356,6 @@ export type Layer =
          */
         opacity?: number;
       };
-      /**
-       * Each member is joined to the next one, and the last to the first, by a surface through their samples, e.g. an invariant manifold. The members have one count of samples. (rule `sheet`)
-       */
-      sheet?: {
-        /**
-         * The opacity is in [0, 1], or keyframed, and it is 0.12 by default. It is the opacity where the members are at their mean distance from each other. The surface is more opaque where the members are seen closer to each other, e.g. at the edges of a manifold. (rule `sheet`)
-         */
-        opacity?: Opacity;
-        /**
-         * The optical depth of the surface is multiplied by the values of this channel, which lie in [0, 1]. The surface is not seen where the channel is 0.
-         */
-        shade?: Name;
-        /**
-         * The outline of the surface, i.e. where it is seen from the side, is displayed as a line that fades inward over a few CSS pixels, with this opacity in [0, 1], or keyframed, and 0 by default. (rule `sheet`)
-         */
-        rim?: Opacity;
-      };
     }
   | {
       /**
@@ -3731,7 +3714,7 @@ export const CAMERA_KEYS = {
 } as const;
 
 export const LAYER_KEYS = {
-  trajectories: ['kind', 'sets', 'members', 'reveal', 'trail', 'head', 'before', 'after', 'read_from', 'fit', 'color', 'opacity', 'width', 'highlight', 'visible', 'clock', 'line', 'group_opacity', 'dash', 'fill', 'sheet'],
+  trajectories: ['kind', 'sets', 'members', 'reveal', 'trail', 'head', 'before', 'after', 'read_from', 'fit', 'color', 'opacity', 'width', 'highlight', 'visible', 'clock', 'line', 'group_opacity', 'dash', 'fill'],
   arrow: ['kind', 'sets', 'members', 'vector', 'scale', 'before', 'after', 'color', 'opacity', 'width', 'head', 'visible', 'clock'],
   inset_box: ['kind', 'panel', 'color', 'opacity', 'width', 'dash', 'min_size', 'visible'],
   body: ['kind', 'body', 'trail', 'trail_origins', 'size', 'true_size', 'visible', 'opacity'],

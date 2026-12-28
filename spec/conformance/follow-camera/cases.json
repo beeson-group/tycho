@@ -47,7 +47,7 @@
      "layers": [
       {
        "kind": "trajectories",
-       "set": "tube",
+       "set": "arcs",
        "members": [
         {
          "index": 0,
@@ -298,7 +298,7 @@
      "layers": [
       {
        "kind": "trajectories",
-       "set": "tube",
+       "set": "arcs",
        "members": [
         {
          "index": 0,
@@ -549,7 +549,7 @@
      "layers": [
       {
        "kind": "trajectories",
-       "set": "tube",
+       "set": "arcs",
        "members": [
         {
          "index": 0,
@@ -800,7 +800,7 @@
      "layers": [
       {
        "kind": "trajectories",
-       "set": "tube",
+       "set": "arcs",
        "members": [
         {
          "index": 0,

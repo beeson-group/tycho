@@ -143,7 +143,6 @@ import { MorphDraw } from './morph.js';
 import { SurfaceDraw } from './surface.js';
 import { BodySphere, dotFade, type HeldMap, holdMap, imageBlob, MAP_FADE_MS, PHONE_MAP_WIDTH, portraitBasis, releaseMap } from './sphere.js';
 import { GridPlane, PERSPECTIVE_FOV_DEGREES, niceStep } from './grid.js';
-import { Sheet, sheetGeometry } from './sheet.js';
 import { StarsDraw, lightBackground } from './stars.js';
 import { LightGlow, lightGlowStrength, lightSeen, sphereOutline, type LightOnScreen } from './light-glow.js';
 import { mergeColorbars, type Colorbar, type PanelLabel } from './overlay.js';
@@ -1496,7 +1495,6 @@ export class TrajectoryDraw implements Draw {
   private readonly headColor: Rgb | null;
   private fill: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | null = null;
   private fillBuffer = new Float32Array(0);
-  private sheet: Sheet | null = null;
   private readonly drawsLine: boolean;
   private readonly flatMark: number;
   private readonly keyframed: boolean;
@@ -1551,12 +1549,7 @@ export class TrajectoryDraw implements Draw {
     this.taperOpacity = layer.trail?.taper?.opacity ?? DEFAULT_TAPER_OPACITY;
     const marker = themedMarker(headMarker(layer), ctx.theme);
     this.keyframed =
-      typeof layer.sheet?.opacity === 'object' ||
-      typeof layer.sheet?.rim === 'object' ||
-      typeof layer.opacity === 'object' ||
-      typeof marker.size === 'object' ||
-      typeof marker.opacity === 'object' ||
-      typeof marker.edge_width === 'object';
+      typeof layer.opacity === 'object' || typeof marker.size === 'object' || typeof marker.opacity === 'object' || typeof marker.edge_width === 'object';
 
     this.ranges = trajectoryTexture(set.trajectories);
     for (let t = 0; t < set.trajectories; t++) this.ranges.data.set(EMPTY_RANGE, 4 * t);
@@ -1577,14 +1570,6 @@ export class TrajectoryDraw implements Draw {
       ...(dash ?? {}),
       ...(this.dashFrom === null ? {} : { uDashFrom: { value: this.dashFrom.texture }, uDashWidth: { value: this.dashFrom.width } }),
     };
-    if (layer.sheet !== undefined) {
-      const { shade } = layer.sheet;
-      const values = shade === undefined ? null : set.channel(shade, 'sheet');
-      const build = () => sheetGeometry(set, this.geo.positions, values);
-      const rgb = color.kind === 'constant' ? color.rgb : hexRgb(ctx.theme.foreground);
-      this.sheet = new Sheet(ctx.shared.get(`sheet\0${set.id}\0${this.geo.frame}\0${shade ?? ''}`, build), rgb, this.uniforms.uFade!);
-      this.group.add(this.sheet.mesh);
-    }
     if (layer.fill !== undefined) {
       const f = layer.fill;
       const rgb = hexRgb(
@@ -1903,7 +1888,6 @@ export class TrajectoryDraw implements Draw {
     const layer = this.layer;
     const fade = typeof layer.opacity === 'object' ? opacityAt(layer.opacity, s) : 1;
     this.uniforms.uFade!.value = fade;
-    this.sheet?.setOpacity(opacityAt(layer.sheet?.opacity, s, DEFAULT_SHEET_OPACITY), opacityAt(layer.sheet?.rim, s, 0));
     const marker = headMarker(layer);
     this.heads?.setOpacity(fade * opacityAt(marker.opacity, s));
     if (this.heads !== null && (typeof marker.size === 'object' || typeof marker.edge_width === 'object'))
@@ -2069,7 +2053,6 @@ export class TrajectoryDraw implements Draw {
   }
 
   dispose(): void {
-    this.sheet?.dispose();
     for (const p of this.passes.values()) p.dispose();
     this.ranges.texture.dispose();
     this.alphas?.texture.dispose();
@@ -3679,7 +3662,6 @@ const flies = (a: Camera, b: Camera): boolean =>
 const turns = (c: Camera): boolean => c.kind === '3d' && (c.auto_rotate ?? 0) !== 0;
 const MAX_KEYFRAME_ELEVATION = Math.PI / 2 - 1e-10;
 const LEAST_STRETCH = 1e-6;
-const DEFAULT_SHEET_OPACITY = 0.12;
 const LOOK_AT_POLE_NUDGE = 1e-4;
 const SUN_SCREEN_X = 0.5;
 const SUN_RAISE_DEGREES = 6;

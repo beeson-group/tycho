@@ -1655,25 +1655,6 @@
                   "maximum": 1
                 }
               }
-            },
-            "sheet": {
-              "description": "Each member is joined to the next one, and the last to the first, by a surface through their samples, e.g. an invariant manifold. The members have one count of samples. (rule `sheet`)",
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "opacity": {
-                  "description": "The opacity is in [0, 1], or keyframed, and it is 0.12 by default. It is the opacity where the members are at their mean distance from each other. The surface is more opaque where the members are seen closer to each other, e.g. at the edges of a manifold. (rule `sheet`)",
-                  "$ref": "#/$defs/opacity"
-                },
-                "shade": {
-                  "description": "The optical depth of the surface is multiplied by the values of this channel, which lie in [0, 1]. The surface is not seen where the channel is 0.",
-                  "$ref": "#/$defs/name"
-                },
-                "rim": {
-                  "description": "The outline of the surface, i.e. where it is seen from the side, is displayed as a line that fades inward over a few CSS pixels, with this opacity in [0, 1], or keyframed, and 0 by default. (rule `sheet`)",
-                  "$ref": "#/$defs/opacity"
-                }
-              }
             }
           },
           "if": {

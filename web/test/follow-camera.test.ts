@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cameraView, cameraWindow, keyframesValue, type CameraKeyframe, type CameraKeyframe3d, type FollowTarget } from '../src/evaluate/timeline';
-import { SetData } from '../src/evaluate/sets';
 import { isLayoutNode, panelIds, removePanel, setRatio, splitAt, type LayoutInset, type LayoutNode } from '../src/runtime/layout';
-import { Sheet, sheetGeometry } from '../src/runtime/sheet';
 import { insetRect, tile } from '../src/runtime/tiles';
 import { loadCorpus } from './corpus';
 
@@ -139,43 +137,5 @@ describe('an inset (rule `inset`)', () => {
     expect(removePanel(inset, 'close')).toEqual(leaf('main'));
     expect(removePanel(inset, 'main')).toEqual(leaf('close'));
     expect(removePanel(wider, 'new') as LayoutNode).toMatchObject({ kind: 'inset', a: leaf('main') });
-  });
-});
-
-describe('a sheet (rule `sheet`)', () => {
-  const { scene, data } = loadCorpus('follow-camera');
-  const set = new SetData('tube', scene.trajectory_sets.tube!, data);
-  const positions = data.array(scene.trajectory_sets.tube!.positions).data as Float64Array;
-
-  it('joins each member to the next one and the last to the first', () => {
-    const g = sheetGeometry(set, positions, null);
-    expect(g.getAttribute('position').count).toBe(15);
-    expect(g.getIndex()!.count).toBe(3 * 4 * 6);
-    const joined = new Set<string>();
-    const index = g.getIndex()!.array;
-    for (let i = 0; i < index.length; i += 6) joined.add(`${Math.floor(index[i]! / 5)}-${Math.floor(index[i + 1]! / 5)}`);
-    expect([...joined]).toEqual(['0-1', '1-2', '2-0']);
-  });
-
-  it('has normals across the tube whose length is the spacing of the members over its mean, and carries the shade', () => {
-    const shade = data.array('tube/channels/shade').data as Float64Array;
-    const g = sheetGeometry(set, positions, shade);
-    const normal = g.getAttribute('normal');
-    const at = g.getAttribute('position');
-    for (let i = 0; i < normal.count; i++) {
-      expect(Math.hypot(normal.getX(i), normal.getY(i), normal.getZ(i))).toBeCloseTo(0.5, 6);
-      expect(normal.getX(i)).toBeCloseTo(0, 6);
-      expect(Math.abs(normal.getY(i) * at.getY(i) + normal.getZ(i) * at.getZ(i))).toBeCloseTo(0.5, 6);
-    }
-    expect([...g.getAttribute('shade').array]).toEqual([...shade].map(Math.fround));
-  });
-
-  it('is displayed with the opacity of its surface and of its rim, which are set apart', () => {
-    const sheet = new Sheet(sheetGeometry(set, positions, null), [0, 0.5, 1], { value: 0.25 });
-    const { uniforms } = sheet.mesh.material;
-    expect([uniforms.uOpacity!.value, uniforms.uRim!.value, uniforms.uFade!.value]).toEqual([0, 0, 0.25]);
-    sheet.setOpacity(0.1, 0.8);
-    expect([uniforms.uOpacity!.value, uniforms.uRim!.value]).toEqual([0.1, 0.8]);
-    sheet.dispose();
   });
 });

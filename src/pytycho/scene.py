@@ -1098,7 +1098,6 @@ def _check_layer(layer: Any) -> dict[str, Any]:
             "group_opacity",
             "dash",
             "fill",
-            "sheet",
         }
         out["sets"] = _query(layer.get("sets"))
         out["members"] = _member(layer.get("members", "all"), "a trajectories layer's members")
@@ -1150,17 +1149,6 @@ def _check_layer(layer: Any) -> dict[str, Any]:
             if "opacity" in f:
                 fill["opacity"] = _unit_interval(f["opacity"], "the opacity of a fill")
             out["fill"] = fill
-        if "sheet" in layer:
-            f = layer["sheet"]
-            if not isinstance(f, Mapping) or set(f) - {"opacity", "rim", "shade"}:
-                raise SceneError(f"sheet: a trajectories layer's sheet is a dict of opacity, rim, and shade, not {f!r}")
-            out["sheet"] = {}
-            if "opacity" in f:
-                out["sheet"]["opacity"] = _opacity(f["opacity"], "the opacity of a sheet")
-            if "rim" in f:
-                out["sheet"]["rim"] = _opacity(f["rim"], "the opacity of the rim of a sheet")
-            if "shade" in f:
-                out["sheet"]["shade"] = _check_id(_id(f["shade"]), "sheet: the shade of a sheet")
         if "width" in layer:
             out["width"] = _finite(layer["width"], "a trajectories layer's width")
             if out["width"] <= 0.0:
@@ -1697,7 +1685,6 @@ def trajectories(
     group_opacity: bool | None = None,
     dash: Sequence[float] | None = None,
     fill: Mapping[str, Any] | None = None,
-    sheet: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """A trajectories layer. A ``trail`` fraction, which may be keyframes, implies ``reveal="trail"``.
 
@@ -1718,13 +1705,6 @@ def trajectories(
     ``fill={"base": b, "color": c, "opacity": o}``, which shades the area between the line and the value ``b`` of the plane's
     second axis where the line lies above it, a head with a ``shape``, ``edge``, ``edge_width``, ``opacity``, and ``glow``, keyframes
     of the ``opacity``, and a color by thresholds of a channel (:func:`threshold_color`).
-
-    ``sheet={"opacity": o, "rim": r, "shade": channel}`` joins each member to the next one, and the last to the first, by a transparent
-    surface, e.g. an invariant manifold (rule `sheet`). The surface has the opacity ``o`` where neighboring members are at
-    their mean distance, and it is more opaque where they are seen closer to each other, e.g. at the edges of a manifold. Its outline is
-    displayed as a line that fades inward over a few CSS pixels, with the opacity ``r``, by default 0. The optical depth is multiplied by
-    the values of the channel ``shade`` in [0, 1], and the surface is not seen where the channel is 0.
-    Every member has the same count of samples.
     """
     if taper is not None:
         if trail is None:
@@ -1757,25 +1737,10 @@ def trajectories(
         ("group_opacity", group_opacity),
         ("dash", None if dash is None else list(dash)),
         ("fill", fill),
-        ("sheet", sheet),
     ):
         if value is not None:
             layer[key] = value
     return _check_layer(layer)
-
-
-def _sheet_data(ts: Any, sheet: Mapping[str, Any] | None, where: str) -> list[str]:
-    if sheet is None:
-        return []
-    out = []
-    counts = sorted({len(p) for p in ts.positions})
-    if len(ts.positions) < 3:
-        out.append(f"sheet: {where}: a sheet joins the {len(ts.positions)} members of trajectory set {ts.id!r}, fewer than three")
-    if len(counts) > 1:
-        out.append(f"sheet: {where}: the members of trajectory set {ts.id!r} that a sheet joins have {counts} samples, not one count")
-    if (shade := sheet.get("shade")) is not None and shade not in ts.channels[0]:
-        out.append(f"sheet: {where}: trajectory set {ts.id!r} lacks channel {shade!r} for a sheet")
-    return out
 
 
 def arrow(
@@ -4719,7 +4684,6 @@ class Scene:
                         if name != INDEX and name not in ts.channels[0]:
                             out.append(f"timeline: {where}: trajectory set {ts.id!r} lacks channel {name!r} for a head's glow")
                     out += _color_data(ts, layer.get("color"), where)
-                    out += _sheet_data(ts, layer.get("sheet"), where)
             elif layer["kind"] == "arrow":
                 matched = self._match(layer["sets"], values)
                 if len(matched) > 1:

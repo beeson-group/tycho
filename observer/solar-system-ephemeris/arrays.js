@@ -1,5 +1,4 @@
 const AT_LOAD = ['scene.tys', 'views.json', 'moons.json', 'home.tyd'];
-const SEAM_ROWS = 8;
 const NEAR_ROWS = 4;
 const AHEAD_DAYS = 1;
 const positionsOf = ({ samples, mean, sines }) => {
@@ -43,30 +42,25 @@ const moonsInMotion = (viewer, scene, sums) => {
   };
   const replaced = (arrays) => {
     const joined = { ...arrays };
-    const seams = [];
+    const seen = new Map();
     for (const moon of Object.keys(sums)) {
       const { positions, channels } = scene.trajectory_sets[moon];
       if (arrays[positions] === undefined) continue;
-      const { data: exact, shape } = arrays[positions];
       const near = summed.get(moon) ?? null;
       summed.set(moon, null);
       if (near === null) continue;
+      const { data, shape } = arrays[positions];
       const { start, step } = channels.t;
-      const [rows] = shape;
-      const row = (time) => Math.min(rows, Math.max(0, Math.floor((time - start) / step)));
+      const row = (time) => Math.min(shape[0], Math.max(0, Math.floor((time - start) / step)));
       const from = row(day() - trails.get(moon) - NEAR_ROWS * step);
       const to = row(day() + AHEAD_DAYS + (NEAR_ROWS + 1) * step);
-      const end = Math.min(rows, to + SEAM_ROWS);
-      const path = exact.slice();
+      const path = data.slice();
       path.set(near.subarray(3 * from, 3 * to), 3 * from);
-      for (let at = 3 * to; at < 3 * end; at++) {
-        const share = (Math.floor(at / 3) - to + 1) / (SEAM_ROWS + 1);
-        path[at] = near[at] + share * share * (3 - 2 * share) * (exact[at] - near[at]);
-      }
       joined[positions] = { data: path, shape };
-      seams.push({ from: start + (from - NEAR_ROWS) * step, to: start + (end + NEAR_ROWS) * step + trails.get(moon) });
+      const [begin, end] = [start + (from - NEAR_ROWS) * step, start + (to + NEAR_ROWS) * step + trails.get(moon)];
+      seen.set(positions, () => day() >= begin && day() <= end);
     }
-    return { joined, seen: () => seams.some(({ from, to }) => day() >= from && day() <= to) };
+    return { joined, seen };
   };
   return { missing, replaced };
 };
@@ -135,11 +129,11 @@ const showArraysByView = async (viewer) => {
   const show = async (exact) => {
     const { joined, seen } = moons.replaced(exact);
     await viewer.updateArrays(joined);
-    if (!seen()) return;
     const wait = setInterval(() => {
-      if (seen()) return;
-      clearInterval(wait);
-      viewer.updateArrays(exact);
+      const passed = [...seen.keys()].filter((positions) => !seen.get(positions)());
+      for (const positions of passed) seen.delete(positions);
+      if (seen.size === 0) clearInterval(wait);
+      if (passed.length > 0) viewer.updateArrays(Object.fromEntries(passed.map((positions) => [positions, exact[positions]])));
     }, 250);
   };
   const asked = new Set();

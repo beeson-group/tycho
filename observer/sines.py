@@ -5,7 +5,7 @@ import numpy as np
 LINES = 100
 NODES = 3000
 APART = 0.8
-ROUNDS = 3
+ROUNDS = 2
 
 
 def evaluated(sum_: dict) -> np.ndarray:
@@ -36,22 +36,22 @@ def frequencies(residual: np.ndarray, known: np.ndarray, count: int) -> np.ndarr
     return np.array(found)
 
 
-def fitted(rows: np.ndarray, positions: np.ndarray, rates: np.ndarray, samples: int) -> tuple[np.ndarray, np.ndarray]:
-    for round_ in range(ROUNDS):
-        angles = np.outer(rows, rates)
-        cosines, sines = np.cos(angles), np.sin(angles)
-        basis = np.hstack([np.ones((len(rows), 1)), cosines, sines])
-        weights = np.linalg.lstsq(basis, positions, rcond=1e-5)[0]
-        if round_ == ROUNDS - 1:
-            break
-        along, across = weights[1 : 1 + len(rates)], weights[1 + len(rates) :]
-        slopes = (rows / samples)[:, None, None] * (cosines[:, :, None] * across - sines[:, :, None] * along)
-        orthonormal = np.linalg.qr(basis)[0]
-        slopes -= np.einsum("ij,jkl->ikl", orthonormal, np.einsum("ij,ikl->jkl", orthonormal, slopes))
-        left = (positions - basis @ weights).ravel()
-        step = np.linalg.lstsq(slopes.transpose(0, 2, 1).reshape(-1, len(rates)), left, rcond=1e-8)[0] / samples
-        rates = np.abs(rates + np.clip(step, -np.pi / samples, np.pi / samples))
-    return rates, weights
+def weighted(rows: np.ndarray, positions: np.ndarray, rates: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    angles = np.outer(rows, rates)
+    basis = np.hstack([np.ones((len(rows), 1)), np.cos(angles), np.sin(angles)])
+    return basis, np.linalg.lstsq(basis, positions, rcond=1e-5)[0]
+
+
+def refined(rows: np.ndarray, positions: np.ndarray, rates: np.ndarray, samples: int) -> np.ndarray:
+    count = len(rates)
+    basis, weights = weighted(rows, positions, rates)
+    cosines, sines = basis[:, 1 : 1 + count, None], basis[:, 1 + count :, None]
+    slopes = (rows / samples)[:, None, None] * (cosines * weights[1 + count :] - sines * weights[1 : 1 + count])
+    orthonormal = np.linalg.qr(basis)[0]
+    slopes -= np.einsum("ij,jkl->ikl", orthonormal, np.einsum("ij,ikl->jkl", orthonormal, slopes))
+    left = (positions - basis @ weights).ravel()
+    step = np.linalg.lstsq(slopes.transpose(0, 2, 1).reshape(-1, count), left, rcond=1e-8)[0] / samples
+    return np.abs(rates + np.clip(step, -np.pi / samples, np.pi / samples))
 
 
 def sum_of_sines(positions: np.ndarray, tolerance: float) -> dict:
@@ -65,7 +65,9 @@ def sum_of_sines(positions: np.ndarray, tolerance: float) -> dict:
         if len(rates) >= LINES:
             raise ValueError(f"a sum of {len(rates)} sines is {error:.3g} away from the positions, and {tolerance:.3g} is allowed")
         rates = np.append(rates, frequencies(residual, rates, max(1, len(rates) // 6)))
-        rates, weights = fitted(chosen - samples // 2, positions[chosen], rates, samples)
+        for _ in range(ROUNDS):
+            rates = refined(chosen - samples // 2, positions[chosen], rates, samples)
+        weights = weighted(chosen - samples // 2, positions[chosen], rates)[1]
         lines = np.column_stack([rates, weights[1 : 1 + len(rates)], weights[1 + len(rates) :]])
         sum_ = {
             "samples": samples,

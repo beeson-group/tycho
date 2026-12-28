@@ -210,8 +210,8 @@ describe.skipIf(chromePath === null || !built)('the moons on the Solar system ep
           await image();
           window.joined = paths();
           const steps = [];
-          const [, set] = Object.entries(v.scene.trajectory_sets).find(([moon]) => moon === 'titan');
-          const row = Math.floor((day() - set.channels.t.start) / set.channels.t.step);
+          const { start, step } = v.scene.trajectory_sets.titan.channels.t;
+          const row = Math.floor((day() - start) / step);
           const share = (k) => [0, 1, 2].reduce((most, axis) => Math.max(most, Math.abs(joined.get('titan')[3 * k + axis] - summed.get('titan')[3 * k + axis])), 0);
           for (let k = row - 4; k <= row + 4; k++) steps.push(share(k));
           return { after: onScreen(), exact: steps };`);
@@ -220,14 +220,22 @@ describe.skipIf(chromePath === null || !built)('the moons on the Solar system ep
         for (const moon of Object.keys(before)) expect(shift(moon), moon).toBeLessThan(JUMP_PX);
         expect(joined.exact.every((distance) => distance === 0)).toBe(true);
         holds = () => false;
-        const late = await run<{ first: boolean; last: boolean }>(`
+        const exact = await run<boolean[][]>(`
           const file = await tycho.Container.parse(await (await fetch('saturn-moons.tyd')).arrayBuffer());
-          const same = () => [...paths()].every(([moon, data]) => { const exact = file.array(moon + '/positions').data; return data.every((x, at) => x === exact[at]); });
-          const first = same();
-          v.seek(v.time + 20);
-          for (const t0 = Date.now(); !same() && Date.now() - t0 < 5000; ) await new Promise((r) => setTimeout(r, 100));
-          return { first, last: same() };`);
-        expect(late).toEqual({ first: false, last: true });
+          const same = () => [...paths()].map(([moon, data]) => { const exact = file.array(moon + '/positions').data; return data.every((x, at) => x === exact[at]); });
+          const seen = [same()];
+          const start = v.time;
+          for (const [days, expected] of [[60, 'true,true,false'], [600, 'true,true,true']]) {
+            v.seek(start + (days * v.scene.clock.seconds) / (v.scene.clock.range[1] - v.scene.clock.range[0]));
+            for (const t0 = Date.now(); String(same()) !== expected && Date.now() - t0 < 10000; ) await new Promise((r) => setTimeout(r, 100));
+            seen.push(same());
+          }
+          return seen;`);
+        expect(exact, 'Titan, Rhea, and Iapetus when their file arrives, 60 days later, and 600 days later').toEqual([
+          [false, false, false],
+          [true, true, false],
+          [true, true, true],
+        ]);
       });
   }
 

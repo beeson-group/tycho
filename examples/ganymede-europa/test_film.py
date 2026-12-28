@@ -78,6 +78,28 @@ def test_the_picture_changes_without_a_jump():
     assert np.all(pace > -1e-9)
 
 
-def test_the_table_has_the_numbers_of_both_transfers():
-    words = [x["text"] for x in PANEL["layers"] if x["kind"] == "label"]
-    assert {"Stand-in", "Δv [km/s]", "Time [d]", "Manifolds", "0.89", "22.2", "Hohmann", "2.82", "2.6"} <= set(words)
+def table_of(flight):
+    layers = build.scene_of(flight).to_document()["panels"]["film"]["layers"]
+    return [x["text"] for x in layers if x["kind"] == "label" and x["at"] == {"screen": [0.0, 0.0]}]
+
+
+def test_the_table_has_no_number_until_the_file_has_one():
+    empty = FLIGHT._replace(delta_v=None, days=None, two_burns=FLIGHT.two_burns._replace(delta_v=None, days=None))
+    head = ["Stand-in", "Δv [km/s]", "Time [d]"]
+    assert table_of(empty) == [*head, "Manifolds", "0.00", "00.0", "Two burns", "0.00", "00.0"]
+
+
+def test_the_table_has_the_numbers_of_the_file():
+    two = FLIGHT.two_burns._replace(delta_v=1.224, days=2.7)
+    full = FLIGHT._replace(stand_in=False, delta_v=0.895, days=12.1, two_burns=two)
+    assert table_of(full) == ["Δv [km/s]", "Time [d]", "Manifolds", "0.90", "12.1", "Two burns", "1.22", "02.7"]
+
+
+def test_each_name_keeps_its_place_beside_its_body():
+    names = {x["text"]: x for x in PANEL["layers"] if x["kind"] == "label" and x["text"] in ("Jupiter", "Ganymede", "Europa")}
+    assert [x["offset"] for x in names.values()] == [[build.NAME_LEFT, 0]] * 3
+    assert all("label" not in x for x in PANEL["layers"] if x["kind"] == "body")
+
+
+def test_the_film_lasts_about_forty_seconds():
+    assert 38 <= build.times(FLIGHT).end <= 47

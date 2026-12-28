@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
-from transfer import hohmann, load
+from transfer import load
 
 import pytycho as ty
 
@@ -21,20 +21,30 @@ COLORS = {
     "europa": "#c2ac88",
 }
 MANIFOLD = {"ganymede": COLORS["unstable"], "europa": COLORS["stable"]}
-RADIUS_KM = {"jupiter": 69911.0, "ganymede": 2634.1, "europa": 1560.8}
-DOT = {"jupiter": 13.0, "ganymede": 9.0, "europa": 9.0}
+DOT = {"jupiter": 16.0, "ganymede": 10.0, "europa": 10.0}
+NAME_LEFT = 14
 
 FRAMES_PER_SECOND = 60
-BURN, WIDE, ARRIVAL, PULL_OUT, STOP, SECONDS = 18.0, 24.5, 32.0, 37.0, 41.5, 46.0
-SIDE = (8.6, 15.8)
-LEAST_ELEVATION = 11.0
+SIDE, BURN = (8.6, 15.8), 18.0
 STILL = (BURN - 2.0, BURN + 4.0)
+SHORTEST, LONGEST, DAYS_PER_SECOND = 8.0, 14.0, 1.25
+AT_EUROPA, OUT, LAST_PICTURE = 5.0, 4.5, 4.0
+LEAST_ELEVATION = 11.0
 DIRECTION = -90.0
 
 NEAR_GANYMEDE, ON_THE_WAY, WHOLE, NEAR_EUROPA = 3.2e5, 9.4e5, 2.4e6, 1.7e5
 LET_GO = (2.2, 8.0)
 KM_PER_KM_S, LOW = 1.0e5, 10.5
 CAMERA_STEP = 0.1
+
+
+class Times(NamedTuple):
+    arrival: float
+    pull_out: float
+    stop: float
+    end: float
+    wide: float
+    clock: list
 
 
 class Film(NamedTuple):
@@ -99,51 +109,72 @@ def lifted(place, speed):
     return out
 
 
-def pace(flight):
-    first, last = flight.day[[0, -1]]
-    burn = flight.burn
-    return [
-        (0.0, first + 2.6),
-        (8.5, first + 8.95),
-        (STILL[0], burn - 0.72),
-        (BURN, burn),
-        (20.0, burn + 0.95),
-        (22.0, burn + 2.55),
-        (29.5, burn + 10.95),
-        (ARRIVAL, burn + 12.45),
-        (PULL_OUT, burn + 15.35),
-        (STOP, last - 1.6),
-        (SECONDS, last - 1.6),
+def times(flight):
+    day, burn = flight.day, flight.burn
+    share = shares(flight)
+    let_go = float(day[np.flatnonzero(share["ganymede"] < 1)[0]])
+    taken = float(day[np.flatnonzero(share["europa"] >= 1)[0]])
+    coast = taken + 0.5 - burn
+    seconds = float(np.clip(4 + coast / DAYS_PER_SECOND, SHORTEST, LONGEST))
+    near = min(0.42, 1.1 * coast / seconds)
+    middle = (coast - 3.25 * near) / (seconds - 3.25)
+    since_burn = [
+        (2.0, 1.5 * near + 0.5 * middle),
+        (4.0, 2 * near + 2 * middle),
+        (seconds - 2.5, 2 * near + (seconds - 4.5) * middle),
+        (seconds, coast),
     ]
+    arrival = BURN + seconds
+    left = min(1.0, (day[-1] - burn - coast) / 4.0)
+    pull_out, stop = arrival + AT_EUROPA, arrival + AT_EUROPA + OUT
+    clock = [
+        (0.0, max(float(day[0]), let_go - 6.9)),
+        (SIDE[0] - 0.1, let_go - 0.55),
+        (STILL[0], burn - 1.8 * near),
+        (BURN, burn),
+        *[(BURN + at, burn + value) for at, value in since_burn],
+        (pull_out, burn + coast + 2.9 * left),
+        (stop, burn + coast + 4.0 * left),
+        (stop + LAST_PICTURE, burn + coast + 4.0 * left),
+    ]
+    wide = float(eased(seconds, SHORTEST, SHORTEST + 3.0))
+    return Times(arrival, pull_out, stop, stop + LAST_PICTURE, wide, clock)
 
 
 def direct(flight):
-    second = np.arange(round(SECONDS * FRAMES_PER_SECOND) + 1) / FRAMES_PER_SECOND
+    at = times(flight)
+    second = np.arange(round(at.end * FRAMES_PER_SECOND) + 1) / FRAMES_PER_SECOND
+    farthest = ON_THE_WAY * (WHOLE / ON_THE_WAY) ** at.wide
     keys = [
         (0.0, NEAR_GANYMEDE),
         (5.0, 1.12 * NEAR_GANYMEDE),
         (12.0, 0.8 * ON_THE_WAY),
         (STILL[0], ON_THE_WAY),
         (STILL[1], ON_THE_WAY),
-        (WIDE + 0.5, WHOLE),
-        (28.3, WHOLE),
-        (ARRIVAL, NEAR_EUROPA),
-        (PULL_OUT, NEAR_EUROPA),
-        (STOP, WHOLE),
-        (SECONDS, WHOLE),
+        *([(STILL[1] + 3.0, farthest), (at.arrival - 3.7, farthest)] if at.wide > 0 else []),
+        (at.arrival, NEAR_EUROPA),
+        (at.pull_out, NEAR_EUROPA),
+        (at.stop, WHOLE),
+        (at.end, WHOLE),
     ]
-    height = np.exp(glide([(at, np.log(value)) for at, value in keys], second))
-    toward = eased(second, STILL[1], WIDE + 1.0) - eased(second, 27.8, ARRIVAL - 0.4) + eased(second, PULL_OUT, STOP - 0.3)
+    height = np.exp(glide([(x, np.log(value)) for x, value in keys], second))
+    out_and_back = eased(second, STILL[1], STILL[1] + 3.5) - eased(second, at.arrival - 4.2, at.arrival - 0.4)
+    toward = at.wide * out_and_back + eased(second, at.pull_out, at.stop - 0.3)
     down = eased(second, SIDE[0], SIDE[0] + 3.2) * (1 - eased(second, SIDE[1] - 3.2, SIDE[1]))
     return Film(
         second,
-        glide(pace(flight), second),
+        glide(at.clock, second),
         height,
         toward * np.minimum(1, height / WHOLE),
         DIRECTION + 360 * eased(second, SIDE[0] - 0.4, SIDE[1] + 0.2),
         90 - (90 - LEAST_ELEVATION) * down,
         eased(second, SIDE[0] - 1.6, SIDE[0] + 0.6) * (1 - eased(second, SIDE[1] - 0.6, STILL[0] + 1.4)),
     )
+
+
+def written(value, empty):
+    width, decimals = len(empty), len(empty.split(".")[1])
+    return empty if value is None else f"{value:0{width}.{decimals}f}"
 
 
 def seen(*keys):
@@ -170,16 +201,17 @@ def camera_keys(film, sight):
 
 
 def scene_of(flight):
+    at = times(flight)
     film = direct(flight)
     day, angle = flight.day, line_angle(flight)
     share = shares(flight)
-    moving = film.second < STOP
+    moving = film.second < at.stop
     until = int(np.searchsorted(day, flight.burn, side="right"))
     let_go = int(np.searchsorted(-share["ganymede"], -0.5))
 
     theme = {"background": COLORS["background"], "foreground": COLORS["text"]}
     scene = ty.Scene(title="Ganymede to Europa", theme=theme)
-    jupiter = scene.frame("jupiter", label="Jupiter, inertial", unit="km")
+    jupiter = scene.frame("jupiter", label="Jupiter", unit="km")
     line = scene.frame("line", parent=jupiter, rotation=ty.rotation("z", ty.channel("line")), unit="km")
     turning = {name: scene.frame(name, parent=jupiter, rotation=ty.rotation("z", ty.channel(name)), unit="km") for name in flight.moons}
     here = {"read_from": "reference", "fit": False}
@@ -198,12 +230,12 @@ def scene_of(flight):
 
     still("burn", path[until - 1])
     still("ring", lifted(turned_by(flight.moons["ganymede"].place[let_go], -angle[let_go]), flight.moons["ganymede"].speed[let_go]))
-    scene.body("jupiter", frame=jupiter, position=(0, 0, 0), label="Jupiter", color=COLORS["jupiter"], radius=RADIUS_KM["jupiter"])
+    scene.body("jupiter", frame=jupiter, position=(0, 0, 0), color=COLORS["jupiter"])
     turn = np.linspace(0, 2 * np.pi, 721)
     for name, moon in flight.moons.items():
-        at = lifted(moon.place, moon.speed)
-        scene.trajectory_set(f"{name}-path", frame=jupiter, channel_dtypes=dtypes).add(at, channels={"t": day})
-        scene.body(name, trajectory=(f"{name}-path", 0), label=name.title(), color=COLORS[name], radius=RADIUS_KM[name])
+        places = lifted(moon.place, moon.speed)
+        scene.trajectory_set(f"{name}-path", frame=jupiter, channel_dtypes=dtypes).add(places, channels={"t": day})
+        scene.body(name, trajectory=(f"{name}-path", 0), color=COLORS[name])
         circle = np.column_stack([moon.distance * np.cos(turn), moon.distance * np.sin(turn), 0 * turn])
         scene.trajectory_set(f"{name}-orbit", frame=jupiter).add(lifted(circle, moon.speed.mean()))
         lines = scene.trajectory_set(f"{name}-manifold", frame=turning[name])
@@ -213,20 +245,18 @@ def scene_of(flight):
         strand = turned_by(flight.craft[way], -moon.angle[way])
         scene.trajectory_set(f"{name}-way", frame=turning[name]).add(lifted(strand, flight.speed[way]))
 
-    direct_way = hohmann(*(moon.distance for moon in flight.moons.values()))
-    half = (direct_way.outer + direct_way.inner) / 2
-    e = (direct_way.outer - direct_way.inner) / (direct_way.outer + direct_way.inner)
-    nu = np.linspace(0, np.pi, 361)
-    r = half * (1 - e * e) / (1 - e * np.cos(nu))
-    start = np.arctan2(*path_angle(flight, angle, let_go))
-    scene.trajectory_set("hohmann", frame=line).add(np.column_stack([r * np.cos(nu + start), r * np.sin(nu + start), 0 * nu]))
+    x, y, _ = turned_by(flight.moons["ganymede"].place[let_go], -angle[let_go])
+    begin = flight.two_burns.path[0]
+    scene.trajectory_set("two-burns", frame=line).add(
+        turned_by(flight.two_burns.path, np.arctan2(y, x) - np.arctan2(begin[1], begin[0])) * [1, 1, 0]
+    )
 
     gone = float(np.interp(day[let_go], film.day[moving], film.second[moving]))
-    end = (STOP - 1.2, STOP)
-    text = [
+    last = seen((0, 0), (at.stop - 1.2, 0), (at.stop, 1))
+    table = [
         ("Stand-in" if flight.stand_in else "", "Δv [km/s]", "Time [d]", COLORS["gray"]),
-        ("Manifolds", f"{flight.delta_v:.2f}", f"{flight.days:.1f}", None),
-        ("Hohmann", f"{direct_way.delta_v:.2f}", f"{direct_way.days:.1f}", COLORS["gray"]),
+        ("Manifolds", written(flight.delta_v, "0.00"), written(flight.days, "00.0"), None),
+        ("Two burns", written(flight.two_burns.delta_v, "0.00"), written(flight.two_burns.days, "00.0"), COLORS["gray"]),
     ]
     shown = {
         "ganymede": (seen((0, 0.5), (BURN + 1.0, 0.5), (BURN + 4.0, 0.12)), seen((0, 0.9), (BURN + 0.2, 0.9), (BURN + 3.0, 0))),
@@ -239,7 +269,7 @@ def scene_of(flight):
             ty.trajectories(f"{name}-manifold", "all", color=MANIFOLD[name], opacity=shown[name][0], width=1.0, **here)
             for name in flight.moons
         ),
-        ty.trajectories("hohmann", 0, color=COLORS["gray"], dash=(9, 7), width=2.0, opacity=seen((0, 0), (end[0], 0), (end[1], 1)), **here),
+        ty.trajectories("two-burns", 0, color=COLORS["gray"], dash=(9, 7), width=2.0, opacity=last, **here),
         *(ty.trajectories(f"{name}-way", 0, color=MANIFOLD[name], opacity=shown[name][1], width=1.6, **here) for name in flight.moons),
         ty.trajectories("craft", 0, reveal="grow", width=2.4, before="hidden", **here),
         ty.trajectories(
@@ -250,12 +280,17 @@ def scene_of(flight):
             opacity=seen((0, 0), (gone, 0), (gone + 0.8, 1)),
             **here,
         ),
-        *(ty.body(name, size=DOT[name], true_size=True) for name in ("jupiter", *flight.moons)),
+        *(ty.body(name, size=DOT[name]) for name in ("jupiter", *flight.moons)),
+        *(
+            ty.label(name.title(), place, offset=(NAME_LEFT, 0), align="start", baseline="middle", size=13)
+            for name, place in (("jupiter", ty.at_point(0, 0, 0)), *((name, ty.at_member(f"{name}-path", 0)) for name in flight.moons))
+        ),
         ty.trajectories("burn", 0, line=False, head={"size": 9}, opacity=seen((0, 0), (BURN, 0), (BURN + 0.25, 1)), **here),
         ty.trajectories("craft", 0, line=False, head={"size": 8}, **here),
         ty.label(
             "Height: speed about Jupiter",
-            ty.at_screen(0.5, 0.06),
+            ty.at_screen(0.5, 0.0),
+            offset=(0, 48),
             align="center",
             size=14,
             color=COLORS["gray"],
@@ -265,15 +300,15 @@ def scene_of(flight):
             ty.label(
                 word,
                 ty.at_screen(0.0, 0.0),
-                offset=(x, 18 + 22 * row),
+                offset=(x, 48 + 22 * row),
                 align="start",
                 baseline="top",
                 size=14,
                 **({} if color is None else {"color": color}),
-                opacity=seen((0, 0), (end[0], 0), (end[1], 1)),
+                opacity=last,
             )
-            for row, (*words, color) in enumerate(text)
-            for x, word in zip((18, 110, 200), words, strict=True)
+            for row, (*words, color) in enumerate(table)
+            for x, word in zip((58, 146, 230), words, strict=True)
             if word
         ),
     ]
@@ -289,18 +324,13 @@ def scene_of(flight):
         "epoch",
         channels=["t"],
         labels=["Time [d]"],
-        keyframes=[(at, value, "through") for at, value in pace(flight)],
-        frame_count=round(FRAMES_PER_SECOND * SECONDS),
-        seconds=SECONDS,
+        keyframes=[(second, value, "through") for second, value in at.clock],
+        frame_count=round(FRAMES_PER_SECOND * at.end),
+        seconds=at.end,
         end="stop",
     )
     scene.playback()
     return scene
-
-
-def path_angle(flight, angle, at):
-    x, y, _ = turned_by(flight.moons["ganymede"].place[at], -angle[at])
-    return y, x
 
 
 if __name__ == "__main__":

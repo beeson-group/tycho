@@ -20,7 +20,7 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const PLACES = `(() => {
   const [id, { camera, rect }] = [...v.renderer.panels][0];
   const names = {};
-  for (const { text, x, y } of v.renderer.labels(id)) names[text.source ?? JSON.stringify(text)] = [x, y];
+  for (const { layer, x, y } of v.renderer.paintInfo(id).labels) names[layer.text.source ?? layer.text] = [x + (layer.offset?.[0] ?? 0), y + (layer.offset?.[1] ?? 0)];
   return { names, matrix: [...camera.matrixWorld.elements], width: rect.w, height: rect.h };
 })()`;
 
@@ -32,7 +32,11 @@ async function open() {
   for (let i = 0; i < 100 && target === undefined; i++) {
     try {
       [port] = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n');
-      target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
+      target = await (
+        await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, {
+          method: 'PUT',
+        })
+      ).json();
     } catch {
       await sleep(100);
     }
@@ -58,13 +62,22 @@ async function open() {
       ws.send(JSON.stringify({ id, method, params }));
     });
   const run = async (expression) => {
-    const { result } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    const { result } = await send('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    });
     if (result.exceptionDetails !== undefined) throw new Error(result.exceptionDetails.exception?.description ?? 'failed');
     return result.result.value;
   };
   await send('Page.enable');
   await send('Runtime.enable');
-  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: ratio, mobile: width < height });
+  await send('Emulation.setDeviceMetricsOverride', {
+    width,
+    height,
+    deviceScaleFactor: ratio,
+    mobile: width < height,
+  });
   await send('Page.navigate', { url: pathToFileURL(resolve(page)).href });
   await load;
   await run(`(async () => {
@@ -112,7 +125,10 @@ async function work() {
         await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
         return ${PLACES};
       })()`);
-      const { result } = await send('Page.captureScreenshot', { format: 'jpeg', quality: 95 });
+      const { result } = await send('Page.captureScreenshot', {
+        format: 'jpeg',
+        quality: 95,
+      });
       writeFileSync(join(folder, `${String(k - first).padStart(5, '0')}.jpg`), Buffer.from(result.data, 'base64'));
       rows[k - first] = { second: k / PER_SECOND, ...places };
     }

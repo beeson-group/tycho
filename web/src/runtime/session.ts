@@ -210,7 +210,7 @@ function start(): Promise<void> {
   });
   for (const type of ['pointerdown', 'keydown']) addEventListener(type, markBack, true);
   addEventListener('popstate', (event) => {
-    leaving = false;
+    leaving = belowMarker = false;
     marked = valueIn(event.state, MARKER) ?? marked;
     if (marked === undefined || valueIn(event.state, BELOW_MARKER) !== marked) return;
     marked = undefined;

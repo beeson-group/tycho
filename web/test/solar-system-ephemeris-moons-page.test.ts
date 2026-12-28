@@ -27,8 +27,9 @@ const READY = `(async () => {
     for (const frame = v.store.frame; v.store.frame === frame; ) await new Promise((r) => requestAnimationFrame(r));
     await new Promise((r) => setTimeout(r));
   };
+  window.flight = (planet) => v.shadowRoot.querySelector('.views button[aria-label="' + v.scene.panels[planet].label + '"]');
   window.fly = async (planet, onImage = () => undefined) => {
-    v.shadowRoot.querySelector('.views button[aria-label="' + v.scene.panels[planet].label + '"]').click();
+    flight(planet).click();
     await next();
     const flying = () => v.state.panels[id].panel !== planet || v.renderer.flightOf(id) !== null;
     if (!flying()) throw new Error('the camera did not fly');
@@ -41,6 +42,8 @@ const READY = `(async () => {
     .filter((d) => d.layer?.body?.endsWith('-globe') && d.at)
     .map((d) => [d.layer.body.slice(0, -6), d.at.toArray().join(' ')]));
   window.moved = (before) => [...moonsAt()].filter(([moon, at]) => before.has(moon) && before.get(moon) !== at).map(([moon]) => moon);
+  window.displayed = (planet) => v.scene.controls.find((c) => c.kind === 'views').views.find((view) => view.panel === planet).views
+    .filter((view) => v.scene.inputs[view.toggle].default).map((view) => view.panel);
   window.arrived = async (file) => {
     for (const t0 = Date.now(); !v.dataset.shown.split(' ').includes(file); await new Promise((r) => setTimeout(r, 20)))
       if (Date.now() - t0 > 30000) throw new Error(file + ' did not arrive');
@@ -110,20 +113,37 @@ describe.skipIf(chromePath === null || !built)('the moons on the Solar system ep
   const later = (file: string) => file.endsWith('.tyd') && file !== 'home.tyd';
 
   for (const { name, ...size } of SIZES) {
-    for (const planet of ['jupiter', 'saturn', 'mars'])
-      it(`are all in motion on ${name} in the first image after the flight to ${planet}, on a slow processor, while the hidden moons and the maps are still on their way`, async () => {
-        await open(size, (file) => later(file) && file !== `${planet}-moons.tyd`);
+    for (const planet of ['jupiter', 'saturn', 'mars']) {
+      it(`are all in motion on ${name} in the first image after the flight to ${planet} when their positions arrive before its end, on a slow processor, while the hidden moons and the maps are still on their way`, async () => {
+        await open(size, later);
         await slow(SLOWED);
-        const seen = await run<{ shown: string[]; moved: string[]; files: string }>(`
+        await run<void>(`flight('${planet}').dispatchEvent(new PointerEvent('pointerover', { bubbles: true, composed: true }));`);
+        await release(`${planet}-moons.tyd`);
+        const seen = await run<{ displayed: string[]; moving: string[]; files: string }>(`
+          await arrived('${planet}-moons.tyd');
           let before;
           await fly('${planet}', () => (before = moonsAt()));
-          const { views } = v.scene.controls.find((c) => c.kind === 'views').views.find((view) => view.panel === '${planet}');
-          const shown = views.filter((view) => v.scene.inputs[view.toggle].default).map((view) => view.panel);
-          return { shown, moved: moved(before).filter((moon) => shown.includes(moon)), files: v.dataset.shown };`);
-        expect(seen.shown.length).toBeGreaterThan(1);
-        expect(seen.moved.sort()).toEqual(seen.shown.sort());
+          return { displayed: displayed('${planet}'), moving: moved(before), files: v.dataset.shown };`);
+        expect(seen.displayed.length).toBeGreaterThan(1);
+        expect(seen.moving).toEqual(expect.arrayContaining(seen.displayed));
         expect(seen.files).toBe(`${planet}-moons.tyd`);
       });
+
+      it(`are all in motion on ${name} in the image after their positions arrive when the flight to ${planet} ends first, on a slow processor, while the hidden moons and the maps are still on their way`, async () => {
+        await open(size, later);
+        await slow(SLOWED);
+        await run<void>(`await fly('${planet}');`);
+        await release(`${planet}-moons.tyd`);
+        const seen = await run<{ displayed: string[]; moving: string[]; files: string }>(`
+          await arrived('${planet}-moons.tyd');
+          const before = moonsAt();
+          await next();
+          return { displayed: displayed('${planet}'), moving: moved(before), files: v.dataset.shown };`);
+        expect(seen.displayed.length).toBeGreaterThan(1);
+        expect(seen.moving).toEqual(expect.arrayContaining(seen.displayed));
+        expect(seen.files).toBe(`${planet}-moons.tyd`);
+      });
+    }
 
     it(`leave every other part of the page in place on ${name} when their positions, the hidden moons, and the maps arrive one after the other`, async () => {
       await open(size, later);

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { HOUSE } from '../../../../../web/src/runtime/house.ts';
 
 export const NOTE_MS = 4000;
 
@@ -245,8 +246,8 @@ export function HomeLogo() {
   return (
     <span className="home-logo">
       <img src="/brand/favicon-192x192.png" alt="" />
-      <svg className="home" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M3.5 9.25 10 3.75l6.5 5.5 M5.25 8v8.25h9.5V8 M8.5 16.25v-4.5h3v4.5" />
+      <svg className="home" viewBox={`0 0 ${HOUSE.grid} ${HOUSE.grid}`} aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d={HOUSE.d.join(' ')} />
       </svg>
     </span>
   );

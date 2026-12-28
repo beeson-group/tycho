@@ -42,7 +42,7 @@ const editor = await build({
   outfile: fileURLToPath(new URL('theme/editor.js', root)),
   metafile: true,
   minifySyntax: true,
-  banner: { js: `/*! editor.js ${version}, the in-place editor of the beeson theme. AGPL-3.0 license, https://github.com/beeson-group/tycho/tree/main/talk. The table icon is taken from Lucide, https://lucide.dev (ISC). */` },
+  banner: { js: `/*! editor.js ${version}, the in-place editor of the beeson theme. AGPL-3.0 license, https://github.com/beeson-group/tycho/tree/main/talk. The table icon is taken from Lucide, https://lucide.dev (ISC), and the house icon from Tabler Icons, https://tabler.io/icons (MIT, Copyright (c) 2020-2026 Paweł Kuna). */` },
 });
 
 await build({

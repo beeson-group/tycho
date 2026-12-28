@@ -10,6 +10,7 @@ import vm from 'node:vm';
 import { launch } from '../../scripts/chrome.mjs';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
+import { HOUSE } from '../../../web/src/runtime/house.ts';
 import { balanced } from '../../src/editor/merge.ts';
 import { conflictGroups, decide, install, rebaseChoice, resolvePerConflict, snapshots, wholeTags } from '../../src/session/client/conflicts.ts';
 import { Client } from '../../src/session/client/client.ts';
@@ -96,6 +97,7 @@ test('the logo and the name are the way home on every section, and the logo beco
     assert.equal(await page.evaluate('document.title'), 'tycho.talk');
     assert.equal(await page.evaluate(`document.querySelector('.brand').textContent.trim()`), 'tycho.talk');
     await page.evaluate(`document.querySelector('.brand img').decode()`);
+    assert.equal(await page.evaluate(`document.querySelector('.brand .home path').getAttribute('d')`), HOUSE.d.join(' '));
     const look = () =>
       page.evaluate(`({
         seen: ['img', '.home'].map((part) => getComputedStyle(document.querySelector('.brand ' + part)).visibility),
@@ -116,6 +118,19 @@ test('the logo and the name are the way home on every section, and the logo beco
     assert.deepEqual(await look(), house, `on focus at ${width} px`);
     await page.evaluate(`document.querySelector('.brand').click()`);
     await page.waitFor(`document.querySelector('.tool h1').textContent === 'All talks' && location.pathname === '/'`);
+  }
+});
+
+test('the sign-in card fits inside the window down to 305 px', { timeout: 60_000 }, async (t) => {
+  const running = await boot(t);
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  for (const width of [305, 320, 390]) {
+    const page = await browser.newPage({ width, height: 700 });
+    await page.goto(`${running.url}/`);
+    await page.waitFor(SIGNED_OUT);
+    const { left, right } = await page.evaluate(`(() => { const { left, right } = document.querySelector('.login .card').getBoundingClientRect(); return { left, right }; })()`);
+    assert.ok(left >= 16 && right <= width - 16, `${left} to ${right} px at ${width} px`);
   }
 });
 

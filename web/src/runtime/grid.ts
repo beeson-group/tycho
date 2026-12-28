@@ -132,6 +132,10 @@ export class GridPlane {
     this.mesh.onBeforeRender = (_renderer, _scene, camera) => this.aim(camera);
   }
 
+  setOpacity(opacity: number): void {
+    this.u.uOpacity!.value = opacity;
+  }
+
   place(right: THREE.Vector3, up: THREE.Vector3, normal: THREE.Vector3, depth: number, stretch: THREE.Vector3): void {
     this.right.copy(right);
     this.up.copy(up);

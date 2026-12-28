@@ -379,7 +379,11 @@ def test_a_3d_camera_takes_keyframes_of_a_center_a_width_and_two_angles():
         ({"elevation": 91}, r"camera-keyframes-3d: the elevation of a camera keyframe is 91.0, not in \[-90, 90\]"),
         ({"width": 0}, r"camera-keyframes-3d: the width of a camera keyframe is 0.0, not positive"),
         ({"center": [0, 0]}, r"camera-keyframes-3d: the center of a camera keyframe is three coordinates"),
-        ({"follow": []}, r"camera-keyframes-3d: a camera keyframe of a 3d camera has unknown keys \['follow'\]"),
+        ({"offset": [0, 0]}, r"camera-keyframes-3d: a camera keyframe of a 3d camera has unknown keys \['offset'\]"),
+        ({"follow": []}, r"camera-keyframes-3d: a camera target is a dict of body, or of layer and member, not \[\]"),
+        ({"stretch": -1}, r"camera-keyframes-3d: the stretch of a camera keyframe is -1.0, not a nonnegative factor"),
+        ({"portrait": {"at": 1}}, r"camera-keyframes-3d: the portrait of a camera keyframe is a dict with keys of"),
+        ({"portrait": {"width": 0}}, r"camera-keyframes-3d: the width of the portrait of a camera keyframe is 0.0, not positive"),
     ):
         with pytest.raises(ty.SceneError, match=message):
             scene.panel("w", frame="root", reference=ty.reference(moving, 0), layers=[], camera=camera(**changes))

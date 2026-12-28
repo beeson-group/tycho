@@ -19,11 +19,12 @@ import {
   type LayerEnv,
 } from './layers.js';
 import { parameterPanel } from './parameters.js';
-import { cameraWindow, checkCameraKeyframes, planeAxes, timeAt, type CameraKeyframe } from './timeline.js';
+
+import { cameraWindow, checkCameraKeyframes, planeAxes, timeAt, type CameraKeyframe, type FollowTarget } from './timeline.js';
 import { cameraName, checkState, displayFrame, labelSet, layerVisible, oneSet, panelReference, shownCamera, type PanelScope } from './resolve.js';
 import { LAYER_KEYS } from '../scene.gen.js';
 import { SetCache } from './sets.js';
-import type { CameraResult, EvaluateResult, LayerResult, PanelResult } from './types.js';
+import type { CameraResult, EvaluateResult, LayerResult, PanelResult, Vec3 } from './types.js';
 
 export type * from './types.js';
 
@@ -91,6 +92,19 @@ export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex
 
 const checkedKeyframes = new WeakMap<object, boolean>();
 
+function memberTarget(env: LayerEnv, panel: Panel, sets: SetCache, reference: Reference, t: { layer: number; member: number }, rule: string): Vec3 | null {
+  const layer = panel.layers[t.layer];
+  if (layer === undefined || layer.kind !== 'trajectories')
+    fail(rule, `a camera keyframe follows layer ${t.layer}, which is not a trajectories layer of the panel`);
+  const id = oneSet(env.scope, (layer as TrajectoriesLayer).sets);
+  return targetPoint(env, layer as TrajectoriesLayer, id === null ? null : sets.get(id), t.member, reference);
+}
+
+export function followPoint(env: LayerEnv, panel: Panel, sets: SetCache, reference: Reference, of: FollowTarget): Vec3 | null {
+  if ('body' in of) return bodyLayer(env, { kind: 'body', body: of.body }, reference).position;
+  return memberTarget(env, panel, sets, reference, of, 'camera-keyframes-3d');
+}
+
 export function cameraAt(env: LayerEnv, panel: Panel, sets: SetCache, reference: Reference): CameraResult | null {
   const cam = panel.camera as Extract<Panel['camera'], { kind: '2d' }> & {};
   const free = cam.aspect === 'free';
@@ -108,11 +122,7 @@ export function cameraAt(env: LayerEnv, panel: Panel, sets: SetCache, reference:
     let x = 0;
     let y = 0;
     for (const t of k.follow) {
-      const layer = panel.layers[t.layer];
-      if (layer === undefined || layer.kind !== 'trajectories')
-        fail('camera-keyframes', `a camera keyframe follows layer ${t.layer}, which is not a trajectories layer of the panel`);
-      const id = oneSet(env.scope, (layer as TrajectoriesLayer).sets);
-      const p = targetPoint(env, layer as TrajectoriesLayer, id === null ? null : sets.get(id), t.member, reference);
+      const p = memberTarget(env, panel, sets, reference, t, 'camera-keyframes');
       if (p === null) continue;
       x += p[ix]!;
       y += p[iy]!;

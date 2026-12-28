@@ -29,8 +29,20 @@ import {
   type LayerEnv,
   type Vertex,
 } from '../evaluate/layers.js';
-import { cameraAt } from '../evaluate/index.js';
-import { cameraView, numberAt, opacityAt, planeAxes, sizeAt, timeAt, keyframesValue, type CameraWindow, type Keyframe } from '../evaluate/timeline.js';
+import { cameraAt, followPoint } from '../evaluate/index.js';
+import {
+  cameraView,
+  numberAt,
+  type CameraView,
+  type FollowTarget,
+  opacityAt,
+  planeAxes,
+  sizeAt,
+  timeAt,
+  keyframesValue,
+  type CameraWindow,
+  type Keyframe,
+} from '../evaluate/timeline.js';
 import type { InsetBoxLayerResult, Vec3 } from '../evaluate/types.js';
 import type { Context, Frames, Track } from '../evaluate/frames.js';
 import {
@@ -130,6 +142,7 @@ import { MorphDraw } from './morph.js';
 import { SurfaceDraw } from './surface.js';
 import { BodySphere, dotFade, type HeldMap, holdMap, imageBlob, MAP_FADE_MS, PHONE_MAP_WIDTH, portraitBasis, releaseMap } from './sphere.js';
 import { GridPlane, PERSPECTIVE_FOV_DEGREES, niceStep } from './grid.js';
+import { Sheet, sheetGeometry } from './sheet.js';
 import { StarsDraw, lightBackground } from './stars.js';
 import { LightGlow, lightGlowStrength, lightSeen, sphereOutline, type LightOnScreen } from './light-glow.js';
 import { mergeColorbars, type Colorbar, type PanelLabel } from './overlay.js';
@@ -430,6 +443,12 @@ function segmentDistance(x: number, y: number, ax: number, ay: number, bx: numbe
 
 function stretchOf(cam: Camera): THREE.Vector3 {
   return cam.kind === '3d' && cam.stretch !== undefined ? new THREE.Vector3(...cam.stretch) : new THREE.Vector3(1, 1, 1);
+}
+
+function keyframeAxes(cam: Camera & { kind: '3d' }): { u1: THREE.Vector3; u2: THREE.Vector3; up: THREE.Vector3 } {
+  const axes = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
+  const i = cam.up === 'x' ? 0 : cam.up === 'y' ? 1 : 2;
+  return { u1: axes[(i + 1) % 3]!, u2: axes[(i + 2) % 3]!, up: axes[i]! };
 }
 
 function quadGeometry(): THREE.InstancedBufferGeometry {
@@ -1472,6 +1491,7 @@ export class TrajectoryDraw implements Draw {
   private readonly headColor: Rgb | null;
   private fill: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | null = null;
   private fillBuffer = new Float32Array(0);
+  private sheet: Sheet | null = null;
   private readonly drawsLine: boolean;
   private readonly flatMark: number;
   private readonly keyframed: boolean;
@@ -1482,6 +1502,7 @@ export class TrajectoryDraw implements Draw {
   private skip = -1;
   private filled = false;
   readonly referenceContext: boolean;
+  matched = true;
   private readonly geometry: GeometryCache;
 
   constructor(ctx: DrawContext, plan: TrajectoryPlan & { set: SetData }, display: string, key: string) {
@@ -1546,6 +1567,14 @@ export class TrajectoryDraw implements Draw {
       ...(dash ?? {}),
       ...(this.dashFrom === null ? {} : { uDashFrom: { value: this.dashFrom.texture }, uDashWidth: { value: this.dashFrom.width } }),
     };
+    if (layer.sheet !== undefined) {
+      const { opacity = DEFAULT_SHEET_OPACITY, shade } = layer.sheet;
+      const values = shade === undefined ? null : set.channel(shade, 'sheet');
+      const build = () => sheetGeometry(set, this.geo.positions, values);
+      const rgb = color.kind === 'constant' ? color.rgb : hexRgb(ctx.theme.foreground);
+      this.sheet = new Sheet(ctx.shared.get(`sheet\0${set.id}\0${this.geo.frame}\0${shade ?? ''}`, build), rgb, opacity, this.uniforms.uFade!);
+      this.group.add(this.sheet.mesh);
+    }
     if (layer.fill !== undefined) {
       const f = layer.fill;
       const rgb = hexRgb(
@@ -1827,8 +1856,11 @@ export class TrajectoryDraw implements Draw {
   }
 
   place(env: LayerEnv, reference: Reference): void {
-    this.group.visible = reference !== null;
-    if (reference === null) return;
+    this.matched = reference !== null;
+    if (reference === null) {
+      this.group.visible = false;
+      return;
+    }
     referenceMatrix(env, this.set.def.frame, reference, this.group.matrix, this.geometry.readings(reference.set.id, env.channel).clocks[reference.trajectory]);
     this.group.matrixWorldNeedsUpdate = true;
     const origin = this.inverse.copy(this.group.matrix).invert().elements;
@@ -1863,6 +1895,7 @@ export class TrajectoryDraw implements Draw {
   update(plan: TrajectoryPlan, scene: Scene, q: number): boolean {
     const s = timeAt(scene.clock, q);
     const fadeNow = this.fade(s);
+    this.group.visible = this.matched && fadeNow > 0;
     const h = plan.highlight;
     const changed =
       plan.members.length !== this.members.length ||
@@ -2014,6 +2047,7 @@ export class TrajectoryDraw implements Draw {
   }
 
   dispose(): void {
+    this.sheet?.dispose();
     for (const p of this.passes.values()) p.dispose();
     this.ranges.texture.dispose();
     this.alphas?.texture.dispose();
@@ -2755,12 +2789,11 @@ export function outlineCorners(
   view: PlaneView,
   target: Camera & { kind: '2d' },
   camera: THREE.OrthographicCamera | THREE.PerspectiveCamera,
-  host: Camera,
+  stretch: THREE.Vector3,
   w: number,
   h: number,
 ): [[number, number], [number, number], [number, number], [number, number]] | null {
   const { right, up } = cameraBasis(target);
-  const k = stretchOf(host);
   camera.updateMatrixWorld();
   const [ax, ay, az] = map.axes.map((a) => new THREE.Vector3(...a));
   const out: [number, number][] = [];
@@ -2772,7 +2805,7 @@ export function outlineCorners(
   ] as const) {
     const p = right.clone().multiplyScalar(x).addScaledVector(up, y);
     const q = new THREE.Vector3(...map.origin).addScaledVector(ax!, p.x).addScaledVector(ay!, p.y).addScaledVector(az!, p.z);
-    q.multiply(k).applyMatrix4(camera.matrixWorldInverse);
+    q.multiply(stretch).applyMatrix4(camera.matrixWorldInverse);
     if (camera instanceof THREE.PerspectiveCamera && q.z >= -camera.near) return null;
     q.applyMatrix4(camera.projectionMatrix);
     out.push([((q.x + 1) / 2) * w, ((1 - q.y) / 2) * h]);
@@ -2817,7 +2850,7 @@ class InsetBoxDraw implements Draw {
     let tri: number[] = [];
     const { w, h } = host.rect;
     if (map?.origin != null && map.axes !== null && target?.view != null && target.error === null && target.cameraSpec.kind === '2d') {
-      const corners = outlineCorners({ ...map, origin: map.origin, axes: map.axes }, target.view, target.cameraSpec, host.drawn, host.cameraSpec, w, h);
+      const corners = outlineCorners({ ...map, origin: map.origin, axes: map.axes }, target.view, target.cameraSpec, host.drawn, host.stretch, w, h);
       const look = { width: this.layer.width ?? 1, minSize: this.layer.min_size ?? DEFAULT_OUTLINE_MIN_SIZE, dash: this.layer.dash };
       if (corners !== null) tri = outlineTriangles(corners, w, h, look);
     }
@@ -3002,11 +3035,13 @@ class MarkDraw implements Draw {
   private shown = '';
   private readonly square: boolean;
   readonly plane: GridPlane | null;
+  private readonly opacity: MarkLayer['opacity'];
   tips: THREE.Vector3[] = [];
 
   constructor(ctx: DrawContext, layer: MarkLayer, cam: Camera, key: string) {
     this.key = key;
     this.kind = layer.kind;
+    this.opacity = layer.opacity;
     this.theme = ctx.theme;
     const plane = cam.kind === '2d';
     this.box = layer.kind === 'axes' && layer.span === 'box' && plane ? layer : null;
@@ -3038,6 +3073,13 @@ class MarkDraw implements Draw {
   testDepth(on: boolean): void {
     (this.lines.material as THREE.LineBasicMaterial).depthTest = on;
     if (this.plane !== null) this.plane.mesh.material.depthTest = on;
+  }
+
+  fadeAt(s: number): void {
+    const opacity = opacityAt(this.opacity, s);
+    this.group.visible = opacity > 0;
+    (this.lines.material as THREE.LineBasicMaterial).opacity = opacity;
+    this.plane?.setOpacity(opacity);
   }
 
   layout(box: THREE.Box3, cam: Camera, stretch = new THREE.Vector3(1, 1, 1)): void {
@@ -3125,6 +3167,49 @@ function pixelTarget(width: number, height: number, samples: number): THREE.WebG
   });
 }
 
+class UnderPass {
+  private readonly scene = new THREE.Scene();
+  private readonly from = new THREE.Vector2();
+  private readonly material = new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    uniforms: { uUnder: { value: null }, uFrom: { value: this.from }, uOpacity: { value: 1 } },
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader:
+      'uniform sampler2D uUnder; uniform vec2 uFrom; uniform float uOpacity; out vec4 color; void main() { color = vec4(texelFetch(uUnder, ivec2(gl_FragCoord.xy - uFrom), 0).rgb, uOpacity); }',
+    depthTest: false,
+    depthWrite: false,
+    transparent: true,
+  });
+  private texture: THREE.FramebufferTexture | null = null;
+
+  constructor() {
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
+    quad.frustumCulled = false;
+    this.scene.add(quad);
+  }
+
+  keep(gl: THREE.WebGLRenderer, x: number, y: number, w: number, h: number, ratio: number): void {
+    const [tw, th] = [Math.ceil(w * ratio), Math.ceil(h * ratio)];
+    if (this.texture === null || this.texture.image.width !== tw || this.texture.image.height !== th) {
+      this.texture?.dispose();
+      this.texture = new THREE.FramebufferTexture(tw, th);
+      this.material.uniforms.uUnder!.value = this.texture;
+    }
+    this.from.set(Math.floor(x * ratio), Math.floor(y * ratio));
+    gl.copyFramebufferToTexture(this.texture, this.from);
+  }
+
+  draw(gl: THREE.WebGLRenderer, camera: THREE.Camera, opacity: number): void {
+    this.material.uniforms.uOpacity!.value = opacity;
+    gl.render(this.scene, camera);
+  }
+
+  dispose(): void {
+    this.texture?.dispose();
+    this.material.dispose();
+  }
+}
+
 function veilPass(): { scene: THREE.Scene; material: THREE.ShaderMaterial } {
   const material = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
@@ -3202,6 +3287,7 @@ class PanelRender {
   readonly draws = new Map<number, Draw>();
   rect: Rect = { x: 0, y: 0, w: 1, h: 1 };
   outer: Rect = { x: 0, y: 0, w: 1, h: 1 };
+  floating = false;
   window: CameraWindow | null = null;
   atWindow = false;
   content = '';
@@ -3215,6 +3301,8 @@ class PanelRender {
   halfHeight = 1;
   box: THREE.Box3 | null = null;
   readonly target = new THREE.Vector3();
+  readonly stretch = new THREE.Vector3(1, 1, 1);
+  followed: THREE.Vector3 | null = null;
   turned = 0;
   homeDistance = 1;
   widened: number | null = null;
@@ -3288,10 +3376,10 @@ function depthRange(p: PanelRender): void {
   const target = p.controls?.target ?? p.target;
   const dist = Math.max(cam.position.distanceTo(target), 1e-12);
   const box = p.box;
-  const k = stretchOf(p.cameraSpec).toArray();
+  const k = p.stretch.toArray();
   const corner =
     box === null || box.isEmpty() ? 0 : Math.hypot(...k.map((s, i) => s * Math.max(Math.abs(box.min.getComponent(i)), Math.abs(box.max.getComponent(i)))));
-  const stretch = stretchOf(p.cameraSpec);
+  const stretch = p.stretch;
   let height = Infinity;
   for (const d of p.draws.values()) if (d instanceof BodyDraw) height = Math.min(height, d.heightAbove(cam.position, stretch) ?? Infinity);
   const near = Math.min(dist / 1000, height > 0 ? height / 2 : Infinity);
@@ -3554,6 +3642,8 @@ const flies = (a: Camera, b: Camera): boolean =>
 
 const turns = (c: Camera): boolean => c.kind === '3d' && (c.auto_rotate ?? 0) !== 0;
 const MAX_KEYFRAME_ELEVATION = Math.PI / 2 - 1e-10;
+const LEAST_STRETCH = 1e-6;
+const DEFAULT_SHEET_OPACITY = 0.12;
 const LOOK_AT_POLE_NUDGE = 1e-4;
 const SUN_SCREEN_X = 0.5;
 const SUN_RAISE_DEGREES = 6;
@@ -3633,6 +3723,7 @@ export class PanelAreaRenderer implements ContextHolder {
   coarseDrags: boolean;
   transitions: boolean;
   private refineTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly under: UnderPass;
   private readonly blit: { scene: THREE.Scene; camera: THREE.Camera; material: THREE.ShaderMaterial };
   private readonly lightGlow = new LightGlow();
   private lightMark: LightMark | null = null;
@@ -3660,6 +3751,7 @@ export class PanelAreaRenderer implements ContextHolder {
     this.transitions = options.transitions ?? false;
     this.blit = blitPass();
     this.veil = veilPass();
+    this.under = new UnderPass();
     const theme = options.theme ?? sceneTheme(scene);
     this.background = new THREE.Color(...hexRgb(theme.background));
     this.ctx = { scene, geometry, shared: new Shared(), theme, disc: discTexture(), maps: { limit: Infinity, fade: this.transitions } };
@@ -3913,7 +4005,7 @@ export class PanelAreaRenderer implements ContextHolder {
       ? null
       : p.transition !== null
         ? (p.transition.view ?? p.transition.from)
-        : transitionView(p.camera, controls.target, stretchOf(p.cameraSpec), aspect);
+        : transitionView(p.camera, controls.target, p.stretch, aspect);
     p.fitting = true;
     controls.target.copy(target);
     p.camera.position.copy(position);
@@ -4073,7 +4165,7 @@ export class PanelAreaRenderer implements ContextHolder {
       const gap = Math.hypot(x - mx, y - my);
       if (gap < best.gap) Object.assign(best, { gap, depth: world.sub(from).dot(toward) });
     };
-    const k = stretchOf(p.cameraSpec);
+    const k = p.stretch;
     for (const d of p.draws.values()) if (d instanceof BodyDraw && d.at !== null && d.group.visible) consider(d.at.clone().multiply(k));
     if (best.gap < Infinity) return best.depth;
     const v = new THREE.Vector3();
@@ -4173,10 +4265,10 @@ export class PanelAreaRenderer implements ContextHolder {
     let from: TransitionView | null = null;
     const width = wideWidth(spec);
     const flipped = switched && spec.kind === '3d' && p.wide !== null && p.wide !== width > 0;
-    const carried = switched && !flipped && p.userMoved && !p.needsFit ? carriedView(p.camera, p.target, stretchOf(p.cameraSpec)) : null;
+    const carried = switched && !flipped && p.userMoved && !p.needsFit ? carriedView(p.camera, p.target, p.stretch) : null;
     if (switched) {
       if (this.transitions && !p.needsFit)
-        from = p.transition !== null ? (p.transition.view ?? p.transition.from) : transitionView(p.camera, p.target, stretchOf(p.cameraSpec), aspect);
+        from = p.transition !== null ? (p.transition.view ?? p.transition.from) : transitionView(p.camera, p.target, p.stretch, aspect);
       if (flipped && p.sun !== null) this.leaveSunToFlip(p, p.sun, width > 0);
       const key = viewKey(p.cameraSpec);
       if (p.userMoved)
@@ -4203,7 +4295,8 @@ export class PanelAreaRenderer implements ContextHolder {
     if (flipped && width > 0 && kept !== undefined) kept = widerView(kept, width, aspect);
     const ortho = spec.kind === '2d' || spec.projection === 'orthographic';
     p.camera = kept?.camera ?? (ortho ? new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1) : new THREE.PerspectiveCamera(PERSPECTIVE_FOV_DEGREES, 1, 0.01, 100));
-    const k = stretchOf(spec);
+    const k = p.stretch.copy(stretchOf(spec));
+    p.followed = null;
     p.scene.scale.copy(k);
     p.staticScene.scale.copy(k);
     p.underlayDirty = true;
@@ -4221,7 +4314,7 @@ export class PanelAreaRenderer implements ContextHolder {
 
   private carry(p: PanelRender, view: CarriedView): void {
     const cam = p.camera;
-    const target = view.center.clone().multiply(stretchOf(p.cameraSpec));
+    const target = view.center.clone().multiply(p.stretch);
     cam.updateMatrixWorld();
     const sight = cam.getWorldDirection(new THREE.Vector3());
     let depth = p.target.clone().sub(cam.position).dot(sight);
@@ -4241,7 +4334,7 @@ export class PanelAreaRenderer implements ContextHolder {
   private endTransition(p: PanelRender): void {
     if (p.transition === null) return;
     p.transition = null;
-    const k = stretchOf(p.cameraSpec);
+    const k = p.stretch;
     p.scene.scale.copy(k);
     p.staticScene.scale.copy(k);
     p.underlayDirty = true;
@@ -4257,7 +4350,7 @@ export class PanelAreaRenderer implements ContextHolder {
       return;
     }
     const aspect = p.rect.w / Math.max(1, p.rect.h);
-    const to = transitionView(p.camera, p.controls?.target ?? p.target, stretchOf(p.cameraSpec), aspect);
+    const to = transitionView(p.camera, p.controls?.target ?? p.target, p.stretch, aspect);
     const view = blendViews(f.from, to, t * t * (3 - 2 * t));
     f.view = view;
     const center = view.center.clone().multiply(view.stretch);
@@ -4608,7 +4701,7 @@ export class PanelAreaRenderer implements ContextHolder {
         let k = 0;
         for (const o of draw.group.children) o.renderOrder = 256 * lp.index + k++;
         p.draws.set(lp.index, draw);
-        if (draw instanceof MarkDraw && p.box !== null) draw.layout(p.box, p.cameraSpec, stretchOf(p.cameraSpec));
+        if (draw instanceof MarkDraw && p.box !== null) draw.layout(p.box, p.cameraSpec, p.stretch);
       }
     } catch (e) {
       if (!(e instanceof TychoError)) throw e;
@@ -4687,7 +4780,7 @@ export class PanelAreaRenderer implements ContextHolder {
         if ((d instanceof BodyDraw && d.group.visible) || d instanceof PointsDraw || d instanceof MorphDraw || d instanceof SurfaceDraw) d.extend(box);
     if (box.isEmpty()) box.set(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1));
     const spec = p.cameraSpec;
-    const k = stretchOf(spec);
+    const k = p.stretch;
     const seen = new THREE.Box3(box.min.clone().multiply(k), box.max.clone().multiply(k));
     const center = seen.getCenter(new THREE.Vector3());
     const size = seen.getSize(new THREE.Vector3());
@@ -4809,11 +4902,12 @@ export class PanelAreaRenderer implements ContextHolder {
       const resized = rect.w !== p.rect.w || rect.h !== p.rect.h;
       p.outer = outer;
       p.rect = rect;
+      p.floating = tiles.floating.has(pid);
       this.advance(p, state, q);
       if (p.needsFit || (resized && !p.userMoved && !p.held && !kept)) this.fit(p);
       else if (resized) this.aspect(p);
       this.keyed(p, state, q);
-      this.keyed3d(p, q);
+      this.keyed3d(p, state, q);
       this.autoRotate(p, q);
       this.followLight(p);
       this.follow(p);
@@ -4830,10 +4924,15 @@ export class PanelAreaRenderer implements ContextHolder {
         errors.set(pid, p.error);
         continue;
       }
-      if (rect.w < 1 || rect.h < 1 || opacityAt(p.plan?.declared.opacity, s) <= 0) continue;
+      const opacity = opacityAt(p.plan?.declared.opacity, s);
+      if (rect.w < 1 || rect.h < 1 || opacity <= 0) continue;
       const y = h - rect.y - rect.h;
       gl.setViewport(rect.x, y, rect.w, rect.h);
       gl.setScissor(rect.x, y, rect.w, rect.h);
+      if (p.floating) {
+        if (opacity < 1) this.under.keep(gl, rect.x, y, rect.w, rect.h, pixelRatio);
+        gl.clear();
+      }
       const f = p.flight;
       if (f === null) this.paint(p);
       else {
@@ -4848,6 +4947,7 @@ export class PanelAreaRenderer implements ContextHolder {
         gl.clearDepth();
         this.paint(f.s < 0.5 ? f.from : p);
       }
+      if (p.floating && opacity < 1) this.under.draw(gl, this.blit.camera, 1 - opacity);
       this.placeLabels(p);
     }
     gl.setScissorTest(false);
@@ -4868,6 +4968,8 @@ export class PanelAreaRenderer implements ContextHolder {
       if (p.flight !== null) d.prepare(p.camera, p.cameraSpec, p.rect, p.scene.scale);
       d.place(p.drawn, p.cameraSpec, p.rect, p.scene.scale);
     }
+    const s = timeAt(this.ctx.scene.clock, q);
+    for (const d of p.draws.values()) if (d instanceof MarkDraw) d.fadeAt(s);
     for (const d of p.draws.values())
       if (d instanceof MarkDraw && d.plane !== null) {
         d.plane.target.copy(p.controls?.target ?? p.target);
@@ -4929,7 +5031,7 @@ export class PanelAreaRenderer implements ContextHolder {
     const frame = this.ctx.scene.frames[p.plan.display];
     const names: StaticText[] = frame?.axes ?? ['$x$', '$y$', '$z$'];
     const sight = p.camera.getWorldDirection(new THREE.Vector3());
-    const k = stretchOf(p.cameraSpec);
+    const k = p.stretch;
     const ox = p.rect.x - p.outer.x;
     const oy = p.rect.y - p.outer.y;
     const bars = barsBox(p.clearance, p.outer.w);
@@ -5034,9 +5136,9 @@ export class PanelAreaRenderer implements ContextHolder {
   colorbars(pid: string): Colorbar[] {
     const p = this.panels.get(pid);
     const bars: Colorbar[] = [];
-    if (p === undefined) return bars;
+    if (p === undefined || p.plan === null) return bars;
     for (const d of p.draws.values()) {
-      if (!(d instanceof TrajectoryDraw) || !d.group.visible) continue;
+      if (!(d instanceof TrajectoryDraw) || !d.matched) continue;
       const b = d.colorbar();
       if (b !== null) bars.push(b);
     }
@@ -5117,24 +5219,52 @@ export class PanelAreaRenderer implements ContextHolder {
     p.fitting = false;
   }
 
-  private keyed3d(p: PanelRender, q: number): void {
+  private keyed3d(p: PanelRender, state: State, q: number): void {
     const spec = p.cameraSpec;
-    if (spec.kind !== '3d' || spec.keyframes === undefined || p.userMoved) return;
-    const view = cameraView(spec.keyframes, timeAt(this.ctx.scene.clock, q));
-    const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-    const [u1, u2, u3] =
-      spec.up === 'x' ? [v(0, 1, 0), v(0, 0, 1), v(1, 0, 0)] : spec.up === 'y' ? [v(0, 0, 1), v(1, 0, 0), v(0, 1, 0)] : [v(1, 0, 0), v(0, 1, 0), v(0, 0, 1)];
+    const plan = p.plan;
+    if (spec.kind !== '3d' || spec.keyframes === undefined || plan === null) return;
+    const scene = this.ctx.scene;
+    const { frames, sets } = this.ctx.geometry;
+    const env: LayerEnv = { scope: plan.scope, frames, clock: scene.clock, channel: state.clock.channel, q, display: plan.display };
+    const keys = spec.keyframes;
+    let view: CameraView;
+    try {
+      const target = (of: FollowTarget) => followPoint(env, plan.declared, sets, plan.reference, of);
+      view = cameraView(keys, timeAt(scene.clock, q), target, p.rect.h > p.rect.w);
+    } catch (e) {
+      if (!(e instanceof TychoError)) throw e;
+      p.error = e.message;
+      return;
+    }
+    const { u1, u2, up: u3 } = keyframeAxes(spec);
+    if (keys.some((k) => k.stretch !== undefined || k.portrait !== undefined)) {
+      const k = stretchOf(spec);
+      const factor = Math.max(view.stretch, LEAST_STRETCH);
+      k.multiply(new THREE.Vector3(1, 1, 1).addScaledVector(u3, factor - 1));
+      if (!k.equals(p.stretch)) {
+        p.stretch.copy(k);
+        p.underlayDirty = true;
+        if (p.transition === null) for (const o of [p.scene, p.staticScene]) o.scale.copy(k);
+      }
+    }
+    const center = new THREE.Vector3(...view.center).multiply(p.stretch);
+    const follows = keys.some((k) => k.follow !== undefined);
+    if (p.userMoved) {
+      if (follows && p.followed !== null) this.shiftView(p, center.clone().sub(p.followed));
+      p.followed = follows ? center : null;
+      return;
+    }
+    p.followed = center.clone();
     const a = (view.azimuth * Math.PI) / 180;
     const e = (view.elevation * Math.PI) / 180;
     const flat = u1.clone().multiplyScalar(Math.cos(a)).addScaledVector(u2, Math.sin(a));
     const stand = Math.max(-MAX_KEYFRAME_ELEVATION, Math.min(MAX_KEYFRAME_ELEVATION, e));
     const toward = flat.clone().multiplyScalar(Math.cos(stand)).addScaledVector(u3, Math.sin(stand));
     const up = flat.clone().multiplyScalar(-Math.sin(e)).addScaledVector(u3, Math.cos(e));
-    const center = new THREE.Vector3(...view.center).multiply(stretchOf(spec));
     const aspect = p.rect.w / Math.max(1, p.rect.h);
-    const width = Math.max(view.width, wideWidth(spec));
+    const width = Math.max(view.width, view.height * aspect, wideWidth(spec));
     const hw = width / 2;
-    const radius = (p.box === null || p.box.isEmpty() ? 0 : p.box.getSize(new THREE.Vector3()).multiply(stretchOf(spec)).length()) + center.length() + width;
+    const radius = (p.box === null || p.box.isEmpty() ? 0 : p.box.getSize(new THREE.Vector3()).multiply(p.stretch).length()) + center.length() + width;
     const cam = p.camera;
     p.fitting = true;
     if (cam instanceof THREE.OrthographicCamera) {
@@ -5163,6 +5293,15 @@ export class PanelAreaRenderer implements ContextHolder {
     p.fitting = false;
   }
 
+  private shiftView(p: PanelRender, by: THREE.Vector3): void {
+    p.fitting = true;
+    p.camera.position.add(by);
+    if (p.controls && p.controls.target !== p.target) p.controls.target.add(by);
+    p.target.add(by);
+    p.camera.updateMatrixWorld();
+    p.fitting = false;
+  }
+
   async ready(): Promise<void> {
     const waits: Promise<void>[] = [];
     for (const p of this.panels.values())
@@ -5180,7 +5319,7 @@ export class PanelAreaRenderer implements ContextHolder {
     const p = this.panels.get(pid);
     if (p === undefined || p.plan === null || p.error !== null) return null;
     const scene = this.ctx.scene;
-    const k = stretchOf(p.cameraSpec);
+    const k = p.stretch;
     const labels: PanelPaint['labels'] = [];
     let box: PanelPaint['box'] = null;
     let boxTitles: PanelPaint['boxTitles'];
@@ -5209,7 +5348,15 @@ export class PanelAreaRenderer implements ContextHolder {
         boxTitles = (d.box as { titles?: PanelPaint['boxTitles'] }).titles;
       }
     }
-    return { outer: p.outer, rect: p.rect, opacity: p.plan.declared.opacity, labels, box, ...(boxTitles !== undefined ? { boxTitles } : {}) };
+    return {
+      outer: p.outer,
+      rect: p.rect,
+      floating: p.floating,
+      opacity: p.plan.declared.opacity,
+      labels,
+      box,
+      ...(boxTitles !== undefined ? { boxTitles } : {}),
+    };
   }
 
   dispose(): void {
@@ -5217,6 +5364,7 @@ export class PanelAreaRenderer implements ContextHolder {
     this.dropRetired();
     if (this.refineTimer !== null) clearTimeout(this.refineTimer);
     this.blit.material.dispose();
+    this.under.dispose();
     this.lightGlow.dispose();
     this.lightMark?.dispose();
     this.ctx.disc.dispose();
@@ -5227,6 +5375,7 @@ export class PanelAreaRenderer implements ContextHolder {
 export interface PanelPaint {
   outer: Rect;
   rect: Rect;
+  floating: boolean;
   opacity: Panel['opacity'];
   boxTitles?: MarkLayer extends never ? never : Extract<MarkLayer, { kind: 'axes' }>['titles'];
   labels: { layer: LabelLayer; x: number; y: number }[];
@@ -5244,6 +5393,10 @@ export function inset(r: Rect, margin: Panel['margin']): Rect {
 
 export function layoutAt(layout: Layout, s: number): Layout {
   if (layout.kind === 'panel') return layout;
+  if (layout.kind === 'inset') {
+    const under = layoutAt(layout.a, s);
+    return under === layout.a ? layout : { ...layout, a: under };
+  }
   const a = layoutAt(layout.a, s);
   const b = layoutAt(layout.b, s);
   const ratio = layout.keyframes === undefined ? layout.ratio : Math.min(1, Math.max(0, keyframesValue(layout.keyframes as Keyframe[], s)));

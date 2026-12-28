@@ -1629,6 +1629,23 @@
                   "maximum": 1
                 }
               }
+            },
+            "sheet": {
+              "description": "Each member is joined to the next one, and the last to the first, by a surface through their samples, e.g. the tube of an invariant manifold. The members have one count of samples. (rule `sheet`)",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "opacity": {
+                  "description": "The opacity is in [0, 1], and it is 0.12 by default. It is the opacity where the members are at their mean distance from each other. The surface is more opaque where the members are seen closer to each other, e.g. at the edges of a tube. (rule `sheet`)",
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "shade": {
+                  "description": "The opacity is multiplied by the values of this channel, which lie in [0, 1].",
+                  "$ref": "#/$defs/name"
+                }
+              }
             }
           },
           "if": {
@@ -2963,7 +2980,6 @@
                 "additionalProperties": false,
                 "required": [
                   "at",
-                  "center",
                   "width",
                   "azimuth",
                   "elevation"
@@ -2974,13 +2990,53 @@
                     "type": "number"
                   },
                   "center": {
-                    "description": "The camera looks at this point of the display frame.",
+                    "description": "The camera looks at this point of the display frame, or, with a follow target, at the target plus these three offsets.",
                     "type": "array",
                     "items": {
                       "type": "number"
                     },
                     "minItems": 3,
                     "maxItems": 3
+                  },
+                  "follow": {
+                    "description": "The camera looks at this target at every time. Toward or away from a keyframe with a target, the center moves in proportion to the width, so that a point of the picture stays in place. (rule `camera-keyframes-3d`)",
+                    "oneOf": [
+                      {
+                        "description": "The target is a body.",
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "body"
+                        ],
+                        "properties": {
+                          "body": {
+                            "description": "The target is the body with this id.",
+                            "$ref": "#/$defs/id"
+                          }
+                        }
+                      },
+                      {
+                        "description": "The target is the present point of a member of a trajectories layer.",
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "layer",
+                          "member"
+                        ],
+                        "properties": {
+                          "layer": {
+                            "description": "The layer is given by its index in the panel, and it is a trajectories layer.",
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "member": {
+                            "description": "The target is the present point of the member with this index.",
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      }
+                    ]
                   },
                   "width": {
                     "description": "The extent across the panel of the plane through the center that faces the camera is given in units of the display frame after the stretch.",
@@ -2997,11 +3053,69 @@
                     "minimum": -90,
                     "maximum": 90
                   },
+                  "height": {
+                    "description": "The view is at least this high, in the units of the width, so that it is widened on a panel whose shape would cut it.",
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "stretch": {
+                    "description": "The stretch along the up axis is multiplied by this factor, which is 1 by default. At 0 the content is flat. (rule `camera-keyframes-3d`)",
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "portrait": {
+                    "description": "On a panel higher than wide, these values take the place of the values of the keyframe.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "center": {
+                        "description": "The camera looks at this point of the display frame, or, with a follow target, at the target plus these three offsets.",
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 3,
+                        "maxItems": 3
+                      },
+                      "width": {
+                        "description": "The extent across the panel of the plane through the center that faces the camera is given in units of the display frame after the stretch.",
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "azimuth": {
+                        "description": "The camera stands at this angle in degrees about its up axis, from the first of the two other axes toward the second.",
+                        "type": "number"
+                      },
+                      "elevation": {
+                        "description": "The camera stands at this angle in degrees above the plane normal to its up axis, and looks down the up axis at 90.",
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      },
+                      "height": {
+                        "description": "The view is at least this high, in the units of the width, so that it is widened on a panel whose shape would cut it.",
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      }
+                    }
+                  },
                   "ease": {
                     "description": "The view travels to this keyframe from the one before by this ease, and linearly by default. (rule `ease`)",
                     "$ref": "#/$defs/ease"
                   }
-                }
+                },
+                "anyOf": [
+                  {
+                    "required": [
+                      "center"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "follow"
+                    ]
+                  }
+                ]
               }
             },
             "wide": {
@@ -3699,7 +3813,7 @@
       }
     },
     "layout": {
-      "description": "A layout node contains one shown panel or splits its area into two parts.",
+      "description": "A layout node contains one shown panel, splits its area into two parts, or places a panel over its area.",
       "oneOf": [
         {
           "description": "A leaf contains one shown panel.",
@@ -3760,6 +3874,88 @@
             "keyframes": {
               "description": "The ratio is given by keyframes over the timeline, with values in [0, 1], and a part whose share is 0 is not displayed.",
               "$ref": "#/$defs/keyframes"
+            }
+          }
+        },
+        {
+          "description": "An inset places one shown panel over the area of the other panels, as an inset of a figure. The panel lies inside the area and is not shown while its opacity is 0. (rule `inset`)",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "a",
+            "b",
+            "at",
+            "size"
+          ],
+          "properties": {
+            "kind": {
+              "description": "The kind is \"inset\".",
+              "const": "inset"
+            },
+            "a": {
+              "description": "The area is filled by this node.",
+              "$ref": "#/$defs/layout"
+            },
+            "b": {
+              "description": "The leaf that is placed over the area.",
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "id"
+              ],
+              "properties": {
+                "kind": {
+                  "description": "The kind is \"panel\".",
+                  "const": "panel"
+                },
+                "id": {
+                  "description": "The inset contains the shown panel with this id.",
+                  "$ref": "#/$defs/id"
+                }
+              }
+            },
+            "at": {
+              "description": "The center of the panel is placed at [fx, fy], the fractions of the width and the height of the area.",
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "size": {
+              "description": "The panel is a square whose side is this fraction of the shorter side of the area, in (0, 1].",
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1
+            },
+            "portrait": {
+              "description": "On an area higher than wide, these values take the place of the ones of the node.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "at": {
+                  "description": "The center of the panel is placed at [fx, fy], the fractions of the width and the height of the area.",
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "size": {
+                  "description": "The panel is a square whose side is this fraction of the shorter side of the area, in (0, 1].",
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1
+                }
+              }
             }
           }
         }
@@ -3862,14 +4058,15 @@
       }
     },
     "ease": {
-      "description": "An ease is the way a value travels to a keyframe from the one before: \"linear\", \"smooth\", \"in\", \"out\", \"in-out\", or \"hold\". (rule `ease`)",
+      "description": "An ease is the way a value travels to a keyframe from the one before: \"linear\", \"smooth\", \"in\", \"out\", \"in-out\", \"hold\", or \"through\". With \"through\", the value passes the keyframe without a stop when the next keyframe has this ease too. (rule `ease`)",
       "enum": [
         "linear",
         "smooth",
         "in",
         "out",
         "in-out",
-        "hold"
+        "hold",
+        "through"
       ]
     },
     "keyframes": {

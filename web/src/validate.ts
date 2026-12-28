@@ -6,7 +6,18 @@ import { ZETA_MAX_TERMS } from './evaluate/complex.js';
 import { Frames, type Requirements } from './evaluate/frames.js';
 import { arrowParts, checkInsetBoxPanel, hasHead, starRows } from './evaluate/layers.js';
 import { layerInput, parameterAxis, plotted } from './evaluate/parameters.js';
-import { checkState, displayFrame, layerVisible, layoutIds, oneSet, insetBoxTarget, querySets, inputDef, type PanelScope } from './evaluate/resolve.js';
+import {
+  checkInset,
+  checkState,
+  displayFrame,
+  layerVisible,
+  layoutIds,
+  oneSet,
+  insetBoxTarget,
+  querySets,
+  inputDef,
+  type PanelScope,
+} from './evaluate/resolve.js';
 import { SetCache } from './evaluate/sets.js';
 import { CAMERA_KEYS, LAYER_KEYS, PART_KEYS } from './scene.gen.js';
 import {
@@ -475,6 +486,13 @@ function checkTrajectoryLayer(scene: Scene, id: string, layer: TrajectoriesLayer
     if (layer.fill.base !== undefined && !finite(layer.fill.base)) fail('finite-number', `panel ${id}: a fill's base is not finite`);
     if (layer.fill.color !== undefined && !COLOR.test(layer.fill.color)) fail('panel', `panel ${id}: a fill's color is not #rrggbb`);
     if (layer.fill.opacity !== undefined && !unit(layer.fill.opacity)) fail('panel', `panel ${id}: a fill's opacity is not in [0, 1]`);
+  }
+  if (layer.sheet !== undefined) {
+    if (layer.sheet === null || typeof layer.sheet !== 'object') fail('sheet', `panel ${id}: a sheet is ${JSON.stringify(layer.sheet)}, not an object`);
+    const { opacity, shade } = layer.sheet;
+    if (opacity !== undefined && !unit(opacity)) fail('sheet', `panel ${id}: a sheet's opacity is ${JSON.stringify(opacity)}, not in [0, 1]`);
+    if (shade !== undefined && (typeof shade !== 'string' || shade === INDEX_CHANNEL))
+      fail('sheet', `panel ${id}: a sheet names channel ${JSON.stringify(shade)}`);
   }
   checkLayerClock(scene, id, layer.clock);
   for (const key of ['before', 'after'] as const) {
@@ -947,6 +965,13 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
         fail('panel', `panel ${id}: a 3d camera's auto_rotate is ${JSON.stringify(auto_rotate)}, not a finite number of degrees`);
       if (panel!.camera.keyframes !== undefined) {
         checkCameraKeyframes3d(panel!.camera.keyframes, `the camera of panel ${id}`);
+        for (const { follow: t } of panel!.camera.keyframes) {
+          if (t === undefined) continue;
+          if ('body' in t && !Object.hasOwn(scene.bodies ?? {}, t.body))
+            fail('camera-keyframes-3d', `panel ${id}: a camera keyframe follows body ${t.body}, which is not a body of the scene`);
+          if ('layer' in t && panel!.layers[t.layer]?.kind !== 'trajectories')
+            fail('camera-keyframes-3d', `panel ${id}: a camera keyframe follows layer ${t.layer}, which is not a trajectories layer of the panel`);
+        }
         if (auto_rotate !== undefined) fail('camera-keyframes-3d', `panel ${id}: a 3d camera has both keyframes and auto_rotate`);
       }
       if (panel!.camera.wide !== undefined) checkWide(scene, id, panel!.camera);
@@ -1101,6 +1126,11 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
   for (const id of layoutIds(state.layout)) checkId(id, 'panel');
   const ratios = (node: Layout): void => {
     if (node.kind === 'panel') return;
+    if (node.kind === 'inset') {
+      checkInset(node);
+      ratios(node.a);
+      return;
+    }
     if (!(node.ratio > 0 && node.ratio < 1)) fail('state', `a split ratio is ${String(node.ratio)}, not in (0, 1)`);
     if (node.keyframes !== undefined) checkKeyframes(node.keyframes, 'a split', isShare);
     ratios(node.a);
@@ -1235,6 +1265,9 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
         if (layer.highlight !== undefined) member(id, { input: layer.highlight.input });
         const set = scene.trajectory_sets[id]!;
         colorData(pid, id, set, layer.color);
+        const shade = layer.sheet?.shade;
+        if (shade !== undefined && !Object.hasOwn(set.channels ?? {}, shade))
+          fail('sheet', `panel ${pid}: trajectory set ${id} lacks channel ${shade} for a sheet`);
         const glow = typeof layer.head === 'object' ? layer.head.glow : undefined;
         if (glow !== undefined && !Object.hasOwn(set.channels ?? {}, glow.channel))
           fail('timeline', `panel ${pid}: trajectory set ${id} lacks channel ${glow.channel} for a head's glow`);
@@ -1300,15 +1333,18 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
       }
     }
     const cam = declared.camera;
-    if (cam?.kind === '2d' && cam.keyframes !== undefined) {
-      for (const k of cam.keyframes) {
-        for (const t of k.follow ?? []) {
+    if (cam?.keyframes !== undefined) {
+      const rule = cam.kind === '2d' ? 'camera-keyframes' : 'camera-keyframes-3d';
+      const targets = cam.kind === '2d' ? cam.keyframes.map((k) => k.follow ?? []) : cam.keyframes.map((k) => (k.follow === undefined ? [] : [k.follow]));
+      for (const of of targets) {
+        for (const t of of) {
+          if (!('layer' in t)) continue;
           const l = declared.layers[t.layer];
           if (l?.kind !== 'trajectories') continue;
           const id = oneSet(scope, l.sets);
           if (id === null) continue;
           if (t.member >= scene.trajectory_sets[id]!.trajectories)
-            fail('camera-keyframes', `panel ${pid}: a camera keyframe follows member ${t.member}, which is not a trajectory of trajectory set ${id}`);
+            fail(rule, `panel ${pid}: a camera keyframe follows member ${t.member}, which is not a trajectory of trajectory set ${id}`);
           clocked(id, 'which a camera follows', l.clock);
         }
       }

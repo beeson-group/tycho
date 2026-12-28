@@ -1,7 +1,16 @@
 export type SplitDir = 'row' | 'col';
 export type DropZone = 'left' | 'right' | 'top' | 'bottom' | 'centre';
 
-export type LayoutNode = { kind: 'panel'; id: string } | { kind: 'split'; dir: SplitDir; ratio: number; a: LayoutNode; b: LayoutNode };
+export type LayoutLeaf = { kind: 'panel'; id: string };
+export type LayoutInset = {
+  kind: 'inset';
+  a: LayoutNode;
+  b: LayoutLeaf;
+  at: [number, number];
+  size: number;
+  portrait?: { at?: [number, number]; size?: number };
+};
+export type LayoutNode = LayoutLeaf | LayoutInset | { kind: 'split'; dir: SplitDir; ratio: number; a: LayoutNode; b: LayoutNode };
 
 export function panelIds(node: LayoutNode | null): string[] {
   if (!node) return [];
@@ -17,6 +26,8 @@ export function splitAt(node: LayoutNode, targetId: string, newId: string, zone:
     const first = zone === 'left' || zone === 'top';
     return { kind: 'split', dir, ratio: 0.5, a: first ? fresh : node, b: first ? node : fresh };
   }
+  if (node.kind === 'inset')
+    return node.b.id === targetId ? { ...node, b: { kind: 'panel', id: newId } } : { ...node, a: splitAt(node.a, targetId, newId, zone) };
   return { ...node, a: splitAt(node.a, targetId, newId, zone), b: splitAt(node.b, targetId, newId, zone) };
 }
 
@@ -26,17 +37,20 @@ export function removePanel(node: LayoutNode, id: string): LayoutNode | null {
   const b = removePanel(node.b, id);
   if (!a) return b;
   if (!b) return a;
+  if (node.kind === 'inset') return { ...node, a };
   return { ...node, a, b };
 }
 
 export function setRatio(node: LayoutNode, split: LayoutNode, ratio: number): LayoutNode {
   if (node === split && node.kind === 'split') return { ...node, ratio };
   if (node.kind === 'panel') return node;
+  if (node.kind === 'inset') return { ...node, a: setRatio(node.a, split, ratio) };
   return { ...node, a: setRatio(node.a, split, ratio), b: setRatio(node.b, split, ratio) };
 }
 
 export function panelAreas(node: LayoutNode, area = 1): { id: string; area: number }[] {
   if (node.kind === 'panel') return [{ id: node.id, area }];
+  if (node.kind === 'inset') return [...panelAreas(node.a, area), { id: node.b.id, area: 0 }];
   return [...panelAreas(node.a, area * node.ratio), ...panelAreas(node.b, area * (1 - node.ratio))];
 }
 
@@ -57,6 +71,7 @@ export function isLayoutNode(v: unknown): v is LayoutNode {
   if (!v || typeof v !== 'object') return false;
   const n = v as Record<string, unknown>;
   if (n.kind === 'panel') return typeof n.id === 'string';
+  if (n.kind === 'inset') return Array.isArray(n.at) && typeof n.size === 'number' && isLayoutNode(n.a) && isLayoutNode(n.b) && n.b.kind === 'panel';
   if (n.kind === 'split') {
     return (n.dir === 'row' || n.dir === 'col') && typeof n.ratio === 'number' && isLayoutNode(n.a) && isLayoutNode(n.b);
   }

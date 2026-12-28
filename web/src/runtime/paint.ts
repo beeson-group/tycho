@@ -3,7 +3,7 @@ import type { PanelAreaRenderer } from './renderer.js';
 import { loopSeconds, opacityAt } from '../evaluate/timeline.js';
 import { FRACTION, labelRuns, pointRuns, runText, SHIFTS } from './math.js';
 import { MATH_FONT, MATH_SIZE } from './math-font.js';
-import { hexRgb, themed, type Theme } from './colors.js';
+import { hexRgb, mixHex, themed, type Theme } from './colors.js';
 import { captionPanel } from './readouts.js';
 import type { Rect } from './tiles.js';
 
@@ -450,6 +450,21 @@ export function coverPanel(g: G, r: Rect, opacity: number, theme: Theme): void {
   g.restore();
 }
 
+const INSET_FRAME = 0.55;
+
+function frameInset(g: G, r: Rect, opacity: number, theme: Theme): void {
+  if (opacity <= 0) return;
+  g.save();
+  g.globalAlpha = opacity;
+  g.globalCompositeOperation = 'destination-out';
+  g.fillRect(r.x, r.y, r.w, r.h);
+  g.globalCompositeOperation = 'source-over';
+  g.strokeStyle = mixHex(theme.foreground, theme.background, INSET_FRAME);
+  g.lineWidth = 1;
+  g.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+  g.restore();
+}
+
 export function paintPanelArea(
   g: CanvasRenderingContext2D,
   renderer: PanelAreaRenderer,
@@ -463,11 +478,12 @@ export function paintPanelArea(
 ): void {
   const s = q * loopSeconds(scene.clock);
   const first = captionPanel(scene, state);
-  for (const pid of Object.keys(state.panels)) {
-    const info = renderer.paintInfo(pid);
+  const shown = Object.keys(state.panels).map((pid) => ({ pid, info: renderer.paintInfo(pid) }));
+  for (const { pid, info } of [...shown.filter((p) => p.info?.floating !== true), ...shown.filter((p) => p.info?.floating === true)]) {
     if (info === null || info.outer.w < 1 || info.outer.h < 1) continue;
     const opacity = opacityAt(info.opacity, s);
-    coverPanel(g, info.outer, opacity, theme);
+    if (info.floating) frameInset(g, info.outer, opacity, theme);
+    else coverPanel(g, info.outer, opacity, theme);
     if (opacity <= 0) continue;
     g.save();
     g.globalAlpha = opacity;

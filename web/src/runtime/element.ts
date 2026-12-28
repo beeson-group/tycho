@@ -315,6 +315,11 @@ input[type=checkbox] { accent-color: var(--accent); }
 .panel-area > canvas.paint { pointer-events: none; }
 .panels { position: absolute; inset: 0; }
 .panel { position: absolute; overflow: hidden; }
+.panel.floating { z-index: 1; }
+.panel.floating.faded { visibility: hidden; }
+.panel.floating .preadout, .panel.floating .pheader > :not(.t, .tools), .panel.floating .pheader .tools > :not(.reset) { display: none; }
+.panel.floating .pheader { justify-content: space-between; background: none; pointer-events: none; }
+.panel.floating .pheader .tools { pointer-events: auto; }
 .root.pagescroll .panel:not(.pressed) > .pbody { touch-action: manipulation !important; }
 .root.pagescroll .panel.pressed { outline: var(--tycho-panel-pressed-line, 1px) solid var(--fg); outline-offset: -1px; }
 .pbody { position: absolute; inset: 0; user-select: none; -webkit-user-select: none; }
@@ -2423,6 +2428,7 @@ export class TychoViewerElement extends Base {
     this.continueRoute();
     this.paint(q, w, h, ratio);
     if (this.animatedLayout) this.layoutDom(q);
+    this.fadeFloating(q);
     const status = this.getAttribute('status') ?? '';
     const said = this.panelDom.get(this.firstPanel() ?? '');
     for (const [pid, dom] of this.panelDom) {
@@ -2475,8 +2481,19 @@ export class TychoViewerElement extends Base {
     return true;
   }
 
+  private fadeFloating(q: number): void {
+    const s = q * timelineSeconds(this.scene!.clock);
+    for (const [pid, dom] of this.panelDom) {
+      const floats = dom.host.classList.contains('floating');
+      const opacity = floats ? opacityAt(this.scene!.panels[dom.panel]?.opacity, s) : 1;
+      const text = opacity === 1 ? '' : String(opacity);
+      if (dom.host.style.opacity !== text) dom.host.style.opacity = text;
+      dom.host.classList.toggle('faded', opacity === 0);
+    }
+  }
+
   private get animatedLayout(): boolean {
-    const keyed = (n: Layout): boolean => n.kind === 'split' && (n.keyframes !== undefined || keyed(n.a) || keyed(n.b));
+    const keyed = (n: Layout): boolean => (n.kind === 'inset' ? keyed(n.a) : n.kind === 'split' && (n.keyframes !== undefined || keyed(n.a) || keyed(n.b)));
     return this.store !== null && keyed(this.store.state.layout);
   }
 
@@ -4770,8 +4787,9 @@ export class TychoViewerElement extends Base {
       const dom = this.panelDom.get(pid);
       if (!dom) continue;
       Object.assign(dom.host.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px`, display: this.squeezed(r) ? 'none' : '' });
+      dom.host.classList.toggle('floating', tiles.floating.has(pid));
     }
-    this.placeCorners(tiles.panels);
+    this.placeCorners(new Map([...tiles.panels].filter(([pid]) => !tiles.floating.has(pid))));
     this.asideChanged();
     const seconds = at * timelineSeconds(this.scene!.clock);
     const written = new Map(tile(layoutAt(this.scene!.initial.layout, seconds), { x: 0, y: 0, w, h }, GUTTER).gutters.map((g) => [g.path, g]));

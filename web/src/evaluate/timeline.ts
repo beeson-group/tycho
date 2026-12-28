@@ -3,7 +3,7 @@ import type { Camera, Clock, Opacity, Size } from '../scene.js';
 
 export const REVOLUTION_SECONDS = 8;
 
-export const EASES: readonly string[] = ['linear', 'smooth', 'in', 'out', 'in-out', 'hold'];
+export const EASES: readonly string[] = ['linear', 'smooth', 'in', 'out', 'in-out', 'hold', 'through'];
 
 export type Keyframe = readonly unknown[];
 
@@ -20,6 +20,7 @@ export function ease(name: unknown, x: number): number {
     case 'linear':
       return x;
     case 'smooth':
+    case 'through':
       return x * x * (3 - 2 * x);
     case 'in':
       return x * x * x;
@@ -55,7 +56,13 @@ export function checkKeyframes(keys: unknown, what: string, values: (v: unknown)
   return keys as Keyframe[];
 }
 
-export function segmentAt(times: (i: number) => number, count: number, s: number, easeOf: (i: number) => unknown): { i: number; e: number | null } {
+export interface Segment {
+  i: number;
+  e: number | null;
+  x: number;
+}
+
+export function segmentAt(times: (i: number) => number, count: number, s: number, easeOf: (i: number) => unknown): Segment {
   let i = -1;
   let lo = 0;
   let hi = count - 1;
@@ -66,22 +73,40 @@ export function segmentAt(times: (i: number) => number, count: number, s: number
       lo = mid + 1;
     } else hi = mid - 1;
   }
-  if (i < 0) return { i: 0, e: null };
-  if (i === count - 1) return { i, e: null };
+  if (i < 0) return { i: 0, e: null, x: 0 };
+  if (i === count - 1) return { i, e: null, x: 0 };
   const x = (s - times(i)) / (times(i + 1) - times(i));
-  return { i, e: ease(easeOf(i + 1), x) };
+  return { i, e: ease(easeOf(i + 1), x), x };
+}
+
+function slopeThrough(times: (i: number) => number, count: number, easeOf: (i: number) => unknown, value: (i: number) => number, j: number): number {
+  if (j <= 0 || j >= count - 1 || easeOf(j) !== 'through' || easeOf(j + 1) !== 'through') return 0;
+  const before = times(j) - times(j - 1);
+  const after = times(j + 1) - times(j);
+  if (before <= 0 || after <= 0) return 0;
+  const a = (value(j) - value(j - 1)) / before;
+  const b = (value(j + 1) - value(j)) / after;
+  if (a * b <= 0) return 0;
+  const [wa, wb] = [2 * after + before, after + 2 * before];
+  return (wa + wb) / (wa / a + wb / b);
+}
+
+export function blendAt(times: (i: number) => number, count: number, easeOf: (i: number) => unknown, value: (i: number) => number, at: Segment): number {
+  const { i, e, x } = at;
+  const a = value(i);
+  if (e === null) return a;
+  const b = value(i + 1);
+  if (easeOf(i + 1) !== 'through') return a + e * (b - a);
+  const h = times(i + 1) - times(i);
+  const slope = (j: number) => h * slopeThrough(times, count, easeOf, value, j);
+  const y = 1 - x;
+  return a + e * (b - a) + x * y * (y * slope(i) - x * slope(i + 1));
 }
 
 export function keyframesValue(keys: readonly Keyframe[], s: number): number {
-  const { i, e } = segmentAt(
-    (j) => keys[j]![0] as number,
-    keys.length,
-    s,
-    (j) => keys[j]![2],
-  );
-  const v = keys[i]![1] as number;
-  if (e === null) return v;
-  return v + e * ((keys[i + 1]![1] as number) - v);
+  const time = (j: number) => keys[j]![0] as number;
+  const easeOf = (j: number) => keys[j]![2];
+  return blendAt(time, keys.length, easeOf, (j) => keys[j]![1] as number, segmentAt(time, keys.length, s, easeOf));
 }
 
 export function numberAt(value: number | { keyframes: unknown } | undefined, s: number, fallback: number): number {
@@ -148,12 +173,10 @@ export interface CameraWindow {
 }
 
 export function cameraWindow(keys: readonly CameraKeyframe[], s: number, center: (i: number) => [number, number] | null): CameraWindow | null {
-  const { i, e } = segmentAt(
-    (j) => keys[j]!.at,
-    keys.length,
-    s,
-    (j) => keys[j]!.ease,
-  );
+  const time = (j: number) => keys[j]!.at;
+  const easeOf = (j: number) => keys[j]!.ease;
+  const at = segmentAt(time, keys.length, s, easeOf);
+  const { i, e } = at;
   const a = keys[i]!;
   const ca = center(i);
   if (ca === null) return null;
@@ -161,11 +184,11 @@ export function cameraWindow(keys: readonly CameraKeyframe[], s: number, center:
   const b = keys[i + 1]!;
   const cb = center(i + 1);
   if (cb === null) return null;
-  const geo = (x: number, y: number) => Math.exp((1 - e) * Math.log(x) + e * Math.log(y));
+  const geo = (value: (k: CameraKeyframe) => number) => Math.exp(blendAt(time, keys.length, easeOf, (j) => Math.log(value(keys[j]!)), at));
   return {
     center: [(1 - e) * ca[0] + e * cb[0], (1 - e) * ca[1] + e * cb[1]],
-    width: geo(a.width, b.width),
-    height: a.height !== undefined && b.height !== undefined ? geo(a.height, b.height) : null,
+    width: geo((k) => k.width),
+    height: a.height !== undefined && b.height !== undefined ? geo((k) => k.height ?? k.width) : null,
   };
 }
 
@@ -207,33 +230,75 @@ export type CameraKeyframe3d = NonNullable<Extract<Camera, { kind: '3d' }>['keyf
 export interface CameraView {
   center: [number, number, number];
   width: number;
+  height: number;
   azimuth: number;
   elevation: number;
+  stretch: number;
 }
 
-export function cameraView(keys: readonly CameraKeyframe3d[], s: number): CameraView {
-  const { i, e } = segmentAt(
-    (j) => keys[j]!.at,
-    keys.length,
-    s,
-    (j) => keys[j]!.ease,
-  );
-  const a = keys[i]!;
-  const view = (k: CameraKeyframe3d): CameraView => ({
-    center: [k.center[0]!, k.center[1]!, k.center[2]!],
-    width: k.width,
-    azimuth: k.azimuth,
-    elevation: k.elevation,
-  });
-  if (e === null) return view(a);
-  const b = keys[i + 1]!;
-  const mix = (x: number, y: number) => (1 - e) * x + e * y;
-  return {
-    center: [mix(a.center[0]!, b.center[0]!), mix(a.center[1]!, b.center[1]!), mix(a.center[2]!, b.center[2]!)],
-    width: Math.exp(mix(Math.log(a.width), Math.log(b.width))),
-    azimuth: mix(a.azimuth, b.azimuth),
-    elevation: mix(a.elevation, b.elevation),
+const portraitKeys = new WeakMap<readonly CameraKeyframe3d[], CameraKeyframe3d[]>();
+
+function keysOfShape(keys: readonly CameraKeyframe3d[], portrait: boolean): readonly CameraKeyframe3d[] {
+  if (!portrait || keys.every((k) => k.portrait === undefined)) return keys;
+  let own = portraitKeys.get(keys);
+  if (own === undefined) portraitKeys.set(keys, (own = keys.map(({ portrait: p, ...k }) => ({ ...k, ...p }) as CameraKeyframe3d)));
+  return own;
+}
+
+export type FollowTarget = NonNullable<CameraKeyframe3d['follow']>;
+
+export function cameraView(
+  all: readonly CameraKeyframe3d[],
+  s: number,
+  target: (of: FollowTarget) => readonly [number, number, number] | null = () => null,
+  portrait = false,
+): CameraView {
+  const keys = keysOfShape(all, portrait);
+  const time = (j: number) => keys[j]!.at;
+  const easeOf = (j: number) => keys[j]!.ease;
+  const at = segmentAt(time, keys.length, s, easeOf);
+  const { i, e } = at;
+  const value = (of: (k: CameraKeyframe3d) => number) => blendAt(time, keys.length, easeOf, (j) => of(keys[j]!), at);
+  const width = Math.exp(value((k) => Math.log(k.width)));
+  const center = (k: CameraKeyframe3d): [number, number, number] => {
+    const p = k.follow === undefined ? null : target(k.follow);
+    const [x, y, z] = k.center ?? [0, 0, 0];
+    return p === null ? [x!, y!, z!] : [p[0] + x!, p[1] + y!, p[2] + z!];
   };
+  const a = keys[i]!;
+  const b = e === null ? a : keys[i + 1]!;
+  const ca = center(a);
+  const cb = b === a ? ca : center(b);
+  const zoomed = (a.follow !== undefined || b.follow !== undefined) && Math.abs(Math.log(b.width / a.width)) > 1e-6;
+  const w = zoomed ? (width - a.width) / (b.width - a.width) : (e ?? 0);
+  const height = keys.some((k) => k.height !== undefined) ? Math.exp(value((k) => Math.log(k.height ?? k.width * 1e-3))) : 0;
+  return {
+    center: [(1 - w) * ca[0] + w * cb[0], (1 - w) * ca[1] + w * cb[1], (1 - w) * ca[2] + w * cb[2]],
+    width,
+    height,
+    azimuth: value((k) => k.azimuth),
+    elevation: value((k) => k.elevation),
+    stretch: value((k) => k.stretch ?? 1),
+  };
+}
+
+function checkView3d(k: CameraKeyframe3d, what: string): void {
+  const rule = 'camera-keyframes-3d';
+  const number = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v);
+  if (!isPositive(k.width)) fail(rule, `${what} has a keyframe of width ${JSON.stringify(k.width)}, not a positive number`);
+  if (k.height !== undefined && !isPositive(k.height)) fail(rule, `${what} has a keyframe of height ${JSON.stringify(k.height)}, not a positive number`);
+  if (k.stretch !== undefined && !(number(k.stretch) && k.stretch >= 0))
+    fail(rule, `${what} has a keyframe of stretch ${JSON.stringify(k.stretch)}, not a nonnegative number`);
+  if (k.follow === undefined && k.center === undefined) fail(rule, `${what} has a keyframe with neither a center nor a follow target`);
+  if (k.center !== undefined && (!Array.isArray(k.center) || k.center.length !== 3 || !k.center.every(number)))
+    fail(rule, `${what} has a keyframe whose center is ${JSON.stringify(k.center)}, not three finite numbers`);
+  const t = k.follow as Record<string, unknown> | null | undefined;
+  const index = (v: unknown): boolean => Number.isInteger(v) && (v as number) >= 0;
+  if (t !== undefined && (t === null || typeof t !== 'object' || !(typeof t.body === 'string' || (index(t.layer) && index(t.member)))))
+    fail(rule, `${what} has a follow target ${JSON.stringify(t)}, not {body} or {layer, member}`);
+  if (!number(k.azimuth)) fail(rule, `${what} has a keyframe whose azimuth is ${JSON.stringify(k.azimuth)}, not a finite number of degrees`);
+  if (!number(k.elevation) || Math.abs(k.elevation) > 90)
+    fail(rule, `${what} has a keyframe whose elevation is ${JSON.stringify(k.elevation)}, not a number of degrees in [-90, 90]`);
 }
 
 export function checkCameraKeyframes3d(keys: unknown, what: string): void {
@@ -246,12 +311,12 @@ export function checkCameraKeyframes3d(keys: unknown, what: string): void {
     if (!number(k.at)) fail(rule, `${what} has a keyframe at ${JSON.stringify(k.at)}, not a finite time`);
     if (k.at < last) fail(rule, `${what} has keyframes whose times decrease, from ${last} to ${k.at}`);
     last = k.at;
-    if (!isPositive(k.width)) fail(rule, `${what} has a keyframe of width ${JSON.stringify(k.width)}, not a positive number`);
-    if (!Array.isArray(k.center) || k.center.length !== 3 || !k.center.every(number))
-      fail(rule, `${what} has a keyframe whose center is ${JSON.stringify(k.center)}, not three finite numbers`);
-    if (!number(k.azimuth)) fail(rule, `${what} has a keyframe whose azimuth is ${JSON.stringify(k.azimuth)}, not a finite number of degrees`);
-    if (!number(k.elevation) || Math.abs(k.elevation) > 90)
-      fail(rule, `${what} has a keyframe whose elevation is ${JSON.stringify(k.elevation)}, not a number of degrees in [-90, 90]`);
+    checkView3d(k, what);
+    if (k.portrait !== undefined) {
+      if (k.portrait === null || typeof k.portrait !== 'object')
+        fail(rule, `${what} has a keyframe whose portrait is ${JSON.stringify(k.portrait)}, not an object`);
+      checkView3d({ ...k, ...k.portrait }, `${what}, for a panel higher than wide,`);
+    }
     if (k.ease !== undefined) ease(k.ease, 0);
   }
 }

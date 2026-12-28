@@ -343,6 +343,19 @@ export type Layer =
          */
         opacity?: number;
       };
+      /**
+       * Each member is joined to the next one, and the last to the first, by a surface through their samples, e.g. the tube of an invariant manifold. The members have one count of samples. (rule `sheet`)
+       */
+      sheet?: {
+        /**
+         * The opacity is in [0, 1], and it is 0.12 by default. It is the opacity where the members are at their mean distance from each other. The surface is more opaque where the members are seen closer to each other, e.g. at the edges of a tube. (rule `sheet`)
+         */
+        opacity?: number;
+        /**
+         * The opacity is multiplied by the values of this channel, which lie in [0, 1].
+         */
+        shade?: Name;
+      };
     }
   | {
       /**
@@ -1909,18 +1922,45 @@ export type Camera =
        * @minItems 1
        */
       keyframes?: [
-        {
+        (
+          | {
+              [k: string]: unknown | undefined;
+            }
+          | {
+              [k: string]: unknown | undefined;
+            }
+        ) & {
           /**
            * The time of the keyframe is given in seconds of the timeline.
            */
           at: number;
           /**
-           * The camera looks at this point of the display frame.
+           * The camera looks at this point of the display frame, or, with a follow target, at the target plus these three offsets.
            *
            * @minItems 3
            * @maxItems 3
            */
-          center: [number, number, number];
+          center?: [number, number, number];
+          /**
+           * The camera looks at this target at every time. Toward or away from a keyframe with a target, the center moves in proportion to the width, so that a point of the picture stays in place. (rule `camera-keyframes-3d`)
+           */
+          follow?:
+            | {
+                /**
+                 * The target is the body with this id.
+                 */
+                body: Id;
+              }
+            | {
+                /**
+                 * The layer is given by its index in the panel, and it is a trajectories layer.
+                 */
+                layer: number;
+                /**
+                 * The target is the present point of the member with this index.
+                 */
+                member: number;
+              };
           /**
            * The extent across the panel of the plane through the center that faces the camera is given in units of the display frame after the stretch.
            */
@@ -1934,22 +1974,176 @@ export type Camera =
            */
           elevation: number;
           /**
+           * The view is at least this high, in the units of the width, so that it is widened on a panel whose shape would cut it.
+           */
+          height?: number;
+          /**
+           * The stretch along the up axis is multiplied by this factor, which is 1 by default. At 0 the content is flat. (rule `camera-keyframes-3d`)
+           */
+          stretch?: number;
+          /**
+           * On a panel higher than wide, these values take the place of the values of the keyframe.
+           */
+          portrait?: {
+            /**
+             * The camera looks at this point of the display frame, or, with a follow target, at the target plus these three offsets.
+             *
+             * @minItems 3
+             * @maxItems 3
+             */
+            center?: [number, number, number];
+            /**
+             * The extent across the panel of the plane through the center that faces the camera is given in units of the display frame after the stretch.
+             */
+            width?: number;
+            /**
+             * The camera stands at this angle in degrees about its up axis, from the first of the two other axes toward the second.
+             */
+            azimuth?: number;
+            /**
+             * The camera stands at this angle in degrees above the plane normal to its up axis, and looks down the up axis at 90.
+             */
+            elevation?: number;
+            /**
+             * The view is at least this high, in the units of the width, so that it is widened on a panel whose shape would cut it.
+             */
+            height?: number;
+          };
+          /**
            * The view travels to this keyframe from the one before by this ease, and linearly by default. (rule `ease`)
            */
           ease?: Ease;
-        },
-        ...{
+        } & (
+            | {
+                [k: string]: unknown | undefined;
+              }
+            | {
+                [k: string]: unknown | undefined;
+              }
+          ) & {
+            /**
+             * The time of the keyframe is given in seconds of the timeline.
+             */
+            at: number;
+            /**
+             * The camera looks at this point of the display frame, or, with a follow target, at the target plus these three offsets.
+             *
+             * @minItems 3
+             * @maxItems 3
+             */
+            center?: [number, number, number];
+            /**
+             * The camera looks at this target at every time. Toward or away from a keyframe with a target, the center moves in proportion to the width, so that a point of the picture stays in place. (rule `camera-keyframes-3d`)
+             */
+            follow?:
+              | {
+                  /**
+                   * The target is the body with this id.
+                   */
+                  body: Id;
+                }
+              | {
+                  /**
+                   * The layer is given by its index in the panel, and it is a trajectories layer.
+                   */
+                  layer: number;
+                  /**
+                   * The target is the present point of the member with this index.
+                   */
+                  member: number;
+                };
+            /**
+             * The extent across the panel of the plane through the center that faces the camera is given in units of the display frame after the stretch.
+             */
+            width: number;
+            /**
+             * The camera stands at this angle in degrees about its up axis, from the first of the two other axes toward the second.
+             */
+            azimuth: number;
+            /**
+             * The camera stands at this angle in degrees above the plane normal to its up axis, and looks down the up axis at 90.
+             */
+            elevation: number;
+            /**
+             * The view is at least this high, in the units of the width, so that it is widened on a panel whose shape would cut it.
+             */
+            height?: number;
+            /**
+             * The stretch along the up axis is multiplied by this factor, which is 1 by default. At 0 the content is flat. (rule `camera-keyframes-3d`)
+             */
+            stretch?: number;
+            /**
+             * On a panel higher than wide, these values take the place of the values of the keyframe.
+             */
+            portrait?: {
+              /**
+               * The camera looks at this point of the display frame, or, with a follow target, at the target plus these three offsets.
+               *
+               * @minItems 3
+               * @maxItems 3
+               */
+              center?: [number, number, number];
+              /**
+               * The extent across the panel of the plane through the center that faces the camera is given in units of the display frame after the stretch.
+               */
+              width?: number;
+              /**
+               * The camera stands at this angle in degrees about its up axis, from the first of the two other axes toward the second.
+               */
+              azimuth?: number;
+              /**
+               * The camera stands at this angle in degrees above the plane normal to its up axis, and looks down the up axis at 90.
+               */
+              elevation?: number;
+              /**
+               * The view is at least this high, in the units of the width, so that it is widened on a panel whose shape would cut it.
+               */
+              height?: number;
+            };
+            /**
+             * The view travels to this keyframe from the one before by this ease, and linearly by default. (rule `ease`)
+             */
+            ease?: Ease;
+          },
+        ...((
+          | {
+              [k: string]: unknown | undefined;
+            }
+          | {
+              [k: string]: unknown | undefined;
+            }
+        ) & {
           /**
            * The time of the keyframe is given in seconds of the timeline.
            */
           at: number;
           /**
-           * The camera looks at this point of the display frame.
+           * The camera looks at this point of the display frame, or, with a follow target, at the target plus these three offsets.
            *
            * @minItems 3
            * @maxItems 3
            */
-          center: [number, number, number];
+          center?: [number, number, number];
+          /**
+           * The camera looks at this target at every time. Toward or away from a keyframe with a target, the center moves in proportion to the width, so that a point of the picture stays in place. (rule `camera-keyframes-3d`)
+           */
+          follow?:
+            | {
+                /**
+                 * The target is the body with this id.
+                 */
+                body: Id;
+              }
+            | {
+                /**
+                 * The layer is given by its index in the panel, and it is a trajectories layer.
+                 */
+                layer: number;
+                /**
+                 * The target is the present point of the member with this index.
+                 */
+                member: number;
+              };
           /**
            * The extent across the panel of the plane through the center that faces the camera is given in units of the display frame after the stretch.
            */
@@ -1963,10 +2157,137 @@ export type Camera =
            */
           elevation: number;
           /**
+           * The view is at least this high, in the units of the width, so that it is widened on a panel whose shape would cut it.
+           */
+          height?: number;
+          /**
+           * The stretch along the up axis is multiplied by this factor, which is 1 by default. At 0 the content is flat. (rule `camera-keyframes-3d`)
+           */
+          stretch?: number;
+          /**
+           * On a panel higher than wide, these values take the place of the values of the keyframe.
+           */
+          portrait?: {
+            /**
+             * The camera looks at this point of the display frame, or, with a follow target, at the target plus these three offsets.
+             *
+             * @minItems 3
+             * @maxItems 3
+             */
+            center?: [number, number, number];
+            /**
+             * The extent across the panel of the plane through the center that faces the camera is given in units of the display frame after the stretch.
+             */
+            width?: number;
+            /**
+             * The camera stands at this angle in degrees about its up axis, from the first of the two other axes toward the second.
+             */
+            azimuth?: number;
+            /**
+             * The camera stands at this angle in degrees above the plane normal to its up axis, and looks down the up axis at 90.
+             */
+            elevation?: number;
+            /**
+             * The view is at least this high, in the units of the width, so that it is widened on a panel whose shape would cut it.
+             */
+            height?: number;
+          };
+          /**
            * The view travels to this keyframe from the one before by this ease, and linearly by default. (rule `ease`)
            */
           ease?: Ease;
-        }[]
+        } & (
+            | {
+                [k: string]: unknown | undefined;
+              }
+            | {
+                [k: string]: unknown | undefined;
+              }
+          ) & {
+            /**
+             * The time of the keyframe is given in seconds of the timeline.
+             */
+            at: number;
+            /**
+             * The camera looks at this point of the display frame, or, with a follow target, at the target plus these three offsets.
+             *
+             * @minItems 3
+             * @maxItems 3
+             */
+            center?: [number, number, number];
+            /**
+             * The camera looks at this target at every time. Toward or away from a keyframe with a target, the center moves in proportion to the width, so that a point of the picture stays in place. (rule `camera-keyframes-3d`)
+             */
+            follow?:
+              | {
+                  /**
+                   * The target is the body with this id.
+                   */
+                  body: Id;
+                }
+              | {
+                  /**
+                   * The layer is given by its index in the panel, and it is a trajectories layer.
+                   */
+                  layer: number;
+                  /**
+                   * The target is the present point of the member with this index.
+                   */
+                  member: number;
+                };
+            /**
+             * The extent across the panel of the plane through the center that faces the camera is given in units of the display frame after the stretch.
+             */
+            width: number;
+            /**
+             * The camera stands at this angle in degrees about its up axis, from the first of the two other axes toward the second.
+             */
+            azimuth: number;
+            /**
+             * The camera stands at this angle in degrees above the plane normal to its up axis, and looks down the up axis at 90.
+             */
+            elevation: number;
+            /**
+             * The view is at least this high, in the units of the width, so that it is widened on a panel whose shape would cut it.
+             */
+            height?: number;
+            /**
+             * The stretch along the up axis is multiplied by this factor, which is 1 by default. At 0 the content is flat. (rule `camera-keyframes-3d`)
+             */
+            stretch?: number;
+            /**
+             * On a panel higher than wide, these values take the place of the values of the keyframe.
+             */
+            portrait?: {
+              /**
+               * The camera looks at this point of the display frame, or, with a follow target, at the target plus these three offsets.
+               *
+               * @minItems 3
+               * @maxItems 3
+               */
+              center?: [number, number, number];
+              /**
+               * The extent across the panel of the plane through the center that faces the camera is given in units of the display frame after the stretch.
+               */
+              width?: number;
+              /**
+               * The camera stands at this angle in degrees about its up axis, from the first of the two other axes toward the second.
+               */
+              azimuth?: number;
+              /**
+               * The camera stands at this angle in degrees above the plane normal to its up axis, and looks down the up axis at 90.
+               */
+              elevation?: number;
+              /**
+               * The view is at least this high, in the units of the width, so that it is widened on a panel whose shape would cut it.
+               */
+              height?: number;
+            };
+            /**
+             * The view travels to this keyframe from the one before by this ease, and linearly by default. (rule `ease`)
+             */
+            ease?: Ease;
+          })[]
       ];
       /**
        * While a toggle is true, the view is at least as wide as this width, e.g. so that distant moons are inside the picture. A camera with a wide has keyframes. (rule `camera-wide`)
@@ -1983,7 +2304,7 @@ export type Camera =
       };
     };
 /**
- * A layout node contains one shown panel or splits its area into two parts.
+ * A layout node contains one shown panel, splits its area into two parts, or places a panel over its area.
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "layout".
@@ -2024,14 +2345,64 @@ export type Layout =
        * The ratio is given by keyframes over the timeline, with values in [0, 1], and a part whose share is 0 is not displayed.
        */
       keyframes?: Keyframes;
+    }
+  | {
+      /**
+       * The kind is "inset".
+       */
+      kind: 'inset';
+      /**
+       * The area is filled by this node.
+       */
+      a: Layout;
+      /**
+       * The leaf that is placed over the area.
+       */
+      b: {
+        /**
+         * The kind is "panel".
+         */
+        kind: 'panel';
+        /**
+         * The inset contains the shown panel with this id.
+         */
+        id: Id;
+      };
+      /**
+       * The center of the panel is placed at [fx, fy], the fractions of the width and the height of the area.
+       *
+       * @minItems 2
+       * @maxItems 2
+       */
+      at: [number, number];
+      /**
+       * The panel is a square whose side is this fraction of the shorter side of the area, in (0, 1].
+       */
+      size: number;
+      /**
+       * On an area higher than wide, these values take the place of the ones of the node.
+       */
+      portrait?: {
+        /**
+         * The center of the panel is placed at [fx, fy], the fractions of the width and the height of the area.
+         *
+         * @minItems 2
+         * @maxItems 2
+         */
+        at?: [number, number];
+        /**
+         * The panel is a square whose side is this fraction of the shorter side of the area, in (0, 1].
+         */
+        size?: number;
+      };
     };
 /**
- * An ease is the way a value travels to a keyframe from the one before: "linear", "smooth", "in", "out", "in-out", or "hold". (rule `ease`)
+ * An ease is the way a value travels to a keyframe from the one before: "linear", "smooth", "in", "out", "in-out", "hold", or "through". With "through", the value passes the keyframe without a stop when the next keyframe has this ease too. (rule `ease`)
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "ease".
  */
-export type Ease = 'linear' | 'smooth' | 'in' | 'out' | 'in-out' | 'hold';
+export type Ease = 'linear' | 'smooth' | 'in' | 'out' | 'in-out' | 'hold' | 'through';
 /**
  * A list of keyframes is written [t, v] or [t, v, ease] each, with the time t in seconds of the timeline. The times are nondecreasing. (rule `keyframes`)
  *
@@ -3332,7 +3703,7 @@ export const CAMERA_KEYS = {
 } as const;
 
 export const LAYER_KEYS = {
-  trajectories: ['kind', 'sets', 'members', 'reveal', 'trail', 'head', 'before', 'after', 'read_from', 'fit', 'color', 'opacity', 'width', 'highlight', 'visible', 'clock', 'line', 'group_opacity', 'dash', 'fill'],
+  trajectories: ['kind', 'sets', 'members', 'reveal', 'trail', 'head', 'before', 'after', 'read_from', 'fit', 'color', 'opacity', 'width', 'highlight', 'visible', 'clock', 'line', 'group_opacity', 'dash', 'fill', 'sheet'],
   arrow: ['kind', 'sets', 'members', 'vector', 'scale', 'before', 'after', 'color', 'opacity', 'width', 'head', 'visible', 'clock'],
   inset_box: ['kind', 'panel', 'color', 'opacity', 'width', 'dash', 'min_size', 'visible'],
   body: ['kind', 'body', 'trail', 'trail_origins', 'size', 'true_size', 'visible', 'opacity'],

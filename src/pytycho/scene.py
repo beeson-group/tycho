@@ -35,7 +35,7 @@ ID = re.compile(r"[A-Za-z0-9_.-]+")
 HEX = re.compile(r"#[0-9a-fA-F]{6}")
 COLORMAPS = ("viridis", "plasma", "magma", "cividis", "blues", "reds")
 INDEX = "@index"
-EASES = ("linear", "smooth", "in", "out", "in-out", "hold")
+EASES = ("linear", "smooth", "in", "out", "in-out", "hold", "through")
 SHAPES = ("disc", "ring", "square", "diamond", "triangle", "star", "cross", "plus")
 THEME_DEFAULTS = {"background": "#000000", "foreground": "#d8d8d8"}
 COLUMN_SPACING = 2.5
@@ -1087,6 +1087,7 @@ def _check_layer(layer: Any) -> dict[str, Any]:
             "group_opacity",
             "dash",
             "fill",
+            "sheet",
         }
         out["sets"] = _query(layer.get("sets"))
         out["members"] = _member(layer.get("members", "all"), "a trajectories layer's members")
@@ -1138,6 +1139,17 @@ def _check_layer(layer: Any) -> dict[str, Any]:
             if "opacity" in f:
                 fill["opacity"] = _unit_interval(f["opacity"], "the opacity of a fill")
             out["fill"] = fill
+        if "sheet" in layer:
+            f = layer["sheet"]
+            if not isinstance(f, Mapping) or set(f) - {"opacity", "shade"}:
+                raise SceneError(f"sheet: a trajectories layer's sheet is a dict of opacity and shade, not {f!r}")
+            out["sheet"] = {}
+            if "opacity" in f:
+                out["sheet"]["opacity"] = _finite(f["opacity"], "sheet: the opacity of a sheet")
+                if not 0.0 <= out["sheet"]["opacity"] <= 1.0:
+                    raise SceneError(f"sheet: the opacity of a sheet is {out['sheet']['opacity']}, not in [0, 1]")
+            if "shade" in f:
+                out["sheet"]["shade"] = _check_id(_id(f["shade"]), "sheet: the shade of a sheet")
         if "width" in layer:
             out["width"] = _finite(layer["width"], "a trajectories layer's width")
             if out["width"] <= 0.0:
@@ -1669,6 +1681,7 @@ def trajectories(
     group_opacity: bool | None = None,
     dash: Sequence[float] | None = None,
     fill: Mapping[str, Any] | None = None,
+    sheet: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """A trajectories layer. A ``trail`` fraction implies ``reveal="trail"``.
 
@@ -1688,6 +1701,11 @@ def trajectories(
     ``fill={"base": b, "color": c, "opacity": o}``, which shades the area between the line and the value ``b`` of the plane's
     second axis where the line lies above it, a head with a ``shape``, ``edge``, ``edge_width``, ``opacity``, and ``glow``, keyframes
     of the ``opacity``, and a color by thresholds of a channel (:func:`threshold_color`).
+
+    ``sheet={"opacity": o, "shade": channel}`` joins each member to the next one, and the last to the first, by a transparent surface,
+    e.g. the tube of an invariant manifold (rule `sheet`). The surface has the opacity ``o`` where neighboring members are at their mean
+    distance, and it is more opaque where they are seen closer to each other, e.g. at the edges of a tube. The opacity is multiplied by the
+    values of the channel ``shade`` in [0, 1]. Every member has the same count of samples.
     """
     if taper is not None:
         if trail is None:
@@ -1720,10 +1738,25 @@ def trajectories(
         ("group_opacity", group_opacity),
         ("dash", None if dash is None else list(dash)),
         ("fill", fill),
+        ("sheet", sheet),
     ):
         if value is not None:
             layer[key] = value
     return _check_layer(layer)
+
+
+def _sheet_data(ts: Any, sheet: Mapping[str, Any] | None, where: str) -> list[str]:
+    if sheet is None:
+        return []
+    out = []
+    counts = sorted({len(p) for p in ts.positions})
+    if len(ts.positions) < 3:
+        out.append(f"sheet: {where}: a sheet joins the {len(ts.positions)} members of trajectory set {ts.id!r}, fewer than three")
+    if len(counts) > 1:
+        out.append(f"sheet: {where}: the members of trajectory set {ts.id!r} that a sheet joins have {counts} samples, not one count")
+    if (shade := sheet.get("shade")) is not None and shade not in ts.channels[0]:
+        out.append(f"sheet: {where}: trajectory set {ts.id!r} lacks channel {shade!r} for a sheet")
+    return out
 
 
 def arrow(
@@ -2172,11 +2205,48 @@ def split(dir: str, ratio: float, a: Any, b: Any, keyframes: Any = None) -> dict
     return _node(node)
 
 
+def inset(a: Any, b: str, *, at: Sequence[float], size: float, portrait: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """A layout that places the shown panel ``b`` over the area of the layout ``a``, as an inset of a figure (rule `inset`).
+
+    The panel is a square whose side is the fraction ``size`` of the shorter side of the area, with its center at the fractions ``at`` of
+    the width and the height of the area. ``portrait`` is a dict of ``at`` and ``size`` that take the place of these values on an area
+    higher than wide. The panel is not shown while its opacity is 0.
+    """
+    node: dict[str, Any] = {"kind": "inset", "a": a, "b": b, "at": at, "size": size}
+    if portrait is not None:
+        node["portrait"] = portrait
+    return _node(node)
+
+
+def _inset_place(value: Mapping[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    if "at" in value:
+        out["at"] = _pair(value["at"], "the place of an inset", "inset")
+        if not all(0.0 <= x <= 1.0 for x in out["at"]):
+            raise SceneError(f"inset: an inset is placed at {out['at']}, not at two fractions in [0, 1]")
+    if "size" in value:
+        out["size"] = _finite(value["size"], "inset: the size of an inset")
+        if not 0.0 < out["size"] <= 1.0:
+            raise SceneError(f"inset: the size of an inset is {out['size']}, not in (0, 1]")
+    return out
+
+
 def _node(value: Any) -> dict[str, Any]:
     if isinstance(value, str):
         return {"kind": "panel", "id": _check_id(value, "state: a panel id")}
     if isinstance(value, Mapping) and value.get("kind") == "panel" and set(value) == {"kind", "id"}:
         return _node(value["id"])
+    inset_keys = {"kind", "a", "b", "at", "size"}
+    if isinstance(value, Mapping) and value.get("kind") == "inset" and inset_keys <= set(value) <= inset_keys | {"portrait"}:
+        over = _node(value["b"])
+        if over["kind"] != "panel":
+            raise SceneError(f"inset: an inset contains {value['b']!r}, not one panel")
+        place = {"kind": "inset", "a": _node(value["a"]), "b": over, **_inset_place(value)}
+        if "portrait" in value:
+            if not isinstance(value["portrait"], Mapping) or set(value["portrait"]) - {"at", "size"}:
+                raise SceneError(f"inset: the portrait of an inset is a dict of at and size, not {value['portrait']!r}")
+            place["portrait"] = _inset_place(value["portrait"])
+        return place
     split_keys = {"kind", "dir", "ratio", "a", "b"}
     if isinstance(value, Mapping) and value.get("kind") == "split" and split_keys <= set(value) <= split_keys | {"keyframes"}:
         ratio = _finite(value["ratio"], "state: a split ratio")
@@ -2192,7 +2262,7 @@ def _node(value: Any) -> dict[str, Any]:
         if "keyframes" in value:
             out["keyframes"] = _keyframe_list(value["keyframes"], "a split's ratio", low=0.0, high=1.0)
         return out
-    raise SceneError(f"state: a layout node is a panel id or a split, not {value!r}")
+    raise SceneError(f"state: a layout node is a panel id, a split, or an inset, not {value!r}")
 
 
 def _leaves(node: Mapping[str, Any]) -> list[str]:
@@ -2321,10 +2391,14 @@ def _camera_keyframe(value: Any) -> dict[str, Any]:
 def camera_keyframe_3d(
     at: float,
     *,
-    center: Sequence[float],
     width: float,
     azimuth: float,
     elevation: float,
+    center: Sequence[float] | None = None,
+    follow: Any = None,
+    height: float | None = None,
+    stretch: float | None = None,
+    portrait: Mapping[str, Any] | None = None,
     ease: str = "smooth",
 ) -> dict[str, Any]:
     """A camera keyframe of a 3d camera (rule `camera-keyframes-3d`): at time ``at`` of the timeline, the camera looks at the point
@@ -2333,28 +2407,70 @@ def camera_keyframe_3d(
 
     At an elevation of 90 the camera looks down its up axis, and the azimuth turns the picture. ``ease`` says how the camera
     travels to this keyframe from the keyframe before.
+
+    ``follow`` is a target that the camera looks at at every time: ``{"body": id}``, or the :func:`follow` target of a trajectory. The
+    ``center`` is then an offset from the target. Between two keyframes of which one follows a target, the center moves in proportion to
+    the width, so that both targets stay in the picture. The view is at least ``height`` units high, ``stretch`` multiplies the stretch
+    along the up axis, so that the content is flat at 0, and ``portrait`` is a dict of ``center``, ``width``, ``height``, ``azimuth``, and
+    ``elevation`` that take the place of these values on a panel higher than wide.
     """
-    return _camera_keyframe_3d({"at": at, "center": list(center), "width": width, "azimuth": azimuth, "elevation": elevation, "ease": ease})
+    key: dict[str, Any] = {"at": at, "width": width, "azimuth": azimuth, "elevation": elevation, "ease": ease}
+    for name, value in (("center", center), ("follow", follow), ("height", height), ("stretch", stretch), ("portrait", portrait)):
+        if value is not None:
+            key[name] = value
+    return _camera_keyframe_3d(key)
+
+
+def _view_3d(value: Mapping[str, Any], what: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    if "center" in value:
+        center = value["center"]
+        if isinstance(center, (str, bytes, Mapping)) or not isinstance(center, (Sequence, np.ndarray)) or len(center) != 3:
+            raise SceneError(f"camera-keyframes-3d: the center of {what} is three coordinates, not {center!r}")
+        out["center"] = [_finite(x, f"camera-keyframes-3d: a coordinate of the center of {what}") for x in center]
+    for name in ("width", "height"):
+        if name in value:
+            out[name] = _positive(value[name], f"the {name} of {what}", "camera-keyframes-3d")
+    for name in ("azimuth", "elevation"):
+        if name in value:
+            out[name] = _finite(value[name], f"camera-keyframes-3d: the {name} of {what}")
+    if abs(out.get("elevation", 0.0)) > 90.0:
+        raise SceneError(f"camera-keyframes-3d: the elevation of {what} is {out['elevation']}, not in [-90, 90]")
+    return out
 
 
 def _camera_keyframe_3d(value: Any) -> dict[str, Any]:
-    required = {"at", "center", "width", "azimuth", "elevation"}
+    required = {"at", "width", "azimuth", "elevation"}
+    view = {"center", "width", "height", "azimuth", "elevation"}
     if not isinstance(value, Mapping) or not required <= set(value):
         raise SceneError(f"camera-keyframes-3d: a camera keyframe of a 3d camera is a dict with {sorted(required)}, not {value!r}")
-    if extra := set(value) - required - {"ease"}:
+    if extra := set(value) - required - view - {"follow", "stretch", "portrait", "ease"}:
         raise SceneError(f"camera-keyframes-3d: a camera keyframe of a 3d camera has unknown keys {sorted(extra)}")
-    center = value["center"]
-    if isinstance(center, (str, bytes, Mapping)) or not isinstance(center, Sequence) or len(center) != 3:
-        raise SceneError(f"camera-keyframes-3d: the center of a camera keyframe is three coordinates, not {center!r}")
+    if "center" not in value and "follow" not in value:
+        raise SceneError("camera-keyframes-3d: a camera keyframe of a 3d camera has neither a center nor a follow")
     out: dict[str, Any] = {
         "at": _finite(value["at"], "camera-keyframes-3d: the time of a camera keyframe"),
-        "center": [_finite(x, "camera-keyframes-3d: a coordinate of the center of a camera keyframe") for x in center],
-        "width": _positive(value["width"], "the width of a camera keyframe", "camera-keyframes-3d"),
-        "azimuth": _finite(value["azimuth"], "camera-keyframes-3d: the azimuth of a camera keyframe"),
-        "elevation": _finite(value["elevation"], "camera-keyframes-3d: the elevation of a camera keyframe"),
+        **_view_3d(value, "a camera keyframe"),
     }
-    if abs(out["elevation"]) > 90.0:
-        raise SceneError(f"camera-keyframes-3d: the elevation of a camera keyframe is {out['elevation']}, not in [-90, 90]")
+    if "follow" in value:
+        t = value["follow"]
+        if isinstance(t, Mapping) and set(t) == {"body"}:
+            out["follow"] = {"body": _check_id(_id(t["body"]), "camera-keyframes-3d: the body of a camera target")}
+        elif isinstance(t, Mapping) and set(t) == {"layer", "member"}:
+            out["follow"] = follow(t["layer"], t["member"])
+        else:
+            raise SceneError(f"camera-keyframes-3d: a camera target is a dict of body, or of layer and member, not {t!r}")
+    if "stretch" in value:
+        out["stretch"] = _finite(value["stretch"], "camera-keyframes-3d: the stretch of a camera keyframe")
+        if out["stretch"] < 0.0:
+            raise SceneError(f"camera-keyframes-3d: the stretch of a camera keyframe is {out['stretch']}, not a nonnegative factor")
+    if "portrait" in value:
+        portrait = value["portrait"]
+        if not isinstance(portrait, Mapping) or set(portrait) - view:
+            raise SceneError(
+                f"camera-keyframes-3d: the portrait of a camera keyframe is a dict with keys of {sorted(view)}, not {portrait!r}"
+            )
+        out["portrait"] = _view_3d(portrait, "the portrait of a camera keyframe")
     if "ease" in value:
         out["ease"] = _enum(value["ease"], EASES, "ease: the ease of a camera keyframe")
     return out
@@ -2368,6 +2484,13 @@ def _camera_keyframes_3d(value: Any) -> list[dict[str, Any]]:
         if b["at"] < a["at"]:
             raise SceneError(f"camera-keyframes-3d: the times of the camera keyframes decrease from {a['at']} to {b['at']}")
     return keys
+
+
+def _camera_targets(panel: Mapping[str, Any]) -> tuple[str, list[Mapping[str, Any]]]:
+    camera = panel.get("camera") or {}
+    follows = [key.get("follow", []) for key in camera.get("keyframes", [])]
+    targets = [t for f in follows for t in ([f] if isinstance(f, Mapping) else f)]
+    return "camera-keyframes-3d" if camera.get("kind") == "3d" else "camera-keyframes", targets
 
 
 def _camera_keyframes(value: Any, aspect: str) -> list[dict[str, Any]]:
@@ -4338,16 +4461,20 @@ class Scene:
                             out += self._check_input(ds["visible"]["input"], "toggle", f"visible: discrete slice of {where}")
                         if "count" in ds and isinstance(ds["count"], Mapping):
                             out += self._check_input(ds["count"]["input"], "number", f"surface: discrete slice count of {where}")
-        for key in (panel.get("camera") or {}).get("keyframes", []):
-            for target in key.get("follow", []):
-                i = target["layer"]
-                if i >= len(panel["layers"]):
-                    out.append(f"camera-keyframes: a camera keyframe of {where} follows layer {i}, past its {len(panel['layers'])} layers")
-                elif panel["layers"][i]["kind"] != "trajectories":
-                    out.append(
-                        f"camera-keyframes: a camera keyframe of {where} follows layer {i}, which is a {panel['layers'][i]['kind']} "
-                        "layer, not a trajectories layer"
-                    )
+        rule, targets = _camera_targets(panel)
+        for target in targets:
+            if "body" in target:
+                if target["body"] not in self._bodies:
+                    out.append(f"{rule}: a camera keyframe of {where} follows body {target['body']!r}, which is not declared")
+                continue
+            i = target["layer"]
+            if i >= len(panel["layers"]):
+                out.append(f"{rule}: a camera keyframe of {where} follows layer {i}, past its {len(panel['layers'])} layers")
+            elif panel["layers"][i]["kind"] != "trajectories":
+                out.append(
+                    f"{rule}: a camera keyframe of {where} follows layer {i}, which is a {panel['layers'][i]['kind']} "
+                    "layer, not a trajectories layer"
+                )
         return out
 
     def _check_colormap(self, cmap: Mapping[str, Any], where: str) -> list[str]:
@@ -4561,6 +4688,7 @@ class Scene:
                         if name != INDEX and name not in ts.channels[0]:
                             out.append(f"timeline: {where}: trajectory set {ts.id!r} lacks channel {name!r} for a head's glow")
                     out += _color_data(ts, layer.get("color"), where)
+                    out += _sheet_data(ts, layer.get("sheet"), where)
             elif layer["kind"] == "arrow":
                 matched = self._match(layer["sets"], values)
                 if len(matched) > 1:
@@ -4666,21 +4794,22 @@ class Scene:
                         f"light: {where}: trajectory set {context.id!r} lacks {missing} for the light {self.light!r} on body {body!r} "
                         f"in frame {frame!r}"
                     )
-        for key in (panel.get("camera") or {}).get("keyframes", []):
-            for target in key.get("follow", []):
-                layer = panel["layers"][target["layer"]]
-                matched = self._match(layer["sets"], values)
-                if len(matched) != 1:
-                    continue
-                ts = matched[0]
-                if target["member"] >= len(ts.positions):
-                    out.append(
-                        f"camera-keyframes: {where}: a camera keyframe follows member {target['member']} of layer {target['layer']}, "
-                        "which is not below "
-                        f"the trajectory count {len(ts.positions)} of trajectory set {ts.id!r}"
-                    )
-                else:
-                    clocked(ts, "which a camera keyframe follows", layer)
+        rule, targets = _camera_targets(panel)
+        for target in targets:
+            if "body" in target:
+                continue
+            layer = panel["layers"][target["layer"]]
+            matched = self._match(layer["sets"], values)
+            if len(matched) != 1:
+                continue
+            ts = matched[0]
+            if target["member"] >= len(ts.positions):
+                out.append(
+                    f"{rule}: {where}: a camera keyframe follows member {target['member']} of layer {target['layer']}, "
+                    f"which is not below the trajectory count {len(ts.positions)} of trajectory set {ts.id!r}"
+                )
+            else:
+                clocked(ts, "which a camera keyframe follows", layer)
         return out
 
     def _check_parameter_panel(self, pid: str, panel: Mapping[str, Any], combos: Callable[[set[str]], list[dict[str, str]]]) -> list[str]:

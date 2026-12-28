@@ -12,6 +12,8 @@ const square = (x0: number, y0: number, x1: number, y1: number): [Vec2, Vec2, Ve
   [x0, y1],
 ];
 
+const unstretched = new THREE.Vector3(1, 1, 1);
+
 describe('the minimum size of an outline', () => {
   it('stretches a narrow outline about its center along the narrow axis only', () => {
     expect(widen(square(10, 20, 14, 80), 12)).toEqual(square(6, 20, 18, 80));
@@ -102,7 +104,7 @@ describe('the corners of an outline', () => {
     camera.position.set(0, 0, 10);
     camera.lookAt(0, 0, 0);
     const view = planeView(camera, plane, 200, 100);
-    const corners = outlineCorners(map(0.5), view, plane, camera, plane, 200, 100)!;
+    const corners = outlineCorners(map(0.5), view, plane, camera, unstretched, 200, 100)!;
     const expected = square(50, 75, 150, 25);
     corners.forEach((c, i) => {
       expect(c[0]).toBeCloseTo(expected[i]![0], 9);
@@ -114,10 +116,9 @@ describe('the corners of an outline', () => {
     camera.position.set(0, 0, 0.5);
     camera.lookAt(0, 0, 0);
     const view = planeView(new THREE.OrthographicCamera(-1, 1, 1, -1), plane, 200, 100);
-    const orbit = { kind: '3d' } as const;
-    expect(outlineCorners(map(1), { ...view, x0: -1, x1: 1, y0: -1, y1: 1 }, plane, camera, orbit, 200, 100)).not.toBeNull();
+    expect(outlineCorners(map(1), { ...view, x0: -1, x1: 1, y0: -1, y1: 1 }, plane, camera, unstretched, 200, 100)).not.toBeNull();
     camera.position.set(0, 0, -0.5);
     camera.lookAt(0, 0, -1);
-    expect(outlineCorners(map(1), { ...view, x0: -1, x1: 1, y0: -1, y1: 1 }, plane, camera, orbit, 200, 100)).toBeNull();
+    expect(outlineCorners(map(1), { ...view, x0: -1, x1: 1, y0: -1, y1: 1 }, plane, camera, unstretched, 200, 100)).toBeNull();
   });
 });

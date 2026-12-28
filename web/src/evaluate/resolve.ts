@@ -85,6 +85,18 @@ export function checkState(scene: Scene, state: State): void {
   }
 }
 
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+export function checkInset(node: { at?: unknown; size?: unknown; portrait?: unknown; b?: unknown }): void {
+  const own = (node.portrait ?? {}) as { at?: unknown; size?: unknown };
+  if ((node.b as { kind?: unknown } | undefined)?.kind !== 'panel') fail('inset', `an inset contains ${JSON.stringify(node.b)}, not one panel`);
+  for (const at of [node.at, own.at ?? node.at])
+    if (!Array.isArray(at) || at.length !== 2 || !at.every((x) => finite(x) && x >= 0 && x <= 1))
+      fail('inset', `an inset is placed at ${JSON.stringify(at)}, not at two fractions in [0, 1]`);
+  for (const size of [node.size, own.size ?? node.size])
+    if (!finite(size) || !(size > 0 && size <= 1)) fail('inset', `the size of an inset is ${JSON.stringify(size)}, not in (0, 1]`);
+}
+
 export function layoutIds(node: Layout, out: string[] = []): string[] {
   if (node.kind === 'panel') out.push(node.id);
   else (layoutIds(node.a, out), layoutIds(node.b, out));

@@ -1,4 +1,4 @@
-import { cameraName, checkState, fits, inputDef, shownCamera } from '../evaluate/resolve.js';
+import { cameraName, checkInset, checkState, fits, inputDef, shownCamera } from '../evaluate/resolve.js';
 import { checkKeyframes, isShare } from '../evaluate/timeline.js';
 import {
   CAMERA_NAMES,
@@ -187,6 +187,7 @@ export function newPanelId(state: State): string {
 
 export function swapLeaves(node: Layout, a: string, b: string): Layout {
   if (node.kind === 'panel') return node.id === a ? { kind: 'panel', id: b } : node.id === b ? { kind: 'panel', id: a } : node;
+  if (node.kind === 'inset') return { ...node, a: swapLeaves(node.a, a, b), b: swapLeaves(node.b, a, b) as typeof node.b };
   return { ...node, a: swapLeaves(node.a, a, b), b: swapLeaves(node.b, a, b) };
 }
 
@@ -275,6 +276,18 @@ function cleanLayout(node: unknown, keep: (id: string) => boolean, seen: Set<str
     if (!keep(node.id) || seen.has(node.id)) return null;
     seen.add(node.id);
     return { kind: 'panel', id: node.id };
+  }
+  if (node.kind === 'inset') {
+    const under = cleanLayout(node.a, keep, seen);
+    const over = cleanLayout(node.b, keep, seen);
+    if (under === undefined || over === undefined || (over !== null && over.kind !== 'panel')) return undefined;
+    if (under === null || over === null) return under ?? over;
+    try {
+      checkInset(node);
+    } catch {
+      return undefined;
+    }
+    return { ...(node as unknown as Extract<Layout, { kind: 'inset' }>), a: under, b: over };
   }
   if (node.kind !== 'split' || (node.dir !== 'row' && node.dir !== 'col')) return undefined;
   const a = cleanLayout(node.a, keep, seen);

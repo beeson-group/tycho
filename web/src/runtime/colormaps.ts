@@ -1,4 +1,5 @@
 import type { ColormapName } from '../scene.js';
+import { DEFAULT_THEME, isDark, legible, PALETTES } from './colors.js';
 
 /**
  * A colormap, given by its name or as a list of at least two `#rrggbb` colors, as a scene gives it (the scene types `ColormapName` and
@@ -120,24 +121,10 @@ export function isColormap(id: unknown): id is ColormapId {
 }
 
 const PARSED_LISTS = new WeakMap<readonly string[], number[][]>();
+const LEGIBLE_STOPS = new Map<string, number[][]>();
+const STEPS_PER_STOP = 16;
 
-function stopsOf(id: ColormapId): number[][] {
-  if (typeof id === 'string') return STOPS[id];
-  let stops = PARSED_LISTS.get(id);
-  if (stops === undefined) {
-    stops = parsed(id);
-    PARSED_LISTS.set(id, stops);
-  }
-  return stops;
-}
-
-/**
- * The color of the colormap `id` at the position `t`, clamped to [0, 1], as its red, green, and blue components in [0, 1]. The color
- * is written into `out` when it is given. The stops of a colormap lie at equal steps, and each component is interpolated linearly
- * between them. A legend or a plot outside the viewer made with this function thus matches the colors of the viewer.
- */
-export function colormap(id: ColormapId, t: number, out: number[] = [0, 0, 0]): number[] {
-  const stops = stopsOf(id);
+function between(stops: number[][], t: number, out: number[]): number[] {
   const x = Math.max(0, Math.min(1, t)) * (stops.length - 1);
   const i = Math.min(stops.length - 2, Math.floor(x));
   const u = x - i;
@@ -145,8 +132,37 @@ export function colormap(id: ColormapId, t: number, out: number[] = [0, 0, 0]): 
   return out;
 }
 
-/** The color of the colormap `id` at the position `t`, clamped to [0, 1], as a CSS `rgb()` string with components from 0 to 255. */
-export function colormapCss(id: ColormapId, t: number): string {
-  const [r, g, b] = colormap(id, t);
+function stopsOf(id: ColormapId, background: string): number[][] {
+  if (typeof id !== 'string') {
+    let stops = PARSED_LISTS.get(id);
+    if (stops === undefined) PARSED_LISTS.set(id, (stops = parsed(id)));
+    return stops;
+  }
+  const given = STOPS[id];
+  const theme = isDark(background) ? 'dark' : 'light';
+  if (theme === 'dark' ? id !== 'magma' && id !== 'plasma' : id === 'acton' || id === 'batlow') return given;
+  let stops = LEGIBLE_STOPS.get(id + theme);
+  if (stops === undefined) {
+    const last = (given.length - 1) * STEPS_PER_STOP;
+    stops = Array.from({ length: last + 1 }, (_, k) => legible(between(given, k / last, []), PALETTES[theme].background));
+    LEGIBLE_STOPS.set(id + theme, stops);
+  }
+  return stops;
+}
+
+/**
+ * The color of the colormap `id` at the position `t`, clamped to [0, 1], as its red, green, and blue components in [0, 1]. The color
+ * is written into `out` when it is given. The stops of a colormap lie at equal steps, and each component is interpolated linearly
+ * between them. The colors that cannot be read on the `background`, black by default, are changed in their lightness only. On every dark background, these
+ * are the dark colors of `magma` and `plasma`. On every light one, these are the pale colors of every named colormap but `acton` and `batlow`. A legend or a
+ * plot outside the viewer made with this function thus matches the colors of the viewer.
+ */
+export function colormap(id: ColormapId, t: number, out: number[] = [0, 0, 0], background: string = DEFAULT_THEME.background): number[] {
+  return between(stopsOf(id, background), t, out);
+}
+
+/** The color of {@link colormap} on the `background`, black by default, as a CSS `rgb()` string with components from 0 to 255. */
+export function colormapCss(id: ColormapId, t: number, background?: string): string {
+  const [r, g, b] = colormap(id, t, undefined, background);
   return `rgb(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)})`;
 }

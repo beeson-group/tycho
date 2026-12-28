@@ -577,7 +577,6 @@ button { display: grid; place-items: center; box-sizing: border-box; width: ${BU
   border-radius: 4px; background: var(--surface); color: var(--fg); font: inherit; cursor: pointer; touch-action: manipulation; }
 button:hover:not(:disabled) { background: var(--raised); }
 button:disabled { color: var(--dim); cursor: default; }
-button:focus-visible { outline: 2px solid var(--highlight); outline-offset: -2px; }
 svg.i { width: 16px; height: 16px; }
 `;
 

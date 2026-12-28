@@ -1,7 +1,7 @@
 import { evalTimeResponse } from '../evaluate/complex.js';
 import { inputDef, inputValue, type PanelScope } from '../evaluate/resolve.js';
 import type { Control, InputValue, Points2DValue } from '../scene.js';
-import { hexRgb, type Theme } from './colors.js';
+import { COLORS, hexRgb, PALETTES, type Theme } from './colors.js';
 import { icon } from './icons.js';
 import { labelRuns, writeLabel } from './math.js';
 import { paintLabel } from './paint.js';
@@ -9,11 +9,6 @@ import { formatNumber } from './readouts.js';
 import { keepNextTap } from './touch.js';
 
 export type Points2dControl = Extract<Control, { kind: 'points_2d' }>;
-
-const COLOR_STABLE = '#b06ef3';
-const COLOR_UNSTABLE = '#f0a050';
-const COLOR_MARGINAL = '#5b9bd5';
-const COLOR_FT = '#38d0e8';
 
 const PAD_W = 224;
 const PAD_H = 172;
@@ -43,9 +38,9 @@ export function snapPickerPoint(
 }
 
 function stabilityColor(sigma: number): string {
-  if (sigma < -1e-4) return COLOR_STABLE;
-  if (sigma > 1e-4) return COLOR_UNSTABLE;
-  return COLOR_MARGINAL;
+  if (sigma < -1e-4) return COLORS.stable;
+  if (sigma > 1e-4) return COLORS.unstable;
+  return COLORS.center;
 }
 
 function holdsInput(scope: PanelScope, id: string): boolean {
@@ -94,7 +89,7 @@ export class PoleZeroPicker {
   private conjugateLock = true;
   private snapAxes = false;
   private inRange = true;
-  private theme: Theme = { background: '#050505', foreground: '#f2f2ef', grid: '#232320' };
+  private theme: Theme = PALETTES.dark;
 
   private poles: Points2DValue = [[-0.8, 0]];
   private zeros: Points2DValue = [];
@@ -564,7 +559,7 @@ export class PoleZeroPicker {
 
     if (this.drag?.snappedX) {
       g.save();
-      g.strokeStyle = COLOR_MARGINAL;
+      g.strokeStyle = COLORS.center;
       g.globalAlpha = 0.3;
       g.lineWidth = 6;
       g.beginPath();
@@ -579,7 +574,7 @@ export class PoleZeroPicker {
       g.stroke();
       g.restore();
     } else {
-      g.strokeStyle = COLOR_MARGINAL;
+      g.strokeStyle = COLORS.center;
       g.lineWidth = 1.5;
       g.beginPath();
       g.moveTo(ox, 0);
@@ -719,7 +714,7 @@ export class PoleZeroPicker {
     g.lineTo(TIME_W - 6, y0);
     g.stroke();
 
-    g.strokeStyle = COLOR_FT;
+    g.strokeStyle = this.theme.foreground;
     g.lineWidth = 1.5;
     g.beginPath();
     for (let i = 0; i < resp.t.length; i++) {
@@ -730,8 +725,8 @@ export class PoleZeroPicker {
     }
     g.stroke();
 
-    g.strokeStyle = COLOR_MARGINAL;
-    g.fillStyle = COLOR_MARGINAL;
+    g.strokeStyle = COLORS.center;
+    g.fillStyle = COLORS.center;
     g.lineWidth = 1.2;
     for (let k = 0; k < resp.tk.length; k++) {
       const px = toX(resp.tk[k]!);

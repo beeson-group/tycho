@@ -502,7 +502,7 @@ LOCAL_STABILITY = MappingProxyType(
         "formula": r"$\ln\sigma_\max(\Phi(t+\Delta t, t))/\Delta t$",
         "unit": "TU⁻¹",
         "colormap": "magma",
-        "truncate": {"dark": [0.2, 1], "light": [0.2, 0.85]},
+        "truncate": {"dark": [0.2, 1], "light": [0.2, 0.785]},
         "span": 0.05,
         "info": r"The finite-time Lyapunov exponent over the horizon $\Delta t$, $\ln\sigma_\max(\Phi(t+\Delta t, t))/\Delta t$."
         "\n"

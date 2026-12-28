@@ -20,7 +20,6 @@ export const GRID_CSS = `
 .rgrid dd { display: flex; flex: none; margin: 0; white-space: nowrap; }
 .rgrid b { display: block; height: 1.25em; overflow: visible; font-size: 13px; font-weight: 500; line-height: 1.25; text-align: right; white-space: pre;
   font-variant-numeric: lining-nums tabular-nums; }
-.rgrid b.warn { color: var(--accent); }
 .rgrid .text dd { max-width: calc(100% - 12px); }
 .rgrid .text b { overflow: hidden; text-overflow: ellipsis; }
 `;
@@ -140,10 +139,9 @@ export class TychoReadoutsElement extends Base {
   }
 
   /**
-   * Sets the value of the item `key`. A number is written in the format of the item, and text is written as a label, with symbols between dollar signs. With `warn`, the
-   * value is shown in the accent color, e.g. for a value out of its range.
+   * Sets the value of the item `key`. A number is written in the format of the item, and text is written as a label, with symbols between dollar signs.
    */
-  set(key: string, value: number | string, warn = false): void {
+  set(key: string, value: number | string): void {
     const entry = this.cells.get(key);
     if (entry === undefined) throw new Error(`tycho-readouts does not have an item ${JSON.stringify(key)}`);
     const number = typeof value === 'number' && entry.item.format !== undefined ? formatFixed(value, entry.item.format) : null;
@@ -152,7 +150,6 @@ export class TychoReadoutsElement extends Base {
     writeLabel(entry.cell.value, text);
     if (entry.cell.value.title !== title) entry.cell.value.title = title;
     entry.cell.root.classList.toggle('text', number === null);
-    entry.cell.value.classList.toggle('warn', warn);
   }
 
   connectedCallback(): void {

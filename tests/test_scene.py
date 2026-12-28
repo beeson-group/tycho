@@ -995,6 +995,43 @@ def test_a_color_is_a_code_or_a_name_of_the_list_and_a_color_of_the_theme_is_a_c
         ty.Scene(theme={"foreground": "text"})
 
 
+def over_time(colormap):
+    return {"channel": "t", "colormap": colormap}
+
+
+@pytest.mark.parametrize(
+    ("place", "named"),
+    [
+        pytest.param(lambda s, _: s.body("b", frame="a", position=[0, 0, 0], color="earth"), True, id="body"),
+        pytest.param(lambda s, _: s.text("T", at=(0.5, 0.5), color="text"), True, id="overlay"),
+        pytest.param(lambda s, _: s.legend([ty.entry("E", colors=["#ffffff", "gray"])], at=(0.5, 0.5)), True, id="legend"),
+        pytest.param(lambda _, a: a.append(ty.trajectories("a", head={"glow": {"channel": "t", "color": "error"}})), True, id="glow"),
+        pytest.param(lambda _, a: a.append(ty.trajectories("a", color=over_time(["stable", "#ffffff"]))), True, id="colormap"),
+        pytest.param(
+            lambda s, a: a.append(
+                ty.trajectories("a", color=over_time({"input": s.choice("c", ["x", "y"]), "map": {"x": "viridis", "y": ["sun", "moon"]}}))
+            ),
+            True,
+            id="colormap by choice",
+        ),
+        pytest.param(lambda _, a: a.append(ty.trajectories("a", color="#8b5cf6")), False, id="code"),
+        pytest.param(lambda _, a: a.append(ty.trajectories("a", color={"channel": "error", "colormap": "viridis"})), False, id="channel"),
+        pytest.param(lambda _, a: a.append(ty.trajectories(ty.by_tags(color="stable"))), False, id="tag"),
+        pytest.param(lambda s, _: s.body("earth", label="moon", frame="a", position=[0, 0, 0]), False, id="body without a color"),
+    ],
+)
+def test_a_scene_requires_the_names_of_the_colors_only_when_a_color_is_written_by_name(place, named):
+    scene = ty.Scene()
+    scene.frame("a")
+    scene.trajectory_set("a", frame="a", tags={"color": "stable"}).add([[0, 0], [1, 1]], channels={"t": [0, 1], "error": [0, 1]})
+    scene.clock("epoch", channels=["t"], frame_count=2, range=(0, 1))
+    layers = [ty.trajectories("a")]
+    place(scene, layers)
+    scene.panel("p", frame="a", reference=ty.reference("a", 0), layers=layers)
+    scene.show("p")
+    assert ("colors.names" in scene.to_document().get("requires", [])) is named
+
+
 def test_a_colormap_is_a_name_or_a_list_of_colors_wherever_a_name_is_taken():
     look = ty.Scene().choice("look", ["closed", "open"])
     over_e = ty.trajectories("a", color={"parameter": "e", "colormap": tuple(TEAL), "truncate": (1.0, 0.0)})

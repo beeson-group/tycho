@@ -965,7 +965,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
         const orbit = s.panels.rotating.layers.filter((l) => l.sets?.set === 'orbit');
         return { frame: s.panels.rotating.label, main: orbit[0].color ?? null, second: [orbit[2].color, orbit[2].dash] };
       })()`);
-      expect(scene).toEqual({ frame: 'rotating, barycenter', main: null, second: ['#8d8d88', [5, 4]] });
+      expect(scene).toEqual({ frame: 'rotating, barycenter', main: null, second: ['gray', [5, 4]] });
       const press = (expression: string) =>
         chrome.evaluate(`(async () => { ${expression}.click(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); })()`);
       const row = `document.getElementById('viewer').shadowRoot.querySelector('tycho-legend').shadowRoot.querySelectorAll('button')[2]`;

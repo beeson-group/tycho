@@ -81,10 +81,10 @@ const CSS = `
 button { position: relative; display: grid; place-items: center; box-sizing: border-box; width: ${BUTTON}px; height: ${BUTTON}px; margin: 0; padding: 0; border: 0;
   border-radius: 4px; background: none; color: var(--fg); font: inherit; cursor: pointer; touch-action: manipulation; }
 button[hidden] { display: none; }
-@media (hover: hover) { button:hover:not(:disabled) { background: var(--raised); } }
+@media (hover: hover) { button:where(:hover:enabled) { background: var(--raised); } }
 button:disabled { color: var(--dim); opacity: 0.45; cursor: default; }
-button[aria-pressed="true"] { color: var(--interaction); }
-button:focus-visible { outline: 2px solid var(--interaction); outline-offset: -2px; }
+button[aria-pressed="true"] { background: var(--highlight); color: var(--bg); }
+button:focus-visible { outline-offset: 1px; }
 button.first::before { content: ""; position: absolute; left: 6px; right: 6px; top: -${GAP / 2 + 1}px; height: 1px; background: var(--line); pointer-events: none; }
 svg { width: 16px; height: 16px; pointer-events: none; }
 `;
@@ -96,8 +96,8 @@ svg { width: 16px; height: 16px; pointer-events: none; }
  *
  * A press of a tool sends the event `tycho-tool` with a {@link ToolDetail}. The event bubbles out of the shadow root and can be cancelled. A
  * toggle is switched before the event, and it is switched back when the event is cancelled. The built-in action of a tool of the viewer is
- * run after the event, unless the event is cancelled. A switched-on toggle is displayed in the color of interaction, `--tycho-interaction`. The
- * label of each tool is shown as its tooltip, the one of {@link attachTip}.
+ * run after the event, unless the event is cancelled. A switched-on toggle is filled with the color of the text. The label of
+ * each tool is shown as its tooltip, the one of {@link attachTip}.
  *
  * @example
  * ```js

@@ -3,6 +3,7 @@ import { MemoryArrays, type ArrayInput } from './container.js';
 import { LIBRATION_POINTS, librationLayer, librationPoints, propagate, type PropagateOptions, type Propagation } from './cr3bp.js';
 import { TychoError } from './errors.js';
 import { identifier, resolveArray, type ArrayReference, type TychoObject } from './objects.js';
+import { isColor } from './runtime/colors.js';
 import type { LegendEntry } from './runtime/legend.js';
 import { plainLabel } from './runtime/math.js';
 import type { Body, Input, Layer, Reference, TrajectorySet } from './scene.js';
@@ -88,22 +89,9 @@ const KINDS: Record<string, string> = {
   'low-thrust-transfer': 'low-thrust transfer',
 };
 const COLORMAP = 'turbo';
-const TRUNCATE: [number, number] = [0.1, 0.92];
-const INK = '#f2f2ef';
+const TRUNCATE: [number, number] = [0.12, 0.875];
 const DASH: [number, number] = [5, 4];
-const DIM = '#8d8d88';
-const BODY_COLOR: Record<string, string> = {
-  Sun: '#ffcc33',
-  Earth: '#56b4e9',
-  Moon: '#999999',
-  Mars: '#e27b58',
-  Phobos: '#8a7f73',
-  Jupiter: '#d39c7e',
-  Europa: '#c8b48c',
-  Saturn: '#a49b72',
-  Enceladus: '#dfeaf0',
-  Titan: '#d9a441',
-};
+const colorOfBody = (name = '') => (isColor(name.toLowerCase()) ? name.toLowerCase() : 'text');
 const BOLD: PropagateOptions = { minSamples: 400, maxSamples: 1200 };
 const FAINT: PropagateOptions = { rtol: 1e-9, atol: 1e-9, minSamples: 96, maxSamples: 160 };
 const FAMILY_SHOWN = 40;
@@ -401,7 +389,7 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
     const head = drawn.indexOf(selected);
     drawnOrbits.forEach((o, k) => {
       const main = k === head;
-      const color = drawn[k]!.color ?? (main ? undefined : DIM);
+      const color = drawn[k]!.color ?? (main ? undefined : 'gray');
       const look = { ...(color === undefined ? {} : { color }), ...(main && !pair ? {} : { dash: DASH }) };
       const visible = shownBy(drawn[k]!, { line: look });
       shownWith.set(drawn[k]!, visible);
@@ -445,7 +433,7 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
       const id = `ends-${n}`;
       Object.assign(arrays, pack(id, endOrbits));
       trajectory_sets[id] = set(id, endOrbits.length);
-      layers.push({ kind: 'trajectories', sets: { set: id }, members: 'all', color: DIM, dash: DASH, width: 1.25, ...onPair, visible });
+      layers.push({ kind: 'trajectories', sets: { set: id }, members: 'all', color: 'gray', dash: DASH, width: 1.25, ...onPair, visible });
       for (const o of endOrbits) sampled(points, o);
     }
     const id = `burns-${n}`;
@@ -469,7 +457,7 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
       ...set(id, count),
       channels: Object.fromEntries(['time', 'vx', 'vy', 'vz'].map((c) => [c, { array: `${id}/${c}` }])),
     };
-    const color = shown.color ?? INK;
+    const color = shown.color ?? 'text';
     const burnSet = { sets: { set: id }, members: 'all' as const, visible };
     layers.push(
       { kind: 'points', ...burnSet, fit: false, marker: { shape: 'ring', size: RING, color } },
@@ -513,7 +501,7 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
   objects.forEach((shown, n) => {
     if (shown.object.kind !== 'equilibrium-point') return;
     const k = (shown.object.recipe.point as number) - 1;
-    const color = shown.color ?? INK;
+    const color = shown.color ?? 'text';
     bodies[`point-${n}`] = { label: LIBRATION_POINTS.names[k]!, frame, position: libration[k] as [number, number, number], color };
     const visible = shownBy(shown, {
       marker: { shape: LIBRATION_POINTS.marker.shape, size: LIBRATION_POINTS.marker.size, edgeWidth: LIBRATION_POINTS.marker.edge_width, color },
@@ -525,20 +513,20 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
   });
   const near = pair ? [] : nearbyPoints(points, libration).filter((k) => !marked.has(k));
   if (!pair) {
-    bodies.primary = { label: system.primary ?? 'primary', frame, position: [-mu, 0, 0], color: BODY_COLOR[system.primary ?? ''] ?? INK };
-    bodies.secondary = { label: system.secondary ?? 'secondary', frame, position: [1 - mu, 0, 0], color: BODY_COLOR[system.secondary ?? ''] ?? INK };
-    for (const k of near) bodies[`L${k + 1}`] = { label: LIBRATION_POINTS.names[k]!, frame, position: libration[k] as [number, number, number], color: DIM };
+    bodies.primary = { label: system.primary ?? 'primary', frame, position: [-mu, 0, 0], color: colorOfBody(system.primary) };
+    bodies.secondary = { label: system.secondary ?? 'secondary', frame, position: [1 - mu, 0, 0], color: colorOfBody(system.secondary) };
+    for (const k of near) bodies[`L${k + 1}`] = { label: LIBRATION_POINTS.names[k]!, frame, position: libration[k] as [number, number, number], color: 'gray' };
     const systemShown = objects.find((s) => s.object.kind === 'system');
     const bodiesVisible =
-      systemShown === undefined ? {} : { visible: shownBy(systemShown, { marker: { shape: 'disc', color: BODY_COLOR[system.secondary ?? ''] ?? INK } }) };
+      systemShown === undefined ? {} : { visible: shownBy(systemShown, { marker: { shape: 'disc', color: colorOfBody(system.secondary) } }) };
     layers.push({ kind: 'body', body: 'primary', size: 8, ...bodiesVisible }, { kind: 'body', body: 'secondary', size: 6, ...bodiesVisible });
     if (near.length > 0) {
       inputs['show-points'] = { kind: 'toggle', default: true, scope: 'shared' };
       const { shape, size, edge_width } = LIBRATION_POINTS.marker;
-      entries.push({ id: 'show-points', label: LIBRATION_POINTS.label, hidden: false, marker: { shape, size, edgeWidth: edge_width, color: DIM } });
+      entries.push({ id: 'show-points', label: LIBRATION_POINTS.label, hidden: false, marker: { shape, size, edgeWidth: edge_width, color: 'gray' } });
       const visible = { input: 'show-points' };
       layers.push(...near.map((k): Layer => ({ kind: 'body', body: `L${k + 1}`, size: 4, opacity: 0, visible })));
-      librationMarks('points', near, DIM, visible);
+      librationMarks('points', near, 'gray', visible);
     }
   }
   return prefixed(options.prefix ?? '', {

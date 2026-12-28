@@ -7,7 +7,8 @@
   "layers.points",
   "inputs.points_2d",
   "layers.morph",
-  "layers.surface"
+  "layers.surface",
+  "colors.names"
  ],
  "generator": "pytycho 0.6.1",
  "title": "Named colors",

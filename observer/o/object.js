@@ -211,7 +211,7 @@ function sourceText(source) {
 function facts(shown) {
   const { object } = shown;
   const parameters = object.parameters ?? {};
-  const set = (key, value, warn = false) => ui.facts.set(key, value, warn);
+  const set = (key, value) => ui.facts.set(key, value);
   for (const { key } of FACTS) set(key, "");
   set("identifier", shown.identifier);
   set("kind", KINDS[object.kind] ?? object.kind);

@@ -6,12 +6,8 @@ import { inputDef, inputValue } from '../evaluate/resolve.js';
 import { opacityAt, timeAt } from '../evaluate/timeline.js';
 import type { SurfaceLayer } from '../scene.js';
 import { colormap, type ColormapId } from './colormaps.js';
-import { chosenColormap, colorCode, hexRgb, themed, type Rgb } from './colors.js';
+import { chosenColormap, colorCode, COLORS, hexRgb, themed, type Rgb } from './colors.js';
 import { MarkerSprites, type Draw, type DrawContext } from './renderer.js';
-
-const COLOR_STABLE = '#b06ef3';
-const COLOR_UNSTABLE = '#f0a050';
-const COLOR_MARGINAL = '#5b9bd5';
 
 const RATIONAL_HELPERS = `
 uniform int uMode;
@@ -330,11 +326,11 @@ void main() {
 }
 `;
 
-function makeRampTexture(id: ColormapId): THREE.DataTexture {
+function makeRampTexture(id: ColormapId, background: string): THREE.DataTexture {
   const w = 256;
   const data = new Uint8Array(w * 4);
   for (let i = 0; i < w; i++) {
-    const [r, g, b] = colormap(id, i / (w - 1));
+    const [r, g, b] = colormap(id, i / (w - 1), undefined, background);
     data[4 * i] = Math.round(r * 255);
     data[4 * i + 1] = Math.round(g * 255);
     data[4 * i + 2] = Math.round(b * 255);
@@ -411,9 +407,9 @@ function buildGridValues(arr: ArrayLike<number>, nx: number, ny: number): { vals
 }
 
 function stabilityRgb(val: number, threshold: number): [number, number, number] {
-  if (val < threshold - 1e-4) return hexRgb(COLOR_STABLE);
-  if (val > threshold + 1e-4) return hexRgb(COLOR_UNSTABLE);
-  return hexRgb(COLOR_MARGINAL);
+  if (val < threshold - 1e-4) return hexRgb(COLORS.stable);
+  if (val > threshold + 1e-4) return hexRgb(COLORS.unstable);
+  return hexRgb(COLORS.center);
 }
 
 const MAX_CONT_SAMPLES = 256;
@@ -477,7 +473,7 @@ export class SurfaceDraw implements Draw {
     this.domain = [x0, x1, y0, y1];
     this.maxBoxHeight = (layer.clamp?.max ?? 4) * (layer.height_scale ?? 1);
 
-    this.rampTex = makeRampTexture(chosenColormap(layer.colormap ?? 'cividis', ctx.theme));
+    this.rampTex = makeRampTexture(chosenColormap(layer.colormap ?? 'cividis', ctx.theme), ctx.theme.background);
     const codeOf = (color: string) => colorCode(color, ctx.theme.foreground);
     const grooveColor = hexRgb(themed(layer.grooves?.color ?? ctx.theme.background, ctx.theme));
     const grooveStep = layer.grooves?.step ?? [0.5, 0.5];
@@ -573,7 +569,7 @@ export class SurfaceDraw implements Draw {
       uGrooveOpacity: { value: grooveOpacity },
     };
     if (layer.roc !== undefined) {
-      const rColor = hexRgb(codeOf(layer.roc.color ?? COLOR_STABLE));
+      const rColor = hexRgb(codeOf(layer.roc.color ?? 'stable'));
       const rocGeo = new THREE.PlaneGeometry(x1 - x0, y1 - y0);
       rocGeo.translate(0.5 * (x0 + x1), 0.5 * (y0 + y1), 0.002);
       this.rocMat = new THREE.ShaderMaterial({
@@ -625,8 +621,8 @@ export class SurfaceDraw implements Draw {
 
     if (layer.slices?.continuous !== undefined) {
       const cSpec = layer.slices.continuous;
-      const cRgb = (this.continuousRgb = hexRgb(codeOf(cSpec.color ?? '#38d0e8')));
-      this.divergentRgb = hexRgb(codeOf(cSpec.divergent_color ?? COLOR_UNSTABLE));
+      const cRgb = (this.continuousRgb = hexRgb(codeOf(cSpec.color ?? 'text')));
+      this.divergentRgb = hexRgb(codeOf(cSpec.divergent_color ?? 'unstable'));
       this.contCurtainPos = new Float32Array(MAX_CONT_SAMPLES * 2 * 3);
       const cArc = new Float32Array(MAX_CONT_SAMPLES * 2);
       const cZOff = new Float32Array(MAX_CONT_SAMPLES * 2);
@@ -713,7 +709,7 @@ export class SurfaceDraw implements Draw {
     }
 
     if (layer.slices?.discrete !== undefined) {
-      const dColor = codeOf(layer.slices.discrete.color ?? '#5b9bd5');
+      const dColor = codeOf(layer.slices.discrete.color ?? 'center');
       const dRgb = hexRgb(dColor);
       this.stemPos = new Float32Array(MAX_STEMS * 8 * 3);
       const sZOff = new Float32Array(MAX_STEMS * 8);

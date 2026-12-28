@@ -82,7 +82,7 @@ describe('objectScene', () => {
     expect(drawn.layers.filter((l) => l.kind === 'trajectories' && 'head' in l && l.opacity !== 0)).toHaveLength(1);
     expect(drawn.entries).toEqual([
       { id: 'show-0', label: 'Periodic orbit p15hh57n', hidden: false, line: {} },
-      { id: 'show-points', label: 'Libration points', hidden: false, marker: { shape: 'cross', size: 7, edgeWidth: 1, color: '#8d8d88' } },
+      { id: 'show-points', label: 'Libration points', hidden: false, marker: { shape: 'cross', size: 7, edgeWidth: 1, color: 'gray' } },
     ]);
     expect(drawn.inputs['show-0']).toEqual({ kind: 'toggle', default: true, scope: 'shared' });
     expect(drawn.points.length).toBeGreaterThan(10);
@@ -107,13 +107,13 @@ describe('objectScene', () => {
     const marks = drawn.layers
       .filter((l) => l.kind === 'trajectories' && l.opacity === 0)
       .map((l) => [(l as { sets: { set: string } }).sets.set, (l as { head: object }).head]);
-    expect(marks).toEqual([['points', { shape: 'cross', size: 7, edge_width: 1, color: '#8d8d88' }]]);
+    expect(marks).toEqual([['points', { shape: 'cross', size: 7, edge_width: 1, color: 'gray' }]]);
     expect(drawn.trajectory_sets.points!.trajectories).toBe(5);
     expect(drawn.entries.at(-1)).toEqual({
       id: 'show-points',
       label: 'Libration points',
       hidden: false,
-      marker: { shape: 'cross', size: 7, edgeWidth: 1, color: '#8d8d88' },
+      marker: { shape: 'cross', size: 7, edgeWidth: 1, color: 'gray' },
     });
     for (const k of [1, 2, 3, 4, 5])
       expect(drawn.layers).toContainEqual({ kind: 'body', body: `L${k}`, size: 4, opacity: 0, visible: { input: 'show-points' } });

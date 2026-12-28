@@ -1,14 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ManifoldArc } from '../src/cr3bp';
-import {
-  MANIFOLD_COLORS,
-  MANIFOLD_TOGGLES,
-  manifoldArrays,
-  manifoldKindBranches,
-  manifoldKindShown,
-  manifoldLayers,
-  manifoldLegend,
-} from '../src/runtime/manifolds';
+import { MANIFOLD_TOGGLES, manifoldArrays, manifoldKindBranches, manifoldKindShown, manifoldLayers, manifoldLegend } from '../src/runtime/manifolds';
 import * as index from '../src/index';
 import type { Scene } from '../src/scene';
 import { validate } from '../src/validate';
@@ -99,24 +91,25 @@ describe('manifoldArrays', () => {
 });
 
 describe('manifoldLayers', () => {
-  it('displays thin translucent tubes and a wide opaque picked arc on top, in the colors of the theme, without fitting the view', () => {
+  it('displays thin translucent manifolds and a wide opaque picked arc on top, in the named colors of both themes, without fitting the view', () => {
     expect(manifoldLayers('dark')).toEqual([
-      { kind: 'trajectories', sets: { set: 'manifold-stable' }, members: 'all', fit: false, color: '#a78bfa', width: 1, opacity: 0.6 },
-      { kind: 'trajectories', sets: { set: 'manifold-unstable' }, members: 'all', fit: false, color: '#fb923c', width: 1, opacity: 0.6 },
-      { kind: 'trajectories', sets: { set: 'manifold-arc' }, members: 'all', fit: false, color: '#5aa9ff', width: 2.5, opacity: 1 },
+      { kind: 'trajectories', sets: { set: 'manifold-stable' }, members: 'all', fit: false, color: 'stable', width: 1, opacity: 0.6 },
+      { kind: 'trajectories', sets: { set: 'manifold-unstable' }, members: 'all', fit: false, color: 'unstable', width: 1, opacity: 0.6 },
+      { kind: 'trajectories', sets: { set: 'manifold-arc' }, members: 'all', fit: false, color: 'text', width: 2.5, opacity: 1 },
     ]);
-    expect(manifoldLayers('light', ['manifold-unstable']).map((l) => (l as { color: string }).color)).toEqual([MANIFOLD_COLORS.unstable[1]]);
+    expect(manifoldLayers('light')).toEqual(manifoldLayers('dark'));
+    expect(manifoldLayers('light', ['manifold-unstable'])).toEqual([manifoldLayers('dark')[1]]);
   });
 });
 
 describe('manifoldLegend', () => {
-  it('gives a toggle entry per kind of manifold in the colors of its layers, and a fixed key for the selected arc, in the colors of the theme', () => {
+  it('gives a toggle entry per kind of manifold in the colors of its layers, and a fixed key for the selected arc, in the named colors of both themes', () => {
     expect(manifoldLegend('dark')).toEqual([
-      { label: 'selected manifold arc', line: { color: '#5aa9ff', width: 2.5 } },
-      { label: 'stable manifold', line: { color: '#a78bfa', width: 2 }, toggle: 'show-stable-manifold' },
-      { label: 'unstable manifold', line: { color: '#fb923c', width: 2 }, toggle: 'show-unstable-manifold' },
+      { label: 'selected manifold arc', line: { color: 'text', width: 2.5 } },
+      { label: 'stable manifold', line: { color: 'stable', width: 2 }, toggle: 'show-stable-manifold' },
+      { label: 'unstable manifold', line: { color: 'unstable', width: 2 }, toggle: 'show-unstable-manifold' },
     ]);
-    expect(manifoldLegend('light', ['unstable', 'stable']).map((e) => e.line?.color)).toEqual([MANIFOLD_COLORS.stable[1], MANIFOLD_COLORS.unstable[1]]);
+    expect(manifoldLegend('light', ['unstable', 'stable'])).toEqual(manifoldLegend('dark').slice(1));
   });
 
   it('gives layers that the toggles of its entries show and hide, in a scene that validates', () => {

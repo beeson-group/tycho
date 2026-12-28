@@ -1,4 +1,5 @@
 import { ignoreAutofill } from './autofill.js';
+import { cssColorHex } from './colors.js';
 import { colormapCss, isColormap, type ColormapId } from './colormaps.js';
 import { plainLabel, writeLabel } from './math.js';
 import { formatNumber, sliderDecimals } from './readouts.js';
@@ -81,8 +82,6 @@ const SLIDER_CSS = `
   font-variant-numeric: lining-nums tabular-nums; color: var(--fg); text-align: right; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; }
 @media (pointer: coarse) { .box { width: calc(var(--chars) * 1ch + 9px); min-width: var(--box); padding: 0 3px; } }
 .box:hover:enabled { border-color: var(--dim); }
-.box:focus { outline: none; }
-.box:focus-visible { outline: 2px solid var(--highlight); outline-offset: 1px; }
 .rail { grid-column: 2; grid-row: 1; position: relative; height: var(--rail); min-width: 0; cursor: pointer; touch-action: pan-y; -webkit-user-select: none;
   user-select: none; --c: var(--tint, var(--tone, var(--accent))); --map: var(--ramp, var(--c)); }
 .rail > * { position: absolute; pointer-events: none; }
@@ -92,8 +91,6 @@ const SLIDER_CSS = `
 .at { left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--x, 0)); top: 50%; }
 .thumb { width: var(--thumb); height: var(--thumb); border-radius: 50%; background: var(--bg); border: 2px solid var(--c);
   pointer-events: auto; z-index: 3; transform: translate(-50%, -50%) translateX(calc(var(--td, 0) * var(--ts, 0) * -1px)); }
-.thumb:focus { outline: none; }
-.thumb:focus-visible { outline: 2px solid var(--highlight); outline-offset: 1px; }
 .dk { width: 0; height: 0; z-index: 4; }
 .dk b { position: absolute; left: 0; top: 0; width: var(--dot); height: var(--dot); border-radius: 50%; border: 1.5px solid var(--dim); background: var(--bg);
   transform: translate(-50%, -50%) scale(calc(1 + 0.2 * var(--s, 0))); }
@@ -270,6 +267,7 @@ export class TychoSliderElement extends Base {
   private _parse: ((text: string) => number | null) | null = null;
   private _snap = SNAP_PX;
   private _colormap: SliderColormap | null = null;
+  private background: string | undefined;
   private _chars: number | null = null;
   private kept: { value: number; label: string }[] = [];
   private ends: [string | null, string | null] = [null, null];
@@ -580,7 +578,8 @@ export class TychoSliderElement extends Base {
    * The colormap in which the filled part of the track is displayed along the range, with the thumb in the color of its value, or `null` for
    * one color. The name is one of the colormaps of the runtime, e.g. `plasma`, or a list of at least two `#rrggbb` colors at equal steps. The
    * attribute `colormap` takes the name of a colormap of the runtime. A name or a list that is not a colormap gives one color. The track of a
-   * list takes a color of the list every 2 px, and every color when the list is shorter. It is painted again only when its width changes.
+   * list takes a color of the list every 2 px, and every color when the list is shorter. It is painted again only when its width changes. A page
+   * whose background changes sets the colormap again, as the colors of the runtime depend on the background.
    */
   get colormap(): SliderColormap | null {
     return this._colormap;
@@ -737,10 +736,12 @@ export class TychoSliderElement extends Base {
     }
     const listed = typeof map.name === 'string' ? 0 : map.name.length - 1;
     const steps = Math.max(GRADIENT_STOPS, Math.min(listed, Math.ceil((this.w - 2 * this.r) / PX_PER_LISTED_COLOR)));
-    if (!changed && steps === this.ramp) return;
+    const background = cssColorHex(getComputedStyle(this.thumb).backgroundColor) ?? undefined;
+    if (!changed && steps === this.ramp && background === this.background) return;
     this.ramp = steps;
+    this.background = background;
     const [from, to] = map.range ?? [0, 1];
-    const colors = Array.from({ length: steps + 1 }, (_, k) => colormapCss(map.name, from + ((to - from) * k) / steps));
+    const colors = Array.from({ length: steps + 1 }, (_, k) => colormapCss(map.name, from + ((to - from) * k) / steps, background));
     this.rail.style.setProperty('--ramp', `linear-gradient(to right, ${colors.join(', ')})`);
     this.tint = '';
   }
@@ -799,7 +800,7 @@ export class TychoSliderElement extends Base {
     const map = this._colormap;
     if (map !== null) {
       const [from, to] = map.range ?? [0, 1];
-      const tint = colormapCss(map.name, from + (to - from) * Number(p));
+      const tint = colormapCss(map.name, from + (to - from) * Number(p), this.background);
       if (tint !== this.tint) this.rail.style.setProperty('--tint', (this.tint = tint));
     }
     const told = (thumb: HTMLSpanElement, box: HTMLInputElement, editing: boolean, v: number, at: number) => {

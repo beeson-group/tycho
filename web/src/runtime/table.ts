@@ -130,7 +130,8 @@ button { font: inherit; color: inherit; }
 .chip { height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: 13px; background: none; color: var(--dim); white-space: nowrap; cursor: pointer; }
 @media (pointer: coarse) { .chip { height: 32px; border-radius: 16px; } }
 .chip[aria-pressed="true"] { border-color: var(--highlight); color: var(--highlight); }
-.cols:focus-visible, .chip:focus-visible, .act:focus-visible { outline: 2px solid var(--highlight); outline-offset: -2px; }
+.cols:focus-visible { outline-offset: 1px; }
+:is(td, th) button:focus-visible { outline-offset: -2px; }
 .sc { position: relative; flex: 1; min-height: 0; margin-left: var(--gutter); overflow: auto; overscroll-behavior: contain; outline: 0; border-radius: 0 0 5px 5px; }
 :host([dock="bottom"]) .sc { border-radius: 0; }
 .sc:focus-visible { box-shadow: inset 0 0 0 2px var(--highlight); }
@@ -169,7 +170,6 @@ tbody tr.off.sub > * { color: var(--dim); }
 .chev svg.i { width: 14px; height: 14px; transition: transform 120ms; }
 .chev[aria-expanded="true"] svg.i { transform: rotate(90deg); }
 .chev:hover { color: var(--fg); background: var(--surface); }
-.chev:focus-visible { outline: 2px solid var(--highlight); outline-offset: -2px; }
 .chev.none { visibility: hidden; }
 thead .act { height: 20px; }
 dialog { max-width: min(320px, calc(100vw - 32px)); padding: 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg);
@@ -180,7 +180,6 @@ dialog .row { display: flex; justify-content: flex-end; gap: 8px; }
 dialog button { height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); cursor: pointer; }
 @media (pointer: coarse) { dialog button { height: 36px; } }
 dialog button:hover { border-color: var(--dim); }
-dialog button:focus-visible { outline: 2px solid var(--highlight); outline-offset: -2px; }
 dialog .go { border-color: var(--highlight); color: var(--highlight); }
 tr.spacer > td { height: auto; padding: 0; border: 0; background: none; }
 `;

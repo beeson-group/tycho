@@ -1986,7 +1986,7 @@ describe.skipIf(chromePath === null || !built || !previewed || !existsSync(join(
       await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
       const address = server.address();
       origin = `http://127.0.0.1:${typeof address === 'object' && address !== null ? address.port : 0}`;
-      chrome = await Chrome.launch(chromePath!, ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']);
+      chrome = await Chrome.launch(chromePath!);
       await chrome.send('Page.enable');
       chrome.on('Page.javascriptDialogOpening', () => void chrome.send('Page.handleJavaScriptDialog', { accept: true }));
       await chrome.send('Page.addScriptToEvaluateOnNewDocument', {

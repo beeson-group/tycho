@@ -33,6 +33,7 @@ describe.skipIf(chromePath === null)('a page with an inset, a readout on the pan
     ];
     scene.controls = [{ kind: 'playback' }];
     scene.theme = { ...scene.theme!, font: 'Verdana, sans-serif' };
+    scene.panels.main!.layers = scene.panels.main!.layers.filter((l) => l.kind !== 'label' || l.text !== 'Network');
     const record = `<script>
       window.boxes = [];
       const { arcTo } = CanvasRenderingContext2D.prototype;

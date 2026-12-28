@@ -8,7 +8,9 @@ if not transfer.FILE.exists():
 
 FLIGHT = transfer.load()
 FILM = build.direct(FLIGHT)
-DOCUMENT = build.scene_of(FLIGHT).to_document()
+SCENE = build.scene_of(FLIGHT)
+DOCUMENT = SCENE.to_document()
+VERTICAL_FIELD_DEGREES = 35
 PANEL = DOCUMENT["panels"]["film"]
 KEYS = PANEL["camera"]["keyframes"]
 
@@ -92,13 +94,13 @@ def table_of(flight):
 
 def test_the_table_has_no_number_until_the_file_has_one():
     empty = FLIGHT._replace(delta_v=None, days=None, two_burns=FLIGHT.two_burns._replace(delta_v=None, days=None))
-    assert table_of(empty) == ["Δv [km/s]", "Time [d]", "Manifolds", "0.00", "00.0", "Two burns", "0.00", "00.0"]
+    assert table_of(empty) == ["Δv [km/s]", "Time [d]", "Manifolds", "0.00", "00.0", "Hohmann", "0.00", "00.0"]
 
 
 def test_the_table_has_the_numbers_of_the_file():
     two = FLIGHT.two_burns._replace(delta_v=1.224, days=2.7)
     full = FLIGHT._replace(delta_v=0.895, days=12.1, two_burns=two)
-    assert table_of(full) == ["Δv [km/s]", "Time [d]", "Manifolds", "0.90", "12.1", "Two burns", "1.22", "02.7"]
+    assert table_of(full) == ["Δv [km/s]", "Time [d]", "Manifolds", "0.90", "12.1", "Hohmann", "1.22", "02.7"]
 
 
 def test_each_name_keeps_its_place_beside_its_body():
@@ -114,30 +116,81 @@ def test_each_body_is_a_sphere_at_true_size_with_its_surface():
     assert all(x["true_size"] and x["size"] == 1 for x in PANEL["layers"] if x["kind"] == "body")
 
 
+def test_jupiter_turns_once_in_ten_hours():
+    turned = SCENE._sets["craft"].channels[0]["jupiter-surface"]
+    hours = 24 * (FLIGHT.day[-1] - FLIGHT.day[0]) * 2 * np.pi / (turned[0] - turned[-1])
+    assert hours == pytest.approx(9.925, abs=0.001)
+    assert DOCUMENT["bodies"]["jupiter"]["frame"] == "jupiter-surface"
+
+
+def test_the_stars_are_where_they_are_seen_from_jupiter():
+    assert {"kind": "stars", "array": "stars", "frame": "jupiter"} in PANEL["layers"]
+    shown, *_ = SCENE._arrays["stars"]
+    pole = FLIGHT.axes_from_icrf @ [0, 0, 1]
+    declination = np.degrees(np.arcsin(shown[:, :3] @ pole))
+    polaris = np.argmax(declination + 100 * (np.abs(shown[:, 3] - 2.02) < 0.02))
+    assert declination[polaris] == pytest.approx(89.26, abs=0.05)
+
+
 def test_each_manifold_moves_with_its_moon():
     for name, moon in FLIGHT.moons.items():
         start = np.array([line.place[0] for line in moon.manifold])
         assert np.linalg.norm(start, axis=1).max() < 2 * moon.hill
-        frame = DOCUMENT["frames"][DOCUMENT["trajectory_sets"][f"{name}-manifold"]["frame"]]
+        frame = DOCUMENT["frames"][DOCUMENT["trajectory_sets"][f"{name}-manifold-long"]["frame"]]
         assert [x["channel"] for x in frame["origin"]] == [f"{name}-{axis}" for axis in "xyz"]
+
+
+def pictures(manifold, moon, k, wide, high):
+    at = [np.interp(FILM.day[k], FLIGHT.day, x) for x in (*moon.place.T, moon.angle, *build.lifted(FLIGHT.craft, FLIGHT.speed).T)]
+    away = (build.turned_by(manifold, at[3]) + at[:3] - at[4:]) * [1, 1, FILM.stretch[k]]
+    azimuth, elevation = np.radians([FILM.azimuth[k], FILM.elevation[k]])
+    back = np.array([np.cos(elevation) * np.cos(azimuth), np.cos(elevation) * np.sin(azimuth), np.sin(elevation)])
+    right = np.array([-np.sin(azimuth), np.cos(azimuth), 0])
+    slope = np.tan(np.radians(VERTICAL_FIELD_DEGREES / 2)) / high
+    toward = FILM.height[k] / 2 / slope - away @ back
+    half = toward * slope
+    return (toward > 0) & (np.abs(away @ right) < wide * half) & (np.abs(away @ np.cross(back, right)) < high * half)
 
 
 @pytest.mark.parametrize(("wide", "high"), [(1280 / 624, 1), (1, 748 / 390)])
 @pytest.mark.parametrize("name", ["ganymede", "europa"])
 def test_one_section_of_a_manifold_is_seen_until_the_camera_pulls_out(name, wide, high):
     moon = FLIGHT.moons[name]
-    lines = [build.up_to(line, moon.distance, build.MANIFOLD_DEGREES[name]) for line in moon.manifold]
-    angle = np.concatenate([build.swept(line, moon.distance) for line in lines])
-    assert angle.max() < build.MANIFOLD_DEGREES[name] + 10
-    place = np.concatenate([line.place for line in lines])
-    from_above = (FILM.elevation == 90) & (FILM.stretch == 0) & (FILM.second < build.times(FLIGHT).pull_out)
-    two = []
-    for k in np.flatnonzero(from_above)[::15]:
-        at = [np.interp(FILM.day[k], FLIGHT.day, x) for x in (*moon.place.T, moon.angle, *FLIGHT.craft.T)]
-        away = np.abs(build.turned_by(place, at[3]) + at[:3] - at[4:])
-        seen = np.unique(angle[(away[:, 0] < wide * FILM.height[k] / 2) & (away[:, 1] < high * FILM.height[k] / 2)] // 3)
-        two.append(np.any(np.diff(seen) > 10))
-    assert sum(two) == 0
+    parts = []
+    for degrees in build.MANIFOLD_DEGREES[name]:
+        lines = [build.up_to(line, moon.distance, degrees) for line in moon.manifold]
+        angle = np.concatenate([build.swept(line, moon.distance) for line in lines])
+        parts.append((angle, build.lifted(np.concatenate([x.place for x in lines]), np.concatenate([x.speed for x in lines]))))
+    seconds = {}
+    for k in range(0, int(build.times(FLIGHT).pull_out * build.FRAMES_PER_SECOND), 3):
+        angle, manifold = parts[int(FILM.second[k] >= build.LONGER_FROM)]
+        seen = np.bincount((angle[pictures(manifold, moon, k, wide, high)] // 3).astype(int))
+        shown = np.flatnonzero(seen)
+        apart = np.flatnonzero(np.diff(shown) > 6)
+        if len(apart) and seen[shown[apart[-1] + 1] :].sum() > 0.02 * seen.sum():
+            seconds[float(FILM.second[k])] = [int(3 * x) for x in (shown[apart[-1]], shown[apart[-1] + 1], shown[-1])]
+    assert seconds == {}
+
+
+@pytest.mark.parametrize(("wide", "high"), [(1280 / 624, 1), (1, 748 / 390)])
+@pytest.mark.parametrize("name", ["ganymede", "europa"])
+def test_the_manifold_gets_longer_outside_of_the_picture(name, wide, high):
+    moon = FLIGHT.moons[name]
+    short, long = build.MANIFOLD_DEGREES[name]
+    lines = [build.up_to(line, moon.distance, long) for line in moon.manifold]
+    beyond = np.concatenate([build.swept(line, moon.distance) for line in lines]) > short - 3
+    manifold = build.lifted(np.concatenate([x.place for x in lines]), np.concatenate([x.speed for x in lines]))[beyond]
+    k = round(build.LONGER_FROM * build.FRAMES_PER_SECOND)
+    for picture in range(k - 6, k + 7):
+        assert not pictures(manifold, moon, picture, wide, high).any()
+
+
+def test_the_hohmann_path_starts_on_the_white_loop_and_ends_at_europa():
+    white, dashed, ring, end = (SCENE._sets[name].positions[0][:, :2] for name in ("craft", "two-burns", "ring", "two-burns-ring"))
+    waiting = white[FLIGHT.day < 0]
+    assert np.linalg.norm(waiting - dashed[0], axis=1).min() < 300
+    assert np.linalg.norm(waiting - ring[0], axis=1).min() < FLIGHT.moons["ganymede"].hill
+    assert np.linalg.norm(dashed[-1] - end[0]) < FLIGHT.moons["europa"].hill
 
 
 def test_the_film_lasts_about_forty_seconds():

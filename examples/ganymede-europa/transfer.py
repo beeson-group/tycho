@@ -32,6 +32,8 @@ class TwoBurns(NamedTuple):
 
 
 class Flight(NamedTuple):
+    axes_from_icrf: np.ndarray
+    departure: float
     day: np.ndarray
     craft: np.ndarray
     speed: np.ndarray
@@ -66,6 +68,8 @@ def load(path=FILE):
     day = file["t_days"]
     first, last = np.searchsorted(day, file["two_burns_t_days"][[0, -1]])
     return Flight(
+        file["axes_from_icrf"],
+        float(file["departure_day"]),
         day - float(file["departure_day"]),
         file["craft_km"],
         np.linalg.norm(file["craft_km_s"], axis=1),

@@ -1337,7 +1337,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
         said: { status: string; label: string; asked: string[] };
         kept: { object: string; arrays: Record<string, number> };
         identifier: string;
-        view: string;
+        view: string[];
       }>(`(async () => {
         const said = JSON.parse(sessionStorage.getItem('said'));
         const shelved = () => JSON.parse(localStorage.getItem('tycho.solar-system-ephemeris.objects') ?? '[]');
@@ -1359,7 +1359,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       expect(moved.hash).toBe('');
       expect(moved.shelf).toEqual(['cr3bp/1', 'ephemeris/1']);
       expect(moved.said).toMatchObject({ status: TEXT.ready, label: 'Propagation 100 %' });
-      expect(moved.said.asked).toEqual(expect.arrayContaining([`${PREFIX}solar-system-ephemeris/${moved.view}`, `${PREFIX}solar-system-ephemeris/home.tyd`]));
+      expect(moved.said.asked).toEqual(expect.arrayContaining(['home.tyd', ...moved.view].map((file) => `${PREFIX}solar-system-ephemeris/${file}`)));
       const [propagated, object] = JSON.parse(moved.kept.object).objects;
       expect(propagated.recipe.model).toBe('cr3bp/1');
       expect(object.recipe).toMatchObject({ model: 'ephemeris/1', kernels: KERNELS, center: 399 });

@@ -693,7 +693,7 @@ def flat_color(png: np.ndarray) -> str:
 
 
 @needs_the_brand_files
-def test_the_sample_writes_the_arrays_of_the_solar_system_ephemeris_page_as_one_file_for_the_home_view_and_one_for_each_view_with_moons(
+def test_the_sample_writes_the_arrays_of_the_solar_system_ephemeris_page_as_one_file_for_the_home_view_and_two_for_each_view_with_moons(
     sampled, observer
 ):
     out, _skipped = sampled
@@ -703,11 +703,11 @@ def test_the_sample_writes_the_arrays_of_the_solar_system_ephemeris_page_as_one_
     assert document == {**scene.to_document(), "title": "Solar system ephemeris"}
     whole = ty.Container(scene.to_container())
     assert json.loads((folder / "views.json").read_text(encoding="utf-8")) == {
-        "uranus": "uranus.tyd",
-        "oberon": "uranus.tyd",
-        "small-moons-of-uranus": "small-moons-of-uranus.tyd",
+        "uranus": ["uranus-moons.tyd", "uranus.tyd"],
+        "oberon": ["uranus-moons.tyd", "uranus.tyd"],
+        "small-moons-of-uranus": ["small-moons-of-uranus.tyd"],
     }
-    assert sorted(p.name for p in folder.glob("*.tyd")) == ["home.tyd", "small-moons-of-uranus.tyd", "uranus.tyd"]
+    assert sorted(p.name for p in folder.glob("*.tyd")) == ["home.tyd", "small-moons-of-uranus.tyd", "uranus-moons.tyd", "uranus.tyd"]
     written = json.loads((folder / "pairs.json").read_text(encoding="utf-8"))
     assert written["kernels"] == hashlib.sha256(observer.KERNELS.read_bytes()).hexdigest()
     pairs = written["pairs"]
@@ -721,11 +721,12 @@ def test_the_sample_writes_the_arrays_of_the_solar_system_ephemeris_page_as_one_
     assert {view for p in pairs for view in p["views"]} <= views
     assert {name for p in pairs for name in (p["primary"], p["secondary"])} <= set(document["bodies"])
     assert all(document["bodies"][name].get("trajectory") is not None for p in pairs for name in (p["primary"], p["secondary"]))
-    home, late = arrays_of(folder / "home.tyd"), arrays_of(folder / "uranus.tyd")
+    home, moons, late = (arrays_of(folder / name) for name in ("home.tyd", "uranus-moons.tyd", "uranus.tyd"))
     assert sorted(home) == sorted(whole.names)
     orbit = document["trajectory_sets"]["oberon"]
     paths = [orbit["positions"], *(channel["array"] for channel in orbit["channels"].values())]
-    assert sorted(late) == sorted(["maps/oberon", orbit["offsets"], *paths])
+    assert sorted(moons) == sorted([orbit["offsets"], *paths])
+    assert sorted(late) == ["maps/oberon"]
     assert flat_color(home["maps/oberon"]) == document["bodies"]["oberon"]["color"]
     assert home[orbit["offsets"]].tolist() == [0, observer.STUB_SAMPLES]
     for name in paths:
@@ -736,17 +737,29 @@ def test_the_sample_writes_the_arrays_of_the_solar_system_ephemeris_page_as_one_
     first, full = home[small["positions"]].reshape(2, -1, 3), whole.array(small["positions"]).reshape(2, -1, 3)
     assert first.tolist() == full[:, : observer.STUB_SAMPLES].tolist()
     for name in whole.names:
-        assert np.array_equal((home | late | switched)[name], whole.array(name)), name
+        assert np.array_equal((home | moons | late | switched)[name], whole.array(name)), name
     assert ty.Container((folder / "home.tyd").read_bytes()).header["arrays"].keys() == whole.header["arrays"].keys()
-    for name, entry in ty.Container((folder / "uranus.tyd").read_bytes()).header["arrays"].items():
-        assert entry["dtype"] == whole.header["arrays"][name]["dtype"]
+    for file in ("uranus-moons.tyd", "uranus.tyd"):
+        for name, entry in ty.Container((folder / file).read_bytes()).header["arrays"].items():
+            assert entry["dtype"] == whole.header["arrays"][name]["dtype"]
+
+
+def test_a_moon_that_is_hidden_at_first_is_written_into_a_file_of_its_own_between_the_shown_moons_and_the_maps(observer):
+    scene = observer.sample_solar_system_ephemeris()
+    document, whole = scene.to_document(), ty.Container(scene.to_container())
+    document["inputs"]["show-oberon"]["default"] = False
+    _home, later = observer.arrays_by_view(document, whole, observer.HOME_MAP_BYTES)
+    assert sorted(later) == ["small-moons-of-uranus", "uranus", "uranus-hidden-moons"]
+    assert observer.parts_of_view("uranus") == ("uranus-moons", "uranus-hidden-moons", "uranus")
+    assert document["trajectory_sets"]["oberon"]["positions"] in later["uranus-hidden-moons"]
+    assert sorted(later["uranus"]) == ["maps/oberon"]
 
 
 def test_a_map_over_the_limit_of_the_home_file_is_written_into_the_file_of_its_view(observer):
     scene = observer.sample_solar_system_ephemeris()
     document, whole = scene.to_document(), ty.Container(scene.to_container())
     home, later = observer.arrays_by_view(document, whole, 1000)
-    assert sorted(later) == ["neptune", "small-moons-of-uranus", "uranus"]
+    assert sorted(later) == ["neptune", "small-moons-of-uranus", "uranus", "uranus-moons"]
     assert sorted(later["neptune"]) == ["maps/neptune"]
     assert {"maps/uranus", "maps/oberon"} <= set(later["uranus"])
     assert flat_color(home["maps/neptune"]) == document["bodies"]["neptune"]["color"]
@@ -813,11 +826,16 @@ def test_the_home_file_of_the_solar_system_ephemeris_page_stays_under_2_mb_and_t
     whole = ty.Container(example.solar_system_ephemeris(example.read_input(EPHEMERIS)).to_container())
     assert (folder / "home.tyd").stat().st_size < 2_000_000
     files = json.loads((folder / "views.json").read_text(encoding="utf-8"))
-    assert {files[p.name] for p in example.PLANETS} == {f"{p.name}.tyd" for p in example.PLANETS}
-    assert {files[m.name] for m in example.MOONS} == {f"{m.planet}.tyd" for m in example.MOONS}
+    assert {files[p.name][-1] for p in example.PLANETS} == {f"{p.name}.tyd" for p in example.PLANETS}
+    assert all(files[m.name] == files[m.planet] and files[m.name][0] == f"{m.planet}-moons.tyd" for m in example.MOONS)
+    assert files["saturn"] == ["saturn-moons.tyd", "saturn-hidden-moons.tyd", "saturn.tyd"]
+    inputs = json.loads((folder / "scene.tys").read_text(encoding="utf-8"))["inputs"]
+    for moon in example.ALL_MOONS:
+        part = "moons" if inputs[f"show-{moon.name}"]["default"] else "hidden-moons"
+        assert f"{moon.name}/positions" in ty.Container((folder / f"{moon.planet}-{part}.tyd").read_bytes()).names, moon.name
     assert "full" not in files
     shown = arrays_of(folder / "home.tyd")
-    for name in sorted(set(files.values())):
+    for name in sorted({file for of_view in files.values() for file in of_view}):
         shown |= arrays_of(folder / name)
     assert sorted(shown) == sorted(whole.names)
     for name in whole.names:

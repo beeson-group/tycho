@@ -523,6 +523,10 @@ def flat_map(color: str) -> np.ndarray:
     return np.frombuffer(png + chunk(b"IEND", b""), dtype=np.uint8)
 
 
+def parts_of_view(panel: str) -> tuple[str, str, str]:
+    return f"{panel}-moons", f"{panel}-hidden-moons", panel
+
+
 def arrays_by_view(
     document: dict, source: ty.Container, home_map_bytes: int
 ) -> tuple[dict[str, np.ndarray], dict[str, dict[str, np.ndarray]]]:
@@ -543,21 +547,20 @@ def arrays_by_view(
                 home[sets[name]["positions"]] = y.reshape(sets[name]["trajectories"], -1, 3)[:, :STUB_SAMPLES].reshape(-1, 3)
             home.update({sets[name]["offsets"]: STUB_SAMPLES * np.arange(sets[name]["trajectories"] + 1) for name in hidden})
         inner = [v["panel"] for v in view.get("views", ())]
+        shown = {v["panel"] for v in view.get("views", ()) if document["inputs"][v["toggle"]]["default"]}
         maps = [f"maps/{name}" for name in inner if f"maps/{name}" in whole]
         if source.stored_size(f"maps/{view['panel']}") > home_map_bytes:
             maps.append(f"maps/{view['panel']}")
-        paths = [
-            name
-            for moon in inner
-            for name in (sets[moon]["positions"], *(c["array"] for c in sets[moon]["channels"].values() if "array" in c))
-        ]
-        if not maps and not paths:
-            continue
-        later[view["panel"]] = {name: whole[name] for name in (*maps, *paths)}
+        moons, hidden_moons = {}, {}
         home.update({name: flat_map(color[name]) for name in maps})
-        home.update({name: whole[name][:STUB_SAMPLES] for name in paths})
-        home.update({sets[moon]["offsets"]: np.array([0, STUB_SAMPLES]) for moon in inner})
-        later[view["panel"]].update({sets[moon]["offsets"]: whole[sets[moon]["offsets"]] for moon in inner})
+        for moon in inner:
+            offsets = sets[moon]["offsets"]
+            paths = (sets[moon]["positions"], *(c["array"] for c in sets[moon]["channels"].values() if "array" in c))
+            (moons if moon in shown else hidden_moons).update({name: whole[name] for name in (*paths, offsets)})
+            home.update({name: whole[name][:STUB_SAMPLES] for name in paths})
+            home[offsets] = np.array([0, STUB_SAMPLES])
+        parts = (moons, hidden_moons, {name: whole[name] for name in maps})
+        later.update({name: arrays for name, arrays in zip(parts_of_view(view["panel"]), parts, strict=True) if arrays})
     return home, later
 
 
@@ -715,8 +718,11 @@ def solar_system_ephemeris(out: Path, *, sample: bool = False) -> None:
     source = ty.Container(scene.to_container())
     home, later = arrays_by_view(document, source, HOME_MAP_BYTES)
     views = next(control for control in document["controls"] if control["kind"] == "views")["views"]
-    files = {v["panel"]: f"{view['panel']}.tyd" for view in views if view["panel"] in later for v in (view, *view.get("views", ()))}
-    files |= {name: f"{name}.tyd" for name in later if name in document["inputs"]}
+    files = {}
+    for view in views:
+        parts = [f"{name}.tyd" for name in parts_of_view(view["panel"]) if name in later]
+        files |= {v["panel"]: parts for v in (view, *view.get("views", ())) if parts}
+    files |= {name: [f"{name}.tyd"] for name in later if name in document["inputs"]}
     (folder / "scene.tys").write_text(json.dumps(document, ensure_ascii=False, allow_nan=False, separators=(",", ":")), encoding="utf-8")
     (folder / "views.json").write_text(json.dumps(files), encoding="utf-8")
     kernels = hashlib.sha256(KERNELS.read_bytes()).hexdigest()

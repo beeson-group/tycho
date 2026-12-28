@@ -89,10 +89,6 @@ const startObserverHeader = () => {
   for (const anchor of document.querySelectorAll('.observer-info[data-tip]')) tycho.attachTip(anchor);
 
   const header = document.querySelector('header.observer');
-  const mark = header?.querySelector('.observer-mark[data-fire]');
-  const { colormap } = document.documentElement.dataset;
-  if (colormap && mark?.getClientRects().length) startFire(mark, colormap);
-
   const menu = header?.querySelector('.observer-menu');
   const openMenu = (open) => {
     if (!menu) return;
@@ -145,6 +141,10 @@ const startObserverHeader = () => {
       menu.focus();
     }
   });
+
+  const mark = header?.querySelector('.observer-mark[data-fire]');
+  const { colormap } = document.documentElement.dataset;
+  if (colormap && mark?.getClientRects().length) startFire(mark, colormap);
 };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startObserverHeader);
 else startObserverHeader();

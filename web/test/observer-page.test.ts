@@ -1267,6 +1267,26 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     expect(await run<number>(`return fire().length;`)).toBe(0);
   }, 60_000);
 
+  it('keeps the title plain and the menu in use on a phone when the map of a page is unknown, or is too dark for the header', async () => {
+    await emulate(390, 844, true);
+    for (const map of ['unknown', '#101010 #202020']) {
+      const { identifier } = (await chrome.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `document.addEventListener('readystatechange', () => (document.documentElement.dataset.colormap = '${map}'), { once: true });`,
+      })) as { identifier: string };
+      try {
+        await open('licensed/access/');
+        const seen = await run<{ map: string; title: string; errors: number; open: string }>(`
+          const menu = document.querySelector('.observer-menu');
+          menu.click();
+          const { colormap: map } = document.documentElement.dataset;
+          return { map, title: document.querySelector('.observer-mark').innerHTML, errors: window.__errors.length, open: menu.getAttribute('aria-expanded') };`);
+        expect(seen).toEqual({ map, title: 'TyCHO', errors: 1, open: 'true' });
+      } finally {
+        await chrome.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+      }
+    }
+  }, 60_000);
+
   it('raises the color of the title from the middle of the letters to the top in 3 s, lowers it in 3 s, and keeps each of the two levels for 10 s, again and again', async () => {
     await emulate(1440, 900, false);
     await open('licensed/access/');

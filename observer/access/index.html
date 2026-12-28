@@ -75,21 +75,23 @@
       );
       for (const video of page.querySelectorAll('video')) seen.observe(video);
     };
+    const unverified = () => {
+      if (page.dataset.state !== 'verifying') return;
+      say('unverified');
+      play();
+    };
     say('verifying');
-    const timeout = new AbortController();
-    const timer = setTimeout(() => timeout.abort(), 4000);
-    fetch(page.dataset.address, { mode: 'no-cors', cache: 'no-store', signal: timeout.signal })
+    navigator.permissions
+      .query({ name: 'local-network' })
       .then(
-        () => {
-          say('verified', name === undefined ? verified : opened(name));
-          location.replace(target);
-        },
-        () => {
-          say('unverified');
-          play();
-        },
+        ({ state }) => state === 'prompt',
+        () => false,
       )
-      .finally(() => clearTimeout(timer));
+      .then((maybeAsking) => setTimeout(unverified, maybeAsking ? 30000 : 4000));
+    fetch(page.dataset.address, { mode: 'no-cors', cache: 'no-store' }).then(() => {
+      say('verified', name === undefined ? verified : opened(name));
+      location.replace(target);
+    }, unverified);
   }
 </script>
 </body>

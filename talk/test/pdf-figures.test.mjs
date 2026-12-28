@@ -6,6 +6,7 @@ import { crc32 } from 'node:zlib';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { deckPdfFigures, pdfFigureProblems, renderPdfFigures } from '../scripts/pdf-figures.mjs';
+import { assertLinear, UNCLOSED } from './helpers/growth.mjs';
 import { hashOf, mapColors, renderHash, tonesOf, withHash } from '../src/pdffigure.ts';
 
 const TONES = tonesOf(readFileSync('theme/beeson.css', 'utf8'));
@@ -64,6 +65,14 @@ test('the PDF figures of a deck are the images with data-pdf, with the mode of t
     { pdf: 'a.pdf', page: 3, mode: 'light', src: 'a-light.png' },
     { pdf: 'b.pdf', page: 1, mode: null, src: 'b.png' },
   ]);
+});
+
+test('the PDF figures of a deck are read in linear time when comments, scripts, or tags are not closed', () => {
+  const kept = '<img src="a.png" data-pdf="a.pdf">';
+  for (const tail of UNCLOSED) {
+    assertLinear((text) => assert.deepEqual(deckPdfFigures(text), [{ pdf: 'a.pdf', page: 1, mode: null, src: 'a.png' }]), tail, kept);
+  }
+  assert.deepEqual(deckPdfFigures(`<img alt="a > b" src='c.png' data-pdf=c.pdf><img src="d.png" data-pdf="d.pdf"`), [{ pdf: 'c.pdf', page: 1, mode: null, src: 'c.png' }]);
 });
 
 test('a deck without PDF figures is not checked for them, even with tones that are not #rrggbb', async () => {

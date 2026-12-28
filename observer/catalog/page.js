@@ -8,7 +8,7 @@ const MOST_SHOWN = 10;
 const CLOCK_INSET = 14;
 const PLAY_AND_SCRUBBER = 174;
 const CLOCK = { mode: 'fraction', channels: ['time'], frame_count: 720, seconds: 12 };
-const COLORMAP = ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403'];
+const COLORMAP = document.documentElement.dataset.colormap;
 
 const TIP = {
   jacobi: '$C = x^2 + y^2 + 2(1 − \\mu)/r_1 + 2\\mu/r_2 − v^2$ [DU²/TU²]',
@@ -66,6 +66,7 @@ const MANIFOLD = {
   moved: 6,
 };
 const hexOf = (rgb) => `#${rgb.map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('')}`;
+const familyBar = () => Array.from({ length: 8 }, (_, k) => hexOf(tycho.colormap(COLORMAP, (k + 1) / 9)));
 
 const BODY_COLOR = {
   Sun: ['#ffcc33', '#fc9601'],
@@ -540,7 +541,7 @@ function sceneOf(arrays) {
                 : { label: LEGEND.member, line: { width: 2.5 }, toggle: 'show-member' },
               local
                 ? { label: LEGEND.family, line: { color: palette.dim, width: 1 }, toggle: 'show-family' }
-                : { label: LEGEND.family, colormap: COLORMAP.slice(1, -1), toggle: 'show-family' },
+                : { label: LEGEND.family, colormap: familyBar(), toggle: 'show-family' },
               { label: LEGEND.points, marker: { ...tycho.LIBRATION_POINTS.marker, color: palette.dim }, toggle: 'show-points' },
             ],
           },

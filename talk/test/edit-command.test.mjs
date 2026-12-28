@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
+import fs, { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { syncBuiltinESMExports } from 'node:module';
 import { test } from 'node:test';
 import { createServer, request as httpRequest } from 'node:http';
 import { connect, createServer as createNetServer } from 'node:net';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { startRelay } from '../scripts/relay.mjs';
+import { start } from '../theme/edit.mjs';
 import { DECK, EDIT, guestKey, post, raw, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
 const text = (file) => readFileSync(file, 'utf8');
@@ -569,6 +572,45 @@ test('a file made shorter while it is answered ends its connection, and the next
   assert.ok(received.length - head.length - 4 < size, 'the file was made shorter before its last bytes were read');
   assert.equal(received.split('HTTP/1.1 ').length - 1, 1, 'the bytes of a second answer are not sent where the browser reads the rest of the file');
   assert.equal((await raw(edit.port, 'GET', `${edit.base}media/clip.mp4`)).text, 'a');
+});
+
+test('a file is closed when its download ends early, and is not opened for a connection that is closed', { timeout: 60_000 }, async (t) => {
+  const { root, talk } = talkFolder(t);
+  mkdirSync(join(talk, 'media'));
+  writeFileSync(join(talk, 'media', 'clip.mp4'), Buffer.alloc(16 * 1024 * 1024));
+  const edit = await start({ folder: talk, port: 0, log: () => {} });
+  const opened = t.mock.method(fs, 'createReadStream');
+  syncBuiltinESMExports();
+  t.after(async () => {
+    opened.mock.restore();
+    syncBuiltinESMExports();
+    await edit.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const download = (ends) =>
+    new Promise((done) => {
+      const socket = connect(edit.port, '127.0.0.1', () => socket.write(`GET /${edit.key}/media/clip.mp4 HTTP/1.1\r\nHost: 127.0.0.1:${edit.port}\r\n\r\n`));
+      if (ends) socket.once('data', () => socket.destroy());
+      socket.on('error', () => {}).on('close', done);
+    });
+  const streams = () => opened.mock.calls.map(({ result }) => result);
+
+  await download(true);
+  assert.equal(streams().length, 1);
+  await until(() => streams()[0].closed, 'the file to be closed after its download ended early');
+
+  const closes = ({ request, response, socket }) =>
+    request.once('end', () => {
+      response.destroy();
+      socket.destroy();
+    });
+  subscribe('http.server.request.start', closes);
+  t.after(() => unsubscribe('http.server.request.start', closes));
+  await download(false);
+  unsubscribe('http.server.request.start', closes);
+  assert.equal((await raw(edit.port, 'GET', `/${edit.key}/media/clip.mp4`)).body.length, 16 * 1024 * 1024);
+  assert.equal(streams().length, 2, 'only the complete download opened the file');
+  await until(() => streams()[1].closed, 'the file to be closed after its complete download');
 });
 
 test('share requests at the same time leave no relay link running after the end of sharing', { timeout: 60_000 }, async (t) => {

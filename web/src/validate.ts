@@ -59,7 +59,7 @@ import {
 
 const SHAPES = ['disc', 'ring', 'square', 'diamond', 'triangle', 'star', 'cross', 'plus'];
 const CONTROL_KINDS = ['slider', 'tabs', 'toggle', 'points_2d', 'action', 'views', 'playback'];
-const COLORMAPS = ['viridis', 'plasma', 'magma', 'cividis', 'blues', 'reds'];
+const COLORMAPS = ['viridis', 'plasma', 'magma', 'cividis', 'blues', 'reds', 'turbo', 'acton', 'batlow'];
 
 const isColormap = (c: unknown): boolean =>
   typeof c === 'string' ? COLORMAPS.includes(c) : Array.isArray(c) && c.length >= 2 && c.every((x) => typeof x === 'string' && COLOR.test(x));

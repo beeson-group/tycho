@@ -5,7 +5,7 @@ varying vec2 vUv;
 void main() {
   vLocal = position;
   vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * (modelViewMatrix * vec4(position, 1.0));
 }`;
 
 const SPHERE_VERTEX = `uniform vec4 viewer;
@@ -16,7 +16,7 @@ void main() {
   vLocal = position;
   vRay = position * viewer.w - viewer.xyz;
   vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * (modelViewMatrix * vec4(position, 1.0));
 }`;
 
 const NIGHT = '0.15';
@@ -48,7 +48,7 @@ void main() {
   float depth = sqrt(1.0 - miss);
   if (viewer.w > 0.5 && dot(vLocal, d) + depth >= length(vRay)) discard;
   vec3 n = closest - depth * d;
-  vec4 clip = projectionMatrix * modelViewMatrix * vec4(n, 1.0);
+  vec4 clip = projectionMatrix * (modelViewMatrix * vec4(n, 1.0));
   gl_FragDepth = clamp(0.5 + 0.5 * clip.z / clip.w, 0.0, 1.0);
   vec2 uv = vec2(fract(atan(-n.y, -n.x) / 6.283185307179586), 1.0 - acos(clamp(n.z, -1.0, 1.0)) / 3.141592653589793);
   vec3 c = mix(color, textureGrad(map, uv, dFdx(vUv), dFdy(vUv)).rgb, textured);

@@ -256,7 +256,7 @@ void main() {
   vDist = dist - restartAt(float(gl_VertexID / 2));
 #endif
   vColor = vec4(rgb, uFade * alphaOf(trajectory) * mix(uTaperOpacity, 1.0, s));
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position - uAnchor, 1.0);
+  gl_Position = projectionMatrix * (modelViewMatrix * vec4(position - uAnchor, 1.0));
 }
 `;
 
@@ -344,8 +344,8 @@ attribute vec3 instanceTip;
 varying vec4 vColor;
 void main() {
   vColor = uColor;
-  vec4 ca = projectionMatrix * modelViewMatrix * vec4(instanceBase, 1.0);
-  vec4 cb = projectionMatrix * modelViewMatrix * vec4(instanceTip, 1.0);
+  vec4 ca = projectionMatrix * (modelViewMatrix * vec4(instanceBase, 1.0));
+  vec4 cb = projectionMatrix * (modelViewMatrix * vec4(instanceTip, 1.0));
   vec2 half_ = 0.5 * uResolution;
   vec2 a = ca.xy / ca.w * half_;
   vec2 b = cb.xy / cb.w * half_;

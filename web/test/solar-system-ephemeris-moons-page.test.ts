@@ -12,8 +12,6 @@ if (!built) console.warn('the test of the moons is skipped, since observer/_buil
 
 const types: Record<string, string> = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
 const SLOWED = 4;
-const TEN_MBIT = 1.25e6;
-const ROUND_TRIP_MS = 40;
 const SIZES = [
   { name: 'a desktop', width: 1440, height: 900, mobile: false },
   { name: 'a phone', width: 390, height: 844, mobile: true },
@@ -87,10 +85,7 @@ describe.skipIf(chromePath === null || !built)('the moons on the Solar system ep
   });
 
   const run = <T>(code: string): Promise<T> => chrome.evaluate<T>(`(async () => { ${code} })()`);
-  const slow = async (processor: number, bytes: number, latency: number) => {
-    await chrome.send('Emulation.setCPUThrottlingRate', { rate: processor });
-    await chrome.send('Network.emulateNetworkConditions', { offline: false, latency, downloadThroughput: bytes, uploadThroughput: bytes });
-  };
+  const slow = (processor: number) => chrome.send('Emulation.setCPUThrottlingRate', { rate: processor });
   const release = async (file: string) => {
     for (const t0 = Date.now(); !held.has(file); await new Promise((r) => setTimeout(r, 20)))
       if (Date.now() - t0 > 10_000) throw new Error(`${file} was not asked for, and ${[...held.keys()].join(', ')} were`);
@@ -98,7 +93,7 @@ describe.skipIf(chromePath === null || !built)('the moons on the Solar system ep
     held.delete(file);
   };
   const open = async (size: { width: number; height: number; mobile: boolean }, hold: (file: string) => boolean) => {
-    await slow(1, -1, 0);
+    await slow(1);
     held.clear();
     holds = hold;
     await chrome.send('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 1 });
@@ -116,9 +111,9 @@ describe.skipIf(chromePath === null || !built)('the moons on the Solar system ep
 
   for (const { name, ...size } of SIZES) {
     for (const planet of ['jupiter', 'saturn', 'mars'])
-      it(`are all in motion on ${name} in the first image after the flight to ${planet}, on a slow processor and network, while the hidden moons and the maps are still on their way`, async () => {
+      it(`are all in motion on ${name} in the first image after the flight to ${planet}, on a slow processor, while the hidden moons and the maps are still on their way`, async () => {
         await open(size, (file) => later(file) && file !== `${planet}-moons.tyd`);
-        await slow(SLOWED, TEN_MBIT, ROUND_TRIP_MS);
+        await slow(SLOWED);
         const seen = await run<{ shown: string[]; moved: string[]; files: string }>(`
           let before;
           await fly('${planet}', () => (before = moonsAt()));

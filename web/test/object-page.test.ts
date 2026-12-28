@@ -1057,7 +1057,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       done: string;
       width: number;
       status: string;
-      sent: { type: string; object: string; arrays: object; pair: object; epoch: number; duration: number }[];
+      sent: { type: string; id: string; object: string; arrays: object; pair: object; epoch: number; duration: number }[];
     }
     const ROW = `(() => {
       const $ = (id) => document.getElementById(id);
@@ -1411,6 +1411,117 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
         expect(await places()).toEqual(empty);
         await click();
         await landed('/tycho/solar-system-ephemeris/');
+      }, 60_000);
+
+    const holdCall = (name: 'read' | 'write', refused: boolean) =>
+      chrome.evaluate(`(() => {
+        const own = tycho;
+        const released = new Promise((resolve) => (window.__release = resolve));
+        const held = async (answer) => {
+          window.__waiting = true;
+          await released;
+          globalThis.tycho = own;
+          if (${refused}) throw new Error('refused');
+          return answer();
+        };
+        const calls = {
+          read: (text) => held(() => own.read(text)),
+          write: (objects) => (objects.length < 2 ? own.write(objects) : { text: () => held(() => own.write(objects).text()) }),
+        };
+        globalThis.tycho = Object.create(own, { ${name}: { value: calls.${name} } });
+      })()`);
+    const holdPut = (refused: boolean) =>
+      chrome.evaluate(`(() => {
+        const { put } = IDBObjectStore.prototype;
+        IDBObjectStore.prototype.put = function (...args) {
+          IDBObjectStore.prototype.put = put;
+          let released = false;
+          window.__waiting = true;
+          window.__release = () => (released = true);
+          const wait = () => (!released ? (this.get('none').onsuccess = wait) : ${refused} && this.transaction.abort());
+          wait();
+          return put.apply(this, args);
+        };
+      })()`);
+    const holds = { read: (refused: boolean) => holdCall('read', refused), written: (refused: boolean) => holdCall('write', refused), stored: holdPut };
+
+    for (const [step, hold] of Object.entries(holds))
+      for (const refused of [false, true])
+        it(`ends the run and can be pressed again when Back is pressed while the ephemeris trajectory is ${step}, and this step then ${refused ? 'fails' : 'succeeds'}`, async () => {
+          propagator = fake({ step: '5' });
+          await open(`#${ADDRESS}&duration=20`);
+          await go(`#${ADDRESS}&duration=10`);
+          await enabled();
+          await hold(refused);
+          await click();
+          await until('window.__waiting === true');
+          const { sent } = await row();
+          await travel(-1);
+          await until(`location.hash.endsWith('duration=20')`);
+          await enabled();
+          expect(await row()).toMatchObject({ ...idle, duration: '20', sent: [...sent, { type: 'cancel', id: sent[0]!.id }] });
+          await chrome.evaluate('void __release()');
+          await new Promise((r) => setTimeout(r, 500));
+          expect(await chrome.evaluate<string>('location.pathname')).toBe(`${PREFIX}o/`);
+          expect(await row()).toMatchObject({ ...idle, duration: '20' });
+          expect(await chrome.evaluate<string[]>('window.__errors')).toEqual([]);
+          await click();
+          await landed('/tycho/solar-system-ephemeris/');
+        }, 60_000);
+
+    for (const refused of [false, true])
+      it(`offers the object again when Back and Forward are pressed while the ephemeris trajectory is read, and this step then ${refused ? 'fails' : 'succeeds'}`, async () => {
+        propagator = fake({ step: '5' });
+        await chrome.send('Page.navigate', { url: `${origin}${PREFIX}late/` });
+        await landed('/late/');
+        await chrome.send('Page.navigate', { url: `${origin}${PREFIX}o/#${ADDRESS}` });
+        await landed('/o/');
+        await enabled();
+        await chrome.evaluate(`addEventListener('pageshow', (event) => (window.__persisted = event.persisted))`);
+        await holds.read(refused);
+        await press();
+        await until('window.__waiting === true');
+        await travel(-1);
+        await landed('/late/');
+        await travel(1);
+        await landed('/o/');
+        expect(await chrome.evaluate<boolean>('window.__persisted'), 'the page is restored from the back/forward cache').toBe(true);
+        await chrome.evaluate('void __release()');
+        await new Promise((r) => setTimeout(r, 500));
+        expect(await chrome.evaluate<string>('location.pathname')).toBe(`${PREFIX}o/`);
+        expect(await row()).toMatchObject(idle);
+        await click();
+        await landed('/tycho/solar-system-ephemeris/');
+      }, 60_000);
+
+    for (const size of SIZES)
+      it(`goes on with the propagation while each other control of the page is pressed, and ends it when an address is opened, on ${size.name}`, async () => {
+        propagator = fake({ step: '5', gate: 'controls' });
+        await chrome.send('Browser.setDownloadBehavior', { behavior: 'deny' });
+        await open(`#${ADDRESS}`, size);
+        await enabled();
+        await click();
+        await until(`document.getElementById('send-label').textContent === 'Propagation 100 %'`);
+        const pressed = await chrome.evaluate<string[]>(`(async () => {
+          const controls = 'button, input:not([type=file]), select, summary, a[href^="#"]';
+          const all = (root) => [...root.querySelectorAll('*')].flatMap((e) => [...(e.matches(controls) ? [e] : []), ...(e.shadowRoot ? all(e.shadowRoot) : [])]);
+          const nameOf = (e) => e.id || e.name || e.getAttribute('aria-label') || e.textContent.trim();
+          const pressed = new Set();
+          for (let next; (next = all(document).find((e) => !pressed.has(nameOf(e)) && !e.disabled && !e.closest('#open') && e.checkVisibility())); ) {
+            pressed.add(nameOf(next));
+            next.click();
+            for (const type of ['input', 'change']) if (next.matches('input, select')) next.dispatchEvent(new Event(type, { bubbles: true, composed: true }));
+            await new Promise((r) => setTimeout(r, 30));
+          }
+          return [...pressed];
+        })()`);
+        expect(pressed).toEqual(expect.arrayContaining(['copy-link', 'figure', 'play']));
+        const at = await row();
+        expect(at).toMatchObject({ run: 'propagation', label: 'Propagation 100 %' });
+        expect(at.sent.map((message) => message.type)).toEqual(['propagate']);
+        await chrome.evaluate(`document.getElementById('address').value = ${JSON.stringify(FAMILY)}, document.querySelector('#open button').click()`);
+        await until(`document.getElementById('send').dataset.run === 'idle'`);
+        expect((await row()).sent.map((message) => message.type)).toEqual(['propagate', 'cancel']);
       }, 60_000);
 
     it('goes back to a page that is answered late when Back is pressed while the ephemeris trajectory is stored', async () => {

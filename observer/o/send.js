@@ -173,7 +173,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
   }
 
   function cancel() {
-    if (running() && state.run !== "done")
+    if (state.id !== null)
       state.worker?.postMessage({ type: "cancel", id: state.id });
     end("idle");
   }

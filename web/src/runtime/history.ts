@@ -133,7 +133,8 @@ export function canRedo(): boolean {
  * When a link that differs in its fragment is opened in the page, the browser itself makes an entry. This entry is given to the next action, e.g.
  * to the opening of the object in the link, so that the action and the change of the address are undone by one Back. An undo or a redo brings back the
  * page as it was at an address. The event `hashchange` of this address is therefore not passed to the listeners added after the history was made,
- * which would open the link again. In a page whose links are opened with {@link openLinks}, each link has its entry from the start.
+ * which would open the link again. The entry of a link already has its number when `hashchange` is sent. A link and an undo can therefore not be
+ * told apart by `history.state`. In a page whose links are opened with {@link openLinks}, each link has its entry from the start.
  */
 export class PageHistory extends EventTarget {
   /** The element around the controls of the page, or null without a document. */

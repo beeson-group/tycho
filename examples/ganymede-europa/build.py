@@ -21,8 +21,9 @@ COLORS = {
     "europa": "#c2ac88",
 }
 MANIFOLD = {"ganymede": COLORS["unstable"], "europa": COLORS["stable"]}
-DOT = {"jupiter": 16.0, "ganymede": 10.0, "europa": 10.0}
-NAME_LEFT = 14
+RADIUS_KM = {"jupiter": 69911.0, "ganymede": 2634.1, "europa": 1560.8}
+DOT = {"jupiter": 10.0, "ganymede": 22.0, "europa": 22.0}
+NAME_LEFT = {"jupiter": 10, "ganymede": 17, "europa": 17}
 
 FRAMES_PER_SECOND = 60
 SIDE, BURN = (8.6, 15.8), 18.0
@@ -36,6 +37,7 @@ NEAR_GANYMEDE, ON_THE_WAY, WHOLE, NEAR_EUROPA = 3.2e5, 9.4e5, 2.4e6, 1.7e5
 LET_GO = (2.2, 8.0)
 KM_PER_KM_S, LOW = 1.0e5, 10.5
 CAMERA_STEP = 0.1
+BEHIND = 0.16
 
 
 class Times(NamedTuple):
@@ -200,6 +202,10 @@ def camera_keys(film, sight):
     return keys
 
 
+def surface(name):
+    return {"color": COLORS[name], "radius": RADIUS_KM[name], "texture": name, "image": name}
+
+
 def scene_of(flight):
     at = times(flight)
     film = direct(flight)
@@ -217,7 +223,9 @@ def scene_of(flight):
     here = {"read_from": "reference", "fit": False}
 
     path = lifted(turned_by(flight.craft, -angle), flight.speed)
-    channels = {"t": day, "line": -angle, **{name: -moon.angle for name, moon in flight.moons.items()}}
+    channels = {"t": day, "line": -angle}
+    for name, moon in flight.moons.items():
+        channels |= {name: -moon.angle, f"{name}-surface": np.pi - moon.angle}
     dtypes = {"t": "float64"}
     scene.trajectory_set("craft", frame=line, label="Spacecraft", channel_dtypes=dtypes).add(path, channels=channels)
     fine = np.unique(np.concatenate([day, film.day]))
@@ -230,12 +238,19 @@ def scene_of(flight):
 
     still("burn", path[until - 1])
     still("ring", lifted(turned_by(flight.moons["ganymede"].place[let_go], -angle[let_go]), flight.moons["ganymede"].speed[let_go]))
-    scene.body("jupiter", frame=jupiter, position=(0, 0, 0), color=COLORS["jupiter"])
+    scene.body("jupiter", frame=jupiter, position=(0, 0, 0), **surface("jupiter"))
+    side = np.radians(film.azimuth[moving])
+    edge = RADIUS_KM["jupiter"] * np.column_stack([-np.sin(side), np.cos(side), 0 * side])
+    scene.trajectory_set("jupiter-edge", frame=jupiter, channel_dtypes=dtypes).add(edge, channels={"t": film.day[moving]})
     turn = np.linspace(0, 2 * np.pi, 721)
     for name, moon in flight.moons.items():
         places = lifted(moon.place, moon.speed)
         scene.trajectory_set(f"{name}-path", frame=jupiter, channel_dtypes=dtypes).add(places, channels={"t": day})
         scene.body(name, trajectory=(f"{name}-path", 0), color=COLORS[name])
+        fixed = scene.frame(
+            f"{name}-surface", parent=jupiter, origin={"body": name}, rotation=ty.rotation("z", ty.channel(f"{name}-surface")), unit="km"
+        )
+        scene.body(f"{name}-globe", frame=fixed, position=(0, 0, 0), **surface(name))
         circle = np.column_stack([moon.distance * np.cos(turn), moon.distance * np.sin(turn), 0 * turn])
         scene.trajectory_set(f"{name}-orbit", frame=jupiter).add(lifted(circle, moon.speed.mean()))
         lines = scene.trajectory_set(f"{name}-manifold", frame=turning[name])
@@ -259,8 +274,11 @@ def scene_of(flight):
         ("Two burns", written(flight.two_burns.delta_v, "0.00"), written(flight.two_burns.days, "00.0"), COLORS["gray"]),
     ]
     shown = {
-        "ganymede": (seen((0, 0.5), (BURN + 1.0, 0.5), (BURN + 4.0, 0.12)), seen((0, 0.9), (BURN + 0.2, 0.9), (BURN + 3.0, 0))),
-        "europa": (seen((0, 0.1), (BURN - 1.6, 0.1), (BURN + 0.6, 0.5)), seen((0, 0), (BURN - 1.0, 0), (BURN + 0.4, 0.95))),
+        "ganymede": (seen((0, 0.5), (BURN + 1.0, 0.5), (BURN + 4.0, BEHIND)), seen((0, 0.9), (BURN + 0.2, 0.9), (BURN + 3.0, 0))),
+        "europa": (
+            seen((0, 0.1), (BURN - 1.6, 0.1), (BURN + 0.6, 0.5), (at.stop - 1.6, 0.5), (at.stop + 0.4, BEHIND)),
+            seen((0, 0), (BURN - 1.0, 0), (BURN + 0.4, 0.95)),
+        ),
     }
     layers = [
         ty.trajectories("sight", 0, line=False, **here),
@@ -280,10 +298,11 @@ def scene_of(flight):
             opacity=seen((0, 0), (gone, 0), (gone + 0.8, 1)),
             **here,
         ),
-        *(ty.body(name, size=DOT[name]) for name in ("jupiter", *flight.moons)),
+        ty.body("jupiter", size=DOT["jupiter"], true_size=True),
+        *(ty.body(f"{name}-globe", size=DOT[name], true_size=True) for name in flight.moons),
         *(
-            ty.label(name.title(), place, offset=(NAME_LEFT, 0), align="start", baseline="middle", size=13)
-            for name, place in (("jupiter", ty.at_point(0, 0, 0)), *((name, ty.at_member(f"{name}-path", 0)) for name in flight.moons))
+            ty.label(name.title(), ty.at_member(place, 0), offset=(NAME_LEFT[name], 0), align="start", baseline="middle", size=13)
+            for name, place in (("jupiter", "jupiter-edge"), *((name, f"{name}-path") for name in flight.moons))
         ),
         ty.trajectories("burn", 0, line=False, head={"size": 9}, opacity=seen((0, 0), (BURN, 0), (BURN + 0.25, 1)), **here),
         ty.trajectories("craft", 0, line=False, head={"size": 8}, **here),

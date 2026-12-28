@@ -96,9 +96,23 @@ def test_the_table_has_the_numbers_of_the_file():
 
 
 def test_each_name_keeps_its_place_beside_its_body():
-    names = {x["text"]: x for x in PANEL["layers"] if x["kind"] == "label" and x["text"] in ("Jupiter", "Ganymede", "Europa")}
-    assert [x["offset"] for x in names.values()] == [[build.NAME_LEFT, 0]] * 3
-    assert all("label" not in x for x in PANEL["layers"] if x["kind"] == "body")
+    names = {x["text"].lower(): x for x in PANEL["layers"] if x["kind"] == "label" and x["text"] in ("Jupiter", "Ganymede", "Europa")}
+    assert {name: x["offset"] for name, x in names.items()} == {name: [left, 0] for name, left in build.NAME_LEFT.items()}
+    assert all("label" not in x for x in DOCUMENT["bodies"].values())
+
+
+def test_each_body_has_its_surface():
+    shown = [x["body"] for x in PANEL["layers"] if x["kind"] == "body"]
+    assert shown == ["jupiter", "ganymede-globe", "europa-globe"]
+    assert all({"radius", "texture", "image"} <= set(DOCUMENT["bodies"][name]) for name in shown)
+    assert all(x["true_size"] for x in PANEL["layers"] if x["kind"] == "body")
+
+
+def test_each_manifold_is_a_ring_about_jupiter():
+    for name, moon in FLIGHT.moons.items():
+        sector = np.floor(np.degrees(np.arctan2(moon.manifold[..., 1], moon.manifold[..., 0])) / 10).astype(int)
+        lines = [np.any(sector == k, axis=1).sum() for k in range(-18, 18)]
+        assert min(lines) > len(sector) / 2, name
 
 
 def test_the_film_lasts_about_forty_seconds():

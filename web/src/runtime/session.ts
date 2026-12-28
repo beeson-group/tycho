@@ -37,6 +37,7 @@ let opened = false;
 let started: Promise<void> | null = null;
 let writeTimer: ReturnType<typeof setTimeout> | undefined;
 let leaving = false;
+let belowMarker = false;
 let hidden = false;
 let guarded = false;
 let marked: unknown;
@@ -203,7 +204,8 @@ function start(): Promise<void> {
     leaving = false;
     hidden = false;
     if (!event.persisted) return;
-    if (valueIn(history.state, BELOW_MARKER) !== undefined && canRedo()) history.forward();
+    if (belowMarker) history.forward();
+    belowMarker = false;
     void refresh();
   });
   for (const type of ['pointerdown', 'keydown']) addEventListener(type, markBack, true);
@@ -212,7 +214,7 @@ function start(): Promise<void> {
     marked = valueIn(event.state, MARKER) ?? marked;
     if (marked === undefined || valueIn(event.state, BELOW_MARKER) !== marked) return;
     marked = undefined;
-    leaving = true;
+    leaving = belowMarker = true;
     history.back();
   });
   addEventListener('click', (event) => {
@@ -234,6 +236,7 @@ function valueIn(state: unknown, name: string): unknown {
 }
 
 function markBack(): void {
+  belowMarker = false;
   const state: unknown = history.state;
   const here = valueIn(state, MARKER);
   if (here !== undefined) marked = here;

@@ -476,6 +476,23 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     await run(`await tycho.session.load('a'); tycho.session.markSaved('a');`);
   });
 
+  it('stays on a page that is the first one of its tab when it is opened again with Back from a page opened after an undo', async () => {
+    await fresh();
+    await chrome.send('Page.resetNavigationHistory');
+    await run(`await tycho.session.load('a');
+      window.undone = 0;`);
+    await press();
+    await run(`tycho.history.create().record({ label: 'step', undo: () => window.undone++, redo: () => {} });`);
+    await lands('history.back()');
+    expect(await run('return undone')).toBe(1);
+    await lands('history.back()');
+    await press();
+    await moved(`document.getElementById('next').click()`);
+    await moved('history.back()');
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(await run('return [location.pathname, __persisted]')).toEqual(['/a/', true]);
+  });
+
   it('shows the leave dialog on a reload after Back to an earlier fragment of the same page', async () => {
     const { dialogs, off } = await unsavedPage();
     await press();

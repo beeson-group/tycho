@@ -24,11 +24,8 @@ const luminance = (rgb) =>
 
 const titleGradient = (colormap, ground) => {
   const map = colormap.includes('#') ? colormap.split(' ') : colormap;
-  const behind = luminance(channels(ground));
-  const contrast = (t) => {
-    const color = luminance(tycho.colormap(map, t));
-    return (Math.max(color, behind) + 0.05) / (Math.min(color, behind) + 0.05);
-  };
+  const behind = luminance(channels(ground)) + 0.05;
+  const contrast = (t) => (luminance(tycho.colormap(map, t)) + 0.05) / behind;
   const seen = Array.from({ length: 101 }, (_, k) => k / 100).filter((t) => contrast(t) >= 3);
   if (!seen.length) throw new RangeError(`no color of data-colormap has a contrast of 3:1 against the header: ${colormap}`);
   const [low, high] = [seen[0], seen.at(-1)];
@@ -153,7 +150,12 @@ const startObserverHeader = () => {
 
   const mark = header?.querySelector('.observer-mark[data-fire]');
   const { colormap } = document.documentElement.dataset;
-  if (colormap && mark?.getClientRects().length) startFire(mark, colormap);
+  const forced = matchMedia('(forced-colors: active)');
+  const light = () => {
+    if (forced.matches) forced.addEventListener('change', light, { once: true });
+    else startFire(mark, colormap);
+  };
+  if (colormap && mark?.getClientRects().length) light();
 };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startObserverHeader);
 else startObserverHeader();

@@ -64,12 +64,13 @@
 }
 
 .observer-fire {
+  --room: clamp(0px, (47px - 1em) / 2, 0.2em);
   position: relative;
   z-index: -1;
   display: block;
   overflow: hidden;
-  margin: -0.2em -0.05em;
-  padding: 0.2em 0.05em;
+  margin: calc(-1 * var(--room)) -1px;
+  padding: var(--room) 1px;
   color: transparent;
   white-space: nowrap;
 }
@@ -81,7 +82,7 @@
 
 .observer-flame {
   position: absolute;
-  top: -1.8em;
+  top: calc(var(--room) - 2em);
   left: 0;
   height: 2.4em;
   will-change: transform;
@@ -95,6 +96,8 @@
   overflow: visible;
   vertical-align: baseline;
   fill: var(--bg);
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 @media print, (forced-colors: active) {

@@ -1322,39 +1322,64 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     const [ink, line] = [await color('--fg'), await color('--line')];
     await run(`seek(8000); document.querySelector('.observer-mark').focus({ focusVisible: true });`);
     expect(await rows('[Math.round(mark.top) - 3, Math.round(mark.bottom) + 2]')).toEqual([[ink], [ink]]);
-    await run(`document.activeElement.blur(); document.documentElement.style.fontSize = '24px';`);
-    expect(await rows('[header.bottom - 1]')).toEqual([[line]]);
+    await run('document.activeElement.blur();');
+    for (const size of ['24px', '32px', '36px']) {
+      await run(`document.documentElement.style.fontSize = '${size}';`);
+      expect(await rows('[header.bottom - 1]'), size).toEqual([[line]]);
+    }
   }, 60_000);
 
-  it('displays the plain title in print and with forced colors, without an error', async () => {
+  it('displays the plain title in print and with forced colors, without an error, and burns in its colors once these are turned off', async () => {
     const picture = async () => {
       const clip = await run<{ x: number; y: number; width: number; height: number }>(
         `const r = document.querySelector('.observer-mark').getBoundingClientRect(); return { x: r.left - 10, y: 0, width: r.width + 20, height: 48 };`,
       );
       return ((await chrome.send('Page.captureScreenshot', { format: 'png', clip: { ...clip, scale: 1 } })) as { data: string }).data;
     };
-    const forced = (scheme: string) => [
-      { name: 'forced-colors', value: 'active' },
-      { name: 'prefers-color-scheme', value: scheme },
-    ];
+    const look = (media: string, scheme?: string) =>
+      chrome.send('Emulation.setEmulatedMedia', {
+        media,
+        features:
+          scheme === undefined ? [] : Object.entries({ 'forced-colors': 'active', 'prefers-color-scheme': scheme }).map(([name, value]) => ({ name, value })),
+      });
+    const plain = async () => {
+      await run(`document.querySelector('.observer-mark').textContent = 'TyCHO';`);
+      return picture();
+    };
     await emulate(1440, 900, false);
     try {
-      for (const [media, features] of [
-        ['print', []],
-        ['', forced('light')],
-        ['', forced('dark')],
-      ] as const) {
-        await chrome.send('Emulation.setEmulatedMedia', { media, features });
-        await open('licensed/access/');
-        expect(await run<number>(`seek(8000); return fire().length;`)).toBeGreaterThan(0);
-        const burning = await picture();
-        await run(`document.querySelector('.observer-mark').textContent = 'TyCHO';`);
-        expect(burning === (await picture()), `${media} ${JSON.stringify(features)}`).toBe(true);
-        expect(await run<string[]>('return window.__errors;')).toEqual([]);
+      for (const path of ['access/', 'solar-system-ephemeris/', 'corrector/']) {
+        for (const [media, scheme] of [['print'], ['', 'light'], ['', 'dark']] as const) {
+          await look('');
+          await open(`licensed/${path}`);
+          expect(await run<number>('seek(8000); return fire().length;')).toBeGreaterThan(0);
+          await look(media, scheme);
+          const turnedOn = await picture();
+          expect(turnedOn === (await plain()), `${path} ${media} ${scheme}`).toBe(true);
+          await open(`licensed/${path}`);
+          expect((await picture()) === turnedOn, `${path} ${media} ${scheme} on arrival`).toBe(true);
+          await look('');
+          const seen = await run<{ fills: string[]; color: string; errors: string[] }>(`
+            for (const t0 = Date.now(); fire().length === 0 && Date.now() - t0 < 5000; ) await new Promise((r) => setTimeout(r, 20));
+            const fills = flames().map((e) => /fill='([^']+)'/.exec(decodeURIComponent(getComputedStyle(e).backgroundImage))[1]);
+            return { fills, color: getComputedStyle(document.querySelector('.observer-mark')).color, errors: window.__errors };`);
+          expect(seen, `${path} ${media} ${scheme}`).toEqual({ fills: [seen.color, seen.color], color: seen.color, errors: [] });
+        }
       }
     } finally {
-      await chrome.send('Emulation.setEmulatedMedia', { media: '', features: [] });
+      await look('');
     }
+  }, 60_000);
+
+  it('gives the text of the title once when it is selected', async () => {
+    await emulate(1440, 900, false);
+    await open('licensed/access/');
+    const text = await run<string>(`
+      getSelection().selectAllChildren(document.querySelector('.observer-mark'));
+      const text = getSelection().toString();
+      getSelection().removeAllRanges();
+      return text;`);
+    expect(text).toBe('TyCHO');
   }, 60_000);
 
   it('displays a plain title in the public build, and on a page that is shown as a preview without its header', async () => {

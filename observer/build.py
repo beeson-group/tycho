@@ -38,7 +38,8 @@ INTERACTION = re.compile(r"^export const INTERACTION = \{ dark: '(#[0-9a-f]{6})'
 RUNTIME_COLORMAPS = RUNTIME_COLORS.with_name("colormaps.ts")
 TURBO = re.compile(r"^  turbo: parsed\(\[(.+)\]\),$", re.MULTILINE)
 BRAND = ROOT / "talk" / "brand"
-ICONS = ("favicon-32x32.png", "favicon-192x192.png", "apple-touch-icon-180x180.png")
+LOGO = "logo-84x84.webp"
+ICONS = ("favicon-32x32.png", "favicon-192x192.png", "apple-touch-icon-180x180.png", LOGO)
 CATALOG = OBSERVER / "catalog"
 UNITS = json.loads((CATALOG / "units.json").read_text(encoding="utf-8"))
 CATALOG_INPUT = CATALOG / "periodic-orbit-catalog-input.tyd"
@@ -66,7 +67,6 @@ LICENSED_ADDRESS = "https://beeson-server.tail46620a.ts.net/"
 SAVED_PAGE_SCRIPT = OBSERVER / "saved-page.js"
 SAVED_TOOL = "saved.json"
 NOT_COPIED = ("build.py", "preview.py", "README.md", "record.json", "_build", "__pycache__", "catalog", "maps.json", SAVED_PAGE_SCRIPT.name)
-LOGO = "favicon-192x192.png"
 DOCS = "https://pytycho.readthedocs.io/"
 GITHUB = "https://github.com/beeson-group/tycho"
 LOCKED = "For holders of a DyLAN license."

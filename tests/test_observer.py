@@ -38,7 +38,7 @@ HOUSE = '<span class="observer-icon" data-observer-icon="house"></span>'
 
 
 def logo(root: str) -> str:
-    return f'<img src="{root}brand/favicon-192x192.png" width="28" height="28" alt="">'
+    return f'<img src="{root}brand/logo-84x84.webp" width="28" height="28" alt="">'
 
 
 def load_observer() -> Any:

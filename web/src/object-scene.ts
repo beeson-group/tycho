@@ -26,15 +26,16 @@ export interface SceneObject {
  * of the identifier of its object, with the detail `CR3BP`.
  *
  * An ephemeris trajectory is displayed only with `clock`, the channel of the epoch clock of the page and the seconds of TDB in one of its units, counted
- * from J2000. Its frame is then the frame of the page in km about its center, with the axes of ECLIPJ2000. Its label is the first eight characters of the
- * identifier of the object from which it was propagated, with the detail `ephemeris`.
+ * from J2000. Only the samples inside the `range` of this clock, given in its units, are displayed. Its frame is then the frame of the page in km about its
+ * center, with the axes of ECLIPJ2000. Its label is the first eight characters of the identifier of the object from which it was propagated, with the
+ * detail `ephemeris`.
  */
 export interface ObjectSceneOptions {
   frame: string;
   selected?: number;
   prefix?: string;
   pair?: boolean;
-  clock?: { channel: string; seconds: number };
+  clock?: { channel: string; seconds: number; range?: readonly [number, number] };
 }
 
 /**
@@ -242,7 +243,7 @@ function pathOf(object: TychoObject, mu: number): Propagation | null {
 
 const isEphemeris = (object: TychoObject) => object.kind === 'trajectory' && object.recipe?.model === EPHEMERIS;
 
-function ephemerisSamples(shown: SceneObject): { time: Float64Array; state: Float64Array } {
+function ephemerisSamples(shown: SceneObject, { seconds, range }: NonNullable<ObjectSceneOptions['clock']>): { time: Float64Array; state: Float64Array } {
   const { time, state } = shown.object.samples as Record<'time' | 'state', ArrayReference>;
   const read = (reference: ArrayReference) => {
     const buffer = shown.arrays?.[reference.sha256];
@@ -253,7 +254,13 @@ function ephemerisSamples(shown: SceneObject): { time: Float64Array; state: Floa
   const samples = { time: read(time), state: read(state) };
   if (samples.time.some((t, k) => k > 0 && !(t > samples.time[k - 1]!)))
     throw new TychoError('object-drawn', 'The times of the samples of this ephemeris trajectory do not increase.');
-  return samples;
+  if (range === undefined) return samples;
+  let from = 0;
+  let to = samples.time.length;
+  while (from < to && samples.time[from]! < range[0] * seconds) from++;
+  while (to > from && samples.time[to - 1]! > range[1] * seconds) to--;
+  if (to - from < 2) throw new TychoError('object-span', 'This ephemeris trajectory is outside the time span of this page.');
+  return { time: samples.time.subarray(from, to), state: samples.state.subarray(6 * from, 6 * to) };
 }
 
 function ephemerisScene(objects: readonly SceneObject[], options: ObjectSceneOptions): ObjectScene {
@@ -267,7 +274,7 @@ function ephemerisScene(objects: readonly SceneObject[], options: ObjectSceneOpt
   const entries: LegendEntry[] = [];
   const points: number[][] = [];
   objects.forEach((shown, n) => {
-    const { time, state } = ephemerisSamples(shown);
+    const { time, state } = ephemerisSamples(shown, clock);
     const id = `ephemeris-${n}`;
     const positions = new Float64Array(3 * time.length);
     for (let k = 0; k < time.length; k++) for (let c = 0; c < 3; c++) positions[3 * k + c] = state[6 * k + c]!;
@@ -290,7 +297,7 @@ function ephemerisScene(objects: readonly SceneObject[], options: ObjectSceneOpt
     inputs[input] = { kind: 'toggle', default: !shown.hidden, scope: 'shared' };
     entries.push({ id: input, label: from, detail: 'ephemeris', hidden: !!shown.hidden, line: look });
     const visible = { input };
-    layers.push({ kind: 'trajectories', sets: { set: id }, members: { index: 0 }, ...look, width: 1.25, read_from: 'reference', fit: false, visible });
+    layers.push({ kind: 'trajectories', sets: { set: id }, members: { index: 0 }, ...look, width: 1.25, fit: false, visible });
     bodies[id] = { trajectory: { set: id, member: 0 }, before: 'hidden', after: 'hidden', ...look };
     layers.push({ kind: 'body', body: id, size: 7, visible });
   });
@@ -309,8 +316,8 @@ function ephemerisScene(objects: readonly SceneObject[], options: ObjectSceneOpt
 /**
  * Returns the bodies, the trajectory sets, the layers, and the legend entries of one or more valid objects of one mass ratio, all placed in the frame
  * `options.frame`. A `TychoError` of the rule `object-drawn`, with the message of {@link objectRefusal}, is thrown for an object that is not displayed.
- * Ephemeris trajectories are displayed together, without objects of the CR3BP, on the clock of `options.clock`. The path of each is displayed whole, and its
- * dot follows the clock within the span of its samples and is hidden outside it.
+ * Ephemeris trajectories are displayed together, without objects of the CR3BP, on the clock of `options.clock`. Each sample of a path is placed at
+ * its own time, and its dot follows the clock within the span of its samples and is hidden outside it.
  */
 export function objectScene(objects: readonly SceneObject[], options: ObjectSceneOptions): ObjectScene {
   if (objects.length > 0 && objects.every((s) => isEphemeris(s.object))) return ephemerisScene(objects, options);

@@ -5,6 +5,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { pairOf } from '../../observer/pairs.js';
 import { attach, COLORS, compose, DAY, Shelf, TEXT } from '../../observer/solar-system-ephemeris/objects.js';
 import { lookup } from '../src/catalog';
+import { MemoryArrays } from '../src/container';
+import { evaluate } from '../src/evaluate/index';
+import type { BodyLayerResult, TrajectoriesLayerResult } from '../src/evaluate/types';
 import { kindNoun, objectRefusal, objectScene } from '../src/object-scene';
 import { arrayReference, identifier, read, write, type TychoObject } from '../src/objects';
 import type { Scene } from '../src/scene';
@@ -287,6 +290,101 @@ describe('the scene of the Solar system ephemeris page with its Objects', () => 
   });
 });
 
+describe('the path of an ephemeris trajectory of the Sun and a planet', () => {
+  const AU = 1.495978707e8;
+  const LAST = 200;
+  const planetAt = (day: number) => [AU * Math.cos(day / 58), AU * Math.sin(day / 58), 0];
+  const offsetAt = (day: number) => [1.5e6 * Math.cos(day / 20), 1.5e6 * Math.sin(day / 20), 4e5 * Math.sin(day / 10)];
+  const flownAt = (day: number) => planetAt(day).map((x, c) => x + offsetAt(day)[c]!);
+  const days = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, k) => from + k);
+  const pageOf = (from: number, to: number) => {
+    const time = Float64Array.from(days(from, to), (day) => day * DAY);
+    const state = Float64Array.from(days(from, to).flatMap((day) => [...flownAt(day), 0, 0, 0]));
+    const samples = { time: arrayReference(time), state: arrayReference({ data: state, shape: [time.length, 6] }) };
+    const object: TychoObject = {
+      kind: 'trajectory',
+      recipe: {
+        model: 'ephemeris/1',
+        kernels: KERNELS,
+        frame: 'ECLIPJ2000',
+        center: 10,
+        bodies: [10, 399],
+        epoch: from * DAY,
+        state: Array.from(state.subarray(0, 6)),
+        duration: (to - from) * DAY,
+      },
+      samples,
+    };
+    const reference = { sets: { set: 'earth' }, member: { index: 0 } };
+    const base = {
+      format: 'tycho-scene',
+      version: '0.6',
+      frames: {
+        ecliptic: { unit: 'AU' },
+        'ecliptic-km': { parent: 'ecliptic', scale: AU, unit: 'km' },
+        earth: { parent: 'ecliptic', origin: { body: 'earth' }, scale: AU, unit: 'km' },
+      },
+      bodies: { earth: { trajectory: { set: 'earth', member: 0 } } },
+      trajectory_sets: { earth: { frame: 'ecliptic-km', trajectories: 1, offsets: 'eo', positions: 'ep', channels: { t: { array: 'et' } } } },
+      clock: { mode: 'epoch', channels: ['t'], frame_count: LAST, range: [0, LAST], seconds: 10 },
+      panels: {
+        full: { frame: 'ecliptic', camera: { kind: '3d' }, reference, layers: [] },
+        earth: { frame: 'earth', camera: { kind: '3d' }, reference, layers: [] },
+      },
+      initial: {
+        clock: { channel: 't' },
+        panels: { p1: { panel: 'full' }, p2: { panel: 'earth' } },
+        layout: { kind: 'split', dir: 'row', ratio: 0.5, a: { kind: 'panel', id: 'p1' }, b: { kind: 'panel', id: 'p2' } },
+      },
+    } as unknown as Scene;
+    const arrays = { [samples.time.sha256]: time.buffer, [samples.state.sha256]: state.buffer };
+    const composed = compose(base, [{ id: 'a', object, pair: PAIRS[0], color: '#ff8a3d', samples: arrays }], tycho);
+    const data = new MemoryArrays({
+      eo: Uint32Array.of(0, LAST + 1),
+      ep: { data: Float64Array.from(days(0, LAST).flatMap(planetAt)), shape: [LAST + 1, 3] },
+      et: Float64Array.from(days(0, LAST)),
+      ...composed.arrays,
+    });
+    return (day: number) => {
+      const { panels } = evaluate(composed.scene, data, composed.scene.initial as never, day);
+      const shown = (id: 'p1' | 'p2') => {
+        const [path, dot] = panels[id]!.layers as [TrajectoriesLayerResult, BodyLayerResult];
+        return { line: path.members[0]!.line, dot: dot.position };
+      };
+      return { full: shown('p1'), earth: shown('p2') };
+    };
+  };
+  const near = (seen: number[][], wanted: number[][], within: number) => {
+    expect(seen.length).toBe(wanted.length);
+    expect(Math.max(...seen.map((p, k) => Math.hypot(...p.map((x, c) => x - wanted[k]![c]!))))).toBeLessThan(within);
+  };
+
+  it('is one curve at every time of the clock in the panel of the planet, with each sample relative to the planet at its own time, and the dot on it', () => {
+    const at = pageOf(20, 150);
+    const [early, late] = [at(30), at(140)];
+    expect(late.earth.line).toEqual(early.earth.line);
+    near(early.earth.line, days(20, 150).map(offsetAt), 1e-3);
+    near([early.earth.dot!, late.earth.dot!], [offsetAt(30), offsetAt(140)], 1e-3);
+  });
+
+  it('is its path about the Sun in the panel of the solar system', () => {
+    const at = pageOf(20, 150);
+    const [early, late] = [at(30), at(140)];
+    expect(late.full.line).toEqual(early.full.line);
+    near(
+      early.full.line,
+      days(20, 150).map((day) => flownAt(day).map((x) => x / AU)),
+      1e-12,
+    );
+  });
+
+  it('ends in both panels at the end of the range of the clock, after which the position of the planet is not known', () => {
+    const { full, earth } = pageOf(150, 260)(170);
+    near(earth.line, days(150, LAST).map(offsetAt), 1e-3);
+    expect(full.line.length).toBe(earth.line.length);
+  });
+});
+
 describe('an ephemeris trajectory on the Solar system ephemeris page', () => {
   const base = (): Scene =>
     ({
@@ -299,8 +397,8 @@ describe('an ephemeris trajectory on the Solar system ephemeris page', () => {
       panels: { earth: { frame: 'earth', camera: { kind: '3d', keyframes: [{ at: 0, width: 100 }] }, layers: [] } },
     }) as unknown as Scene;
   const model = orbit(EARTH_MOON, { primary_naif: 399, secondary_naif: 301 });
-  const start = 9473.5 * DAY;
-  const trajectory = (overrides: Record<string, unknown> = {}, from = identifier(model)) => {
+  const START = 9473.5 * DAY;
+  const trajectory = (overrides: Record<string, unknown> = {}, from = identifier(model), start = START) => {
     const times = Array.from({ length: 11 }, (_, k) => start + k * DAY);
     const time = Float64Array.from(times);
     const state = Float64Array.from(times.flatMap((_, k) => [326000 * Math.cos(k / 4), 326000 * Math.sin(k / 4), 0, 0, 0.9, 0]));
@@ -383,7 +481,7 @@ describe('an ephemeris trajectory on the Solar system ephemeris page', () => {
       [identifier(model).slice(0, 8), 'CR3BP'],
       [identifier(model).slice(0, 8), 'ephemeris'],
     ]);
-    expect(shown.seeks).toEqual([((start / DAY - 9000) / 1000) * 100]);
+    expect(shown.seeks).toEqual([((START / DAY - 9000) / 1000) * 100]);
     expect(shown.scene!.frames.earth).toBeDefined();
     expect(Object.values(shown.scene!.trajectory_sets).some((set) => set?.frame === 'earth' && set.channels?.t !== undefined)).toBe(true);
   });
@@ -446,6 +544,17 @@ describe('an ephemeris trajectory on the Solar system ephemeris page', () => {
     link(object);
     await glued.openLink();
     expect(shown.refusals.at(-1)).toBe(text);
+    expect(glued.shelf.items).toEqual([]);
+    expect(dropped).toEqual([identifier(object)]);
+  });
+
+  it('is refused with a message, without the model it brought, and its record is dropped, when its samples are outside the range of the clock of the page', async () => {
+    const { object, arrays } = trajectory({}, undefined, 10100 * DAY);
+    const { glued, shown, dropped } = await page(await kept(object, arrays));
+    link(object);
+    await glued.openLink();
+    expect(shown.refusals.at(-1)).toBe(TEXT.span);
+    expect(TEXT.span).toBeDefined();
     expect(glued.shelf.items).toEqual([]);
     expect(dropped).toEqual([identifier(object)]);
   });

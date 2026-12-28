@@ -185,8 +185,10 @@ export function cameraWindow(keys: readonly CameraKeyframe[], s: number, center:
   const cb = center(i + 1);
   if (cb === null) return null;
   const geo = (value: (k: CameraKeyframe) => number) => Math.exp(blendAt(time, keys.length, easeOf, (j) => Math.log(value(keys[j]!)), at));
+  const near = [i - 1, i, i + 1, i + 2].map((j) => (j === i ? ca : j === i + 1 ? cb : easeOf(i + 1) === 'through' && keys[j] !== undefined ? center(j) : null));
+  const along = (axis: 0 | 1) => blendAt(time, keys.length, easeOf, (j) => (near[j - i + 1] ?? (j < i ? ca : cb))[axis], at);
   return {
-    center: [(1 - e) * ca[0] + e * cb[0], (1 - e) * ca[1] + e * cb[1]],
+    center: [along(0), along(1)],
     width: geo((k) => k.width),
     height: a.height !== undefined && b.height !== undefined ? geo((k) => k.height ?? k.width) : null,
   };
@@ -269,11 +271,14 @@ export function cameraView(
   const b = e === null ? a : keys[i + 1]!;
   const ca = center(a);
   const cb = b === a ? ca : center(b);
+  const passing = e !== null && b.ease === 'through';
+  const near = passing ? [keys[i - 1], a, b, keys[i + 2]].map((k) => (k === a ? ca : k === b ? cb : k === undefined ? null : center(k))) : [];
   const zoomed = (a.follow !== undefined || b.follow !== undefined) && Math.abs(Math.log(b.width / a.width)) > 1e-6;
   const w = zoomed ? (width - a.width) / (b.width - a.width) : (e ?? 0);
+  const along = (axis: 0 | 1 | 2) => (passing ? blendAt(time, keys.length, easeOf, (j) => near[j - i + 1]![axis], at) : (1 - w) * ca[axis] + w * cb[axis]);
   const height = keys.some((k) => k.height !== undefined) ? Math.exp(value((k) => Math.log(k.height ?? k.width * 1e-3))) : 0;
   return {
-    center: [(1 - w) * ca[0] + w * cb[0], (1 - w) * ca[1] + w * cb[1], (1 - w) * ca[2] + w * cb[2]],
+    center: [along(0), along(1), along(2)],
     width,
     height,
     azimuth: value((k) => k.azimuth),

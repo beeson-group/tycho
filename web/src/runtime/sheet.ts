@@ -28,12 +28,13 @@ varying vec3 vNormal;
 varying vec3 vSight;
 varying float vShade;
 void main() {
-  float facing = abs(dot(normalize(vSight), vNormal));
+  float toward = dot(normalize(vSight), vNormal);
+  float facing = abs(toward);
   float through = pow(1.0 - min(uOpacity, 0.999), vShade / max(facing, 0.04));
-  float width = 1.0 / (max(fwidth(facing), 1e-6) * uPixel);
+  float width = 1.0 / (max(length(vec2(dFdx(toward), dFdy(toward))), 1e-6) * uPixel);
   float inside = 0.5 * facing * width;
-  float rim = uRim * min(vShade, 1.0) * exp(-0.4 * inside) * smoothstep(2.0, 12.0, width);
-  gl_FragColor = vec4(uColor, (1.0 - through * (1.0 - rim)) * smoothstep(0.0, 1.0, inside) * uFade);
+  float rim = uRim * min(vShade, 1.0) * exp(-0.4 * inside) * smoothstep(1.0, 6.0, width);
+  gl_FragColor = vec4(uColor, (1.0 - through * (1.0 - rim)) * smoothstep(0.0, 1.5, inside) * uFade);
 }
 `;
 

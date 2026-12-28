@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cameraView, keyframesValue, type CameraKeyframe3d, type FollowTarget } from '../src/evaluate/timeline';
+import { cameraView, cameraWindow, keyframesValue, type CameraKeyframe, type CameraKeyframe3d, type FollowTarget } from '../src/evaluate/timeline';
 import { SetData } from '../src/evaluate/sets';
 import { isLayoutNode, panelIds, removePanel, setRatio, splitAt, type LayoutInset, type LayoutNode } from '../src/runtime/layout';
 import { Sheet, sheetGeometry } from '../src/runtime/sheet';
@@ -69,6 +69,45 @@ describe('the ease through (rule `keyframes`)', () => {
     ];
     expect(slope(keys, 0)).toBeCloseTo(0, 3);
     expect(slope(keys, 1 - 1e-5)).toBeCloseTo(0, 3);
+  });
+});
+
+describe('the center of a camera whose keyframes have the ease through', () => {
+  const step = 1e-4;
+  const ease = 'through';
+  const places = [0, 1, 3, 4];
+  const speeds = (center: (s: number) => number, at: number) => [(center(at) - center(at - step)) / step, (center(at + step) - center(at)) / step] as const;
+
+  it('goes through a fixed center with one speed on both sides, in 3d and in 2d', () => {
+    const keys3d = places.map((x, i) => ({ at: i, width: 2 ** i, center: [x, -2 * x, 0], ease, ...view })) as unknown as CameraKeyframe3d[];
+    const keys2d = places.map((x, i) => ({ at: i, width: 2 ** i, center: [x, -2 * x], ease })) as unknown as CameraKeyframe[];
+    for (const center of [
+      (s: number) => cameraView(keys3d, s, target).center,
+      (s: number) => cameraWindow(keys2d, s, (i) => keys2d[i]!.center as [number, number])!.center,
+    ]) {
+      for (const at of [1, 2]) {
+        const [before, after] = speeds((s) => center(s)[0]!, at);
+        expect(before).toBeGreaterThan(0.9);
+        expect(after / before).toBeCloseTo(1, 2);
+        expect(center(at)[0]).toBeCloseTo(places[at]!, 12);
+        expect(center(at)[1]).toBeCloseTo(-2 * places[at]!, 12);
+      }
+    }
+  });
+
+  it('keeps its speed where the camera is changed from a target that moves to a fixed center', () => {
+    const keys = [
+      { at: 0, width: 1, follow: { body: 'a' }, ease, ...view },
+      { at: 1, width: 1.5, follow: { body: 'a' }, ease, ...view },
+      { at: 2, width: 3, center: [4, 0, 0], ease, ...view },
+      { at: 3, width: 4, center: [6, 0, 0], ease, ...view },
+    ] as unknown as CameraKeyframe3d[];
+    const moving = (s: number) => cameraView(keys, s, () => [s, 0, 0]).center[0];
+    for (const at of [1, 2]) {
+      const [before, after] = speeds(moving, at);
+      expect(before).toBeGreaterThan(0.9);
+      expect(after / before).toBeCloseTo(1, 2);
+    }
   });
 });
 

@@ -43,4 +43,11 @@ describe('shaders', () => {
     expect(found).toEqual(expect.arrayContaining(['corner', 'along', 'evalMag', 'conformalExp', 'lineCoverage']));
     expect(early).toEqual([]);
   });
+
+  it('multiply a point by modelViewMatrix before projectionMatrix, since the depth of a point far from the origin is rounded too coarsely by the product of the two matrices', () => {
+    const ordered = sources(src).filter((file) => /projectionMatrix \* \(modelViewMatrix \* /.test(readFileSync(file, 'utf8')));
+    const product = sources(src).filter((file) => /projectionMatrix\s*\*\s*modelViewMatrix/.test(readFileSync(file, 'utf8')));
+    expect(ordered.map((file) => file.slice(src.length + 1))).toContain(join('runtime', 'renderer.ts'));
+    expect(product.map((file) => file.slice(src.length + 1))).toEqual([]);
+  });
 });

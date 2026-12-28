@@ -20,9 +20,9 @@ function keepMenuClosed(): void {
 }
 
 /**
- * Calls `drag` or `click` for a press of the right button of the mouse on `surface`, and keeps the menu of the browser closed for both. On
- * macOS, a press with Control is a press of the right button as well. The press is not sent to the other listeners of `surface`. While
- * another pointer or button is down, neither callback is called.
+ * Calls `drag` or `click` for a press of the right button of the mouse, or of the barrel button of a pen, on `surface`, and keeps the menu of
+ * the browser closed for both. On macOS, a press with Control is a press of the right button as well. The press is not sent to the other
+ * listeners of `surface`. While another pointer or button is down, neither callback is called.
  *
  * @param surface The element that contains the plot.
  * @param options `drag` is called once, when the pointer is 4 px away from the press, and the pointer is then captured by `surface`. `click`
@@ -55,6 +55,7 @@ export function onRightButton(
     if (e.button === 2 && (e.buttons & ~2) !== 0) keepMenuClosed();
   });
   listen('pointermove', (e) => {
+    if (e.buttons === 0) taken(e);
     if (press === null || !far(press, e)) return;
     const from = taken(e);
     if (from !== null) drag(from);

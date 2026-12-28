@@ -1242,7 +1242,9 @@ export class TychoViewerElement extends Base {
         if (this.zoomVeil === null) pressZoom();
         this.startZoom?.(from);
       },
-      click: pressZoom,
+      click: () => {
+        if (this.strip?.button('zoom')?.getClientRects().length) pressZoom();
+      },
     });
     this.statsEl = el('div', 'stats');
     this.footer = el('footer');
@@ -2841,7 +2843,7 @@ export class TychoViewerElement extends Base {
     if (this.store === null) return false;
     const change = historyKey(ev.key, ev.ctrlKey, ev.metaKey, ev.shiftKey, ev.altKey);
     if (change !== null) return this.useHistoryKey(ev, change);
-    if (ev.metaKey || ev.ctrlKey || ev.altKey) return false;
+    if (ev.metaKey || ev.altKey || (ev.ctrlKey && (ev.key !== 'Escape' || this.zoomVeil === null))) return false;
     if (ev.key === 'Escape') {
       if (this.zoomVeil !== null) this.disarmZoom();
       else if (this.menu !== null) this.closeMenu(true);
@@ -4321,8 +4323,8 @@ export class TychoViewerElement extends Base {
       if (this.hovered === pid) this.hovered = null;
     });
     const dotClicked = plotted === null ? this.nameDots(pid, body) : () => false;
-    body.addEventListener('dblclick', () => {
-      if (this.panelDom.get(pid)?.plot?.tapsOnly === true || dotClicked()) return;
+    body.addEventListener('dblclick', (ev) => {
+      if (ev.ctrlKey || this.panelDom.get(pid)?.plot?.tapsOnly === true || dotClicked()) return;
       if (this.board.mode(pid) === 'off' || this.board.mode(pid) === 'show') this.fitPanel(pid);
     });
     if (!this.pageScroll || plotted !== null) keepNextTap(body);

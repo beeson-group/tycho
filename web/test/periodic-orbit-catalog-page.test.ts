@@ -1511,7 +1511,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(dragged.width).toBeCloseTo(seen.abscissa.width, 3);
 
         if (!phone) {
-          const other = await run<{ at: number[]; caught: boolean[] }>(`
+          const other = await run<{ at: number[]; plot: number[]; caught: boolean[] }>(`
             const { ui, slot } = catalogPage;
             const { px, py, members } = ui.hits;
             const p = ui.plot;
@@ -1523,9 +1523,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
               ui.chart.dispatchEvent(event);
               return event.defaultPrevented;
             });
-            return { at: [box.left + px[k], box.top + py[k], box.left, box.top], caught };`);
+            return { at: [box.left + px[k], box.top + py[k]], plot: [p.left, p.top, p.right, p.bottom].map((v, i) => v + (i % 2 ? box.top : box.left)), caught };`);
           expect(other.caught).toEqual([true, true, false]);
-          const [mx, my, left, top] = other.at as [number, number, number, number];
+          const [mx, my] = other.at as [number, number];
+          const [left, top, right, bottom] = other.plot as [number, number, number, number];
           await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: mx, y: my, button: 'middle', buttons: 4, clickCount: 1 });
           await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mx + 30, y: my + 20, button: 'middle', buttons: 4 });
           await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: mx + 30, y: my + 20, button: 'middle', clickCount: 1 });
@@ -1534,20 +1535,14 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(panned.spot[0]! - dragged.spot[0]!).toBeCloseTo(30, 0);
           expect(panned.spot[1]! - dragged.spot[1]!).toBeCloseTo(20, 0);
           expect(panned.width).toBeCloseTo(dragged.width, 3);
-          const right = async (dy: number): Promise<Look> => {
-            await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: mx, y: my, button: 'right', buttons: 2, clickCount: 1 });
-            await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mx + 25, y: my + dy, button: 'right', buttons: 2 });
-            await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: mx + 25, y: my + dy, button: 'right', clickCount: 1 });
-            return run<Look>(`await settle(); return look();`);
-          };
-          const closer = await right(-100);
+          const [ex, ey] = [mx + 90 < right ? mx + 90 : mx - 90, my + 60 < bottom ? my + 60 : my - 60];
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: mx, y: my, button: 'right', buttons: 2, clickCount: 1 });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: ex, y: ey, button: 'right', buttons: 2 });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: ex, y: ey, button: 'right', clickCount: 1 });
+          const closer = await run<Look>(`await settle(); return look();`);
           expect(closer.member).toBe(dragged.member);
-          expect(closer.width / panned.width).toBeCloseTo(2, 3);
-          expect(closer.height / panned.height).toBeCloseTo(2, 3);
-          for (const [k, from] of [mx - left, my - top].entries()) expect(closer.spot[k]! - from).toBeCloseTo(2 * (panned.spot[k]! - from), 1);
-          const farther = await right(100);
-          expect(farther.width).toBeCloseTo(panned.width, 3);
-          for (const k of [0, 1]) expect(farther.spot[k]!).toBeCloseTo(panned.spot[k]!, 1);
+          expect(closer.width / panned.width).toBeCloseTo((right - left) / 90, 3);
+          expect(closer.height / panned.height).toBeCloseTo((bottom - top) / 60, 3);
           expect(await errors()).toEqual([]);
         }
 

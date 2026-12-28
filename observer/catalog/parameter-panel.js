@@ -357,7 +357,7 @@ const CROSSING = {
 };
 
 const CHART =
-  "One parameter of the members against another. A click makes the nearest member current, a click with Command or Control adds it to the shown members or takes it out, and the arrow keys step through the members. " +
+  "One parameter of the members against another. A click makes the nearest member current, a click with Command, or with Control on Windows and Linux, adds it to the shown members or takes it out, and the arrow keys step through the members. " +
   "The wheel, a pinch, and the keys + and - zoom. A drag with the right button zooms to a rectangle, and a right click turns the zoom tool on or off. A drag away from the members, or a drag with the wheel button, " +
   "moves the view. A double click or the key 0 resets it.";
 const ALONG_CHART =
@@ -903,7 +903,10 @@ export class ChartGestures {
         if (strip === null || pressed())
           startBox(from.pointerId, inPlot(place(from)), false);
       },
-      click: (from) => rightClick(place(from), from) || pressZoom(),
+      click: (from) => {
+        if (rightClick(place(from), from)) return;
+        if (strip?.button("zoom")?.getClientRects().length) pressZoom();
+      },
     });
     surface.addEventListener("pointerdown", (event) => {
       if (event.button > 2) return;
@@ -972,7 +975,9 @@ export class ChartGestures {
     };
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
       surface.addEventListener(type, lifted);
-    surface.addEventListener("dblclick", home);
+    surface.addEventListener("dblclick", (event) => {
+      if (!event.ctrlKey) home();
+    });
     box.addEventListener(
       "wheel",
       (event) => {

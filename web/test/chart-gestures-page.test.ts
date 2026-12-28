@@ -431,6 +431,25 @@ describe.skipIf(chromePath === null)('the gestures of a chart without a cap on i
     await right(at(250, 60), [50, 50]);
     expect(await zoomTool()).toEqual([false, false]);
     expect(await shown()).toEqual(home);
-    await run(`strip.setDisabled('zoom', false);`);
+    await run(`strip.setDisabled('zoom', false); strip.style.display = 'none';`);
+    await right(at(250, 60), [0, 0]);
+    expect(await zoomTool()).toEqual([false, false]);
+    await run(`strip.style.display = '';`);
+  });
+
+  it('keeps the view on a double click with Control', async () => {
+    const twice = (ctrlKey: boolean) =>
+      run(
+        `document.querySelector('#chart').dispatchEvent(new MouseEvent('dblclick', { bubbles: true, ctrlKey: ${ctrlKey} })); await new Promise((r) => setTimeout(r, 400));`,
+      );
+    await run(`gestures.reset(0); strip.setDisabled('reset', false); await frames();`);
+    const home = await shown();
+    await right(at(100, 100), [90, 65]);
+    const zoomed = await shown();
+    expect(zoomed).not.toEqual(home);
+    await twice(true);
+    expect(await shown()).toEqual(zoomed);
+    await twice(false);
+    expect(await shown()).toEqual(home);
   });
 });

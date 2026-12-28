@@ -42,7 +42,7 @@ describe.skipIf(chromePath === null)('the middle and the right mouse button on a
     const container = await Container.parse(data);
     const block = (kind: string, bytes: Uint8Array) =>
       `<script type="application/octet-stream" data-tycho="${kind}" data-encoding="base64">${Buffer.from(bytes).toString('base64')}</script>`;
-    const page = (name: string, camera: Camera) => {
+    const page = (name: string, camera: Camera, attributes = '') => {
       const scene = JSON.parse(readFileSync(join(corpus, 'scene.tys'), 'utf-8')) as Scene;
       scene.panels.v!.camera = camera;
       validate(scene, container);
@@ -52,13 +52,15 @@ describe.skipIf(chromePath === null)('the middle and the right mouse button on a
 html, body { margin: 0; height: 100%; background: #000; }
 tycho-viewer { display: block; width: 100%; height: 100%; }
 </style><script src="tycho.js"></script></head><body>
-<tycho-viewer theme="dark">${block('scene', new TextEncoder().encode(JSON.stringify(scene)))}${block('data', data)}</tycho-viewer>
+<tycho-viewer theme="dark"${attributes}>${block('scene', new TextEncoder().encode(JSON.stringify(scene)))}${block('data', data)}</tycho-viewer>
 </body></html>`,
       );
     };
     page('2d.html', { kind: '2d', plane: 'xy' });
     page('3d.html', { kind: '3d' });
     page('ortho.html', { kind: '3d', projection: 'orthographic' });
+    page('kiosk.html', { kind: '3d' }, ' kiosk');
+    page('no-tools.html', { kind: '3d' }, ' tools=""');
     chrome = await Chrome.launch(chromePath!);
   }, 60000);
 
@@ -131,8 +133,9 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
 
   const click = (button: 'left' | Button, at: Point, modifiers = 0) => drag(button, at, [2, 1], undefined, modifiers);
 
-  async function escape(): Promise<void> {
-    for (const type of ['keyDown', 'keyUp']) await chrome.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  async function escape(modifiers = 0): Promise<void> {
+    for (const type of ['keyDown', 'keyUp'])
+      await chrome.send('Input.dispatchKeyEvent', { type, modifiers, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await frames();
   }
 
@@ -330,6 +333,44 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     );
     await click('right', at);
     await drag('right', at, [80, 80]);
+    expect(await lens()).toEqual(OFF);
+  });
+
+  for (const page of ['kiosk.html', 'no-tools.html']) {
+    it(`does not turn on a zoom tool that is not displayed, on ${page}`, async () => {
+      await open(page);
+      const [x, y] = await middle();
+      const before = await pose();
+      await click('right', [x, y]);
+      expect(await lens()).toEqual(OFF);
+      expect(await pose()).toEqual(before);
+      await drag('right', [x - 50, y - 50], [100, 100], async () => expect((await lens()).box).not.toBeNull());
+      await settled();
+      expect(await lens()).toEqual(OFF);
+      expect(await pose()).not.toEqual(before);
+    });
+  }
+
+  it('ends a drag with Control on macOS by Escape while Control is down', async () => {
+    await open('3d.html');
+    await chrome.evaluate(`Object.defineProperty(navigator, 'platform', { configurable: true, get: () => 'MacIntel' })`);
+    const [x, y] = await middle();
+    const before = await pose();
+    await drag('left', [x - 50, y - 50], [100, 100], () => escape(2), 2);
+    await settled();
+    expect(await lens()).toEqual(OFF);
+    expect(await pose()).toEqual(before);
+  });
+
+  it('forgets a press whose release was not sent to the page', async () => {
+    await open('3d.html');
+    const [x, y] = await middle();
+    await chrome.evaluate(`addEventListener('pointerup', (e) => e.stopImmediatePropagation(), { capture: true, once: true })`);
+    await click('right', [x, y]);
+    await send('mouseMoved', [x + 60, y + 60], 'none', 0);
+    await frames();
+    expect(await lens()).toEqual(OFF);
+    await drag('right', [x - 50, y - 50], [100, 100], async () => expect((await lens()).lit).toBe(true));
     expect(await lens()).toEqual(OFF);
   });
 });

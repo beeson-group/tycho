@@ -1,4 +1,5 @@
 import argparse
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
@@ -23,7 +24,7 @@ COLORS = {
 MANIFOLD = {"ganymede": COLORS["unstable"], "europa": COLORS["stable"]}
 RADIUS_KM = {"jupiter": 69911.0, "ganymede": 2634.1, "europa": 1560.8}
 JUPITER_POLE_DEG, JUPITER_MERIDIAN_DEG = (268.056595, 64.495303), (284.95, 870.536)
-SUN_FROM_JUPITER_ICRF_KM = (-2.857e8, -6.447e8, -2.694e8)
+SUN_FROM_JUPITER_ICRF_KM, SUN_DAY = (-2.857e8, -6.447e8, -2.694e8), 13347.8
 NAME_LEFT = 11
 MANIFOLD_DEGREES = {"ganymede": (80.0, 130.0), "europa": (120.0, 180.0)}
 LONGER_FROM = 13.3
@@ -226,6 +227,10 @@ def two_burns_on_the_line(flight, left, angle, off):
     return path * [1, 1, 0], np.vstack([loop, loop[:1]]) * [1, 1, 0]
 
 
+def month(day):
+    return (datetime(2000, 1, 1, 12) + timedelta(days=day)).strftime("%b %Y")
+
+
 def written(value, empty):
     width, decimals = len(empty), len(empty.split(".")[1])
     return empty if value is None else f"{value:0{width}.{decimals}f}"
@@ -336,7 +341,7 @@ def scene_of(flight, note=""):
     gone = float(np.interp(day[let_go], film.day[moving], film.second[moving]))
     last = seen((0, 0), (at.stop - 1.2, 0), (at.stop, 1))
     table = [
-        (note, "Δv [km/s]", "Time [d]", COLORS["gray"]),
+        (note or month(flight.departure), "Δv [km/s]", "Time [d]", COLORS["gray"]),
         ("Manifolds", written(flight.delta_v, "0.00"), written(flight.days, "00.0"), None),
         ("Hohmann", written(flight.two_burns.delta_v, "0.00"), written(flight.two_burns.days, "00.0"), COLORS["gray"]),
     ]
@@ -431,6 +436,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Write the film of the transfer from Ganymede to Europa.")
     parser.add_argument("--out", type=Path, default=PAGE)
     parser.add_argument("--transfer", type=Path, default=FILE)
-    parser.add_argument("--note", default="", help="the text above the names of the two transfers, e.g. Preliminary")
+    parser.add_argument("--note", default="", help="the text in place of the month of the departure, e.g. Preliminary")
     args = parser.parse_args()
     print(scene_of(load(args.transfer), args.note).write_html(args.out, autoplay=False))

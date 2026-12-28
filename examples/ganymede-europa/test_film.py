@@ -87,20 +87,40 @@ def test_the_picture_changes_without_a_jump():
     assert np.all(pace > -1e-9)
 
 
-def table_of(flight):
-    layers = build.scene_of(flight).to_document()["panels"]["film"]["layers"]
+def table_of(flight, note=""):
+    layers = build.scene_of(flight, note).to_document()["panels"]["film"]["layers"]
     return [x["text"] for x in layers if x["kind"] == "label" and x["at"] == {"screen": [0.0, 0.0]}]
 
 
 def test_the_table_has_no_number_until_the_file_has_one():
     empty = FLIGHT._replace(delta_v=None, days=None, two_burns=FLIGHT.two_burns._replace(delta_v=None, days=None))
-    assert table_of(empty) == ["Δv [km/s]", "Time [d]", "Manifolds", "0.00", "00.0", "Hohmann", "0.00", "00.0"]
+    assert table_of(empty) == [
+        build.month(FLIGHT.departure),
+        "Δv [km/s]",
+        "Time [d]",
+        "Manifolds",
+        "0.00",
+        "00.0",
+        "Hohmann",
+        "0.00",
+        "00.0",
+    ]
 
 
 def test_the_table_has_the_numbers_of_the_file():
     two = FLIGHT.two_burns._replace(delta_v=1.224, days=2.7)
     full = FLIGHT._replace(delta_v=0.895, days=12.1, two_burns=two)
-    assert table_of(full) == ["Δv [km/s]", "Time [d]", "Manifolds", "0.90", "12.1", "Hohmann", "1.22", "02.7"]
+    assert table_of(full) == [
+        build.month(FLIGHT.departure),
+        "Δv [km/s]",
+        "Time [d]",
+        "Manifolds",
+        "0.90",
+        "12.1",
+        "Hohmann",
+        "1.22",
+        "02.7",
+    ]
 
 
 def test_each_name_keeps_its_place_beside_its_body():
@@ -128,6 +148,14 @@ def test_jupiter_and_the_moons_are_lit_from_the_sun():
     distance = np.linalg.norm(sun)
     assert 4.95 < distance / 1.495978707e8 < 5.46
     assert abs(np.degrees(np.arcsin(sun[2] / distance))) < 3.2
+    assert abs(FLIGHT.departure + FLIGHT.burn - build.SUN_DAY) < 12
+
+
+def test_the_table_has_the_month_of_the_departure():
+    assert build.month(0.0) == "Jan 2000"
+    assert build.month(13340.03) == "Jul 2036"
+    assert table_of(FLIGHT)[0] == build.month(FLIGHT.departure)
+    assert table_of(FLIGHT, "Preliminary")[0] == "Preliminary"
 
 
 def test_the_stars_are_where_they_are_seen_from_jupiter():

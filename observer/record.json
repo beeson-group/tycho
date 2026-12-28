@@ -3,7 +3,7 @@
     "runtime": 1650000,
     "opening": 4400000,
     "view": 6200000,
-    "moons": 2300000
+    "moons": 0
   },
   "draw_calls": {
     "full": 10,

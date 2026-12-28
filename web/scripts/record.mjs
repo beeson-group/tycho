@@ -50,6 +50,15 @@ const SETTLE = `(() => {
 
 const SHOW = (panel) => `(${viewer}.showView(${JSON.stringify(panel)}), true)`;
 
+const MOVING = (panel) => `(() => {
+  const { scene, geometry } = ${viewer};
+  const { views } = scene.controls.find((c) => c.kind === 'views').views.find((v) => v.panel === ${JSON.stringify(panel)});
+  return views.filter((v) => scene.inputs[v.toggle].default).every((v) => {
+    const { positions, channels } = scene.trajectory_sets[v.panel];
+    return channels.t.start + (geometry.data.array(positions).shape[0] - 1) * channels.t.step >= scene.clock.range[1];
+  });
+})()`;
+
 const DRAW_CALLS = `(async () => {
   const v = ${viewer};
   const info = v.renderer.gl.info;
@@ -141,6 +150,8 @@ async function exactCount(chrome, server, panel, files) {
   const tab = await openPage(chrome, server);
   await quiet(server);
   const opened = server.served.length;
+  const planet = files?.length > 1 && files.at(-1) === `${panel}.tyd`;
+  const moving = planet && (await tab.evaluate(MOVING(panel)));
   if (panel !== 'full') {
     await tab.evaluate(SHOW(panel));
     await waitFor(tab, shows(files.at(-1)), `the view ${panel} did not load its arrays`);
@@ -151,8 +162,8 @@ async function exactCount(chrome, server, panel, files) {
   const fetched = server.served.slice(panel === 'full' ? 0 : opened).filter((r) => r.status === 200);
   await tab.close();
   const sum = (responses) => responses.reduce((total, r) => total + r.bytes, 0);
-  const moons =
-    files?.length > 1 && files.at(-1) === `${panel}.tyd` ? sum(fetched.slice(0, 1 + fetched.findIndex((r) => r.path.endsWith(`/${files[0]}`)))) : null;
+  const sent = () => sum(fetched.slice(0, 1 + fetched.findIndex((r) => r.path.endsWith(`/${files[0]}`))));
+  const moons = !planet ? null : moving ? 0 : sent();
   return { bytes: sum(fetched), moons, draw_calls };
 }
 

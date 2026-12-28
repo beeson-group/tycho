@@ -739,7 +739,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
       expect(first.bars).toBe(0);
       expect(first.date).toMatch(/^Date \[TDB\]2000-\d\d-\d\d \d\d:\d\d$/);
       expect(first.played).toBe(true);
-      expect(first.fetched.sort()).toEqual(['arrays.js', 'home.tyd', 'scene.tys', 'views.json']);
+      expect(first.fetched.sort()).toEqual(['arrays.js', 'home.tyd', 'moons.json', 'scene.tys', 'views.json']);
       expect(first.wide).toBeLessThanOrEqual(0);
       expect(Math.min(...first.box)).toBeGreaterThan(150);
       expect(first.apart).toBe(true);
@@ -761,7 +761,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
         }
         return { moved: [...moved], fetched: fetchedOfSolarSystemEphemeris(), shown: solarSystemEphemeris.dataset.shown, panel: Object.values(solarSystemEphemeris.state.panels)[0].panel };`);
       expect(opened.moved).toEqual([]);
-      expect(opened.fetched.sort()).toEqual(['arrays.js', 'home.tyd', 'scene.tys', 'uranus-moons.tyd', 'uranus.tyd', 'views.json']);
+      expect(opened.fetched.sort()).toEqual(['arrays.js', 'home.tyd', 'moons.json', 'scene.tys', 'uranus-moons.tyd', 'uranus.tyd', 'views.json']);
       expect(opened.shown).toBe('uranus-moons.tyd uranus.tyd');
       expect(opened.panel).toBe('uranus');
       expect(await run<string[]>('return window.__errors;')).toEqual([]);
@@ -838,7 +838,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
       expect(at.bars).toBe(2);
       expect(at.around).toEqual([0, 0, 0, 0]);
       expect(at.scroll).toEqual([0, 0]);
-      expect(at.fetched.sort()).toEqual(['arrays.js', 'home.tyd', 'page.css', 'scene.tys', 'views.json']);
+      expect(at.fetched.sort()).toEqual(['arrays.js', 'home.tyd', 'moons.json', 'page.css', 'scene.tys', 'views.json']);
       const played = await run<{ before: string; after: string; dates: string[] }>(`
         const root = solarSystemEphemeris.shadowRoot;
         const parts = () => JSON.stringify([...root.querySelectorAll('.readout, .readout .line, .pheader, .pheader .tools > *, header, footer')].map((e) => {

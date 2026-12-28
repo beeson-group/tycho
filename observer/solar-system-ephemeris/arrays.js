@@ -128,7 +128,8 @@ const showArraysByView = async (viewer) => {
     (cache) => Promise.all(AT_LOAD.map((name) => (name.endsWith('.tyd') ? arrays : json)(name, cache))),
     ([scene, , sums, home]) => {
       moons = moonsInMotion(viewer, scene, sums);
-      return viewer.loadArrays(scene, { ...home, ...moons.missing(Object.fromEntries(Object.entries(scene.inputs).map(([id, input]) => [id, input.default]))) });
+      const inputs = Object.fromEntries(Object.entries(scene.inputs).map(([id, input]) => [id, input.default]));
+      return viewer.loadArrays(scene, { ...home, ...moons.missing(inputs) });
     },
   );
   const show = async (exact) => {
@@ -250,7 +251,6 @@ const keepHistory = (viewer, trueSize, loaded) => {
         viewer.toggleAttribute('true-size', state.trueSize);
         const held = inputs();
         for (const [id, value] of Object.entries(state.inputs)) if (JSON.stringify(held[id]) !== JSON.stringify(value)) viewer.setInput(id, value);
-        viewsShown(state.view);
         if (page.glued !== null && JSON.stringify(page.glued.snapshot().items) !== JSON.stringify(state.objects.items)) await page.glued.apply(state.objects);
       } finally {
         present = state;

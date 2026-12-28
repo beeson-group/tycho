@@ -708,6 +708,7 @@ def test_the_sample_writes_the_arrays_of_the_solar_system_ephemeris_page_as_one_
         "small-moons-of-uranus": ["small-moons-of-uranus.tyd"],
     }
     assert sorted(p.name for p in folder.glob("*.tyd")) == ["home.tyd", "small-moons-of-uranus.tyd", "uranus-moons.tyd", "uranus.tyd"]
+    assert json.loads((folder / "moons.json").read_text(encoding="utf-8")) == {}
     written = json.loads((folder / "pairs.json").read_text(encoding="utf-8"))
     assert written["kernels"] == hashlib.sha256(observer.KERNELS.read_bytes()).hexdigest()
     pairs = written["pairs"]
@@ -753,6 +754,27 @@ def test_a_moon_that_is_hidden_at_first_is_written_into_a_file_of_its_own_betwee
     assert observer.parts_of_view("uranus") == ("uranus-moons", "uranus-hidden-moons", "uranus")
     assert document["trajectory_sets"]["oberon"]["positions"] in later["uranus-hidden-moons"]
     assert sorted(later["uranus"]) == ["maps/oberon"]
+
+
+def test_a_sum_of_sines_is_within_the_tolerance_of_the_positions_at_every_sample(observer):
+    sines = observer.load("sines", observer.OBSERVER / "sines.py")
+    rows = np.arange(20_000)
+    angle = 0.0123 * rows + 0.4
+    circle = np.column_stack([np.cos(angle), np.sin(angle), 0.1 * np.sin(angle + 0.7)]) * 400_000
+    positions = circle * (1 + 0.01 * np.cos(0.00171 * rows))[:, None] + [1_000, -2_000, 300]
+    sum_ = sines.sum_of_sines(positions, 1.0)
+    assert np.linalg.norm(sines.evaluated(sum_) - positions, axis=1).max() <= 1.0
+    assert sum_["samples"] == len(rows)
+    assert sum_["mean"] == pytest.approx([1_000, -2_000, 300], abs=1.0)
+    assert sorted(line[0] for line in sum_["sines"])[:3] == pytest.approx([0.0123 - 0.00171, 0.0123, 0.0123 + 0.00171], abs=1e-8)
+
+
+def test_the_build_ends_when_the_positions_of_a_moon_are_not_a_sum_of_sines(observer, monkeypatch):
+    sines = observer.load("sines", observer.OBSERVER / "sines.py")
+    monkeypatch.setattr(sines, "LINES", 5)
+    walk = np.cumsum(np.random.default_rng(814).normal(size=(5_000, 3)), axis=0)
+    with pytest.raises(ValueError, match="away from the positions"):
+        sines.sum_of_sines(walk, 1e-3)
 
 
 def test_a_map_over_the_limit_of_the_home_file_is_written_into_the_file_of_its_view(observer):
@@ -829,8 +851,15 @@ def test_the_home_file_of_the_solar_system_ephemeris_page_stays_under_2_mb_and_t
     assert {files[p.name][-1] for p in example.PLANETS} == {f"{p.name}.tyd" for p in example.PLANETS}
     assert all(files[m.name] == files[m.planet] and files[m.name][0] == f"{m.planet}-moons.tyd" for m in example.MOONS)
     assert files["saturn"] == ["saturn-moons.tyd", "saturn-hidden-moons.tyd", "saturn.tyd"]
-    inputs = json.loads((folder / "scene.tys").read_text(encoding="utf-8"))["inputs"]
+    document = json.loads((folder / "scene.tys").read_text(encoding="utf-8"))
+    inputs = document["inputs"]
+    sums = json.loads((folder / "moons.json").read_text(encoding="utf-8"))
+    evaluated = observer.load("sines", observer.OBSERVER / "sines.py").evaluated
+    assert sorted(sums) == sorted(moon.name for moon in example.ALL_MOONS)
     for moon in example.ALL_MOONS:
+        pixel = document["panels"][moon.planet]["camera"]["keyframes"][0]["width"] / observer.MOON_PICTURE_PX
+        away = np.linalg.norm(evaluated(sums[moon.name]) - whole.array(f"{moon.name}/positions"), axis=1).max()
+        assert away <= observer.MOON_ERROR_PX * pixel, moon.name
         part = "moons" if inputs[f"show-{moon.name}"]["default"] else "hidden-moons"
         assert f"{moon.name}/positions" in ty.Container((folder / f"{moon.planet}-{part}.tyd").read_bytes()).names, moon.name
     assert "full" not in files

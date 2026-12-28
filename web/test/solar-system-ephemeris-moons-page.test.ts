@@ -173,46 +173,22 @@ describe.skipIf(chromePath === null || !built)('the moons on the Solar system ep
       expect(seen).toContain('hyperion');
     });
 
-    it(`are at most ${ERROR_PX} px away on ${name} from the positions in the files, at every sample of each of the 67 moons in the view of its planet`, async () => {
-      await motion('reduce');
+    it(`are in motion from the first image of a panel that is added on ${name}, before a file of the planet has arrived`, async () => {
       await open(size, later);
-      await motion('no-preference');
-      holds = () => false;
-      const worst = await run<Record<string, number>>(`
-        const sums = await (await fetch('moons.json')).json();
-        const files = await (await fetch('views.json')).json();
-        const { views } = v.scene.controls.find((c) => c.kind === 'views');
-        const worst = {};
-        v.pause();
-        for (const planet of views.filter((view) => view.views)) {
-          v.showView(planet.panel);
-          for (const t0 = Date.now(); v.state.panels[id].panel !== planet.panel || v.renderer.flightOf(id) !== null; await new Promise((r) => setTimeout(r, 50)))
-            if (Date.now() - t0 > 20000) throw new Error('no view of ' + planet.panel);
-          await image();
-          const { drawn } = v.renderer.panels.get(id);
-          const focal = (drawn.projectionMatrix.elements[5] * v.shadowRoot.querySelector('canvas').getBoundingClientRect().height) / 2;
-          const away = drawn.position.length();
-          for (const file of files[planet.panel].filter((name) => name.includes('-moons')))  {
-            const exact = await tycho.Container.parse(await (await fetch(file)).arrayBuffer());
-            for (const { panel: moon } of planet.views) {
-              const { positions } = v.scene.trajectory_sets[moon];
-              if (!exact.names().includes(positions)) continue;
-              const [x, y] = [exact.array(positions).data, positionsOf(sums[moon])];
-              if (x.length !== y.length) throw new Error(moon + ' has ' + y.length / 3 + ' samples in place of ' + x.length / 3);
-              worst[moon] = 0;
-              for (let at = 0; at < x.length; at += 3)
-                worst[moon] = Math.max(
-                  worst[moon],
-                  (focal * Math.hypot(x[at] - y[at], x[at + 1] - y[at + 1], x[at + 2] - y[at + 2])) / (away - Math.hypot(x[at], x[at + 1], x[at + 2])),
-                );
-            }
-          }
-        }
-        return worst;`);
-      console.log(JSON.stringify(worst));
-      expect(Object.keys(worst)).toHaveLength(67);
-      expect(Math.max(...Object.values(worst))).toBeLessThan(ERROR_PX);
-      expect(Math.min(...Object.values(worst))).toBeGreaterThanOrEqual(0);
+      const seen = await run<{ files: string; moons: number; still: string[] }>(`
+        v.shadowRoot.querySelector('button[aria-label="Add panel"]').click();
+        [...v.shadowRoot.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent.trim() === 'Saturn').click();
+        const added = () => Object.keys(v.state.panels).find((panel) => panel !== id);
+        for (const t0 = Date.now(); !v.renderer.panels.has(added()); await next()) if (Date.now() - t0 > 10000) throw new Error('the panel was not added');
+        id = added();
+        while (moonsAt().size < 2) await next();
+        const first = moonsAt();
+        await next();
+        const moving = moved(first);
+        return { files: v.dataset.shown, moons: first.size, still: [...first.keys()].filter((moon) => !moving.includes(moon)) };`);
+      expect(seen.files).toBe('');
+      expect(seen.moons).toBeGreaterThan(1);
+      expect(seen.still).toEqual([]);
     });
 
     for (const view of ['Saturn', 'Titan'])
@@ -254,4 +230,59 @@ describe.skipIf(chromePath === null || !built)('the moons on the Solar system ep
         expect(late).toEqual({ first: false, last: true });
       });
   }
+
+  it(`are at most ${ERROR_PX} px away from the positions in the files, on a desktop and on a phone, at every sample of each of the 67 moons in the view of its planet`, async () => {
+    await motion('reduce');
+    await open(SIZES[0]!, later);
+    await motion('no-preference');
+    holds = () => false;
+    const worst: Record<string, number> = {};
+    const planets = await run<string[]>(`
+      v.pause();
+      window.sums = await (await fetch('moons.json')).json();
+      window.files = await (await fetch('views.json')).json();
+      window.planets = v.scene.controls.find((c) => c.kind === 'views').views.filter((view) => view.views);
+      return planets.map((view) => view.panel);`);
+    for (const planet of planets) {
+      await run(`
+        v.showView('${planet}');
+        for (const t0 = Date.now(); v.state.panels[id].panel !== '${planet}' || v.renderer.flightOf(id) !== null; await new Promise((r) => setTimeout(r, 20)))
+          if (Date.now() - t0 > 10000) throw new Error('no view of ${planet}');`);
+      const cameras: { away: number; focal: number }[] = [];
+      for (const { width, height, mobile } of SIZES) {
+        await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, mobile, deviceScaleFactor: 1 });
+        cameras.push(
+          await run(`
+          await image();
+          const { drawn } = v.renderer.panels.get(id);
+          return { away: drawn.position.length(), focal: (drawn.projectionMatrix.elements[5] * v.shadowRoot.querySelector('canvas').getBoundingClientRect().height) / 2 };`),
+        );
+      }
+      Object.assign(
+        worst,
+        await run<Record<string, number>>(`
+          const worst = {};
+          for (const file of files['${planet}'].filter((name) => name.includes('-moons'))) {
+            const exact = await tycho.Container.parse(await (await fetch(file)).arrayBuffer());
+            for (const { panel: moon } of planets.find((view) => view.panel === '${planet}').views) {
+              const { positions } = v.scene.trajectory_sets[moon];
+              if (!exact.names().includes(positions)) continue;
+              const [x, y] = [exact.array(positions).data, positionsOf(sums[moon])];
+              if (x.length !== y.length) throw new Error(moon + ' has ' + y.length / 3 + ' samples in place of ' + x.length / 3);
+              worst[moon] = 0;
+              for (let at = 0; at < x.length; at += 3) {
+                const error = Math.hypot(x[at] - y[at], x[at + 1] - y[at + 1], x[at + 2] - y[at + 2]);
+                const distance = Math.hypot(x[at], x[at + 1], x[at + 2]);
+                for (const { away, focal } of ${JSON.stringify(cameras)}) worst[moon] = Math.max(worst[moon], (focal * error) / (away - distance));
+              }
+            }
+          }
+          return worst;`),
+      );
+    }
+    if (process.env.TYCHO_SHOW) console.log(JSON.stringify(worst));
+    expect(Object.keys(worst)).toHaveLength(67);
+    expect(Math.max(...Object.values(worst))).toBeLessThan(ERROR_PX);
+    expect(Math.min(...Object.values(worst))).toBeGreaterThanOrEqual(0);
+  });
 });

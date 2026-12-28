@@ -11,10 +11,11 @@ if (chromePath === null && process.env.CI)
 const HEAD = 7;
 const EDGE = 1;
 const SMALLEST_HEAD = 3;
+const LIMIT = 0.02;
 const AT_HOME = HEAD + EDGE;
 const ZOOMED_OUT_FAR = (AT_HOME * SMALLEST_HEAD) / HEAD;
 
-const page = (camera: string): string => `<!doctype html><html><head><meta charset="utf-8">
+const page = (camera: string, more = ''): string => `<!doctype html><html><head><meta charset="utf-8">
 <style>html, body { margin: 0; height: 100%; background: #000; } tycho-viewer { display: block; width: 100vw; height: 100vh; }</style>
 <script src="tycho.js"></script></head><body><tycho-viewer theme="dark"></tycho-viewer><script>
 const viewer = document.querySelector('tycho-viewer');
@@ -35,13 +36,18 @@ const scene = {
   panels: {
     main: {
       frame: 'a', camera: ${camera}, reference: { sets: { set: 'orbit' }, member: { index: 0 } },
-      layers: [{ kind: 'trajectories', sets: { set: 'orbit' }, members: 'all', color: '#ffffff', head: { size: ${HEAD}, edge: '#ff0000', edge_width: ${EDGE} } }],
+      layers: [{ kind: 'trajectories', sets: { set: 'orbit' }, members: 'all', color: '#ffffff', head: { size: ${HEAD}, edge: '#ff0000', edge_width: ${EDGE}${more} } }],
     },
   },
   initial: { clock: { channel: 'time' }, panels: { p1: { panel: 'main' } }, layout: { kind: 'panel', id: 'p1' } },
 };
 const frame = () => new Promise((r) => requestAnimationFrame(r));
 const headSprite = () => [...viewer.renderer.panels.get('p1').draws.values()].find((d) => d.heads)?.heads.material.size ?? null;
+const unit = () => {
+  const { camera, target, rect } = viewer.renderer.panels.get('p1');
+  const right = target.clone().setFromMatrixColumn(camera.matrixWorld, 0).setLength(1).add(target);
+  return (Math.abs(right.project(camera).x - target.clone().project(camera).x) / 2) * rect.w;
+};
 const ready = (async () => {
   await viewer.loadArrays(scene, { 'orbit/offsets': Uint32Array.of(0, SAMPLES), 'orbit/positions': { data: positions, shape: [SAMPLES, 3] }, 'orbit/time': time });
   while (headSprite() === null) await frame();
@@ -134,6 +140,7 @@ describe.skipIf(chromePath === null)('the head of a trajectory', () => {
     copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     writeFileSync(join(dir, '2d.html'), page(`{ kind: '2d' }`));
     writeFileSync(join(dir, '3d.html'), page(`{ kind: '3d' }`));
+    for (const kind of ['2d', '3d']) writeFileSync(join(dir, `limited-${kind}.html`), page(`{ kind: '${kind}' }`, `, max_size: ${LIMIT}`));
     const one = `{ kind: 'panel', id: 'p1' }`;
     writeFileSync(join(dir, 'moons.html'), moonsPage(`{ p1: { panel: 'main' } }`, one));
     const two = `{ p1: { panel: 'main' }, p2: { panel: 'main' } }`;
@@ -173,6 +180,23 @@ describe.skipIf(chromePath === null)('the head of a trajectory', () => {
       expect(await sprite()).toBeCloseTo(ZOOMED_OUT_FAR, 5);
       await wheel(8, -1200);
       expect(await sprite()).toBeCloseTo(AT_HOME, 5);
+    }, 60000);
+  }
+
+  for (const camera of ['2d', '3d']) {
+    it(`is never wider than its max_size, in the unit of the display frame, under a ${camera} camera`, async () => {
+      const drawn = async (): Promise<[number, number]> => [(await sprite()) * (HEAD / AT_HOME), await chrome.evaluate<number>('unit()')];
+      await open(`limited-${camera}.html`);
+      const [wide, unit] = await drawn();
+      expect(wide).toBeLessThan(HEAD);
+      expect(wide).toBeCloseTo(LIMIT * unit, 4);
+      await open(`limited-${camera}.html`, [390, 844]);
+      const [narrow, smaller] = await drawn();
+      expect(smaller).toBeLessThan(unit);
+      expect(narrow).toBeCloseTo(LIMIT * smaller, 4);
+      await open(`limited-${camera}.html`);
+      await wheel(8, -240);
+      expect(await sprite(), 'the size of the head is the limit of a head zoomed in').toBeCloseTo(AT_HOME, 5);
     }, 60000);
   }
 

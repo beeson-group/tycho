@@ -452,7 +452,7 @@ def _head(value: Any) -> bool | dict[str, Any]:
         return value
     if not isinstance(value, Mapping):
         raise SceneError(f"head: a trajectories layer's head is {value!r}, not a boolean or a dict of color and size")
-    if extra := set(value) - {"color", "size", "shape", "edge", "edge_width", "opacity", "glow"}:
+    if extra := set(value) - {"color", "size", "max_size", "shape", "edge", "edge_width", "opacity", "glow"}:
         raise SceneError(f"head: a head has unknown keys {sorted(extra)}")
     out: dict[str, Any] = {}
     if "color" in value:
@@ -465,6 +465,8 @@ def _head(value: Any) -> bool | dict[str, Any]:
             out["size"] = _finite(size, "a head size")
             if out["size"] <= 0.0:
                 raise SceneError(f"head: a head size is {out['size']}, not positive")
+    if "max_size" in value:
+        out["max_size"] = _positive(value["max_size"], "the max_size of a head")
     rest = _marker({k: v for k, v in value.items() if k in ("shape", "edge", "edge_width", "opacity")}, "a head")
     out.update(rest)
     if "glow" in value:

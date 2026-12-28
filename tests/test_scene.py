@@ -1005,6 +1005,7 @@ def test_drawing_options_kernel_taper_head_axes_and_grid():
         "taper": {"opacity": 0.5},
     }
     assert ty.trajectories("closed", head={})["head"] == {}
+    assert ty.trajectories("closed", head={"max_size": 2})["head"] == {"max_size": 2.0}
     assert ty.axes(span="full") == {"kind": "axes", "span": "full"}
     assert ty.grid(labels=True) == {"kind": "grid", "labels": True}
     for call, match in (
@@ -1012,6 +1013,7 @@ def test_drawing_options_kernel_taper_head_axes_and_grid():
         (lambda: ty.trajectories("closed", trail=0.3, taper=(0, 1.5)), r"panel: the taper opacity of a trail is 1.5, not in \[0, 1\]"),
         (lambda: ty.trajectories("closed", trail={"fraction": 0.3, "taper": (0, 0)}, taper=(0, 0)), "given twice"),
         (lambda: ty.trajectories("closed", head={"size": 0}), "head: a head size is 0.0, not positive"),
+        (lambda: ty.trajectories("closed", head={"max_size": 0}), "the max_size of a head is 0"),
         (lambda: ty.trajectories("closed", head={"colour": "#ffffff"}), "head: a head has unknown keys"),
         (lambda: ty.trajectories("closed", head=cast(Any, "yes")), "head"),
         (

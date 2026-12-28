@@ -5680,7 +5680,7 @@ def follow_camera():
     boxed = {"fill": "#0f1e29", "edge": "#31434e", "pad": 5, "radius": 5, "opacity": 0.85}
     shown = [
         ty.trajectories(tube, "all", line=False, sheet=faded, color="#ffe680", read_from="reference"),
-        ty.trajectories(craft, head={"shape": "soft", "size": 24}),
+        ty.trajectories(craft, head={"shape": "soft", "size": 24, "max_size": 0.5}),
         ty.body(planet, opacity=ty.keyframes((0.0, 1.0), (5.0, 1.0), (6.0, 0.0))),
         ty.label("Network", ty.at_point(0.0, 0.0, 0.0), offset=(0, -20), align="center", size=80, weight="light", max_width=2.0),
         ty.label(["Day ", ty.clock_value(decimals=0, width=4)], ty.at_screen(0.0, 1.0), offset=(14, -14), baseline="bottom", box=boxed),
@@ -5786,6 +5786,11 @@ def follow_camera():
             ("label", "a max_width of zero", written(max_width=0.0)),
             ("label", "a max_width at a place on the screen", written(at={"screen": [0.5, 0.5]})),
             ("label", "a weight that is not light, normal, or bold", written(weight="heavy")),
+            (
+                "head",
+                "a max_size of zero",
+                {"panels": {"main": {"layers": [layers[0], {**layers[1], "head": {"max_size": 0.0}}, *layers[2:]]}}},
+            ),
             ("scene", "a light color that is not a color", {"theme": {"light": {"#ffe680": "ochre"}}}),
             ("sheet", "a channel that the set lacks", joined(sheet={"shade": "gone"})),
             ("sheet", "a set of two members", joined(sets={"set": "pair"}, sheet={})),

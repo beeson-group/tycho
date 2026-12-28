@@ -468,6 +468,8 @@ function checkTrajectoryLayer(scene: Scene, id: string, layer: TrajectoriesLayer
     if (layer.head.color !== undefined && !COLOR.test(layer.head.color))
       fail('head', `panel ${id}: a head color is ${JSON.stringify(layer.head.color)}, not a #rrggbb color`);
     checkMarker(id, layer.head, 'head');
+    if (layer.head.max_size !== undefined && !isPositive(layer.head.max_size))
+      fail('head', `panel ${id}: a head's max_size is ${JSON.stringify(layer.head.max_size)}, not positive`);
     const glow = layer.head.glow;
     if (glow !== undefined) {
       if (typeof glow.channel !== 'string' || glow.channel === INDEX_CHANNEL)

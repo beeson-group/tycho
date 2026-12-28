@@ -208,6 +208,10 @@ export type Layer =
              */
             size?: Size;
             /**
+             * A head that would be wider than this length, in the unit of the display frame, is displayed as wide as this length, together with its glow. Under a perspective camera, the length is taken at the point the camera looks at. (rule `head`)
+             */
+            max_size?: number;
+            /**
              * The shape is "disc", the default, "ring", "square", "diamond", "triangle", "star", "cross", "plus", or "soft", a disc that fades from its center to its edge.
              */
             shape?:
@@ -1959,7 +1963,7 @@ export type Camera =
            */
           center?: [number, number, number];
           /**
-           * The camera looks at this target at every time. Toward or away from a keyframe with a target, the center moves in proportion to the width, so that a point of the picture stays in place. (rule `camera-keyframes-3d`)
+           * The camera looks at this target at every time. Toward or away from a keyframe with a target, the center moves in proportion to the width, so that a point of the picture stays in place. With the ease "through", the center passes the keyframe without a stop instead. (rule `camera-keyframes-3d`)
            */
           follow?:
             | {
@@ -2050,7 +2054,7 @@ export type Camera =
              */
             center?: [number, number, number];
             /**
-             * The camera looks at this target at every time. Toward or away from a keyframe with a target, the center moves in proportion to the width, so that a point of the picture stays in place. (rule `camera-keyframes-3d`)
+             * The camera looks at this target at every time. Toward or away from a keyframe with a target, the center moves in proportion to the width, so that a point of the picture stays in place. With the ease "through", the center passes the keyframe without a stop instead. (rule `camera-keyframes-3d`)
              */
             follow?:
               | {
@@ -2142,7 +2146,7 @@ export type Camera =
            */
           center?: [number, number, number];
           /**
-           * The camera looks at this target at every time. Toward or away from a keyframe with a target, the center moves in proportion to the width, so that a point of the picture stays in place. (rule `camera-keyframes-3d`)
+           * The camera looks at this target at every time. Toward or away from a keyframe with a target, the center moves in proportion to the width, so that a point of the picture stays in place. With the ease "through", the center passes the keyframe without a stop instead. (rule `camera-keyframes-3d`)
            */
           follow?:
             | {
@@ -2233,7 +2237,7 @@ export type Camera =
              */
             center?: [number, number, number];
             /**
-             * The camera looks at this target at every time. Toward or away from a keyframe with a target, the center moves in proportion to the width, so that a point of the picture stays in place. (rule `camera-keyframes-3d`)
+             * The camera looks at this target at every time. Toward or away from a keyframe with a target, the center moves in proportion to the width, so that a point of the picture stays in place. With the ease "through", the center passes the keyframe without a stop instead. (rule `camera-keyframes-3d`)
              */
             follow?:
               | {

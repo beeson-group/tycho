@@ -1448,7 +1448,7 @@ export class MarkerSprites {
   }
 }
 
-function headMarker(layer: TrajectoriesLayer): Marker & { glow?: { channel: string; color?: string; size?: number; opacity?: number } } {
+function headMarker(layer: TrajectoriesLayer): Marker & { max_size?: number; glow?: { channel: string; color?: string; size?: number; opacity?: number } } {
   const head = layer.head;
   return typeof head === 'object' && head !== null ? (head as Marker) : {};
 }
@@ -1858,9 +1858,11 @@ export class TrajectoryDraw implements Draw {
     return this.clocks === null && !this.referenceContext && !this.keyframed;
   }
 
-  zoomOut(zoom: number): void {
+  zoomOut(zoom: number, pixels: (length: number) => number): void {
     if (this.heads === null) return;
-    const scale = Math.max(Math.min(1, zoom), Math.min(1, SMALLEST_ZOOMED_OUT_HEAD / this.heads.shape));
+    const widest = headMarker(this.layer).max_size;
+    const limit = widest === undefined ? 1 : pixels(widest) / this.heads.shape;
+    const scale = Math.min(limit, Math.max(Math.min(1, zoom), Math.min(1, SMALLEST_ZOOMED_OUT_HEAD / this.heads.shape)));
     this.heads.setScale(scale);
     this.glow?.setScale(scale);
   }
@@ -3399,6 +3401,11 @@ function depthRange(p: PanelRender): void {
   cam.near = near;
   cam.far = far;
   cam.updateProjectionMatrix();
+}
+
+function pixelsOf(p: PanelRender, length: number, at: THREE.Vector3): number {
+  const right = new THREE.Vector3().setFromMatrixColumn(p.camera.matrixWorld, 0).setLength(length).add(at);
+  return (Math.abs(right.project(p.camera).x - at.clone().project(p.camera).x) / 2) * p.rect.w;
 }
 
 function zoomPastHome(p: PanelRender): number {
@@ -5000,7 +5007,8 @@ export class PanelAreaRenderer implements ContextHolder {
     }
     for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.placeDash(p.drawn, p.rect, w, h, 1 / pixelRatio, screen);
     const zoom = zoomPastHome(p);
-    for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.zoomOut(zoom);
+    const pixels = (length: number): number => pixelsOf(p, length, p.controls?.target ?? p.target);
+    for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.zoomOut(zoom, pixels);
   }
 
   private paint(p: PanelRender): void {
@@ -5310,10 +5318,7 @@ export class PanelAreaRenderer implements ContextHolder {
 
   private labelLimit(p: PanelRender, d: LabelDraw, k: THREE.Vector3): number {
     const width = d.layer.max_width;
-    if (width === undefined || d.at === null) return Infinity;
-    const at = d.at.clone().multiply(k);
-    const right = new THREE.Vector3().setFromMatrixColumn(p.camera.matrixWorld, 0).setLength(width).add(at);
-    return (Math.abs(right.project(p.camera).x - at.project(p.camera).x) / 2) * p.rect.w;
+    return width === undefined || d.at === null ? Infinity : pixelsOf(p, width, d.at.clone().multiply(k));
   }
 
   private shiftView(p: PanelRender, by: THREE.Vector3): void {

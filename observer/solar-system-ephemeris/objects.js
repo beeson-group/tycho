@@ -10,6 +10,7 @@ export const TEXT = {
   kernels: 'This ephemeris trajectory was computed on other SPICE kernels than those of this page, hence it is not displayed.',
   from: 'This ephemeris trajectory was not propagated from its object, hence it is not displayed.',
   center: 'This ephemeris trajectory is not centered on the primary of the pair of bodies of its object, hence it is not displayed.',
+  span: 'This ephemeris trajectory is outside the time span of this page, hence it is not displayed.',
   samples: 'The samples of this ephemeris trajectory could not be read, hence it is not displayed.',
 };
 export const COLORS = ['#ff8a3d', '#4fc3f7', '#c792ea', '#9ccc65', '#ffd54f', '#f06292'];
@@ -96,6 +97,7 @@ function kilometers(scene, parent) {
 export const clockOf = (base) => ({
   channel: base.clock.channels[0],
   seconds: DAY,
+  range: base.clock.range,
 });
 
 export function compose(base, shown, tycho) {
@@ -198,8 +200,8 @@ export function attach({
         frame: 'f',
         clock: clockOf(base),
       });
-    } catch {
-      return { refusal: TEXT.samples };
+    } catch (error) {
+      return { refusal: error.rule === 'object-span' ? TEXT.span : TEXT.samples };
     }
     return { pair };
   };

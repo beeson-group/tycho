@@ -1,0 +1,83 @@
+import build
+import numpy as np
+import pytest
+import transfer
+
+if not transfer.FILE.exists():
+    pytest.skip("the transfer file is kept outside of git", allow_module_level=True)
+
+FLIGHT = transfer.load()
+FILM = build.direct(FLIGHT)
+DOCUMENT = build.scene_of(FLIGHT).to_document()
+PANEL = DOCUMENT["panels"]["film"]
+KEYS = PANEL["camera"]["keyframes"]
+
+
+def layers(name):
+    return [layer for layer in PANEL["layers"] if layer.get("sets") == {"set": name}]
+
+
+def test_one_panel_is_displayed():
+    assert list(DOCUMENT["panels"]) == ["film"]
+
+
+def test_only_what_was_flown_is_white():
+    white = [x for x in PANEL["layers"] if x["kind"] == "trajectories" and x.get("line", True) and "color" not in x]
+    assert [x["reveal"] for x in white] == ["grow"]
+
+
+def test_the_line_keeps_its_shape():
+    line = layers("craft")[0]
+    assert line["read_from"] == "reference"
+    assert DOCUMENT["trajectory_sets"]["craft"]["frame"] == "line"
+
+
+def test_the_line_ends_at_the_spacecraft():
+    angle = build.line_angle(FLIGHT)
+    drawn = build.turned_by(build.turned_by(FLIGHT.craft, -angle), angle)
+    assert np.allclose(drawn, FLIGHT.craft, atol=1e-3)
+
+
+def test_the_frame_of_the_line_turns_with_a_moon_and_stands_still_on_the_way():
+    share, angle = build.shares(FLIGHT), build.line_angle(FLIGHT)
+    rate = np.gradient(angle, FLIGHT.day)
+    for name, moon in FLIGHT.moons.items():
+        away = np.linalg.norm(FLIGHT.craft - moon.place, axis=1) / moon.hill
+        own = FLIGHT.day < FLIGHT.burn if name == "ganymede" else FLIGHT.day > FLIGHT.burn
+        near = own & (share[name] == 1)
+        assert np.allclose(rate[near][2:-2], np.gradient(moon.angle, FLIGHT.day)[near][2:-2], rtol=1e-3)
+        assert np.all(away[near] <= build.LET_GO[0] * 1.001)
+    still = (share["ganymede"] == 0) & (share["europa"] == 0)
+    assert np.ptp(angle[still]) < 1e-9
+    assert np.all(rate > -1e-9)
+
+
+def test_the_picture_keeps_its_direction_but_for_one_turn_to_the_side():
+    turning = (FILM.second > build.SIDE[0] - 0.5) & (FILM.second < build.SIDE[1] + 0.5)
+    assert np.allclose((FILM.azimuth[~turning] - build.DIRECTION) % 360, 0, atol=1e-9)
+    assert np.all(FILM.elevation[~turning] == 90)
+    lowest = FILM.elevation == FILM.elevation.min()
+    assert FILM.elevation.min() < 20
+    assert np.ptp(FILM.second[lowest]) == pytest.approx(lowest.sum() / build.FRAMES_PER_SECOND, abs=0.02)
+
+
+def test_the_spacecraft_stays_at_the_center_of_an_unchanged_picture_at_the_burn():
+    around = (FILM.second >= build.BURN - 2) & (FILM.second <= build.BURN + 4)
+    assert np.ptp(np.log(FILM.height[around])) < 1e-12
+    assert np.all(FILM.toward_jupiter[around] == 0)
+    assert float(np.interp(FLIGHT.burn, FILM.day[:1500], FILM.second[:1500])) == pytest.approx(build.BURN)
+
+
+def test_the_picture_changes_without_a_jump():
+    per_second = build.FRAMES_PER_SECOND
+    zoom = np.diff(np.log(FILM.height)) * per_second
+    pace = np.diff(FILM.day) * per_second
+    for name, value, most in (("zoom", zoom, 6), ("pace", pace, 3), ("center", np.diff(FILM.toward_jupiter) * per_second, 2)):
+        change = np.abs(np.diff(value)) * per_second
+        assert change.max() < most, (name, FILM.second[change.argmax()], change.max())
+    assert np.all(pace > -1e-9)
+
+
+def test_the_table_has_the_numbers_of_both_transfers():
+    words = [x["text"] for x in PANEL["layers"] if x["kind"] == "label"]
+    assert {"Stand-in", "Δv [km/s]", "Time [d]", "Manifolds", "0.89", "22.2", "Hohmann", "2.82", "2.6"} <= set(words)

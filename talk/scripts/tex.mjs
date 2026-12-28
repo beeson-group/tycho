@@ -16,6 +16,8 @@ export function deckTex(deck) {
   return { file: join(dir, 'tex.js'), text: texScript(tex), tex, preamble, bibliography, missing };
 }
 
+export const scriptOf = (src) => new RegExp(`(<script\\b[^<>]*\\ssrc\\s*=\\s*["'])${src.replaceAll('.', '\\.')}(["'])`);
+
 function convertMacros(deck) {
   const dir = dirname(resolve(deck));
   const file = join(dir, 'theme', 'macros.js');
@@ -40,7 +42,7 @@ function convertMacros(deck) {
   }
   writeFileSync(join(dir, 'preamble.tex'), preambleOf(window.beesonMacros ?? {}, comments));
   rmSync(file);
-  writeFileSync(deck, readFileSync(deck, 'utf8').replace(/(<script\b[^>]*\ssrc\s*=\s*["'])theme\/macros\.js(["'])/, '$1tex.js$2'));
+  writeFileSync(deck, readFileSync(deck, 'utf8').replace(scriptOf('theme/macros.js'), '$1tex.js$2'));
   console.log('preamble.tex: written from theme/macros.js, which is deleted');
 }
 
@@ -65,7 +67,7 @@ async function main() {
   await renderPdfFigures(deck, { log });
   const name = basename(deck);
   for (const line of skippedLines(preamble, bibliography, missing, name)) log(line);
-  if (!/<script\b[^>]*\ssrc\s*=\s*["']tex\.js["']/.test(readFileSync(deck, 'utf8'))) {
+  if (!scriptOf('tex.js').test(readFileSync(deck, 'utf8'))) {
     console.log(`${name} does not load tex.js: put <script src="tex.js"></script> before the script of theme/mathjax-config.js`);
   }
 }

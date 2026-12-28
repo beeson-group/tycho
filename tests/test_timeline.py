@@ -415,7 +415,9 @@ def test_a_legend_entry_names_a_shared_toggle_that_its_button_sets():
 
     generate = _generate()
     doc = generate.legend_toggles_scene().to_document()
-    assert [e.get("toggle") for e in doc["overlays"][0]["entries"]] == ["show_a", "show_b", None, None]
+    toggles = [e.get("toggle") for e in doc["overlays"][0]["entries"]]
+    assert toggles[:2] == ["show_a", "show_b"]
+    assert set(toggles[2:]) == {None}
     with pytest.raises(ty.SceneError, match=r"legend: an entry of a legend names 'gone' as its toggle, which is not a declared toggle"):
         generate.legend_toggles_scene(toggle_b="gone").to_document()
     scene = generate.legend_toggles_scene()

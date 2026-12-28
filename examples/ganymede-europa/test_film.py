@@ -32,6 +32,12 @@ def test_the_line_keeps_its_shape():
     assert DOCUMENT["trajectory_sets"]["craft"]["frame"] == "line"
 
 
+def test_the_line_stays_until_the_end():
+    line, head = layers("craft")
+    assert line.get("opacity", 1) == 1
+    assert head.get("opacity", 1) == 1
+
+
 def test_the_line_ends_at_the_spacecraft():
     angle = build.line_angle(FLIGHT)
     drawn = build.turned_by(build.turned_by(FLIGHT.craft, -angle), angle)

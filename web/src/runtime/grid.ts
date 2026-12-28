@@ -14,8 +14,23 @@ export function niceStep(range: number, target = 6): number {
   return (r < 1.5 ? 1 : r < 3.5 ? 2 : r < 7.5 ? 5 : 10) * mag;
 }
 
-export function planeStep(width: number, scale: number, px: number): number {
-  return niceStep(width / scale, Math.min(LINES_ACROSS, Math.max(3, px / LINE_SPACING_PX)));
+export interface PlaneSteps {
+  fine: number;
+  coarse: number;
+  fineOpacity: number;
+}
+
+export function planeSteps(width: number, scale: number, px: number): PlaneSteps {
+  const raw = width / scale / Math.min(LINES_ACROSS, Math.max(3, px / LINE_SPACING_PX));
+  if (!(raw > 0) || !Number.isFinite(raw)) return { fine: 1, coarse: 2, fineOpacity: 1 };
+  const exponent = Math.floor(Math.log10(raw));
+  const decade = (e: number) => Number(`1e${e}`);
+  const r = raw / decade(exponent);
+  const fine = r < 2 ? decade(exponent) : 2 * decade(exponent);
+  const coarse = r < 2 ? 2 * decade(exponent) : decade(exponent + 1);
+  const [full, gone] = r < 2 ? [1, 2] : [3.5, 10];
+  const x = Math.min(1, Math.max(0, Math.log(r / full) / Math.log(gone / full)));
+  return { fine, coarse, fineOpacity: 1 - x * x * (3 - 2 * x) };
 }
 
 const VERTEX = `
@@ -45,7 +60,9 @@ uniform float uLevel;
 uniform vec2 uCam;
 uniform vec2 uOrigin;
 uniform vec2 uScale;
-uniform float uStep;
+uniform float uFine;
+uniform float uCoarse;
+uniform float uFineOpacity;
 uniform vec2 uDisc;
 uniform vec3 uCenter;
 uniform vec3 uColor;
@@ -69,7 +86,7 @@ void main() {
   bool hit = uPerspective ? t > 0.0 : abs(dot(d, uNormal)) > 1e-6;
   vec2 p = vec2(dot(r, uRight) / uScale.x, dot(r, uUp) / uScale.y) + uCam;
   vec2 dp = fwidth(p);
-  float a = lineCoverage(p / uStep, dp / uStep);
+  float a = max(lineCoverage(p / uCoarse, dp / uCoarse), uFineOpacity * lineCoverage(p / uFine, dp / uFine));
   vec2 z = clamp(1.0 - abs(p + uOrigin) / dp, 0.0, 1.0);
   float zero = max(z.x, z.y);
   float fade = 1.0 - smoothstep(uDisc.x, uDisc.y, length(r - uCenter));
@@ -88,7 +105,6 @@ export class GridPlane {
   private readonly up = new THREE.Vector3(0, 1, 0);
   private readonly normal = new THREE.Vector3(0, 0, 1);
   private depth = 0;
-  private step = 1;
   private readonly rotation = new THREE.Matrix4();
   private readonly side = new THREE.Vector3();
   private readonly rise = new THREE.Vector3();
@@ -111,7 +127,9 @@ export class GridPlane {
       uCam: { value: new THREE.Vector2() },
       uOrigin: { value: new THREE.Vector2() },
       uScale: { value: new THREE.Vector2(1, 1) },
-      uStep: { value: 1 },
+      uFine: { value: 1 },
+      uCoarse: { value: 2 },
+      uFineOpacity: { value: 1 },
       uDisc: { value: new THREE.Vector2() },
       uCenter: { value: new THREE.Vector3() },
       uColor: { value: new THREE.Vector3(...color) },
@@ -159,8 +177,10 @@ export class GridPlane {
     const persp = camera as THREE.PerspectiveCamera;
     const reach = perspective ? cam.distanceTo(this.target) : (ortho.right - ortho.left) / ortho.zoom;
     const width = perspective ? 2 * reach * Math.tan((persp.fov * Math.PI) / 360) * persp.aspect : reach;
-    this.step = planeStep(width, Math.min(scale.x, scale.y), this.across);
-    this.u.uStep!.value = this.step;
+    const steps = planeSteps(width, Math.min(scale.x, scale.y), this.across);
+    this.u.uFine!.value = steps.fine;
+    this.u.uCoarse!.value = steps.coarse;
+    this.u.uFineOpacity!.value = steps.fineOpacity;
     if (!perspective) {
       this.side.set(1, 0, 0).applyQuaternion(camera.quaternion);
       this.rise.set(0, 1, 0).applyQuaternion(camera.quaternion);
@@ -172,7 +192,7 @@ export class GridPlane {
         .multiplyScalar((ortho.right + ortho.left) / z)
         .addScaledVector(this.rise, (ortho.top + ortho.bottom) / z);
     }
-    const period = this.step * 10 ** Math.max(0, Math.ceil(Math.log10((100 * reach) / Math.min(scale.x, scale.y) / this.step)));
+    const period = steps.coarse * 10 ** Math.max(0, Math.ceil(Math.log10((100 * reach) / Math.min(scale.x, scale.y) / steps.coarse)));
     const x = (cam.dot(this.right) + q.dot(this.right)) / scale.x;
     const y = (cam.dot(this.up) + q.dot(this.up)) / scale.y;
     const origin = (this.u.uOrigin!.value as THREE.Vector2).set(Math.floor(x / period) * period, Math.floor(y / period) * period);

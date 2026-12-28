@@ -247,7 +247,7 @@ describe.skipIf(chromePath === null)('the grid plane of a 3d camera', () => {
     expect(r.far, JSON.stringify(r)).toBeLessThan(1e-3);
   }, 60000);
 
-  it('displays the same lines in a fitted box 100000 times wider, with 3 to 20 lines across the panel at two zooms ten times apart, under both projections', async () => {
+  it('displays the same lines in a fitted box 100000 times wider, with 3 to 25 lines across the panel at two zooms ten times apart, under both projections', async () => {
     const small = [
       [-1, -1, 0],
       [1, 1, 0],
@@ -282,7 +282,7 @@ describe.skipIf(chromePath === null)('the grid plane of a 3d camera', () => {
       expect(r.far, message).toBeLessThan(1e-3);
       for (const n of r.across) {
         expect(n, message).toBeGreaterThanOrEqual(3);
-        expect(n, message).toBeLessThanOrEqual(20);
+        expect(n, message).toBeLessThanOrEqual(25);
       }
     }
   }, 90000);

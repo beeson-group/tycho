@@ -606,7 +606,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     }, 60_000);
 
     it(`displays the logo left of the title on ${name}, and the icon of a house in its place ${phone ? 'on keyboard focus' : 'on hover and on keyboard focus'}, without moving a part of the header`, async () => {
-      for (const path of ['public/', 'licensed/catalog/']) {
+      for (const path of ['public/', 'licensed/access/']) {
         await emulate(width, height, phone);
         await open(path);
         const read = () =>

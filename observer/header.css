@@ -59,7 +59,7 @@
   align-items: center;
   flex: none;
   gap: 10px;
-  margin-right: 24px;
+  margin-right: 30px;
 }
 
 .observer-mark {
@@ -361,6 +361,10 @@
 }
 
 @media (max-width: 1159px) {
+  .observer-home {
+    margin-right: 10px;
+  }
+
   .observer-links {
     position: absolute;
     top: 100%;

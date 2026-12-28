@@ -2553,7 +2553,7 @@ export class BodyDraw implements Draw {
     m.size = this.size;
     if (this.size < 1) this.point.visible = false;
     if (this.hasImage && this.at !== null) {
-      const v = this.at.clone().project(camera);
+      const v = this.at.clone().multiply(stretch).project(camera);
       if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1) this.point.visible = false;
     }
     const sphere = this.sphere;
@@ -3791,7 +3791,10 @@ export class PanelAreaRenderer implements ContextHolder {
   }
 
   setClearance(pid: string, clearance: Clearance): void {
-    this.panel(pid).clearance = clearance;
+    const p = this.panel(pid);
+    const changed = JSON.stringify(clearance) !== JSON.stringify(p.clearance);
+    p.clearance = clearance;
+    if (changed && p.labels?.hasChildNodes()) this.placeLabels(p);
   }
 
   refit(pid: string): void {

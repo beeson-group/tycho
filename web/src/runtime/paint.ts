@@ -1,4 +1,14 @@
-import type { Box, LabelLayer, Marker, Readout, Scene, State, StaticText } from '../scene.js';
+import {
+  isParameterPanel,
+  type Box,
+  type InsetBoxLayer,
+  type LabelLayer,
+  type Marker,
+  type Readout,
+  type Scene,
+  type State,
+  type StaticText,
+} from '../scene.js';
 import type { PanelAreaRenderer } from './renderer.js';
 import { loopSeconds, opacityAt } from '../evaluate/timeline.js';
 import { FRACTION, labelRuns, pointRuns, runText, SHIFTS } from './math.js';
@@ -116,7 +126,7 @@ const LEADER_SHRINK = 2 / MATPLOTLIB_FONT_POINTS;
 export interface TextStyle {
   size: number;
   color: string;
-  weight: 'normal' | 'bold';
+  weight: 'light' | 'normal' | 'bold';
   font: string;
   align: 'start' | 'center' | 'end';
   baseline: 'top' | 'middle' | 'bottom' | 'alphabetic';
@@ -149,10 +159,10 @@ function runLines(text: string | readonly TextRun[]): TextRun[][] {
   return lines;
 }
 
-export function runFont(run: TextRun | undefined, size: number, font: string, weight: 'normal' | 'bold' = 'normal'): string {
+export function runFont(run: TextRun | undefined, size: number, font: string, weight: TextStyle['weight'] = 'normal'): string {
   const height = size * (run?.shift ? SHIFTS[run.shift].size : 1) * (run?.math ? MATH_SIZE : 1);
   if (run?.math) return `${run.math === 'italic' ? 'italic ' : ''}${height}px ${MATH_FONT}`;
-  return `${weight === 'bold' ? 'bold ' : ''}${height}px ${font}`;
+  return `${weight === 'normal' ? '' : weight === 'bold' ? 'bold ' : '300 '}${height}px ${font}`;
 }
 
 const fontOf = (style: TextStyle, run?: TextRun): string => runFont(run, style.size, style.font, style.weight);
@@ -303,10 +313,12 @@ export function styleOf(
   };
 }
 
-export function drawLabel(g: G, layer: LabelLayer, text: string | readonly TextRun[], ax: number, ay: number, theme: Theme, s: number): void {
+export function drawLabel(g: G, layer: LabelLayer, text: string | readonly TextRun[], ax: number, ay: number, theme: Theme, s: number, limit = Infinity): void {
   const style = styleOf(layer, theme, s);
   if (style.opacity <= 0 || plainText(text) === '') return;
-  const [dx, dy] = layer.offset ?? [0, 0];
+  const scale = limit === Infinity ? 1 : Math.min(1, limit / textRect(g, text, 0, 0, style)[2]);
+  style.size *= scale;
+  const [dx, dy] = (layer.offset ?? [0, 0]).map((d) => d * scale) as [number, number];
   const x = ax + dx;
   const y = ay + dy;
   if (layer.leader !== undefined && layer.leader !== false && (dx !== 0 || dy !== 0)) {
@@ -452,17 +464,20 @@ export function coverPanel(g: G, r: Rect, opacity: number, theme: Theme): void {
 
 const INSET_FRAME = 0.55;
 
-function frameInset(g: G, r: Rect, opacity: number, theme: Theme): void {
+function frameInset(g: G, r: Rect, opacity: number, color: string): void {
   if (opacity <= 0) return;
   g.save();
   g.globalAlpha = opacity;
-  g.globalCompositeOperation = 'destination-out';
-  g.fillRect(r.x, r.y, r.w, r.h);
-  g.globalCompositeOperation = 'source-over';
-  g.strokeStyle = mixHex(theme.foreground, theme.background, INSET_FRAME);
+  g.strokeStyle = color;
   g.lineWidth = 1;
   g.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
   g.restore();
+}
+
+function insetColor(scene: Scene, panel: string, theme: Theme): string {
+  const layers = Object.values(scene.panels).flatMap((p) => (p === undefined || isParameterPanel(p) ? [] : p.layers));
+  const box = layers.find((l): l is InsetBoxLayer => l.kind === 'inset_box' && l.panel === panel);
+  return box?.color === undefined ? mixHex(theme.foreground, theme.background, INSET_FRAME) : themed(box.color, theme);
 }
 
 export function paintPanelArea(
@@ -482,7 +497,7 @@ export function paintPanelArea(
   for (const { pid, info } of [...shown.filter((p) => p.info?.floating !== true), ...shown.filter((p) => p.info?.floating === true)]) {
     if (info === null || info.outer.w < 1 || info.outer.h < 1) continue;
     const opacity = opacityAt(info.opacity, s);
-    if (info.floating) frameInset(g, info.outer, opacity, theme);
+    if (info.floating) frameInset(g, info.outer, opacity, insetColor(scene, state.panels[pid]!.panel, theme));
     else coverPanel(g, info.outer, opacity, theme);
     if (opacity <= 0) continue;
     g.save();
@@ -503,7 +518,7 @@ export function paintPanelArea(
     for (const l of info.labels) {
       const parts = typeof l.layer.text === 'string' ? [l.layer.text] : l.layer.text;
       const runs = runsOf(parts, text(pid, parts));
-      drawLabel(g, l.layer, 'screen' in l.layer.at ? runs : pointRuns(runs), l.x, l.y, theme, s);
+      drawLabel(g, l.layer, 'screen' in l.layer.at ? runs : pointRuns(runs), l.x, l.y, theme, s, l.limit);
     }
     g.restore();
   }

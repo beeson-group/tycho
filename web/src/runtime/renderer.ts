@@ -1546,7 +1546,11 @@ export class TrajectoryDraw implements Draw {
     this.taperOpacity = layer.trail?.taper?.opacity ?? DEFAULT_TAPER_OPACITY;
     const marker = themedMarker(headMarker(layer), ctx.theme);
     this.keyframed =
-      typeof layer.opacity === 'object' || typeof marker.size === 'object' || typeof marker.opacity === 'object' || typeof marker.edge_width === 'object';
+      typeof layer.sheet?.opacity === 'object' ||
+      typeof layer.opacity === 'object' ||
+      typeof marker.size === 'object' ||
+      typeof marker.opacity === 'object' ||
+      typeof marker.edge_width === 'object';
 
     this.ranges = trajectoryTexture(set.trajectories);
     for (let t = 0; t < set.trajectories; t++) this.ranges.data.set(EMPTY_RANGE, 4 * t);
@@ -1568,11 +1572,11 @@ export class TrajectoryDraw implements Draw {
       ...(this.dashFrom === null ? {} : { uDashFrom: { value: this.dashFrom.texture }, uDashWidth: { value: this.dashFrom.width } }),
     };
     if (layer.sheet !== undefined) {
-      const { opacity = DEFAULT_SHEET_OPACITY, shade } = layer.sheet;
+      const { shade } = layer.sheet;
       const values = shade === undefined ? null : set.channel(shade, 'sheet');
       const build = () => sheetGeometry(set, this.geo.positions, values);
       const rgb = color.kind === 'constant' ? color.rgb : hexRgb(ctx.theme.foreground);
-      this.sheet = new Sheet(ctx.shared.get(`sheet\0${set.id}\0${this.geo.frame}\0${shade ?? ''}`, build), rgb, opacity, this.uniforms.uFade!);
+      this.sheet = new Sheet(ctx.shared.get(`sheet\0${set.id}\0${this.geo.frame}\0${shade ?? ''}`, build), rgb, this.uniforms.uFade!);
       this.group.add(this.sheet.mesh);
     }
     if (layer.fill !== undefined) {
@@ -1883,6 +1887,7 @@ export class TrajectoryDraw implements Draw {
     const layer = this.layer;
     const fade = typeof layer.opacity === 'object' ? opacityAt(layer.opacity, s) : 1;
     this.uniforms.uFade!.value = fade;
+    this.sheet?.setOpacity(opacityAt(layer.sheet?.opacity, s, DEFAULT_SHEET_OPACITY));
     const marker = headMarker(layer);
     this.heads?.setOpacity(fade * opacityAt(marker.opacity, s));
     if (this.heads !== null && (typeof marker.size === 'object' || typeof marker.edge_width === 'object'))
@@ -4931,7 +4936,7 @@ export class PanelAreaRenderer implements ContextHolder {
       gl.setScissor(rect.x, y, rect.w, rect.h);
       if (p.floating) {
         if (opacity < 1) this.under.keep(gl, rect.x, y, rect.w, rect.h, pixelRatio);
-        gl.clear();
+        gl.clearDepth();
       }
       const f = p.flight;
       if (f === null) this.paint(p);
@@ -5071,16 +5076,19 @@ export class PanelAreaRenderer implements ContextHolder {
           const title = plainText(name) !== '' && factor !== 1 ? withSuffix(name, ` ×${Number(factor.toPrecision(4))}`) : name;
           ticksAndTitles.push(add(title, tip, 4, Math.abs(tip.clone().multiply(k).normalize().dot(sight)) > 0.99));
         });
-      } else if (d instanceof BodyDraw && d.label !== null && d.at !== null && d.group.visible) {
+      } else if (d instanceof BodyDraw && d.label !== null && d.at !== null && d.group.visible && d.opacity > 0) {
         const r = d.extent;
         const item = add(d.label, d.at, r + 3, d.covers);
         const cx = item.x - r - 3;
         const disc = (d.trueSize ? d.covers : item.hidden) ? null : [cx - r, item.y - r, cx + r, item.y + r];
         const flips = (d.trueSize && !d.covers && cut(item)) || (bars !== null && labelOver(item, bars));
-        bodies.push({ item: flips ? onLeft(d.label, d.at, r + 3, d.covers) : item, disc, draw: d, index });
+        const placed = flips ? onLeft(d.label, d.at, r + 3, d.covers) : item;
+        placed.opacity = d.opacity;
+        bodies.push({ item: placed, disc, draw: d, index });
       } else if (d instanceof LabelDraw && d.box !== null && d.opacity > 0 && p.error === null) {
         const a = this.labelAnchor(p, d, k);
-        if (a !== null) labelLayerBoxes.push([a[0] + ox + d.box[0], a[1] + oy + d.box[1], a[0] + ox + d.box[2], a[1] + oy + d.box[3]]);
+        const scale = Math.min(1, this.labelLimit(p, d, k) / (d.box[2] - d.box[0]));
+        if (a !== null) labelLayerBoxes.push(d.box.map((side, i) => a[i % 2]! + (i % 2 === 0 ? ox : oy) + side * scale));
       }
     }
     const covered = [bars, p.clearance.end ?? null].filter((box) => box !== null);
@@ -5160,6 +5168,7 @@ export class PanelAreaRenderer implements ContextHolder {
       const shift = it.align === 'center' ? '-50%' : it.align === 'end' ? '-100%' : '0';
       span.style.transformOrigin = '0 0';
       span.style.fontSize = it.kind === 'title' ? '13px' : '';
+      span.style.opacity = (it.opacity ?? 1) === 1 ? '' : String(it.opacity);
       span.style.transform = `translate(${it.x.toFixed(1)}px, ${it.y.toFixed(1)}px)${it.rotate ? ' rotate(-90deg)' : ''} translate(${shift}, -50%)`;
     });
   }
@@ -5293,6 +5302,14 @@ export class PanelAreaRenderer implements ContextHolder {
     p.fitting = false;
   }
 
+  private labelLimit(p: PanelRender, d: LabelDraw, k: THREE.Vector3): number {
+    const width = d.layer.max_width;
+    if (width === undefined || d.at === null) return Infinity;
+    const at = d.at.clone().multiply(k);
+    const right = new THREE.Vector3().setFromMatrixColumn(p.camera.matrixWorld, 0).setLength(width).add(at);
+    return (Math.abs(right.project(p.camera).x - at.project(p.camera).x) / 2) * p.rect.w;
+  }
+
   private shiftView(p: PanelRender, by: THREE.Vector3): void {
     p.fitting = true;
     p.camera.position.add(by);
@@ -5327,7 +5344,7 @@ export class PanelAreaRenderer implements ContextHolder {
       const d = p.draws.get(lp.index);
       if (d instanceof LabelDraw) {
         const xy = this.labelAnchor(p, d, k);
-        if (xy !== null) labels.push({ layer: d.layer, x: p.rect.x + xy[0], y: p.rect.y + xy[1] });
+        if (xy !== null) labels.push({ layer: d.layer, x: p.rect.x + xy[0], y: p.rect.y + xy[1], limit: this.labelLimit(p, d, k) });
       } else if (d instanceof MarkDraw && d.box !== null && p.view !== null && p.cameraSpec.kind === '2d') {
         const frame = scene.frames[p.plan.display];
         const names = frame?.axes;
@@ -5378,7 +5395,7 @@ export interface PanelPaint {
   floating: boolean;
   opacity: Panel['opacity'];
   boxTitles?: MarkLayer extends never ? never : Extract<MarkLayer, { kind: 'axes' }>['titles'];
-  labels: { layer: LabelLayer; x: number; y: number }[];
+  labels: { layer: LabelLayer; x: number; y: number; limit: number }[];
   box: (Omit<BoxPaint, 'opacity'> & { opacity: MarkLayer['opacity'] }) | null;
 }
 

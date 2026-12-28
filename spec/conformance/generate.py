@@ -5644,7 +5644,8 @@ def wide_camera():
 def follow_camera():
     import pytycho as ty
 
-    scene = ty.Scene(title="a camera that follows")
+    dark = {"background": "#0f1e29", "foreground": "#eef4f5", "grid": "#31434e", "light": {"#ffe680": "#a67c00", "#31434e": "#c5cdd2"}}
+    scene = ty.Scene(title="a camera that follows", theme=dark)
     ecl = scene.frame("ecl")
     planet = scene.body("planet", frame=ecl, position=[0.0, 1.0, 0.0], label="planet")
     s = np.arange(5.0)
@@ -5675,9 +5676,27 @@ def follow_camera():
         ],
     }
     reference = ty.reference(craft, 0)
-    sheet = ty.trajectories(tube, "all", line=False, sheet={"opacity": 0.2, "shade": "shade"}, read_from="reference")
-    scene.panel("main", frame=ecl, reference=reference, layers=[sheet, ty.trajectories(craft, head=True), ty.body(planet)], camera=camera)
-    scene.panel("close", frame=ecl, reference=reference, layers=[ty.body(planet)])
+    faded = {"opacity": ty.keyframes((0.0, 0.05), (4.0, 0.05), (6.0, 0.3)), "shade": "shade"}
+    boxed = {"fill": "#0f1e29", "edge": "#31434e", "pad": 5, "radius": 5, "opacity": 0.85}
+    shown = [
+        ty.trajectories(tube, "all", line=False, sheet=faded, color="#ffe680", read_from="reference"),
+        ty.trajectories(craft, head=True),
+        ty.body(planet, opacity=ty.keyframes((0.0, 1.0), (5.0, 1.0), (6.0, 0.0))),
+        ty.label("Network", ty.at_point(0.0, 0.0, 0.0), offset=(0, -20), align="center", size=80, weight="light", max_width=2.0),
+        ty.label(["Day ", ty.clock_value(decimals=0, width=4)], ty.at_screen(0.0, 1.0), offset=(14, -14), baseline="bottom", box=boxed),
+        ty.inset_box("close", color="#ffe680", min_size=20),
+    ]
+    scene.panel("main", frame=ecl, reference=reference, layers=shown, camera=camera)
+    scene.panel(
+        "close",
+        frame=ecl,
+        reference=reference,
+        layers=[ty.body(planet)],
+        camera={"kind": "2d"},
+        label="Close",
+        opacity=ty.keyframes((0.0, 0.0), (2.0, 0.0), (3.0, 1.0)),
+        camera_switch=False,
+    )
     scene.layout(ty.inset("main", "close", at=(0.2, 0.5), size=0.4, portrait={"at": [0.5, 0.2]}))
     doc = scene.to_document()
 
@@ -5696,6 +5715,7 @@ def follow_camera():
         for k in range(3)
     ]
     line = [[float(x), 0.0, 0.0] for x in s]
+    axes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
     body = {"kind": "body", "body": "planet", "position": [0.0, 1.0, 0.0]}
     cases = [
         {
@@ -5716,6 +5736,16 @@ def follow_camera():
                                 "members": [{"index": 0, "line": line, "head": [reading(i / 2), 0.0, 0.0]}],
                             },
                             body,
+                            {"kind": "label", "position": [0.0, 0.0, 0.0]},
+                            {"kind": "label", "position": None},
+                            {
+                                "kind": "inset_box",
+                                "panel": "close",
+                                "shown_panel": "close",
+                                "frame": "ecl",
+                                "origin": [0.0] * 3,
+                                "axes": axes,
+                            },
                         ],
                     },
                     "close": {"frame": "ecl", "layers": [body]},
@@ -5737,6 +5767,9 @@ def follow_camera():
     def placed(**changes):
         return {"initial": {"layout": changes}}
 
+    def written(**changes):
+        return {"panels": {"main": {"layers": [*layers[:3], {**layers[3], **changes}, *layers[4:]]}}}
+
     rejections = [
         {"name": f"{rule}: {name}", "rule": rule, "scene": patch}
         for rule, name, patch in (
@@ -5748,6 +5781,11 @@ def follow_camera():
             (camera_rule, "a height of zero", key(height=0.0)),
             (camera_rule, "a portrait of width zero", key(portrait={"width": 0.0})),
             ("sheet", "an opacity above 1", joined(sheet={"opacity": 1.5})),
+            ("keyframes", "a sheet whose opacity goes above 1", joined(sheet={"opacity": {"keyframes": [[0.0, 0.0], [1.0, 1.5]]}})),
+            ("label", "a max_width of zero", written(max_width=0.0)),
+            ("label", "a max_width at a place on the screen", written(at={"screen": [0.5, 0.5]})),
+            ("label", "a weight that is not light, normal, or bold", written(weight="heavy")),
+            ("scene", "a light color that is not a color", {"theme": {"light": {"#ffe680": "ochre"}}}),
             ("sheet", "a channel that the set lacks", joined(sheet={"shade": "gone"})),
             ("sheet", "a set of two members", joined(sets={"set": "pair"}, sheet={})),
             ("sheet", "members with different counts of samples", joined(sets={"set": "uneven"}, sheet={})),

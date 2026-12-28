@@ -348,11 +348,11 @@ export type Layer =
        */
       sheet?: {
         /**
-         * The opacity is in [0, 1], and it is 0.12 by default. It is the opacity where the members are at their mean distance from each other. The surface is more opaque where the members are seen closer to each other, e.g. at the edges of a tube. (rule `sheet`)
+         * The opacity is in [0, 1], or keyframed, and it is 0.12 by default. It is the opacity where the members are at their mean distance from each other. The surface is more opaque where the members are seen closer to each other, e.g. at the edges of a tube. (rule `sheet`)
          */
-        opacity?: number;
+        opacity?: Opacity;
         /**
-         * The opacity is multiplied by the values of this channel, which lie in [0, 1].
+         * The optical depth of the surface is multiplied by the values of this channel, which lie in [0, 1]. The surface is not seen where the channel is 0.
          */
         shade?: Name;
       };
@@ -578,9 +578,9 @@ export type Layer =
        */
       color?: Color;
       /**
-       * The weight of the font is "normal", the default, or "bold".
+       * The weight of the font is "light", "normal", the default, or "bold".
        */
-      weight?: 'normal' | 'bold';
+      weight?: 'light' | 'normal' | 'bold';
       /**
        * The spacing of lines is given as in matplotlib, and it is 1.2 by default.
        */
@@ -593,6 +593,10 @@ export type Layer =
        * The opacity is in [0, 1], or keyframed, and 1 by default.
        */
       opacity?: Opacity;
+      /**
+       * A text that would be wider than this length, in the unit of the display frame, is written smaller so that it is as wide, with its offset scaled alike. The anchor is then not a fixed place on the screen. (rule `label`)
+       */
+      max_width?: number;
       /**
        * With a leader, a line is displayed from the anchor toward the text. True gives the default line.
        */
@@ -1375,9 +1379,9 @@ export type Overlay =
        */
       color?: Color;
       /**
-       * The weight of the font is "normal", the default, or "bold".
+       * The weight of the font is "light", "normal", the default, or "bold".
        */
-      weight?: 'normal' | 'bold';
+      weight?: 'light' | 'normal' | 'bold';
       /**
        * The spacing of lines is given as in matplotlib, and it is 1.2 by default.
        */
@@ -3262,6 +3266,12 @@ export interface Theme {
    * The color of the panel area behind the panels and of the gutters between them, on the page and in a video, is a blend of the foreground and the background by default.
    */
   gutter?: Color;
+  /**
+   * On a page with a light background, each color that is a key here is displayed as its value, e.g. a pale yellow as a darker one.
+   */
+  light?: {
+    [k: string]: Color | undefined;
+  };
 }
 /**
  * The clock is the time of the animation, shared by every panel, so that all panels move together. (rule `clock`)
@@ -3685,7 +3695,7 @@ export interface CalendarDate {
 
 export const PART_KEYS = {
   scene: ['format', 'version', 'requires', 'generator', 'title', 'theme', 'frames', 'bodies', 'light', 'trajectory_sets', 'inputs', 'clock', 'panels', 'controls', 'readouts', 'initial', 'steps', 'overlays'],
-  theme: ['background', 'foreground', 'grid', 'font', 'gutter'],
+  theme: ['background', 'foreground', 'grid', 'font', 'gutter', 'light'],
   frame: ['label', 'axes', 'unit', 'parent', 'origin', 'rotation', 'scale', 'pair'],
   body: ['label', 'frame', 'position', 'trajectory', 'before', 'after', 'color', 'image', 'radius', 'texture', 'rings', 'portrait'],
   rings: ['inner', 'outer', 'texture'],
@@ -3709,7 +3719,7 @@ export const LAYER_KEYS = {
   body: ['kind', 'body', 'trail', 'trail_origins', 'size', 'true_size', 'visible', 'opacity'],
   axes: ['kind', 'span', 'visible', 'ticks', 'size', 'opacity', 'titles'],
   grid: ['kind', 'labels', 'visible', 'opacity'],
-  label: ['kind', 'text', 'at', 'offset', 'align', 'baseline', 'size', 'color', 'weight', 'linespacing', 'box', 'opacity', 'leader', 'clock', 'visible'],
+  label: ['kind', 'text', 'at', 'offset', 'align', 'baseline', 'size', 'color', 'weight', 'linespacing', 'box', 'opacity', 'max_width', 'leader', 'clock', 'visible'],
   points: ['kind', 'sets', 'members', 'marker', 'reveal', 'before', 'after', 'clock', 'fit', 'opacity', 'visible'],
   morph: ['kind', 'map', 'alpha', 'period', 'terms', 'items', 'opacity', 'visible'],
   surface: ['kind', 'source', 'scale', 'clamp', 'height_scale', 'colormap', 'color_range', 'grooves', 'roc', 'slices', 'markers', 'grow', 'opacity', 'visible'],

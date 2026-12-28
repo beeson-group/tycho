@@ -18,13 +18,15 @@ export interface Theme {
   accent?: string;
   accentText?: string;
   interaction?: string;
+  light?: Record<string, string | undefined>;
+  replaced?: Record<string, string | undefined>;
 }
 
 export function themed(hex: string, theme: Theme): string {
   const h = hex.toLowerCase();
   if (theme.sceneForeground !== undefined && h === theme.sceneForeground.toLowerCase()) return theme.foreground;
   if (theme.sceneBackground !== undefined && h === theme.sceneBackground.toLowerCase()) return theme.background;
-  return hex;
+  return theme.replaced?.[h] ?? hex;
 }
 
 export function themedSpec(spec: ColorSpec | undefined, theme: Theme): ColorSpec | undefined {
@@ -90,6 +92,10 @@ export function hostTheme(base: Theme, name: string | null, read: (property: str
   if (interaction !== null) out.interaction = interaction;
   out.sceneForeground = base.foreground;
   out.sceneBackground = base.background;
+  if (base.light !== undefined && !isDark(out.background)) {
+    out.replaced = Object.fromEntries(Object.entries(base.light).map(([from, to]) => [from.toLowerCase(), to]));
+    out.grid = cssColorHex(read('--tycho-grid')) ?? out.replaced[base.grid.toLowerCase()] ?? out.grid;
+  }
   if (base.gutter !== undefined) {
     const gutterFollowsPaletteBackground = palette && base.gutter.toLowerCase() === base.background.toLowerCase();
     out.gutter = gutterFollowsPaletteBackground ? out.background : base.gutter;

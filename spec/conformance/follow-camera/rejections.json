@@ -416,6 +416,7 @@
        "members": "all",
        "reveal": "none",
        "read_from": "reference",
+       "color": "#ffe680",
        "line": false,
        "sheet": {
         "opacity": 1.5
@@ -432,9 +433,584 @@
       },
       {
        "kind": "body",
+       "opacity": {
+        "keyframes": [
+         [
+          0.0,
+          1.0
+         ],
+         [
+          5.0,
+          1.0
+         ],
+         [
+          6.0,
+          0.0
+         ]
+        ]
+       },
        "body": "planet"
+      },
+      {
+       "kind": "label",
+       "text": "Network",
+       "at": {
+        "point": [
+         0.0,
+         0.0,
+         0.0
+        ]
+       },
+       "offset": [
+        0.0,
+        -20.0
+       ],
+       "align": "center",
+       "size": 80.0,
+       "weight": "light",
+       "max_width": 2.0
+      },
+      {
+       "kind": "label",
+       "text": [
+        "Day ",
+        {
+         "clock": "value",
+         "decimals": 0,
+         "width": 4
+        }
+       ],
+       "at": {
+        "screen": [
+         0.0,
+         1.0
+        ]
+       },
+       "offset": [
+        14.0,
+        -14.0
+       ],
+       "baseline": "bottom",
+       "box": {
+        "fill": "#0f1e29",
+        "edge": "#31434e",
+        "pad": 5.0,
+        "radius": 5.0,
+        "opacity": 0.85
+       }
+      },
+      {
+       "kind": "inset_box",
+       "panel": "close",
+       "color": "#ffe680",
+       "min_size": 20.0
       }
      ]
+    }
+   }
+  }
+ },
+ {
+  "name": "keyframes: a sheet whose opacity goes above 1",
+  "rule": "keyframes",
+  "scene": {
+   "panels": {
+    "main": {
+     "layers": [
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "tube"
+       },
+       "members": "all",
+       "reveal": "none",
+       "read_from": "reference",
+       "color": "#ffe680",
+       "line": false,
+       "sheet": {
+        "opacity": {
+         "keyframes": [
+          [
+           0.0,
+           0.0
+          ],
+          [
+           1.0,
+           1.5
+          ]
+         ]
+        }
+       }
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "craft"
+       },
+       "members": "all",
+       "reveal": "none",
+       "head": true
+      },
+      {
+       "kind": "body",
+       "opacity": {
+        "keyframes": [
+         [
+          0.0,
+          1.0
+         ],
+         [
+          5.0,
+          1.0
+         ],
+         [
+          6.0,
+          0.0
+         ]
+        ]
+       },
+       "body": "planet"
+      },
+      {
+       "kind": "label",
+       "text": "Network",
+       "at": {
+        "point": [
+         0.0,
+         0.0,
+         0.0
+        ]
+       },
+       "offset": [
+        0.0,
+        -20.0
+       ],
+       "align": "center",
+       "size": 80.0,
+       "weight": "light",
+       "max_width": 2.0
+      },
+      {
+       "kind": "label",
+       "text": [
+        "Day ",
+        {
+         "clock": "value",
+         "decimals": 0,
+         "width": 4
+        }
+       ],
+       "at": {
+        "screen": [
+         0.0,
+         1.0
+        ]
+       },
+       "offset": [
+        14.0,
+        -14.0
+       ],
+       "baseline": "bottom",
+       "box": {
+        "fill": "#0f1e29",
+        "edge": "#31434e",
+        "pad": 5.0,
+        "radius": 5.0,
+        "opacity": 0.85
+       }
+      },
+      {
+       "kind": "inset_box",
+       "panel": "close",
+       "color": "#ffe680",
+       "min_size": 20.0
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "label: a max_width of zero",
+  "rule": "label",
+  "scene": {
+   "panels": {
+    "main": {
+     "layers": [
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "tube"
+       },
+       "members": "all",
+       "reveal": "none",
+       "read_from": "reference",
+       "color": "#ffe680",
+       "line": false,
+       "sheet": {
+        "opacity": {
+         "keyframes": [
+          [
+           0.0,
+           0.05
+          ],
+          [
+           4.0,
+           0.05
+          ],
+          [
+           6.0,
+           0.3
+          ]
+         ]
+        },
+        "shade": "shade"
+       }
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "craft"
+       },
+       "members": "all",
+       "reveal": "none",
+       "head": true
+      },
+      {
+       "kind": "body",
+       "opacity": {
+        "keyframes": [
+         [
+          0.0,
+          1.0
+         ],
+         [
+          5.0,
+          1.0
+         ],
+         [
+          6.0,
+          0.0
+         ]
+        ]
+       },
+       "body": "planet"
+      },
+      {
+       "kind": "label",
+       "text": "Network",
+       "at": {
+        "point": [
+         0.0,
+         0.0,
+         0.0
+        ]
+       },
+       "offset": [
+        0.0,
+        -20.0
+       ],
+       "align": "center",
+       "size": 80.0,
+       "weight": "light",
+       "max_width": 0.0
+      },
+      {
+       "kind": "label",
+       "text": [
+        "Day ",
+        {
+         "clock": "value",
+         "decimals": 0,
+         "width": 4
+        }
+       ],
+       "at": {
+        "screen": [
+         0.0,
+         1.0
+        ]
+       },
+       "offset": [
+        14.0,
+        -14.0
+       ],
+       "baseline": "bottom",
+       "box": {
+        "fill": "#0f1e29",
+        "edge": "#31434e",
+        "pad": 5.0,
+        "radius": 5.0,
+        "opacity": 0.85
+       }
+      },
+      {
+       "kind": "inset_box",
+       "panel": "close",
+       "color": "#ffe680",
+       "min_size": 20.0
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "label: a max_width at a place on the screen",
+  "rule": "label",
+  "scene": {
+   "panels": {
+    "main": {
+     "layers": [
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "tube"
+       },
+       "members": "all",
+       "reveal": "none",
+       "read_from": "reference",
+       "color": "#ffe680",
+       "line": false,
+       "sheet": {
+        "opacity": {
+         "keyframes": [
+          [
+           0.0,
+           0.05
+          ],
+          [
+           4.0,
+           0.05
+          ],
+          [
+           6.0,
+           0.3
+          ]
+         ]
+        },
+        "shade": "shade"
+       }
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "craft"
+       },
+       "members": "all",
+       "reveal": "none",
+       "head": true
+      },
+      {
+       "kind": "body",
+       "opacity": {
+        "keyframes": [
+         [
+          0.0,
+          1.0
+         ],
+         [
+          5.0,
+          1.0
+         ],
+         [
+          6.0,
+          0.0
+         ]
+        ]
+       },
+       "body": "planet"
+      },
+      {
+       "kind": "label",
+       "text": "Network",
+       "at": {
+        "screen": [
+         0.5,
+         0.5
+        ]
+       },
+       "offset": [
+        0.0,
+        -20.0
+       ],
+       "align": "center",
+       "size": 80.0,
+       "weight": "light",
+       "max_width": 2.0
+      },
+      {
+       "kind": "label",
+       "text": [
+        "Day ",
+        {
+         "clock": "value",
+         "decimals": 0,
+         "width": 4
+        }
+       ],
+       "at": {
+        "screen": [
+         0.0,
+         1.0
+        ]
+       },
+       "offset": [
+        14.0,
+        -14.0
+       ],
+       "baseline": "bottom",
+       "box": {
+        "fill": "#0f1e29",
+        "edge": "#31434e",
+        "pad": 5.0,
+        "radius": 5.0,
+        "opacity": 0.85
+       }
+      },
+      {
+       "kind": "inset_box",
+       "panel": "close",
+       "color": "#ffe680",
+       "min_size": 20.0
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "label: a weight that is not light, normal, or bold",
+  "rule": "label",
+  "scene": {
+   "panels": {
+    "main": {
+     "layers": [
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "tube"
+       },
+       "members": "all",
+       "reveal": "none",
+       "read_from": "reference",
+       "color": "#ffe680",
+       "line": false,
+       "sheet": {
+        "opacity": {
+         "keyframes": [
+          [
+           0.0,
+           0.05
+          ],
+          [
+           4.0,
+           0.05
+          ],
+          [
+           6.0,
+           0.3
+          ]
+         ]
+        },
+        "shade": "shade"
+       }
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "craft"
+       },
+       "members": "all",
+       "reveal": "none",
+       "head": true
+      },
+      {
+       "kind": "body",
+       "opacity": {
+        "keyframes": [
+         [
+          0.0,
+          1.0
+         ],
+         [
+          5.0,
+          1.0
+         ],
+         [
+          6.0,
+          0.0
+         ]
+        ]
+       },
+       "body": "planet"
+      },
+      {
+       "kind": "label",
+       "text": "Network",
+       "at": {
+        "point": [
+         0.0,
+         0.0,
+         0.0
+        ]
+       },
+       "offset": [
+        0.0,
+        -20.0
+       ],
+       "align": "center",
+       "size": 80.0,
+       "weight": "heavy",
+       "max_width": 2.0
+      },
+      {
+       "kind": "label",
+       "text": [
+        "Day ",
+        {
+         "clock": "value",
+         "decimals": 0,
+         "width": 4
+        }
+       ],
+       "at": {
+        "screen": [
+         0.0,
+         1.0
+        ]
+       },
+       "offset": [
+        14.0,
+        -14.0
+       ],
+       "baseline": "bottom",
+       "box": {
+        "fill": "#0f1e29",
+        "edge": "#31434e",
+        "pad": 5.0,
+        "radius": 5.0,
+        "opacity": 0.85
+       }
+      },
+      {
+       "kind": "inset_box",
+       "panel": "close",
+       "color": "#ffe680",
+       "min_size": 20.0
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "scene: a light color that is not a color",
+  "rule": "scene",
+  "scene": {
+   "theme": {
+    "light": {
+     "#ffe680": "ochre"
     }
    }
   }
@@ -454,6 +1030,7 @@
        "members": "all",
        "reveal": "none",
        "read_from": "reference",
+       "color": "#ffe680",
        "line": false,
        "sheet": {
         "shade": "gone"
@@ -470,7 +1047,77 @@
       },
       {
        "kind": "body",
+       "opacity": {
+        "keyframes": [
+         [
+          0.0,
+          1.0
+         ],
+         [
+          5.0,
+          1.0
+         ],
+         [
+          6.0,
+          0.0
+         ]
+        ]
+       },
        "body": "planet"
+      },
+      {
+       "kind": "label",
+       "text": "Network",
+       "at": {
+        "point": [
+         0.0,
+         0.0,
+         0.0
+        ]
+       },
+       "offset": [
+        0.0,
+        -20.0
+       ],
+       "align": "center",
+       "size": 80.0,
+       "weight": "light",
+       "max_width": 2.0
+      },
+      {
+       "kind": "label",
+       "text": [
+        "Day ",
+        {
+         "clock": "value",
+         "decimals": 0,
+         "width": 4
+        }
+       ],
+       "at": {
+        "screen": [
+         0.0,
+         1.0
+        ]
+       },
+       "offset": [
+        14.0,
+        -14.0
+       ],
+       "baseline": "bottom",
+       "box": {
+        "fill": "#0f1e29",
+        "edge": "#31434e",
+        "pad": 5.0,
+        "radius": 5.0,
+        "opacity": 0.85
+       }
+      },
+      {
+       "kind": "inset_box",
+       "panel": "close",
+       "color": "#ffe680",
+       "min_size": 20.0
       }
      ]
     }
@@ -492,6 +1139,7 @@
        "members": "all",
        "reveal": "none",
        "read_from": "reference",
+       "color": "#ffe680",
        "line": false,
        "sheet": {}
       },
@@ -506,7 +1154,77 @@
       },
       {
        "kind": "body",
+       "opacity": {
+        "keyframes": [
+         [
+          0.0,
+          1.0
+         ],
+         [
+          5.0,
+          1.0
+         ],
+         [
+          6.0,
+          0.0
+         ]
+        ]
+       },
        "body": "planet"
+      },
+      {
+       "kind": "label",
+       "text": "Network",
+       "at": {
+        "point": [
+         0.0,
+         0.0,
+         0.0
+        ]
+       },
+       "offset": [
+        0.0,
+        -20.0
+       ],
+       "align": "center",
+       "size": 80.0,
+       "weight": "light",
+       "max_width": 2.0
+      },
+      {
+       "kind": "label",
+       "text": [
+        "Day ",
+        {
+         "clock": "value",
+         "decimals": 0,
+         "width": 4
+        }
+       ],
+       "at": {
+        "screen": [
+         0.0,
+         1.0
+        ]
+       },
+       "offset": [
+        14.0,
+        -14.0
+       ],
+       "baseline": "bottom",
+       "box": {
+        "fill": "#0f1e29",
+        "edge": "#31434e",
+        "pad": 5.0,
+        "radius": 5.0,
+        "opacity": 0.85
+       }
+      },
+      {
+       "kind": "inset_box",
+       "panel": "close",
+       "color": "#ffe680",
+       "min_size": 20.0
       }
      ]
     }
@@ -528,6 +1246,7 @@
        "members": "all",
        "reveal": "none",
        "read_from": "reference",
+       "color": "#ffe680",
        "line": false,
        "sheet": {}
       },
@@ -542,7 +1261,77 @@
       },
       {
        "kind": "body",
+       "opacity": {
+        "keyframes": [
+         [
+          0.0,
+          1.0
+         ],
+         [
+          5.0,
+          1.0
+         ],
+         [
+          6.0,
+          0.0
+         ]
+        ]
+       },
        "body": "planet"
+      },
+      {
+       "kind": "label",
+       "text": "Network",
+       "at": {
+        "point": [
+         0.0,
+         0.0,
+         0.0
+        ]
+       },
+       "offset": [
+        0.0,
+        -20.0
+       ],
+       "align": "center",
+       "size": 80.0,
+       "weight": "light",
+       "max_width": 2.0
+      },
+      {
+       "kind": "label",
+       "text": [
+        "Day ",
+        {
+         "clock": "value",
+         "decimals": 0,
+         "width": 4
+        }
+       ],
+       "at": {
+        "screen": [
+         0.0,
+         1.0
+        ]
+       },
+       "offset": [
+        14.0,
+        -14.0
+       ],
+       "baseline": "bottom",
+       "box": {
+        "fill": "#0f1e29",
+        "edge": "#31434e",
+        "pad": 5.0,
+        "radius": 5.0,
+        "opacity": 0.85
+       }
+      },
+      {
+       "kind": "inset_box",
+       "panel": "close",
+       "color": "#ffe680",
+       "min_size": 20.0
       }
      ]
     }

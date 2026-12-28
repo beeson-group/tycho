@@ -585,8 +585,9 @@ def keyframes(*items: Any) -> dict[str, Any]:
     """A value given as ``{"keyframes": [...]}``, from keyframes ``(t, v)`` or ``(t, v, ease)`` with times in seconds of the timeline
     (rule `keyframes`).
 
-    The ease of a keyframe, ``linear`` by default, ``smooth``, ``in``, ``out``, ``in-out``, or ``hold``, says how the value travels to
-    it from the keyframe before (rule `ease`). Two keyframes at the same time make a jump.
+    The ease of a keyframe, ``linear`` by default, ``smooth``, ``in``, ``out``, ``in-out``, ``hold``, or ``through``, says how the value
+    travels to it from the keyframe before (rule `ease`). With ``through`` the value does not stop at the
+    keyframe. Two keyframes at the same time make a jump.
     """
     return _keyframed(list(items), "keyframes")
 
@@ -735,7 +736,7 @@ def _text_style(value: Mapping[str, Any], what: str, out: dict[str, Any]) -> Non
     if "color" in value:
         out["color"] = _color(value["color"], f"the color of {what}")
     if "weight" in value:
-        out["weight"] = _enum(value["weight"], ("normal", "bold"), f"timeline: the weight of {what}")
+        out["weight"] = _enum(value["weight"], ("light", "normal", "bold"), f"timeline: the weight of {what}")
     if "linespacing" in value:
         out["linespacing"] = _positive(value["linespacing"], f"the linespacing of {what}")
     if "box" in value:
@@ -1145,9 +1146,7 @@ def _check_layer(layer: Any) -> dict[str, Any]:
                 raise SceneError(f"sheet: a trajectories layer's sheet is a dict of opacity and shade, not {f!r}")
             out["sheet"] = {}
             if "opacity" in f:
-                out["sheet"]["opacity"] = _finite(f["opacity"], "sheet: the opacity of a sheet")
-                if not 0.0 <= out["sheet"]["opacity"] <= 1.0:
-                    raise SceneError(f"sheet: the opacity of a sheet is {out['sheet']['opacity']}, not in [0, 1]")
+                out["sheet"]["opacity"] = _opacity(f["opacity"], "the opacity of a sheet")
             if "shade" in f:
                 out["sheet"]["shade"] = _check_id(_id(f["shade"]), "sheet: the shade of a sheet")
         if "width" in layer:
@@ -1296,6 +1295,7 @@ def _check_layer(layer: Any) -> dict[str, Any]:
             "opacity",
             "leader",
             "clock",
+            "max_width",
         }
         if "text" not in layer or "at" not in layer:
             raise SceneError("label: a label layer lacks a text or an anchor")
@@ -1304,6 +1304,10 @@ def _check_layer(layer: Any) -> dict[str, Any]:
         if "offset" in layer:
             out["offset"] = _pair(layer["offset"], "a label's offset", "label")
         _text_style(layer, "a label", out)
+        if "max_width" in layer:
+            if "screen" in out["at"]:
+                raise SceneError("label: a label at a place on the screen does not take a max_width")
+            out["max_width"] = _positive(layer["max_width"], "the max_width of a label")
         if "leader" in layer:
             leader = layer["leader"]
             if isinstance(leader, bool):
@@ -1704,8 +1708,9 @@ def trajectories(
 
     ``sheet={"opacity": o, "shade": channel}`` joins each member to the next one, and the last to the first, by a transparent surface,
     e.g. the tube of an invariant manifold (rule `sheet`). The surface has the opacity ``o`` where neighboring members are at their mean
-    distance, and it is more opaque where they are seen closer to each other, e.g. at the edges of a tube. The opacity is multiplied by the
-    values of the channel ``shade`` in [0, 1]. Every member has the same count of samples.
+    distance, and it is more opaque where they are seen closer to each other, e.g. at the edges of a tube. The optical depth is
+    multiplied by the values of the channel ``shade`` in [0, 1], and the surface is not seen where the channel is 0.
+    Every member has the same count of samples.
     """
     if taper is not None:
         if trail is None:
@@ -1919,6 +1924,7 @@ def label(
     color: str | None = None,
     weight: str | None = None,
     linespacing: float | None = None,
+    max_width: float | None = None,
     box: Mapping[str, Any] | None = None,
     leader: Any = None,
     opacity: Any = None,
@@ -1931,7 +1937,8 @@ def label(
     CSS pixels from the anchor, ``(dx, dy)`` with ``dy`` down the screen, aligned by ``align`` (start, center, end) and ``baseline``
     (top, middle, bottom), ``size`` CSS pixels high, with a ``leader`` line from the anchor and a ``box`` behind it when given.
     ``opacity`` may be keyframes, e.g. :func:`fade`, and ``clock`` is the clock of a member anchor (rule `layer-clock`).
-    ``linespacing`` spaces the lines of a text as matplotlib's does, 1.2 by default.
+    ``linespacing`` spaces the lines of a text as matplotlib's does, 1.2 by default, and ``weight`` is light, normal, or bold. A text that
+    would be wider than ``max_width``, in the unit of the display frame, is written smaller, with its offset scaled alike.
     """
     layer: dict[str, Any] = {"kind": "label", "text": text, "at": at}
     for key, value in (
@@ -1942,6 +1949,7 @@ def label(
         ("color", color),
         ("weight", weight),
         ("linespacing", linespacing),
+        ("max_width", max_width),
         ("box", box),
         ("leader", leader),
         ("opacity", opacity),
@@ -2210,7 +2218,8 @@ def inset(a: Any, b: str, *, at: Sequence[float], size: float, portrait: Mapping
 
     The panel is a square whose side is the fraction ``size`` of the shorter side of the area, with its center at the fractions ``at`` of
     the width and the height of the area. ``portrait`` is a dict of ``at`` and ``size`` that take the place of these values on an area
-    higher than wide. The panel is not shown while its opacity is 0.
+    higher than wide. The background of the panel is transparent, and its frame has the color of its :func:`inset_box`. The panel is not
+    shown while its opacity is 0.
     """
     node: dict[str, Any] = {"kind": "inset", "a": a, "b": b, "at": at, "size": size}
     if portrait is not None:
@@ -2802,13 +2811,20 @@ class Scene:
     with :meth:`body` before the scene is written, and it cannot be hidden by ``before`` or ``after``.
     """
 
-    def __init__(self, title: str | None = None, theme: Mapping[str, str] | None = None, light: str | Body | None = None) -> None:
+    def __init__(self, title: str | None = None, theme: Mapping[str, Any] | None = None, light: str | Body | None = None) -> None:
         self.title = _text(title, "a title") if title is not None else None
-        self.theme: dict[str, str] | None = None
+        self.theme: dict[str, Any] | None = None
         if theme is not None:
-            if extra := set(theme) - {"background", "foreground", "grid", "font", "gutter"}:
+            if extra := set(theme) - {"background", "foreground", "grid", "font", "gutter", "light"}:
                 raise SceneError(f"scene: a theme has unknown keys {sorted(extra)}")
-            self.theme = {k: (_text(v, "the theme font") if k == "font" else _color(v, f"theme {k}")) for k, v in theme.items()}
+            swaps = theme.get("light", {})
+            if not isinstance(swaps, Mapping):
+                raise SceneError(f"scene: the light colors of a theme are {swaps!r}, not a dict from color to color")
+            self.theme = {
+                k: (_text(v, "the theme font") if k == "font" else _color(v, f"theme {k}")) for k, v in theme.items() if k != "light"
+            }
+            if swaps:
+                self.theme["light"] = {_color(k, "a theme color"): _color(v, "a light theme color") for k, v in swaps.items()}
         self.light = None if light is None else _check_id(_id(light), "the light")
         self._frames: dict[str, dict[str, Any]] = {}
         self._bodies: dict[str, dict[str, Any]] = {}

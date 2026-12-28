@@ -874,6 +874,18 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(themed('#102030', hostTheme(scene, 'dark', none))).toBe('#050505');
       expect(themed('#123456', hostTheme(scene, 'dark', none))).toBe('#123456');
     });
+    it('replaces the colors that the scene lists for a light background, and only there', () => {
+      const none = () => '';
+      const scene = { background: '#102030', foreground: '#405060', grid: '#708090', light: { '#FFE680': '#a67c00', '#708090': '#c5cdd2' } };
+      const light = hostTheme(scene, 'light', none);
+      expect(themed('#ffe680', light)).toBe('#a67c00');
+      expect(themed('#FFE680', light)).toBe('#a67c00');
+      expect(themed('#123456', light)).toBe('#123456');
+      expect(light.grid).toBe('#c5cdd2');
+      expect(hostTheme(scene, 'light', (p) => (p === '--tycho-grid' ? '#aabbcc' : '')).grid).toBe('#aabbcc');
+      for (const name of [null, 'dark']) expect(themed('#ffe680', hostTheme(scene, name, none))).toBe('#ffe680');
+      expect(themed('#ffe680', hostTheme({ ...scene, background: '#ffffff' }, null, none))).toBe('#a67c00');
+    });
     it('takes the color of sketches and pulls from the custom property --tycho-sketch of the host, and does not have one without it', () => {
       const scene = { background: '#102030', foreground: '#405060', grid: '#708090' };
       expect(hostTheme(scene, 'dark', (p) => (p === '--tycho-sketch' ? ' #0AF ' : ''))).toMatchObject({ ...PALETTES.dark, sketch: '#00aaff' });

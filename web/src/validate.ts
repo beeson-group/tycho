@@ -347,8 +347,8 @@ function checkTextStyle(
     fail('label', `${id}: a baseline is ${JSON.stringify(t.baseline)}`);
   if (t.size !== undefined && !isPositive(t.size)) fail('label', `${id}: a text size is ${JSON.stringify(t.size)}, not positive`);
   if (t.color !== undefined && !COLOR.test(t.color as string)) fail('label', `${id}: a text color is ${JSON.stringify(t.color)}, not #rrggbb`);
-  if (t.weight !== undefined && t.weight !== 'normal' && t.weight !== 'bold')
-    fail('label', `${id}: a weight is ${JSON.stringify(t.weight)}, not normal or bold`);
+  if (t.weight !== undefined && !['light', 'normal', 'bold'].includes(t.weight as string))
+    fail('label', `${id}: a weight is ${JSON.stringify(t.weight)}, not light, normal, or bold`);
   if (t.linespacing !== undefined && !isPositive(t.linespacing)) fail('label', `${id}: a linespacing is ${JSON.stringify(t.linespacing)}, not positive`);
   checkKeyframed(t.opacity, `${id}: an opacity`, isOpacity, 'label');
   const b = t.box;
@@ -364,6 +364,8 @@ function checkLabelLayer(scene: Scene, id: string, layer: LabelLayer): void {
   checkLayerClock(scene, id, layer.clock);
   const at = layer.at as Record<string, unknown>;
   if (at === null || typeof at !== 'object') fail('label', `panel ${id}: a label's anchor is ${JSON.stringify(at)}`);
+  if (layer.max_width !== undefined && (!isPositive(layer.max_width) || 'screen' in at))
+    fail('label', `panel ${id}: a label's max_width is ${JSON.stringify(layer.max_width)}, not positive, or its anchor is a place on the screen`);
   if ('point' in at) {
     const pt = at.point as unknown;
     if (!Array.isArray(pt) || pt.length !== 3 || !pt.every(finite))
@@ -490,7 +492,7 @@ function checkTrajectoryLayer(scene: Scene, id: string, layer: TrajectoriesLayer
   if (layer.sheet !== undefined) {
     if (layer.sheet === null || typeof layer.sheet !== 'object') fail('sheet', `panel ${id}: a sheet is ${JSON.stringify(layer.sheet)}, not an object`);
     const { opacity, shade } = layer.sheet;
-    if (opacity !== undefined && !unit(opacity)) fail('sheet', `panel ${id}: a sheet's opacity is ${JSON.stringify(opacity)}, not in [0, 1]`);
+    checkKeyframed(opacity, `panel ${id}: a sheet's opacity`, isOpacity, 'sheet');
     if (shade !== undefined && (typeof shade !== 'string' || shade === INDEX_CHANNEL))
       fail('sheet', `panel ${id}: a sheet names channel ${JSON.stringify(shade)}`);
   }
@@ -751,6 +753,15 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
   for (const [k, v] of Object.entries(scene.theme ?? {})) {
     if (k === 'font') {
       if (typeof v !== 'string') fail('scene', `theme font is ${JSON.stringify(v)}, not a CSS font family`);
+    } else if (k === 'light') {
+      if (
+        v === null ||
+        typeof v !== 'object' ||
+        !Object.entries(v)
+          .flat()
+          .every((c) => typeof c === 'string' && COLOR.test(c))
+      )
+        fail('scene', `theme light is ${JSON.stringify(v)}, not an object from #rrggbb colors to #rrggbb colors`);
     } else if (typeof v !== 'string' || !COLOR.test(v)) fail('scene', `theme ${k} is ${JSON.stringify(v)}, not a #rrggbb color`);
   }
   unknownKeys(scene.clock, PART_KEYS.clock, 'the clock', warnings);

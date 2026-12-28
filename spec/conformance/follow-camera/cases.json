@@ -190,6 +190,46 @@
         1.0,
         0.0
        ]
+      },
+      {
+       "kind": "label",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "label",
+       "position": null
+      },
+      {
+       "kind": "inset_box",
+       "panel": "close",
+       "shown_panel": "close",
+       "frame": "ecl",
+       "origin": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
+       ]
       }
      ]
     },
@@ -400,6 +440,46 @@
         0.0,
         1.0,
         0.0
+       ]
+      },
+      {
+       "kind": "label",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "label",
+       "position": null
+      },
+      {
+       "kind": "inset_box",
+       "panel": "close",
+       "shown_panel": "close",
+       "frame": "ecl",
+       "origin": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
        ]
       }
      ]
@@ -612,6 +692,46 @@
         1.0,
         0.0
        ]
+      },
+      {
+       "kind": "label",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "label",
+       "position": null
+      },
+      {
+       "kind": "inset_box",
+       "panel": "close",
+       "shown_panel": "close",
+       "frame": "ecl",
+       "origin": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
+       ]
       }
      ]
     },
@@ -822,6 +942,46 @@
         0.0,
         1.0,
         0.0
+       ]
+      },
+      {
+       "kind": "label",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "label",
+       "position": null
+      },
+      {
+       "kind": "inset_box",
+       "panel": "close",
+       "shown_panel": "close",
+       "frame": "ecl",
+       "origin": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
        ]
       }
      ]

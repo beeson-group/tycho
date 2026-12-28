@@ -27,8 +27,8 @@ varying vec3 vSight;
 varying float vShade;
 void main() {
   float facing = max(abs(dot(normalize(vSight), vNormal)), 0.04);
-  float alpha = 1.0 - pow(1.0 - min(uOpacity, 0.999), 1.0 / facing);
-  gl_FragColor = vec4(uColor, alpha * vShade * uFade);
+  float alpha = 1.0 - pow(1.0 - min(uOpacity, 0.999), vShade / facing);
+  gl_FragColor = vec4(uColor, alpha * uFade);
 }
 `;
 
@@ -73,12 +73,12 @@ export class Sheet {
   private readonly turn = new THREE.Matrix3();
   private readonly squash = new THREE.Vector3(1, 1, 1);
 
-  constructor(geometry: THREE.BufferGeometry, color: Rgb, opacity: number, fade: THREE.IUniform) {
+  constructor(geometry: THREE.BufferGeometry, color: Rgb, fade: THREE.IUniform) {
     const uniforms = {
       uTurn: { value: this.turn },
       uSquash: { value: this.squash },
       uColor: { value: new THREE.Vector3(...color) },
-      uOpacity: { value: opacity },
+      uOpacity: { value: 0 },
       uFade: fade,
     };
     const look = { transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide };
@@ -91,6 +91,10 @@ export class Sheet {
       const most = Math.max(y * z, x * z, x * y);
       this.squash.set((y * z) / most, (x * z) / most, (x * y) / most);
     };
+  }
+
+  setOpacity(opacity: number): void {
+    this.mesh.material.uniforms.uOpacity!.value = opacity;
   }
 
   dispose(): void {

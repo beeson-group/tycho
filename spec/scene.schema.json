@@ -204,6 +204,16 @@
         "gutter": {
           "description": "The color of the panel area behind the panels and of the gutters between them, on the page and in a video, is a blend of the foreground and the background by default.",
           "$ref": "#/$defs/color"
+        },
+        "light": {
+          "description": "On a page with a light background, each color that is a key here is displayed as its value, e.g. a pale yellow as a darker one.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/color"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/color"
+          }
         }
       }
     },
@@ -1636,13 +1646,11 @@
               "additionalProperties": false,
               "properties": {
                 "opacity": {
-                  "description": "The opacity is in [0, 1], and it is 0.12 by default. It is the opacity where the members are at their mean distance from each other. The surface is more opaque where the members are seen closer to each other, e.g. at the edges of a tube. (rule `sheet`)",
-                  "type": "number",
-                  "minimum": 0,
-                  "maximum": 1
+                  "description": "The opacity is in [0, 1], or keyframed, and it is 0.12 by default. It is the opacity where the members are at their mean distance from each other. The surface is more opaque where the members are seen closer to each other, e.g. at the edges of a tube. (rule `sheet`)",
+                  "$ref": "#/$defs/opacity"
                 },
                 "shade": {
-                  "description": "The opacity is multiplied by the values of this channel, which lie in [0, 1].",
+                  "description": "The optical depth of the surface is multiplied by the values of this channel, which lie in [0, 1]. The surface is not seen where the channel is 0.",
                   "$ref": "#/$defs/name"
                 }
               }
@@ -1986,8 +1994,9 @@
               "$ref": "#/$defs/color"
             },
             "weight": {
-              "description": "The weight of the font is \"normal\", the default, or \"bold\".",
+              "description": "The weight of the font is \"light\", \"normal\", the default, or \"bold\".",
               "enum": [
+                "light",
                 "normal",
                 "bold"
               ]
@@ -2004,6 +2013,11 @@
             "opacity": {
               "description": "The opacity is in [0, 1], or keyframed, and 1 by default.",
               "$ref": "#/$defs/opacity"
+            },
+            "max_width": {
+              "description": "A text that would be wider than this length, in the unit of the display frame, is written smaller so that it is as wide, with its offset scaled alike. The anchor is then not a fixed place on the screen. (rule `label`)",
+              "type": "number",
+              "exclusiveMinimum": 0
             },
             "leader": {
               "description": "With a leader, a line is displayed from the anchor toward the text. True gives the default line.",
@@ -3878,7 +3892,7 @@
           }
         },
         {
-          "description": "An inset places one shown panel over the area of the other panels, as an inset of a figure. The panel lies inside the area and is not shown while its opacity is 0. (rule `inset`)",
+          "description": "An inset places one shown panel over the area of the other panels, as an inset of a figure. The panel lies inside the area, its background is transparent, its frame has the color of its inset box, and it is not shown while its opacity is 0. (rule `inset`)",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -4896,8 +4910,9 @@
               "$ref": "#/$defs/color"
             },
             "weight": {
-              "description": "The weight of the font is \"normal\", the default, or \"bold\".",
+              "description": "The weight of the font is \"light\", \"normal\", the default, or \"bold\".",
               "enum": [
+                "light",
                 "normal",
                 "bold"
               ]

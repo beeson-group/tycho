@@ -317,9 +317,8 @@ input[type=checkbox] { accent-color: var(--accent); }
 .panel { position: absolute; overflow: hidden; }
 .panel.floating { z-index: 1; }
 .panel.floating.faded { visibility: hidden; }
-.panel.floating .preadout, .panel.floating .pheader > :not(.t, .tools), .panel.floating .pheader .tools > :not(.reset) { display: none; }
-.panel.floating .pheader { justify-content: space-between; background: none; pointer-events: none; }
-.panel.floating .pheader .tools { pointer-events: auto; }
+.panel.floating .preadout, .panel.floating .pheader > :not(.t) { display: none; }
+.panel.floating .pheader { background: none; pointer-events: none; }
 .root.pagescroll .panel:not(.pressed) > .pbody { touch-action: manipulation !important; }
 .root.pagescroll .panel.pressed { outline: var(--tycho-panel-pressed-line, 1px) solid var(--fg); outline-offset: -1px; }
 .pbody { position: absolute; inset: 0; user-select: none; -webkit-user-select: none; }

@@ -3,11 +3,22 @@
  "version": "0.6",
  "requires": [
   "layers.read_from",
+  "layers.inset_box",
   "clock.keyframes",
-  "camera.keyframes_3d"
+  "camera.keyframes_3d",
+  "layers.label"
  ],
  "generator": "pytycho 0.6.1",
  "title": "a camera that follows",
+ "theme": {
+  "background": "#0f1e29",
+  "foreground": "#eef4f5",
+  "grid": "#31434e",
+  "light": {
+   "#ffe680": "#a67c00",
+   "#31434e": "#c5cdd2"
+  }
+ },
  "frames": {
   "ecl": {}
  },
@@ -111,9 +122,25 @@
      "members": "all",
      "reveal": "none",
      "read_from": "reference",
+     "color": "#ffe680",
      "line": false,
      "sheet": {
-      "opacity": 0.2,
+      "opacity": {
+       "keyframes": [
+        [
+         0.0,
+         0.05
+        ],
+        [
+         4.0,
+         0.05
+        ],
+        [
+         6.0,
+         0.3
+        ]
+       ]
+      },
       "shade": "shade"
      }
     },
@@ -128,7 +155,77 @@
     },
     {
      "kind": "body",
+     "opacity": {
+      "keyframes": [
+       [
+        0.0,
+        1.0
+       ],
+       [
+        5.0,
+        1.0
+       ],
+       [
+        6.0,
+        0.0
+       ]
+      ]
+     },
      "body": "planet"
+    },
+    {
+     "kind": "label",
+     "text": "Network",
+     "at": {
+      "point": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "offset": [
+      0.0,
+      -20.0
+     ],
+     "align": "center",
+     "size": 80.0,
+     "weight": "light",
+     "max_width": 2.0
+    },
+    {
+     "kind": "label",
+     "text": [
+      "Day ",
+      {
+       "clock": "value",
+       "decimals": 0,
+       "width": 4
+      }
+     ],
+     "at": {
+      "screen": [
+       0.0,
+       1.0
+      ]
+     },
+     "offset": [
+      14.0,
+      -14.0
+     ],
+     "baseline": "bottom",
+     "box": {
+      "fill": "#0f1e29",
+      "edge": "#31434e",
+      "pad": 5.0,
+      "radius": 5.0,
+      "opacity": 0.85
+     }
+    },
+    {
+     "kind": "inset_box",
+     "panel": "close",
+     "color": "#ffe680",
+     "min_size": 20.0
     }
    ],
    "camera": {
@@ -195,7 +292,28 @@
      "kind": "body",
      "body": "planet"
     }
-   ]
+   ],
+   "camera": {
+    "kind": "2d"
+   },
+   "camera_switch": false,
+   "label": "Close",
+   "opacity": {
+    "keyframes": [
+     [
+      0.0,
+      0.0
+     ],
+     [
+      2.0,
+      0.0
+     ],
+     [
+      3.0,
+      1.0
+     ]
+    ]
+   }
   }
  },
  "initial": {

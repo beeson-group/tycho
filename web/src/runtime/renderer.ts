@@ -2262,6 +2262,7 @@ export class BodyDraw implements Draw {
   disc: LightOnScreen | null = null;
   readonly isLight: boolean;
   opacity = 1;
+  labelOpacity = 1;
   private axes: [Vec3, Vec3, Vec3] | null = null;
   private readonly point: THREE.Points;
   private readonly trail: THREE.Line;
@@ -2463,6 +2464,7 @@ export class BodyDraw implements Draw {
     if (this.imageError !== null) throw this.imageError;
     const opacity = opacityAt(this.layer.opacity, timeAt(env.clock, env.q));
     this.opacity = opacity;
+    this.labelOpacity = typeof this.layer.opacity === 'object' ? opacity : 1;
     (this.point.material as THREE.PointsMaterial).opacity = opacity;
     (this.trail.material as THREE.LineBasicMaterial).opacity = 0.6 * opacity;
     this.light = this.lightBody === null ? null : sphereLight(env, layer.body);
@@ -3075,6 +3077,7 @@ class MarkDraw implements Draw {
     this.group.add(this.lines);
     this.plane = layer.kind === 'grid' && !plane ? new GridPlane(hexRgb(ctx.theme.grid), hexRgb(mixHex(ctx.theme.grid, ctx.theme.foreground, 0.3))) : null;
     if (this.plane !== null) this.group.add(this.plane.mesh);
+    this.fade(opacityAt(layer.opacity, 0));
   }
 
   private set(pos: number[], col: number[]): void {
@@ -3091,7 +3094,10 @@ class MarkDraw implements Draw {
   }
 
   fadeAt(s: number): void {
-    const opacity = opacityAt(this.opacity, s);
+    if (typeof this.opacity === 'object') this.fade(opacityAt(this.opacity, s));
+  }
+
+  private fade(opacity: number): void {
     this.group.visible = opacity > 0;
     (this.lines.material as THREE.LineBasicMaterial).opacity = opacity;
     this.plane?.setOpacity(opacity);
@@ -5092,14 +5098,14 @@ export class PanelAreaRenderer implements ContextHolder {
           const title = plainText(name) !== '' && factor !== 1 ? withSuffix(name, ` ×${Number(factor.toPrecision(4))}`) : name;
           ticksAndTitles.push(add(title, tip, 4, Math.abs(tip.clone().multiply(k).normalize().dot(sight)) > 0.99));
         });
-      } else if (d instanceof BodyDraw && d.label !== null && d.at !== null && d.group.visible && d.opacity > 0) {
+      } else if (d instanceof BodyDraw && d.label !== null && d.at !== null && d.group.visible && d.labelOpacity > 0) {
         const r = d.extent;
         const item = add(d.label, d.at, r + 3, d.covers);
         const cx = item.x - r - 3;
         const disc = (d.trueSize ? d.covers : item.hidden) ? null : [cx - r, item.y - r, cx + r, item.y + r];
         const flips = (d.trueSize && !d.covers && cut(item)) || (bars !== null && labelOver(item, bars));
         const placed = flips ? onLeft(d.label, d.at, r + 3, d.covers) : item;
-        placed.opacity = d.opacity;
+        placed.opacity = d.labelOpacity;
         bodies.push({ item: placed, disc, draw: d, index });
       } else if (d instanceof LabelDraw && d.box !== null && d.opacity > 0 && p.error === null) {
         const a = this.labelAnchor(p, d, k);

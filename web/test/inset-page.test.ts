@@ -123,4 +123,10 @@ describe.skipIf(chromePath === null)('a page with an inset, a readout on the pan
     expect(Number((await at(11)).body[0]!.opacity)).toBeCloseTo(0.5, 6);
     expect((await at(13)).body).toEqual([]);
   });
+
+  it('names a point that is not drawn itself, when its opacity is one number', async () => {
+    await open(DESKTOP);
+    await chrome.evaluate(`[...v.renderer.panels.get('main').draws.values()].find((d) => d.layer?.kind === 'body').layer.opacity = 0`);
+    expect((await at(13)).body.map((b) => b.opacity)).toEqual(['1']);
+  });
 });

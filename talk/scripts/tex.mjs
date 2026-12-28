@@ -16,7 +16,7 @@ export function deckTex(deck) {
   return { file: join(dir, 'tex.js'), text: texScript(tex), tex, preamble, bibliography, missing };
 }
 
-export const scriptOf = (src) => new RegExp(`(<script\\b[^<>]*\\ssrc\\s*=\\s*["'])${src.replace('.', '\\.')}(["'])`);
+export const scriptOf = (src) => new RegExp(`(<script\\b[^<>]*\\ssrc\\s*=\\s*["'])${src.replaceAll('.', '\\.')}(["'])`);
 
 function convertMacros(deck) {
   const dir = dirname(resolve(deck));

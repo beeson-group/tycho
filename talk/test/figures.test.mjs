@@ -565,7 +565,7 @@ test('a TeX that ignores the lock compiles nothing of a locked talk', { skip: WI
 test('an error of a locked talk has each letter outside ASCII as it is written, with the lock of each system', { skip: WITHOUT_TEX }, async (t) => {
   alone(t);
   const said = 'α é ह 😀 À a/b\\c: $1';
-  const source = `a\\relax\n\\errmessage{${said.replace('\\', '\\string\\').replace('$', '\\string$')}}\n`;
+  const source = `a\\relax\n\\errmessage{${said.replace(/[\\$]/g, '\\string$&')}}\n`;
   for (const system of ['linux', 'win32']) {
     const actual = Object.getOwnPropertyDescriptor(process, 'platform');
     Object.defineProperty(process, 'platform', { value: system });

@@ -969,6 +969,16 @@ def test_a_colormap_keyed_on_a_choice_names_every_value_and_nothing_else():
 TEAL = ["#004552", "#005b68", "#00717d", "#008993", "#00a1a8", "#00babd", "#56d0cc", "#95e1da", "#ccf1eb"]
 
 
+@pytest.mark.parametrize("name", ["turbo", "acton", "batlow"])
+def test_a_colormap_of_the_runtime_that_matplotlib_or_crameri_names_is_taken_by_its_name(name):
+    assert ty.trajectories("a", color={"parameter": "e", "colormap": name})["color"]["colormap"] == name
+
+
+def test_the_names_of_the_colormaps_are_those_of_the_schema():
+    schema = json.loads((Path(__file__).resolve().parents[1] / "spec" / "scene.schema.json").read_text(encoding="utf-8"))
+    assert list(ty.scene.COLORMAPS) == schema["$defs"]["colormapName"]["enum"]
+
+
 def test_a_colormap_is_a_name_or_a_list_of_colors_wherever_a_name_is_taken():
     look = ty.Scene().choice("look", ["closed", "open"])
     over_e = ty.trajectories("a", color={"parameter": "e", "colormap": tuple(TEAL), "truncate": (1.0, 0.0)})

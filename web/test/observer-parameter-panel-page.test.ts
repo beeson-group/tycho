@@ -42,7 +42,7 @@ p { margin: 0; padding: 4px 14px; }
 <div id="page"><div id="viewer"></div><tycho-divider side="after" property="--side" min="200" default="420"></tycho-divider><div id="side"><p id="above">Members</p><section id="chart"></section><p id="below">Continued</p></div></div>
 <script type="module">
 MODULE
-const COLORMAP = ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403'];
+const COLORMAP = 'turbo';
 const UNITS = { length: 1, velocity: 1, time: 1, lengthUnit: 'DU', velocityUnit: 'DU/TU', timeUnit: 'TU' };
 const PARAMETERS = [
   ...axisParameters(UNITS, ['jacobi', 'period', 'stability', 'x', 'vy']),

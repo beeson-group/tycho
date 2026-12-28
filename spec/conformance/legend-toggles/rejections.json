@@ -39,6 +39,18 @@
       {
        "label": "Family",
        "colormap": "viridis"
+      },
+      {
+       "label": "turbo",
+       "colormap": "turbo"
+      },
+      {
+       "label": "acton",
+       "colormap": "acton"
+      },
+      {
+       "label": "batlow",
+       "colormap": "batlow"
       }
      ],
      "align": "start",
@@ -95,6 +107,18 @@
       {
        "label": "Family",
        "colormap": "viridis"
+      },
+      {
+       "label": "turbo",
+       "colormap": "turbo"
+      },
+      {
+       "label": "acton",
+       "colormap": "acton"
+      },
+      {
+       "label": "batlow",
+       "colormap": "batlow"
       }
      ],
      "align": "start",

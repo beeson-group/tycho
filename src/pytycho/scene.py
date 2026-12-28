@@ -33,7 +33,7 @@ from .container import ContainerWriter
 
 ID = re.compile(r"[A-Za-z0-9_.-]+")
 HEX = re.compile(r"#[0-9a-fA-F]{6}")
-COLORMAPS = ("viridis", "plasma", "magma", "cividis", "blues", "reds")
+COLORMAPS = ("viridis", "plasma", "magma", "cividis", "blues", "reds", "turbo", "acton", "batlow")
 INDEX = "@index"
 EASES = ("linear", "smooth", "in", "out", "in-out", "hold")
 SHAPES = ("disc", "ring", "square", "diamond", "triangle", "star", "cross", "plus")
@@ -1673,8 +1673,9 @@ def trajectories(
     """A trajectories layer. A ``trail`` fraction implies ``reveal="trail"``.
 
     ``color`` is a ``#rrggbb`` color or a colormap over a parameter or a channel, e.g. ``{"colormap": "viridis", "parameter": "e"}``.
-    A colormap is the name of a matplotlib colormap or a list of at least two colors, e.g. ``["#004552", "#56d0cc", "#ccf1eb"]``,
-    which the viewer interpolates at equal steps.
+    A colormap is one of the names ``viridis``, ``plasma``, ``magma``, ``cividis``, ``blues``, ``reds``, ``turbo``, ``acton``, and
+    ``batlow``, or a list of at least two colors, e.g. ``["#004552", "#56d0cc", "#ccf1eb"]``, which the viewer interpolates at equal
+    steps.
     ``taper`` gives the fractions of the layer's width and opacity left at the tail of the trail, as
     ``(width, opacity)`` or as a dict. ``head`` is True or a dict of ``color`` and ``size``.
     ``read_from="reference"`` transforms every sample in the context of the reading of the panel's reference trajectory rather than

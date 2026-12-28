@@ -12,6 +12,8 @@ each under its own license, reproduced in full below.
 | mp4-muxer | 5.2.2 | MIT | https://github.com/Vanilagy/mp4-muxer |
 | CMU Serif | 0.7.0 | OFL-1.1 | https://ctan.org/pkg/cm-unicode |
 | CMSY10 | 003.002 | OFL-1.1 | https://ctan.org/pkg/amsfonts |
+| Scientific colour maps | 8.0.1 | MIT | https://doi.org/10.5281/zenodo.1243862 |
+| Turbo | 2019 | Apache-2.0 | https://gist.github.com/mikhailov-work/ee72ba4191942acecc03fe6da94fc73f |
 
 ## three.js 0.187.0
 
@@ -186,6 +188,51 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+## Scientific colour maps 8.0.1
+
+Source: https://doi.org/10.5281/zenodo.1243862
+
+The colormaps `acton` and `batlow` of the runtime are 16 colors of each map of
+the same name.
+
+```text
+MIT License
+
+Copyright (c) 2023, Fabio Crameri
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+## Turbo
+
+Source: https://gist.github.com/mikhailov-work/ee72ba4191942acecc03fe6da94fc73f
+
+The colormap `turbo` of the runtime is 10 colors of the map of the same name.
+The text of its license is in the file [LICENSE](LICENSE).
+
+```text
+Copyright 2019 Google LLC.
+SPDX-License-Identifier: Apache-2.0
+
+Author: Anton Mikhailov
 ```
 
 ## Maps of bodies

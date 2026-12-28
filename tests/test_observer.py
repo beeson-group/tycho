@@ -394,6 +394,44 @@ def test_a_tool_saved_as_html_shows_the_header_of_the_public_build_without_the_l
     assert 'class="single" href="periodic-orbit-catalog.html" download' in header
 
 
+def test_the_title_is_marked_for_the_fire_only_while_a_dylan_licensed_tool_is_built(observer, sampled, tmp_path, monkeypatch):
+    without_hero(observer, monkeypatch, **samples(observer))
+    out = tmp_path / "out"
+    observer.build(out, given=made_up_tools(tmp_path / "tools"))
+    for folder in (".", "catalog", "o", "maps", "access", "solar-system-ephemeris"):
+        page = f"{folder}/index.html"
+        assert " data-fire>TyCHO</a>" in header_of(out / page)
+        assert "data-fire" not in header_of(sampled[0] / page)
+    assert " data-fire>TyCHO</a>" in header_of(out / "propagator" / "index.html")
+    assert "data-fire" not in header_of(out / "catalog" / "periodic-orbit-catalog.html")
+
+
+def test_each_page_names_the_colormap_of_its_title(sampled, observer):
+    out, _skipped = sampled
+    example = observer.load("solar_system_ephemeris_example", EPHEMERIS.with_name("build.py"))
+    planets = {planet.name: planet.color for planet in example.PLANETS}
+    order = ("mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune")
+    maps = {f"{folder}/index.html": "turbo" for folder in (".", "catalog", "o", "maps", "access")}
+    maps["solar-system-ephemeris/index.html"] = " ".join([example.SUN_COLOR, *(planets[name] for name in order)])
+    for page, colors in maps.items():
+        assert re.findall(r'<html [^>]*data-colormap="([^"]*)"', (out / page).read_text(encoding="utf-8")) == [colors], page
+
+
+def test_the_family_of_the_landing_page_is_colored_by_the_colormap_of_the_landing_page(built):
+    out, _skipped = built
+    [named] = re.findall(r'<html [^>]*data-colormap="([^"]*)"', (out / "index.html").read_text(encoding="utf-8"))
+    for name in HERO_SCENES:
+        scene = json.loads((out / "hero" / f"{name}.tys").read_text(encoding="utf-8"))
+        maps = [
+            layer["color"]["colormap"]
+            for panel in scene["panels"].values()
+            for layer in panel["layers"]
+            if "colormap" in str(layer.get("color"))
+        ]
+        assert maps
+        assert set(maps) == {named}
+
+
 @needs_the_brand_files
 def test_a_tool_of_another_folder_is_saved_as_html_with_the_files_and_the_part_of_the_release_that_its_saved_json_names(
     observer, tmp_path, monkeypatch
@@ -1022,6 +1060,16 @@ def test_tycho_observer_takes_the_blue_of_interaction_from_the_runtime(tmp_path)
     assert light not in (ROOT / "observer" / "tokens.css").read_text(encoding="utf-8")
     load_observer().sources(tmp_path)
     assert f"  --tycho-interaction: light-dark({light}, {dark});\n" in (tmp_path / "tokens.css").read_text(encoding="utf-8")
+
+
+def test_the_line_below_the_claim_of_the_landing_page_takes_the_colors_of_turbo_from_the_runtime(tmp_path):
+    declared = re.search(r"turbo: parsed\(\[(.+)\]\)", (ROOT / "web" / "src" / "runtime" / "colormaps.ts").read_text(encoding="utf-8"))
+    assert declared is not None
+    colors = re.findall(r"#[0-9a-f]{6}", declared[1])
+    assert len(colors) == 10
+    load_observer().sources(tmp_path)
+    assert f"  --tycho-turbo: {', '.join(colors[1:-1])};\n" in (tmp_path / "tokens.css").read_text(encoding="utf-8")
+    assert "linear-gradient(90deg, var(--tycho-turbo))" in (tmp_path / "observer.css").read_text(encoding="utf-8")
 
 
 def test_each_color_and_font_of_tycho_observer_is_defined_once_in_its_stylesheet_of_tokens():

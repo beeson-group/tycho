@@ -4,9 +4,12 @@ import type { ColormapName } from '../scene.js';
  * A colormap, given by its name or as a list of at least two `#rrggbb` colors, as a scene gives it (the scene types `ColormapName` and
  * `Colormap`). The colors of a list lie at equal steps, from the first at 0 to the last at 1. The maps `blues` and `reds` are the
  * lighter part of the `Blues` and `Reds` of matplotlib, from a mid blue or a mid red up to the lightest tint and without the near-black
- * end of the full maps, so that their low end still shows on black.
+ * end of the full maps, so that their low end still shows on black. The map `turbo` is the one of Google, and `acton` and `batlow` are of the
+ * Scientific colour maps of Fabio Crameri.
  */
 export type ColormapId = ColormapName | readonly string[];
+
+const parsed = (colors: readonly string[]): number[][] => colors.map((hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255));
 
 const STOPS: Record<ColormapName, number[][]> = {
   viridis: [
@@ -72,6 +75,43 @@ const STOPS: Record<ColormapName, number[][]> = {
     [0.99, 0.7, 0.58],
     [1.0, 0.86, 0.78],
   ],
+  turbo: parsed(['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403']),
+  acton: parsed([
+    '#260d40',
+    '#352253',
+    '#423564',
+    '#4f4775',
+    '#5d5884',
+    '#71618c',
+    '#85648e',
+    '#9b658f',
+    '#b46791',
+    '#ca7199',
+    '#d586aa',
+    '#db9cbd',
+    '#e2b2cf',
+    '#e7c7df',
+    '#ecdaed',
+    '#f0eafa',
+  ]),
+  batlow: parsed([
+    '#011959',
+    '#0d325e',
+    '#124561',
+    '#185562',
+    '#26635f',
+    '#3c6d56',
+    '#577647',
+    '#737e38',
+    '#91862d',
+    '#b38e2f',
+    '#d29343',
+    '#ed9a62',
+    '#fba689',
+    '#fdb2af',
+    '#fcbfd3',
+    '#faccfa',
+  ]),
 };
 
 export function isColormap(id: unknown): id is ColormapId {
@@ -85,7 +125,7 @@ function stopsOf(id: ColormapId): number[][] {
   if (typeof id === 'string') return STOPS[id];
   let stops = PARSED_LISTS.get(id);
   if (stops === undefined) {
-    stops = id.map((hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255));
+    stops = parsed(id);
     PARSED_LISTS.set(id, stops);
   }
   return stops;

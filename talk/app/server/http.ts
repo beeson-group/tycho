@@ -61,7 +61,7 @@ import { ProjectPool } from './pool.ts';
 import { createStore, type AppStore, type ProjectAccess, type ProjectRecord } from './store.ts';
 import { listThemeVersions, previewThemeMigration, resolveTheme, themeFiles, themeVersionOf, upgradeProjectTheme } from './themes.ts';
 import { transferSlideAssets } from './transfer.ts';
-import { Thumbs, WarmVerifier } from './verify.ts';
+import { CHECK_MS, Thumbs, WarmVerifier } from './verify.ts';
 
 export type RunningAppServer = {
   server: Server;
@@ -1993,6 +1993,7 @@ export async function startAppServer(
     });
     server.headersTimeout = 20_000;
     server.requestTimeout = 120_000;
+    server.timeout = 2 * CHECK_MS;
     await new Promise<void>((done, fail) => {
       server.once('error', fail);
       server.listen(port, config.host, () => {

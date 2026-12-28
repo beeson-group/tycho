@@ -325,13 +325,14 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
 
   it('lays the entries of a scene legend out in all of them per row by default, and in the columns of columns, filled from the top down', async () => {
     const one = await corpus<Row[]>({}, 'rows()');
-    expect(one.map((r) => Math.round(r.row.top))).toEqual(Array(4).fill(Math.round(one[0]!.row.top)));
+    expect(one.map((r) => Math.round(r.row.top))).toEqual(one.map(() => Math.round(one[0]!.row.top)));
     expect(one[1]!.row.left).toBeGreaterThan(one[0]!.row.right - 1);
     const two = await corpus<Row[]>({ overlay: { columns: 2 } }, 'rows()');
     expect(two[1]!.row.left).toBeCloseTo(two[0]!.row.left, 0);
     expect(two[1]!.row.top).toBeGreaterThan(two[0]!.row.top + 20);
-    expect(two[2]!.row.top).toBeCloseTo(two[0]!.row.top, 0);
-    expect(two[2]!.row.left).toBeGreaterThan(two[0]!.row.right - 1);
+    const second = two[Math.ceil(two.length / 2)]!;
+    expect(second.row.top).toBeCloseTo(two[0]!.row.top, 0);
+    expect(second.row.left).toBeGreaterThan(two[0]!.row.right - 1);
     const lines = await corpus<Row[]>({ overlay: { columns: 1 } }, 'rows()');
     expect(new Set(lines.map((r) => Math.round(r.row.left))).size).toBe(1);
   }, 30000);
@@ -345,12 +346,12 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
 
   it('displays the samples of a scene legend handle_length long, in units of its size', async () => {
     const rows = await corpus<Row[]>({ overlay: { size: 10, handle_length: 4 } }, 'rows()');
-    expect(rows.map((r) => r.sample.width)).toEqual([40, 40, 40, 40]);
+    expect(rows.map((r) => r.sample.width)).toEqual(rows.map(() => 40));
   }, 30000);
 
   it('keeps the gap handle_pad, in units of its size, between a sample of a scene legend and its label', async () => {
     const rows = await corpus<Row[]>({ overlay: { size: 10, handle_pad: 1.5 } }, 'rows()');
-    expect(rows.map((r) => r.pad)).toEqual([15, 15, 15, 15]);
+    expect(rows.map((r) => r.pad)).toEqual(rows.map(() => 15));
   }, 30000);
 
   it('displays the marker of a scene legend entry size CSS pixels wide', async () => {

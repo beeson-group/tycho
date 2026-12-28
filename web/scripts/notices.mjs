@@ -40,6 +40,8 @@ export async function banner() {
     ...(await bundled()).map((p) => `${p.name} ${p.version}, ${p.license}, ${p.copyright}, ${p.source}`),
     'Tycho Math, a modified version of CMU Serif 0.7.0, OFL-1.1, Copyright 2003-2009 Andrey V. Panov, https://ctan.org/pkg/cm-unicode',
     'with a character of CMSY10, OFL-1.1, Copyright 1997, 2009 American Mathematical Society, https://ctan.org/pkg/amsfonts',
+    'Scientific colour maps 8.0.1 (acton and batlow), MIT, Copyright 2023 Fabio Crameri, https://doi.org/10.5281/zenodo.1243862',
+    'Turbo, Apache-2.0, Copyright 2019 Google LLC, https://gist.github.com/mikhailov-work/ee72ba4191942acecc03fe6da94fc73f',
     'Full license texts: https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md',
   ];
   return `/*! ${lines.join('\n * ')} */`;

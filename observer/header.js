@@ -24,7 +24,11 @@ const luminance = (rgb) =>
 
 const titleGradient = (colormap, ground) => {
   const map = colormap.includes('#') ? colormap.split(' ') : colormap;
-  const contrast = (t) => (luminance(tycho.colormap(map, t)) + 0.05) / (luminance(channels(ground)) + 0.05);
+  const behind = luminance(channels(ground));
+  const contrast = (t) => {
+    const color = luminance(tycho.colormap(map, t));
+    return (Math.max(color, behind) + 0.05) / (Math.min(color, behind) + 0.05);
+  };
   const seen = Array.from({ length: 101 }, (_, k) => k / 100).filter((t) => contrast(t) >= 3);
   const [low, high] = [seen[0], seen.at(-1)];
   const stops = Array.from({ length: TITLE_STOPS }, (_, k) => tycho.colormapCss(map, low + ((high - low) * k) / (TITLE_STOPS - 1)));
@@ -38,25 +42,27 @@ const flameEdge = ({ wave, edge }, color) => {
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 0 0 / ${wave}em 2.4em repeat-x`;
 };
 
-const placesOfLetters = (title, fontSize) => {
+const cutLetters = (hole, title, fontSize) => {
   const letter = document.createRange();
   const lefts = Array.from(title.data, (_, k) => {
     letter.setStart(title, k);
     letter.setEnd(title, k + 1);
     return letter.getBoundingClientRect().left;
   });
-  return lefts.map((left) => `${((left - lefts[0]) / fontSize).toFixed(4)}em`).join(' ');
+  hole.setAttribute('x', lefts.map((left) => (left - lefts[0]).toFixed(3)).join(' '));
+  hole.setAttribute('font-size', fontSize);
 };
 
 const startFire = (mark, colormap) => {
   const text = mark.textContent;
-  const { color, fontSize } = getComputedStyle(mark);
-  const places = placesOfLetters(mark.firstChild, parseFloat(fontSize));
+  const { color } = getComputedStyle(mark);
   const area = 'x="-10" y="-60" width="400" height="120"';
   const gradient = titleGradient(colormap, getComputedStyle(mark.closest('.observer')).backgroundColor);
-  mark.innerHTML = `<span class="observer-fire"><span class="observer-fire-map"></span><span class="observer-flame"></span><span class="observer-flame"></span><svg class="observer-fire-plate" aria-hidden="true"><mask id="observer-title" maskUnits="userSpaceOnUse" ${area}><rect ${area} fill="#fff"/><text x="${places}" y="1" fill="#000"></text></mask><rect ${area} mask="url(#observer-title)"/></svg></span>`;
-  mark.querySelector('mask text').textContent = text;
+  mark.innerHTML = `<span class="observer-fire"><span class="observer-fire-map"></span><span class="observer-flame"></span><span class="observer-flame"></span><svg class="observer-fire-plate" aria-hidden="true"><mask id="observer-title" maskUnits="userSpaceOnUse" ${area}><rect ${area} fill="#fff"/><text y="1" fill="#000"></text></mask><rect ${area} mask="url(#observer-title)"/></svg></span>`;
+  const hole = mark.querySelector('mask text');
+  hole.textContent = text;
   mark.firstChild.append(text);
+  new ResizeObserver(() => cutLetters(hole, mark.firstChild.lastChild, mark.getBoundingClientRect().height)).observe(mark);
   mark.querySelector('.observer-fire-map').style.background = gradient;
 
   const legs = LEVELS.length - 1;

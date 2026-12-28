@@ -1256,6 +1256,106 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     }
   }, 60_000);
 
+  it('cuts each letter of the colored title out at its place and in its size when text is enlarged, on arrival or while the page is open', async () => {
+    const gaps = (size: string) =>
+      run<number[]>(`
+        document.documentElement.style.fontSize = '${size}';
+        for (let k = 0; k < 3; k++) await new Promise((r) => requestAnimationFrame(r));
+        const mark = document.querySelector('.observer-mark');
+        const hole = mark.querySelector('mask text');
+        const own = document.createRange();
+        const title = mark.querySelector('.observer-fire').lastChild;
+        const origin = mark.querySelector('svg').getBoundingClientRect().left;
+        return [...title.data].flatMap((_, k) => {
+          own.setStart(title, k);
+          own.setEnd(title, k + 1);
+          const [letter, cut] = [own.getBoundingClientRect(), hole.getExtentOfChar(k)];
+          return [origin + cut.x - letter.left, k < title.length - 1 ? 0 : cut.width / letter.width - 1];
+        });`);
+    const first = chrome;
+    for (const settings of [[], ['--blink-settings=minimumFontSize=24', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']]) {
+      if (settings.length) chrome = await Chrome.launch(findChrome()!, settings);
+      try {
+        await chrome.send('Page.enable');
+        await emulate(1440, 900, false);
+        await open('licensed/propagator/');
+        for (const size of ['', '24px', '10px', '']) expect(Math.max(...(await gaps(size)).map(Math.abs)), `${settings} ${size}`).toBeLessThan(0.06);
+      } finally {
+        if (chrome !== first) await chrome.close();
+        chrome = first;
+      }
+    }
+  }, 60_000);
+
+  it('leaves the focus ring of the title, and the line below the header when text is enlarged, whole while the fire burns', async () => {
+    await emulate(1440, 900, false);
+    await open('licensed/access/');
+    const rows = async (ys: string) => {
+      const clip = await run<{ x: number; width: number; ys: number[] }>(`
+        const mark = document.querySelector('.observer-mark').getBoundingClientRect();
+        const header = document.querySelector('header.observer').getBoundingClientRect();
+        return { x: mark.left + 4, width: mark.width - 8, ys: ${ys} };`);
+      const colors: string[][] = [];
+      for (const y of clip.ys) {
+        const { data } = (await chrome.send('Page.captureScreenshot', { format: 'png', clip: { x: clip.x, y, width: clip.width, height: 1, scale: 1 } })) as {
+          data: string;
+        };
+        colors.push(
+          await run<string[]>(`
+            const img = Object.assign(new Image(), { src: 'data:image/png;base64,${data}' });
+            await img.decode();
+            const context = Object.assign(document.createElement('canvas'), { width: img.width, height: 1 }).getContext('2d');
+            context.drawImage(img, 0, 0);
+            const { data } = context.getImageData(0, 0, img.width, 1);
+            return [...new Set(Array.from({ length: img.width }, (_, k) => data.slice(4 * k, 4 * k + 3).join(' ')))];`),
+        );
+      }
+      return colors;
+    };
+    const color = (name: string) =>
+      run<string>(`
+        const probe = document.querySelector('header.observer').appendChild(Object.assign(document.createElement('i'), { style: 'color: var(${name})' }));
+        const seen = getComputedStyle(probe).color.match(/\\d+/g).join(' ');
+        probe.remove();
+        return seen;`);
+    const [ink, line] = [await color('--fg'), await color('--line')];
+    await run(`seek(8000); document.querySelector('.observer-mark').focus({ focusVisible: true });`);
+    expect(await rows('[Math.round(mark.top) - 3, Math.round(mark.bottom) + 2]')).toEqual([[ink], [ink]]);
+    await run(`document.activeElement.blur(); document.documentElement.style.fontSize = '24px';`);
+    expect(await rows('[header.bottom - 1]')).toEqual([[line]]);
+  }, 60_000);
+
+  it('displays the plain title in print and with forced colors, without an error', async () => {
+    const picture = async () => {
+      const clip = await run<{ x: number; y: number; width: number; height: number }>(
+        `const r = document.querySelector('.observer-mark').getBoundingClientRect(); return { x: r.left - 10, y: 0, width: r.width + 20, height: 48 };`,
+      );
+      return ((await chrome.send('Page.captureScreenshot', { format: 'png', clip: { ...clip, scale: 1 } })) as { data: string }).data;
+    };
+    const forced = (scheme: string) => [
+      { name: 'forced-colors', value: 'active' },
+      { name: 'prefers-color-scheme', value: scheme },
+    ];
+    await emulate(1440, 900, false);
+    try {
+      for (const [media, features] of [
+        ['print', []],
+        ['', forced('light')],
+        ['', forced('dark')],
+      ] as const) {
+        await chrome.send('Emulation.setEmulatedMedia', { media, features });
+        await open('licensed/access/');
+        expect(await run<number>(`seek(8000); return fire().length;`)).toBeGreaterThan(0);
+        const burning = await picture();
+        await run(`document.querySelector('.observer-mark').textContent = 'TyCHO';`);
+        expect(burning === (await picture()), `${media} ${JSON.stringify(features)}`).toBe(true);
+        expect(await run<string[]>('return window.__errors;')).toEqual([]);
+      }
+    } finally {
+      await chrome.send('Emulation.setEmulatedMedia', { media: '', features: [] });
+    }
+  }, 60_000);
+
   it('displays a plain title in the public build, and on a page that is shown as a preview without its header', async () => {
     await emulate(1440, 900, false);
     for (const path of ['', 'catalog/', 'solar-system-ephemeris/', 'access/']) {

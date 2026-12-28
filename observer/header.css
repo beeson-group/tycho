@@ -54,6 +54,8 @@
 }
 
 .observer-mark {
+  position: relative;
+  z-index: 0;
   order: 1;
   flex: none;
   margin-right: 10px;
@@ -63,13 +65,13 @@
 
 .observer-fire {
   position: relative;
+  z-index: -1;
   display: block;
   overflow: hidden;
-  margin: -0.35em 0;
-  padding: 0.35em 0;
+  margin: -0.2em -0.05em;
+  padding: 0.2em 0.05em;
   color: transparent;
   white-space: nowrap;
-  forced-color-adjust: none;
 }
 
 .observer-fire-map {
@@ -79,7 +81,7 @@
 
 .observer-flame {
   position: absolute;
-  top: -1.65em;
+  top: -1.8em;
   left: 0;
   height: 2.4em;
   will-change: transform;
@@ -93,6 +95,16 @@
   overflow: visible;
   vertical-align: baseline;
   fill: var(--bg);
+}
+
+@media print, (forced-colors: active) {
+  .observer-fire {
+    color: inherit;
+  }
+
+  .observer-fire > * {
+    display: none;
+  }
 }
 
 .observer-logo {

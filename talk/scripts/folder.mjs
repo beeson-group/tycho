@@ -3,11 +3,11 @@ import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { insideOf } from './figures.mjs';
+import { insideOf, realOf } from './figures.mjs';
 import { refuse, sendFile } from './webdriver.mjs';
 
 const ABOVE = join(import.meta.dirname, '..');
-const THEME = existsSync(join(ABOVE, 'beeson.css')) ? ABOVE : join(ABOVE, 'theme');
+const THEME = realpathSync.native(existsSync(join(ABOVE, 'beeson.css')) ? ABOVE : join(ABOVE, 'theme'));
 const PART = 1024 * 1024;
 
 const isThere = (path) => {
@@ -44,16 +44,19 @@ export async function serveTalk(deck) {
   if (!existsSync(deck)) throw new Error(`${deck} is not found`);
   const own = resolve(deck);
   const origin = `http://${randomBytes(16).toString('hex')}.localhost`;
-  const placed = (path) => (path === own ? own : placeOf(deck, relative(dirname(own), path)) ?? insideOf(THEME, relative(THEME, path)));
+  const placed = (path) => (path === own ? own : placeOf(deck, relative(dirname(own), path)) ?? insideOf(THEME, relative(THEME, realOf(path) ?? path)));
   const fileOf = (address) => {
     const url = new URL(address);
     return url.origin === origin ? placed(fileURLToPath(`file://${url.pathname}`)) : null;
   };
   const server = createServer(async (request, response) => {
     try {
+      if (request.url === `${origin}/favicon.ico`) {
+        response.writeHead(204).end();
+        return;
+      }
       const file = fileOf(request.url);
-      if (request.url === `${origin}/favicon.ico`) response.writeHead(204).end();
-      else if (!file) response.writeHead(403, 'outside the talk folder or hidden').end();
+      if (!file) response.writeHead(403, 'outside the talk folder or hidden').end();
       else if (!readFromDisk(request.headers)) response.writeHead(403, 'not read in a deck that is opened from the disk').end();
       else await sendFile(request, response.setHeader('Cache-Control', 'no-store'), file, PART);
     } catch {

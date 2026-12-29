@@ -86,7 +86,7 @@ jobs:
 
   pass:
     name: tycho.talk checks pass
-    needs: [changes, test, check, tex, app, load-time]
+    needs: [changes, test, check, formulas, tex, app, load-time]
     if: ${{ always() && github.repository == 'beeson-group/tycho' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -178,6 +178,29 @@ jobs:
             talk/slides.pdf
             talk/slides.pptx
           if-no-files-found: warn
+
+  formulas:
+    needs: [changes]
+    if: ${{ needs.changes.outputs.talk == 'true' && github.event_name == 'pull_request' }}
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: talk/package-lock.json
+      - run: npm ci
+      - run: npm run vendor
+      - run: npm run build
+      - run: sudo safaridriver --enable
+      - name: Test the formulas of the editor in Safari, one file after the other, since Safari has one session at a time
+        run: node --test --test-concurrency=1 --test-name-pattern="in safari" test/editor-formula-join.test.mjs test/editor-formula-caret.test.mjs
 
   app:
     needs: [changes]

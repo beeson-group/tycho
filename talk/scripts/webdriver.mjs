@@ -161,7 +161,10 @@ export async function launch(browser, { env = process.env, timeout = 120000, pro
       },
       async waitFor(expression, wait = 15000) {
         const start = Date.now();
-        while (!(await evaluate(expression))) {
+        const lost = (error) => {
+          if (browser !== 'safari' || !error.message.includes('no such window') || Date.now() - start > wait) throw error;
+        };
+        while (!(await evaluate(expression).catch(lost))) {
           if (Date.now() - start > wait) throw new Error(`timed out waiting for ${expression}`);
           await sleep(50);
         }

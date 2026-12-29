@@ -376,12 +376,12 @@ export const session = {
    * keydown. Call it once, when the page loads.
    */
   async load(page: string): Promise<SessionState | null> {
-    unread.set(page, undefined);
+    if (tab() === null) return null;
+    const first = !shown.has(page);
     await start();
-    const left = mirrored().find(([name]) => name === page)?.[1];
+    const left = first ? mirrored().find(([name]) => name === page)?.[1] : undefined;
     const entry = left ?? (await transact('readonly', (store) => request(store.get(key(page)) as IDBRequest<Entry | undefined>)));
-    if (entry != null && !writable().some(([name]) => name === page)) pending.delete(page);
-    if (entry !== null || !answered()) unread.delete(page);
+    if (first && entry === null && answered() && !unread.has(page)) unread.set(page, undefined);
     if (entry == null || typeof entry.tyo !== 'string') return null;
     if (!shown.has(page)) shown.set(page, { state: { tyo: entry.tyo, view: entry.view }, saved: entry.saved });
     guard();

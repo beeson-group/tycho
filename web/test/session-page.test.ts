@@ -865,16 +865,39 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     expect(await kept()).toEqual({ tyo: '', view: 'waits' });
   });
 
-  it('does not write a state over the kept one while the kept one is loaded', async () => {
+  it('stores a state that is pending while the page is loaded again and again, and still stores later ones when such a load gets no answer', async () => {
     await fresh();
     await run(`await tycho.session.save('a', { tyo: '', view: 'kept' })`);
-    await reloadLate('9000');
-    expect(await run(`const loading = tycho.session.load('a'); void tycho.session.save('a', { tyo: '', view: 'empty' }); return loading`)).toEqual({
-      tyo: '',
-      view: 'kept',
-    });
-    await reloadLate(null);
-    expect(await kept()).toEqual({ tyo: '', view: 'kept' });
+    await moved('location.reload()');
+    expect(
+      await run(`await tycho.session.load('a');
+      void tycho.session.save('a', { tyo: '', view: 'later' });
+      for (let k = 0; k < 40; k++) {
+        if ((await tycho.session.load('a')).view === 'later') return 'stored';
+        await new Promise((r) => setTimeout(r, 50));
+      }`),
+    ).toBe('stored');
+    await run(`const open = IDBDatabase.prototype.transaction;
+      IDBDatabase.prototype.transaction = () => { throw new Error('refused'); };
+      const refused = await tycho.session.load('a');
+      IDBDatabase.prototype.transaction = open;
+      if (refused !== null) throw new Error('the state was loaded');
+      await tycho.session.save('a', { tyo: '', view: 'last' });`);
+    await moved('location.reload()');
+    expect(await kept()).toEqual({ tyo: '', view: 'last' });
+  });
+
+  it('loads nothing in a frame when the page around it left a pending state', async () => {
+    await fresh('/framed/');
+    const inFrame = (code: string) => run(`const live = document.querySelector('iframe').contentWindow; ${code}`);
+    await inFrame(`while (!live.tycho) await new Promise((r) => setTimeout(r, 20));
+      sessionStorage.setItem('tycho:answered', '');
+      sessionStorage.setItem('tycho:pending:a', JSON.stringify({ tyo: 'changed', view: 1, saved: 'first', seen: Date.now() }));`);
+    expect(await inFrame(`return [await live.tycho.session.load('a'), await live.tycho.session.unsaved(), live.__beforeunload]`)).toEqual([null, [], 0]);
+    await inFrame(
+      `await live.tycho.session.save('a', { tyo: 'frame', view: 2 }); live.tycho.session.markSaved('a'); live.dispatchEvent(new PageTransitionEvent('pagehide'));`,
+    );
+    expect(await kept()).toEqual({ tyo: 'changed', view: 1 });
   });
 
   it('waits 2 s in each load of a tab in which IndexedDB never answers, and loads the state that was pending when the page was left', async () => {

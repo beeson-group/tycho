@@ -69,6 +69,8 @@ const EDGES = [
   ['Backspace behind the line break of the source that starts a paragraph', '#indent p', 'Angle', 'Backspace', 'Top</h3><p>\n    Angle', 'Top|Angle', String.raw`\(i\)</p>`, String.raw`\(i\)</h3>`],
   ['Delete between the last formula of a paragraph and a line break of the source', '#trail p', 'formula', 'Delete', '\\(j\\)\n  </p><p>Next word', String.raw`\(j\)|Next word`],
   ['Backspace at the start of a paragraph behind a list that ends with code', '#code > p', false, 'Backspace', 'code</pre></li></ul><p>Angle', 'code</pre>|Angle', String.raw`\(q\)</p>`, String.raw`\(q\)</li></ul>`],
+  ['Delete at the end of the code of a list before a paragraph', '#listing pre', true, 'Delete', 'mass</pre>\n  </li></ul><p>Angle', 'mass</pre>|Angle', String.raw`\(K\)</p>`, String.raw`\(K\)</li></ul>`],
+  ['Delete before the last line break of the code of a list', '#newline pre', '\n', 'Delete', 'speed\n</pre></li></ul><p>Angle', 'speed\n</pre>|Angle', String.raw`\(T\)</p>`, String.raw`\(T\)</li></ul>`],
   ['Backspace at the start of a paragraph behind loose text and before loose text', '#tail p', false, 'Backspace', 'Before<p>Angle', 'Before|Angle', String.raw`\(n\)</p>tail`, String.raw`\(n\)<br>tail`],
 ];
 
@@ -187,6 +189,23 @@ for (const name of Object.keys(SKIP)) {
       ['from a formula before a line break', '#ended', '[first, 2]', '[last.firstChild, 0]', String.raw`\(y\)<br></p><p><br></p><p>Next five`, String.raw`\(y\)|Next five`],
       ['over an empty item of a list', '#item', '[first, first.childNodes.length]', '[last.firstChild, 0]', String.raw`\(v\)</p><ul><li></li></ul><p>Next three`, String.raw`\(v\)|Next three`],
       ['from an empty paragraph', '#blank', '[first.nextElementSibling, 0]', '[last.firstChild, 0]', '<p>Low</p><p><br></p><p><br></p><p>Next', '<p>Low</p><p>|Next'],
+      ['over empty paragraphs before a heading', '#heads', '[first, 2]', '[last.firstChild, 0]', String.raw`\(C\)</p><p><br></p><p><br></p><h3>Next seven \(D\)</h3>`, String.raw`\(C\)|Next seven \(D\)</p>`],
+      ['from an empty paragraph before a heading', '#heads', '[first.nextElementSibling, 0]', '[last, 0]', '<p><br></p><p><br></p><h3>Next seven \\(D\\)</h3>', '<h3>|Next seven \\(D\\)</h3>'],
+      ['over an empty line', '#gap', '[first, 2]', '[last.firstChild, 0]', '</p><br><p>Next eight', '|Next eight'],
+      ['over two line breaks', '#breaks', '[first, 2]', '[last.firstChild, 0]', '<br><br></p><p>Next nine', '|Next nine'],
+      ['from between two line breaks', '#breaks', '[first, 3]', '[last.firstChild, 0]', '<br><br></p><p>Next nine', '<br>|Next nine'],
+      ['over a paragraph of one space', '#space', '[first, 2]', '[last.firstChild, 0]', '</p><p>&nbsp;</p><p>Next ten', '|Next ten'],
+      ['over an empty item', '#items', '[first.firstChild, 2]', '[last.lastChild.firstChild, 0]', '</li><li><br></li><li>Next eleven', '|Next eleven'],
+      ...(name === 'safari'
+        ? []
+        : [
+            ['of the second of two empty lines', '#rows', '[quote, 2]', '[last.firstChild, 0]', '</p><br><br><p>Next twelve', '</p><br><p>|Next twelve'],
+            ['of the second of two line breaks in loose text', '#ends', '[quote, 3]', '[last.firstChild, 0]', '<br><br><p>Next thirteen', '<br><p>|Next thirteen'],
+          ]),
+      ['to a paragraph with a block in it', '#wide', '[first.firstChild, 4]', '[last.firstChild, 0]', String.raw`Head</h3><p>Next \(U\) <span style="display: block">wide</span></p>`, String.raw`Head|Next \(U\) <span style="display: block">wide</span></h3>`],
+      ['from an empty item before a heading', '#bullet', '[first.lastChild, 0]', '[last.firstChild, 0]', String.raw`<li><br></li></ul><h3>Next \(P\)`, String.raw`</ul><h3>|Next \(P\)`],
+      ['from the only item of a list before a heading', '#only', '[first.lastChild, 0]', '[last.firstChild, 0]', String.raw`<ul><li><br></li></ul><h3>Next \(Q\)`, String.raw`<h3>|Next \(Q\)`],
+      ['from an empty item', '#items', '[first.children[1], 0]', '[last.lastChild.firstChild, 0]', '<li><br></li><li>Next eleven', '<li>|Next eleven'],
     ]) {
       test(`a selection ${what} to the next text is deleted, and a letter is typed in its place`, { timeout: 60_000 }, async (t) => {
         const page = await open(t, DECK);
@@ -213,6 +232,45 @@ for (const name of Object.keys(SKIP)) {
       await (name === 'chrome' ? press(page, 'Delete') : sendKeys(browser, 'Delete'));
       await frames(page);
       assert.equal(await render(page), once(SOURCE, 'two\n\n\n</pre>', 'two\n\n</pre>'));
+    });
+
+    for (const [what, quote, start, end, bad] of [
+      ['from a paragraph of an item to an item with a list', '#sub', '[first.querySelector("p"), 1]', '[first.lastChild.firstChild, 0]', /<p>(?:(?!<\/p>).)*<ul>/s],
+      ['from a line break in loose text to a heading', '#above', '[quote, 2]', '[last.firstChild, 0]', name === 'chrome' ? /\\\(R\\\)Next/ : /^$/],
+    ]) {
+      test(`Backspace on a selection ${what} is left to the browser`, { timeout: 60_000 }, async (t) => {
+        const page = await open(t, DECK);
+        await select(page, quote, start, end);
+        await (name === 'chrome' ? press(page, 'Backspace') : sendKeys(browser, 'Backspace'));
+        await frames(page);
+        assert.doesNotMatch(await render(page), bad);
+      });
+    }
+
+    for (const [what, selector, k, joined, typed] of [
+      ['an empty item behind an empty line', '#open li', 1, /\\\(V\\\)<br><br><\/li><\/ul>/, /\\\(V\\\)<br>w<\/li>/],
+      ['an empty heading behind an empty line', '#opened h3', 1, /\\\(W\\\)<br><br><\/h3><\/blockquote>/, /\\\(W\\\)<br>w<\/h3>/],
+      ['an empty item behind a display formula', '#display li', 2, /<li>Two<\/li><li>\\\[X\\\]/, /<li>Two<\/li><li>\\\[X\\\](<\/li><li>)?w/],
+    ]) {
+      test(`Backspace on a selection back from ${what} keeps the line, and a letter is typed on it`, { timeout: 60_000 }, async (t) => {
+        const page = await open(t, DECK);
+        await caret(page, selector, k);
+        for (const key of ['Shift+ArrowLeft', 'Backspace']) await (name === 'chrome' ? press(page, key) : sendKeys(browser, key));
+        await frames(page);
+        assert.match(await render(page), joined);
+        await type(page, 'w');
+        await frames(page);
+        assert.match(await render(page), typed);
+      });
+    }
+
+    test('Delete at the end of code before an empty paragraph leaves the caret in the code', { timeout: 60_000 }, async (t) => {
+      const page = await open(t, DECK);
+      await caret(page, '#last pre', 0, true);
+      await (name === 'chrome' ? press(page, 'Delete') : sendKeys(browser, 'Delete'));
+      await type(page, 'w');
+      await frames(page);
+      assert.match(await render(page), /<pre>lastw<\/pre>/);
     });
 
     test('Backspace on a selection that starts between two paragraphs does not join the text to the paragraph before it', { timeout: 60_000 }, async (t) => {

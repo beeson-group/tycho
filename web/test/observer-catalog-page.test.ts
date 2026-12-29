@@ -1754,17 +1754,6 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       expect(await errors()).toEqual([]);
     }, 60_000);
 
-    it('keep a tool enabled whose link would be longer than LINK_LIMIT, since a plain click sends through the tab store', async () => {
-      await open();
-      const seen = await run<unknown>(`
-        catalogPage.ui.sends[0].href += 'x'.repeat(1800);
-        await set(control('family'), 'lyapunov');
-        await catalogPage.sent;
-        return m.targets.map((t) => t.disabled === true);`);
-      expect(seen).toEqual([false, false, false, false, false]);
-      expect(await errors()).toEqual([]);
-    }, 60_000);
-
     for (const size of SIZES) {
       describe(`on ${size.name}`, () => {
         beforeAll(() => open(size), 60_000);
@@ -1792,7 +1781,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
           expect(await errors()).toEqual([]);
         });
 
-        it('send a planar member to each tool, with its link in a new tab after a Cmd-click and through the tab store in the same tab otherwise, also beyond the length of a link, and disable the tools in place for a spatial member', async () => {
+        it('send a planar member to each tool, with its link in a new tab after a Cmd-click and through the tab store in the same tab otherwise, or with its link of any length when the tab store does not answer, and disable the tools in place for a spatial member', async () => {
           const seen = await run<{
             planar: boolean[];
             spatial: boolean[];
@@ -1800,7 +1789,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
             same: boolean[];
             object: string[];
             here: unknown[];
-            overLimit: unknown[];
+            long: unknown[];
             refused: unknown[];
             moved: string[];
           }>(`
@@ -1826,16 +1815,23 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
             await catalogPage.sent;
             const enabled = m.targets.map((t) => t.disabled === true);
             opened.length = 0;
-            const sentLong = here.length;
-            m.dispatchEvent(new CustomEvent('tycho-object-send', { detail: { id: long.id, object: m.object, newTab: false } }));
             m.dispatchEvent(new CustomEvent('tycho-object-send', { detail: { id: long.id, object: m.object, newTab: true } }));
-            const overLimit = [enabled, long.link, opened.length, here.slice(sentLong).map(([how, to]) => [how, to === long.href])];
-            long.href = long.id;
             tycho.session.send = async () => false;
             const refusedFrom = here.length;
-            m.dispatchEvent(new CustomEvent('tycho-object-send', { detail: { id: m.targets[1].id, object: m.object, newTab: false } }));
-            await new Promise((resolve) => setTimeout(resolve, 0));
-            const refused = here.slice(refusedFrom).map(([how, to]) => [how, to.includes('#tyo=') && to.split('#')[0] === new URL(links[1], document.baseURI).href.split('#')[0]]);
+            for (const t of m.targets) {
+              m.dispatchEvent(new CustomEvent('tycho-object-send', { detail: { id: t.id, object: m.object, newTab: false } }));
+              await new Promise((resolve) => setTimeout(resolve, 0));
+            }
+            const sentTo = here.slice(refusedFrom).map(([, to]) => to);
+            const absolute = (href) => new URL(href, document.baseURI).href;
+            const refused = await Promise.all(
+              sentTo.slice(0, 4).map(async (to, i) => [
+                to.split('#')[0] === absolute(ui.sends[i].href),
+                JSON.stringify((await tycho.decodeLink(to))[0]) === JSON.stringify(m.object),
+              ]),
+            );
+            const longLink = [enabled, sentTo.length, sentTo[0].length > 1800, opened.map(([url]) => absolute(url) === sentTo[0])];
+            long.href = long.id;
             Object.assign(tycho.session, { send, navigate });
             const before = places();
             await set(control('family'), 'halo');
@@ -1849,7 +1845,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
               here: here
                 .slice(0, 5)
                 .map(([how, to, same], i) => [how, to === new URL(i < 4 ? links[i].slice(0, links[i].indexOf('#')) : links[i], document.baseURI).href, same ?? true]),
-              overLimit,
+              long: longLink,
               refused,
               moved: moved(before),
             };`);
@@ -1870,16 +1866,8 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
             ['send', true, true],
             ['navigate', true, true],
           ]);
-          expect(seen.refused).toEqual([['navigate', true]]);
-          expect(seen.overLimit).toEqual([
-            [false, false, false, false, false],
-            null,
-            0,
-            [
-              ['send', true],
-              ['send', true],
-            ],
-          ]);
+          expect(seen.refused).toEqual(Array(4).fill([true, true]));
+          expect(seen.long).toEqual([[false, false, false, false, false], 5, true, [true]]);
           expect(seen.spatial).toEqual([true, true, true, true, false]);
           expect(seen.moved).toEqual([]);
           expect(await errors()).toEqual([]);

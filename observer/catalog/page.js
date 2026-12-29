@@ -33,7 +33,6 @@ const END = {
 };
 const SIDE = { min: 440, default: 520, stage: 480 };
 const PLOT = { box: 130, sections: 70, stage: 240 };
-const LINK_LIMIT = 1800;
 const PLANAR_ONLY = 'The Transfer optimizer fits planar orbits only.';
 const ROUNDOFF = 1e-3;
 const AT_LOAD = [{ system: 'earth-moon', family: 'halo', libr: 1, branch: 'N' }];
@@ -869,10 +868,10 @@ function sendTo(sends, { id, newTab, object }) {
   const tool = sends.find((s) => s.id === id);
   if (!tool?.ready) return;
   const sameOrigin = new URL(tool.href).origin === location.origin;
-  if (tool.link !== null && (newTab || !sameOrigin)) window.open(tool.link, '_blank', 'noopener');
-  else if (sameOrigin)
+  if (newTab || !sameOrigin) window.open(tool.link, '_blank', 'noopener');
+  else
     void tycho.session.send(tool.href, [object]).then((kept) => {
-      if (!kept && tool.link !== null) tycho.session.navigate(new URL(tool.link, document.baseURI).href);
+      if (!kept) tycho.session.navigate(new URL(tool.link, document.baseURI).href);
     });
 }
 
@@ -892,9 +891,8 @@ function syncSend() {
   sent = fragment.then((encoded) => {
     if (ticket !== sends) return;
     for (const s of ui.sends) {
-      const link = s.href + (encoded ?? '');
       s.ready = encoded !== null;
-      s.link = s.ready && link.length <= LINK_LIMIT ? link : null;
+      s.link = s.ready ? s.href + encoded : null;
     }
     ui.menu.targets = targets();
   });
@@ -1108,9 +1106,8 @@ function syncArcSend(object) {
   void tycho.encodeLink([object]).then((encoded) => {
     if (ticket !== arcSends) return;
     for (const s of man.sends) {
-      const link = s.href + encoded;
       s.ready = man.planar || !s.planar;
-      s.link = s.ready && link.length <= LINK_LIMIT ? link : null;
+      s.link = s.ready ? s.href + encoded : null;
     }
     m.targets = targets();
   });

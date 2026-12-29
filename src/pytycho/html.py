@@ -62,6 +62,11 @@ def _viewer(scene_b64: str, data_b64: str, attributes: str) -> str:
     return f"<tycho-viewer{attributes}>\n{block.format('scene', scene_b64)}\n{block.format('data', data_b64)}\n</tycho-viewer>"
 
 
+def _check_theme(theme: Any) -> None:
+    if theme not in ("dark", "light", None):
+        raise ValueError(f'the theme is "dark" or "light", not {theme!r}')
+
+
 def _check_board(document: dict[str, Any] | str, board: Any) -> None:
     panels = (json.loads(document) if isinstance(document, str) else document).get("panels", {})
     if not isinstance(board, str) or board not in panels:
@@ -83,6 +88,7 @@ def build_html(
     autoplay: bool = False,
     minimal: bool | str = False,
     board: str | None = None,
+    theme: str | None = None,
 ) -> str:
     """Render a standalone TyCHO page.
 
@@ -98,9 +104,13 @@ def build_html(
     :param minimal: Set the viewer's minimal attribute as a flag or a token string such as ``"slide"``.
     :param board: ID of a declared panel with a 2D camera. Each displayed copy gets a pencil
         button for tracing sketches that the page can read from JavaScript.
+    :param theme: The theme in which the page is opened, ``"dark"`` or ``"light"``. Defaults to that of the
+        colors given in the scene, and without such colors to that of the reader's device. The reader can
+        change it with the toggle at the top right.
     :returns: The HTML page as a string, with the runtime, scene, and data embedded.
     :raises ValueError: If the encoded scene or data exceeds :data:`MAX_STRING`, the board is
-        undeclared, is a parameter panel, or has a 3D camera, or the runtime contains a closing script tag.
+        undeclared, is a parameter panel, or has a 3D camera, the theme is invalid, or the runtime contains
+        a closing script tag.
     :raises json.JSONDecodeError: If scene text is malformed when read for the title or board.
     :raises TypeError: If the scene dictionary contains a value that cannot be serialized to JSON.
     :raises RuntimeError: If the bundled runtime is required and missing.
@@ -130,6 +140,9 @@ def build_html(
     if board is not None:
         _check_board(document, board)
         attrs += f' board="{html_escape.escape(board)}"'
+    _check_theme(theme)
+    if theme is not None:
+        attrs += f' theme="{theme}"'
     for key, value in (
         ("{{TITLE}}", html_escape.escape(str(title))),
         ("{{VIEWER}}", _viewer(scene_b64, data_b64, attrs)),
@@ -171,8 +184,8 @@ def build_embed(document: dict[str, Any] | str, container: bytes, **kwargs: Any)
         name = key.rstrip("_").replace("_", "-")
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", name) or name in ("scene", "data"):
             raise ValueError(f"{key!r} cannot be an attribute of an embedded viewer")
-        if name == "theme" and value not in ("dark", "light", None):
-            raise ValueError(f'the theme is "dark" or "light", not {value!r}')
+        if name == "theme":
+            _check_theme(value)
         if name == "board" and value is not False and value is not None:
             _check_board(document, value)
         if value is True:

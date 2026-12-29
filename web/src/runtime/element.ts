@@ -54,6 +54,7 @@ import { channelAtReading, GeometryCache } from './geometry.js';
 import type { Colorbar } from './overlay.js';
 import { TychoLegendElement, type LegendEntry, type LegendRemoveDetail, type LegendToggleDetail } from './legend.js';
 import { TychoObjectMenuElement } from './object-menu.js';
+import { PageTheme } from './page-theme.js';
 import { TychoSettingsElement } from './settings.js';
 import { attachTip, TychoInfoElement, TychoTipElement } from './info.js';
 import { addBuiltInTool, ONE_ROW_STRIP_PX, setDisabledByViewer, TychoToolStripElement, type ToolDetail } from './tool-strip.js';
@@ -171,6 +172,8 @@ const RELEASED_BY = ['pointerdown', 'keydown', 'scroll'] as const;
 const PRESS_SHOWS = 'Press or Enter: show this view.';
 const HOLD_FLIPS = 'Long press or Space: show or hide this body.';
 
+const SHARES_ROW = 'flex: 1 1 0; min-width: min-content; max-width: max-content;';
+
 const STYLE = `
 :host { display: block; position: relative; background: var(--bg); color: var(--fg);
   font-family: inherit; font-size: 13px; font-style: normal; font-weight: 400; line-height: 1.4; letter-spacing: normal;
@@ -205,11 +208,20 @@ button, select, input { font: inherit; color: inherit; margin: 0; }
 .root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .t, .root.minimal:not(.keep-panels) .pheader .icon, .root.minimal:not(.keep-panels) .pheader .cam, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide, .keep-reset) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
 header h1:empty { display: none; }
 header.own > slot[name="title"] { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-@media (min-width: 1100px) { header.own > slot[name="title"] { order: 1; } }
-@media (max-width: 1099px) { header.own > .vars { flex-basis: 100%; } }
-@media (max-width: 720px) and (orientation: portrait) { header.own > h1 { flex: 1 1 0; min-width: min-content; max-width: max-content; } }
+@media (min-width: 1100px) {
+  header.own > slot[name="title"] { order: 1; }
+  header.themed { position: relative; min-height: 42px; padding-right: 52px; }
+  header.themed > slot[name="title"] { position: absolute; top: 10px; right: 14px; height: 24px; }
+}
+@media (max-width: 1099px) {
+  header.own > .vars { flex-basis: 100%; }
+  header.themed > slot[name="title"] { align-self: start; height: 24px; }
+  header.themed > h1 { ${SHARES_ROW} }
+}
+@media (max-width: 720px) and (orientation: portrait) { header.own > h1 { ${SHARES_ROW} } }
 slot[name="title"]::slotted(*) { margin-block: -4px; }
-header:not(:has(h1:not(:empty), .vars:not(:empty))) { padding: 0; }
+slot[name="title"]::slotted(.theme-toggle) { position: relative; width: 24px; height: 24px; }
+header:not(.own, :has(h1:not(:empty), .vars:not(:empty))) { padding: 0; }
 .root.dragging, .root.dragging * { cursor: grabbing !important; }
 
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 10px 14px 8px; max-width: 100%; }
@@ -502,6 +514,7 @@ footer { position: relative; }
   .root:has(header .views) .pheader .sp { display: none; }
   header { padding: 6px 10px; gap: 6px 10px; }
   header h1 { font-size: 15px; }
+  header.themed > slot[name="title"] { height: 21px; }
   .vars { gap: 6px 10px; }
   .field { white-space: normal; }
   .stats { padding: 6px 10px 0; }
@@ -986,6 +999,7 @@ export class TychoViewerElement extends Base {
     return isParameterPanel(panels[id]!) || panels[id]!.camera?.kind === '3d' ? null : id;
   }
   private twin: 'kiosk' | 'picture' | null = null;
+  private pageTheme: PageTheme | null = null;
   private phoneKiosk = false;
   private keepPicker = false;
   private keepReplay = false;
@@ -1108,6 +1122,11 @@ export class TychoViewerElement extends Base {
     this.outsideClock?.addEventListener('keydown', this.onClockKey);
     if (this.twin !== null) return;
     if (this.shadowRoot === null) this.buildShell();
+    if ('tychoPage' in document.documentElement.dataset && this.pageTheme === null) {
+      const themed = !this.kiosk && window.parent === window;
+      this.header.classList.toggle('themed', themed);
+      this.pageTheme = new PageTheme(this, themed, () => this.applyTheme());
+    }
     if (this.scene !== null) {
       this.applyTheme();
       this.start();
@@ -1655,7 +1674,9 @@ export class TychoViewerElement extends Base {
 
   private applyTheme(): void {
     if (this.scene === null) return;
-    this.theme = hostTheme(sceneTheme(this.scene), this.getAttribute('theme'), (name) => this.hostProperty(name));
+    const name = this.pageTheme === null ? this.getAttribute('theme') : this.pageTheme.name(this.scene);
+    this.theme = hostTheme(sceneTheme(this.scene), name, (property) => this.hostProperty(property));
+    if (this.twin === null) this.pageTheme?.paint(this.theme.background);
     for (const [k, v] of Object.entries(controlsTokens(this.theme))) this.style.setProperty(k, v);
     this.root.style.colorScheme = isDark(this.theme.background) ? 'dark' : 'light';
     this.renderer?.setTheme(this.theme);
@@ -3132,6 +3153,7 @@ export class TychoViewerElement extends Base {
   private async openTwin(kind: 'kiosk' | 'picture', w: number, h: number, ratio: number): Promise<Picture> {
     const twin = document.createElement(this.localName) as TychoViewerElement;
     twin.twin = kind;
+    twin.pageTheme = this.pageTheme;
     const theme = this.getAttribute('theme');
     if (theme !== null) twin.setAttribute('theme', theme);
     twin.toggleAttribute('true-size', this.hasAttribute('true-size'));

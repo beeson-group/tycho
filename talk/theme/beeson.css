@@ -716,20 +716,9 @@ html[data-theme="dark"] .reveal .invert { filter: invert(1) hue-rotate(180deg); 
   top: calc(50% - 500px * var(--slide-scale, 1));
   width: calc(28px * var(--slide-scale, 1));
   height: calc(28px * var(--slide-scale, 1));
-  padding: 0;
-  border: 2px solid var(--muted);
-  border-radius: 50%;
-  background: linear-gradient(90deg, var(--muted) 0 50%, transparent 50% 100%);
-  opacity: 0.45;
-  cursor: pointer;
-  transition: opacity 200ms ease-out;
 }
-.theme-switch:hover, .theme-switch:focus-visible { opacity: 1; outline: none; }
 @media (pointer: coarse) {
   .theme-switch { width: max(24px, calc(28px * var(--slide-scale, 1))); height: max(24px, calc(28px * var(--slide-scale, 1))); }
-}
-@media (pointer: coarse), (hover: none) {
-  .theme-switch::after { content: ''; position: absolute; inset: calc(50% - 22px); }
 }
 .pointer-dot {
   position: fixed;
@@ -742,20 +731,6 @@ html[data-theme="dark"] .reveal .invert { filter: invert(1) hue-rotate(180deg); 
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
-::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
-::view-transition-old(root) { z-index: 1; }
-::view-transition-new(root) { z-index: 9999; }
-html.to-light::view-transition-new(root) { animation: flip-open 400ms ease-out 50ms both; }
-html.to-dark::view-transition-old(root) { z-index: 9999; animation: flip-close 400ms ease-out 50ms both; }
-html.to-dark::view-transition-new(root) { z-index: 1; }
-@keyframes flip-open {
-  from { clip-path: circle(0px at var(--flip-x) var(--flip-y)); }
-  to { clip-path: circle(var(--flip-r) at var(--flip-x) var(--flip-y)); }
-}
-@keyframes flip-close {
-  from { clip-path: circle(var(--flip-r) at var(--flip-x) var(--flip-y)); }
-  to { clip-path: circle(0px at var(--flip-x) var(--flip-y)); }
-}
 @property --flip-p { syntax: '<number>'; inherits: false; initial-value: 0; }
 .flip-ghost { position: fixed; display: none; overflow: hidden; pointer-events: none; view-transition-name: flip-ghost; }
 html:active-view-transition .flip-ghost { display: block; }
@@ -818,8 +793,7 @@ html.reveal-print .reveal .plot-play { display: none; }
   .reveal .scrub-track,
   .reveal .scrub-tick,
   .reveal .scrub-name,
-  .reveal a,
-  .theme-switch { transition: none; }
+  .reveal a { transition: none; }
 }
 
 .beeson-not-editable {

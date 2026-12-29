@@ -312,7 +312,7 @@ const hasMath = (node: Node): boolean => isMath(node) || (node instanceof Elemen
 const inLine = (node: Node): boolean => node instanceof Text || (node instanceof Element && (node.matches('img, mjx-container') || getComputedStyle(node).display.startsWith('inline')));
 
 const BLOCKS = 'p, h1, h2, h3, h4, h5, h6';
-const SHOWN = 'img, mjx-container, svg, video, audio, canvas, iframe, object, embed, table, hr';
+const SHOWN = 'img, mjx-container, svg, video, audio, canvas, iframe, object, embed, table, hr, input, button, select, textarea';
 
 function kept(node: ChildNode | null): ChildNode | null {
   let last = node;
@@ -328,11 +328,11 @@ function lastBlock(node: ChildNode): Element | null {
   return last instanceof Element && last.matches(`ul, ol, ${BLOCKS}`) ? lastBlock(last) : node;
 }
 
-function joinParagraphs(host: Element, type: string): boolean {
+function joinParagraphs(host: Element, type: string, from: Node | null = null): boolean {
   const way = /^delete\w+(Back|For)ward$/.exec(type)?.[1];
   const sel = window.getSelection();
   const node = sel?.focusNode;
-  if (!way || !sel?.isCollapsed || !node) return false;
+  if (!way || !sel?.isCollapsed || !node || [node, from].some((n) => (n instanceof Element ? n : n?.parentElement)?.closest('pre'))) return false;
   const back = way === 'Back';
   const between = document.createRange();
   between.setStart(node, sel.focusOffset);
@@ -343,16 +343,17 @@ function joinParagraphs(host: Element, type: string): boolean {
   const loose = inLine(near);
   const first = loose ? second.parentElement! : lastBlock(near);
   if (!first || !(back ? second : first).contains(node)) return false;
+  if (from && !(loose ? from === first || near.contains(from) : first.contains(from))) return false;
   if (back) between.setStart(second, 0);
   else if (loose) between.setEndBefore(second);
   else between.setEnd(first, first.childNodes.length);
   const passed = between.cloneContents();
   const breaks = passed.querySelectorAll('br').length;
   if (passed.querySelector(SHOWN) || breaks > (back ? 0 : 1) || !BLANK.test(between.toString())) return false;
-  if (![second, loose ? near : first].some(hasMath)) return false;
+  const line = near instanceof HTMLBRElement ? kept(near.previousSibling) : near;
+  if (![second, loose ? near : first, ...(line && line !== near ? [line] : [])].some(hasMath)) return false;
   while (near.nextSibling !== second) near.nextSibling!.remove();
-  const line = loose && near instanceof HTMLBRElement ? kept(near.previousSibling) : near;
-  if (loose && !(line && inLine(line))) {
+  if (loose && (!line || !inLine(line) || (line !== near && line instanceof HTMLBRElement))) {
     near.remove();
     host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: type }));
     return true;
@@ -405,11 +406,11 @@ function joinSelected(host: Element, type: string, text: string | null): boolean
   const { startContainer, startOffset, endContainer, endOffset } = range;
   const empty = [...host.querySelectorAll('p')].filter((p) => range.comparePoint(p, 0) === 0 && range.comparePoint(p, p.childNodes.length) === 0 && !p.contains(startContainer) && !p.contains(endContainer));
   const passed = range.cloneContents();
-  if (!/^(\n[\t\n\f\r ]*)?$/.test(range.toString()) || passed.querySelector(SHOWN) || passed.querySelectorAll('br').length !== empty.flatMap((p) => [...p.querySelectorAll('br')]).length) return false;
+  if (!/^(\n[\t\n\f\r ]*)?$/.test(range.toString()) || passed.querySelector(SHOWN) || passed.querySelectorAll('br').length > 1 + empty.flatMap((p) => [...p.querySelectorAll('br')]).length) return false;
   const places = empty.map((p) => [p, p.parentNode!, p.nextSibling] as const);
   for (const p of empty) p.remove();
   sel.collapseToEnd();
-  if (!joinParagraphs(host, 'deleteContentBackward')) {
+  if (!joinParagraphs(host, 'deleteContentBackward', startContainer)) {
     for (const [p, parent, next] of places.reverse()) parent.insertBefore(p, next);
     sel.setBaseAndExtent(startContainer, startOffset, endContainer, endOffset);
     return false;

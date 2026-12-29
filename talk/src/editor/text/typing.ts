@@ -631,9 +631,10 @@ export function install(app: App): void {
   injectStyle('typing', CSS);
   const history = app.history;
   let hosts: Element[] = [];
-  let breaks: Element[] | null = null;
-  const forgetBreaks = () => {
-    breaks = null;
+  let deletion: { host: Element; type: string; breaks: Element[]; html: string } | null = null;
+  const settleDeletion = () => {
+    if (deletion && deletion.host.innerHTML !== deletion.html) deletion.host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: deletion.type }));
+    deletion = null;
   };
 
   function markMath(formulas: readonly Element[]): void {
@@ -682,13 +683,11 @@ export function install(app: App): void {
     const host = app.hostOf(ev.target);
     if (!host) return;
     const type = ev.inputType;
+    settleDeletion();
     if (type.startsWith('delete')) {
-      const mine = (breaks = [...host.querySelectorAll('br')]);
-      const before = host.innerHTML;
+      const mine = (deletion = { host, type, breaks: [...host.querySelectorAll('br')], html: host.innerHTML });
       setTimeout(() => {
-        if (breaks !== mine) return;
-        if (host.innerHTML !== before) host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: type }));
-        forgetBreaks();
+        if (deletion === mine) settleDeletion();
       });
     }
     if (type === 'historyUndo' || type === 'historyRedo') {
@@ -768,14 +767,15 @@ export function install(app: App): void {
     const added = records.flatMap((r) => [...r.addedNodes]).filter((node) => node instanceof Element);
     markMath(added.flatMap((node) => (node.matches('mjx-container') ? [node] : [...node.querySelectorAll('mjx-container')])));
   }).observe(app.slides(), { childList: true, subtree: true });
+  window.addEventListener('keydown', settleDeletion, true);
   document.addEventListener('beforeinput', onBeforeInput);
   document.addEventListener('input', (ev) => {
     const host = app.hostOf(ev.target);
     if (!host) return;
     const type = (ev as InputEvent).inputType ?? '';
     const cut = type === 'deleteByCut';
-    if (breaks && type.startsWith('delete')) dropNewBreaks(host, breaks);
-    forgetBreaks();
+    if (deletion && type.startsWith('delete')) dropNewBreaks(host, deletion.breaks);
+    deletion = null;
     if (cut) smartCut();
     history.afterTyping(host);
     if (cut) history.break();

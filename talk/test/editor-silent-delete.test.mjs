@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { editorPage, frames, press, render, undo } from './helpers/editor.mjs';
+import { editorPage, frames, press, render, typeKeys, undo } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-silent-delete.html';
 const SOURCE = readFileSync(DECK, 'utf8');
@@ -56,3 +56,22 @@ test('Backspace where nothing can be deleted leaves the file without unsaved cha
   assert.equal(await render(page), SOURCE);
   assert.deepEqual(await status(page), { dirty: false, undo: false });
 });
+
+const END = 'p[0], p[0].childNodes.length, p[0], p[0].childNodes.length';
+for (const [name, id, select, keys, steps] of [
+  ['a letter, Home, Backspace, and Undo', 'break', 'p[0].firstChild, 0, p[0].firstChild, 0', ['w', 'Home', 'Backspace', 'Mod+z'], 0],
+  ['Delete and Undo', 'list', END, ['Delete', 'Mod+z'], 0],
+  ['Delete and Enter', 'heading', END, ['Delete', 'Enter'], 2],
+  ['Backspace on a selection, Home, and Backspace', 'image', 'p[0], 0, p[1], 0', ['Backspace', 'Home', 'Backspace'], 1],
+])
+  test(`${name} without a pause between the keys can be undone`, { timeout: 60_000 }, async (t) => {
+    const page = await open(t, id, select);
+    await Promise.all(keys.map((key) => (key === 'w' ? typeKeys(page, key) : press(page, key))));
+    await frames(page);
+    for (let k = 0; k < steps; k++) {
+      assert.notEqual(await render(page), SOURCE);
+      await undo(page);
+    }
+    assert.equal(await render(page), SOURCE);
+    assert.equal((await status(page)).undo, false);
+  });

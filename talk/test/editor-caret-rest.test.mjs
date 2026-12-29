@@ -59,23 +59,23 @@ for (const [name, id, item, key, inQuote, outside = inQuote] of [
     test(`${name}${quote ? ', in a quote' : ''}`, { timeout: 60_000 }, async (t) => {
       const want = quote ? inQuote : outside;
       const at = quote ? `${id}-quote` : id;
-      const whole = (text) => {
-        const own = text.replace('id="n"', `id="n-${quote ? 'quote' : 'plain'}"`);
+      const typed = (letter) => {
+        const own = want.split('|').join(letter).replace('id="n"', `id="n-${quote ? 'quote' : 'plain'}"`);
         return quote ? `<blockquote>${own}</blockquote>` : own;
       };
       const page = await open(t, at, item);
       const saved = async () => slideOf(await render(page), at);
       await press(page, key);
       await frames(page);
-      assert.equal(await saved(), whole(want.replace('|', '')));
+      assert.equal(await saved(), typed(''));
       await typeKeys(page, 'w');
       await frames(page);
-      assert.equal(await saved(), whole(want.replace('|', 'w')));
+      assert.equal(await saved(), typed('w'));
       await undo(page);
       await undo(page);
       assert.equal(await render(page), SOURCE);
       await redo(page);
       await typeKeys(page, 'v');
       await frames(page);
-      assert.equal(await saved(), whole(want.replace('|', 'v')));
+      assert.equal(await saved(), typed('v'));
     });

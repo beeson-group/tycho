@@ -72,6 +72,8 @@ const LINES = [
   ['a line that starts with a formula in bold', '#strong p', String.raw`low<br><strong>\(b_1\)`, String.raw`low|<strong>\(b_1\)`],
   ['a line of text behind a formula', '#words p', String.raw`\(b_2\)<br>next`, String.raw`\(b_2\)|next`],
   ['a formula behind an empty line', '#lead p', String.raw`<p><br>\(b_4\)`, String.raw`<p>|\(b_4\)`],
+  ['a line behind a formula and a line break of the source', '#padded p', '\\(b_6\\)\n    <br>next', String.raw`\(b_6\)|next`],
+  ['a line that starts with a picture', '#photo p', 'low<br><img', 'low|<img'],
   ['a formula behind a line break of the source', '#wrapped p', `low<br>\n    \\(b_5\\)`, String.raw`low|\(b_5\)`],
 ];
 const EDGES = [
@@ -264,13 +266,18 @@ for (const name of Object.keys(SKIP)) {
       });
     }
 
-    test('Delete on an empty line before a formula removes only the line break', { timeout: 60_000 }, async (t) => {
-      const page = await open(t, DECK);
-      await caret(page, '#second p', 0, 'after br');
-      await (name === 'chrome' ? press(page, 'Delete') : sendKeys(browser, 'Delete'));
-      await frames(page);
-      assert.equal(await render(page), once(SOURCE, String.raw`<br><br>\(a_8\)`, String.raw`<br>\(a_8\)`));
-    });
+    for (const [what, selector, from, to] of [
+      ['on an empty line before a formula', '#second p', String.raw`<br><br>\(a_8\)`, String.raw`<br>\(a_8\)`],
+      ['at a line break that ends a bold text before a formula', '#inside strong', String.raw`low<br></strong>\(b_7\)`, String.raw`low</strong>\(b_7\)`],
+    ]) {
+      test(`Delete ${what} removes only the line break`, { timeout: 60_000 }, async (t) => {
+        const page = await open(t, DECK);
+        await caret(page, selector, 0, selector === '#second p' ? 'after br' : 'before br');
+        await (name === 'chrome' ? press(page, 'Delete') : sendKeys(browser, 'Delete'));
+        await frames(page);
+        assert.equal(await render(page), once(SOURCE, from, to));
+      });
+    }
 
     for (const [what, selector, k, joined, typed] of [
       ['an empty item behind an empty line', '#open li', 1, /\\\(V\\\)<br><br><\/li><\/ul>/, /\\\(V\\\)<br>w<\/li>/],

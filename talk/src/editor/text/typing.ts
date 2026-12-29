@@ -422,16 +422,29 @@ function joinLines(host: Element, type: string): boolean {
   if (back) between.setStartAfter(br);
   else between.setEndBefore(br);
   if (!BLANK.test(between.toString()) || between.cloneContents().querySelector(SHOWN)) return false;
-  let next = br.nextSibling;
-  while (isBlank(next)) next = next.nextSibling;
-  const last = kept(br.previousSibling);
-  if (!next || !inLine(next) || ![last, next].some((n) => n && hasMath(n))) return false;
-  while (br.nextSibling !== next) br.nextSibling!.remove();
+  const beside = (side: 'previousSibling' | 'nextSibling'): Node | null => {
+    let at: Node = br;
+    do {
+      while (!at[side]) {
+        if (at.parentNode === block) return null;
+        at = at.parentNode!;
+      }
+      at = at[side]!;
+    } while (isBlank(at) || at instanceof Comment);
+    return at;
+  };
+  const last = beside('previousSibling');
+  const next = beside('nextSibling');
+  if (!next || !inLine(next) || ![last, next].some((n) => n instanceof Element && (n.matches(SHOWN) || n.querySelector(SHOWN)))) return false;
+  while (isBlank(br.nextSibling)) br.nextSibling.remove();
+  while (isBlank(br.previousSibling) && br.previousSibling.data.includes('\n')) br.previousSibling.remove();
   if (next instanceof Text) next.data = next.data.replace(/^[\t\n\f\r ]+/, '');
   let end: Node | null = last && inLine(last) && !(last instanceof HTMLBRElement) ? last : null;
   while (end?.lastChild && !isMath(end)) end = end.lastChild;
-  if (end instanceof Text) sel.collapse(end, end.length);
-  else sel.collapse(br.parentNode, [...br.parentNode!.childNodes].indexOf(br));
+  if (end instanceof Text) {
+    end.data = end.data.replace(/[\t\f\r ]*\n[\t\n\f\r ]*$/, '');
+    sel.collapse(end, end.length);
+  } else sel.collapse(br.parentNode, [...br.parentNode!.childNodes].indexOf(br));
   br.remove();
   host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: type }));
   return true;

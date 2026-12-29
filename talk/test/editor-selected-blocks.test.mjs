@@ -69,6 +69,7 @@ for (const [name, id, from, to, before_, after_] of [
   ['a step and the words before it', 'split', '|one', 'three|', `one ${STEP}two three</span>`, `{one ${STEP}two three</span>}`],
   ['the second part of a step and the words behind it', 'split', '|three', 'four|', `${STEP}two three</span> four`, `${STEP}two </span>{${REST}three</span> four}`],
   ['the first part of a step and the words before it', 'split', '|one', 'two|', `one ${STEP}two three</span>`, `{one ${REST}two</span>}${STEP} three</span>`],
+  ['words and a video that was displayed', 'film', ['', 0], ['', 2], '<p>one</p><p><video src="zz.mp4" width="40"></video></p>', '<p>{one}</p><p>{<video src="zz.mp4" width="40"></video>}</p>'],
 ])
   for (const [what, command, start, end] of COMMANDS)
     test(`${what} on ${name}`, { timeout: 60_000 }, async (t) => {

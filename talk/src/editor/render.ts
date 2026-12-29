@@ -388,8 +388,8 @@ export const RUNTIME_CLASSES = new Set(['visible', 'current-fragment', 'present'
 export const isRuntimeClass = (c: string): boolean => RUNTIME_PREFIX.test(c) || RUNTIME_CLASSES.has(c);
 const RUNTIME_ATTRS: Record<string, string[]> = { p: ['data-head', 'data-style', 'data-missing'], cite: ['data-n', 'data-missing'], h1: ['data-appendix-letter'], h2: ['data-appendix-letter'] };
 const numbered = (el: Element): boolean => el.matches('cite, p.theorem, h1, h2');
-const DEFER_ATTRS = new Set(['data-defer-src', 'data-defer-poster', 'data-defer-preload']);
-export const isRuntimeAttr = (el: Element, name: string): boolean => DEFER_ATTRS.has(name) || name.startsWith('data-beeson-') || (numbered(el) && RUNTIME_ATTRS[el.localName].includes(name));
+const MEDIA_ATTRS = new Set(['data-defer-src', 'data-defer-poster', 'data-defer-preload', 'data-paused-by-reveal']);
+export const isRuntimeAttr = (el: Element, name: string): boolean => MEDIA_ATTRS.has(name) || name.startsWith('data-beeson-') || (numbered(el) && RUNTIME_ATTRS[el.localName].includes(name));
 let inert: Document | undefined;
 export function stripRuntime(root: ParentNode): void {
   for (const el of root.querySelectorAll('cite, p.theorem, h1, h2')) for (const name of RUNTIME_ATTRS[el.localName]) el.removeAttribute(name);

@@ -127,9 +127,9 @@ describe('a text is saved as it is on the page', { concurrency: false }, () => {
     assert.equal(await render(page), want);
   });
 
-  for (const [what, from, to] of [
-    ['changed', 'aria-label="Old" target="_blank" data-kind="old"', 'aria-label="New" target="_top" data-kind="new"'],
-    ['removed', ' data-kind="old"', ''],
+  for (const [what, edit] of [
+    ['changed', (html) => html.replace('aria-label="Old" target="_blank" data-kind="old"', 'aria-label="New" target="_top" data-kind="new"')],
+    ['removed', (html) => html.replace(' data-kind="old"', '')],
   ]) {
     test(`attributes that are ${what} are saved`, { timeout: 60_000 }, async (t) => {
       const page = await open(t);
@@ -137,10 +137,11 @@ describe('a text is saved as it is on the page', { concurrency: false }, () => {
         page,
         `(async () => {
           const host = document.querySelector('.reveal #names');
-          await window.BeesonEditor.doc.setContent(host, host.innerHTML.replace(${JSON.stringify(from)}, ${JSON.stringify(to)}));
+          await window.BeesonEditor.doc.setContent(host, (${edit})(host.innerHTML));
         })()`,
       );
-      assert.equal(await render(page), changed('#names', from, to));
+      assert.notEqual(edit(SOURCE), SOURCE);
+      assert.equal(await render(page), edit(SOURCE));
       await undo(page);
       assert.equal(await render(page), SOURCE);
     });

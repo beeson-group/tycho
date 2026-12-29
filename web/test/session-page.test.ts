@@ -31,7 +31,28 @@ window.removeEventListener = (type, ...rest) => {
 add('pageshow', (event) => {
   window.__persisted = event.persisted;
   sessionStorage.setItem('shows', String(Number(sessionStorage.getItem('shows') ?? 0) + 1));
-});`;
+});
+const late = sessionStorage.getItem('late');
+if (late !== null) {
+  const open = indexedDB.open.bind(indexedDB);
+  const wait = window.setTimeout.bind(window);
+  window.__waits = [];
+  window.setTimeout = (run, ms) => {
+    if (ms >= 2000) __waits.push(ms);
+    return wait(run, ms >= 2000 ? ms / 10 : ms);
+  };
+  indexedDB.open = (...asked) => {
+    const answer = {};
+    if (late !== 'never') wait(() => {
+      const real = open(...asked);
+      for (const type of ['onupgradeneeded', 'onsuccess', 'onerror']) real[type] = () => {
+        answer.result = real.result;
+        answer[type]?.();
+      };
+    }, Number(late) / 10);
+    return answer;
+  };
+}`;
 
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"></head><body><a id="next" href="../b/">next</a><script src="/tycho.js"></script></body></html>`;
 
@@ -750,6 +771,69 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     expect(queued.asked).toEqual([2000]);
     await run(`await tycho.session.save('a', { tyo: 'one', view: 1 })`);
     expect(await run(`return tycho.session.load('a')`)).toEqual({ tyo: 'one', view: 1 });
+  });
+
+  const reloadLate = async (late: string | null) => {
+    await run(late === null ? `sessionStorage.removeItem('late')` : `sessionStorage.setItem('late', '${late}')`);
+    await moved('location.reload()');
+  };
+  const kept = () => run(`return tycho.session.load('a')`);
+  const answered = `while (!tycho.session.usable()) await new Promise((r) => setTimeout(r, 20));`;
+
+  it('loads the kept state of a tab when IndexedDB opens after more than 2 s', async () => {
+    await fresh();
+    await run(`await tycho.session.save('a', { tyo: '', view: 'kept' })`);
+    await reloadLate('5000');
+    expect(await kept()).toEqual({ tyo: '', view: 'kept' });
+  });
+
+  it.each([
+    ['written', `${answered} await tycho.session.save('a', { tyo: '', view: 'empty' });`],
+    ['pending', `void tycho.session.save('a', { tyo: '', view: 'empty' });`],
+  ])('keeps the state that could not be loaded when the page was not changed and its own state is %s as the page is left', async (_, save) => {
+    await fresh();
+    await run(`await tycho.session.save('a', { tyo: '', view: 'kept' })`);
+    await reloadLate('15000');
+    expect(await kept()).toBeNull();
+    await run(save);
+    await reloadLate(null);
+    expect(await kept()).toEqual({ tyo: '', view: 'kept' });
+  });
+
+  it.each([
+    ['written', `${answered} await tycho.session.save('a', { tyo: '', view: 'changed' });`],
+    ['pending', `void tycho.session.save('a', { tyo: '', view: 'changed' });`],
+  ])('keeps a change of the person after a state could not be loaded, when it is %s as the page is left', async (_, save) => {
+    await fresh();
+    await run(`await tycho.session.save('a', { tyo: '', view: 'kept' })`);
+    await reloadLate('15000');
+    expect(await kept()).toBeNull();
+    await run(`tycho.history.create().record({ label: 'change', undo: () => {}, redo: () => {} }); ${save}`);
+    await reloadLate(null);
+    expect(await kept()).toEqual({ tyo: '', view: 'changed' });
+  });
+
+  it('does not write a state over the kept one while the kept one is loaded', async () => {
+    await fresh();
+    await run(`await tycho.session.save('a', { tyo: '', view: 'kept' })`);
+    await reloadLate('9000');
+    expect(await run(`const loading = tycho.session.load('a'); void tycho.session.save('a', { tyo: '', view: 'empty' }); return loading`)).toEqual({
+      tyo: '',
+      view: 'kept',
+    });
+    await reloadLate(null);
+    expect(await kept()).toEqual({ tyo: '', view: 'kept' });
+  });
+
+  it('waits 2 s in each load of a tab in which IndexedDB never answers, and loads the state that was pending when the page was left', async () => {
+    await fresh();
+    await reloadLate('never');
+    expect(await kept()).toBeNull();
+    expect(await run('return __waits')).toEqual([2000]);
+    await run(`await tycho.session.save('a', { tyo: '', view: 'left' })`);
+    await moved('location.reload()');
+    expect(await kept()).toEqual({ tyo: '', view: 'left' });
+    expect(await run('return __waits')).toEqual([2000]);
   });
 
   it('tells at once whether the tab store can keep objects, after the first use of the tab store', async () => {

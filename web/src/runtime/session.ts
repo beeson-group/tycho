@@ -1,5 +1,5 @@
 import { read, write, type TychoObject } from '../objects.js';
-import { canRedo } from './history.js';
+import { canRedo, hasActions } from './history.js';
 
 /** The state of a page kept by {@link session}: the text of the `.tyo` file written by the Save of the page, and a view record that is not written into files. */
 export interface SessionState {
@@ -22,14 +22,17 @@ const DATABASE = 'tycho-session';
 const STORE = 'pages';
 const TAB_KEY = 'tycho:tab';
 const PENDING_KEY = 'tycho:pending:';
+const ANSWERED_KEY = 'tycho:answered';
 const SENT = '@sent';
 const UNSEEN_MS = 7 * 24 * 3600 * 1000;
 const WRITE_DELAY_MS = 500;
 const OPEN_MS = 2000;
+const REOPEN_MS = 10_000;
 const STAYED_MS = 1000;
 
 const shown = new Map<string, { state: SessionState; saved: string }>();
 const pending = new Map<string, SessionState>();
+const unread = new Set<string>();
 const written: (() => void)[] = [];
 let elsewhere: string[] = [];
 let tabId: string | null | undefined;
@@ -60,6 +63,14 @@ function tab(): string | null {
   return tabId;
 }
 
+function answered(): boolean {
+  try {
+    return sessionStorage.getItem(ANSWERED_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
 const key = (page: string) => `${tab()}:${page}`;
 
 function request<T>(made: IDBRequest<T>): Promise<T> {
@@ -73,10 +84,13 @@ function database(): Promise<IDBDatabase | null> {
   if (connection !== null) return connection;
   const made = new Promise<IDBDatabase | null>((resolve) => {
     let late = false;
-    const timer = setTimeout(() => {
-      late = true;
-      resolve(null);
-    }, OPEN_MS);
+    const timer = setTimeout(
+      () => {
+        late = true;
+        resolve(null);
+      },
+      answered() ? REOPEN_MS : OPEN_MS,
+    );
     const answer = (db: IDBDatabase | null) => {
       clearTimeout(timer);
       resolve(db);
@@ -86,6 +100,9 @@ function database(): Promise<IDBDatabase | null> {
       opening.onupgradeneeded = () => opening.result.createObjectStore(STORE);
       opening.onsuccess = () => {
         const db = opening.result;
+        try {
+          sessionStorage.setItem(ANSWERED_KEY, '');
+        } catch {}
         if (late && connection !== made) return db.close();
         db.onversionchange = () => {
           db.close();
@@ -172,9 +189,13 @@ function unmirror(pages: Iterable<string>): void {
   } catch {}
 }
 
+function writable(): [string, SessionState][] {
+  return [...pending].filter(([page]) => !unread.has(page) || hasActions());
+}
+
 function mirror(): void {
   try {
-    for (const [page, state] of pending) sessionStorage.setItem(PENDING_KEY + page, JSON.stringify(entryOf(page, state, Date.now())));
+    for (const [page, state] of writable()) sessionStorage.setItem(PENDING_KEY + page, JSON.stringify(entryOf(page, state, Date.now())));
   } catch {}
 }
 
@@ -275,7 +296,7 @@ function guard(): void {
 function flush(): Promise<void> {
   clearTimeout(writeTimer);
   writeTimer = undefined;
-  const writes = [...pending];
+  const writes = writable();
   const done = written.splice(0);
   pending.clear();
   if (writes.length === 0) {
@@ -287,7 +308,9 @@ function flush(): Promise<void> {
     for (const [page, state] of writes) store.put(entryOf(page, state, now), key(page));
     return true;
   }).then((stored) => {
-    if (stored) unmirror(writes.map(([page]) => page).filter((page) => !pending.has(page)));
+    const last = writes.filter(([page]) => !pending.has(page));
+    if (stored) unmirror(last.map(([page]) => page));
+    else for (const [page, state] of last) pending.set(page, state);
     done.forEach((resolve) => resolve());
   });
 }
@@ -347,11 +370,15 @@ export const session = {
 
   /**
    * Resolves with the state of `page` last saved in this tab, or with null when there is none or when IndexedDB does not answer
-   * within 2 s. Call it once, when the page loads.
+   * within 2 s, or within 10 s in a tab in which it has answered before. A kept state that could not be read is not overwritten by
+   * `session.save` until an action is recorded in `tycho.history`. Call it once, when the page loads.
    */
   async load(page: string): Promise<SessionState | null> {
+    unread.add(page);
     await start();
-    const entry = await transact('readonly', (store) => request(store.get(key(page)) as IDBRequest<Entry | undefined>));
+    const left = mirrored().find(([name]) => name === page)?.[1];
+    const entry = left ?? (await transact('readonly', (store) => request(store.get(key(page)) as IDBRequest<Entry | undefined>)));
+    if (entry !== null || !answered()) unread.delete(page);
     if (entry == null || typeof entry.tyo !== 'string') return null;
     if (!shown.has(page)) shown.set(page, { state: { tyo: entry.tyo, view: entry.view }, saved: entry.saved });
     guard();

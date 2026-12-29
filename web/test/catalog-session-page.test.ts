@@ -26,7 +26,12 @@ window.addEventListener = (type, ...rest) => {
 add('pageshow', (event) => {
   window.__persisted = event.persisted;
   sessionStorage.setItem('shows', String(Number(sessionStorage.getItem('shows') ?? 0) + 1));
-});`;
+});
+if (sessionStorage.getItem('late') !== null) {
+  const wait = window.setTimeout.bind(window);
+  window.setTimeout = (run, ms, ...rest) => wait(run, ms === 10000 ? 500 : ms, ...rest);
+  indexedDB.open = () => ({});
+}`;
 
 const READY = `(async () => {
   const t0 = Date.now();
@@ -132,6 +137,26 @@ describe.skipIf(chromePath === null || !buildable)('the state of the catalog too
         await chrome.evaluate(READY);
         expect(await chrome.evaluate(STATE)).toEqual(changed);
         expect(await chrome.evaluate(`[window.__persisted, window.__beforeunload, localStorage.length]`)).toEqual([cache, 0, 0]);
+        if (cache) return;
+        const reloaded = async (late: boolean) => {
+          await new Promise((r) => setTimeout(r, 1000));
+          await chrome.evaluate(late ? `sessionStorage.setItem('late', '')` : `sessionStorage.removeItem('late')`);
+          await moved('location.reload()');
+          await chrome.evaluate(READY);
+          return chrome.evaluate(STATE);
+        };
+        expect(await reloaded(true)).toEqual(first);
+        expect(await reloaded(false)).toEqual(changed);
+        expect(await reloaded(true)).toEqual(first);
+        const again = await chrome.evaluate(`(async () => {
+          const control = document.querySelector('[name=preview]');
+          control.value = '20';
+          control.dispatchEvent(new Event('change', { bubbles: true }));
+          await catalogPage.idle();
+          return ${STATE};
+        })()`);
+        expect(again).not.toEqual(first);
+        expect(await reloaded(false)).toEqual(again);
       } finally {
         await chrome.close();
       }

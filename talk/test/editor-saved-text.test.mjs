@@ -5,7 +5,8 @@ import { launch } from '../scripts/chrome.mjs';
 import { editorPage, frames, press, render, type, undo } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-saved-text.html';
-const SOURCE = readFileSync(DECK, 'utf8');
+const note = (name) => `<${'!'}-- ${name} -->`;
+const SOURCE = readFileSync(DECK, 'utf8').replace('one two three four', `one ${note('a')} two ${note('b')} three ${note('c')} four`);
 const KM = '5\u00a0km';
 
 const SPACES = [
@@ -153,7 +154,7 @@ describe('a text is saved as it is on the page', { concurrency: false }, () => {
     [
       'every attribute that the page writes for itself',
       '#written',
-      "(host) => { const el = host.querySelector('em'); for (const { name } of [...el.attributes]) if (name === 'data-autoslide') el.removeAttribute(name); else el.setAttribute(name, ''); }",
+      "(host) => { const el = host.querySelector('em'); for (const { name } of [...el.attributes]) if (name !== 'data-autoslide') el.setAttribute(name, ''); el.setAttribute('data-autoslide-held', el.dataset.autoslide); el.removeAttribute('data-autoslide'); }",
     ],
   ]) {
     test(`${what} is not saved after a letter and an undo`, { timeout: 60_000 }, async (t) => {
@@ -167,4 +168,90 @@ describe('a text is saved as it is on the page', { concurrency: false }, () => {
       assert.equal(await render(page), SOURCE);
     });
   }
+
+  const at = (first, last = first) => `(host, selection) => {
+    const point = (text) => {
+      const k = text.indexOf('|'), word = text.replace('|', '');
+      for (const w = document.createTreeWalker(host, NodeFilter.SHOW_TEXT); w.nextNode(); ) {
+        const i = w.currentNode.parentElement.closest('mjx-container') ? -1 : w.currentNode.data.indexOf(word);
+        if (i >= 0) return [w.currentNode, i + k];
+      }
+    };
+    selection.setBaseAndExtent(...point(${JSON.stringify(first)}), ...point(${JSON.stringify(last)}));
+  }`;
+  const saved = (selector, ...edits) => edits.reduce((text, [from, to]) => {
+    const i = text.indexOf(from, text.indexOf(`id="${selector.slice(1)}"`));
+    assert.ok(i > 0, from);
+    return text.slice(0, i) + to + text.slice(i + from.length);
+  }, SOURCE);
+
+  for (const [what, selector, points, act, ...edits] of [
+    ['a comment stays in its place when a word is set in bold', '#comments', ['|two', 'two|'], 'text.bold', ['two', '<strong>two</strong>']],
+    ['the space of a joined item is kept', '#item', ['|5'], 'Backspace', ['aa</li><li>5', 'aa5']],
+    ['the space of a joined paragraph is kept', '#joined', ['|7'], 'Backspace'],
+    ['the space of a longer bold text is kept', '#longer', ['|beta', 'km|'], 'text.bold', ['beta</strong> five&nbsp;km', 'beta five&nbsp;km</strong>']],
+  ]) {
+    test(what, { timeout: 60_000 }, async (t) => {
+      const page = await open(t);
+      await select(page, selector, at(...points));
+      await frames(page);
+      if (act === 'Backspace') await press(page, act);
+      else await run(page, `window.BeesonEditor.exec('${act}')`);
+      await frames(page);
+      const want = edits.length ? saved(selector, ...edits) : SOURCE.replace('delta</p>\n  <p id="joined">7', 'delta7');
+      assert.equal(await render(page), want);
+      await undo(page);
+      assert.equal(await render(page), SOURCE);
+    });
+  }
+
+  test('a formula keeps its own delimiters after Enter in another item', { timeout: 60_000 }, async (t) => {
+    const page = await open(t);
+    for (const [point, act] of [['tw|o', 'q'], ['thre|e', 'q'], ['o|ne', 'Enter']]) {
+      await select(page, '#formulas', at(point));
+      await frames(page);
+      if (act === 'Enter') await press(page, act);
+      else await type(page, act);
+      await frames(page);
+    }
+    assert.equal(await render(page), saved('#formulas', ['one</li><li>two', 'o</li><li>ne</li><li>twqo'], ['three', 'threqe']));
+  });
+
+  test('an empty first line of code is kept after a letter and an undo', { timeout: 60_000 }, async (t) => {
+    const page = await open(t);
+    await select(page, '#lines', at('co|de'));
+    await frames(page);
+    await type(page, 'q');
+    await frames(page);
+    assert.equal(await render(page), saved('#lines', ['code', 'coqde']));
+    await undo(page);
+    assert.equal(await page.evaluate("document.querySelector('.reveal #lines pre').textContent"), '\ncode');
+    assert.equal(await render(page), SOURCE);
+  });
+
+  for (const [selector, attrs] of [['#neighbors', ' target="two" data-autoslide="200"'], ['#delays', ' data-autoslide="200"']]) test(`an element keeps ${attrs.trim()} when the one before it is deleted`, { timeout: 60_000 }, async (t) => {
+    const page = await open(t);
+    for (const [points, act] of [[['lo|w'], 'x'], [], [['seco|nd'], 'z'], [['|first', 'first|'], 'Delete']]) {
+      if (!points) await undo(page);
+      else {
+        await select(page, selector, at(...points));
+        await frames(page);
+        if (act === 'Delete') await press(page, act);
+        else await type(page, act);
+      }
+      await frames(page);
+    }
+    assert.match(await render(page), new RegExp(`id="${selector.slice(1)}">low(?: |&nbsp;)+mid <em${attrs}>secoznd</em> after</p>`));
+  });
+
+  test('a paragraph without an end tag gets one when it becomes a heading', { timeout: 60_000 }, async (t) => {
+    const page = await open(t);
+    await select(page, '#open', at('one| two'));
+    await frames(page);
+    await run(page, "window.BeesonEditor.exec('text.style.subheading')");
+    await frames(page);
+    assert.equal(await render(page), SOURCE.replace('<p id="open">one two\n  ', '<h3 id="open">one two\n  </h3>'));
+    await undo(page);
+    assert.equal(await render(page), SOURCE);
+  });
 });

@@ -2,9 +2,9 @@
 
 [![PyPI version](https://img.shields.io/pypi/v/pytycho)](https://pypi.org/project/pytycho/) [![npm version](https://img.shields.io/npm/v/@beeson-group/tycho)](https://www.npmjs.com/package/@beeson-group/tycho) [![Python versions](https://img.shields.io/pypi/pyversions/pytycho)](https://pypi.org/project/pytycho/) [![CI](https://github.com/beeson-group/tycho/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/beeson-group/tycho/actions/workflows/ci.yml) [![Documentation](https://img.shields.io/readthedocs/pytycho/latest)](https://pytycho.readthedocs.io/) [![DOI](https://zenodo.org/badge/1396745013.svg)](https://zenodo.org/badge/latestdoi/1396745013)
 
-TyCHO is our tool for making animated, interactive astrodynamics visualizations.
+TyCHO is our tool for making animated, interactive astrodynamics visualizations with minimal effort.
 
-We created it from one idea: in the era of agentic coding, astrodynamics data visualization has no excuse to remain static, colorless, or otherwise dull.
+We created it from one idea: in the era of agentic coding, there is no excuse for poor data visualization.
 
 ![Broucke families in the elliptic restricted three-body problem](https://github.com/beeson-group/tycho/releases/latest/download/broucke.gif)
 

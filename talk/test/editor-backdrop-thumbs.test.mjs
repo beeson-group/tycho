@@ -28,6 +28,11 @@ const INK = `((canvas) => {
   return { drawn: drawn / (data.length / 4), light: drawn ? light / drawn : 0 };
 })`;
 
+const OTHER_LIGHT = `(() => {
+  document.head.append(Object.assign(document.createElement('style'), { textContent: 'html[data-theme="light"] { --accent: #5a2500; --violet: #30106b; }' }));
+  return true;
+})()`;
+
 const state = (i) => `(() => {
   const el = ${SLIDES}[${i}].querySelector('.backdrop');
   const pic = document.querySelectorAll('.beeson-edit-nav .row .pic')[${i}]?.shadowRoot?.querySelector('.beeson-thumb .backdrop');
@@ -82,6 +87,7 @@ test('the thumbnail of a slide that was never shown displays its backdrop and it
 test('after a flip of the mode, the backdrop of a thumbnail is displayed in the new mode, on a slide that was shown and on a slide that was not', { timeout: 600000 }, async (t) => {
   const page = await editorPage(browser, { query: 'edit&still&theme=dark', clear: true });
   t.after(() => page.close().catch(() => {}));
+  await page.evaluate(OTHER_LIGHT);
   const at = await page.evaluate(found);
   assert.ok(at.labeled > 0, 'the slide with a labeled backdrop is not found');
   assert.equal((await page.evaluate(state(at.labeled))).sized, true, 'the backdrop near the first slide is not drawn on its slide, and the case is not checked');
@@ -104,6 +110,7 @@ test('after a flip of the mode, the backdrop of a thumbnail is displayed in the 
 test('a thumbnail that is due while the navigator is hidden displays its backdrop once the navigator is shown again', { timeout: 300000 }, async (t) => {
   const page = await editorPage(browser, { query: 'edit&still&theme=dark', clear: true });
   t.after(() => page.close().catch(() => {}));
+  await page.evaluate(OTHER_LIGHT);
   const at = await page.evaluate(found);
   assert.equal((await page.evaluate(state(at.last))).sized, false, 'the backdrop of the last slide is drawn on its slide, and the case is not checked');
   assert.ok(await drawn(page, at.last), `the backdrop of slide ${at.last} is blank in its thumbnail`);
@@ -125,6 +132,7 @@ test('a thumbnail that is due while the navigator is hidden displays its backdro
 test('a thumbnail that is due while its slide is hidden in the show displays its backdrop once the slide is shown in the list again', { timeout: 300000 }, async (t) => {
   const page = await editorPage(browser, { query: 'edit&still&theme=dark', clear: true });
   t.after(() => page.close().catch(() => {}));
+  await page.evaluate(OTHER_LIGHT);
   const at = await page.evaluate(found);
   assert.ok(await drawn(page, at.last), `the backdrop of slide ${at.last} is blank in its thumbnail`);
   const dark = (await page.evaluate(state(at.last))).light;
@@ -169,6 +177,7 @@ test('the backdrop of a slide that was never shown fills its box in a tile of th
 test('the backdrop of a slide that is not shown is displayed again in its tile of the slide sorter in the new mode', { timeout: 300000 }, async (t) => {
   const page = await editorPage(browser, { query: 'edit&still&theme=dark', clear: true });
   t.after(() => page.close().catch(() => {}));
+  await page.evaluate(OTHER_LIGHT);
   const at = await page.evaluate(found);
   const ink = `${INK}(document.querySelectorAll('.beeson-edit-sorter .tile .pic')[${at.last}]?.shadowRoot?.querySelector('.beeson-thumb .backdrop canvas.orbits-base'))`;
   await page.evaluate(`(() => { window.BeesonEditor.exec('view.lightTable'); return true; })()`);

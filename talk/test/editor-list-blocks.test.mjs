@@ -22,7 +22,7 @@ const CASES = [
   ['a box', 'boxed', 'first<div class="box">box</div>', '<p>first</p>\n  <div class="box">box</div>'],
   ['a table', 'cells', 'first<table><tbody><tr><td>cell</td></tr></tbody></table>', '<p>first</p>\n  <table><tbody><tr><td>cell</td></tr></tbody></table>'],
   ['a display formula', 'shown', R`first \[B\] <strong>bold</strong>`, R`<p>first \[B\] <strong>bold</strong></p>`],
-  ['a text behind a nested list', 'nested', 'first<ul><li>in</li></ul>tail', '<p>first</p>\n  <p>tail</p>', '<li>in</li>'],
+  ['a text behind a nested list', 'nested', 'first<ul><li>in</li></ul>tail', '<p>first</p>\n  <ul><li>in</li></ul>\n  <p>tail</p>'],
   [
     'a step with code',
     'steps',
@@ -74,12 +74,12 @@ for (const name of Object.keys(SKIP)) {
       await frames(page);
     }
 
-    for (const [what, list, item, to, rest = ''] of CASES) {
+    for (const [what, list, item, to] of CASES) {
       for (const [how, act] of [
         ['Backspace at the start of', (page) => key(page, 'Backspace')],
         ['removing the bullet of', (page) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec('text.list.none')).then(() => true)`)],
       ]) {
-        if (rest && !how.startsWith('Backspace')) continue;
+        if (list === 'nested' && !how.startsWith('Backspace')) continue;
         test(`${how} a first item with ${what} keeps the whole item`, { timeout: 60_000 }, async (t) => {
           const deck = site ? `${site.origin}/${DECK}` : DECK;
           const page = await editorPage(browser, { deck, text: SOURCE, query: 'edit&still&edit-platform=other', page: { width: 1200, height: 760 } });
@@ -102,7 +102,7 @@ for (const name of Object.keys(SKIP)) {
           const saved = await render(page);
           assert.ok(saved.startsWith(SOURCE.slice(0, start)) && saved.endsWith(SOURCE.slice(end)), saved);
           const flat = (html) => html.replace(/>\s+</g, '><');
-          assert.equal(flat(saved.slice(start, saved.length - SOURCE.slice(end).length)), flat(`${to}\n  <ul class="${list}">${rest}<li>next</li></ul>`));
+          assert.equal(flat(saved.slice(start, saved.length - SOURCE.slice(end).length)), flat(`${to}\n  <ul class="${list}"><li>next</li></ul>`));
           assert.ok(SOURCE.includes(item));
           await undo(page);
           assert.equal(await render(page), SOURCE);

@@ -458,7 +458,7 @@ function besideFormula(): [Node, number] | null {
   const before = kept(node instanceof Text ? node : node.childNodes[at - 1] ?? null);
   let after: ChildNode | null = node instanceof Text ? node : node.childNodes[at] ?? null;
   while (isBlank(after)) after = after.nextSibling;
-  const held = (isMath(before) && after instanceof Element && !inLine(after)) || (before instanceof HTMLBRElement && isMath(after) && (!(node instanceof Text) || at === node.length));
+  const held = (isMath(before) && after instanceof Element && (isMath(after) || !inLine(after))) || (before instanceof Element && !inLine(before) && isMath(after)) || (before instanceof HTMLBRElement && isMath(after) && (!(node instanceof Text) || at === node.length));
   return held ? [node, at] : null;
 }
 
@@ -683,8 +683,13 @@ export function install(app: App): void {
     if (!host) return;
     const type = ev.inputType;
     if (type.startsWith('delete')) {
-      breaks = [...host.querySelectorAll('br')];
-      setTimeout(forgetBreaks);
+      const mine = (breaks = [...host.querySelectorAll('br')]);
+      const before = host.innerHTML;
+      setTimeout(() => {
+        if (breaks !== mine) return;
+        if (host.innerHTML !== before) host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: type }));
+        forgetBreaks();
+      });
     }
     if (type === 'historyUndo' || type === 'historyRedo') {
       ev.preventDefault();

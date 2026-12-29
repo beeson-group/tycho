@@ -140,3 +140,8 @@ test('the same color a second time does not change the file', { timeout: 60_000 
   await undo(page);
   assert.equal(await render(page), SOURCE);
 });
+
+test('a color press takes the place of an own color of the same span', { timeout: 60_000 }, async (t) => {
+  const page = await open(t, 'own-color', '|bbb', 'bbb|');
+  await changes(page, 'text.tone.accent', SOURCE.replace('<span class="tone-accent" style="color: red">bbb</span>', () => '<span class="tone-accent">bbb</span>'));
+});

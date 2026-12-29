@@ -1881,7 +1881,8 @@ def body(
     With ``beside``, the layer marks a place beside another body of the panel, e.g. a libration point beside a moon. The mark and its
     label are omitted while no layer of the panel displays this body. They are hidden while the distance from it in space, at the
     scale of the screen at this body, is less than ``size``, and they are displayed in full from twice ``size``. A mark in front of or
-    behind the body is thus displayed.
+    behind the body is thus displayed. All marks beside one body are hidden while the farthest of them is less than 5 of its sizes from
+    this body, and they are displayed in full from 10. In between, the heads are smaller.
     """
     layer: dict[str, Any] = {"kind": "body", "body": _id(body)}
     for key, value in (

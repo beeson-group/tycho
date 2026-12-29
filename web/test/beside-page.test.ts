@@ -2,7 +2,7 @@ import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { FLIGHT_MS } from '../src/runtime/renderer';
+import { apartness, FLIGHT_MS } from '../src/runtime/renderer';
 import { Chrome, findChrome } from './chrome-driver';
 
 const chromePath = findChrome();
@@ -77,6 +77,7 @@ async function open(initial = scene.initial, theme = 'dark', doc = scene, data =
 }
 async function openMarks(camera, offsets, head = {}) {
   const at = offsets.map(([x, y]) => [${DISTANCE} + x, y, 0]);
+  const n = at.length;
   const planet = scene.panels.planet;
   const layers = planet.layers.filter((l) => l.beside === undefined || l.kind === 'trajectories');
   const last = layers.pop();
@@ -86,10 +87,15 @@ async function openMarks(camera, offsets, head = {}) {
     {
       ...scene,
       controls: [{ kind: 'playback' }],
-      trajectory_sets: { ...scene.trajectory_sets, marks: { ...scene.trajectory_sets.marks, labels: ['first', 'second'] } },
+      trajectory_sets: { ...scene.trajectory_sets, marks: { ...scene.trajectory_sets.marks, trajectories: n, labels: at.map((_, i) => 'mark ' + i) } },
       panels: { ...scene.panels, planet: { ...planet, camera, layers: [...layers, { ...last, head: { ...last.head, ...head } }] } },
     },
-    { ...arrays, 'marks/positions': { data: Float64Array.from([...at[0], ...at[0], ...at[1], ...at[1]]), shape: [4, 3] } },
+    {
+      ...arrays,
+      'marks/offsets': Uint32Array.from({ length: n + 1 }, (_, i) => 2 * i),
+      'marks/positions': { data: Float64Array.from(at.flatMap((p) => [...p, ...p])), shape: [2 * n, 3] },
+      'marks/t': Float64Array.from({ length: 2 * n }, (_, i) => 9 * (i % 2)),
+    },
   );
   const q = v.renderer.panels.get('p1');
   const draws = [...q.draws.values()];
@@ -187,11 +193,17 @@ describe.skipIf(chromePath === null)('the marks beside a body', () => {
   const follows = (samples: Marks[], rest: Marks) => {
     expect(samples.length).toBeGreaterThan(STEPS / 2);
     expect(Math.max(...samples.map((s) => s.size))).toBeLessThanOrEqual(rest.size + 1e-6);
-    for (const s of samples)
+    for (const s of samples) {
+      const room = Math.min(1, Math.max(...s.marks.map((m) => m.pixels)) / (10 * SIZE));
+      if (room > 0.5) expect(s.size, `room ${room}`).toBeLessThanOrEqual(room * rest.size + 0.01);
       for (const { pixels, opacity } of s.marks) {
-        if (pixels < 0.99 * SIZE) expect(opacity, `${pixels} px`).toBe(0);
-        else if (pixels > 2.1 * SIZE) expect(opacity, `${pixels} px`).toBeCloseTo(1, 5);
+        const at = `${pixels} px, room ${room}`;
+        expect(opacity, at).toBeCloseTo(apartness(pixels, SIZE) * apartness(2 * room, 1), 2);
+        if (pixels < 0.99 * SIZE || room < 0.49) expect(opacity, at).toBe(0);
+        else if (pixels > 2.1 * SIZE && room === 1) expect(opacity, at).toBeCloseTo(1, 5);
       }
+    }
+    expect(samples.some(({ marks: [, far] }) => far!.pixels > 5 * SIZE && far!.pixels < 10 * SIZE && far!.opacity > 0 && far!.opacity < 1)).toBe(true);
     expect(samples.some((s) => s.marks.some((m) => m.opacity > 0 && m.opacity < 1))).toBe(true);
   };
 
@@ -266,19 +278,23 @@ describe.skipIf(chromePath === null)('the marks beside a body', () => {
 
   it('are neither hovered, tapped, nor named while they are hidden and another one is displayed', async () => {
     await open(1280, 720, false);
-    const [hidden, displayed] = await run<Head[]>(`return openMarks(camera(${WIDTH}), [[${NEAR / 4}, 0], [0, ${DISTANCE / 2}]]);`);
+    const [hidden, displayed, half] = await run<Head[]>(
+      `return openMarks(camera(${WIDTH}), [[${NEAR / 4}, 0], [0, ${DISTANCE / 2}], [0, ${(-1.5 * SIZE * WIDTH) / 1280}]]);`,
+    );
     expect(hidden).toMatchObject({ opacity: 0, tapped: false, named: false });
     expect(displayed).toMatchObject({ opacity: 1, tapped: true, named: true });
+    expect(half!.pixels).toBeCloseTo(1.5 * SIZE, 1);
+    expect(half!.opacity, 'half way between once and twice its size').toBeCloseTo(0.5, 1);
   }, 60000);
 
   it('are hidden by their distance in pixels under a 2d camera whose axes are scaled separately', async () => {
     await open(1280, 720, false);
-    const [across, up] = await run<Head[]>(`return openMarks(${window(4, 200)}, [[0.11, 0], [0, 0.5]]);`);
+    const [across, up] = await run<Head[]>(`return openMarks(${window(4, 200)}, [[0.11, 0], [0, 0.5], [1, 0]]);`);
     expect(across!.pixels).toBeGreaterThan(2 * SIZE);
     expect(across!.opacity).toBe(1);
     expect(up!.pixels).toBeLessThan(SIZE);
     expect(up!.opacity).toBe(0);
-    const [near, far] = await run<Head[]>(`return openMarks(${window(200, 4)}, [[0.3, 0], [0, 0.3]]);`);
+    const [near, far] = await run<Head[]>(`return openMarks(${window(200, 4)}, [[0.3, 0], [0, 0.3], [0, 1]]);`);
     expect(near!.pixels).toBeLessThan(SIZE);
     expect(near!.opacity).toBe(0);
     expect(far!.pixels).toBeGreaterThan(2 * SIZE);
@@ -288,7 +304,7 @@ describe.skipIf(chromePath === null)('the marks beside a body', () => {
   it('are displayed in full at the edge of a wide and low panel of a perspective camera', async () => {
     await open(1280, 300, false);
     const wide = `{ kind: '3d', projection: 'perspective', keyframes: [{ at: 0, center: [${DISTANCE + 0.45}, 0, 0], width: 1, azimuth: -90, elevation: 90 }] }`;
-    const [mark] = await run<Head[]>(`return openMarks(${wide}, [[0, 0.0125], [0, 0.02]]);`);
+    const [mark] = await run<Head[]>(`return openMarks(${wide}, [[0, 0.0125], [0.5, 0]]);`);
     expect(mark!.edge).toBeLessThan(0.1);
     expect(mark!.edge).toBeGreaterThan(0);
     expect(mark!.pixels).toBeGreaterThan(2 * SIZE);

@@ -7,6 +7,8 @@ import { editorPage, frames, press, render, undo } from './helpers/editor.mjs';
 const DECK = 'test/pages/editor-own-attributes.html';
 const SOURCE = readFileSync(DECK, 'utf8');
 
+const R = String.raw;
+
 const JOINS = [
   ['an item', 'items', 'li', '<li id="c" class="small">after</li>'],
   ['a paragraph', 'texts', 'p', '<p id="p3" title="Moon">after</p>'],
@@ -224,6 +226,54 @@ describe('each element keeps its own attributes', { concurrency: false }, () => 
       '<a id="in" href="https://a.org/x">alpha <span',
     ],
     [
+      'text around a link with only a formula selected',
+      '#formula',
+      'pha',
+      ' ps',
+      R`alpha <a id="fo" title="Moon" class="ref" href="https://a.org/">\(x^2\)</a> psi`,
+      R`al<a id="fo" title="Moon" class="ref" href="https://a.org/x">pha \(x^2\) ps</a>i`,
+    ],
+    [
+      'text around a link with only an image selected',
+      '#image',
+      'pha',
+      ' ps',
+      R`alpha <a id="im" title="Moon" class="ref" href="https://a.org/"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="i"></a> psi`,
+      R`al<a id="im" title="Moon" class="ref" href="https://a.org/x">pha <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="i"> ps</a>i`,
+    ],
+    [
+      'text around a link that is a step with only a drawing selected',
+      '#vector',
+      'pha',
+      ' ps',
+      R`alpha <a id="ve" title="Moon" class="fragment" data-fragment-index="4" href="https://a.org/"><svg width="9" height="9"></svg></a> psi`,
+      R`al<a id="ve" title="Moon" class="fragment" data-fragment-index="4" href="https://a.org/x">pha <svg width="9" height="9"></svg> ps</a>i`,
+    ],
+    [
+      'a whole step in it and more text selected',
+      '#later',
+      'beta',
+      ' psi',
+      'https://a.org/"><span class="fragment" data-fragment-index="4">beta gamma delta</span></a> psi',
+      'https://a.org/x"><span class="fragment" data-fragment-index="4">beta gamma delta</span> psi</a>',
+    ],
+    [
+      'the end of a step in it and more text selected',
+      '#later',
+      'gamma',
+      ' psi',
+      'https://a.org/"><span class="fragment" data-fragment-index="4">beta gamma delta</span></a> psi',
+      'https://a.org/"><span class="fragment" data-fragment-index="4">beta </span></a><a title="Moon" target="_blank" href="https://a.org/x"><span class="fragment" data-fragment-index="4">gamma delta</span> psi</a>',
+    ],
+    [
+      'the text before it and the start of a step in it selected',
+      '#later',
+      'alpha',
+      'beta',
+      'alpha <a id="la" title="Moon" target="_blank" href="https://a.org/"><span class="fragment" data-fragment-index="4">beta gamma',
+      '<a title="Moon" target="_blank" href="https://a.org/x">alpha <span class="fragment" data-fragment-index="4">beta</span></a><a id="la" title="Moon" target="_blank" href="https://a.org/"><span class="fragment" data-fragment-index="4"> gamma',
+    ],
+    [
       'the text before a drawing in it selected',
       '#drawn',
       'alpha',
@@ -235,8 +285,8 @@ describe('each element keeps its own attributes', { concurrency: false }, () => 
 
   async function mark(page, selector, first, last) {
     await page.evaluate(`(() => {
-      window.Reveal.slide(3);
       const host = document.querySelector('.reveal ' + ${JSON.stringify(selector)});
+      window.Reveal.slide([...document.querySelectorAll('.reveal .slides > section')].indexOf(host.closest('section')));
       host.closest('[contenteditable="true"]').focus({ preventScroll: true });
       const at = (text) => {
         const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
@@ -273,6 +323,30 @@ describe('each element keeps its own attributes', { concurrency: false }, () => 
     });
   }
 
+  test('a link with only a formula keeps its attributes when it is edited twice', { timeout: 60_000 }, async (t) => {
+    const page = await open(t);
+    await page.evaluate(`(() => {
+      window.Reveal.slide(3);
+      const a = document.querySelector('.reveal #fo');
+      a.closest('[contenteditable="true"]').focus({ preventScroll: true });
+      getSelection().setBaseAndExtent(a, 0, a, a.childNodes.length);
+      return true;
+    })()`);
+    await frames(page);
+    const [once, twice] = ['x', 'y'].map((end) => SOURCE.replace(/(id="fo"[^>]*a\.org\/)/, `$1${end}`));
+    await run(page, 'text.link', { href: 'https://a.org/x' });
+    assert.equal(await render(page), once);
+    await run(page, 'text.link', { href: 'https://a.org/y' });
+    assert.equal(await render(page), twice);
+    await undo(page);
+    assert.equal(await render(page), once);
+    await undo(page);
+    assert.equal(await render(page), SOURCE);
+    await page.evaluate('window.BeesonEditor.redo()');
+    await page.evaluate('window.BeesonEditor.redo()');
+    assert.equal(await render(page), twice);
+  });
+
   test('a link removed and added again leaves the text behind it as it was', { timeout: 60_000 }, async (t) => {
     const page = await open(t);
     await mark(page, '#lone', 'beta', null);
@@ -292,6 +366,54 @@ describe('each element keeps its own attributes', { concurrency: false }, () => 
     assert.equal(await render(page), SOURCE);
     await page.evaluate('window.BeesonEditor.redo()');
     assert.equal(await render(page), want);
+  });
+
+  for (const [what, first, last, from, to] of [
+    ['a whole step and more text', 'beta', ' psi', '<span class="fragment" data-fragment-index="4">beta gamma</span> psi', '<span class="fragment" data-fragment-index="4"></span><strong><span class="fragment" data-fragment-index="4">beta gamma</span> psi</strong>'],
+    [
+      'the end of a step and more text',
+      'gamma',
+      ' psi',
+      'beta gamma</span> psi',
+      'beta </span><strong><span class="fragment" data-fragment-index="4">gamma</span> psi</strong>',
+    ],
+  ]) {
+    test(`${what} set in bold, and the step keeps its number`, { timeout: 60_000 }, async (t) => {
+      const page = await open(t);
+      const at = SOURCE.indexOf(from, SOURCE.indexOf(' id="cut"'));
+      const want = SOURCE.slice(0, at) + to + SOURCE.slice(at + from.length);
+      await mark(page, '#cut', first, last);
+      await run(page, 'text.bold');
+      assert.equal(await render(page), want);
+      await undo(page);
+      assert.equal(await render(page), SOURCE);
+      await page.evaluate('window.BeesonEditor.redo()');
+      assert.equal(await render(page), want);
+    });
+  }
+
+  test('a word set in bold leaves the wide spaces of the text as they were', { timeout: 60_000 }, async (t) => {
+    const page = await open(t);
+    await mark(page, '#wide', 'beta', 'beta');
+    await run(page, 'text.bold');
+    const want = SOURCE.replace('<p id="wide">alpha beta', '<p id="wide">alpha <strong>beta</strong>');
+    assert.equal(await render(page), want);
+    await undo(page);
+    assert.equal(await render(page), SOURCE);
+    await page.evaluate('window.BeesonEditor.redo()');
+    assert.equal(await render(page), want);
+  });
+
+  test('a new text with a word of 200000 characters is saved within a second', { timeout: 60_000 }, async (t) => {
+    const page = await open(t);
+    const took = await page.evaluate(`(async () => {
+      const host = document.querySelector('.reveal #wide');
+      host.append(document.createElement('em'), 'x'.repeat(200000) + ' y\\u00a0z');
+      const from = performance.now();
+      await window.BeesonEditor.render();
+      return performance.now() - from;
+    })()`);
+    assert.ok(took < 1000, `${took} ms`);
   });
 
   test('spaces typed behind a new link and at the end of a text are saved as plain spaces', { timeout: 60_000 }, async (t) => {

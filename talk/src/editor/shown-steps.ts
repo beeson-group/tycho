@@ -28,6 +28,25 @@ export function emptyCopy(el: Element): Element {
   return copy;
 }
 
+export function cutOut(range: Range): DocumentFragment {
+  const root = range.commonAncestorContainer;
+  const above = (node: Node): Element[] => {
+    const out: Element[] = [];
+    for (let n = node; n !== root; n = n.parentNode!) if (n instanceof Element) out.unshift(n);
+    return out;
+  };
+  const cut = [above(range.startContainer), above(range.endContainer)];
+  const taken = range.extractContents();
+  cut.forEach((els, side) => {
+    let copy: Node | null = taken;
+    for (const el of els) {
+      copy = (side ? copy?.lastChild : copy?.firstChild) ?? null;
+      if (copy instanceof Element && copy !== el && el.classList.contains('fragment')) placed.set(copy, fragmentIndex(el));
+    }
+  });
+  return taken;
+}
+
 export function fileIndexes(live: Element[], copies: Element[]): void {
   copies.forEach((c, i) => {
     const v = live[i] ? readIndex(live[i]) : null;

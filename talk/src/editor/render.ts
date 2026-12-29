@@ -328,11 +328,20 @@ function ownEdit(s: SrcEl, el: Element): TagEdit {
   return changed.length ? { attrs: Object.fromEntries(changed) } : {};
 }
 
-const spacesIn = (text: string) => [...text.matchAll(/(\S+)\u00a0(?=(\S+))/g)].map((m) => ({ at: m.index + m[1].length, words: `${m[1]} ${m[2]}` }));
+function spacesIn(text: string): { from: number; to: number; words: string }[] {
+  const parts = text.split(/(\s+)/);
+  let to = 0;
+  return parts.flatMap((part, i) => {
+    const from = to;
+    to += part.length;
+    return i % 2 && part.includes('\u00a0') ? [{ from, to, words: parts[i - 1] + part + parts[i + 1] }] : [];
+  });
+}
 function plainTexts(s: SrcEl, items: Item[], math: MathLookup): Map<Item, string> {
   const texts = items.map((it) => (it.kind === 'text' ? it.text : it.kind === 'element' ? liveText(it.el, math) : ''));
   const words = new Set(spacesIn(textOf(s)).map((space) => space.words));
-  const kept = new Set(spacesIn(texts.join('')).filter((space) => words.has(space.words)).map((space) => space.at));
+  const kept = new Set<number>();
+  for (const space of spacesIn(texts.join(''))) if (words.has(space.words)) for (let at = space.from; at < space.to; at++) kept.add(at);
   let start = 0;
   return new Map(
     items.map((it, k) => {

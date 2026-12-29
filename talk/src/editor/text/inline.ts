@@ -1,5 +1,5 @@
 import type { App } from '../app.ts';
-import { emptyCopy } from '../shown-steps.ts';
+import { cutOut, emptyCopy } from '../shown-steps.ts';
 import * as flow from './flow.ts';
 import { canSetList, listKind, offsetIn, paragraphStyle, selectedTextElements, selectIn, setList, setStyle, styleOf, textTarget, type ListKind, type ParagraphStyle, type Target } from './elements.ts';
 
@@ -91,6 +91,14 @@ function textsIn(range: Range): Node[] {
   return out.length ? out : [range.startContainer];
 }
 
+const FIGURE = 'mjx-container, img, svg';
+function contentsIn(range: Range): Node[] {
+  const root = elementOf(range.commonAncestorContainer);
+  const texts = textsIn(range);
+  const figures = [...(root?.querySelectorAll(FIGURE) ?? [])].filter((el) => range.intersectsNode(el) && !el.parentElement?.closest(FIGURE));
+  return [...texts, ...figures].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+}
+
 export function around(host: Element, node: Node, match: Match): Element | null {
   for (let el = elementOf(node); el && el !== host && host.contains(el); el = el.parentElement) if (match(el)) return el;
   return null;
@@ -110,19 +118,19 @@ function lift(host: Element, range: Range, match: Match): Node[] {
     tail.setStart(range.endContainer, range.endOffset);
     tail.setEnd(outer, outer.childNodes.length);
     const after = emptyCopy(outer);
-    after.append(tail.extractContents());
+    after.append(cutOut(tail));
     const head = document.createRange();
     head.setStart(outer, 0);
     head.setEnd(...start);
     const before = emptyCopy(outer);
-    before.append(head.extractContents());
+    before.append(cutOut(head));
     nodes = [...outer.childNodes];
     const part = (el: Element) => (el.textContent!.trim() || el.querySelector('mjx-container, img, br') ? [el] : [...el.childNodes]);
     outer.before(...part(before));
     outer.after(...part(after));
     outer.replaceWith(...nodes);
   } else {
-    const fragment = range.extractContents();
+    const fragment = cutOut(range);
     nodes = [...fragment.childNodes];
     range.insertNode(fragment);
   }
@@ -161,7 +169,7 @@ function wrapRuns(nodes: Node[], make: () => Element): void {
   flush();
 }
 
-const hollow = (el: Element): boolean => !el.textContent && !el.querySelector('mjx-container, br, img, svg');
+const hollow = (el: Element): boolean => !el.textContent && !el.querySelector(`${FIGURE}, br`);
 
 function prune(host: Element): void {
   for (const el of [...host.querySelectorAll('strong, em, b, i, u, s, strike, sup, sub, code, span, a')].reverse()) {
@@ -351,7 +359,7 @@ export function linkAt(app: App): string | null {
 function relink(host: Element, range: Range, write: (a: Element) => void): Node[] {
   const parts = innerParts(host, range);
   if (parts.length > 1) return parts.flatMap((r) => relink(host, r, write));
-  const old = textsIn(range).map((n) => around(host, n, isLink)).find((a) => a);
+  const old = contentsIn(range).map((n) => around(host, n, isLink)).find((a) => a);
   const made: Element[] = [];
   const nodes = setFormat(host, range, isLink, () => {
     const a = !old ? document.createElement('a') : made.length || !hollow(old) ? emptyCopy(old) : old;

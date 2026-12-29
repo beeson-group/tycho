@@ -437,6 +437,19 @@ const setEnv = (t, values) => {
   Object.assign(process.env, values);
   t.after(() => before.forEach(([key, value]) => (value === undefined ? delete process.env[key] : (process.env[key] = value))));
 };
+const ownFolder = (t, dir) => {
+  setEnv(t, { TEXMFHOME: dir });
+  const initexmf = join(dirname(tools.latex), 'initexmf.exe');
+  if (!existsSync(initexmf)) return;
+  const set = (option) => {
+    for (const each of [option, '--update-fndb', '--dump=latex']) {
+      const run = spawnSync(initexmf, [each], { encoding: 'utf8' });
+      assert.equal(run.status, 0, `${each}: ${run.stdout}${run.stderr}`);
+    }
+  };
+  t.after(() => set(`--unregister-root=${dir}`));
+  set(`--register-root=${dir}`);
+};
 const UNREAD = '. While tikz/locked.txt is in the talk, LaTeX reads only tikz/, data/, your TeX folders, and the .tex, .sty, .cls, and .def files beside the deck';
 const LINKED = 'preamble.tex is not read. While tikz/locked.txt is in the talk, preamble.tex has to be a file of the talk folder';
 const OUTSIDE = 'HARMLESSWORDOUTSIDE';
@@ -459,7 +472,7 @@ const GUEST = {
 
 test('a talk locked to its files compiles its figures from them, with the output of an unlocked compile', { skip: WITHOUT_TEX }, async (t) => {
   alone(t);
-  setEnv(t, { TEXMFHOME: folder(t, { 'tex/latex/own/ownpack.sty': '\\ProvidesPackage{ownpack}\\newcommand{\\own}{own}\n' }) });
+  ownFolder(t, folder(t, { 'tex/latex/own/ownpack.sty': '\\ProvidesPackage{ownpack}\\newcommand{\\own}{own}\n' }));
   const source = `\\begin{tikzpicture}\\input{tikz/part}\\node at (1,2) {$a/b$: 3 \\unit, \\speed, \\body, \\own};\\end{tikzpicture}\n${DECAY}`;
   const files = { ...GUEST, 'preamble.tex': `${GUEST['preamble.tex']}\\usepackage{ownpack,natbib}\n` };
   const [guest, host] = [folder(t, files), folder(t, files)];
@@ -485,7 +498,7 @@ test('a talk locked to its files compiles its figures from them, with the output
 test('an error names tikz/locked.txt when a locked talk needs a file or a special that the lock refuses', { skip: WITHOUT_TEX }, async (t) => {
   const root = folder(t, { 'trees/tex/latex/own/ownpack.sty': '\\newcommand{\\own}{own}', 'shared.sty': '', 'shared.csv': 'x y\n0 0\n1 1\n', 'talk/tikz/locked.txt': '', 'talk/styles/own.sty': '' });
   const compiled = (source, preamble) => (writeFileSync(join(root, 'talk/preamble.tex'), preamble), compileFigure({ dir: join(root, 'talk'), name: 'x', source, tools }));
-  setEnv(t, { TEXMFHOME: join(root, 'trees') });
+  ownFolder(t, join(root, 'trees'));
   assert.ok((await compiled('\\own', '\\usepackage{ownpack}')).figure);
   for (const name of ['../shared', '/no/shared', './styles/own', 'styles/own']) assert.ok((await compiled('x', `\\usepackage{${name}}`)).errors[0].message.endsWith(`${name}.sty' not found${UNREAD}`), name);
   assert.ok((await compiled('\\begin{tikzpicture}\\begin{axis}\\addplot table {../shared.csv};\\end{axis}\\end{tikzpicture}', '')).errors[0].message.endsWith(UNREAD));
@@ -504,7 +517,7 @@ test('an error names tikz/locked.txt when a locked talk needs a file or a specia
 
 test('a talk locked to its files gives its figures and its preamble no text of another file', { skip: WITHOUT_TEX }, async (t) => {
   alone(t);
-  const outside = folder(t, { 'secret.tex': `${OUTSIDE}\n`, 'secret.ps': `/Helvetica findfont 9 scalefont setfont 0 0 moveto (${OUTSIDE}) show\n` });
+  const outside = realpathSync.native(folder(t, { 'secret.tex': `${OUTSIDE}\n`, 'secret.ps': `/Helvetica findfont 9 scalefont setfont 0 0 moveto (${OUTSIDE}) show\n` }));
   setEnv(t, { HOME: outside, LC_ALL: join(outside, 'secret.tex') });
   const up = `${relative(realpathSync(tmpdir()), realpathSync(outside)).split(sep).join('/')}/secret.tex`;
   const secret = join(outside, 'secret.tex').split(sep).join('/');
@@ -543,13 +556,18 @@ test('the lock knows each other name of its commands in the installed LaTeX', { 
   const packed = readFileSync(found);
   const format = packed[0] === 0x1f ? gunzipSync(packed) : packed;
   const pool = format.indexOf('^^@^^A^^B^^C');
-  const starts = [];
-  for (let at = pool - 4, next = Infinity; ; at -= 4) {
-    const start = format.readUInt32BE(at);
-    if (start > next) break;
-    starts.unshift((next = start));
-    if (start === 0) break;
-  }
+  const startsOf = (read) => {
+    const starts = [];
+    for (let at = pool - 4, next = Infinity; ; at -= 4) {
+      const start = format[read](at);
+      if (start > next) break;
+      starts.unshift((next = start));
+      if (start === 0) break;
+    }
+    return starts;
+  };
+  const [texLive, mikTeX] = [startsOf('readUInt32BE'), startsOf('readUInt32LE')];
+  const starts = texLive.length > mikTeX.length ? texLive : mikTeX;
   const names = starts.slice(0, -1).map((start, i) => format.toString('latin1', pool + start, pool + starts[i + 1])).filter((name) => /^[!-~]+$/.test(name) && !/[%{}#^\\]/.test(name));
   assert.ok(names.length > 10_000 && names.includes('IfFileExists'), `${names.length} names`);
   const root = folder(t, {

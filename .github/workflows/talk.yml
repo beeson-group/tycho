@@ -101,14 +101,15 @@ jobs:
 
   tex:
     needs: [changes]
-    if: ${{ needs.changes.outputs.talk == 'true' && !inputs.windows && github.event_name != 'schedule' }}
+    if: ${{ needs.changes.outputs.talk == 'true' }}
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: ${{ (inputs.windows || github.event_name == 'schedule') && 'windows-latest' || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ inputs.windows }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -117,6 +118,7 @@ jobs:
           cache-dependency-path: talk/package-lock.json
       - run: npm ci
       - name: Install TeX Live, from the next mirror of Ubuntu when one stalls
+        if: ${{ runner.os == 'Linux' }}
         run: |
           cat /etc/apt/apt-mirrors.txt || true
           for attempt in 1 2 3; do
@@ -125,9 +127,28 @@ jobs:
             m=/etc/apt/apt-mirrors.txt
             test -f $m && awk 'NR > 1 { print } NR == 1 { f = $0 } END { print f }' $m | awk -F '\t' '{ print $1 "\tpriority:" NR }' | sudo tee $m.next && sudo mv $m.next $m
           done
+      - name: Install MiKTeX
+        if: ${{ runner.os == 'Windows' }}
+        run: |
+          foreach ($attempt in 1..3) { choco install miktex --yes --no-progress --force; if (-not $LASTEXITCODE) { break } }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "$env:ProgramFiles\MiKTeX\miktex\bin\x64" >> $env:GITHUB_PATH
+      - name: Install the packages of the figures and build the format, since a locked talk does neither
+        if: ${{ runner.os == 'Windows' }}
+        run: |
+          foreach ($attempt in 1..3) {
+            miktex --admin packages update-package-database && miktex --admin packages require pgf pgfplots lm amsmath amsfonts amscls natbib
+            if (-not $LASTEXITCODE) { break }
+          }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $PSNativeCommandUseErrorActionPreference = $true
+          miktex --admin fndb refresh
+          miktex --admin fontmaps configure
+          miktex --admin formats build latex
       - run: latex --version && dvisvgm --version
       - run: node --test test/figures.test.mjs
       - name: Compile the demo figures again, since the bytes of the output differ between versions of TeX
+        if: ${{ runner.os == 'Linux' }}
         run: rm tikz/*.js && npm run tex
 
   check:

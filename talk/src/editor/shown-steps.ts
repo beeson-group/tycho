@@ -18,7 +18,8 @@ export const fragmentIndex = (el: Element): string | null => readIndex(el);
 
 const placed = new WeakMap<Element, string | null>();
 export function notePlaced(root: Element): void {
-  for (const el of root.querySelectorAll('.fragment, [data-fragment-index]')) placed.set(el, el.getAttribute('data-fragment-index'));
+  for (const el of root.querySelectorAll('[data-fragment-index]')) placed.set(el, el.getAttribute('data-fragment-index')!);
+  for (const el of root.querySelectorAll('.fragment:not([data-fragment-index])')) placed.set(el, null);
 }
 export const placedIndex = (el: Element): string | null | undefined => placed.get(el);
 

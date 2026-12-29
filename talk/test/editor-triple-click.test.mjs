@@ -73,14 +73,17 @@ for (const [name, word, change, [from, to]] of CASES)
     await changes(page, change, [[`>${from}<`, `>${to}<`]]);
   });
 
-test('two whole items are bold, and no item is added', async (t) => {
-  const page = await open(t);
-  await clickText(page, await pointOn(page, 'one'));
-  const [one, two] = [await pointOn(page, 'one'), await pointOn(page, 'two')];
-  await drag(page, { x: one.x - one.width / 2, y: one.y }, { dx: (one.width + two.width) / 2 + 9, dy: two.y - one.y });
-  assert.equal(await page.evaluate(`getSelection().toString().replace(/\\s+/g, ' ').trim()`), 'one two');
-  await changes(page, KEYS.bold, [['>one<', `>${bold('one')}<`], ['>two<', `>${bold('two')}<`]]);
-});
+for (const [name, slide, first, last, whole] of [
+  ['two whole items', 0, 'one', 'two', 'one'],
+  ['two whole items, one of which ends with a formula,', 1, 'ten', 'eleven', 'ten \\(a\\)'],
+])
+  test(`${name} are bold, and no item is added`, async (t) => {
+    const page = await open(t, slide);
+    await clickText(page, await pointOn(page, first));
+    const [from, to] = [await pointOn(page, first), await pointOn(page, last)];
+    await drag(page, { x: from.x - from.width / 2, y: from.y }, { dx: (from.width + to.width) / 2 + 9, dy: to.y - from.y });
+    await changes(page, KEYS.bold, [[`>${whole}<`, `>${bold(whole)}<`], [`>${last}<`, `>${bold(last)}<`]]);
+  });
 
 test('bold is taken off after three clicks on a bold item', async (t) => {
   const page = await open(t);

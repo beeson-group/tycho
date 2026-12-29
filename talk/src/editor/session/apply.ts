@@ -394,7 +394,7 @@ function checkText(ctx: Ctx, live: Element): boolean {
   const textEl = ctx.pairing.byLive.get(live);
   if (!textEl || !isTextElement(textEl.src)) return false;
   const range = contentRange(textEl.src);
-  return !!range && ctx.source.text === ctx.text && renderTextElement(ctx.source, textEl, mathIn(live), ctx.app.tagEdits) === ctx.text.slice(range.start, range.end);
+  return !!range && ctx.source.text === ctx.text && renderTextElement(ctx.source, textEl, mathIn(live), ctx.app.tagEdits, ctx.pairing.inner) === ctx.text.slice(range.start, range.end);
 }
 
 type Op =

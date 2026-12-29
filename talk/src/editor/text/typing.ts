@@ -495,6 +495,7 @@ function joinBlocks(host: Element, type: string, text: string | null): boolean {
   const sel = window.getSelection();
   if (!sel?.rangeCount || !(/^delete(Content|ByCut)/.test(type) || (type === 'insertText' && text && !sel.isCollapsed))) return false;
   const range = sel.getRangeAt(0).cloneRange();
+  if (!host.contains(range.commonAncestorContainer)) return false;
   const blockOf = (n: Node): Element => (n !== host && inLine(n) ? blockOf(n.parentNode!) : (n as Element));
   const one = sel.isCollapsed;
   if (one && type === 'deleteContentForward') {

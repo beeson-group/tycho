@@ -49,6 +49,15 @@ for (const [name, id, key, select] of [
     assert.equal(await render(page), edited);
   });
 
+test('Backspace on a selection up to the next list item leaves this item in its place', { timeout: 60_000 }, async (t) => {
+  const page = await open(t, 'one', 'host.firstChild, 2, host.nextElementSibling, 1');
+  await press(page, 'Backspace');
+  await frames(page);
+  assert.ok((await render(page)).includes('<li id="next">\\(b\\) two</li>'));
+  await undo(page);
+  assert.equal(await render(page), SOURCE);
+});
+
 test('Backspace where nothing can be deleted leaves the file without unsaved changes', { timeout: 60_000 }, async (t) => {
   const page = await open(t, 'heading', 'p[0].parentNode.firstChild, 0, p[0].parentNode.firstChild, 0');
   await press(page, 'Backspace');

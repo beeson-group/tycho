@@ -1719,6 +1719,12 @@ def test_a_layer_beside_a_body_requires_its_feature_and_a_layer_that_displays_th
         scene.to_document()
 
 
+@pytest.mark.parametrize("extra", [{"edge": "white"}, {"glow": {"channel": "t"}}])
+def test_heads_beside_a_body_have_no_edge_and_no_glow(extra):
+    with pytest.raises(ty.SceneError, match=rf"^beside: .*{next(iter(extra))}"):
+        ty.trajectories({"set": "moons"}, "all", head={**ty.LIBRATION_MARKER, **extra}, beside="moon")
+
+
 def test_a_label_with_symbols_is_stored_as_typed():
     jsonschema = pytest.importorskip("jsonschema")
     label = r"Initial $\dot{x}_0$ for \$5"

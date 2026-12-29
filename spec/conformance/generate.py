@@ -4755,6 +4755,13 @@ def beside():
     rejections = [
         reject("a layer beside a body that no layer of the panel displays", [{**moon2, "beside": "moon"}]),
         reject("two layers beside the bodies of each other", [{**moon2, "beside": "moon"}, {**moon, "beside": "moon2"}]),
+        *(
+            reject(
+                f"heads beside a body with {key}",
+                [moon, {"kind": "trajectories", "sets": {"tags": {}}, "beside": "moon", "head": {key: value}}],
+            )
+            for key, value in (("edge", "#ffffff"), ("glow", {"channel": "t"}))
+        ),
     ]
     write("beside", doc, w, cases)
     (OUT / "beside" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")

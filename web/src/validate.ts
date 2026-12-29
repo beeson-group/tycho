@@ -973,6 +973,9 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
       const beside = 'beside' in layer ? layer.beside : undefined;
       if (beside !== undefined && !panel!.layers.some((l) => displaysBody(l, beside)))
         fail('beside', `panel ${id}: a layer is beside body ${JSON.stringify(beside)}, which no body layer of the panel displays`);
+      const head = beside !== undefined && 'head' in layer ? layer.head : undefined;
+      if (typeof head === 'object' && head !== null && ('edge' in head || 'glow' in head))
+        fail('beside', `panel ${id}: the heads of a layer beside a body have an edge or a glow`);
       if (layer.kind === 'trajectories') checkTrajectoryLayer(scene, id, layer);
       else if (layer.kind === 'arrow') checkArrowLayer(scene, id, layer);
       else if (layer.kind === 'inset_box') checkInsetBoxLayer(scene, id, layer);

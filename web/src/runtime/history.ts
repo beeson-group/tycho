@@ -134,7 +134,7 @@ export function canRedo(): boolean {
  * last are kept.
  *
  * Each of the newest actions is given an entry in the history of the browser. Back undoes in the page scope and Forward redoes. Once no action is
- * left, the page is left by Back. The event `change` is sent after each change of the history.
+ * left, the page is left by Back. The event `step` is sent before each undo and redo, and the event `change` after each change of the history.
  *
  * When a link that differs in its fragment is opened in the page, the browser itself makes an entry. This entry is given to the next action, e.g.
  * to the opening of the object in the link, so that the action and the change of the address are undone by one Back. An undo or a redo brings back the
@@ -287,6 +287,7 @@ export class PageHistory extends EventTarget {
 
   private step(change: 'undo' | 'redo', scope: string | null | undefined, moveBrowser: boolean): boolean {
     this.endGesture(true);
+    if (this.can(change, scope)) this.dispatchEvent(new Event('step'));
     scope = this.scopeFor(change, scope);
     const [from, to] = change === 'undo' ? [this.done, this.undone] : [this.undone, this.done];
     const i = moveBrowser ? this.find(from, scope) : from.length - 1;

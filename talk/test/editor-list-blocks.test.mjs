@@ -27,8 +27,22 @@ const CASES = [
     'a step with code',
     'steps',
     'first<pre class="code">code</pre>tail',
-    '<p class="fragment small" data-fragment-index="2" id="a">first</p>\n  <pre class="code fragment small" data-fragment-index="2">code</pre>\n  <p class="fragment small" data-fragment-index="2">tail</p>',
+    '<div class="fragment small" data-fragment-index="2" id="a"><p>first</p><pre class="code">code</pre><p>tail</p></div>',
   ],
+  [
+    'a step without a number and a table',
+    'unnumbered',
+    'first<table><tbody><tr><td>cell</td></tr></tbody></table>',
+    '<div class="fragment" data-id="x"><p>first</p><table><tbody><tr><td>cell</td></tr></tbody></table></div>',
+  ],
+  ['a step in it', 'inner', '<div class="fragment fade-out">box</div>', '<p>first</p>\n  <div class="fragment fade-out">box</div>'],
+  [
+    'numbered code',
+    'lines',
+    'data-line-numbers="1|2">a\nb</code>',
+    '<p>first</p>\n  <pre class="code"><code class="language-js" data-line-numbers="1|2">a\nb</code></pre>',
+  ],
+  ['code after a blank line', 'blank', '<pre>\n\ncode</pre>', '<p>first</p>\n  <pre>\n\ncode</pre>'],
 ];
 
 const SKIP = {
@@ -84,7 +98,7 @@ for (const name of Object.keys(SKIP)) {
           await act(page);
           await frames(page);
           const start = SOURCE.indexOf(`<ul class="${list}">`);
-          const end = SOURCE.indexOf('\n', start);
+          const end = SOURCE.indexOf('</ul>\n', start) + 5;
           const saved = await render(page);
           assert.ok(saved.startsWith(SOURCE.slice(0, start)) && saved.endsWith(SOURCE.slice(end)), saved);
           const flat = (html) => html.replace(/>\s+</g, '><');

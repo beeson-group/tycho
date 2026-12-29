@@ -1,7 +1,7 @@
 import type { App } from '../app.ts';
 import { formatTargets } from './targets.ts';
 import { mathLookup } from '../math.ts';
-import { fileIndexes } from '../shown-steps.ts';
+import { fileIndexes, OFF } from '../shown-steps.ts';
 import { tokenize } from '../tokens.ts';
 import { isRuntimeClass, stripRuntime } from '../render.ts';
 import { renderTag, stateOf, translateIn, type TagEdit } from '../tags.ts';
@@ -17,7 +17,7 @@ html.beeson-editor .reveal ol > li:empty::before { content: counter(list-item); 
 
 const ATOM = 'mjx-container, br, img';
 const LIST = 'ul, ol';
-const BLOCK = `${LIST}, p, h1, h2, h3, h4, h5, h6, dl, pre, blockquote, table, figure, details, hr, div, section, article, aside, header, footer, main, nav, address, fieldset, form`;
+const BLOCK = `${LIST}, center, dialog, dir, hgroup, menu, search, p, h1, h2, h3, h4, h5, h6, dl, pre, blockquote, table, figure, details, hr, div, section, article, aside, header, footer, main, nav, address, fieldset, form`;
 const itemsOf = (root: Element): Element[] => [...root.querySelectorAll('li')];
 
 function atoms(root: Node): Node[] {
@@ -101,6 +101,12 @@ export function textTarget(app: App): Target | null {
   return null;
 }
 
+function keepBreaks(roots: Element[]): void {
+  for (const pre of roots.flatMap((el) => [el, ...el.querySelectorAll('pre')])) if (pre.localName === 'pre' && pre.firstChild instanceof Text && pre.firstChild.data.startsWith('\n')) pre.prepend('\n');
+}
+
+const firstText = (app: App, el: Element): Element => (app.pairing?.byLive.has(el) ? el : [...el.querySelectorAll('*')].find((c) => app.pairing?.byLive.has(c)) ?? el);
+
 export function rangeTex(root: Element, range: Range): string {
   const div = document.createElement('div');
   div.append(range.cloneContents());
@@ -118,6 +124,7 @@ export function rangeTex(root: Element, range: Range): string {
     if (!el.textContent && !el.querySelector(ATOM)) el.remove();
   }
   div.normalize();
+  keepBreaks([div]);
   return div.innerHTML;
 }
 
@@ -222,16 +229,18 @@ function paragraphsOf(app: App, li: Element, list: Element, skip: string | null 
     }
   }
   if (!parts.length) parts.push(document.createElement('p'));
-  return parts.map((el, i) => {
-    const open = startTag(app, li, 'p', { style, ...(i ? { attrs: { id: null } } : {}) });
-    if (el.localName === 'p' && !el.attributes.length) return `${open}${el.innerHTML.trim()}</p>`;
-    const start = tokenize(open)[0];
-    const { classes, attrs } = stateOf(start.type === 'start' ? start.attrs : []);
-    if (classes.length) el.classList.add(...classes);
-    if (attrs.style) el.setAttribute('style', [attrs.style, el.getAttribute('style')].filter(Boolean).join('; '));
-    for (const [name, value] of Object.entries(attrs)) if (!el.hasAttribute(name)) el.setAttribute(name, value);
-    return el.outerHTML;
-  });
+  const open = startTag(app, li, 'p', { style });
+  const plain = (el: Element) => el.localName === 'p' && !el.attributes.length;
+  for (const el of parts.flatMap((part) => [part, ...part.querySelectorAll('*')])) {
+    const off = [...el.classList].filter((c) => isRuntimeClass(c) || c === OFF);
+    el.classList.remove(...off);
+    if (off.length && !el.classList.length) el.removeAttribute('class');
+    for (const name of ['data-beeson-lines', 'data-beeson-digits']) el.removeAttribute(name);
+  }
+  keepBreaks(parts);
+  if (parts.length === 1 && plain(parts[0])) return [`${open}${parts[0].innerHTML.trim()}</p>`];
+  const texts = parts.map((el) => (plain(el) ? `<p>${el.innerHTML.trim()}</p>` : el.outerHTML));
+  return open === '<p>' ? texts : [`${open.replace(/^<p/, '<div')}${texts.join('')}</div>`];
 }
 
 function hoist(app: App, list: Element): boolean {
@@ -535,8 +544,8 @@ async function unlist(app: App, li: Element): Promise<void> {
   const subs = [...texCopy(li).querySelectorAll(':scope > :is(ul, ol) > li')].map((s) => s.outerHTML);
   if (subs.length) await app.doc.insert(subs, list, li, 'list');
   await app.doc.remove(list.querySelectorAll(':scope > li').length > 1 ? li : list, 'list');
-  selectIn(p, 0);
-  at = p;
+  at = firstText(app, p);
+  selectIn(at, 0);
   kept();
 }
 
@@ -803,7 +812,7 @@ export async function setList(app: App, kind: ListKind): Promise<void> {
   for (const f of followers) await app.doc.remove(f, 'list');
   await app.doc.remove(item, 'list');
   if (!parent.querySelector(':scope > li')) await app.doc.remove(parent, 'list');
-  selectIn(made[0], offset, stop);
+  selectIn(firstText(app, made[0]), offset, stop);
 }
 
 async function setSpanList(app: App, kind: ListKind): Promise<boolean> {
@@ -831,7 +840,7 @@ async function setSpanList(app: App, kind: ListKind): Promise<boolean> {
     }
     const inserted = await app.doc.insert(texts, list.parentElement!, nextOf(app, list), 'list');
     if (followers.length) goesOn(list, inserted.at(-1), items.indexOf(run[0]));
-    made = parts.map((_, i) => inserted[parts.slice(0, i).flat().length]);
+    made = parts.map((_, i) => firstText(app, inserted[parts.slice(0, i).flat().length]));
     for (const el of [...followers, ...run]) await app.doc.remove(el, 'list');
     if (!list.querySelector(':scope > li')) await app.doc.remove(list, 'list');
   }

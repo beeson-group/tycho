@@ -6,6 +6,7 @@ import type {
   Layer,
   Layout,
   MemberRef,
+  Overlay,
   ShownPanel,
   Scene,
   Panel,
@@ -89,6 +90,11 @@ export function layoutIds(node: Layout, out: string[] = []): string[] {
   if (node.kind === 'panel') out.push(node.id);
   else (layoutIds(node.a, out), layoutIds(node.b, out));
   return out;
+}
+
+export function entryListed(scene: Scene, state: State, entry: Extract<Overlay, { kind: 'legend' }>['entries'][number]): boolean {
+  if (entry.with_layers !== true) return true;
+  return layoutIds(state.layout).some((id) => scene.panels[state.panels[id]!.panel]!.layers.some((l) => l.visible?.input === entry.toggle));
 }
 
 export function stringValue(scope: PanelScope, s: StringValue): InputValue {

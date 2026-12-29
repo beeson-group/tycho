@@ -1,6 +1,9 @@
 {
  "format": "tycho-scene",
  "version": "0.6",
+ "requires": [
+  "legend.with_layers"
+ ],
  "generator": "pytycho 0.6.1",
  "frames": {
   "ecl": {}
@@ -130,7 +133,8 @@
        2.0
       ]
      },
-     "toggle": "show_b"
+     "toggle": "show_b",
+     "with_layers": true
     },
     {
      "label": "Reference",

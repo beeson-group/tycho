@@ -1061,7 +1061,7 @@ def steps(scene: ty.Scene, source: Ephemeris) -> None:
 
 def legend(scene: ty.Scene, bodies: Sequence[tuple[str, str, Any]], libration: Any) -> None:
     entries = [ty.entry(label, marker=ty.marker("disc", color=color), toggle=toggle) for label, color, toggle in bodies]
-    entries.append(ty.entry("Libration points", marker={**ty.LIBRATION_MARKER, "color": "gray"}, toggle=libration))
+    entries.append(ty.entry("Libration points", marker={**ty.LIBRATION_MARKER, "color": "gray"}, toggle=libration, with_layers=True))
     scene.legend(entries, LEGEND_AT, columns=1, align="end", baseline="bottom")
 
 

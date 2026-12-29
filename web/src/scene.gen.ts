@@ -1494,6 +1494,10 @@ export type Overlay =
          * The entry is the hide/show button of this shared input of kind toggle, and it is shown as hidden while the toggle is false. (rule `legend`)
          */
         toggle?: Id;
+        /**
+         * With true, the entry is listed only while a displayed panel has a layer whose visible names the toggle of the entry. The place of an entry that is not listed is kept empty, so that no other entry is moved. It is false by default. (rule `legend`)
+         */
+        with_layers?: boolean;
       }[];
       /**
        * The number of entries per row is all of them by default.

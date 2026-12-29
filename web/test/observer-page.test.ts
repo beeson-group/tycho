@@ -1022,7 +1022,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
         const legendBox = legend.getBoundingClientRect();
         return {
           tools: [...strip.shadowRoot.querySelectorAll('button:not([hidden])')].map((b) => b.dataset.tool),
-          labels: rows.slice(1).map((b) => b.textContent),
+          labels: rows.slice(1).filter((b) => getComputedStyle(b).visibility === 'visible').map((b) => b.textContent),
           frame: root.querySelector('.pheader .handle').textContent,
           apart: stripBox.bottom <= legendBox.top || stripBox.right <= legendBox.left,
           places: all.map(box),
@@ -1047,7 +1047,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
       }
       const before = await run<Parts>(parts);
       expect(before.tools).toEqual(['reset', 'zoom']);
-      expect(before.labels).toEqual(['Sun', 'Uranus', 'Neptune', 'Spacecraft', 'Halley', 'Libration points']);
+      expect(before.labels).toEqual(['Sun', 'Uranus', 'Neptune', 'Spacecraft', 'Halley']);
       expect(before.frame).toContain('inertial, Sun');
       expect(before.apart, 'the tool strip and the legend do not overlap').toBe(true);
       const press = (expression: string) => run(`${expression}.click(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));`);

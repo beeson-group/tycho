@@ -927,6 +927,13 @@ def test_the_legend_names_a_toggle_of_the_sun_each_planet_the_small_bodies_and_t
         "show-libration-points",
     ]
     assert doc["inputs"]["show-libration-points"] == {"kind": "toggle", "default": False, "scope": "shared"}
+    assert [e.get("with_layers", False) for e in legend["entries"]] == [False] * (len(legend["entries"]) - 1) + [True]
+    listed = {
+        pid for pid, panel in doc["panels"].items() if {"input": "show-libration-points"} in [x.get("visible") for x in panel["layers"]]
+    }
+    known = [m for m in build.ALL_MOONS if m.gm is not None]
+    assert listed == {m.name for m in known} | {m.planet for m in known}
+    assert listed.isdisjoint({"full", "mercury", "venus", "metis"})
     labels = {pid: doc["frames"][panel["frame"]]["label"] for pid, panel in doc["panels"].items()}
     assert labels["full"] == "inertial, Sun"
     assert all(labels[p.name] == f"inertial, {p.label}" for p in build.PLANETS)

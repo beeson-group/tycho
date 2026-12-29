@@ -2,7 +2,7 @@ import { RAW_TEXT, type Range } from './tokens.ts';
 import { VOID, contentRange, elementRange, isFragmentRoot, lastEnd, rawRange, type Piece, type Source, type SrcComment, type SrcEl, type SrcNode, type SrcText } from './source.ts';
 import type { MathInfo, MathLookup } from './math.ts';
 import { mergeEdit, renderTag, stateOf, type TagEdit } from './tags.ts';
-import { fragmentIndex } from './shown-steps.ts';
+import { fragmentIndex, placedIndex } from './shown-steps.ts';
 import { media } from './media/store.ts';
 import { stripMediaBust } from '../media-bust.ts';
 import { indentAt, placeLead, spaceOf, unitsOf, type Child, type Unit } from './model/units.ts';
@@ -222,20 +222,73 @@ function serializeText(source: Source, s: SrcText, it: Item & { kind: 'text' }):
   return lead + escape(source, it.text, keepNbsp);
 }
 
-function serializeChildren(source: Source, s: SrcEl, el: Element, math: MathLookup, tags: Map<Element, TagEdit>): string {
+const LIVE_STYLE = ['translate', 'rotate', 'width', 'font-size', 'text-align'];
+const LIVE_ATTRS = ['alt', 'src', 'poster', 'href', 'muted', 'loop', 'colspan', 'rowspan', 'data-key'];
+
+let probe: HTMLElement | null = null;
+
+const FREE_ATTRS = new Set([...LIVE_ATTRS, 'class', 'style', 'data-fragment-index', 'data-src', 'data-srcset', 'data-line-numbers', 'data-ln-start-from', 'preload', 'autoplay', 'controls', 'contenteditable', 'tabindex', 'draggable']);
+const OWN_ATTRS = ['id', 'start', 'reversed', 'type', 'value', 'title', 'data-id', 'lang', 'dir'];
+
+const fixedStyle = (style: CSSStyleDeclaration): string =>
+  [...style]
+    .filter((n) => !LIVE_STYLE.includes(n) && !style.getPropertyValue(n).includes('url('))
+    .map((n) => `${n}: ${style.getPropertyValue(n)}`)
+    .sort()
+    .join('; ');
+
+function likeness(s: SrcEl, el: Element): number {
+  if (!sameTag(el, s)) return 0;
+  const { attrs, classes } = stateOf(s.attrs);
+  const names = new Set([...(el instanceof HTMLElement ? Object.keys(attrs).filter((n) => !FREE_ATTRS.has(n)) : []), ...OWN_ATTRS]);
+  for (const n of names) if ((attrs[n] ?? null) !== el.getAttribute(n)) return 0;
+  const step = attrs['data-fragment-index'];
+  const placed = placedIndex(el);
+  if (placed === undefined ? step !== undefined && !el.hasAttribute('data-fragment-index') : placed !== step) return 0;
+  probe ??= document.createElement('div');
+  probe.setAttribute('style', attrs.style ?? '');
+  if (fixedStyle(probe.style) !== fixedStyle((el as HTMLElement).style)) return 0;
+  const was = textOf(s).trim();
+  const now = (el.textContent ?? '').trim();
+  const live = [...el.classList].filter((c) => !isRuntimeClass(c));
+  return 2 + (was === now ? 3 : was && now.startsWith(was) ? 1 : 0) + (live.join(' ') === classes.join(' ') ? 1 : 0);
+}
+
+const textOf = (s: SrcEl): string => s.children.map((c) => (c.kind === 'text' ? c.decoded : c.kind === 'element' ? textOf(c) : '')).join('');
+
+function sourcesOf(source: Source, s: SrcEl, els: Element[], inner: Map<Element, SrcEl>): Map<Element, SrcEl> {
+  const out = new Map<Element, SrcEl>();
+  for (const el of els) {
+    const own = inner.get(el);
+    if (own?.source === source && sameTag(el, own)) out.set(el, own);
+  }
+  const used = new Set(out.values());
+  const rest = els.filter((el) => !out.has(el));
+  const kids = rest.length ? s.children.filter((c): c is SrcEl => c.kind === 'element' && !used.has(c)) : [];
+  const like = rest.map((el) => kids.map((k) => likeness(k, el)));
+  const best = [...rest, null].map(() => new Array<number>(kids.length + 1).fill(0));
+  for (let i = rest.length - 1; i >= 0; i--)
+    for (let k = kids.length - 1; k >= 0; k--) best[i][k] = Math.max(best[i + 1][k], best[i][k + 1], like[i][k] && like[i][k] + best[i + 1][k + 1]);
+  for (let i = 0, k = 0; i < rest.length && k < kids.length; ) {
+    if (like[i][k] && best[i][k] === like[i][k] + best[i + 1][k + 1]) out.set(rest[i++], kids[k++]);
+    else if (best[i][k] === best[i][k + 1]) k++;
+    else i++;
+  }
+  return out;
+}
+
+function serializeChildren(source: Source, s: SrcEl, el: Element, math: MathLookup, tags: Map<Element, TagEdit>, inner: Map<Element, SrcEl>): string {
   const text = source.text;
   const items = virtualChildren(el, math);
   const kids = s.children;
+  const sources = sourcesOf(source, s, items.flatMap((it) => (it.kind === 'element' ? [it.el] : [])), inner);
   let c = 0;
   const parts: string[] = [];
   for (const it of items) {
     if (it.kind === 'element') {
-      let k = c;
-      while (k < kids.length && !(kids[k].kind === 'element' && sameTag(it.el, kids[k] as SrcEl))) k++;
-      if (k < kids.length) {
-        c = k + 1;
-        parts.push(serializeElement(source, kids[k] as SrcEl, it.el, math, tags));
-      } else parts.push(serializeNew(source, it.el, math));
+      const own = sources.get(it.el);
+      if (own && kids.includes(own)) c = kids.indexOf(own) + 1;
+      parts.push(own ? serializeElement(source, own, it.el, math, tags, inner) : serializeNew(source, it.el, math));
       continue;
     }
     let k = c;
@@ -284,11 +337,6 @@ export function stripRuntime(root: ParentNode): void {
     }
   }
 }
-const LIVE_STYLE = ['translate', 'rotate', 'width', 'font-size', 'text-align'];
-const LIVE_ATTRS = ['alt', 'src', 'poster', 'href', 'muted', 'loop', 'colspan', 'rowspan', 'data-key'];
-
-let probe: HTMLElement | null = null;
-
 function liveEdit(s: SrcEl, el: Element): TagEdit {
   const file = stateOf(s.attrs);
   const edit: TagEdit = {};
@@ -324,30 +372,30 @@ function liveEdit(s: SrcEl, el: Element): TagEdit {
   return edit;
 }
 
-function serializeElement(source: Source, s: SrcEl, el: Element, math: MathLookup, tags: Map<Element, TagEdit>): string {
+function serializeElement(source: Source, s: SrcEl, el: Element, math: MathLookup, tags: Map<Element, TagEdit>, inner: Map<Element, SrcEl>): string {
   const text = source.text;
   let open = s.open ? text.slice(s.open.start, s.open.end) : '';
   if (s.open) open = renderTag(text, s.open, s.attrs, mergeEdit(liveEdit(s, el), tags.get(el) ?? {})) ?? open;
   const close = s.close ? text.slice(s.close.start, s.close.end) : '';
   if (VOID.has(s.tag)) return open;
   if (RAW_TEXT.has(s.tag)) {
-    const inner = innerRange(s);
-    return open + (inner ? text.slice(inner.start, inner.end) : '') + close;
+    const raw = innerRange(s);
+    return open + (raw ? text.slice(raw.start, raw.end) : '') + close;
   }
-  return open + contentOf(source, s, el, math, tags) + close;
+  return open + contentOf(source, s, el, math, tags, inner) + close;
 }
 
 const EMPTIED = new Set(['li', 'p']);
 const BREAKS = /^(?:\s*<br\s*\/?>)+\s*$/i;
-function contentOf(source: Source, s: SrcEl, el: Element, math: MathLookup, tags: Map<Element, TagEdit>): string {
-  const out = serializeChildren(source, s, el, math, tags);
+function contentOf(source: Source, s: SrcEl, el: Element, math: MathLookup, tags: Map<Element, TagEdit>, inner: Map<Element, SrcEl>): string {
+  const out = serializeChildren(source, s, el, math, tags, inner);
   if (!EMPTIED.has(s.tag.toLowerCase()) || !BREAKS.test(out)) return out;
   const r = contentRange(s);
   return r && BREAKS.test(s.source.text.slice(r.start, r.end)) ? out : '';
 }
 
-export function renderTextElement(source: Source, textEl: TextElement, math: MathLookup, tags: Map<Element, TagEdit> = new Map()): string {
-  return contentOf(source, textEl.src, textEl.live, math, tags);
+export function renderTextElement(source: Source, textEl: TextElement, math: MathLookup, tags: Map<Element, TagEdit>, inner: Map<Element, SrcEl>): string {
+  return contentOf(source, textEl.src, textEl.live, math, tags, inner);
 }
 
 export type Edit = { start: number; end: number; text: string };
@@ -425,7 +473,7 @@ class Renderer {
     if (RAW_TEXT.has(s.tag)) return open + verbatim + close;
     const textEl = this.pairing.byLive.get(live);
     if (textEl?.src === s) {
-      const content = contentOf(s.source, s, live, this.math, this.tags);
+      const content = contentOf(s.source, s, live, this.math, this.tags, this.pairing.inner);
       if (content !== verbatim) {
         this.edits.push({ start: inner?.start ?? range.start, end: inner?.end ?? range.start, text: content });
         this.changed.push(textEl);

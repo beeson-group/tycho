@@ -2014,6 +2014,19 @@ export class TychoViewerElement extends Base {
   }
 
   /**
+   * Starts the {@link SketchHistory} of a board at its present sketches, and drops every state before and after them. A page calls it once
+   * after it has added its first sketches, e.g. those of an example or of the last visit, so that `undoSketch` goes back to these sketches
+   * and not to an empty board.
+   *
+   * @throws A RangeError for a panel that is not shown or has a 3d camera.
+   */
+  startSketchHistory(panel: string): void {
+    this.board.forget(panel);
+    this.syncStrip();
+    this.pageUndo()?.dispatchEvent(new Event('change'));
+  }
+
+  /**
    * Removes every sketch of a panel with the change `clear`.
    *
    * @throws A RangeError for a panel that is not shown or has a 3d camera.

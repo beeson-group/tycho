@@ -175,7 +175,8 @@ export interface SketchDetail {
  * `markSketchHistory`. A cancelled stroke or drag keeps none. Any other change by a call, e.g. of `addSketch` or `clearSketches`, becomes part of the present
  * state. A board keeps the 100 states before the present one, and a newly kept state drops the states that `redoSketch` would return to.
  *
- * The history is dropped with its board and by `reset`, and is not stored over a reload.
+ * The history is dropped with its board and by `reset`, and is not stored over a reload. A page starts it at the present sketches with
+ * `startSketchHistory`.
  */
 export interface SketchHistory {
   /** How many states `undoSketch` can go back. */
@@ -798,7 +799,8 @@ export class Board {
     if (b.past.length > HISTORY_STATES) b.past.shift();
     b.future = [];
     b.present = stateOf(b, this.nextState++);
-    this.host.kept?.(pid, () => this.boards.get(pid) !== b);
+    const { past } = b;
+    this.host.kept?.(pid, () => this.boards.get(pid)?.past !== past);
   }
 
   private bringBack(pid: string, change: 'undo' | 'redo'): void {

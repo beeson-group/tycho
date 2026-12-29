@@ -57,7 +57,7 @@ describe('the calls of the board', () => {
   };
   type Shown = Record<string, { declared: string; axes: [number, number] | null }>;
 
-  function fake(shown: Shown, at: () => PanelPlane | null = () => plane) {
+  function fake(shown: Shown, at: () => PanelPlane | null = () => plane, kept?: (pid: string, gone: () => boolean) => void) {
     const events: (SketchDetail | PullDetail | BoardDetail)[] = [];
     const drawn = new Map<string, boolean>();
     const renderer = {
@@ -71,6 +71,7 @@ describe('the calls of the board', () => {
       inert: () => false,
       invalidate: () => undefined,
       emit: (_type, detail) => events.push(detail),
+      kept,
     });
     return { board, events: events as SketchDetail[], drawn };
   }
@@ -337,6 +338,28 @@ describe('the calls of the board', () => {
     board.setMode('flat', 'show');
     board.tell('flat');
     expect(events).toEqual([{ panel: 'flat', mode: 'show' }]);
+  });
+
+  it('tell for each kept state whether its board was dropped, also when the panel has a new board', () => {
+    const shown = panels();
+    const states: (() => boolean)[] = [];
+    const { board } = fake(shown, undefined, (_, gone) => states.push(gone));
+    const gone = () => states.map((state) => state());
+    board.add('side', circle(0.5, 3));
+    board.mark('side');
+    board.keep();
+    expect(gone()).toEqual([false]);
+    shown.side = { declared: 'w', axes: null };
+    board.keep();
+    expect(gone()).toEqual([true]);
+    shown.side = { declared: 'w', axes: [0, 2] };
+    board.keep();
+    board.add('side', circle(0.3, 3));
+    board.mark('side');
+    expect(gone()).toEqual([true, false]);
+    delete shown.side;
+    board.keep();
+    expect(gone()).toEqual([true, true]);
   });
 
   it('keep the sketches of a panel while its key shows the same declared panel with a 2d camera of the same plane', () => {
@@ -3006,6 +3029,39 @@ ${head}</script><script src="tycho.js"></script></head><body>
     for (const change of ['undoSketch', 'redoSketch'])
       expect(await call(`(() => { try { v.${change}('none'); } catch (e) { return e.name; } })()`), change).toBe('RangeError');
     expect(await now()).toEqual(states[0]);
+  }, 60000);
+
+  it('undoes the actions before a sketch once its board was dropped by a 3d camera, and redoes them', async () => {
+    const camera = async (to: string): Promise<void> => {
+      await call(`((s) => { s.value = '${to}'; s.dispatchEvent(new Event('change', { bubbles: true })); })(
+        v.shadowRoot.querySelector('.panel[data-id="p1"] .cam select'))`);
+      await frames(3);
+    };
+    const now = (): Promise<unknown[]> => call(`[page.setting, v.sketches.p1?.length ?? null, h.can('undo'), h.can('redo')]`);
+    for (const back of [false, true]) {
+      await open('pencil.html');
+      await recorded();
+      await call(`change('setting', 1)`);
+      await click(await middle(pencil()));
+      await call(`(v.addSketch('p1', [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], { controlPoints: true }), v.markSketchHistory('p1'))`);
+      await camera('3d');
+      if (back) await camera('xy');
+      const count = back ? 0 : null;
+      expect(await now()).toEqual([1, count, true, false]);
+      await press('z', CTRL);
+      expect(await now()).toEqual([0, count, false, true]);
+      await press('z', CTRL | SHIFT);
+      expect(await now()).toEqual([1, count, true, false]);
+      expect(await call('errors')).toEqual([]);
+    }
+    await open('pencil.html');
+    await recorded();
+    await call(`document.body.append(document.createElement('tycho-history-buttons'))`);
+    const enabled = (): Promise<boolean> => call(`!document.querySelector('tycho-history-buttons').shadowRoot.querySelector('[name=undo]').disabled`);
+    await call(`(v.addSketch('p1', [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], { controlPoints: true }), v.markSketchHistory('p1'))`);
+    expect(await enabled()).toBe(true);
+    await camera('3d');
+    expect(await enabled()).toBe(false);
   }, 60000);
 
   it('cancels a stroke and a drag under way when an action of the page is undone or redone, and keeps the redo at the release', async () => {

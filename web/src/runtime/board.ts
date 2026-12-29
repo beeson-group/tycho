@@ -276,7 +276,7 @@ export interface BoardHost {
   inert(): boolean;
   invalidate(): void;
   emit(type: 'tycho-sketch' | 'tycho-pull' | 'tycho-board', detail: SketchDetail | PullDetail | BoardDetail): void;
-  kept?(pid: string): void;
+  kept?(pid: string, gone: () => boolean): void;
 }
 
 interface Stored {
@@ -798,7 +798,7 @@ export class Board {
     if (b.past.length > HISTORY_STATES) b.past.shift();
     b.future = [];
     b.present = stateOf(b, this.nextState++);
-    this.host.kept?.(pid);
+    this.host.kept?.(pid, () => this.boards.get(pid) !== b);
   }
 
   private bringBack(pid: string, change: 'undo' | 'redo'): void {

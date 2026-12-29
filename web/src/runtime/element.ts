@@ -982,9 +982,10 @@ export class TychoViewerElement extends Base {
     emit: (type, detail) => {
       if (type === 'tycho-sketch' && !(detail as SketchDetail).live) this.save();
       if (type === 'tycho-sketch' || type === 'tycho-board') this.syncStrip();
+      if (type === 'tycho-board' || (detail as SketchDetail).change === 'clear') this.pageUndo()?.dispatchEvent(new Event('change'));
       this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
     },
-    kept: (pid) => this.keptSketch(pid),
+    kept: (pid, gone) => this.keptSketch(pid, gone),
   });
   private undoHistory: PageHistory | null = null;
   private readonly undoChanged = () => this.syncStrip();
@@ -2851,8 +2852,8 @@ export class TychoViewerElement extends Base {
     else this.board[change](pid);
   }
 
-  private keptSketch(pid: string): void {
-    this.pageUndo()?.record({ scope: 'sketch', label: 'Sketch', undo: () => this.board.undo(pid), redo: () => this.board.redo(pid) });
+  private keptSketch(pid: string, gone: () => boolean): void {
+    this.pageUndo()?.record({ scope: 'sketch', label: 'Sketch', gone, undo: () => this.board.undo(pid), redo: () => this.board.redo(pid) });
   }
 
   private useHistoryKey(ev: KeyboardEvent, change: 'undo' | 'redo'): boolean {

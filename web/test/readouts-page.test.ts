@@ -2,6 +2,7 @@ import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { COLORS, hexRgb } from '../src/runtime/colors.js';
 import { Chrome, findChrome } from './chrome-driver';
 
 const chromePath = findChrome();
@@ -229,6 +230,22 @@ describe.skipIf(chromePath === null)('the readouts of a page', () => {
     expect(empty.length).toBeGreaterThan(5);
     for (const text of [...empty, ...unknown]) expect(text.trim()).toBe('');
     expect(await chrome.evaluate<string[]>('boxes()')).toEqual(first);
+  }, 60_000);
+
+  it('writes only a value set as an error in the color of errors, and keeps the places of the cells', async () => {
+    await open('grid.html', 1200, 800, false);
+    const color = `(() => { const b = document.getElementById('wide').shadowRoot.querySelector('[data-key="impact"] b'); return getComputedStyle(b).color; })()`;
+    await chrome.evaluate(`document.getElementById('wide').set('impact', 'failed')`);
+    const [plain, first] = [await chrome.evaluate<string>(color), await chrome.evaluate<string[]>('boxes()')];
+    await chrome.evaluate(`document.getElementById('wide').set('impact', 'failed', true)`);
+    expect(await chrome.evaluate<string>(color)).toBe(
+      `rgb(${hexRgb(COLORS.error)
+        .map((c) => Math.round(255 * c))
+        .join(', ')})`,
+    );
+    expect(await chrome.evaluate<string[]>('boxes()')).toEqual(first);
+    await chrome.evaluate(`document.getElementById('wide').set('impact', 'none')`);
+    expect(await chrome.evaluate<string>(color)).toBe(plain);
   }, 60_000);
 
   const INFO = 'Distance between the state at the start and the state after one period.';

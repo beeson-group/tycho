@@ -1910,6 +1910,7 @@ export class TychoViewerElement extends Base {
    * then cancelled, and its sketches are cleared, in the plane of the dropped board. Its options and its sketch history are dropped with it.
    * While its panel has a 3d camera, a board is hidden, with the same events as a dropped board. When the panel is switched back to the plane
    * of the board, its mode, options, sketches, and sketch history are brought back, with the change `add` for each sketch.
+   * The sketches of a hidden board are not stored over a reload.
    *
    * Boards are not displayed under `kiosk` or in a video.
    *

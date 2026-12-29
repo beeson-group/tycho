@@ -189,10 +189,10 @@ export class PageHistory extends EventTarget {
   /**
    * Opens the links `#tyo=` of the page with `open`, which is called with the fragment of one link at a time. It is called for each link that is
    * opened in the page, and for a link opened before a reload once Back or Forward reaches its entry. The action in which the object is displayed is
-   * recorded with `opens: true` before the promise of `open` is settled. The first such action belongs to the entry of the link, also when the page has moved to another
-   * entry or was changed since. The object of each address is thus displayed after Back and Forward, and a link left before it has opened is
-   * brought by Forward. A link without such an action, e.g. a refused one, is passed by an undo and a redo. When more actions follow a link than are
-   * given an entry, each of them is still undone by one Back, and the browser is returned to the address of the link.
+   * recorded with `opens: true` before the promise of `open` is settled. The first such action belongs to the entry of the link, also when the page
+   * has moved to another entry or was changed since. The object of each address is thus displayed after Back and Forward, and a link left before it
+   * has opened is brought by Forward. A link without such an action, e.g. a refused one, is passed by an undo and a redo. When more actions follow a
+   * link than are given an entry, each of them is still undone by one Back, and the browser is returned to the address of the link.
    */
   openLinks(open: (address: string) => unknown): void {
     this.openLink = open;
@@ -293,8 +293,13 @@ export class PageHistory extends EventTarget {
     const i = moveBrowser ? this.find(from, scope) : from.length - 1;
     if (i < 0) return false;
     for (const kept of scope == null ? from.splice(i).reverse() : from.splice(i, 1)) {
-      if ((change === 'undo') !== (kept.reversed === true)) for (const p of [...kept.parts].reverse()) p.undo();
-      else for (const p of kept.parts) p.redo();
+      try {
+        if ((change === 'undo') !== (kept.reversed === true)) for (const p of [...kept.parts].reverse()) p.undo();
+        else for (const p of kept.parts) p.redo();
+      } catch (e) {
+        from.splice(i, 0, kept);
+        throw e;
+      }
       to.push(kept);
       if (moveBrowser) this.followBrowser(change);
     }

@@ -265,6 +265,31 @@ describe('the undo history of a page', () => {
     expect([h.can('redo'), h.can('redo', 'sketch')]).toEqual([false, false]);
   });
 
+  it.each([undefined, 'sketch'])('keeps an action whose undo or redo fails, in the scope %s', (scope) => {
+    const h = new PageHistory();
+    const sketch = { at: 1 };
+    let fails = true;
+    const to = (at: number) => () => {
+      if (fails) throw new Error('refused');
+      sketch.at = at;
+    };
+    h.record({ scope: 'sketch', label: 'sketch', undo: to(0), redo: to(1) });
+    const page = counter(h);
+    if (scope !== undefined) page.set(5);
+    for (const [change, at] of [
+      ['undo', 0],
+      ['redo', 1],
+    ] as const) {
+      fails = true;
+      expect(() => h[change](scope)).toThrow('refused');
+      expect(h.can(change, scope)).toBe(true);
+      fails = false;
+      h[change](scope);
+      expect([sketch.at, h.can(change, scope)]).toEqual([at, false]);
+    }
+    if (scope !== undefined) expect([h.undo('sketch'), h.undo(), page.value.at]).toEqual([true, true, 0]);
+  });
+
   it('keeps the newest 100 actions', () => {
     const h = new PageHistory();
     const page = counter(h);

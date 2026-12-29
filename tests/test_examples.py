@@ -249,6 +249,8 @@ def test_s_to_z_example_builds_a_valid_scene(tmp_path):
     assert doc["panels"]["s_panel"]["layers"][0]["kind"] == "morph"
     z_layers = doc["panels"]["z_panel"]["layers"]
     assert any(layer["kind"] == "surface" and layer["source"]["kind"] == "rational_z" for layer in z_layers)
+    grooves = [layer["grooves"] for panel in doc["panels"].values() for layer in panel["layers"] if layer["kind"] == "surface"]
+    assert grooves == [{"step": [0.5, 0.5], "opacity": 0.22}] * 2
     assert any(layer.get("kind") == "arrow" for layer in z_layers)
     assert doc["inputs"]["poles"]["bounds"] == [[-2.4, 1.6], [-3.2, 3.2]]
     assert all(panel["camera_switch"] is False for panel in doc["panels"].values())
@@ -280,7 +282,7 @@ def test_s_to_z_example_builds_a_valid_scene(tmp_path):
 
     preview_path = build.build(tmp_path, write_page=True, preview=True, runtime=runtime)
     assert preview_path == tmp_path / "s-to-z-preview.html"
-    assert '<tycho-viewer kiosk="picker replay">' in preview_path.read_text(encoding="utf-8")
+    assert '<tycho-viewer kiosk="picker replay" theme="dark">' in preview_path.read_text(encoding="utf-8")
     preview_doc = json.loads((tmp_path / "s-to-z-preview.tys").read_text(encoding="utf-8"))
     jsonschema.validate(preview_doc, SCHEMA)
     assert "title" not in preview_doc

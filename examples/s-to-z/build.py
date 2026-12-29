@@ -437,7 +437,7 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
         height_scale=0.6,
         colormap="magma",
         color_range=[-0.35, 2.16],
-        grooves={"step": [0.5, 0.5], "color": "#050505", "opacity": 0.22},
+        grooves={"step": [0.5, 0.5], "opacity": 0.22},
         roc=s_roc_spec,
         slices={
             "continuous": {"visible": show_ft, "color": CYAN, "divergent_color": "unstable", "opacity": cont_opacity},
@@ -465,7 +465,7 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
         height_scale=0.6,
         colormap="magma",
         color_range=[-0.35, 2.16],
-        grooves={"step": [0.5, 0.5], "color": "#050505", "opacity": 0.22},
+        grooves={"step": [0.5, 0.5], "opacity": 0.22},
         roc=z_roc_spec,
         slices={
             "continuous": {"visible": show_dtft, "color": CYAN, "divergent_color": "unstable", "opacity": cont_opacity},
@@ -585,7 +585,7 @@ def build(out_dir: Path, *, write_page: bool = True, slide: bool = False, previe
     html_path = out_dir / f"{stem}.html"
     if write_page:
         if preview:
-            sizes = scene.write_html(html_path, title="Complex Domains: s to z", kiosk="picker replay", runtime=runtime)
+            sizes = scene.write_html(html_path, title="Complex Domains: s to z", kiosk="picker replay", theme="dark", runtime=runtime)
         elif slide:
             sizes = scene.write_html(html_path, title="Complex Domains: s to z", minimal="slide", theme="dark", runtime=runtime)
         else:

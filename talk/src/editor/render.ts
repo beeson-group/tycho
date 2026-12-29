@@ -119,7 +119,7 @@ export function pairElement(s: SrcEl, el: Element, slide: Element | null, math: 
 function verify(s: SrcEl, el: Element, math: MathLookup, inner?: Map<Element, SrcEl>): string | null {
   const items = virtualChildren(el, math);
   const kids = s.children;
-  if (!kids.length && EMPTIED.has(s.tag.toLowerCase()) && items.length === 1 && items[0].kind === 'element' && items[0].el.localName === 'br') return null;
+  if (!kids.length && EMPTIED.has(s.tag.toLowerCase()) && items.every((it) => it.kind === 'element' && it.el.localName === 'br')) return null;
   if (items.length !== kids.length) return `the ${s.tag} has ${kids.length} parts in the file and ${items.length} on the page`;
   for (let i = 0; i < kids.length; i++) {
     const k = kids[i], it = items[i];
@@ -165,7 +165,8 @@ export function escape(source: Source, text: string, keepNbsp: boolean): string 
   return source.crlf ? s.replace(/\n/g, '\r\n') : s;
 }
 
-function serializeNew(source: Source, el: Element, math: MathLookup): string {
+type Plain = (it: Item & { kind: 'text' }) => string;
+function serializeNew(source: Source, el: Element, math: MathLookup, plain?: Plain): string {
   const tag = el.localName;
   const hasDeferPreload = el.hasAttribute('data-defer-preload');
   const attrs = [...el.attributes]
@@ -188,38 +189,42 @@ function serializeNew(source: Source, el: Element, math: MathLookup): string {
     .map((a) => (a.value === '' ? ` ${a.name}` : ` ${a.name}="${a.value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`))
     .join('');
   if (VOID.has(tag)) return `<${tag}${attrs}>`;
-  return `<${tag}${attrs}>${RAW_TEXT.has(tag) && el instanceof HTMLElement ? el.innerHTML.replace(/\n/g, source.crlf ? '\r\n' : '\n') : serializeNewChildren(source, el, math)}</${tag}>`;
+  return `<${tag}${attrs}>${RAW_TEXT.has(tag) && el instanceof HTMLElement ? el.innerHTML.replace(/\n/g, source.crlf ? '\r\n' : '\n') : serializeNewChildren(source, el, math, plain)}</${tag}>`;
 }
 
-export function serializeNewChildren(source: Source, el: Element, math: MathLookup): string {
+export function serializeNewChildren(source: Source, el: Element, math: MathLookup, plain?: Plain): string {
   return virtualChildren(el, math)
-    .map((it) => (it.kind === 'text' ? escape(source, it.text, false) : it.kind === 'element' ? serializeNew(source, it.el, math) : `<!--${it.node.data}-->`))
+    .map((it) => (it.kind === 'text' ? escape(source, plain ? plain(it) : it.text, !!plain) : it.kind === 'element' ? serializeNew(source, it.el, math, plain) : `<!--${it.node.data}-->`))
     .join('');
 }
 
-function serializeText(source: Source, s: SrcText, it: Item & { kind: 'text' }): string {
+function serializeText(source: Source, s: SrcText, it: Item & { kind: 'text' }, plain: Plain): string {
   const text = source.text;
   if (shown(it.text, s.decoded) === s.decoded) return text.slice(s.range.start, s.range.end);
   const keepNbsp = s.decoded.includes('\u00a0');
   const lead = text.slice(s.range.start, s.range.start + s.lead);
   const live = it.pieces;
+  const whole = keepNbsp ? it.text : plain(it);
+  let at = 0;
   if (s.pieces && s.pieces.length === live.length && s.pieces.every((p, i) => p.kind === live[i].kind)) {
     const parts = s.pieces.map((p, i) => {
       const lp = live[i];
       const r = rawRange(s, p.dec);
+      const size = lp.kind === 'text' ? lp.text.length : lp.open.length + lp.tex.length + lp.close.length;
+      const said = whole.slice(at, (at += size));
       if (p.kind === 'text' || lp.kind !== 'math') {
         const old = s.decoded.slice(p.dec.start, p.dec.end);
         const now = lp.kind === 'text' ? lp.text : lp.open + lp.tex + lp.close;
-        return shown(now, old) === old ? text.slice(r.start, r.end) : escape(source, now, keepNbsp);
+        return shown(now, old) === old ? text.slice(r.start, r.end) : escape(source, said, true);
       }
       const inner = rawRange(s, p.inner);
       const old = s.decoded.slice(p.inner.start, p.inner.end);
-      const tex = shown(lp.tex, old) === old ? text.slice(inner.start, inner.end) : escape(source, lp.tex, keepNbsp);
+      const tex = shown(lp.tex, old) === old ? text.slice(inner.start, inner.end) : escape(source, said.slice(lp.open.length, size - lp.close.length), true);
       return text.slice(r.start, inner.start) + tex + text.slice(inner.end, r.end);
     });
     return lead + parts.join('');
   }
-  return lead + escape(source, it.text, keepNbsp);
+  return lead + escape(source, whole, true);
 }
 
 const LIVE_STYLE = ['translate', 'rotate', 'width', 'font-size', 'text-align'];
@@ -231,7 +236,7 @@ const FREE_ATTRS = new Set([...LIVE_ATTRS, 'class', 'style', 'data-fragment-inde
 const OWN_ATTRS = ['id', 'start', 'reversed', 'type', 'value', 'title', 'data-id', 'lang', 'dir'];
 
 type Traits = { attrs: Map<string, string>; classes: string; style: string; step: string | null };
-type Known = { look: number; own: number; step: string | null; classes: string; text: string; words: number };
+type Known = { look: number; own: number; step: string | null; classes: string; text: string; words: number; drawn: number };
 type FileKid = Known & { src: SrcEl; more: [string, string][] };
 type LiveKid = Known & { el: Element; attrs: Map<string, string>; placed: boolean };
 
@@ -264,12 +269,22 @@ const stepInText = (el: Element): string | null => {
 const textOf = (s: SrcEl): string => s.children.map((c) => (c.kind === 'text' ? c.decoded.replace(/\r\n?/g, '\n') : c.kind === 'element' ? textOf(c) : '')).join('');
 const liveText = (el: Element, math: MathLookup): string => virtualChildren(el, math).map((it) => (it.kind === 'text' ? it.text : it.kind === 'element' ? liveText(it.el, math) : '')).join('');
 
+const drawnIn = (el: Element): string => [...(el.localName === 'svg' ? [el] : el.querySelectorAll('svg'))].filter((svg) => !svg.closest('mjx-container')).map((svg) => svg.innerHTML).join('\n');
+function drawnInFile(s: SrcEl): string {
+  const range = elementRange(s);
+  const text = range ? s.source.text.slice(range.start, range.end) : '';
+  if (!/<svg/i.test(text)) return '';
+  const t = document.createElement('template');
+  t.innerHTML = text.replace(/\r\n?/g, '\n');
+  return t.content.firstElementChild ? drawnIn(t.content.firstElementChild) : '';
+}
+
 const SAME = 7;
 function likeness(file: FileKid, live: LiveKid): number {
   if (file.look !== live.look || (live.placed ? file.step !== live.step : file.step !== null && live.step === null)) return 0;
   const equal = file.words === live.words;
   if (file.own !== live.own || (file.more.length && file.more.some(([n, v]) => v !== live.attrs.get(n)))) return equal ? 1 : 0;
-  return 3 + (equal ? 3 : file.text && live.text.startsWith(file.text) ? 1 : 0) + (file.classes === live.classes ? 1 : 0);
+  return 3 + (equal && file.drawn === live.drawn ? 3 : file.text && live.text.startsWith(file.text) ? 1 : 0) + (file.classes === live.classes ? 1 : 0);
 }
 
 function sourcesOf(source: Source, s: SrcEl, els: Element[], math: MathLookup, inner: Map<Element, SrcEl>): Map<Element, SrcEl> {
@@ -282,21 +297,21 @@ function sourcesOf(source: Source, s: SrcEl, els: Element[], math: MathLookup, i
   const used = new Set(out.values());
   const numbers = new Map<string, number>();
   const numberOf = (text: string): number => numbers.get(text) ?? (numbers.set(text, numbers.size), numbers.size - 1);
-  const known = ({ attrs, style, classes, step }: Traits, tag: string, content: string): Known => {
+  const known = ({ attrs, style, classes, step }: Traits, tag: string, content: string, drawn: string): Known => {
     const text = content.trim();
-    return { look: numberOf(`${tag.toLowerCase()} ${style}`), own: numberOf(JSON.stringify(OWN_ATTRS.map((n) => attrs.get(n) ?? null))), step, classes, text, words: numberOf(text) };
+    return { look: numberOf(`${tag.toLowerCase()} ${style}`), own: numberOf(JSON.stringify(OWN_ATTRS.map((n) => attrs.get(n) ?? null))), step, classes, text, words: numberOf(text), drawn: numberOf(drawn) };
   };
   let kids = s.children
     .filter((c): c is SrcEl => c.kind === 'element' && !used.has(c))
     .map((src): FileKid => {
       const traits = traitsInFile(src);
-      return { ...known(traits, src.tag, textOf(src)), src, more: [...traits.attrs].filter(([n]) => !FREE_ATTRS.has(n) && !OWN_ATTRS.includes(n)) };
+      return { ...known(traits, src.tag, textOf(src), drawnInFile(src)), src, more: [...traits.attrs].filter(([n]) => !FREE_ATTRS.has(n) && !OWN_ATTRS.includes(n)) };
     });
   let rest = els
     .filter((el) => !out.has(el))
     .map((el): LiveKid => {
       const traits = traitsOf(el, stepInText(el));
-      return { ...known(traits, el.localName, liveText(el, math)), el, attrs: traits.attrs, placed: placedIndex(el) !== undefined };
+      return { ...known(traits, el.localName, liveText(el, math), drawnIn(el)), el, attrs: traits.attrs, placed: placedIndex(el) !== undefined };
     });
   const equal = (live?: LiveKid, file?: FileKid) => !!live && !!file && likeness(file, live) === SAME;
   let head = 0;
@@ -323,7 +338,9 @@ function sourcesOf(source: Source, s: SrcEl, els: Element[], math: MathLookup, i
 
 function ownEdit(s: SrcEl, el: Element): TagEdit {
   const file = traitsInFile(s).attrs;
-  const live = OWN_ATTRS.map((n) => [n, el.getAttribute(n)?.replace(/\r\n?/g, '\n') ?? null] as const);
+  const now = traitsOf(el, null).attrs;
+  const names = [...new Set([...OWN_ATTRS, ...file.keys()])].filter((n) => OWN_ATTRS.includes(n) || (!FREE_ATTRS.has(n) && !isRuntimeAttr(el, n)));
+  const live = names.map((n) => [n, now.get(n) ?? null] as const);
   const changed = live.filter(([n, v]) => (file.get(n) ?? null) !== v);
   return changed.length ? { attrs: Object.fromEntries(changed) } : {};
 }
@@ -337,17 +354,21 @@ function spacesIn(text: string): { from: number; to: number; words: string }[] {
     return i % 2 && part.includes('\u00a0') ? [{ from, to, words: parts[i - 1] + part + parts[i + 1] }] : [];
   });
 }
-function plainTexts(s: SrcEl, items: Item[], math: MathLookup): Map<Item, string> {
-  const texts = items.map((it) => (it.kind === 'text' ? it.text : it.kind === 'element' ? liveText(it.el, math) : ''));
+function plainTexts(s: SrcEl, items: Item[], math: MathLookup): Map<Node, string> {
+  const texts: { node: Node; text: string }[] = [];
+  const collect = (all: Item[]) => {
+    for (const it of all) if (it.kind === 'text') texts.push({ node: it.pieces[0].node, text: it.text }); else if (it.kind === 'element') collect(virtualChildren(it.el, math));
+  };
+  collect(items);
   const words = new Set(spacesIn(textOf(s)).map((space) => space.words));
   const kept = new Set<number>();
-  for (const space of spacesIn(texts.join(''))) if (words.has(space.words)) for (let at = space.from; at < space.to; at++) kept.add(at);
+  for (const space of spacesIn(texts.map(({ text }) => text).join(''))) if (words.has(space.words)) for (let at = space.from; at < space.to; at++) kept.add(at);
   let start = 0;
   return new Map(
-    items.map((it, k) => {
+    texts.map(({ node, text }) => {
       const at = start;
-      start += texts[k].length;
-      return [it, texts[k].replace(/\u00a0/g, (space, i: number) => (kept.has(at + i) ? space : ' '))];
+      start += text.length;
+      return [node, text.replace(/\u00a0/g, (space, i: number) => (kept.has(at + i) ? space : ' '))];
     }),
   );
 }
@@ -356,8 +377,8 @@ function serializeChildren(source: Source, s: SrcEl, el: Element, math: MathLook
   const text = source.text;
   const items = virtualChildren(el, math);
   const kids = s.children;
-  let texts: Map<Item, string> | null = null;
-  const plain = (own: Item & { kind: 'text' }): string => (own.text.includes('\u00a0') ? (texts ??= plainTexts(s, items, math)).get(own)! : own.text);
+  let texts: Map<Node, string> | null = null;
+  const plain: Plain = (own) => (own.text.includes('\u00a0') ? (texts ??= plainTexts(s, items, math)).get(own.pieces[0].node)! : own.text);
   const places = new Map<SrcNode, number>(kids.map((kid, i) => [kid, i]));
   const sources = sourcesOf(source, s, items.flatMap((it) => (it.kind === 'element' ? [it.el] : [])), math, inner);
   let c = 0;
@@ -366,7 +387,7 @@ function serializeChildren(source: Source, s: SrcEl, el: Element, math: MathLook
     if (it.kind === 'element') {
       const own = sources.get(it.el);
       if (own) c = (places.get(own) ?? c - 1) + 1;
-      parts.push(own ? serializeElement(source, own, it.el, math, tags, inner) : serializeNew(source, it.el, math));
+      parts.push(own ? serializeElement(source, own, it.el, math, tags, inner) : serializeNew(source, it.el, math, plain));
       continue;
     }
     let k = c;
@@ -376,7 +397,7 @@ function serializeChildren(source: Source, s: SrcEl, el: Element, math: MathLook
     if (it.kind === 'text') {
       const same = (kid: SrcNode | null) => kid?.kind === 'text' && shown(it.text, kid.decoded) === kid.decoded;
       const from = !same(hit) && it.text.trim() ? (kids.find(same) ?? hit) : hit;
-      parts.push(from ? serializeText(source, from as SrcText, it) : escape(source, plain(it), true));
+      parts.push(from ? serializeText(source, from as SrcText, it, plain) : escape(source, plain(it), true));
     }
     else parts.push(hit ? text.slice((hit as SrcComment).range.start, (hit as SrcComment).range.end) : `<!--${it.node.data}-->`);
   }

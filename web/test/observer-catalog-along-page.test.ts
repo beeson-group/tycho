@@ -878,7 +878,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
           const sample = panel.legend.shadowRoot.querySelector('.row[data-id=family] canvas');
           const g = sample.getContext('2d');
           const ends = [3, sample.width - 4].map((x) => [...g.getImageData(x, sample.height >> 1, 1, 1).data.slice(0, 3)]);
-          const truncate = tycho.LOCAL_STABILITY.truncate[catalogPage.view.theme];
+          const truncate = tycho.LOCAL_STABILITY.truncate.dark;
           const wanted = truncate.map((t) => tycho.colormapCss(tycho.LOCAL_STABILITY.colormap, t).match(/\\d+/g).map(Number));
           const sorted = Array.from(catalogPage.slot.branch.period).sort((a, b) => a - b);
           const gap = sorted.reduce((widest, p, i) => (i > 0 && p - sorted[i - 1] > sorted[widest] - sorted[widest - 1] ? i : widest), 1);

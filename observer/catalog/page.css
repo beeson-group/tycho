@@ -1,13 +1,8 @@
 :root {
-  color-scheme: light;
-  --touch: var(--interaction);
+  color-scheme: dark;
   --control: 30px;
   --row: 28px;
   --font: 'Avenir Next', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-}
-
-:root[data-theme='dark'] {
-  color-scheme: dark;
 }
 
 @media (pointer: coarse) {
@@ -99,7 +94,7 @@ input[type='checkbox'] {
   width: 16px;
   height: 16px;
   margin: 0;
-  accent-color: var(--interaction);
+  accent-color: var(--fg);
 }
 
 .field {
@@ -206,11 +201,15 @@ input[type='checkbox'] {
   height: 16px;
   margin: 0;
   overflow: hidden;
-  color: var(--dim);
+  color: var(--fg);
   font-size: 12px;
   line-height: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+#status[data-error] {
+  color: var(--error);
 }
 
 #look {
@@ -263,19 +262,6 @@ input[type='checkbox'] {
   padding: 0 12px 10px;
 }
 
-#clock,
-#member,
-#filters,
-#manifolds,
-#settings {
-  --tycho-accent: var(--interaction);
-}
-
-tycho-slider,
-tycho-member-strip {
-  accent-color: var(--interaction);
-}
-
 #clock tycho-clock {
   flex: 1;
   min-width: 0;
@@ -284,8 +270,8 @@ tycho-member-strip {
 button[name='use'] {
   flex: none;
   padding: 0 12px;
-  border-color: var(--interaction);
-  background: var(--interaction);
+  border-color: var(--fg);
+  background: var(--fg);
   color: var(--bg);
   font-weight: 600;
   white-space: nowrap;
@@ -309,7 +295,6 @@ button[name='use'] {
 }
 
 tycho-viewer {
-  --tycho-accent-2: var(--touch);
   display: block;
   flex: 1;
   width: 100%;
@@ -432,7 +417,7 @@ button[name='play'] .i {
 }
 
 .bins i.in {
-  background: var(--interaction);
+  background: var(--fg);
   opacity: 0.75;
 }
 

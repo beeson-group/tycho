@@ -1815,6 +1815,26 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     }
   }
 
+  for (const { name, width, height, phone } of VIEWS) {
+    it(`displays every page in black on ${name} that is set to light`, async () => {
+      await emulate(width, height, phone);
+      await chrome.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+      const pages = ['', 'solar-system-ephemeris/', 'catalog/', 'o/', 'maps/', 'access/'];
+      const seen: unknown[] = [];
+      for (const path of pages) {
+        await open(`public/${path}`);
+        seen.push(
+          await run(`
+            const themes = [...document.querySelectorAll('tycho-viewer')].map((viewer) => viewer.getAttribute('theme'));
+            const ground = getComputedStyle(document.body).backgroundColor;
+            document.body.style.color = 'light-dark(white, black)';
+            return [ground, getComputedStyle(document.body).color, themes.every((theme) => theme === 'dark')];`),
+        );
+      }
+      expect(seen).toEqual(pages.map(() => ['rgb(5, 7, 10)', 'rgb(0, 0, 0)', true]));
+    }, 60_000);
+  }
+
   it('sets the size in the link Save as HTML of the header in tabular figures', async () => {
     await emulate(1440, 900, false);
     await open('licensed/propagator/');

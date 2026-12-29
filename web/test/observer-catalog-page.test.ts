@@ -1983,7 +1983,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       const orbit = Object.values(v.scene.panels).flatMap((p) => p.layers ?? []).filter((l) => l.sets?.set === 'orbit');
       const member = v.scene.overlays.find((o) => o.kind === 'legend').entries.find((e) => e.label === 'Member');
       const out = {
-        theme: catalogPage.view.theme,
+        theme: v.getAttribute('theme'),
         observer,
         layers: orbit.flatMap((l) => [l.color, l.head?.edge].filter((c) => c !== undefined).map(rgb).concat(l.color === undefined ? [fg] : [])),
         legend: member.line.color === undefined ? fg : rgb(member.line.color),
@@ -2171,21 +2171,31 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       it(`shows the status in the status slot of the viewer, beside Use as at the right end of its footer, and keeps every part in place when it is said, on ${size.name}`, async () => {
         await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`, size);
         await chrome.evaluate(READY);
-        const seen = await run<{ slot: string | undefined; said: boolean; beside: boolean; moved: string[] }>(`
+        const seen = await run<{ slot: string | undefined; said: string[]; beside: boolean; moved: string[] }>(`
           const status = document.querySelector('#status');
           const before = places();
+          const settled = async () => {
+            for (const t0 = Date.now(); status.textContent === '' && Date.now() - t0 < 10000; ) await new Promise((r) => setTimeout(r, 50));
+            return status.textContent + ' ' + getComputedStyle(status).color;
+          };
+          navigator.clipboard.write = () => Promise.reject(new Error('blocked'));
           document.querySelector('#object-menu').dispatchEvent(new CustomEvent('tycho-object-copy-image'));
-          for (const t0 = Date.now(); status.textContent === '' && Date.now() - t0 < 10000; ) await new Promise((r) => setTimeout(r, 50));
+          const refused = await settled();
+          status.textContent = '';
+          navigator.clipboard.write = () => Promise.resolve();
+          document.querySelector('#object-menu').dispatchEvent(new CustomEvent('tycho-object-copy-image'));
+          const copied = await settled();
           const s = status.getBoundingClientRect();
           const u = document.querySelector('button[name=use]').getBoundingClientRect();
           const v = document.querySelector('tycho-viewer').getBoundingClientRect();
           return {
             slot: status.assignedSlot?.name,
-            said: status.textContent !== '',
+            said: [refused, copied],
             beside: s.right <= u.left + 1 && Math.abs(s.top + s.height / 2 - (u.top + u.height / 2)) < 2 && s.left > v.left && s.bottom <= v.bottom,
             moved: moved(before),
           };`);
-        expect(seen).toEqual({ slot: 'status', said: true, beside: true, moved: [] });
+        const said = ['the browser refused to write the image to the clipboard: blocked. rgb(239, 68, 68)', 'The image is copied. rgb(233, 230, 223)'];
+        expect(seen).toEqual({ slot: 'status', said, beside: true, moved: [] });
       }, 60_000);
     }
 

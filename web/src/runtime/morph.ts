@@ -60,7 +60,7 @@ void main() {
   float v = mix(uRange.z, uRange.w, aParam.y);
   vBase = vec2(u, v);
   vec2 p = morphPoint(vBase, ${map === 'zeta' ? 'aImage' : 'vec2(0.0)'});
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, uZ, 1.0);
+  gl_Position = projectionMatrix * (modelViewMatrix * vec4(p, uZ, 1.0));
 }
 `;
 
@@ -123,8 +123,8 @@ void main() {
   }
   vec2 p0 = morphPoint(mix(uFrom, uTo, t0), image0);
   vec2 p1 = morphPoint(mix(uFrom, uTo, t1), image1);
-  vec4 clip0 = projectionMatrix * modelViewMatrix * vec4(p0, 0.001, 1.0);
-  vec4 clip1 = projectionMatrix * modelViewMatrix * vec4(p1, 0.001, 1.0);
+  vec4 clip0 = projectionMatrix * (modelViewMatrix * vec4(p0, 0.001, 1.0));
+  vec4 clip1 = projectionMatrix * (modelViewMatrix * vec4(p1, 0.001, 1.0));
   if (clip0.w <= 0.0 && clip1.w <= 0.0) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vDist = 0.0;
@@ -145,9 +145,9 @@ void main() {
   clip.xy += (pxOff / halfRes) * clip.w;
   gl_Position = clip;
   float frac = (mix(t0, t1, aEnd) - aT.x) / max(1e-6, aT.y - aT.x);
-  vec4 clipO = projectionMatrix * modelViewMatrix * vec4(p0, 0.001, 1.0);
-  vec4 clipX = projectionMatrix * modelViewMatrix * vec4(p0 + vec2(0.05, 0.0), 0.001, 1.0);
-  vec4 clipY = projectionMatrix * modelViewMatrix * vec4(p0 + vec2(0.0, 0.05), 0.001, 1.0);
+  vec4 clipO = projectionMatrix * (modelViewMatrix * vec4(p0, 0.001, 1.0));
+  vec4 clipX = projectionMatrix * (modelViewMatrix * vec4(p0 + vec2(0.05, 0.0), 0.001, 1.0));
+  vec4 clipY = projectionMatrix * (modelViewMatrix * vec4(p0 + vec2(0.0, 0.05), 0.001, 1.0));
   float scaleX = length((clipX.xy / clipX.w - clipO.xy / clipO.w) * halfRes) / 0.05;
   float scaleY = length((clipY.xy / clipY.w - clipO.xy / clipO.w) * halfRes) / 0.05;
   float pxPerUnit = max(1.0, 0.5 * (scaleX + scaleY));

@@ -73,7 +73,8 @@ async function open(initial = scene.initial, theme = 'dark', doc = scene, data =
   await v.loadArrays({ ...doc, initial }, data);
   v.pause();
   v.store.setFrame(0);
-  await frames();
+  do await frames();
+  while (!panel().draws.size);
 }
 async function openMarks(camera, offsets, head = {}) {
   const at = offsets.map(([x, y]) => [${DISTANCE} + x, y, 0]);

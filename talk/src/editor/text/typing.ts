@@ -404,9 +404,9 @@ function joinSelected(host: Element, type: string, text: string | null): boolean
   if (!sel?.rangeCount || sel.isCollapsed || !(type.startsWith('delete') || (type === 'insertText' && text))) return false;
   const range = sel.getRangeAt(0);
   const { startContainer, startOffset, endContainer, endOffset } = range;
-  const empty = [...host.querySelectorAll('p')].filter((p) => range.comparePoint(p, 0) === 0 && range.comparePoint(p, p.childNodes.length) === 0 && !p.contains(startContainer) && !p.contains(endContainer));
+  const empty = [...host.querySelectorAll(`ul, ol, li, ${BLOCKS}`)].filter((p) => range.comparePoint(p, 0) === 0 && range.comparePoint(p, p.childNodes.length) === 0 && !p.contains(startContainer) && !p.contains(endContainer));
   const passed = range.cloneContents();
-  if (!/^(\n[\t\n\f\r ]*)?$/.test(range.toString()) || passed.querySelector(SHOWN) || passed.querySelectorAll('br').length > 1 + empty.flatMap((p) => [...p.querySelectorAll('br')]).length) return false;
+  if (!/^(\n[\t\n\f\r ]*)?$/.test(range.toString()) || passed.querySelector(SHOWN) || passed.querySelectorAll('br').length > 1 + [...host.querySelectorAll('br')].filter((br) => empty.some((p) => p.contains(br))).length) return false;
   const places = empty.map((p) => [p, p.parentNode!, p.nextSibling] as const);
   for (const p of empty) p.remove();
   sel.collapseToEnd();

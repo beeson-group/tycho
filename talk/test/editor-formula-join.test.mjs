@@ -185,6 +185,7 @@ for (const name of Object.keys(SKIP)) {
     for (const [what, quote, start, end, from, to] of [
       ['over empty paragraphs', '#empty', '[first, first.childNodes.length]', '[last.firstChild, 0]', String.raw`\(o\)</p><p><br></p><p></p><p>Next one`, String.raw`\(o\)|Next one`],
       ['from a formula before a line break', '#ended', '[first, 2]', '[last.firstChild, 0]', String.raw`\(y\)<br></p><p><br></p><p>Next five`, String.raw`\(y\)|Next five`],
+      ['over an empty item of a list', '#item', '[first, first.childNodes.length]', '[last.firstChild, 0]', String.raw`\(v\)</p><ul><li></li></ul><p>Next three`, String.raw`\(v\)|Next three`],
       ['from an empty paragraph', '#blank', '[first.nextElementSibling, 0]', '[last.firstChild, 0]', '<p>Low</p><p><br></p><p><br></p><p>Next', '<p>Low</p><p>|Next'],
     ]) {
       test(`a selection ${what} to the next text is deleted, and a letter is typed in its place`, { timeout: 60_000 }, async (t) => {
@@ -214,20 +215,15 @@ for (const name of Object.keys(SKIP)) {
       assert.equal(await render(page), once(SOURCE, 'two\n\n\n</pre>', 'two\n\n</pre>'));
     });
 
-    for (const [what, quote, start, wrong] of [
-      ['over an empty item of a list', '#item', '[first, first.childNodes.length]', '<li>Next three'],
-      ['that starts between two paragraphs', '#between', '[quote, 1]', String.raw`\(x\)Next four`],
-    ]) {
-      test(`Backspace on a selection ${what} does not join the text to a block without the start of the selection`, { timeout: 60_000 }, async (t) => {
-        const page = await open(t, DECK);
-        await select(page, quote, start, '[last.firstChild, 0]');
-        await (name === 'chrome' ? press(page, 'Backspace') : sendKeys(browser, 'Backspace'));
-        await frames(page);
-        const text = await render(page);
-        assert.ok(!text.includes(wrong), text);
-        assert.deepEqual(tex(text), tex(SOURCE));
-      });
-    }
+    test('Backspace on a selection that starts between two paragraphs does not join the text to the paragraph before it', { timeout: 60_000 }, async (t) => {
+      const page = await open(t, DECK);
+      await select(page, '#between', '[quote, 1]', '[last.firstChild, 0]');
+      await (name === 'chrome' ? press(page, 'Backspace') : sendKeys(browser, 'Backspace'));
+      await frames(page);
+      const text = await render(page);
+      assert.ok(!text.includes(String.raw`\(x\)Next four`), text);
+      assert.deepEqual(tex(text), tex(SOURCE));
+    });
 
     test('Backspace on a selected picture removes the picture and keeps the formulas', { timeout: 60_000 }, async (t) => {
       const page = await open(t, DECK);

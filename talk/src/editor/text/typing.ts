@@ -683,8 +683,13 @@ export function install(app: App): void {
     if (!host) return;
     const type = ev.inputType;
     if (type.startsWith('delete')) {
-      breaks = [...host.querySelectorAll('br')];
-      setTimeout(forgetBreaks);
+      const mine = (breaks = [...host.querySelectorAll('br')]);
+      const before = host.innerHTML;
+      setTimeout(() => {
+        if (breaks !== mine) return;
+        if (host.innerHTML !== before) host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: type }));
+        forgetBreaks();
+      });
     }
     if (type === 'historyUndo' || type === 'historyRedo') {
       ev.preventDefault();

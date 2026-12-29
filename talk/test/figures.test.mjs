@@ -25,7 +25,8 @@ const properties = (mode) => {
 };
 const colors = (mode) => {
   const [, dark, light] = /\\ifbeeson@dark([\s\S]*?)\\else([\s\S]*?)\\fi/.exec(STY);
-  return Object.fromEntries([...(mode === 'dark' ? dark : light).matchAll(/\\definecolor\{(\w+)\}\{HTML\}\{([0-9A-Fa-f]{6})\}/g)].map(([, name, hex]) => [name, `#${hex.toLowerCase()}`]));
+  const shared = STY.slice(0, STY.lastIndexOf('\\ifbeeson@dark'));
+  return Object.fromEntries([...(shared + (mode === 'dark' ? dark : light)).matchAll(/\\definecolor\{(\w+)\}\{HTML\}\{([0-9A-Fa-f]{6})\}/g)].map(([, name, hex]) => [name, `#${hex.toLowerCase()}`]));
 };
 const TOKENS = { bg: 'bg', ink: 'text', subtle: 'subtle', muted: 'muted', line: 'line', accent: 'accent', violet: 'violet', blue: 'blue', red: 'red', ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((n) => [`data${n}`, `data-${n}`])) };
 
@@ -37,6 +38,24 @@ for (const mode of ['dark', 'light']) {
     for (const [name, property] of Object.entries(TOKENS)) assert.equal(sty[name], css[property], `${name} against --${property}`);
   });
 }
+
+test('the colors with a meaning are those of the Pages in both modes, also in the scene of the demo deck and in PowerPoint', () => {
+  const list = readFileSync('../web/src/runtime/colors.ts', 'utf8');
+  const named = (name) => new RegExp(`^  ${name}: '(#[0-9a-f]{6})',$`, 'm').exec(list)[1];
+  const expected = { accent: named('unstable'), violet: named('stable'), blue: named('center'), red: named('error'), muted: named('gray') };
+  for (const mode of ['dark', 'light']) {
+    const css = properties(mode);
+    assert.deepEqual(Object.fromEntries(Object.keys(expected).map((name) => [name, css[name]])), expected, mode);
+  }
+  for (const deck of ['index.html', 'test-deck-3d.html']) {
+    const scene = Buffer.from(/data-tycho="scene" data-encoding="base64">([^<]*)/.exec(readFileSync(deck, 'utf8'))[1], 'base64').toString();
+    assert.ok(scene.includes(`"color":"${expected.accent}"`), deck);
+  }
+  assert.ok(readFileSync('src/tycho/tycho-scene.py', 'utf8').includes(`ACCENT_OF_BOTH_MODES = "${expected.accent}"`));
+  const pptx = readFileSync('scripts/pptx.mjs', 'utf8').toLowerCase();
+  const slots = { accent1: 'accent', accent2: 'violet', accent4: 'muted', accent6: 'muted', hlink: 'accent', folhlink: 'violet' };
+  for (const [slot, name] of Object.entries(slots)) assert.ok(pptx.includes(`<a:${slot}><a:srgbclr val="${expected[name].slice(1)}"/>`), slot);
+});
 
 const tools = findTools();
 const WITHOUT_TEX = !tools.latex || !tools.dvisvgm ? 'latex and dvisvgm are not installed, as on the test runners of CI' : false;
@@ -180,9 +199,10 @@ test('a pgfplots figure from a CSV file is fitted to its box, with its curves as
     assert.match(x, /<use [^>]*xlink:href='#tikz-decay-/);
     assert.ok(!/ id='(?!tikz-decay-)/.test(svg));
   }
-  assert.match(figure.dark, /#f08050/i);
-  assert.match(figure.light, /#c8571e/i);
-  assert.doesNotMatch(figure.dark, /#c8571e/i);
+  for (const [mode, ink] of [['dark', /#f2f2ef/i], ['light', /#141413/i]]) {
+    assert.match(figure[mode], /#ee7410/i);
+    assert.match(figure[mode], ink);
+  }
   assert.deepEqual(run(text).decay, figure);
   assert.throws(() => readFileSync(join(dir, 'tikz', 'decay.js')));
 });

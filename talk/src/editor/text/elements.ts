@@ -401,6 +401,7 @@ export async function split(app: App): Promise<void> {
   if (!at || !canSplit(app)) return;
   const { host, item, range } = at;
   if (item.localName === 'li' && !item.textContent?.trim() && !item.querySelector('mjx-container, img, ul, ol')) {
+    if (firstLevel(at)) return leaveList(app, at, 'new paragraph');
     if (at.nested) {
       const place = (el: Element | null) => {
         if (!el || !host.contains(el)) return el && caretAt(app, el);
@@ -412,8 +413,7 @@ export async function split(app: App): Promise<void> {
       };
       let done = false;
       const kept = app.history.keep(() => place(done ? (itemAt(app)?.item ?? null) : item));
-      if (firstLevel(at)) await leaveList(app, at, 'new paragraph');
-      else await outdent(app);
+      await outdent(app);
       done = true;
       return kept();
     }
@@ -521,11 +521,19 @@ async function editItem(app: App, { host, item }: Item, name: string, offset: nu
   const target = edit(items[itemsOf(host).indexOf(item)], items);
   if (!target) return;
   const blocks = `li, ${BLOCK}`;
-  const k = [...copy.querySelectorAll(blocks)].indexOf(target);
+  const caret = (k: number, at: number) => () => {
+    const el = host.querySelectorAll(blocks)[k];
+    if (el) caretAt(app, el, at)();
+  };
+  const back = caret([...host.querySelectorAll(blocks)].indexOf(item), 0);
+  const to = caret([...copy.querySelectorAll(blocks)].indexOf(target), offset);
+  let done = false;
+  const kept = app.history.keep(() => (done ? to : back));
   keepBreaks([copy]);
   await app.doc.setContent(host, copy.innerHTML, name);
-  const now = host.querySelectorAll(blocks)[k];
-  if (now) selectIn(now, offset);
+  to();
+  done = true;
+  kept();
 }
 
 const joinItem = (app: App, at: Item, before: Element): Promise<void> =>
@@ -540,24 +548,29 @@ const joinItem = (app: App, at: Item, before: Element): Promise<void> =>
     return prev;
   });
 
+const ownAttributes = (el: Element): Attr[] =>
+  [...el.attributes].filter((a) => !a.name.startsWith('data-beeson-') && (a.name !== 'class' || [...el.classList].some((c) => !isRuntimeClass(c))));
+
 const leaveList = (app: App, at: Item, name: string): Promise<void> =>
   editItem(app, at, name, 0, (li) => {
     const list = li.parentElement!;
-    const items = liOf(list);
-    const n = items.indexOf(li);
+    if (list.parentElement?.matches(LIST)) return null;
     const parts = partsOf(li, LIST);
-    const own = [...li.attributes].filter((a) => a.name !== 'value' && (a.name !== 'class' || [...li.classList].some((c) => !isRuntimeClass(c))));
+    const own = ownAttributes(li).filter((a) => a.name !== 'value');
     if (own.length && !(parts.length === 1 && isPlain(parts[0]))) return null;
     for (const a of own) parts[0].setAttribute(a.name, a.value);
     if (!parts[0].firstChild && isPlain(parts[0])) parts[0].append(document.createElement('br'));
     const rest = list.cloneNode(false) as Element;
-    if (n) {
+    if (li.previousElementSibling) {
       rest.removeAttribute('id');
-      for (const [attr, value] of Object.entries(goOn(list, n))) if (value) rest.setAttribute(attr, value);
+      for (const [attr, value] of Object.entries(goOn(list, liOf(list).indexOf(li)))) if (value) rest.setAttribute(attr, value);
     }
-    rest.append(...[...li.querySelectorAll(`:scope > :is(${LIST})`)].flatMap(liOf), ...items.slice(n + 1));
+    const nested = [...li.children].filter((c) => c.matches(LIST));
+    const same = nested.every((c) => c.localName === list.localName && !ownAttributes(c).length);
+    const followers = [...list.childNodes].slice(indexOf(li) + 1);
+    rest.append(...[...(same ? nested.flatMap((c) => [...c.childNodes]) : []), ...followers].filter((c) => !layoutSpace(c)));
     for (const el of parts) trimEnd(el);
-    list.after(...parts, ...(rest.firstChild ? [rest] : []));
+    list.after(...parts, ...(same ? [] : nested), ...(rest.firstChild ? [rest] : []));
     takeOut(li);
     return parts[0];
   });
@@ -699,7 +712,7 @@ function takeOut(li: Element): void {
   const list = li.parentElement!;
   spaceBefore(li)?.remove();
   li.remove();
-  if (list.querySelector(':scope > li')) return;
+  if (list.querySelector('li')) return;
   const owner = list.parentElement!;
   spaceBefore(list)?.remove();
   list.remove();

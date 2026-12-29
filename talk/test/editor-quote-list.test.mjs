@@ -49,6 +49,29 @@ const CASES = [
   ['Backspace changes nothing in a first item with an id and code', '#both li:nth-child(1)', 'Backspace', '<li id="g">low', '<li id="g">|low'],
   ['Backspace at the start of a first item keeps its nested list', '#sub li:nth-child(1)', 'Backspace', '<ul><li>low<ul><li>in</li></ul></li><li>next', '<p>|low</p><ul><li>in</li><li>next'],
   ['Backspace behind a list without an item of its own joins to its last item', '#loose ul > li:last-child:not(:first-child)', 'Backspace', '<li>in</li></ul><li>next</li>', '<li>in|next</li></ul>'],
+  ['Backspace behind a list at the start of a list keeps both items', '#within ul > li:last-child:not(:first-child)', 'Backspace', '<li id="w1">in</li></ul><li id="w2">next</li>', '<li id="w1">in|next</li></ul>'],
+  [
+    'Backspace at the start of a first item keeps the lists inside its nested list',
+    '#under li:nth-child(1)',
+    'Backspace',
+    '<ul><li>low<ul><li>one</li><ul><li id="u1">deep</li></ul></ul></li><li>next',
+    '<p>|low</p><ul><li>one</li><ul><li id="u1">deep</li></ul><li>next',
+  ],
+  [
+    'Backspace at the start of a first item keeps the attributes of its nested list',
+    '#numbers li:nth-child(1)',
+    'Backspace',
+    '<ul><li>low<ol id="s" class="fragment" data-fragment-index="5" start="3"><li>one</li></ol></li><li>next',
+    '<p>|low</p><ol id="s" class="fragment" data-fragment-index="5" start="3"><li>one</li></ol><ul><li>next',
+  ],
+  ['Backspace changes nothing in the first item of a list inside a list', '#inner ul ul > li:nth-child(1)', 'Backspace', '<li id="i1">in', '<li id="i1">|in'],
+  [
+    'Enter in an empty item keeps the lists before and after it',
+    '#ahead #h1',
+    'Enter',
+    '</ul><li id="h1"></li><ul><li>two</li></ul><li>after',
+    /<\/ul><\/ul><p id="h1">\|(<br>)?<\/p><ul><ul><li>two<\/li><\/ul><li>after/,
+  ],
   ['Shift+Tab at the first level changes nothing', '#low li:nth-child(2)', 'Shift+Tab', '<li>next', '<li>|next'],
 ];
 
@@ -81,22 +104,27 @@ for (const name of Object.keys(SKIP)) {
       await frames(page);
     }
 
+    async function open(t, selector) {
+      const deck = site ? `${site.origin}/${DECK}` : DECK;
+      const page = await editorPage(browser, { deck, text: SOURCE, query: 'edit&still&edit-platform=other', page: { width: 1200, height: 760 } });
+      t.after(async () => {
+        if (name === 'chrome') return page.close().catch(() => {});
+        await page.goto(deckUrl(deck, 'still'));
+        await page.evaluate('(localStorage.clear(), true)');
+      });
+      await page.evaluate(`(() => {
+        const li = document.querySelector('.reveal section.present ${selector}');
+        li.closest('[contenteditable="true"]').focus({ preventScroll: true });
+        getSelection().collapse(li, 0);
+        return true;
+      })()`);
+      await frames(page);
+      return page;
+    }
+
     for (const [what, selector, keys, from, to] of CASES) {
       test(what, { timeout: 60_000 }, async (t) => {
-        const deck = site ? `${site.origin}/${DECK}` : DECK;
-        const page = await editorPage(browser, { deck, text: SOURCE, query: 'edit&still&edit-platform=other', page: { width: 1200, height: 760 } });
-        t.after(async () => {
-          if (name === 'chrome') return page.close().catch(() => {});
-          await page.goto(deckUrl(deck, 'still'));
-          await page.evaluate('(localStorage.clear(), true)');
-        });
-        await page.evaluate(`(() => {
-          const li = document.querySelector('.reveal section.present ${selector}');
-          li.closest('[contenteditable="true"]').focus({ preventScroll: true });
-          getSelection().collapse(li, 0);
-          return true;
-        })()`);
-        await frames(page);
+        const page = await open(t, selector);
         const at = SOURCE.indexOf(from, SOURCE.indexOf(`<blockquote id="${selector.split(' ')[0].slice(1)}"`));
         const tail = SOURCE.slice(at + from.length);
         const matches = (text, letter) => {
@@ -114,5 +142,15 @@ for (const name of Object.keys(SKIP)) {
         assert.equal(await render(page), SOURCE);
       });
     }
+
+    test('Redo places the caret in the new paragraph', { timeout: 60_000 }, async (t) => {
+      const page = await open(t, '#empty li:nth-child(2)');
+      await key(page, 'Enter');
+      await undo(page);
+      await page.evaluate('window.BeesonEditor.redo()');
+      await frames(page);
+      await key(page, 'w');
+      assert.match(await render(page), /<li>low<\/li><\/ul><p>w(<br>)?<\/p><ul><li>after/);
+    });
   });
 }

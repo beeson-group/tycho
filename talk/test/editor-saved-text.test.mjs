@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { editorPage, frames, press, render, undo } from './helpers/editor.mjs';
+import { editorPage, frames, press, render, type, undo } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-saved-text.html';
 const SOURCE = readFileSync(DECK, 'utf8');
@@ -141,6 +141,27 @@ describe('a text is saved as it is on the page', { concurrency: false }, () => {
         })()`,
       );
       assert.equal(await render(page), changed('#names', from, to));
+      await undo(page);
+      assert.equal(await render(page), SOURCE);
+    });
+  }
+
+  for (const [what, selector, change] of [
+    ['the theme and the swipe of a scene', '#viewer td', '() => {}'],
+    ['a details element that is closed', '#details li', "(host) => host.querySelector('details').removeAttribute('open')"],
+    [
+      'every attribute that the page writes for itself',
+      '#written',
+      "(host) => { const el = host.querySelector('em'); for (const { name } of [...el.attributes]) if (name === 'data-autoslide') el.removeAttribute(name); else el.setAttribute(name, ''); }",
+    ],
+  ]) {
+    test(`${what} is not saved after a letter and an undo`, { timeout: 60_000 }, async (t) => {
+      const page = await open(t);
+      await select(page, selector, `(host, selection) => { (${change})(host); selection.collapse(host.lastChild, host.lastChild.length); }`);
+      await frames(page);
+      await type(page, 'x');
+      await frames(page);
+      assert.equal(await render(page), changed(selector.split(' ')[0], ' omega<', ' omegax<'));
       await undo(page);
       assert.equal(await render(page), SOURCE);
     });

@@ -5,6 +5,7 @@ import { mergeEdit, renderTag, stateOf, type TagEdit } from './tags.ts';
 import { fragmentIndex, placedIndex } from './shown-steps.ts';
 import { media } from './media/store.ts';
 import { stripMediaBust } from '../media-bust.ts';
+import { STEP_ATTRS } from '../steps.ts';
 import { indentAt, placeLead, spaceOf, unitsOf, type Child, type Unit } from './model/units.ts';
 import { textStyle } from './model/templates.ts';
 
@@ -232,7 +233,8 @@ const LIVE_ATTRS = ['alt', 'src', 'poster', 'href', 'muted', 'loop', 'colspan', 
 
 let probe: HTMLElement | null = null;
 
-const FREE_ATTRS = new Set([...LIVE_ATTRS, 'class', 'style', 'data-fragment-index', 'data-src', 'data-srcset', 'data-line-numbers', 'data-ln-start-from', 'preload', 'autoplay', 'controls', 'contenteditable', 'tabindex', 'draggable']);
+const PAGE_ATTRS = [...STEP_ATTRS, 'theme', 'open', 'data-prevent-swipe', 'data-auto-animate-target', 'data-covered', 'data-shown', 'data-still', 'data-lazy-loaded', 'data-muted-by-reveal', 'data-paused-by-reveal'];
+const FREE_ATTRS = new Set([...LIVE_ATTRS, ...PAGE_ATTRS, 'class', 'style', 'data-fragment-index', 'data-src', 'data-srcset', 'data-line-numbers', 'data-ln-start-from', 'preload', 'autoplay', 'controls', 'contenteditable', 'tabindex', 'draggable']);
 const OWN_ATTRS = ['id', 'start', 'reversed', 'type', 'value', 'title', 'data-id', 'lang', 'dir'];
 
 type Traits = { attrs: Map<string, string>; classes: string; style: string; step: string | null };

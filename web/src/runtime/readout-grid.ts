@@ -27,6 +27,7 @@ export const GRID_CSS = `
 .rgrid .long dt { flex: none; }
 .rgrid .long dd { display: grid; flex: initial; }
 .rgrid .long b { grid-area: 1 / 1; height: auto; text-align: left; white-space: pre-wrap; }
+@container (max-width: 360px) { .rgrid .long b { max-width: 270px; } }
 .rgrid .long [aria-hidden] { visibility: hidden; }
 .rgrid .text dd { max-width: calc(100% - 12px); }
 .rgrid .text b { overflow: hidden; text-overflow: ellipsis; }

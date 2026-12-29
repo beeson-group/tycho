@@ -217,7 +217,7 @@ export function readoutPieces(ctx: ReadoutContext, parts: readonly Part[]): stri
 }
 
 const rocText = (sigma: string, r: string, converges: boolean): string =>
-  `Causal ROC: $\\sigma$ > ${sigma}, $|z|$ > ${r} (FT & DTFT ${converges ? 'converge)' : 'diverge) ⚠'}`;
+  `Causal ROC: $\\sigma$ > ${sigma}, $|z|$ > ${r} (FT\u00a0&\u00a0DTFT\u00a0${converges ? 'converge)' : 'diverge)\u00a0⚠'}`;
 
 export function widestRocText(scene: Scene, p: Part): string | null {
   if (typeof p === 'string' || !('roc_status' in p)) return null;

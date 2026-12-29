@@ -430,7 +430,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .gutter.row tycho-divider { top: 0; bottom: 0; left: 50%; }
 .gutter.col tycho-divider { left: 0; right: 0; top: 50%; }
 
-.stats { display: flex; flex-direction: column; gap: 4px; padding: 8px 14px 0; }
+.stats { display: flex; flex-direction: column; gap: 4px; padding: 8px 14px 0; container-type: inline-size; }
 .stats:empty { display: none; }
 ${GRID_CSS}
 .readout .line { white-space: pre-wrap; font-variant-numeric: tabular-nums; }

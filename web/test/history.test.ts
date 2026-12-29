@@ -7,16 +7,21 @@ async function turns(count: number): Promise<void> {
   for (let i = 0; i < count; i++) await Promise.resolve();
 }
 
+const ORIGIN = 'https://page.example/';
+const times = (count: number, step: string): string[] => Array<string>(count).fill(step);
+const OTHER = { page: 'opened from a link' };
+
 function browser(second: SecondClick = 'clears the state without an event') {
   const entries: unknown[] = [{ page: 'before' }, null];
   const addresses = ['', ''];
   let index = 1;
   let left = 0;
+  let missed = 0;
   const listeners: [string, (ev: Event) => void][] = [];
   const timers = new Map<number, () => void>();
   let nextTimer = 1;
   const send = (type: string) => {
-    const ev = Object.assign(new Event(type, { cancelable: true }), { state: entries[index] });
+    const ev = Object.assign(new Event(type, { cancelable: true }), { state: entries[index], persisted: true });
     let stopped = false;
     ev.stopImmediatePropagation = () => void (stopped = true);
     for (const [on, listener] of listeners) if (on === type && !stopped) listener(ev);
@@ -35,12 +40,19 @@ function browser(second: SecondClick = 'clears the state without an event') {
       get hash() {
         return addresses[index]!;
       },
+      get href() {
+        return ORIGIN + addresses[index];
+      },
     },
     history: {
       get state() {
         return entries[index];
       },
-      pushState: (state) => push(state, addresses[index]!),
+      pushState(state, _, address = ORIGIN + addresses[index]) {
+        const to = new URL(address, 'https://base.example/');
+        if (to.origin !== new URL(ORIGIN).origin) throw new Error('another origin');
+        push(state, to.hash);
+      },
       replaceState(state) {
         entries[index] = state;
       },
@@ -53,8 +65,9 @@ function browser(second: SecondClick = 'clears the state without an event') {
             index = 0;
             return;
           }
-          if (to >= entries.length) return;
+          if (to >= entries.length) return void (missed += 1);
           index = to;
+          if (entries[to] === OTHER) return void (left += 1);
           arrive(from);
         });
       },
@@ -71,6 +84,10 @@ function browser(second: SecondClick = 'clears the state without an event') {
       return nextTimer++;
     },
     clearTimeout: (handle) => void timers.delete(handle),
+    dispatchEvent(ev) {
+      for (const [on, listener] of [...listeners]) if (on === ev.type) listener(ev);
+      return true;
+    },
   };
   const settle = () => turns(20);
   const back = async () => {
@@ -94,7 +111,26 @@ function browser(second: SecondClick = 'clears the state without an event') {
     }
     await settle();
   };
-  return { win, entries, back, forward, link, settle, index: () => index, left: () => left, address: () => addresses[index]! };
+  const visit = async () => {
+    entries.splice(index + 1, Infinity, OTHER);
+    addresses.splice(index + 1, Infinity, '');
+    send('pageshow');
+    await settle();
+  };
+  return {
+    win,
+    entries,
+    visit,
+    back,
+    forward,
+    link,
+    settle,
+    index: () => index,
+    left: () => left,
+    missed: () => missed,
+    reached: () => addresses.slice(1, index + 1),
+    address: () => addresses[index]!,
+  };
 }
 
 function linkPage(b: ReturnType<typeof browser>, backDepth?: number, scope?: string) {
@@ -1316,6 +1352,7 @@ describe('the undo history of a page', () => {
       const b = browser(second);
       let page = linkPage(b, backDepth);
       page.delay();
+      let reloaded = false;
       const arrived = async () => {
         while (page.waits()) await page.arrive();
       };
@@ -1328,7 +1365,15 @@ describe('the undo history of a page', () => {
         'two back': () => b.win.history.go(-2),
         'two forward': () => b.win.history.go(2),
         arrive: () => page.waits() && page.arrive(),
+        visit: b.visit,
+        'undo and two redo': async () => {
+          page.h.undo();
+          await Promise.resolve();
+          page.h.redo();
+          page.h.redo();
+        },
         reload: async () => {
+          reloaded = true;
           await arrived();
           page.h.dispose();
           page = linkPage(b, backDepth);
@@ -1336,19 +1381,27 @@ describe('the undo history of a page', () => {
         },
         gesture: () => page.h.gesture(),
         release: () => page.h.gesture().end(),
+        sketch: () => page.h.record({ scope: 'sketch', label: 'Sketch', undo: () => undefined, redo: () => undefined }),
+        'undo sketch': () => page.h.undo('sketch'),
+        'redo sketch': () => page.h.redo('sketch'),
       };
       let checks = 0;
       for (const [k, step] of steps.entries()) {
         if (b.index() <= { back: 1, 'two back': 2 }[step]!) continue;
+        const missed = b.missed();
         await (presses[step] ?? (() => b.link(step)))();
         await b.settle();
         if (k === steps.length - 1) await arrived();
+        const inPage = ['undo', 'redo', 'arrive', 'undo and two redo', 'undo sketch', 'redo sketch'].includes(step);
+        const moves = `${name}, ${backDepth} entries, the page is left or an entry is missing: ${steps.slice(0, k + 1).join(', ')}`;
+        expect(inPage && (b.left() > 0 || b.missed() > missed), moves).toBe(false);
         if (b.left() > 0) break;
         if (page.waits()) continue;
         page.h.gesture().end();
         await b.settle();
         const [address, shown] = page.now();
-        const right = address === '' ? !shown!.includes('#') : ![A, B, C, '#tyo=0'].includes(address!) || shown!.startsWith(address!);
+        const passed = reloaded || b.reached().some((at) => at !== '' && shown!.startsWith(at));
+        const right = [A, B, C, '#tyo=0'].includes(address!) ? shown!.startsWith(address!) : !shown!.includes('#') || (address !== '' && passed);
         expect(right, `${name}, ${backDepth} entries, ${address} displays ${shown}: ${steps.slice(0, k + 1).join(', ')}`).toBe(true);
         checks += 1;
       }
@@ -1393,6 +1446,25 @@ describe('the undo history of a page', () => {
         ['change', C, A, 'undo', 'two back', 'arrive', 'redo', 'redo', 'arrive', 'arrive', 'redo', 'back'],
       ],
       ['a link that was dropped opens', 1, [B, 'back', C, 'change', 'back', 'undo', 'arrive', 'redo']],
+      ['a link opens after its Redo on a page that was left', 30, ['change', B, 'back', 'back', 'visit', 'redo', 'arrive', 'redo', 'back']],
+      ['a link that was left is redone on a page that was left', 30, [C, 'arrive', B, 'back', 'back', 'arrive', 'redo', 'visit', 'redo', 'arrive']],
+      ['Redo is pressed twice during an Undo on a page that was left', 30, [A, 'arrive', B, 'arrive', 'back', 'visit', 'undo and two redo']],
+      ['a link of an earlier load is redone on a page that was left', 30, [A, B, 'reload', C, 'arrive', 'two back', 'arrive', 'visit', 'redo', 'arrive']],
+      [
+        'a link is redone after a refused link and an Undo of a sketch on a page that was left',
+        30,
+        ['sketch', '#tyo=refused', 'arrive', A, 'arrive', 'back', 'arrive', 'undo sketch', 'visit', 'redo', 'redo'],
+      ],
+      [
+        'more changes than entries and a link are redone at a link of an earlier load on a page that was left',
+        30,
+        [A, C, 'reload', ...times(30, 'change'), B, 'arrive', ...times(31, 'undo'), 'back', 'arrive', 'visit', ...times(32, 'redo'), 'change', 'undo', 'back'],
+      ],
+      [
+        'a link is redone together with a change that was folded into the link before it',
+        1,
+        [A, 'change', C, 'arrive', 'back', 'back', 'redo', 'redo', 'back'],
+      ],
       ['a link of an earlier load is redone', 30, [A, 'undo', 'reload', 'forward', 'back', 'redo', 'arrive']],
       [
         'a link of an earlier load that was left is reached over its changes',
@@ -1401,6 +1473,52 @@ describe('the undo history of a page', () => {
       ],
     ])('displays the object of the address when %s', async (name, backDepth, steps) => {
       for (const second of seconds) expect(await follow(second, backDepth, steps, name)).toBeGreaterThan(0);
+    });
+
+    it('sends popstate with the state of the new entry when a link is redone at its address after another page was opened, and moves only once', async () => {
+      const b = browser();
+      const page = linkPage(b);
+      const told: unknown[] = [];
+      b.win.addEventListener('popstate', (ev) => void told.push([b.address(), (ev as PopStateEvent).state]));
+      await b.link(A);
+      await b.link(B);
+      await b.back();
+      await b.back();
+      await b.visit();
+      told.length = 0;
+      page.h.redo();
+      page.h.redo();
+      await b.settle();
+      expect(told.at(-1)).toEqual([B, { tychoUndo: 2 }]);
+      expect([page.now(), b.index(), b.entries.length]).toEqual([at(B), 3, 4]);
+      told.length = 0;
+      page.change('+1');
+      await b.settle();
+      expect(told).toEqual([]);
+      await b.back();
+      await b.back();
+      expect(page.now()).toEqual(at(A));
+    });
+
+    it('redoes and undoes the same states at the same addresses after another page was opened from the page and left with Back', async () => {
+      const states = async (visits: boolean) => {
+        const b = browser();
+        const page = linkPage(b, 2);
+        for (const link of [A, B, '#other']) await b.link(link);
+        page.change('+1');
+        for (let k = 0; k < 4; k++) await b.back();
+        if (visits) await b.visit();
+        const passed = [page.now()];
+        for (const change of ['redo', 'redo', 'redo', 'undo', 'undo', 'redo', 'redo'] as const) {
+          page.h[change]();
+          await b.settle();
+          passed.push(page.now());
+        }
+        return [passed, b.left()];
+      };
+      const [passed, left] = await states(false);
+      expect((passed as unknown[]).slice(0, 4)).toEqual([['', ''], at(A), at(B), ['#other', `${B}+1`]]);
+      expect(await states(true)).toEqual([passed, left]);
     });
 
     it('goes on with Back and Forward over an entry that is not a link of the page', async () => {
@@ -1541,6 +1659,11 @@ describe('the undo history of a page', () => {
         'reload',
         'gesture',
         'release',
+        'visit',
+        'undo and two redo',
+        'sketch',
+        'undo sketch',
+        'redo sketch',
       ];
       let checks = 0;
       for (let seed = 1; seed <= 1000; seed++) {

@@ -376,10 +376,9 @@ describe.skipIf(chromePath === null)('the theme of a Page', () => {
     expect(page === embedded, 'the frame is that of a page without the toggle').toBe(true);
   }, 60000);
 
-  it.for(['panels', 'minimal', 'full'])(
+  it.each(['panels', 'minimal', 'full'])(
     'has every label of a video in the font given for it, in a video of the %s',
-    { timeout: 60000 },
-    async (mode, { skip }) => {
+    async (mode) => {
       const options = mode === 'panels' ? [] : ['--page', mode];
       const face = (file: string, weight: string) =>
         `@font-face { font-family: Given; font-weight: ${weight}; src: url(data:font/woff2;base64,${readFileSync(file).toString('base64')}); }`;
@@ -390,7 +389,7 @@ describe.skipIf(chromePath === null)('the theme of a Page', () => {
         await frameOf('page', options, `plain-${mode}`),
         await frameOf(`given-${mode}`, options),
       ];
-      const { blank, differing } = await chrome.evaluate<{ blank: boolean[]; differing: number[] }>(`(async () => {
+      const { blank, differing } = await chrome.evaluate<{ blank: (string | null)[]; differing: number[] }>(`(async () => {
       const stills = await Promise.all(${JSON.stringify(shots)}.map(async (shot) => {
         const image = new Image();
         image.src = 'data:image/png;base64,' + shot;
@@ -401,18 +400,15 @@ describe.skipIf(chromePath === null)('the theme of a Page', () => {
       }));
       const [filmed, ...others] = stills;
       return {
-        blank: stills.map((still) => still.every((value, i) => value === still[i % 4])),
+        blank: stills.map((still) => (still.every((value, i) => value === still[i % 4]) ? still.slice(0, 4).join() : null)),
         differing: others.map((other) => filmed.reduce((n, value, i) => n + (Math.abs(value - other[i]) > 64), 0)),
       };
     })()`);
-      if (blank.every(Boolean)) {
-        console.warn(`The fonts of the mode ${mode} are not compared, since each still of the MP4 has one color only in this browser.`);
-        skip();
-      }
       const [fromPlain, fromGiven] = differing;
-      expect(blank, 'a still has one color only').toEqual([false, false, false]);
+      expect(blank, 'a still has one color only').toEqual([null, null, null]);
       expect(fromPlain, 'the font of the page is left').toBeGreaterThan(1000);
       expect(fromGiven, 'the frame is not that of a page in this font').toBe(0);
     },
+    60000,
   );
 });

@@ -182,8 +182,19 @@ try {
       video.src = URL.createObjectURL(window.__blob);
       await new Promise((r, j) => ((video.onloadedmetadata = r), (video.onerror = () => j(new Error('Chrome could not decode the MP4')))));
       const at = ${posterAt === null ? `video.duration - 0.5 / ${fps}` : Number(posterAt)};
+      let shown = -Infinity;
+      const watch = () =>
+        video.requestVideoFrameCallback((_, frame) => {
+          shown = frame.mediaTime;
+          watch();
+        });
+      watch();
       video.currentTime = Math.max(0, Math.min(at, video.duration));
       await new Promise((r) => (video.onseeked = r));
+      for (let i = 0; Math.abs(video.currentTime - shown) > 1.01 / ${fps}; i++) {
+        if (i === 300) throw new Error('Chrome did not display the frame of the still');
+        await new Promise((r) => setTimeout(r, 100));
+      }
       const canvas = document.createElement('canvas');
       canvas.width = video.videoWidth;
       canvas.height = video.videoHeight;

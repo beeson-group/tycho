@@ -33,7 +33,7 @@ import {
   type SketchSnap,
   type ViewDetail,
 } from './board.js';
-import { chosenColormap, colorCode, controlsTokens, hostTheme, sceneTheme, themed, type Theme } from './colors.js';
+import { chosenColormap, colorCode, controlsTokens, hostTheme, isDark, sceneTheme, themed, type Theme } from './colors.js';
 import {
   EXPORT_FPS,
   EXPORT_LOOPS,
@@ -336,7 +336,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .pheader .sp { flex: 1 0 0; }
 .pheader .tools { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 8px; margin-left: auto; min-width: 0; }
 .pheader .icon { width: 24px; height: 24px; }
-.pheader .sun[aria-pressed="true"] { background: color-mix(in srgb, var(--highlight) 18%, transparent); color: var(--highlight); box-shadow: inset 0 -2px var(--highlight); }
+.pheader .sun[aria-pressed="true"] { background: var(--highlight); color: var(--bg); }
 .pheader .handle { min-width: 0; }
 .pheader .handle .body { padding: 1px 6px 1px 2px; min-width: 0; }
 .pheader .handle .lbl { overflow: hidden; text-overflow: ellipsis; }
@@ -419,7 +419,6 @@ input[type=checkbox] { accent-color: var(--accent); }
 .stats:empty { display: none; }
 ${GRID_CSS}
 .readout .line { white-space: pre-wrap; font-variant-numeric: tabular-nums; }
-.readout.warn .line { color: var(--accent); }
 
 .picker { position: absolute; right: 10px; bottom: 10px; z-index: 6; display: flex; flex-direction: column; width: 244px;
   max-width: calc(100% - 20px); max-height: calc(100% - 20px);
@@ -807,15 +806,12 @@ export function reserveTiles(r: ReadoutDom, chars: (part: Readout['parts'][numbe
 
 export function fillReadout(r: ReadoutDom, pieces: string[] | { error: string }): void {
   const ok = Array.isArray(pieces);
-  const warn = ok && pieces.some((s) => s.includes('⚠'));
-  r.root.classList.toggle('warn', warn);
   if (ok && r.tiles !== null && r.list !== null && pieces.length > 0) {
     r.list.hidden = false;
     r.line.hidden = true;
     r.tiles.forEach((t, i) => {
       const txt = pieces[t.part] ?? '';
       setText(r.values[i]!, txt);
-      r.values[i]!.classList.toggle('warn', txt.includes('⚠'));
     });
     return;
   }
@@ -1661,6 +1657,7 @@ export class TychoViewerElement extends Base {
     if (this.scene === null) return;
     this.theme = hostTheme(sceneTheme(this.scene), this.getAttribute('theme'), (name) => this.hostProperty(name));
     for (const [k, v] of Object.entries(controlsTokens(this.theme))) this.style.setProperty(k, v);
+    this.root.style.colorScheme = isDark(this.theme.background) ? 'dark' : 'light';
     this.renderer?.setTheme(this.theme);
     for (const dom of this.panelDom.values()) dom.barsFor = null;
     for (const { legend } of this.sceneLegends) legend.repaint();

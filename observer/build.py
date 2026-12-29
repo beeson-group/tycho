@@ -36,6 +36,7 @@ RUNTIME = ROOT / "web" / "dist" / "tycho.js"
 RUNTIME_COLORS = ROOT / "web" / "src" / "runtime" / "colors.ts"
 INTERACTION = re.compile(r"^export const INTERACTION = \{ dark: '(#[0-9a-f]{6})', light: '(#[0-9a-f]{6})' \} as const;$", re.MULTILINE)
 RUNTIME_COLORMAPS = RUNTIME_COLORS.with_name("colormaps.ts")
+NAMED_COLOR = re.compile(r"^  (\w+): '(#[0-9a-f]{6})',$", re.MULTILINE)
 TURBO = re.compile(r"^  turbo: parsed\(\[(.+)\]\),$", re.MULTILINE)
 BRAND = ROOT / "talk" / "brand"
 LOGO = "logo-84x84.webp"
@@ -514,11 +515,18 @@ def catalog(out: Path, *, sample: bool = False) -> None:
         shutil.copyfile(CATALOG / name, folder / name)
 
 
+def code_of(color: str) -> str:
+    codes = dict(NAMED_COLOR.findall(RUNTIME_COLORS.read_text(encoding="utf-8")))
+    if not color.startswith("#") and color not in codes:
+        raise SystemExit(f"{RUNTIME_COLORS.relative_to(ROOT)} does not declare the color {color} as {color}: '#rrggbb'")
+    return codes.get(color, color)
+
+
 def flat_map(color: str) -> np.ndarray:
     def chunk(kind: bytes, data: bytes) -> bytes:
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
-    row = b"\0" + bytes.fromhex(color.removeprefix("#")) * 2
+    row = b"\0" + bytes.fromhex(code_of(color).removeprefix("#")) * 2
     png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 1, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(row))
     return np.frombuffer(png + chunk(b"IEND", b""), dtype=np.uint8)
 

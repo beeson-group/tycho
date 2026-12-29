@@ -785,6 +785,11 @@ def test_a_map_over_the_limit_of_the_home_file_is_written_into_the_file_of_its_v
     assert {"maps/uranus", "maps/oberon"} <= set(later["uranus"])
     assert flat_color(home["maps/neptune"]) == document["bodies"]["neptune"]["color"]
     assert np.array_equal(home["maps/sun"], whole.array("maps/sun"))
+    codes = json.loads(json.dumps(document))
+    codes["bodies"]["neptune"]["color"] = "#6bb797"
+    document["bodies"]["neptune"]["color"] = "neptune"
+    by_code, by_name = (observer.arrays_by_view(d, whole, 1000)[0]["maps/neptune"] for d in (codes, document))
+    assert flat_color(by_code) == flat_color(by_name) == "#6bb797"
     for arrays in later.values():
         for name, array in arrays.items():
             assert np.array_equal(array, whole.array(name)), name

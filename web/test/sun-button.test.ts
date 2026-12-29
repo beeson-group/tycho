@@ -170,19 +170,16 @@ describe.skipIf(chromePath === null)('the Sun button of a panel header', () => {
     expect(after.parts).toEqual(before.parts);
   });
 
-  it('is displayed in the highlight, the foreground, while it is switched on, and without its underline while it is off', async () => {
+  it('is filled with the color of the text while it is switched on, with its icon in the color of the background', async () => {
     const colors = `(() => {
-      const b = button('near');
-      const v = viewer();
-      return [getComputedStyle(b).color, getComputedStyle(b).boxShadow, v.style.getPropertyValue('--tycho-ui-highlight'), v.style.getPropertyValue('--tycho-ui-foreground')];
+      const { color, backgroundColor } = getComputedStyle(button('near'));
+      return [backgroundColor, color, viewer().style.getPropertyValue('--fg'), viewer().style.getPropertyValue('--bg')];
     })()`;
     const off = await run<[string, string, string, string]>(`await show(true); return ${colors};`);
-    const on = await run<[string, string, string, string]>(`await press('near'); return ${colors};`);
+    const [fill, icon, fg, bg] = await run<[string, string, string, string]>(`await press('near'); return ${colors};`);
     const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
-    expect(on[2]).toBe(on[3]);
-    expect(on[0]).toBe(rgb(on[2]));
-    expect(on[1]).toContain(rgb(on[2]));
-    expect(off[1]).toBe('none');
+    expect([fill, icon]).toEqual([rgb(fg), rgb(bg)]);
+    expect(off[0]).toBe('rgba(0, 0, 0, 0)');
   });
 
   it('keeps the light in its place on the screen while the clock runs a quarter of the orbit', async () => {

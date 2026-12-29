@@ -125,24 +125,47 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     expect(await call(`return [v.toolStrip.hidden, v.toolStrip.getClientRects().length];`)).toEqual([true, 0]);
   }, 60000);
 
-  it('displays the pressed pencil, Select, and Zoom in the color of interaction, and never in the accent', async () => {
+  it('fills a pressed tool with the color of the text, with its icon in the color of the background, also under the pointer, in both themes', async () => {
     await open('board');
-    const colors = () => call<string[]>(`await frames(); return ['pencil', 'select', 'zoom'].map((id) => getComputedStyle(tool(id)).color);`);
-    const [pencil, select, zoom] = await colors();
-    expect([pencil, zoom]).not.toContain('rgb(0, 128, 255)');
-    expect(select).not.toBe('rgb(0, 128, 255)');
-    await call(`tool('pencil').click(); tool('select').click(); tool('zoom').click();`);
-    expect(await colors()).toEqual(['rgb(0, 128, 255)', 'rgb(0, 128, 255)', 'rgb(0, 128, 255)']);
-    expect(await call(`return ['pencil', 'select', 'zoom'].map((id) => tool(id).getAttribute('aria-pressed'));`)).toEqual(['true', 'true', 'true']);
+    const IDS = `['pencil', 'select', 'zoom']`;
+    const looks = () =>
+      call<{ tools: [string, string][]; fg: string; bg: string; places: string }>(`await frames();
+        const probe = document.createElement('i'); document.body.append(probe);
+        const as = (name) => { probe.style.color = v.style.getPropertyValue(name); return getComputedStyle(probe).color; };
+        const out = { tools: ${IDS}.map((id) => [getComputedStyle(tool(id)).backgroundColor, getComputedStyle(tool(id)).color]), fg: as('--fg'), bg: as('--bg'),
+          places: JSON.stringify([...v.toolStrip.shadowRoot.querySelectorAll('button'), ...v.shadowRoot.querySelectorAll('.pheader, footer')].map((e) => e.getBoundingClientRect())) };
+        probe.remove(); return out;`);
+    for (const theme of ['dark', 'light']) {
+      await call(`v.setAttribute('theme', '${theme}');`);
+      const before = await looks();
+      expect(
+        before.tools.map(([fill]) => fill),
+        theme,
+      ).toEqual(Array.from({ length: 3 }, () => 'rgba(0, 0, 0, 0)'));
+      await call(`for (const id of ${IDS}) tool(id).click();`);
+      const at = await call<{ x: number; y: number }>(
+        `const r = tool('zoom').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };`,
+      );
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
+      const after = await looks();
+      expect(after.tools, theme).toEqual(Array.from({ length: 3 }, () => [after.fg, after.bg]));
+      expect(after.places, theme).toBe(before.places);
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
+      await call(`for (const id of ${IDS}) tool(id).click();`);
+    }
   }, 30000);
 
-  it('marks a pressed tool by its icon only, without a background', async () => {
-    await open('board');
-    await call(`tool('pencil').click(); tool('zoom').click();`);
-    expect(await call(`await frames(); return ['pencil', 'zoom'].map((id) => getComputedStyle(tool(id)).backgroundColor);`)).toEqual([
-      'rgba(0, 0, 0, 0)',
-      'rgba(0, 0, 0, 0)',
-    ]);
+  it('displays the focus as a ring in the color of the text that stands off the control', async () => {
+    await open('plain');
+    const rings = await call<Record<string, [string, string, number]>>(`const clock = v.shadowRoot.querySelector('footer tycho-clock').shadowRoot;
+      const parts = { tool: tool('zoom'), play: clock.querySelector('button'), scrub: clock.querySelector('input'), export: v.shadowRoot.querySelector('footer .disclose') };
+      return Object.fromEntries(Object.entries(parts).map(([name, part]) => { part.focus(); const s = getComputedStyle(part);
+        return [name, [s.outlineStyle + ' ' + s.outlineWidth, s.outlineColor, parseFloat(s.outlineOffset)]]; }));`);
+    const fg = await call<string>(`return getComputedStyle(v).color;`);
+    for (const [name, [line, color, offset]] of Object.entries(rings)) {
+      expect([line, color], name).toEqual(['solid 2px', fg]);
+      expect(offset, name).toBeGreaterThan(0);
+    }
   }, 30000);
 
   it('closes the tooltip of a tool when the tool is clicked or tapped, and never opens it by the click or the tap', async () => {
@@ -418,15 +441,16 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     ).toEqual(['(hover: hover)']);
   }, 30000);
 
-  it('shows a tapped tool by its color alone, with no background left by the hover of the tap', async () => {
+  it('leaves no background on a tool that is switched off by a tap', async () => {
     await open('few', SIZES[1]);
     const at = await call<{ x: number; y: number }>(`const b = tool('zoom').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 };`);
-    await chrome.touchTap(at.x, at.y);
-    await call(`for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));`);
-    expect(await call(`return [tool('zoom').getAttribute('aria-pressed'), getComputedStyle(tool('zoom')).backgroundColor];`)).toEqual([
-      'true',
-      'rgba(0, 0, 0, 0)',
-    ]);
+    const pressed = [];
+    for (let k = 0; k < 2; k++) {
+      await chrome.touchTap(at.x, at.y);
+      pressed.push(await call(`await frames(2); return tool('zoom').getAttribute('aria-pressed');`));
+    }
+    expect(pressed).toEqual(['true', 'false']);
+    expect(await call(`return getComputedStyle(tool('zoom')).backgroundColor;`)).toBe('rgba(0, 0, 0, 0)');
   }, 30000);
 
   it('adds a tool of the page, sends tycho-tool for each use, and switches a toggle back when the event is cancelled', async () => {

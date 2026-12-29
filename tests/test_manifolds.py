@@ -53,6 +53,7 @@ def _orbit(name: str) -> dict:
 def test_the_constants_are_those_of_the_shared_cases():
     constants = CASES["constants"]
     assert dict(ty.LOCAL_STABILITY) == constants["local_stability"]
+    assert dict(ty.LIBRATION_MARKER) == constants["libration_marker"]
     assert (
         constants["routh_mass_ratio"],
         constants["manifold_offset"],

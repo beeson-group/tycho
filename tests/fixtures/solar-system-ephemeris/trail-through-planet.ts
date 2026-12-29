@@ -46,10 +46,10 @@ const ISOLATE = `(async (seconds, kind) => {
   const host = [...v.shadowRoot.querySelectorAll('.panel')].find((h) => h.getBoundingClientRect().width > 0);
   const p = [...v.renderer.panels.values()].find((q) => q.element !== null && host.contains(q.element));
   const trails = [...p.draws.values()].filter((d) =>
-    kind === 'trail_origins' ? d.layer?.kind === 'body' && d.layer.trail_origins === 'clock' : d.layer?.kind === 'trajectories' && d.layer.read_from === 'reference',
+    kind === 'trail_origins' ? d.layer?.kind === 'body' && d.layer.trail_origins === 'clock' : d.layer?.kind === 'trajectories' && d.layer.read_from === 'reference' && d.layer.line !== false,
   );
   if (trails.length !== 1) return { error: trails.length + ' layers with ' + kind + ', not 1' };
-  for (const d of p.draws.values()) d.group.visible = trails.includes(d);
+  for (const d of p.draws.values()) if (!trails.includes(d)) d.group.removeFromParent();
   for (const s of host.querySelectorAll('.labels')) s.style.visibility = 'hidden';
   for (let k = 0; k < 2; k++) await new Promise((r) => requestAnimationFrame(r));
   const c = v.renderer.canvas.getBoundingClientRect();

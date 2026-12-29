@@ -189,7 +189,7 @@ export class PageHistory extends EventTarget {
   /**
    * Opens the links `#tyo=` of the page with `open`, which is called with the fragment of one link at a time. It is called for each link that is
    * opened in the page, and for a link opened before a reload once Back or Forward reaches its entry. The action in which the object is displayed is
-   * recorded with `opens: true` before the promise of `open` is settled. It belongs to the entry of the link, also when the page has moved to another
+   * recorded with `opens: true` before the promise of `open` is settled. The first such action belongs to the entry of the link, also when the page has moved to another
    * entry or was changed since. The object of each address is thus displayed after Back and Forward, and a link left before it has opened is
    * brought by Forward. A link without such an action, e.g. a refused one, is passed by an undo and a redo. When more actions follow a link than are
    * given an entry, each of them is still undone by one Back, and the browser is returned to the address of the link.
@@ -203,7 +203,7 @@ export class PageHistory extends EventTarget {
   /** Records an action. Inside an open gesture, the action is folded into the action of the gesture. */
   record(entry: HistoryEntry): void {
     const part: Part = { scope: entry.scope, label: entry.label, opens: entry.opens === true, undo: entry.undo, redo: entry.redo };
-    const link = entry.opens === true ? this.running : null;
+    const link = entry.opens === true && this.arriving === null ? this.running : null;
     if (link !== null && this.open?.kept != null) this.endGesture();
     const open = this.open;
     if (open?.kept != null && (open.kept === this.arriving?.kept || this.done.at(-1) === open.kept)) {
@@ -312,7 +312,7 @@ export class PageHistory extends EventTarget {
   private place(atOnce = false): void {
     const { kept, link } = this.arriving!;
     const { parts } = kept;
-    this.arriving = null;
+    this.arriving = this.running = null;
     const i = this.done.indexOf(link);
     const j = this.undone.indexOf(link);
     const shown = link.reversed ? i < 0 : i >= 0;

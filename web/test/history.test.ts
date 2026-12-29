@@ -120,6 +120,7 @@ function linkPage(b: ReturnType<typeof browser>, backDepth?: number, scope?: str
     read,
     now: () => [b.address(), shown],
     change: (to: string) => put(`${shown}${to}`),
+    open: (to: string) => put(to, true),
     delay: (on = true) => (late = on),
     drop: () => (drops = true),
     waits: () => waiting.length > 0,
@@ -790,6 +791,59 @@ describe('the undo history of a page', () => {
         await b.back();
         expect(page.now()).toEqual(at(A));
       }
+    });
+
+    it.each(['back', 'undo'] as const)(
+      'keeps the opening of a link when a second object is opened before the promise of the link is settled, with %s',
+      async (press) => {
+        const b = browser();
+        const page = linkPage(b);
+        const steps = { back: b.back, undo: () => page.h.undo(), forward: b.forward, redo: () => page.h.redo() };
+        let settled = () => {};
+        page.h.openLinks((address) => {
+          page.open(address);
+          return new Promise<void>((done) => (settled = done));
+        });
+        await b.link(A);
+        page.open('file');
+        settled();
+        await b.settle();
+        const states = [['', ''], at(A), [A, 'file']];
+        expect(page.now()).toEqual(states[2]);
+        for (const state of [states[1], states[0]]) {
+          await steps[press]();
+          await b.settle();
+          expect(page.now()).toEqual(state);
+        }
+        expect(page.h.can('undo')).toBe(false);
+        for (const state of states.slice(1)) {
+          await steps[press === 'back' ? 'forward' : 'redo']();
+          await b.settle();
+          expect(page.now()).toEqual(state);
+        }
+      },
+    );
+
+    it.each([false, true])('keeps a second object opened after Back, before the promise of the link is settled, with a gesture %s', async (inGesture) => {
+      const b = browser();
+      const page = linkPage(b);
+      let settled = () => {};
+      page.h.openLinks((address) => {
+        page.open(address);
+        return new Promise<void>((done) => (settled = done));
+      });
+      await b.link(A);
+      await b.back();
+      const gesture = inGesture ? page.h.gesture() : null;
+      page.open('file');
+      gesture?.end();
+      settled();
+      await b.settle();
+      expect([page.now(), page.h.can('redo')]).toEqual([['', 'file'], false]);
+      await b.back();
+      expect(page.now()).toEqual(['', '']);
+      await b.forward();
+      expect(page.now()).toEqual(['', 'file']);
     });
 
     it('does not bring a link that was left by Back with a redo once another link is opened', async () => {

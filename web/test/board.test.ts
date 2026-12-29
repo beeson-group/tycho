@@ -57,7 +57,7 @@ describe('the calls of the board', () => {
   };
   type Shown = Record<string, { declared: string; axes: [number, number] | null }>;
 
-  function fake(shown: Shown, at: () => PanelPlane | null = () => plane) {
+  function fake(shown: Shown, at: () => PanelPlane | null = () => plane, kept?: (step: (change: 'undo' | 'redo') => void) => void) {
     const events: (SketchDetail | PullDetail | BoardDetail)[] = [];
     const drawn = new Map<string, boolean>();
     const renderer = {
@@ -71,6 +71,7 @@ describe('the calls of the board', () => {
       inert: () => false,
       invalidate: () => undefined,
       emit: (_type, detail) => events.push(detail),
+      kept,
     });
     return { board, events: events as SketchDetail[], drawn };
   }
@@ -337,6 +338,26 @@ describe('the calls of the board', () => {
     board.setMode('flat', 'show');
     board.tell('flat');
     expect(events).toEqual([{ panel: 'flat', mode: 'show' }]);
+  });
+
+  it('step only the board of the action when its panel was closed or shows another plane, and never throw', () => {
+    const shown = panels();
+    const steps: ((change: 'undo' | 'redo') => void)[] = [];
+    const { board, events } = fake(shown, undefined, (step) => steps.push(step));
+    board.add('side', circle(0.5, 3));
+    board.mark('side');
+    shown.side = { declared: 'w', axes: [0, 1] };
+    board.keep();
+    const other = board.add('side', circle(0.3, 3));
+    board.mark('side');
+    events.length = 0;
+    for (const change of ['undo', 'redo'] as const) steps[0]!(change);
+    expect(board.sketches.side).toEqual([other]);
+    delete shown.side;
+    board.keep();
+    events.length = 0;
+    for (const step of steps) for (const change of ['undo', 'redo'] as const) step(change);
+    expect(events).toEqual([]);
   });
 
   it('keep the sketches of a panel while its key shows the same declared panel with a 2d camera of the same plane', () => {
@@ -3006,6 +3027,44 @@ ${head}</script><script src="tycho.js"></script></head><body>
     for (const change of ['undoSketch', 'redoSketch'])
       expect(await call(`(() => { try { v.${change}('none'); } catch (e) { return e.name; } })()`), change).toBe('RangeError');
     expect(await now()).toEqual(states[0]);
+  }, 60000);
+
+  it('undoes and redoes a sketch action while the panel has a 3d camera, and brings the sketches back with the 2d camera', async () => {
+    const camera = async (kind: '2d' | '3d'): Promise<void> => {
+      await call(`((s) => { s.value = '${kind === '3d' ? '3d' : 'xy'}'; s.dispatchEvent(new Event('change', { bubbles: true })); })(
+        v.shadowRoot.querySelector('.panel[data-id="p1"] .cam select'))`);
+      await frames(3);
+    };
+    const now = (): Promise<unknown[]> => call(`[v.sketches.p1?.length ?? null, h.can('undo'), h.can('redo')]`);
+    await open('pencil.html');
+    await recorded();
+    await click(await middle(pencil()));
+    await call(`(v.addSketch('p1', [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], { controlPoints: true }), v.markSketchHistory('p1'))`);
+    const sketch = await call(`v.sketches.p1`);
+    await events();
+    await told();
+    await camera('3d');
+    expect(await now()).toEqual([null, true, false]);
+    expect([await changes(), await told()]).toEqual([[['p1', 'clear']], [{ panel: 'p1', mode: 'off' }]]);
+    await camera('2d');
+    expect([await now(), await call(`v.sketches.p1`)]).toEqual([[1, true, false], sketch]);
+    expect([await changes(), await told()]).toEqual([[['p1', 'add']], [{ panel: 'p1', mode: 'sketch' }]]);
+    expect(await boarded('p1')).toBe(true);
+    await camera('3d');
+    await press('z', CTRL);
+    expect(await now()).toEqual([null, false, true]);
+    await camera('2d');
+    expect(await now()).toEqual([0, false, true]);
+    await camera('3d');
+    await call(`h.redo()`);
+    expect(await now()).toEqual([null, true, false]);
+    await camera('2d');
+    expect([await now(), await call(`v.sketches.p1`)]).toEqual([[1, true, false], sketch]);
+    await camera('3d');
+    await call(`v.reset()`);
+    await camera('2d');
+    expect((await now())[0]).toBe(0);
+    expect(await call(`[h.undo(), errors]`)).toEqual([true, []]);
   }, 60000);
 
   it('cancels a stroke and a drag under way when an action of the page is undone or redone, and keeps the redo at the release', async () => {

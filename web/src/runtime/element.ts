@@ -984,7 +984,7 @@ export class TychoViewerElement extends Base {
       if (type === 'tycho-sketch' || type === 'tycho-board') this.syncStrip();
       this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
     },
-    kept: (pid) => this.keptSketch(pid),
+    kept: (step) => this.keptSketch(step),
   });
   private undoHistory: PageHistory | null = null;
   private readonly undoChanged = () => this.syncStrip();
@@ -1792,6 +1792,7 @@ export class TychoViewerElement extends Base {
     } catch {}
     this.closeMenu(false);
     this.board.batch(() => {
+      this.board.dropHidden();
       for (const pid of Object.keys(this.board.sketches)) {
         this.board.clear(pid);
         this.board.forget(pid);
@@ -1905,8 +1906,10 @@ export class TychoViewerElement extends Base {
    * `panel` is a key of `state.panels`, here and in the other board methods.
    *
    * A board is kept across `load` when the new scene shows a panel under the same key, from the same declared panel, in the same plane. Any
-   * other board is dropped, also when its panel is closed or switched to another declared panel or camera. Its stroke or pull under way is
+   * other board is dropped, also when its panel is closed or switched to another declared panel or plane. Its stroke or pull under way is
    * then cancelled, and its sketches are cleared, in the plane of the dropped board. Its options and its sketch history are dropped with it.
+   * While its panel has a 3d camera, a board is hidden, with the same events as a dropped board. When the panel is switched back to the plane
+   * of the board, its mode, options, sketches, and sketch history are brought back, with the change `add` for each sketch.
    *
    * Boards are not displayed under `kiosk` or in a video.
    *
@@ -2851,8 +2854,8 @@ export class TychoViewerElement extends Base {
     else this.board[change](pid);
   }
 
-  private keptSketch(pid: string): void {
-    this.pageUndo()?.record({ scope: 'sketch', label: 'Sketch', undo: () => this.board.undo(pid), redo: () => this.board.redo(pid) });
+  private keptSketch(step: (change: 'undo' | 'redo') => void): void {
+    this.pageUndo()?.record({ scope: 'sketch', label: 'Sketch', undo: () => step('undo'), redo: () => step('redo') });
   }
 
   private useHistoryKey(ev: KeyboardEvent, change: 'undo' | 'redo'): boolean {

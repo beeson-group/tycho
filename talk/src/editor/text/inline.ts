@@ -202,24 +202,31 @@ export function edit(app: App, targets: Target[], change: (host: Element, range:
 }
 
 function innerParts(host: Element, range: Range): Range[] {
-  const groups = new Map<Element, Text[]>();
-  const root = range.commonAncestorContainer;
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
-    const edge = (n === range.startContainer && range.startOffset === n.length) || (n === range.endContainer && range.endOffset === 0);
-    if (!range.intersectsNode(n) || edge || !n.data.trim() || n.parentElement?.closest('mjx-container')) continue;
-    const inner = n.parentElement!.closest(INNER);
-    const key = inner && host.contains(inner) && inner !== host ? inner : host;
-    groups.set(key, [...(groups.get(key) ?? []), n]);
+  const groups = new Map<Element, Node[]>();
+  const blockOf = (n: Node): Element => {
+    const inner = elementOf(n)!.closest(INNER);
+    return inner && host.contains(inner) ? inner : host;
+  };
+  const walker = document.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const formula = n instanceof Element && n.matches('mjx-container');
+    if (!formula && !(n instanceof Text && n.data.trim())) continue;
+    const edge = (n === range.startContainer && range.startOffset === (n as Text).length) || (n === range.endContainer && range.endOffset === 0);
+    if (!range.intersectsNode(n) || edge || n.parentElement?.closest('mjx-container')) continue;
+    groups.set(blockOf(n), [...(groups.get(blockOf(n)) ?? []), n]);
   }
-  if (groups.size < 2) return [range];
-  return [...groups.values()].map((texts) => {
-    const [a, b] = [texts[0], texts[texts.length - 1]];
+  for (const [block, nodes] of groups) if (!nodes.some((n) => n instanceof Text)) groups.delete(block);
+  const [only] = groups.keys();
+  if (!only || (groups.size === 1 && blockOf(range.startContainer) === only && blockOf(range.endContainer) === only)) return [range];
+  return [...groups.values()].map((nodes) => {
+    const [a, b] = [nodes[0], nodes[nodes.length - 1]];
     const r = document.createRange();
     if (a === range.startContainer) r.setStart(a, range.startOffset);
-    else r.setStart(a, 0);
+    else if (a instanceof Text) r.setStart(a, 0);
+    else r.setStartBefore(a);
     if (b === range.endContainer) r.setEnd(b, range.endOffset);
-    else r.setEnd(b, b.length);
+    else if (b instanceof Text) r.setEnd(b, b.length);
+    else r.setEndAfter(b);
     return r;
   });
 }
@@ -227,7 +234,7 @@ function innerParts(host: Element, range: Range): Range[] {
 export function setFormat(host: Element, range: Range, match: Match, make: (() => Element) | null): Node[] {
   const parts = innerParts(host, range);
   if (parts.length > 1) return parts.flatMap((r) => setFormat(host, r, match, make));
-  const nodes = lift(host, range, match);
+  const nodes = lift(host, parts[0], match);
   if (make) {
     wrapRuns(nodes, make);
     return nodes.map((n) => (n.parentNode && n.parentNode !== host && (n.parentNode as Element).matches?.(':not([contenteditable])') ? n.parentNode : n)).filter((n, i, a) => a.indexOf(n) === i);

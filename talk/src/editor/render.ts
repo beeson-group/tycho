@@ -5,7 +5,7 @@ import { mergeEdit, renderTag, stateOf, type TagEdit } from './tags.ts';
 import { fragmentIndex, placedIndex } from './shown-steps.ts';
 import { media } from './media/store.ts';
 import { stripMediaBust } from '../media-bust.ts';
-import { STEP_ATTRS } from '../steps.ts';
+import { STEP_ATTRS, delayOf } from '../steps.ts';
 import { indentAt, placeLead, spaceOf, unitsOf, type Child, type Unit } from './model/units.ts';
 import { textStyle } from './model/templates.ts';
 
@@ -190,7 +190,7 @@ function serializeNew(source: Source, el: Element, math: MathLookup, plain?: Pla
     .map((a) => (a.value === '' ? ` ${a.name}` : ` ${a.name}="${a.value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`))
     .join('');
   if (VOID.has(tag)) return `<${tag}${attrs}>`;
-  return `<${tag}${attrs}>${RAW_TEXT.has(tag) && el instanceof HTMLElement ? el.innerHTML.replace(/\n/g, source.crlf ? '\r\n' : '\n') : serializeNewChildren(source, el, math, plain)}</${tag}>`;
+  return `<${tag}${attrs}>${RAW_TEXT.has(tag) && el instanceof HTMLElement ? el.innerHTML.replace(/\n/g, source.crlf ? '\r\n' : '\n') : (tag === 'pre' && el.firstChild instanceof Text && el.firstChild.data.startsWith('\n') ? (source.crlf ? '\r\n' : '\n') : '') + serializeNewChildren(source, el, math, plain)}</${tag}>`;
 }
 
 export function serializeNewChildren(source: Source, el: Element, math: MathLookup, plain?: Plain): string {
@@ -213,7 +213,8 @@ function serializeText(source: Source, s: SrcText, it: Item & { kind: 'text' }, 
       const r = rawRange(s, p.dec);
       const size = lp.kind === 'text' ? lp.text.length : lp.open.length + lp.tex.length + lp.close.length;
       const said = whole.slice(at, (at += size));
-      if (p.kind === 'text' || lp.kind !== 'math') {
+      const delims = [s.decoded.slice(p.dec.start, p.kind === 'math' ? p.inner.start : p.dec.start), s.decoded.slice(p.kind === 'math' ? p.inner.end : p.dec.end, p.dec.end)];
+      if (p.kind === 'text' || lp.kind !== 'math' || lp.open !== delims[0] || lp.close !== delims[1]) {
         const old = s.decoded.slice(p.dec.start, p.dec.end);
         const now = lp.kind === 'text' ? lp.text : lp.open + lp.tex + lp.close;
         return shown(now, old) === old ? text.slice(r.start, r.end) : escape(source, said, true);
@@ -244,6 +245,8 @@ type LiveKid = Known & { el: Element; attrs: Map<string, string>; placed: boolea
 
 function traitsOf(el: Element, step: string | null): Traits {
   const attrs = new Map([...el.attributes].map((a) => [a.name.toLowerCase(), a.value.replace(/\r\n?/g, '\n')]));
+  const delay = delayOf(el);
+  if (delay !== null) attrs.set('data-autoslide', delay);
   const { style } = el as HTMLElement;
   const fixed = [...(style ?? [])].filter((n) => !LIVE_STYLE.includes(n)).map((n) => `${n}: ${style.getPropertyValue(n)} ${style.getPropertyPriority(n)}`);
   const seen = fixed.filter((d) => !d.includes('url('));
@@ -356,15 +359,33 @@ function spacesIn(text: string): { from: number; to: number; words: string }[] {
     return i % 2 && part.includes('\u00a0') ? [{ from, to, words: parts[i - 1] + part + parts[i + 1] }] : [];
   });
 }
+const nearby = new WeakMap<SrcEl, [string, string, string][]>();
+function spacesNear(s: SrcEl): [string, string, string][] {
+  let top = s;
+  while (top.tag !== 'section' && top.parent && top.parent !== top.source.slides) top = top.parent;
+  let out = nearby.get(top);
+  if (!out) {
+    const all = (el: SrcEl): string[] => [textOf(el), ...el.children.flatMap((c) => (c.kind === 'element' ? all(c) : []))];
+    const words = new Set(all(top).flatMap((text) => spacesIn(text).map((space) => space.words)));
+    out = [...words].map((w) => w.split(/(\s+)/) as [string, string, string]).filter(([before, , after]) => before && after);
+    nearby.set(top, out);
+  }
+  return out;
+}
 function plainTexts(s: SrcEl, items: Item[], math: MathLookup): Map<Node, string> {
   const texts: { node: Node; text: string }[] = [];
   const collect = (all: Item[]) => {
     for (const it of all) if (it.kind === 'text') texts.push({ node: it.pieces[0].node, text: it.text }); else if (it.kind === 'element') collect(virtualChildren(it.el, math));
   };
   collect(items);
-  const words = new Set(spacesIn(textOf(s)).map((space) => space.words));
   const kept = new Set<number>();
-  for (const space of spacesIn(texts.map(({ text }) => text).join(''))) if (words.has(space.words)) for (let at = space.from; at < space.to; at++) kept.add(at);
+  const words = new Set(spacesIn(textOf(s)).map((space) => space.words));
+  const known = (live: string): boolean => {
+    if (words.has(live)) return true;
+    const [before, gap, after] = live.split(/(\s+)/);
+    return !!before && !!after && spacesNear(s).some(([b, g, a]) => g === gap && before.endsWith(b) && after.startsWith(a));
+  };
+  for (const space of spacesIn(texts.map(({ text }) => text).join(''))) if (known(space.words)) for (let at = space.from; at < space.to; at++) kept.add(at);
   let start = 0;
   return new Map(
     texts.map(({ node, text }) => {
@@ -392,16 +413,22 @@ function serializeChildren(source: Source, s: SrcEl, el: Element, math: MathLook
       parts.push(own ? serializeElement(source, own, it.el, math, tags, inner) : serializeNew(source, it.el, math, plain));
       continue;
     }
+    if (it.kind === 'comment') {
+      const same = (kid: SrcNode) => kid.kind === 'comment' && kid.node.data === it.node.data;
+      const next = kids.slice(c).findIndex(same);
+      const own = next < 0 ? kids.findIndex(same) : c + next;
+      c = Math.max(c, own + 1);
+      const range = (kids[own] as SrcComment | undefined)?.range;
+      parts.push(range ? text.slice(range.start, range.end) : `<!--${source.crlf ? it.node.data.replace(/\n/g, '\r\n') : it.node.data}-->`);
+      continue;
+    }
     let k = c;
     while (k < kids.length && kids[k].kind !== it.kind && kids[k].kind !== 'element') k++;
     const hit = k < kids.length && kids[k].kind === it.kind ? kids[k] : null;
     if (hit) c = k + 1;
-    if (it.kind === 'text') {
-      const same = (kid: SrcNode | null) => kid?.kind === 'text' && shown(it.text, kid.decoded) === kid.decoded;
-      const from = !same(hit) && it.text.trim() ? (kids.find(same) ?? hit) : hit;
-      parts.push(from ? serializeText(source, from as SrcText, it, plain) : escape(source, plain(it), true));
-    }
-    else parts.push(hit ? text.slice((hit as SrcComment).range.start, (hit as SrcComment).range.end) : `<!--${it.node.data}-->`);
+    const same = (kid: SrcNode | null) => kid?.kind === 'text' && shown(it.text, kid.decoded) === kid.decoded;
+    const from = !same(hit) && it.text.trim() ? (kids.find(same) ?? hit) : hit;
+    parts.push(from ? serializeText(source, from as SrcText, it, plain) : escape(source, plain(it), true));
   }
   return parts.join('');
 }

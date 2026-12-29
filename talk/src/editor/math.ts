@@ -109,6 +109,7 @@ function withTex(host: Element, replace?: ReadonlyMap<Element, string>, edit?: (
     edit(copy, at);
   }
   copy.normalize();
+  for (const pre of copy.querySelectorAll('pre')) if (pre.firstChild instanceof Text && pre.firstChild.data.startsWith('\n')) pre.prepend('\n');
   return copy;
 }
 

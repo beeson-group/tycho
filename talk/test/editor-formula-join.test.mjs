@@ -70,6 +70,7 @@ const EDGES = [
   ['Delete between the last formula of a paragraph and a line break of the source', '#trail p', 'formula', 'Delete', '\\(j\\)\n  </p><p>Next word', String.raw`\(j\)|Next word`],
   ['Backspace at the start of a paragraph behind a list that ends with code', '#code > p', false, 'Backspace', 'code</pre></li></ul><p>Angle', 'code</pre>|Angle', String.raw`\(q\)</p>`, String.raw`\(q\)</li></ul>`],
   ['Delete at the end of the code of a list before a paragraph', '#listing pre', true, 'Delete', 'mass</pre>\n  </li></ul><p>Angle', 'mass</pre>|Angle', String.raw`\(K\)</p>`, String.raw`\(K\)</li></ul>`],
+  ['Delete before the last line break of the code of a list', '#newline pre', '\n', 'Delete', 'speed\n</pre></li></ul><p>Angle', 'speed\n</pre>|Angle', String.raw`\(T\)</p>`, String.raw`\(T\)</li></ul>`],
   ['Backspace at the start of a paragraph behind loose text and before loose text', '#tail p', false, 'Backspace', 'Before<p>Angle', 'Before|Angle', String.raw`\(n\)</p>tail`, String.raw`\(n\)<br>tail`],
 ];
 
@@ -195,6 +196,10 @@ for (const name of Object.keys(SKIP)) {
       ['from between two line breaks', '#breaks', '[first, 3]', '[last.firstChild, 0]', '<br><br></p><p>Next nine', '<br>|Next nine'],
       ['over a paragraph of one space', '#space', '[first, 2]', '[last.firstChild, 0]', '</p><p>&nbsp;</p><p>Next ten', '|Next ten'],
       ['over an empty item', '#items', '[first.firstChild, 2]', '[last.lastChild.firstChild, 0]', '</li><li><br></li><li>Next eleven', '|Next eleven'],
+      ['of the second of two empty lines', '#rows', '[quote, 2]', '[last.firstChild, 0]', '</p><br><br><p>Next twelve', '</p><br><p>|Next twelve'],
+      ['of the second of two line breaks in loose text', '#ends', '[quote, 3]', '[last.firstChild, 0]', '<br><br><p>Next thirteen', '<br><p>|Next thirteen'],
+      ['from an empty item before a heading', '#bullet', '[first.lastChild, 0]', '[last.firstChild, 0]', String.raw`<li><br></li></ul><h3>Next \(P\)`, String.raw`</ul><h3>|Next \(P\)`],
+      ['from the only item of a list before a heading', '#only', '[first.lastChild, 0]', '[last.firstChild, 0]', String.raw`<ul><li><br></li></ul><h3>Next \(Q\)`, String.raw`<h3>|Next \(Q\)`],
       ['from an empty item', '#items', '[first.children[1], 0]', '[last.lastChild.firstChild, 0]', '<li><br></li><li>Next eleven', '<li>|Next eleven'],
     ]) {
       test(`a selection ${what} to the next text is deleted, and a letter is typed in its place`, { timeout: 60_000 }, async (t) => {
@@ -222,6 +227,28 @@ for (const name of Object.keys(SKIP)) {
       await (name === 'chrome' ? press(page, 'Delete') : sendKeys(browser, 'Delete'));
       await frames(page);
       assert.equal(await render(page), once(SOURCE, 'two\n\n\n</pre>', 'two\n\n</pre>'));
+    });
+
+    for (const [what, quote, start, end, bad] of [
+      ['from a paragraph of an item to an item with a list', '#sub', '[first.querySelector("p"), 1]', '[first.lastChild.firstChild, 0]', /<p>(?:(?!<\/p>).)*<ul>/s],
+      ['from a line break in loose text to a heading', '#above', '[quote, 2]', '[last.firstChild, 0]', name === 'chrome' ? /\\\(R\\\)Next/ : /^$/],
+    ]) {
+      test(`Backspace on a selection ${what} is left to the browser`, { timeout: 60_000 }, async (t) => {
+        const page = await open(t, DECK);
+        await select(page, quote, start, end);
+        await (name === 'chrome' ? press(page, 'Backspace') : sendKeys(browser, 'Backspace'));
+        await frames(page);
+        assert.doesNotMatch(await render(page), bad);
+      });
+    }
+
+    test('Delete at the end of code before an empty paragraph leaves the caret in the code', { timeout: 60_000 }, async (t) => {
+      const page = await open(t, DECK);
+      await caret(page, '#last pre', 0, true);
+      await (name === 'chrome' ? press(page, 'Delete') : sendKeys(browser, 'Delete'));
+      await type(page, 'w');
+      await frames(page);
+      assert.match(await render(page), /<pre>lastw<\/pre>/);
     });
 
     test('Backspace on a selection that starts between two paragraphs does not join the text to the paragraph before it', { timeout: 60_000 }, async (t) => {

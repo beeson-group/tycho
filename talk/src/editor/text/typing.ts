@@ -338,7 +338,7 @@ function joinParagraphs(host: Element, type: string, from: Node | null = null): 
   const between = document.createRange();
   between.setStart(node, sel.focusOffset);
   if (code) between.setEnd(code, code.childNodes.length);
-  if (code && (back || from || between.toString())) return false;
+  if (code && (back || from || !/^\n?$/.test(between.toString()))) return false;
   const second = back ? (node instanceof Element ? node : node.parentElement)?.closest(from ? `li, ${BLOCKS}` : 'p') : [...host.querySelectorAll('p')].find((p) => between.comparePoint(p, 0) > 0);
   if (!second || second === host || !host.contains(second)) return false;
   const near = kept(second.previousSibling);
@@ -347,6 +347,9 @@ function joinParagraphs(host: Element, type: string, from: Node | null = null): 
   const first = loose ? second.parentElement! : lastBlock(near);
   if (!first || !(back ? second : first).contains(node)) return false;
   if (from && !(loose ? from === first || near.contains(from) : first.contains(from))) return false;
+  if (code && !hasMath(second)) return false;
+  if (from && loose && !second.matches('p')) return false;
+  if (from && !first.matches('li') && [...second.children].some((child) => !inLine(child))) return false;
   if (back) between.setStart(second, 0);
   else if (loose) between.setEndBefore(second);
   else between.setEnd(first, first.childNodes.length);
@@ -356,8 +359,14 @@ function joinParagraphs(host: Element, type: string, from: Node | null = null): 
   const line = near instanceof HTMLBRElement ? kept(near.previousSibling) : near;
   if (![second, loose ? near : first, ...(line && line !== near ? [line] : [])].some(hasMath)) return false;
   while (near.nextSibling !== second) near.nextSibling!.remove();
-  const emptyBefore = from && near === first && !second.matches('p, li') && !first.textContent!.trim() && !first.querySelector(SHOWN);
-  if (emptyBefore || (loose && (!line || !inLine(line) || (line !== near && line instanceof HTMLBRElement)))) {
+  if (from && /^H/.test(second.tagName) && !first.textContent!.trim() && !first.querySelector(SHOWN)) {
+    let gone = first;
+    while (gone !== near && gone.parentElement!.children.length === 1 && !gone.parentElement!.textContent!.trim()) gone = gone.parentElement!;
+    gone.remove();
+    host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: type }));
+    return true;
+  }
+  if (loose && (!line || !inLine(line) || (line !== near && line instanceof HTMLBRElement))) {
     near.remove();
     host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: type }));
     return true;
@@ -408,7 +417,9 @@ function joinSelected(host: Element, type: string, text: string | null): boolean
   if (!sel?.rangeCount || sel.isCollapsed || !(type.startsWith('delete') || (type === 'insertText' && text))) return false;
   const range = sel.getRangeAt(0);
   const { startContainer, startOffset, endContainer, endOffset } = range;
-  const empty = [...host.querySelectorAll(`ul, ol, li, br:not(:last-child), ${BLOCKS}`)].filter((p) => range.comparePoint(p, 0) === 0 && range.comparePoint(p, p.childNodes.length) === 0 && !p.contains(startContainer) && !p.contains(endContainer));
+  const before = kept(startContainer instanceof Text ? startContainer : startContainer.childNodes[startOffset - 1] ?? null);
+  const breaks = before && inLine(before) && !(before instanceof HTMLBRElement) ? 'br:not(:last-child), ' : '';
+  const empty = [...host.querySelectorAll(`${breaks}ul, ol, li, ${BLOCKS}`)].filter((p) => range.comparePoint(p, 0) === 0 && range.comparePoint(p, p.childNodes.length) === 0 && !p.contains(startContainer) && !p.contains(endContainer));
   const passed = range.cloneContents();
   if (range.toString().trim() || passed.querySelector(SHOWN) || passed.querySelectorAll('br').length > 1 + [...host.querySelectorAll('br')].filter((br) => empty.some((p) => p.contains(br))).length) return false;
   const places = empty.map((p) => [p, p.parentNode!, p.nextSibling] as const);

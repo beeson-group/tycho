@@ -421,10 +421,14 @@ const ownFolder = (t, dir) => {
   setEnv(t, { TEXMFHOME: dir });
   const initexmf = join(dirname(tools.latex), 'initexmf.exe');
   if (!existsSync(initexmf)) return;
-  const set = (...options) => assert.equal(spawnSync(initexmf, options, { encoding: 'utf8' }).status, 0, options.join(' '));
+  const set = (option) => {
+    for (const each of [option, '--update-fndb', '--dump=latex']) {
+      const run = spawnSync(initexmf, [each], { encoding: 'utf8' });
+      assert.equal(run.status, 0, `${each}: ${run.stdout}${run.stderr}`);
+    }
+  };
   set(`--register-root=${dir}`);
   t.after(() => set(`--unregister-root=${dir}`));
-  set(`--update-fndb=${dir}`);
 };
 const UNREAD = '. While tikz/locked.txt is in the talk, LaTeX reads only tikz/, data/, your TeX folders, and the .tex, .sty, .cls, and .def files beside the deck';
 const LINKED = 'preamble.tex is not read. While tikz/locked.txt is in the talk, preamble.tex has to be a file of the talk folder';

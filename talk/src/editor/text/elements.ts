@@ -183,6 +183,11 @@ function itemAt(app: App): Item | null {
   return { host: t.host, item, nested: item !== t.host, range: t.range };
 }
 
+function firstLevel({ host, item, nested }: Item): boolean {
+  const outer = item.parentElement?.closest('li');
+  return nested && !host.matches('li') && !(outer && host.contains(outer));
+}
+
 function structural(app: App, el: Element | null): boolean {
   const pairing = app.pairing;
   if (!el || !pairing?.byLive.has(el) || el.matches('aside.notes')) return false;
@@ -214,12 +219,10 @@ function placedList(app: App, el: Element, kind: ListKind): { open: string; li: 
   return { open: style ? openList(kind).replace(/>$/, ` style="${style}">`) : openList(kind), li: startTag(app, el, 'li', { classes: { small: false }, style: { width: null, translate: null } }) };
 }
 
-function paragraphsOf(app: App, li: Element, list: Element, skip: string | null = null): string[] {
-  const own = placeOf(app, li).map(([n]) => n);
-  const style = Object.fromEntries(placeOf(app, list).filter(([n]) => !own.includes(n)));
+function partsOf(li: Element, skip: string | null): Element[] {
   const parts: Element[] = [];
   let run: Element | null = null;
-  for (const n of [...texCopy(li).childNodes]) {
+  for (const n of [...li.childNodes]) {
     if (n instanceof Element && n.matches(BLOCK)) {
       run = null;
       if (!skip || !n.matches(skip)) parts.push(n);
@@ -228,9 +231,16 @@ function paragraphsOf(app: App, li: Element, list: Element, skip: string | null 
       run.append(n);
     }
   }
-  if (!parts.length) parts.push(document.createElement('p'));
+  return parts.length ? parts : [document.createElement('p')];
+}
+
+const isPlain = (el: Element): boolean => el.localName === 'p' && !el.attributes.length;
+
+function paragraphsOf(app: App, li: Element, list: Element, skip: string | null = null): string[] {
+  const own = placeOf(app, li).map(([n]) => n);
+  const style = Object.fromEntries(placeOf(app, list).filter(([n]) => !own.includes(n)));
+  const parts = partsOf(texCopy(li), skip);
   const open = startTag(app, li, 'p', { style });
-  const plain = (el: Element) => el.localName === 'p' && !el.attributes.length;
   for (const el of parts.flatMap((part) => [part, ...part.querySelectorAll('*')])) {
     const off = [...el.classList].filter((c) => isRuntimeClass(c) || c === OFF);
     el.classList.remove(...off);
@@ -238,8 +248,8 @@ function paragraphsOf(app: App, li: Element, list: Element, skip: string | null 
     for (const name of ['data-beeson-lines', 'data-beeson-digits']) el.removeAttribute(name);
   }
   keepBreaks(parts);
-  if (parts.length === 1 && plain(parts[0])) return [`${open}${parts[0].innerHTML.trim()}</p>`];
-  const texts = parts.map((el) => (plain(el) ? `<p>${el.innerHTML.trim()}</p>` : el.outerHTML));
+  if (parts.length === 1 && isPlain(parts[0])) return [`${open}${parts[0].innerHTML.trim()}</p>`];
+  const texts = parts.map((el) => (isPlain(el) ? `<p>${el.innerHTML.trim()}</p>` : el.outerHTML));
   return open === '<p>' ? texts : [`${open.replace(/^<p/, '<div')}${texts.join('')}</div>`];
 }
 
@@ -391,6 +401,7 @@ export async function split(app: App): Promise<void> {
   if (!at || !canSplit(app)) return;
   const { host, item, range } = at;
   if (item.localName === 'li' && !item.textContent?.trim() && !item.querySelector('mjx-container, img, ul, ol')) {
+    if (firstLevel(at)) return leaveList(app, at, 'new paragraph');
     if (at.nested) {
       const place = (el: Element | null) => {
         if (!el || !host.contains(el)) return el && caretAt(app, el);
@@ -504,6 +515,67 @@ function joined(before: Element, after: string): string {
 
 export const endOf = (el: Element): number => offsetIn(el, ...textEnd(joinTarget(el)));
 
+async function editItem(app: App, { host, item }: Item, name: string, offset: number, edit: (li: Element, items: Element[]) => Element | null): Promise<void> {
+  const copy = texCopy(host);
+  const items = itemsOf(copy);
+  const target = edit(items[itemsOf(host).indexOf(item)], items);
+  if (!target) return;
+  const blocks = `li, ${BLOCK}`;
+  const caret = (k: number, at: number) => () => {
+    const el = host.querySelectorAll(blocks)[k];
+    if (el) caretAt(app, el, at)();
+  };
+  const back = caret([...host.querySelectorAll(blocks)].indexOf(item), 0);
+  const to = caret([...copy.querySelectorAll(blocks)].indexOf(target), offset);
+  let done = false;
+  const kept = app.history.keep(() => (done ? to : back));
+  keepBreaks([copy]);
+  await app.doc.setContent(host, copy.innerHTML, name);
+  to();
+  done = true;
+  kept();
+}
+
+const joinItem = (app: App, at: Item, before: Element): Promise<void> =>
+  editItem(app, at, 'join', endOf(before), (li, items) => {
+    const prev = items[itemsOf(at.host).indexOf(before)];
+    const to = joinTarget(prev);
+    trimEnd(to);
+    if (layoutSpace(li.firstChild)) li.firstChild.remove();
+    if (li.firstChild instanceof Text) li.firstChild.data = li.firstChild.data.replace(/^\s*\n\s*/, '');
+    to.append(...li.childNodes);
+    takeOut(li);
+    return prev;
+  });
+
+const ownAttributes = (el: Element): Attr[] =>
+  [...el.attributes].filter((a) => !a.name.startsWith('data-beeson-') && (a.name !== 'class' || [...el.classList].some((c) => !isRuntimeClass(c))));
+
+const leaveList = (app: App, at: Item, name: string): Promise<void> =>
+  editItem(app, at, name, 0, (li) => {
+    const list = li.parentElement!;
+    if (list.parentElement?.matches(LIST)) return null;
+    const parts = partsOf(li, LIST);
+    const bare = parts.every((el) => empty(el) && !el.querySelector('svg, video, iframe'));
+    const own = bare ? [] : ownAttributes(li).filter((a) => a.name !== 'value');
+    if (own.length && !(parts.length === 1 && isPlain(parts[0]))) return null;
+    for (const a of own) parts[0].setAttribute(a.name, a.value);
+    if (!parts[0].firstChild && isPlain(parts[0])) parts[0].append(document.createElement('br'));
+    const rest = list.cloneNode(false) as Element;
+    if (li.previousElementSibling) {
+      rest.removeAttribute('id');
+      for (const [attr, value] of Object.entries(goOn(list, liOf(list).indexOf(li)))) if (value) rest.setAttribute(attr, value);
+    }
+    const nested = [...li.children].filter((c) => c.matches(LIST));
+    const same = nested.every((c) => c.localName === list.localName && !ownAttributes(c).length);
+    const followers = [...list.childNodes].slice(indexOf(li) + 1);
+    rest.append(...[...(same ? nested.flatMap((c) => [...c.childNodes]) : []), ...followers].filter((c) => !layoutSpace(c)));
+    for (const el of parts) trimEnd(el);
+    list.after(...parts, ...(same ? [] : nested), ...(rest.firstChild ? [rest] : []));
+    takeOut(li);
+    return parts[0];
+  });
+
 async function join(app: App, before: Element, after: Element): Promise<void> {
   const at = endOf(before);
   const content = joined(before, rangeTex(after, rangeOf(after, null, null)));
@@ -521,6 +593,11 @@ function joinBack(app: App): Join {
   const at = itemAt(app);
   if (!at || !at.range.collapsed) return null;
   if (!blank(rangeOf(at.item, null, [at.range.startContainer, at.range.startOffset]))) return null;
+  if (firstLevel(at)) {
+    const prev = at.item.previousElementSibling;
+    const before = prev?.matches(LIST) ? (itemsOf(prev).at(-1) ?? null) : prev;
+    return before ? { kind: 'join', before, after: at.item } : { kind: 'unlist', item: at.item };
+  }
   if (at.nested) return { kind: 'outdent' };
   if (!structural(app, at.item)) return null;
   const before = previousElement(app, at.item);
@@ -579,7 +656,9 @@ export const canJoinAhead = (app: App): boolean => joinAhead(app) !== null;
 
 export async function joinBackward(app: App): Promise<void> {
   const j = joinBack(app);
-  if (j?.kind === 'join') await join(app, j.before, j.after);
+  const at = itemAt(app);
+  if (j && at && firstLevel(at)) await (j.kind === 'join' ? joinItem(app, at, j.before) : leaveList(app, at, 'list'));
+  else if (j?.kind === 'join') await join(app, j.before, j.after);
   else if (j?.kind === 'outdent') await outdent(app);
   else if (j?.kind === 'unlist') await unlist(app, j.item);
   else if (j?.kind === 'drop') await drop(app, j.item, j.to, j.end);
@@ -605,7 +684,7 @@ export function canIndent(app: App): boolean {
 
 export function canOutdent(app: App): boolean {
   const at = itemAt(app);
-  return !!at && at.nested;
+  return !!at && at.nested && !firstLevel(at);
 }
 
 function childList(item: Element, from: Element, indent: Indent | null): Element {
@@ -634,7 +713,7 @@ function takeOut(li: Element): void {
   const list = li.parentElement!;
   spaceBefore(li)?.remove();
   li.remove();
-  if (list.querySelector(':scope > li')) return;
+  if (list.querySelector('li')) return;
   const owner = list.parentElement!;
   spaceBefore(list)?.remove();
   list.remove();
@@ -675,7 +754,7 @@ export async function indent(app: App): Promise<void> {
 
 export async function outdent(app: App): Promise<void> {
   const at = itemAt(app);
-  if (!at || !at.nested) return;
+  if (!at || !canOutdent(app)) return;
   const { host, item } = at;
   const offset = offsetIn(item, at.range.startContainer, at.range.startOffset);
   const k = itemsOf(host).indexOf(item);

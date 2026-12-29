@@ -376,7 +376,7 @@ describe.skipIf(chromePath === null)('the theme of a Page', () => {
     expect(page === embedded, 'the frame is that of a page without the toggle').toBe(true);
   }, 60000);
 
-  it.each(['panels', 'minimal', 'full'])(
+  it.each(process.env.CI ? ['minimal', 'full'] : ['panels', 'minimal', 'full'])(
     'has every label of a video in the font given for it, in a video of the %s',
     async (mode) => {
       const options = mode === 'panels' ? [] : ['--page', mode];

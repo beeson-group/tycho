@@ -1909,7 +1909,7 @@ export class TychoViewerElement extends Base {
    * other board is dropped, also when its panel is closed or switched to another declared panel or plane. Its stroke or pull under way is
    * then cancelled, and its sketches are cleared, in the plane of the dropped board. Its options and its sketch history are dropped with it.
    * While its panel has a 3d camera, a board is hidden, with the same events as a dropped board. When the panel is switched back to the plane
-   * of the board, its mode, options, sketches, and sketch history are brought back, with the change `add` for each sketch.
+   * of the board, its mode, options, sketches, and sketch history are brought back, with the change `show` for each sketch.
    * The sketches of a hidden board are not stored over a reload.
    *
    * Boards are not displayed under `kiosk` or in a video.
@@ -1996,9 +1996,9 @@ export class TychoViewerElement extends Base {
   }
 
   /**
-   * The {@link SketchHistory} of a board.
+   * The {@link SketchHistory} of a board, also while the board is hidden.
    *
-   * @throws A RangeError for a panel that is not shown or has a 3d camera.
+   * @throws A RangeError for a panel that is not shown, or that has a 3d camera and does not have a hidden board.
    */
   sketchHistory(panel: string): SketchHistory {
     return this.board.history(panel);

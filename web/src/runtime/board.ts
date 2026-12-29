@@ -151,9 +151,10 @@ export interface SketchDetail {
   panel: string;
   /**
    * `add` for a new sketch, `edit` for a dragged, closed, or replaced one, `remove` for a stroke that does not become a sketch, `undo` and `redo` for
-   * a state of the {@link SketchHistory} that was brought back, and `clear` for `clearSketches`, `reset`, or a dropped board.
+   * a state of the {@link SketchHistory} that was brought back, `clear` for `clearSketches`, `reset`, or a board that was dropped or hidden, and
+   * `show` for a sketch that is displayed again when the panel of a hidden board is switched back from a 3d camera.
    */
-  change: 'add' | 'edit' | 'remove' | 'clear' | 'undo' | 'redo';
+  change: 'add' | 'edit' | 'remove' | 'clear' | 'undo' | 'redo' | 'show';
   /** True during a drag, and false on release and after a call. */
   live: boolean;
   /**
@@ -488,7 +489,7 @@ export class Board {
     b.hidden = false;
     this.apply(pid, b);
     if (b.mode !== 'off') this.tell(pid);
-    for (const s of b.sketches) this.sketchEvent(pid, 'add', false, s);
+    for (const s of b.sketches) this.sketchEvent(pid, 'show', false, s);
   }
 
   dropHidden(): void {
@@ -782,8 +783,8 @@ export class Board {
   }
 
   history(pid: string): SketchHistory {
-    this.axes(pid);
     const b = this.boards.get(pid);
+    if (b?.hidden !== true) this.axes(pid);
     return { undo: b?.past.length ?? 0, redo: b?.future.length ?? 0, at: b?.present.at ?? 0 };
   }
 

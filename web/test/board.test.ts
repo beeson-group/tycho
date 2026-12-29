@@ -3040,15 +3040,15 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await recorded();
     await click(await middle(pencil()));
     await call(`(v.addSketch('p1', [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], { controlPoints: true }), v.markSketchHistory('p1'))`);
-    const sketch = await call(`v.sketches.p1`);
+    const [sketch, history] = [await call(`v.sketches.p1`), await call(`v.sketchHistory('p1')`)];
     await events();
     await told();
     await camera('3d');
-    expect(await now()).toEqual([null, true, false]);
+    expect([await now(), await call(`v.sketchHistory('p1')`)]).toEqual([[null, true, false], history]);
     expect([await changes(), await told()]).toEqual([[['p1', 'clear']], [{ panel: 'p1', mode: 'off' }]]);
     await camera('2d');
     expect([await now(), await call(`v.sketches.p1`)]).toEqual([[1, true, false], sketch]);
-    expect([await changes(), await told()]).toEqual([[['p1', 'add']], [{ panel: 'p1', mode: 'sketch' }]]);
+    expect([await changes(), await told()]).toEqual([[['p1', 'show']], [{ panel: 'p1', mode: 'sketch' }]]);
     expect(await boarded('p1')).toBe(true);
     await camera('3d');
     await press('z', CTRL);

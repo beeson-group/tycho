@@ -531,6 +531,51 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     expect(await run(`return location.pathname`)).toBe('/b/');
   });
 
+  it('tells the page the address of a link that is redone after the page was left with Back and opened with Forward, so that a later change is kept over a reload', async () => {
+    await fresh('/b/');
+    await go('/a/');
+    const listen = `await tycho.session.load('a');
+      window.undoHistory = tycho.history.create();
+      window.shown = '';
+      window.reached = location.hash;
+      window.keep = () => reached === location.hash && tycho.session.save('a', { tyo: shown, view: { address: location.hash } });
+      window.set = (to, opens) => {
+        const from = shown;
+        shown = to;
+        undoHistory.record({ label: 'set', opens, undo: () => (shown = from), redo: () => (shown = to) });
+      };
+      undoHistory.openLinks((address) => {
+        set(address, true);
+        reached = address;
+      });
+      addEventListener('popstate', () => {
+        reached = null;
+        setTimeout(() => (reached = location.hash));
+      });`;
+    await run(listen);
+    const settled = (action: string) => run(`${action}; await new Promise((r) => setTimeout(r, 300));`);
+    const state = () => run(`return [location.pathname + location.hash, shown, reached]`);
+    await press();
+    await settled(`location.hash = '#tyo=A'`);
+    expect(await state()).toEqual(['/a/#tyo=A', '#tyo=A', '#tyo=A']);
+    await settled('history.back()');
+    await moved('history.back()');
+    expect(await run(`return location.pathname`)).toBe('/b/');
+    await moved('history.forward()');
+    expect(await run('return __persisted')).toBe(true);
+    await press();
+    await settled('undoHistory.redo()');
+    expect(await state()).toEqual(['/a/#tyo=A', '#tyo=A', '#tyo=A']);
+    await settled('history.back()');
+    expect(await state()).toEqual(['/a/', '', '']);
+    await settled('history.forward()');
+    expect(await state()).toEqual(['/a/#tyo=A', '#tyo=A', '#tyo=A']);
+    await settled(`set('changed'); await keep()`);
+    await moved('location.reload()');
+    expect(await run(`return [location.hash, (await tycho.session.load('a'))?.tyo]`)).toEqual(['#tyo=A', 'changed']);
+    await run(`tycho.session.markSaved('a')`);
+  });
+
   it('shows the leave dialog on a reload of an unsaved page after a Back that stays on it, since it is the first page of its tab', async () => {
     await fresh();
     await chrome.send('Page.resetNavigationHistory');

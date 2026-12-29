@@ -74,6 +74,10 @@ function browser(second: SecondClick = 'clears the state without an event') {
       return nextTimer++;
     },
     clearTimeout: (handle) => void timers.delete(handle),
+    dispatchEvent(ev) {
+      for (const [on, listener] of [...listeners]) if (on === ev.type) listener(ev);
+      return true;
+    },
   };
   const settle = () => turns(20);
   const back = async () => {
@@ -1309,6 +1313,31 @@ describe('the undo history of a page', () => {
       ],
     ])('displays the object of the address when %s', async (name, backDepth, steps) => {
       for (const second of seconds) expect(await follow(second, backDepth, steps, name)).toBeGreaterThan(0);
+    });
+
+    it('sends popstate with the state of the new entry when a link is redone at its address after another page was opened, and moves only once', async () => {
+      const b = browser();
+      const page = linkPage(b);
+      const told: unknown[] = [];
+      b.win.addEventListener('popstate', (ev) => void told.push([b.address(), (ev as PopStateEvent).state]));
+      await b.link(A);
+      await b.link(B);
+      await b.back();
+      await b.back();
+      await b.visit();
+      told.length = 0;
+      page.h.redo();
+      page.h.redo();
+      await b.settle();
+      expect(told.at(-1)).toEqual([B, { tychoUndo: 2 }]);
+      expect([page.now(), b.index(), b.entries.length]).toEqual([at(B), 3, 4]);
+      told.length = 0;
+      page.change('+1');
+      await b.settle();
+      expect(told).toEqual([]);
+      await b.back();
+      await b.back();
+      expect(page.now()).toEqual(at(A));
     });
 
     it('redoes and undoes the same states at the same addresses after another page was opened from the page and left with Back', async () => {

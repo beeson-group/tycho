@@ -46,6 +46,7 @@ export interface BrowserWindow {
   removeEventListener(type: string, listener: (ev: Event) => void, capture?: boolean): void;
   setTimeout(run: () => void, ms: number): number;
   clearTimeout(handle: number): void;
+  dispatchEvent(ev: Event): boolean;
 }
 
 interface Part {
@@ -156,6 +157,7 @@ export class PageHistory extends EventTarget {
   private at = 0;
   private ahead = 0;
   private known = Infinity;
+  private telling = false;
   private wanted = 0;
   private loadedAt = 0;
   private going = false;
@@ -362,13 +364,21 @@ export class PageHistory extends EventTarget {
       else {
         if (numberOf(history.state) === null) this.numberEntry(this.at);
         history.pushState({ tychoUndo: next }, '', redone?.from === undefined ? undefined : this.addresses[redone.from]);
+        const left = this.address;
         this.address = this.win.location?.hash ?? '';
+        if (this.address !== left) queueMicrotask(() => this.tellAddress());
       }
       this.at = next;
       this.addresses[next] = this.address;
     } catch {}
     this.linked = false;
     this.ahead = this.wanted = this.known = this.at;
+  }
+
+  private tellAddress(): void {
+    this.telling = true;
+    this.win!.dispatchEvent(Object.assign(new Event('popstate'), { state: this.win!.history.state }));
+    this.telling = false;
   }
 
   private numberAgain(): void {
@@ -433,7 +443,7 @@ export class PageHistory extends EventTarget {
     else this.at = this.ahead = this.wanted = this.loadedAt = n;
     this.addresses[this.at] = this.address;
     if (win.history.scrollRestoration !== undefined) win.history.scrollRestoration = 'manual';
-    this.listen(win as unknown as EventTarget, 'popstate', (ev) => this.popped((ev as PopStateEvent).state));
+    this.listen(win as unknown as EventTarget, 'popstate', (ev) => this.telling || this.popped((ev as PopStateEvent).state));
     this.listen(win as unknown as EventTarget, 'pageshow', (ev) => {
       if ((ev as PageTransitionEvent).persisted) this.known = this.at;
     });

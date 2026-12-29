@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>Editor list blocks deck</title>
+<link rel="stylesheet" href="../../theme/vendor/reveal/reset.css">
+<link rel="stylesheet" href="../../theme/vendor/reveal/reveal.css">
+<link rel="stylesheet" href="../../theme/vendor/fonts/stix-two-text.css">
+<link rel="stylesheet" href="../../theme/beeson.css">
+<script src="../../theme/mathjax-config.js"></script>
+<script src="../../theme/vendor/mathjax/tex-svg.js"></script>
+</head>
+<body>
+<div class="reveal">
+<div class="slides">
+
+<section>
+  <h2>Orbits</h2>
+  <ul class="code"><li>first<pre>code</pre> tail</li><li>next</li></ul>
+  <ul class="texts"><li><p>first</p><p>second</p></li><li>next</li></ul>
+  <ul class="boxed"><li>first<div class="box">box</div></li><li>next</li></ul>
+  <ul class="cells"><li>first<table><tbody><tr><td>cell</td></tr></tbody></table></li><li>next</li></ul>
+  <ul class="shown"><li>first \[B\] <strong>bold</strong></li><li>next</li></ul>
+  <ul class="nested"><li>first<ul><li>in</li></ul>tail</li><li>next</li></ul>
+  <ul class="steps"><li class="fragment small" data-fragment-index="2" id="a">first<pre class="code">code</pre>tail</li><li>next</li></ul>
+  <ul class="unnumbered"><li class="fragment" data-id="x">first<table><tbody><tr><td>cell</td></tr></tbody></table></li><li>next</li></ul>
+  <ul class="inner"><li>first<div class="fragment fade-out">box</div></li><li>next</li></ul>
+  <ul class="lines"><li>first<pre class="code"><code class="language-js" data-line-numbers="1|2">a
+b</code></pre></li><li>next</li></ul>
+  <ul class="blank"><li>first<pre>
+
+code</pre></li><li>next</li></ul>
+</section>
+
+</div>
+</div>
+<script src="../../theme/vendor/reveal/reveal.js"></script>
+<script src="../../theme/vendor/reveal/notes.js"></script>
+<script src="../../theme/beeson.js"></script>
+<script>Beeson.start({});</script>
+</body>
+</html>

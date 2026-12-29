@@ -1,6 +1,6 @@
 import type { App } from '../app.ts';
 import { CHILD, moveTo, oneByOne, placedIndex, setFinal, setIndexReader, setStart, setStep, shift, stepAt, type Plan, type Start } from '../shown-steps.ts';
-import type { TagEdit } from '../tags.ts';
+import { stateOf, type TagEdit } from '../tags.ts';
 import { docOf } from './slide.ts';
 import { selectedRows } from './table.ts';
 import { AFTER_DEFAULT, MIN_DELAY, WITH_SLIDE, afterable, carryDelays, classesOf, deliverPlan, deliveryOf, delaysOf, PLAYED, effectEdit, effectOf, indexIn, listItems, listOf, modelAt, modelOf, startAt, writePlan, type Delivery, type Effect, type Model, type StartKind, type Steps } from '../steps.ts';
@@ -89,6 +89,8 @@ const num = (v: string | null | undefined): number | null => (v != null && /^\s*
 function indexOf(app: App, el: Element): string | null {
   const paired = (f: Element) => !!app.pairing?.elements.get(f)?.open;
   if (paired(el)) return app.doc.tagState(el).attrs['data-fragment-index'] ?? null;
+  const inner = app.pairing?.inner.get(el);
+  if (inner) return stateOf(inner.attrs).attrs['data-fragment-index'] ?? null;
   const placed = placedIndex(el);
   if (placed !== undefined) return placed;
   const me = num(el.getAttribute('data-fragment-index'));

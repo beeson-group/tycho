@@ -26,6 +26,7 @@ export function fileIndexes(live: Element[], copies: Element[]): void {
   copies.forEach((c, i) => {
     const v = live[i] ? readIndex(live[i]) : null;
     if (v !== null) c.setAttribute('data-fragment-index', v);
+    else if (live[i]) c.removeAttribute('data-fragment-index');
   });
 }
 

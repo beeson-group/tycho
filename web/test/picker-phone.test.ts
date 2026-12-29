@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Container } from '../src/container';
 import type { Scene } from '../src/scene';
+import { COLORS } from '../src/runtime/colors';
+import { rgba } from '../src/runtime/paint';
 import { validate } from '../src/validate';
 import { Chrome, findChrome } from './chrome-driver';
 
@@ -171,6 +173,23 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(inside(opened.pad, opened.area), at).toBe(true);
     expect(inside(opened.toggle, opened.area) && opened.toggleOnTop, at).toBe(true);
     for (const c of opened.controls) expect(inside(c.box, opened.area) && c.topmost, `${c.name} of ${at}`).toBe(true);
+  }, 60000);
+
+  it('fills the stable half of the plane with the color of a stable pole and the other half with the color of an unstable one', async () => {
+    await open(1200, 675, false);
+    const halves = await chrome.evaluate<string[]>(`(async () => {
+      const filled = [];
+      const { fillRect } = CanvasRenderingContext2D.prototype;
+      CanvasRenderingContext2D.prototype.fillRect = function (...rect) {
+        if (this.canvas.className === 'pz-canvas') filled.push(this.fillStyle);
+        return fillRect.apply(this, rect);
+      };
+      document.querySelector('tycho-viewer').setAttribute('theme', 'light');
+      document.querySelector('tycho-viewer').setAttribute('theme', 'dark');
+      for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
+      return filled.slice(-2);
+    })()`);
+    expect(halves).toEqual([rgba(COLORS.stable, 0.09), rgba(COLORS.unstable, 0.08)]);
   }, 60000);
 
   it('keeps its look on a desktop, where it starts open at 244 px with small buttons', async () => {

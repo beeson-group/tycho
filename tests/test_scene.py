@@ -1018,6 +1018,8 @@ def over_time(colormap):
         pytest.param(lambda _, a: a.append(ty.trajectories("a", color={"channel": "error", "colormap": "viridis"})), False, id="channel"),
         pytest.param(lambda _, a: a.append(ty.trajectories(ty.by_tags(color="stable"))), False, id="tag"),
         pytest.param(lambda s, _: s.body("earth", label="moon", frame="a", position=[0, 0, 0]), False, id="body without a color"),
+        pytest.param(lambda s, _: s.body("tags", frame="a", position=[0, 0, 0], color="earth"), True, id="body named tags"),
+        pytest.param(lambda s, _: s.body("map", label="moon", frame="a", position=[0, 0, 0]), False, id="body named map without a color"),
     ],
 )
 def test_a_scene_requires_the_names_of_the_colors_only_when_a_color_is_written_by_name(place, named):

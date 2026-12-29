@@ -4,7 +4,7 @@ import type { Control, InputValue, Points2DValue } from '../scene.js';
 import { COLORS, hexRgb, PALETTES, type Theme } from './colors.js';
 import { icon } from './icons.js';
 import { labelRuns, writeLabel } from './math.js';
-import { paintLabel } from './paint.js';
+import { paintLabel, rgba } from './paint.js';
 import { formatNumber } from './readouts.js';
 import { keepNextTap } from './touch.js';
 
@@ -511,9 +511,9 @@ export class PoleZeroPicker {
     const [ox, oy] = this.worldToPx(0, 0);
 
     const lhpW = Math.max(0, Math.min(PAD_W, ox));
-    g.fillStyle = dark ? 'rgba(176, 110, 243, 0.09)' : 'rgba(176, 110, 243, 0.08)';
+    g.fillStyle = rgba(COLORS.stable, dark ? 0.09 : 0.08);
     g.fillRect(0, 0, lhpW, PAD_H);
-    g.fillStyle = dark ? 'rgba(240, 160, 80, 0.08)' : 'rgba(240, 160, 80, 0.08)';
+    g.fillStyle = rgba(COLORS.unstable, 0.08);
     g.fillRect(lhpW, 0, Math.max(0, PAD_W - lhpW), PAD_H);
 
     g.strokeStyle = dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';

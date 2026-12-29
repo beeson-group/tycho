@@ -3989,7 +3989,7 @@ class Scene:
                 ("trajectory_sets.interpolation", any(ts.interpolation != "linear" for ts in self._sets.values())),
                 ("channels.uniform", any(ts.uniform for ts in self._sets.values())),
                 ("frames.pair", any("pair" in f for f in self._frames.values())),
-                ("colors.names", _has_color_name([self._bodies, *self._panels.values(), *self._controls, *self._overlays])),
+                ("colors.names", _has_color_name([*self._bodies.values(), *self._panels.values(), *self._controls, *self._overlays])),
             )
             if used
         ]

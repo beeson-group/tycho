@@ -2,10 +2,10 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
-import { SetCache } from '../src/evaluate/sets';
+import { describe, expect, it, vi } from 'vitest';
+import { SetCache, type SetData } from '../src/evaluate/sets';
 import { colormap, colormapCss, isColormap } from '../src/runtime/colormaps';
-import { colormapPosition, colorScaleTitle, gradientStops, hexRgb, mixHex, PALETTES } from '../src/runtime/colors';
+import { coloring, colormapPosition, colorScaleTitle, DEFAULT_THEME, gradientStops, hexRgb, mixHex, PALETTES } from '../src/runtime/colors';
 import { GeometryCache } from '../src/runtime/geometry';
 import {
   formatNumber,
@@ -22,7 +22,7 @@ import {
 } from '../src/runtime/readouts';
 import { withInput } from '../src/runtime/state';
 import { tile, withRatio } from '../src/runtime/tiles';
-import type { ColormapName, Layout, Readout, Scene } from '../src/scene';
+import type { ColormapName, ColorSpec, Layout, Readout, Scene } from '../src/scene';
 import { validate } from '../src/validate';
 import { baseScene, MemoryStore, state } from './helpers';
 import { loadCorpus } from './corpus';
@@ -258,6 +258,22 @@ describe('the colormaps of the runtime', () => {
     });
   });
 
+  it.each<ColorSpec>([
+    { channel: 'e', colormap: 'plasma' },
+    { parameter: 'e', colormap: 'plasma' },
+  ])('are looked up as often for a thousand trajectories as for one by %o', (spec) => {
+    const lookups = (count: number): number => {
+      const values = Float32Array.from({ length: count }, (_, i) => i / count);
+      const one = { samples: count, trajectories: count, channel: () => values, parameter: () => values, start: (t: number) => t, count: () => 1 };
+      const get = vi.spyOn(Map.prototype, 'get');
+      coloring(spec, one as unknown as SetData, DEFAULT_THEME);
+      const calls = get.mock.calls.length;
+      get.mockRestore();
+      return calls;
+    };
+    lookups(1);
+    expect(lookups(1000)).toBe(lookups(1));
+  });
   it('are stored once, in the runtime', () => {
     const sources = execFileSync('git', ['ls-files', 'web/src', 'observer', 'src', 'examples'], { cwd: root, encoding: 'utf8' })
       .split('\n')

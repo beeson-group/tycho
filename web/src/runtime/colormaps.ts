@@ -150,6 +150,11 @@ function stopsOf(id: ColormapId, background: string): number[][] {
   return stops;
 }
 
+export function colormapOn(id: ColormapId, background: string): (t: number, out: number[]) => number[] {
+  const stops = stopsOf(id, background);
+  return (t, out) => between(stops, t, out);
+}
+
 /**
  * The color of the colormap `id` at the position `t`, clamped to [0, 1], as its red, green, and blue components in [0, 1]. The color
  * is written into `out` when it is given. The stops of a colormap lie at equal steps, and each component is interpolated linearly

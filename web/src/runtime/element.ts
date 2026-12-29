@@ -33,7 +33,7 @@ import {
   type SketchSnap,
   type ViewDetail,
 } from './board.js';
-import { chosenColormap, colorCode, controlsTokens, hostTheme, sceneTheme, themed, type Theme } from './colors.js';
+import { chosenColormap, colorCode, controlsTokens, hostTheme, isDark, sceneTheme, themed, type Theme } from './colors.js';
 import {
   EXPORT_FPS,
   EXPORT_LOOPS,
@@ -1657,6 +1657,7 @@ export class TychoViewerElement extends Base {
     if (this.scene === null) return;
     this.theme = hostTheme(sceneTheme(this.scene), this.getAttribute('theme'), (name) => this.hostProperty(name));
     for (const [k, v] of Object.entries(controlsTokens(this.theme))) this.style.setProperty(k, v);
+    this.root.style.colorScheme = isDark(this.theme.background) ? 'dark' : 'light';
     this.renderer?.setTheme(this.theme);
     for (const dom of this.panelDom.values()) dom.barsFor = null;
     for (const { legend } of this.sceneLegends) legend.repaint();

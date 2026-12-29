@@ -1,6 +1,6 @@
 import type { SetData } from '../evaluate/sets.js';
 import type { Colormap, ColormapByChoice, ColorName, ColorSpec, Scene, TrajectorySet } from '../scene.js';
-import { colormap, type ColormapId } from './colormaps.js';
+import { colormapOn, type ColormapId } from './colormaps.js';
 import { colorbarLabel } from './overlay.js';
 
 export type Rgb = [number, number, number];
@@ -318,26 +318,26 @@ export function coloring(spec: ColorSpec = 'text', set: SetData, theme: Theme): 
     return { kind: 'sample', rgb: out };
   }
   const scale = colorScale(spec, set, theme);
+  const colorAt = colormapOn(scale.id, scale.background);
   const out = new Float32Array(3 * set.samples);
   const rgb = [0, 0, 0];
   if (scale.perTrajectory) {
     for (let t = 0; t < set.trajectories; t++) {
-      colormap(scale.id, colormapPosition(scale.values[t]!, scale.range, scale.truncate), rgb, scale.background);
+      colorAt(colormapPosition(scale.values[t]!, scale.range, scale.truncate), rgb);
       for (let i = set.start(t); i < set.start(t) + set.count(t); i++) out.set(rgb, 3 * i);
     }
   } else {
-    for (let i = 0; i < set.samples; i++)
-      out.set(colormap(scale.id, colormapPosition(scale.values[i]!, scale.range, scale.truncate), rgb, scale.background), 3 * i);
+    for (let i = 0; i < set.samples; i++) out.set(colorAt(colormapPosition(scale.values[i]!, scale.range, scale.truncate), rgb), 3 * i);
   }
   return { kind: 'sample', rgb: out };
 }
 
 export function gradientStops(scale: ColorScale, stops = 12): [number, string][] {
   const out: [number, string][] = [];
-  const rgb = [0, 0, 0];
+  const colorAt = colormapOn(scale.id, scale.background);
   for (let i = 0; i < stops; i++) {
     const t = i / (stops - 1);
-    colormap(scale.id, scale.truncate[0] + t * (scale.truncate[1] - scale.truncate[0]), rgb, scale.background);
+    const rgb = colorAt(scale.truncate[0] + t * (scale.truncate[1] - scale.truncate[0]), []);
     out.push([t, `rgb(${rgb.map((v) => Math.round(255 * v)).join(',')})`]);
   }
   return out;

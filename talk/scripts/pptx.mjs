@@ -47,10 +47,10 @@ const fillLine = (n) => '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'.
 const THEME = `${HEADER}<a:theme xmlns:a="${NS_A}" name="Beeson"><a:themeElements>`
   + '<a:clrScheme name="Beeson"><a:dk1><a:srgbClr val="050505"/></a:dk1><a:lt1><a:srgbClr val="FAF8F3"/></a:lt1>'
   + '<a:dk2><a:srgbClr val="232320"/></a:dk2><a:lt2><a:srgbClr val="E3E0D8"/></a:lt2>'
-  + '<a:accent1><a:srgbClr val="F08050"/></a:accent1><a:accent2><a:srgbClr val="C94FE6"/></a:accent2>'
-  + '<a:accent3><a:srgbClr val="A6A6A0"/></a:accent3><a:accent4><a:srgbClr val="7C7C76"/></a:accent4>'
-  + '<a:accent5><a:srgbClr val="55554F"/></a:accent5><a:accent6><a:srgbClr val="8A8A84"/></a:accent6>'
-  + '<a:hlink><a:srgbClr val="F08050"/></a:hlink><a:folHlink><a:srgbClr val="C94FE6"/></a:folHlink></a:clrScheme>'
+  + '<a:accent1><a:srgbClr val="EE7410"/></a:accent1><a:accent2><a:srgbClr val="8B5CF6"/></a:accent2>'
+  + '<a:accent3><a:srgbClr val="A6A6A0"/></a:accent3><a:accent4><a:srgbClr val="999999"/></a:accent4>'
+  + '<a:accent5><a:srgbClr val="55554F"/></a:accent5><a:accent6><a:srgbClr val="999999"/></a:accent6>'
+  + '<a:hlink><a:srgbClr val="EE7410"/></a:hlink><a:folHlink><a:srgbClr val="8B5CF6"/></a:folHlink></a:clrScheme>'
   + '<a:fontScheme name="Beeson"><a:majorFont><a:latin typeface="Times New Roman"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont>'
   + '<a:minorFont><a:latin typeface="Times New Roman"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme>'
   + `<a:fmtScheme name="Beeson"><a:fillStyleLst>${fillLine(3)}</a:fillStyleLst>`

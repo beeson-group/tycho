@@ -119,7 +119,7 @@ export function pairElement(s: SrcEl, el: Element, slide: Element | null, math: 
 function verify(s: SrcEl, el: Element, math: MathLookup, inner?: Map<Element, SrcEl>): string | null {
   const items = virtualChildren(el, math);
   const kids = s.children;
-  if (!kids.length && EMPTIED.has(s.tag.toLowerCase()) && items.length === 1 && items[0].kind === 'element' && items[0].el.localName === 'br') return null;
+  if (!kids.length && EMPTIED.has(s.tag.toLowerCase()) && items.every((it) => it.kind === 'element' && it.el.localName === 'br')) return null;
   if (items.length !== kids.length) return `the ${s.tag} has ${kids.length} parts in the file and ${items.length} on the page`;
   for (let i = 0; i < kids.length; i++) {
     const k = kids[i], it = items[i];

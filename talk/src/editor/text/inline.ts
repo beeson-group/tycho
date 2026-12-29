@@ -117,6 +117,7 @@ function lift(host: Element, range: Range, match: Match): Node[] {
   for (let el = elementOf(range.commonAncestorContainer); el && el !== host && host.contains(el); el = el.parentElement) if (match(el)) outer = el;
   let nodes: Node[];
   if (outer) {
+    wholeElements(host, range, outer);
     const start: [Node, number] = [range.startContainer, range.startOffset];
     const tail = document.createRange();
     tail.setStart(range.endContainer, range.endOffset);
@@ -221,7 +222,7 @@ const blockOf = (host: Element, n: Node): Element => {
   return inner && host.contains(inner) ? inner : host;
 };
 
-function wholeElements(host: Element, r: Range): Range {
+function wholeElements(host: Element, r: Range, within?: Element): Range {
   const block = blockOf(host, r.commonAncestorContainer);
   const free = (el: Element) => el !== block && getComputedStyle(el).display.startsWith('inline');
   const blank = (el: Element, before: boolean, at: Range) => {
@@ -236,7 +237,7 @@ function wholeElements(host: Element, r: Range): Range {
       const at = r.cloneRange();
       at.collapse(start);
       const el = elementOf(at.startContainer)!;
-      if (!free(el) || el.contains(r.commonAncestorContainer)) break;
+      if (!free(el) || (within ? el === within : el.contains(r.commonAncestorContainer))) break;
       if (blank(el, start, at)) start ? r.setStartBefore(el) : r.setEndAfter(el);
       else if (blank(el, !start, at)) start ? r.setStartAfter(el) : r.setEndBefore(el);
       else break;
@@ -348,6 +349,8 @@ export function textColored(app: App, targets = inlineTargets(app)): boolean {
 }
 
 export function setTone(app: App, tone: Tone | null, targets = inlineTargets(app)): void {
+  const same = ({ host, range }: Target) => contentsIn(range).every((n) => around(host, n, isTone)?.classList.contains(`tone-${tone}`));
+  if (tone && targets.every(same)) return;
   edit(app, targets, (host, range) => {
     const t = tone === 'text' && !ownColor(host) ? null : tone;
     return setFormat(host, range, isTone, t ? () => {

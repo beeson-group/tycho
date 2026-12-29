@@ -123,7 +123,7 @@ for (const name of Object.keys(SKIP)) {
       test(`${what} joins the two and keeps the formula, and an undo restores the deck`, { timeout: 60_000 }, async (t) => {
         const page = await open(t, DECK);
         const joined = (letter) => {
-          const text = once(SOURCE, from, to.replace('|', letter));
+          const text = once(SOURCE, from, to.replaceAll('|', letter));
           return tail ? once(text, tail, newTail) : text;
         };
         await caret(page, selector, 0, end);

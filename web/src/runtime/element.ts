@@ -988,6 +988,7 @@ export class TychoViewerElement extends Base {
   });
   private undoHistory: PageHistory | null = null;
   private readonly undoChanged = () => this.syncStrip();
+  private readonly undoStarts = () => this.board.cancelSketch();
   private theme: Theme | null = null;
   private kiosk = false;
   private outsideClock: TychoClockElement | null = null;
@@ -1970,26 +1971,24 @@ export class TychoViewerElement extends Base {
 
   /**
    * Goes back to the state of the {@link SketchHistory} before the present one, with the change `undo`. A stroke or a drag under way is
-   * cancelled first. Nothing is done on a board without such a state.
+   * cancelled first. Nothing is done on a board without such a state. In a page with a {@link PageHistory}, the newest sketch action of the page
+   * is undone instead, on whichever board it was made, or the newest action of any kind when an object was opened after it.
    *
    * @throws A RangeError for a panel that is not shown or has a 3d camera.
    */
   undoSketch(panel: string): void {
-    const h = this.pageUndo();
-    if (h !== null && this.board.history(panel).undo > 0) h.undo('sketch');
-    else this.board.undo(panel);
+    this.stepSketch(panel, 'undo');
   }
 
   /**
    * Returns to the state of the {@link SketchHistory} that the last `undoSketch` left, with the change `redo`. Nothing is done on a board
-   * without such a state.
+   * without such a state. A stroke or a drag under way is cancelled first. In a page with a {@link PageHistory}, the sketch action undone last is
+   * redone instead, on whichever board it was made, or the action of any kind undone last when an object was opened before it.
    *
    * @throws A RangeError for a panel that is not shown or has a 3d camera.
    */
   redoSketch(panel: string): void {
-    const h = this.pageUndo();
-    if (h !== null && this.board.history(panel).redo > 0) h.redo('sketch');
-    else this.board.redo(panel);
+    this.stepSketch(panel, 'redo');
   }
 
   /**
@@ -2837,10 +2836,19 @@ export class TychoViewerElement extends Base {
     const h = this.isConnected ? pageHistory(this) : null;
     if (h !== this.undoHistory) {
       this.undoHistory?.removeEventListener('change', this.undoChanged);
+      this.undoHistory?.removeEventListener('step', this.undoStarts);
       h?.addEventListener('change', this.undoChanged);
+      h?.addEventListener('step', this.undoStarts);
       this.undoHistory = h;
     }
     return h;
+  }
+
+  private stepSketch(pid: string, change: 'undo' | 'redo'): void {
+    this.board.history(pid);
+    const h = this.pageUndo();
+    if (h !== null) h[change]('sketch');
+    else this.board[change](pid);
   }
 
   private keptSketch(pid: string): void {

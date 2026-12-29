@@ -1167,6 +1167,10 @@ export class Board {
     }
   }
 
+  cancelSketch(): void {
+    if (this.gesture !== null && this.gesture.kind !== 'pull') this.cancel();
+  }
+
   private cancelDrag(pid: string): void {
     if (this.gesture?.kind === 'drag' && this.gesture.pid === pid) this.cancel();
   }

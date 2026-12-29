@@ -1404,6 +1404,7 @@ export class MarkerSprites {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * n), 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(HEAD_COLOR_FLOATS * n).fill(1), HEAD_COLOR_FLOATS).setUsage(THREE.DynamicDrawUsage));
+    g.setDrawRange(0, 0);
     this.points.geometry = g;
   }
 

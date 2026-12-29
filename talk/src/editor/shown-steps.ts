@@ -43,6 +43,7 @@ export function cutOut(range: Range): DocumentFragment {
     for (const el of els) {
       copy = (side ? copy?.lastChild : copy?.firstChild) ?? null;
       if (copy instanceof Element && copy !== el && el.classList.contains('fragment')) placed.set(copy, fragmentIndex(el));
+      if (copy instanceof Element && copy !== el && (el.textContent || el.firstElementChild)) copy.removeAttribute('id');
     }
   });
   return taken;

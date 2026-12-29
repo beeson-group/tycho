@@ -52,6 +52,7 @@ async function changes(page, command, want) {
 }
 
 const STEP = '<span class="fragment" id="s2" data-fragment-index="3">';
+const REST = '<span class="fragment" data-fragment-index="3">';
 
 for (const [name, id, from, to, before_, after_] of [
   ['the last item of a nested list before words', 'nested', '|two', '|three', 'two', '{two}'],
@@ -66,6 +67,8 @@ for (const [name, id, from, to, before_, after_] of [
   ['two paragraphs with a step at each edge', 'steps', '|one', 'four|', '<p><span class="fragment" id="s1" data-fragment-index="3">one</span> two</p><p>three <span class="fragment">four</span></p>', '<p>{<span class="fragment" id="s1" data-fragment-index="3">one</span> two}</p><p>{three <span class="fragment">four</span>}</p>'],
   ['a step and the words behind it', 'split', '|two', 'four|', `${STEP}two three</span> four`, `{${STEP}two three</span> four}`],
   ['a step and the words before it', 'split', '|one', 'three|', `one ${STEP}two three</span>`, `{one ${STEP}two three</span>}`],
+  ['the second part of a step and the words behind it', 'split', '|three', 'four|', `${STEP}two three</span> four`, `${STEP}two </span>{${REST}three</span> four}`],
+  ['the first part of a step and the words before it', 'split', '|one', 'two|', `one ${STEP}two three</span>`, `{one ${REST}two</span>}${STEP} three</span>`],
 ])
   for (const [what, command, start, end] of COMMANDS)
     test(`${what} on ${name}`, { timeout: 60_000 }, async (t) => {

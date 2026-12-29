@@ -274,6 +274,14 @@ describe('each element keeps its own attributes', { concurrency: false }, () => 
       '<a title="Moon" target="_blank" href="https://a.org/x">alpha <span class="fragment" data-fragment-index="4">beta</span></a><a id="la" title="Moon" target="_blank" href="https://a.org/"><span class="fragment" data-fragment-index="4"> gamma',
     ],
     [
+      'text around a link with only a video selected',
+      '#film',
+      'pha',
+      ' ps',
+      'alpha <a id="fi" title="Moon" class="ref" href="https://a.org/"><video src="zz.mp4" width="40"></video></a> psi',
+      'al<a id="fi" title="Moon" class="ref" href="https://a.org/x">pha <video src="zz.mp4" width="40"></video> ps</a>i',
+    ],
+    [
       'the text before a drawing in it selected',
       '#drawn',
       'alpha',
@@ -355,6 +363,34 @@ describe('each element keeps its own attributes', { concurrency: false }, () => 
     await run(page, 'text.link', { href: 'https://a.org/' });
     assert.ok((await render(page)).includes('alpha <a href="https://a.org/">beta 5</a>&nbsp;km gamma 6&nbsp;km</p>'), (await render(page)).split('id="lone"')[1].slice(0, 200));
   });
+
+  for (const kind of ['video', 'audio', 'canvas', 'iframe']) {
+    for (const place of ['first', 'last']) {
+      for (const [what, command, arg, open_, close] of [
+        ['bold', 'text.bold', undefined, '<strong>', '</strong>'],
+        ['a link', 'text.link', { href: 'https://a.org/x' }, '<a href="https://a.org/x">', '</a>'],
+      ]) {
+        test(`${what} on a whole quote keeps the ${kind} alone in its ${place} paragraph`, { timeout: 60_000 }, async (t) => {
+          const page = await open(t);
+          await page.evaluate(`(() => {
+            const host = document.querySelector('.reveal #${kind}-${place}');
+            window.Reveal.slide([...document.querySelectorAll('.reveal .slides > section')].indexOf(host.closest('section')));
+            host.closest('[contenteditable="true"]').focus({ preventScroll: true });
+            getSelection().selectAllChildren(host);
+            return true;
+          })()`);
+          await frames(page);
+          await run(page, command, arg);
+          const want = SOURCE.replace(new RegExp(`(?<=<blockquote id="${kind}-${place}">).*(?=</blockquote>)`), (inner) => inner.replaceAll('<p>', `<p>${open_}`).replaceAll('</p>', `${close}</p>`));
+          assert.equal(await render(page), want);
+          await undo(page);
+          assert.equal(await render(page), SOURCE);
+          await page.evaluate('window.BeesonEditor.redo()');
+          assert.equal(await render(page), want);
+        });
+      }
+    }
+  }
 
   test('a word set in bold leaves the text behind it as it was', { timeout: 60_000 }, async (t) => {
     const page = await open(t);

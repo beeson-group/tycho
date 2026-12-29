@@ -120,14 +120,16 @@ export function tokenize(html: string): Token[] {
   return out;
 }
 
-export function openTag(html: string, name: string): Range | null {
-  const start = html.search(new RegExp(`<${name}[\\s>]`, 'i'));
+export const HEAD = /<head[\s/>]/i;
+
+export function openTag(html: string, opening: RegExp): Range | null {
+  const start = html.search(opening);
   const end = start < 0 ? 0 : html.indexOf('>', start) + 1;
   return end ? { start, end } : null;
 }
 
 export function headRegion(html: string): (Range & { content: string }) | null {
-  const open = openTag(html, 'head');
+  const open = openTag(html, HEAD);
   if (!open) return null;
   const length = html.slice(open.end).search(/<\/head>/i);
   if (length < 0) return null;

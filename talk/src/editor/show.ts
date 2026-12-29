@@ -1,5 +1,5 @@
 import type { App } from './app.ts';
-import { deferMedia, openTag, rewriteThemeUrls, tokenize } from './tokens.ts';
+import { deferMedia, HEAD, openTag, rewriteThemeUrls, tokenize } from './tokens.ts';
 import { injectStyle, make } from './ui/dom.ts';
 
 const CSS = `
@@ -40,7 +40,7 @@ export function writeDeck(win: Window, url: string, text: string): void {
   doc.open();
   win.history.replaceState(null, '', url);
   const base = `<base href="${url.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`;
-  const head = /<base[\s>]/i.test(text) ? null : openTag(text, 'head');
+  const head = /<base[\s>]/i.test(text) ? null : openTag(text, HEAD);
   doc.write(head ? text.slice(0, head.end) + base + text.slice(head.end) : text);
   doc.close();
 }

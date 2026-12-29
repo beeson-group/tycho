@@ -36,6 +36,7 @@ export function cutOut(range: Range): DocumentFragment {
     return out;
   };
   const cut = [above(range.startContainer), above(range.endContainer)];
+  if (root instanceof Element) for (const el of root.querySelectorAll('.fragment')) if (range.intersectsNode(el) && placed.get(el) === undefined) placed.set(el, fragmentIndex(el));
   const taken = range.extractContents();
   cut.forEach((els, side) => {
     let copy: Node | null = taken;

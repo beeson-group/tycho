@@ -1,4 +1,5 @@
 import type { App } from '../app.ts';
+import { cutOut, emptyCopy } from '../shown-steps.ts';
 import * as flow from './flow.ts';
 import { canSetList, listKind, offsetIn, paragraphStyle, selectedTextElements, selectIn, setList, setStyle, styleOf, textTarget, type ListKind, type ParagraphStyle, type Target } from './elements.ts';
 
@@ -90,6 +91,14 @@ function textsIn(range: Range): Node[] {
   return out.length ? out : [range.startContainer];
 }
 
+const FIGURE = 'mjx-container, img, svg';
+function contentsIn(range: Range): Node[] {
+  const root = elementOf(range.commonAncestorContainer);
+  const texts = textsIn(range);
+  const figures = [...(root?.querySelectorAll(FIGURE) ?? [])].filter((el) => range.intersectsNode(el) && !el.parentElement?.closest(FIGURE));
+  return [...texts, ...figures].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+}
+
 export function around(host: Element, node: Node, match: Match): Element | null {
   for (let el = elementOf(node); el && el !== host && host.contains(el); el = el.parentElement) if (match(el)) return el;
   return null;
@@ -108,20 +117,20 @@ function lift(host: Element, range: Range, match: Match): Node[] {
     const tail = document.createRange();
     tail.setStart(range.endContainer, range.endOffset);
     tail.setEnd(outer, outer.childNodes.length);
-    const after = outer.cloneNode(false) as Element;
-    after.append(tail.extractContents());
+    const after = emptyCopy(outer);
+    after.append(cutOut(tail));
     const head = document.createRange();
     head.setStart(outer, 0);
     head.setEnd(...start);
-    const before = outer.cloneNode(false) as Element;
-    before.append(head.extractContents());
+    const before = emptyCopy(outer);
+    before.append(cutOut(head));
     nodes = [...outer.childNodes];
     const part = (el: Element) => (el.textContent!.trim() || el.querySelector('mjx-container, img, br') ? [el] : [...el.childNodes]);
     outer.before(...part(before));
     outer.after(...part(after));
     outer.replaceWith(...nodes);
   } else {
-    const fragment = range.extractContents();
+    const fragment = cutOut(range);
     nodes = [...fragment.childNodes];
     range.insertNode(fragment);
   }
@@ -160,9 +169,11 @@ function wrapRuns(nodes: Node[], make: () => Element): void {
   flush();
 }
 
+const hollow = (el: Element): boolean => !el.textContent && !el.querySelector(`${FIGURE}, br`);
+
 function prune(host: Element): void {
   for (const el of [...host.querySelectorAll('strong, em, b, i, u, s, strike, sup, sub, code, span, a')].reverse()) {
-    if ((CLEARED(el) || isLink(el)) && !el.textContent && !el.querySelector('mjx-container, br, img')) el.remove();
+    if ((CLEARED(el) || isLink(el)) && hollow(el)) el.remove();
   }
 }
 
@@ -345,11 +356,30 @@ export function linkAt(app: App): string | null {
   return a?.getAttribute('href') ?? null;
 }
 
-export function setLink(app: App, href: string): void {
-  edit(app, linkTargets(app), (host, range) => setFormat(host, range, isLink, () => {
-    const a = document.createElement('a');
-    a.setAttribute('href', href);
+function relink(host: Element, range: Range, write: (a: Element) => void): Node[] {
+  const parts = innerParts(host, range);
+  if (parts.length > 1) return parts.flatMap((r) => relink(host, r, write));
+  const old = contentsIn(range).map((n) => around(host, n, isLink)).find((a) => a);
+  const made: Element[] = [];
+  const nodes = setFormat(host, range, isLink, () => {
+    const a = !old ? document.createElement('a') : made.length || !hollow(old) ? emptyCopy(old) : old;
+    if (a === old) {
+      old.remove();
+      old.replaceChildren();
+    }
+    write(a);
+    made.push(a);
     return a;
+  });
+  const owner = old?.isConnected && !hollow(old) ? old : made[0];
+  const id = old?.id;
+  if (id) for (const a of host.querySelectorAll('a[id]')) if (a !== owner && a.id === id) a.removeAttribute('id');
+  return nodes;
+}
+
+export function setLink(app: App, href: string): void {
+  edit(app, linkTargets(app), (host, range) => relink(host, range, (a) => {
+    a.setAttribute('href', href);
   }));
 }
 

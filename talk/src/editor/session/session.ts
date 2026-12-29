@@ -238,7 +238,7 @@ export function install(app: App, tracked: Tracked): Engine {
     composing = app.hostOf(ev.target);
     const on = !!composing && ready() && listeners.size > 0;
     const t = on && busy() ? app.pairing!.byLive.get(composing!) : undefined;
-    late = t ? { host: composing!, content: renderTextElement(app.source!, t, mathLookup(), app.tagEdits) } : null;
+    late = t ? { host: composing!, content: renderTextElement(app.source!, t, mathLookup(), app.tagEdits, app.pairing!.inner) } : null;
     rest = on && !busy() ? current() : null;
   }, true);
   function lateRest(): void {

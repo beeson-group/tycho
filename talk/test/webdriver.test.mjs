@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
+import { setTimeout } from 'node:timers/promises';
 import { driverOf, launch, serve } from '../scripts/webdriver.mjs';
 
 const firefoxOptions = (env) => driverOf('firefox', env).capabilities['moz:firefoxOptions'];
@@ -50,7 +51,7 @@ test('a missing /favicon.ico is answered with no content, which a page without a
   }
 });
 
-test('a page of Safari in a hidden window, e.g. minimized or behind a locked screen, fails its load at once with the reason, since it displays no frames', { skip: (process.platform !== 'darwin' || !existsSync('/usr/bin/safaridriver')) && 'Safari runs on macOS only', timeout: 120_000 }, async (t) => {
+test('a page of Safari in a hidden window, e.g. minimized or behind a locked screen, fails its load within seconds with the reason, and is loaded once the window is shown again', { skip: (process.platform !== 'darwin' || !existsSync('/usr/bin/safaridriver')) && 'Safari runs on macOS only', timeout: 120_000 }, async (t) => {
   const { origin, close } = await serve('test/pages');
   t.after(close);
   let browser;
@@ -66,4 +67,9 @@ test('a page of Safari in a hidden window, e.g. minimized or behind a locked scr
   const start = Date.now();
   await assert.rejects(page.goto(`${origin}/shapes.html`), /safari: the page is hidden, e.g. minimized or behind a locked screen, and it displays no frames/);
   assert.ok(Date.now() - start < 10_000, `the load failed after ${Date.now() - start} ms`);
+  const shown = page.goto(`${origin}/shapes.html`);
+  await setTimeout(1000);
+  await browser.session('POST', '/window/rect', { width: 1920, height: 1080 });
+  await shown;
+  assert.equal(await page.evaluate('document.visibilityState'), 'visible');
 });

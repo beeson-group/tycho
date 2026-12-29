@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>Editor formula join deck</title>
+<link rel="stylesheet" href="../../theme/vendor/reveal/reset.css">
+<link rel="stylesheet" href="../../theme/vendor/reveal/reveal.css">
+<link rel="stylesheet" href="../../theme/vendor/fonts/stix-two-text.css">
+<link rel="stylesheet" href="../../theme/beeson.css">
+<script src="../../theme/mathjax-config.js"></script>
+<script src="../../theme/vendor/mathjax/tex-svg.js"></script>
+</head>
+<body>
+<div class="reveal">
+<div class="slides">
+
+<section>
+  <h2>Orbits</h2>
+  <blockquote class="items"><ul><li id="a">low</li><li id="b">next</li><li id="c" class="small">after</li></ul></blockquote>
+  <blockquote class="texts"><p id="p1">low</p><p id="p2">next</p><p id="p3" title="Moon">after</p></blockquote>
+  <blockquote class="steps"><ul><li class="fragment" data-fragment-index="1">low</li><li class="fragment" data-fragment-index="2">next</li><li class="fragment" data-fragment-index="5">after</li></ul></blockquote>
+  <blockquote class="colors"><p style="color: red">low</p><p style="color: green">next</p><p style="color: blue">after</p></blockquote>
+  <blockquote class="links"><p>low <a id="x" href="#/1">one</a> <a id="y" href="#/2">two</a> 5&nbsp;km &mdash; <a id="z" href="#/3">three</a></p></blockquote>
+</section>
+
+<section>
+  <p>low <span class="fragment">next</span> 5&nbsp;km <span class="fragment">after</span></p>
+  <p>low <span style="color: red !important; color: blue">5&nbsp;km</span></p>
+  <p>low <span style="height: 50vh; height: 50bogus">5&nbsp;km</span></p>
+  <p>low <span style="--Big: 1px; background: url(data:image/png;base64,AAAA)">5&nbsp;km</span></p>
+  <p>low <em title="&alpha; &rarr; &mu;">next</em> 6&nbsp;km &mdash; after</p>
+  <p>low <em id="m1">\(a &lt; b\)</em> <em id="m2">\(c\)</em> 6&nbsp;km</p>
+  <blockquote><pre style="color: red; color: bogus(1)"><code data-line-numbers>a = 1</code></pre><p>5&nbsp;km</p></blockquote>
+  <blockquote><ul><li class="fragment">5&nbsp;km</li><li class="fragment" data-fragment-index="4">after</li></ul></blockquote>
+</section>
+
+<section>
+  <p class="fragment">zero</p>
+  <p id="split">low <span class="fragment">one</span> mid <span class="fragment">two</span> end</p>
+  <ul id="bullets"><li class="fragment">four</li><li>five <span class="fragment">six</span></li></ul>
+</section>
+<section>
+  <p id="lone">alpha <a id="lk" title="Moon" class="ref" target="_blank" href="https://a.org/">beta 5&nbsp;km</a> gamma 6&nbsp;km</p>
+  <p id="stepped">alpha <a class="fragment" data-fragment-index="1" href="https://a.org/">beta 5&nbsp;km</a> gamma 6&nbsp;km</p>
+  <p id="unnumbered">alpha <a class="fragment" href="https://a.org/">beta 5&nbsp;km</a> gamma 6&nbsp;km</p>
+  <p id="pair">alpha <a id="one" title="Moon" href="https://a.org/">beta</a> and <a id="two" href="https://b.org/">gamma</a> delta</p>
+  <p id="plain">alpha beta gamma 6&nbsp;km</p>
+  <p id="shell">alpha <a id="in" href="https://a.org/"><span style="color: red" id="s">beta gamma delta</span></a> psi omega</p>
+  <p id="drawn">alpha <a id="dr" href="https://a.org/">beta<svg width="9" height="9"></svg></a> gamma</p>
+  <p id="typed">alpha beta gamma 5&nbsp;km delta</p>
+  <p id="led"><strong>zeta</strong> alpha beta 5&nbsp;km</p>
+  <p id="formula">alpha <a id="fo" title="Moon" class="ref" href="https://a.org/">\(x^2\)</a> psi omega</p>
+  <p id="image">alpha <a id="im" title="Moon" class="ref" href="https://a.org/"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="i"></a> psi omega</p>
+  <p id="vector">alpha <a id="ve" title="Moon" class="fragment" data-fragment-index="4" href="https://a.org/"><svg width="9" height="9"></svg></a> psi omega</p>
+  <blockquote id="each"><p>alpha <a id="e1" title="Moon" class="ref" href="https://a.org/">beta</a> gamma</p><p>delta <a id="e2" title="Sun" target="_blank" href="https://b.org/">psi</a> omega</p></blockquote>
+  <blockquote id="spread"><p>alpha</p><p><a id="far" class="fragment" href="https://a.org/">beta</a> gamma</p></blockquote>
+</section>
+<section>
+  <p id="later">low <span class="fragment" data-fragment-index="1">first</span> alpha <a id="la" title="Moon" target="_blank" href="https://a.org/"><span class="fragment" data-fragment-index="4">beta gamma delta</span></a> psi omega <span class="fragment" data-fragment-index="9">third</span></p>
+  <p id="cut">low <span class="fragment" data-fragment-index="1">first</span> alpha <span class="fragment" data-fragment-index="4">beta gamma</span> psi omega</p>
+  <p id="wide">alpha beta a&nbsp;&nbsp;b omega <strong>rho</strong> 6&nbsp;km c &nbsp; d&nbsp;</p>
+</section>
+
+</div>
+</div>
+<script src="../../theme/vendor/reveal/reveal.js"></script>
+<script src="../../theme/vendor/reveal/notes.js"></script>
+<script src="../../theme/beeson.js"></script>
+<script>Beeson.start({});</script>
+</body>
+</html>

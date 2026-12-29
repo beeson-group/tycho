@@ -32,6 +32,8 @@ async function caret(page, selector, k, end = false) {
     getSelection().selectAllChildren(p);
     getSelection().${end ? 'collapseToEnd' : 'collapseToStart'}();
     if (${end === 'formula'}) getSelection().collapse(p, [...p.childNodes].findIndex((n) => n.matches?.('mjx-container')) + 1);
+    const br = ${JSON.stringify({ 'before br': 0, 'after br': 1 }[end] ?? null)};
+    if (br !== null) getSelection().collapse(p, [...p.childNodes].findIndex((n) => n.matches?.('br')) + br);
     const word = ${JSON.stringify(typeof end === 'string' && end !== 'formula' ? end : null)};
     const text = word && [...p.childNodes].find((n) => n.data?.includes(word));
     if (text) getSelection().collapse(text, text.data.indexOf(word));
@@ -62,7 +64,23 @@ const NEIGHBORS = [
   ['an image', '#image', null, 'alt=""><p>Angle', 'alt="">|Angle', String.raw`\(d\) grows</p>`, String.raw`\(d\) grows`],
   ['the last item of a list', '#list', 'li li', 'Two</li></ul></li></ul><p>Angle', 'Two|Angle', String.raw`\(e\) grows</p>`, String.raw`\(e\) grows</li></ul></li></ul>`],
 ];
+const LINES = [
+  ['a line that starts with a formula', '#rest p', String.raw`low<br>\(a_1\)`, String.raw`low|\(a_1\)`],
+  ['two lines of one formula', '#pair p', String.raw`\(a_2\)<br>\(a_3\)`, String.raw`\(a_2\)|\(a_3\)`],
+  ['a line behind a formula that starts with a formula', '#both p', String.raw`\(a_4\)<br>\(a_5\)`, String.raw`\(a_4\)|\(a_5\)`],
+  ['a line of an item that starts with a formula', '#point li', String.raw`low<br>\(a_6\)`, String.raw`low|\(a_6\)`],
+  ['a line that starts with a formula in bold', '#strong p', String.raw`low<br><strong>\(b_1\)`, String.raw`low|<strong>\(b_1\)`],
+  ['a line of text behind a formula', '#words p', String.raw`\(b_2\)<br>next`, String.raw`\(b_2\)|next`],
+  ['a formula behind an empty line', '#lead p', String.raw`<p><br>\(b_4\)`, String.raw`<p>|\(b_4\)`],
+  ['a line behind a formula and a line break of the source', '#padded p', '\\(b_6\\)\n    <br>next', String.raw`\(b_6\)|next`],
+  ['a line that starts with a picture', '#photo p', 'low<br><img', 'low|<img'],
+  ['a formula behind a line break of the source', '#wrapped p', `low<br>\n    \\(b_5\\)`, String.raw`low|\(b_5\)`],
+];
 const EDGES = [
+  ...LINES.flatMap(([what, selector, from, to]) => [
+    [`Delete at the line break before ${what}`, selector, 'before br', 'Delete', from, to],
+    [`Backspace at the start of ${what}`, selector, 'after br', 'Backspace', from, to],
+  ]),
   ...NEIGHBORS.map(([what, quote, , from, to, ...rest]) => [`Backspace at the start of a paragraph behind ${what}`, `${quote} p`, false, 'Backspace', from, to, ...rest]),
   ...NEIGHBORS.filter(([, , end]) => end).map(([what, quote, end, from, to, ...rest]) => [`Delete at the end of ${what} before a paragraph`, `${quote} ${end}`, true, 'Delete', from, to, ...rest]),
   ['Delete between the last formula of a paragraph and a line break', '#break p', 'formula', 'Delete', String.raw`\(f\)<br></p><p>Next`, String.raw`\(f\)|Next`],
@@ -122,7 +140,8 @@ for (const name of Object.keys(SKIP)) {
     }
 
     for (const [what, selector, end, key, from, to, tail = '', newTail = ''] of EDGES) {
-      test(`${what} joins the two and keeps the formula, and an undo restores the deck`, { timeout: 60_000 }, async (t) => {
+      const still = name === 'safari' && selector === '#lead p' && key === 'Backspace' && 'Safari keeps the caret before the line break';
+      test(`${what} joins the two and keeps the formula, and an undo restores the deck`, { timeout: 60_000, skip: still }, async (t) => {
         const page = await open(t, DECK);
         const joined = (letter) => {
           const text = once(SOURCE, from, to.replaceAll('|', letter));
@@ -244,6 +263,19 @@ for (const name of Object.keys(SKIP)) {
         await (name === 'chrome' ? press(page, 'Backspace') : sendKeys(browser, 'Backspace'));
         await frames(page);
         assert.doesNotMatch(await render(page), bad);
+      });
+    }
+
+    for (const [what, selector, from, to] of [
+      ['on an empty line before a formula', '#second p', String.raw`<br><br>\(a_8\)`, String.raw`<br>\(a_8\)`],
+      ['at a line break that ends a bold text before a formula', '#inside strong', String.raw`low<br></strong>\(b_7\)`, String.raw`low</strong>\(b_7\)`],
+    ]) {
+      test(`Delete ${what} removes only the line break`, { timeout: 60_000 }, async (t) => {
+        const page = await open(t, DECK);
+        await caret(page, selector, 0, selector === '#second p' ? 'after br' : 'before br');
+        await (name === 'chrome' ? press(page, 'Delete') : sendKeys(browser, 'Delete'));
+        await frames(page);
+        assert.equal(await render(page), once(SOURCE, from, to));
       });
     }
 

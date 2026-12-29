@@ -593,7 +593,7 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
           };`);
         expect(start.strip).toBe('TYCHO-TOOL-STRIP');
         expect(start.tools).toEqual(['reset', 'zoom']);
-        expect(start.labels).toEqual(['Reset view', 'Zoom to a box']);
+        expect(start.labels).toEqual(['Reset view', 'Zoom to rectangle (right click)']);
         expect(start.home).toBe(true);
         const before = await run<string[]>(`return places();`);
         await press(start.zoom[0]!, start.zoom[1]!);

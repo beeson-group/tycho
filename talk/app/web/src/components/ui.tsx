@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { HOUSE } from '../../../../../web/src/runtime/house.ts';
 
 export const NOTE_MS = 4000;
 
@@ -238,6 +239,17 @@ export function Toast({ text, error, onDone }: ToastProps) {
         </button>
       )}
     </div>
+  );
+}
+
+export function HomeLogo() {
+  return (
+    <span className="home-logo">
+      <img src="/brand/favicon-192x192.png" alt="" />
+      <svg className="home" viewBox={`0 0 ${HOUSE.grid} ${HOUSE.grid}`} aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d={HOUSE.d.join(' ')} />
+      </svg>
+    </span>
   );
 }
 

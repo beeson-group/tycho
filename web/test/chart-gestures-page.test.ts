@@ -10,7 +10,7 @@ const chromePath = findChrome();
 
 const PAGE = `<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><style>body { margin: 0; } #chart { position: absolute; left: 0; top: 0; width: 400px; height: 300px; touch-action: none; }</style></head>
+<head><meta charset="utf-8"><script src="tycho.js"></script><style>body { margin: 0; } #chart { position: absolute; left: 0; top: 0; width: 400px; height: 300px; touch-action: none; }</style></head>
 <body>
 <div id="chart" tabindex="0"></div>
 <script type="module">
@@ -44,6 +44,7 @@ describe.skipIf(chromePath === null)('the gestures of a chart, attached to a bar
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-chart-gestures-'));
+    copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     writeFileSync(
       join(dir, 'index.html'),
       PAGE.replace('MODULE', () => readFileSync(join(root, 'observer/catalog/parameter-panel.js'), 'utf8')),
@@ -152,15 +153,17 @@ const surface = document.querySelector('#chart');
 const strip = document.querySelector('tycho-tool-strip');
 strip.addTool({ id: 'select', icon: 'select', label: 'Select (S)', kind: 'toggle' });
 strip.addTool({ id: 'reset', icon: 'house', label: 'Home', disabled: true });
-strip.addTool({ id: 'zoom', icon: 'zoomIn', label: 'Zoom to a box', kind: 'toggle' });
+strip.addTool({ id: 'zoom', icon: 'zoomIn', label: 'Zoom to rectangle (right click)', kind: 'toggle' });
 const marks = [[100, 100], [150, 120], [300, 200]];
 const chosen = new Set();
 const boxes = [];
+const opened = [];
 const gestures = new ChartGestures({
   surface,
   keys: document.querySelector('#panel'),
   zoombox: document.querySelector('#box'),
   strip,
+  rightClick: ([x, y]) => marks.some(([mx, my]) => Math.hypot(mx - x, my - y) < 8) && opened.push([x, y]) > 0,
   limits: { x: [1, 11], y: [1, 6] },
   bounds: { x: [0, Infinity], y: [0, Infinity] },
   ease: 200,
@@ -188,7 +191,7 @@ const wheel = async (x, y, deltaY) => {
   return event.defaultPrevented;
 };
 scrollTo(0, 100);
-Object.assign(globalThis, { gestures, strip, chosen, boxes, frames, wheel });
+Object.assign(globalThis, { gestures, strip, chosen, boxes, opened, frames, wheel });
 </script>
 </body>
 </html>
@@ -372,5 +375,81 @@ describe.skipIf(chromePath === null)('the gestures of a chart without a cap on i
     for (let k = 0; k < 3; k++) await run('return wheel(260, 230, 1e6);');
     const far = await shown();
     expect([...far.x, ...far.y].every(Number.isFinite)).toBe(true);
+  });
+
+  const right = async (from: number[], by: number[], during?: () => Promise<void>) => {
+    const send = (type: string, [x, y]: number[], buttons: number) =>
+      chrome.send('Input.dispatchMouseEvent', { type, x, y, button: 'right', buttons, clickCount: type === 'mouseMoved' ? 0 : 1 });
+    const to = (k: number) => [from[0] + (by[0] * k) / 5, from[1] + (by[1] * k) / 5];
+    await send('mousePressed', from, 2);
+    for (let k = 1; k <= 5; k++) await send('mouseMoved', to(k), 2);
+    await during?.();
+    await send('mouseReleased', to(5), 0);
+    await run('await frames();');
+  };
+  const zoomTool = () => run<[boolean, boolean]>(`return [strip.pressed('zoom'), !document.querySelector('#box').hidden];`);
+
+  it('zooms to the rectangle of a drag with the right button, also from a mark and with the zoom tool on, and Escape ends it', async () => {
+    await run('gestures.limits = { x: [1, 11], y: [1, 6] }; gestures.reset(0); await frames();');
+    const home = await shown();
+    await right(at(100, 100), [90, 65], async () => {
+      expect(await zoomTool()).toEqual([true, true]);
+      await key('Escape', 'Escape');
+      expect(await zoomTool()).toEqual([false, false]);
+    });
+    expect(await shown()).toEqual(home);
+    for (const on of [false, true]) {
+      await run(`gestures.reset(0); strip.setPressed('zoom', ${on}); await frames();`);
+      await right(at(100, 100), [90, 65], async () => {
+        expect(await zoomTool()).toEqual([true, true]);
+        expect(await shown()).toEqual(home);
+      });
+      expect(await zoomTool()).toEqual([false, false]);
+      const zoomed = await shown();
+      expect(zoomed.x[0]).toBeCloseTo(1 + (10 * 60) / 360, 6);
+      expect(zoomed.x[1]).toBeCloseTo(1 + (10 * 150) / 360, 6);
+      expect(zoomed.y[1] - zoomed.y[0]).toBeCloseTo(5 / 4, 6);
+    }
+    expect(await run('return opened.length;')).toBe(0);
+  });
+
+  it('turns the zoom tool on and off by a right click, and gives a right click on a mark to the page', async () => {
+    await run('gestures.reset(0); await frames();');
+    const home = await shown();
+    await right(at(250, 60), [2, 1]);
+    expect(await zoomTool()).toEqual([true, false]);
+    await right(at(250, 60), [2, 1]);
+    expect(await zoomTool()).toEqual([false, false]);
+    await right(at(250, 60), [0, 0]);
+    await key('Escape', 'Escape');
+    expect(await zoomTool()).toEqual([false, false]);
+    await right(at(100, 100), [0, 0]);
+    expect(await zoomTool()).toEqual([false, false]);
+    expect(await run('return opened;')).toEqual([[100, 100]]);
+    await run(`strip.setDisabled('zoom', true);`);
+    await right(at(250, 60), [0, 0]);
+    await right(at(250, 60), [50, 50]);
+    expect(await zoomTool()).toEqual([false, false]);
+    expect(await shown()).toEqual(home);
+    await run(`strip.setDisabled('zoom', false); strip.style.display = 'none';`);
+    await right(at(250, 60), [0, 0]);
+    expect(await zoomTool()).toEqual([false, false]);
+    await run(`strip.style.display = '';`);
+  });
+
+  it('keeps the view on a double click with Control', async () => {
+    const twice = (ctrlKey: boolean) =>
+      run(
+        `document.querySelector('#chart').dispatchEvent(new MouseEvent('dblclick', { bubbles: true, ctrlKey: ${ctrlKey} })); await new Promise((r) => setTimeout(r, 400));`,
+      );
+    await run(`gestures.reset(0); strip.setDisabled('reset', false); await frames();`);
+    const home = await shown();
+    await right(at(100, 100), [90, 65]);
+    const zoomed = await shown();
+    expect(zoomed).not.toEqual(home);
+    await twice(true);
+    expect(await shown()).toEqual(zoomed);
+    await twice(false);
+    expect(await shown()).toEqual(home);
   });
 });

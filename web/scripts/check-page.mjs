@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -57,6 +57,27 @@ HTMLCanvasElement.prototype.getContext = function (kind, options) {
 };
 </script>`;
 
+const LINKS = `<!doctype html><head>${HEAD}</head><body><a href="#tyo=one">one</a><script src="tycho.js"></script><script>
+const opens = location.search === '?opens';
+window.events = [];
+window.shown = 'start';
+addEventListener('popstate', () => events.push('popstate'));
+const { replaceState } = history;
+history.replaceState = (...args) => (events.push('numbered'), replaceState.apply(history, args));
+const actions = tycho.history.create();
+const show = (to) => {
+  const from = shown;
+  shown = to;
+  actions.record({ label: 'show', opens, undo: () => (shown = from), redo: () => (shown = to) });
+};
+if (opens) actions.openLinks(show);
+events.length = 0;
+addEventListener('hashchange', () => {
+  events.push('hashchange with ' + typeof history.state?.tychoUndo);
+  if (!opens) show(location.hash);
+});
+</script>`;
+
 const SHOWN = `find('tycho-viewer')?.renderer?.panels.size > 0`;
 const READOUTS = `[...find('.rgrid').querySelectorAll('b')].map((value) => value.textContent.trim())`;
 const PLAY = 'tycho-clock button, button[aria-label^="Play ("], button[aria-label^="Pause ("]';
@@ -68,6 +89,9 @@ const written = spawnSync('uv', ['run', 'python', '-', file], { cwd: root, input
 if (written.status !== 0) throw new Error('pytycho did not write the page');
 writeFileSync(file, readFileSync(file, 'utf8').replace('<head>', `<head>${HEAD}`));
 writeFileSync(join(folder, 'phone.html'), '<!doctype html><body style="margin:0"><iframe src="page.html" style="width:390px;height:844px;border:0"></iframe>');
+
+writeFileSync(join(folder, 'links.html'), LINKS);
+copyFileSync(join(root, 'web/dist/tycho.js'), join(folder, 'tycho.js'));
 
 const server = browser === 'safari' ? await serve(folder) : null;
 const address = (name) => (server === null ? pathToFileURL(join(folder, name)).href : server.url(name));
@@ -188,6 +212,35 @@ try {
   await check('tells the person that a video cannot be exported, in a browser without an encoder', async () => {
     const told = await evaluate(`({ text: find('.why')?.checkVisibility() && find('.why').textContent, disabled: find('.export .disclose').disabled })`);
     return (told.disabled && /^video export is unavailable: ./.test(told.text)) || told;
+  });
+  const step = async (action, to) => {
+    await evaluate(`void setTimeout(() => ${action}, 0)`);
+    await page.waitFor(`shown === '${to}'`);
+    await evaluate('new Promise((done) => setTimeout(done, 200))');
+  };
+  const backAndForward = async () => {
+    await step('history.back()', 'start');
+    await step('history.forward()', '#tyo=one');
+  };
+  const heard = `events.filter((event) => event.startsWith('hashchange')).length`;
+  await check('numbers the entry of a link before its hashchange, which is not sent to the page again by Back and Forward', async () => {
+    await page.goto(address('links.html'));
+    await press('a');
+    await page.waitFor(`shown === '#tyo=one'`);
+    const events = await evaluate('events');
+    await backAndForward();
+    const sent = await evaluate(heard);
+    return (events.join() === 'popstate,numbered,hashchange with number,numbered' && sent === 1) || { events, sent };
+  });
+  await check('undoes and redoes a link with Back and Forward after it was activated twice', async () => {
+    await page.goto(`${address('links.html')}?opens`);
+    await press('a');
+    await page.waitFor(`shown === '#tyo=one'`);
+    await press('a');
+    await evaluate('new Promise((done) => setTimeout(done, 200))');
+    await backAndForward();
+    const found = await evaluate(`({ sent: ${heard}, number: history.state?.tychoUndo, hash: location.hash })`);
+    return (found.sent === 1 && found.number === 1 && found.hash === '#tyo=one') || found;
   });
 } finally {
   await driver.close();

@@ -19,6 +19,7 @@ import {
   type PanelScope,
 } from './evaluate/resolve.js';
 import { SetCache } from './evaluate/sets.js';
+import { isColor } from './runtime/colors.js';
 import { CAMERA_KEYS, LAYER_KEYS, PART_KEYS } from './scene.gen.js';
 import {
   checkCameraKeyframes,
@@ -72,16 +73,20 @@ const SHAPES = ['disc', 'ring', 'square', 'diamond', 'triangle', 'star', 'cross'
 const CONTROL_KINDS = ['slider', 'tabs', 'toggle', 'points_2d', 'action', 'views', 'playback'];
 const COLORMAPS = ['viridis', 'plasma', 'magma', 'cividis', 'blues', 'reds', 'turbo', 'acton', 'batlow'];
 
-const isColormap = (c: unknown): boolean =>
-  typeof c === 'string' ? COLORMAPS.includes(c) : Array.isArray(c) && c.length >= 2 && c.every((x) => typeof x === 'string' && COLOR.test(x));
-const NOT_A_COLORMAP = `not one of ${COLORMAPS.join(', ')} or a list of at least two #rrggbb colors`;
+const COLOR_FORM = 'a #rrggbb color or a named color of the schema';
+
+function checkFixedColor(rule: string, color: unknown, what: string): void {
+  if (color !== undefined && !isColor(color)) fail(rule, `${what} is ${JSON.stringify(color)}, not ${COLOR_FORM}`);
+}
+
+const isColormap = (c: unknown): boolean => (typeof c === 'string' ? COLORMAPS.includes(c) : Array.isArray(c) && c.length >= 2 && c.every(isColor));
+const NOT_A_COLORMAP = `not one of ${COLORMAPS.join(', ')} or a list of at least two colors, each ${COLOR_FORM}`;
 
 const checkId = (id: string, what: string): void => {
   if (!ID_PATTERN.test(id)) fail('identifier', `${what} ${JSON.stringify(id)} does not match [A-Za-z0-9_.-]+`);
 };
 
 const finite = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
-const COLOR = /^#[0-9a-fA-F]{6}$/;
 
 function unknownKeys(value: unknown, known: readonly string[], where: string, warnings: string[]): void {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return;
@@ -234,8 +239,7 @@ function checkTrail(id: string, trail: Trail): void {
 function checkMarker(id: string, m: Marker & { glow?: unknown }, rule: string): void {
   if (m.shape !== undefined && !SHAPES.includes(m.shape))
     fail(rule, `panel ${id}: a marker's shape is ${JSON.stringify(m.shape)}, not one of ${SHAPES.join(', ')}`);
-  for (const key of ['color', 'edge'] as const)
-    if (m[key] !== undefined && !COLOR.test(m[key])) fail(rule, `panel ${id}: a marker's ${key} is ${JSON.stringify(m[key])}, not a #rrggbb color`);
+  for (const key of ['color', 'edge'] as const) checkFixedColor(rule, m[key], `panel ${id}: a marker's ${key}`);
   checkKeyframed(m.size, `panel ${id}: a marker's size`, isPositive, rule);
   checkKeyframed(m.opacity, `panel ${id}: a marker's opacity`, isOpacity, rule);
   checkKeyframed(m.edge_width, `panel ${id}: a marker's edge_width`, (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0, rule);
@@ -346,14 +350,14 @@ function checkTextStyle(
   if (t.baseline !== undefined && !['top', 'middle', 'bottom', 'alphabetic'].includes(t.baseline as string))
     fail('label', `${id}: a baseline is ${JSON.stringify(t.baseline)}`);
   if (t.size !== undefined && !isPositive(t.size)) fail('label', `${id}: a text size is ${JSON.stringify(t.size)}, not positive`);
-  if (t.color !== undefined && !COLOR.test(t.color as string)) fail('label', `${id}: a text color is ${JSON.stringify(t.color)}, not #rrggbb`);
+  checkFixedColor('label', t.color, `${id}: a text color`);
   if (t.weight !== undefined && !['light', 'normal', 'bold'].includes(t.weight as string))
     fail('label', `${id}: a weight is ${JSON.stringify(t.weight)}, not light, normal, or bold`);
   if (t.linespacing !== undefined && !isPositive(t.linespacing)) fail('label', `${id}: a linespacing is ${JSON.stringify(t.linespacing)}, not positive`);
   checkKeyframed(t.opacity, `${id}: an opacity`, isOpacity, 'label');
   const b = t.box;
   if (b !== undefined) {
-    for (const key of ['fill', 'edge'] as const) if (b[key] !== undefined && !COLOR.test(b[key])) fail('label', `${id}: a box ${key} is not #rrggbb`);
+    for (const key of ['fill', 'edge'] as const) checkFixedColor('label', b[key], `${id}: a box ${key}`);
     if (b.opacity !== undefined && !unit(b.opacity)) fail('label', `${id}: a box opacity is not in [0, 1]`);
   }
 }
@@ -385,8 +389,7 @@ function checkLabelLayer(scene: Scene, id: string, layer: LabelLayer): void {
   if (off !== undefined && !(Array.isArray(off) && off.length === 2)) fail('label', `panel ${id}: a label's offset is ${JSON.stringify(off)}, not two lengths`);
   for (const d of layer.offset ?? []) checkKeyframed(d, `panel ${id}: a length of a label's offset`, finite, 'label');
   const lead = layer.leader;
-  if (lead !== undefined && typeof lead === 'object' && lead.color !== undefined && !COLOR.test(lead.color))
-    fail('label', `panel ${id}: a leader's color is not #rrggbb`);
+  if (typeof lead === 'object') checkFixedColor('label', lead.color, `panel ${id}: a leader's color`);
 }
 
 function checkPointsLayer(scene: Scene, id: string, layer: PointsLayer): void {
@@ -422,8 +425,7 @@ function checkArrowLayer(scene: Scene, id: string, layer: ArrowLayer): void {
     if (layer[key] !== undefined && layer[key] !== 'clamp' && layer[key] !== 'hidden')
       fail('before-after', `panel ${id}: an arrow layer's ${key} is ${JSON.stringify(layer[key])}, not clamp or hidden`);
   }
-  if (layer.color !== undefined && !COLOR.test(layer.color))
-    fail('arrow', `panel ${id}: an arrow layer's color is ${JSON.stringify(layer.color)}, not a #rrggbb color`);
+  checkFixedColor('arrow', layer.color, `panel ${id}: an arrow layer's color`);
   if (layer.head?.size !== undefined && !(layer.head.size > 0)) fail('arrow', `panel ${id}: an arrowhead size is ${layer.head.size}, not positive`);
   checkKeyframed(layer.opacity, `panel ${id}: an arrow layer's opacity`, isOpacity);
   if (layer.width !== undefined && !(layer.width > 0)) fail('panel', `panel ${id}: an arrow layer's width is ${layer.width}, not positive`);
@@ -432,8 +434,7 @@ function checkArrowLayer(scene: Scene, id: string, layer: ArrowLayer): void {
 
 function checkInsetBoxLayer(scene: Scene, id: string, layer: InsetBoxLayer): void {
   checkInsetBoxPanel(scene, id, layer);
-  if (layer.color !== undefined && !COLOR.test(layer.color))
-    fail('inset-box', `panel ${id}: an inset_box layer's color is ${JSON.stringify(layer.color)}, not a #rrggbb color`);
+  checkFixedColor('inset-box', layer.color, `panel ${id}: an inset_box layer's color`);
   checkKeyframed(layer.opacity, `panel ${id}: an inset_box layer's opacity`, isOpacity);
   if (layer.width !== undefined && !(layer.width > 0)) fail('panel', `panel ${id}: an inset_box layer's width is ${layer.width}, not positive`);
   const dash = layer.dash as unknown;
@@ -465,8 +466,6 @@ function checkTrajectoryLayer(scene: Scene, id: string, layer: TrajectoriesLayer
   if (layer.head !== undefined && typeof layer.head !== 'boolean') {
     if (typeof layer.head !== 'object' || layer.head === null)
       fail('head', `panel ${id}: a trajectories layer's head is ${JSON.stringify(layer.head)}, not a boolean or an object`);
-    if (layer.head.color !== undefined && !COLOR.test(layer.head.color))
-      fail('head', `panel ${id}: a head color is ${JSON.stringify(layer.head.color)}, not a #rrggbb color`);
     checkMarker(id, layer.head, 'head');
     if (layer.head.max_size !== undefined && !isPositive(layer.head.max_size))
       fail('head', `panel ${id}: a head's max_size is ${JSON.stringify(layer.head.max_size)}, not positive`);
@@ -474,7 +473,7 @@ function checkTrajectoryLayer(scene: Scene, id: string, layer: TrajectoriesLayer
     if (glow !== undefined) {
       if (typeof glow.channel !== 'string' || glow.channel === INDEX_CHANNEL)
         fail('timeline', `panel ${id}: a glow names channel ${JSON.stringify(glow.channel)}`);
-      if (glow.color !== undefined && !COLOR.test(glow.color)) fail('timeline', `panel ${id}: a glow's color is not #rrggbb`);
+      checkFixedColor('timeline', glow.color, `panel ${id}: a glow's color`);
       if (glow.size !== undefined && !isPositive(glow.size)) fail('timeline', `panel ${id}: a glow's size is not positive`);
       if (glow.opacity !== undefined && !unit(glow.opacity)) fail('timeline', `panel ${id}: a glow's opacity is not in [0, 1]`);
     }
@@ -488,7 +487,7 @@ function checkTrajectoryLayer(scene: Scene, id: string, layer: TrajectoriesLayer
     fail('timeline', `panel ${id}: a trajectories layer's dash is ${JSON.stringify(dash)}, not two positive lengths`);
   if (layer.fill !== undefined) {
     if (layer.fill.base !== undefined && !finite(layer.fill.base)) fail('finite-number', `panel ${id}: a fill's base is not finite`);
-    if (layer.fill.color !== undefined && !COLOR.test(layer.fill.color)) fail('panel', `panel ${id}: a fill's color is not #rrggbb`);
+    checkFixedColor('panel', layer.fill.color, `panel ${id}: a fill's color`);
     if (layer.fill.opacity !== undefined && !unit(layer.fill.opacity)) fail('panel', `panel ${id}: a fill's opacity is not in [0, 1]`);
   }
   checkLayerClock(scene, id, layer.clock);
@@ -535,12 +534,12 @@ function checkMorphLayer(scene: Scene, id: string, layer: MorphLayer): void {
   for (const item of layer.items) {
     if (item.visible !== undefined) checkInputRef(scene, item.visible.input, 'toggle', 'visible');
     checkKeyframed(item.opacity, `panel ${id}: morph item opacity`, isOpacity, 'morph');
+    checkFixedColor('morph', item.color, `panel ${id}: a morph item's color`);
     if (item.kind === 'line') {
       item.from.forEach((c) => morphCoord(c, id, conformal));
       item.to.forEach((c) => morphCoord(c, id, conformal));
       if (item.samples !== undefined && (!Number.isInteger(item.samples) || item.samples < 2))
         fail('morph', `panel ${id}: morph line samples ${item.samples} is less than 2`);
-      if (item.color !== undefined && !COLOR.test(item.color)) fail('morph', `panel ${id}: morph line color ${item.color} is not #rrggbb`);
       if (item.width !== undefined && (!finite(item.width) || item.width <= 0)) fail('morph', `panel ${id}: morph line width is not positive`);
       if (item.dash !== undefined && (!Array.isArray(item.dash) || item.dash.length !== 2 || item.dash.some((d) => !finite(d) || d <= 0)))
         fail('morph', `panel ${id}: morph line dash is invalid`);
@@ -550,7 +549,6 @@ function checkMorphLayer(scene: Scene, id: string, layer: MorphLayer): void {
       item.v.forEach((c) => morphCoord(c, id, conformal));
       if (item.samples !== undefined && (!Array.isArray(item.samples) || item.samples.length !== 2 || item.samples.some((s) => !Number.isInteger(s) || s < 1)))
         fail('morph', `panel ${id}: morph region samples are invalid`);
-      if (item.color !== undefined && !COLOR.test(item.color)) fail('morph', `panel ${id}: morph region color ${item.color} is not #rrggbb`);
       checkKeyframed(item.reveal, `panel ${id}: morph region reveal`, isOpacity, 'morph');
       if (item.reveal_origin !== undefined) {
         if (!Array.isArray(item.reveal_origin) || item.reveal_origin.length !== 2)
@@ -638,6 +636,9 @@ function checkSurfaceLayer(scene: Scene, id: string, layer: SurfaceLayer, data?:
     (!Array.isArray(layer.color_range) || layer.color_range.length !== 2 || !layer.color_range.every(finite) || layer.color_range[0] === layer.color_range[1])
   )
     fail('surface', `panel ${id}: surface color_range must be two distinct numbers`);
+  const { continuous, discrete } = layer.slices ?? {};
+  for (const color of [layer.grooves?.color, layer.roc?.color, continuous?.color, continuous?.divergent_color, discrete?.color])
+    checkFixedColor('surface', color, `panel ${id}: a surface color`);
   if (layer.roc?.visible !== undefined) checkInputRef(scene, layer.roc.visible.input, 'toggle', 'visible');
   checkKeyframed(layer.roc?.opacity, `panel ${id}: surface roc opacity`, isOpacity, 'surface');
   if (layer.slices?.continuous?.visible !== undefined) checkInputRef(scene, layer.slices.continuous.visible.input, 'toggle', 'visible');
@@ -654,15 +655,18 @@ function checkSurfaceLayer(scene: Scene, id: string, layer: SurfaceLayer, data?:
 }
 
 function checkColor(scene: Scene, id: string, color: ColorSpec | undefined): void {
-  if (typeof color !== 'object') return;
-  if (color === null) fail('panel', `panel ${id}: a color is null, not a #rrggbb color or a colormap`);
+  if (typeof color !== 'object') return checkFixedColor('panel', color, `panel ${id}: a color`);
+  if (color === null) fail('panel', `panel ${id}: a color is null, not ${COLOR_FORM} or a colormap`);
   if ('thresholds' in color) {
     const c = color;
     const t = c.thresholds;
     if (!Array.isArray(t) || t.length === 0 || !t.every(finite) || t.some((x, i) => i > 0 && !(x > t[i - 1]!)))
       fail('timeline', `panel ${id}: a threshold color's thresholds are ${JSON.stringify(t)}, not increasing finite numbers`);
-    if (!Array.isArray(c.colors) || c.colors.length !== t.length + 1 || !c.colors.every((x) => COLOR.test(x)))
-      fail('timeline', `panel ${id}: a threshold color has ${JSON.stringify(c.colors)} for ${t.length} thresholds, not one #rrggbb color more than thresholds`);
+    if (!Array.isArray(c.colors) || c.colors.length !== t.length + 1 || !c.colors.every(isColor))
+      fail(
+        'timeline',
+        `panel ${id}: a threshold color has ${JSON.stringify(c.colors)} for ${t.length} thresholds, not one color more than thresholds, each ${COLOR_FORM}`,
+      );
   } else {
     const cmap = color.colormap;
     if (typeof cmap === 'object' && cmap !== null && !Array.isArray(cmap)) {
@@ -721,8 +725,8 @@ function checkParameterPanel(scene: Scene, id: string, panel: ParameterPanel): v
     checkQuery(scene, layer.sets);
     layerInput({ scene }, id, layer);
     const color: unknown = layer.color;
-    if (typeof color === 'string' ? !COLOR.test(color) : color !== undefined && !(color !== null && typeof color === 'object' && 'parameter' in color))
-      fail('parameter-panel', `panel ${id}: the color of a layer is ${JSON.stringify(color)}, not a #rrggbb color or a colormap over a parameter`);
+    if (typeof color === 'string' ? !isColor(color) : color !== undefined && !(color !== null && typeof color === 'object' && 'parameter' in color))
+      fail('parameter-panel', `panel ${id}: the color of a layer is ${JSON.stringify(color)}, not ${COLOR_FORM} or a colormap over a parameter`);
     checkColor(scene, id, layer.color);
     if (layer.line !== undefined && typeof layer.line !== 'boolean')
       fail('parameter-panel', `panel ${id}: the line of a layer is ${JSON.stringify(layer.line)}, not a boolean`);
@@ -754,10 +758,10 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
         typeof v !== 'object' ||
         !Object.entries(v)
           .flat()
-          .every((c) => typeof c === 'string' && COLOR.test(c))
+          .every((c) => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c))
       )
         fail('scene', `theme light is ${JSON.stringify(v)}, not an object from #rrggbb colors to #rrggbb colors`);
-    } else if (typeof v !== 'string' || !COLOR.test(v)) fail('scene', `theme ${k} is ${JSON.stringify(v)}, not a #rrggbb color`);
+    } else if (typeof v !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(v)) fail('scene', `theme ${k} is ${JSON.stringify(v)}, not a #rrggbb color`);
   }
   unknownKeys(scene.clock, PART_KEYS.clock, 'the clock', warnings);
   for (const [id, f] of Object.entries(scene.frames)) unknownKeys(f, PART_KEYS.frame, `frame ${id}`, warnings);
@@ -765,7 +769,7 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
     unknownKeys(b, PART_KEYS.body, `body ${id}`, warnings);
     unknownKeys(b!.rings, PART_KEYS.rings, `the rings of body ${id}`, warnings);
     unknownKeys(b!.portrait, PART_KEYS.portrait, `the portrait of body ${id}`, warnings);
-    if (b!.color !== undefined && !COLOR.test(b!.color)) fail('body', `body ${id} has color ${JSON.stringify(b!.color)}, not #rrggbb`);
+    checkFixedColor('body', b!.color, `the color of body ${id}`);
   }
   for (const [id, s] of Object.entries(scene.trajectory_sets)) unknownKeys(s, PART_KEYS.trajectorySet, `trajectory set ${id}`, warnings);
   for (const [id, v] of Object.entries(scene.panels)) {
@@ -898,11 +902,11 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
       checkTextStyle(where, o);
     } else if (o.kind === 'legend') {
       checkKeyframed(o.opacity, `${where}: the opacity`, isOpacity, 'timeline');
+      checkFixedColor('timeline', o.color, `${where}: the color of the text`);
       for (const e of o.entries) {
         if (!isStaticText(e.label)) fail('timeline', `${where} has an entry whose label is not a string or a list of strings and sub and sup parts`);
         if (e.marker !== undefined) checkMarker(where, e.marker, 'timeline');
-        if (e.line?.color !== undefined && !COLOR.test(e.line.color)) fail('timeline', `${where} has a line color that is not #rrggbb`);
-        for (const c of e.colors ?? []) if (!COLOR.test(c)) fail('timeline', `${where} has a color ${JSON.stringify(c)} that is not #rrggbb`);
+        for (const c of [e.line?.color, ...(e.colors ?? [])]) checkFixedColor('timeline', c, `${where}: a color of an entry`);
         if (e.colormap !== undefined && !isColormap(e.colormap))
           fail('timeline', `${where} has an entry whose colormap ${JSON.stringify(e.colormap)} is ${NOT_A_COLORMAP}`);
         if (e.toggle !== undefined) {
@@ -1051,7 +1055,7 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
     } else if (c.kind === 'tabs') checkInputRef(scene, c.input, 'choice', 'control');
     else if (c.kind === 'toggle') {
       checkInputRef(scene, c.input, 'toggle', 'control');
-      if (c.color !== undefined && !COLOR.test(c.color)) fail('control', `toggle control color ${JSON.stringify(c.color)} is not #rrggbb`);
+      checkFixedColor('control', c.color, 'the color of a toggle control');
     } else if (c.kind === 'points_2d') {
       checkInputRef(scene, c.input, 'points_2d', 'control');
       if (c.secondary_input !== undefined) checkInputRef(scene, c.secondary_input, 'points_2d', 'control');

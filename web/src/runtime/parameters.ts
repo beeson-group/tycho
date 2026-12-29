@@ -14,7 +14,6 @@ import type { Rect } from './tiles.js';
 
 const MARGIN = 0.04;
 const DEEPEST = 1 / 2000;
-const ZOOM_DRAG = Math.LN2 / 100;
 const REACH = { mouse: 48, coarse: 22 } as const;
 export const TAP_SLOP = { mouse: 4, coarse: 10 } as const;
 const TAP_REACH = { mouse: 4, coarse: 8 } as const;
@@ -422,9 +421,9 @@ export function plotData(scope: PanelScope, panel: ParameterPanel, sets: SetCach
     const input = l.layer.input ?? null;
     const parameter = input === null ? null : (inputDef(scope.scene, input) as { parameter: string }).parameter;
     const mapped = spec !== undefined && typeof spec !== 'string' && 'parameter' in spec ? spec : null;
-    let colors = [spec === undefined || typeof spec !== 'string' ? theme.foreground : themed(spec, theme)];
+    let colors = [typeof spec === 'string' ? themed(spec, theme) : theme.foreground];
     if (mapped !== null) {
-      const id = chosenColormap(mapped.colormap, choice);
+      const id = chosenColormap(mapped.colormap, theme, choice);
       const [from, to] = mapped.truncate ?? [0, 1];
       const key = `${id} ${from} ${to}`;
       colors = shadeColors.get(key) ?? Array.from({ length: SHADES }, (_, k) => colormapCss(id, from + (k / (SHADES - 1)) * (to - from)));
@@ -432,7 +431,7 @@ export function plotData(scope: PanelScope, panel: ParameterPanel, sets: SetCach
     }
     if (mapped !== null && l.layer.colorbar === true) {
       for (const s of l.sets) {
-        const scale = colorScale(mapped, s.set, choice);
+        const scale = colorScale(mapped, s.set, theme, choice);
         const [lo, hi] = scale.range;
         if (!(lo <= hi)) continue;
         const marker = s.current === null || hi === lo ? null : colormapPosition(scale.values[s.current]!, scale.range);
@@ -714,7 +713,6 @@ export class ParameterPlot {
     const apart = (points: [number, number][]) => (points.length < 2 ? 1 : Math.hypot(points[0]![0] - points[1]![0], points[0]![1] - points[1]![1]) || 1);
     const held = new Map<number, [number, number]>();
     let selecting: { input: string; value: number | null; reach: number } | null = null;
-    let zooming: [number, number] | null = null;
     let tapping: { from: [number, number]; how: 'mouse' | 'coarse' } | null = null;
     let picking: [number, number] | null = null;
     const pickNow = () => {
@@ -732,7 +730,6 @@ export class ParameterPlot {
       this.moveCursor(null);
       tapping = null;
       held.set(e.pointerId, place(e));
-      zooming = e.button === 2 && held.size === 1 ? fractions(place(e)) : null;
       if (held.size > 1) {
         if (selecting !== null && selecting.value !== null) this.host.pick(selecting.input, selecting.value);
         selecting = null;
@@ -760,7 +757,6 @@ export class ParameterPlot {
       const before = [...held.values()];
       held.set(e.pointerId, at);
       const after = [...held.values()];
-      if (zooming !== null) return this.zoom(Math.exp((at[1] - was[1]) * ZOOM_DRAG), zooming);
       const [from, to] = [fractions(middle(before)), fractions(middle(after))];
       this.zoom(apart(before) / apart(after), from, [to[0] - from[0], to[1] - from[1]]);
     });
@@ -771,7 +767,6 @@ export class ParameterPlot {
       tapping = null;
       held.delete(e.pointerId);
       selecting = null;
-      zooming = null;
     };
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) c.addEventListener(type, lifted);
     c.addEventListener('pointerleave', () => this.point(null));

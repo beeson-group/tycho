@@ -467,7 +467,7 @@ describe('validate', () => {
     };
     expect(message({ parameter: 'ecc', colormap: 'viridis' })).toBe('no error');
     expect(message({ parameter: 'gone', colormap: 'viridis' })).toMatch(/^\[parameter-panel\] .* lacks parameter gone for a layer's color$/);
-    expect(message({ channel: 't', colormap: 'viridis' })).toMatch(/^\[parameter-panel\] .* not a #rrggbb color or a colormap over a parameter$/);
+    expect(message({ channel: 't', colormap: 'viridis' })).toMatch(/^\[parameter-panel\] .* or a colormap over a parameter$/);
     expect(message({ channel: 't', thresholds: [0], colors: ['#000000', '#ffffff'] })).toMatch(/^\[parameter-panel\] /);
     expect(message('red')).toMatch(/^\[parameter-panel\] /);
   });

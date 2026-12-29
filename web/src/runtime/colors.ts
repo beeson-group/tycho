@@ -1,5 +1,5 @@
 import type { SetData } from '../evaluate/sets.js';
-import type { Colormap, ColormapByChoice, ColorSpec, Scene, TrajectorySet } from '../scene.js';
+import type { Colormap, ColormapByChoice, ColorName, ColorSpec, Scene, TrajectorySet } from '../scene.js';
 import { colormap, type ColormapId } from './colormaps.js';
 import { colorbarLabel } from './overlay.js';
 
@@ -22,18 +22,53 @@ export interface Theme {
   replaced?: Record<string, string | undefined>;
 }
 
-export function themed(hex: string, theme: Theme): string {
-  const h = hex.toLowerCase();
-  if (theme.sceneForeground !== undefined && h === theme.sceneForeground.toLowerCase()) return theme.foreground;
-  if (theme.sceneBackground !== undefined && h === theme.sceneBackground.toLowerCase()) return theme.background;
-  return theme.replaced?.[h] ?? hex;
-}
+/** The colors with a meaning and the colors of the bodies, by the names that a scene gives them. The name `text` is the foreground of the theme. */
+export const COLORS = {
+  gray: '#999999',
+  stable: '#8b5cf6',
+  unstable: '#ee7410',
+  center: '#5aa9ff',
+  error: '#ef4444',
+  sun: '#daa800',
+  mercury: '#b7a897',
+  venus: '#d5a870',
+  earth: '#82a2c3',
+  moon: '#999999',
+  mars: '#ba8b81',
+  phobos: '#9a8a7a',
+  deimos: '#b0a090',
+  ceres: '#b0aaa0',
+  jupiter: '#d39c7e',
+  io: '#c4af44',
+  europa: '#c2ac88',
+  ganymede: '#a09888',
+  callisto: '#7d7468',
+  saturn: '#a49b72',
+  enceladus: '#a8b0b8',
+  titan: '#d7a858',
+  uranus: '#93b8be',
+  titania: '#b8b0a8',
+  oberon: '#a89890',
+  neptune: '#6bb797',
+  triton: '#bcaca4',
+  pluto: '#c1ac93',
+  charon: '#a8a098',
+  halley: '#9fb2c4',
+} as const satisfies Record<Exclude<ColorName, 'text'>, string>;
 
-export function themedSpec(spec: ColorSpec | undefined, theme: Theme): ColorSpec | undefined {
-  if (spec === undefined) return spec;
-  if (typeof spec === 'string') return themed(spec, theme);
-  if (isThreshold(spec)) return { ...spec, colors: spec.colors.map((c) => themed(c, theme)) as typeof spec.colors };
-  return spec;
+const isNamed = (color: string): color is keyof typeof COLORS => Object.hasOwn(COLORS, color);
+
+export const isColor = (color: unknown): boolean => typeof color === 'string' && (color === 'text' || isNamed(color) || /^#[0-9a-fA-F]{6}$/.test(color));
+
+export const colorCode = (color: string, text: string): string => (color === 'text' ? text : isNamed(color) ? COLORS[color] : color);
+
+export function themed(color: string, theme: Theme): string {
+  const code = colorCode(color, theme.foreground);
+  if (code !== color) return code;
+  const h = color.toLowerCase();
+  if (h === theme.sceneForeground?.toLowerCase()) return theme.foreground;
+  if (h === theme.sceneBackground?.toLowerCase()) return theme.background;
+  return theme.replaced?.[h] ?? color;
 }
 
 export function themedMarker<M extends { color?: string; edge?: string }>(m: M, theme: Theme): M {
@@ -209,11 +244,11 @@ export type ChoiceValue = (input: string) => string | undefined;
 
 export const isByChoice = (colormap: Colormap | ColormapByChoice): colormap is ColormapByChoice => typeof colormap === 'object' && !Array.isArray(colormap);
 
-export function chosenColormap(colormap: Colormap | ColormapByChoice, value?: ChoiceValue): ColormapId {
-  if (!isByChoice(colormap)) return colormap;
+export function chosenColormap(colormap: Colormap | ColormapByChoice, theme: Theme, value?: ChoiceValue): ColormapId {
+  if (!isByChoice(colormap)) return typeof colormap === 'string' ? colormap : colormap.map((c) => colorCode(c, theme.foreground));
   const v = value?.(colormap.input);
   const named = v !== undefined && Object.hasOwn(colormap.map, v) ? colormap.map[v] : undefined;
-  return named ?? Object.values(colormap.map).find((c) => c !== undefined) ?? 'viridis';
+  return chosenColormap(named ?? Object.values(colormap.map).find((c) => c !== undefined) ?? 'viridis', theme);
 }
 
 export type ThresholdColor = Extract<ColorSpec, { thresholds: unknown }>;
@@ -226,11 +261,18 @@ export function thresholdIndex(thresholds: readonly number[], x: number): number
   return j;
 }
 
-export function colorScale(spec: Exclude<ColorSpec, string | ThresholdColor>, set: SetData, value?: ChoiceValue): ColorScale {
+export function colorScale(spec: Exclude<ColorSpec, string | ThresholdColor>, set: SetData, theme: Theme, value?: ChoiceValue): ColorScale {
   const perTrajectory = 'parameter' in spec;
   const name = 'parameter' in spec ? spec.parameter : spec.channel;
   const values = 'parameter' in spec ? set.parameter(spec.parameter, 'panel') : set.channel(spec.channel, 'panel');
-  return { id: chosenColormap(spec.colormap, value), name, perTrajectory, values, range: spec.range ?? extent(values), truncate: spec.truncate ?? [0, 1] };
+  return {
+    id: chosenColormap(spec.colormap, theme, value),
+    name,
+    perTrajectory,
+    values,
+    range: spec.range ?? extent(values),
+    truncate: spec.truncate ?? [0, 1],
+  };
 }
 
 export function colorScaleTitle(set: TrajectorySet, scale: Pick<ColorScale, 'name' | 'perTrajectory'>): string {
@@ -246,17 +288,16 @@ export function colorScaleTitle(set: TrajectorySet, scale: Pick<ColorScale, 'nam
 
 export type Coloring = { kind: 'constant'; rgb: Rgb } | { kind: 'sample'; rgb: Float32Array };
 
-export function coloring(spec: ColorSpec | undefined, set: SetData, fallback: Rgb, value?: ChoiceValue): Coloring {
-  if (spec === undefined) return { kind: 'constant', rgb: fallback };
-  if (typeof spec === 'string') return { kind: 'constant', rgb: hexRgb(spec) };
+export function coloring(spec: ColorSpec = 'text', set: SetData, theme: Theme): Coloring {
+  if (typeof spec === 'string') return { kind: 'constant', rgb: hexRgb(themed(spec, theme)) };
   if (isThreshold(spec)) {
     const values = set.channel(spec.channel, 'panel');
-    const colors = spec.colors.map(hexRgb);
+    const colors = spec.colors.map((c) => hexRgb(themed(c, theme)));
     const out = new Float32Array(3 * set.samples);
     for (let i = 0; i < set.samples; i++) out.set(colors[thresholdIndex(spec.thresholds, values[i]!)]!, 3 * i);
     return { kind: 'sample', rgb: out };
   }
-  const scale = colorScale(spec, set, value);
+  const scale = colorScale(spec, set, theme);
   const out = new Float32Array(3 * set.samples);
   const rgb = [0, 0, 0];
   if (scale.perTrajectory) {

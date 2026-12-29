@@ -343,7 +343,7 @@ describe('objectScene of an ephemeris trajectory', () => {
   const start = 9473.5 * DAY;
   const times = Array.from({ length: 41 }, (_, k) => start + k * DAY);
 
-  it('displays its path whole and solid in the color of its object, read at the reference of the panel, with a dot timed by the clock of the page in days', () => {
+  it('displays its path solid in the color of its object, each sample placed at its own time, with a dot timed by the clock of the page in days', () => {
     const { object, arrays } = ephemeris(times);
     validateObject(object);
     const drawn = objectScene([{ object, arrays, color: '#ff8a3d' }], { frame: 'earth', prefix: 'e-', clock: { channel: 't', seconds: DAY } });
@@ -366,7 +366,6 @@ describe('objectScene of an ephemeris trajectory', () => {
         members: { index: 0 },
         color: '#ff8a3d',
         width: 1.25,
-        read_from: 'reference',
         fit: false,
         visible,
       },
@@ -388,6 +387,32 @@ describe('objectScene of an ephemeris trajectory', () => {
     } as Scene;
     scene.panels.rotating = { ...scene.panels.rotating!, frame: 'earth' };
     expect(() => validate(scene)).not.toThrow();
+  });
+
+  it('displays only the samples inside the range of the clock of the page, and is refused with fewer than two of them', () => {
+    const { object, arrays } = ephemeris(times);
+    const within = (range: [number, number]) => objectScene([{ object, arrays }], { frame: 'earth', clock: { channel: 't', seconds: DAY, range } });
+    const first = start / DAY;
+    const days = times.map((t) => t / DAY);
+    for (const [range, from, to] of [
+      [[first - 10, first + 60], 0, 41],
+      [[first + 5, first + 60], 5, 41],
+      [[first - 10, first + 12.5], 0, 13],
+      [[first + 5, first + 12.5], 5, 13],
+    ] as const) {
+      const drawn = within([...range]);
+      expect(Array.from(drawn.arrays['ephemeris-0/time'] as Float64Array)).toEqual(days.slice(from, to));
+      expect(Array.from(drawn.arrays['ephemeris-0/offsets'] as Uint32Array)).toEqual([0, to - from]);
+      const { data, shape } = drawn.arrays['ephemeris-0/positions'] as { data: Float64Array; shape: number[] };
+      expect(shape).toEqual([to - from, 3]);
+      expect(Array.from({ length: to - from }, (_, k) => data[3 * k + 2])).toEqual(times.map((_, k) => 1000 * k).slice(from, to));
+    }
+    for (const range of [
+      [first - 20, first - 10],
+      [first + 60, first + 70],
+      [first - 10, first],
+    ] as [number, number][])
+      expect(() => within(range)).toThrow(/object-span/);
   });
 
   it('is refused without the clock of the page, beside an object of the CR3BP, with arrays of other bytes, and with times that do not increase', async () => {

@@ -269,6 +269,7 @@ describe.skipIf(chromePath === null || !built)('the landing page of tycho.observ
 const buildable = existsSync(join(root, 'web/dist/tycho.js')) && spawnSync('uv', ['--version']).status === 0;
 
 const PHRASES = ['natural dynamics exploration', 'periodic orbit discovery', 'rigorous stability analysis', 'optimal trajectory design'];
+const NAME = 'tycho.observer';
 const LOCKED = 'For holders of a DyLAN license.';
 const HEADER = '.observer-mark, .observer-logo, .observer-tools li, .observer-tools a, .observer-elsewhere a, .observer-menu';
 const PREVIEW = '.preview, .preview h2, .preview h2 a, .preview p, .preview tycho-viewer';
@@ -280,7 +281,7 @@ const VIEWS = [
   { name: 'a desktop', width: 1440, height: 900, phone: false },
   { name: 'a phone', width: 390, height: 844, phone: true },
 ];
-const ONE_ROW = 1100;
+const ONE_ROW = 1200;
 const ACCESS_PARTS =
   '.observer-mark, .observer-tools li, .observer-elsewhere a, .observer-menu, .access h1, .access-lead, .access-status, .access-dot, .access-said, .access-open, ' +
   '.recordings li, .recordings video, .recordings h2, .recordings p, .foot';
@@ -581,28 +582,59 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
       }, 120_000);
     }
 
-    it(`keeps every part of the landing page and of the catalog tool in place on ${name} between the locked and the open DyLAN-licensed tools, and between the build without and with the logo`, async () => {
+    it(`keeps every part of the landing page and of the catalog tool in place on ${name} between the locked and the open DyLAN-licensed tools`, async () => {
       await emulate(width, height, phone);
       for (const [path, parts] of [
         ['', LANDING],
         ['catalog/', HEADER],
       ] as const) {
         await open(`public/${path}`);
-        const locked = await run<{ places: string[]; locks: number; logo: number }>(
-          `return { places: places(${JSON.stringify(parts)}), locks: document.querySelectorAll('[data-tip="${LOCKED}"]').length, logo: document.querySelectorAll('.observer-logo img').length };`,
-        );
+        const read = () =>
+          run<{ places: string[]; locks: number; logo: number[] }>(`
+            const img = document.querySelector('.observer-logo img');
+            await img.decode();
+            const [r, slot] = [img.getBoundingClientRect(), img.parentElement.getBoundingClientRect()];
+            return { places: places(${JSON.stringify(parts)}), locks: document.querySelectorAll('[data-tip="${LOCKED}"]').length, logo: [r.width, r.height, r.left - slot.left, r.top - slot.top] };`);
+        const locked = await read();
         await open(`licensed/${path}`);
-        const unlocked = await run<{ places: string[]; locks: number; logo: number[] }>(`
-          const img = document.querySelector('.observer-logo img');
-          await img.decode();
-          const [r, slot] = [img.getBoundingClientRect(), img.parentElement.getBoundingClientRect()];
-          return { places: places(${JSON.stringify(parts)}), locks: document.querySelectorAll('[data-tip="${LOCKED}"]').length, logo: [r.width, r.height, r.left - slot.left, r.top - slot.top, img.naturalWidth] };`);
+        const unlocked = await read();
         expect(locked.locks).toBe(path === '' ? 6 : 3);
-        expect(locked.logo).toBe(0);
         expect(unlocked.locks).toBe(0);
-        expect(unlocked.logo.slice(0, 4)).toEqual([28, 28, 0, 0]);
-        expect(unlocked.logo[4]).toBeGreaterThan(0);
+        for (const { logo } of [locked, unlocked]) expect(logo).toEqual([28, 28, 0, 0]);
         expect(unlocked.places).toEqual(locked.places);
+      }
+    }, 60_000);
+
+    it(`displays the logo left of the title on ${name}, and the icon of a house in its place ${phone ? 'on keyboard focus' : 'on hover and on keyboard focus'}, without moving a part of the header`, async () => {
+      for (const path of ['public/', 'licensed/access/']) {
+        await emulate(width, height, phone);
+        await open(path);
+        const read = () =>
+          run<{ logo: string; house: string; places: string[] }>(`
+            const [logo, house] = ['img', '.observer-icon'].map((part) => getComputedStyle(document.querySelector('.observer-logo ' + part)).visibility);
+            return { logo, house, places: places('header.observer, header.observer *:not(.observer-mark *), h1, main') };`);
+        const ends = await run<{ logo: number; title: number }>(
+          `return { logo: document.querySelector('.observer-logo').getBoundingClientRect().right, title: document.querySelector('.observer-mark').getBoundingClientRect().left };`,
+        );
+        expect(ends.logo).toBeLessThan(ends.title);
+        const { places } = await read();
+        const [rest, house] = [
+          { logo: 'visible', house: 'hidden', places },
+          { logo: 'hidden', house: 'visible', places },
+        ];
+        expect(await read()).toEqual(rest);
+        if (!phone) {
+          const hovered = (await chrome.evaluate<boolean>(`matchMedia('(hover: hover)').matches`)) ? house : rest;
+          for (const part of ['.observer-logo', '.observer-mark']) {
+            await hover(await chrome.evaluate(`center('${part}')`));
+            expect(await read(), part).toEqual(hovered);
+            await hover({ x: 5, y: height - 5 });
+            expect(await read(), part).toEqual(rest);
+          }
+        }
+        await run(`document.querySelector('.observer-home').focus({ focusVisible: true });`);
+        expect(await read()).toEqual(house);
+        expect(await run<string>(`return document.querySelector('.observer-home').href;`)).toBe(`${origin}/${path.split('/')[0]}/`);
       }
     }, 60_000);
 
@@ -619,7 +651,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
           for (const ms of [0, 750, 1500, 3000, 8000, 13000, 14500, 15999]) { seek(ms); states.push(read()); }
           fire().forEach((a) => a.cancel());
           states.push(read());
-          document.querySelector('.observer-mark').textContent = 'TyCHO';
+          document.querySelector('.observer-mark').textContent = '${NAME}';
           const plain = read();
           return { burning, moved: states.flatMap((state) => state.filter((place, k) => place !== plain[k])) };`);
         expect(seen.burning).toBeGreaterThan(0);
@@ -831,7 +863,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
           scroll: [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight],
           fetched: fetchedOfSolarSystemEphemeris(),
         };`);
-      expect(at.title).toBe('Solar system ephemeris · TyCHO');
+      expect(at.title).toBe('Solar system ephemeris');
       expect(at.kiosk).toBe(false);
       expect(at.current).toBe('Solar system');
       expect(at.bars).toBe(2);
@@ -1212,24 +1244,26 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
         const whole = Array.from({ length: 1001 }, (_, k) => tycho.colormap(id, k / 1000).map((v) => 255 * v));
         const far = (a, b) => Math.hypot(...a.map((v, k) => v - b[k]));
         const seen = whole.flatMap((c, k) => (contrast(c) >= 3 ? [k / 1000] : []));
+        const positions = stops.map((stop) => whole.reduce((best, c, k) => (far(stop, c) < far(stop, whole[best]) ? k : best), 0) / 1000);
+        const at = (k) => Math.round((1000 * k) / (id.length - 1));
         return {
           map,
           image,
           contrasts: stops.map(contrast),
-          positions: stops.map((stop) => whole.reduce((best, c, k) => (far(stop, c) < far(stop, whole[best]) ? k : best), 0) / 1000),
+          positions,
           ends: [seen[0], seen.at(-1)],
-          missing: typeof id === 'string' ? [] : id.filter((color, k) => !stops.some((stop) => far(stop, whole[Math.round((1000 * k) / (id.length - 1))]) < 3)),
+          missing: typeof id === 'string' ? [] : id.filter((_, k) => contrast(whole[at(k)]) >= 3 && !positions.some((t) => Math.abs(t - at(k) / 1000) <= 1 / 48)),
         };`);
-      if (map === null) expect(seen.map).toMatch(/^#[0-9a-f]{6}( #[0-9a-f]{6}){8}$/i);
+      if (map === null) expect(seen.map).toMatch(/^#[0-9a-f]{6}( #[0-9a-f]{6}){4}$/i);
       else expect(seen.map).toBe(map);
       expect(seen.image).toMatch(/^linear-gradient\(to right, /);
-      const { result } = (await chrome.send('Runtime.evaluate', { expression: `document.querySelector('.observer-mark')` })) as {
+      const { result } = (await chrome.send('Runtime.evaluate', { expression: `document.querySelector('.observer-home')` })) as {
         result: { objectId: string };
       };
       const spoken = (await chrome.send('Accessibility.getPartialAXTree', { objectId: result.objectId, fetchRelatives: false })) as {
         nodes: { name: { value: string } }[];
       };
-      expect(spoken.nodes[0]!.name.value).toBe('TyCHO');
+      expect(spoken.nodes[0]!.name.value).toBe(NAME);
       expect(Math.min(...seen.contrasts)).toBeGreaterThanOrEqual(3);
       expect(seen.positions).toEqual([...seen.positions].sort((a, b) => a - b));
       expect(seen.positions[0]! - seen.ends[0]!).toBeLessThan(0.012);
@@ -1237,6 +1271,35 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
       expect(seen.missing).toEqual([]);
     }, 60_000);
   }
+
+  it('keeps the sentence below the claim of the landing page between the margins on phones, whichever phrase ends it', async () => {
+    for (const width of [305, 320, 360, 390, 430]) {
+      await emulate(width, 844, true);
+      await open('public/');
+      const beyond = await run<number[]>(`
+        const lead = document.querySelector('.lead');
+        const copy = lead.cloneNode(true);
+        copy.querySelector('.sr').remove();
+        lead.after(copy);
+        const own = document.createRange();
+        own.selectNodeContents(copy);
+        const edge = copy.parentElement.getBoundingClientRect().right - parseFloat(getComputedStyle(copy.parentElement).paddingRight);
+        return ${JSON.stringify(PHRASES)}.map((phrase) => {
+          copy.querySelector('.typed').textContent = phrase;
+          return Math.max(...[...own.getClientRects()].map((r) => r.right)) - edge;
+        });`);
+      expect(Math.max(...beyond), `${width} px`).toBeLessThanOrEqual(0);
+    }
+  }, 60_000);
+
+  it('gives the plate with the letters a layer of its own above the layers of the flames, as is needed in Safari on iOS', async () => {
+    await emulate(390, 844, true);
+    await open('licensed/');
+    const layers = await run<string[]>(
+      `return [...document.querySelectorAll('.observer-flame, .observer-fire-plate')].map((part) => getComputedStyle(part).willChange);`,
+    );
+    expect(layers).toEqual(['transform', 'transform', 'transform']);
+  }, 60_000);
 
   it('cuts each letter of the colored title out at the place of the same letter of the plain title', async () => {
     for (const { width, height, phone } of VIEWS) {
@@ -1248,11 +1311,11 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
         for (const t0 = Date.now(); !hole.hasAttribute('x') && Date.now() - t0 < 5000; ) await new Promise((r) => setTimeout(r, 20));
         const cut = [...hole.textContent].map((_, k) => mark.querySelector('svg').getBoundingClientRect().left + hole.getStartPositionOfChar(k).x);
         const listed = hole.getAttribute('x').split(' ').length;
-        mark.textContent = 'TyCHO';
+        mark.textContent = '${NAME}';
         const range = document.createRange();
         const plain = [...mark.textContent].map((_, k) => { range.setStart(mark.firstChild, k); range.setEnd(mark.firstChild, k + 1); return range.getBoundingClientRect().left; });
         return { cut, plain, listed };`);
-      expect(seen.listed).toBe('TyCHO'.length);
+      expect(seen.listed).toBe(NAME.length);
       expect(Math.max(...seen.cut.map((left, k) => Math.abs(left - seen.plain[k]!)))).toBeLessThan(0.05);
     }
   }, 60_000);
@@ -1293,7 +1356,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     await open('licensed/access/');
     const rows = async (ys: string) => {
       const clip = await run<{ x: number; width: number; ys: number[] }>(`
-        const mark = document.querySelector('.observer-mark').getBoundingClientRect();
+        const mark = document.querySelector('.observer-home').getBoundingClientRect();
         const header = document.querySelector('header.observer').getBoundingClientRect();
         return { x: mark.left + 4, width: mark.width - 8, ys: ${ys} };`);
       const colors: string[][] = [];
@@ -1320,7 +1383,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
         probe.remove();
         return seen;`);
     const [ink, line] = [await color('--fg'), await color('--line')];
-    await run(`seek(8000); document.querySelector('.observer-mark').focus({ focusVisible: true });`);
+    await run(`seek(8000); document.querySelector('.observer-home').focus({ focusVisible: true });`);
     expect(await rows('[Math.round(mark.top) - 3, Math.round(mark.bottom) + 2]')).toEqual([[ink], [ink]]);
     await run('document.activeElement.blur();');
     for (const size of ['24px', '32px', '36px']) {
@@ -1343,7 +1406,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
           scheme === undefined ? [] : Object.entries({ 'forced-colors': 'active', 'prefers-color-scheme': scheme }).map(([name, value]) => ({ name, value })),
       });
     const plain = async () => {
-      await run(`document.querySelector('.observer-mark').textContent = 'TyCHO';`);
+      await run(`document.querySelector('.observer-mark').textContent = '${NAME}';`);
       return picture();
     };
     await emulate(1440, 900, false);
@@ -1379,7 +1442,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
       const text = getSelection().toString();
       getSelection().removeAllRanges();
       return text;`);
-    expect(text).toBe('TyCHO');
+    expect(text).toBe(NAME);
   }, 60_000);
 
   it('displays a plain title in the public build, and on a page that is shown as a preview without its header', async () => {
@@ -1387,7 +1450,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     for (const path of ['', 'catalog/', 'solar-system-ephemeris/', 'access/']) {
       await open(`public/${path}`);
       const seen = await run<{ html: string; burning: number }>(`return { html: document.querySelector('.observer-mark').innerHTML, burning: fire().length };`);
-      expect(seen).toEqual({ html: 'TyCHO', burning: 0 });
+      expect(seen).toEqual({ html: NAME, burning: 0 });
     }
     await open('licensed/catalog/?preview=earth-moon/halo/L1/N');
     expect(await run<number>(`return fire().length;`)).toBe(0);
@@ -1409,7 +1472,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
           menu.click();
           const { colormap: map } = document.documentElement.dataset;
           return { map, title: document.querySelector('.observer-mark').innerHTML, errors: window.__errors, open: menu.getAttribute('aria-expanded') };`);
-        expect(seen).toEqual({ map, title: 'TyCHO', errors: [expect.stringContaining(error)], open: 'true' });
+        expect(seen).toEqual({ map, title: NAME, errors: [expect.stringContaining(error)], open: 'true' });
       } finally {
         await chrome.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
       }
@@ -1832,7 +1895,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
       expect(seen.wide).toBe(false);
       expect(seen.moved).toEqual([]);
       expect(seen.open).toEqual([
-        'TyCHO',
+        NAME,
         'Solar system',
         'Catalog',
         'Propagator',
@@ -1972,7 +2035,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     await hover(await chrome.evaluate(`center('.observer-locked .observer-lock')`));
     expect(await chrome.evaluate(`shown()`)).toBe(LOCKED);
     await hover({ x: 5, y: 600 });
-    await chrome.evaluate(`document.querySelector('.observer-mark').focus()`);
+    await chrome.evaluate(`document.querySelector('.observer-home').focus()`);
     let focused = '';
     for (let k = 0; k < 60 && focused !== 'About pytycho'; k++) {
       await key('Tab', 9);

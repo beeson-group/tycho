@@ -95,10 +95,10 @@ Use the word that astrodynamics, NumPy, matplotlib, Plotly, or everyday English 
 | Family | Periodic orbits that are continued from each other, e.g. the halo orbits of one point. | |
 | Branch | The part of a family that a symmetry or a resonance sets apart. | |
 | Candidate | A periodic orbit whose closure is too large for its monodromy norm or its extent. | "guess", and "arc" |
+| Manifold | The stable or unstable invariant manifold of an equilibrium point or a periodic orbit. | "tube" |
 | Object | One entry with a kind and a recipe, of which the catalog is made. | "record" |
 | Recipe | What is needed to recompute an object. Only its kind and recipe are hashed. | |
 | Identifier | The 32 characters computed from the kind and the recipe of an object. | |
-| Hard invariant | A rule that is never traded away for another goal. | |
 | Convention | A rule that is followed by default and may be argued with. | |
 | Sketch | A curve traced by hand on a board, kept as a cubic B-spline fitted to the stroke. | "drawing", "path", and "curve" for the fitted spline |
 | Board | A panel with a 2d camera on which the person at the page traces sketches. | "canvas", and "whiteboard" |

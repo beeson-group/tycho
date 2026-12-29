@@ -33,6 +33,39 @@ from .container import ContainerWriter
 
 ID = re.compile(r"[A-Za-z0-9_.-]+")
 HEX = re.compile(r"#[0-9a-fA-F]{6}")
+COLORS = (
+    "text",
+    "gray",
+    "stable",
+    "unstable",
+    "center",
+    "error",
+    "sun",
+    "mercury",
+    "venus",
+    "earth",
+    "moon",
+    "mars",
+    "phobos",
+    "deimos",
+    "ceres",
+    "jupiter",
+    "io",
+    "europa",
+    "ganymede",
+    "callisto",
+    "saturn",
+    "enceladus",
+    "titan",
+    "uranus",
+    "titania",
+    "oberon",
+    "neptune",
+    "triton",
+    "pluto",
+    "charon",
+    "halley",
+)
 COLORMAPS = ("viridis", "plasma", "magma", "cividis", "blues", "reds", "turbo", "acton", "batlow")
 INDEX = "@index"
 EASES = ("linear", "smooth", "in", "out", "in-out", "hold", "through")
@@ -173,10 +206,16 @@ def _text(value: Any, what: str) -> str:
     return value
 
 
-def _color(value: Any, what: str) -> str:
+def _color_code(value: Any, what: str) -> str:
     if not isinstance(value, str) or not HEX.fullmatch(value):
         raise _error("scene", f"{what} is {value!r}, not a #rrggbb color")
     return value
+
+
+def _color(value: Any, what: str) -> str:
+    if isinstance(value, str) and (value in COLORS or HEX.fullmatch(value)):
+        return value
+    raise _error("scene", f"{what} is {value!r}, not a #rrggbb color or one of {', '.join(COLORS)}")
 
 
 class Channel:
@@ -1031,7 +1070,7 @@ def _color_spec(value: Any, what: str) -> Any:
             "colors": [_color(c, f"a color of {what}") for c in colors],
         }
     if not isinstance(value, Mapping) or ("parameter" in value) == ("channel" in value):
-        raise SceneError(f"panel: {what} is a #rrggbb color or a colormap over one parameter or channel, not {value!r}")
+        raise SceneError(f"panel: {what} is a #rrggbb color, a name of the list, or a colormap over a parameter or channel, not {value!r}")
     out: dict[str, Any] = {"colormap": _colormap(value.get("colormap"), what)}
     key = "parameter" if "parameter" in value else "channel"
     out[key] = _text(value[key], f"the {key} of {what}")
@@ -1688,7 +1727,7 @@ def trajectories(
 ) -> dict[str, Any]:
     """A trajectories layer. A ``trail`` fraction, which may be keyframes, implies ``reveal="trail"``.
 
-    ``color`` is a ``#rrggbb`` color or a colormap over a parameter or a channel, e.g. ``{"colormap": "viridis", "parameter": "e"}``.
+    ``color`` is a fixed color or a colormap over a parameter or a channel, e.g. ``{"colormap": "viridis", "parameter": "e"}``.
     A colormap is one of the names ``viridis``, ``plasma``, ``magma``, ``cividis``, ``blues``, ``reds``, ``turbo``, ``acton``, and
     ``batlow``, or a list of at least two colors, e.g. ``["#004552", "#56d0cc", "#ccf1eb"]``, which the viewer interpolates at equal
     steps.
@@ -2140,7 +2179,8 @@ def _check_parameter_layer(layer: Any) -> dict[str, Any]:
         color = layer["color"]
         if isinstance(color, Mapping) and "parameter" not in color:
             raise SceneError(
-                f"parameter-panel: a parameter layer's color is a #rrggbb color or a colormap over a parameter, not {dict(color)!r}"
+                "parameter-panel: a parameter layer's color is a #rrggbb color, a name of the list, or a colormap over a parameter, "
+                f"not {dict(color)!r}"
             )
         out["color"] = _color_spec(color, "a parameter layer's color")
     if "line" in layer:
@@ -2171,7 +2211,7 @@ def parameter_layer(
     plotted as one point.
 
     ``input`` is a shared parameter input. The member that it selects is marked, and a click, a drag, or an arrow key on the panel sets
-    it to the value of its parameter at the member that is picked. ``color`` is a ``#rrggbb`` color or a colormap over a parameter,
+    it to the value of its parameter at the member that is picked. ``color`` is one color or a colormap over a parameter,
     e.g. ``{"colormap": "viridis", "parameter": "e"}``, and the foreground color of the theme by default. With ``line=False``, the
     members of a set are not joined by a line. With ``marker={"shape": "ring"}``, each member is marked with a ring in place of a
     small square. With ``marker={"shape": "dot"}``, the squares are smaller in the whole plot, and they are larger in a view that is
@@ -2785,6 +2825,10 @@ class Scene:
     ``label=r"Velocity, $\dot{x}_0$"``. The supported commands are listed in the definition ``label`` of the scene reference. A dollar sign
     itself is written as ``\$``.
 
+    A color is a code such as ``"#82a2c3"``, or the name of a color with a meaning: ``"text"``, ``"gray"`` for context, ``"stable"``,
+    ``"unstable"``, ``"center"``, ``"error"``, or the name of a body, e.g. ``"earth"``. Each name is listed in the definition
+    ``colorName`` of the scene reference. The colors of the ``theme`` are codes.
+
     With ``light``, a body or its id, the spheres of the bodies with a ``radius`` are lit from the position of this body under a 3d
     camera, e.g. from the Sun, so that a planet has a day side and a night side. The sphere of this body is displayed bright over its whole
     disc with a glow around it. The spheres under a 2d camera and all spheres without ``light`` are displayed unlit. The body is declared
@@ -2801,10 +2845,10 @@ class Scene:
             if not isinstance(swaps, Mapping):
                 raise SceneError(f"scene: the light colors of a theme are {swaps!r}, not a dict from color to color")
             self.theme = {
-                k: (_text(v, "the theme font") if k == "font" else _color(v, f"theme {k}")) for k, v in theme.items() if k != "light"
+                k: (_text(v, "the theme font") if k == "font" else _color_code(v, f"theme {k}")) for k, v in theme.items() if k != "light"
             }
             if swaps:
-                self.theme["light"] = {_color(k, "a theme color"): _color(v, "a light theme color") for k, v in swaps.items()}
+                self.theme["light"] = {_color_code(k, "a theme color"): _color_code(v, "a light theme color") for k, v in swaps.items()}
         self.light = None if light is None else _check_id(_id(light), "the light")
         self._frames: dict[str, dict[str, Any]] = {}
         self._bodies: dict[str, dict[str, Any]] = {}

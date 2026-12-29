@@ -357,8 +357,8 @@ const CROSSING = {
 };
 
 const CHART =
-  "One parameter of the members against another. A click makes the nearest member current, a click with Command or Control adds it to the shown members or takes it out, and the arrow keys step through the members. " +
-  "The wheel, a pinch, a drag with the right button, and the keys + and - zoom. A drag away from the members, or a drag with the wheel button, " +
+  "One parameter of the members against another. A click makes the nearest member current, a click with Command, or with Control on Windows and Linux, adds it to the shown members or takes it out, and the arrow keys step through the members. " +
+  "The wheel, a pinch, and the keys + and - zoom. A drag with the right button zooms to a rectangle, and a right click turns the zoom tool on or off. A drag away from the members, or a drag with the wheel button, " +
   "moves the view. A double click or the key 0 resets it.";
 const ALONG_CHART =
   "Quantities along the current member and the selected members. On a click or a drag, the clock is moved to the nearest point of the current member. " +
@@ -375,7 +375,6 @@ const MODE = {
 };
 const MARGIN = 0.04;
 const DEEPEST = 1 / 2000;
-const ZOOM_DRAG = Math.LN2 / 100;
 const BOX_PIXELS = 4;
 const SHADES = 128;
 const INSET = { left: 80, top: 12, right: 16, bottom: 40 };
@@ -784,6 +783,7 @@ export class ChartGestures {
     ease = 0,
     plot,
     pick = () => false,
+    rightClick = () => false,
     step = null,
     select = null,
     onchange,
@@ -801,6 +801,7 @@ export class ChartGestures {
     const pressed = () => strip?.pressed("zoom") === true;
     const selecting = () =>
       select !== null && strip?.pressed("select") === true;
+    const pressZoom = () => strip?.button("zoom")?.click();
     const toggleSelect = () => strip.button("select")?.click();
     const place = (event) => {
       const rect = surface.getBoundingClientRect();
@@ -815,7 +816,6 @@ export class ChartGestures {
     };
     const held = new Map();
     let picking = false;
-    let zooming = null;
     let boxing = null;
     const within = ([x, y]) => {
       const p = plot();
@@ -897,6 +897,17 @@ export class ChartGestures {
             points[0][0] - points[1][0],
             points[0][1] - points[1][1],
           ) || 1;
+    tycho.onRightButton(surface, {
+      drag: (from) => {
+        if (!pressed()) pressZoom();
+        if (strip === null || pressed())
+          startBox(from.pointerId, inPlot(place(from)), false);
+      },
+      click: (from) => {
+        if (rightClick(place(from), from)) return;
+        if (strip?.button("zoom")?.getClientRects().length) pressZoom();
+      },
+    });
     surface.addEventListener("pointerdown", (event) => {
       if (event.button > 2) return;
       surface.setPointerCapture(event.pointerId);
@@ -918,7 +929,6 @@ export class ChartGestures {
       }
       if (boxing !== null) return;
       held.set(event.pointerId, place(event));
-      zooming = event.button === 2 ? fractions(place(event)) : null;
       picking =
         held.size === 1 &&
         event.button === 0 &&
@@ -948,11 +958,6 @@ export class ChartGestures {
       const before = [...held.values()];
       held.set(event.pointerId, place(event));
       const after = [...held.values()];
-      if (zooming)
-        return void this.#zoom(
-          Math.exp((after[0][1] - before[0][1]) * ZOOM_DRAG),
-          zooming,
-        );
       const [from, to] = [fractions(middle(before)), fractions(middle(after))];
       this.#zoom(apart(before) / apart(after), from, [
         to[0] - from[0],
@@ -967,11 +972,12 @@ export class ChartGestures {
       }
       held.delete(event.pointerId);
       picking = false;
-      zooming = null;
     };
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
       surface.addEventListener(type, lifted);
-    surface.addEventListener("dblclick", home);
+    surface.addEventListener("dblclick", (event) => {
+      if (!event.ctrlKey) home();
+    });
     box.addEventListener(
       "wheel",
       (event) => {
@@ -1224,7 +1230,7 @@ export class ParameterPanel {
     this.strip.addTool({
       id: "zoom",
       icon: "zoomIn",
-      label: "Zoom to a box",
+      label: "Zoom to rectangle (right click)",
       kind: "toggle",
     });
     this.strip.fit(0);

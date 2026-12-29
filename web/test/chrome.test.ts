@@ -378,13 +378,13 @@ describe('a colorbar as a slider', () => {
   });
   it('names the colormap a choice picks, falling back to the first entry', () => {
     const byFrame = { input: 'frame', map: { rotating: 'blues' as const, inertial: 'plasma' as const } };
-    expect(chosenColormap('cividis')).toBe('cividis');
-    expect(chosenColormap(byFrame, (v) => (v === 'frame' ? 'inertial' : undefined))).toBe('plasma');
-    expect(chosenColormap(byFrame, () => 'other')).toBe('blues');
-    expect(chosenColormap(byFrame)).toBe('blues');
+    expect(chosenColormap('cividis', DEFAULT_THEME)).toBe('cividis');
+    expect(chosenColormap(byFrame, DEFAULT_THEME, (v) => (v === 'frame' ? 'inertial' : undefined))).toBe('plasma');
+    expect(chosenColormap(byFrame, DEFAULT_THEME, () => 'other')).toBe('blues');
+    expect(chosenColormap(byFrame, DEFAULT_THEME)).toBe('blues');
     const teal = ['#004552', '#ccf1eb'] as [string, string];
-    expect(chosenColormap(teal)).toBe(teal);
-    expect(chosenColormap({ input: 'frame', map: { rotating: teal } })).toBe(teal);
+    expect(chosenColormap(teal, DEFAULT_THEME)).toEqual(teal);
+    expect(chosenColormap({ input: 'frame', map: { rotating: teal } }, DEFAULT_THEME)).toEqual(teal);
   });
   it('takes the value under the pointer, clamped to the bar, as a range input does', () => {
     expect(barValue(0, 0.5, 0.45)).toBe(0.225);
@@ -482,7 +482,7 @@ describe('the chrome under a DOM stand-in', () => {
   });
   afterEach(() => uninstall());
 
-  it('makes icons as inline SVG from path strings, the Lucide ones on 24 px with a stroke and the transport ones filled on 16 px', () => {
+  it('makes icons as inline SVG from path strings, the ones of Lucide and Tabler on 24 px with a stroke and the transport ones filled on 16 px', () => {
     const house = icon('house') as unknown as FakeElement;
     expect(house.namespaceURI).toBe('http://www.w3.org/2000/svg');
     expect(house.getAttribute('viewBox')).toBe('0 0 24 24');

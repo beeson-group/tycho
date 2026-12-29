@@ -1,3 +1,4 @@
+import { HOUSE } from '../../../../web/src/runtime/house.ts';
 import { shapePath } from '../../shapes.ts';
 import { TABLE, TEX } from '../../shared-icons.ts';
 
@@ -27,7 +28,6 @@ const PATHS: Record<string, string[]> = {
   'chevron-right': ['M8 6l4 4-4 4'],
   'chevron-left': ['M12 6l-4 4 4 4'],
   check: ['M5 10.5l3.25 3.25L15 6.5'],
-  home: ['M3.5 9.25 10 3.75l6.5 5.5', 'M5.25 8v8.25h9.5V8', 'M8.5 16.25v-4.5h3v4.5'],
   minus: ['M5 10h10'],
   close: ['M5.5 5.5l9 9', 'M14.5 5.5l-9 9'],
   plus: ['M5 10h10', 'M10 5v10'],
@@ -51,8 +51,8 @@ const PATHS: Record<string, string[]> = {
   comment: ['M4.5 4h11a1.5 1.5 0 0 1 1.5 1.5v6.5a1.5 1.5 0 0 1-1.5 1.5H9.5L6 16.5v-3H4.5A1.5 1.5 0 0 1 3 12V5.5A1.5 1.5 0 0 1 4.5 4z'],
 };
 
-type Shared = { grid: number; d: string[]; width?: number };
-const SHARED: Record<string, Shared> = { table: TABLE, formula: { ...TEX, width: 1.25 } };
+type Shared = { grid: number; d: readonly string[]; width?: number };
+const SHARED: Record<string, Shared> = { home: { ...HOUSE, width: 40 / HOUSE.grid }, table: TABLE, formula: { ...TEX, width: 1.25 } };
 
 const SHAPE_BOXES: Record<string, [number, number]> = {
   rounded: [16, 12], rectangle: [16, 12], ellipse: [16, 12], triangle: [16, 14], arrow: [16, 12],

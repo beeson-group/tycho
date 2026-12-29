@@ -10,6 +10,7 @@ import vm from 'node:vm';
 import { launch } from '../../scripts/chrome.mjs';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
+import { HOUSE } from '../../../web/src/runtime/house.ts';
 import { balanced } from '../../src/editor/merge.ts';
 import { conflictGroups, decide, install, rebaseChoice, resolvePerConflict, snapshots, wholeTags } from '../../src/session/client/conflicts.ts';
 import { Client } from '../../src/session/client/client.ts';
@@ -81,6 +82,56 @@ test('built PWA shell, manifest icons, service worker, config, and SPA routes ar
 
   const spa = await fetch(`${running.url}/project/example-id`);
   assert.match(await spa.text(), /<div id="root"><\/div>/);
+});
+
+test('the logo and the name are the way home on every section, and the logo becomes a house on hover and on focus without moving a part', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t);
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  for (const width of [1280, 390]) {
+    const page = await browser.newPage({ width, height: 800 });
+    await page.goto(`${running.url}/`);
+    assert.equal(await pageSignIn(page, 'claudio'), 200);
+    await page.goto(`${running.url}/yours`);
+    await page.waitFor(`document.querySelector('.tool h1')?.textContent === 'Yours'`);
+    assert.equal(await page.evaluate('document.title'), 'tycho.talk');
+    assert.equal(await page.evaluate(`document.querySelector('.brand').textContent.trim()`), 'tycho.talk');
+    await page.evaluate(`document.querySelector('.brand img').decode()`);
+    assert.equal(await page.evaluate(`document.querySelector('.brand .home path').getAttribute('d')`), HOUSE.d.join(' '));
+    const look = () =>
+      page.evaluate(`({
+        seen: ['img', '.home'].map((part) => getComputedStyle(document.querySelector('.brand ' + part)).visibility),
+        places: [...document.querySelectorAll('.side, .side *:not(path), .main, .tool, .tool h1')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(' '); }),
+      })`);
+    const at = await page.evaluate(`(() => { const r = document.querySelector('.brand').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const move = (x, y) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    await move(width - 5, 795);
+    const rest = await look();
+    assert.deepEqual(rest.seen, ['visible', 'hidden']);
+    const house = { seen: ['hidden', 'visible'], places: rest.places };
+    await move(at.x, at.y);
+    const hovered = (await page.evaluate(`matchMedia('(hover: hover)').matches`)) ? house : rest;
+    assert.deepEqual(await look(), hovered, `on hover at ${width} px`);
+    await move(width - 5, 795);
+    assert.deepEqual(await look(), rest);
+    await page.evaluate(`document.querySelector('.brand').focus({ focusVisible: true })`);
+    assert.deepEqual(await look(), house, `on focus at ${width} px`);
+    await page.evaluate(`document.querySelector('.brand').click()`);
+    await page.waitFor(`document.querySelector('.tool h1').textContent === 'All talks' && location.pathname === '/'`);
+  }
+});
+
+test('the sign-in card fits inside the window down to 305 px', { timeout: 60_000 }, async (t) => {
+  const running = await boot(t);
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  for (const width of [305, 320, 390]) {
+    const page = await browser.newPage({ width, height: 700 });
+    await page.goto(`${running.url}/`);
+    await page.waitFor(SIGNED_OUT);
+    const { left, right } = await page.evaluate(`(() => { const { left, right } = document.querySelector('.login .card').getBoundingClientRect(); return { left, right }; })()`);
+    assert.ok(left >= 16 && right <= width - 16, `${left} to ${right} px at ${width} px`);
+  }
 });
 
 test('a project that is gone or not shared says so, and offers only the way back to the talks', { timeout: 120_000 }, async (t) => {

@@ -1172,6 +1172,9 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
         }
       })()`);
     const enabled = () => until(`!document.getElementById('send-button').disabled`);
+    const fetchedAhead = () =>
+      until(`['views.json', 'scene.tys', 'home.tyd', 'earth.tyd', 'earth-moons.tyd'].every((file) =>
+        performance.getEntriesByType('resource').some((entry) => entry.name.endsWith('/solar-system-ephemeris/' + file)))`);
     const today = () => chrome.evaluate<string>(`new Date().toISOString().slice(0, 10)`);
     const fourPeriods = () =>
       chrome.evaluate<string>(`(async () => {
@@ -1558,6 +1561,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
         await holds.read(refused);
         await press();
         await until('window.__waiting === true');
+        await fetchedAhead();
         await travel(-1);
         await landed('/maps/');
         await travel(1);
@@ -1637,8 +1641,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       const places = await chrome.evaluate<string[]>(PLACES);
       await chrome.evaluate(`addEventListener('pageshow', (event) => (window.__persisted = event.persisted))`);
       await click();
-      await until(`['views.json', 'scene.tys', 'home.tyd', 'earth.tyd', 'earth-moons.tyd'].every((file) =>
-        performance.getEntriesByType('resource').some((entry) => entry.name.endsWith('/solar-system-ephemeris/' + file)))`);
+      await fetchedAhead();
       await chrome.evaluate(`new BroadcastChannel('fetched').postMessage('')`);
       await landed('/tycho/solar-system-ephemeris/');
       const { entries } = (await chrome.send('Page.getNavigationHistory')) as { entries: { id: number; url: string }[] };

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>Deletions without an input event</title>
+<link rel="stylesheet" href="../../theme/vendor/reveal/reset.css">
+<link rel="stylesheet" href="../../theme/vendor/reveal/reveal.css">
+<link rel="stylesheet" href="../../theme/vendor/fonts/stix-two-text.css">
+<link rel="stylesheet" href="../../theme/beeson.css">
+<script src="../../theme/mathjax-config.js"></script>
+<script src="../../theme/vendor/mathjax/tex-svg.js"></script>
+</head>
+<body>
+<div class="reveal">
+<div class="slides">
+
+<section>
+  <h2>Low</h2>
+  <blockquote id="heading">loose \(a\)<p>\(b\)</p>tail \(c\)<h3>\(d\) h</h3></blockquote>
+</section>
+
+<section>
+  <h2>Low</h2>
+  <blockquote id="list"><p>k <br>
+\(a\)</p>
+<ul>
+<li>\(b\)
+<ul>
+<li>\(c\)</li>
+</ul></li>
+</ul></blockquote>
+</section>
+
+<section>
+  <h2>Low</h2>
+  <blockquote id="break"><p>k <br>\(a\)</p><p>bb</p></blockquote>
+</section>
+
+<section>
+  <h2>Low</h2>
+  <ul><li id="one">one \(a\)</li><li id="next">\(b\) two</li><li>three</li></ul>
+</section>
+
+<section>
+  <h2>Low</h2>
+  <blockquote id="image"><p><img src="../../brand/favicon-32x32.png" alt="x">\(x\)</p><blockquote><p>\(y\)</p></blockquote></blockquote>
+</section>
+
+</div>
+</div>
+<script src="../../theme/vendor/reveal/reveal.js"></script>
+<script src="../../theme/vendor/reveal/notes.js"></script>
+<script src="../../theme/beeson.js"></script>
+<script>Beeson.start({});</script>
+</body>
+</html>

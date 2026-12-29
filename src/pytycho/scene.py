@@ -1116,6 +1116,8 @@ def _check_layer(layer: Any) -> dict[str, Any]:
         out["visible"] = v if isinstance(v, Mapping) and set(v) == {"input"} else _input_ref(v, "visible: a layer's visible", "toggle")
     if "beside" in layer and kind in ("trajectories", "body"):
         out["beside"] = _check_id(_id(layer["beside"]), "beside: a layer's beside")
+        if isinstance(head := layer.get("head"), Mapping) and (extra := {"edge", "glow"} & set(head)):
+            raise SceneError(f"beside: the heads of a layer beside a body have no {' and no '.join(sorted(extra))}")
     if kind == "trajectories":
         allowed |= {
             "sets",
@@ -1741,7 +1743,8 @@ def trajectories(
     second axis where the line lies above it, a head with a ``shape``, ``edge``, ``edge_width``, ``opacity``, and ``glow``, keyframes
     of the ``opacity``, and a color by thresholds of a channel (:func:`threshold_color`).
 
-    ``beside`` names a body whose surroundings the heads mark, as described at :func:`body`.
+    ``beside`` names a body whose surroundings the heads mark, as described at :func:`body`. These heads have no ``edge`` and no
+    ``glow``.
     """
     if taper is not None:
         if trail is None:
@@ -1876,8 +1879,10 @@ def body(
     planet, displayed through the center of the moon. The default is ``"vertex"``.
 
     With ``beside``, the layer marks a place beside another body of the panel, e.g. a libration point beside a moon. The mark and its
-    label are omitted while no layer of the panel displays this body. They are hidden while the distance from it is less than ``size``
-    on the screen, and they are displayed in full from twice ``size``.
+    label are omitted while no layer of the panel displays this body. They are hidden while the distance from it in space, at the
+    scale of the screen at this body, is less than ``size``, and they are displayed in full from twice ``size``. A mark in front of or
+    behind the body is thus displayed. All marks beside one body are hidden while the farthest of them is less than 5 of its sizes from
+    this body, and they are displayed in full from 10. In between, the heads are smaller.
     """
     layer: dict[str, Any] = {"kind": "body", "body": _id(body)}
     for key, value in (

@@ -65,7 +65,7 @@ NO_DOT_SIZE = 0.5
 MOON_SIZE = 7.0
 LISTED_MOON_SIZE = 3.0
 SMALL_MOON_SIZE = 4.0
-L_POINT_SIZE = float(ty.LIBRATION_MARKER["size"])
+L_POINT_SIZE = 4.0
 PASSAGE_TOLERANCE_SHARE = 0.0025
 PASSAGE_TOLERANCE_PX = 0.5
 
@@ -959,7 +959,7 @@ def libration_layers(
             found["points"],
             "all",
             line=False,
-            head={**ty.LIBRATION_MARKER, "color": "gray"},
+            head={**ty.LIBRATION_MARKER, "size": L_POINT_SIZE, "color": "gray"},
             read_from="reference",
             after="hidden",
             fit=False,

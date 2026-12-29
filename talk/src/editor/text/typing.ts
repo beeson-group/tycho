@@ -458,7 +458,7 @@ function besideFormula(): [Node, number] | null {
   const before = kept(node instanceof Text ? node : node.childNodes[at - 1] ?? null);
   let after: ChildNode | null = node instanceof Text ? node : node.childNodes[at] ?? null;
   while (isBlank(after)) after = after.nextSibling;
-  const held = (isMath(before) && after instanceof Element && !inLine(after)) || (before instanceof HTMLBRElement && isMath(after) && (!(node instanceof Text) || at === node.length));
+  const held = (isMath(before) && after instanceof Element && (isMath(after) || !inLine(after))) || (before instanceof Element && !inLine(before) && isMath(after)) || (before instanceof HTMLBRElement && isMath(after) && (!(node instanceof Text) || at === node.length));
   return held ? [node, at] : null;
 }
 
@@ -495,6 +495,7 @@ function joinBlocks(host: Element, type: string, text: string | null): boolean {
   const sel = window.getSelection();
   if (!sel?.rangeCount || !(/^delete(Content|ByCut)/.test(type) || (type === 'insertText' && text && !sel.isCollapsed))) return false;
   const range = sel.getRangeAt(0).cloneRange();
+  if (!host.contains(range.commonAncestorContainer)) return false;
   const blockOf = (n: Node): Element => (n !== host && inLine(n) ? blockOf(n.parentNode!) : (n as Element));
   const one = sel.isCollapsed;
   if (one && type === 'deleteContentForward') {
@@ -631,9 +632,10 @@ export function install(app: App): void {
   injectStyle('typing', CSS);
   const history = app.history;
   let hosts: Element[] = [];
-  let breaks: Element[] | null = null;
-  const forgetBreaks = () => {
-    breaks = null;
+  let deletion: { host: Element; type: string; breaks: Element[]; html: string } | null = null;
+  const settleDeletion = () => {
+    if (deletion && deletion.host.innerHTML !== deletion.html) deletion.host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: deletion.type }));
+    deletion = null;
   };
 
   function markMath(formulas: readonly Element[]): void {
@@ -682,9 +684,12 @@ export function install(app: App): void {
     const host = app.hostOf(ev.target);
     if (!host) return;
     const type = ev.inputType;
+    settleDeletion();
     if (type.startsWith('delete')) {
-      breaks = [...host.querySelectorAll('br')];
-      setTimeout(forgetBreaks);
+      const mine = (deletion = { host, type, breaks: [...host.querySelectorAll('br')], html: host.innerHTML });
+      setTimeout(() => {
+        if (deletion === mine) settleDeletion();
+      });
     }
     if (type === 'historyUndo' || type === 'historyRedo') {
       ev.preventDefault();
@@ -763,14 +768,15 @@ export function install(app: App): void {
     const added = records.flatMap((r) => [...r.addedNodes]).filter((node) => node instanceof Element);
     markMath(added.flatMap((node) => (node.matches('mjx-container') ? [node] : [...node.querySelectorAll('mjx-container')])));
   }).observe(app.slides(), { childList: true, subtree: true });
+  window.addEventListener('keydown', settleDeletion, true);
   document.addEventListener('beforeinput', onBeforeInput);
   document.addEventListener('input', (ev) => {
     const host = app.hostOf(ev.target);
     if (!host) return;
     const type = (ev as InputEvent).inputType ?? '';
     const cut = type === 'deleteByCut';
-    if (breaks && type.startsWith('delete')) dropNewBreaks(host, breaks);
-    forgetBreaks();
+    if (deletion && type.startsWith('delete')) dropNewBreaks(host, deletion.breaks);
+    deletion = null;
     if (cut) smartCut();
     history.afterTyping(host);
     if (cut) history.break();

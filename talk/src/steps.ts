@@ -124,13 +124,14 @@ export function initSteps(deck: Deck): void {
 const AUTOSLIDE = 'data-autoslide';
 const HELD = 'data-autoslide-held';
 const WAITING = 'data-held';
-export const STEP_ATTRS = [AUTOSLIDE, HELD, WAITING];
+export const STEP_ATTRS = [HELD, WAITING];
+export const delayOf = (el: Element): string | null => el.getAttribute(AUTOSLIDE) ?? el.getAttribute(HELD);
 
 type At = { slide: number; f: number };
 
 const stepsOf = (slide: Element): number[] => [-1, ...new Set([...slide.querySelectorAll<HTMLElement>('.fragment')].map((f) => Number(f.dataset.fragmentIndex)).filter(Number.isFinite))].sort((a, b) => a - b);
 const fragmentsAt = (slide: Element, f: number) => [...slide.querySelectorAll<HTMLElement>('.fragment')].filter((el) => Number(el.dataset.fragmentIndex) === f);
-const delayed = (el: Element) => (parseInt(el.getAttribute(AUTOSLIDE) ?? el.getAttribute(HELD) ?? '', 10) || 0) > 0;
+const delayed = (el: Element) => (parseInt(delayOf(el) ?? '', 10) || 0) > 0;
 
 export type Internal = { cueAutoSlide(): void };
 

@@ -345,6 +345,7 @@ export class Doc {
     const old = el.localName;
     return this.rewrite(el, (text) => {
       let body = text.replace(new RegExp(`^<${old}(?=[\\s/>])`, 'i'), `<${tag}`).replace(new RegExp(`</${old}(\\s*)>$`, 'i'), `</${tag}$1>`);
+      if (tag !== old && !new RegExp(`</${tag}\\s*>$`, 'i').test(body)) body += `</${tag}>`;
       const start = tokenize(body).find((t) => t.type === 'start');
       const e = normalizeEdit(edit);
       if (start?.type === 'start' && Object.keys(e).length) {

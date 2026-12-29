@@ -111,6 +111,7 @@ try {
       v.replaceWith(copy);
       v = copy;
       for (let i = 0; i < 600 && !v.state; i++) await sleep(100);
+      v.querySelector('.theme-toggle')?.remove();
     }
     ${theme === null ? '' : `v.setAttribute('theme', ${JSON.stringify(theme)});`}
     const font = ${JSON.stringify(font)};

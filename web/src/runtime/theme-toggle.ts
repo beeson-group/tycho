@@ -17,7 +17,6 @@ const CSS = `
 .theme-toggle { padding: 0; border: 2px solid; border-radius: 50%; color: var(--muted, var(--dim)); cursor: pointer; opacity: 0.45;
   background: linear-gradient(90deg, currentColor 50%, transparent 50%); transition: opacity 200ms ease-out; }
 .theme-toggle:hover, .theme-toggle:focus-visible { opacity: 1; }
-.theme-toggle ~ .theme-toggle { display: none; }
 @media (pointer: coarse), (hover: none) { .theme-toggle::after { content: ''; position: absolute; inset: calc(50% - 22px); } }
 @media (prefers-reduced-motion: reduce) { .theme-toggle { transition: none; } }
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }

@@ -6,7 +6,7 @@ const KEY = 'tycho-theme';
 
 export class PageTheme {
   private readonly light = matchMedia('(prefers-color-scheme: light)');
-  private readonly toggle: ThemeToggle | null = null;
+  readonly toggle: ThemeToggle | null = null;
   private chosen: ThemeName | null = null;
   private readonly background: string;
   private readonly own: ThemeName | null;

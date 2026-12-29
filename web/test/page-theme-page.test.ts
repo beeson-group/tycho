@@ -1,7 +1,9 @@
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { chmodSync, copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { PALETTES } from '../src/runtime/colors';
 import type { Scene } from '../src/scene';
@@ -48,9 +50,11 @@ describe.skipIf(chromePath === null)('the theme of a Page', () => {
     write('built', plain, ' theme="light"');
     write('own', { ...plain, theme: { background: '#102030' } });
     write('long', { ...plain, title: `${'The invariant manifolds of a periodic orbit '.repeat(3)}` });
+    write('untitled', { ...plain, title: '' });
     write('bare', { ...plain, title: '', controls: [], readouts: [], steps: [] }, ' minimal');
     write('kiosk', plain, ' kiosk');
-    writeFileSync(join(dir, 'framed.html'), '<!doctype html><body style="margin: 0"><iframe src="page.html" style="width: 100vw; height: 90vh"></iframe>');
+    frame('page');
+    frame('bare');
     chrome = await Chrome.launch(chromePath!);
   }, 60000);
 
@@ -58,6 +62,12 @@ describe.skipIf(chromePath === null)('the theme of a Page', () => {
     await chrome?.close();
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
+
+  const frame = (name: string) =>
+    writeFileSync(
+      join(dir, `framed-${name}.html`),
+      `<!doctype html><body style="margin: 0"><iframe src="${name}.html" style="width: 100vw; height: 90vh"></iframe>`,
+    );
 
   const device = (theme: Theme, motion = 'reduce') =>
     chrome.send('Emulation.setEmulatedMedia', {
@@ -138,9 +148,53 @@ describe.skipIf(chromePath === null)('the theme of a Page', () => {
     await shown('toggle.click()');
     writeFileSync(join(dir, 'saved.html'), await chrome.evaluate<string>('document.documentElement.outerHTML'));
     await open('saved');
-    expect(await chrome.evaluate(`[...document.querySelectorAll('.theme-toggle')].filter((e) => e.checkVisibility()).length`)).toBe(1);
+    expect(await chrome.evaluate(`document.querySelectorAll('.theme-toggle').length`)).toBe(1);
     expect(await shown('toggle.click()')).toEqual(inTheme('dark'));
+    expect(
+      await chrome.evaluate(`(async () => { v.replaceWith(v.cloneNode(true)); await settle(); return document.querySelectorAll('.theme-toggle').length; })()`),
+    ).toBe(1);
   }, 60000);
+
+  it.each(['page', 'bare'])(
+    'has no toggle, and no row for it, in a frame that shows the Page %s as it was saved from the browser',
+    async (name) => {
+      const header = `v.shadowRoot.querySelector('header').getBoundingClientRect().height`;
+      await open(`framed-${name}`);
+      const height = await chrome.evaluate<number>(header);
+      await open(name);
+      writeFileSync(join(dir, 'saved.html'), await chrome.evaluate<string>('document.documentElement.outerHTML'));
+      frame('saved');
+      await open('framed-saved');
+      expect(await chrome.evaluate(`[toggle === null, ${header}]`)).toEqual([true, height]);
+    },
+    60000,
+  );
+
+  it.each(['page', 'untitled'])(
+    'is not changed by a tap at the upper edge of the row below the toggle, on a phone, on the Page %s',
+    async (name) => {
+      await open(name, 'phone');
+      const [x, y] = await chrome.evaluate<[number, number]>(`(() => {
+        v.shadowRoot.querySelector('.vars').style.justifyContent = 'end';
+        const tabs = [...v.shadowRoot.querySelectorAll('.vars button')].map((tab) => [tab, tab.getBoundingClientRect()]);
+        const top = Math.min(...tabs.map(([, r]) => r.top));
+        const [tab, r] = tabs.filter(([, r]) => r.top === top).at(-1);
+        addEventListener('click', (ev) => (window.reached = ev.composedPath().includes(tab)), { capture: true });
+        return [r.right - 4, r.top + 0.5];
+      })()`);
+      expect(x, 'a tab below the area of 44 px').toBeGreaterThan(390 - 10 - 12 - 22);
+      await chrome.touchTap(x, y);
+      expect(await chrome.evaluate('window.reached')).toBe(true);
+      expect(await shown()).toEqual(inTheme('dark'));
+      const wide = `(() => {
+        const r = toggle.getBoundingClientRect();
+        const [x, y] = [(r.left + r.right) / 2, (r.top + r.bottom) / 2];
+        return [[x - 21, y], [x + 21, y], [x, 1], [x, r.bottom]].map((at) => document.elementFromPoint(...at) === toggle);
+      })()`;
+      expect(await chrome.evaluate(wide)).toEqual([true, true, true, true]);
+    },
+    60000,
+  );
 
   it('is changed by a toggle with the focus ring of the other controls', async () => {
     await open('page');
@@ -272,7 +326,7 @@ describe.skipIf(chromePath === null)('the theme of a Page', () => {
     }
   }, 60000);
 
-  it.each(['kiosk', 'framed', 'embedded'])(
+  it.each(['kiosk', 'framed-page', 'embedded'])(
     'has no toggle, and does not read the choice made on another Page, on the page %s',
     async (name) => {
       await chrome.evaluate(`localStorage.setItem('tycho-theme', 'light')`);
@@ -300,5 +354,24 @@ describe.skipIf(chromePath === null)('the theme of a Page', () => {
       return { pixel: [...g.getImageData(3, image.height - 3, 1, 1).data], toggles: [...new Set(toggles)] };
     })()`);
     expect(found).toEqual({ pixel: [250, 248, 243, 255], toggles: [0] });
+  }, 60000);
+
+  it('has no toggle, and no row for it, in a video of the minimal page', async () => {
+    const encoder = join(dir, 'ffmpeg');
+    writeFileSync(encoder, '#!/bin/sh\nexec cat > /dev/null\n');
+    chmodSync(encoder, 0o755);
+    const script = fileURLToPath(new URL('../scripts/video.mjs', import.meta.url));
+    const frameOf = async (name: string) => {
+      const env = { ...process.env, CHROME: chromePath!, PATH: `${dir}${delimiter}${process.env.PATH}` };
+      const out = join(dir, `${name}.mp4`);
+      await promisify(execFile)(process.execPath, [script, join(dir, `${name}.html`), out, '--page', 'minimal', '--theme', 'light', '--fps', '1'], {
+        env,
+        timeout: 50000,
+      });
+      return readFileSync(join(dir, `${name}.png`)).toString('base64');
+    };
+    writeFileSync(join(dir, 'bare-embedded.html'), readFileSync(join(dir, 'bare.html'), 'utf-8').replace(/ data-tycho-page="[^"]*"/, ''));
+    const [page, embedded] = await Promise.all(['bare', 'bare-embedded'].map(frameOf));
+    expect(page === embedded, 'the frame is that of a page without the toggle').toBe(true);
   }, 60000);
 });

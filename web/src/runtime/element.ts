@@ -222,6 +222,7 @@ header.own > slot[name="title"] { display: flex; align-items: center; gap: 8px; 
 slot[name="title"]::slotted(*) { margin-block: -4px; }
 slot[name="title"]::slotted(.theme-toggle) { position: relative; width: 24px; height: 24px; }
 slot[name="title"]::slotted(.theme-toggle:focus-visible) { outline: 2px solid var(--highlight); outline-offset: 2px; }
+header.themed > .vars { position: relative; }
 header:not(.own, :has(h1:not(:empty), .vars:not(:empty))) { padding: 0; }
 .root.dragging, .root.dragging * { cursor: grabbing !important; }
 
@@ -1124,9 +1125,7 @@ export class TychoViewerElement extends Base {
     if (this.twin !== null) return;
     if (this.shadowRoot === null) this.buildShell();
     if ('tychoPage' in document.documentElement.dataset && this.pageTheme === null) {
-      const themed = !this.kiosk && window.parent === window;
-      this.header.classList.toggle('themed', themed);
-      this.pageTheme = new PageTheme(this, themed, () => this.applyTheme());
+      this.pageTheme = new PageTheme(this, !this.kiosk && window.parent === window, () => this.applyTheme());
     }
     if (this.scene !== null) {
       this.applyTheme();
@@ -1221,9 +1220,12 @@ export class TychoViewerElement extends Base {
     const menu = el('slot');
     menu.name = 'title';
     menu.addEventListener('slotchange', () => {
+      const live = this.pageTheme?.toggle?.button;
+      for (const part of menu.assignedElements()) if (part.matches('.theme-toggle') && part !== live) part.remove();
       const parts = menu.assignedElements();
-      this.titleSlotted = parts.some((part) => part.className !== 'theme-toggle');
+      this.titleSlotted = parts.some((part) => part !== live);
       this.header.classList.toggle('own', parts.length > 0);
+      this.header.classList.toggle('themed', live?.assignedSlot === menu);
       this.placeEnd();
     });
     this.header.append(this.titleEl, menu, this.varsEl);

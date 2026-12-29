@@ -21,7 +21,6 @@ VIOLET = "#b06ef3"
 ORANGE = "#f0a050"
 BLUE = "#5b9bd5"
 CYAN = "#38d0e8"
-GRAY = "#8a8880"
 
 SIGMA_LINES = ((-2.0, BLUE), (-1.0, BLUE), (0.0, BLUE), (2.0, ORANGE), (3.0, ORANGE))
 OMEGA_LINES = (-16.0, -12.0, -8.0, -4.0, -2.0, 2.0, 4.0, 8.0, 12.0, 16.0)
@@ -67,7 +66,7 @@ def _grid_items() -> list[dict]:
                 (EDGE[0], omega),
                 (EDGE[1], omega),
                 samples=_samples(*EDGE, 0.05),
-                color=GRAY,
+                color="gray",
                 width=1.2,
                 opacity=0.75,
                 reveal=reveal(1.6 + 0.05 * i, 1.2),
@@ -77,7 +76,7 @@ def _grid_items() -> list[dict]:
 
 
 def build_scene() -> ty.Scene:
-    scene = ty.Scene(theme={"background": "#050505", "foreground": "#f2f2ef", "grid": "#232320"})
+    scene = ty.Scene()
     frame = scene.frame("s", label="Complex plane", axes=("Re", "Im", "z"))
     origin = scene.trajectory_set("origin", frame=frame)
     origin.add(np.zeros((2, 3)), channels={"t": np.array([0.0, 1.0])})

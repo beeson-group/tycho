@@ -1356,3 +1356,41 @@ test('an edit of this page that a live merge drops to keep the tags in order is 
   clean(ann);
   clean(ben);
 });
+
+test('a formula is saved once when an edit of the same paragraph arrives while it is typeset', { timeout: 120_000 }, async (t) => {
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const deck = TALK.replace('</head>', '<script src="theme/mathjax-config.js"></script>\n<script src="theme/vendor/mathjax/tex-svg.js"></script>\n</head>');
+  const server = await talk(t, { deck });
+  const [ann, ben] = await Promise.all(['Ann', 'Ben'].map((name) => open(browser, sessionUrl(server.edit), { name })));
+  await converge(server, [ann, ben]);
+  await show(ann, 'One');
+  await ann.evaluate(`window.MathJax.startup.promise.then(() => {
+    const doc = window.MathJax.startup.document;
+    const typeset = doc.typeset;
+    const gate = new Promise((open) => (window.__open = open));
+    doc.typeset = function () {
+      if (![...this.math].length) return typeset.call(this);
+      doc.typeset = typeset;
+      window.__held = true;
+      throw Object.assign(new Error('MathJax retry'), { retry: gate });
+    };
+    return true;
+  })`);
+  await caretAtEnd(ann, el(0, 'p'));
+  await typeKeys(ann, ' $x$');
+  await ann.waitFor('window.__held');
+  await caretAtEnd(ben, el(0, 'p'));
+  await press(ben, 'Home');
+  await type(ben, 'The ');
+  await until(() => ann.evaluate(`${C}.base.text.includes('<p>The First slide')`), 'the edit of Ben to reach the page of Ann');
+  await ann.evaluate('(window.__open(), true)');
+  await ann.waitFor(`${el(0, 'p')}.querySelector('mjx-container') && ${el(0, 'p')}.textContent.startsWith('The First')`);
+  await front(ann);
+  await typeKeys(ann, 'w');
+  await until(() => server.read().includes('w</p>'), 'the letter behind the formula to be saved');
+  await converge(server, [ann, ben]);
+  assert.equal(server.read(), deck.replace('First slide', () => String.raw`The First slide \(x\)w`));
+  clean(ann);
+  clean(ben);
+});

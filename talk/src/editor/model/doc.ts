@@ -146,6 +146,15 @@ export class Doc {
     };
   }
 
+  async during<T>(work: () => Promise<T>): Promise<T> {
+    const done = this.enter();
+    try {
+      return await work();
+    } finally {
+      done();
+    }
+  }
+
   private need(): { source: Source; pairing: Pairing } {
     const source = this.host.source();
     const pairing = this.host.pairing();

@@ -1630,15 +1630,19 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       }, 60_000);
 
     it('offers the object again when Back restores the page from the back/forward cache after the propagation', async () => {
-      propagator = fake({ step: '5' });
+      propagator = fake({ step: '5', gate: 'fetched' });
       await open(`#${ADDRESS}`);
       await enabled();
       const before = await row();
       const places = await chrome.evaluate<string[]>(PLACES);
       await chrome.evaluate(`addEventListener('pageshow', (event) => (window.__persisted = event.persisted))`);
       await click();
+      await until(`['views.json', 'scene.tys', 'home.tyd', 'earth.tyd', 'earth-moons.tyd'].every((file) =>
+        performance.getEntriesByType('resource').some((entry) => entry.name.endsWith('/solar-system-ephemeris/' + file)))`);
+      await chrome.evaluate(`new BroadcastChannel('fetched').postMessage('')`);
       await landed('/tycho/solar-system-ephemeris/');
-      await travel(-1);
+      const { entries } = (await chrome.send('Page.getNavigationHistory')) as { entries: { id: number; url: string }[] };
+      await chrome.send('Page.navigateToHistoryEntry', { entryId: entries.filter((entry) => entry.url.includes('/o/#')).at(-1)!.id });
       await landed('/o/');
       expect(await chrome.evaluate<boolean>('window.__persisted'), 'the page is restored from the back/forward cache').toBe(true);
       expect(await row()).toMatchObject({

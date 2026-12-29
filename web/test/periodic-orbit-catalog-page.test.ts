@@ -2816,7 +2816,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           out.tones = out.states.map((state) => state.tone === getComputedStyle(document.body).color);
           out.tools = v.toolStrip.toolIds.filter((id) => !v.toolStrip.button(id).hidden);
           const place = getComputedStyle(v.shadowRoot.querySelector('.drop'));
-          out.touch = [place.borderTopColor === getComputedStyle(control('member')).accentColor, place.backgroundColor];
+          out.touch = [place.borderTopColor === getComputedStyle(document.body).color, place.backgroundColor];
           return out;`);
         expect(await errors()).toEqual([]);
         expect(seen.capsules).toBe(0);
@@ -2884,12 +2884,14 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
         await chrome.send('Page.navigate', { url });
         await chrome.evaluate(READY);
-        themes.push(await run<string>(`return document.documentElement.dataset.theme + ' ' + document.querySelector('tycho-viewer').getAttribute('theme');`));
+        themes.push(
+          await run<string>(`return getComputedStyle(document.body).backgroundColor + ' ' + document.querySelector('tycho-viewer').getAttribute('theme');`),
+        );
       }
     } finally {
       await chrome.send('Emulation.setEmulatedMedia', { features: [] });
     }
-    expect(themes).toEqual(['dark dark', 'dark dark']);
+    expect(themes).toEqual(Array(2).fill('rgb(5, 7, 10) dark'));
     expect(await errors()).toEqual([]);
   }, 60_000);
 

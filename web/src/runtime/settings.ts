@@ -5,7 +5,7 @@ import { partStyle } from './tokens.js';
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
 
 const CSS = `
-:host { display: inline-block; vertical-align: middle; }
+:host { display: inline-block; vertical-align: middle; accent-color: var(--accent); }
 :host([hidden]) { display: none; }
 .open { display: grid; place-items: center; box-sizing: border-box; width: 28px; height: 28px; margin: 0; padding: 0; border: 1px solid var(--line);
   border-radius: 4px; background: var(--surface); color: var(--fg); font: inherit; cursor: pointer; touch-action: manipulation; }

@@ -349,7 +349,10 @@ export function textColored(app: App, targets = inlineTargets(app)): boolean {
 }
 
 export function setTone(app: App, tone: Tone | null, targets = inlineTargets(app)): void {
-  const same = ({ host, range }: Target) => contentsIn(range).every((n) => around(host, n, isTone)?.classList.contains(`tone-${tone}`));
+  const same = ({ host, range }: Target) => contentsIn(range).every((n) => {
+    const span = around(host, n, isTone) as HTMLElement | null;
+    return !!span?.classList.contains(`tone-${tone}`) && !span.style.color;
+  });
   if (tone && targets.every(same)) return;
   edit(app, targets, (host, range) => {
     const t = tone === 'text' && !ownColor(host) ? null : tone;

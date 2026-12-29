@@ -407,6 +407,36 @@ function joinParagraphs(host: Element, type: string, from: Node | null = null): 
   return true;
 }
 
+function joinLines(host: Element, type: string): boolean {
+  const way = /^delete\w+(Back|For)ward$/.exec(type)?.[1];
+  const sel = window.getSelection();
+  const node = sel?.focusNode;
+  if (!way || !sel?.isCollapsed || !node || host.closest('pre')) return false;
+  const back = way === 'Back';
+  const blockOf = (n: Node): Node => (n !== host && inLine(n) ? blockOf(n.parentNode!) : n);
+  const block = blockOf(node);
+  const between = sel.getRangeAt(0).cloneRange();
+  const breaks = [...host.querySelectorAll('br')].filter((b) => blockOf(b) === block && between.comparePoint(b, 0) === (back ? -1 : 1));
+  const br = back ? breaks.at(-1) : breaks[0];
+  if (!br || br.closest('pre')) return false;
+  if (back) between.setStartAfter(br);
+  else between.setEndBefore(br);
+  if (!BLANK.test(between.toString()) || between.cloneContents().querySelector(SHOWN)) return false;
+  let next = br.nextSibling;
+  while (isBlank(next)) next = next.nextSibling;
+  const last = kept(br.previousSibling);
+  if (!next || !inLine(next) || ![last, next].some((n) => n && hasMath(n))) return false;
+  while (br.nextSibling !== next) br.nextSibling!.remove();
+  if (next instanceof Text) next.data = next.data.replace(/^[\t\n\f\r ]+/, '');
+  let end: Node | null = last && inLine(last) && !(last instanceof HTMLBRElement) ? last : null;
+  while (end?.lastChild && !isMath(end)) end = end.lastChild;
+  if (end instanceof Text) sel.collapse(end, end.length);
+  else sel.collapse(br.parentNode, [...br.parentNode!.childNodes].indexOf(br));
+  br.remove();
+  host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: type }));
+  return true;
+}
+
 function typeBeforeBlock(host: Element, text: string): boolean {
   const sel = window.getSelection();
   const node = sel?.focusNode;
@@ -548,7 +578,7 @@ export function install(app: App): void {
     }
     if (type === 'insertParagraph' || type === 'insertLineBreak') history.break();
     history.beforeTyping(host, type === 'insertFromPaste' ? 'Paste' : type === 'deleteByCut' ? 'Cut' : 'typing');
-    if ((ev.cancelable && (joinSelected(host, type, ev.data) || joinParagraphs(host, type))) || (type === 'insertText' && ev.data && !host.closest('pre') && (typeBeforeSpace(host, ev.data) || typeBeforeBlock(host, ev.data)))) ev.preventDefault();
+    if ((ev.cancelable && (joinSelected(host, type, ev.data) || joinParagraphs(host, type) || joinLines(host, type))) || (type === 'insertText' && ev.data && !host.closest('pre') && (typeBeforeSpace(host, ev.data) || typeBeforeBlock(host, ev.data)))) ev.preventDefault();
     else if (type === 'insertParagraph' || type === 'insertLineBreak') {
       ev.preventDefault();
       insertPlain(host, '\n');

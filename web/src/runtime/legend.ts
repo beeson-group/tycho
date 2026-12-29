@@ -15,7 +15,7 @@ export type LegendMarkerShape = 'disc' | 'ring' | 'square' | 'diamond' | 'triang
  * short lines side by side in the width and the opacity of `line`, or a `colormap` bar of the range `[from, to]` of a colormap, which is `[0, 1]` by
  * default. A marker is `size` CSS pixels wide, 8 by default, and a filled shape is outlined in `edge` when it is given, `edgeWidth` CSS pixels wide. A color
  * is a named color of a scene, e.g. `stable`, or any CSS color, and the foreground of the legend by default. A `hidden` entry is shown with a crossed-out
- * eye in place of its sample. An entry with `fixed` is not a hide/show button. An entry with a `group`, e.g. "Objects", is shown below a heading with this
+ * eye in place of its sample. The place of an `absent` entry is kept empty, so that no other entry is moved. An entry with `fixed` is not a hide/show button. An entry with a `group`, e.g. "Objects", is shown below a heading with this
  * name, which is written once before the first entry of a run of entries of the same group. A `removable` entry has a remove button, a cross, after its label. A line with `band` is displayed as
  * a round-capped band 8 CSS pixels wide, e.g. for a translucent sketch band, and a line with `heads` gets that many filled arrowheads, 1 or 2, pointing
  * along it at its middle, e.g. to tell orbits apart by their arrowheads. With an `alternate`, the text that the label has at other times, the label is as
@@ -32,6 +32,7 @@ export interface LegendEntry {
   colors?: readonly string[];
   colormap?: { name: ColormapName | readonly string[]; range?: readonly [number, number] };
   hidden?: boolean;
+  absent?: boolean;
   fixed?: boolean;
   group?: string;
   removable?: boolean;
@@ -72,6 +73,7 @@ button:focus-visible { outline-offset: -1px; }
 .head { flex: none; align-self: flex-start; gap: 4px; height: ${TITLE_PX}px; padding: 0 4px 0 2px; color: var(--dim); white-space: nowrap; }
 .head svg { width: 14px; height: 14px; }
 .lg.closed .head svg { transform: rotate(180deg); }
+.absent { visibility: hidden; }
 .list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .lg.closed .list { display: none; }
 .groups { display: grid; grid-auto-rows: minmax(24px, auto); }
@@ -317,7 +319,7 @@ export class TychoLegendElement extends Base {
   }
 
   private render(): void {
-    this.hidden = this.list.length === 0 || (this.picture && this.list.every((e) => e.hidden === true));
+    this.hidden = this.list.every((e) => e.absent === true || (this.picture && e.hidden === true));
     const focused = this.root.activeElement as HTMLElement | null;
     const focusedId = focused?.dataset.id;
     const focusedPart = focused?.classList.contains('rm') ? 1 : 0;
@@ -326,7 +328,7 @@ export class TychoLegendElement extends Base {
     const keep = new Set<string>();
     let group: string | undefined;
     for (const e of this.list) {
-      if (this.picture && e.hidden === true) continue;
+      if (this.picture && (e.hidden === true || e.absent === true)) continue;
       keep.add(e.id);
       if (e.group !== undefined && e.group !== group) grouped.push(this.heading(e.group));
       group = e.group;
@@ -393,6 +395,7 @@ export class TychoLegendElement extends Base {
         outer.append(row, rm);
         parts.push(rm);
       }
+      outer.classList.toggle('absent', e.absent === true);
       old?.row.replaceWith(outer);
       this.made.set(e.id, { row: outer, key, parts });
       into.push(outer);

@@ -896,6 +896,7 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
         for (const c of [e.line?.color, ...(e.colors ?? [])]) checkFixedColor('timeline', c, `${where}: a color of an entry`);
         if (e.colormap !== undefined && !isColormap(e.colormap))
           fail('timeline', `${where} has an entry whose colormap ${JSON.stringify(e.colormap)} is ${NOT_A_COLORMAP}`);
+        if (e.with_layers === true && e.toggle === undefined) fail('legend', `${where} has an entry with with_layers and no toggle`);
         if (e.toggle !== undefined) {
           const input = inputDef(scene, e.toggle);
           if (input?.kind !== 'toggle')

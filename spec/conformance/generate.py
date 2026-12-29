@@ -4929,7 +4929,7 @@ def legend_toggles_scene(toggle_b="show_b"):
     scene.legend(
         [
             pytycho.entry("A", marker=pytycho.marker("disc", color="#ffffff"), toggle=show_a),
-            pytycho.entry("B", line={"color": "#808080", "dash": [4.0, 2.0]}, toggle=toggle_b),
+            pytycho.entry("B", line={"color": "#808080", "dash": [4.0, 2.0]}, toggle=toggle_b, with_layers=True),
             pytycho.entry("Reference", line={"color": "#808080"}),
             pytycho.entry("Family", colormap="viridis"),
             *(pytycho.entry(name, colormap=name) for name in ("turbo", "acton", "batlow")),
@@ -4974,6 +4974,11 @@ def legend_toggles():
             "name": "legend: an entry names a toggle with the scope per_panel",
             "rule": "legend",
             "scene": {"inputs": {"show_b": {"scope": "per_panel"}}},
+        },
+        {
+            "name": "legend: an entry has with_layers and no toggle",
+            "rule": "legend",
+            "scene": {"overlays": [{**doc["overlays"][0], "entries": [{"label": "A", "with_layers": True}]}]},
         },
         {
             "name": "legend: an entry has a colormap of one color",

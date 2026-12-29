@@ -30,7 +30,7 @@ const arrays = {
 const reference = { sets: { set: 'circ' }, member: { index: 0 } };
 const camera = (width) => ({ kind: '3d', keyframes: [{ at: 0, center: [0, 0, 0], width, azimuth: 0, elevation: 90 }] });
 const shown = { input: 'show_moon' };
-const mark = (body) => ({ kind: 'body', body, size: ${SIZE}, opacity: 0, beside: 'moon' });
+const mark = (body) => ({ kind: 'body', body, size: ${SIZE}, opacity: 0, beside: 'moon', visible: { input: 'show_points' } });
 const scene = {
   format: 'tycho-scene', version: '0.6', title: 'beside', theme: { background: '#000000' },
   frames: { ecl: {}, c: { parent: 'ecl', origin: { body: 'planet' } } },
@@ -42,14 +42,18 @@ const scene = {
     circ: { frame: 'ecl', trajectories: 1, offsets: 'circ/offsets', positions: 'circ/positions', channels: { t: { start: 0, step: STEP } }, interpolation: 'lagrange-8' },
     marks: { frame: 'c', trajectories: 2, offsets: 'marks/offsets', positions: 'marks/positions', channels: { t: { array: 'marks/t' } } },
   },
-  inputs: { show_moon: { kind: 'toggle', default: true, scope: 'shared' } },
+  inputs: { show_moon: { kind: 'toggle', default: true, scope: 'shared' }, show_points: { kind: 'toggle', default: true, scope: 'shared' } },
+  overlays: [{ kind: 'legend', at: [0.99, 0.99], align: 'end', baseline: 'bottom', columns: 1, entries: [
+    { label: 'Moon', marker: { color: '#ffffff' }, toggle: 'show_moon' },
+    { label: 'Libration points', marker: { shape: 'cross', size: ${SIZE}, color: '#808080' }, toggle: 'show_points', with_layers: true },
+  ] }],
   clock: { mode: 'epoch', channels: ['t'], frame_count: 100, range: [1, 8] },
   panels: {
     full: { frame: 'ecl', camera: camera(3), reference, layers: [{ kind: 'body', body: 'sun' }, { kind: 'body', body: 'planet' }] },
     planet: { frame: 'c', camera: camera(${WIDTH}), reference, layers: [
       { kind: 'body', body: 'planet' }, { kind: 'body', body: 'moon', visible: shown }, mark('near'), mark('far'),
       { kind: 'trajectories', sets: { set: 'marks' }, members: 'all', reveal: 'none', line: false, read_from: 'reference', fit: false,
-        head: { shape: 'cross', size: ${SIZE}, edge_width: 1, color: '#808080' }, beside: 'moon' },
+        head: { shape: 'cross', size: ${SIZE}, edge_width: 1, color: '#808080' }, beside: 'moon', visible: { input: 'show_points' } },
     ] },
   },
   controls: [{ kind: 'views', label: 'View', views: [{ panel: 'full', body: 'sun' }, { panel: 'planet', body: 'planet' }] }, { kind: 'playback' }],
@@ -60,13 +64,13 @@ let fake = null;
 performance.now = () => fake ?? realNow();
 const frames = async () => { for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)); };
 let v;
-async function open() {
+async function open(initial = scene.initial, theme = 'dark') {
   v?.remove();
   v = document.createElement('tycho-viewer');
-  v.setAttribute('theme', 'dark');
+  v.setAttribute('theme', theme);
   v.style.cssText = 'position: absolute; inset: 0';
   document.body.append(v);
-  await v.loadArrays(scene, arrays);
+  await v.loadArrays({ ...scene, initial }, arrays);
   v.pause();
   v.store.setFrame(0);
   await frames();
@@ -90,13 +94,21 @@ function marksOf(q) {
 }
 const panel = () => v.renderer.panels.get('p1');
 const texts = () => [...v.shadowRoot.querySelectorAll('.labels > span')].filter((s) => !s.hidden && s.style.opacity !== '0').map((s) => s.textContent);
+const legend = () => v.shadowRoot.querySelector('.panel-area > tycho-legend');
+const rows = () => [...legend().shadowRoot.querySelectorAll('.row')];
+const listed = () => rows().filter((r) => getComputedStyle(r).visibility === 'visible').map((r) => r.textContent);
+const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(' '); };
+const spots = () => [legend(), rows()[0], ...v.shadowRoot.querySelectorAll('footer, footer button, .views, .panel-area')].map(box);
+const seenRows = [];
 async function fly(to, side) {
+  seenRows.length = 0;
   fake = realNow();
   const out = [];
   v.showView(to);
   for (let k = 0; k < ${STEPS}; k++) {
     await frames();
     const f = panel().flight;
+    seenRows.push(listed().join(', '));
     if (f !== null) out.push(marksOf(side === 'to' ? panel() : f.from));
     fake += ${FLIGHT_MS / STEPS};
   }
@@ -172,6 +184,43 @@ describe.skipIf(chromePath === null)('the marks beside a body', () => {
       follows(back, rest);
       expect(rest.size - back[0]!.size, 'the start does not change the size at once').toBeLessThan(0.05 * rest.size);
     }, 60000);
+
+  for (const [name, width, height, mobile] of [
+    ['a desktop', 1280, 720, false],
+    ['a phone', 390, 844, true],
+  ] as const)
+    it.each(['dark', 'light'])(
+      `have an entry in the legend only while a displayed panel has them, and move no part when it comes or goes, on ${name} in the %s theme`,
+      async (theme) => {
+        await open(width, height, mobile);
+        await run(`await open(scene.initial, '${theme}'); legend().collapsed = false; await frames();`);
+        const listed = () => run<string[]>('return listed();');
+        const places = await run<string[]>('return spots();');
+        const both = ['Moon', 'Libration points'];
+        expect(await listed()).toEqual(['Moon']);
+        await run(`await fly('planet', 'to');`);
+        expect(await run<string[]>('return [...new Set(seenRows)];'), 'the entry comes once, as the flight starts').toEqual([both.join(', ')]);
+        expect(await run<string[]>('return spots();')).toEqual(places);
+        await run(`v.setInput('show_moon', false); await frames();`);
+        expect(await listed(), 'the entry stays while the body of the marks is hidden').toEqual(both);
+        await run(`v.setInput('show_moon', true); rows()[1].click(); await frames();`);
+        expect(await run<boolean>('return v.state.inputs.show_points;')).toBe(false);
+        expect(await listed(), 'the entry stays while its own toggle is off').toEqual(both);
+        await run(`await fly('full', 'from');`);
+        expect(await run<string[]>('return [...new Set(seenRows)];'), 'the entry goes once, as the flight starts').toEqual(['Moon']);
+        expect(await run<string[]>('return spots();')).toEqual(places);
+        await run(`rows()[1].focus();`);
+        expect(await run<boolean>('return legend().shadowRoot.activeElement === rows()[1];'), 'the keyboard does not reach an entry that is not listed').toBe(
+          false,
+        );
+        await run(`await fly('planet', 'to');`);
+        expect(await run<(string | null)[]>(`return rows().map((r) => r.getAttribute('aria-pressed'));`)).toEqual(['true', 'false']);
+        const split = `{ ...scene.initial, panels: { p1: { panel: 'full' }, p2: { panel: 'planet' } }, layout: { kind: 'split', dir: 'row', ratio: 0.5, a: { kind: 'panel', id: 'p1' }, b: { kind: 'panel', id: 'p2' } } }`;
+        await run(`await open(${split}, '${theme}'); legend().collapsed = false; await frames();`);
+        expect(await listed(), 'one of the two panels has the marks').toEqual(both);
+      },
+      60000,
+    );
 
   it('are omitted with their labels while the body is not displayed', async () => {
     await open(1280, 720, false);

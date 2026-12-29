@@ -2450,7 +2450,7 @@ def _camera_keyframes(value: Any, aspect: str) -> list[dict[str, Any]]:
 def _entry(value: Any) -> dict[str, Any]:
     if not isinstance(value, Mapping) or "label" not in value:
         raise SceneError(f"timeline: a legend entry is a dict with a label, not {value!r}")
-    if extra := set(value) - {"label", "line", "marker", "colors", "colormap", "toggle"}:
+    if extra := set(value) - {"label", "line", "marker", "colors", "colormap", "toggle", "with_layers"}:
         raise SceneError(f"timeline: a legend entry has unknown keys {sorted(extra)}")
     out: dict[str, Any] = {"label": _static_text(value["label"], "timeline: the label of a legend entry")}
     if "line" in value:
@@ -2481,6 +2481,10 @@ def _entry(value: Any) -> dict[str, Any]:
     if "toggle" in value:
         toggle = value["toggle"]
         out["toggle"] = _input_ref(toggle, "legend: the toggle of a legend entry", "toggle")["input"]
+    if "with_layers" in value:
+        out["with_layers"] = _bool(value["with_layers"], "the with_layers of a legend entry", "legend")
+        if out["with_layers"] and "toggle" not in out:
+            raise SceneError("legend: a legend entry has with_layers and no toggle")
     return out
 
 
@@ -2492,11 +2496,13 @@ def entry(
     colors: Sequence[str] | None = None,
     colormap: str | Sequence[str] | None = None,
     toggle: Any = None,
+    with_layers: bool | None = None,
 ) -> dict[str, Any]:
     """A legend entry: ``label`` with a ``line`` (``{"color", "width", "dash", "opacity"}``), a :func:`marker`, ``colors``, a list of
     colors displayed as short lines side by side, or ``colormap``, a colormap displayed as a bar, given by its name or as at least two
     colors. With ``toggle``, a shared input of kind toggle, the entry is the hide/show button of the toggle, and it is shown as hidden
-    while the toggle is false."""
+    while the toggle is false. With ``with_layers=True``, the entry is listed only while a displayed panel has a layer whose ``visible``
+    is this toggle. Its place in the legend is kept empty at other times, so that no other entry is moved."""
     spec: dict[str, Any] = {"label": label}
     entries = (
         ("line", line),
@@ -2504,6 +2510,7 @@ def entry(
         ("colors", None if colors is None else list(colors)),
         ("colormap", colormap),
         ("toggle", toggle),
+        ("with_layers", with_layers),
     )
     for key, value in entries:
         if value is not None:
@@ -3955,6 +3962,7 @@ class Scene:
                 ("layers.read_from", any(layer.get("read_from") == "reference" for layer in layers)),
                 ("layers.trail_origins", any(layer.get("trail_origins") == "clock" for layer in layers)),
                 ("layers.beside", any("beside" in layer for layer in layers)),
+                ("legend.with_layers", any(e.get("with_layers") for o in self._overlays for e in o.get("entries", []))),
                 ("layers.inset_box", any(layer["kind"] == "inset_box" for layer in layers)),
                 (
                     "frames.origin_channel",

@@ -649,7 +649,9 @@ def sample_solar_system_ephemeris() -> ty.Scene:
     )
     entries = [("Sun", "sun", "sun"), *((label, color, name) for name, label, color, _, _ in planets)]
     entries += [("Spacecraft", "#808080", "spacecraft"), ("Halley", "halley", "halley")]
-    points = ty.entry("Libration points", marker={**ty.LIBRATION_MARKER, "color": "gray"}, toggle=shown["libration-points"])
+    points = ty.entry(
+        "Libration points", marker={**ty.LIBRATION_MARKER, "color": "gray"}, toggle=shown["libration-points"], with_layers=True
+    )
     scene.legend(
         [*(ty.entry(label, marker=ty.marker("disc", color=color), toggle=shown[name]) for label, color, name in entries), points],
         (0.99, 0.99),

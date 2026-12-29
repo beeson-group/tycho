@@ -864,7 +864,17 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     const at = await run<[number, number] | null>(`return findArc('manifold-stable');`);
     expect(at).not.toBeNull();
     await click(at!);
-    const seen = await run<{ kind: string; branch: string; parent: boolean; phase: boolean; far: number; back: number; duration: number; single: boolean }>(`
+    const seen = await run<{
+      kind: string;
+      branch: string;
+      parent: boolean;
+      phase: boolean;
+      far: number;
+      back: number;
+      duration: number;
+      single: boolean;
+      refused: boolean;
+    }>(`
       await catalogPage.sent;
       for (const end = performance.now() + 10000; m.targets.find((t) => t.id === 'object')?.disabled !== false && performance.now() < end; ) await frame();
       const o = m.object;
@@ -875,7 +885,15 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
       const end = p.states.slice(-6);
       const back = Math.max(...end.map((x, c) => Math.abs(x - arc.state[c])));
       const { slot, catalog } = catalogPage;
+      const { send, navigate } = tycho.session;
+      const moves = [];
+      Object.assign(tycho.session, { send: async () => false, navigate: (to) => moves.push(to) });
+      m.shadowRoot.querySelector('tycho-object-menu').dispatchEvent(new CustomEvent('tycho-object-send', { detail: { id: 'object', object: o, newTab: false }, bubbles: true, composed: true }));
+      await frame();
+      Object.assign(tycho.session, { send, navigate });
+      const linked = moves.length === 1 && new URL(moves[0]).pathname.endsWith('/o/') && (await tycho.decodeLink(moves[0]))[0];
       return {
+        refused: JSON.stringify(linked) === JSON.stringify(o),
         kind: o.kind,
         branch: o.source.branch,
         parent: o.source.parent === catalog.address(slot.record.key, slot.member),
@@ -885,7 +903,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
         duration: o.recipe.duration,
         single: m.targets.find((t) => t.id === 'object')?.disabled === false,
       };`);
-    expect(seen).toMatchObject({ kind: 'trajectory', parent: true, phase: true, far: 0, single: true });
+    expect(seen).toMatchObject({ kind: 'trajectory', parent: true, phase: true, far: 0, single: true, refused: true });
     expect(seen.branch).toMatch(/^Ws[+-]$/);
     expect(seen.duration).toBeGreaterThan(0);
     expect(seen.back).toBeLessThan(1e-4);

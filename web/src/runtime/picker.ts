@@ -5,7 +5,7 @@ import { COLORS, hexRgb, PALETTES, type Theme } from './colors.js';
 import { icon } from './icons.js';
 import { labelRuns, writeLabel } from './math.js';
 import { paintLabel, rgba } from './paint.js';
-import { formatNumber } from './readouts.js';
+import { formatNumber, POLE_BOUNDS } from './readouts.js';
 import { keepNextTap } from './touch.js';
 
 export type Points2dControl = Extract<Control, { kind: 'points_2d' }>;
@@ -95,10 +95,7 @@ export class PoleZeroPicker {
   private zeros: Points2DValue = [];
   private gain = 1;
   private period = 1;
-  private bounds: [[number, number], [number, number]] = [
-    [-3, 2],
-    [-3.5, 3.5],
-  ];
+  private bounds = POLE_BOUNDS;
   private minPoles = 1;
   private maxPoles = 6;
   private minZeros = 0;

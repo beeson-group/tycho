@@ -7,8 +7,13 @@ import { isParameterPanel, type CalendarDate, type Control, type Panel, type Sce
 import { clockValue, timeAt, keyframesValue, type Keyframe } from '../evaluate/timeline.js';
 import { channelAtReading, type GeometryCache } from './geometry.js';
 import { colorScaleTitle } from './colors.js';
+import { plainLabel } from './math.js';
 
 const MINUS = '−';
+export const POLE_BOUNDS: [[number, number], [number, number]] = [
+  [-3, 2],
+  [-3.5, 3.5],
+];
 
 type Part = TextPart;
 
@@ -182,14 +187,7 @@ export function readoutPieces(ctx: ReadoutContext, parts: readonly Part[]): stri
       const period = p.roc_status.period !== undefined ? resolveNumber(scope, p.roc_status.period, 'control', true, 'a roc_status period') : 1;
       const sigmaMax = Math.max(...poles.map(([r]) => r));
       const rMax = Math.exp(sigmaMax * period);
-      const converges = sigmaMax < -1e-9;
-      const sStr = formatNumber(sigmaMax, undefined, 2);
-      const rStr = formatNumber(rMax, undefined, 2);
-      out.push(
-        converges
-          ? `Causal ROC: $\\sigma$ > ${sStr}, $|z|$ > ${rStr} (FT & DTFT converge)`
-          : `Causal ROC: $\\sigma$ > ${sStr}, $|z|$ > ${rStr} (FT & DTFT diverge) ⚠`,
-      );
+      out.push(rocText(formatNumber(sigmaMax, undefined, 2), formatNumber(rMax, undefined, 2), sigmaMax < -1e-9));
     } else if ('input' in p) {
       const v = inputValue(scope, p.input);
       const def = inputDef(scene, p.input);
@@ -216,6 +214,20 @@ export function readoutPieces(ctx: ReadoutContext, parts: readonly Part[]): stri
     }
   }
   return out;
+}
+
+const rocText = (sigma: string, r: string, converges: boolean): string =>
+  `Causal ROC: $\\sigma$ > ${sigma}, $|z|$ > ${r} (FT\u00a0&\u00a0DTFT\u00a0${converges ? 'converge)' : 'diverge)\u00a0⚠'}`;
+
+export function widestRocText(scene: Scene, p: Part): string | null {
+  if (typeof p === 'string' || !('roc_status' in p)) return null;
+  const { poles, period = 1 } = p.roc_status;
+  const def = inputDef(scene, poles.input);
+  const [least, most] = (def?.kind === 'points_2d' ? def.bounds?.[0] : undefined) ?? POLE_BOUNDS[0];
+  const longest = typeof period === 'number' ? undefined : inputDef(scene, period.input);
+  const T = typeof period === 'number' ? period : longest?.kind === 'number' ? longest.max : 1;
+  const [low, high, r] = [least, most, Math.exp(most * T)].map((x) => formatNumber(x, undefined, 2)) as [string, string, string];
+  return rocText(low.length > high.length ? low : high, r, false);
 }
 
 export function widestText(values: Iterable<number>, write: (x: number) => string): number {
@@ -310,7 +322,7 @@ export function partChars(scene: Scene, sets: SetCache, p: Part): number | null 
     return rangeChars(Math.min(...values), Math.max(...values), p) || null;
   }
   if (typeof p === 'string' || 'sub' in p || 'sup' in p || 'roc_status' in p) return null;
-  if ('timed_text' in p) return Math.max(0, ...p.timed_text.map(([, v]) => String(v).length));
+  if ('timed_text' in p) return Math.max(0, ...p.timed_text.map(([, v]) => plainLabel(String(v)).length));
   const write = (x: number) => formatPart(x, p);
   if ('clock' in p) {
     if (p.clock !== 'frame_index' && p.clock !== 'frame_count') return null;
@@ -330,7 +342,7 @@ export function partChars(scene: Scene, sets: SetCache, p: Part): number | null 
   const def = inputDef(scene, p.input);
   if (def?.kind === 'number') return widestText(numberValues(def.min, def.max, def.step), (x) => formatPart(x, inputFormat(scene, p)));
   if (def?.kind === 'parameter' && def.parameter !== undefined) return widestText(parameterValues(scene, sets, def.parameter), write);
-  if (def?.kind === 'choice') return Math.max(...(def.labels ?? def.values).map((v) => v.length));
+  if (def?.kind === 'choice') return Math.max(...(def.labels ?? def.values).map((v) => plainLabel(v).length));
   if (def?.kind === 'toggle') return 3;
   return null;
 }

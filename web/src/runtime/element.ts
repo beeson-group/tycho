@@ -60,7 +60,7 @@ import { attachTip, TychoInfoElement, TychoTipElement } from './info.js';
 import { addBuiltInTool, ONE_ROW_STRIP_PX, setDisabledByViewer, TychoToolStripElement, type ToolDetail } from './tool-strip.js';
 import { TychoManifoldsElement } from './manifolds.js';
 import { placePopup } from './popup.js';
-import { GRID_CSS, gridCell, gridList, reserveChars, TychoReadoutsElement } from './readout-grid.js';
+import { GRID_CSS, gridCell, gridList, reserveChars, reserveText, TychoReadoutsElement } from './readout-grid.js';
 import { icon, SVG, type IconName } from './icons.js';
 import { zoneFor, type DropZone } from './layout.js';
 import {
@@ -79,6 +79,7 @@ import {
   positionProgress,
   readoutPieces,
   readsArrays,
+  widestRocText,
   readoutTiles,
   sliderStops,
   barEnds,
@@ -429,7 +430,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .gutter.row tycho-divider { top: 0; bottom: 0; left: 50%; }
 .gutter.col tycho-divider { left: 0; right: 0; top: 50%; }
 
-.stats { display: flex; flex-direction: column; gap: 4px; padding: 8px 14px 0; }
+.stats { display: flex; flex-direction: column; gap: 4px; padding: 8px 14px 0; container-type: inline-size; }
 .stats:empty { display: none; }
 ${GRID_CSS}
 .readout .line { white-space: pre-wrap; font-variant-numeric: tabular-nums; }
@@ -825,8 +826,7 @@ export function fillReadout(r: ReadoutDom, pieces: string[] | { error: string })
     r.list.hidden = false;
     r.line.hidden = true;
     r.tiles.forEach((t, i) => {
-      const txt = pieces[t.part] ?? '';
-      setText(r.values[i]!, txt);
+      writeLabel(r.values[i]!, pieces[t.part] ?? '');
     });
     return;
   }
@@ -3843,7 +3843,10 @@ export class TychoViewerElement extends Base {
   private reserveReadouts(readouts: ReadoutDom[], arraysOnly = false): void {
     const scene = this.scene!;
     const sets = this.geometry!.sets;
-    for (const r of readouts) reserveTiles(r, (p) => (arraysOnly && !readsArrays(scene, p) ? null : partChars(scene, sets, p)));
+    for (const r of readouts) {
+      reserveTiles(r, (p) => (arraysOnly && !readsArrays(scene, p) ? null : partChars(scene, sets, p)));
+      if (!arraysOnly) r.tiles?.forEach((t, i) => reserveText(r.values[i]!, widestRocText(scene, r.parts[t.part]!)));
+    }
   }
 
   get aside(): TychoDividerElement | null {

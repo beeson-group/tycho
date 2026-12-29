@@ -598,16 +598,18 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
   }, 60_000);
 
   it.each([
-    ['a link', (link: string) => `location.hash = ${JSON.stringify(link)};`],
+    ['keeps the object opened by a link', (link: string) => `location.hash = ${JSON.stringify(link)};`, false],
     [
-      'a dropped file',
+      'keeps the object of a dropped file',
       () => `const drop = new Event('drop', { bubbles: true, cancelable: true });
         Object.defineProperty(drop, 'dataTransfer', { value: { files: [new File([tycho.write([${SYSTEM}])], 'dropped.tyo')] } });
         document.dispatchEvent(drop);`,
+      false,
     ],
+    ['displays the sent object when a link that cannot be read was opened', () => `location.hash = '#tyo=unreadable';`, true],
   ])(
-    'keeps the object opened by %s while a sent object waits for the tab store',
-    async (_, opening) => {
+    '%s while a sent object waits for the tab store',
+    async (_, opening, replaced) => {
       await open('');
       const system = await linkOf(SYSTEM);
       const { identifier } = (await chrome.send('Page.addScriptToEvaluateOnNewDocument', {
@@ -629,8 +631,10 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
         await chrome.evaluate(
           `(async () => { while (!tycho.session.usable()) await new Promise((r) => setTimeout(r, 50)); await new Promise((r) => setTimeout(r, 1000)); })()`,
         );
-        expect((await chrome.evaluate<Shown>(SETTLED)).identifier).not.toBe(ORBIT);
-        expect(await chrome.evaluate<string>('location.hash')).toBe(system);
+        const at = await chrome.evaluate<Shown>(SETTLED);
+        expect(at.identifier === ORBIT).toBe(replaced);
+        expect(at.status).toBe('');
+        expect(await chrome.evaluate<string>('location.hash')).toBe(replaced ? await linkOf(member) : system);
       } finally {
         await chrome.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
       }

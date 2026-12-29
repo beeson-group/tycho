@@ -1,4 +1,4 @@
-import { decodeLink, read, write, type TychoObject } from '../objects.js';
+import { read, write, type TychoObject } from '../objects.js';
 import { canRedo, hasActions } from './history.js';
 
 /** The state of a page kept by {@link session}: the text of the `.tyo` file written by the Save of the page, and a view record that is not written into files. */
@@ -69,11 +69,6 @@ function answered(): boolean {
   } catch {
     return false;
   }
-}
-
-async function openedByLink(address: string): Promise<boolean> {
-  const [visit] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
-  return visit?.type === 'navigate' && (await decodeLink(address).then(Boolean, () => false));
 }
 
 const key = (page: string) => `${tab()}:${page}`;
@@ -386,17 +381,15 @@ export const session = {
    * Resolves with the state of `page` last saved in this tab, or with null when there is none or when IndexedDB does not answer
    * within 2 s, or within 10 s in a tab in which it has answered before. A kept state that could not be read is not overwritten by
    * `session.save` until an action is recorded in `tycho.history`, or until `tyo` differs from the `tyo` at the first pointerdown or
-   * keydown. It is overwritten at once when the page was opened, not reloaded or returned to, with a link of objects that can be read.
-   * Call it once, when the page loads.
+   * keydown. Call it once, when the page loads.
    */
   async load(page: string): Promise<SessionState | null> {
     if (tab() === null) return null;
     const first = !shown.has(page);
-    const address = location.hash;
     await start();
     const left = first ? mirrored().find(([name]) => name === page)?.[1] : undefined;
     const entry = left ?? (await transact('readonly', (store) => request(store.get(key(page)) as IDBRequest<Entry | undefined>)));
-    if (first && entry === null && answered() && !unread.has(page) && !(await openedByLink(address))) unread.set(page, undefined);
+    if (first && entry === null && answered() && !unread.has(page)) unread.set(page, undefined);
     if (entry == null || typeof entry.tyo !== 'string') return null;
     if (!shown.has(page)) shown.set(page, { state: { tyo: entry.tyo, view: entry.view }, saved: entry.saved });
     guard();

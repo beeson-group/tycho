@@ -138,6 +138,7 @@ import { tile, type Rect } from './tiles.js';
 export const GUTTER = 1;
 const HEAD_SIZE = 9;
 const SMALLEST_ZOOMED_OUT_HEAD = 3;
+const MARKS_AROUND_A_BODY = 10;
 const HEAD_COLOR_FLOATS = 4;
 const DEFAULT_ARROWHEAD_SIZE = 10;
 const ARROWHEAD_WIDTH_PER_LENGTH = 0.8;
@@ -1331,6 +1332,12 @@ export function apartness(pixels: number, size: number): number {
   return smoothstep(pixels / size - 1);
 }
 
+type PixelsFrom = (at: THREE.Vector3) => number;
+
+function roomFor(size: number, around: number): number {
+  return Math.min(1, around / (MARKS_AROUND_A_BODY * size));
+}
+
 export class MarkerSprites {
   readonly points: THREE.Points;
   private readonly material: THREE.PointsMaterial;
@@ -1340,7 +1347,7 @@ export class MarkerSprites {
   private texEdge = -1;
   private edgeWidth: number | undefined;
   private atScaleOne = 0;
-  private scale = 1;
+  scale = 1;
   shape = 0;
 
   constructor(marker: Marker, size: number, tinted: boolean) {
@@ -1423,17 +1430,21 @@ export class MarkerSprites {
     this.points.visible = n > 0;
   }
 
-  fadeEach(opacityOf: (at: THREE.Vector3) => number): void {
-    const { position, color } = this;
+  each(visit: (at: THREE.Vector3, i: number) => void): void {
     const n = this.points.geometry.drawRange.count;
+    for (let i = 0; i < n; i++) visit(besideScratch.fromBufferAttribute(this.position, i).add(this.points.position), i);
+  }
+
+  fadeEach(opacityOf: PixelsFrom): void {
+    const { color } = this;
     let shown = false;
-    for (let i = 0; i < n; i++) {
-      const opacity = opacityOf(besideScratch.fromBufferAttribute(position, i).add(this.points.position));
+    this.each((at, i) => {
+      const opacity = opacityOf(at);
       shown ||= opacity > 0;
-      if (color.getW(i) === Math.fround(opacity)) continue;
+      if (color.getW(i) === Math.fround(opacity)) return;
       color.setW(i, opacity);
       color.needsUpdate = true;
-    }
+    });
     this.points.visible = shown;
   }
 
@@ -1850,8 +1861,17 @@ export class TrajectoryDraw implements Draw {
     return this.layer.beside;
   }
 
-  standApart(pixelsFrom: (at: THREE.Vector3) => number): void {
-    this.heads?.fadeEach((at) => apartness(pixelsFrom(at.applyMatrix4(this.group.matrix)), this.heads!.shape));
+  farthest(pixelsFrom: PixelsFrom): number {
+    let pixels = 0;
+    this.heads?.each((at) => (pixels = Math.max(pixels, pixelsFrom(at.applyMatrix4(this.group.matrix)))));
+    return pixels;
+  }
+
+  standApart(pixelsFrom: PixelsFrom, around: number): void {
+    if (this.heads === null) return;
+    const room = roomFor(this.heads.shape, around);
+    this.heads.setScale(Math.min(this.heads.scale, room));
+    this.heads.fadeEach((at) => apartness(2 * room, 1) * apartness(pixelsFrom(at.applyMatrix4(this.group.matrix)), this.heads!.shape));
   }
 
   place(env: LayerEnv, reference: Reference): void {
@@ -2371,8 +2391,12 @@ export class BodyDraw implements Draw {
     return this.layer.beside;
   }
 
-  standApart(pixelsFrom: (at: THREE.Vector3) => number): void {
-    this.apart = this.at === null ? 0 : apartness(pixelsFrom(besideScratch.copy(this.at)), this.size);
+  farthest(pixelsFrom: PixelsFrom): number {
+    return this.at === null ? 0 : pixelsFrom(besideScratch.copy(this.at));
+  }
+
+  standApart(pixelsFrom: PixelsFrom, around: number): void {
+    this.apart = apartness(2 * roomFor(this.size, around), 1) * apartness(this.farthest(pixelsFrom), this.size);
     (this.point.material as THREE.PointsMaterial).opacity = this.opacity * this.apart;
   }
 
@@ -3353,19 +3377,24 @@ function standApart(p: PanelRender): void {
   const across = (cam.projectionMatrix.elements[0]! * p.rect.w) / 2;
   const up = (cam.projectionMatrix.elements[5]! * p.rect.h) / 2;
   const scale = p.scene.scale;
-  for (const d of p.draws.values()) {
-    if (!(d instanceof TrajectoryDraw || d instanceof BodyDraw) || d.beside === undefined || !d.group.visible) continue;
-    const from = bodies.find((b) => b.layer.body === d.beside && b.at !== null)?.at;
+  const marks = [...p.draws.values()].filter((d) => (d instanceof TrajectoryDraw || d instanceof BodyDraw) && d.beside !== undefined && d.group.visible) as (
+    TrajectoryDraw | BodyDraw
+  )[];
+  for (const body of new Set(marks.map((d) => d.beside))) {
+    const group = marks.filter((d) => d.beside === body);
+    const from = bodies.find((b) => b.layer.body === body && b.at !== null)?.at;
     if (from == null) {
-      d.standApart(() => 0);
+      for (const d of group) d.standApart(() => 0, 0);
       continue;
     }
     const center = from.clone().multiply(scale).applyMatrix4(cam.matrixWorldInverse);
     const depth = cam instanceof THREE.OrthographicCamera ? 1 : Math.max(1e-12, -center.z);
-    d.standApart((at) => {
+    const pixelsFrom: PixelsFrom = (at) => {
       const { x, y, z } = at.multiply(scale).applyMatrix4(cam.matrixWorldInverse).sub(center);
       return Math.hypot(x * across, y * up, z * up) / depth;
-    });
+    };
+    const around = Math.max(...group.map((d) => d.farthest(pixelsFrom)));
+    for (const d of group) d.standApart(pixelsFrom, around);
   }
 }
 

@@ -1642,7 +1642,7 @@
               "$ref": "#/$defs/layerClock"
             },
             "beside": {
-              "description": "The layer marks a place beside the body with this id, e.g. a libration point beside a moon. It is omitted while no layer of the panel displays this body. The body or each head of the layer is hidden while its distance from this body in space, at the scale of the screen at this body, is less than its own size, and it is displayed in full from twice its size. A head of such a layer has no edge and no glow. (rule `beside`)",
+              "description": "The layer marks a place beside the body with this id, e.g. a libration point beside a moon. It is omitted while no layer of the panel displays this body. The body or each head of the layer is hidden while its distance from this body in space, at the scale of the screen at this body, is less than its own size, and it is displayed in full from twice its size. All marks beside one body are hidden while the farthest of them is less than 5 of its sizes from this body, and they are displayed in full from 10. In between, the heads are smaller. A head of such a layer has no edge and no glow. (rule `beside`)",
               "$ref": "#/$defs/id"
             },
             "line": {
@@ -1875,7 +1875,7 @@
               "type": "boolean"
             },
             "beside": {
-              "description": "The layer marks a place beside the body with this id, e.g. a libration point beside a moon. It is omitted while no layer of the panel displays this body. The body or each head of the layer is hidden while its distance from this body in space, at the scale of the screen at this body, is less than its own size, and it is displayed in full from twice its size. (rule `beside`)",
+              "description": "The layer marks a place beside the body with this id, e.g. a libration point beside a moon. It is omitted while no layer of the panel displays this body. The body or each head of the layer is hidden while its distance from this body in space, at the scale of the screen at this body, is less than its own size, and it is displayed in full from twice its size. All marks beside one body are hidden while the farthest of them is less than 5 of its sizes from this body, and they are displayed in full from 10. In between, the heads are smaller. (rule `beside`)",
               "$ref": "#/$defs/id"
             },
             "visible": {

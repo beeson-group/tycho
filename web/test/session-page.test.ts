@@ -493,6 +493,63 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     expect(await run('return [location.pathname, __persisted]')).toEqual(['/a/', true]);
   });
 
+  it('redoes a change on the same page after another page was opened from a link and left with Back, and undoes it with one Back', async () => {
+    await fresh('/b/');
+    await go('/a/');
+    await run(`await tycho.session.load('a');
+      window.undoHistory = tycho.history.create();
+      window.shown = 0;
+      window.show = (to) => {
+        const from = shown;
+        window.shown = to;
+        undoHistory.record({ label: 'show ' + to, undo: () => (window.shown = from), redo: () => (window.shown = to) });
+      };`);
+    const state = () => run<unknown[]>(`return [location.pathname, window.shown, window.undoHistory?.can('redo')]`);
+    const settled = (action: string) => run(`${action}; await new Promise((r) => setTimeout(r, 300));`);
+    await press();
+    await settled('show(1)');
+    await settled('show(2)');
+    await settled('history.back()');
+    await settled('history.back()');
+    await moved(`document.getElementById('next').click()`);
+    await moved('history.back()');
+    expect([await run('return __persisted'), await state()]).toEqual([true, ['/a/', 0, true]]);
+    await press();
+    await chrome.evaluate('void setTimeout(() => undoHistory.redo())');
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(await state()).toEqual(['/a/', 1, true]);
+    await settled('undoHistory.redo()');
+    expect(await state()).toEqual(['/a/', 2, false]);
+    await settled('history.back()');
+    expect(await state()).toEqual(['/a/', 1, true]);
+    await settled('history.forward()');
+    expect(await state()).toEqual(['/a/', 2, false]);
+    await settled('history.back()');
+    await settled('history.back()');
+    expect(await state()).toEqual(['/a/', 0, true]);
+    await moved('history.back()');
+    expect(await run(`return location.pathname`)).toBe('/b/');
+  });
+
+  it('shows the leave dialog on a reload of an unsaved page after a Back that stays on it, since it is the first page of its tab', async () => {
+    await fresh();
+    await chrome.send('Page.resetNavigationHistory');
+    await run(`tycho.session.save('a', { tyo: 'first', view: null }); await tycho.session.save('a', { tyo: 'changed', view: null });`);
+    const dialogs: string[] = [];
+    const off = chrome.on('Page.javascriptDialogOpening', (params) => {
+      dialogs.push(String(params.type));
+      void chrome.send('Page.handleJavaScriptDialog', { accept: true });
+    });
+    await press();
+    await lands('history.back()');
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(await run('return [location.pathname, await tycho.session.unsaved()]')).toEqual(['/a/', ['a']]);
+    await reload();
+    off();
+    expect(dialogs).toEqual(['beforeunload']);
+    await run(`tycho.session.markSaved('a')`);
+  });
+
   it('shows the leave dialog on a reload after Back to an earlier fragment of the same page', async () => {
     const { dialogs, off } = await unsavedPage();
     await press();

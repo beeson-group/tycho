@@ -26,6 +26,7 @@ const SENT = '@sent';
 const UNSEEN_MS = 7 * 24 * 3600 * 1000;
 const WRITE_DELAY_MS = 500;
 const OPEN_MS = 2000;
+const STAYED_MS = 1000;
 
 const shown = new Map<string, { state: SessionState; saved: string }>();
 const pending = new Map<string, SessionState>();
@@ -216,6 +217,7 @@ function start(): Promise<void> {
     marked = undefined;
     leaving = belowMarker = true;
     history.back();
+    setTimeout(() => (leaving = false), STAYED_MS);
   });
   addEventListener('click', (event) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

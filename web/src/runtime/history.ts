@@ -37,7 +37,7 @@ export interface BrowserWindow {
   location?: { readonly hash: string };
   history: {
     state: unknown;
-    pushState(state: unknown, title: string): void;
+    pushState(state: unknown, title: string, address?: string): void;
     replaceState(state: unknown, title: string): void;
     go(delta: number): void;
     scrollRestoration?: string;
@@ -155,6 +155,7 @@ export class PageHistory extends EventTarget {
   private selected: string | null = null;
   private at = 0;
   private ahead = 0;
+  private known = Infinity;
   private wanted = 0;
   private loadedAt = 0;
   private going = false;
@@ -163,6 +164,7 @@ export class PageHistory extends EventTarget {
   private stepped = false;
   private pushes = 0;
   private address = '';
+  private readonly addresses: string[] = [];
   private openLink: ((address: string) => unknown) | null = null;
   private openings: Promise<unknown> = Promise.resolve();
   private running: Kept | null = null;
@@ -345,26 +347,28 @@ export class PageHistory extends EventTarget {
     this.dispatchEvent(new Event('change'));
   }
 
-  private pushEntry(): void {
+  private pushEntry(redone?: Kept): void {
     if (this.win === null) return;
     this.flushGo();
     if (this.moving) {
       this.pushes += 1;
       return;
     }
-    if (!this.linked && this.wanted - this.loadedAt >= this.backDepth) return;
+    if (!this.linked && redone?.from === undefined && this.wanted - this.loadedAt >= this.backDepth) return;
     const { history } = this.win;
     const next = this.at + 1;
     try {
       if (this.linked) this.numberEntry(next);
       else {
         if (numberOf(history.state) === null) this.numberEntry(this.at);
-        history.pushState({ tychoUndo: next }, '');
+        history.pushState({ tychoUndo: next }, '', redone?.from === undefined ? undefined : this.addresses[redone.from]);
+        this.address = this.win.location?.hash ?? '';
       }
       this.at = next;
+      this.addresses[next] = this.address;
     } catch {}
     this.linked = false;
-    this.ahead = this.wanted = this.at;
+    this.ahead = this.wanted = this.known = this.at;
   }
 
   private numberAgain(): void {
@@ -394,8 +398,8 @@ export class PageHistory extends EventTarget {
       }
       if (this.wanted === this.loadedAt) return;
       this.wanted = this.within(this.wanted - 1);
-    } else if (this.wanted < this.ahead) this.wanted = this.within(this.wanted + 1);
-    else return this.pushEntry();
+    } else if (this.wanted < Math.min(this.ahead, this.known)) this.wanted = this.within(this.wanted + 1);
+    else this.pushEntry(this.done.at(-1));
     if (this.going) return;
     this.going = true;
     queueMicrotask(() => this.flushGo());
@@ -414,7 +418,7 @@ export class PageHistory extends EventTarget {
       this.win.history.go(this.wanted - this.at);
       return;
     }
-    for (; this.pushes > 0 && !this.moving; this.pushes--) this.pushEntry();
+    for (; this.pushes > 0 && !this.moving; this.pushes--) this.pushEntry(this.done.at(-this.pushes));
     const after = this.undone.filter((kept) => kept.link !== undefined).at(-1);
     const entry = after?.reversed ? after : this.done.filter((kept) => kept.link !== undefined).at(-1);
     if (entry === undefined || (entry !== after && entry.reversed)) return;
@@ -427,8 +431,12 @@ export class PageHistory extends EventTarget {
     this.address = win.location?.hash ?? '';
     if (n === null) this.numberEntry(0);
     else this.at = this.ahead = this.wanted = this.loadedAt = n;
+    this.addresses[this.at] = this.address;
     if (win.history.scrollRestoration !== undefined) win.history.scrollRestoration = 'manual';
     this.listen(win as unknown as EventTarget, 'popstate', (ev) => this.popped((ev as PopStateEvent).state));
+    this.listen(win as unknown as EventTarget, 'pageshow', (ev) => {
+      if ((ev as PageTransitionEvent).persisted) this.known = this.at;
+    });
     this.listen(win as unknown as EventTarget, 'hashchange', (ev) => this.stepped && ev.stopImmediatePropagation());
   }
 
@@ -448,6 +456,8 @@ export class PageHistory extends EventTarget {
       if (!this.moving) this.ahead = this.wanted;
       return;
     }
+    this.addresses[n] = this.address;
+    if (n > this.known) this.known = Infinity;
     if (this.going) this.flushGo();
     if (this.moving) {
       this.moving = false;
@@ -480,6 +490,8 @@ export class PageHistory extends EventTarget {
   private enterLink(opening: boolean): void {
     this.stepped = this.linked = false;
     this.at = this.ahead = this.wanted = this.at + 1;
+    this.known = this.at;
+    this.addresses[this.at] = this.address;
     try {
       this.numberEntry(this.at);
     } catch {}

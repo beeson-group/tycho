@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-const STYLE_SHEET = /`\n[:.][^`]*`/g;
+const STYLE_SHEET = /`\n(?::host|\.theme-toggle)[^`]*`/g;
 const SPACE = /(\$\{[^}]*\})|\s*([{};])\s*|(:) |\n\s*/g;
 const compact = (css) => css.replace(SPACE, (_, expression, mark, colon) => expression ?? mark ?? colon ?? ' ');
 

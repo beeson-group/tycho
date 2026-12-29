@@ -70,15 +70,15 @@ From here, we recommend checking out our [quick start](https://pytycho.readthedo
 
 ## Using TyCHO with a coding agent
 
-You can also ask your favorite coding agent to build a visualization for you. For this purpose, we ship a [skill](https://github.com/beeson-group/tycho/tree/main/skills/tycho), i.e. a reusable prompt we crafted so that your agent will know how to write a TyCHO scene from _your_ data.
+You can also ask your favorite coding agent to build a visualization for you. For this purpose, we ship a [skill](https://github.com/beeson-group/tycho/tree/main/skills/tycho).
 
-From the Claude Code harness, you can also load the skill as a plugin from the marketplace with the command below.
+From Claude Code, you can load the skill as a plugin from the marketplace with the command below:
 
 ```sh
 claude plugin marketplace add beeson-group/tycho && claude plugin install tycho@beeson-group
 ```
 
-For Codex, Cursor, Copilot, Gemini CLI, OpenCode, and other harnesses, you can install the same skill with the command below.
+For Codex, Cursor, Copilot, Gemini CLI, OpenCode, and other harnesses, you can install the same skill with the following command:
 
 ```sh
 npx skills add beeson-group/tycho

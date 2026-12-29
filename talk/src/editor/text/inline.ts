@@ -161,7 +161,7 @@ function wrapRuns(nodes: Node[], make: () => Element): void {
   flush();
 }
 
-const hollow = (el: Element): boolean => !el.textContent && !el.querySelector('mjx-container, br, img');
+const hollow = (el: Element): boolean => !el.textContent && !el.querySelector('mjx-container, br, img, svg');
 
 function prune(host: Element): void {
   for (const el of [...host.querySelectorAll('strong, em, b, i, u, s, strike, sup, sub, code, span, a')].reverse()) {
@@ -349,11 +349,16 @@ export function linkAt(app: App): string | null {
 }
 
 function relink(host: Element, range: Range, write: (a: Element) => void): Node[] {
+  const parts = innerParts(host, range);
+  if (parts.length > 1) return parts.flatMap((r) => relink(host, r, write));
   const old = textsIn(range).map((n) => around(host, n, isLink)).find((a) => a);
   const made: Element[] = [];
   const nodes = setFormat(host, range, isLink, () => {
     const a = !old ? document.createElement('a') : made.length || !hollow(old) ? emptyCopy(old) : old;
-    if (a === old) old.remove();
+    if (a === old) {
+      old.remove();
+      old.replaceChildren();
+    }
     write(a);
     made.push(a);
     return a;

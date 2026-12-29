@@ -328,11 +328,27 @@ function ownEdit(s: SrcEl, el: Element): TagEdit {
   return changed.length ? { attrs: Object.fromEntries(changed) } : {};
 }
 
+const spacesIn = (text: string) => [...text.matchAll(/(\S+)\u00a0(?=(\S+))/g)].map((m) => ({ at: m.index + m[1].length, words: `${m[1]} ${m[2]}` }));
+function plainTexts(s: SrcEl, items: Item[], math: MathLookup): Map<Item, string> {
+  const texts = items.map((it) => (it.kind === 'text' ? it.text : it.kind === 'element' ? liveText(it.el, math) : ''));
+  const words = new Set(spacesIn(textOf(s)).map((space) => space.words));
+  const kept = new Set(spacesIn(texts.join('')).filter((space) => words.has(space.words)).map((space) => space.at));
+  let start = 0;
+  return new Map(
+    items.map((it, k) => {
+      const at = start;
+      start += texts[k].length;
+      return [it, texts[k].replace(/\u00a0/g, (space, i: number) => (kept.has(at + i) ? space : ' '))];
+    }),
+  );
+}
+
 function serializeChildren(source: Source, s: SrcEl, el: Element, math: MathLookup, tags: Map<Element, TagEdit>, inner: Map<Element, SrcEl>): string {
   const text = source.text;
   const items = virtualChildren(el, math);
   const kids = s.children;
-  const nbsp = kids.some((kid) => kid.kind === 'text' && kid.decoded.includes('\u00a0'));
+  let texts: Map<Item, string> | null = null;
+  const plain = (own: Item & { kind: 'text' }): string => (own.text.includes('\u00a0') ? (texts ??= plainTexts(s, items, math)).get(own)! : own.text);
   const places = new Map<SrcNode, number>(kids.map((kid, i) => [kid, i]));
   const sources = sourcesOf(source, s, items.flatMap((it) => (it.kind === 'element' ? [it.el] : [])), math, inner);
   let c = 0;
@@ -351,7 +367,7 @@ function serializeChildren(source: Source, s: SrcEl, el: Element, math: MathLook
     if (it.kind === 'text') {
       const same = (kid: SrcNode | null) => kid?.kind === 'text' && shown(it.text, kid.decoded) === kid.decoded;
       const from = !same(hit) && it.text.trim() ? (kids.find(same) ?? hit) : hit;
-      parts.push(from ? serializeText(source, from as SrcText, it) : escape(source, it.text, nbsp));
+      parts.push(from ? serializeText(source, from as SrcText, it) : escape(source, plain(it), true));
     }
     else parts.push(hit ? text.slice((hit as SrcComment).range.start, (hit as SrcComment).range.end) : `<!--${it.node.data}-->`);
   }

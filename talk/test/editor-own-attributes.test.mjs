@@ -205,7 +205,31 @@ describe('each element keeps its own attributes', { concurrency: false }, () => 
       'alpha',
       'gamma',
       '<p>alpha</p><p><a id="far" class="fragment" href="https://a.org/">beta</a> gamma',
-      '<p><a id="far" class="fragment" href="https://a.org/x">alpha</a></p><p><a class="fragment" href="https://a.org/x">beta gamma</a>',
+      '<p><a href="https://a.org/x">alpha</a></p><p><a id="far" class="fragment" href="https://a.org/x">beta gamma</a>',
+    ],
+    [
+      'two paragraphs with a link each selected',
+      '#each',
+      'alpha',
+      'omega',
+      '<p>alpha <a id="e1" title="Moon" class="ref" href="https://a.org/">beta</a> gamma</p><p>delta <a id="e2" title="Sun" target="_blank" href="https://b.org/">psi</a> omega</p>',
+      '<p><a id="e1" title="Moon" class="ref" href="https://a.org/x">alpha beta gamma</a></p><p><a id="e2" title="Sun" target="_blank" href="https://a.org/x">delta psi omega</a></p>',
+    ],
+    [
+      'the text before it and a colored text in it selected',
+      '#shell',
+      'alpha',
+      'delta',
+      'alpha <a id="in" href="https://a.org/"><span',
+      '<a id="in" href="https://a.org/x">alpha <span',
+    ],
+    [
+      'the text before a drawing in it selected',
+      '#drawn',
+      'alpha',
+      'beta',
+      'alpha <a id="dr" href="https://a.org/">beta<svg',
+      '<a href="https://a.org/x">alpha beta</a><a id="dr" href="https://a.org/"><svg',
     ],
   ];
 
@@ -268,5 +292,42 @@ describe('each element keeps its own attributes', { concurrency: false }, () => 
     assert.equal(await render(page), SOURCE);
     await page.evaluate('window.BeesonEditor.redo()');
     assert.equal(await render(page), want);
+  });
+
+  test('spaces typed behind a new link and at the end of a text are saved as plain spaces', { timeout: 60_000 }, async (t) => {
+    const page = await open(t);
+    await mark(page, '#typed', 'delta', 'delta');
+    await run(page, 'text.link', { href: 'https://a.org/x' });
+    const linked = SOURCE.replace('5&nbsp;km delta</p>', '5&nbsp;km <a href="https://a.org/x">delta</a></p>');
+    assert.equal(await render(page), linked);
+    await page.evaluate(`(() => {
+      const p = document.querySelector('.reveal #typed');
+      getSelection().collapse(p, p.childNodes.length);
+      return true;
+    })()`);
+    const saved = [];
+    for (const key of [' ', 'o', ' ', 't']) {
+      await press(page, key);
+      await frames(page);
+      saved.push(await render(page));
+    }
+    assert.deepEqual(saved.map((text) => text.split('id="typed">')[1].split('</p>')[0].split('&nbsp;').length), [2, 2, 2, 2], saved[3].split('id="typed">')[1].slice(0, 120));
+    await undo(page);
+    assert.equal(await render(page), linked);
+    await page.evaluate('window.BeesonEditor.redo()');
+    assert.equal(await render(page), saved[3]);
+  });
+
+  test('a space left at the start of a text is saved as a plain space', { timeout: 60_000 }, async (t) => {
+    const page = await open(t);
+    await mark(page, '#led', 'zeta', 'zeta');
+    await press(page, 'Backspace');
+    await frames(page);
+    const saved = await render(page);
+    assert.match(saved.split('id="led">')[1], /^ alpha beta 5&nbsp;km</);
+    await undo(page);
+    assert.equal(await render(page), SOURCE);
+    await page.evaluate('window.BeesonEditor.redo()');
+    assert.equal(await render(page), saved);
   });
 });

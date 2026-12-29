@@ -20,6 +20,8 @@ const SIZES = {
   phone: { width: 390, height: 844, mobile: true },
   sideways: { width: 844, height: 390, mobile: true },
 } as const;
+const VIDEO = fileURLToPath(new URL('../scripts/video.mjs', import.meta.url));
+const FONT_FILE = fileURLToPath(new URL('../../talk/theme/vendor/latin-modern/latin-modern-roman-400-normal.woff2', import.meta.url));
 type Theme = 'dark' | 'light';
 
 describe.skipIf(chromePath === null)('the theme of a Page', () => {
@@ -53,6 +55,8 @@ describe.skipIf(chromePath === null)('the theme of a Page', () => {
     write('untitled', { ...plain, title: '' });
     write('bare', { ...plain, title: '', controls: [], readouts: [], steps: [] }, ' minimal');
     write('kiosk', plain, ' kiosk');
+    writeFileSync(join(dir, 'ffmpeg'), '#!/bin/sh\nexec cat > /dev/null\n');
+    chmodSync(join(dir, 'ffmpeg'), 0o755);
     frame('page');
     frame('bare');
     chrome = await Chrome.launch(chromePath!);
@@ -356,22 +360,47 @@ describe.skipIf(chromePath === null)('the theme of a Page', () => {
     expect(found).toEqual({ pixel: [250, 248, 243, 255], toggles: [0] });
   }, 60000);
 
+  const frameOf = async (name: string, options: string[], shot = name) => {
+    const env = { ...process.env, CHROME: chromePath!, PATH: `${dir}${delimiter}${process.env.PATH}` };
+    await promisify(execFile)(process.execPath, [VIDEO, join(dir, `${name}.html`), join(dir, `${shot}.mp4`), '--theme', 'light', '--fps', '1', ...options], {
+      env,
+      timeout: 50000,
+    });
+    return readFileSync(join(dir, `${shot}.png`)).toString('base64');
+  };
+
   it('has no toggle, and no row for it, in a video of the minimal page', async () => {
-    const encoder = join(dir, 'ffmpeg');
-    writeFileSync(encoder, '#!/bin/sh\nexec cat > /dev/null\n');
-    chmodSync(encoder, 0o755);
-    const script = fileURLToPath(new URL('../scripts/video.mjs', import.meta.url));
-    const frameOf = async (name: string) => {
-      const env = { ...process.env, CHROME: chromePath!, PATH: `${dir}${delimiter}${process.env.PATH}` };
-      const out = join(dir, `${name}.mp4`);
-      await promisify(execFile)(process.execPath, [script, join(dir, `${name}.html`), out, '--page', 'minimal', '--theme', 'light', '--fps', '1'], {
-        env,
-        timeout: 50000,
-      });
-      return readFileSync(join(dir, `${name}.png`)).toString('base64');
-    };
     writeFileSync(join(dir, 'bare-embedded.html'), readFileSync(join(dir, 'bare.html'), 'utf-8').replace(/ data-tycho-page="[^"]*"/, ''));
-    const [page, embedded] = await Promise.all(['bare', 'bare-embedded'].map(frameOf));
+    const [page, embedded] = await Promise.all(['bare', 'bare-embedded'].map((name) => frameOf(name, ['--page', 'minimal'])));
     expect(page === embedded, 'the frame is that of a page without the toggle').toBe(true);
   }, 60000);
+
+  it.each(['panels', 'minimal', 'full'])(
+    'has every label of a video in the font given for it, in a video of the %s',
+    async (mode) => {
+      const options = mode === 'panels' ? [] : ['--page', mode];
+      const font = readFileSync(FONT_FILE).toString('base64');
+      const own = `<style>@font-face { font-family: Given; src: url(data:font/woff2;base64,${font}); } html body { font-family: Given; --tycho-font: Given; }</style></head>`;
+      writeFileSync(join(dir, `given-${mode}.html`), readFileSync(join(dir, 'page.html'), 'utf-8').replace('</head>', own));
+      const shots = await Promise.all([
+        frameOf('page', [...options, '--font', FONT_FILE], `filmed-${mode}`),
+        frameOf('page', options, `plain-${mode}`),
+        frameOf(`given-${mode}`, options),
+      ]);
+      const [fromPlain, fromGiven] = await chrome.evaluate<number[]>(`(async () => {
+      const [filmed, ...others] = await Promise.all(${JSON.stringify(shots)}.map(async (shot) => {
+        const image = new Image();
+        image.src = 'data:image/png;base64,' + shot;
+        await image.decode();
+        const g = new OffscreenCanvas(image.width, image.height).getContext('2d');
+        g.drawImage(image, 0, 0);
+        return g.getImageData(0, 0, image.width, image.height).data;
+      }));
+      return others.map((other) => filmed.reduce((n, value, i) => n + (Math.abs(value - other[i]) > 64), 0));
+    })()`);
+      expect(fromPlain, 'the font of the page is left').toBeGreaterThan(1000);
+      expect(fromGiven, 'the frame is not that of a page in this font').toBe(0);
+    },
+    60000,
+  );
 });

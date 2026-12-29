@@ -105,23 +105,27 @@ try {
     let v = document.querySelector('tycho-viewer');
     for (let i = 0; i < 600 && !v?.state; i++) await sleep(100);
     if (!v?.state) throw new Error('the viewer did not load a scene');
-    if (${whole === 'minimal'}) {
-      const copy = v.cloneNode(true);
-      copy.setAttribute('minimal', '');
-      v.replaceWith(copy);
-      v = copy;
-      for (let i = 0; i < 600 && !v.state; i++) await sleep(100);
-      v.querySelector('.theme-toggle')?.remove();
-    }
-    ${theme === null ? '' : `v.setAttribute('theme', ${JSON.stringify(theme)});`}
     const font = ${JSON.stringify(font)};
+    const minimal = ${whole === 'minimal'};
     if (font !== null) {
       const face = new FontFace('tycho-video-font', Uint8Array.from(atob(font), (c) => c.charCodeAt(0)));
       document.fonts.add(await face.load());
       const bold = ${JSON.stringify(bold)};
       if (bold !== null) document.fonts.add(await new FontFace('tycho-video-font', Uint8Array.from(atob(bold), (c) => c.charCodeAt(0)), { weight: 'bold' }).load());
-      v.style.setProperty('--tycho-font', ${JSON.stringify(fallback === null ? 'tycho-video-font' : `tycho-video-font, ${fallback}`)});
-    }`;
+    }
+    if (font !== null || minimal) {
+      const copy = v.cloneNode(true);
+      if (minimal) copy.setAttribute('minimal', '');
+      if (font !== null) {
+        copy.style.setProperty('--tycho-font', ${JSON.stringify(fallback === null ? 'tycho-video-font' : `tycho-video-font, ${fallback}`)});
+        copy.style.fontFamily = 'var(--tycho-font)';
+      }
+      v.replaceWith(copy);
+      v = copy;
+      for (let i = 0; i < 600 && !v.state; i++) await sleep(100);
+      if (minimal) v.querySelector('.theme-toggle')?.remove();
+    }
+    ${theme === null ? '' : `v.setAttribute('theme', ${JSON.stringify(theme)});`}`;
   if (whole !== null) {
     const seconds = await run(`(async () => {
       ${viewer}

@@ -503,6 +503,30 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     expect(at.release).toBe('');
     expect(at.contribute).toBe(true);
     expect(at.errors).toEqual([]);
+    const seen = await chrome.evaluate<unknown>(`(async () => {
+          const retried = async (name, press) => {
+            const real = tycho;
+            const status = document.querySelector('#status');
+            const until = async (done) => {
+              for (const t0 = Date.now(); !done() && Date.now() - t0 < 10000; ) await new Promise((r) => setTimeout(r, 20));
+              return [status.textContent, 'error' in status.dataset];
+            };
+            window.open = () => null;
+            window.tycho = Object.create(real, { [name]: { value: () => Promise.reject(new Error('blocked')) } });
+            press();
+            const failed = await until(() => status.textContent !== '');
+            window.tycho = Object.create(real, { [name]: { value: () => Promise.resolve({ files: [], link: 'about:blank' }) } });
+            press();
+            const passed = await until(() => status.textContent === '');
+            window.tycho = real;
+            return [failed, passed];
+          };
+          return retried('contribute', () => document.getElementById('menu').dispatchEvent(new CustomEvent('tycho-object-contribute')));
+        })()`);
+    expect(seen).toEqual([
+      ['The contribution could not be prepared: blocked.', true],
+      ['', false],
+    ]);
   }, 60_000);
 
   it('shows the closure of an orbit of the catalog as small, and of an orbit whose state is perturbed as large, with a fixed count of digits', async () => {

@@ -2199,6 +2199,46 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       }, 60_000);
     }
 
+    it('removes the message of a failed save of the family and of a failed contribution when the same action succeeds', async () => {
+      await at(`${origin}${PREFIX}catalog/`);
+      await chrome.evaluate(READY);
+      const seen = await run<unknown>(`
+          const retried = async (name, result, press) => {
+            const real = tycho;
+            const status = document.querySelector('#status');
+            const until = async (done) => {
+              for (const t0 = Date.now(); !done() && Date.now() - t0 < 10000; ) await new Promise((r) => setTimeout(r, 20));
+              return [status.textContent, 'error' in status.dataset];
+            };
+            window.open = () => null;
+            window.tycho = Object.create(real, { [name]: { value: () => Promise.reject(new Error('blocked')) } });
+            press();
+            const failed = await until(() => status.textContent !== '');
+            window.tycho = Object.create(real, { [name]: { value: () => Promise.resolve(result) } });
+            press();
+            const passed = await until(() => status.textContent === '');
+            window.tycho = real;
+            return [failed, passed];
+          };
+          const menu = document.querySelector('#object-menu');
+          const family = await tycho.get(catalogPage.slot.record.key, { catalog: catalogPage.catalog.release.catalog, release: catalogPage.catalog.release.name });
+          const fire = (type, detail) => () => menu.dispatchEvent(new CustomEvent(type, { detail, cancelable: true }));
+          return [
+            await retried('get', family, fire('tycho-object-save', { id: 'family' })),
+            await retried('contribute', { files: [], link: 'about:blank' }, fire('tycho-object-contribute', { object: {} })),
+          ];`);
+      expect(seen).toEqual([
+        [
+          ['The family could not be saved: blocked.', true],
+          ['', false],
+        ],
+        [
+          ['The contribution could not be prepared: blocked.', true],
+          ['', false],
+        ],
+      ]);
+    }, 60_000);
+
     const opening = `
       const { slot, ui } = catalogPage;
       const family = ui.family;

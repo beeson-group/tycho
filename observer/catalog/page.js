@@ -810,7 +810,10 @@ function buildMenu() {
     if (event.detail.id !== 'family') return;
     event.preventDefault();
     tycho.get(slot.record.key, { catalog: catalog.release.catalog, release: catalog.release.name }).then(
-      (family) => download(tycho.write([family]), `${tycho.identifier(family)}.tyo`),
+      (family) => {
+        download(tycho.write([family]), `${tycho.identifier(family)}.tyo`);
+        say(notice);
+      },
       (error) => fail(`The family could not be saved: ${error.message}.`),
     );
   });
@@ -839,6 +842,7 @@ function buildMenu() {
       for (const file of made.files) download(file, file.name);
       if (tab) tab.location.href = made.link;
       else window.open(made.link, '_blank');
+      say(notice);
     } catch (error) {
       tab?.close();
       fail(`The contribution could not be prepared: ${error.message}.`);

@@ -621,6 +621,7 @@ ui.menu.addEventListener("tycho-object-contribute", async () => {
     for (const file of made.files) save(file, file.name);
     if (tab) tab.location.href = made.link;
     else window.open(made.link, "_blank");
+    say("");
   } catch (error) {
     tab?.close();
     fail(`The contribution could not be prepared: ${error.message}.`);

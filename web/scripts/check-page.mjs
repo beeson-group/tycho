@@ -50,6 +50,7 @@ addEventListener('error', (event) => pageErrors.push(event.message));
 addEventListener('unhandledrejection', (event) => pageErrors.push(String(event.reason)));
 const { error } = console;
 console.error = (...args) => (pageErrors.push(args.join(' ')), error(...args));
+if (location.search === '?alone') window.parent = window;
 if (parent !== window) delete window.VideoEncoder;
 const { getContext } = HTMLCanvasElement.prototype;
 HTMLCanvasElement.prototype.getContext = function (kind, options) {
@@ -80,6 +81,13 @@ addEventListener('hashchange', () => {
 
 const SHOWN = `find('tycho-viewer')?.renderer?.panels.size > 0`;
 const READOUTS = `[...find('.rgrid').querySelectorAll('b')].map((value) => value.textContent.trim())`;
+const DARK = `getComputedStyle(document.documentElement).colorScheme.includes('dark')`;
+const PLACES = `(function places(root) {
+  return [...root.querySelectorAll('*')].flatMap((part) => {
+    const { x, y, width, height } = part.getBoundingClientRect();
+    return [[part.localName, x, y, width, height].join(' '), ...(part.shadowRoot ? places(part.shadowRoot) : [])];
+  });
+})(document.body)`;
 const PLAY = 'tycho-clock button, button[aria-label^="Play ("], button[aria-label^="Pause ("]';
 
 const folder = mkdtempSync(join(tmpdir(), 'tycho-page-'));
@@ -88,8 +96,11 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 const written = spawnSync('uv', ['run', 'python', '-', file], { cwd: root, input: SCENE, stdio: ['pipe', 'inherit', 'inherit'] });
 if (written.status !== 0) throw new Error('pytycho did not write the page');
 writeFileSync(file, readFileSync(file, 'utf8').replace('<head>', `<head>${HEAD}`));
-writeFileSync(join(folder, 'phone.html'), '<!doctype html><body style="margin:0"><iframe src="page.html" style="width:390px;height:844px;border:0"></iframe>');
-
+for (const [name, address] of Object.entries({ phone: 'page.html', alone: 'page.html?alone' }))
+  writeFileSync(
+    join(folder, `${name}.html`),
+    `<!doctype html><body style="margin:0"><iframe src="${address}" style="width:390px;height:844px;border:0"></iframe>`,
+  );
 writeFileSync(join(folder, 'links.html'), LINKS);
 copyFileSync(join(root, 'web/dist/tycho.js'), join(folder, 'tycho.js'));
 
@@ -201,10 +212,34 @@ try {
     const errors = await evaluate('pageErrors');
     return errors.length === 0 || errors;
   });
-  await check('fits a phone of 390 px, with its Play button on the screen', async () => {
-    await page.goto(address('phone.html'));
+  const openPhone = async (name) => {
+    await page.goto(address(name));
     await driver.session('POST', '/frame', { id: 0 });
     await page.waitFor(SHOWN);
+  };
+  const toggles = async (open) => {
+    await open();
+    await displays((width) => width > 50);
+    await evaluate('document.fonts.ready.then(() => null)');
+    const [device, dark, before] = await evaluate(`[matchMedia('(prefers-color-scheme: dark)').matches, ${DARK}, ${PLACES}]`);
+    await press('.theme-toggle');
+    await page.waitFor(`${DARK} !== ${dark}`);
+    const after = await evaluate(PLACES);
+    await open();
+    const kept = await evaluate(`${DARK} !== ${dark}`);
+    await evaluate(`localStorage.removeItem('tycho-theme')`);
+    const moved = before.filter((place, i) => place !== after[i]);
+    return (device === dark && kept && moved.length === 0) || { device, dark, kept, moved };
+  };
+  await check('opens in the theme of the device, and a click of the toggle moves no part and is kept by a reload', () =>
+    toggles(async () => {
+      await page.goto(address('page.html'));
+      await page.waitFor(SHOWN);
+    }),
+  );
+  await check('changes the theme on a click of the toggle at 390 px as well', () => toggles(() => openPhone('alone.html')));
+  await check('fits a phone of 390 px, with its Play button on the screen', async () => {
+    await openPhone('phone.html');
     const width = await evaluate('document.documentElement.scrollWidth');
     const right = await evaluate(`find(${JSON.stringify(PLAY)}).getBoundingClientRect().right`);
     return (width <= 390 && right > 0 && right <= 390) || { width, right };

@@ -124,7 +124,14 @@ const isReference = (v) =>
   v !== null && typeof v === "object" && !Array.isArray(v);
 const massRatioOf = (object) => object.recipe.mass_ratio;
 const capitalized = (text) => text[0].toUpperCase() + text.slice(1);
-const say = (text) => (ui.status.textContent = text);
+const say = (text) => {
+  ui.status.textContent = text;
+  delete ui.status.dataset.error;
+};
+const fail = (text) => {
+  say(text);
+  ui.status.dataset.error = "";
+};
 
 function save(blob, name) {
   const a = document.createElement("a");
@@ -211,7 +218,7 @@ function sourceText(source) {
 function facts(shown) {
   const { object } = shown;
   const parameters = object.parameters ?? {};
-  const set = (key, value, warn = false) => ui.facts.set(key, value, warn);
+  const set = (key, value) => ui.facts.set(key, value);
   for (const { key } of FACTS) set(key, "");
   set("identifier", shown.identifier);
   set("kind", KINDS[object.kind] ?? object.kind);
@@ -393,7 +400,7 @@ async function membersOf(shown) {
 async function show(found, what, load = ++page.loads) {
   if (found.length === 0) {
     clear();
-    say(`No object is in ${what}.`);
+    fail(`No object is in ${what}.`);
     return;
   }
   page.hidden.clear();
@@ -485,7 +492,7 @@ async function openFragment() {
     if (load !== page.loads) return;
     page.loads++;
     clear();
-    say(
+    fail(
       failure(
         error,
         fragment.startsWith("tyo=") ? "the link" : decodedAddress(fragment),
@@ -537,7 +544,7 @@ async function openObjects(
     if (load !== page.loads) return;
     page.loads++;
     clear();
-    say(
+    fail(
       error?.rule?.startsWith("object-")
         ? unreadable
         : `${capitalized(what)} could not be read.`,
@@ -566,7 +573,7 @@ async function copied(button, write) {
   } catch (error) {
     button.textContent = "Failed";
     if (error?.rule === "clipboard")
-      say(`${error.message.replace(/^\[clipboard\] /, "")}.`);
+      fail(`${error.message.replace(/^\[clipboard\] /, "")}.`);
   }
   setTimeout(() => (button.textContent = label), 1500);
 }
@@ -574,7 +581,7 @@ async function copied(button, write) {
 ui.copyLink.addEventListener("click", async () => {
   const link = await linkOf();
   if (link === null)
-    say("The objects are too long for a link. Save the .tyo file instead.");
+    fail("The objects are too long for a link. Save the .tyo file instead.");
   else await copied(ui.copyLink, () => navigator.clipboard.writeText(link));
 });
 ui.figure.addEventListener("click", async () =>
@@ -598,7 +605,7 @@ ui.menu.addEventListener("tycho-object-copy-image", async () => {
     await ui.viewer.copyImage({ trim: true });
     say("The image is copied.");
   } catch (error) {
-    say(
+    fail(
       error?.rule === "clipboard"
         ? `${error.message.replace(/^\[clipboard\] /, "")}.`
         : "The image could not be copied.",
@@ -614,9 +621,10 @@ ui.menu.addEventListener("tycho-object-contribute", async () => {
     for (const file of made.files) save(file, file.name);
     if (tab) tab.location.href = made.link;
     else window.open(made.link, "_blank");
+    say("");
   } catch (error) {
     tab?.close();
-    say(`The contribution could not be prepared: ${error.message}.`);
+    fail(`The contribution could not be prepared: ${error.message}.`);
   }
 });
 ui.viewer.addEventListener("tycho-legend-toggle", (event) => {
@@ -672,6 +680,7 @@ addEventListener("popstate", openFragment);
 const send = sendRow({
   main: document.querySelector("main"),
   say,
+  fail,
   linkOf,
   fragmentKeys: () => tycho.linkKeys(location.hash),
 });

@@ -56,10 +56,8 @@ DATE = {"epoch": "2000-01-01T12:00", "to": "minute"}
 LABEL_SEPARATION_PX = 40.0
 PHONE_WIDTH_PX = 390.0
 THEME = {"background": "#000000", "foreground": "#d0d0d0", "grid": "#404040"}
-ORBIT_COLOR = "#5a5a5a"
 GRID_OPACITY = 0.6
 STARS = "stars"
-L_POINT_COLOR = "#8c8c8c"
 SUN_SIZE = 14.0
 PLANET_SIZE = 10.0
 DOT_SIZE = 5.0
@@ -67,7 +65,6 @@ NO_DOT_SIZE = 0.5
 MOON_SIZE = 7.0
 LISTED_MOON_SIZE = 3.0
 SMALL_MOON_SIZE = 4.0
-SMALL_MOON_COLOR = "#a8a8a8"
 L_POINT_SIZE = 4.0
 PASSAGE_TOLERANCE_SHARE = 0.0025
 PASSAGE_TOLERANCE_PX = 0.5
@@ -135,56 +132,56 @@ class InnerMoon(NamedTuple):
 
 
 PLANETS = (
-    Planet("mercury", "Mercury", 2439.7, 22031.868551, "#B7A897", (281.0103, 61.4155), (329.5988, 6.1385108)),
-    Planet("venus", "Venus", 6051.8, 324858.592, "#D5A870", (272.76, 67.16), (160.20, -1.4813688)),
-    Planet("earth", "Earth", 6371.0, 398600.435507, "#82A2C3", (0.0, 90.0), (190.147, 360.9856235)),
-    Planet("mars", "Mars", 3389.5, 42828.375816, "#BA8B81", (317.269202, 54.432516), (176.049863, 350.891982443297)),
-    Planet("jupiter", "Jupiter", 69911.0, 126686531.9, "#D39C7E", (268.056595, 64.495303), (284.95, 870.5360000)),
-    Planet("saturn", "Saturn", 58232.0, 37931206.234, "#A49B72", (40.589, 83.537), (38.90, 810.7939024), rings=True),
-    Planet("uranus", "Uranus", 25362.0, 5793951.256, "#93B8BE", (257.311, -15.175), (203.81, -501.1600928)),
-    Planet("neptune", "Neptune", 24622.0, 6835099.97, "#6BB797", (299.36, 43.46), (249.978, 541.1397757)),
-    Planet("pluto", "Pluto", 1188.3, 869.6, "#c9b49a", (132.993, -6.163), (302.695, 56.3625225)),
+    Planet("mercury", "Mercury", 2439.7, 22031.868551, "mercury", (281.0103, 61.4155), (329.5988, 6.1385108)),
+    Planet("venus", "Venus", 6051.8, 324858.592, "venus", (272.76, 67.16), (160.20, -1.4813688)),
+    Planet("earth", "Earth", 6371.0, 398600.435507, "earth", (0.0, 90.0), (190.147, 360.9856235)),
+    Planet("mars", "Mars", 3389.5, 42828.375816, "mars", (317.269202, 54.432516), (176.049863, 350.891982443297)),
+    Planet("jupiter", "Jupiter", 69911.0, 126686531.9, "jupiter", (268.056595, 64.495303), (284.95, 870.5360000)),
+    Planet("saturn", "Saturn", 58232.0, 37931206.234, "saturn", (40.589, 83.537), (38.90, 810.7939024), rings=True),
+    Planet("uranus", "Uranus", 25362.0, 5793951.256, "uranus", (257.311, -15.175), (203.81, -501.1600928)),
+    Planet("neptune", "Neptune", 24622.0, 6835099.97, "neptune", (299.36, 43.46), (249.978, 541.1397757)),
+    Planet("pluto", "Pluto", 1188.3, 869.6, "pluto", (132.993, -6.163), (302.695, 56.3625225)),
 )
 MOONS = (
-    Moon("moon", "Moon", "earth", 1737.4, 4902.800118, "#c8c8c8", (269.9949, 66.5392), (38.3213, 13.17635815)),
-    Moon("phobos", "Phobos", "mars", 11.08, 7.087e-4, "#9a8a7a", (317.67071657, 52.88627266), (35.1877444, 1128.84475928)),
-    Moon("deimos", "Deimos", "mars", 6.2, 9.615e-5, "#b0a090", (316.65705808, 53.50992033), (79.39932954, 285.16188899)),
-    Moon("io", "Io", "jupiter", 1821.6, 5959.916, "#e8d36a", (268.05, 64.50), (200.39, 203.4889538)),
-    Moon("europa", "Europa", "jupiter", 1560.8, 3202.739, "#c9b38f", (268.08, 64.51), (36.022, 101.3747235)),
-    Moon("ganymede", "Ganymede", "jupiter", 2634.1, 9887.834, "#a09888", (268.20, 64.57), (44.064, 50.3176081)),
-    Moon("callisto", "Callisto", "jupiter", 2410.3, 7179.289, "#7d7468", (268.72, 64.83), (259.51, 21.5710715)),
-    Moon("enceladus", "Enceladus", "saturn", 252.1, 7.211, "#e8f0f8", (40.66, 83.52), (6.32, 262.7318996)),
-    Moon("titan", "Titan", "saturn", 2574.7, 8978.1382, "#e0b060", (39.4827, 83.4279), (186.5855, 22.5769768)),
-    Moon("titania", "Titania", "uranus", 788.4, 228.2, "#b8b0a8", (257.43, -15.10), (77.74, -41.3514316)),
-    Moon("oberon", "Oberon", "uranus", 761.4, 192.4, "#a89890", (257.43, -15.10), (6.77, -26.7394932)),
-    Moon("triton", "Triton", "neptune", 1353.4, 1428.495, "#d8c8c0", (299.36, 41.17), (296.53, -61.2572637)),
-    Moon("charon", "Charon", "pluto", 606.0, 105.88, "#a8a098", (132.993, -6.163), (122.695, 56.3625225)),
+    Moon("moon", "Moon", "earth", 1737.4, 4902.800118, "moon", (269.9949, 66.5392), (38.3213, 13.17635815)),
+    Moon("phobos", "Phobos", "mars", 11.08, 7.087e-4, "phobos", (317.67071657, 52.88627266), (35.1877444, 1128.84475928)),
+    Moon("deimos", "Deimos", "mars", 6.2, 9.615e-5, "deimos", (316.65705808, 53.50992033), (79.39932954, 285.16188899)),
+    Moon("io", "Io", "jupiter", 1821.6, 5959.916, "io", (268.05, 64.50), (200.39, 203.4889538)),
+    Moon("europa", "Europa", "jupiter", 1560.8, 3202.739, "europa", (268.08, 64.51), (36.022, 101.3747235)),
+    Moon("ganymede", "Ganymede", "jupiter", 2634.1, 9887.834, "ganymede", (268.20, 64.57), (44.064, 50.3176081)),
+    Moon("callisto", "Callisto", "jupiter", 2410.3, 7179.289, "callisto", (268.72, 64.83), (259.51, 21.5710715)),
+    Moon("enceladus", "Enceladus", "saturn", 252.1, 7.211, "enceladus", (40.66, 83.52), (6.32, 262.7318996)),
+    Moon("titan", "Titan", "saturn", 2574.7, 8978.1382, "titan", (39.4827, 83.4279), (186.5855, 22.5769768)),
+    Moon("titania", "Titania", "uranus", 788.4, 228.2, "titania", (257.43, -15.10), (77.74, -41.3514316)),
+    Moon("oberon", "Oberon", "uranus", 761.4, 192.4, "oberon", (257.43, -15.10), (6.77, -26.7394932)),
+    Moon("triton", "Triton", "neptune", 1353.4, 1428.495, "triton", (299.36, 41.17), (296.53, -61.2572637)),
+    Moon("charon", "Charon", "pluto", 606.0, 105.88, "charon", (132.993, -6.163), (122.695, 56.3625225)),
 )
 INNER_MOONS = (
-    InnerMoon("metis", "Metis", "jupiter", 21.5, None, "#8f5f4c", (268.05, 64.49), None),
+    InnerMoon("metis", "Metis", "jupiter", 21.5, None, "#93634f", (268.05, 64.49), None),
     InnerMoon("adrastea", "Adrastea", "jupiter", 8.2, None, "#93644f", (268.05, 64.49), None),
     InnerMoon("amalthea", "Amalthea", "jupiter", 83.5, 0.1645635, "#a86c54", (268.05, 64.49), None, mapped=True),
     InnerMoon("thebe", "Thebe", "jupiter", 49.3, None, "#8a7060", (268.05, 64.49), None),
-    InnerMoon("s-2009-s-2", "S/2009 S 2", "saturn", 7.5, None, "#c0b49c", None, None),
-    InnerMoon("pan", "Pan", "saturn", 13.7, 0.00028, "#cabda8", (40.6, 83.5), None),
-    InnerMoon("daphnis", "Daphnis", "saturn", 3.9, 4.54e-06, "#c9bda9", None, None),
-    InnerMoon("atlas", "Atlas", "saturn", 14.9, 0.0003706118, "#c8bca8", (40.58, 83.53), None),
-    InnerMoon("prometheus", "Prometheus", "saturn", 42.8, 0.01070896, "#d6cebf", (40.58, 83.53), None),
-    InnerMoon("pandora", "Pandora", "saturn", 40.0, 0.009257607, "#d3ccbf", (40.58, 83.53), None),
+    InnerMoon("s-2009-s-2", "S/2009 S 2", "saturn", 7.5, None, "#baae97", None, None),
+    InnerMoon("pan", "Pan", "saturn", 13.7, 0.00028, "#bbae9a", (40.6, 83.5), None),
+    InnerMoon("daphnis", "Daphnis", "saturn", 3.9, 4.54e-06, "#baae9b", None, None),
+    InnerMoon("atlas", "Atlas", "saturn", 14.9, 0.0003706118, "#baae9b", (40.58, 83.53), None),
+    InnerMoon("prometheus", "Prometheus", "saturn", 42.8, 0.01070896, "#b6afa0", (40.58, 83.53), None),
+    InnerMoon("pandora", "Pandora", "saturn", 40.0, 0.009257607, "#b6afa3", (40.58, 83.53), None),
     InnerMoon("epimetheus", "Epimetheus", "saturn", 58.6, 0.03513574, "#b6b1a8", (40.58, 83.52), None),
-    InnerMoon("janus", "Janus", "saturn", 89.0, 0.1266171, "#bab5ac", (40.58, 83.52), None),
+    InnerMoon("janus", "Janus", "saturn", 89.0, 0.1266171, "#b4afa7", (40.58, 83.52), None),
     InnerMoon("aegaeon", "Aegaeon", "saturn", 0.33, None, "#8c877f", None, None),
-    InnerMoon("mimas", "Mimas", "saturn", 198.2, 2.503489, "#d2d1cd", (40.66, 83.52), None, mapped=True),
-    InnerMoon("methone", "Methone", "saturn", 1.45, None, "#c2bfb8", None, None),
-    InnerMoon("anthe", "Anthe", "saturn", 0.5, None, "#c0bdb6", None, None),
-    InnerMoon("pallene", "Pallene", "saturn", 2.23, None, "#bfbcb5", None, None),
-    InnerMoon("tethys", "Tethys", "saturn", 531.1, 41.21353, "#dddcd8", (40.66, 83.52), None, mapped=True),
-    InnerMoon("telesto", "Telesto", "saturn", 12.3, None, "#dcdbd7", (50.51, 84.06), None),
-    InnerMoon("calypso", "Calypso", "saturn", 9.5, None, "#e8e7e4", (36.41, 85.04), None),
-    InnerMoon("helene", "Helene", "saturn", 18.1, 0.000475742, "#e3e2de", (40.85, 83.34), None),
-    InnerMoon("polydeuces", "Polydeuces", "saturn", 1.53, None, "#c6c3bc", None, None),
-    InnerMoon("dione", "Dione", "saturn", 561.4, 73.11607, "#cdcbc5", (40.66, 83.52), None, mapped=True),
-    InnerMoon("rhea", "Rhea", "saturn", 763.5, 153.9418, "#d0cdc6", (40.38, 83.55), None, mapped=True),
+    InnerMoon("mimas", "Mimas", "saturn", 198.2, 2.503489, "#b0afab", (40.66, 83.52), None, mapped=True),
+    InnerMoon("methone", "Methone", "saturn", 1.45, None, "#b2afa8", None, None),
+    InnerMoon("anthe", "Anthe", "saturn", 0.5, None, "#b2afa9", None, None),
+    InnerMoon("pallene", "Pallene", "saturn", 2.23, None, "#b2afa8", None, None),
+    InnerMoon("tethys", "Tethys", "saturn", 531.1, 41.21353, "#b0afac", (40.66, 83.52), None, mapped=True),
+    InnerMoon("telesto", "Telesto", "saturn", 12.3, None, "#b0afac", (50.51, 84.06), None),
+    InnerMoon("calypso", "Calypso", "saturn", 9.5, None, "#b0afad", (36.41, 85.04), None),
+    InnerMoon("helene", "Helene", "saturn", 18.1, 0.000475742, "#b0afac", (40.85, 83.34), None),
+    InnerMoon("polydeuces", "Polydeuces", "saturn", 1.53, None, "#b2afa9", None, None),
+    InnerMoon("dione", "Dione", "saturn", 561.4, 73.11607, "#b1afaa", (40.66, 83.52), None, mapped=True),
+    InnerMoon("rhea", "Rhea", "saturn", 763.5, 153.9418, "#b2afa9", (40.38, 83.55), None, mapped=True),
     InnerMoon("hyperion", "Hyperion", "saturn", 135.0, 0.3704914, "#b39a80", None, None),
     InnerMoon("iapetus", "Iapetus", "saturn", 734.3, 120.5151, "#a3988a", (318.16, 75.03), None, mapped=True),
     InnerMoon("cordelia", "Cordelia", "uranus", 21.0, 0.00406, "#75716c", (257.31, -15.18), None),
@@ -201,8 +198,8 @@ INNER_MOONS = (
     InnerMoon("perdita", "Perdita", "uranus", 13.3, None, "#75716c", None, None),
     InnerMoon("puck", "Puck", "uranus", 81.0, None, "#7b7b7a", (257.31, -15.18), None),
     InnerMoon("mab", "Mab", "uranus", 12.4, None, "#8b99a6", None, None),
-    InnerMoon("miranda", "Miranda", "uranus", 235.8, 4.105527, "#b9bbbb", (257.43, -15.08), None, mapped=True),
-    InnerMoon("ariel", "Ariel", "uranus", 578.9, 83.43075, "#c2beb7", (257.43, -15.1), None, mapped=True),
+    InnerMoon("miranda", "Miranda", "uranus", 235.8, 4.105527, "#aeb0b0", (257.43, -15.08), None, mapped=True),
+    InnerMoon("ariel", "Ariel", "uranus", 578.9, 83.43075, "#b3afa9", (257.43, -15.1), None, mapped=True),
     InnerMoon("umbriel", "Umbriel", "uranus", 584.7, 85.403, "#8f8b86", (257.43, -15.1), None, mapped=True),
     InnerMoon("naiad", "Naiad", "neptune", 33.0, 0.008530281, "#74726f", (299.36, 43.36), None),
     InnerMoon("thalassa", "Thalassa", "neptune", 41.0, 0.02358873, "#74726f", (299.36, 43.45), None),
@@ -211,10 +208,10 @@ INNER_MOONS = (
     InnerMoon("larissa", "Larissa", "neptune", 97.0, None, "#74726f", (299.36, 43.41), None),
     InnerMoon("hippocamp", "Hippocamp", "neptune", 17.4, None, "#74726f", None, None),
     InnerMoon("proteus", "Proteus", "neptune", 210.0, None, "#7a7875", (299.27, 42.91), None),
-    InnerMoon("styx", "Styx", "pluto", 5.2, None, "#c0beba", (196.0, 61.0), (0.0, 360.0 / 3.24)),
-    InnerMoon("nix", "Nix", "pluto", 18.0, None, "#b8b5b1", (350.0, 42.0), (0.0, 360.0 / 1.829)),
-    InnerMoon("kerberos", "Kerberos", "pluto", 6.0, None, "#b7b4b0", (222.0, 72.0), (0.0, 360.0 / 5.31)),
-    InnerMoon("hydra", "Hydra", "pluto", 18.5, None, "#cdd0d3", (257.0, -24.0), (0.0, 360.0 / 0.4295)),
+    InnerMoon("styx", "Styx", "pluto", 5.2, None, "#b1afac", (196.0, 61.0), (0.0, 360.0 / 3.24)),
+    InnerMoon("nix", "Nix", "pluto", 18.0, None, "#b2afac", (350.0, 42.0), (0.0, 360.0 / 1.829)),
+    InnerMoon("kerberos", "Kerberos", "pluto", 6.0, None, "#b2afab", (222.0, 72.0), (0.0, 360.0 / 5.31)),
+    InnerMoon("hydra", "Hydra", "pluto", 18.5, None, "#adb0b3", (257.0, -24.0), (0.0, 360.0 / 0.4295)),
 )
 ALL_MOONS = (*MOONS, *INNER_MOONS)
 TRITON_N7 = (177.85, 52.316 / DAYS_PER_CENTURY)
@@ -251,18 +248,17 @@ PERIODIC_TERMS = {
     ),
 }
 HELD_AT_MIDDLE = ("mars", "triton")
-SMALL_BODIES = (("ceres", "Ceres", 469.7, "#b0aaa0"), ("halley", "Halley", None, "#d8ecff"))
+SMALL_BODIES = (("ceres", "Ceres", 469.7, "ceres"), ("halley", "Halley", None, "halley"))
 SPACECRAFT = (
-    ("pioneer-10", "Pioneer 10", "#ff9f40"),
-    ("pioneer-11", "Pioneer 11", "#ffc94d"),
-    ("voyager-1", "Voyager 1", "#7cf07c"),
+    ("pioneer-10", "Pioneer 10", "#f99939"),
+    ("pioneer-11", "Pioneer 11", "#dca71d"),
+    ("voyager-1", "Voyager 1", "#51c754"),
     ("voyager-2", "Voyager 2", "#40d9c0"),
     ("new-horizons", "New Horizons", "#ff6ad5"),
 )
 SPACECRAFT_PATH_COLOR = "#808080"
 SUN_RADIUS_KM = 695700.0
-SUN_COLOR = "#FFCC33"
-TITLE_COLORS = ("#7a1f04", "#c43c0c", "#f07a1a", SUN_COLOR, "#fff1c4")
+TITLE_COLORS = ("#7a1f04", "#c43c0c", "#f07a1a", "#ffcc33", "#fff1c4")
 LEGEND_AT = (0.99, 0.99)
 SUN_POLE_DEG = (286.13, 63.87)
 SUN_MERIDIAN_DEG = (84.176, 14.1844000)
@@ -576,7 +572,7 @@ def declare_sun_bodies(scene: ty.Scene, source: Ephemeris) -> tuple[dict[str, fl
     scene.array(STARS, ty.bright_stars("ecliptic"))
     spin = spin_frame(scene, "sun-fixed", ecliptic, SUN_POLE_DEG, SUN_MERIDIAN_DEG)
     scene.body(
-        "sun", trajectory=spin, frame="sun-fixed", label="Sun", color=SUN_COLOR, radius=SUN_RADIUS_KM / AU_KM, texture="sun", image="sun"
+        "sun", trajectory=spin, frame="sun-fixed", label="Sun", color="sun", radius=SUN_RADIUS_KM / AU_KM, texture="sun", image="sun"
     )
     bodies = scene.trajectory_set("bodies", frame=ecliptic, label="Ceres and Halley", channel_dtypes={"t": "float64"})
     craft = scene.trajectory_set("spacecraft", frame=ecliptic, label="spacecraft", channel_dtypes={"t": "float64"})
@@ -652,7 +648,7 @@ def full_panel(scene: ty.Scene, periods: dict[str, float], planet_orbits: np.nda
     layers = [
         ty.stars(STARS, frame="ecliptic"),
         *(
-            ty.trajectories("orbits", k, color=ORBIT_COLOR, width=1.0, opacity=0.6, fit=False, visible=shown.get(name))
+            ty.trajectories("orbits", k, color="gray", width=1.0, opacity=0.8, fit=False, visible=shown.get(name))
             for k, name in enumerate(orbits)
         ),
     ]
@@ -765,11 +761,10 @@ def declare_moon(scene: ty.Scene, source: Ephemeris, moon: Moon | InnerMoon, pla
         return found | {"reach": path}
     mu = mass_ratio(planet.gm, moon.gm)
     pair = scene.frame(f"pair-{moon.name}", parent=parent, pair=ty.pair(planet.name, moon.name, mu=mu))
-    if isinstance(moon, InnerMoon):
-        still = scene.trajectory_set(f"{moon.name}-points", frame=pair, label=f"libration points of {moon.label}")
-        for position in libration_points(mu):
-            still.add(np.array([position, position]), channels={"t": np.array([START_DAY, min(STOP_DAY, meta["last"])])})
-        found["points"] = still
+    still = scene.trajectory_set(f"{moon.name}-points", frame=pair, label=f"libration points of {moon.label}")
+    for position in libration_points(mu):
+        still.add(np.array([position, position]), channels={"t": np.array([START_DAY, min(STOP_DAY, meta["last"])])})
+    found["points"] = still
     r1, r2, r3 = collinear_points(mu)
     return found | {"gap": r2 - r1, "reach": np.vstack([path * r for r in (1.0, r1, r2, r3)])}
 
@@ -831,7 +826,7 @@ def declare_small_moons(scene: ty.Scene, source: Ephemeris, planet: Planet, pare
                 found,
                 "all",
                 line=False,
-                head={"color": SMALL_MOON_COLOR, "size": SMALL_MOON_SIZE},
+                head={"color": "gray", "size": SMALL_MOON_SIZE},
                 read_from="reference",
                 before="hidden",
                 after="hidden",
@@ -874,7 +869,7 @@ def planet_panel(scene: ty.Scene, source: Ephemeris, planet: Planet, periods: di
     width = fitted_width(np.vstack(seen), azimuth, elevation)
     if planet.rings:
         tip = screen_axes(azimuth, elevation)[0] * SATURN_RING_OUTER_RADII * planet.radius_km
-        layers.append(ty.label(planet.label, ty.at_point(*tip), offset=(3.0, 0.0), size=12.0, color=THEME["foreground"]))
+        layers.append(ty.label(planet.label, ty.at_point(*tip), offset=(3.0, 0.0), size=12.0))
     for moon, found in moons:
         trail = trail_fraction(MOON_TRAIL_REVOLUTIONS, found["period"], span)
         layers.append(ty.body(moon.name, size=NO_DOT_SIZE, trail=trail, visible=shown[moon.name]))
@@ -953,10 +948,22 @@ def libration_layers(
     for k, position in enumerate(libration_points(mass_ratio(planet.gm, moon.gm))):
         id = f"{prefix}-{L_POINTS[k].lower()}"
         if isinstance(moon, Moon):
-            scene.body(id, frame=f"pair-{moon.name}", position=position, label=labels[k], color=L_POINT_COLOR)
+            scene.body(id, frame=f"pair-{moon.name}", position=position, label=labels[k], color="gray")
         else:
-            scene.body(id, trajectory=(found["points"], k), after="hidden", label=labels[k], color=L_POINT_COLOR)
-        layers.append(ty.body(id, size=L_POINT_SIZE, opacity=0.8, visible=visible))
+            scene.body(id, trajectory=(found["points"], k), after="hidden", label=labels[k], color="gray")
+        layers.append(ty.body(id, size=L_POINT_SIZE, opacity=0.0, visible=visible))
+    layers.append(
+        ty.trajectories(
+            found["points"],
+            "all",
+            line=False,
+            head={**ty.LIBRATION_MARKER, "color": "gray"},
+            read_from="reference",
+            after="hidden",
+            fit=False,
+            visible=visible,
+        )
+    )
     return layers
 
 
@@ -1118,7 +1125,7 @@ def solar_system_ephemeris(source: Ephemeris, show: str = "full") -> ty.Scene:
     small = {name: (label, color) for name, label, _, color in SMALL_BODIES}
     legend(
         scene,
-        [("Sun", SUN_COLOR, shown["sun"])]
+        [("Sun", "sun", shown["sun"])]
         + [(p.label, p.color, shown[p.name]) for p in PLANETS]
         + [("Spacecraft", SPACECRAFT_PATH_COLOR, shown["spacecraft"])]
         + [(*small[name], shown[name]) for name in ("halley", "ceres")],

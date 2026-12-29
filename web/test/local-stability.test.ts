@@ -15,15 +15,15 @@ import { validate } from '../src/validate';
 import { MemoryArrays } from '../src/container';
 
 const MAGMA = {
-  dark: ['#3b0f70', '#691c80', '#982d7f', '#c73f72', '#ec6061', '#fc9268', '#fec88d', '#fcfdbf'],
-  light: ['#3b0f70', '#61197f', '#862781', '#ae347b', '#d2446d', '#ee6260', '#fb8b66', '#feb780'],
+  dark: ['#7d5bbe', '#9a4eb3', '#b04495', '#c73f72', '#ec6061', '#fc9268', '#fec88d', '#fcfdbf'],
+  light: ['#3b0f70', '#5d187d', '#7f2481', '#a2307d', '#c43d73', '#e25066', '#f7715c', '#fc986a'],
 };
 
 const closeTo = (actual: number[], expected: number[]) => expected.forEach((e, i) => expect(actual[i]).toBeCloseTo(e, 12));
 
 describe('the coloring by the local stability', () => {
   it('is exported from the runtime, with the part of the colormap of each theme', () => {
-    expect(LOCAL_STABILITY.truncate).toEqual({ dark: [0.2, 1], light: [0.2, 0.85] });
+    expect(LOCAL_STABILITY.truncate).toEqual({ dark: [0.2, 1], light: [0.2, 0.785] });
     expect([index.LocalStabilityComputation, index.localStabilityRange, index.localStabilityColor, index.localStabilityLegend]).toEqual([
       LocalStabilityComputation,
       localStabilityRange,
@@ -48,7 +48,7 @@ describe('the coloring by the local stability', () => {
 
   it('colors a trajectory over the channel of the local stability, in the part of the colormap of the theme', () => {
     expect(localStabilityColor([0.1, 0.4], 'dark')).toEqual({ channel: 'Local stability', colormap: 'magma', range: [0.1, 0.4], truncate: [0.2, 1] });
-    expect(localStabilityColor([0.1, 0.4], 'light')).toEqual({ channel: 'Local stability', colormap: 'magma', range: [0.1, 0.4], truncate: [0.2, 0.85] });
+    expect(localStabilityColor([0.1, 0.4], 'light')).toEqual({ channel: 'Local stability', colormap: 'magma', range: [0.1, 0.4], truncate: [0.2, 0.785] });
   });
 
   it('gives a legend entry with the colors of the part of the colormap of the theme, and its toggle when one is given', () => {

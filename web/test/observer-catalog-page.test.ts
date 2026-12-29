@@ -1754,17 +1754,6 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       expect(await errors()).toEqual([]);
     }, 60_000);
 
-    it('keep a tool enabled whose link would be longer than LINK_LIMIT, since a plain click sends through the tab store', async () => {
-      await open();
-      const seen = await run<unknown>(`
-        catalogPage.ui.sends[0].href += 'x'.repeat(1800);
-        await set(control('family'), 'lyapunov');
-        await catalogPage.sent;
-        return m.targets.map((t) => t.disabled === true);`);
-      expect(seen).toEqual([false, false, false, false, false]);
-      expect(await errors()).toEqual([]);
-    }, 60_000);
-
     for (const size of SIZES) {
       describe(`on ${size.name}`, () => {
         beforeAll(() => open(size), 60_000);
@@ -1792,7 +1781,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
           expect(await errors()).toEqual([]);
         });
 
-        it('send a planar member to each tool, with its link in a new tab after a Cmd-click and through the tab store in the same tab otherwise, also beyond the length of a link, and disable the tools in place for a spatial member', async () => {
+        it('send a planar member to each tool, with its link in a new tab after a Cmd-click and through the tab store in the same tab otherwise, or with its link of any length when the tab store does not answer, and disable the tools in place for a spatial member', async () => {
           const seen = await run<{
             planar: boolean[];
             spatial: boolean[];
@@ -1800,8 +1789,9 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
             same: boolean[];
             object: string[];
             here: unknown[];
-            overLimit: unknown[];
+            long: unknown[];
             refused: unknown[];
+            late: boolean;
             moved: string[];
           }>(`
             await set(control('family'), 'lyapunov');
@@ -1826,16 +1816,33 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
             await catalogPage.sent;
             const enabled = m.targets.map((t) => t.disabled === true);
             opened.length = 0;
-            const sentLong = here.length;
-            m.dispatchEvent(new CustomEvent('tycho-object-send', { detail: { id: long.id, object: m.object, newTab: false } }));
             m.dispatchEvent(new CustomEvent('tycho-object-send', { detail: { id: long.id, object: m.object, newTab: true } }));
-            const overLimit = [enabled, long.link, opened.length, here.slice(sentLong).map(([how, to]) => [how, to === long.href])];
-            long.href = long.id;
             tycho.session.send = async () => false;
             const refusedFrom = here.length;
+            for (const t of m.targets) {
+              m.dispatchEvent(new CustomEvent('tycho-object-send', { detail: { id: t.id, object: m.object, newTab: false } }));
+              await new Promise((resolve) => setTimeout(resolve, 0));
+            }
+            const sentTo = here.slice(refusedFrom).map(([, to]) => to);
+            const absolute = (href) => new URL(href, document.baseURI).href;
+            const refused = await Promise.all(
+              sentTo.slice(0, 4).map(async (to, i) => [
+                to.split('#')[0] === absolute(ui.sends[i].href),
+                JSON.stringify((await tycho.decodeLink(to))[0]) === JSON.stringify(m.object),
+              ]),
+            );
+            const longLink = [enabled, sentTo.length, sentTo[0].length > 1800, opened.map(([url]) => absolute(url) === sentTo[0])];
+            long.href = long.id;
+            let answer;
+            tycho.session.send = () => new Promise((resolve) => (answer = resolve));
+            const pressed = ui.sends[1].link;
             m.dispatchEvent(new CustomEvent('tycho-object-send', { detail: { id: m.targets[1].id, object: m.object, newTab: false } }));
+            await set(control('family'), 'halo');
+            answer(false);
             await new Promise((resolve) => setTimeout(resolve, 0));
-            const refused = here.slice(refusedFrom).map(([how, to]) => [how, to.includes('#tyo=') && to.split('#')[0] === new URL(links[1], document.baseURI).href.split('#')[0]]);
+            const late = here.at(-1)[1] === absolute(pressed);
+            await set(control('family'), 'lyapunov');
+            await catalogPage.sent;
             Object.assign(tycho.session, { send, navigate });
             const before = places();
             await set(control('family'), 'halo');
@@ -1849,8 +1856,9 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
               here: here
                 .slice(0, 5)
                 .map(([how, to, same], i) => [how, to === new URL(i < 4 ? links[i].slice(0, links[i].indexOf('#')) : links[i], document.baseURI).href, same ?? true]),
-              overLimit,
+              long: longLink,
               refused,
+              late,
               moved: moved(before),
             };`);
           const access = `${origin}${PREFIX}access/?for=`;
@@ -1870,16 +1878,9 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
             ['send', true, true],
             ['navigate', true, true],
           ]);
-          expect(seen.refused).toEqual([['navigate', true]]);
-          expect(seen.overLimit).toEqual([
-            [false, false, false, false, false],
-            null,
-            0,
-            [
-              ['send', true],
-              ['send', true],
-            ],
-          ]);
+          expect(seen.refused).toEqual(Array(4).fill([true, true]));
+          expect(seen.late).toBe(true);
+          expect(seen.long).toEqual([[false, false, false, false, false], 5, true, [true]]);
           expect(seen.spatial).toEqual([true, true, true, true, false]);
           expect(seen.moved).toEqual([]);
           expect(await errors()).toEqual([]);
@@ -1982,7 +1983,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       const orbit = Object.values(v.scene.panels).flatMap((p) => p.layers ?? []).filter((l) => l.sets?.set === 'orbit');
       const member = v.scene.overlays.find((o) => o.kind === 'legend').entries.find((e) => e.label === 'Member');
       const out = {
-        theme: catalogPage.view.theme,
+        theme: v.getAttribute('theme'),
         observer,
         layers: orbit.flatMap((l) => [l.color, l.head?.edge].filter((c) => c !== undefined).map(rgb).concat(l.color === undefined ? [fg] : [])),
         legend: member.line.color === undefined ? fg : rgb(member.line.color),
@@ -2170,23 +2171,73 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       it(`shows the status in the status slot of the viewer, beside Use as at the right end of its footer, and keeps every part in place when it is said, on ${size.name}`, async () => {
         await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`, size);
         await chrome.evaluate(READY);
-        const seen = await run<{ slot: string | undefined; said: boolean; beside: boolean; moved: string[] }>(`
+        const seen = await run<{ slot: string | undefined; said: string[]; beside: boolean; moved: string[] }>(`
           const status = document.querySelector('#status');
           const before = places();
+          const settled = async () => {
+            for (const t0 = Date.now(); status.textContent === '' && Date.now() - t0 < 10000; ) await new Promise((r) => setTimeout(r, 50));
+            return status.textContent + ' ' + getComputedStyle(status).color;
+          };
+          navigator.clipboard.write = () => Promise.reject(new Error('blocked'));
           document.querySelector('#object-menu').dispatchEvent(new CustomEvent('tycho-object-copy-image'));
-          for (const t0 = Date.now(); status.textContent === '' && Date.now() - t0 < 10000; ) await new Promise((r) => setTimeout(r, 50));
+          const refused = await settled();
+          status.textContent = '';
+          navigator.clipboard.write = () => Promise.resolve();
+          document.querySelector('#object-menu').dispatchEvent(new CustomEvent('tycho-object-copy-image'));
+          const copied = await settled();
           const s = status.getBoundingClientRect();
           const u = document.querySelector('button[name=use]').getBoundingClientRect();
           const v = document.querySelector('tycho-viewer').getBoundingClientRect();
           return {
             slot: status.assignedSlot?.name,
-            said: status.textContent !== '',
+            said: [refused, copied],
             beside: s.right <= u.left + 1 && Math.abs(s.top + s.height / 2 - (u.top + u.height / 2)) < 2 && s.left > v.left && s.bottom <= v.bottom,
             moved: moved(before),
           };`);
-        expect(seen).toEqual({ slot: 'status', said: true, beside: true, moved: [] });
+        const said = ['the browser refused to write the image to the clipboard: blocked. rgb(239, 68, 68)', 'The image is copied. rgb(233, 230, 223)'];
+        expect(seen).toEqual({ slot: 'status', said, beside: true, moved: [] });
       }, 60_000);
     }
+
+    it('removes the message of a failed save of the family and of a failed contribution when the same action succeeds', async () => {
+      await at(`${origin}${PREFIX}catalog/`);
+      await chrome.evaluate(READY);
+      const seen = await run<unknown>(`
+          const retried = async (name, result, press) => {
+            const real = tycho;
+            const status = document.querySelector('#status');
+            const until = async (done) => {
+              for (const t0 = Date.now(); !done() && Date.now() - t0 < 10000; ) await new Promise((r) => setTimeout(r, 20));
+              return [status.textContent, 'error' in status.dataset];
+            };
+            window.open = () => null;
+            window.tycho = Object.create(real, { [name]: { value: () => Promise.reject(new Error('blocked')) } });
+            press();
+            const failed = await until(() => status.textContent !== '');
+            window.tycho = Object.create(real, { [name]: { value: () => Promise.resolve(result) } });
+            press();
+            const passed = await until(() => status.textContent === '');
+            window.tycho = real;
+            return [failed, passed];
+          };
+          const menu = document.querySelector('#object-menu');
+          const family = await tycho.get(catalogPage.slot.record.key, { catalog: catalogPage.catalog.release.catalog, release: catalogPage.catalog.release.name });
+          const fire = (type, detail) => () => menu.dispatchEvent(new CustomEvent(type, { detail, cancelable: true }));
+          return [
+            await retried('get', family, fire('tycho-object-save', { id: 'family' })),
+            await retried('contribute', { files: [], link: 'about:blank' }, fire('tycho-object-contribute', { object: {} })),
+          ];`);
+      expect(seen).toEqual([
+        [
+          ['The family could not be saved: blocked.', true],
+          ['', false],
+        ],
+        [
+          ['The contribution could not be prepared: blocked.', true],
+          ['', false],
+        ],
+      ]);
+    }, 60_000);
 
     const opening = `
       const { slot, ui } = catalogPage;

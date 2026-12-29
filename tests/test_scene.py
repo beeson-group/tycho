@@ -743,6 +743,25 @@ def test_a_page_plays_on_load_and_keeps_the_parts_named_in_its_kiosk_attribute(t
     assert '<tycho-viewer kiosk="panels gradients" kiosk-phone="gradients">' in out.read_text(encoding="utf-8")
 
 
+def test_a_page_follows_the_device_unless_its_builder_sets_dark_or_light(tmp_path):
+    scene = rotating_loop()
+    document, data = scene.to_document(), scene.to_container()
+    page = ty.build_html(document, data, runtime="")
+    assert "<tycho-viewer>" in page
+    assert '<html lang="en" data-tycho-page="{}">' in page
+    own = {**document, "theme": {"background": "#102030", "font": "serif"}}
+    for text in (own, json.dumps(own)):
+        assert 'data-tycho-page="{&quot;background&quot;: &quot;#102030&quot;}">' in ty.build_html(text, data, runtime="")
+    for theme in ("dark", "light"):
+        assert ty.build_embed(document, data, theme=theme) in ty.build_html(document, data, runtime="", theme=theme)
+        out = tmp_path / f"{theme}.html"
+        scene.write_html(out, theme=theme, runtime="")
+        assert f'<tycho-viewer theme="{theme}">' in out.read_text(encoding="utf-8")
+    for write in (lambda: ty.build_html(document, data, runtime="", theme="auto"), lambda: ty.build_embed(document, data, theme="auto")):
+        with pytest.raises(ValueError, match='the theme is "dark" or "light", not \'auto\''):
+            write()
+
+
 def test_the_board_of_a_page_is_a_declared_panel_with_a_2d_camera(tmp_path):
     scene = rotating_loop()
     document, data = scene.to_document(), scene.to_container()
@@ -997,6 +1016,45 @@ def test_a_color_is_a_code_or_a_name_of_the_list_and_a_color_of_the_theme_is_a_c
             ty.label("L", ty.at_point(0, 0), color=unknown)
     with pytest.raises(ty.SceneError, match=r"^scene: theme foreground is 'text', not a #rrggbb color$"):
         ty.Scene(theme={"foreground": "text"})
+
+
+def over_time(colormap):
+    return {"channel": "t", "colormap": colormap}
+
+
+@pytest.mark.parametrize(
+    ("place", "named"),
+    [
+        pytest.param(lambda s, _: s.body("b", frame="a", position=[0, 0, 0], color="earth"), True, id="body"),
+        pytest.param(lambda s, _: s.text("T", at=(0.5, 0.5), color="text"), True, id="overlay"),
+        pytest.param(lambda s, _: s.legend([ty.entry("E", colors=["#ffffff", "gray"])], at=(0.5, 0.5)), True, id="legend"),
+        pytest.param(lambda _, a: a.append(ty.trajectories("a", head={"glow": {"channel": "t", "color": "error"}})), True, id="glow"),
+        pytest.param(lambda _, a: a.append(ty.trajectories("a", color=over_time(["stable", "#ffffff"]))), True, id="colormap"),
+        pytest.param(
+            lambda s, a: a.append(
+                ty.trajectories("a", color=over_time({"input": s.choice("c", ["x", "y"]), "map": {"x": "viridis", "y": ["sun", "moon"]}}))
+            ),
+            True,
+            id="colormap by choice",
+        ),
+        pytest.param(lambda _, a: a.append(ty.trajectories("a", color="#8b5cf6")), False, id="code"),
+        pytest.param(lambda _, a: a.append(ty.trajectories("a", color={"channel": "error", "colormap": "viridis"})), False, id="channel"),
+        pytest.param(lambda _, a: a.append(ty.trajectories(ty.by_tags(color="stable"))), False, id="tag"),
+        pytest.param(lambda s, _: s.body("earth", label="moon", frame="a", position=[0, 0, 0]), False, id="body without a color"),
+        pytest.param(lambda s, _: s.body("tags", frame="a", position=[0, 0, 0], color="earth"), True, id="body named tags"),
+        pytest.param(lambda s, _: s.body("map", label="moon", frame="a", position=[0, 0, 0]), False, id="body named map without a color"),
+    ],
+)
+def test_a_scene_requires_the_names_of_the_colors_only_when_a_color_is_written_by_name(place, named):
+    scene = ty.Scene()
+    scene.frame("a")
+    scene.trajectory_set("a", frame="a", tags={"color": "stable"}).add([[0, 0], [1, 1]], channels={"t": [0, 1], "error": [0, 1]})
+    scene.clock("epoch", channels=["t"], frame_count=2, range=(0, 1))
+    layers = [ty.trajectories("a")]
+    place(scene, layers)
+    scene.panel("p", frame="a", reference=ty.reference("a", 0), layers=layers)
+    scene.show("p")
+    assert ("colors.names" in scene.to_document().get("requires", [])) is named
 
 
 def test_a_colormap_is_a_name_or_a_list_of_colors_wherever_a_name_is_taken():

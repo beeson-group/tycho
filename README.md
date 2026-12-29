@@ -1,10 +1,10 @@
 # Typed Celestial HTML Observer (TyCHO)
 
-[![PyPI version](https://img.shields.io/pypi/v/pytycho)](https://pypi.org/project/pytycho/) [![npm version](https://img.shields.io/npm/v/@beeson-group/tycho)](https://www.npmjs.com/package/@beeson-group/tycho) [![Python versions](https://img.shields.io/pypi/pyversions/pytycho)](https://pypi.org/project/pytycho/) [![CI](https://github.com/beeson-group/tycho/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/beeson-group/tycho/actions/workflows/ci.yml) [![Documentation](https://img.shields.io/readthedocs/pytycho/latest)](https://pytycho.readthedocs.io/) [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff) [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv) [![DOI](https://zenodo.org/badge/1396745013.svg)](https://zenodo.org/badge/latestdoi/1396745013)
+[![PyPI version](https://img.shields.io/pypi/v/pytycho)](https://pypi.org/project/pytycho/) [![npm version](https://img.shields.io/npm/v/@beeson-group/tycho)](https://www.npmjs.com/package/@beeson-group/tycho) [![Python versions](https://img.shields.io/pypi/pyversions/pytycho)](https://pypi.org/project/pytycho/) [![CI](https://github.com/beeson-group/tycho/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/beeson-group/tycho/actions/workflows/ci.yml) [![Documentation](https://img.shields.io/readthedocs/pytycho/latest)](https://pytycho.readthedocs.io/) [![DOI](https://zenodo.org/badge/1396745013.svg)](https://zenodo.org/badge/latestdoi/1396745013)
 
-TyCHO is our tool for making animated, interactive astrodynamics visualizations.
+TyCHO is our tool for making animated, interactive astrodynamics visualizations with minimal effort.
 
-We created it from one idea: in the era of agentic coding, astrodynamics data visualization has no excuse to remain static, colorless, or otherwise dull.
+We created it from one idea: in the era of agentic coding, there is no excuse for poor data visualization.
 
 ![Broucke families in the elliptic restricted three-body problem](https://github.com/beeson-group/tycho/releases/latest/download/broucke.gif)
 
@@ -66,26 +66,19 @@ scene.write_html("loop.html")
 ```
 <!-- minimal-scene:end -->
 
-Our [examples](https://github.com/beeson-group/tycho/tree/main/examples) are run from a clone of this repository, with git, Node.js 24 or later, and uv installed, as in the Contributing section below. The runtime is not part of the clone, hence build it with npm before you run an example.
-
-```sh
-npm --prefix web ci && npm --prefix web run build
-uv run python examples/s-to-z/build.py
-```
-
 From here, we recommend checking out our [quick start](https://pytycho.readthedocs.io/en/stable/quickstart.html).
 
 ## Using TyCHO with a coding agent
 
-You can also ask your favorite coding agent to build a visualization for you. For this purpose, we ship a [skill](https://github.com/beeson-group/tycho/tree/main/skills/tycho), i.e. a reusable prompt we crafted so that your agent will know how to write a TyCHO scene from _your_ data.
+You can also ask your favorite coding agent to build a visualization for you. For this purpose, we ship a [skill](https://github.com/beeson-group/tycho/tree/main/skills/tycho).
 
-From the Claude Code harness, you can also load the skill as a plugin from the marketplace with the command below.
+From Claude Code, you can load the skill as a plugin from the marketplace with the command below:
 
 ```sh
 claude plugin marketplace add beeson-group/tycho && claude plugin install tycho@beeson-group
 ```
 
-For Codex, Cursor, Copilot, Gemini CLI, OpenCode, and other harnesses, you can install the same skill with the command below.
+For Codex, Cursor, Copilot, Gemini CLI, OpenCode, and other harnesses, you can install the same skill with the following command:
 
 ```sh
 npx skills add beeson-group/tycho
@@ -119,6 +112,6 @@ Before you open a pull request, please also read our group's [contributing guide
 
 ## License
 
-TyCHO is licensed under [Apache-2.0](https://github.com/beeson-group/tycho/blob/main/LICENSE). We also bundle two MIT libraries: three.js (for the runtime), and mp4-muxer (for video exports). See [NOTICE](https://github.com/beeson-group/tycho/blob/main/NOTICE) and [THIRD_PARTY_NOTICES.md](https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md) for more information.
+TyCHO is licensed under [Apache-2.0](https://github.com/beeson-group/tycho/blob/main/LICENSE). See [NOTICE](https://github.com/beeson-group/tycho/blob/main/NOTICE) and [THIRD_PARTY_NOTICES.md](https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md) for more information.
 
 tycho.talk, our tool for talks as HTML slides in [talk/](https://github.com/beeson-group/tycho/tree/main/talk), is licensed separately under [AGPL-3.0](https://github.com/beeson-group/tycho/blob/main/talk/LICENSE), with an exception for the slides of your talks. See [LICENSING.md](https://github.com/beeson-group/tycho/blob/main/LICENSING.md) for which files are under which license.

@@ -424,6 +424,13 @@ def _collinear(mu: float, x: float) -> float:
     return x
 
 
+LIBRATION_MARKER = MappingProxyType({"shape": "cross", "size": 7, "edge_width": 1})
+"""The marker of a libration point, a cross 7 CSS pixels wide and stroked 1 CSS pixel wide. The color is chosen by the page.
+
+The same marker is displayed on every page on which libration points are marked.
+"""
+
+
 def libration_points(mass_ratio: float) -> np.ndarray:
     """The five libration points of the CR3BP with the mass ratio ``mass_ratio``, one row ``x, y, z`` per point in the rotating frame, in
     the order L1 to L5.
@@ -502,7 +509,7 @@ LOCAL_STABILITY = MappingProxyType(
         "formula": r"$\ln\sigma_\max(\Phi(t+\Delta t, t))/\Delta t$",
         "unit": "TU⁻¹",
         "colormap": "magma",
-        "truncate": {"dark": [0.2, 1], "light": [0.2, 0.85]},
+        "truncate": {"dark": [0.2, 1], "light": [0.2, 0.785]},
         "span": 0.05,
         "info": r"The finite-time Lyapunov exponent over the horizon $\Delta t$, $\ln\sigma_\max(\Phi(t+\Delta t, t))/\Delta t$."
         "\n"

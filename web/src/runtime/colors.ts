@@ -1,6 +1,6 @@
 import type { SetData } from '../evaluate/sets.js';
 import type { Colormap, ColormapByChoice, ColorName, ColorSpec, Scene, TrajectorySet } from '../scene.js';
-import { colormap, type ColormapId } from './colormaps.js';
+import { colormapOn, type ColormapId } from './colormaps.js';
 import { colorbarLabel } from './overlay.js';
 
 export type Rgb = [number, number, number];
@@ -91,6 +91,9 @@ export function cssColorHex(value: string): string | null {
   if (/^#[0-9a-fA-F]{6}$/.test(text)) return text.toLowerCase();
   if (/^#[0-9a-fA-F]{3}$/.test(text)) return `#${[...text.slice(1)].map((c) => c + c).join('')}`.toLowerCase();
   if (text === '') return null;
+  const hex = (rgb: number[]) => `#${rgb.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+  const computed = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(text);
+  if (computed !== null) return hex(computed.slice(1).map((c) => Math.min(255, Number(c))));
   const g = document.createElement('canvas').getContext?.('2d', { willReadFrequently: true });
   if (g === null || g === undefined) return null;
   const fillOver = (previousFill: string) => {
@@ -101,8 +104,7 @@ export function cssColorHex(value: string): string | null {
   const rejectedByCanvas = fillOver('#000000') !== fillOver('#ffffff');
   if (rejectedByCanvas) return null;
   g.fillRect(0, 0, 1, 1);
-  const [r, gr, b] = g.getImageData(0, 0, 1, 1).data;
-  return `#${[r!, gr!, b!].map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+  return hex([...g.getImageData(0, 0, 1, 1).data].slice(0, 3));
 }
 
 export function hostTheme(base: Theme, name: string | null, read: (property: string) => string): Theme {
@@ -138,8 +140,6 @@ export function hostTheme(base: Theme, name: string | null, read: (property: str
   return out;
 }
 
-export const ACCENT = { accent: '#f0a050', violet: '#c050f0', violetText: '#d98cff', error: '#ff7a7a' } as const;
-
 export const INTERACTION = { dark: '#5aa9ff', light: '#1560bd' } as const;
 
 export const TOWARD_BACKGROUND = { surface: 0.95, raised: 0.82, line: 0.8, dim: 0.287, track: 0.574 } as const;
@@ -153,16 +153,14 @@ export function controlsTokens(theme: Theme): Record<string, string> {
   const fg = mixHex(theme.foreground, theme.foreground, 0);
   const surface = mixHex(fg, bg, TOWARD_BACKGROUND.surface);
   const line = mixHex(fg, bg, TOWARD_BACKGROUND.line);
-  const dark = isDark(bg);
-  const accent = theme.accent ?? ACCENT.accent;
-  const accentText = theme.accentText ?? textOn(accent);
-  const interaction = theme.interaction ?? INTERACTION[dark ? 'dark' : 'light'];
+  const accent = theme.accent ?? fg;
+  const accentText = theme.accentText ?? (accent === fg ? bg : textOn(accent));
+  const accent2 = theme.accent2 ?? fg;
   return {
     '--tycho-ui-background': bg,
     '--tycho-ui-foreground': fg,
     '--tycho-ui-accent': accent,
     '--tycho-ui-accent-text': accentText,
-    '--tycho-ui-interaction': interaction,
     '--tycho-ui-highlight': fg,
     '--bg': bg,
     '--fg': fg,
@@ -173,28 +171,54 @@ export function controlsTokens(theme: Theme): Record<string, string> {
     '--track': mixHex(fg, bg, TOWARD_BACKGROUND.track),
     '--gutter': theme.gutter ?? line,
     '--header': `${surface}cc`,
-    '--interaction': interaction,
     '--accent': accent,
     '--accent-text': accentText,
-    '--accent-hover': mixHex(accent, '#ffffff', 0.2),
-    '--accent-press': mixHex(accent, '#000000', 0.12),
-    '--accent-tint': mixHex(accent, surface, 0.84),
-    '--accent-2': theme.accent2 ?? ACCENT.violet,
-    '--accent-2-text': theme.accent2 ?? ACCENT.violetText,
-    '--accent-2-tint': `${theme.accent2 ?? ACCENT.violet}29`,
-    '--error': ACCENT.error,
+    '--accent-hover': mixHex(accent, bg, 0.2),
+    '--accent-press': mixHex(accent, bg, 0.32),
+    '--accent-2': accent2,
+    '--accent-2-tint': `${accent2}29`,
+    '--error': COLORS.error,
     '--highlight': fg,
   };
 }
 
-function luminance(hex: string): number {
-  const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-  const [r, g, b] = hexRgb(hex).map(linear) as Rgb;
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const encoded = (c: number) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
+const dot = (a: readonly number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
+const luminance = (rgb: readonly number[]) => dot([0.2126, 0.7152, 0.0722], rgb.map(linear));
+
+const TO_CONES = [
+  [0.4122214708, 0.5363325363, 0.0514459929],
+  [0.2119034982, 0.6806995451, 0.1073969566],
+  [0.0883024619, 0.2817188376, 0.6299787005],
+];
+const FROM_CONES = [
+  [4.0767416621, -3.3077115913, 0.2309699292],
+  [-1.2684380046, 2.6093574011, -0.3413193965],
+  [-0.0041960863, -0.7034186147, 1.707614701],
+];
+
+export function legible(rgb: readonly number[], background: string): number[] {
+  const behind = luminance(hexRgb(background)) + 0.05;
+  const dark = isDark(background);
+  const isLegible = (c: readonly number[]) => (dark ? luminance(c) + 0.05 >= 4 * behind : behind >= 2 * (luminance(c) + 0.05));
+  if (isLegible(rgb)) return [...rgb];
+  const cones = TO_CONES.map((row) => Math.cbrt(dot(row, rgb.map(linear))));
+  const lighterBy = (step: number) => {
+    const moved = cones.map((c) => (c + step) ** 3);
+    return FROM_CONES.map((row) => encoded(Math.min(1, Math.max(0, dot(row, moved)))));
+  };
+  let [near, far] = [0, dark ? 1 : -1];
+  for (let k = 0; k < 16; k++) {
+    const middle = (near + far) / 2;
+    if (isLegible(lighterBy(middle))) far = middle;
+    else near = middle;
+  }
+  return lighterBy(far);
 }
 
 export function textOn(hex: string): string {
-  const l = luminance(hex);
+  const l = luminance(hexRgb(hex));
   return (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? '#000000' : '#ffffff';
 }
 
@@ -238,6 +262,7 @@ export interface ColorScale {
   values: ArrayLike<number>;
   range: [number, number];
   truncate: [number, number];
+  background: string;
 }
 
 export type ChoiceValue = (input: string) => string | undefined;
@@ -272,6 +297,7 @@ export function colorScale(spec: Exclude<ColorSpec, string | ThresholdColor>, se
     values,
     range: spec.range ?? extent(values),
     truncate: spec.truncate ?? [0, 1],
+    background: theme.background,
   };
 }
 
@@ -298,25 +324,26 @@ export function coloring(spec: ColorSpec = 'text', set: SetData, theme: Theme): 
     return { kind: 'sample', rgb: out };
   }
   const scale = colorScale(spec, set, theme);
+  const colorAt = colormapOn(scale.id, scale.background);
   const out = new Float32Array(3 * set.samples);
   const rgb = [0, 0, 0];
   if (scale.perTrajectory) {
     for (let t = 0; t < set.trajectories; t++) {
-      colormap(scale.id, colormapPosition(scale.values[t]!, scale.range, scale.truncate), rgb);
+      colorAt(colormapPosition(scale.values[t]!, scale.range, scale.truncate), rgb);
       for (let i = set.start(t); i < set.start(t) + set.count(t); i++) out.set(rgb, 3 * i);
     }
   } else {
-    for (let i = 0; i < set.samples; i++) out.set(colormap(scale.id, colormapPosition(scale.values[i]!, scale.range, scale.truncate), rgb), 3 * i);
+    for (let i = 0; i < set.samples; i++) out.set(colorAt(colormapPosition(scale.values[i]!, scale.range, scale.truncate), rgb), 3 * i);
   }
   return { kind: 'sample', rgb: out };
 }
 
 export function gradientStops(scale: ColorScale, stops = 12): [number, string][] {
   const out: [number, string][] = [];
-  const rgb = [0, 0, 0];
+  const colorAt = colormapOn(scale.id, scale.background);
   for (let i = 0; i < stops; i++) {
     const t = i / (stops - 1);
-    colormap(scale.id, scale.truncate[0] + t * (scale.truncate[1] - scale.truncate[0]), rgb);
+    const rgb = colorAt(scale.truncate[0] + t * (scale.truncate[1] - scale.truncate[0]), []);
     out.push([t, `rgb(${rgb.map((v) => Math.round(255 * v)).join(',')})`]);
   }
   return out;

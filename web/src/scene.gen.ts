@@ -1173,7 +1173,7 @@ export type MorphCoord =
  */
 export type Color = ColorName | ColorCode;
 /**
- * A named color is one of the list of the runtime. `text` is the foreground of the theme, `gray` is for context, `stable`, `unstable`, and `center` are for directions and manifolds, `error` is for a message of an error, and each body has a color under its name.
+ * A named color is one of the list of the runtime. `text` is the foreground of the theme, `gray` is for context, `stable`, `unstable`, and `center` are for directions and manifolds, `error` is for a message of an error, and each body has a color under its name. A scene with a named color has `colors.names` in `requires`.
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "colorName".
@@ -3286,7 +3286,7 @@ export interface Readout {
   parts: TextPart[];
 }
 /**
- * The theme gives the colors and the font of the page.
+ * The theme gives the colors and the font of the page. A page written by pytycho without colors here is displayed in the dark or the light theme.
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "theme".

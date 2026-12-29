@@ -425,8 +425,8 @@ export function plotData(scope: PanelScope, panel: ParameterPanel, sets: SetCach
     if (mapped !== null) {
       const id = chosenColormap(mapped.colormap, theme, choice);
       const [from, to] = mapped.truncate ?? [0, 1];
-      const key = `${id} ${from} ${to}`;
-      colors = shadeColors.get(key) ?? Array.from({ length: SHADES }, (_, k) => colormapCss(id, from + (k / (SHADES - 1)) * (to - from)));
+      const key = `${id} ${from} ${to} ${theme.background}`;
+      colors = shadeColors.get(key) ?? Array.from({ length: SHADES }, (_, k) => colormapCss(id, from + (k / (SHADES - 1)) * (to - from), theme.background));
       shadeColors.set(key, colors);
     }
     if (mapped !== null && l.layer.colorbar === true) {

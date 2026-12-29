@@ -20,6 +20,16 @@ function coded(node: unknown, key: string, text: string): unknown {
   return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, coded(v, k, text)]));
 }
 
+function mapped(): object {
+  const scene = JSON.parse(JSON.stringify(named, (key, value) => (key === 'colormap' ? 'turbo' : value))) as typeof named & {
+    panels: { main: { layers: Record<string, unknown>[] } };
+  };
+  const [first, , third] = scene.panels.main.layers;
+  first!.color = { channel: 't', colormap: 'turbo' };
+  third!.colorbar = true;
+  return scene;
+}
+
 const PAGE = `<!doctype html><html><head><meta charset="utf-8">
 <style>html, body { margin: 0; } tycho-viewer { display: block; width: 1000px; height: 800px; }</style>
 <script src="tycho.js"></script></head><body><tycho-viewer></tycho-viewer><script>
@@ -103,6 +113,13 @@ describe.skipIf(chromePath === null)('the named colors of a scene', () => {
     it(`are displayed after a switch to the ${theme} theme as they are in a page that is opened in it`, async () => {
       await opened(named, other);
       await same(await switched(theme), await opened(named, theme));
+    }, 60000);
+
+    it(`are taken from a colormap by the background after a switch to the ${theme} theme, as in a page that is opened in it`, async () => {
+      const before = await opened(mapped(), other);
+      const after = await switched(theme);
+      expect(after.parts.filter((part) => part.includes('gradient'))).not.toEqual(before.parts.filter((part) => part.includes('gradient')));
+      await same(after, await opened(mapped(), theme));
     }, 60000);
   }
 });

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { COLORS } from '../src/runtime/colors';
 import { plainLabel } from '../src/runtime/math';
 import { Chrome, findChrome } from './chrome-driver';
 
@@ -577,6 +578,56 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
     expect(seen.texts).toEqual(pair.map(([label]) => plainLabel(label)));
     expect(seen.names).toEqual(pair.map(([label]) => `Hide ${plainLabel(label)}`));
     expect(seen.heights[0]).toBe(seen.heights[1]);
+  });
+
+  it.each([
+    ['dark', '#f2f2ef'],
+    ['light', '#141413'],
+  ])('displays a color that is written by name as the panel does, in a legend of a panel and in a group, in the %s theme', async (theme, text) => {
+    await open(SIZES[0]!);
+    const seen = await chrome.evaluate<{ panel: string[]; group: string[] }>(`(async () => {
+      viewer.setAttribute('theme', '${theme === 'dark' ? 'light' : 'dark'}');
+      const line = (color, k) => ({ id: 'e' + k, label: 'E' + k, line: { color, width: 3 } });
+      const entries = [...['stable', 'gray', 'text', 'earth', undefined, '#ff0000', 'rgb(0, 128, 255)'].map(line),
+        { id: 'marker', label: 'Marker', marker: { shape: 'square', size: 10, color: 'unstable' } },
+        { id: 'colors', label: 'Colors', colors: ['center', 'center'] },
+        { id: 'points', label: 'Points', points: ['error'] },
+        { id: 'map', label: 'Map', colormap: { name: ['moon', 'moon'] } }];
+      viewer.setLegend('p1', entries);
+      viewer.setLegendGroup('Objects', entries);
+      viewer.setAttribute('theme', '${theme}');
+      for (let i = 0; i < 3; i++) await frame();
+      const middle = (c) => '#' + [...c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data].slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('');
+      const samples = (legend, part) => [...legend.shadowRoot.querySelectorAll(part + ' .row canvas')].map(middle);
+      const out = { panel: samples(panelLegend(), '.rows'), group: samples(sceneLegend(), '.groups') };
+      viewer.setLegend('p1', null);
+      viewer.setLegendGroup('Objects', null);
+      return out;
+    })()`);
+    const { stable, gray, earth, unstable, center, error, moon } = COLORS;
+    const shown = [stable, gray, text, earth, text, '#ff0000', '#0080ff', unstable, center, error, moon];
+    expect(seen).toEqual({ panel: shown, group: shown });
+  });
+
+  it('paints a legend and a slider with a colormap again without reading a pixel of a canvas', async () => {
+    await open(SIZES[0]!);
+    const reads = await chrome.evaluate<number>(`(() => {
+      const legend = document.createElement('tycho-legend');
+      legend.entries = ['viridis', ['#ffffff', 'text']].map((name, k) => ({ id: 'e' + k, label: 'E' + k, colormap: { name } }));
+      const slider = document.createElement('tycho-slider');
+      slider.colormap = { name: 'viridis' };
+      document.body.append(legend, slider);
+      const read = CanvasRenderingContext2D.prototype.getImageData;
+      let count = 0;
+      CanvasRenderingContext2D.prototype.getImageData = function (...at) { count++; return read.apply(this, at); };
+      legend.repaint();
+      for (const value of [0.2, 0.4]) { slider.value = value; slider.getBoundingClientRect(); slider.colormap = { name: 'viridis' }; }
+      CanvasRenderingContext2D.prototype.getImageData = read;
+      legend.remove();
+      slider.remove();
+      return count;
+    })()`);
+    expect(reads).toBe(0);
   });
 
   it('keeps the heading of a group and leaves the remove buttons out of the legend of an exported picture', async () => {

@@ -128,6 +128,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     return chrome.evaluate<Shown>(SETTLED);
   };
   const places = () => chrome.evaluate<string[]>(PLACES);
+  const statusColor = () => chrome.evaluate<string>(`getComputedStyle(document.getElementById('status')).color`);
   const linkOf = (expression: string) => chrome.evaluate<string>(`(async () => tycho.encodeLink([${expression}]))()`);
   const member = `await tycho.get(${JSON.stringify(ORBIT)}, { catalog: '../catalog/' })`;
   const SYSTEM = `{ kind: 'system', recipe: { model: 'cr3bp/1', mass_ratio: 0.1 } }`;
@@ -502,6 +503,30 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     expect(at.release).toBe('');
     expect(at.contribute).toBe(true);
     expect(at.errors).toEqual([]);
+    const seen = await chrome.evaluate<unknown>(`(async () => {
+          const retried = async (name, press) => {
+            const real = tycho;
+            const status = document.querySelector('#status');
+            const until = async (done) => {
+              for (const t0 = Date.now(); !done() && Date.now() - t0 < 10000; ) await new Promise((r) => setTimeout(r, 20));
+              return [status.textContent, 'error' in status.dataset];
+            };
+            window.open = () => null;
+            window.tycho = Object.create(real, { [name]: { value: () => Promise.reject(new Error('blocked')) } });
+            press();
+            const failed = await until(() => status.textContent !== '');
+            window.tycho = Object.create(real, { [name]: { value: () => Promise.resolve({ files: [], link: 'about:blank' }) } });
+            press();
+            const passed = await until(() => status.textContent === '');
+            window.tycho = real;
+            return [failed, passed];
+          };
+          return retried('contribute', () => document.getElementById('menu').dispatchEvent(new CustomEvent('tycho-object-contribute')));
+        })()`);
+    expect(seen).toEqual([
+      ['The contribution could not be prepared: blocked.', true],
+      ['', false],
+    ]);
   }, 60_000);
 
   it('shows the closure of an orbit of the catalog as small, and of an orbit whose state is perturbed as large, with a fixed count of digits', async () => {
@@ -602,6 +627,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     async (fragment, sentence) => {
       const at = await open(fragment);
       expect(at.status).toContain(sentence);
+      expect(await statusColor()).toBe('rgb(239, 68, 68)');
       expect(at.viewer).toBe(false);
       expect(at.errors).toEqual([]);
       const next = await go(`#${ADDRESS}`);
@@ -965,7 +991,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
         const orbit = s.panels.rotating.layers.filter((l) => l.sets?.set === 'orbit');
         return { frame: s.panels.rotating.label, main: orbit[0].color ?? null, second: [orbit[2].color, orbit[2].dash] };
       })()`);
-      expect(scene).toEqual({ frame: 'rotating, barycenter', main: null, second: ['#8d8d88', [5, 4]] });
+      expect(scene).toEqual({ frame: 'rotating, barycenter', main: null, second: ['gray', [5, 4]] });
       const press = (expression: string) =>
         chrome.evaluate(`(async () => { ${expression}.click(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); })()`);
       const row = `document.getElementById('viewer').shadowRoot.querySelector('tycho-legend').shadowRoot.querySelectorAll('button')[2]`;
@@ -1021,6 +1047,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
         for (let t = 0; t < 100 && document.getElementById('status').textContent === ''; t++) await new Promise((r) => setTimeout(r, 50));
       })()`);
       expect(await chrome.evaluate<string>(`document.getElementById('status').textContent`)).toBe('The image is copied.');
+      expect(await statusColor()).toBe(await chrome.evaluate<string>(`getComputedStyle(document.body).color`));
       expect(await places()).toEqual(empty);
       await go('#zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz');
       expect(await places()).toEqual(empty);

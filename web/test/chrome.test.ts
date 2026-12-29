@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { controlsTokens, chosenColormap, cssColorHex, DEFAULT_THEME, hostTheme, INTERACTION, PALETTES, themed } from '../src/runtime/colors';
+import { COLORS, controlsTokens, chosenColormap, cssColorHex, DEFAULT_THEME, hostTheme, INTERACTION, PALETTES, themed } from '../src/runtime/colors';
 import { buildHandle, buildReadout, dropText, fillReadout, oncePerFrame, TychoViewerElement } from '../src/runtime/element';
 import { sliderDecimals } from '../src/runtime/readouts';
 import { PART_CSS } from '../src/runtime/tokens';
@@ -200,18 +200,12 @@ describe('chrome tokens', () => {
     ['element', '.zoombox'],
     ['divider', '.line'],
     ['object-menu', '.open[aria-expanded="true"]'],
-    ['object-menu', '.open:focus-visible, .menu button:focus-visible'],
     ['object-menu', '.menu button:hover:not(:disabled)'],
-    ['info', 'button:focus-visible'],
-    ['legend', 'button:focus-visible'],
-    ['member-strip', 'button:focus-visible, ::slotted(button:focus-visible)'],
-    ['table', '.cols:focus-visible, .chip:focus-visible, .act:focus-visible'],
+    ['member-strip', '::slotted(button:focus-visible)'],
+    ['tool-strip', 'button[aria-pressed="true"]'],
     ['table', '.sc:focus-visible'],
     ['table', '.cols[aria-expanded="true"]'],
     ['table', '.chip[aria-pressed="true"]'],
-    ['clock', 'button:focus-visible, input:focus-visible'],
-    ['slider', '.box:focus-visible'],
-    ['slider', '.thumb:focus-visible'],
     ['element', ':focus-visible'],
     ['element', '.views button[aria-pressed="true"]::after'],
     ['element', '.views button[aria-pressed="mixed"]::after'],
@@ -233,13 +227,13 @@ describe('chrome tokens', () => {
     return source.slice(at, source.indexOf('}', at));
   };
 
-  it('display every highlight outside the tool strip in the foreground, through --highlight, and never in the blue of interaction', () => {
+  it('display every highlight in the foreground, through --highlight, and never in the blue of a sketch', () => {
     for (const [part, selector] of HIGHLIGHTS) {
       const body = rule(runtimeSource(part), selector);
       expect(body, `${part}: ${selector}`).toContain('var(--highlight)');
       expect(body, `${part}: ${selector}`).not.toContain('--interaction');
     }
-    for (const part of RUNTIME_PARTS.filter((p) => p !== 'tool-strip')) {
+    for (const part of RUNTIME_PARTS) {
       expect(runtimeSource(part), part).not.toContain('var(--interaction)');
       for (const line of runtimeSource(part).split('\n')) {
         const selector = line.split('{')[0]!;
@@ -253,18 +247,20 @@ describe('chrome tokens', () => {
       expect(t['--tycho-ui-highlight']).toBe(t['--fg']);
     }
     expect(PART_CSS).toContain('--highlight: var(--tycho-ui-highlight, var(--fg));');
+    expect(PART_CSS).toContain(':focus-visible { outline: 2px solid var(--highlight); outline-offset: 1px; }');
   });
 
-  it('display the pressed tool and the focus of the tool strip in the blue of interaction, in the dark and the light scheme', () => {
-    const strip = runtimeSource('tool-strip');
-    expect(rule(strip, 'button[aria-pressed="true"]')).toContain('var(--interaction)');
-    expect(rule(strip, 'button:focus-visible')).toContain('var(--interaction)');
-    expect(controlsTokens(PALETTES.dark)['--interaction']).toBe(INTERACTION.dark);
-    expect(controlsTokens(PALETTES.light)['--interaction']).toBe(INTERACTION.light);
-    expect(PART_CSS).toContain(`light-dark(${INTERACTION.light}, ${INTERACTION.dark})`);
+  it('display the main button, a slider, and a checkbox in the foreground, and an error in the red of the list, in the dark and the light scheme', () => {
+    for (const { background, foreground, ...rest } of [PALETTES.dark, PALETTES.light, DEFAULT_THEME]) {
+      const t = controlsTokens({ background, foreground, ...rest });
+      expect(t).toMatchObject({ '--accent': foreground, '--accent-text': background, '--accent-2': foreground, '--error': COLORS.error });
+    }
+    expect(PART_CSS).toContain('--accent: var(--tycho-ui-accent, var(--tycho-accent, var(--fg)));');
+    expect(PART_CSS).toContain('--accent-text: var(--tycho-ui-accent-text, var(--tycho-accent-text, var(--bg)));');
+    expect(PART_CSS).toContain(`--error: ${COLORS.error};`);
   });
 
-  it('keep the blue of interaction only in the runtime, so that tycho.observer takes it from there', () => {
+  it('keep the blue of a sketch only in the runtime, so that tycho.observer takes it from there', () => {
     const css = readFileSync(new URL('../../observer/tokens.css', import.meta.url), 'utf8');
     for (const blue of Object.values(INTERACTION)) expect(css.toLowerCase()).not.toContain(blue);
   });
@@ -278,13 +274,11 @@ describe('chrome tokens', () => {
       '--line': '#2b2b2b',
       '--fg': '#d8d8d8',
       '--dim': '#9a9a9a',
-      '--accent': '#f0a050',
-      '--accent-tint': '#302316',
-      '--accent-2': '#c050f0',
-      '--accent-2-text': '#d98cff',
-      '--accent-2-tint': '#c050f029',
+      '--accent': '#d8d8d8',
+      '--accent-2': '#d8d8d8',
+      '--accent-2-tint': '#d8d8d829',
       '--track': '#5c5c5c',
-      '--error': '#ff7a7a',
+      '--error': '#ef4444',
       '--highlight': '#d8d8d8',
     });
   });
@@ -293,13 +287,11 @@ describe('chrome tokens', () => {
     const scene = { background: '#000000', foreground: '#ffffff', grid: '#333333' };
     const light = controlsTokens(hostTheme(scene, 'light', host({ '--tycho-accent': '#236060' })));
     expect(light).toMatchObject({ '--accent': '#236060', '--tycho-ui-accent': '#236060', '--accent-text': '#ffffff', '--tycho-ui-accent-text': '#ffffff' });
-    expect([light['--accent-hover'], light['--accent-press']]).not.toContain('#ffb366');
     const dark = controlsTokens(hostTheme(scene, 'dark', host({ '--tycho-accent': '#ca923e' })));
     expect(dark).toMatchObject({ '--accent': '#ca923e', '--accent-text': '#000000' });
     const own = controlsTokens(hostTheme(scene, 'dark', host({ '--tycho-accent': '#a11d99', '--tycho-accent-text': '#FFF8F0' })));
     expect(own).toMatchObject({ '--accent': '#a11d99', '--accent-text': '#fff8f0' });
     expect(controlsTokens(DEFAULT_THEME)['--accent-text']).toBe('#000000');
-    expect(PART_CSS).toContain('--accent-text: var(--tycho-ui-accent-text, var(--tycho-accent-text,');
   });
 
   it('follow a light theme, and pass only colors', () => {
@@ -554,7 +546,7 @@ describe('the chrome under a DOM stand-in', () => {
         expect(found, cls).toHaveLength(1);
         return found[0]!;
       };
-      expect(hostEvents.style['--accent']).toBe('#f0a050');
+      expect(hostEvents.style['--accent']).toBe(hostEvents.style['--fg']);
 
       const header = byTag(root, 'header')[0]!;
       expect(header.childNodes.map((c) => c.tagName)).toEqual(['H1', 'SLOT', 'DIV']);
@@ -896,26 +888,26 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       const scene = { background: '#102030', foreground: '#405060', grid: '#708090' };
       const theme = hostTheme(scene, 'dark', (p) => (p === '--tycho-accent-2' ? ' #D6D3D1 ' : ''));
       expect(theme).toMatchObject({ ...PALETTES.dark, accent2: '#d6d3d1' });
-      expect(controlsTokens(theme)).toMatchObject({ '--accent-2': '#d6d3d1', '--accent-2-text': '#d6d3d1', '--accent-2-tint': '#d6d3d129' });
+      expect(controlsTokens(theme)).toMatchObject({ '--accent-2': '#d6d3d1', '--accent-2-tint': '#d6d3d129' });
       expect(hostTheme(scene, 'dark', () => '')).not.toHaveProperty('accent2');
     });
     it('reads a form of a color it cannot parse only through a canvas, and ignores what is not a color', () => {
       expect(cssColorHex('#AbCdEf')).toBe('#abcdef');
       expect(cssColorHex('')).toBeNull();
-      expect(cssColorHex('rgb(1, 2, 3)')).toBeNull();
+      expect(cssColorHex('rgb(1, 2, 300)')).toBe('#0102ff');
+      expect(cssColorHex('hsl(0 100% 50%)')).toBeNull();
     });
     it('recolors a live viewer when the attribute changes, without loading the scene again', async () => {
       const { v, host } = await live();
       const { scene, geometry, store } = v;
       expect(host.style['--bg']).toBe(sceneThemeBackground(scene));
-      const accent = host.style['--accent'];
       host.setAttribute('theme', 'light');
       v.attributeChangedCallback();
       expect(v.renderer.setTheme).toHaveBeenLastCalledWith(expect.objectContaining(PALETTES.light));
       expect(host.style['--bg']).toBe('#faf8f3');
       expect(host.style['--fg']).toBe('#141413');
       expect(host.style['--highlight']).toBe('#141413');
-      expect(host.style['--accent']).toBe(accent);
+      expect(host.style['--accent']).toBe('#141413');
       expect(v.dirty).toBe(true);
       host.setAttribute('theme', 'dark');
       v.attributeChangedCallback();
@@ -940,10 +932,10 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       g.getComputedStyle = () => ({ getPropertyValue: touch });
       host.setAttribute('theme', 'light');
       v.attributeChangedCallback();
-      expect([host.style['--accent-2'], host.style['--accent-2-text'], host.style['--accent-2-tint']]).toEqual(['#57534e', '#57534e', '#57534e29']);
+      expect([host.style['--accent-2'], host.style['--accent-2-tint']]).toEqual(['#57534e', '#57534e29']);
       host.setAttribute('theme', 'dark');
       v.attributeChangedCallback();
-      expect([host.style['--accent-2'], host.style['--accent-2-text'], host.style['--accent-2-tint']]).toEqual(['#d6d3d1', '#d6d3d1', '#d6d3d129']);
+      expect([host.style['--accent-2'], host.style['--accent-2-tint']]).toEqual(['#d6d3d1', '#d6d3d129']);
     });
     it('observes the attribute and does not need a scene to be set', () => {
       expect(TychoViewerElement.observedAttributes).toEqual(['theme', 'noexport', 'status', 'tools', 'minimal', 'true-size']);

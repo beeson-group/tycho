@@ -83,7 +83,10 @@ def subset(n_members: int, members_per_family: int | None) -> list[int]:
 
 def read_input(path: Path) -> ty.Container:
     if not path.is_file():
-        raise SystemExit(f"{path} does not exist. Download broucke-input.tyd from the GitHub Release, as the docstring of {__file__} says")
+        raise SystemExit(
+            f"{path} does not exist. Download it with\n"
+            "gh release download --repo beeson-group/tycho --pattern broucke-input.tyd --dir examples/broucke"
+        )
     data = path.read_bytes()
     if INPUT_SHA256 is not None and (digest := hashlib.sha256(data).hexdigest()) != INPUT_SHA256:
         raise SystemExit(f"{path} has SHA-256 {digest}, not the {INPUT_SHA256} of the released input")
@@ -160,7 +163,7 @@ def build(
                 ),
                 ty.trajectories(members_of, e, trail=0.3, taper=(0, 0), color=by_frame, width=22.0, opacity=0.3),
                 ty.trajectories(members_of, e, trail=0.3, taper=(0, 0), color=by_frame, width=6.0),
-                ty.trajectories(members_of, e, trail=0.3, head={"color": "#f0e442", "size": 9}, color="#ffffff", width=2.0),
+                ty.trajectories(members_of, e, trail=0.3, head={"size": 9}, width=2.0),
                 ty.body(m1, trail=1.0, size=6.0),
                 ty.body(m2, trail=1.0, size=4.0),
                 ty.axes(),

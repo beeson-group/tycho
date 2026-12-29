@@ -832,6 +832,14 @@ def _has_date(value: Any) -> bool:
     return isinstance(value, list) and any(_has_date(v) for v in value)
 
 
+def _has_color_name(value: Any, key: str = "") -> bool:
+    if isinstance(value, Mapping):
+        return key != "tags" and any(_has_color_name(v, "colors" if key == "map" else k) for k, v in value.items())
+    if isinstance(value, list):
+        return any(_has_color_name(v, key) for v in value)
+    return key in ("color", "edge", "fill", "colors", "colormap", "divergent_color") and value in COLORS
+
+
 def _format(p: Mapping[str, Any], out: dict[str, Any]) -> None:
     if "date" in p:
         if clash := [k for k in ("digits", "decimals", "grouping", "width") if k in p]:
@@ -4099,6 +4107,7 @@ class Scene:
                 ("trajectory_sets.interpolation", any(ts.interpolation != "linear" for ts in self._sets.values())),
                 ("channels.uniform", any(ts.uniform for ts in self._sets.values())),
                 ("frames.pair", any("pair" in f for f in self._frames.values())),
+                ("colors.names", _has_color_name([*self._bodies.values(), *self._panels.values(), *self._controls, *self._overlays])),
             )
             if used
         ]
@@ -5096,11 +5105,12 @@ class Scene:
         autoplay: bool = False,
         minimal: bool | str = False,
         board: str | None = None,
+        theme: str | None = None,
         runtime: str | None = None,
     ) -> dict[str, int]:
         """Writes the scene as one self-contained page, and returns the stored size in bytes of every array and of the page.
 
-        ``title``, ``kiosk``, ``kiosk_phone``, ``autoplay``, ``minimal``, ``board``, and ``runtime`` are those of
+        ``title``, ``kiosk``, ``kiosk_phone``, ``autoplay``, ``minimal``, ``board``, ``theme``, and ``runtime`` are those of
         :func:`pytycho.build_html`.
         """
         from .html import write_html
@@ -5115,6 +5125,7 @@ class Scene:
             autoplay=autoplay,
             minimal=minimal,
             board=board,
+            theme=theme,
             runtime=runtime,
         )
 

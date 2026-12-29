@@ -115,7 +115,6 @@ export type {
 } from './runtime/table.js';
 export { TychoMemberCountElement, TychoMemberStripElement } from './runtime/member-strip.js';
 export {
-  MANIFOLD_COLORS,
   MANIFOLD_SETS,
   MANIFOLD_TOGGLES,
   manifoldArrays,

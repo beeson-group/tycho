@@ -101,6 +101,18 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(await background('light', 'light')).toBe('#faf8f3');
   });
 
+  it.each(['light', 'dark'])('have native controls drawn for the theme of the viewer on a page with a %s color scheme', async (page) => {
+    await open();
+    const schemes = await chrome.evaluate<string[]>(`(() => {
+      document.documentElement.style.colorScheme = '${page}';
+      return ['dark', 'light', 'dark'].map((theme) => {
+        v.setAttribute('theme', theme);
+        return getComputedStyle(v.shadowRoot.querySelector('footer')).colorScheme;
+      });
+    })()`);
+    expect(schemes).toEqual(['dark', 'light', 'dark']);
+  });
+
   it('move the panel whose header is dragged with a mouse beside the edge of the panel it is dropped near', async () => {
     await open();
     const before = await shown();

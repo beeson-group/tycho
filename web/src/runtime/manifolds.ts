@@ -1,7 +1,7 @@
 import type { ManifoldArc, ManifoldBranch } from '../cr3bp.js';
 import type { TychoObject } from '../objects.js';
 import type { Layer, Overlay, TrajectorySet } from '../scene.js';
-import { INTERACTION } from './colors.js';
+import { COLORS } from './colors.js';
 import { fixedChars, formatFixed, type FixedFormat } from './fixed.js';
 import { icon } from './icons.js';
 import { plainLabel, writeLabel } from './math.js';
@@ -70,14 +70,7 @@ export interface ManifoldsDetail {
   value: ManifoldsValue;
 }
 
-/** The colors of the manifolds as `[dark, light]`, violet for the stable tubes, orange for the unstable tubes, and the blue of interaction for the selected manifold arc. */
-export const MANIFOLD_COLORS = {
-  stable: ['#a78bfa', '#6d28d9'],
-  unstable: ['#fb923c', '#d95f02'],
-  picked: [INTERACTION.dark, INTERACTION.light],
-} as const;
-
-/** The names of the trajectory sets of the stable tubes, of the unstable tubes, and of the selected manifold arc. */
+/** The names of the trajectory sets of the stable manifolds, of the unstable manifolds, and of the selected manifold arc. */
 export const MANIFOLD_SETS = ['manifold-stable', 'manifold-unstable', 'manifold-arc'] as const;
 
 /** The name of a trajectory set of the manifolds. */
@@ -87,13 +80,13 @@ export type ManifoldSet = (typeof MANIFOLD_SETS)[number];
 export const MANIFOLD_TOGGLES = { stable: 'show-stable-manifold', unstable: 'show-unstable-manifold' } as const;
 
 /**
- * Returns the trajectory layers of the manifolds over the sets of {@link manifoldArrays} in the theme `theme`, with the stable and the
- * unstable tubes first and the selected manifold arc on top. With `sets`, e.g. the keys of `sets` of {@link manifoldArrays}, only the layers of these
- * sets are returned. The layers are not fitted, hence the view is kept when the arcs change. With `toggles`, the stable and the unstable tubes
- * are omitted while their toggles of {@link MANIFOLD_TOGGLES} are false, and the scene declares these toggles.
+ * Returns the trajectory layers of the manifolds over the sets of {@link manifoldArrays}, with the stable and the unstable manifolds first and
+ * the selected manifold arc on top. Their colors are the names `stable`, `unstable`, and `text`, hence the theme does not change the layers. With
+ * `sets`, e.g. the keys of `sets` of {@link manifoldArrays}, only the layers of these sets are returned. The layers are not fitted, hence the view
+ * is kept when the arcs change. With `toggles`, the stable and the unstable manifolds are omitted while their toggles of {@link MANIFOLD_TOGGLES}
+ * are false, and the scene declares these toggles.
  */
-export function manifoldLayers(theme: 'dark' | 'light', sets: Iterable<string> = MANIFOLD_SETS, options: { toggles?: boolean } = {}): Layer[] {
-  const k = theme === 'dark' ? 0 : 1;
+export function manifoldLayers(_theme: 'dark' | 'light', sets: Iterable<string> = MANIFOLD_SETS, options: { toggles?: boolean } = {}): Layer[] {
   const shown = new Set(sets);
   const layer = (set: ManifoldSet, color: string, width: number, opacity: number, toggle?: string): Layer => ({
     kind: 'trajectories',
@@ -106,29 +99,28 @@ export function manifoldLayers(theme: 'dark' | 'light', sets: Iterable<string> =
     ...(options.toggles === true && toggle !== undefined ? { visible: { input: toggle } } : {}),
   });
   const all: [ManifoldSet, Layer][] = [
-    ['manifold-stable', layer('manifold-stable', MANIFOLD_COLORS.stable[k], 1, 0.6, MANIFOLD_TOGGLES.stable)],
-    ['manifold-unstable', layer('manifold-unstable', MANIFOLD_COLORS.unstable[k], 1, 0.6, MANIFOLD_TOGGLES.unstable)],
-    ['manifold-arc', layer('manifold-arc', MANIFOLD_COLORS.picked[k], 2.5, 1)],
+    ['manifold-stable', layer('manifold-stable', 'stable', 1, 0.6, MANIFOLD_TOGGLES.stable)],
+    ['manifold-unstable', layer('manifold-unstable', 'unstable', 1, 0.6, MANIFOLD_TOGGLES.unstable)],
+    ['manifold-arc', layer('manifold-arc', 'text', 2.5, 1)],
   ];
   return all.filter(([set]) => shown.has(set)).map(([, l]) => l);
 }
 
 /**
- * Returns the entries of a legend overlay for the layers of {@link manifoldLayers} in the theme `theme`. The key "selected manifold arc" is
+ * Returns the entries of a legend overlay for the layers of {@link manifoldLayers}, which are the same in both themes. The key "selected manifold arc" is
  * first, so that the other entries keep their places in a legend placed by its bottom. The entries "stable manifold" and "unstable manifold"
  * press their toggles of {@link MANIFOLD_TOGGLES}. With `kinds`, only the entries of these kinds are returned, e.g. of the arcs drawn.
  */
 export function manifoldLegend(
-  theme: 'dark' | 'light',
+  _theme: 'dark' | 'light',
   kinds: Iterable<'stable' | 'unstable' | 'picked'> = ['stable', 'unstable', 'picked'],
 ): Extract<Overlay, { kind: 'legend' }>['entries'] {
-  const k = theme === 'dark' ? 0 : 1;
   const shown = new Set(kinds);
   return [
-    ...(shown.has('picked') ? [{ label: 'selected manifold arc', line: { color: MANIFOLD_COLORS.picked[k], width: 2.5 } }] : []),
+    ...(shown.has('picked') ? [{ label: 'selected manifold arc', line: { color: 'text', width: 2.5 } }] : []),
     ...(['stable', 'unstable'] as const)
       .filter((kind) => shown.has(kind))
-      .map((kind) => ({ label: `${kind} manifold`, line: { color: MANIFOLD_COLORS[kind][k], width: 2 }, toggle: MANIFOLD_TOGGLES[kind] })),
+      .map((kind) => ({ label: `${kind} manifold`, line: { color: kind, width: 2 }, toggle: MANIFOLD_TOGGLES[kind] })),
   ];
 }
 
@@ -270,7 +262,6 @@ const CSS = `
 :host([hidden]) { display: none; }
 * { box-sizing: border-box; }
 button, select { font: inherit; color: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-button:focus-visible, select:focus-visible { outline: 2px solid var(--highlight); outline-offset: 1px; }
 .top { container-type: inline-size; display: flex; align-items: center; gap: 4px; height: var(--control); min-width: 0; }
 .head { display: flex; flex: none; align-items: center; gap: 6px; height: var(--control); padding: 0 10px 0 6px; border: 1px solid var(--line); border-radius: 4px;
   background: var(--surface); font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
@@ -293,8 +284,8 @@ select:disabled { opacity: 0.55; }
 .chip:disabled { opacity: 0.4; cursor: default; }
 @media (hover: hover) { .chip:hover:enabled { background: var(--raised); } }
 .sw { flex: none; width: 10px; height: 10px; border: 2px solid var(--c); border-radius: 50%; background: var(--c); }
-.stable { --c: light-dark(${MANIFOLD_COLORS.stable[1]}, ${MANIFOLD_COLORS.stable[0]}); }
-.unstable { --c: light-dark(${MANIFOLD_COLORS.unstable[1]}, ${MANIFOLD_COLORS.unstable[0]}); }
+.stable { --c: ${COLORS.stable}; }
+.unstable { --c: ${COLORS.unstable}; }
 .w { display: inline-flex; align-items: center; font-family: ${MATH_FONT}; font-size: 15px; font-style: italic; }
 .ix { display: inline-grid; grid-template-rows: 1fr 1fr; width: 0.7em; margin-left: 1px; font-family: inherit; font-size: 10px; line-height: 1; text-align: left; }
 .ix span:last-child { font-style: normal; }

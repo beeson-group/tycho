@@ -1,5 +1,6 @@
 import type { ColormapName } from '../scene.js';
-import { colormapCss } from './colormaps.js';
+import { colorCode, cssColorHex } from './colors.js';
+import { colormapCss, type ColormapId } from './colormaps.js';
 import { icon } from './icons.js';
 import { plainLabel, writeLabel } from './math.js';
 import { drawMarker, plainText, type TextRun } from './paint.js';
@@ -13,9 +14,9 @@ export type LegendMarkerShape = 'disc' | 'ring' | 'square' | 'diamond' | 'triang
  * is written in the dimmed color on a second line below the label. The `id` is sent back in the event `tycho-legend-toggle`. The sample is a `line`, a `marker`, a `marker` on a `line`, a set of `points` in the given colors, `colors` displayed as
  * short lines side by side in the width and the opacity of `line`, or a `colormap` bar of the range `[from, to]` of a colormap, which is `[0, 1]` by
  * default. A marker is `size` CSS pixels wide, 8 by default, and a filled shape is outlined in `edge` when it is given, `edgeWidth` CSS pixels wide. A color
- * is any CSS color, and the foreground of the legend by default. A `hidden` entry is shown with a crossed-out eye in place of its sample. An entry with
- * `fixed` is not a hide/show button. An entry with a `group`, e.g. "Objects", is shown below a heading with this name, which is written once before the
- * first entry of a run of entries of the same group. A `removable` entry has a remove button, a cross, after its label. A line with `band` is displayed as
+ * is a named color of a scene, e.g. `stable`, or any CSS color, and the foreground of the legend by default. A `hidden` entry is shown with a crossed-out
+ * eye in place of its sample. An entry with `fixed` is not a hide/show button. An entry with a `group`, e.g. "Objects", is shown below a heading with this
+ * name, which is written once before the first entry of a run of entries of the same group. A `removable` entry has a remove button, a cross, after its label. A line with `band` is displayed as
  * a round-capped band 8 CSS pixels wide, e.g. for a translucent sketch band, and a line with `heads` gets that many filled arrowheads, 1 or 2, pointing
  * along it at its middle, e.g. to tell orbits apart by their arrowheads. With an `alternate`, the text that the label has at other times, the label is as
  * wide as the wider of the two, so that no entry is moved when the label changes to it.
@@ -67,7 +68,7 @@ const CSS = `
 .lg.closed { padding: 0 2px; }
 button { display: flex; align-items: center; box-sizing: border-box; min-height: 24px; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit;
   font: inherit; text-align: left; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-button:focus-visible { outline: 2px solid var(--highlight); outline-offset: -1px; }
+button:focus-visible { outline-offset: -1px; }
 .head { flex: none; align-self: flex-start; gap: 4px; height: ${TITLE_PX}px; padding: 0 4px 0 2px; color: var(--dim); white-space: nowrap; }
 .head svg { width: 14px; height: 14px; }
 .lg.closed .head svg { transform: rotate(180deg); }
@@ -98,8 +99,9 @@ button:focus-visible { outline: 2px solid var(--highlight); outline-offset: -1px
 `;
 
 type Resolve = (color: string | undefined) => string;
+type Ramp = (map: ColormapId) => (t: number) => string;
 
-function drawSample(c: HTMLCanvasElement, e: LegendEntry, color: Resolve, w: number): void {
+function drawSample(c: HTMLCanvasElement, e: LegendEntry, color: Resolve, ramp: Ramp, w: number): void {
   const m = e.marker;
   const edgeWidth = m === undefined ? 0 : (m.edgeWidth ?? (m.edge !== undefined ? 1 : 1.5));
   const h = Math.max(H, Math.ceil((m?.size ?? 0) + edgeWidth + 2));
@@ -116,8 +118,9 @@ function drawSample(c: HTMLCanvasElement, e: LegendEntry, color: Resolve, w: num
   const line = e.line ?? {};
   if (e.colormap !== undefined) {
     const [from, to] = e.colormap.range ?? [0, 1];
+    const at = ramp(e.colormap.name);
     const grad = g.createLinearGradient(1, 0, w - 1, 0);
-    for (let k = 0; k <= 8; k++) grad.addColorStop(k / 8, colormapCss(e.colormap.name, from + ((to - from) * k) / 8));
+    for (let k = 0; k <= 8; k++) grad.addColorStop(k / 8, at(from + ((to - from) * k) / 8));
     g.fillStyle = grad;
     g.fillRect(1, y - 3, w - 2, 6);
   } else if (e.points !== undefined && e.points.length > 0) {
@@ -281,10 +284,16 @@ export class TychoLegendElement extends Base {
     set('--handle', `${handle}px`);
     set('--pad', `${this.handlePad === null ? PAD_PX : this.handlePad * em}px`);
     const resolve: Resolve = (color) => {
-      this.probe.style.color = color ?? '';
+      this.probe.style.color = color === undefined ? '' : colorCode(color, 'var(--fg)');
       return getComputedStyle(this.probe).color;
     };
-    for (const [c, e] of this.samples) drawSample(c, e, resolve, handle);
+    const ramp: Ramp = (map) => {
+      const background = cssColorHex(getComputedStyle(this.box).backgroundColor) ?? undefined;
+      const text = cssColorHex(resolve('text'))!;
+      const codes = typeof map === 'string' ? map : map.map((c) => colorCode(c, text));
+      return (t) => colormapCss(codes, t, background);
+    };
+    for (const [c, e] of this.samples) drawSample(c, e, resolve, ramp, handle);
   }
 
   /** Shows or hides the entry `id` without sending an event. */

@@ -1533,7 +1533,7 @@ export class TrajectoryDraw implements Draw {
       geo: this.geo,
       display: this.geo.frame,
       readings,
-      colorKey: JSON.stringify(plan.color ?? null, (_, v: unknown) => (typeof v === 'string' ? v + themed(v, ctx.theme) : v)),
+      colorKey: JSON.stringify([plan.color ?? null, ctx.theme.background], (_, v: unknown) => (typeof v === 'string' ? v + themed(v, ctx.theme) : v)),
       coloring: color,
       kernel: this.kernel !== null,
       dist: dashed ? ctx.shared.get(`dist\0${set.id}\0${this.geo.frame}`, () => arclengths(set, this.geo.positions)) : null,

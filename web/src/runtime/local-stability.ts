@@ -11,6 +11,7 @@ import {
 } from '../cr3bp.js';
 import type { Color, ColorSpec, Overlay } from '../scene.js';
 import { colormap } from './colormaps.js';
+import { PALETTES } from './colors.js';
 
 const LEGEND_COLORS = 8;
 
@@ -313,6 +314,8 @@ export function localStabilityLegend(theme: 'dark' | 'light', label: string, tog
   const n = LEGEND_COLORS;
   const byte = (c: number) => Math.round(c * 255);
   const hex = (rgb: number[]) => `#${rgb.map((c) => byte(c).toString(16).padStart(2, '0')).join('')}`;
-  const colors = Array.from({ length: n }, (_, k) => hex(colormap(LOCAL_STABILITY.colormap, (lo * (n - 1 - k) + hi * k) / (n - 1))));
+  const colors = Array.from({ length: n }, (_, k) =>
+    hex(colormap(LOCAL_STABILITY.colormap, (lo * (n - 1 - k) + hi * k) / (n - 1), undefined, PALETTES[theme].background)),
+  );
   return { label, colormap: colors as [Color, Color, ...Color[]], ...(toggle === undefined ? {} : { toggle }) };
 }

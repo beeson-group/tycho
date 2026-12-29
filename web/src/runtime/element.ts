@@ -33,7 +33,7 @@ import {
   type SketchSnap,
   type ViewDetail,
 } from './board.js';
-import { chosenColormap, colorCode, controlsTokens, hostTheme, sceneTheme, themed, type Theme } from './colors.js';
+import { chosenColormap, colorCode, controlsTokens, hostTheme, isDark, sceneTheme, themed, type Theme } from './colors.js';
 import {
   EXPORT_FPS,
   EXPORT_LOOPS,
@@ -54,6 +54,7 @@ import { channelAtReading, GeometryCache } from './geometry.js';
 import type { Colorbar } from './overlay.js';
 import { TychoLegendElement, type LegendEntry, type LegendRemoveDetail, type LegendToggleDetail } from './legend.js';
 import { TychoObjectMenuElement } from './object-menu.js';
+import { PageTheme } from './page-theme.js';
 import { TychoSettingsElement } from './settings.js';
 import { attachTip, TychoInfoElement, TychoTipElement } from './info.js';
 import { addBuiltInTool, ONE_ROW_STRIP_PX, setDisabledByViewer, TychoToolStripElement, type ToolDetail } from './tool-strip.js';
@@ -171,6 +172,8 @@ const RELEASED_BY = ['pointerdown', 'keydown', 'scroll'] as const;
 const PRESS_SHOWS = 'Press or Enter: show this view.';
 const HOLD_FLIPS = 'Long press or Space: show or hide this body.';
 
+const SHARES_ROW = 'flex: 1 1 0; min-width: min-content; max-width: max-content;';
+
 const STYLE = `
 :host { display: block; position: relative; background: var(--bg); color: var(--fg);
   font-family: inherit; font-size: 13px; font-style: normal; font-weight: 400; line-height: 1.4; letter-spacing: normal;
@@ -205,11 +208,22 @@ button, select, input { font: inherit; color: inherit; margin: 0; }
 .root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .t, .root.minimal:not(.keep-panels) .pheader .icon, .root.minimal:not(.keep-panels) .pheader .cam, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide, .keep-reset) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
 header h1:empty { display: none; }
 header.own > slot[name="title"] { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-@media (min-width: 1100px) { header.own > slot[name="title"] { order: 1; } }
-@media (max-width: 1099px) { header.own > .vars { flex-basis: 100%; } }
-@media (max-width: 720px) and (orientation: portrait) { header.own > h1 { flex: 1 1 0; min-width: min-content; max-width: max-content; } }
+@media (min-width: 1100px) {
+  header.own > slot[name="title"] { order: 1; }
+  header.themed { position: relative; min-height: 42px; padding-right: 52px; }
+  header.themed > slot[name="title"] { position: absolute; top: 10px; right: 14px; height: 24px; }
+}
+@media (max-width: 1099px) {
+  header.own > .vars { flex-basis: 100%; }
+  header.themed > slot[name="title"] { align-self: start; height: 24px; }
+  header.themed > h1 { ${SHARES_ROW} }
+}
+@media (max-width: 720px) and (orientation: portrait) { header.own > h1 { ${SHARES_ROW} } }
 slot[name="title"]::slotted(*) { margin-block: -4px; }
-header:not(:has(h1:not(:empty), .vars:not(:empty))) { padding: 0; }
+slot[name="title"]::slotted(.theme-toggle) { position: relative; width: 24px; height: 24px; }
+slot[name="title"]::slotted(.theme-toggle:focus-visible) { outline: 2px solid var(--highlight); outline-offset: 2px; }
+header.themed > .vars { position: relative; }
+header:not(.own, :has(h1:not(:empty), .vars:not(:empty))) { padding: 0; }
 .root.dragging, .root.dragging * { cursor: grabbing !important; }
 
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 10px 14px 8px; max-width: 100%; }
@@ -341,7 +355,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .pheader .sp { flex: 1 0 0; }
 .pheader .tools { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 8px; margin-left: auto; min-width: 0; }
 .pheader .icon { width: 24px; height: 24px; }
-.pheader .sun[aria-pressed="true"] { background: color-mix(in srgb, var(--highlight) 18%, transparent); color: var(--highlight); box-shadow: inset 0 -2px var(--highlight); }
+.pheader .sun[aria-pressed="true"] { background: var(--highlight); color: var(--bg); }
 .pheader .handle { min-width: 0; }
 .pheader .handle .body { padding: 1px 6px 1px 2px; min-width: 0; }
 .pheader .handle .lbl { overflow: hidden; text-overflow: ellipsis; }
@@ -424,7 +438,6 @@ input[type=checkbox] { accent-color: var(--accent); }
 .stats:empty { display: none; }
 ${GRID_CSS}
 .readout .line { white-space: pre-wrap; font-variant-numeric: tabular-nums; }
-.readout.warn .line { color: var(--accent); }
 
 .picker { position: absolute; right: 10px; bottom: 10px; z-index: 6; display: flex; flex-direction: column; width: 244px;
   max-width: calc(100% - 20px); max-height: calc(100% - 20px);
@@ -508,6 +521,7 @@ footer { position: relative; }
   .root:has(header .views) .pheader .sp { display: none; }
   header { padding: 6px 10px; gap: 6px 10px; }
   header h1 { font-size: 15px; }
+  header.themed > slot[name="title"] { height: 21px; }
   .vars { gap: 6px 10px; }
   .field { white-space: normal; }
   .stats { padding: 6px 10px 0; }
@@ -812,15 +826,12 @@ export function reserveTiles(r: ReadoutDom, chars: (part: Readout['parts'][numbe
 
 export function fillReadout(r: ReadoutDom, pieces: string[] | { error: string }): void {
   const ok = Array.isArray(pieces);
-  const warn = ok && pieces.some((s) => s.includes('⚠'));
-  r.root.classList.toggle('warn', warn);
   if (ok && r.tiles !== null && r.list !== null && pieces.length > 0) {
     r.list.hidden = false;
     r.line.hidden = true;
     r.tiles.forEach((t, i) => {
       const txt = pieces[t.part] ?? '';
       setText(r.values[i]!, txt);
-      r.values[i]!.classList.toggle('warn', txt.includes('⚠'));
     });
     return;
   }
@@ -995,6 +1006,7 @@ export class TychoViewerElement extends Base {
     return isParameterPanel(panels[id]!) || panels[id]!.camera?.kind === '3d' ? null : id;
   }
   private twin: 'kiosk' | 'picture' | null = null;
+  private pageTheme: PageTheme | null = null;
   private phoneKiosk = false;
   private keepPicker = false;
   private keepReplay = false;
@@ -1117,6 +1129,9 @@ export class TychoViewerElement extends Base {
     this.outsideClock?.addEventListener('keydown', this.onClockKey);
     if (this.twin !== null) return;
     if (this.shadowRoot === null) this.buildShell();
+    if ('tychoPage' in document.documentElement.dataset && this.pageTheme === null) {
+      this.pageTheme = new PageTheme(this, !this.kiosk && window.parent === window, () => this.applyTheme());
+    }
     if (this.scene !== null) {
       this.applyTheme();
       this.start();
@@ -1210,8 +1225,12 @@ export class TychoViewerElement extends Base {
     const menu = el('slot');
     menu.name = 'title';
     menu.addEventListener('slotchange', () => {
-      this.titleSlotted = menu.assignedNodes().length > 0;
-      this.header.classList.toggle('own', this.titleSlotted);
+      const live = this.pageTheme?.toggle?.button;
+      for (const part of menu.assignedElements()) if (part.matches('.theme-toggle') && part !== live) part.remove();
+      const parts = menu.assignedElements();
+      this.titleSlotted = parts.some((part) => part !== live);
+      this.header.classList.toggle('own', parts.length > 0);
+      this.header.classList.toggle('themed', live?.assignedSlot === menu);
       this.placeEnd();
     });
     this.header.append(this.titleEl, menu, this.varsEl);
@@ -1664,9 +1683,12 @@ export class TychoViewerElement extends Base {
 
   private applyTheme(): void {
     if (this.scene === null) return;
-    this.theme = hostTheme(sceneTheme(this.scene), this.getAttribute('theme'), (name) => this.hostProperty(name));
+    const name = this.pageTheme === null ? this.getAttribute('theme') : this.pageTheme.name();
+    this.theme = hostTheme(sceneTheme(this.scene), name, (property) => this.hostProperty(property));
+    if (this.twin === null) this.pageTheme?.paint(this.theme.background);
     for (const [k, v] of Object.entries(controlsTokens(this.theme))) this.style.setProperty(k, v);
     this.style.setProperty('--label-font', this.theme.font ?? '');
+    this.root.style.colorScheme = isDark(this.theme.background) ? 'dark' : 'light';
     this.renderer?.setTheme(this.theme);
     for (const dom of this.panelDom.values()) dom.barsFor = null;
     for (const { legend } of this.sceneLegends) legend.repaint();
@@ -3153,6 +3175,7 @@ export class TychoViewerElement extends Base {
   private async openTwin(kind: 'kiosk' | 'picture', w: number, h: number, ratio: number): Promise<Picture> {
     const twin = document.createElement(this.localName) as TychoViewerElement;
     twin.twin = kind;
+    twin.pageTheme = this.pageTheme;
     const theme = this.getAttribute('theme');
     if (theme !== null) twin.setAttribute('theme', theme);
     twin.toggleAttribute('true-size', this.hasAttribute('true-size'));

@@ -298,10 +298,15 @@ const TOOLS = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body { margin: 0; }
+main { height: calc(100vh - 48px); }
+</style>
 <script src="../tycho.js" defer></script>
 </head>
 <body>
 <header class="observer"><a class="single" href="saved.html" download>Save as HTML<span data-bytes>, 27.0 MB</span></a></header>
+<main></main>
 </body>
 </html>
 `;
@@ -657,6 +662,33 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
         expect(seen.burning).toBeGreaterThan(0);
         expect(seen.moved).toEqual([]);
       }
+    }, 60_000);
+
+    it(`keeps the part below the header of a DyLAN-licensed tool in place on ${name}, in a window without a scroll, before the fire of the title starts, while it burns, and when it is paused`, async () => {
+      await emulate(width, height, phone);
+      await open('licensed/propagator/');
+      const seen = await run<{ burning: string[]; states: Record<string, unknown> }>(`
+        const read = () => {
+          const { left, top, right, bottom } = document.querySelector('main').getBoundingClientRect();
+          scrollTo(100, 100);
+          const scrolled = [scrollX, scrollY];
+          scrollTo(0, 0);
+          return { box: [left, top, right, bottom], scrolled };
+        };
+        const states = {};
+        seek(1500);
+        states.paused = read();
+        fire().forEach((a) => a.play());
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const burning = fire().map((a) => a.playState);
+        states.burning = read();
+        fire().forEach((a) => a.cancel());
+        document.querySelector('.observer-mark').textContent = '${NAME}';
+        states.before = read();
+        return { burning, states };`);
+      expect(seen.burning).toEqual(Array(4).fill('running'));
+      const filled = { box: [0, 48, width, height], scrolled: [0, 0] };
+      expect(seen.states).toEqual({ before: filled, burning: filled, paused: filled });
     }, 60_000);
 
     it(`plays one preview of a tool at a time on ${name}, only after a ${phone ? 'tap' : 'click'}, and keeps the tiles and the preview of the Solar system ephemeris page in place while the preview keeps playing`, async () => {
@@ -1782,6 +1814,49 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
       }, 60_000);
     }
   }
+
+  for (const { name, width, height, phone } of VIEWS) {
+    it(`displays every page in black on ${name} that is set to light`, async () => {
+      await emulate(width, height, phone);
+      await chrome.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+      const pages = ['', 'solar-system-ephemeris/', 'catalog/', 'o/', 'maps/', 'access/'];
+      const seen: unknown[] = [];
+      for (const path of pages) {
+        await open(`public/${path}`);
+        seen.push(
+          await run(`
+            const themes = [...document.querySelectorAll('tycho-viewer')].map((viewer) => viewer.getAttribute('theme'));
+            const ground = getComputedStyle(document.body).backgroundColor;
+            document.body.style.color = 'light-dark(white, black)';
+            return [ground, getComputedStyle(document.body).color, themes.every((theme) => theme === 'dark')];`),
+        );
+      }
+      expect(seen).toEqual(pages.map(() => ['rgb(5, 7, 10)', 'rgb(0, 0, 0)', true]));
+    }, 60_000);
+  }
+
+  it('sets the size in the link Save as HTML of the header in tabular figures', async () => {
+    await emulate(1440, 900, false);
+    await open('licensed/propagator/');
+    expect(await run<string>(`return getComputedStyle(document.querySelector('[data-bytes]')).fontVariantNumeric;`)).toBe('tabular-nums');
+  }, 60_000);
+
+  it('displays the copy button of the landing page as copied only after the text was copied, without an error when the browser refuses', async () => {
+    await emulate(1440, 900, false);
+    await open('public/');
+    const seen = await run<{ refused: boolean; copied: boolean; errors: string[] }>(`
+      const button = document.querySelector('.copy');
+      const press = async (write) => {
+        navigator.clipboard.writeText = write;
+        button.click();
+        await new Promise((r) => setTimeout(r, 100));
+        return button.classList.contains('copied');
+      };
+      const refused = await press(async () => { throw new DOMException('Write permission denied.', 'NotAllowedError'); });
+      const copied = await press(async () => {});
+      return { refused, copied, errors: __errors };`);
+    expect(seen).toEqual({ refused: false, copied: true, errors: [] });
+  }, 60_000);
 
   it('moves the focus through the header of a page with Save as HTML in the order of its places, before and after the window crosses the width of one row', async () => {
     await emulate(ONE_ROW - 1, 900, false);

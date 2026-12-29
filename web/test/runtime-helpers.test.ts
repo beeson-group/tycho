@@ -2,10 +2,10 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
-import { SetCache } from '../src/evaluate/sets';
+import { describe, expect, it, vi } from 'vitest';
+import { SetCache, type SetData } from '../src/evaluate/sets';
 import { colormap, colormapCss, isColormap } from '../src/runtime/colormaps';
-import { colormapPosition, colorScaleTitle, gradientStops, hexRgb, mixHex } from '../src/runtime/colors';
+import { coloring, colormapPosition, colorScaleTitle, DEFAULT_THEME, gradientStops, hexRgb, mixHex, PALETTES } from '../src/runtime/colors';
 import { GeometryCache } from '../src/runtime/geometry';
 import {
   formatNumber,
@@ -22,7 +22,7 @@ import {
 } from '../src/runtime/readouts';
 import { withInput } from '../src/runtime/state';
 import { tile, withRatio } from '../src/runtime/tiles';
-import type { Layout, Readout, Scene } from '../src/scene';
+import type { ColormapName, ColorSpec, Layout, Readout, Scene } from '../src/scene';
 import { validate } from '../src/validate';
 import { baseScene, MemoryStore, state } from './helpers';
 import { loadCorpus } from './corpus';
@@ -222,6 +222,58 @@ describe('the colormaps of the runtime', () => {
     }
   });
 
+  describe('on the background of a theme', () => {
+    const linear = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    const luminance = (rgb: number[]) => 0.2126 * linear(rgb[0]!) + 0.7152 * linear(rgb[1]!) + 0.0722 * linear(rgb[2]!);
+    const contrast = (a: number[], b: number[]) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
+    const hue = (rgb: number[]) => {
+      const [r, g, b] = rgb.map(linear) as [number, number, number];
+      const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+      const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+      const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+      return Math.atan2(0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s);
+    };
+    const at = Array.from({ length: 101 }, (_, k) => k / 100);
+    const { dark, light } = PALETTES;
+
+    it.each<[string, number, ColormapName[]]>([
+      [light.background, 2, ['viridis', 'plasma', 'magma', 'cividis', 'blues', 'reds', 'turbo']],
+      [dark.background, 4, ['plasma', 'magma']],
+    ])('can be read on %s, with a contrast of at least %d', (background, least, names) => {
+      for (const name of names)
+        expect(Math.min(...at.map((t) => contrast(colormap(name, t, undefined, background), hexRgb(background)))), name).toBeGreaterThan(least - 0.02);
+    });
+
+    it('make only the colors darker that cannot be read, with their hue kept', () => {
+      const pale = colormap('turbo', 0.6, undefined, light.background);
+      const given = colormap('turbo', 0.6);
+      expect(luminance(pale)).toBeLessThan(luminance(given));
+      expect(hue(pale)).toBeCloseTo(hue(given), 1);
+      colormap('turbo', 0.1, undefined, light.background).forEach((c, i) => expect(c).toBeCloseTo(colormap('turbo', 0.1)[i]!, 12));
+    });
+
+    it('keep acton, batlow, and a list of colors as they are', () => {
+      for (const id of ['acton', 'batlow', ['#ffffff', '#fffff0']] as const)
+        expect(at.map((t) => colormapCss(id, t, light.background))).toEqual(at.map((t) => colormapCss(id, t, dark.background)));
+    });
+  });
+
+  it.each<ColorSpec>([
+    { channel: 'e', colormap: 'plasma' },
+    { parameter: 'e', colormap: 'plasma' },
+  ])('are looked up as often for a thousand trajectories as for one by %o', (spec) => {
+    const lookups = (count: number): number => {
+      const values = Float32Array.from({ length: count }, (_, i) => i / count);
+      const one = { samples: count, trajectories: count, channel: () => values, parameter: () => values, start: (t: number) => t, count: () => 1 };
+      const get = vi.spyOn(Map.prototype, 'get');
+      coloring(spec, one as unknown as SetData, DEFAULT_THEME);
+      const calls = get.mock.calls.length;
+      get.mockRestore();
+      return calls;
+    };
+    lookups(1);
+    expect(lookups(1000)).toBe(lookups(1));
+  });
   it('are stored once, in the runtime', () => {
     const sources = execFileSync('git', ['ls-files', 'web/src', 'observer', 'src', 'examples'], { cwd: root, encoding: 'utf8' })
       .split('\n')
@@ -243,7 +295,10 @@ describe('a colormap given as a list of colors', () => {
     expect(colormapCss(['#ff0000', '#0000ff'], 0.5)).toBe('rgb(128,0,128)');
   });
   it('gives the colorbar the gradient of its list, reversed by a truncate with a > b', () => {
-    const scale = { id: teal, name: 'e', perTrajectory: true, values: [0, 1], range: [0, 1] as [number, number], truncate: [0, 1] as [number, number] };
+    const scale = {
+      ...{ id: teal, name: 'e', perTrajectory: true, values: [0, 1], background: '#000000' },
+      ...{ range: [0, 1] as [number, number], truncate: [0, 1] as [number, number] },
+    };
     expect(gradientStops(scale, 9).map(([, css]) => css)).toEqual(teal.map((_, i) => colormapCss(teal, i / 8)));
     const reversed = gradientStops({ ...scale, truncate: [1, 0.5] }, 2);
     expect(reversed).toEqual([

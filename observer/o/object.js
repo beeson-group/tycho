@@ -504,8 +504,10 @@ async function openFragment() {
 async function openSent() {
   const sent = location.hash === "";
   openFragment();
+  const load = page.loads;
   const received = tycho.session.received();
-  if (sent && (await received.catch(() => undefined)) !== null)
+  const none = (await received.catch(() => undefined)) === null;
+  if (sent && !none && load === page.loads)
     openObjects(received, "the sent objects", undefined, "replaceState");
 }
 

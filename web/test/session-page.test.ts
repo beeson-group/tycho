@@ -844,6 +844,22 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     expect(await kept()).toMatchObject({ view });
   });
 
+  it.each([
+    ['keeps the state of a page opened with a link of objects', true, false, 'linked'],
+    ['keeps the state that could not be loaded when the link of the page cannot be read', false, false, 'kept'],
+    ['keeps the state that could not be loaded when a page with a link of objects is loaded again', true, true, 'kept'],
+  ])('%s, after a load without an answer', async (_, readable, again, view) => {
+    await fresh();
+    await run(`await tycho.session.save('a', { tyo: '', view: 'kept' })`);
+    const link = readable ? await run<string>(`return tycho.encodeLink([${JSON.stringify(ORBIT)}])`) : '#tyo=unreadable';
+    if (again) await moved(`location.href = '/b/${link}'`);
+    await moved(`sessionStorage.setItem('late', '15000'); ${again ? 'location.reload()' : `location.href = '/b/${link}'`}`);
+    expect(await kept()).toBeNull();
+    await run(`${answered} await tycho.session.save('a', { tyo: 'example', view: 'linked' }); ${pointerdown}`);
+    await moved(`sessionStorage.removeItem('late'); location.href = '/a/'`);
+    expect(await kept()).toMatchObject({ view });
+  });
+
   it('keeps the last of two states that wait for a database that does not open', async () => {
     await fresh();
     await reloadLate('never');

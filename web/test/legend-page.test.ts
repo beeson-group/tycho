@@ -609,6 +609,27 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
     expect(seen).toEqual({ panel: shown, group: shown });
   });
 
+  it('paints a legend and a slider with a colormap again without reading a pixel of a canvas', async () => {
+    await open(SIZES[0]!);
+    const reads = await chrome.evaluate<number>(`(() => {
+      const legend = document.createElement('tycho-legend');
+      legend.entries = ['viridis', ['#ffffff', 'text']].map((name, k) => ({ id: 'e' + k, label: 'E' + k, colormap: { name } }));
+      const slider = document.createElement('tycho-slider');
+      slider.colormap = { name: 'viridis' };
+      document.body.append(legend, slider);
+      const read = CanvasRenderingContext2D.prototype.getImageData;
+      let count = 0;
+      CanvasRenderingContext2D.prototype.getImageData = function (...at) { count++; return read.apply(this, at); };
+      legend.repaint();
+      for (const value of [0.2, 0.4]) { slider.value = value; slider.getBoundingClientRect(); slider.colormap = { name: 'viridis' }; }
+      CanvasRenderingContext2D.prototype.getImageData = read;
+      legend.remove();
+      slider.remove();
+      return count;
+    })()`);
+    expect(reads).toBe(0);
+  });
+
   it('keeps the heading of a group and leaves the remove buttons out of the legend of an exported picture', async () => {
     await open(SIZES[0]!);
     const rows = await chrome.evaluate<{ texts: string[]; remove: number }>(`(() => {

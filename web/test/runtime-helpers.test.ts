@@ -235,21 +235,14 @@ describe('the colormaps of the runtime', () => {
     };
     const at = Array.from({ length: 101 }, (_, k) => k / 100);
     const { dark, light } = PALETTES;
-    const cases: [ColormapName, string, number][] = [
-      ...(['viridis', 'plasma', 'magma', 'cividis', 'blues', 'reds', 'turbo'] as const).map((name): [ColormapName, string, number] => [
-        name,
-        light.background,
-        2,
-      ]),
-      ['plasma', dark.background, 4],
-      ['magma', dark.background, 4],
-    ];
 
-    for (const [name, background, least] of cases)
-      it(`${name} has a contrast of at least ${least} on ${background}`, () => {
-        const lowest = Math.min(...at.map((t) => contrast(colormap(name, t, undefined, background), hexRgb(background))));
-        expect(lowest).toBeGreaterThan(least - 0.02);
-      });
+    it.each<[string, number, ColormapName[]]>([
+      [light.background, 2, ['viridis', 'plasma', 'magma', 'cividis', 'blues', 'reds', 'turbo']],
+      [dark.background, 4, ['plasma', 'magma']],
+    ])('can be read on %s, with a contrast of at least %d', (background, least, names) => {
+      for (const name of names)
+        expect(Math.min(...at.map((t) => contrast(colormap(name, t, undefined, background), hexRgb(background)))), name).toBeGreaterThan(least - 0.02);
+    });
 
     it('make only the colors darker that cannot be read, with their hue kept', () => {
       const pale = colormap('turbo', 0.6, undefined, light.background);

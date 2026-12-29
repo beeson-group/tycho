@@ -84,7 +84,6 @@ button[hidden] { display: none; }
 @media (hover: hover) { button:where(:hover:enabled) { background: var(--raised); } }
 button:disabled { color: var(--dim); opacity: 0.45; cursor: default; }
 button[aria-pressed="true"] { background: var(--highlight); color: var(--bg); }
-button:focus-visible { outline-offset: 1px; }
 button.first::before { content: ""; position: absolute; left: 6px; right: 6px; top: -${GAP / 2 + 1}px; height: 1px; background: var(--line); pointer-events: none; }
 svg { width: 16px; height: 16px; pointer-events: none; }
 `;

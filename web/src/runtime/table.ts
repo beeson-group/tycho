@@ -130,7 +130,6 @@ button { font: inherit; color: inherit; }
 .chip { height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: 13px; background: none; color: var(--dim); white-space: nowrap; cursor: pointer; }
 @media (pointer: coarse) { .chip { height: 32px; border-radius: 16px; } }
 .chip[aria-pressed="true"] { border-color: var(--highlight); color: var(--highlight); }
-.cols:focus-visible { outline-offset: 1px; }
 :is(td, th) button:focus-visible { outline-offset: -2px; }
 .sc { position: relative; flex: 1; min-height: 0; margin-left: var(--gutter); overflow: auto; overscroll-behavior: contain; outline: 0; border-radius: 0 0 5px 5px; }
 :host([dock="bottom"]) .sc { border-radius: 0; }

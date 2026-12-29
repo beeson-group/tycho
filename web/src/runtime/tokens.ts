@@ -18,7 +18,7 @@ export const PART_CSS = [
   'font-family: var(--font);',
   'font-variant-numeric: tabular-nums;',
   '}',
-  ':focus-visible { outline: 2px solid var(--highlight); outline-offset: 2px; }',
+  ':focus-visible { outline: 2px solid var(--highlight); outline-offset: 1px; }',
 ].join('\n');
 
 export function partStyle(css: string): HTMLStyleElement {

@@ -89,6 +89,9 @@ export function cssColorHex(value: string): string | null {
   if (/^#[0-9a-fA-F]{6}$/.test(text)) return text.toLowerCase();
   if (/^#[0-9a-fA-F]{3}$/.test(text)) return `#${[...text.slice(1)].map((c) => c + c).join('')}`.toLowerCase();
   if (text === '') return null;
+  const hex = (rgb: number[]) => `#${rgb.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+  const computed = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(text);
+  if (computed !== null) return hex(computed.slice(1).map((c) => Math.min(255, Number(c))));
   const g = document.createElement('canvas').getContext?.('2d', { willReadFrequently: true });
   if (g === null || g === undefined) return null;
   const fillOver = (previousFill: string) => {
@@ -99,8 +102,7 @@ export function cssColorHex(value: string): string | null {
   const rejectedByCanvas = fillOver('#000000') !== fillOver('#ffffff');
   if (rejectedByCanvas) return null;
   g.fillRect(0, 0, 1, 1);
-  const [r, gr, b] = g.getImageData(0, 0, 1, 1).data;
-  return `#${[r!, gr!, b!].map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+  return hex([...g.getImageData(0, 0, 1, 1).data].slice(0, 3));
 }
 
 export function hostTheme(base: Theme, name: string | null, read: (property: string) => string): Theme {

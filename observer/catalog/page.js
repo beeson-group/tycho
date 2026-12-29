@@ -42,7 +42,7 @@ const PYDYLAN = 'https://github.com/beeson-group/pydylan';
 const MAP_CREDITS = 'https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md#maps-of-bodies';
 
 const PALETTE = {
-  dark: { dim: '#8d8d88', truncate: [0.1, 0.92] },
+  dark: { dim: '#8d8d88', truncate: [0.12, 0.875] },
   light: { dim: '#77756f', truncate: [0, 0.95] },
 };
 const LOCAL = 'local';
@@ -491,7 +491,7 @@ function sceneOf(arrays) {
   return {
     format: 'tycho-scene',
     version: `${tycho.SCENE_MAJOR}.${tycho.SCENE_MINOR}`,
-    requires: above ? ['layers.read_from', 'bodies.radius', 'camera.keyframes_3d'] : ['layers.read_from', 'bodies.radius'],
+    requires: ['layers.read_from', 'bodies.radius', 'colors.names', ...(above ? ['camera.keyframes_3d'] : [])],
     frames: {
       rotating: frame('rotating, barycenter'),
       inertial: frame('inertial', { parent: 'rotating', rotation: { axis: 'z', angle: { channel: 'time' } } }),

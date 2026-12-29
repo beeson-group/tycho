@@ -247,7 +247,7 @@ describe('chrome tokens', () => {
       expect(t['--tycho-ui-highlight']).toBe(t['--fg']);
     }
     expect(PART_CSS).toContain('--highlight: var(--tycho-ui-highlight, var(--fg));');
-    expect(PART_CSS).toContain(':focus-visible { outline: 2px solid var(--highlight); outline-offset: 2px; }');
+    expect(PART_CSS).toContain(':focus-visible { outline: 2px solid var(--highlight); outline-offset: 1px; }');
   });
 
   it('display the main button, a slider, and a checkbox in the foreground, and an error in the red of the list, in the dark and the light scheme', () => {
@@ -882,7 +882,8 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
     it('reads a form of a color it cannot parse only through a canvas, and ignores what is not a color', () => {
       expect(cssColorHex('#AbCdEf')).toBe('#abcdef');
       expect(cssColorHex('')).toBeNull();
-      expect(cssColorHex('rgb(1, 2, 3)')).toBeNull();
+      expect(cssColorHex('rgb(1, 2, 300)')).toBe('#0102ff');
+      expect(cssColorHex('hsl(0 100% 50%)')).toBeNull();
     });
     it('recolors a live viewer when the attribute changes, without loading the scene again', async () => {
       const { v, host } = await live();

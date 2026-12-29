@@ -16,6 +16,7 @@ import pytest
 
 import pytycho as ty
 from pytycho._frames import Context
+from pytycho.scene import COLORS
 
 ROOT = Path(__file__).resolve().parents[1]
 EPHEMERIS = ROOT / "examples" / "solar-system-ephemeris" / "ephemeris.tyd"
@@ -526,7 +527,7 @@ def test_the_libration_points_of_every_moon_are_the_crosses_of_the_other_pages_a
                 assert crosses == discs == []
                 continue
             (cross,) = crosses
-            assert cross["head"] == {**ty.LIBRATION_MARKER, "color": build.L_POINT_COLOR}
+            assert cross["head"] == {**ty.LIBRATION_MARKER, "color": "gray"}
             assert (cross["members"], cross["line"], cross["read_from"], cross["after"]) == ("all", False, "reference", "hidden")
             assert [disc["opacity"] for disc in discs] == [0.0] * 5
             assert [disc.get("visible") for disc in discs] == [cross.get("visible")] * 5
@@ -887,11 +888,11 @@ def test_every_planet_view_draws_one_grid_under_its_other_layers_and_no_dashed_r
 def test_the_legend_lists_the_sun_and_the_planets_each_as_the_hide_show_button_of_its_toggle_at_the_bottom_right():
     scene = ty.Scene()
     shown = {name: scene.toggle(f"show-{name}", default=True) for name in ("sun", "earth")}
-    build.legend(scene, [("Sun", build.SUN_COLOR, shown["sun"]), ("Earth", "#56b4e9", shown["earth"])])
+    build.legend(scene, [("Sun", "sun", shown["sun"]), ("Earth", "earth", shown["earth"])])
     (legend,) = scene._overlays
     assert [(e["label"], e["marker"]["color"], e["toggle"]) for e in legend["entries"]] == [
-        ("Sun", build.SUN_COLOR, "show-sun"),
-        ("Earth", "#56b4e9", "show-earth"),
+        ("Sun", "sun", "show-sun"),
+        ("Earth", "earth", "show-earth"),
     ]
     assert (legend["at"], legend["align"], legend["baseline"], legend["columns"]) == ([0.99, 0.99], "end", "bottom", 1)
 
@@ -1222,22 +1223,11 @@ def test_a_hold_of_saturn_hides_it_in_place_a_second_shows_it_and_presses_fly_to
 
 
 @NEEDS_EPHEMERIS
-def test_the_sun_and_the_planets_have_the_colors_that_the_views_ring_their_buttons_with_and_pluto_keeps_its_own(solar_system_ephemeris):
+def test_each_body_in_the_list_of_colors_of_the_runtime_has_its_own_name_as_color(solar_system_ephemeris):
     bodies = solar_system_ephemeris[0].to_document()["bodies"]
-    colors = {
-        "sun": "#FFCC33",
-        "mercury": "#B7A897",
-        "venus": "#D5A870",
-        "earth": "#82A2C3",
-        "mars": "#BA8B81",
-        "jupiter": "#D39C7E",
-        "saturn": "#A49B72",
-        "uranus": "#93B8BE",
-        "neptune": "#6BB797",
-        "pluto": "#c9b49a",
-    }
-    assert {name: bodies[name]["color"].upper() for name in colors} == {name: c.upper() for name, c in colors.items()}
-    assert all(bodies[f"{name}-globe"]["color"].upper() == c.upper() for name, c in colors.items() if name != "sun")
+    named = {id: body["color"] for id, body in bodies.items() if id.removesuffix("-globe").removesuffix("-path") in COLORS}
+    assert {"sun", "pluto-globe", "moon", "charon-globe", "ceres", "halley"} <= set(named)
+    assert named == {id: id.removesuffix("-globe").removesuffix("-path") for id in named}
 
 
 @NEEDS_EPHEMERIS

@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from pytycho import LIBRATION_MARKER
 from pytycho.container import Container
 from pytycho.scene import _offers_camera_switch
 
@@ -97,6 +98,8 @@ def test_broucke_example_builds_a_valid_scene(tmp_path):
     assert len(doc["trajectory_sets"]) == 6
     assert sorted(doc["panels"]) == sorted(build.PANELS)
     assert doc["panels"]["inertial-m2"]["layers"][0]["color"]["colormap"] == "cividis"
+    current = [layer for layer in doc["panels"]["pulsating"]["layers"] if "head" in layer]
+    assert [(layer.get("color"), layer["head"]) for layer in current] == [(None, {"size": 9})]
     assert all(panel["camera_switch"] is False for panel in doc["panels"].values())
     assert "requires" not in doc
     rho = container.array("family-7-periapsis/channels/rho")
@@ -140,6 +143,7 @@ def test_manifolds_example_builds_a_valid_scene(tmp_path):
         "stretch": [1.0, 1.0, build.STRETCH_Z],
         "auto_rotate": build.AUTO_ROTATE,
     }
+    assert {id: body["color"] for id, body in doc["bodies"].items()} == {"earth": "earth", "moon": "moon"}
     clock = doc["clock"]
     assert clock["mode"] == "epoch"
     assert clock["seconds"] == 24.0
@@ -167,10 +171,11 @@ def test_manifolds_example_builds_a_valid_scene(tmp_path):
 @pytest.mark.skipif(not MANIFOLDS_INPUT.is_file(), reason="needs examples/manifolds/manifolds-input.tyd, attached to each GitHub Release")
 def test_manifolds_slide_variant_holds_the_halo_alone_in_two_stacked_panels(tmp_path):
     build = _example("manifolds")
-    build.build(MANIFOLDS_INPUT, tmp_path, 3, False, "light")
+    page = build.build(MANIFOLDS_INPUT, tmp_path, 3, True, "light", runtime="")
     doc = json.loads((tmp_path / "manifolds-slide-light.tys").read_text())
     assert sorted(doc["trajectory_sets"]) == sorted(["halo-L1-orbit"] + [f"halo-L1-{a}-{b}" for a, b in build.LEGS])
-    assert doc["theme"] == build.SLIDE_THEMES["light"]
+    assert "theme" not in doc
+    assert '<tycho-viewer theme="light">' in page.read_text(encoding="utf-8")
     assert doc["initial"]["layout"] == {
         "kind": "split",
         "dir": "col",
@@ -181,7 +186,7 @@ def test_manifolds_slide_variant_holds_the_halo_alone_in_two_stacked_panels(tmp_
     assert [r["place"] for r in doc["readouts"]] == ["panel"]
     trajectory_layers = [layer for layer in doc["panels"]["main"]["layers"] if layer["kind"] == "trajectories"]
     assert all("highlight" not in layer for layer in trajectory_layers)
-    assert {layer["color"] for layer in trajectory_layers} == set(build.SLIDE_COLORS["light"].values())
+    assert [layer.get("color") for layer in trajectory_layers] == ["stable", "stable", "unstable", "unstable", None]
 
 
 @pytest.mark.skipif(not MANIFOLDS_INPUT.is_file(), reason="needs examples/manifolds/manifolds-input.tyd, attached to each GitHub Release")
@@ -222,7 +227,8 @@ def test_board_example_builds_a_page_with_a_board_on_the_earth_moon_rotating_fra
     assert [doc["initial"]["panels"][key]["panel"] for key in doc["initial"]["panels"]] == [build.PANEL]
     kinds = [layer["kind"] for layer in panel["layers"]]
     assert kinds.count("body") == 2
-    assert kinds.count("points") == 1
+    assert [layer["marker"] for layer in panel["layers"] if layer["kind"] == "points"] == [{**LIBRATION_MARKER, "color": "gray"}]
+    assert {id: body["color"] for id, body in doc["bodies"].items()} == {"earth": "earth", "moon": "moon"}
     html = html_path.read_text(encoding="utf-8")
     assert f'<tycho-viewer board="{build.PANEL}">' in html
     assert "<script src=" not in html
@@ -235,6 +241,9 @@ def test_s_to_z_example_builds_a_valid_scene(tmp_path):
     doc = json.loads((tmp_path / "s-to-z.tys").read_text(encoding="utf-8"))
     assert doc["version"] == "0.6"
     assert len(doc["steps"]) == 10
+    assert "theme" not in doc
+    colors = {c["label"]: c.get("color") for c in doc["controls"] if c["kind"] == "toggle"}
+    assert [colors[label] for label in ("\u03c3 < 0", "\u03c3 > 0", "\u03c3 = 0", "ROC")] == ["stable", "unstable", "center", "stable"]
     jsonschema = pytest.importorskip("jsonschema")
     jsonschema.validate(doc, SCHEMA)
     assert doc["panels"]["s_panel"]["layers"][0]["kind"] == "morph"
@@ -267,7 +276,7 @@ def test_s_to_z_example_builds_a_valid_scene(tmp_path):
         assert len(surfs) == 1
         assert "roc" not in surfs[0]
     slide_html = slide_html_path.read_text(encoding="utf-8")
-    assert '<tycho-viewer minimal="slide">' in slide_html
+    assert '<tycho-viewer minimal="slide" theme="dark">' in slide_html
 
     preview_path = build.build(tmp_path, write_page=True, preview=True, runtime=runtime)
     assert preview_path == tmp_path / "s-to-z-preview.html"

@@ -11,11 +11,7 @@ import pytycho as ty
 
 HERE = Path(__file__).resolve().parent
 
-VIOLET = "#b06ef3"
-ORANGE = "#f0a050"
-BLUE = "#5b9bd5"
-CYAN = "#38d0e8"
-GRAY = "#8a8880"
+CYAN = "#1ac0d8"
 ALIAS = "#a078c8"
 
 STEPS_FULL = [
@@ -81,7 +77,7 @@ def _morph_items(toggles: dict[str, Any], *, animated: bool, include_aliasing: b
             [u_lo, 0.0],
             [ty.nyquist(-1), ty.nyquist(1)],
             samples=(28, 128),
-            color=VIOLET,
+            color="stable",
             opacity=kf_step_opacity(0.0, 0.16, 0.11),
             reveal=kf_reveal(0.15, 2.3),
             reveal_origin=(-1.9, 0.0),
@@ -93,7 +89,7 @@ def _morph_items(toggles: dict[str, Any], *, animated: bool, include_aliasing: b
             [0.0, u_hi],
             [ty.nyquist(-1), ty.nyquist(1)],
             samples=(24, 128),
-            color=ORANGE,
+            color="unstable",
             opacity=kf_step_opacity(3.0, 0.16, 0.11),
             reveal=kf_reveal(3.15, 5.3),
             reveal_origin=(0.55, 0.0),
@@ -137,7 +133,7 @@ def _morph_items(toggles: dict[str, Any], *, animated: bool, include_aliasing: b
             (u_lo, 0.0),
             (u_hi, 0.0),
             samples=48,
-            color=GRAY,
+            color="gray",
             width=1.4,
             opacity=morph_base_opacity,
         )
@@ -147,7 +143,7 @@ def _morph_items(toggles: dict[str, Any], *, animated: bool, include_aliasing: b
             (0.0, ty.nyquist(-1.1)),
             (0.0, ty.nyquist(1.1)),
             samples=129,
-            color=GRAY,
+            color="gray",
             width=1.4,
             opacity=morph_base_opacity,
         )
@@ -160,7 +156,7 @@ def _morph_items(toggles: dict[str, Any], *, animated: bool, include_aliasing: b
                 (sig, ty.nyquist(-1)),
                 (sig, ty.nyquist(1)),
                 samples=129,
-                color=VIOLET,
+                color="stable",
                 width=1.6,
                 opacity=kf_step_opacity(0.15 + dt, 0.85, 0.50),
                 reveal=kf_reveal(0.2 + dt, 1.6 + dt),
@@ -174,7 +170,7 @@ def _morph_items(toggles: dict[str, Any], *, animated: bool, include_aliasing: b
                 (sig, ty.nyquist(-1)),
                 (sig, ty.nyquist(1)),
                 samples=129,
-                color=ORANGE,
+                color="unstable",
                 width=1.6,
                 opacity=kf_step_opacity(3.15 + dt, 0.85, 0.50),
                 reveal=kf_reveal(3.2 + dt, 4.8 + dt),
@@ -188,7 +184,7 @@ def _morph_items(toggles: dict[str, Any], *, animated: bool, include_aliasing: b
                 (u_lo, ty.nyquist(frac)),
                 (u_hi, ty.nyquist(frac)),
                 samples=40,
-                color=GRAY,
+                color="gray",
                 width=1.3,
                 opacity=kf_step_opacity(6.1, 0.72, 0.42),
                 reveal=kf_reveal(6.2, 8.0),
@@ -225,7 +221,7 @@ def _morph_items(toggles: dict[str, Any], *, animated: bool, include_aliasing: b
             (0.0, ty.nyquist(-1)),
             (0.0, ty.nyquist(1)),
             samples=129,
-            color=BLUE,
+            color="center",
             width=3.2,
             opacity=kf_step_opacity(9.3, 1.0, 0.65),
             reveal=kf_reveal(9.4, 11.4),
@@ -242,18 +238,18 @@ def _floor_grid_items(x_range: tuple[float, float], y_range: tuple[float, float]
     for x in range(int(np.ceil(x0)), int(np.floor(x1)) + 1):
         if x == 0:
             continue
-        items.append(ty.morph_line((float(x), y0), (float(x), y1), samples=2, color=GRAY, width=1.0, opacity=0.45))
+        items.append(ty.morph_line((float(x), y0), (float(x), y1), samples=2, color="gray", width=1.0, opacity=0.45))
     for y in range(int(np.ceil(y0)), int(np.floor(y1)) + 1):
         if y == 0:
             continue
-        items.append(ty.morph_line((x0, float(y)), (x1, float(y)), samples=2, color=GRAY, width=1.0, opacity=0.45))
+        items.append(ty.morph_line((x0, float(y)), (x1, float(y)), samples=2, color="gray", width=1.0, opacity=0.45))
     for p0, p1 in (
         ((x0, y0), (x1, y0)),
         ((x1, y0), (x1, y1)),
         ((x1, y1), (x0, y1)),
         ((x0, y1), (x0, y0)),
     ):
-        items.append(ty.morph_line(p0, p1, samples=2, color=GRAY, width=1.2, opacity=0.55))
+        items.append(ty.morph_line(p0, p1, samples=2, color="gray", width=1.2, opacity=0.55))
     return items
 
 
@@ -284,8 +280,7 @@ def _add_arrow_set(
 
 
 def build_scene(*, slide: bool = False) -> ty.Scene:
-    theme = {"background": "#050505", "foreground": "#f2f2ef", "grid": "#232320"}
-    scene = ty.Scene(title=None if slide else "Complex Domains: s to z", theme=theme)
+    scene = ty.Scene(title=None if slide else "Complex Domains: s to z")
 
     s_frame = scene.frame("s", label="s-plane", axes=("\u03c3", "j\u03c9", "|F(s)|"))
     z_frame = scene.frame("z", parent=s_frame, label="z-plane", axes=("Re(z)", "Im(z)", "|F(z)|"))
@@ -423,8 +418,8 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
         items=_floor_grid_items((-3.8, 3.8), (-3.8, 3.8)),
     )
 
-    s_roc_spec = None if slide else {"visible": show_roc, "color": VIOLET, "opacity": roc_opacity}
-    z_roc_spec = None if slide else {"visible": show_roc, "color": VIOLET, "opacity": roc_opacity}
+    s_roc_spec = None if slide else {"visible": show_roc, "color": "stable", "opacity": roc_opacity}
+    z_roc_spec = None if slide else {"visible": show_roc, "color": "stable", "opacity": roc_opacity}
 
     s_surface = ty.surface(
         {
@@ -445,8 +440,8 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
         grooves={"step": [0.5, 0.5], "color": "#050505", "opacity": 0.22},
         roc=s_roc_spec,
         slices={
-            "continuous": {"visible": show_ft, "color": CYAN, "divergent_color": ORANGE, "opacity": cont_opacity},
-            "discrete": {"visible": show_fs, "count": sample_n, "color": BLUE, "opacity": disc_opacity},
+            "continuous": {"visible": show_ft, "color": CYAN, "divergent_color": "unstable", "opacity": cont_opacity},
+            "discrete": {"visible": show_fs, "count": sample_n, "color": "center", "opacity": disc_opacity},
             "clip": True,
         },
         markers={"opacity": mark_opacity},
@@ -473,8 +468,8 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
         grooves={"step": [0.5, 0.5], "color": "#050505", "opacity": 0.22},
         roc=z_roc_spec,
         slices={
-            "continuous": {"visible": show_dtft, "color": CYAN, "divergent_color": ORANGE, "opacity": cont_opacity},
-            "discrete": {"visible": show_dft, "count": sample_n, "color": BLUE, "opacity": disc_opacity},
+            "continuous": {"visible": show_dtft, "color": CYAN, "divergent_color": "unstable", "opacity": cont_opacity},
+            "discrete": {"visible": show_dft, "count": sample_n, "color": "center", "opacity": disc_opacity},
             "clip": True,
         },
         markers={"opacity": mark_opacity},
@@ -482,23 +477,25 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
         opacity=surf_opacity,
     )
 
-    s_axes_xy_layer = ty.arrow(ty.by_id(s_axes_xy), ("vx", "vy", "vz"), color=GRAY, opacity=s_axes_xy_opacity, width=1.6, head=10)
-    s_axes_morph_z_layer = ty.arrow(ty.by_id(s_axes_morph_z), ("vx", "vy", "vz"), color=GRAY, opacity=s_morph_z_opacity, width=1.6, head=10)
-    s_axis_z_layer = ty.arrow(ty.by_id(s_axis_z), ("vx", "vy", "vz"), color=GRAY, opacity=axis_z_opacity, width=1.6, head=10)
-    z_axes_xy_layer = ty.arrow(ty.by_id(z_axes_xy), ("vx", "vy", "vz"), color=GRAY, opacity=0.86, width=1.6, head=10)
-    z_axis_z_layer = ty.arrow(ty.by_id(z_axis_z), ("vx", "vy", "vz"), color=GRAY, opacity=axis_z_opacity, width=1.6, head=10)
+    s_axes_xy_layer = ty.arrow(ty.by_id(s_axes_xy), ("vx", "vy", "vz"), color="gray", opacity=s_axes_xy_opacity, width=1.6, head=10)
+    s_axes_morph_z_layer = ty.arrow(
+        ty.by_id(s_axes_morph_z), ("vx", "vy", "vz"), color="gray", opacity=s_morph_z_opacity, width=1.6, head=10
+    )
+    s_axis_z_layer = ty.arrow(ty.by_id(s_axis_z), ("vx", "vy", "vz"), color="gray", opacity=axis_z_opacity, width=1.6, head=10)
+    z_axes_xy_layer = ty.arrow(ty.by_id(z_axes_xy), ("vx", "vy", "vz"), color="gray", opacity=0.86, width=1.6, head=10)
+    z_axis_z_layer = ty.arrow(ty.by_id(z_axis_z), ("vx", "vy", "vz"), color="gray", opacity=axis_z_opacity, width=1.6, head=10)
 
     s_labels = [
-        ty.label("\u03c3", ty.at_point(3.95, -0.24, 0.0), color=GRAY, size=12, opacity=s_axes_xy_opacity),
-        ty.label("j\u03c9", ty.at_point(0.42, 4.78, 0.0), color=GRAY, size=12, opacity=s_axes_xy_opacity),
-        ty.label("Re(z)", ty.at_point(4.32, -0.24, 0.0), color=GRAY, size=12, opacity=s_morph_z_opacity),
-        ty.label("Im(z)", ty.at_point(0.58, 3.85, 0.0), color=GRAY, size=12, opacity=s_morph_z_opacity),
-        ty.label("|F(s)|", ty.at_point(0.0, 0.0, 3.08), color=GRAY, size=12, opacity=axis_z_opacity),
+        ty.label("\u03c3", ty.at_point(3.95, -0.24, 0.0), color="gray", size=12, opacity=s_axes_xy_opacity),
+        ty.label("j\u03c9", ty.at_point(0.42, 4.78, 0.0), color="gray", size=12, opacity=s_axes_xy_opacity),
+        ty.label("Re(z)", ty.at_point(4.32, -0.24, 0.0), color="gray", size=12, opacity=s_morph_z_opacity),
+        ty.label("Im(z)", ty.at_point(0.58, 3.85, 0.0), color="gray", size=12, opacity=s_morph_z_opacity),
+        ty.label("|F(s)|", ty.at_point(0.0, 0.0, 3.08), color="gray", size=12, opacity=axis_z_opacity),
     ]
     z_labels = [
-        ty.label("Re(z)", ty.at_point(4.32, -0.24, 0.0), color=GRAY, size=12, opacity=0.88),
-        ty.label("Im(z)", ty.at_point(0.58, 3.85, 0.0), color=GRAY, size=12, opacity=0.88),
-        ty.label("|F(z)|", ty.at_point(0.0, 0.0, 3.08), color=GRAY, size=12, opacity=axis_z_opacity),
+        ty.label("Re(z)", ty.at_point(4.32, -0.24, 0.0), color="gray", size=12, opacity=0.88),
+        ty.label("Im(z)", ty.at_point(0.58, 3.85, 0.0), color="gray", size=12, opacity=0.88),
+        ty.label("|F(z)|", ty.at_point(0.0, 0.0, 3.08), color="gray", size=12, opacity=axis_z_opacity),
     ]
 
     scene.panel(
@@ -534,9 +531,9 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
 
     if not slide:
         scene.slider(period, label="T")
-    scene.toggle_control(toggles_2d["stable"], label="\u03c3 < 0", color=VIOLET, show_range=(0.0, 20.99))
-    scene.toggle_control(toggles_2d["unstable"], label="\u03c3 > 0", color=ORANGE, show_range=(0.0, 20.99))
-    scene.toggle_control(toggles_2d["marginal"], label="\u03c3 = 0", color=BLUE, show_range=(0.0, 20.99))
+    scene.toggle_control(toggles_2d["stable"], label="\u03c3 < 0", color="stable", show_range=(0.0, 20.99))
+    scene.toggle_control(toggles_2d["unstable"], label="\u03c3 > 0", color="unstable", show_range=(0.0, 20.99))
+    scene.toggle_control(toggles_2d["marginal"], label="\u03c3 = 0", color="center", show_range=(0.0, 20.99))
     scene.toggle_control(toggles_2d["real"], label="\u03c9 = 0", show_range=(0.0, 20.99))
     scene.toggle_control(toggles_2d["omega"], label="const \u03c9", show_range=(0.0, 20.99))
     if not slide:
@@ -546,13 +543,13 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
     scene.tabs(scale, label="Scale", show_range=(21.0, end_t))
     if not slide:
         scene.slider(sample_n, label="N", show_range=(28.0, end_t))
-        scene.toggle_control(show_roc, label="ROC", color=VIOLET, show_range=(21.0, end_t))
+        scene.toggle_control(show_roc, label="ROC", color="stable", show_range=(21.0, end_t))
     cont_range = (21.0, end_t) if slide else (25.0, end_t)
     disc_range = (21.0, end_t) if slide else (28.0, end_t)
     scene.toggle_control(show_ft, label="FT", color=CYAN, show_range=cont_range)
     scene.toggle_control(show_dtft, label="DTFT", color=CYAN, show_range=cont_range)
-    scene.toggle_control(show_fs, label="FS", color=BLUE, show_range=disc_range)
-    scene.toggle_control(show_dft, label="DFT", color=BLUE, show_range=disc_range)
+    scene.toggle_control(show_fs, label="FS", color="center", show_range=disc_range)
+    scene.toggle_control(show_dft, label="DFT", color="center", show_range=disc_range)
     scene.toggle_control(show_time, label="f(t)", show_range=(21.0, end_t))
 
     scene.points_2d_control(
@@ -590,7 +587,7 @@ def build(out_dir: Path, *, write_page: bool = True, slide: bool = False, previe
         if preview:
             sizes = scene.write_html(html_path, title="Complex Domains: s to z", kiosk="picker replay", runtime=runtime)
         elif slide:
-            sizes = scene.write_html(html_path, title="Complex Domains: s to z", minimal="slide", runtime=runtime)
+            sizes = scene.write_html(html_path, title="Complex Domains: s to z", minimal="slide", theme="dark", runtime=runtime)
         else:
             sizes = scene.write_html(html_path, runtime=runtime)
         print(f"wrote {html_path} ({sizes['page'] / 1e6:.2f} MB)")

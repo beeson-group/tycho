@@ -163,7 +163,7 @@ def build(
                 ),
                 ty.trajectories(members_of, e, trail=0.3, taper=(0, 0), color=by_frame, width=22.0, opacity=0.3),
                 ty.trajectories(members_of, e, trail=0.3, taper=(0, 0), color=by_frame, width=6.0),
-                ty.trajectories(members_of, e, trail=0.3, head={"color": "#f0e442", "size": 9}, color="#ffffff", width=2.0),
+                ty.trajectories(members_of, e, trail=0.3, head={"size": 9}, width=2.0),
                 ty.body(m1, trail=1.0, size=6.0),
                 ty.body(m2, trail=1.0, size=4.0),
                 ty.axes(),

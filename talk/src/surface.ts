@@ -561,7 +561,7 @@ export class Surface {
   recolor(): void {
     const cs = getComputedStyle(this.el), css = (name: string, fallback: RGB) => rgb(cs.getPropertyValue(name), fallback);
     const bg = css('--bg', [0.02, 0.02, 0.02]), text = css('--text', [0.95, 0.95, 0.94]);
-    const violet = css('--violet', [0.79, 0.31, 0.9]), accent = css('--accent', [0.94, 0.5, 0.31]);
+    const violet = css('--violet', [0.55, 0.36, 0.96]), accent = css('--accent', [0.93, 0.45, 0.06]);
     const blue = css('--data-5', [0, 0.45, 0.7]);
     const set = (target: Three.Vector3, c: RGB) => target.set(c[0], c[1], c[2]);
     const theme = this.texture('theme');

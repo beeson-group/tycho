@@ -282,6 +282,33 @@ describe('the undo history of a page', () => {
     expect([steps, b.left()]).toEqual([0, 0]);
   });
 
+  it.each([false, true])('undoes and redoes an opened object in a scope whose later or earlier sketch is gone, after an action of the scope %s', (earlier) => {
+    const h = new PageHistory();
+    const transfers = counter(h, 'sketch', 'Transfers');
+    let gone = false;
+    let object = '';
+    const sketch = () => h.record({ scope: 'sketch', label: 'Sketch', undo: () => undefined, redo: () => undefined, gone: () => gone });
+    const now = () => [transfers.value.at, object, h.can('undo', 'sketch'), h.can('redo', 'sketch')];
+    if (earlier) transfers.set(1);
+    sketch();
+    object = 'file';
+    h.record({ label: 'open', opens: true, undo: () => (object = ''), redo: () => (object = 'file') });
+    sketch();
+    gone = true;
+    const at = Number(earlier);
+    expect(now()).toEqual([at, 'file', true, false]);
+    h.undo('sketch');
+    expect(now()).toEqual([at, '', earlier, true]);
+    if (earlier) h.undo('sketch');
+    expect(now()).toEqual([0, '', false, true]);
+    gone = false;
+    h.undo('sketch');
+    gone = true;
+    if (earlier) h.redo('sketch');
+    h.redo('sketch');
+    expect(now()).toEqual([at, 'file', true, false]);
+  });
+
   it('keeps the newest 100 actions', () => {
     const h = new PageHistory();
     const page = counter(h);
@@ -855,26 +882,30 @@ describe('the undo history of a page', () => {
       expect(page.now()).toEqual(at(A));
     });
 
-    it.each([false, true])('keeps a second object opened after Back, before the promise of the link is settled, with a gesture %s', async (inGesture) => {
+    it('displays the object of a slow link after Forward only, when another object was opened before Back', async () => {
       const b = browser();
       const page = linkPage(b);
-      let settled = () => {};
-      page.h.openLinks((address) => {
-        page.open(address);
-        return new Promise<void>((done) => (settled = done));
-      });
+      page.delay();
       await b.link(A);
-      await b.back();
-      const gesture = inGesture ? page.h.gesture() : null;
       page.open('file');
-      gesture?.end();
-      settled();
-      await b.settle();
-      expect([page.now(), page.h.can('redo')]).toEqual([['', 'file'], false]);
       await b.back();
-      expect(page.now()).toEqual(['', '']);
+      await page.arrive();
+      expect([page.now(), page.h.can('undo'), page.h.can('redo')]).toEqual([['', ''], false, true]);
       await b.forward();
-      expect(page.now()).toEqual(['', 'file']);
+      expect(page.now()).toEqual(at(A));
+    });
+
+    it('displays the object of a link at its address when a file and the next link were opened before the object arrived', async () => {
+      const b = browser();
+      const page = linkPage(b);
+      page.delay();
+      await b.link(A);
+      page.open('file');
+      await b.link(B);
+      await page.arrive();
+      page.h.undo();
+      await b.settle();
+      expect(page.now()).toEqual(at(A));
     });
 
     it('does not bring a link that was left by Back with a redo once another link is opened', async () => {

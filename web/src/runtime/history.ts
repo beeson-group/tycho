@@ -97,6 +97,10 @@ function opensObject(kept: Kept): boolean {
   return kept.link === 'opening' || kept.link === 'left' || kept.parts.some((p) => p.opens);
 }
 
+function acts(kept: Kept): boolean {
+  return kept.link === 'opening' || kept.link === 'left' || kept.parts.some((p) => !p.gone());
+}
+
 function composedParent(node: Node): Node | null {
   return node.parentNode ?? (node as ShadowRoot).host ?? null;
 }
@@ -192,10 +196,11 @@ export class PageHistory extends EventTarget {
   /**
    * Opens the links `#tyo=` of the page with `open`, which is called with the fragment of one link at a time. It is called for each link that is
    * opened in the page, and for a link opened before a reload once Back or Forward reaches its entry. The action in which the object is displayed is
-   * recorded with `opens: true` before the promise of `open` is settled. The first such action belongs to the entry of the link, also when the page
-   * has moved to another entry or was changed since. The object of each address is thus displayed after Back and Forward, and a link left before it
-   * has opened is brought by Forward. A link without such an action, e.g. a refused one, is passed by an undo and a redo. When more actions follow a
-   * link than are given an entry, each of them is still undone by one Back, and the browser is returned to the address of the link.
+   * recorded with `opens: true` before the promise of `open` is settled. It belongs to the entry of the link, also when the page has moved to
+   * another entry or was changed since. Once an object is displayed at this entry, a further such action is an action of its own. The object of each
+   * address is thus displayed after Back and Forward, and a link left before it has opened is brought by Forward. A link without such an action,
+   * e.g. a refused one, is passed by an undo and a redo. When more actions follow a link than are given an entry, each of them is still undone by
+   * one Back, and the browser is returned to the address of the link.
    */
   openLinks(open: (address: string) => unknown): void {
     this.openLink = open;
@@ -213,8 +218,11 @@ export class PageHistory extends EventTarget {
       undo: entry.undo,
       redo: entry.redo,
     };
-    const link = entry.opens === true && this.arriving === null ? this.running : null;
-    if (link !== null && this.open?.kept != null) this.endGesture();
+    let link = entry.opens === true ? this.linkToFill() : null;
+    if (link !== null && this.open?.kept != null) {
+      this.endGesture();
+      link = this.linkToFill();
+    }
     const open = this.open;
     if (open?.kept != null && (open.kept === this.arriving?.kept || this.done.at(-1) === open.kept)) {
       const last = open.kept.parts.at(-1)!;
@@ -276,7 +284,7 @@ export class PageHistory extends EventTarget {
 
   private scopeFor(change: 'undo' | 'redo', scope: string | null | undefined): string | null | undefined {
     const opened = (list: Kept[]) => {
-      const newest = list.filter((kept) => opensObject(kept) || scopeOf(kept) === scope).at(-1);
+      const newest = list.filter((kept) => acts(kept) && (opensObject(kept) || scopeOf(kept) === scope)).at(-1);
       return newest !== undefined && opensObject(newest);
     };
     return opened(this.done) || (change === 'redo' && opened(this.undone)) ? null : scope;
@@ -285,10 +293,16 @@ export class PageHistory extends EventTarget {
   private find(list: Kept[], scope: string | null | undefined): number {
     for (let i = list.length - 1; i >= 0; i--) {
       const kept = list[i]!;
-      const acts = kept.parts.some((p) => !p.gone());
-      if (scope == null ? kept.link === 'opening' || kept.link === 'left' || acts : acts && scopeOf(kept) === scope) return i;
+      if (acts(kept) && (scope == null || scopeOf(kept) === scope)) return i;
     }
     return -1;
+  }
+
+  private linkToFill(): Kept | null {
+    const link = this.running;
+    if (link === null || link.parts.length === 0) return link;
+    const newest = (link.reversed ? this.undone : this.done).filter((kept) => kept.from !== undefined).at(-1);
+    return newest === link ? null : link;
   }
 
   private keep(kept: Kept): void {
@@ -330,7 +344,6 @@ export class PageHistory extends EventTarget {
     const shown = link.reversed ? i < 0 : i >= 0;
     const later = i >= 0 ? this.done.slice(i + 1) : j >= 0 ? this.undone.slice(j + 1) : [];
     const passed = later.some((other) => other.parts.length > 0 && (!shown || other.from !== undefined));
-    if (shown && !passed) this.running = null;
     link.parts = passed ? [] : parts;
     if (passed) link.link = 'left';
     else if (!shown || j < 0) {

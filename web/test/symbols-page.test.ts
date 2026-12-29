@@ -26,6 +26,10 @@ function withNamedViews(scene: Scene): Scene {
 function withPicker(scene: Scene): Scene {
   scene.inputs!.poles = { kind: 'points_2d', default: [[-0.7, 0]], scope: 'shared' };
   scene.controls!.push({ kind: 'points_2d', input: 'poles', label: 'Poles, $\\sigma$' });
+  scene.inputs!.T = { kind: 'number', min: 0.25, max: 2, default: 1, scope: 'shared' };
+  const roc = { roc_status: { poles: { input: 'poles' }, period: { input: 'T' } } };
+  const parts = ['Phase = ', { timed_text: [[0, '$\\omega$ = 0']] }, ', T = ', { input: 'T', decimals: 2 }, ' s, ROC: ', roc];
+  scene.readouts = [{ place: 'caption', parts } as NonNullable<Scene['readouts']>[number]];
   return scene;
 }
 
@@ -182,6 +186,36 @@ describe.skipIf(chromePath === null)('the symbols of the labels of a scene', () 
     expect(await header()).toEqual(['Poles, <σ>']);
     await chrome.evaluate(`v.shadowRoot.querySelector('.picker [aria-label="Collapse pole-zero pad"]').click()`);
     expect(await header()).toEqual(['Poles, <σ> (1P)']);
+  });
+
+  it.each([320, 390, 1280])('are set in the embedded font in the values of a readout, which is whole and moves no part in a window of %i px', async (width) => {
+    await open('picker.html', width);
+    const seen = await chrome.evaluate<{ values: string[][]; beyond: number[]; moved: string[] }>(`(async () => {
+      const audit = ${AUDIT};
+      const values = [...v.shadowRoot.querySelectorAll('.stats b:not([aria-hidden])')];
+      const seen = { values: [], beyond: [], moved: [] };
+      audit.snap();
+      for (const [pole, T] of [[-0.8, 1], [0.2, 1], [2, 2], [-3, 0.25]]) {
+        v.setInput('poles', [[pole, 0]]);
+        v.setInput('T', T);
+        await frames2();
+        const range = document.createRange();
+        range.selectNodeContents(values[2]);
+        seen.values.push(values.map(${RUNS}));
+        seen.beyond.push(range.getBoundingClientRect().right - innerWidth, document.documentElement.scrollWidth - innerWidth);
+        seen.moved.push(...audit.diff().map((o) => JSON.stringify(o)));
+      }
+      return seen;
+    })()`);
+    const roc = (sigma: string, z: string, end: string) => `Causal ROC: <σ> > ${sigma}, <|><z><|> > ${z} (FT & DTFT ${end}`;
+    expect(seen.values).toEqual([
+      ['<ω> = 0', '1.00', roc('−0.80', '0.45', 'converge)')],
+      ['<ω> = 0', '1.00', roc('0.20', '1.22', 'diverge) ⚠')],
+      ['<ω> = 0', '2.00', roc('2.00', '54.60', 'diverge) ⚠')],
+      ['<ω> = 0', '0.25', roc('−3.00', '0.47', 'converge)')],
+    ]);
+    expect(Math.max(...seen.beyond)).toBeLessThanOrEqual(0);
+    expect(seen.moved).toEqual([]);
   });
 
   it('are set in the embedded font in the list of the views, whose buttons are named in plain text', async () => {

@@ -21,6 +21,13 @@ export const GRID_CSS = `
 .rgrid b { display: block; height: 1.25em; overflow: visible; font-size: 13px; font-weight: 500; line-height: 1.25; text-align: right; white-space: pre;
   font-variant-numeric: lining-nums tabular-nums; }
 .rgrid b.error { color: var(--error); }
+.rgrid:not(.stack, [hidden]):has(> .long) { display: flex; flex-wrap: wrap; }
+.rgrid:not(.stack) > div:not(.long) { flex: 0 1 200px; }
+.rgrid:not(.stack) > .long dt { display: none; }
+.rgrid .long dt { flex: none; }
+.rgrid .long dd { display: grid; flex: initial; }
+.rgrid .long b { grid-area: 1 / 1; height: auto; text-align: left; white-space: pre-wrap; }
+.rgrid .long [aria-hidden] { visibility: hidden; }
 .rgrid .text dd { max-width: calc(100% - 12px); }
 .rgrid .text b { overflow: hidden; text-overflow: ellipsis; }
 `;
@@ -60,6 +67,15 @@ export function gridCell(label: string, unit: string, units: readonly string[] =
 
 export function reserveChars(value: HTMLElement, chars: number): void {
   value.style.width = `${chars}ch`;
+}
+
+export function reserveText(value: HTMLElement, longest: string | null): void {
+  if (longest === null) return;
+  const place = document.createElement('b');
+  place.setAttribute('aria-hidden', 'true');
+  writeLabel(place, longest);
+  value.after(place);
+  value.closest('div')!.classList.add('long');
 }
 
 /**

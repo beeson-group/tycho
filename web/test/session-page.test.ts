@@ -813,6 +813,52 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     expect(await kept()).toEqual({ tyo: '', view: 'changed' });
   });
 
+  const pointerdown = `dispatchEvent(new PointerEvent('pointerdown'));`;
+  const record = `tycho.history.create().record({ label: 'change', undo: () => {}, redo: () => {} });`;
+  it.each([
+    ['keeps a state saved before the action of its drag was recorded', `await tycho.session.save('a', { tyo: '', view: 'dragged' }); ${record}`, 'dragged'],
+    [
+      'keeps an object made after a press, also when no action was recorded',
+      `await tycho.session.save('a', { tyo: 'example', view: 0 }); ${pointerdown} await tycho.session.save('a', { tyo: 'made', view: 'made' });`,
+      'made',
+    ],
+    [
+      'keeps the state that could not be loaded when the first object of the page was only written after its first save, and the page was only pressed',
+      `await tycho.session.save('a', { tyo: '', view: 0 }); await tycho.session.save('a', { tyo: 'example', view: 0 }); ${pointerdown}
+      await tycho.session.save('a', { tyo: 'example', view: 1 });`,
+      'kept',
+    ],
+  ])('%s', async (_, code, view) => {
+    await fresh();
+    await run(`await tycho.session.save('a', { tyo: '', view: 'kept' })`);
+    await reloadLate('15000');
+    expect(await kept()).toBeNull();
+    await run(`${answered} ${code}`);
+    await reloadLate(null);
+    expect(await kept()).toMatchObject({ view });
+  });
+
+  it('keeps the last of two states that wait for a database that does not open', async () => {
+    await fresh();
+    await reloadLate('never');
+    await run(`const first = tycho.session.save('a', { tyo: '', view: 1 });
+      await new Promise((r) => setTimeout(r, 550));
+      void tycho.session.save('a', { tyo: '', view: 2 });
+      await first;
+      await new Promise((r) => setTimeout(r, 1000));`);
+    await reloadLate(null);
+    expect(await kept()).toEqual({ tyo: '', view: 2 });
+  });
+
+  it('keeps a state that waits for the database when the page is left', async () => {
+    await fresh();
+    await run(`await tycho.session.save('a', { tyo: '', view: 'kept' })`);
+    await reloadLate('never');
+    await run(`void tycho.session.save('a', { tyo: '', view: 'waits' }); await new Promise((r) => setTimeout(r, 600));`);
+    await reloadLate(null);
+    expect(await kept()).toEqual({ tyo: '', view: 'waits' });
+  });
+
   it('does not write a state over the kept one while the kept one is loaded', async () => {
     await fresh();
     await run(`await tycho.session.save('a', { tyo: '', view: 'kept' })`);

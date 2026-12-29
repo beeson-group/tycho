@@ -247,6 +247,23 @@ for (const name of Object.keys(SKIP)) {
       });
     }
 
+    for (const [what, selector, k, joined, typed] of [
+      ['an empty item behind an empty line', '#open li', 1, /\\\(V\\\)<br><br><\/li><\/ul>/, /\\\(V\\\)<br>w<\/li>/],
+      ['an empty heading behind an empty line', '#opened h3', 1, /\\\(W\\\)<br><br><\/h3><\/blockquote>/, /\\\(W\\\)<br>w<\/h3>/],
+      ['an empty item behind a display formula', '#display li', 2, /<li>Two<\/li><li>\\\[X\\\]/, /<li>Two<\/li><li>\\\[X\\\](<\/li><li>)?w/],
+    ]) {
+      test(`Backspace on a selection back from ${what} keeps the line, and a letter is typed on it`, { timeout: 60_000 }, async (t) => {
+        const page = await open(t, DECK);
+        await caret(page, selector, k);
+        for (const key of ['Shift+ArrowLeft', 'Backspace']) await (name === 'chrome' ? press(page, key) : sendKeys(browser, key));
+        await frames(page);
+        assert.match(await render(page), joined);
+        await type(page, 'w');
+        await frames(page);
+        assert.match(await render(page), typed);
+      });
+    }
+
     test('Delete at the end of code before an empty paragraph leaves the caret in the code', { timeout: 60_000 }, async (t) => {
       const page = await open(t, DECK);
       await caret(page, '#last pre', 0, true);

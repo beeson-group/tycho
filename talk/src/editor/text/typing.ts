@@ -366,6 +366,14 @@ function joinParagraphs(host: Element, type: string, from: Node | null = null): 
     host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: type }));
     return true;
   }
+  if (from && !second.matches('p') && !second.textContent!.trim() && !second.querySelector(SHOWN)) {
+    second.remove();
+    const last = kept(first.lastChild);
+    if (last instanceof HTMLBRElement) sel.collapse(first, [...first.childNodes].indexOf(last));
+    else sel.collapse(first, first.childNodes.length);
+    host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: type }));
+    return true;
+  }
   if (loose && (!line || !inLine(line) || (line !== near && line instanceof HTMLBRElement))) {
     near.remove();
     host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: type }));

@@ -112,7 +112,7 @@ void main() {
   }
   vHeight = h;
   vWorldXY = xy;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(xy, h + 0.012, 1.0);
+  gl_Position = projectionMatrix * (modelViewMatrix * vec4(xy, h + 0.012, 1.0));
 }
 `;
 
@@ -153,7 +153,7 @@ void main() {
   vNormal = normalize(vec3(-dhdx, -dhdy, 1.0));
   vHeight = h;
   vWorldXY = position.xy;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position.xy, h + 0.012, 1.0);
+  gl_Position = projectionMatrix * (modelViewMatrix * vec4(position.xy, h + 0.012, 1.0));
 }
 `;
 
@@ -269,7 +269,7 @@ const ROC_VS = `
 varying vec2 vXY;
 void main() {
   vXY = position.xy;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * (modelViewMatrix * vec4(position, 1.0));
 }
 `;
 
@@ -301,7 +301,7 @@ varying float vArc;
 void main() {
   vArc = aArc;
   vec3 p = vec3(position.xy, max(uMinZ, position.z * uGrow + aZOffset));
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * (modelViewMatrix * vec4(p, 1.0));
 }
 `;
 

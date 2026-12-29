@@ -43,7 +43,7 @@ function page(scene: Scene, data: Uint8Array): string {
 <title>${scene.title}</title><style>
 html, body { margin: 0; height: 100%; font-family: "Helvetica Neue", Arial, sans-serif; }
 tycho-viewer { display: block; width: 100%; height: 100%; }
-</style><script src="tycho.js"></script></head><body>
+</style><script>addEventListener('tycho-drawn', () => (window.drawn = true));</script><script src="tycho.js"></script></head><body>
 <tycho-viewer theme="light">${block('scene', new TextEncoder().encode(JSON.stringify(scene)))}${block('data', data)}</tycho-viewer>
 </body></html>`;
 }
@@ -99,7 +99,7 @@ describe.skipIf(chromePath === null)('the symbols of the labels of a scene', () 
     await chrome.send('Page.navigate', { url: `file://${join(dir, name)}` });
     await chrome.evaluate(`(async () => {
       window.frames2 = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      while (!document.querySelector('tycho-viewer')?.state) await new Promise((r) => setTimeout(r, 20));
+      while (!window.drawn) await new Promise((r) => setTimeout(r, 20));
       window.v = document.querySelector('tycho-viewer');
       localStorage.clear();
       v.shadowRoot.querySelectorAll('tycho-legend').forEach((legend) => (legend.collapsed = false));

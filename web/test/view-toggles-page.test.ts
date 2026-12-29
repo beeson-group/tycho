@@ -346,7 +346,7 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     await open(SIZES[1]);
     const parts = `[button('Planet'), button('Planet').querySelector('img'), button('Planet').querySelector('.hold')]`;
     expect(await chrome.evaluate(`${parts}.map((e) => getComputedStyle(e).userSelect)`)).toEqual(['none', 'none', 'none']);
-    const rule = String.raw`/\.views button, \.views button \* \{[^}]*-webkit-touch-callout: none/`;
+    const rule = String.raw`/\.views button, \.views button \*\s*\{[^}]*-webkit-touch-callout:\s*none/`;
     expect(await chrome.evaluate(`${rule}.test(v.shadowRoot.querySelector('style').textContent)`)).toBe(true);
   });
 

@@ -186,11 +186,11 @@
   opacity: 1;
   color: var(--fg);
   cursor: progress;
-  background: linear-gradient(to right, color-mix(in srgb, var(--interaction) 35%, var(--surface)) calc(var(--done) * 100%), var(--surface) 0);
+  background: linear-gradient(to right, color-mix(in srgb, var(--fg) 35%, var(--surface)) calc(var(--done) * 100%), var(--surface) 0);
 }
 
 .object .send[data-run="error"] button {
-  border-color: #e8c547;
+  border-color: var(--error);
 }
 
 .object button,
@@ -291,7 +291,11 @@
   overflow-wrap: anywhere;
   margin: 12px 0 0;
   font-size: 0.9375rem;
-  color: #e8c547;
+  color: var(--fg);
+}
+
+.status[data-error] {
+  color: var(--error);
 }
 
 @media (max-width: 760px) {

@@ -2,9 +2,9 @@
 
 [![PyPI version](https://img.shields.io/pypi/v/pytycho)](https://pypi.org/project/pytycho/) [![npm version](https://img.shields.io/npm/v/@beeson-group/tycho)](https://www.npmjs.com/package/@beeson-group/tycho) [![Python versions](https://img.shields.io/pypi/pyversions/pytycho)](https://pypi.org/project/pytycho/) [![CI](https://github.com/beeson-group/tycho/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/beeson-group/tycho/actions/workflows/ci.yml) [![Documentation](https://img.shields.io/readthedocs/pytycho/latest)](https://pytycho.readthedocs.io/) [![DOI](https://zenodo.org/badge/1396745013.svg)](https://zenodo.org/badge/latestdoi/1396745013)
 
-TyCHO is our tool for making animated, interactive astrodynamics visualizations.
+TyCHO is our tool for making animated, interactive astrodynamics visualizations with minimal effort.
 
-We created it from one idea: in the era of agentic coding, astrodynamics data visualization has no excuse to remain static, colorless, or otherwise dull.
+We created it from one idea: in the era of agentic coding, there is no excuse for poor data visualization.
 
 ![Broucke families in the elliptic restricted three-body problem](https://github.com/beeson-group/tycho/releases/latest/download/broucke.gif)
 
@@ -70,15 +70,15 @@ From here, we recommend checking out our [quick start](https://pytycho.readthedo
 
 ## Using TyCHO with a coding agent
 
-You can also ask your favorite coding agent to build a visualization for you. For this purpose, we ship a [skill](https://github.com/beeson-group/tycho/tree/main/skills/tycho), i.e. a reusable prompt we crafted so that your agent will know how to write a TyCHO scene from _your_ data.
+You can also ask your favorite coding agent to build a visualization for you. For this purpose, we ship a [skill](https://github.com/beeson-group/tycho/tree/main/skills/tycho).
 
-From the Claude Code harness, you can also load the skill as a plugin from the marketplace with the command below.
+From Claude Code, you can load the skill as a plugin from the marketplace with the command below:
 
 ```sh
 claude plugin marketplace add beeson-group/tycho && claude plugin install tycho@beeson-group
 ```
 
-For Codex, Cursor, Copilot, Gemini CLI, OpenCode, and other harnesses, you can install the same skill with the command below.
+For Codex, Cursor, Copilot, Gemini CLI, OpenCode, and other harnesses, you can install the same skill with the following command:
 
 ```sh
 npx skills add beeson-group/tycho

@@ -40,10 +40,8 @@ const HOME_JACOBI = 3.16330141;
 const PYDYLAN = 'https://github.com/beeson-group/pydylan';
 const MAP_CREDITS = 'https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md#maps-of-bodies';
 
-const PALETTE = {
-  dark: { dim: '#8d8d88', truncate: [0.12, 0.875] },
-  light: { dim: '#77756f', truncate: [0, 0.95] },
-};
+const THEME = 'dark';
+const TRUNCATE = [0.12, 0.875];
 const LOCAL = 'local';
 const HORIZON = {
   min: 1 / 16,
@@ -66,21 +64,6 @@ const MANIFOLD = {
 };
 const hexOf = (rgb) => `#${rgb.map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('')}`;
 const familyBar = () => Array.from({ length: 8 }, (_, k) => hexOf(tycho.colormap(COLORMAP, (k + 1) / 9)));
-
-const BODY_COLOR = {
-  Sun: ['#ffcc33', '#fc9601'],
-  Earth: ['#56b4e9', '#56b4e9'],
-  Moon: ['#999999', '#999999'],
-  Mars: ['#e27b58', '#663926'],
-  Phobos: ['#8a7f73', '#5e544a'],
-  Jupiter: ['#d39c7e', '#90614d'],
-  Europa: ['#c8b48c', '#8a7650'],
-  Saturn: ['#a49b72', '#7b7869'],
-  Enceladus: ['#dfeaf0', '#7f9aa8'],
-  Titan: ['#d9a441', '#a8701c'],
-};
-
-const bodyColor = (name, theme) => BODY_COLOR[name]?.[theme === 'dark' ? 0 : 1];
 
 const DOM_PROPERTIES = new Set(['text', 'value', 'checked', 'disabled', 'hidden', 'selected']);
 
@@ -108,9 +91,6 @@ const sideways = matchMedia(tycho.PHONE_SIDEWAYS);
 const narrow = matchMedia('(max-width: 1000px)');
 const preview = document.documentElement.hasAttribute('data-preview');
 const tiled = (document.documentElement.dataset.preview ?? '') !== '';
-const pinnedTheme = document.documentElement.dataset.theme;
-const darkScheme = matchMedia('(prefers-color-scheme: dark)');
-const themeNow = () => pinnedTheme ?? (preview || darkScheme.matches ? 'dark' : 'light');
 
 const view = {
   dimensional: false,
@@ -121,7 +101,6 @@ const view = {
   window: { x: [0, 1], y: [0, 1] },
   bodies: true,
   shown: { member: true, family: true, points: true },
-  theme: themeNow(),
   manifolds: {
     open: false,
     source: 'member',
@@ -413,7 +392,6 @@ function camerasAbove(arrays, length) {
 function sceneOf(arrays) {
   const { mass_ratio: mu, primary, secondary, L, lunit, radius_primary, radius_secondary } = system();
   const u = unit();
-  const palette = PALETTE[view.theme];
   const set = (id, trajectories) => ({
     frame: 'rotating',
     trajectories,
@@ -424,12 +402,12 @@ function sceneOf(arrays) {
   const { label, range } = coloring();
   const value = { array: 'family/value', label };
   const local = view.colormapVariable === LOCAL;
-  const familyColor = local ? palette.dim : { parameter: 'value', colormap: COLORMAP, range, truncate: palette.truncate };
+  const familyColor = local ? 'gray' : { parameter: 'value', colormap: COLORMAP, range, truncate: TRUNCATE };
   const orbitRange = local ? localRange() : null;
   drawn.range = JSON.stringify(orbitRange);
   const kinds = legendKinds();
   drawn.kinds = String(kinds);
-  const orbitColor = local ? { color: tycho.localStabilityColor(orbitRange, view.theme) } : {};
+  const orbitColor = local ? { color: tycho.localStabilityColor(orbitRange, THEME) } : {};
   const sets = {
     family: { ...set('family', drawn.positions.length), parameters: { value, offset: { array: 'family/offset' } } },
     orbit: { ...set('orbit', 1), parameters: { value: { ...value, array: 'orbit/value' } } },
@@ -452,7 +430,7 @@ function sceneOf(arrays) {
       width: 1,
       highlight: { input: 'near', width: 1, opacity: 0.75, kernel: { width: 0.07, opacity: 0.75 } },
     },
-    ...(inertial ? [] : tycho.manifoldLayers(view.theme, Object.keys(tubes), { toggles: true })),
+    ...(inertial ? [] : tycho.manifoldLayers(THEME, Object.keys(tubes), { toggles: true })),
     ...(selected > 0
       ? [{ kind: 'trajectories', ...visible('member'), sets: { set: 'selected' }, members: 'all', color: familyColor, width: 2, head: { size: 6 } }]
       : []),
@@ -477,7 +455,7 @@ function sceneOf(arrays) {
     },
     { kind: 'body', body: 'primary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 8, true_size: view.bodies },
     { kind: 'body', body: 'secondary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 6, true_size: view.bodies },
-    { ...tycho.librationLayer('points', palette.dim), ...visible('points') },
+    { ...tycho.librationLayer('points', 'gray'), ...visible('points') },
     ...L.map((_, k) => ({ kind: 'body', ...visible('points'), body: `L${k + 1}`, size: 4, opacity: 0 })),
     { kind: 'axes' },
     { kind: 'grid' },
@@ -503,18 +481,18 @@ function sceneOf(arrays) {
         label: primary,
         frame: 'rotating',
         position: [-mu * u.length, 0, 0],
-        color: bodyColor(primary, view.theme),
+        color: primary.toLowerCase(),
         ...sphere(primary, (radius_primary / lunit) * u.length),
       },
       secondary: {
         label: secondary,
         frame: 'secondary-fixed',
         position: [0, 0, 0],
-        color: bodyColor(secondary, view.theme),
+        color: secondary.toLowerCase(),
         ...sphere(secondary, (radius_secondary / lunit) * u.length),
       },
       ...Object.fromEntries(
-        L.map((p, k) => [`L${k + 1}`, { label: tycho.LIBRATION_POINTS.names[k], frame: 'rotating', position: p.map((v) => v * u.length), color: palette.dim }]),
+        L.map((p, k) => [`L${k + 1}`, { label: tycho.LIBRATION_POINTS.names[k], frame: 'rotating', position: p.map((v) => v * u.length), color: 'gray' }]),
       ),
     },
     trajectory_sets: sets,
@@ -534,14 +512,14 @@ function sceneOf(arrays) {
             align: 'start',
             baseline: 'bottom',
             entries: [
-              ...tycho.manifoldLegend(view.theme, kinds),
+              ...tycho.manifoldLegend(THEME, kinds),
               local
-                ? tycho.localStabilityLegend(view.theme, LEGEND.member, 'show-member')
+                ? tycho.localStabilityLegend(THEME, LEGEND.member, 'show-member')
                 : { label: LEGEND.member, line: { width: 2.5 }, toggle: 'show-member' },
               local
-                ? { label: LEGEND.family, line: { color: palette.dim, width: 1 }, toggle: 'show-family' }
+                ? { label: LEGEND.family, line: { color: 'gray', width: 1 }, toggle: 'show-family' }
                 : { label: LEGEND.family, colormap: familyBar(), toggle: 'show-family' },
-              { label: LEGEND.points, marker: { ...tycho.LIBRATION_POINTS.marker, color: palette.dim }, toggle: 'show-points' },
+              { label: LEGEND.points, marker: { ...tycho.LIBRATION_POINTS.marker, color: 'gray' }, toggle: 'show-points' },
             ],
           },
         ],
@@ -601,7 +579,7 @@ async function flush() {
     for (const [kind, id] of Object.entries(tycho.MANIFOLD_TOGGLES)) viewer.setInput(id, kindShown(kind));
     if (level !== ARCS) say(notice);
   } catch (error) {
-    say(error?.rule === 'catalog-fetch' ? '' : error.message);
+    fail(error?.rule === 'catalog-fetch' ? '' : error.message);
   }
   if (level !== ARCS) {
     drawChart();
@@ -650,6 +628,12 @@ function info(text, name) {
 
 function say(text) {
   ui.status.textContent = text;
+  delete ui.status.dataset.error;
+}
+
+function fail(text) {
+  say(text);
+  ui.status.dataset.error = '';
 }
 
 function field(name, label, control) {
@@ -826,8 +810,11 @@ function buildMenu() {
     if (event.detail.id !== 'family') return;
     event.preventDefault();
     tycho.get(slot.record.key, { catalog: catalog.release.catalog, release: catalog.release.name }).then(
-      (family) => download(tycho.write([family]), `${tycho.identifier(family)}.tyo`),
-      (error) => say(`The family could not be saved: ${error.message}.`),
+      (family) => {
+        download(tycho.write([family]), `${tycho.identifier(family)}.tyo`);
+        say(notice);
+      },
+      (error) => fail(`The family could not be saved: ${error.message}.`),
     );
   });
   menu.addEventListener('tycho-object-send', (event) => {
@@ -844,7 +831,7 @@ function buildMenu() {
       await viewer.copyImage({ trim: true });
       say('The image is copied.');
     } catch (error) {
-      say(error?.rule === 'clipboard' ? `${error.message.replace(/^\[clipboard\] /, '')}.` : 'The image could not be copied.');
+      fail(error?.rule === 'clipboard' ? `${error.message.replace(/^\[clipboard\] /, '')}.` : 'The image could not be copied.');
     }
   });
   menu.addEventListener('tycho-object-contribute', async (event) => {
@@ -855,9 +842,10 @@ function buildMenu() {
       for (const file of made.files) download(file, file.name);
       if (tab) tab.location.href = made.link;
       else window.open(made.link, '_blank');
+      say(notice);
     } catch (error) {
       tab?.close();
-      say(`The contribution could not be prepared: ${error.message}.`);
+      fail(`The contribution could not be prepared: ${error.message}.`);
     }
   });
   ui.menu = menu;
@@ -1171,7 +1159,7 @@ function buildClock() {
           onclick: () => {
             const { system, family, libr, branch } = slot.record;
             const ref = { system, family, point: libr, branch, member: slot.member };
-            tycho.returnPick(catalog.object(slot.record.key, slot.member), request, ref).catch((error) => say(error.message));
+            tycho.returnPick(catalog.object(slot.record.key, slot.member), request, ref).catch((error) => fail(error.message));
           },
         });
   ui.clock = el('div', { id: 'clock' }, ui.scrub, ui.time);
@@ -1266,7 +1254,7 @@ async function moved(asked) {
     try {
       await load;
     } catch (error) {
-      if (ticket === moving) say(error?.rule === 'catalog-fetch' ? '' : error.message);
+      if (ticket === moving) fail(error?.rule === 'catalog-fetch' ? '' : error.message);
       return syncChoice();
     }
     if (ticket !== moving) return;
@@ -1464,7 +1452,7 @@ function drawChart() {
     shown: slot.members,
     pieces: branch.pieces,
     ghosts: ui.ghosts.map((key) => ({ members: columnsOf(catalog.branch(key)), pieces: catalog.branch(key).pieces })),
-    color: { parameter: memberVariable(), colormap: COLORMAP, truncate: PALETTE[view.theme].truncate },
+    color: { parameter: memberVariable(), colormap: COLORMAP, truncate: TRUNCATE },
     marks: bifurcations.map((b) => ({ type: b.type, at: b.at, into: b.into.map((key) => nameOf(catalog.records.get(key), ' ')) })),
     current: currentMember() ?? -1,
     selected: selectedMembers,
@@ -1477,7 +1465,7 @@ function drawChart() {
 
 function localColors() {
   const values = localValues();
-  return values === undefined ? undefined : { values, ...tycho.localStabilityColor(tycho.localStabilityRange(values), view.theme) };
+  return values === undefined ? undefined : { values, ...tycho.localStabilityColor(tycho.localStabilityRange(values), THEME) };
 }
 
 function integersOf(id, u) {
@@ -1513,13 +1501,12 @@ function syncTable(rebuild) {
     const u = unit();
     const branch = slot.branch;
     const { value, range } = coloring();
-    const { truncate } = PALETTE[view.theme];
     const span = range[1] - range[0] || 1;
     const columns = tableColumns(u);
     if (JSON.stringify(columns) !== JSON.stringify(ui.table.columns)) ui.table.columns = columns;
     ui.table.caption = `${slot.members.length} members`;
     const digits = String(Math.max(1, slot.members.length)).length;
-    const at = (i) => truncate[0] + Math.min(Math.max((value(i) - range[0]) / span, 0), 1) * (truncate[1] - truncate[0]);
+    const at = (i) => TRUNCATE[0] + Math.min(Math.max((value(i) - range[0]) / span, 0), 1) * (TRUNCATE[1] - TRUNCATE[0]);
     const hex = (i) => hexOf(tycho.colormap(COLORMAP, at(i)));
     ui.member.colormap = slot.members.length > 1 ? { name: Array.from(slot.members, hex) } : null;
     ui.table.rows = Array.from(slot.members, (i, k) => {
@@ -1700,14 +1687,6 @@ function syncAbout() {
   });
 }
 
-function applyTheme() {
-  view.theme = themeNow();
-  document.documentElement.dataset.theme = view.theme;
-  viewer?.setAttribute('theme', view.theme);
-  syncTable(true);
-  mark(SCENE);
-}
-
 const PHONE_PARTS = 'panels reset';
 
 function makeViewer() {
@@ -1716,7 +1695,7 @@ function makeViewer() {
     : preview
       ? { kiosk: 'panels' }
       : { noexport: '', tools: 'zoom reset table', ...(phone.matches ? { minimal: PHONE_PARTS } : {}) };
-  const made = el('tycho-viewer', { theme: view.theme, ...kept });
+  const made = el('tycho-viewer', { theme: THEME, ...kept });
   made.addEventListener('tycho-input', pickedOnBar);
   made.addEventListener('tycho-panels', () => {
     if (loaded && String(legendKinds()) !== drawn.kinds) refresh(SCENE);
@@ -1839,13 +1818,12 @@ document.body.append(
 syncChoice();
 syncTable(true);
 syncAbout();
-applyTheme();
+mark(SCENE);
 if (!preview) {
   undo.present = pageState();
   undo.branch = drawnBranch;
   undo.history = tycho.history.create({ root: document.querySelector('#first') });
 }
-darkScheme.addEventListener('change', applyTheme);
 new ResizeObserver(placeClock).observe(document.querySelector('#stage'));
 const synced = () => requestAnimationFrame(() => requestAnimationFrame(() => (syncPlay(), syncClock())));
 for (const type of ['keydown', 'pointerdown', 'pointerup', 'pointercancel']) document.querySelector('#stage').addEventListener(type, synced, true);
@@ -1872,7 +1850,6 @@ globalThis.catalogPage = {
   undo,
   idle,
   coloring,
-  bodyColor,
   get selected() {
     return selectedMembers;
   },

@@ -34,7 +34,6 @@ ROOT = OBSERVER.parent
 OUT = OBSERVER / "_build"
 RUNTIME = ROOT / "web" / "dist" / "tycho.js"
 RUNTIME_COLORS = ROOT / "web" / "src" / "runtime" / "colors.ts"
-INTERACTION = re.compile(r"^export const INTERACTION = \{ dark: '(#[0-9a-f]{6})', light: '(#[0-9a-f]{6})' \} as const;$", re.MULTILINE)
 RUNTIME_COLORMAPS = RUNTIME_COLORS.with_name("colormaps.ts")
 NAMED_COLOR = re.compile(r"^  (\w+): '(#[0-9a-f]{6})',$", re.MULTILINE)
 TURBO = re.compile(r"^  turbo: parsed\(\[(.+)\]\),$", re.MULTILINE)
@@ -263,13 +262,6 @@ def load(name: str, path: Path):
     return module
 
 
-def interaction_of_runtime() -> str:
-    match = INTERACTION.search(RUNTIME_COLORS.read_text(encoding="utf-8"))
-    if match is None:
-        raise SystemExit(f"{RUNTIME_COLORS.relative_to(ROOT)} does not declare INTERACTION as {{ dark: '#rrggbb', light: '#rrggbb' }}")
-    return f"light-dark({match[2]}, {match[1]})"
-
-
 def turbo_of_runtime() -> str:
     match = TURBO.search(RUNTIME_COLORMAPS.read_text(encoding="utf-8"))
     if match is None:
@@ -281,7 +273,7 @@ def sources(out: Path) -> None:
     shutil.copytree(OBSERVER, out, ignore=shutil.ignore_patterns(*NOT_COPIED), dirs_exist_ok=True)
     tokens = out / "tokens.css"
     text = tokens.read_text(encoding="utf-8")
-    given = f"  --tycho-interaction: {interaction_of_runtime()};\n  --tycho-turbo: {turbo_of_runtime()};\n"
+    given = f"  --error: {code_of('error')};\n  --tycho-turbo: {turbo_of_runtime()};\n"
     tokens.write_text(text.replace(":root {\n", f":root {{\n{given}", 1), encoding="utf-8")
 
 
@@ -405,8 +397,6 @@ def hero_scene(source: ty.Container, layout: dict, aspect: float) -> ty.Scene:
     faint = {**literal("FAINT"), "maxSamples": HERO_FAINT_SAMPLES}
     bold = {"minSamples": HERO_BOLD_SAMPLES, "maxSamples": HERO_BOLD_SAMPLES}
     [colormap] = COLORMAP_OF_PAGE.findall((OBSERVER / "index.html").read_text(encoding="utf-8"))
-    palette = literal("PALETTE")["dark"]
-    body_color = literal("BODY_COLOR")
     ground = "#05070a"
 
     scene = ty.Scene(title=r"Earth-Moon $\mathcal{L}_1$ halo family", theme={"background": ground, "grid": "#1a1d22", "gutter": ground})
@@ -428,9 +418,9 @@ def hero_scene(source: ty.Container, layout: dict, aspect: float) -> ty.Scene:
     )
     for key, frame in (("primary", earth_fixed), ("secondary", moon_fixed)):
         name, radius = system[key], UNITS["bodies"][system[key]]["radius_km"] / UNITS["systems"][system["id"]]["length_km"]
-        scene.body(key, frame=frame, position=(0, 0, 0), label=name, color=body_color[name][0], radius=radius, texture=name.lower())
+        scene.body(key, frame=frame, position=(0, 0, 0), label=name, color=name.lower(), radius=radius, texture=name.lower())
     for k in (0, 1):
-        scene.body(f"L{k + 1}", frame=rotating, position=system["L"][k], label=rf"$\mathcal{{L}}_{k + 1}$", color=palette["dim"])
+        scene.body(f"L{k + 1}", frame=rotating, position=system["L"][k], label=rf"$\mathcal{{L}}_{k + 1}$", color="gray")
 
     family = scene.trajectory_set("family", frame=rotating)
     drawn = []
@@ -450,7 +440,7 @@ def hero_scene(source: ty.Container, layout: dict, aspect: float) -> ty.Scene:
         "parameter": "jacobi",
         "colormap": colormap,
         "range": [float(jacobi.min()), float(jacobi.max())],
-        "truncate": palette["truncate"],
+        "truncate": literal("TRUNCATE"),
     }
     layers = {
         "rotating": [
@@ -598,12 +588,12 @@ def sample_solar_system_ephemeris() -> ty.Scene:
     ecliptic = scene.frame("ecliptic", label="inertial, Sun", unit="AU")
     bodies = scene.trajectory_set("bodies", frame=ecliptic, label="planets")
     still = bodies.add(np.zeros((len(days), 3)), channels={"t": days})
-    scene.body("sun", trajectory=(bodies, still), label="Sun", color="#ffcc33", radius=0.05, texture="sun", image="sun")
-    planets = (("uranus", "Uranus", "#9fd3d6", 1.0, 360.0), ("neptune", "Neptune", "#4f6fd8", 1.5, 720.0))
+    scene.body("sun", trajectory=(bodies, still), label="Sun", color="sun", radius=0.05, texture="sun", image="sun")
+    planets = (("uranus", "Uranus", "uranus", 1.0, 360.0), ("neptune", "Neptune", "neptune", 1.5, 720.0))
     for name, label, color, radius, period in planets:
         member = bodies.add(circle(radius, period), channels={"t": days})
         scene.body(name, trajectory=(bodies, member), label=label, color=color, radius=0.03, texture=name, image=name)
-    points = (("voyager-2", "Voyager 2", "#40d9c0", 1.2, 480.0), ("halley", "Halley", "#d8ecff", 0.7, 240.0))
+    points = (("voyager-2", "Voyager 2", "#40d9c0", 1.2, 480.0), ("halley", "Halley", "halley", 0.7, 240.0))
     for name, label, color, radius, period in points:
         member = bodies.add(circle(radius, period), channels={"t": days})
         scene.body(name, trajectory=(bodies, member), label=label, color=color)
@@ -618,7 +608,7 @@ def sample_solar_system_ephemeris() -> ty.Scene:
     centered = scene.frame("uranus-centered", label="inertial, Uranus", parent=ecliptic, origin={"body": "uranus"})
     orbit = scene.trajectory_set("oberon", frame=centered, label="Oberon")
     orbit.add(circle(0.2, 30.0), channels={"t": days})
-    scene.body("oberon", trajectory=(orbit, 0), label="Oberon", color="#a09890", radius=0.01, texture="oberon", image="oberon")
+    scene.body("oberon", trajectory=(orbit, 0), label="Oberon", color="oberon", radius=0.01, texture="oberon", image="oberon")
     moon = [ty.body("oberon", size=7.0, trail=0.05, true_size=True, visible=shown["oberon"])]
     far = scene.toggle("small-moons-of-uranus")
     small = scene.trajectory_set(
@@ -654,8 +644,8 @@ def sample_solar_system_ephemeris() -> ty.Scene:
             {"panel": "neptune", "body": "neptune", "toggle": shown["neptune"]},
         ]
     )
-    entries = [("Sun", "#ffcc33", "sun"), *((label, color, name) for name, label, color, _, _ in planets)]
-    entries += [("Spacecraft", "#808080", "spacecraft"), ("Halley", "#d8ecff", "halley")]
+    entries = [("Sun", "sun", "sun"), *((label, color, name) for name, label, color, _, _ in planets)]
+    entries += [("Spacecraft", "#808080", "spacecraft"), ("Halley", "halley", "halley")]
     scene.legend(
         [ty.entry(label, marker=ty.marker("disc", color=color), toggle=shown[name]) for label, color, name in entries],
         (0.99, 0.99),

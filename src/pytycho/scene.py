@@ -4982,11 +4982,12 @@ class Scene:
         autoplay: bool = False,
         minimal: bool | str = False,
         board: str | None = None,
+        theme: str | None = None,
         runtime: str | None = None,
     ) -> dict[str, int]:
         """Writes the scene as one self-contained page, and returns the stored size in bytes of every array and of the page.
 
-        ``title``, ``kiosk``, ``kiosk_phone``, ``autoplay``, ``minimal``, ``board``, and ``runtime`` are those of
+        ``title``, ``kiosk``, ``kiosk_phone``, ``autoplay``, ``minimal``, ``board``, ``theme``, and ``runtime`` are those of
         :func:`pytycho.build_html`.
         """
         from .html import write_html
@@ -5001,6 +5002,7 @@ class Scene:
             autoplay=autoplay,
             minimal=minimal,
             board=board,
+            theme=theme,
             runtime=runtime,
         )
 

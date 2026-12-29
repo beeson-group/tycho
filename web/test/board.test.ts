@@ -621,6 +621,21 @@ describe('the sketch history of a board', () => {
     expect(board.sketches.flat).toEqual([]);
   });
 
+  it('starts at the present sketches after forget, hence the first undo goes back to a sketch that was added before it', () => {
+    const { board } = drawing();
+    const { id } = board.add('flat', ring(0.5, 3));
+    board.forget('flat');
+    const opened = board.sketches.flat;
+    board.set('flat', id, ring(0.8, 3));
+    board.mark('flat');
+    const changed = board.sketches.flat;
+    board.undo('flat');
+    expect(board.sketches.flat).toEqual(opened);
+    expect(board.history('flat')).toMatchObject({ undo: 0, redo: 1 });
+    board.redo('flat');
+    expect(board.sketches.flat).toEqual(changed);
+  });
+
   it('keeps the history of each board apart, and gives a board without a state the name 0, also after its history is dropped', () => {
     const { board, stroke } = drawing();
     board.setMode('side', 'sketch');
@@ -3029,6 +3044,30 @@ ${head}</script><script src="tycho.js"></script></head><body>
     for (const change of ['undoSketch', 'redoSketch'])
       expect(await call(`(() => { try { v.${change}('none'); } catch (e) { return e.name; } })()`), change).toBe('RangeError');
     expect(await now()).toEqual(states[0]);
+  }, 60000);
+
+  it('starts the history at the sketches of the page with startSketchHistory, and leaves no undo of an earlier sketch', async () => {
+    const now = (): Promise<unknown[]> =>
+      call(`[v.sketches.p1.length, v.sketches.p1[0]?.controlPoints[1], ...['undo', 'redo'].map((id) => !v.toolStrip.button(id).disabled)]`);
+    const curve = (y: number): string => `[0, ${y}, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], { controlPoints: true }`;
+    for (const paged of [false, true]) {
+      await open('pencil.html');
+      if (paged) await recorded();
+      await click(await middle(pencil()));
+      await call(`(v.addSketch('p1', ${curve(0)}), v.markSketchHistory('p1'), v.clearSketches('p1'), v.markSketchHistory('p1'))`);
+      await call(`v.addSketch('p1', ${curve(0.25)})`);
+      expect(await now(), String(paged)).toEqual([1, 0.25, true, false]);
+      await call(`v.startSketchHistory('p1')`);
+      expect(await now(), String(paged)).toEqual([1, 0.25, false, false]);
+      if (paged) expect(await call(`[h.can('undo'), h.can('redo')]`)).toEqual([false, false]);
+      await call(`(v.setSketch('p1', v.sketches.p1[0].id, ${curve(0.5)}), v.markSketchHistory('p1'))`);
+      expect(await now(), String(paged)).toEqual([1, 0.5, true, false]);
+      await call(`v.undoSketch('p1')`);
+      expect(await now(), String(paged)).toEqual([1, 0.25, false, true]);
+      await call(`v.redoSketch('p1')`);
+      expect(await now(), String(paged)).toEqual([1, 0.5, true, false]);
+      expect(await call(`(() => { try { v.startSketchHistory('none'); } catch (e) { return e.name; } })()`)).toBe('RangeError');
+    }
   }, 60000);
 
   it('undoes the actions before a sketch once its board was dropped by a 3d camera, and redoes them', async () => {

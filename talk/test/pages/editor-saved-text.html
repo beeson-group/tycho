@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>Editor saved text deck</title>
+<link rel="stylesheet" href="../../theme/vendor/reveal/reset.css">
+<link rel="stylesheet" href="../../theme/vendor/reveal/reveal.css">
+<link rel="stylesheet" href="../../theme/vendor/fonts/stix-two-text.css">
+<link rel="stylesheet" href="../../theme/beeson.css">
+<script src="../../theme/mathjax-config.js"></script>
+<script src="../../theme/vendor/mathjax/tex-svg.js"></script>
+</head>
+<body>
+<div class="reveal">
+<div class="slides">
+
+<section>
+  <p id="number">alpha 5&nbsp;km gamma</p>
+  <p id="half">alpha 5&nbsp;km gamma</p>
+  <p id="around">alpha 5&nbsp;km gamma</p>
+  <p id="unbold">alpha <strong>one</strong> beta gamma 6&nbsp;km</p>
+  <p id="gone">alpha <strong>one</strong> beta gamma 6&nbsp;km</p>
+  <p id="next">low <em>next</em> 5&nbsp;km</p>
+  <p id="formula">low \(a\) and <em>next</em> 5&nbsp;km</p>
+  <p id="first">alpha <strong>one</strong> beta 6 km gamma</p>
+  <blockquote id="quoted"><p>alpha 5&nbsp;km gamma</p><p>delta</p></blockquote>
+</section>
+<section>
+  <p id="pictures">low <svg viewBox="0 0 10 10" width="20" height="20"><path d="M0 0L9 9"></path></svg> and <svg viewBox="0 0 10 10" width="20" height="20"><path d="M9 0L0 9"></path></svg> after</p>
+  <p id="nested">low <em><svg viewBox="0 0 10 10" width="20" height="20"><path d="M0 0L9 9"></path></svg></em> and <em><svg viewBox="0 0 10 10" width="20" height="20"><path d="M9 0L0 9"></path></svg></em> after</p>
+  <blockquote id="steps"><ul><li class="fragment">one two</li><li class="fragment">three</li></ul></blockquote>
+  <p id="twin">alpha</p>
+  <p id="names">low <a aria-label="Old" target="_blank" data-kind="old" href="https://a.org/">next</a> after</p>
+</section>
+<section>
+  <table id="viewer"><tbody><tr><td>alpha <tycho-viewer theme="dark" class="figure-box" data-prevent-swipe="no" style="width: 40px; height: 40px"></tycho-viewer> omega</td></tr></tbody></table>
+  <blockquote id="details"><ul><li>alpha <details open><summary>one</summary>two</details> omega</li></ul></blockquote>
+  <p id="written">alpha <em data-held="no" data-autoslide="900" data-autoslide-held="no" data-auto-animate-target="no" data-covered="no" data-shown="no" data-still="no" data-lazy-loaded="no" data-muted-by-reveal="no" data-paused-by-reveal="no">beta</em> omega</p>
+</section>
+
+</div>
+</div>
+<script src="../../theme/vendor/reveal/reveal.js"></script>
+<script src="../../theme/vendor/reveal/notes.js"></script>
+<script src="../../theme/beeson.js"></script>
+<script>Beeson.start({});</script>
+</body>
+</html>

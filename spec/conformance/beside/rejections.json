@@ -1,0 +1,41 @@
+[
+ {
+  "name": "beside: a layer beside a body that no layer of the panel displays",
+  "rule": "beside",
+  "scene": {
+   "panels": {
+    "planet": {
+     "layers": [
+      {
+       "kind": "body",
+       "body": "moon2",
+       "beside": "moon"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "beside: two layers beside the bodies of each other",
+  "rule": "beside",
+  "scene": {
+   "panels": {
+    "planet": {
+     "layers": [
+      {
+       "kind": "body",
+       "body": "moon2",
+       "beside": "moon"
+      },
+      {
+       "kind": "body",
+       "body": "moon",
+       "beside": "moon2"
+      }
+     ]
+    }
+   }
+  }
+ }
+]

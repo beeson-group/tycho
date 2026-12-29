@@ -1703,6 +1703,22 @@ def test_trail_origins_is_checked():
         scene.to_document()
 
 
+def test_a_layer_beside_a_body_requires_its_feature_and_a_layer_that_displays_the_body():
+    scene = moon_about_its_planet()
+    layers = scene._panels["v"]["layers"]
+    layers.append(ty.body("sun", beside="moon"))
+    layers.append(ty.trajectories({"set": "moons"}, "all", line=False, head=ty.LIBRATION_MARKER, beside="moon"))
+    document = scene.to_document()
+    assert [layer.get("beside") for layer in document["panels"]["v"]["layers"]] == [None, None, "moon", "moon"]
+    assert "layers.beside" in document["requires"]
+    assert "layers.beside" not in moon_about_its_planet().to_document()["requires"]
+    jsonschema = pytest.importorskip("jsonschema")
+    jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(document)
+    layers.append(ty.body("planet", beside="sun"))
+    with pytest.raises(ty.SceneError, match=r"beside: .*'sun'"):
+        scene.to_document()
+
+
 def test_a_label_with_symbols_is_stored_as_typed():
     jsonschema = pytest.importorskip("jsonschema")
     label = r"Initial $\dot{x}_0$ for \$5"

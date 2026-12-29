@@ -762,6 +762,23 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
       expect(at['solar-system-ephemeris/']).toEqual(at['']);
     }, 60_000);
 
+    it(`places the logo in the top left corner of the header on ${name}, with one space to its left, above, and below, and keeps the last entry at the gutter on the right`, async () => {
+      for (const at of phone ? [320, width, 640] : [768, 1024, width, 1920]) {
+        await emulate(at, height, phone);
+        for (const path of ['', 'catalog/', 'o/', 'solar-system-ephemeris/', 'access/']) {
+          await open(`${path === 'access/' ? 'licensed' : 'public'}/${path}`);
+          const seen = await run<{ logo: number[]; right: number; gutter: number }>(`
+            const header = document.querySelector('header.observer').getBoundingClientRect();
+            const logo = document.querySelector('.observer-logo img').getBoundingClientRect();
+            const ends = [...document.querySelectorAll('.observer-elsewhere a, .observer-menu')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0);
+            return { logo: [logo.left - header.left, logo.top - header.top, header.bottom - logo.bottom],
+              right: header.right - Math.max(...ends.map((r) => r.right)), gutter: parseFloat(getComputedStyle(document.querySelector('header.observer')).paddingRight) };`);
+          expect(seen.logo, `${path} at ${at}`).toEqual([10, 9.5, 10.5]);
+          expect(seen.right, `${path} at ${at}`).toBeCloseTo(seen.gutter, 0);
+        }
+      }
+    }, 90_000);
+
     it(`shows the preview of the Solar system ephemeris page on the landing page on ${name} with the views control, the sun icon, the Reset view button, and the date, plays its clock, and keeps every part in place while a view is opened and its arrays arrive`, async () => {
       await emulate(width, height, phone);
       await open('public/');
@@ -1005,7 +1022,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
         const legendBox = legend.getBoundingClientRect();
         return {
           tools: [...strip.shadowRoot.querySelectorAll('button:not([hidden])')].map((b) => b.dataset.tool),
-          labels: rows.slice(1).map((b) => b.textContent),
+          labels: rows.slice(1).filter((b) => getComputedStyle(b).visibility === 'visible').map((b) => b.textContent),
           frame: root.querySelector('.pheader .handle').textContent,
           apart: stripBox.bottom <= legendBox.top || stripBox.right <= legendBox.left,
           places: all.map(box),

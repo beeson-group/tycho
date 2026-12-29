@@ -67,6 +67,8 @@ export const SUPPORTED_FEATURES: ReadonlySet<string> = new Set([
   'layers.surface',
   'layers.stars',
   'layers.trail_origins',
+  'layers.beside',
+  'legend.with_layers',
   'controls.action',
   'controls.views',
   'controls.inner_views',

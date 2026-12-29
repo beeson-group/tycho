@@ -450,17 +450,22 @@ function joinLines(host: Element, type: string): boolean {
   return true;
 }
 
-function typeBeforeBlock(host: Element, text: string): boolean {
+function besideFormula(): [Node, number] | null {
   const sel = window.getSelection();
   const node = sel?.focusNode;
-  if (!sel?.isCollapsed || !node) return false;
+  if (!sel?.isCollapsed || !node) return null;
   const at = sel.focusOffset;
   const before = kept(node instanceof Text ? node : node.childNodes[at - 1] ?? null);
   let after: ChildNode | null = node instanceof Text ? node : node.childNodes[at] ?? null;
   while (isBlank(after)) after = after.nextSibling;
-  if (!isMath(before) || !(after instanceof Element && !inLine(after))) return false;
-  insertAt(host, node, at, text);
-  return true;
+  const held = (isMath(before) && after instanceof Element && !inLine(after)) || (before instanceof HTMLBRElement && isMath(after) && (!(node instanceof Text) || at === node.length));
+  return held ? [node, at] : null;
+}
+
+function typeBesideFormula(host: Element, text: string): boolean {
+  const place = besideFormula();
+  if (place) insertAt(host, ...place, text);
+  return !!place;
 }
 
 function joinSelected(host: Element, type: string, text: string | null): boolean {
@@ -484,6 +489,124 @@ function joinSelected(host: Element, type: string, text: string | null): boolean
   }
   if (type === 'insertText') insertAt(host, sel.focusNode!, sel.focusOffset, text!);
   return true;
+}
+
+function joinBlocks(host: Element, type: string, text: string | null): boolean {
+  const sel = window.getSelection();
+  if (!sel?.rangeCount || !(/^delete(Content|ByCut)/.test(type) || (type === 'insertText' && text && !sel.isCollapsed))) return false;
+  const range = sel.getRangeAt(0).cloneRange();
+  const blockOf = (n: Node): Element => (n !== host && inLine(n) ? blockOf(n.parentNode!) : (n as Element));
+  const one = sel.isCollapsed;
+  if (one && type === 'deleteContentForward') {
+    let next = [...host.querySelectorAll(`li, pre, ${BLOCKS}`)].find((el) => range.comparePoint(el, 0) > 0);
+    while (next?.firstElementChild?.matches(`pre, ${BLOCKS}`) && !kept(next.firstElementChild.previousSibling)) next = next.firstElementChild;
+    if (!next) return false;
+    range.setEnd(next, 0);
+  } else if (one) {
+    const at = range.startContainer;
+    const pre = type === 'deleteContentBackward' ? (at instanceof Element ? at : at.parentElement)!.closest('pre') : null;
+    let near = pre && pre !== host && host.contains(pre) ? kept(pre.previousSibling) : null;
+    if (near instanceof HTMLBRElement) near = kept(near.previousSibling);
+    const block = near && !inLine(near) ? lastBlock(near) : null;
+    if (!near || near instanceof HTMLBRElement || (!block && !inLine(near))) return false;
+    if (block) range.setStart(block, block.childNodes.length);
+    else range.setStartAfter(near);
+  }
+  const { startContainer, startOffset, endContainer, endOffset } = range;
+  const [first, second] = [startContainer, endContainer].map((n) => {
+    const pre = (n instanceof Element ? n : n.parentElement)!.closest('pre');
+    return pre && host.contains(pre) ? pre : blockOf(n);
+  });
+  const loose = !first.matches(`li, pre, ${BLOCKS}`);
+  const topOf = (n: Node): Node => (n === first || n.parentNode === first ? n : topOf(n.parentNode!));
+  const before = kept(startContainer === first ? first.childNodes[startOffset - 1] ?? null : (topOf(startContainer) as ChildNode));
+  if (first === second || second === host || second.contains(first) || !second.matches(`li, pre, ${BLOCKS}`) || first.closest('td, th') !== second.closest('td, th')) return false;
+  if (loose && (!before || !inLine(before) || before instanceof HTMLBRElement)) return false;
+  if (![first, second].some(hasMath) || (!second.matches('pre') && [...second.children].some((el) => !inLine(el))) || (first.matches('pre') && (first.firstElementChild || second.querySelector('br')))) return false;
+  const passed = range.cloneContents();
+  const blank = !range.toString().trim() && !passed.querySelector(SHOWN);
+  if (loose && blank && /^H/.test(second.tagName)) return false;
+  if (one && (!blank || !(first.matches('pre') ? /^\n?$/ : BLANK).test(range.toString()) || passed.querySelectorAll('br').length > 1)) return false;
+  const code = second.matches('pre');
+  if (code && (hasMath(second) || (second.querySelector('br') && second.textContent))) return false;
+  const lead = document.createRange();
+  lead.setStart(first, 0);
+  lead.setEnd(startContainer, startOffset);
+  const starts = !loose && !lead.toString().trim() && !lead.cloneContents().querySelector(SHOWN);
+  lead.setStart(second, 0);
+  lead.setEnd(endContainer, endOffset);
+  const whole = BLANK.test(lead.toString()) && !lead.cloneContents().querySelector(`br, ${SHOWN}`);
+  if (starts && whole && !blank) return false;
+  range.deleteContents();
+  let [at, place]: [Node, number] = [startContainer, startOffset];
+  while (at !== first && (at instanceof Element || at.parentNode !== first) && !at.textContent && !(at instanceof Element && at.querySelector(`br, ${SHOWN}`))) {
+    const parent: Node = at.parentNode!;
+    place = [...parent.childNodes].indexOf(at as ChildNode);
+    (at as ChildNode).remove();
+    at = parent;
+  }
+  const clear = (el: Element) => {
+    let gone = el;
+    while (gone.parentElement !== host && !gone.parentElement!.contains(el === first ? second : first) && [...gone.parentElement!.childNodes].every((n) => n === gone || isBlank(n))) gone = gone.parentElement!;
+    gone.remove();
+  };
+  if (starts && whole && /^H/.test(second.tagName)) {
+    clear(first);
+    sel.collapse(second, 0);
+  } else {
+    const [line, ...lines] = code ? second.textContent!.split('\n') : [''];
+    const more = !!lines.join('\n');
+    for (let k = line.length + 1; more && k; ) {
+      const t = document.createTreeWalker(second, NodeFilter.SHOW_TEXT).nextNode() as Text;
+      const n = Math.min(k, t.length);
+      t.deleteData(0, n);
+      let gone: ChildNode = t;
+      while (gone.parentElement !== second && gone.parentElement!.childNodes.length === 1) gone = gone.parentElement!;
+      if (!t.data) gone.remove();
+      k -= n;
+    }
+    if (whole && !code && second.firstChild instanceof Text) second.firstChild.data = second.firstChild.data.replace(/^[\t\n\f\r ]+/, '');
+    const moved = code ? [document.createTextNode(line)].filter((t) => t.data) : [...second.childNodes].filter((n) => (n instanceof Text ? n.data : n instanceof HTMLBRElement || n.textContent || (n as Element).matches(SHOWN) || (n as Element).querySelector(SHOWN)));
+    if ((moved.at(-1) as Node) instanceof HTMLBRElement && !((moved.at(-2) as Node) instanceof HTMLBRElement) && (moved.length > 1 || !starts)) moved.pop();
+    if (at instanceof Text && !first.matches('pre')) at.data = at.data.replace(/[\t\f\r ]*\n[\t\n\f\r ]*$/, '');
+    const next = at === first ? first.childNodes[place] ?? null : topOf(at).nextSibling;
+    for (const n of moved) first.insertBefore(n, next);
+    if (starts && !moved.length) first.insertBefore(document.createElement('br'), next);
+    const rest = second.nextSibling;
+    if (loose && !more && second.parentNode === first && rest && !isBlank(rest) && inLine(rest)) first.insertBefore(document.createElement('br'), rest);
+    if (!more) clear(second);
+    if (at instanceof Text) sel.collapse(at, at.length);
+    else sel.collapse(at, place);
+  }
+  if (type === 'insertText') insertAt(host, sel.focusNode!, sel.focusOffset, text!);
+  else host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: type }));
+  return true;
+}
+
+function joinLoose(host: Element, type: string, text: string | null): boolean {
+  const sel = window.getSelection();
+  if (!sel?.rangeCount || sel.isCollapsed) return false;
+  const { startContainer, startOffset, endContainer, endOffset } = sel.getRangeAt(0);
+  let end: Node = endContainer;
+  while (end !== host && inLine(end) && end.parentNode !== host && inLine(end.parentNode!)) end = end.parentNode!;
+  const parent = end.parentElement!;
+  let first = end as ChildNode;
+  if (end === host || !inLine(end) || isBlank(end) || !hasMath(parent) || parent.closest(`li, pre, td, th, ${BLOCKS}`)) return false;
+  while (first.previousSibling && inLine(first.previousSibling) && !(first.previousSibling instanceof HTMLBRElement)) first = first.previousSibling;
+  if (!(kept(first.previousSibling) instanceof Element) || kept(first.previousSibling) instanceof HTMLBRElement) return false;
+  const lead = sel.getRangeAt(0).cloneRange();
+  if (lead.comparePoint(first, 0) !== 0 || first.contains(startContainer)) return false;
+  const line = document.createElement('p');
+  first.before(line);
+  for (let next: ChildNode | null = first; next && inLine(next); next = line.nextSibling) {
+    line.append(next);
+    if (next instanceof HTMLBRElement) break;
+  }
+  sel.setBaseAndExtent(startContainer, startOffset, endContainer, endOffset);
+  if (joinBlocks(host, type, text)) return true;
+  line.replaceWith(...line.childNodes);
+  sel.setBaseAndExtent(startContainer, startOffset, endContainer, endOffset);
+  return false;
 }
 
 function insertCode(host: Element, pre: Element, text: string): void {
@@ -591,7 +714,7 @@ export function install(app: App): void {
     }
     if (type === 'insertParagraph' || type === 'insertLineBreak') history.break();
     history.beforeTyping(host, type === 'insertFromPaste' ? 'Paste' : type === 'deleteByCut' ? 'Cut' : 'typing');
-    if ((ev.cancelable && (joinSelected(host, type, ev.data) || joinParagraphs(host, type) || joinLines(host, type))) || (type === 'insertText' && ev.data && !host.closest('pre') && (typeBeforeSpace(host, ev.data) || typeBeforeBlock(host, ev.data)))) ev.preventDefault();
+    if ((ev.cancelable && (joinSelected(host, type, ev.data) || joinParagraphs(host, type) || joinLines(host, type) || joinLoose(host, type, ev.data) || joinBlocks(host, type, ev.data))) || (type === 'insertText' && ev.data && !host.closest('pre') && (typeBeforeSpace(host, ev.data) || typeBesideFormula(host, ev.data)))) ev.preventDefault();
     else if (type === 'insertParagraph' || type === 'insertLineBreak') {
       ev.preventDefault();
       insertPlain(host, '\n');
@@ -653,6 +776,23 @@ export function install(app: App): void {
     if (cut) history.break();
     app.markDirty();
     app.invalidate('content');
+  });
+  let composed: [Node, number] | null = null;
+  document.addEventListener('compositionstart', () => {
+    composed = besideFormula();
+  });
+  document.addEventListener('compositionend', (ev) => {
+    const place = composed;
+    composed = null;
+    const host = app.hostOf(ev.target);
+    const sel = getSelection();
+    const node = sel?.focusNode;
+    if (!place || !host || !ev.data || !(node instanceof Text) || node === place[0] || node === place[0].childNodes[place[1]]) return;
+    const at = sel!.focusOffset - ev.data.length;
+    if (at < 0 || node.data.slice(at, sel!.focusOffset) !== ev.data) return;
+    node.deleteData(at, ev.data.length);
+    if (!node.data) node.remove();
+    insertAt(host, ...place, ev.data);
   });
   document.addEventListener('focusin', (ev) => {
     const host = app.hostOf(ev.target);

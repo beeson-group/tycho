@@ -1,6 +1,6 @@
 import { decodeEmbedded, Container, MemoryArrays, nextTask, type ArrayInput } from '../container.js';
 import { fail, TychoError } from '../errors.js';
-import { fits, inputDef, inputValue, shownCamera, type PanelScope } from '../evaluate/resolve.js';
+import { fits, inputDef, entryListed, inputValue, shownCamera, type PanelScope } from '../evaluate/resolve.js';
 import {
   CAMERA_NAMES,
   isParameterPanel,
@@ -2011,6 +2011,19 @@ export class TychoViewerElement extends Base {
     const at = this.board.mark(panel);
     this.syncStrip();
     return at;
+  }
+
+  /**
+   * Starts the {@link SketchHistory} of a board at its present sketches, and drops every state before and after them. A page calls it once
+   * after it has added its first sketches, e.g. those of an example or of the last visit, so that `undoSketch` goes back to these sketches
+   * and not to an empty board.
+   *
+   * @throws A RangeError for a panel that is not shown or has a 3d camera.
+   */
+  startSketchHistory(panel: string): void {
+    this.board.forget(panel);
+    this.syncStrip();
+    this.pageUndo()?.dispatchEvent(new Event('change'));
   }
 
   /**
@@ -4778,6 +4791,7 @@ export class TychoViewerElement extends Base {
         if (e.colormap !== undefined) out.colormap = { name: chosenColormap(e.colormap, theme) };
         if (e.toggle === undefined) out.fixed = true;
         else out.hidden = inputValue(scope, e.toggle) === false;
+        if (!entryListed(scene, st, e)) out.absent = true;
         return out;
       });
       if (overlay === this.sceneLegends[0]!.overlay)

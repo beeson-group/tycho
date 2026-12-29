@@ -28,7 +28,8 @@
          2.0
         ]
        },
-       "toggle": "gone"
+       "toggle": "gone",
+       "with_layers": true
       },
       {
        "label": "Reference",
@@ -96,7 +97,8 @@
          2.0
         ]
        },
-       "toggle": "n"
+       "toggle": "n",
+       "with_layers": true
       },
       {
        "label": "Reference",
@@ -139,6 +141,29 @@
   }
  },
  {
+  "name": "legend: an entry has with_layers and no toggle",
+  "rule": "legend",
+  "scene": {
+   "overlays": [
+    {
+     "kind": "legend",
+     "at": [
+      0.02,
+      0.98
+     ],
+     "entries": [
+      {
+       "label": "A",
+       "with_layers": true
+      }
+     ],
+     "align": "start",
+     "baseline": "bottom"
+    }
+   ]
+  }
+ },
+ {
   "name": "legend: an entry has a colormap of one color",
   "rule": "timeline",
   "scene": {
@@ -167,7 +192,8 @@
          2.0
         ]
        },
-       "toggle": "show_b"
+       "toggle": "show_b",
+       "with_layers": true
       },
       {
        "label": "Reference",

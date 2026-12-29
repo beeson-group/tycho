@@ -6,7 +6,18 @@ import { ZETA_MAX_TERMS } from './evaluate/complex.js';
 import { Frames, type Requirements } from './evaluate/frames.js';
 import { arrowParts, checkInsetBoxPanel, hasHead, starRows } from './evaluate/layers.js';
 import { layerInput, parameterAxis, plotted } from './evaluate/parameters.js';
-import { checkState, displayFrame, layerVisible, layoutIds, oneSet, insetBoxTarget, querySets, inputDef, type PanelScope } from './evaluate/resolve.js';
+import {
+  checkState,
+  displaysBody,
+  displayFrame,
+  layerVisible,
+  layoutIds,
+  oneSet,
+  insetBoxTarget,
+  querySets,
+  inputDef,
+  type PanelScope,
+} from './evaluate/resolve.js';
 import { SetCache } from './evaluate/sets.js';
 import { isColor } from './runtime/colors.js';
 import { CAMERA_KEYS, LAYER_KEYS, PART_KEYS } from './scene.gen.js';
@@ -885,6 +896,7 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
         for (const c of [e.line?.color, ...(e.colors ?? [])]) checkFixedColor('timeline', c, `${where}: a color of an entry`);
         if (e.colormap !== undefined && !isColormap(e.colormap))
           fail('timeline', `${where} has an entry whose colormap ${JSON.stringify(e.colormap)} is ${NOT_A_COLORMAP}`);
+        if (e.with_layers === true && e.toggle === undefined) fail('legend', `${where} has an entry with with_layers and no toggle`);
         if (e.toggle !== undefined) {
           const input = inputDef(scene, e.toggle);
           if (input?.kind !== 'toggle')
@@ -958,6 +970,9 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
     for (const layer of panel!.layers) {
       if (!Object.keys(LAYER_KEYS).includes(layer.kind)) fail('version', `panel ${id}: layer kind ${JSON.stringify(layer.kind)} is not implemented`);
       if (layer.visible !== undefined) checkInputRef(scene, layer.visible.input, 'toggle', 'visible');
+      const beside = 'beside' in layer ? layer.beside : undefined;
+      if (beside !== undefined && !panel!.layers.some((l) => displaysBody(l, beside)))
+        fail('beside', `panel ${id}: a layer is beside body ${JSON.stringify(beside)}, which no body layer of the panel displays`);
       if (layer.kind === 'trajectories') checkTrajectoryLayer(scene, id, layer);
       else if (layer.kind === 'arrow') checkArrowLayer(scene, id, layer);
       else if (layer.kind === 'inset_box') checkInsetBoxLayer(scene, id, layer);

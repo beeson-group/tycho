@@ -405,7 +405,7 @@ describe('each element keeps its own attributes', { concurrency: false }, () => 
   });
 
   for (const [what, first, last, from, to] of [
-    ['a whole step and more text', 'beta', ' psi', '<span class="fragment" data-fragment-index="4">beta gamma</span> psi', '<span class="fragment" data-fragment-index="4"></span><strong><span class="fragment" data-fragment-index="4">beta gamma</span> psi</strong>'],
+    ['a whole step and more text', 'beta', ' psi', '<span class="fragment" data-fragment-index="4">beta gamma</span> psi', '<strong><span class="fragment" data-fragment-index="4">beta gamma</span> psi</strong>'],
     [
       'the end of a step and more text',
       'gamma',

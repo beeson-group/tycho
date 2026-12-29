@@ -6,6 +6,7 @@ import type {
   Layer,
   Layout,
   MemberRef,
+  Overlay,
   ShownPanel,
   Scene,
   Panel,
@@ -89,6 +90,11 @@ export function layoutIds(node: Layout, out: string[] = []): string[] {
   if (node.kind === 'panel') out.push(node.id);
   else (layoutIds(node.a, out), layoutIds(node.b, out));
   return out;
+}
+
+export function entryListed(scene: Scene, state: State, entry: Extract<Overlay, { kind: 'legend' }>['entries'][number]): boolean {
+  if (entry.with_layers !== true) return true;
+  return layoutIds(state.layout).some((id) => scene.panels[state.panels[id]!.panel]!.layers.some((l) => l.visible?.input === entry.toggle));
 }
 
 export function stringValue(scope: PanelScope, s: StringValue): InputValue {
@@ -188,11 +194,21 @@ export function displayFrame(scope: PanelScope, panel: Panel): string {
   return id;
 }
 
-export function layerVisible(scope: PanelScope, layer: Layer): boolean {
-  if (layer.visible === undefined) return true;
-  const def = inputDef(scope.scene, layer.visible.input);
-  if (def === undefined || def.kind !== 'toggle') fail('visible', `a layer's visible names ${layer.visible.input}, which is not a toggle`);
-  const v = inputValue(scope, layer.visible.input);
-  if (typeof v !== 'boolean') fail('visible', `toggle ${layer.visible.input} has the value ${JSON.stringify(v)}, not a boolean`);
+export function displaysBody(layer: Layer, body: string): boolean {
+  return layer.kind === 'body' && layer.body === body && layer.beside === undefined;
+}
+
+function toggled(scope: PanelScope, input: string): boolean {
+  const def = inputDef(scope.scene, input);
+  if (def === undefined || def.kind !== 'toggle') fail('visible', `a layer's visible names ${input}, which is not a toggle`);
+  const v = inputValue(scope, input);
+  if (typeof v !== 'boolean') fail('visible', `toggle ${input} has the value ${JSON.stringify(v)}, not a boolean`);
   return v;
+}
+
+export function layerVisible(scope: PanelScope, layer: Layer): boolean {
+  if (layer.visible !== undefined && !toggled(scope, layer.visible.input)) return false;
+  if (!('beside' in layer) || layer.beside === undefined) return true;
+  const { layers } = scope.scene.panels[scope.panel.panel] as Panel;
+  return layers.some((l) => displaysBody(l, layer.beside!) && layerVisible(scope, l));
 }

@@ -1114,6 +1114,8 @@ def _check_layer(layer: Any) -> dict[str, Any]:
     if "visible" in layer:
         v = layer["visible"]
         out["visible"] = v if isinstance(v, Mapping) and set(v) == {"input"} else _input_ref(v, "visible: a layer's visible", "toggle")
+    if "beside" in layer and kind in ("trajectories", "body"):
+        out["beside"] = _check_id(_id(layer["beside"]), "beside: a layer's beside")
     if kind == "trajectories":
         allowed |= {
             "sets",
@@ -1134,6 +1136,7 @@ def _check_layer(layer: Any) -> dict[str, Any]:
             "group_opacity",
             "dash",
             "fill",
+            "beside",
         }
         out["sets"] = _query(layer.get("sets"))
         out["members"] = _member(layer.get("members", "all"), "a trajectories layer's members")
@@ -1274,7 +1277,7 @@ def _check_layer(layer: Any) -> dict[str, Any]:
             if out["min_size"] < 0.0:
                 raise SceneError(f"inset-box: an inset box layer's min_size is {out['min_size']}, not a nonnegative length")
     elif kind == "body":
-        allowed |= {"body", "trail", "trail_origins", "size", "true_size", "opacity"}
+        allowed |= {"body", "trail", "trail_origins", "size", "true_size", "opacity", "beside"}
         if "trail_origins" in layer:
             out["trail_origins"] = _enum(layer["trail_origins"], ("vertex", "clock"), "trail-origins: a body layer's trail_origins")
         if "opacity" in layer:
@@ -1716,6 +1719,7 @@ def trajectories(
     group_opacity: bool | None = None,
     dash: Sequence[float] | None = None,
     fill: Mapping[str, Any] | None = None,
+    beside: Any = None,
 ) -> dict[str, Any]:
     """A trajectories layer. A ``trail`` fraction implies ``reveal="trail"``.
 
@@ -1736,6 +1740,8 @@ def trajectories(
     ``fill={"base": b, "color": c, "opacity": o}``, which shades the area between the line and the value ``b`` of the plane's
     second axis where the line lies above it, a head with a ``shape``, ``edge``, ``edge_width``, ``opacity``, and ``glow``, keyframes
     of the ``opacity``, and a color by thresholds of a channel (:func:`threshold_color`).
+
+    ``beside`` names a body whose surroundings the heads mark, as described at :func:`body`.
     """
     if taper is not None:
         if trail is None:
@@ -1768,6 +1774,7 @@ def trajectories(
         ("group_opacity", group_opacity),
         ("dash", None if dash is None else list(dash)),
         ("fill", fill),
+        ("beside", None if beside is None else _id(beside)),
     ):
         if value is not None:
             layer[key] = value
@@ -1857,6 +1864,7 @@ def body(
     visible: Any = None,
     opacity: Any = None,
     trail_origins: str | None = None,
+    beside: Any = None,
 ) -> dict[str, Any]:
     """A body layer, with an optional trail fraction. The image of a body is displayed ``size`` CSS pixels across.
 
@@ -1866,6 +1874,10 @@ def body(
     With ``trail_origins="clock"``, the trail of a body with a trajectory takes every origin at a body with a trajectory at the clock
     value, and the other transforms at each vertex. The trail of a moon in a frame whose origin is the moon is thus its path about its
     planet, displayed through the center of the moon. The default is ``"vertex"``.
+
+    With ``beside``, the layer marks a place beside another body of the panel, e.g. a libration point beside a moon. The mark and its
+    label are omitted while no layer of the panel displays this body. They are hidden while the distance from it is less than ``size``
+    on the screen, and they are displayed in full from twice ``size``.
     """
     layer: dict[str, Any] = {"kind": "body", "body": _id(body)}
     for key, value in (
@@ -1875,6 +1887,7 @@ def body(
         ("true_size", true_size),
         ("visible", visible),
         ("opacity", opacity),
+        ("beside", None if beside is None else _id(beside)),
     ):
         if value is not None:
             layer[key] = value
@@ -2437,7 +2450,7 @@ def _camera_keyframes(value: Any, aspect: str) -> list[dict[str, Any]]:
 def _entry(value: Any) -> dict[str, Any]:
     if not isinstance(value, Mapping) or "label" not in value:
         raise SceneError(f"timeline: a legend entry is a dict with a label, not {value!r}")
-    if extra := set(value) - {"label", "line", "marker", "colors", "colormap", "toggle"}:
+    if extra := set(value) - {"label", "line", "marker", "colors", "colormap", "toggle", "with_layers"}:
         raise SceneError(f"timeline: a legend entry has unknown keys {sorted(extra)}")
     out: dict[str, Any] = {"label": _static_text(value["label"], "timeline: the label of a legend entry")}
     if "line" in value:
@@ -2468,6 +2481,10 @@ def _entry(value: Any) -> dict[str, Any]:
     if "toggle" in value:
         toggle = value["toggle"]
         out["toggle"] = _input_ref(toggle, "legend: the toggle of a legend entry", "toggle")["input"]
+    if "with_layers" in value:
+        out["with_layers"] = _bool(value["with_layers"], "the with_layers of a legend entry", "legend")
+        if out["with_layers"] and "toggle" not in out:
+            raise SceneError("legend: a legend entry has with_layers and no toggle")
     return out
 
 
@@ -2479,11 +2496,13 @@ def entry(
     colors: Sequence[str] | None = None,
     colormap: str | Sequence[str] | None = None,
     toggle: Any = None,
+    with_layers: bool | None = None,
 ) -> dict[str, Any]:
     """A legend entry: ``label`` with a ``line`` (``{"color", "width", "dash", "opacity"}``), a :func:`marker`, ``colors``, a list of
     colors displayed as short lines side by side, or ``colormap``, a colormap displayed as a bar, given by its name or as at least two
     colors. With ``toggle``, a shared input of kind toggle, the entry is the hide/show button of the toggle, and it is shown as hidden
-    while the toggle is false."""
+    while the toggle is false. With ``with_layers=True``, the entry is listed only while a displayed panel has a layer whose ``visible``
+    is this toggle. Its place in the legend is kept empty at other times, so that no other entry is moved."""
     spec: dict[str, Any] = {"label": label}
     entries = (
         ("line", line),
@@ -2491,6 +2510,7 @@ def entry(
         ("colors", None if colors is None else list(colors)),
         ("colormap", colormap),
         ("toggle", toggle),
+        ("with_layers", with_layers),
     )
     for key, value in entries:
         if value is not None:
@@ -3941,6 +3961,8 @@ class Scene:
                 ("layers.arrows", any(layer["kind"] == "arrow" for layer in layers)),
                 ("layers.read_from", any(layer.get("read_from") == "reference" for layer in layers)),
                 ("layers.trail_origins", any(layer.get("trail_origins") == "clock" for layer in layers)),
+                ("layers.beside", any("beside" in layer for layer in layers)),
+                ("legend.with_layers", any(e.get("with_layers") for o in self._overlays for e in o.get("entries", []))),
                 ("layers.inset_box", any(layer["kind"] == "inset_box" for layer in layers)),
                 (
                     "frames.origin_channel",
@@ -4299,6 +4321,10 @@ class Scene:
         for layer in panel["layers"]:
             if "visible" in layer:
                 out += self._check_input(layer["visible"]["input"], "toggle", f"visible: a layer of {where}")
+            if "beside" in layer and not any(
+                other["kind"] == "body" and other["body"] == layer["beside"] and "beside" not in other for other in panel["layers"]
+            ):
+                out.append(f"beside: a layer of {where} is beside {layer['beside']!r}, which no body layer of the panel displays")
             if layer["kind"] == "trajectories":
                 out += self._check_query(layer["sets"], f"set-query: a trajectories layer of {where}")
                 if isinstance(layer["members"], Mapping) and "input" in layer["members"]:

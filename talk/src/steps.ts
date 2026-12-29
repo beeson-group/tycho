@@ -89,7 +89,7 @@ export function applySteps(slide: Element): void {
   });
   const current = Math.max(-1, ...steps.filter((s) => s.visible).map((s) => s.index));
   const { held, lit } = resolve(steps, current);
-  frags.forEach((f, i) => f.toggleAttribute('data-held', held[i]));
+  frags.forEach((f, i) => f.toggleAttribute(WAITING, held[i]));
   const tones = new Map<Element, Tone | undefined>();
   for (const name of names) for (const el of slide.querySelectorAll(select(name))) tones.set(el, lit.get(name) ?? tones.get(el));
   for (const [el, tone] of tones) {
@@ -123,6 +123,8 @@ export function initSteps(deck: Deck): void {
 
 const AUTOSLIDE = 'data-autoslide';
 const HELD = 'data-autoslide-held';
+const WAITING = 'data-held';
+export const STEP_ATTRS = [AUTOSLIDE, HELD, WAITING];
 
 type At = { slide: number; f: number };
 

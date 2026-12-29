@@ -13,6 +13,8 @@ export interface HistoryEntry {
   label: string;
   /** Whether an object is opened by this action, e.g. the object of the link that is being opened, see {@link PageHistory.openLinks}. */
   opens?: boolean;
+  /** Whether what the action changed is gone for good, e.g. a sketch whose board was dropped. Such an action is passed over by an undo and a redo. */
+  gone?(): boolean;
   undo(): void;
   redo(): void;
 }
@@ -52,6 +54,7 @@ interface Part {
   scope: string | undefined;
   label: string;
   opens: boolean;
+  gone: () => boolean;
   undo: () => void;
   redo: () => void;
 }
@@ -202,7 +205,14 @@ export class PageHistory extends EventTarget {
 
   /** Records an action. Inside an open gesture, the action is folded into the action of the gesture. */
   record(entry: HistoryEntry): void {
-    const part: Part = { scope: entry.scope, label: entry.label, opens: entry.opens === true, undo: entry.undo, redo: entry.redo };
+    const part: Part = {
+      scope: entry.scope,
+      label: entry.label,
+      opens: entry.opens === true,
+      gone: () => entry.gone?.() === true,
+      undo: entry.undo,
+      redo: entry.redo,
+    };
     const link = entry.opens === true && this.arriving === null ? this.running : null;
     if (link !== null && this.open?.kept != null) this.endGesture();
     const open = this.open;
@@ -275,7 +285,8 @@ export class PageHistory extends EventTarget {
   private find(list: Kept[], scope: string | null | undefined): number {
     for (let i = list.length - 1; i >= 0; i--) {
       const kept = list[i]!;
-      if (scope == null ? kept.link === 'opening' || kept.link === 'left' || kept.parts.length > 0 : scopeOf(kept) === scope) return i;
+      const acts = kept.parts.some((p) => !p.gone());
+      if (scope == null ? kept.link === 'opening' || kept.link === 'left' || acts : acts && scopeOf(kept) === scope) return i;
     }
     return -1;
   }
@@ -293,13 +304,9 @@ export class PageHistory extends EventTarget {
     const i = moveBrowser ? this.find(from, scope) : from.length - 1;
     if (i < 0) return false;
     for (const kept of scope == null ? from.splice(i).reverse() : from.splice(i, 1)) {
-      try {
-        if ((change === 'undo') !== (kept.reversed === true)) for (const p of [...kept.parts].reverse()) p.undo();
-        else for (const p of kept.parts) p.redo();
-      } catch (e) {
-        from.splice(i, 0, kept);
-        throw e;
-      }
+      const parts = kept.parts.filter((p) => !p.gone());
+      if ((change === 'undo') !== (kept.reversed === true)) for (const p of parts.reverse()) p.undo();
+      else for (const p of parts) p.redo();
       to.push(kept);
       if (moveBrowser) this.followBrowser(change);
     }
@@ -317,12 +324,13 @@ export class PageHistory extends EventTarget {
   private place(atOnce = false): void {
     const { kept, link } = this.arriving!;
     const { parts } = kept;
-    this.arriving = this.running = null;
+    this.arriving = null;
     const i = this.done.indexOf(link);
     const j = this.undone.indexOf(link);
     const shown = link.reversed ? i < 0 : i >= 0;
     const later = i >= 0 ? this.done.slice(i + 1) : j >= 0 ? this.undone.slice(j + 1) : [];
     const passed = later.some((other) => other.parts.length > 0 && (!shown || other.from !== undefined));
+    if (shown && !passed) this.running = null;
     link.parts = passed ? [] : parts;
     if (passed) link.link = 'left';
     else if (!shown || j < 0) {

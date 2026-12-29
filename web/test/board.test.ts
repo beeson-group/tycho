@@ -57,7 +57,7 @@ describe('the calls of the board', () => {
   };
   type Shown = Record<string, { declared: string; axes: [number, number] | null }>;
 
-  function fake(shown: Shown, at: () => PanelPlane | null = () => plane, kept?: (step: (change: 'undo' | 'redo') => void) => void) {
+  function fake(shown: Shown, at: () => PanelPlane | null = () => plane, kept?: (pid: string, gone: () => boolean) => void) {
     const events: (SketchDetail | PullDetail | BoardDetail)[] = [];
     const drawn = new Map<string, boolean>();
     const renderer = {
@@ -340,24 +340,26 @@ describe('the calls of the board', () => {
     expect(events).toEqual([{ panel: 'flat', mode: 'show' }]);
   });
 
-  it('step only the board of the action when its panel was closed or shows another plane, and never throw', () => {
+  it('tell for each kept state whether its board was dropped, also when the panel has a new board', () => {
     const shown = panels();
-    const steps: ((change: 'undo' | 'redo') => void)[] = [];
-    const { board, events } = fake(shown, undefined, (step) => steps.push(step));
+    const states: (() => boolean)[] = [];
+    const { board } = fake(shown, undefined, (_, gone) => states.push(gone));
+    const gone = () => states.map((state) => state());
     board.add('side', circle(0.5, 3));
     board.mark('side');
-    shown.side = { declared: 'w', axes: [0, 1] };
     board.keep();
-    const other = board.add('side', circle(0.3, 3));
+    expect(gone()).toEqual([false]);
+    shown.side = { declared: 'w', axes: null };
+    board.keep();
+    expect(gone()).toEqual([true]);
+    shown.side = { declared: 'w', axes: [0, 2] };
+    board.keep();
+    board.add('side', circle(0.3, 3));
     board.mark('side');
-    events.length = 0;
-    for (const change of ['undo', 'redo'] as const) steps[0]!(change);
-    expect(board.sketches.side).toEqual([other]);
+    expect(gone()).toEqual([true, false]);
     delete shown.side;
     board.keep();
-    events.length = 0;
-    for (const step of steps) for (const change of ['undo', 'redo'] as const) step(change);
-    expect(events).toEqual([]);
+    expect(gone()).toEqual([true, true]);
   });
 
   it('keep the sketches of a panel while its key shows the same declared panel with a 2d camera of the same plane', () => {
@@ -3029,42 +3031,37 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(await now()).toEqual(states[0]);
   }, 60000);
 
-  it('undoes and redoes a sketch action while the panel has a 3d camera, and brings the sketches back with the 2d camera', async () => {
-    const camera = async (kind: '2d' | '3d'): Promise<void> => {
-      await call(`((s) => { s.value = '${kind === '3d' ? '3d' : 'xy'}'; s.dispatchEvent(new Event('change', { bubbles: true })); })(
+  it('undoes the actions before a sketch once its board was dropped by a 3d camera, and redoes them', async () => {
+    const camera = async (to: string): Promise<void> => {
+      await call(`((s) => { s.value = '${to}'; s.dispatchEvent(new Event('change', { bubbles: true })); })(
         v.shadowRoot.querySelector('.panel[data-id="p1"] .cam select'))`);
       await frames(3);
     };
-    const now = (): Promise<unknown[]> => call(`[v.sketches.p1?.length ?? null, h.can('undo'), h.can('redo')]`);
+    const now = (): Promise<unknown[]> => call(`[page.setting, v.sketches.p1?.length ?? null, h.can('undo'), h.can('redo')]`);
+    for (const back of [false, true]) {
+      await open('pencil.html');
+      await recorded();
+      await call(`change('setting', 1)`);
+      await click(await middle(pencil()));
+      await call(`(v.addSketch('p1', [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], { controlPoints: true }), v.markSketchHistory('p1'))`);
+      await camera('3d');
+      if (back) await camera('xy');
+      const count = back ? 0 : null;
+      expect(await now()).toEqual([1, count, true, false]);
+      await press('z', CTRL);
+      expect(await now()).toEqual([0, count, false, true]);
+      await press('z', CTRL | SHIFT);
+      expect(await now()).toEqual([1, count, true, false]);
+      expect(await call('errors')).toEqual([]);
+    }
     await open('pencil.html');
     await recorded();
-    await click(await middle(pencil()));
+    await call(`document.body.append(document.createElement('tycho-history-buttons'))`);
+    const enabled = (): Promise<boolean> => call(`!document.querySelector('tycho-history-buttons').shadowRoot.querySelector('[name=undo]').disabled`);
     await call(`(v.addSketch('p1', [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], { controlPoints: true }), v.markSketchHistory('p1'))`);
-    const [sketch, history] = [await call(`v.sketches.p1`), await call(`v.sketchHistory('p1')`)];
-    await events();
-    await told();
+    expect(await enabled()).toBe(true);
     await camera('3d');
-    expect([await now(), await call(`v.sketchHistory('p1')`)]).toEqual([[null, true, false], history]);
-    expect([await changes(), await told()]).toEqual([[['p1', 'clear']], [{ panel: 'p1', mode: 'off' }]]);
-    await camera('2d');
-    expect([await now(), await call(`v.sketches.p1`)]).toEqual([[1, true, false], sketch]);
-    expect([await changes(), await told()]).toEqual([[['p1', 'show']], [{ panel: 'p1', mode: 'sketch' }]]);
-    expect(await boarded('p1')).toBe(true);
-    await camera('3d');
-    await press('z', CTRL);
-    expect(await now()).toEqual([null, false, true]);
-    await camera('2d');
-    expect(await now()).toEqual([0, false, true]);
-    await camera('3d');
-    await call(`h.redo()`);
-    expect(await now()).toEqual([null, true, false]);
-    await camera('2d');
-    expect([await now(), await call(`v.sketches.p1`)]).toEqual([[1, true, false], sketch]);
-    await camera('3d');
-    await call(`v.reset()`);
-    await camera('2d');
-    expect((await now())[0]).toBe(0);
-    expect(await call(`[h.undo(), errors]`)).toEqual([true, []]);
+    expect(await enabled()).toBe(false);
   }, 60000);
 
   it('cancels a stroke and a drag under way when an action of the page is undone or redone, and keeps the redo at the release', async () => {

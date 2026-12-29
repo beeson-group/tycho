@@ -151,10 +151,9 @@ export interface SketchDetail {
   panel: string;
   /**
    * `add` for a new sketch, `edit` for a dragged, closed, or replaced one, `remove` for a stroke that does not become a sketch, `undo` and `redo` for
-   * a state of the {@link SketchHistory} that was brought back, `clear` for `clearSketches`, `reset`, or a board that was dropped or hidden, and
-   * `show` for a sketch that is displayed again when the panel of a hidden board is switched back from a 3d camera.
+   * a state of the {@link SketchHistory} that was brought back, and `clear` for `clearSketches`, `reset`, or a dropped board.
    */
-  change: 'add' | 'edit' | 'remove' | 'clear' | 'undo' | 'redo' | 'show';
+  change: 'add' | 'edit' | 'remove' | 'clear' | 'undo' | 'redo';
   /** True during a drag, and false on release and after a call. */
   live: boolean;
   /**
@@ -277,7 +276,7 @@ export interface BoardHost {
   inert(): boolean;
   invalidate(): void;
   emit(type: 'tycho-sketch' | 'tycho-pull' | 'tycho-board', detail: SketchDetail | PullDetail | BoardDetail): void;
-  kept?(step: (change: 'undo' | 'redo') => void): void;
+  kept?(pid: string, gone: () => boolean): void;
 }
 
 interface Stored {
@@ -300,7 +299,6 @@ interface PanelBoard {
   declared: string;
   readonly axes: [number, number];
   mode: BoardMode;
-  hidden: boolean;
   sketches: Stored[];
   active: number | null;
   present: State;
@@ -465,17 +463,8 @@ export class Board {
     this.batch(() => {
       for (const [pid, b] of this.boards) {
         const shown = this.host.shown(pid);
-        const same = shown?.declared === b.declared;
-        if (same && shown.axes?.[0] === b.axes[0] && shown.axes[1] === b.axes[1]) {
-          if (b.hidden) this.show(pid, b);
-          continue;
-        }
-        if (b.hidden) {
-          if (!same || shown.axes !== null) this.boards.delete(pid);
-          continue;
-        }
-        if (same && shown.axes === null) b.hidden = true;
-        else this.boards.delete(pid);
+        if (shown !== null && shown.declared === b.declared && shown.axes?.[0] === b.axes[0] && shown.axes[1] === b.axes[1]) continue;
+        this.boards.delete(pid);
         this.host.renderer()?.setBoard(pid, false);
         this.bodies.get(pid)?.classList.remove('board');
         if (this.gesture?.pid === pid) this.cancel();
@@ -483,17 +472,6 @@ export class Board {
         if (b.mode !== 'off') this.send('tycho-board', { panel: pid, mode: 'off' });
       }
     });
-  }
-
-  private show(pid: string, b: PanelBoard): void {
-    b.hidden = false;
-    this.apply(pid, b);
-    if (b.mode !== 'off') this.tell(pid);
-    for (const s of b.sketches) this.sketchEvent(pid, 'show', false, s);
-  }
-
-  dropHidden(): void {
-    for (const [pid, b] of this.boards) if (b.hidden) this.boards.delete(pid);
   }
 
   batch<T>(change: () => T): T {
@@ -528,7 +506,6 @@ export class Board {
         declared: this.host.shown(pid)!.declared,
         axes: this.axes(pid),
         mode: 'off',
-        hidden: false,
         sketches: [],
         active: null,
         present,
@@ -556,15 +533,14 @@ export class Board {
   }
 
   private apply(pid: string, b: PanelBoard): void {
-    const on = (b.mode === 'sketch' || b.mode === 'pull') && !b.hidden && !this.host.inert();
+    const on = (b.mode === 'sketch' || b.mode === 'pull') && !this.host.inert();
     this.host.renderer()?.setBoard(pid, on);
     this.bodies.get(pid)?.classList.toggle('board', on);
     if (b.mode !== 'sketch' || !on) this.bodies.get(pid)?.classList.remove('nostart');
   }
 
   mode(pid: string): BoardMode {
-    const b = this.boards.get(pid);
-    return b === undefined || b.hidden || this.host.inert() ? 'off' : b.mode;
+    return this.host.inert() ? 'off' : (this.boards.get(pid)?.mode ?? 'off');
   }
 
   setMode(pid: string, mode: BoardMode, options: BoardOptions = {}): void {
@@ -783,8 +759,8 @@ export class Board {
   }
 
   history(pid: string): SketchHistory {
+    this.axes(pid);
     const b = this.boards.get(pid);
-    if (b?.hidden !== true) this.axes(pid);
     return { undo: b?.past.length ?? 0, redo: b?.future.length ?? 0, at: b?.present.at ?? 0 };
   }
 
@@ -805,17 +781,11 @@ export class Board {
   }
 
   undo(pid: string): void {
-    this.step(pid, 'undo');
+    this.bringBack(pid, 'undo');
   }
 
   redo(pid: string): void {
-    this.step(pid, 'redo');
-  }
-
-  private step(pid: string, change: 'undo' | 'redo'): void {
-    this.axes(pid);
-    const b = this.boards.get(pid);
-    if (b !== undefined) this.bringBack(pid, b, change);
+    this.bringBack(pid, 'redo');
   }
 
   edited(): string | null {
@@ -828,22 +798,25 @@ export class Board {
     if (b.past.length > HISTORY_STATES) b.past.shift();
     b.future = [];
     b.present = stateOf(b, this.nextState++);
-    this.host.kept?.((change) => this.bringBack(pid, b, change));
+    this.host.kept?.(pid, () => this.boards.get(pid) !== b);
   }
 
-  private bringBack(pid: string, b: PanelBoard, change: 'undo' | 'redo'): void {
+  private bringBack(pid: string, change: 'undo' | 'redo'): void {
+    this.axes(pid);
+    const b = this.boards.get(pid);
+    if (b === undefined) return;
     const [from, to] = change === 'undo' ? [b.past, b.future] : [b.future, b.past];
     if (from.length === 0) return;
     const sketches = from[from.length - 1]!.sketches.map(copyOf);
     for (const s of sketches) this.snapped(pid, b, s);
     this.batch(() => {
-      if (this.gesture?.board === b && this.gesture.kind !== 'pull') this.cancel();
+      if (this.gesture?.pid === pid && this.gesture.kind !== 'pull') this.cancel();
       to.push(stateOf(b, b.present.at));
       b.present = from.pop()!;
       b.sketches = sketches;
       b.active = b.present.active;
       if (b.selection !== null) b.selection.angle = 0;
-      if (this.boards.get(pid) === b && !b.hidden) this.sketchEvent(pid, change, false, b.sketches.find((s) => s.id === b.active) ?? null);
+      this.sketchEvent(pid, change, false, b.sketches.find((s) => s.id === b.active) ?? null);
     });
     this.host.invalidate();
   }

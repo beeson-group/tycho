@@ -982,9 +982,10 @@ export class TychoViewerElement extends Base {
     emit: (type, detail) => {
       if (type === 'tycho-sketch' && !(detail as SketchDetail).live) this.save();
       if (type === 'tycho-sketch' || type === 'tycho-board') this.syncStrip();
+      if (type === 'tycho-board' || (detail as SketchDetail).change === 'clear') this.pageUndo()?.dispatchEvent(new Event('change'));
       this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
     },
-    kept: (step) => this.keptSketch(step),
+    kept: (pid, gone) => this.keptSketch(pid, gone),
   });
   private undoHistory: PageHistory | null = null;
   private readonly undoChanged = () => this.syncStrip();
@@ -1792,7 +1793,6 @@ export class TychoViewerElement extends Base {
     } catch {}
     this.closeMenu(false);
     this.board.batch(() => {
-      this.board.dropHidden();
       for (const pid of Object.keys(this.board.sketches)) {
         this.board.clear(pid);
         this.board.forget(pid);
@@ -1906,11 +1906,8 @@ export class TychoViewerElement extends Base {
    * `panel` is a key of `state.panels`, here and in the other board methods.
    *
    * A board is kept across `load` when the new scene shows a panel under the same key, from the same declared panel, in the same plane. Any
-   * other board is dropped, also when its panel is closed or switched to another declared panel or plane. Its stroke or pull under way is
+   * other board is dropped, also when its panel is closed or switched to another declared panel or camera. Its stroke or pull under way is
    * then cancelled, and its sketches are cleared, in the plane of the dropped board. Its options and its sketch history are dropped with it.
-   * While its panel has a 3d camera, a board is hidden, with the same events as a dropped board. When the panel is switched back to the plane
-   * of the board, its mode, options, sketches, and sketch history are brought back, with the change `show` for each sketch.
-   * The sketches of a hidden board are not stored over a reload.
    *
    * Boards are not displayed under `kiosk` or in a video.
    *
@@ -1996,9 +1993,9 @@ export class TychoViewerElement extends Base {
   }
 
   /**
-   * The {@link SketchHistory} of a board, also while the board is hidden.
+   * The {@link SketchHistory} of a board.
    *
-   * @throws A RangeError for a panel that is not shown, or that has a 3d camera and does not have a hidden board.
+   * @throws A RangeError for a panel that is not shown or has a 3d camera.
    */
   sketchHistory(panel: string): SketchHistory {
     return this.board.history(panel);
@@ -2855,8 +2852,8 @@ export class TychoViewerElement extends Base {
     else this.board[change](pid);
   }
 
-  private keptSketch(step: (change: 'undo' | 'redo') => void): void {
-    this.pageUndo()?.record({ scope: 'sketch', label: 'Sketch', undo: () => step('undo'), redo: () => step('redo') });
+  private keptSketch(pid: string, gone: () => boolean): void {
+    this.pageUndo()?.record({ scope: 'sketch', label: 'Sketch', gone, undo: () => this.board.undo(pid), redo: () => this.board.redo(pid) });
   }
 
   private useHistoryKey(ev: KeyboardEvent, change: 'undo' | 'redo'): boolean {

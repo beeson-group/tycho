@@ -265,29 +265,21 @@ describe('the undo history of a page', () => {
     expect([h.can('redo'), h.can('redo', 'sketch')]).toEqual([false, false]);
   });
 
-  it.each([undefined, 'sketch'])('keeps an action whose undo or redo fails, in the scope %s', (scope) => {
-    const h = new PageHistory();
-    const sketch = { at: 1 };
-    let fails = true;
-    const to = (at: number) => () => {
-      if (fails) throw new Error('refused');
-      sketch.at = at;
-    };
-    h.record({ scope: 'sketch', label: 'sketch', undo: to(0), redo: to(1) });
-    const page = counter(h);
-    if (scope !== undefined) page.set(5);
-    for (const [change, at] of [
-      ['undo', 0],
-      ['redo', 1],
-    ] as const) {
-      fails = true;
-      expect(() => h[change](scope)).toThrow('refused');
-      expect(h.can(change, scope)).toBe(true);
-      fails = false;
-      h[change](scope);
-      expect([sketch.at, h.can(change, scope)]).toEqual([at, false]);
-    }
-    if (scope !== undefined) expect([h.undo('sketch'), h.undo(), page.value.at]).toEqual([true, true, 0]);
+  it.each([undefined, 'sketch'])('passes over the actions whose object is gone, in the scope %s', async (scope) => {
+    const b = browser();
+    const h = new PageHistory({}, b.win);
+    const page = counter(h, 'sketch', 'page');
+    let gone = false;
+    let steps = 0;
+    const step = () => void (steps += 1);
+    page.set(1);
+    for (let k = 0; k < 2; k++) h.record({ scope: 'sketch', label: 'Sketch', undo: step, redo: step, gone: () => gone });
+    gone = true;
+    expect([h.undo(scope), page.value.at, h.can('undo', scope), h.can('redo', scope)]).toEqual([true, 0, false, true]);
+    await b.settle();
+    expect([h.redo(scope), page.value.at, h.can('undo', scope), h.can('redo', scope)]).toEqual([true, 1, true, false]);
+    await b.settle();
+    expect([steps, b.left()]).toEqual([0, 0]);
   });
 
   it('keeps the newest 100 actions', () => {
@@ -848,6 +840,20 @@ describe('the undo history of a page', () => {
         }
       },
     );
+
+    it('displays the object of a slow link after Forward only, when the link was left by Back and another object was opened before it arrived', async () => {
+      const b = browser();
+      const page = linkPage(b);
+      page.delay();
+      await b.link(A);
+      await b.back();
+      page.open('file');
+      await b.settle();
+      await page.arrive();
+      expect([page.now(), page.h.can('undo'), page.h.can('redo')]).toEqual([['', ''], false, true]);
+      await b.forward();
+      expect(page.now()).toEqual(at(A));
+    });
 
     it.each([false, true])('keeps a second object opened after Back, before the promise of the link is settled, with a gesture %s', async (inGesture) => {
       const b = browser();

@@ -169,7 +169,7 @@ function serializeNew(source: Source, el: Element, math: MathLookup): string {
   const tag = el.localName;
   const hasDeferPreload = el.hasAttribute('data-defer-preload');
   const attrs = [...el.attributes]
-    .filter((a) => !isRuntimeAttr(el, a.name) && !(hasDeferPreload && a.name === 'preload'))
+    .filter((a) => !isRuntimeAttr(el, a.name) && !(a.name === 'data-fragment-index' && placedIndex(el) === null) && !(hasDeferPreload && a.name === 'preload'))
     .map((a) => {
       const name = a.name === 'data-defer-src' && !el.hasAttribute('src') ? 'src' : a.name === 'data-defer-poster' && !el.hasAttribute('poster') ? 'poster' : a.name;
       return {
@@ -188,7 +188,7 @@ function serializeNew(source: Source, el: Element, math: MathLookup): string {
     .map((a) => (a.value === '' ? ` ${a.name}` : ` ${a.name}="${a.value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`))
     .join('');
   if (VOID.has(tag)) return `<${tag}${attrs}>`;
-  return `<${tag}${attrs}>${serializeNewChildren(source, el, math)}</${tag}>`;
+  return `<${tag}${attrs}>${RAW_TEXT.has(tag) && el instanceof HTMLElement ? el.textContent : serializeNewChildren(source, el, math)}</${tag}>`;
 }
 
 export function serializeNewChildren(source: Source, el: Element, math: MathLookup): string {
@@ -230,58 +230,88 @@ let probe: HTMLElement | null = null;
 const FREE_ATTRS = new Set([...LIVE_ATTRS, 'class', 'style', 'data-fragment-index', 'data-src', 'data-srcset', 'data-line-numbers', 'data-ln-start-from', 'preload', 'autoplay', 'controls', 'contenteditable', 'tabindex', 'draggable']);
 const OWN_ATTRS = ['id', 'start', 'reversed', 'type', 'value', 'title', 'data-id', 'lang', 'dir'];
 
-const fixedStyle = (style: CSSStyleDeclaration): string =>
-  [...style]
-    .filter((n) => !LIVE_STYLE.includes(n) && !style.getPropertyValue(n).includes('url('))
-    .map((n) => `${n}: ${style.getPropertyValue(n)}`)
-    .sort()
-    .join('; ');
+type Traits = { attrs: Map<string, string>; classes: string; style: string; step: string | null };
+type Known = Traits & { text: string };
 
-function likeness(s: SrcEl, el: Element): number {
-  if (!sameTag(el, s)) return 0;
-  const { attrs, classes } = stateOf(s.attrs);
-  const names = new Set([...(el instanceof HTMLElement ? Object.keys(attrs).filter((n) => !FREE_ATTRS.has(n)) : []), ...OWN_ATTRS]);
-  for (const n of names) if ((attrs[n] ?? null) !== el.getAttribute(n)) return 0;
-  const step = attrs['data-fragment-index'];
-  const placed = placedIndex(el);
-  if (placed === undefined ? step !== undefined && !el.hasAttribute('data-fragment-index') : placed !== step) return 0;
-  probe ??= document.createElement('div');
-  probe.setAttribute('style', attrs.style ?? '');
-  if (fixedStyle(probe.style) !== fixedStyle((el as HTMLElement).style)) return 0;
-  const was = textOf(s).trim();
-  const now = (el.textContent ?? '').trim();
-  const live = [...el.classList].filter((c) => !isRuntimeClass(c));
-  return 2 + (was === now ? 3 : was && now.startsWith(was) ? 1 : 0) + (live.join(' ') === classes.join(' ') ? 1 : 0);
+function traitsOf(el: Element, step: string | null): Traits {
+  const attrs = new Map([...el.attributes].map((a) => [a.name.toLowerCase(), a.value.replace(/\r\n?/g, '\n')]));
+  const { style } = el as HTMLElement;
+  const fixed = [...(style ?? [])].filter((n) => !LIVE_STYLE.includes(n)).map((n) => `${n}: ${style.getPropertyValue(n)} ${style.getPropertyPriority(n)}`);
+  const seen = fixed.filter((d) => !d.includes('url('));
+  return { attrs, classes: [...el.classList].filter((c) => !isRuntimeClass(c)).join(' '), style: seen.sort().join('; '), step };
 }
 
-const textOf = (s: SrcEl): string => s.children.map((c) => (c.kind === 'text' ? c.decoded : c.kind === 'element' ? textOf(c) : '')).join('');
+const fileTraits = new WeakMap<SrcEl, Traits>();
+function traitsInFile(s: SrcEl): Traits {
+  let out = fileTraits.get(s);
+  if (!out) {
+    const t = document.createElement('template');
+    t.innerHTML = s.open ? s.source.text.slice(s.open.start, s.open.end) : `<${s.tag}>`;
+    const el = t.content.firstElementChild ?? document.createElement(s.tag);
+    out = traitsOf(el, el.getAttribute('data-fragment-index'));
+    fileTraits.set(s, out);
+  }
+  return out;
+}
 
-function sourcesOf(source: Source, s: SrcEl, els: Element[], inner: Map<Element, SrcEl>): Map<Element, SrcEl> {
+const stepInText = (el: Element): string | null => {
+  const placed = placedIndex(el);
+  return placed === undefined ? el.getAttribute('data-fragment-index') : placed;
+};
+
+const textOf = (s: SrcEl): string => s.children.map((c) => (c.kind === 'text' ? c.decoded.replace(/\r\n?/g, '\n') : c.kind === 'element' ? textOf(c) : '')).join('');
+const liveText = (el: Element, math: MathLookup): string => virtualChildren(el, math).map((it) => (it.kind === 'text' ? it.text : it.kind === 'element' ? liveText(it.el, math) : '')).join('');
+
+const SAME = 7;
+function likeness(file: Known, live: Known, placed: boolean): number {
+  if (file.style !== live.style || (placed ? file.step !== live.step : file.step !== null && live.step === null)) return 0;
+  const names = [...[...file.attrs.keys()].filter((n) => !FREE_ATTRS.has(n)), ...OWN_ATTRS];
+  if (names.some((n) => file.attrs.get(n) !== live.attrs.get(n))) return file.text === live.text ? 1 : 0;
+  return 3 + (file.text === live.text ? 3 : file.text && live.text.startsWith(file.text) ? 1 : 0) + (file.classes === live.classes ? 1 : 0);
+}
+
+function sourcesOf(source: Source, s: SrcEl, els: Element[], math: MathLookup, inner: Map<Element, SrcEl>): Map<Element, SrcEl> {
   const out = new Map<Element, SrcEl>();
   for (const el of els) {
     const own = inner.get(el);
     if (own?.source === source && sameTag(el, own)) out.set(el, own);
   }
+  if (out.size === els.length) return out;
   const used = new Set(out.values());
-  const rest = els.filter((el) => !out.has(el));
-  const kids = rest.length ? s.children.filter((c): c is SrcEl => c.kind === 'element' && !used.has(c)) : [];
-  const like = rest.map((el) => kids.map((k) => likeness(k, el)));
+  let rest = els.filter((el) => !out.has(el));
+  let kids = s.children.filter((c): c is SrcEl => c.kind === 'element' && !used.has(c));
+  const files = new Map(kids.map((k) => [k, { ...traitsInFile(k), text: textOf(k).trim() }]));
+  const lives = new Map(rest.map((el) => [el, { ...traitsOf(el, stepInText(el)), text: liveText(el, math).trim() }]));
+  const like = (el: Element, k: SrcEl) => (sameTag(el, k) ? likeness(files.get(k)!, lives.get(el)!, placedIndex(el) !== undefined) : 0);
+  const equal = (el?: Element, k?: SrcEl) => !!el && !!k && like(el, k) === SAME;
+  let head = 0;
+  while (equal(rest[head], kids[head])) out.set(rest[head], kids[head++]);
+  [rest, kids] = [rest.slice(head), kids.slice(head)];
+  while (equal(rest.at(-1), kids.at(-1))) out.set(rest.pop()!, kids.pop()!);
+  const likes = rest.map((el) => kids.map((k) => like(el, k)));
   const best = [...rest, null].map(() => new Array<number>(kids.length + 1).fill(0));
   for (let i = rest.length - 1; i >= 0; i--)
-    for (let k = kids.length - 1; k >= 0; k--) best[i][k] = Math.max(best[i + 1][k], best[i][k + 1], like[i][k] && like[i][k] + best[i + 1][k + 1]);
+    for (let k = kids.length - 1; k >= 0; k--) best[i][k] = Math.max(best[i + 1][k], best[i][k + 1], likes[i][k] && likes[i][k] + best[i + 1][k + 1]);
   for (let i = 0, k = 0; i < rest.length && k < kids.length; ) {
-    if (like[i][k] && best[i][k] === like[i][k] + best[i + 1][k + 1]) out.set(rest[i++], kids[k++]);
+    if (likes[i][k] && best[i][k] === likes[i][k] + best[i + 1][k + 1]) out.set(rest[i++], kids[k++]);
     else if (best[i][k] === best[i][k + 1]) k++;
     else i++;
   }
   return out;
 }
 
+function ownEdit(s: SrcEl, el: Element): TagEdit {
+  const file = traitsInFile(s).attrs;
+  const live = traitsOf(el, null).attrs;
+  const changed = OWN_ATTRS.filter((n) => file.get(n) !== live.get(n));
+  return changed.length ? { attrs: Object.fromEntries(changed.map((n) => [n, live.get(n) ?? null])) } : {};
+}
+
 function serializeChildren(source: Source, s: SrcEl, el: Element, math: MathLookup, tags: Map<Element, TagEdit>, inner: Map<Element, SrcEl>): string {
   const text = source.text;
   const items = virtualChildren(el, math);
   const kids = s.children;
-  const sources = sourcesOf(source, s, items.flatMap((it) => (it.kind === 'element' ? [it.el] : [])), inner);
+  const sources = sourcesOf(source, s, items.flatMap((it) => (it.kind === 'element' ? [it.el] : [])), math, inner);
   let c = 0;
   const parts: string[] = [];
   for (const it of items) {
@@ -307,7 +337,7 @@ export const isRuntimeClass = (c: string): boolean => RUNTIME_PREFIX.test(c) || 
 const RUNTIME_ATTRS: Record<string, string[]> = { p: ['data-head', 'data-style', 'data-missing'], cite: ['data-n', 'data-missing'], h1: ['data-appendix-letter'], h2: ['data-appendix-letter'] };
 const numbered = (el: Element): boolean => el.matches('cite, p.theorem, h1, h2');
 const DEFER_ATTRS = new Set(['data-defer-src', 'data-defer-poster', 'data-defer-preload']);
-export const isRuntimeAttr = (el: Element, name: string): boolean => DEFER_ATTRS.has(name) || (numbered(el) && RUNTIME_ATTRS[el.localName].includes(name));
+export const isRuntimeAttr = (el: Element, name: string): boolean => DEFER_ATTRS.has(name) || name.startsWith('data-beeson-') || (numbered(el) && RUNTIME_ATTRS[el.localName].includes(name));
 let inert: Document | undefined;
 export function stripRuntime(root: ParentNode): void {
   for (const el of root.querySelectorAll('cite, p.theorem, h1, h2')) for (const name of RUNTIME_ATTRS[el.localName]) el.removeAttribute(name);
@@ -375,7 +405,7 @@ function liveEdit(s: SrcEl, el: Element): TagEdit {
 function serializeElement(source: Source, s: SrcEl, el: Element, math: MathLookup, tags: Map<Element, TagEdit>, inner: Map<Element, SrcEl>): string {
   const text = source.text;
   let open = s.open ? text.slice(s.open.start, s.open.end) : '';
-  if (s.open) open = renderTag(text, s.open, s.attrs, mergeEdit(liveEdit(s, el), tags.get(el) ?? {})) ?? open;
+  if (s.open) open = renderTag(text, s.open, s.attrs, mergeEdit(inner.get(el) === s ? liveEdit(s, el) : mergeEdit(ownEdit(s, el), liveEdit(s, el)), tags.get(el) ?? {})) ?? open;
   const close = s.close ? text.slice(s.close.start, s.close.end) : '';
   if (VOID.has(s.tag)) return open;
   if (RAW_TEXT.has(s.tag)) {

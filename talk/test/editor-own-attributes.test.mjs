@@ -80,4 +80,43 @@ describe('each element keeps its own attributes', { concurrency: false }, () => 
       assert.equal(await render(page), SOURCE.replace(from, to));
     });
   }
+
+  test('a text that is written anew with the same content is saved as it was', { timeout: 60_000 }, async (t) => {
+    const page = await open(t);
+    for (let round = 0; round < 3; round++) {
+      await page.evaluate(`(async () => {
+        const slide = document.querySelectorAll('.reveal .slides > section')[1];
+        for (const el of slide.querySelectorAll(':scope > p, :scope > blockquote')) {
+          await window.BeesonEditor.doc.setContent(el, ${JSON.stringify(SOURCE)}.split('<section>')[2].split('</section>')[0].split('\\n').filter((l) => l.startsWith('  <'))[[...slide.children].indexOf(el)].trim().replace(/^<[^>]*>|<\\/[^>]*>$/g, ''));
+        }
+        window.Reveal.sync();
+        return true;
+      })()`);
+      assert.equal(await render(page), SOURCE);
+    }
+  });
+
+  test('steps without a number stay without one after Undo and Redo', { timeout: 60_000 }, async (t) => {
+    const page = await open(t);
+    await page.evaluate(`(() => {
+      const el = document.querySelectorAll('.reveal .slides > section')[1].querySelector('p');
+      window.Reveal.slide(1);
+      el.closest('[contenteditable="true"]').focus({ preventScroll: true });
+      getSelection().collapse(el.firstChild, 3);
+      return true;
+    })()`);
+    const typed = SOURCE.replace('<p>low <span class="fragment">', '<p>lowq <span class="fragment">');
+    for (let round = 0; round < 2; round++) {
+      await press(page, 'q');
+      await frames(page);
+      assert.equal(await render(page), typed);
+      await undo(page);
+      assert.equal(await render(page), SOURCE);
+      await page.evaluate('(window.Reveal.sync(), window.BeesonEditor.redo())');
+      assert.equal(await render(page), typed);
+      await undo(page);
+      await page.evaluate('(window.Reveal.sync(), true)');
+      assert.equal(await render(page), SOURCE);
+    }
+  });
 });

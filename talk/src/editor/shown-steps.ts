@@ -16,11 +16,11 @@ export function setIndexReader(read: (el: Element) => string | null): void {
 }
 export const fragmentIndex = (el: Element): string | null => readIndex(el);
 
-const placed = new WeakMap<Element, string>();
+const placed = new WeakMap<Element, string | null>();
 export function notePlaced(root: Element): void {
-  for (const el of root.querySelectorAll('[data-fragment-index]')) placed.set(el, el.getAttribute('data-fragment-index')!);
+  for (const el of root.querySelectorAll('.fragment, [data-fragment-index]')) placed.set(el, el.getAttribute('data-fragment-index'));
 }
-export const placedIndex = (el: Element): string | undefined => placed.get(el);
+export const placedIndex = (el: Element): string | null | undefined => placed.get(el);
 
 export function fileIndexes(live: Element[], copies: Element[]): void {
   copies.forEach((c, i) => {

@@ -155,8 +155,9 @@ jobs:
           "$env:ProgramFiles\MiKTeX\miktex\bin\x64" >> $env:GITHUB_PATH
       - name: Install the packages of the figures and build the format, since a locked talk does neither
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           miktex --admin packages update-package-database
-          miktex --admin packages require pgf pgfplots lm amsmath amsfonts tools natbib miktex-dvisvgm-bin-x64
+          miktex --admin packages require pgf pgfplots lm amsmath amsfonts amscls natbib
           miktex --admin fndb refresh
           miktex --admin fontmaps configure
           miktex --admin formats build latex

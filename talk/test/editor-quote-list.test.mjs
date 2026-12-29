@@ -102,15 +102,15 @@ for (const name of Object.keys(SKIP)) {
         const matches = (text, letter) => {
           assert.ok(text.startsWith(SOURCE.slice(0, at)) && text.endsWith(tail), text.slice(at, at + 200));
           const changed = text.slice(at, text.length - tail.length);
-          if (typeof to === 'string') assert.equal(changed, to.replace('|', letter));
-          else assert.match(changed, new RegExp(`^${to.source.replace('\\|', letter)}$`));
+          if (typeof to === 'string') assert.equal(changed, to.replaceAll('|', letter));
+          else assert.match(changed, new RegExp(`^${to.source.replaceAll('\\|', letter)}$`));
         };
         await key(page, keys);
         matches(await render(page), '');
         await key(page, 'w');
         matches(await render(page), 'w');
         await undo(page);
-        if (typeof to !== 'string' || to.replace('|', '') !== from) await undo(page);
+        if (typeof to !== 'string' || to.replaceAll('|', '') !== from) await undo(page);
         assert.equal(await render(page), SOURCE);
       });
     }

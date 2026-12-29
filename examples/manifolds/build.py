@@ -38,7 +38,8 @@ LEG_PARAMETERS = ("departure", "span")
 def read_input(path: Path) -> ty.Container:
     if not path.is_file():
         raise SystemExit(
-            f"{path} does not exist. Download manifolds-input.tyd from the GitHub Release, as the docstring of {__file__} says"
+            f"{path} does not exist. Download it with\n"
+            "gh release download --repo beeson-group/tycho --pattern manifolds-input.tyd --dir examples/manifolds"
         )
     data = path.read_bytes()
     if INPUT_SHA256 is not None and (digest := hashlib.sha256(data).hexdigest()) != INPUT_SHA256:

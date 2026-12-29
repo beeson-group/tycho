@@ -54,6 +54,14 @@ def test_an_example_imports_only_numpy_pytycho_the_standard_library_and_its_read
     assert imported - sys.stdlib_module_names - {"numpy", "pytycho"} == also
 
 
+@pytest.mark.parametrize("name", ["broucke", "manifolds"])
+def test_an_example_without_its_input_prints_the_command_that_downloads_it(name, tmp_path):
+    with pytest.raises(SystemExit) as stop:
+        _example(name).read_input(tmp_path / f"{name}-input.tyd")
+    command = f"gh release download --repo beeson-group/tycho --pattern {name}-input.tyd --dir examples/{name}"
+    assert command in str(stop.value).splitlines()
+
+
 @pytest.mark.parametrize(
     "script",
     [

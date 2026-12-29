@@ -1,4 +1,5 @@
 import type { App } from '../app.ts';
+import { emptyCopy } from '../shown-steps.ts';
 import * as flow from './flow.ts';
 import { canSetList, listKind, offsetIn, paragraphStyle, selectedTextElements, selectIn, setList, setStyle, styleOf, textTarget, type ListKind, type ParagraphStyle, type Target } from './elements.ts';
 
@@ -108,12 +109,12 @@ function lift(host: Element, range: Range, match: Match): Node[] {
     const tail = document.createRange();
     tail.setStart(range.endContainer, range.endOffset);
     tail.setEnd(outer, outer.childNodes.length);
-    const after = outer.cloneNode(false) as Element;
+    const after = emptyCopy(outer);
     after.append(tail.extractContents());
     const head = document.createRange();
     head.setStart(outer, 0);
     head.setEnd(...start);
-    const before = outer.cloneNode(false) as Element;
+    const before = emptyCopy(outer);
     before.append(head.extractContents());
     nodes = [...outer.childNodes];
     const part = (el: Element) => (el.textContent!.trim() || el.querySelector('mjx-container, img, br') ? [el] : [...el.childNodes]);
@@ -160,9 +161,11 @@ function wrapRuns(nodes: Node[], make: () => Element): void {
   flush();
 }
 
+const hollow = (el: Element): boolean => !el.textContent && !el.querySelector('mjx-container, br, img');
+
 function prune(host: Element): void {
   for (const el of [...host.querySelectorAll('strong, em, b, i, u, s, strike, sup, sub, code, span, a')].reverse()) {
-    if ((CLEARED(el) || isLink(el)) && !el.textContent && !el.querySelector('mjx-container, br, img')) el.remove();
+    if ((CLEARED(el) || isLink(el)) && hollow(el)) el.remove();
   }
 }
 
@@ -346,11 +349,21 @@ export function linkAt(app: App): string | null {
 }
 
 export function setLink(app: App, href: string): void {
-  edit(app, linkTargets(app), (host, range) => setFormat(host, range, isLink, () => {
-    const a = document.createElement('a');
-    a.setAttribute('href', href);
-    return a;
-  }));
+  edit(app, linkTargets(app), (host, range) => {
+    const old = textsIn(range).map((n) => around(host, n, isLink)).find((a) => a);
+    const made: Element[] = [];
+    const nodes = setFormat(host, range, isLink, () => {
+      const a = !old ? document.createElement('a') : made.length || !hollow(old) ? emptyCopy(old) : old;
+      if (a === old) old.remove();
+      a.setAttribute('href', href);
+      made.push(a);
+      return a;
+    });
+    const owner = old?.isConnected && !hollow(old) ? old : made[0];
+    const id = old?.id;
+    if (id) for (const a of host.querySelectorAll('a[id]')) if (a !== owner && a.id === id) a.removeAttribute('id');
+    return nodes;
+  });
 }
 
 export function removeLink(app: App): void {

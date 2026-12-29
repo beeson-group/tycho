@@ -22,6 +22,11 @@ export function notePlaced(root: Element): void {
   for (const el of root.querySelectorAll('.fragment:not([data-fragment-index])')) placed.set(el, null);
 }
 export const placedIndex = (el: Element): string | null | undefined => placed.get(el);
+export function emptyCopy(el: Element): Element {
+  const copy = el.cloneNode(false) as Element;
+  if (el.classList.contains('fragment')) placed.set(copy, fragmentIndex(el));
+  return copy;
+}
 
 export function fileIndexes(live: Element[], copies: Element[]): void {
   copies.forEach((c, i) => {

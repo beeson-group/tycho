@@ -169,4 +169,92 @@ describe('each element keeps its own attributes', { concurrency: false }, () => 
       });
     }
   }
+
+  const LINKS = [
+    ['the caret in a link', '#lone', 'beta', null, 'https://a.org/">beta 5&nbsp;km', 'https://a.org/x">beta 5&nbsp;km'],
+    ['the caret in a link that is a step', '#stepped', 'beta', null, 'https://a.org/">beta 5&nbsp;km', 'https://a.org/x">beta 5&nbsp;km'],
+    ['the caret in a link that is a step without a number', '#unnumbered', 'beta', null, 'https://a.org/">beta 5&nbsp;km', 'https://a.org/x">beta 5&nbsp;km'],
+    ['a link and more text selected', '#pair', 'beta', ' and', 'https://a.org/">beta</a> and', 'https://a.org/x">beta and</a>'],
+    [
+      'two links selected',
+      '#pair',
+      'alpha',
+      'gamma',
+      'alpha <a id="one" title="Moon" href="https://a.org/">beta</a> and <a id="two" href="https://b.org/">gamma</a>',
+      '<a id="one" title="Moon" href="https://a.org/x">alpha beta and gamma</a>',
+    ],
+    [
+      'the end of a link and more text selected',
+      '#pair',
+      'ta',
+      ' and',
+      'https://a.org/">beta</a> and',
+      'https://a.org/">be</a><a title="Moon" href="https://a.org/x">ta and</a>',
+    ],
+    [
+      'the start of a link selected',
+      '#pair',
+      'be',
+      'be',
+      '<a id="one" title="Moon" href="https://a.org/">beta',
+      '<a id="one" title="Moon" href="https://a.org/x">be</a><a title="Moon" href="https://a.org/">ta',
+    ],
+    [
+      'two paragraphs selected',
+      '#spread',
+      'alpha',
+      'gamma',
+      '<p>alpha</p><p><a id="far" class="fragment" href="https://a.org/">beta</a> gamma',
+      '<p><a id="far" class="fragment" href="https://a.org/x">alpha</a></p><p><a class="fragment" href="https://a.org/x">beta gamma</a>',
+    ],
+  ];
+
+  async function mark(page, selector, first, last) {
+    await page.evaluate(`(() => {
+      window.Reveal.slide(3);
+      const host = document.querySelector('.reveal ' + ${JSON.stringify(selector)});
+      host.closest('[contenteditable="true"]').focus({ preventScroll: true });
+      const at = (text) => {
+        const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) if (walker.currentNode.data.includes(text)) return [walker.currentNode, walker.currentNode.data.indexOf(text)];
+      };
+      const [node, i] = at(${JSON.stringify(first)});
+      const last = ${JSON.stringify(last)};
+      if (last === null) getSelection().collapse(node, i + 2);
+      else {
+        const [end, k] = at(last);
+        getSelection().setBaseAndExtent(node, i, end, k + last.length);
+      }
+      return true;
+    })()`);
+    await frames(page);
+  }
+
+  const run = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${JSON.stringify(id)}, ${JSON.stringify(arg)})).then(() => true)`);
+
+  for (const [what, selector, first, last, from, to] of LINKS) {
+    test(`a link edited with ${what} keeps its attributes`, { timeout: 60_000 }, async (t) => {
+      const page = await open(t);
+      const at = SOURCE.indexOf(from, SOURCE.indexOf(` id="${selector.slice(1)}"`));
+      const want = SOURCE.slice(0, at) + to + SOURCE.slice(at + from.length);
+      await mark(page, selector, first, last);
+      await run(page, 'text.link', { href: 'https://a.org/x' });
+      assert.equal(await render(page), want);
+      await undo(page);
+      assert.equal(await render(page), SOURCE);
+      await page.evaluate('window.BeesonEditor.redo()');
+      assert.equal(await render(page), want);
+      await undo(page);
+      assert.equal(await render(page), SOURCE);
+    });
+  }
+
+  test('a link removed and added again leaves the text behind it as it was', { timeout: 60_000 }, async (t) => {
+    const page = await open(t);
+    await mark(page, '#lone', 'beta', null);
+    await run(page, 'text.removeLink');
+    await mark(page, '#lone', 'beta 5', 'beta 5');
+    await run(page, 'text.link', { href: 'https://a.org/' });
+    assert.ok((await render(page)).includes('alpha <a href="https://a.org/">beta 5</a>&nbsp;km gamma 6&nbsp;km</p>'), (await render(page)).split('id="lone"')[1].slice(0, 200));
+  });
 });

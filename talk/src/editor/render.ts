@@ -231,7 +231,9 @@ const FREE_ATTRS = new Set([...LIVE_ATTRS, 'class', 'style', 'data-fragment-inde
 const OWN_ATTRS = ['id', 'start', 'reversed', 'type', 'value', 'title', 'data-id', 'lang', 'dir'];
 
 type Traits = { attrs: Map<string, string>; classes: string; style: string; step: string | null };
-type Known = Traits & { text: string };
+type Known = { look: number; own: number; step: string | null; classes: string; text: string; words: number };
+type FileKid = Known & { src: SrcEl; more: [string, string][] };
+type LiveKid = Known & { el: Element; attrs: Map<string, string>; placed: boolean };
 
 function traitsOf(el: Element, step: string | null): Traits {
   const attrs = new Map([...el.attributes].map((a) => [a.name.toLowerCase(), a.value.replace(/\r\n?/g, '\n')]));
@@ -263,11 +265,11 @@ const textOf = (s: SrcEl): string => s.children.map((c) => (c.kind === 'text' ? 
 const liveText = (el: Element, math: MathLookup): string => virtualChildren(el, math).map((it) => (it.kind === 'text' ? it.text : it.kind === 'element' ? liveText(it.el, math) : '')).join('');
 
 const SAME = 7;
-function likeness(file: Known, live: Known, placed: boolean): number {
-  if (file.style !== live.style || (placed ? file.step !== live.step : file.step !== null && live.step === null)) return 0;
-  const names = [...[...file.attrs.keys()].filter((n) => !FREE_ATTRS.has(n)), ...OWN_ATTRS];
-  if (names.some((n) => file.attrs.get(n) !== live.attrs.get(n))) return file.text === live.text ? 1 : 0;
-  return 3 + (file.text === live.text ? 3 : file.text && live.text.startsWith(file.text) ? 1 : 0) + (file.classes === live.classes ? 1 : 0);
+function likeness(file: FileKid, live: LiveKid): number {
+  if (file.look !== live.look || (live.placed ? file.step !== live.step : file.step !== null && live.step === null)) return 0;
+  const equal = file.words === live.words;
+  if (file.own !== live.own || (file.more.length && file.more.some(([n, v]) => v !== live.attrs.get(n)))) return equal ? 1 : 0;
+  return 3 + (equal ? 3 : file.text && live.text.startsWith(file.text) ? 1 : 0) + (file.classes === live.classes ? 1 : 0);
 }
 
 function sourcesOf(source: Source, s: SrcEl, els: Element[], math: MathLookup, inner: Map<Element, SrcEl>): Map<Element, SrcEl> {
@@ -278,22 +280,41 @@ function sourcesOf(source: Source, s: SrcEl, els: Element[], math: MathLookup, i
   }
   if (out.size === els.length) return out;
   const used = new Set(out.values());
-  let rest = els.filter((el) => !out.has(el));
-  let kids = s.children.filter((c): c is SrcEl => c.kind === 'element' && !used.has(c));
-  const files = new Map(kids.map((k) => [k, { ...traitsInFile(k), text: textOf(k).trim() }]));
-  const lives = new Map(rest.map((el) => [el, { ...traitsOf(el, stepInText(el)), text: liveText(el, math).trim() }]));
-  const like = (el: Element, k: SrcEl) => (sameTag(el, k) ? likeness(files.get(k)!, lives.get(el)!, placedIndex(el) !== undefined) : 0);
-  const equal = (el?: Element, k?: SrcEl) => !!el && !!k && like(el, k) === SAME;
+  const numbers = new Map<string, number>();
+  const numberOf = (text: string): number => numbers.get(text) ?? (numbers.set(text, numbers.size), numbers.size - 1);
+  const known = ({ attrs, style, classes, step }: Traits, tag: string, content: string): Known => {
+    const text = content.trim();
+    return { look: numberOf(`${tag.toLowerCase()} ${style}`), own: numberOf(JSON.stringify(OWN_ATTRS.map((n) => attrs.get(n) ?? null))), step, classes, text, words: numberOf(text) };
+  };
+  let kids = s.children
+    .filter((c): c is SrcEl => c.kind === 'element' && !used.has(c))
+    .map((src): FileKid => {
+      const traits = traitsInFile(src);
+      return { ...known(traits, src.tag, textOf(src)), src, more: [...traits.attrs].filter(([n]) => !FREE_ATTRS.has(n) && !OWN_ATTRS.includes(n)) };
+    });
+  let rest = els
+    .filter((el) => !out.has(el))
+    .map((el): LiveKid => {
+      const traits = traitsOf(el, stepInText(el));
+      return { ...known(traits, el.localName, liveText(el, math)), el, attrs: traits.attrs, placed: placedIndex(el) !== undefined };
+    });
+  const equal = (live?: LiveKid, file?: FileKid) => !!live && !!file && likeness(file, live) === SAME;
   let head = 0;
-  while (equal(rest[head], kids[head])) out.set(rest[head], kids[head++]);
+  while (equal(rest[head], kids[head])) out.set(rest[head].el, kids[head++].src);
   [rest, kids] = [rest.slice(head), kids.slice(head)];
-  while (equal(rest.at(-1), kids.at(-1))) out.set(rest.pop()!, kids.pop()!);
-  const likes = rest.map((el) => kids.map((k) => like(el, k)));
-  const best = [...rest, null].map(() => new Array<number>(kids.length + 1).fill(0));
-  for (let i = rest.length - 1; i >= 0; i--)
-    for (let k = kids.length - 1; k >= 0; k--) best[i][k] = Math.max(best[i + 1][k], best[i][k + 1], likes[i][k] && likes[i][k] + best[i + 1][k + 1]);
+  while (equal(rest.at(-1), kids.at(-1))) out.set(rest.pop()!.el, kids.pop()!.src);
+  const likes = rest.map((live) => {
+    const row = new Uint8Array(kids.length);
+    for (let k = 0; k < kids.length; k++) row[k] = likeness(kids[k], live);
+    return row;
+  });
+  const best = [...rest, null].map(() => new Uint32Array(kids.length + 1));
+  for (let i = rest.length - 1; i >= 0; i--) {
+    const [row, next, like] = [best[i], best[i + 1], likes[i]];
+    for (let k = kids.length - 1; k >= 0; k--) row[k] = Math.max(next[k], row[k + 1], like[k] && like[k] + next[k + 1]);
+  }
   for (let i = 0, k = 0; i < rest.length && k < kids.length; ) {
-    if (likes[i][k] && best[i][k] === likes[i][k] + best[i + 1][k + 1]) out.set(rest[i++], kids[k++]);
+    if (likes[i][k] && best[i][k] === likes[i][k] + best[i + 1][k + 1]) out.set(rest[i++].el, kids[k++].src);
     else if (best[i][k] === best[i][k + 1]) k++;
     else i++;
   }
@@ -302,22 +323,23 @@ function sourcesOf(source: Source, s: SrcEl, els: Element[], math: MathLookup, i
 
 function ownEdit(s: SrcEl, el: Element): TagEdit {
   const file = traitsInFile(s).attrs;
-  const live = traitsOf(el, null).attrs;
-  const changed = OWN_ATTRS.filter((n) => file.get(n) !== live.get(n));
-  return changed.length ? { attrs: Object.fromEntries(changed.map((n) => [n, live.get(n) ?? null])) } : {};
+  const live = OWN_ATTRS.map((n) => [n, el.getAttribute(n)?.replace(/\r\n?/g, '\n') ?? null] as const);
+  const changed = live.filter(([n, v]) => (file.get(n) ?? null) !== v);
+  return changed.length ? { attrs: Object.fromEntries(changed) } : {};
 }
 
 function serializeChildren(source: Source, s: SrcEl, el: Element, math: MathLookup, tags: Map<Element, TagEdit>, inner: Map<Element, SrcEl>): string {
   const text = source.text;
   const items = virtualChildren(el, math);
   const kids = s.children;
+  const places = new Map<SrcNode, number>(kids.map((kid, i) => [kid, i]));
   const sources = sourcesOf(source, s, items.flatMap((it) => (it.kind === 'element' ? [it.el] : [])), math, inner);
   let c = 0;
   const parts: string[] = [];
   for (const it of items) {
     if (it.kind === 'element') {
       const own = sources.get(it.el);
-      if (own && kids.includes(own)) c = kids.indexOf(own) + 1;
+      if (own) c = (places.get(own) ?? c - 1) + 1;
       parts.push(own ? serializeElement(source, own, it.el, math, tags, inner) : serializeNew(source, it.el, math));
       continue;
     }
@@ -328,7 +350,8 @@ function serializeChildren(source: Source, s: SrcEl, el: Element, math: MathLook
     if (it.kind === 'text') {
       const same = (kid: SrcNode | null) => kid?.kind === 'text' && shown(it.text, kid.decoded) === kid.decoded;
       const from = !same(hit) && it.text.trim() ? (kids.find(same) ?? hit) : hit;
-      parts.push(from ? serializeText(source, from as SrcText, it) : escape(source, it.text, false));
+      const nbsp = kids.some((kid) => kid.kind === 'text' && kid.decoded.includes('\u00a0'));
+      parts.push(from ? serializeText(source, from as SrcText, it) : escape(source, it.text, nbsp));
     }
     else parts.push(hit ? text.slice((hit as SrcComment).range.start, (hit as SrcComment).range.end) : `<!--${it.node.data}-->`);
   }

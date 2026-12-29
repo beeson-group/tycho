@@ -823,6 +823,12 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
       'made',
     ],
     [
+      'keeps the first object of the page when it is made again after another object was stored',
+      `await tycho.session.save('a', { tyo: 'example', view: 0 }); ${pointerdown} await tycho.session.save('a', { tyo: 'made', view: 'made' });
+      await tycho.session.save('a', { tyo: 'example', view: 'again' });`,
+      'again',
+    ],
+    [
       'keeps the state that could not be loaded when the first object of the page was only written after its first save, and the page was only pressed',
       `await tycho.session.save('a', { tyo: '', view: 0 }); await tycho.session.save('a', { tyo: 'example', view: 0 }); ${pointerdown}
       await tycho.session.save('a', { tyo: 'example', view: 1 });`,

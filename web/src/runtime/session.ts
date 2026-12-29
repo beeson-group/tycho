@@ -310,6 +310,7 @@ function flush(): Promise<void> {
   }).then((stored) => {
     const last = stored ? writes.filter(([page, state]) => pending.get(page) === state).map(([page]) => page) : [];
     for (const page of last) pending.delete(page);
+    if (stored) for (const [page] of writes) unread.delete(page);
     unmirror(last);
     done.forEach((resolve) => resolve());
   });

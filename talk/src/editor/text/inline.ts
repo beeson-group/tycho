@@ -348,22 +348,26 @@ export function linkAt(app: App): string | null {
   return a?.getAttribute('href') ?? null;
 }
 
-export function setLink(app: App, href: string): void {
-  edit(app, linkTargets(app), (host, range) => {
-    const old = textsIn(range).map((n) => around(host, n, isLink)).find((a) => a);
-    const made: Element[] = [];
-    const nodes = setFormat(host, range, isLink, () => {
-      const a = !old ? document.createElement('a') : made.length || !hollow(old) ? emptyCopy(old) : old;
-      if (a === old) old.remove();
-      a.setAttribute('href', href);
-      made.push(a);
-      return a;
-    });
-    const owner = old?.isConnected && !hollow(old) ? old : made[0];
-    const id = old?.id;
-    if (id) for (const a of host.querySelectorAll('a[id]')) if (a !== owner && a.id === id) a.removeAttribute('id');
-    return nodes;
+function relink(host: Element, range: Range, write: (a: Element) => void): Node[] {
+  const old = textsIn(range).map((n) => around(host, n, isLink)).find((a) => a);
+  const made: Element[] = [];
+  const nodes = setFormat(host, range, isLink, () => {
+    const a = !old ? document.createElement('a') : made.length || !hollow(old) ? emptyCopy(old) : old;
+    if (a === old) old.remove();
+    write(a);
+    made.push(a);
+    return a;
   });
+  const owner = old?.isConnected && !hollow(old) ? old : made[0];
+  const id = old?.id;
+  if (id) for (const a of host.querySelectorAll('a[id]')) if (a !== owner && a.id === id) a.removeAttribute('id');
+  return nodes;
+}
+
+export function setLink(app: App, href: string): void {
+  edit(app, linkTargets(app), (host, range) => relink(host, range, (a) => {
+    a.setAttribute('href', href);
+  }));
 }
 
 export function removeLink(app: App): void {

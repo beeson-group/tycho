@@ -257,4 +257,16 @@ describe('each element keeps its own attributes', { concurrency: false }, () => 
     await run(page, 'text.link', { href: 'https://a.org/' });
     assert.ok((await render(page)).includes('alpha <a href="https://a.org/">beta 5</a>&nbsp;km gamma 6&nbsp;km</p>'), (await render(page)).split('id="lone"')[1].slice(0, 200));
   });
+
+  test('a word set in bold leaves the text behind it as it was', { timeout: 60_000 }, async (t) => {
+    const page = await open(t);
+    await mark(page, '#plain', 'beta', 'beta');
+    await run(page, 'text.bold');
+    const want = SOURCE.replace('<p id="plain">alpha beta', '<p id="plain">alpha <strong>beta</strong>');
+    assert.equal(await render(page), want);
+    await undo(page);
+    assert.equal(await render(page), SOURCE);
+    await page.evaluate('window.BeesonEditor.redo()');
+    assert.equal(await render(page), want);
+  });
 });

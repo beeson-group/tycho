@@ -332,6 +332,7 @@ function serializeChildren(source: Source, s: SrcEl, el: Element, math: MathLook
   const text = source.text;
   const items = virtualChildren(el, math);
   const kids = s.children;
+  const nbsp = kids.some((kid) => kid.kind === 'text' && kid.decoded.includes('\u00a0'));
   const places = new Map<SrcNode, number>(kids.map((kid, i) => [kid, i]));
   const sources = sourcesOf(source, s, items.flatMap((it) => (it.kind === 'element' ? [it.el] : [])), math, inner);
   let c = 0;
@@ -350,7 +351,6 @@ function serializeChildren(source: Source, s: SrcEl, el: Element, math: MathLook
     if (it.kind === 'text') {
       const same = (kid: SrcNode | null) => kid?.kind === 'text' && shown(it.text, kid.decoded) === kid.decoded;
       const from = !same(hit) && it.text.trim() ? (kids.find(same) ?? hit) : hit;
-      const nbsp = kids.some((kid) => kid.kind === 'text' && kid.decoded.includes('\u00a0'));
       parts.push(from ? serializeText(source, from as SrcText, it) : escape(source, it.text, nbsp));
     }
     else parts.push(hit ? text.slice((hit as SrcComment).range.start, (hit as SrcComment).range.end) : `<!--${it.node.data}-->`);

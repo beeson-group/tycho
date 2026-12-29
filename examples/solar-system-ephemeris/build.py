@@ -65,7 +65,7 @@ NO_DOT_SIZE = 0.5
 MOON_SIZE = 7.0
 LISTED_MOON_SIZE = 3.0
 SMALL_MOON_SIZE = 4.0
-L_POINT_SIZE = 4.0
+L_POINT_SIZE = float(ty.LIBRATION_MARKER["size"])
 PASSAGE_TOLERANCE_SHARE = 0.0025
 PASSAGE_TOLERANCE_PX = 0.5
 
@@ -884,7 +884,7 @@ def planet_panel(scene: ty.Scene, source: Ephemeris, planet: Planet, periods: di
         collinear = found["gap"] * found["distance"] / width * PHONE_WIDTH_PX >= LABEL_SEPARATION_PX
         far = [moon] == [m for m, _ in moons] and found["distance"] / width * PHONE_WIDTH_PX >= LABEL_SEPARATION_PX
         labels = [L_LABELS[name] if (collinear if name in ("L1", "L2") else far) else None for name in L_POINTS]
-        layers += libration_layers(scene, moon, planet, found, moon.name, labels, shown[moon.name])
+        layers += libration_layers(scene, moon, planet, found, moon.name, shown["libration-points"], labels)
     flybys = [
         (f, label, color) for name, label, color in SPACECRAFT for f in source.meta["bodies"][name]["flybys"] if f["planet"] == planet.name
     ]
@@ -939,19 +939,21 @@ def libration_layers(
     planet: Planet,
     found: dict[str, Any],
     prefix: str,
+    visible: Any,
     labels: Sequence[str | None] = tuple(L_LABELS.values()),
-    visible: Any = None,
 ) -> list[dict[str, Any]]:
     if moon.gm is None:
         return []
     layers = []
     for k, position in enumerate(libration_points(mass_ratio(planet.gm, moon.gm))):
+        if labels[k] is None:
+            continue
         id = f"{prefix}-{L_POINTS[k].lower()}"
         if isinstance(moon, Moon):
             scene.body(id, frame=f"pair-{moon.name}", position=position, label=labels[k], color="gray")
         else:
             scene.body(id, trajectory=(found["points"], k), after="hidden", label=labels[k], color="gray")
-        layers.append(ty.body(id, size=L_POINT_SIZE, opacity=0.0, visible=visible))
+        layers.append(ty.body(id, size=L_POINT_SIZE, opacity=0.0, visible=visible, beside=f"{moon.name}-globe"))
     layers.append(
         ty.trajectories(
             found["points"],
@@ -962,6 +964,7 @@ def libration_layers(
             after="hidden",
             fit=False,
             visible=visible,
+            beside=f"{moon.name}-globe",
         )
     )
     return layers
@@ -1000,7 +1003,7 @@ def moon_panel(
         *(moon_globe(m, shown[m.name]) for m in siblings),
         moon_globe(moon),
         path_about_the_planet(source, moon),
-        *libration_layers(scene, moon, planet, found, f"{moon.name}-view"),
+        *libration_layers(scene, moon, planet, found, f"{moon.name}-view", shown["libration-points"]),
         *assumed_spin(source, moon),
     ]
     width = MOON_VIEW_GLOBES * 2 * moon.radius_km * MOON_VIEW_ASPECT
@@ -1056,8 +1059,9 @@ def steps(scene: ty.Scene, source: Ephemeris) -> None:
         scene.step(id, value=max(day, START_DAY), label=label)
 
 
-def legend(scene: ty.Scene, bodies: Sequence[tuple[str, str, Any]]) -> None:
+def legend(scene: ty.Scene, bodies: Sequence[tuple[str, str, Any]], libration: Any) -> None:
     entries = [ty.entry(label, marker=ty.marker("disc", color=color), toggle=toggle) for label, color, toggle in bodies]
+    entries.append(ty.entry("Libration points", marker={**ty.LIBRATION_MARKER, "color": "gray"}, toggle=libration))
     scene.legend(entries, LEGEND_AT, columns=1, align="end", baseline="bottom")
 
 
@@ -1093,8 +1097,8 @@ def solar_system_ephemeris(source: Ephemeris, show: str = "full") -> ty.Scene:
         range=(START_DAY, STOP_DAY),
         seconds=SECONDS_PER_YEAR * span / DAYS_PER_YEAR,
     )
-    names = ["sun", *(p.name for p in PLANETS), *(m.name for m in ALL_MOONS), "spacecraft", "halley", "ceres"]
-    hidden = {"spacecraft", "halley", "ceres", *(m.name for m in INNER_MOONS if not m.mapped)}
+    names = ["sun", *(p.name for p in PLANETS), *(m.name for m in ALL_MOONS), "spacecraft", "halley", "ceres", "libration-points"]
+    hidden = {"spacecraft", "halley", "ceres", "libration-points", *(m.name for m in INNER_MOONS if not m.mapped)}
     shown = {name: scene.toggle(f"show-{name}", default=name not in hidden) for name in names}
     home = full_panel(scene, periods, planet_orbits, shown)
     views = [planet_panel(scene, source, planet, periods, shown) for planet in PLANETS]
@@ -1129,6 +1133,7 @@ def solar_system_ephemeris(source: Ephemeris, show: str = "full") -> ty.Scene:
         + [(p.label, p.color, shown[p.name]) for p in PLANETS]
         + [("Spacecraft", SPACECRAFT_PATH_COLOR, shown["spacecraft"])]
         + [(*small[name], shown[name]) for name in ("halley", "ceres")],
+        shown["libration-points"],
     )
     scene.playback()
     scene.readout("panel", "Date [TDB] ", ty.clock_value(date=DATE))

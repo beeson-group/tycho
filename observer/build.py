@@ -599,7 +599,7 @@ def sample_solar_system_ephemeris() -> ty.Scene:
         scene.body(name, trajectory=(bodies, member), label=label, color=color)
     scene.clock("epoch", channels=["t"], labels=["days from J2000"], frame_count=3600, range=(0.0, 360.0), seconds=60.0)
     shown = {name: scene.toggle(f"show-{name}", default=True) for name in ("sun", "uranus", "neptune", "oberon")}
-    shown |= {name: scene.toggle(f"show-{name}", default=False) for name in ("spacecraft", "halley")}
+    shown |= {name: scene.toggle(f"show-{name}", default=False) for name in ("spacecraft", "halley", "libration-points")}
     around = [ty.body("sun", size=14.0, true_size=True, visible=shown["sun"])]
     around += [ty.body(name, size=10.0, true_size=True, visible=shown[name]) for name in ("uranus", "neptune")]
     reference = ty.reference({"set": "bodies"}, {"index": 1})
@@ -610,6 +610,9 @@ def sample_solar_system_ephemeris() -> ty.Scene:
     orbit.add(circle(0.2, 30.0), channels={"t": days})
     scene.body("oberon", trajectory=(orbit, 0), label="Oberon", color="oberon", radius=0.01, texture="oberon", image="oberon")
     moon = [ty.body("oberon", size=7.0, trail=0.05, true_size=True, visible=shown["oberon"])]
+    mark = scene.body("oberon-l2", frame=centered, position=(0.03, 0.0, 0.0), label=r"$\mathcal{L}_2$", color="gray")
+    size = float(ty.LIBRATION_MARKER["size"])
+    moon.append(ty.body(mark, size=size, opacity=0.0, visible=shown["libration-points"], beside="oberon"))
     far = scene.toggle("small-moons-of-uranus")
     small = scene.trajectory_set(
         "uranus-small", frame=centered, label="small moons of Uranus", interpolation="lagrange-8", uniform_channels={"t": (days[0], 2.0)}
@@ -646,8 +649,9 @@ def sample_solar_system_ephemeris() -> ty.Scene:
     )
     entries = [("Sun", "sun", "sun"), *((label, color, name) for name, label, color, _, _ in planets)]
     entries += [("Spacecraft", "#808080", "spacecraft"), ("Halley", "halley", "halley")]
+    points = ty.entry("Libration points", marker={**ty.LIBRATION_MARKER, "color": "gray"}, toggle=shown["libration-points"])
     scene.legend(
-        [ty.entry(label, marker=ty.marker("disc", color=color), toggle=shown[name]) for label, color, name in entries],
+        [*(ty.entry(label, marker=ty.marker("disc", color=color), toggle=shown[name]) for label, color, name in entries), points],
         (0.99, 0.99),
         columns=1,
         align="end",

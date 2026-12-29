@@ -393,6 +393,7 @@ export class TychoLegendElement extends Base {
         outer.append(row, rm);
         parts.push(rm);
       }
+      old?.row.replaceWith(outer);
       this.made.set(e.id, { row: outer, key, parts });
       into.push(outer);
     }

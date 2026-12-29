@@ -1,0 +1,183 @@
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { FLIGHT_MS } from '../src/runtime/renderer';
+import { Chrome, findChrome } from './chrome-driver';
+
+const chromePath = findChrome();
+if (chromePath === null && process.env.CI) throw new Error('the test of the marks beside a body needs Google Chrome, which CI provides');
+
+const STEPS = 50;
+const SIZE = 7;
+const DISTANCE = 1e-3;
+const NEAR = 2.4e-5;
+const WIDTH = 4 * DISTANCE;
+
+const PAGE = `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin: 0; background: #000">
+<script src="tycho.js"></script>
+<script>
+const N = 200;
+const STEP = 0.05;
+const circ = new Float64Array(3 * N);
+for (let i = 0; i < N; i++) circ.set([Math.cos(i * STEP / 50), Math.sin(i * STEP / 50), 0], 3 * i);
+const places = [[${DISTANCE + NEAR}, 0, 0], [${DISTANCE / 2}, ${0.87 * DISTANCE}, 0]];
+const arrays = {
+  'circ/offsets': Uint32Array.of(0, N), 'circ/positions': { data: circ, shape: [N, 3] },
+  'marks/offsets': Uint32Array.of(0, 2, 4), 'marks/positions': { data: Float64Array.from([...places[0], ...places[0], ...places[1], ...places[1]]), shape: [4, 3] },
+  'marks/t': Float64Array.of(0, 9, 0, 9),
+};
+const reference = { sets: { set: 'circ' }, member: { index: 0 } };
+const camera = (width) => ({ kind: '3d', keyframes: [{ at: 0, center: [0, 0, 0], width, azimuth: 0, elevation: 90 }] });
+const shown = { input: 'show_moon' };
+const mark = (body) => ({ kind: 'body', body, size: ${SIZE}, opacity: 0, beside: 'moon' });
+const scene = {
+  format: 'tycho-scene', version: '0.6', title: 'beside', theme: { background: '#000000' },
+  frames: { ecl: {}, c: { parent: 'ecl', origin: { body: 'planet' } } },
+  bodies: {
+    sun: { frame: 'ecl', position: [0, 0, 0] }, planet: { trajectory: { set: 'circ', member: 0 } }, moon: { frame: 'c', position: [${DISTANCE}, 0, 0] },
+    near: { frame: 'c', position: places[0], label: 'near' }, far: { frame: 'c', position: places[1], label: 'far' },
+  },
+  trajectory_sets: {
+    circ: { frame: 'ecl', trajectories: 1, offsets: 'circ/offsets', positions: 'circ/positions', channels: { t: { start: 0, step: STEP } }, interpolation: 'lagrange-8' },
+    marks: { frame: 'c', trajectories: 2, offsets: 'marks/offsets', positions: 'marks/positions', channels: { t: { array: 'marks/t' } } },
+  },
+  inputs: { show_moon: { kind: 'toggle', default: true, scope: 'shared' } },
+  clock: { mode: 'epoch', channels: ['t'], frame_count: 100, range: [1, 8] },
+  panels: {
+    full: { frame: 'ecl', camera: camera(3), reference, layers: [{ kind: 'body', body: 'sun' }, { kind: 'body', body: 'planet' }] },
+    planet: { frame: 'c', camera: camera(${WIDTH}), reference, layers: [
+      { kind: 'body', body: 'planet' }, { kind: 'body', body: 'moon', visible: shown }, mark('near'), mark('far'),
+      { kind: 'trajectories', sets: { set: 'marks' }, members: 'all', reveal: 'none', line: false, read_from: 'reference', fit: false,
+        head: { shape: 'cross', size: ${SIZE}, edge_width: 1, color: '#808080' }, beside: 'moon' },
+    ] },
+  },
+  controls: [{ kind: 'views', label: 'View', views: [{ panel: 'full', body: 'sun' }, { panel: 'planet', body: 'planet' }] }, { kind: 'playback' }],
+  initial: { clock: { channel: 't' }, panels: { p1: { panel: 'full' } }, layout: { kind: 'panel', id: 'p1' } },
+};
+const realNow = performance.now.bind(performance);
+let fake = null;
+performance.now = () => fake ?? realNow();
+const frames = async () => { for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)); };
+let v;
+async function open() {
+  v?.remove();
+  v = document.createElement('tycho-viewer');
+  v.setAttribute('theme', 'dark');
+  v.style.cssText = 'position: absolute; inset: 0';
+  document.body.append(v);
+  await v.loadArrays(scene, arrays);
+  v.pause();
+  v.store.setFrame(0);
+  await frames();
+}
+function marksOf(q) {
+  const draws = [...q.draws.values()];
+  const heads = draws.find((d) => d.heads != null)?.heads;
+  const moon = draws.find((d) => d.layer?.body === 'moon');
+  if (heads === undefined || moon?.at == null) return null;
+  const at = (p) => { const n = p.clone().project(q.drawn); return [(n.x * q.rect.w) / 2, (n.y * q.rect.h) / 2]; };
+  const m = at(moon.at);
+  const color = heads.points.geometry.getAttribute('color');
+  return {
+    size: heads.points.material.size,
+    marks: ['near', 'far'].map((body, i) => {
+      const p = at(draws.find((d) => d.layer?.body === body).at);
+      const opacity = color.itemSize === 4 ? color.getW(i) : 1;
+      return { pixels: Math.hypot(p[0] - m[0], p[1] - m[1]), opacity: heads.points.visible && heads.points.parent.visible ? opacity : 0 };
+    }),
+  };
+}
+const panel = () => v.renderer.panels.get('p1');
+const texts = () => [...v.shadowRoot.querySelectorAll('.labels > span')].filter((s) => !s.hidden && s.style.opacity !== '0').map((s) => s.textContent);
+async function fly(to, side) {
+  fake = realNow();
+  const out = [];
+  v.showView(to);
+  for (let k = 0; k < ${STEPS}; k++) {
+    await frames();
+    const f = panel().flight;
+    if (f !== null) out.push(marksOf(side === 'to' ? panel() : f.from));
+    fake += ${FLIGHT_MS / STEPS};
+  }
+  fake += ${FLIGHT_MS};
+  await frames();
+  fake = null;
+  await frames();
+  return out;
+}
+</script></body></html>`;
+
+interface Marks {
+  size: number;
+  marks: { pixels: number; opacity: number }[];
+}
+
+describe.skipIf(chromePath === null)('the marks beside a body', () => {
+  let chrome: Chrome;
+  let dir: string;
+  const run = <T>(code: string): Promise<T> => chrome.evaluate<T>(`(async () => { ${code} })()`);
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'tycho-beside-'));
+    copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
+    writeFileSync(join(dir, 'page.html'), PAGE);
+    chrome = await Chrome.launch(chromePath!);
+  }, 60000);
+
+  afterAll(async () => {
+    await chrome?.close();
+    if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
+  });
+
+  const open = async (width: number, height: number, mobile: boolean) => {
+    await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
+    await chrome.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+    await chrome.send('Page.navigate', { url: `file://${join(dir, 'page.html')}` });
+    await chrome.evaluate(
+      `new Promise((r) => { const t = () => (typeof open === 'function' && typeof fly === 'function' && customElements.get('tycho-viewer') ? r(1) : setTimeout(t, 30)); t(); })`,
+    );
+    await run('await open();');
+  };
+
+  const follows = (samples: Marks[], rest: Marks) => {
+    expect(samples.length).toBeGreaterThan(STEPS / 2);
+    expect(Math.max(...samples.map((s) => s.size))).toBeLessThanOrEqual(rest.size + 1e-6);
+    for (const s of samples)
+      for (const { pixels, opacity } of s.marks) {
+        if (pixels < 0.99 * SIZE) expect(opacity, `${pixels} px`).toBe(0);
+        else if (pixels > 2.1 * SIZE) expect(opacity, `${pixels} px`).toBeCloseTo(1, 5);
+      }
+    expect(samples.some((s) => s.marks.some((m) => m.opacity > 0 && m.opacity < 1))).toBe(true);
+  };
+
+  for (const [name, width, height, mobile] of [
+    ['a desktop', 1280, 720, false],
+    ['a phone', 390, 844, true],
+  ] as const)
+    it(`are hidden far from the body, fade in as they stand apart from it, and are never larger in a flight than at rest, there and back, on ${name}`, async () => {
+      await open(width, height, mobile);
+      const there = await run<Marks[]>(`return fly('planet', 'to');`);
+      const rest = await run<Marks>('return marksOf(panel());');
+      expect(rest.marks[1]!.opacity).toBe(1);
+      if (mobile) expect(rest.marks[0]!.opacity).toBe(0);
+      else expect(rest.marks[0]!.opacity).toBeGreaterThan(0);
+      const texts = await run<string[]>('return texts();');
+      expect(texts).toContain('far');
+      if (mobile) expect(texts).not.toContain('near');
+      follows(there, rest);
+      const last = there.at(-1)!;
+      expect(rest.size - last.size, 'the landing does not change the size at once').toBeLessThan(0.05 * rest.size);
+      const back = await run<Marks[]>(`return fly('full', 'from');`);
+      follows(back, rest);
+      expect(rest.size - back[0]!.size, 'the start does not change the size at once').toBeLessThan(0.05 * rest.size);
+    }, 60000);
+
+  it('are omitted with their labels while the body is not displayed', async () => {
+    await open(1280, 720, false);
+    await run(`await fly('planet', 'to'); v.setInput('show_moon', false); await frames();`);
+    expect(await run<Marks | null>('return marksOf(panel());')).toBe(null);
+    expect(await run<string[]>('return texts();')).toEqual([]);
+    expect(await run<boolean>(`return [...panel().draws.values()].some((d) => d.heads != null && d.group.visible);`)).toBe(false);
+  }, 60000);
+});

@@ -8,6 +8,8 @@ const chromePath = findChrome();
 if (chromePath === null && process.env.CI) throw new Error('the test of the room of a legend needs Google Chrome, which CI provides at /usr/bin/google-chrome');
 
 const SIZES = [
+  { name: 'a desktop', width: 1280, height: 800, touch: false },
+  { name: 'a small desktop window', width: 1024, height: 600, touch: false },
   { name: 'a short desktop window', width: 844, height: 390, touch: false },
   { name: 'a phone in landscape', width: 844, height: 390, touch: true },
   { name: 'a phone', width: 390, height: 844, touch: true },
@@ -36,9 +38,11 @@ const scene = {
   clock: { mode: 'fraction', channels: ['time'], frame_count: 120 },
   panels: { main: { frame: 'a', camera: { kind: '3d' }, reference: { sets: { set: 'near' }, member: { index: 0 } }, layers: [{ kind: 'trajectories', sets: { set: 'near' }, members: 'all', color: '#ffffff', width: 2 }] } },
   readouts: [{ place: 'panel', parts: ['t = ', { channel: 'time', digits: 4 }] }],
+  inputs: { points: { kind: 'toggle', default: false, scope: 'shared' } },
   overlays: [{
     kind: 'legend', at: [0.99, 0.99], align: 'end', baseline: 'bottom', columns: 1,
-    entries: Array.from({ length: 10 }, (_, i) => ({ label: 'Body ' + i, marker: { color: '#f0a050' } })),
+    entries: [...Array.from({ length: 13 }, (_, i) => ({ label: 'Body ' + i, marker: { color: '#f0a050' } })),
+      { label: 'Libration points', marker: { shape: 'cross', size: 7, edge_width: 1, color: 'gray' }, toggle: 'points' }],
   }],
   initial: { clock: { channel: 'time' }, panels: { p1: { panel: 'main' } }, layout: { kind: 'panel', id: 'p1' } },
 };
@@ -172,8 +176,27 @@ describe.skipIf(chromePath === null)('the room of an open legend in a short pane
     });
   });
 
+  it.each(SIZES)('displays the last entry with a toggle on $name, off at first, and moves no part when it is pressed or the legend is closed', async (size) => {
+    await open(size);
+    const last = `rows('scene').at(-1)`;
+    await chrome.evaluate(`inner('scene', '.list').scrollTop = 1e6`);
+    await frames();
+    const on = () => chrome.evaluate<boolean>(`viewer.state.inputs?.points ?? false`);
+    const places = () => chrome.evaluate<string[]>(`[...parts(), ...rows('scene').flatMap((r) => [r, ...r.children]).map((e) => JSON.stringify(box(e)))]`);
+    expect(await on()).toBe(false);
+    const before = await places();
+    const others = await chrome.evaluate<string[]>('parts()');
+    for (const shown of [true, false]) {
+      await press(size, last);
+      expect(await on()).toBe(shown);
+      expect(await places()).toEqual(before);
+    }
+    await press(size, `inner('scene', '.head')`);
+    expect(await chrome.evaluate<string[]>('parts()')).toEqual(others);
+  });
+
   it('caps both legends of the short desktop window, where they would not fit', async () => {
-    await open(SIZES[0]!);
+    await open(SIZES.find((s) => s.height === 390 && !s.touch)!);
     for (const which of ['panel', 'scene'])
       expect(
         await chrome.evaluate<boolean>(`(() => { const l = inner('${which}', '.list'); return l !== null && l.scrollHeight > l.clientHeight; })()`),

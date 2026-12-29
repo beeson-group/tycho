@@ -1641,6 +1641,10 @@
               "description": "With a layer clock, the fractions along are computed by a channel of the layer's own. (rule `layer-clock`)",
               "$ref": "#/$defs/layerClock"
             },
+            "beside": {
+              "description": "The layer marks a place beside the body with this id, e.g. a libration point beside a moon. It is omitted while no layer of the panel displays this body. The body or each head of the layer is hidden while its distance from this body is less than its own size on the screen, and it is displayed in full from twice its size. (rule `beside`)",
+              "$ref": "#/$defs/id"
+            },
             "line": {
               "description": "With false, only the heads are displayed, e.g. for a cloud of moving points. The default is true.",
               "type": "boolean"
@@ -1869,6 +1873,10 @@
             "true_size": {
               "description": "With true_size, the body is displayed at its radius, as its sphere under a 3d camera and as its portrait under a 2d camera. It is false by default. (rule `true-size`)",
               "type": "boolean"
+            },
+            "beside": {
+              "description": "The layer marks a place beside the body with this id, e.g. a libration point beside a moon. It is omitted while no layer of the panel displays this body. The body or each head of the layer is hidden while its distance from this body is less than its own size on the screen, and it is displayed in full from twice its size. (rule `beside`)",
+              "$ref": "#/$defs/id"
             },
             "visible": {
               "description": "The layer is omitted while the toggle that this refers to is false. (rule `visible`)",

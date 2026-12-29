@@ -138,6 +138,7 @@ import { tile, type Rect } from './tiles.js';
 export const GUTTER = 1;
 const HEAD_SIZE = 9;
 const SMALLEST_ZOOMED_OUT_HEAD = 3;
+const HEAD_COLOR_FLOATS = 4;
 const DEFAULT_ARROWHEAD_SIZE = 10;
 const ARROWHEAD_WIDTH_PER_LENGTH = 0.8;
 const BODY_SIZE = 8;
@@ -1324,6 +1325,12 @@ function arclengths(set: SetData, pos: ArrayLike<number>, up = 1, ratio = 1, out
   return out;
 }
 
+const besideScratch = new THREE.Vector3();
+
+export function apartness(pixels: number, size: number): number {
+  return smoothstep(pixels / size - 1);
+}
+
 export class MarkerSprites {
   readonly points: THREE.Points;
   private readonly material: THREE.PointsMaterial;
@@ -1389,7 +1396,7 @@ export class MarkerSprites {
     this.points.geometry.dispose();
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * n), 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(3 * n), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(HEAD_COLOR_FLOATS * n).fill(1), HEAD_COLOR_FLOATS).setUsage(THREE.DynamicDrawUsage));
     this.points.geometry = g;
   }
 
@@ -1414,6 +1421,20 @@ export class MarkerSprites {
     this.color.needsUpdate = true;
     this.points.geometry.setDrawRange(0, n);
     this.points.visible = n > 0;
+  }
+
+  fadeEach(opacityOf: (at: THREE.Vector3) => number): void {
+    const { position, color } = this;
+    const n = this.points.geometry.drawRange.count;
+    let shown = false;
+    for (let i = 0; i < n; i++) {
+      const opacity = opacityOf(besideScratch.fromBufferAttribute(position, i).add(this.points.position));
+      shown ||= opacity > 0;
+      if (color.getW(i) === Math.fround(opacity)) continue;
+      color.setW(i, opacity);
+      color.needsUpdate = true;
+    }
+    this.points.visible = shown;
   }
 
   dispose(): void {
@@ -1581,7 +1602,7 @@ export class TrajectoryDraw implements Draw {
         this.glow.setOpacity(g.opacity ?? 0.35);
         this.group.add(this.glow.points);
       }
-      this.heads = new MarkerSprites(marker, this.headSize, marker.color === undefined);
+      this.heads = new MarkerSprites(marker, this.headSize, marker.color === undefined || layer.beside !== undefined);
       this.group.add(this.heads.points);
     }
   }
@@ -1815,7 +1836,7 @@ export class TrajectoryDraw implements Draw {
   }
 
   get isStatic(): boolean {
-    return this.clocks === null && !this.referenceContext && !this.keyframed;
+    return this.clocks === null && !this.referenceContext && !this.keyframed && this.layer.beside === undefined;
   }
 
   zoomOut(zoom: number): void {
@@ -1823,6 +1844,14 @@ export class TrajectoryDraw implements Draw {
     const scale = Math.max(Math.min(1, zoom), Math.min(1, SMALLEST_ZOOMED_OUT_HEAD / this.heads.shape));
     this.heads.setScale(scale);
     this.glow?.setScale(scale);
+  }
+
+  get beside(): string | undefined {
+    return this.layer.beside;
+  }
+
+  standApart(pixelsFrom: (at: THREE.Vector3) => number): void {
+    this.heads?.fadeEach((at) => apartness(pixelsFrom(at.applyMatrix4(this.group.matrix)), this.headSize));
   }
 
   place(env: LayerEnv, reference: Reference): void {
@@ -1922,8 +1951,8 @@ export class TrajectoryDraw implements Draw {
       }
       if (hp !== undefined && hc !== undefined && rev.head !== null && heads < hp.count) {
         this.anchoredVertex(t, rev.head, hp.array as Float32Array, 3 * heads);
-        if (this.headColor !== null) (hc.array as Float32Array).set(this.headColor, 3 * heads);
-        else this.colorAt(t, rev.head, hc.array as Float32Array, 3 * heads);
+        if (this.headColor !== null) (hc.array as Float32Array).set(this.headColor, HEAD_COLOR_FLOATS * heads);
+        else this.colorAt(t, rev.head, hc.array as Float32Array, HEAD_COLOR_FLOATS * heads);
         this.headMembers[heads] = t;
         heads++;
         if (gp !== undefined && glowValues !== null) {
@@ -2092,7 +2121,7 @@ class PointsDraw implements Draw {
       const start = plan.set!.start(mem.index);
       for (let j = 0; j < mem.points.length; j++) {
         pos.set(mem.points[j]!, 3 * i);
-        if (c.kind === 'sample') for (let k = 0; k < 3; k++) col[3 * i + k] = c.rgb[3 * (start + j) + k]!;
+        if (c.kind === 'sample') for (let k = 0; k < 3; k++) col[HEAD_COLOR_FLOATS * i + k] = c.rgb[3 * (start + j) + k]!;
         i++;
       }
     }
@@ -2212,6 +2241,7 @@ export class BodyDraw implements Draw {
   disc: LightOnScreen | null = null;
   readonly isLight: boolean;
   opacity = 1;
+  apart = 1;
   private axes: [Vec3, Vec3, Vec3] | null = null;
   private readonly point: THREE.Points;
   private readonly trail: THREE.Line;
@@ -2335,6 +2365,15 @@ export class BodyDraw implements Draw {
 
   get trueSize(): boolean {
     return this.sphere !== null;
+  }
+
+  get beside(): string | undefined {
+    return this.layer.beside;
+  }
+
+  standApart(pixelsFrom: (at: THREE.Vector3) => number): void {
+    this.apart = this.at === null ? 0 : apartness(pixelsFrom(besideScratch.copy(this.at)), this.size);
+    (this.point.material as THREE.PointsMaterial).opacity = this.opacity * this.apart;
   }
 
   mapsReady(): Promise<void> {
@@ -3226,6 +3265,7 @@ class PanelRender {
   flight: Flight | null = null;
   flyTo: string | null = null;
   flightCamera: AnyCamera | null = null;
+  flightZoom = 1;
   trueSize = false;
   depthTested = false;
   light: THREE.Vector3 | null = null;
@@ -3303,8 +3343,26 @@ function depthRange(p: PanelRender): void {
 
 function zoomPastHome(p: PanelRender): number {
   const cam = p.camera;
-  if (cam instanceof THREE.OrthographicCamera) return cam.zoom;
-  return p.homeDistance / Math.max(1e-12, cam.position.distanceTo(p.controls?.target ?? p.target));
+  if (cam instanceof THREE.OrthographicCamera) return cam.zoom * p.flightZoom;
+  return (p.homeDistance * p.flightZoom) / Math.max(1e-12, cam.position.distanceTo(p.controls?.target ?? p.target));
+}
+
+function standApart(p: PanelRender): void {
+  const bodies = [...p.draws.values()].filter((d): d is BodyDraw => d instanceof BodyDraw);
+  const cam = p.drawn;
+  const pixels = (cam.projectionMatrix.elements[5]! * p.rect.h) / 2;
+  for (const d of p.draws.values()) {
+    if (!(d instanceof TrajectoryDraw || d instanceof BodyDraw) || d.beside === undefined || !d.group.visible) continue;
+    const from = bodies.find((b) => b.layer.body === d.beside && b.at !== null)?.at;
+    if (from == null) {
+      d.standApart(() => 0);
+      continue;
+    }
+    const scale = p.scene.scale;
+    const center = from.clone().multiply(scale);
+    const each = cam instanceof THREE.OrthographicCamera ? pixels : pixels / Math.max(1e-12, center.distanceTo(cam.position));
+    d.standApart((at) => at.multiply(scale).distanceTo(center) * each);
+  }
 }
 
 function keepOtherPointerKindFromControls(c: OrbitControls): void {
@@ -4398,6 +4456,7 @@ export class PanelAreaRenderer implements ContextHolder {
     if (f === null) return;
     p.flight = null;
     p.flightCamera = null;
+    p.flightZoom = 1;
     for (const d of f.from.draws.values()) {
       d.group.removeFromParent();
       this.retired.push(d);
@@ -4465,6 +4524,8 @@ export class PanelAreaRenderer implements ContextHolder {
     }
     f.s = smoothstep(t);
     blendPoses(f.startPose, f.endPose, f.s, f.pose);
+    a.flightZoom = f.startPose.half / f.pose.half;
+    p.flightZoom = f.endPose.half / f.pose.half;
     placeFlightCamera(a.flightCamera!, f.pose, f.ta, aspect, null, flightReach(a, f.ta));
     placeFlightCamera(p.flightCamera!, f.pose, f.tb, aspect, f.map, flightReach(p, f.tb));
   }
@@ -4878,6 +4939,7 @@ export class PanelAreaRenderer implements ContextHolder {
     for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.placeDash(p.drawn, p.rect, w, h, 1 / pixelRatio, screen);
     const zoom = zoomPastHome(p);
     for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.zoomOut(zoom);
+    standApart(p);
   }
 
   private paint(p: PanelRender): void {
@@ -4959,13 +5021,15 @@ export class PanelAreaRenderer implements ContextHolder {
           const title = plainText(name) !== '' && factor !== 1 ? withSuffix(name, ` ×${Number(factor.toPrecision(4))}`) : name;
           ticksAndTitles.push(add(title, tip, 4, Math.abs(tip.clone().multiply(k).normalize().dot(sight)) > 0.99));
         });
-      } else if (d instanceof BodyDraw && d.label !== null && d.at !== null && d.group.visible) {
+      } else if (d instanceof BodyDraw && d.label !== null && d.at !== null && d.group.visible && d.apart > 0) {
         const r = d.extent;
         const item = add(d.label, d.at, r + 3, d.covers);
         const cx = item.x - r - 3;
         const disc = (d.trueSize ? d.covers : item.hidden) ? null : [cx - r, item.y - r, cx + r, item.y + r];
         const flips = (d.trueSize && !d.covers && cut(item)) || (bars !== null && labelOver(item, bars));
-        bodies.push({ item: flips ? onLeft(d.label, d.at, r + 3, d.covers) : item, disc, draw: d, index });
+        const placed = flips ? onLeft(d.label, d.at, r + 3, d.covers) : item;
+        if (d.apart < 1) placed.opacity = d.apart;
+        bodies.push({ item: placed, disc, draw: d, index });
       } else if (d instanceof LabelDraw && d.box !== null && d.opacity > 0 && p.error === null) {
         const a = this.labelAnchor(p, d, k);
         if (a !== null) labelLayerBoxes.push([a[0] + ox + d.box[0], a[1] + oy + d.box[1], a[0] + ox + d.box[2], a[1] + oy + d.box[3]]);
@@ -5045,6 +5109,7 @@ export class PanelAreaRenderer implements ContextHolder {
       const span = el.children[i] as HTMLElement;
       writeLabel(span, it.text);
       span.hidden = it.hidden;
+      span.style.opacity = it.opacity === undefined ? '' : String(it.opacity);
       const shift = it.align === 'center' ? '-50%' : it.align === 'end' ? '-100%' : '0';
       span.style.transformOrigin = '0 0';
       span.style.fontSize = it.kind === 'title' ? '13px' : '';

@@ -7,6 +7,7 @@ export interface PanelLabel {
   align?: 'start' | 'center' | 'end';
   rotate?: boolean;
   kind?: 'tick' | 'title';
+  opacity?: number;
 }
 
 export interface Colorbar {

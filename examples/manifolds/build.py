@@ -15,15 +15,6 @@ HERE = Path(__file__).resolve().parent
 INPUT_SHA256: str | None = "01f4a05c3c3936b7bb445a72db3d0304234598cf4a083aa87425bfc338ac41f5"
 FRAMES = ["rotating", "barycentric-inertial"]
 LEGS = [("stable", "left"), ("stable", "right"), ("unstable", "left"), ("unstable", "right")]
-COLORS = {"stable": "#0072b2", "unstable": "#d55e00", "orbit": "#ffffff"}
-SLIDE_COLORS = {
-    "dark": {"stable": "#3d8bff", "unstable": "#f08050", "orbit": "#c94fe6"},
-    "light": {"stable": "#1f5fd0", "unstable": "#c8571e", "orbit": "#8a2be2"},
-}
-SLIDE_THEMES = {
-    "dark": {"background": "#050505", "foreground": "#f2f2ef", "grid": "#232320"},
-    "light": {"background": "#faf8f3", "foreground": "#141413", "grid": "#e3e0d8"},
-}
 SLIDE_CASE = "halo-L1"
 SAMPLES = 400
 GROWTH_SECONDS, LOOP_SECONDS = 20.0, 24.0
@@ -47,7 +38,7 @@ def read_input(path: Path) -> ty.Container:
     return ty.Container(data)
 
 
-def declare_frames(scene: ty.Scene, slide: str | None):
+def declare_frames(scene: ty.Scene):
     rotating = scene.frame("rotating", label="rotating", axes=("$x$", "$y$", "$z$"), unit="DU")
     scene.frame(
         "barycentric-inertial",
@@ -57,9 +48,8 @@ def declare_frames(scene: ty.Scene, slide: str | None):
         parent=rotating,
         rotation=ty.rotation("z", ty.channel("time")),
     )
-    moon_color = "#999999" if slide is None else SLIDE_THEMES[slide]["foreground"]
-    earth = scene.body("earth", frame=rotating, position=[-ty.attr("mu"), 0.0, 0.0], label="Earth", color="#56b4e9")
-    moon = scene.body("moon", frame=rotating, position=[1 - ty.attr("mu"), 0.0, 0.0], label="Moon", color=moon_color)
+    earth = scene.body("earth", frame=rotating, position=[-ty.attr("mu"), 0.0, 0.0], label="Earth", color="earth")
+    moon = scene.body("moon", frame=rotating, position=[1 - ty.attr("mu"), 0.0, 0.0], label="Moon", color="moon")
     return rotating, earth, moon
 
 
@@ -90,14 +80,13 @@ def build(
     }
     if slide is not None:
         cases = {SLIDE_CASE: cases[SLIDE_CASE]}
-    colors = COLORS if slide is None else SLIDE_COLORS[slide]
     manifold_time = float(source.meta["manifold_time"])
     longest_period = max(float(c["period"]) for c in cases.values())
     start, grown = -manifold_time, longest_period + manifold_time
     clock_range = (start, start + (grown - start) * LOOP_SECONDS / GROWTH_SECONDS)
     title = "Invariant manifolds of Earth-Moon periodic orbits in the circular restricted three-body problem"
-    scene = ty.Scene(title=None if preview else title, theme=None if slide is None else SLIDE_THEMES[slide])
-    rotating, earth, moon = declare_frames(scene, slide)
+    scene = ty.Scene(title=None if preview else title)
+    rotating, earth, moon = declare_frames(scene)
 
     t0 = time.time()
     orbit_trail = 0.0
@@ -174,7 +163,7 @@ def build(
                 reveal="grow",
                 before="hidden",
                 after="clamp",
-                color=colors[leg[0]],
+                color=leg[0],
                 opacity=0.5,
                 width=1.0,
                 highlight=highlight,
@@ -182,7 +171,7 @@ def build(
             )
         )
     layers += [
-        ty.trajectories(orbit_of, 0, trail=orbit_trail, taper=(1.0, 1.0), color=colors["orbit"], width=1.5),
+        ty.trajectories(orbit_of, 0, trail=orbit_trail, taper=(1.0, 1.0), width=1.5),
         ty.body(earth, trail=1.0, size=8.0),
         ty.body(moon, trail=1.0, size=5.0),
         ty.axes(),
@@ -235,7 +224,13 @@ def build(
     page = out_dir / f"{name}.html"
     if write_page:
         sizes = scene.write_html(
-            page, title=title, kiosk_phone=preview, autoplay=preview, minimal="slide" if preview else False, runtime=runtime
+            page,
+            title=title,
+            kiosk_phone=preview,
+            autoplay=preview,
+            minimal="slide" if preview else False,
+            theme=slide,
+            runtime=runtime,
         )
         print(f"wrote {page} ({sizes['page'] / 1e6:.1f} MB)")
     return page

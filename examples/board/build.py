@@ -20,10 +20,6 @@ PANEL = "plane"
 WINDOW = [[-1.35, -1.15], [1.5, 1.15]]
 """Two opposite corners of the part of the plane that the panel shows at first, in nondimensional units."""
 
-EARTH = "#56b4e9"
-MOON = "#b8b6ae"
-POINTS = "#e69f00"
-
 
 def libration_points(mu: float) -> np.ndarray:
 
@@ -52,8 +48,8 @@ def libration_points(mu: float) -> np.ndarray:
 def build_scene() -> ty.Scene:
     scene = ty.Scene(title="Board on the Earth-Moon rotating frame")
     rotating = scene.frame("rotating", label="Earth-Moon rotating", axes=("$x$", "$y$"), unit="DU")
-    earth = scene.body("earth", frame=rotating, position=[-MU, 0.0, 0.0], color=EARTH)
-    moon = scene.body("moon", frame=rotating, position=[1 - MU, 0.0, 0.0], color=MOON)
+    earth = scene.body("earth", frame=rotating, position=[-MU, 0.0, 0.0], color="earth")
+    moon = scene.body("moon", frame=rotating, position=[1 - MU, 0.0, 0.0], color="moon")
 
     still = {"time": [0.0, 1.0]}
     scene.clock("epoch", channels=["time"], range=[0.0, 1.0], frame_count=1)
@@ -72,7 +68,7 @@ def build_scene() -> ty.Scene:
         ((0, -9), "center", "bottom"),
     ]
     names = [
-        ty.label(rf"$\mathcal{{L}}_{k + 1}$", ty.at_point(*points[k]), offset=offset, align=align, baseline=baseline, size=13, color=POINTS)
+        ty.label(rf"$\mathcal{{L}}_{k + 1}$", ty.at_point(*points[k]), offset=offset, align=align, baseline=baseline, size=13)
         for k, (offset, align, baseline) in enumerate(places)
     ]
     names.append(ty.label("Earth", ty.at_point(-MU, 0.0), offset=(-10, 10), align="end", baseline="top", size=13))
@@ -85,7 +81,7 @@ def build_scene() -> ty.Scene:
             ty.grid(),
             ty.axes(),
             ty.trajectories(ty.by_id(window.id), line=False),
-            ty.points(ty.by_id(libration.id), marker=ty.marker("plus", size=9, color=POINTS)),
+            ty.points(ty.by_id(libration.id), marker={**ty.LIBRATION_MARKER, "color": "gray"}),
             ty.body(earth, size=14.0),
             ty.body(moon, size=7.0),
             *names,

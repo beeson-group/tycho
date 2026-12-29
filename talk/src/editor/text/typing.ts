@@ -312,6 +312,7 @@ const hasMath = (node: Node): boolean => isMath(node) || (node instanceof Elemen
 const inLine = (node: Node): boolean => node instanceof Text || (node instanceof Element && (node.matches('img, mjx-container') || getComputedStyle(node).display.startsWith('inline')));
 
 const BLOCKS = 'p, h1, h2, h3, h4, h5, h6';
+const SHOWN = 'img, mjx-container, svg, video, audio, canvas, iframe, object, embed, table, hr';
 
 function kept(node: ChildNode | null): ChildNode | null {
   let last = node;
@@ -347,10 +348,15 @@ function joinParagraphs(host: Element, type: string): boolean {
   else between.setEnd(first, first.childNodes.length);
   const passed = between.cloneContents();
   const breaks = passed.querySelectorAll('br').length;
-  const text = between.toString();
-  if (passed.querySelector('img, mjx-container') || breaks > (back ? 0 : 1) || !(!back && (loose || breaks) ? BLANK.test(text) : !text)) return false;
+  if (passed.querySelector(SHOWN) || breaks > (back ? 0 : 1) || !BLANK.test(between.toString())) return false;
   if (![second, loose ? near : first].some(hasMath)) return false;
   while (near.nextSibling !== second) near.nextSibling!.remove();
+  const line = loose && near instanceof HTMLBRElement ? kept(near.previousSibling) : near;
+  if (loose && !(line && inLine(line))) {
+    near.remove();
+    host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: type }));
+    return true;
+  }
   let last = loose ? near : kept(first.lastChild);
   if (last instanceof HTMLBRElement) {
     const br = last;
@@ -360,7 +366,13 @@ function joinParagraphs(host: Element, type: string): boolean {
   }
   const added = [...second.childNodes].filter((n) => !isBlank(n));
   if (added.length === 1 && added[0] instanceof HTMLBRElement) second.replaceChildren();
-  let end: Node | null = last;
+  const lead = second.firstChild;
+  if (lead instanceof Text) lead.data = lead.data.replace(/^[\t\n\f\r ]+/, '');
+  if (!loose) while (isBlank(first.lastChild) && first.lastChild !== last && first.lastChild.data.includes('\n')) first.lastChild.remove();
+  let next = second.nextSibling;
+  while (isBlank(next)) next = next.nextSibling;
+  if (loose && next && inLine(next)) next.before(document.createElement('br'));
+  let end: Node | null = last && inLine(last) ? last : null;
   while (end?.lastChild && !isMath(end)) end = end.lastChild;
   const place = loose ? [...first.childNodes].indexOf(second) : first.childNodes.length;
   if (!loose) first.append(second);
@@ -373,7 +385,7 @@ function joinParagraphs(host: Element, type: string): boolean {
   return true;
 }
 
-function typeBeforeList(host: Element, text: string): boolean {
+function typeBeforeBlock(host: Element, text: string): boolean {
   const sel = window.getSelection();
   const node = sel?.focusNode;
   if (!sel?.isCollapsed || !node) return false;
@@ -381,7 +393,7 @@ function typeBeforeList(host: Element, text: string): boolean {
   const before = kept(node instanceof Text ? node : node.childNodes[at - 1] ?? null);
   let after: ChildNode | null = node instanceof Text ? node : node.childNodes[at] ?? null;
   while (isBlank(after)) after = after.nextSibling;
-  if (!isMath(before) || !(after instanceof Element && after.matches('ul, ol'))) return false;
+  if (!isMath(before) || !(after instanceof Element && !inLine(after))) return false;
   insertAt(host, node, at, text);
   return true;
 }
@@ -389,12 +401,17 @@ function typeBeforeList(host: Element, text: string): boolean {
 function joinSelected(host: Element, type: string, text: string | null): boolean {
   const sel = window.getSelection();
   if (!sel?.rangeCount || sel.isCollapsed || !(type.startsWith('delete') || (type === 'insertText' && text))) return false;
-  const range = sel.getRangeAt(0).cloneRange();
-  if (!/^(\n[\t\n\f\r ]*)?$/.test(range.toString()) || range.cloneContents().querySelector('img, mjx-container, br')) return false;
-  sel.collapse(range.endContainer, range.endOffset);
+  const range = sel.getRangeAt(0);
+  const { startContainer, startOffset, endContainer, endOffset } = range;
+  const empty = [...host.querySelectorAll('p')].filter((p) => range.comparePoint(p, 0) === 0 && range.comparePoint(p, p.childNodes.length) === 0 && !p.contains(startContainer) && !p.contains(endContainer));
+  const passed = range.cloneContents();
+  if (!/^(\n[\t\n\f\r ]*)?$/.test(range.toString()) || passed.querySelector(SHOWN) || passed.querySelectorAll('br').length !== empty.flatMap((p) => [...p.querySelectorAll('br')]).length) return false;
+  const places = empty.map((p) => [p, p.parentNode!, p.nextSibling] as const);
+  for (const p of empty) p.remove();
+  sel.collapseToEnd();
   if (!joinParagraphs(host, 'deleteContentBackward')) {
-    sel.removeAllRanges();
-    sel.addRange(range);
+    for (const [p, parent, next] of places.reverse()) parent.insertBefore(p, next);
+    sel.setBaseAndExtent(startContainer, startOffset, endContainer, endOffset);
     return false;
   }
   if (type === 'insertText') insertAt(host, sel.focusNode!, sel.focusOffset, text!);
@@ -506,7 +523,7 @@ export function install(app: App): void {
     }
     if (type === 'insertParagraph' || type === 'insertLineBreak') history.break();
     history.beforeTyping(host, type === 'insertFromPaste' ? 'Paste' : type === 'deleteByCut' ? 'Cut' : 'typing');
-    if ((ev.cancelable && (joinSelected(host, type, ev.data) || joinParagraphs(host, type))) || (type === 'insertText' && ev.data && !host.closest('pre') && (typeBeforeSpace(host, ev.data) || typeBeforeList(host, ev.data)))) ev.preventDefault();
+    if ((ev.cancelable && (joinSelected(host, type, ev.data) || joinParagraphs(host, type))) || (type === 'insertText' && ev.data && !host.closest('pre') && (typeBeforeSpace(host, ev.data) || typeBeforeBlock(host, ev.data)))) ev.preventDefault();
     else if (type === 'insertParagraph' || type === 'insertLineBreak') {
       ev.preventDefault();
       insertPlain(host, '\n');

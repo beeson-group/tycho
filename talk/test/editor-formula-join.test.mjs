@@ -32,6 +32,9 @@ async function caret(page, selector, k, end = false) {
     getSelection().selectAllChildren(p);
     getSelection().${end ? 'collapseToEnd' : 'collapseToStart'}();
     if (${end === 'formula'}) getSelection().collapse(p, [...p.childNodes].findIndex((n) => n.matches?.('mjx-container')) + 1);
+    const word = ${JSON.stringify(typeof end === 'string' && end !== 'formula' ? end : null)};
+    const text = word && [...p.childNodes].find((n) => n.data?.includes(word));
+    if (text) getSelection().collapse(text, text.data.indexOf(word));
     return true;
   })()`);
   await frames(page);
@@ -63,6 +66,10 @@ const EDGES = [
   ...NEIGHBORS.map(([what, quote, , from, to, ...rest]) => [`Backspace at the start of a paragraph behind ${what}`, `${quote} p`, false, 'Backspace', from, to, ...rest]),
   ...NEIGHBORS.filter(([, , end]) => end).map(([what, quote, end, from, to, ...rest]) => [`Delete at the end of ${what} before a paragraph`, `${quote} ${end}`, true, 'Delete', from, to, ...rest]),
   ['Delete between the last formula of a paragraph and a line break', '#break p', 'formula', 'Delete', String.raw`\(f\)<br></p><p>Next`, String.raw`\(f\)|Next`],
+  ['Backspace behind the line break of the source that starts a paragraph', '#indent p', 'Angle', 'Backspace', 'Top</h3><p>\n    Angle', 'Top|Angle', String.raw`\(i\)</p>`, String.raw`\(i\)</h3>`],
+  ['Delete between the last formula of a paragraph and a line break of the source', '#trail p', 'formula', 'Delete', '\\(j\\)\n  </p><p>Next word', String.raw`\(j\)|Next word`],
+  ['Backspace at the start of a paragraph behind a list that ends with code', '#code > p', false, 'Backspace', '</pre></li></ul><p>Angle', '</pre>|Angle', String.raw`\(q\)</p>`, String.raw`\(q\)</li></ul>`],
+  ['Backspace at the start of a paragraph behind loose text and before loose text', '#tail p', false, 'Backspace', 'Before<p>Angle', 'Before|Angle', String.raw`\(n\)</p>tail`, String.raw`\(n\)<br>tail`],
 ];
 
 const once = (text, from, to) => {
@@ -131,14 +138,69 @@ for (const name of Object.keys(SKIP)) {
       });
     }
 
-    test('a letter typed between a formula and a nested list is behind the formula', { timeout: 60_000 }, async (t) => {
-      const page = await open(t, DECK);
-      await caret(page, '#nested li', 0, 'formula');
-      await type(page, 'w');
+    for (const [what, selector, formula] of [
+      ['a nested list', '#nested li', String.raw`\(g\)`],
+      ['a paragraph', '#before', String.raw`\(s\)`],
+    ]) {
+      test(`a letter typed between a formula and ${what} is behind the formula`, { timeout: 60_000 }, async (t) => {
+        const page = await open(t, DECK);
+        await caret(page, selector, 0, 'formula');
+        await type(page, 'w');
+        await frames(page);
+        assert.equal(await render(page), once(SOURCE, formula, `${formula}w`));
+        while ((await page.evaluate('window.BeesonEditor.status()')).undo) await undo(page);
+        assert.equal(await render(page), SOURCE);
+      });
+    }
+
+    for (const [what, selector, k, end, key] of [
+      ['Backspace at the start of a paragraph', '#line p', 1, false, 'Backspace'],
+      ['Delete at the end of a paragraph', '#line p', 0, true, 'Delete'],
+    ]) {
+      test(`${what} beside an empty line removes the line and keeps both paragraphs`, { timeout: 60_000 }, async (t) => {
+        const page = await open(t, DECK);
+        await caret(page, selector, k, end);
+        await (name === 'chrome' ? press(page, key) : sendKeys(browser, key));
+        await frames(page);
+        assert.equal(await render(page), once(SOURCE, 'One</p><br><p>Angle', 'One</p><p>Angle'));
+        await type(page, 'w');
+        await frames(page);
+        assert.equal(await render(page), once(SOURCE, 'One</p><br><p>Angle', k ? 'One</p><p>wAngle' : 'Onew</p><p>Angle'));
+      });
+    }
+
+    const select = async (page, quote, start, end) => {
+      await page.evaluate(`(() => {
+        const quote = document.querySelector('.reveal section.present ${quote}');
+        quote.closest('[contenteditable="true"]').focus({ preventScroll: true });
+        const [first, last] = [quote.firstElementChild, quote.lastElementChild];
+        getSelection().setBaseAndExtent(...${start}, ...${end});
+        return true;
+      })()`);
       await frames(page);
-      assert.equal(await render(page), once(SOURCE, String.raw`\(g\)`, String.raw`\(g\)w`));
-      while ((await page.evaluate('window.BeesonEditor.status()')).undo) await undo(page);
-      assert.equal(await render(page), SOURCE);
+    };
+
+    for (const key of ['Backspace', 'w']) {
+      test(`${key} on a selection over empty paragraphs joins the paragraphs around it behind the formula`, { timeout: 60_000 }, async (t) => {
+        const page = await open(t, DECK);
+        await select(page, '#empty', '[first, first.childNodes.length]', '[last.firstChild, 0]');
+        await (key === 'w' ? type(page, key) : name === 'chrome' ? press(page, key) : sendKeys(browser, key));
+        await frames(page);
+        const from = String.raw`\(o\)</p><p><br></p><p></p><p>Next one`;
+        assert.equal(await render(page), once(SOURCE, from, `${String.raw`\(o\)`}${key === 'w' ? 'w' : ''}Next one`));
+        while ((await page.evaluate('window.BeesonEditor.status()')).undo) await undo(page);
+        assert.equal(await render(page), SOURCE);
+      });
+    }
+
+    test('Backspace on a selected picture removes the picture and keeps the formulas', { timeout: 60_000 }, async (t) => {
+      const page = await open(t, DECK);
+      await select(page, '#picture', '[last, 0]', '[last, 1]');
+      await (name === 'chrome' ? press(page, 'Backspace') : sendKeys(browser, 'Backspace'));
+      await frames(page);
+      const text = await render(page);
+      assert.ok(!text.includes('<svg'), text);
+      assert.deepEqual(tex(text), tex(SOURCE));
     });
 
     test('an mjx-container of the file is saved as it is written', { timeout: 60_000 }, async (t) => {

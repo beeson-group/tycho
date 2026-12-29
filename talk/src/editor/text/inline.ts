@@ -91,7 +91,7 @@ function textsIn(range: Range): Node[] {
   return out.length ? out : [range.startContainer];
 }
 
-const FIGURE = 'mjx-container, img, svg';
+const FIGURE = 'mjx-container, img, svg, video, audio, canvas, iframe';
 function contentsIn(range: Range): Node[] {
   const root = elementOf(range.commonAncestorContainer);
   const texts = textsIn(range);
@@ -125,7 +125,7 @@ function lift(host: Element, range: Range, match: Match): Node[] {
     const before = emptyCopy(outer);
     before.append(cutOut(head));
     nodes = [...outer.childNodes];
-    const part = (el: Element) => (el.textContent!.trim() || el.querySelector('mjx-container, img, br') ? [el] : [...el.childNodes]);
+    const part = (el: Element) => (el.textContent!.trim() || el.querySelector(`${FIGURE}, br`) ? [el] : [...el.childNodes]);
     outer.before(...part(before));
     outer.after(...part(after));
     outer.replaceWith(...nodes);

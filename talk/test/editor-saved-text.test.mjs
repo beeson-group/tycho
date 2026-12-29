@@ -5,8 +5,7 @@ import { launch } from '../scripts/chrome.mjs';
 import { editorPage, frames, press, render, type, undo } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-saved-text.html';
-const note = (name) => `<${'!'}-- ${name} -->`;
-const SOURCE = readFileSync(DECK, 'utf8').replace('one two three four', `one ${note('a')} two ${note('b')} three ${note('c')} four`);
+const SOURCE = readFileSync(DECK, 'utf8');
 const KM = '5\u00a0km';
 
 const SPACES = [

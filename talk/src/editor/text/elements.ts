@@ -17,6 +17,7 @@ html.beeson-editor .reveal ol > li:empty::before { content: counter(list-item); 
 
 const ATOM = 'mjx-container, br, img';
 const LIST = 'ul, ol';
+const BLOCK = `${LIST}, p, h1, h2, h3, h4, h5, h6, dl, pre, blockquote, table, figure, details, hr, div, section, article, aside, header, footer, main, nav, address, fieldset, form`;
 const itemsOf = (root: Element): Element[] => [...root.querySelectorAll('li')];
 
 function atoms(root: Node): Node[] {
@@ -206,9 +207,31 @@ function placedList(app: App, el: Element, kind: ListKind): { open: string; li: 
   return { open: style ? openList(kind).replace(/>$/, ` style="${style}">`) : openList(kind), li: startTag(app, el, 'li', { classes: { small: false }, style: { width: null, translate: null } }) };
 }
 
-function placedParagraph(app: App, li: Element, list: Element): string {
+function paragraphsOf(app: App, li: Element, list: Element, skip: string | null = null): string[] {
   const own = placeOf(app, li).map(([n]) => n);
-  return startTag(app, li, 'p', { style: Object.fromEntries(placeOf(app, list).filter(([n]) => !own.includes(n))) });
+  const style = Object.fromEntries(placeOf(app, list).filter(([n]) => !own.includes(n)));
+  const parts: Element[] = [];
+  let run: Element | null = null;
+  for (const n of [...texCopy(li).childNodes]) {
+    if (n instanceof Element && n.matches(BLOCK)) {
+      run = null;
+      if (!skip || !n.matches(skip)) parts.push(n);
+    } else if (run || !(n instanceof Text) || n.data.trim()) {
+      if (!run) parts.push((run = document.createElement('p')));
+      run.append(n);
+    }
+  }
+  if (!parts.length) parts.push(document.createElement('p'));
+  return parts.map((el, i) => {
+    const open = startTag(app, li, 'p', { style, ...(i ? { attrs: { id: null } } : {}) });
+    if (el.localName === 'p' && !el.attributes.length) return `${open}${el.innerHTML.trim()}</p>`;
+    const start = tokenize(open)[0];
+    const { classes, attrs } = stateOf(start.type === 'start' ? start.attrs : []);
+    if (classes.length) el.classList.add(...classes);
+    if (attrs.style) el.setAttribute('style', [attrs.style, el.getAttribute('style')].filter(Boolean).join('; '));
+    for (const [name, value] of Object.entries(attrs)) if (!el.hasAttribute(name)) el.setAttribute(name, value);
+    return el.outerHTML;
+  });
 }
 
 function hoist(app: App, list: Element): boolean {
@@ -508,7 +531,7 @@ async function unlist(app: App, li: Element): Promise<void> {
     const el = at;
     return () => selectIn(el, 0);
   });
-  const [p] = await app.doc.insert(`${placedParagraph(app, li, list)}${ownTex(li)}</p>`, list.parentElement!, list, 'list');
+  const [p] = await app.doc.insert(paragraphsOf(app, li, list, LIST), list.parentElement!, list, 'list');
   const subs = [...texCopy(li).querySelectorAll(':scope > :is(ul, ol) > li')].map((s) => s.outerHTML);
   if (subs.length) await app.doc.insert(subs, list, li, 'list');
   await app.doc.remove(list.querySelectorAll(':scope > li').length > 1 ? li : list, 'list');
@@ -750,9 +773,9 @@ export async function setList(app: App, kind: ListKind): Promise<void> {
     return;
   }
   const parent = item.parentElement!;
-  const content = rangeTex(item, rangeOf(item, null, null));
   const { base, step, eol } = indentOf(app, now === 'none' ? item : parent);
   if (now === 'none') {
+    const content = rangeTex(item, rangeOf(item, null, null));
     const { open, li } = placedList(app, item, kind);
     const [list] = await app.doc.insert(`${open}${eol}${base}${step}${li}${content}</li>${eol}${base}</${tagOf(kind)}>`, parent, item, 'list');
     await app.doc.remove(item, 'list');
@@ -769,18 +792,18 @@ export async function setList(app: App, kind: ListKind): Promise<void> {
   }
   const items = [...parent.children];
   const followers = items.slice(items.indexOf(item) + 1).filter((c) => c.localName === 'li');
-  const texts = [`${placedParagraph(app, item, parent)}${content.trim()}</p>`];
+  const texts = paragraphsOf(app, item, parent);
   if (followers.length) {
     const rest = followers.map((f) => `${eol}${base}${step}${app.doc.elementText(f)}`).join('');
     const k = items.filter((c) => c.localName === 'li').indexOf(item);
     texts.push(`${startTag(app, parent, parent.localName, { attrs: { id: null, ...goOn(parent, k) } })}${rest}${eol}${base}</${parent.localName}>`);
   }
-  const [p, second] = await app.doc.insert(texts, parent.parentElement!, nextOf(app, parent), 'list');
-  goesOn(parent, second, items.filter((c) => c.localName === 'li').indexOf(item));
+  const made = await app.doc.insert(texts, parent.parentElement!, nextOf(app, parent), 'list');
+  if (followers.length) goesOn(parent, made.at(-1), items.filter((c) => c.localName === 'li').indexOf(item));
   for (const f of followers) await app.doc.remove(f, 'list');
   await app.doc.remove(item, 'list');
   if (!parent.querySelector(':scope > li')) await app.doc.remove(parent, 'list');
-  selectIn(p, offset, stop);
+  selectIn(made[0], offset, stop);
 }
 
 async function setSpanList(app: App, kind: ListKind): Promise<boolean> {
@@ -800,14 +823,15 @@ async function setSpanList(app: App, kind: ListKind): Promise<boolean> {
   } else {
     const { base, step, eol } = indentOf(app, list);
     const followers = items.slice(items.indexOf(run[run.length - 1]) + 1);
-    const texts = run.map((li) => `${placedParagraph(app, li, list)}${rangeTex(li, rangeOf(li, null, null)).trim()}</p>`);
+    const parts = run.map((li) => paragraphsOf(app, li, list));
+    const texts = parts.flat();
     if (followers.length) {
       const rest = followers.map((f) => `${eol}${base}${step}${app.doc.elementText(f)}`).join('');
       texts.push(`${startTag(app, list, list.localName, { attrs: { id: null, ...goOn(list, items.indexOf(run[0])) } })}${rest}${eol}${base}</${list.localName}>`);
     }
     const inserted = await app.doc.insert(texts, list.parentElement!, nextOf(app, list), 'list');
     if (followers.length) goesOn(list, inserted.at(-1), items.indexOf(run[0]));
-    made = inserted.slice(0, run.length);
+    made = parts.map((_, i) => inserted[parts.slice(0, i).flat().length]);
     for (const el of [...followers, ...run]) await app.doc.remove(el, 'list');
     if (!list.querySelector(':scope > li')) await app.doc.remove(list, 'list');
   }
@@ -847,7 +871,7 @@ async function listAsWhole(app: App, textEls: Element[], kind: ListKind): Promis
       await app.doc.remove(el, 'list');
     } else if (kind !== 'none') made.push(await relist(app, el, kind));
     else {
-      const texts = [...el.children].filter((c) => c.localName === 'li').map((li) => `${placedParagraph(app, li, el)}${rangeTex(li, rangeOf(li, null, null)).trim()}</p>`);
+      const texts = [...el.children].filter((c) => c.localName === 'li').flatMap((li) => paragraphsOf(app, li, el));
       made.push(...(await app.doc.insert(texts, el.parentElement!, nextOf(app, el), 'list')));
       await app.doc.remove(el, 'list');
     }

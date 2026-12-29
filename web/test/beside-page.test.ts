@@ -64,16 +64,48 @@ let fake = null;
 performance.now = () => fake ?? realNow();
 const frames = async () => { for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)); };
 let v;
-async function open(initial = scene.initial, theme = 'dark') {
+async function open(initial = scene.initial, theme = 'dark', doc = scene, data = arrays) {
   v?.remove();
   v = document.createElement('tycho-viewer');
   v.setAttribute('theme', theme);
   v.style.cssText = 'position: absolute; inset: 0';
   document.body.append(v);
-  await v.loadArrays({ ...scene, initial }, arrays);
+  await v.loadArrays({ ...doc, initial }, data);
   v.pause();
   v.store.setFrame(0);
   await frames();
+}
+async function openMarks(camera, offsets, head = {}) {
+  const at = offsets.map(([x, y]) => [${DISTANCE} + x, y, 0]);
+  const planet = scene.panels.planet;
+  const layers = planet.layers.filter((l) => l.beside === undefined || l.kind === 'trajectories');
+  const last = layers.pop();
+  await open(
+    { ...scene.initial, panels: { p1: { panel: 'planet' } } },
+    'dark',
+    {
+      ...scene,
+      controls: [{ kind: 'playback' }],
+      trajectory_sets: { ...scene.trajectory_sets, marks: { ...scene.trajectory_sets.marks, labels: ['first', 'second'] } },
+      panels: { ...scene.panels, planet: { ...planet, camera, layers: [...layers, { ...last, head: { ...last.head, ...head } }] } },
+    },
+    { ...arrays, 'marks/positions': { data: Float64Array.from([...at[0], ...at[0], ...at[1], ...at[1]]), shape: [4, 3] } },
+  );
+  const q = v.renderer.panels.get('p1');
+  const draws = [...q.draws.values()];
+  const { points } = draws.find((d) => d.heads != null).heads;
+  const place = (p) => { const n = p.clone().project(q.drawn); return [q.rect.x + ((n.x + 1) * q.rect.w) / 2, q.rect.y + ((1 - n.y) * q.rect.h) / 2]; };
+  const moon = place(draws.find((d) => d.layer?.body === 'moon').at);
+  return at.map((p, i) => {
+    const [x, y] = place(draws.find((d) => d.layer?.body === 'moon').at.clone().set(...p).multiply(q.scene.scale));
+    return {
+      pixels: Math.hypot(x - moon[0], y - moon[1]),
+      opacity: points.visible ? points.geometry.getAttribute('color').getW(i) : 0,
+      edge: Math.min(moon[0] - q.rect.x, q.rect.x + q.rect.w - moon[0]) / q.rect.w,
+      tapped: v.renderer.tapDot('p1', x, y, 3),
+      named: (v.renderer.pointDot('p1', { x, y, reach: 3 }), v.renderer.onDot('p1')),
+    };
+  });
 }
 function marksOf(q) {
   const draws = [...q.draws.values()];
@@ -221,6 +253,83 @@ describe.skipIf(chromePath === null)('the marks beside a body', () => {
       },
       60000,
     );
+
+  interface Head {
+    pixels: number;
+    opacity: number;
+    edge: number;
+    tapped: boolean;
+    named: boolean;
+  }
+  const window = (width: number, height: number) =>
+    `{ kind: '2d', aspect: 'free', keyframes: [{ at: 0, center: [${DISTANCE}, 0], width: ${width}, height: ${height} }] }`;
+
+  it('are neither hovered, tapped, nor named while they are hidden and another one is displayed', async () => {
+    await open(1280, 720, false);
+    const [hidden, displayed] = await run<Head[]>(`return openMarks(camera(${WIDTH}), [[${NEAR / 4}, 0], [0, ${DISTANCE / 2}]]);`);
+    expect(hidden).toMatchObject({ opacity: 0, tapped: false, named: false });
+    expect(displayed).toMatchObject({ opacity: 1, tapped: true, named: true });
+  }, 60000);
+
+  it('are hidden by their distance in pixels under a 2d camera whose axes are scaled separately', async () => {
+    await open(1280, 720, false);
+    const [across, up] = await run<Head[]>(`return openMarks(${window(4, 200)}, [[0.11, 0], [0, 0.5]]);`);
+    expect(across!.pixels).toBeGreaterThan(2 * SIZE);
+    expect(across!.opacity).toBe(1);
+    expect(up!.pixels).toBeLessThan(SIZE);
+    expect(up!.opacity).toBe(0);
+    const [near, far] = await run<Head[]>(`return openMarks(${window(200, 4)}, [[0.3, 0], [0, 0.3]]);`);
+    expect(near!.pixels).toBeLessThan(SIZE);
+    expect(near!.opacity).toBe(0);
+    expect(far!.pixels).toBeGreaterThan(2 * SIZE);
+    expect(far!.opacity).toBe(1);
+  }, 60000);
+
+  it('are displayed in full at the edge of a wide and low panel of a perspective camera', async () => {
+    await open(1280, 300, false);
+    const wide = `{ kind: '3d', projection: 'perspective', keyframes: [{ at: 0, center: [${DISTANCE + 0.45}, 0, 0], width: 1, azimuth: -90, elevation: 90 }] }`;
+    const [mark] = await run<Head[]>(`return openMarks(${wide}, [[0, 0.0125], [0, 0.02]]);`);
+    expect(mark!.edge).toBeLessThan(0.1);
+    expect(mark!.edge).toBeGreaterThan(0);
+    expect(mark!.pixels).toBeGreaterThan(2 * SIZE);
+    expect(mark!.pixels).toBeLessThan(2.6 * SIZE);
+    expect(mark!.opacity).toBe(1);
+  }, 60000);
+
+  it('are hidden by their keyframed size', async () => {
+    await open(1280, 720, false);
+    const [mark] = await run<Head[]>(
+      `return openMarks(camera(${WIDTH}), [[0, ${(25 * WIDTH) / 1280}], [0, ${DISTANCE}]], { size: { keyframes: [[0, 30]] } });`,
+    );
+    expect(mark!.pixels).toBeGreaterThan(18);
+    expect(mark!.pixels).toBeLessThan(30);
+    expect(mark!.opacity).toBe(0);
+  }, 60000);
+
+  it('keep their size as a flight leaves a body whose distance from the camera is large', async () => {
+    await open(1280, 720, false);
+    const large = 1e6;
+    const [rest, first, distance] = await run<number[]>(`
+      const big = (p) => p.map((x) => x * ${large});
+      const doc = {
+        ...scene,
+        bodies: Object.fromEntries(Object.entries(scene.bodies).map(([id, b]) => [id, b.position ? { ...b, position: big(b.position) } : b])),
+        panels: { full: { ...scene.panels.full, camera: camera(3e6) }, planet: { ...scene.panels.planet, camera: camera(${WIDTH * 1e6}) } },
+      };
+      const data = { ...arrays };
+      for (const id of ['circ', 'marks']) data[id + '/positions'] = { ...arrays[id + '/positions'], data: arrays[id + '/positions'].data.map((x) => x * ${large}) };
+      await open({ ...scene.initial, panels: { p1: { panel: 'planet' } } }, 'dark', doc, data);
+      const rest = marksOf(panel()).size;
+      const distance = panel().camera.position.distanceTo(panel().target);
+      fake = realNow();
+      v.showView('full');
+      await frames();
+      const first = marksOf(panel().flight.from).size;
+      fake = null;
+      return [rest, first, distance];`);
+    expect(distance).toBeGreaterThan(1000);
+    expect(first).toBeCloseTo(rest!, 5);
+  }, 60000);
 
   it('are omitted with their labels while the body is not displayed', async () => {
     await open(1280, 720, false);

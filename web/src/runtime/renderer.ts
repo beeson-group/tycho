@@ -1765,7 +1765,7 @@ export class TrajectoryDraw implements Draw {
 
   headAt(member: number): THREE.Vector3 | null {
     const k = this.headMembers.indexOf(member);
-    if (k < 0 || this.heads === null || !this.heads.shown || !this.group.visible) return null;
+    if (k < 0 || this.heads === null || !this.heads.shown || this.heads.color.getW(k) === 0 || !this.group.visible) return null;
     this.baseHolder.updateWorldMatrix(true, false);
     return new THREE.Vector3().fromBufferAttribute(this.heads.position, k).applyMatrix4(this.baseHolder.matrixWorld);
   }
@@ -1851,7 +1851,7 @@ export class TrajectoryDraw implements Draw {
   }
 
   standApart(pixelsFrom: (at: THREE.Vector3) => number): void {
-    this.heads?.fadeEach((at) => apartness(pixelsFrom(at.applyMatrix4(this.group.matrix)), this.headSize));
+    this.heads?.fadeEach((at) => apartness(pixelsFrom(at.applyMatrix4(this.group.matrix)), this.heads!.shape));
   }
 
   place(env: LayerEnv, reference: Reference): void {
@@ -3350,7 +3350,9 @@ function zoomPastHome(p: PanelRender): number {
 function standApart(p: PanelRender): void {
   const bodies = [...p.draws.values()].filter((d): d is BodyDraw => d instanceof BodyDraw);
   const cam = p.drawn;
-  const pixels = (cam.projectionMatrix.elements[5]! * p.rect.h) / 2;
+  const across = (cam.projectionMatrix.elements[0]! * p.rect.w) / 2;
+  const up = (cam.projectionMatrix.elements[5]! * p.rect.h) / 2;
+  const scale = p.scene.scale;
   for (const d of p.draws.values()) {
     if (!(d instanceof TrajectoryDraw || d instanceof BodyDraw) || d.beside === undefined || !d.group.visible) continue;
     const from = bodies.find((b) => b.layer.body === d.beside && b.at !== null)?.at;
@@ -3358,10 +3360,12 @@ function standApart(p: PanelRender): void {
       d.standApart(() => 0);
       continue;
     }
-    const scale = p.scene.scale;
-    const center = from.clone().multiply(scale);
-    const each = cam instanceof THREE.OrthographicCamera ? pixels : pixels / Math.max(1e-12, center.distanceTo(cam.position));
-    d.standApart((at) => at.multiply(scale).distanceTo(center) * each);
+    const center = from.clone().multiply(scale).applyMatrix4(cam.matrixWorldInverse);
+    const depth = cam instanceof THREE.OrthographicCamera ? 1 : Math.max(1e-12, -center.z);
+    d.standApart((at) => {
+      const { x, y, z } = at.multiply(scale).applyMatrix4(cam.matrixWorldInverse).sub(center);
+      return Math.hypot(x * across, y * up, z * up) / depth;
+    });
   }
 }
 
@@ -4432,6 +4436,8 @@ export class PanelAreaRenderer implements ContextHolder {
     a.plan = p.plan;
     a.cameraSpec = p.cameraSpec;
     a.camera = p.camera;
+    a.target.copy(p.controls?.target ?? p.target);
+    a.homeDistance = p.homeDistance;
     a.box = p.box;
     a.rect = p.rect;
     a.outer = p.outer;

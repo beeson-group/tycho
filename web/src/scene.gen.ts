@@ -312,7 +312,7 @@ export type Layer =
        */
       clock?: LayerClock;
       /**
-       * The layer marks a place beside the body with this id, e.g. a libration point beside a moon. It is omitted while no layer of the panel displays this body. The body or each head of the layer is hidden while its distance from this body is less than its own size on the screen, and it is displayed in full from twice its size. (rule `beside`)
+       * The layer marks a place beside the body with this id, e.g. a libration point beside a moon. It is omitted while no layer of the panel displays this body. The body or each head of the layer is hidden while its distance from this body in space, at the scale of the screen at this body, is less than its own size, and it is displayed in full from twice its size. A head of such a layer has no edge and no glow. (rule `beside`)
        */
       beside?: Id;
       /**
@@ -473,7 +473,7 @@ export type Layer =
        */
       true_size?: boolean;
       /**
-       * The layer marks a place beside the body with this id, e.g. a libration point beside a moon. It is omitted while no layer of the panel displays this body. The body or each head of the layer is hidden while its distance from this body is less than its own size on the screen, and it is displayed in full from twice its size. (rule `beside`)
+       * The layer marks a place beside the body with this id, e.g. a libration point beside a moon. It is omitted while no layer of the panel displays this body. The body or each head of the layer is hidden while its distance from this body in space, at the scale of the screen at this body, is less than its own size, and it is displayed in full from twice its size. (rule `beside`)
        */
       beside?: Id;
       /**

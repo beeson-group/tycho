@@ -37,5 +37,59 @@
     }
    }
   }
+ },
+ {
+  "name": "beside: heads beside a body with edge",
+  "rule": "beside",
+  "scene": {
+   "panels": {
+    "planet": {
+     "layers": [
+      {
+       "kind": "body",
+       "body": "moon"
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "tags": {}
+       },
+       "beside": "moon",
+       "head": {
+        "edge": "#ffffff"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "beside: heads beside a body with glow",
+  "rule": "beside",
+  "scene": {
+   "panels": {
+    "planet": {
+     "layers": [
+      {
+       "kind": "body",
+       "body": "moon"
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "tags": {}
+       },
+       "beside": "moon",
+       "head": {
+        "glow": {
+         "channel": "t"
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
  }
 ]

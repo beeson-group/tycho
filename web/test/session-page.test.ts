@@ -903,6 +903,45 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     expect(await kept()).toEqual({ tyo: '', view: 'last' });
   });
 
+  it('keeps the newer state when a page left while its store was opening is shown again from the back/forward cache', async () => {
+    await fresh();
+    await run(`await tycho.session.load('a')`);
+    await moved(`sessionStorage.setItem('late', '9000'); location.href = '/b/'`);
+    await run(
+      `const wait = window.setTimeout; window.setTimeout = (act, ms) => wait(act, ms >= 2000 ? ms * 10 : ms); sessionStorage.setItem('tycho:pending:a', JSON.stringify({ tyo: '', view: 1, saved: '', seen: Date.now() })); void tycho.session.unsaved();`,
+    );
+    await moved(`sessionStorage.removeItem('late'); location.href = '/a/'`);
+    expect(await kept()).toEqual({ tyo: '', view: 1 });
+    await run(`await tycho.session.save('a', { tyo: '', view: 2 })`);
+    await moved('history.back()');
+    expect(await run('return [location.pathname, __persisted]')).toEqual(['/b/', true]);
+    await run('await new Promise((r) => setTimeout(r, 2000))');
+    await moved(`location.href = '/a/'`);
+    expect(await kept()).toEqual({ tyo: '', view: 2 });
+  });
+
+  it.each([
+    ['moved', `sessionStorage.setItem('tycho:pending:a', copy(1)); await tycho.session.unsaved();`],
+    ['saved', `await tycho.session.unsaved(); sessionStorage.setItem('tycho:pending:a', copy(1)); await tycho.session.save('a', { tyo: '', view: 1 });`],
+    [
+      'saved after an older one',
+      `await tycho.session.unsaved(); sessionStorage.setItem('tycho:pending:a', copy(0)); await tycho.session.save('a', { tyo: '', view: 1 });`,
+    ],
+  ])('removes the copy of a state that was %s into the store, and keeps a copy written during this', async (_, store) => {
+    for (const newer of [false, true]) {
+      await fresh();
+      const left = await run(`const copy = (view) => JSON.stringify({ tyo: '', view, saved: '', seen: Date.now() });
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (value, ...rest) {
+          if (${newer} && value.view === 1) sessionStorage.setItem('tycho:pending:a', copy(2));
+          return put.call(this, value, ...rest);
+        };
+        ${store}
+        return JSON.parse(sessionStorage.getItem('tycho:pending:a'))?.view ?? null;`);
+      expect(left).toBe(newer ? 2 : null);
+    }
+  });
+
   it('loads nothing in a frame when the page around it left a pending state', async () => {
     await fresh('/framed/');
     const inFrame = (code: string) => run(`const live = document.querySelector('iframe').contentWindow; ${code}`);

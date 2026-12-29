@@ -188,10 +188,13 @@ function mirrored(): [string, Entry][] {
   }
 }
 
-function unmirror(pages: Iterable<string>): void {
-  try {
-    for (const page of pages) sessionStorage.removeItem(PENDING_KEY + page);
-  } catch {}
+function unmirror(stored: [string, Entry][]): void {
+  const text = (entry: Entry) => JSON.stringify({ ...entry, seen: 0 });
+  const copies = new Map(mirrored());
+  for (const [page, entry] of stored) {
+    const copy = copies.get(page);
+    if (copy !== undefined && (copy.seen < entry.seen || text(copy) === text(entry))) sessionStorage.removeItem(PENDING_KEY + page);
+  }
 }
 
 function writable(): [string, SessionState][] {
@@ -205,12 +208,13 @@ function mirror(): void {
 }
 
 function refresh(): Promise<void> {
-  const moved = mirrored();
+  let moved: [string, Entry][] = [];
   return transact('readwrite', (store) => {
+    moved = mirrored();
     for (const [page, entry] of moved) store.put(entry, key(page));
     return prune(store, Date.now());
   }).then((unsaved) => {
-    if (unsaved !== null) unmirror(moved.map(([page]) => page));
+    if (unsaved !== null) unmirror(moved);
     elsewhere = unsaved ?? [];
     guard();
   });
@@ -309,14 +313,18 @@ function flush(): Promise<void> {
     return Promise.resolve();
   }
   const now = Date.now();
+  const entries = writes.map(([page, state]): [string, Entry] => [page, entryOf(page, state, now)]);
   return transact('readwrite', async (store) => {
-    for (const [page, state] of writes) store.put(entryOf(page, state, now), key(page));
+    for (const [page, entry] of entries) store.put(entry, key(page));
     return true;
   }).then((stored) => {
-    const last = stored ? writes.filter(([page, state]) => pending.get(page) === state).map(([page]) => page) : [];
-    for (const page of last) pending.delete(page);
-    if (stored) for (const [page] of writes) unread.delete(page);
-    unmirror(last);
+    if (stored) {
+      for (const [page, state] of writes) {
+        if (pending.get(page) === state) pending.delete(page);
+        unread.delete(page);
+      }
+      unmirror(entries);
+    }
     done.forEach((resolve) => resolve());
   });
 }

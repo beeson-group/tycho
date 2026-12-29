@@ -739,6 +739,25 @@ def test_a_page_plays_on_load_and_keeps_the_parts_named_in_its_kiosk_attribute(t
     assert '<tycho-viewer kiosk="panels gradients" kiosk-phone="gradients">' in out.read_text(encoding="utf-8")
 
 
+def test_a_page_follows_the_device_unless_its_builder_sets_dark_or_light(tmp_path):
+    scene = rotating_loop()
+    document, data = scene.to_document(), scene.to_container()
+    page = ty.build_html(document, data, runtime="")
+    assert "<tycho-viewer>" in page
+    assert '<html lang="en" data-tycho-page="{}">' in page
+    own = {**document, "theme": {"background": "#102030", "font": "serif"}}
+    for text in (own, json.dumps(own)):
+        assert 'data-tycho-page="{&quot;background&quot;: &quot;#102030&quot;}">' in ty.build_html(text, data, runtime="")
+    for theme in ("dark", "light"):
+        assert ty.build_embed(document, data, theme=theme) in ty.build_html(document, data, runtime="", theme=theme)
+        out = tmp_path / f"{theme}.html"
+        scene.write_html(out, theme=theme, runtime="")
+        assert f'<tycho-viewer theme="{theme}">' in out.read_text(encoding="utf-8")
+    for write in (lambda: ty.build_html(document, data, runtime="", theme="auto"), lambda: ty.build_embed(document, data, theme="auto")):
+        with pytest.raises(ValueError, match='the theme is "dark" or "light", not \'auto\''):
+            write()
+
+
 def test_the_board_of_a_page_is_a_declared_panel_with_a_2d_camera(tmp_path):
     scene = rotating_loop()
     document, data = scene.to_document(), scene.to_container()

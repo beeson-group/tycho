@@ -3,8 +3,10 @@ import { test } from 'node:test';
 import { apply, changes, charEdits, clash, edits, merge, mergeEdits, moves, revert } from '../src/editor/merge.ts';
 import { apply as applyPatches, checksum, conflict, diff, mergePatches, mergeTexts, shift } from '../src/session/patch.ts';
 import { Replica } from '../src/session/replica.ts';
+import { wholeElements } from '../src/session/client/conflicts.ts';
 import { mergeRun } from '../src/session/run.ts';
 import { tokenize } from '../src/editor/tokens.ts';
+import { assertLinear } from './helpers/growth.mjs';
 
 const session = (base, ours, all, twice = false) => mergeTexts(base, apply(base, all), apply(base, ours), !twice);
 
@@ -1066,4 +1068,14 @@ test('a slide moved in a deck of 40000 slides is found in a time that grows with
     { start: 0, end: slides[0].length, text: '' },
     { start: slides.join('').length, end: slides.join('').length, text: slides[0] },
   ]);
+});
+
+test('the time to merge two texts grows linearly with comments that are not closed', () => {
+  assertLinear((text) => assert.equal(mergeRun(text, text, text, false, 'ours').text, text), '<!--');
+  const x = '<!-- a --> b <!-- c <!-- d --> <!-- e';
+  assert.equal(mergeRun(x, x.replace(' b ', ' B '), x.replace(' e', ' f'), false, 'ours').text, x.replace(' b ', ' B ').replace(' e', ' f'));
+});
+
+test('the time to look for whole elements grows linearly with one long word after a <', () => {
+  assertLinear((text) => assert.equal(wholeElements(`< "<${text}">`), true), 'a');
 });

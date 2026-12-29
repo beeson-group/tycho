@@ -51,7 +51,7 @@ const pairsOf = () =>
     .then((file) => file?.pairs ?? null)
     .catch(() => null);
 
-export function sendRow({ main, say, linkOf, fragmentKeys }) {
+export function sendRow({ main, say, fail, linkOf, fragmentKeys }) {
   const $ = (id) => document.getElementById(id);
   const ui = {
     row: $("send"),
@@ -240,7 +240,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
   async function press() {
     if (!main.dataset.propagator) {
       const link = await linkOf([state.shown]);
-      if (link === null) return say(TEXT.long);
+      if (link === null) return fail(TEXT.long);
       const fragment = link.slice(link.indexOf("#"));
       const epoch = dateOf(secondsOf(ui.start.value));
       const duration = Number(ui.duration.value);
@@ -279,7 +279,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
       if (state.id !== id) return;
       end("error");
       render();
-      say(text);
+      fail(text);
     };
     state.run = "done";
     let identifier;
@@ -311,7 +311,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
       state.ready = message;
       state.blocked =
         message.kernels === main.dataset.kernels ? null : TEXT.kernels;
-      if (state.blocked !== null) say(state.blocked);
+      if (state.blocked !== null) fail(state.blocked);
       if (state.pair !== null) {
         bounds();
         clamp(ui.start, secondsOf, dateOf);
@@ -334,7 +334,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
     } else if (message.type === "error") {
       end("error");
       render();
-      say(message.message);
+      fail(message.message);
     }
   }
 
@@ -348,7 +348,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
         state.worker = null;
         end("idle");
         render();
-        say(TEXT.start);
+        fail(TEXT.start);
       });
     } catch {
       state.worker = null;

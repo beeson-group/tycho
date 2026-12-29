@@ -188,7 +188,6 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
   let origin: string;
   let observer: string;
   let scratch: string | null = null;
-  let theme: string = 'dark';
 
   beforeAll(async () => {
     observer = built;
@@ -203,9 +202,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
       let file = join(observer, path.slice(PREFIX.length));
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
       if (!file.startsWith(observer) || !existsSync(file)) return void res.writeHead(404).end();
-      const body =
-        file === join(observer, 'catalog/index.html') ? readFileSync(file, 'utf8').replace('data-theme="dark"', `data-theme="${theme}"`) : readFileSync(file);
-      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(body);
+      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
@@ -224,8 +221,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
   const run = <T>(code: string): Promise<T> => chrome.evaluate<T>(`(async () => { ${code} })()`);
   const errors = (): Promise<string[]> => chrome.evaluate<string[]>(`__errors.splice(0)`);
 
-  async function open(size: (typeof SIZES)[number], pinned: string): Promise<void> {
-    theme = pinned;
+  async function open(size: (typeof SIZES)[number]): Promise<void> {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.phone });
     await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: size.phone, maxTouchPoints: 5 });
     await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
@@ -263,7 +259,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
 
   for (const size of SIZES)
     it(`moves only what is below the section when it is opened, and no part when the arcs are computed, a branch is toggled, N, δ, or the duration is changed, an arc is picked, or the units change, on ${size.name}`, async () => {
-      await open(size, 'dark');
+      await open(size);
       const opening = await run<string[]>(`
         await hyperbolic();
         const below = part('.head').getBoundingClientRect().bottom;
@@ -328,7 +324,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
 
   for (const size of SIZES)
     it(`draws no manifold before the section is first opened, keeps the arcs drawn after it is closed, shows the manifolds in the legend only while their arcs are drawn, and keeps the other entries and the parts of the viewer in place when they come and go, on ${size.name}`, async () => {
-      await open(size, 'dark');
+      await open(size);
       const seen = await run<Record<string, string[]>>(`
         await hyperbolic();
         const out = { 'not yet opened': entries() };
@@ -390,7 +386,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
 
   for (const size of SIZES)
     it(`leaves the manifolds and the selected manifold arc out of the legend while no panel on screen displays them, and keeps the other entries and the parts of the viewer in place, on ${size.name}`, async () => {
-      await open(size, 'dark');
+      await open(size);
       await run(opened);
       const at = await run<[number, number] | null>(`legend(); await settle(); return findArc('manifold-unstable');`);
       expect(at).not.toBeNull();
@@ -437,7 +433,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     }, 120_000);
 
   it('shows and hides both branches of a kind from its legend entry, in sync with the chips, through undo and redo, and on the sheets of a Möbius member', async () => {
-    await open(SIZES[0], 'light');
+    await open(SIZES[0]);
     const seen = await run<Record<string, unknown>>(`
       await hyperbolic();
       part('.head').click();
@@ -502,7 +498,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
 
   for (const size of SIZES)
     it(`lays out the readouts of the selected manifold arc in the readout grid, in ${size.phone ? 'one column' : 'two columns'}, whose cells keep their places when an arc is selected, cleared, or shown in other units, on ${size.name}`, async () => {
-      await open(size, 'dark');
+      await open(size);
       await run(`${opened}
         window.cells = () =>
           [...part('tycho-readouts').shadowRoot.querySelectorAll('.rgrid > div')].map((c) => {
@@ -537,7 +533,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     }, 120_000);
 
   it('trims the arcs when the duration changes, without integrating them again', async () => {
-    await open(SIZES[0], 'dark');
+    await open(SIZES[0]);
     await run(opened);
     const before = await run<[number, number]>(`return [man.job.integrations, man.drawn.packed.arrays['manifold-stable/time'].length];`);
     expect(before[0]).toBe(96);
@@ -557,7 +553,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
   }, 120_000);
 
   it('sets the longest duration from the growth of the arcs per period, clamps the duration to it, and gives a longer one back on an undo and after a reload', async () => {
-    await open(SIZES[0], 'dark');
+    await open(SIZES[0]);
     const seen = await run<Record<string, number[]>>(`
       const now = () => [m.periods, m.value.duration, catalogPage.view.manifolds.duration].map((v) => Math.round(v * 1e6) / 1e6);
       part('.head').click();
@@ -590,7 +586,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
   }, 120_000);
 
   it('exports a picked arc with a duration within the one set, and draws no arc and clears the picked arc at a duration of 0', async () => {
-    await open(SIZES[0], 'dark');
+    await open(SIZES[0]);
     await run(opened);
     const at = await run<[number, number] | null>(`return findArc('manifold-unstable');`);
     expect(at).not.toBeNull();
@@ -606,7 +602,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
   }, 120_000);
 
   it('tells in the status line how many arcs the integrator failed on', async () => {
-    await open(SIZES[0], 'dark');
+    await open(SIZES[0]);
     const seen = await run<{ label: string; tip: string; shown: number }>(`
       await hyperbolic();
       part('.head').click();
@@ -625,7 +621,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
   }, 120_000);
 
   it('cancels a computation when the member changes, and leaves only arcs of the new member, with each monodromy in frames without an arc or a flush of the scene', async () => {
-    await open(SIZES[0], 'dark');
+    await open(SIZES[0]);
     const seen = await run<{
       kind: string;
       stale: number;
@@ -684,7 +680,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
   it.skipIf(!fullObserver)(
     'spreads the monodromy and the arcs of the first northern dragonfly of Jupiter-Europa over many frames, and shows Computing meanwhile',
     async () => {
-      await open(SIZES[0], 'dark');
+      await open(SIZES[0]);
       const seen = await run<{ kind: string; frames: number; done: number; arcs: number; same: boolean; waiting: string[] }>(`
       await record({ system: 'jupiter-europa', family: 'dragonfly', branch: 'N' });
       await member(0);
@@ -718,7 +714,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
   );
 
   it('keeps the member strip, the parameter panel, and the local stability working while the manifolds are shown', async () => {
-    await open(SIZES[0], 'dark');
+    await open(SIZES[0]);
     const seen = await run<{ before: string; after: string; local: boolean; chart: number }>(`
       await hyperbolic();
       part('.head').click();
@@ -739,20 +735,15 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     expect(await errors()).toEqual([]);
   }, 120_000);
 
-  it('displays the sliders of the section in the blue of interaction, as the filters', async () => {
-    await open(SIZES[0], 'dark');
-    const seen = await run<{ filter: string; sliders: string[]; interaction: string }>(`
+  it('displays the sliders of the section and of the filters in the color of the text', async () => {
+    await open(SIZES[0]);
+    const seen = await run<{ filter: string; sliders: string[]; text: string }>(`
       ${opened}
       const thumb = (s) => getComputedStyle(s.shadowRoot.querySelector('.thumb')).borderColor;
-      const probe = document.createElement('i');
-      probe.style.color = 'var(--interaction)';
-      document.body.append(probe);
-      const interaction = getComputedStyle(probe).color;
-      probe.remove();
-      return { filter: thumb(document.querySelector('#filters tycho-slider')), sliders: [...m.shadowRoot.querySelectorAll('tycho-slider')].map(thumb), interaction };`);
+      return { filter: thumb(document.querySelector('#filters tycho-slider')), sliders: [...m.shadowRoot.querySelectorAll('tycho-slider')].map(thumb), text: getComputedStyle(document.body).color };`);
     expect(seen.sliders).toHaveLength(3);
-    expect(seen.sliders).toEqual(seen.sliders.map(() => seen.interaction));
-    expect(seen.filter).toBe(seen.interaction);
+    expect(seen.sliders).toEqual(seen.sliders.map(() => seen.text));
+    expect(seen.filter).toBe(seen.text);
   }, 120_000);
 
   for (const [name, wish] of [
@@ -760,7 +751,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     ['a family in 3d', `{ family: 'halo', libr: '1', branch: 'N' }`],
   ] as const)
     it(`keeps the labels, the colorbar, the legend, and the camera in every frame while the members of ${name} are dragged in the local stability with the manifolds open`, async () => {
-      await open(SIZES[0], 'dark');
+      await open(SIZES[0]);
       const seen = await run<{
         frames: { labels: string; bars: number; legend: number; pose: number[] }[];
         first: number[];
@@ -829,7 +820,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     }, 120_000);
 
   it('disables L4 and L5 at a mass ratio below the Routh mass ratio, and shows their spirals with the ± toggles disabled above it', async () => {
-    await open(SIZES[0], 'dark');
+    await open(SIZES[0]);
     const seen = await run<{ below: boolean[]; systems: number; above: boolean[]; kind: string; chips: boolean[]; arcs: string[] }>(`
       part('.head').click();
       await settle();
@@ -859,7 +850,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
   }, 120_000);
 
   it('exports a picked stable arc as a trajectory forward in time from its far end, named after its parent, branch, and phase, and sends it to Single object', async () => {
-    await open(SIZES[0], 'dark');
+    await open(SIZES[0]);
     await run(`${opened} for (const b of ['Wu+', 'Wu-']) part('.chip[data-branch="' + b + '"]').click(); await settle();`);
     const at = await run<[number, number] | null>(`return findArc('manifold-stable');`);
     expect(at).not.toBeNull();
@@ -917,7 +908,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
   }, 120_000);
 
   it('hides both halves of each sheet of a Möbius member when its toggles are turned off, and shows the disabled minus chips with their sign, pressed only while their sheet is shown', async () => {
-    await open(SIZES[0], 'dark');
+    await open(SIZES[0]);
     const seen = await run<{ kind: string; on: string[]; off: string[]; chips: string[][] }>(`
       await mobius();
       part('.head').click();
@@ -953,7 +944,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
   }, 120_000);
 
   it('does not pick an arc behind the table, its column chips, or the panel header', async () => {
-    await open(SIZES[0], 'dark');
+    await open(SIZES[0]);
     await run(`${opened} document.querySelector('tycho-viewer').showTable(true); await settle();`);
     const spots = await run<[number, number, string][]>(`
       const v = document.querySelector('tycho-viewer');
@@ -984,7 +975,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
   }, 120_000);
 
   it('trims the picked arc on an undo of the duration, and clears it on an undo that hides its branch', async () => {
-    await open(SIZES[0], 'dark');
+    await open(SIZES[0]);
     await run(`${opened}
       for (const b of ['Ws+', 'Ws-', 'Wu+', 'Wu-', 'Wu-']) { part('.chip[data-branch="' + b + '"]').click(); await settle(); }`);
     const at = await run<[number, number] | null>(`return findArc('manifold-unstable');`);
@@ -1009,7 +1000,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     it.skipIf(!fullObserver)(
       `fits every value of the picked arc and the duration in km and days on Sun-Mars and Sun-Earth, on ${size.name}`,
       async () => {
-        await open(size, 'dark');
+        await open(size);
         const found = await run<string[]>(`
         await units('km');
         part('.head').click();
@@ -1045,7 +1036,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
 
   for (const size of SIZES)
     it(`fits a start at the escape radius moving at the escape speed of the surface of the primary, in the system with the largest DU and both units, on ${size.name}`, async () => {
-      await open(size, 'dark');
+      await open(size);
       const found = await run<string[]>(`
         part('.head').click();
         await settle();
@@ -1069,7 +1060,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
   it.skipIf(!fullObserver)(
     'moves no part of the section when the system changes from Earth-Moon to Sun-Mars in km',
     async () => {
-      await open(SIZES[0], 'dark');
+      await open(SIZES[0]);
       const moved = await run<string[]>(`
       await units('km');
       part('.head').click();
@@ -1097,7 +1088,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
   );
 
   it('shows the status in the visible box of the sections right after the section is opened, and keeps the values of Selected manifold arc 14 px clear of the right edge of the scrolling sections, on a desktop', async () => {
-    await open(SIZES[0], 'dark');
+    await open(SIZES[0]);
     const seen = await run<{ text: string; inside: boolean; scrolls: boolean; clear: number }>(`
       part('.head').click();
       await settle();
@@ -1119,7 +1110,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
   }, 120_000);
 
   it('keeps the open state, the source, the branches, N, δ, and the duration after a reload and an undo', async () => {
-    await open(SIZES[0], 'dark');
+    await open(SIZES[0]);
     const value = await run<Record<string, unknown>>(`
       await hyperbolic();
       part('.head').click();

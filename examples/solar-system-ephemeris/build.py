@@ -765,11 +765,10 @@ def declare_moon(scene: ty.Scene, source: Ephemeris, moon: Moon | InnerMoon, pla
         return found | {"reach": path}
     mu = mass_ratio(planet.gm, moon.gm)
     pair = scene.frame(f"pair-{moon.name}", parent=parent, pair=ty.pair(planet.name, moon.name, mu=mu))
-    if isinstance(moon, InnerMoon):
-        still = scene.trajectory_set(f"{moon.name}-points", frame=pair, label=f"libration points of {moon.label}")
-        for position in libration_points(mu):
-            still.add(np.array([position, position]), channels={"t": np.array([START_DAY, min(STOP_DAY, meta["last"])])})
-        found["points"] = still
+    still = scene.trajectory_set(f"{moon.name}-points", frame=pair, label=f"libration points of {moon.label}")
+    for position in libration_points(mu):
+        still.add(np.array([position, position]), channels={"t": np.array([START_DAY, min(STOP_DAY, meta["last"])])})
+    found["points"] = still
     r1, r2, r3 = collinear_points(mu)
     return found | {"gap": r2 - r1, "reach": np.vstack([path * r for r in (1.0, r1, r2, r3)])}
 
@@ -956,7 +955,19 @@ def libration_layers(
             scene.body(id, frame=f"pair-{moon.name}", position=position, label=labels[k], color=L_POINT_COLOR)
         else:
             scene.body(id, trajectory=(found["points"], k), after="hidden", label=labels[k], color=L_POINT_COLOR)
-        layers.append(ty.body(id, size=L_POINT_SIZE, opacity=0.8, visible=visible))
+        layers.append(ty.body(id, size=L_POINT_SIZE, opacity=0.0, visible=visible))
+    layers.append(
+        ty.trajectories(
+            found["points"],
+            "all",
+            line=False,
+            head={**ty.LIBRATION_MARKER, "color": L_POINT_COLOR},
+            read_from="reference",
+            after="hidden",
+            fit=False,
+            visible=visible,
+        )
+    )
     return layers
 
 

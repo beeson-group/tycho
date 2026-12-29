@@ -396,6 +396,7 @@ def test_every_view_names_a_shared_toggle_that_is_true_at_first_except_for_a_moo
             expected[named[planet.name]] += drawn
     for moon in build.ALL_MOONS:
         points = [(moon.planet, f"{moon.name}-l{k}", None) for k in range(1, 6)] if moon.gm is not None else []
+        points += [(moon.planet, f"{moon.name}-points", "all")] if moon.gm is not None else []
         siblings = [(m.name, f"{moon.name}-globe", None) for m in build.ALL_MOONS if m.planet == moon.planet and m != moon]
         path = f"{moon.name}-path" if moon.name in UNTIL_2050 else moon.name
         expected[named[moon.name]] = [(moon.planet, path, None), (moon.planet, f"{moon.name}-globe", None), *points, *siblings]
@@ -509,6 +510,32 @@ def test_a_moon_view_draws_the_five_libration_points_of_its_own_planet_and_moon_
     assert [p["label"] for p in points] == list(build.L_LABELS.values())
     assert all("trajectory" not in p for p in points)
     assert all(p["layer"]["size"] == build.L_POINT_SIZE and "visible" not in p["layer"] for p in points)
+
+
+@NEEDS_EPHEMERIS
+def test_the_libration_points_of_every_moon_are_the_crosses_of_the_other_pages_at_the_places_of_their_labels(solar_system_ephemeris):
+    scene, tree, _source = solar_system_ephemeris
+    doc = scene.to_document()
+    for moon in build.ALL_MOONS:
+        id = f"{moon.name}-points"
+        for panel, prefix in ((moon.planet, f"{moon.name}-l"), (moon.name, f"{moon.name}-view-l")):
+            layers = doc["panels"][panel]["layers"]
+            crosses = [layer for layer in layers if layer["kind"] == "trajectories" and layer["sets"] == {"set": id}]
+            discs = [layer for layer in layers if layer["kind"] == "body" and layer["body"].startswith(prefix)]
+            if moon.gm is None:
+                assert crosses == discs == []
+                continue
+            (cross,) = crosses
+            assert cross["head"] == {**ty.LIBRATION_MARKER, "color": build.L_POINT_COLOR}
+            assert (cross["members"], cross["line"], cross["read_from"]) == ("all", False, "reference")
+            assert [disc["opacity"] for disc in discs] == [0.0] * 5
+            assert [disc.get("visible") for disc in discs] == [cross.get("visible")] * 5
+            frame = f"pair-{moon.name}"
+            assert doc["trajectory_sets"][id]["frame"] == frame
+            context = Context({}, {"t": np.array([0.0])}.get, 1)
+            places = np.vstack([tree.body_position(disc["body"], frame, context) for disc in discs])
+            positions = np.asarray(scene._sets[id].positions).reshape(5, 2, 3)
+            np.testing.assert_allclose(positions, np.repeat(places[:, None], 2, axis=1), rtol=0, atol=1e-12)
 
 
 @NEEDS_EPHEMERIS

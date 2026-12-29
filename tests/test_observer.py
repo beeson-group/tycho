@@ -122,7 +122,6 @@ def test_the_build_writes_the_runtime_the_landing_page_and_the_scene_of_its_view
     assert (out / "index.html").is_file()
     assert not (out / "build.py").exists()
     assert not (out / "preview.py").exists()
-    assert not (out / "README.md").exists()
     data = (out / "hero" / "data.tyd").read_bytes()
     ty.Container(data)
     assert sorted(p.name for p in (out / "hero").iterdir()) == sorted(["data.tyd", *(f"{name}.tys" for name in HERO_SCENES)])
@@ -748,7 +747,7 @@ def test_the_sample_writes_the_arrays_of_the_solar_system_ephemeris_page_as_one_
     paths = [orbit["positions"], *(channel["array"] for channel in orbit["channels"].values())]
     assert sorted(moons) == sorted([orbit["offsets"], *paths])
     assert sorted(late) == ["maps/oberon"]
-    assert flat_color(home["maps/oberon"]) == document["bodies"]["oberon"]["color"]
+    assert flat_color(home["maps/oberon"]) == observer.code_of(document["bodies"]["oberon"]["color"])
     assert home[orbit["offsets"]].tolist() == [0, observer.STUB_SAMPLES]
     for name in paths:
         assert home[name].tolist() == whole.array(name)[: observer.STUB_SAMPLES].tolist()
@@ -783,7 +782,7 @@ def test_a_map_over_the_limit_of_the_home_file_is_written_into_the_file_of_its_v
     assert sorted(later) == ["neptune", "small-moons-of-uranus", "uranus", "uranus-moons"]
     assert sorted(later["neptune"]) == ["maps/neptune"]
     assert {"maps/uranus", "maps/oberon"} <= set(later["uranus"])
-    assert flat_color(home["maps/neptune"]) == document["bodies"]["neptune"]["color"]
+    assert flat_color(home["maps/neptune"]) == observer.code_of(document["bodies"]["neptune"]["color"])
     assert np.array_equal(home["maps/sun"], whole.array("maps/sun"))
     codes = json.loads(json.dumps(document))
     codes["bodies"]["neptune"]["color"] = "#6bb797"
@@ -1094,16 +1093,17 @@ def test_the_maps_step_refuses_a_list_that_misses_a_shipped_map_a_fact_a_known_k
         observer.maps(out)
 
 
-def test_tycho_observer_takes_the_blue_of_interaction_from_the_runtime(tmp_path):
+def test_tycho_observer_takes_the_red_of_an_error_from_the_runtime_and_has_one_value_per_color(tmp_path):
     declared = re.search(
-        r"INTERACTION = \{ dark: '(#[0-9a-f]{6})', light: '(#[0-9a-f]{6})' \}",
-        (ROOT / "web" / "src" / "runtime" / "colors.ts").read_text(encoding="utf-8"),
+        r"^  error: '(#[0-9a-f]{6})',$", (ROOT / "web" / "src" / "runtime" / "colors.ts").read_text(encoding="utf-8"), re.MULTILINE
     )
     assert declared is not None
-    dark, light = declared[1], declared[2]
-    assert light not in (ROOT / "observer" / "tokens.css").read_text(encoding="utf-8")
     load_observer().sources(tmp_path)
-    assert f"  --tycho-interaction: light-dark({light}, {dark});\n" in (tmp_path / "tokens.css").read_text(encoding="utf-8")
+    assert f"  --error: {declared[1]};\n" in (tmp_path / "tokens.css").read_text(encoding="utf-8")
+    for file in (file for file in sorted(tmp_path.rglob("*")) if file.suffix in {".css", ".html", ".js"}):
+        text = file.read_text(encoding="utf-8")
+        assert declared[1] not in text or file.name == "tokens.css", file
+        assert not re.search(r"light-dark\(|prefers-color-scheme|color-scheme: light|--interaction", text), file
 
 
 def test_the_line_below_the_claim_of_the_landing_page_takes_the_colors_of_turbo_from_the_runtime(tmp_path):
@@ -1124,7 +1124,6 @@ def test_each_color_and_font_of_tycho_observer_is_defined_once_in_its_stylesheet
         "--tycho-foreground",
         "--bg",
         "--fg",
-        "--interaction",
         "--highlight",
         "--surface",
         "--line",

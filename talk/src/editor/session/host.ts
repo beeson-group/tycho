@@ -24,7 +24,7 @@ export type Host = Pick<typeof caret, 'caretOf' | 'mapOffset' | 'markOf' | 'move
   Pick<typeof source, 'contentRange' | 'decode' | 'elementRange' | 'parseSource' | 'segmentsOf' | 'VOID'> &
   Pick<typeof store, 'media'> &
   Pick<typeof tags, 'stateOf'> &
-  Pick<typeof tokens, 'RAW_TEXT' | 'tokenize'>;
+  Pick<typeof tokens, 'headRegion' | 'RAW_TEXT' | 'tokenize'>;
 
 export let caretOf: Host['caretOf'], mapOffset: Host['mapOffset'], markOf: Host['markOf'], moved: Host['moved'], putCaret: Host['putCaret'], runsOf: Host['runsOf'], textIn: Host['textIn'];
 export let fragmentRoot: Host['fragmentRoot'], parseFragment: Host['parseFragment'];
@@ -35,7 +35,7 @@ export let detached: Host['detached'], isTextElement: Host['isTextElement'], pai
 export let contentRange: Host['contentRange'], decode: Host['decode'], elementRange: Host['elementRange'], parseSource: Host['parseSource'], segmentsOf: Host['segmentsOf'], VOID: Host['VOID'];
 export let media: Host['media'], movePage: Host['movePage'], onlyMoved: Host['onlyMoved'];
 export let stateOf: Host['stateOf'];
-export let RAW_TEXT: Host['RAW_TEXT'], tokenize: Host['tokenize'];
+export let headRegion: Host['headRegion'], RAW_TEXT: Host['RAW_TEXT'], tokenize: Host['tokenize'];
 
 export function take(h: Host): void {
   ({ caretOf, mapOffset, markOf, moved, putCaret, runsOf, textIn } = h);
@@ -47,5 +47,5 @@ export function take(h: Host): void {
   ({ contentRange, decode, elementRange, parseSource, segmentsOf, VOID } = h);
   ({ media, movePage, onlyMoved } = h);
   ({ stateOf } = h);
-  ({ RAW_TEXT, tokenize } = h);
+  ({ headRegion, RAW_TEXT, tokenize } = h);
 }

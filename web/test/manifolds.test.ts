@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   CHECK_TOLERANCE,
+  LIBRATION_POINTS,
   LOCAL_STABILITY,
   MANIFOLD_ESCAPE,
   MANIFOLD_OFFSET,
@@ -39,7 +40,14 @@ interface Expected {
   arcs: { start: number; duration: number; time: number; state: number[]; stop: string }[];
 }
 interface Cases {
-  constants: { local_stability: object; routh_mass_ratio: number; manifold_offset: number; manifold_escape: number; count: number };
+  constants: {
+    local_stability: object;
+    libration_marker: object;
+    routh_mass_ratio: number;
+    manifold_offset: number;
+    manifold_escape: number;
+    count: number;
+  };
   orbits: Record<
     string,
     Expected & {
@@ -106,6 +114,7 @@ const SITNIKOV: PeriodicOrbit = { model: 'cr3bp/1', state: [0, 0, 0.1, 0, 0, 0],
 describe('the shared cases of the local stability and the manifolds', () => {
   it('give the constants of pytycho, exported from the runtime', () => {
     expect(LOCAL_STABILITY).toEqual(cases.constants.local_stability);
+    expect(LIBRATION_POINTS.marker).toEqual(cases.constants.libration_marker);
     expect([ROUTH_MASS_RATIO, MANIFOLD_OFFSET, MANIFOLD_ESCAPE]).toEqual([
       cases.constants.routh_mass_ratio,
       cases.constants.manifold_offset,

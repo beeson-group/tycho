@@ -90,6 +90,18 @@ describe.skipIf(chromePath === null)('the settings of a page', () => {
       });
     }, 60000);
 
+  it('displays the checkbox of a page in the color of the text, in the light and the dark theme', async () => {
+    await open(SIZES[0]!);
+    const seen = await run<string[][]>(`
+      cog.click();
+      return ['light', 'dark'].map((scheme) => {
+        document.documentElement.style.colorScheme = scheme;
+        return [getComputedStyle(document.querySelector('#row input')).accentColor, getComputedStyle(s).color];
+      });`);
+    for (const [accent, text] of seen) expect(accent).toBe(text);
+    expect(seen[0]).not.toEqual(seen[1]);
+  }, 60000);
+
   it('stays open while a control is used, and is closed by a press outside and by Escape, which puts the focus on the cog', async () => {
     await open(SIZES[0]!);
     const seen = await run<unknown[]>(`

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestProject } from 'vitest/node';
+import { compactStyles } from '../scripts/compact-styles.mjs';
 
 declare module 'vitest' {
   export interface ProvidedContext {
@@ -22,6 +23,7 @@ export default async function bundleEachRun(project: TestProject): Promise<() =>
       globalName: 'tycho',
       outfile: bundle,
       logLevel: 'error',
+      plugins: [compactStyles],
     });
   try {
     await rebuild();

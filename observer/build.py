@@ -593,7 +593,7 @@ def sample_solar_system_ephemeris() -> ty.Scene:
     for name, label, color, radius, period in planets:
         member = bodies.add(circle(radius, period), channels={"t": days})
         scene.body(name, trajectory=(bodies, member), label=label, color=color, radius=0.03, texture=name, image=name)
-    points = (("voyager-2", "Voyager 2", "#40d9c0", 1.2, 480.0), ("halley", "Halley", "halley", 0.7, 240.0))
+    points = (("voyager-2", "Voyager 2", "#1ec5ad", 1.2, 480.0), ("halley", "Halley", "halley", 0.7, 240.0))
     for name, label, color, radius, period in points:
         member = bodies.add(circle(radius, period), channels={"t": days})
         scene.body(name, trajectory=(bodies, member), label=label, color=color)

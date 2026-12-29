@@ -188,7 +188,7 @@ function serializeNew(source: Source, el: Element, math: MathLookup): string {
     .map((a) => (a.value === '' ? ` ${a.name}` : ` ${a.name}="${a.value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`))
     .join('');
   if (VOID.has(tag)) return `<${tag}${attrs}>`;
-  return `<${tag}${attrs}>${RAW_TEXT.has(tag) && el instanceof HTMLElement ? (el.textContent ?? '').replace(/\n/g, source.crlf ? '\r\n' : '\n') : serializeNewChildren(source, el, math)}</${tag}>`;
+  return `<${tag}${attrs}>${RAW_TEXT.has(tag) && el instanceof HTMLElement ? el.innerHTML.replace(/\n/g, source.crlf ? '\r\n' : '\n') : serializeNewChildren(source, el, math)}</${tag}>`;
 }
 
 export function serializeNewChildren(source: Source, el: Element, math: MathLookup): string {

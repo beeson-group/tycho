@@ -63,7 +63,8 @@ def test_the_frame_of_the_line_turns_with_a_moon_and_stands_still_on_the_way():
 
 def test_the_picture_keeps_its_direction_but_for_one_turn_to_the_side():
     turning = (FILM.second > build.SIDE[0] - 0.5) & (FILM.second < build.SIDE[1] + 0.5)
-    assert np.allclose((FILM.azimuth[~turning] - build.DIRECTION) % 360, 0, atol=1e-9)
+    assert np.ptp(np.cos(np.radians(FILM.azimuth[~turning]))) < 1e-9
+    assert np.ptp(np.sin(np.radians(FILM.azimuth[~turning]))) < 1e-9
     assert np.all(FILM.elevation[~turning] == 90)
     lowest = FILM.elevation == FILM.elevation.min()
     assert FILM.elevation.min() < 20
@@ -220,10 +221,30 @@ def test_the_manifold_gets_longer_outside_of_the_picture(name, wide, high):
         assert not pictures(manifold, moon, picture, wide, high).any()
 
 
+@pytest.mark.parametrize(("wide", "high"), [(1280 / 624, 1), (1, 748 / 390)])
+@pytest.mark.parametrize("name", ["ganymede", "europa"])
+def test_no_end_of_a_line_is_seen_at_europa(name, wide, high):
+    moon, seconds = FLIGHT.moons[name], build.times(FLIGHT)
+    lines = [build.up_to(line, moon.distance, build.MANIFOLD_DEGREES[name][1]) for line in moon.manifold]
+    ends = build.lifted(np.array([x.place[-1] for x in lines]), np.array([x.speed[-1] for x in lines]))
+    layer = next(x for x in PANEL["layers"] if x.get("sets") == {"set": f"{name}-manifold-long"})
+    at, opacity = np.array([x[:2] for x in layer["opacity"]["keyframes"]]).T
+    for k in range(round(seconds.arrival * build.FRAMES_PER_SECOND), round(seconds.pull_out * build.FRAMES_PER_SECOND)):
+        assert np.interp(FILM.second[k], at, opacity) == 0 or not pictures(ends, moon, k, wide, high).any()
+
+
 def at_the_end(name):
     angle, off = build.line_angle(FLIGHT), build.off_circle(FLIGHT)
     stop = np.searchsorted(FLIGHT.day, build.times(FLIGHT).clock[-1][1])
     return build.turned_by(SCENE._sets[name].positions[0], angle[stop]) + off[stop]
+
+
+def test_the_burn_is_to_the_left_of_jupiter_in_the_last_picture():
+    x, y, _ = at_the_end("burn")[0]
+    azimuth = np.radians(FILM.azimuth[-1])
+    right, up = -x * np.sin(azimuth) + y * np.cos(azimuth), -x * np.cos(azimuth) - y * np.sin(azimuth)
+    assert right < 0
+    assert abs(up / right) < 0.05
 
 
 def test_the_hohmann_path_goes_from_loop_to_loop():

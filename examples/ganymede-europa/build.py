@@ -26,7 +26,7 @@ RADIUS_KM = {"jupiter": 69911.0, "ganymede": 2634.1, "europa": 1560.8}
 JUPITER_POLE_DEG, JUPITER_MERIDIAN_DEG = (268.056595, 64.495303), (284.95, 870.536)
 SUN_FROM_JUPITER_ICRF_KM, SUN_DAY = (-2.857e8, -6.447e8, -2.694e8), 13347.8
 NAME_LEFT = 11
-MANIFOLD_DEGREES = {"ganymede": (80.0, 130.0), "europa": (120.0, 180.0)}
+MANIFOLD_DEGREES = {"ganymede": (80.0, 120.0), "europa": (120.0, 180.0)}
 LONGER_FROM = 13.3
 
 FRAMES_PER_SECOND = 60
@@ -35,7 +35,6 @@ STILL = (BURN - 2.0, BURN + 4.0)
 SHORTEST, LONGEST, DAYS_PER_SECOND = 8.0, 14.0, 1.25
 AT_EUROPA, OUT, LAST_PICTURE = 5.0, 4.5, 4.0
 LEAST_ELEVATION = 11.0
-DIRECTION = -90.0
 
 NEAR_GANYMEDE, ON_THE_WAY, WHOLE, NEAR_EUROPA = 3.2e5, 9.4e5, 2.4e6, 1.7e5
 LET_GO = (2.2, 8.0)
@@ -166,6 +165,13 @@ def times(flight):
     return Times(arrival, pull_out, stop, stop + LAST_PICTURE, wide, clock)
 
 
+def burn_at_the_left(flight, at):
+    burn, stop = np.searchsorted(flight.day, [flight.burn, at.clock[-1][1]])
+    angle = line_angle(flight)
+    x, y, _ = flight.craft[burn]
+    return float(np.degrees(np.arctan2(y, x) + angle[stop] - angle[burn])) + 90
+
+
 def direct(flight):
     at = times(flight)
     second = np.arange(round(at.end * FRAMES_PER_SECOND) + 1) / FRAMES_PER_SECOND
@@ -191,7 +197,7 @@ def direct(flight):
         glide(at.clock, second),
         height,
         toward * np.minimum(1, height / WHOLE),
-        DIRECTION + 360 * eased(second, SIDE[0] - 0.4, SIDE[1] + 0.2),
+        burn_at_the_left(flight, at) + 360 * eased(second, SIDE[0] - 0.4, SIDE[1] + 0.2),
         90 - (90 - LEAST_ELEVATION) * down,
         eased(second, SIDE[0] - 1.6, SIDE[0] + 0.6) * (1 - eased(second, SIDE[1] - 0.6, STILL[0] + 1.4)),
     )
@@ -346,7 +352,15 @@ def scene_of(flight, note=""):
         ("Hohmann", written(flight.two_burns.delta_v, "0.00"), written(flight.two_burns.days, "00.0"), COLORS["gray"]),
     ]
     opacity = {
-        "ganymede": [(0, 0.5), (BURN + 1.0, 0.5), (BURN + 4.0, BEHIND)],
+        "ganymede": [
+            (0, 0.5),
+            (BURN + 1.0, 0.5),
+            (BURN + 4.0, BEHIND),
+            (at.arrival - 1.5, BEHIND),
+            (at.arrival, 0),
+            (at.pull_out + 1.0, 0),
+            (at.stop, BEHIND),
+        ],
         "europa": [(0, 0.1), (BURN - 1.6, 0.1), (BURN + 0.6, 0.5), (at.stop - 1.6, 0.5), (at.stop + 0.4, BEHIND)],
     }
     ways = {

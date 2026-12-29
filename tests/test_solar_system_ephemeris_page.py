@@ -527,7 +527,7 @@ def test_the_libration_points_of_every_moon_are_the_crosses_of_the_other_pages_a
                 continue
             (cross,) = crosses
             assert cross["head"] == {**ty.LIBRATION_MARKER, "color": build.L_POINT_COLOR}
-            assert (cross["members"], cross["line"], cross["read_from"]) == ("all", False, "reference")
+            assert (cross["members"], cross["line"], cross["read_from"], cross["after"]) == ("all", False, "reference", "hidden")
             assert [disc["opacity"] for disc in discs] == [0.0] * 5
             assert [disc.get("visible") for disc in discs] == [cross.get("visible")] * 5
             frame = f"pair-{moon.name}"

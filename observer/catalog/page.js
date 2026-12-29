@@ -867,11 +867,12 @@ function buildMenu() {
 function sendTo(sends, { id, newTab, object }) {
   const tool = sends.find((s) => s.id === id);
   if (!tool?.ready) return;
-  const sameOrigin = new URL(tool.href).origin === location.origin;
-  if (newTab || !sameOrigin) window.open(tool.link, '_blank', 'noopener');
+  const { href, link } = tool;
+  const sameOrigin = new URL(href).origin === location.origin;
+  if (newTab || !sameOrigin) window.open(link, '_blank', 'noopener');
   else
-    void tycho.session.send(tool.href, [object]).then((kept) => {
-      if (!kept) tycho.session.navigate(new URL(tool.link, document.baseURI).href);
+    void tycho.session.send(href, [object]).then((kept) => {
+      if (!kept) tycho.session.navigate(new URL(link, document.baseURI).href);
     });
 }
 

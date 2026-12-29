@@ -1791,6 +1791,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
             here: unknown[];
             long: unknown[];
             refused: unknown[];
+            late: boolean;
             moved: string[];
           }>(`
             await set(control('family'), 'lyapunov');
@@ -1832,6 +1833,16 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
             );
             const longLink = [enabled, sentTo.length, sentTo[0].length > 1800, opened.map(([url]) => absolute(url) === sentTo[0])];
             long.href = long.id;
+            let answer;
+            tycho.session.send = () => new Promise((resolve) => (answer = resolve));
+            const pressed = ui.sends[1].link;
+            m.dispatchEvent(new CustomEvent('tycho-object-send', { detail: { id: m.targets[1].id, object: m.object, newTab: false } }));
+            await set(control('family'), 'halo');
+            answer(false);
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            const late = here.at(-1)[1] === absolute(pressed);
+            await set(control('family'), 'lyapunov');
+            await catalogPage.sent;
             Object.assign(tycho.session, { send, navigate });
             const before = places();
             await set(control('family'), 'halo');
@@ -1847,6 +1858,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
                 .map(([how, to, same], i) => [how, to === new URL(i < 4 ? links[i].slice(0, links[i].indexOf('#')) : links[i], document.baseURI).href, same ?? true]),
               long: longLink,
               refused,
+              late,
               moved: moved(before),
             };`);
           const access = `${origin}${PREFIX}access/?for=`;
@@ -1867,6 +1879,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
             ['navigate', true, true],
           ]);
           expect(seen.refused).toEqual(Array(4).fill([true, true]));
+          expect(seen.late).toBe(true);
           expect(seen.long).toEqual([[false, false, false, false, false], 5, true, [true]]);
           expect(seen.spatial).toEqual([true, true, true, true, false]);
           expect(seen.moved).toEqual([]);

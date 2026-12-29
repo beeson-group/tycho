@@ -7,6 +7,8 @@ async function turns(count: number): Promise<void> {
   for (let i = 0; i < count; i++) await Promise.resolve();
 }
 
+const ORIGIN = 'https://page.example/';
+const times = (count: number, step: string): string[] => Array<string>(count).fill(step);
 const OTHER = { page: 'opened from a link' };
 
 function browser(second: SecondClick = 'clears the state without an event') {
@@ -14,6 +16,7 @@ function browser(second: SecondClick = 'clears the state without an event') {
   const addresses = ['', ''];
   let index = 1;
   let left = 0;
+  let missed = 0;
   const listeners: [string, (ev: Event) => void][] = [];
   const timers = new Map<number, () => void>();
   let nextTimer = 1;
@@ -37,12 +40,19 @@ function browser(second: SecondClick = 'clears the state without an event') {
       get hash() {
         return addresses[index]!;
       },
+      get href() {
+        return ORIGIN + addresses[index];
+      },
     },
     history: {
       get state() {
         return entries[index];
       },
-      pushState: (state, _, address = addresses[index]!) => push(state, address),
+      pushState(state, _, address = ORIGIN + addresses[index]) {
+        const to = new URL(address, 'https://base.example/');
+        if (to.origin !== new URL(ORIGIN).origin) throw new Error('another origin');
+        push(state, to.hash);
+      },
       replaceState(state) {
         entries[index] = state;
       },
@@ -55,7 +65,7 @@ function browser(second: SecondClick = 'clears the state without an event') {
             index = 0;
             return;
           }
-          if (to >= entries.length) return;
+          if (to >= entries.length) return void (missed += 1);
           index = to;
           if (entries[to] === OTHER) return void (left += 1);
           arrive(from);
@@ -107,7 +117,20 @@ function browser(second: SecondClick = 'clears the state without an event') {
     send('pageshow');
     await settle();
   };
-  return { win, entries, visit, back, forward, link, settle, index: () => index, left: () => left, address: () => addresses[index]! };
+  return {
+    win,
+    entries,
+    visit,
+    back,
+    forward,
+    link,
+    settle,
+    index: () => index,
+    left: () => left,
+    missed: () => missed,
+    reached: () => addresses.slice(1, index + 1),
+    address: () => addresses[index]!,
+  };
 }
 
 function linkPage(b: ReturnType<typeof browser>, backDepth?: number, scope?: string) {
@@ -1329,6 +1352,7 @@ describe('the undo history of a page', () => {
       const b = browser(second);
       let page = linkPage(b, backDepth);
       page.delay();
+      let reloaded = false;
       const arrived = async () => {
         while (page.waits()) await page.arrive();
       };
@@ -1349,6 +1373,7 @@ describe('the undo history of a page', () => {
           page.h.redo();
         },
         reload: async () => {
+          reloaded = true;
           await arrived();
           page.h.dispose();
           page = linkPage(b, backDepth);
@@ -1356,23 +1381,27 @@ describe('the undo history of a page', () => {
         },
         gesture: () => page.h.gesture(),
         release: () => page.h.gesture().end(),
+        sketch: () => page.h.record({ scope: 'sketch', label: 'Sketch', undo: () => undefined, redo: () => undefined }),
+        'undo sketch': () => page.h.undo('sketch'),
+        'redo sketch': () => page.h.redo('sketch'),
       };
       let checks = 0;
       for (const [k, step] of steps.entries()) {
         if (b.index() <= { back: 1, 'two back': 2 }[step]!) continue;
+        const missed = b.missed();
         await (presses[step] ?? (() => b.link(step)))();
         await b.settle();
         if (k === steps.length - 1) await arrived();
-        expect(
-          b.left() > 0 && ['undo', 'redo', 'arrive', 'undo and two redo'].includes(step),
-          `${name}, ${backDepth} entries, the page is left: ${steps.slice(0, k + 1).join(', ')}`,
-        ).toBe(false);
+        const inPage = ['undo', 'redo', 'arrive', 'undo and two redo', 'undo sketch', 'redo sketch'].includes(step);
+        const moves = `${name}, ${backDepth} entries, the page is left or an entry is missing: ${steps.slice(0, k + 1).join(', ')}`;
+        expect(inPage && (b.left() > 0 || b.missed() > missed), moves).toBe(false);
         if (b.left() > 0) break;
         if (page.waits()) continue;
         page.h.gesture().end();
         await b.settle();
         const [address, shown] = page.now();
-        const right = address === '' ? !shown!.includes('#') : ![A, B, C, '#tyo=0'].includes(address!) || shown!.startsWith(address!);
+        const passed = reloaded || b.reached().some((at) => at !== '' && shown!.startsWith(at));
+        const right = [A, B, C, '#tyo=0'].includes(address!) ? shown!.startsWith(address!) : !shown!.includes('#') || (address !== '' && passed);
         expect(right, `${name}, ${backDepth} entries, ${address} displays ${shown}: ${steps.slice(0, k + 1).join(', ')}`).toBe(true);
         checks += 1;
       }
@@ -1421,6 +1450,21 @@ describe('the undo history of a page', () => {
       ['a link that was left is redone on a page that was left', 30, [C, 'arrive', B, 'back', 'back', 'arrive', 'redo', 'visit', 'redo', 'arrive']],
       ['Redo is pressed twice during an Undo on a page that was left', 30, [A, 'arrive', B, 'arrive', 'back', 'visit', 'undo and two redo']],
       ['a link of an earlier load is redone on a page that was left', 30, [A, B, 'reload', C, 'arrive', 'two back', 'arrive', 'visit', 'redo', 'arrive']],
+      [
+        'a link is redone after a refused link and an Undo of a sketch on a page that was left',
+        30,
+        ['sketch', '#tyo=refused', 'arrive', A, 'arrive', 'back', 'arrive', 'undo sketch', 'visit', 'redo', 'redo'],
+      ],
+      [
+        'more changes than entries and a link are redone at a link of an earlier load on a page that was left',
+        30,
+        [A, C, 'reload', ...times(30, 'change'), B, 'arrive', ...times(31, 'undo'), 'back', 'arrive', 'visit', ...times(32, 'redo'), 'change', 'undo', 'back'],
+      ],
+      [
+        'a link is redone together with a change that was folded into the link before it',
+        1,
+        [A, 'change', C, 'arrive', 'back', 'back', 'redo', 'redo', 'back'],
+      ],
       ['a link of an earlier load is redone', 30, [A, 'undo', 'reload', 'forward', 'back', 'redo', 'arrive']],
       [
         'a link of an earlier load that was left is reached over its changes',
@@ -1617,6 +1661,9 @@ describe('the undo history of a page', () => {
         'release',
         'visit',
         'undo and two redo',
+        'sketch',
+        'undo sketch',
+        'redo sketch',
       ];
       let checks = 0;
       for (let seed = 1; seed <= 1000; seed++) {

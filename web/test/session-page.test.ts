@@ -81,6 +81,10 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
       const path = new URL(req.url ?? '/', 'http://localhost').pathname;
       if (path === '/tycho.js') res.writeHead(200, { 'content-type': 'text/javascript' }).end(bundle);
       else if (path === '/a/' || path === '/b/') res.writeHead(200, { 'content-type': 'text/html' }).end(PAGE);
+      else if (path === '/based/')
+        res
+          .writeHead(200, { 'content-type': 'text/html' })
+          .end(PAGE.replace('</head>', '<base href="https://other.example/a/"></head>').replace('/tycho.js', `http://${req.headers.host}/tycho.js`));
       else if (path === '/framed/') res.writeHead(200, { 'content-type': 'text/html' }).end(FRAMED);
       else if (CHAIN.includes(path.slice(1, -1))) res.writeHead(200, { 'content-type': 'text/html' }).end(chained(CHAIN.indexOf(path.slice(1, -1))));
       else res.writeHead(404).end();
@@ -531,10 +535,12 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     expect(await run(`return location.pathname`)).toBe('/b/');
   });
 
-  it('tells the page the address of a link that is redone after the page was left with Back and opened with Forward, so that a later change is kept over a reload', async () => {
-    await fresh('/b/');
-    await go('/a/');
-    const listen = `await tycho.session.load('a');
+  it.each(['/a/', '/based/'])(
+    'tells the page %s the address of a link that is redone after it was left with Back and opened with Forward, so that a later change is kept over a reload',
+    async (path) => {
+      await fresh('/b/');
+      await go(path);
+      const listen = `await tycho.session.load('a');
       window.undoHistory = tycho.history.create();
       window.shown = '';
       window.reached = location.hash;
@@ -552,29 +558,30 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
         reached = null;
         setTimeout(() => (reached = location.hash));
       });`;
-    await run(listen);
-    const settled = (action: string) => run(`${action}; await new Promise((r) => setTimeout(r, 300));`);
-    const state = () => run(`return [location.pathname + location.hash, shown, reached]`);
-    await press();
-    await settled(`location.hash = '#tyo=A'`);
-    expect(await state()).toEqual(['/a/#tyo=A', '#tyo=A', '#tyo=A']);
-    await settled('history.back()');
-    await moved('history.back()');
-    expect(await run(`return location.pathname`)).toBe('/b/');
-    await moved('history.forward()');
-    expect(await run('return __persisted')).toBe(true);
-    await press();
-    await settled('undoHistory.redo()');
-    expect(await state()).toEqual(['/a/#tyo=A', '#tyo=A', '#tyo=A']);
-    await settled('history.back()');
-    expect(await state()).toEqual(['/a/', '', '']);
-    await settled('history.forward()');
-    expect(await state()).toEqual(['/a/#tyo=A', '#tyo=A', '#tyo=A']);
-    await settled(`set('changed'); await keep()`);
-    await moved('location.reload()');
-    expect(await run(`return [location.hash, (await tycho.session.load('a'))?.tyo]`)).toEqual(['#tyo=A', 'changed']);
-    await run(`tycho.session.markSaved('a')`);
-  });
+      await run(listen);
+      const settled = (action: string) => run(`${action}; await new Promise((r) => setTimeout(r, 300));`);
+      const state = () => run(`return [location.pathname + location.hash, shown, reached]`);
+      await press();
+      await settled(`location.hash = '#tyo=A'`);
+      expect(await state()).toEqual([`${path}#tyo=A`, '#tyo=A', '#tyo=A']);
+      await settled('history.back()');
+      await moved('history.back()');
+      expect(await run(`return location.pathname`)).toBe('/b/');
+      await moved('history.forward()');
+      expect(await run('return __persisted')).toBe(true);
+      await press();
+      await settled('undoHistory.redo()');
+      expect(await state()).toEqual([`${path}#tyo=A`, '#tyo=A', '#tyo=A']);
+      await settled('history.back()');
+      expect(await state()).toEqual([path, '', '']);
+      await settled('history.forward()');
+      expect(await state()).toEqual([`${path}#tyo=A`, '#tyo=A', '#tyo=A']);
+      await settled(`set('changed'); await keep()`);
+      await moved('location.reload()');
+      expect(await run(`return [location.hash, (await tycho.session.load('a'))?.tyo]`)).toEqual(['#tyo=A', 'changed']);
+      await run(`tycho.session.markSaved('a')`);
+    },
+  );
 
   it('shows the leave dialog on a reload of an unsaved page after a Back that stays on it, since it is the first page of its tab', async () => {
     await fresh();

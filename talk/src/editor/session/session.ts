@@ -6,7 +6,7 @@ import type { Pairing, Rendered } from '../render.ts';
 import type { Source, SrcEl } from '../source.ts';
 import type { Mark } from './caret.ts';
 import type { Applied, Engine, Tracked } from './port.ts';
-import { apply as applyEdits, caretOf, contentRange, edits, elementRange, mapOffset, markOf, mathLookup, media, mergeTexts, moved, movePage, onlyMoved, pair, pairElement, parseSource, putCaret, renderDeck, renderTextElement, shared, stateOf, textIn, tokenize } from './host.ts';
+import { apply as applyEdits, caretOf, contentRange, edits, elementRange, headRegion, mapOffset, markOf, mathLookup, media, mergeTexts, moved, movePage, onlyMoved, pair, pairElement, parseSource, putCaret, renderDeck, renderTextElement, shared, stateOf, textIn, tokenize } from './host.ts';
 import { applyAt, partial, refresh, repairText, type Done } from './apply.ts';
 import { graft, locate, retag, windowOf, type Spot, type Window } from './tree.ts';
 
@@ -58,12 +58,6 @@ function byLine(text: string, e: Edit): Edit[] {
     at += x.length + 1;
   });
   return out;
-}
-
-function headRegion(html: string): { start: number; end: number; content: string } | null {
-  const m = /<head\b[^>]*>([\s\S]*?)<\/head>/i.exec(html);
-  if (!m) return null;
-  return { start: m.index, end: m.index + m[0].length, content: m[1] };
 }
 
 function bodyPatch(source: Source, target: string): string | null {

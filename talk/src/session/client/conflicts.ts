@@ -167,7 +167,7 @@ export function wholeTags(text: string): boolean {
 }
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
-const TAG = /<(\/?)([A-Za-z][\w:-]*)(?:[^<>"']|"[^"]*"|'[^']*')*?(\/?)>/g;
+const TAG = /<(\/?)([A-Za-z][\w:-]*)(?![\w:-])(?:[^<>"']|"[^"]*"|'[^']*')*?(\/?)>/g;
 
 export function wholeElements(text: string): boolean {
   if (!wholeTags(text)) return false;

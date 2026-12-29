@@ -21,7 +21,10 @@ async function session(t, { files = {}, env = {}, deck = DECK } = {}) {
   t.after(() => stopEdit(edit));
   const at = (port, base) => {
     const s = {
-      join: async (name) => (s.token = (await post(port, `${base}.session/hello`, { name })).json().token),
+      join: async (name) => {
+        s.token = (await post(port, `${base}.session/hello`, { name })).json().token;
+        await raw(port, 'GET', `${base}.session/events?token=${s.token}&hold=0`);
+      },
       list: () => raw(port, 'GET', `${base}.session/files?token=${s.token}`),
       send: (body) => post(port, `${base}.session/files`, { token: s.token, ...body }),
       put: (path, body, query = '') => raw(port, 'PUT', `${base}.session/files/${path}?token=${s.token}${query}`, { body }),

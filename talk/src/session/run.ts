@@ -1,7 +1,17 @@
 import { myers } from '../editor/merge.ts';
 
-const UNITS = /<!--[^]*?-->|<\/?[A-Za-z](?:[^<>"']|"[^"]*"|'[^']*')*>|&(?:#[0-9]{1,8}|#[xX][0-9a-fA-F]{1,8}|[A-Za-z][A-Za-z0-9]{1,31});|[\uD800-\uDBFF][\uDC00-\uDFFF]|[^]/g;
-const units = (text: string): string[] => text.match(UNITS) ?? [];
+const UNIT = /<\/?[A-Za-z](?:[^<>"']|"[^"]*"|'[^']*')*>|&(?:#[0-9]{1,8}|#[xX][0-9a-fA-F]{1,8}|[A-Za-z][A-Za-z0-9]{1,31});|[\uD800-\uDBFF][\uDC00-\uDFFF]|[^]/y;
+const COMMENT = /<!--[^]*?-->/y;
+
+function units(text: string): string[] {
+  const out: string[] = [];
+  const last = text.lastIndexOf('-->');
+  for (let at = 0; at < text.length; at += out[out.length - 1].length) {
+    COMMENT.lastIndex = UNIT.lastIndex = at;
+    out.push(((at < last && COMMENT.exec(text)) || UNIT.exec(text)!)[0]);
+  }
+  return out;
+}
 
 type Hunk = { a0: number; a1: number; b0: number; b1: number };
 type Unit = { a0: number; a1: number; text: string; first: string; side: 0 | 1; k: number };

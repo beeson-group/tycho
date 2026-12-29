@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { shownDeck } from '../src/editor/show.ts';
-import { classesOf, tokenize } from '../src/editor/tokens.ts';
+import { classesOf, HEAD, headRegion, openTag, tokenize } from '../src/editor/tokens.ts';
+import { assertLinear } from './helpers/growth.mjs';
 
 const joined = (html) => tokenize(html).map((t) => html.slice(t.start, t.end)).join('');
 
@@ -57,4 +58,23 @@ test('the show of the app asks for the images and videos of the slide after the 
   assert.match(shown, /<img src="a\.png">/);
   assert.match(shown, /<img data-defer-src="b\.png">/);
   assert.match(shown, /<video src="c\.mp4" data-defer-poster="c\.png" preload="none" data-defer-preload>/);
+});
+
+test('the head is found with its content, also when a value in its tag contains a tag', () => {
+  const html = '<!doctype html>\n<HTML>\n<header>no</header><head data-x="<b">\n<title>x</title></HEAD>\n<body></body></head>';
+  const tag = '<head data-x="<b">';
+  const { start, end } = openTag(html, HEAD);
+  assert.equal(html.slice(start, end), tag);
+  const region = headRegion(html);
+  assert.equal(region.content, '\n<title>x</title>');
+  assert.equal(html.slice(region.start, region.end), `${tag}${region.content}</HEAD>`);
+  assert.equal(openTag('<header>', HEAD), null);
+  assert.equal(headRegion('</head><head>'), null);
+  assert.equal(headRegion('<head/>x</head>').content, 'x');
+});
+
+test('the time to find the head grows linearly with a deck of tags that are not closed', () => {
+  assertLinear((text) => assert.equal(openTag(text, HEAD), null), '<head ');
+  assertLinear((text) => assert.equal(headRegion(text), null), '<head ');
+  assertLinear((text) => assert.equal(headRegion(text), null), '<head>');
 });

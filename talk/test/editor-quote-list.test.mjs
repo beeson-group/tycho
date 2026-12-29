@@ -70,8 +70,9 @@ const CASES = [
     '#ahead #h1',
     'Enter',
     '</ul><li id="h1"></li><ul><li>two</li></ul><li>after',
-    /<\/ul><\/ul><p id="h1">\|(<br>)?<\/p><ul><ul><li>two<\/li><\/ul><li>after/,
+    /<\/ul><\/ul><p>\|(<br>)?<\/p><ul><ul><li>two<\/li><\/ul><li>after/,
   ],
+  ['Backspace in an empty first item with a step makes it a plain paragraph', '#bare li:nth-child(1)', 'Backspace', '<ul><li class="fragment" id="b1"><br></li>', /<p>\|(<br>)?<\/p><ul>/],
   ['Shift+Tab at the first level changes nothing', '#low li:nth-child(2)', 'Shift+Tab', '<li>next', '<li>|next'],
 ];
 
@@ -142,6 +143,29 @@ for (const name of Object.keys(SKIP)) {
         assert.equal(await render(page), SOURCE);
       });
     }
+
+    test('Enter twice behind an item with a step ends the list with a plain paragraph', { timeout: 60_000 }, async (t) => {
+      const page = await open(t, '#twice li:nth-child(1)');
+      await page.evaluate(`(() => {
+        const text = document.querySelector('.reveal #twice li').firstChild;
+        getSelection().collapse(text, text.length);
+        return true;
+      })()`);
+      const left = /<li class="fragment">aa<\/li><\/ul><p>(<br>)?<\/p><ul><li class="fragment">cc<\/li>/;
+      await key(page, 'Enter');
+      await key(page, 'Enter');
+      const saved = await render(page);
+      assert.match(saved, left);
+      await undo(page);
+      await undo(page);
+      assert.equal(await render(page), SOURCE);
+      await page.evaluate('window.BeesonEditor.redo()');
+      await page.evaluate('window.BeesonEditor.redo()');
+      await frames(page);
+      assert.equal(await render(page), saved);
+      await key(page, 'w');
+      assert.match(await render(page), /<li class="fragment">aa<\/li><\/ul><p>w(<br>)?<\/p><ul><li class="fragment">cc<\/li>/);
+    });
 
     test('Redo places the caret in the new paragraph', { timeout: 60_000 }, async (t) => {
       const page = await open(t, '#empty li:nth-child(2)');

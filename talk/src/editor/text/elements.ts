@@ -556,7 +556,8 @@ const leaveList = (app: App, at: Item, name: string): Promise<void> =>
     const list = li.parentElement!;
     if (list.parentElement?.matches(LIST)) return null;
     const parts = partsOf(li, LIST);
-    const own = ownAttributes(li).filter((a) => a.name !== 'value');
+    const bare = parts.every((el) => empty(el) && !el.querySelector('svg, video, iframe'));
+    const own = bare ? [] : ownAttributes(li).filter((a) => a.name !== 'value');
     if (own.length && !(parts.length === 1 && isPlain(parts[0]))) return null;
     for (const a of own) parts[0].setAttribute(a.name, a.value);
     if (!parts[0].firstChild && isPlain(parts[0])) parts[0].append(document.createElement('br'));

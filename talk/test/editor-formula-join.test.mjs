@@ -69,6 +69,7 @@ const EDGES = [
   ['Backspace behind the line break of the source that starts a paragraph', '#indent p', 'Angle', 'Backspace', 'Top</h3><p>\n    Angle', 'Top|Angle', String.raw`\(i\)</p>`, String.raw`\(i\)</h3>`],
   ['Delete between the last formula of a paragraph and a line break of the source', '#trail p', 'formula', 'Delete', '\\(j\\)\n  </p><p>Next word', String.raw`\(j\)|Next word`],
   ['Backspace at the start of a paragraph behind a list that ends with code', '#code > p', false, 'Backspace', 'code</pre></li></ul><p>Angle', 'code</pre>|Angle', String.raw`\(q\)</p>`, String.raw`\(q\)</li></ul>`],
+  ['Delete at the end of the code of a list before a paragraph', '#listing pre', true, 'Delete', 'mass</pre>\n  </li></ul><p>Angle', 'mass</pre>|Angle', String.raw`\(K\)</p>`, String.raw`\(K\)</li></ul>`],
   ['Backspace at the start of a paragraph behind loose text and before loose text', '#tail p', false, 'Backspace', 'Before<p>Angle', 'Before|Angle', String.raw`\(n\)</p>tail`, String.raw`\(n\)<br>tail`],
 ];
 
@@ -187,6 +188,14 @@ for (const name of Object.keys(SKIP)) {
       ['from a formula before a line break', '#ended', '[first, 2]', '[last.firstChild, 0]', String.raw`\(y\)<br></p><p><br></p><p>Next five`, String.raw`\(y\)|Next five`],
       ['over an empty item of a list', '#item', '[first, first.childNodes.length]', '[last.firstChild, 0]', String.raw`\(v\)</p><ul><li></li></ul><p>Next three`, String.raw`\(v\)|Next three`],
       ['from an empty paragraph', '#blank', '[first.nextElementSibling, 0]', '[last.firstChild, 0]', '<p>Low</p><p><br></p><p><br></p><p>Next', '<p>Low</p><p>|Next'],
+      ['over empty paragraphs before a heading', '#heads', '[first, 2]', '[last.firstChild, 0]', String.raw`\(C\)</p><p><br></p><p><br></p><h3>Next seven \(D\)</h3>`, String.raw`\(C\)|Next seven \(D\)</p>`],
+      ['from an empty paragraph before a heading', '#heads', '[first.nextElementSibling, 0]', '[last, 0]', '<p><br></p><p><br></p><h3>Next seven \\(D\\)</h3>', '<h3>|Next seven \\(D\\)</h3>'],
+      ['over an empty line', '#gap', '[first, 2]', '[last.firstChild, 0]', '</p><br><p>Next eight', '|Next eight'],
+      ['over two line breaks', '#breaks', '[first, 2]', '[last.firstChild, 0]', '<br><br></p><p>Next nine', '|Next nine'],
+      ['from between two line breaks', '#breaks', '[first, 3]', '[last.firstChild, 0]', '<br><br></p><p>Next nine', '<br>|Next nine'],
+      ['over a paragraph of one space', '#space', '[first, 2]', '[last.firstChild, 0]', '</p><p>&nbsp;</p><p>Next ten', '|Next ten'],
+      ['over an empty item', '#items', '[first.firstChild, 2]', '[last.lastChild.firstChild, 0]', '</li><li><br></li><li>Next eleven', '|Next eleven'],
+      ['from an empty item', '#items', '[first.children[1], 0]', '[last.lastChild.firstChild, 0]', '<li><br></li><li>Next eleven', '<li>|Next eleven'],
     ]) {
       test(`a selection ${what} to the next text is deleted, and a letter is typed in its place`, { timeout: 60_000 }, async (t) => {
         const page = await open(t, DECK);

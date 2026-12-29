@@ -253,7 +253,7 @@ SPACECRAFT = (
     ("pioneer-10", "Pioneer 10", "#f99939"),
     ("pioneer-11", "Pioneer 11", "#dca71d"),
     ("voyager-1", "Voyager 1", "#51c754"),
-    ("voyager-2", "Voyager 2", "#40d9c0"),
+    ("voyager-2", "Voyager 2", "#1ec5ad"),
     ("new-horizons", "New Horizons", "#ff6ad5"),
 )
 SPACECRAFT_PATH_COLOR = "#808080"
@@ -648,7 +648,7 @@ def full_panel(scene: ty.Scene, periods: dict[str, float], planet_orbits: np.nda
     layers = [
         ty.stars(STARS, frame="ecliptic"),
         *(
-            ty.trajectories("orbits", k, color="gray", width=1.0, opacity=0.8, fit=False, visible=shown.get(name))
+            ty.trajectories("orbits", k, color="gray", width=1.0, opacity=0.6, fit=False, visible=shown.get(name))
             for k, name in enumerate(orbits)
         ),
     ]

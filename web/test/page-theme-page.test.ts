@@ -22,6 +22,7 @@ const SIZES = {
 } as const;
 const VIDEO = fileURLToPath(new URL('../scripts/video.mjs', import.meta.url));
 const FONT_FILE = fileURLToPath(new URL('../../talk/theme/vendor/latin-modern/latin-modern-roman-400-normal.woff2', import.meta.url));
+const BOLD_FILE = FONT_FILE.replace('400-normal', '500-normal');
 type Theme = 'dark' | 'light';
 
 describe.skipIf(chromePath === null)('the theme of a Page', () => {
@@ -379,14 +380,15 @@ describe.skipIf(chromePath === null)('the theme of a Page', () => {
     'has every label of a video in the font given for it, in a video of the %s',
     async (mode) => {
       const options = mode === 'panels' ? [] : ['--page', mode];
-      const font = readFileSync(FONT_FILE).toString('base64');
-      const own = `<style>@font-face { font-family: Given; src: url(data:font/woff2;base64,${font}); } html body { font-family: Given; --tycho-font: Given; }</style></head>`;
+      const face = (file: string, weight: string) =>
+        `@font-face { font-family: Given; font-weight: ${weight}; src: url(data:font/woff2;base64,${readFileSync(file).toString('base64')}); }`;
+      const own = `<style>${face(FONT_FILE, 'normal')} ${face(BOLD_FILE, 'bold')} html body { font-family: Given; --tycho-font: Given; }</style></head>`;
       writeFileSync(join(dir, `given-${mode}.html`), readFileSync(join(dir, 'page.html'), 'utf-8').replace('</head>', own));
-      const shots = await Promise.all([
-        frameOf('page', [...options, '--font', FONT_FILE], `filmed-${mode}`),
-        frameOf('page', options, `plain-${mode}`),
-        frameOf(`given-${mode}`, options),
-      ]);
+      const shots = [
+        await frameOf('page', [...options, '--font', FONT_FILE, '--font-bold', BOLD_FILE], `filmed-${mode}`),
+        await frameOf('page', options, `plain-${mode}`),
+        await frameOf(`given-${mode}`, options),
+      ];
       const [fromPlain, fromGiven] = await chrome.evaluate<number[]>(`(async () => {
       const [filmed, ...others] = await Promise.all(${JSON.stringify(shots)}.map(async (shot) => {
         const image = new Image();

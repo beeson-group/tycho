@@ -41,7 +41,7 @@ const MAC = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const executable = process.env.CHROME ?? (existsSync(MAC) ? MAC : 'google-chrome');
 const profile = mkdtempSync(join(tmpdir(), 'tycho-video-'));
 const port = 9300 + Math.floor(Math.random() * 600);
-const chrome = spawn(executable, [...chromeArgs(profile, port), '--disable-extensions', 'about:blank'], { stdio: 'ignore' });
+const chrome = spawn(executable, [...chromeArgs(profile, port), '--disable-extensions', '--enable-unsafe-swiftshader', 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 try {
@@ -114,7 +114,7 @@ try {
       if (bold !== null) document.fonts.add(await new FontFace('tycho-video-font', Uint8Array.from(atob(bold), (c) => c.charCodeAt(0)), { weight: 'bold' }).load());
     }
     if (font !== null || minimal) {
-      const copy = v.cloneNode(true);
+      const copy = minimal ? v.cloneNode(true) : v;
       if (minimal) copy.setAttribute('minimal', '');
       if (font !== null) {
         copy.style.setProperty('--tycho-font', ${JSON.stringify(fallback === null ? 'tycho-video-font' : `tycho-video-font, ${fallback}`)});

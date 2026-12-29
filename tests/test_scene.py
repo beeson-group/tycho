@@ -744,7 +744,10 @@ def test_a_page_follows_the_device_unless_its_builder_sets_dark_or_light(tmp_pat
     document, data = scene.to_document(), scene.to_container()
     page = ty.build_html(document, data, runtime="")
     assert "<tycho-viewer>" in page
-    assert '<html lang="en" data-tycho-page>' in page
+    assert '<html lang="en" data-tycho-page="{}">' in page
+    own = {**document, "theme": {"background": "#102030", "font": "serif"}}
+    for text in (own, json.dumps(own)):
+        assert 'data-tycho-page="{&quot;background&quot;: &quot;#102030&quot;}">' in ty.build_html(text, data, runtime="")
     for theme in ("dark", "light"):
         assert ty.build_embed(document, data, theme=theme) in ty.build_html(document, data, runtime="", theme=theme)
         out = tmp_path / f"{theme}.html"

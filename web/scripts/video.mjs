@@ -78,6 +78,7 @@ try {
     return res.result.result.value;
   };
   await send('Page.enable');
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
   await send('Emulation.setDeviceMetricsOverride', {
     width: Math.round(width / pixelRatio),
     height: Math.round(height / pixelRatio),

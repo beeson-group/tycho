@@ -8,13 +8,17 @@ export class PageTheme {
   private readonly light = matchMedia('(prefers-color-scheme: light)');
   private readonly toggle: ThemeToggle | null = null;
   private chosen: ThemeName | null = null;
-  private own: ThemeName | null = null;
+  private readonly background: string;
+  private readonly own: ThemeName | null;
 
   constructor(
     private readonly viewer: HTMLElement,
     withToggle: boolean,
     private readonly changed: () => void,
   ) {
+    const theme = JSON.parse(document.documentElement.dataset.tychoPage!) as Scene['theme'] & object;
+    this.background = sceneTheme({ theme } as Scene).background;
+    this.own = Object.keys(theme).length === 0 ? null : isDark(this.background) ? 'dark' : 'light';
     if (withToggle) {
       this.chosen = storedTheme(KEY);
       this.toggle = new ThemeToggle({
@@ -33,10 +37,9 @@ export class PageTheme {
     this.show();
   }
 
-  name(scene: Scene): ThemeName | null {
-    const hasColors = Object.keys(scene.theme ?? {}).some((key) => key !== 'font');
-    this.own = !hasColors ? null : isDark(sceneTheme(scene).background) ? 'dark' : 'light';
-    return this.now() === this.own ? null : this.now();
+  name(): ThemeName | null {
+    const now = this.now();
+    return now === this.own ? null : now;
   }
 
   paint(background: string): void {
@@ -47,7 +50,7 @@ export class PageTheme {
   }
 
   private show(): void {
-    this.paint(PALETTES[this.now()].background);
+    this.paint(this.name() === null ? this.background : PALETTES[this.now()].background);
     this.changed();
   }
 

@@ -111,12 +111,14 @@ def build_html(
     :raises ValueError: If the encoded scene or data exceeds :data:`MAX_STRING`, the board is
         undeclared, is a parameter panel, or has a 3D camera, the theme is invalid, or the runtime contains
         a closing script tag.
-    :raises json.JSONDecodeError: If scene text is malformed when read for the title or board.
+    :raises json.JSONDecodeError: If scene text is malformed.
     :raises TypeError: If the scene dictionary contains a value that cannot be serialized to JSON.
     :raises RuntimeError: If the bundled runtime is required and missing.
     """
+    scene = json.loads(document) if isinstance(document, str) else document
     if title is None:
-        title = (json.loads(document) if isinstance(document, str) else document).get("title") or "TyCHO"
+        title = scene.get("title") or "TyCHO"
+    colors = {key: value for key, value in (scene.get("theme") or {}).items() if key != "font"}
     js = runtime if runtime is not None else runtime_js()
     if "</script" in js.lower():
         raise ValueError("the runtime bundle contains a closing script tag")
@@ -138,13 +140,14 @@ def build_html(
     elif isinstance(minimal, str) and minimal:
         attrs += f' minimal="{html_escape.escape(minimal)}"'
     if board is not None:
-        _check_board(document, board)
+        _check_board(scene, board)
         attrs += f' board="{html_escape.escape(board)}"'
     _check_theme(theme)
     if theme is not None:
         attrs += f' theme="{theme}"'
     for key, value in (
         ("{{TITLE}}", html_escape.escape(str(title))),
+        ("{{COLORS}}", html_escape.escape(json.dumps(colors))),
         ("{{VIEWER}}", _viewer(scene_b64, data_b64, attrs)),
         ("{{RUNTIME}}", js),
     ):

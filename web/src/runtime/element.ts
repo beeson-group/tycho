@@ -221,6 +221,7 @@ header.own > slot[name="title"] { display: flex; align-items: center; gap: 8px; 
 @media (max-width: 720px) and (orientation: portrait) { header.own > h1 { ${SHARES_ROW} } }
 slot[name="title"]::slotted(*) { margin-block: -4px; }
 slot[name="title"]::slotted(.theme-toggle) { position: relative; width: 24px; height: 24px; }
+slot[name="title"]::slotted(.theme-toggle:focus-visible) { outline: 2px solid var(--highlight); outline-offset: 2px; }
 header:not(.own, :has(h1:not(:empty), .vars:not(:empty))) { padding: 0; }
 .root.dragging, .root.dragging * { cursor: grabbing !important; }
 
@@ -1220,8 +1221,9 @@ export class TychoViewerElement extends Base {
     const menu = el('slot');
     menu.name = 'title';
     menu.addEventListener('slotchange', () => {
-      this.titleSlotted = menu.assignedNodes().length > 0;
-      this.header.classList.toggle('own', this.titleSlotted);
+      const parts = menu.assignedElements();
+      this.titleSlotted = parts.some((part) => part.className !== 'theme-toggle');
+      this.header.classList.toggle('own', parts.length > 0);
       this.placeEnd();
     });
     this.header.append(this.titleEl, menu, this.varsEl);
@@ -1674,7 +1676,7 @@ export class TychoViewerElement extends Base {
 
   private applyTheme(): void {
     if (this.scene === null) return;
-    const name = this.pageTheme === null ? this.getAttribute('theme') : this.pageTheme.name(this.scene);
+    const name = this.pageTheme === null ? this.getAttribute('theme') : this.pageTheme.name();
     this.theme = hostTheme(sceneTheme(this.scene), name, (property) => this.hostProperty(property));
     if (this.twin === null) this.pageTheme?.paint(this.theme.background);
     for (const [k, v] of Object.entries(controlsTokens(this.theme))) this.style.setProperty(k, v);

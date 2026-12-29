@@ -1,10 +1,8 @@
-import { storedTheme, ThemeToggle, type ThemeName as Theme } from '../../web/src/runtime/theme-toggle.ts';
+import { isTheme, storedTheme, ThemeToggle, type ThemeName as Theme } from '../../web/src/runtime/theme-toggle.ts';
 import { Orbits } from './orbits.ts';
 
 const KEY = 'beeson-theme';
 const root = document.documentElement;
-
-const isTheme = (v: unknown): v is Theme => v === 'dark' || v === 'light';
 
 export function get(): Theme {
   return root.dataset.theme === 'light' ? 'light' : 'dark';

@@ -32,18 +32,23 @@ describe.skipIf(chromePath === null)('the theme of a Page', () => {
       `<script type="application/octet-stream" data-tycho="${kind}" data-encoding="base64">${Buffer.from(bytes).toString('base64')}</script>`;
     const write = (name: string, shown: Scene, attributes = '') => {
       const viewer = `<tycho-viewer${attributes}>${block('scene', new TextEncoder().encode(JSON.stringify(shown)))}${block('data', data)}</tycho-viewer>`;
-      const page = TEMPLATE.replace('{{TITLE}}', name).replace('{{VIEWER}}', viewer).replace('<script>{{RUNTIME}}', '<script src="tycho.js">');
+      const colors = JSON.stringify(shown.theme ?? {}).replaceAll('"', '&quot;');
+      const first = `<script>window.first = getComputedStyle(document.documentElement).backgroundColor;</script>`;
+      const page = TEMPLATE.replace('{{TITLE}}', name)
+        .replace('{{COLORS}}', colors)
+        .replace('{{VIEWER}}', viewer + first)
+        .replace('<script>{{RUNTIME}}', '<script src="tycho.js">');
       writeFileSync(join(dir, `${name}.html`), page);
       return page;
     };
     const plain: Scene = { ...scene };
     delete plain.theme;
     const page = write('page', plain);
-    writeFileSync(join(dir, 'embedded.html'), page.replace(' data-tycho-page', ''));
+    writeFileSync(join(dir, 'embedded.html'), page.replace(/ data-tycho-page="[^"]*"/, ''));
     write('built', plain, ' theme="light"');
     write('own', { ...plain, theme: { background: '#102030' } });
     write('long', { ...plain, title: `${'The invariant manifolds of a periodic orbit '.repeat(3)}` });
-    write('bare', { ...plain, title: '', controls: [], readouts: [] }, ' minimal');
+    write('bare', { ...plain, title: '', controls: [], readouts: [], steps: [] }, ' minimal');
     write('kiosk', plain, ' kiosk');
     writeFileSync(join(dir, 'framed.html'), '<!doctype html><body style="margin: 0"><iframe src="page.html" style="width: 100vw; height: 90vh"></iframe>');
     chrome = await Chrome.launch(chromePath!);
@@ -125,6 +130,27 @@ describe.skipIf(chromePath === null)('the theme of a Page', () => {
     await device('light');
     await open('own');
     expect(await shown()).toEqual(inTheme('dark', '#102030'));
+    expect(await chrome.evaluate('first'), 'before the scene is read').toBe('rgb(16, 32, 48)');
+  }, 60000);
+
+  it('is changed by the one toggle of a Page that was saved from the browser', async () => {
+    await open('page');
+    await shown('toggle.click()');
+    writeFileSync(join(dir, 'saved.html'), await chrome.evaluate<string>('document.documentElement.outerHTML'));
+    await open('saved');
+    expect(await chrome.evaluate(`[...document.querySelectorAll('.theme-toggle')].filter((e) => e.checkVisibility()).length`)).toBe(1);
+    expect(await shown('toggle.click()')).toEqual(inTheme('dark'));
+  }, 60000);
+
+  it('is changed by a toggle with the focus ring of the other controls', async () => {
+    await open('page');
+    const rings = await chrome.evaluate<string[]>(`[toggle, v.shadowRoot.querySelector('.pheader button')].map((control) => {
+      control.focus();
+      const { outline, outlineOffset } = getComputedStyle(control);
+      return outline + ' ' + outlineOffset;
+    })`);
+    expect(rings[0]).toMatch(/^2px solid .* 2px$/);
+    expect(rings[0]).toBe(rings[1]);
   }, 60000);
 
   it.each(['page', 'built', 'own'])(
@@ -169,7 +195,7 @@ describe.skipIf(chromePath === null)('the theme of a Page', () => {
         expect(await chrome.evaluate<string[]>(PLACES)).toEqual(before);
         await shown('toggle.click()');
         expect(await chrome.evaluate<string[]>(PLACES)).toEqual(before);
-        const at = await chrome.evaluate<{ box: number[]; header: number[]; line: number; hit: boolean; width: number }>(`(() => {
+        const at = await chrome.evaluate<{ box: number[]; header: number[]; line: number; hit: boolean; width: number; panel: number }>(`(() => {
         const r = toggle.getBoundingClientRect();
         const header = v.shadowRoot.querySelector('header').getBoundingClientRect();
         const title = document.createRange();
@@ -181,6 +207,7 @@ describe.skipIf(chromePath === null)('the theme of a Page', () => {
           line: first === undefined ? (header.top + header.bottom) / 2 : (first.top + first.bottom) / 2,
           hit: document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2) === toggle,
           width: innerWidth,
+          panel: v.shadowRoot.querySelector('.panel-area').getBoundingClientRect().width,
         };
       })()`);
         const [left, top, right, bottom] = at.box as [number, number, number, number];
@@ -189,6 +216,7 @@ describe.skipIf(chromePath === null)('the theme of a Page', () => {
         expect(top).toBeGreaterThanOrEqual(at.header[1]! + 2);
         expect(bottom).toBeLessThanOrEqual(at.header[3]! - 2);
         expect(Math.abs((top + bottom) / 2 - at.line)).toBeLessThanOrEqual(1.5);
+        if (name === 'bare') expect(at.panel).toBe(at.width);
       },
       60000,
     );

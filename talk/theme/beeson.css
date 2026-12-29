@@ -717,6 +717,7 @@ html[data-theme="dark"] .reveal .invert { filter: invert(1) hue-rotate(180deg); 
   width: calc(28px * var(--slide-scale, 1));
   height: calc(28px * var(--slide-scale, 1));
 }
+.theme-switch:focus-visible { outline: none; }
 @media (pointer: coarse) {
   .theme-switch { width: max(24px, calc(28px * var(--slide-scale, 1))); height: max(24px, calc(28px * var(--slide-scale, 1))); }
 }

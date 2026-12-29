@@ -119,4 +119,47 @@ describe('each element keeps its own attributes', { concurrency: false }, () => 
       assert.equal(await render(page), SOURCE);
     }
   });
+
+  for (const [what, selector, node, act, from, to] of [
+    ['a paragraph is split', '#split', 2, (page) => press(page, 'Enter'), ' mid <span class="fragment">two', '</p>\n  <p>mid <span class="fragment">two'],
+    [
+      'a bullet is removed',
+      '#bullets li:last-child',
+      0,
+      (page) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec('text.list.none')).then(() => true)`),
+      '<li>five <span class="fragment">six</span></li></ul>',
+      '</ul>\n  <p>five <span class="fragment">six</span></p>',
+    ],
+  ]) {
+    for (const edited of [false, true]) {
+      test(`${what}${edited ? ' after Undo' : ''}, and its steps stay without a number`, { timeout: 60_000 }, async (t) => {
+        const page = await open(t);
+        const put = (s, n) =>
+          page.evaluate(`(() => {
+            window.Reveal.slide(2);
+            const el = document.querySelectorAll('.reveal .slides > section')[2].querySelector(${JSON.stringify(s)});
+            el.closest('[contenteditable="true"]').focus({ preventScroll: true });
+            getSelection().collapse(el.childNodes[n], 1);
+            return true;
+          })()`.replace('[n]', `[${n}]`));
+        if (edited) {
+          await put(selector, 0);
+          await press(page, 'q');
+          await frames(page);
+          await undo(page);
+          await page.evaluate('(window.Reveal.sync(), true)');
+        }
+        await put(selector, node);
+        await act(page);
+        await frames(page);
+        const flat = (html) => html.replace(/\s+(?=<\/?p>)/g, '');
+        const want = SOURCE.replace(from, to);
+        assert.equal(flat(await render(page)), flat(want));
+        await put('p', 0);
+        await press(page, 'q');
+        await frames(page);
+        assert.equal(flat(await render(page)), flat(want.replace('zero', 'zqero')));
+      });
+    }
+  }
 });

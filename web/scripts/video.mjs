@@ -41,7 +41,7 @@ const MAC = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const executable = process.env.CHROME ?? (existsSync(MAC) ? MAC : 'google-chrome');
 const profile = mkdtempSync(join(tmpdir(), 'tycho-video-'));
 const port = 9300 + Math.floor(Math.random() * 600);
-const chrome = spawn(executable, [...chromeArgs(profile, port), '--disable-extensions', 'about:blank'], { stdio: 'ignore' });
+const chrome = spawn(executable, [...chromeArgs(profile, port), '--disable-extensions', '--enable-unsafe-swiftshader', 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 try {
@@ -105,23 +105,27 @@ try {
     let v = document.querySelector('tycho-viewer');
     for (let i = 0; i < 600 && !v?.state; i++) await sleep(100);
     if (!v?.state) throw new Error('the viewer did not load a scene');
-    if (${whole === 'minimal'}) {
-      const copy = v.cloneNode(true);
-      copy.setAttribute('minimal', '');
-      v.replaceWith(copy);
-      v = copy;
-      for (let i = 0; i < 600 && !v.state; i++) await sleep(100);
-      v.querySelector('.theme-toggle')?.remove();
-    }
-    ${theme === null ? '' : `v.setAttribute('theme', ${JSON.stringify(theme)});`}
     const font = ${JSON.stringify(font)};
+    const minimal = ${whole === 'minimal'};
     if (font !== null) {
       const face = new FontFace('tycho-video-font', Uint8Array.from(atob(font), (c) => c.charCodeAt(0)));
       document.fonts.add(await face.load());
       const bold = ${JSON.stringify(bold)};
       if (bold !== null) document.fonts.add(await new FontFace('tycho-video-font', Uint8Array.from(atob(bold), (c) => c.charCodeAt(0)), { weight: 'bold' }).load());
-      v.style.setProperty('--tycho-font', ${JSON.stringify(fallback === null ? 'tycho-video-font' : `tycho-video-font, ${fallback}`)});
-    }`;
+    }
+    if (font !== null || minimal) {
+      const copy = minimal ? v.cloneNode(true) : v;
+      if (minimal) copy.setAttribute('minimal', '');
+      if (font !== null) {
+        copy.style.setProperty('--tycho-font', ${JSON.stringify(fallback === null ? 'tycho-video-font' : `tycho-video-font, ${fallback}`)});
+        copy.style.fontFamily = 'var(--tycho-font)';
+      }
+      v.replaceWith(copy);
+      v = copy;
+      for (let i = 0; i < 600 && !v.state; i++) await sleep(100);
+      if (minimal) v.querySelector('.theme-toggle')?.remove();
+    }
+    ${theme === null ? '' : `v.setAttribute('theme', ${JSON.stringify(theme)});`}`;
   if (whole !== null) {
     const seconds = await run(`(async () => {
       ${viewer}
@@ -178,8 +182,19 @@ try {
       video.src = URL.createObjectURL(window.__blob);
       await new Promise((r, j) => ((video.onloadedmetadata = r), (video.onerror = () => j(new Error('Chrome could not decode the MP4')))));
       const at = ${posterAt === null ? `video.duration - 0.5 / ${fps}` : Number(posterAt)};
+      let shown = -Infinity;
+      const watch = () =>
+        video.requestVideoFrameCallback((_, frame) => {
+          shown = frame.mediaTime;
+          watch();
+        });
+      watch();
       video.currentTime = Math.max(0, Math.min(at, video.duration));
       await new Promise((r) => (video.onseeked = r));
+      for (let i = 0; Math.abs(video.currentTime - shown) > 1.01 / ${fps}; i++) {
+        if (i === 300) throw new Error('Chrome did not display the frame of the still');
+        await new Promise((r) => setTimeout(r, 100));
+      }
       const canvas = document.createElement('canvas');
       canvas.width = video.videoWidth;
       canvas.height = video.videoHeight;

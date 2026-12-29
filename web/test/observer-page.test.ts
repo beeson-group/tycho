@@ -676,7 +676,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
           return { box: [left, top, right, bottom], scrolled };
         };
         const states = {};
-        seek(8000);
+        seek(1500);
         states.paused = read();
         fire().forEach((a) => a.play());
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));

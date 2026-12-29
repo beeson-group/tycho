@@ -202,6 +202,7 @@ for (const name of Object.keys(SKIP)) {
             ['of the second of two empty lines', '#rows', '[quote, 2]', '[last.firstChild, 0]', '</p><br><br><p>Next twelve', '</p><br><p>|Next twelve'],
             ['of the second of two line breaks in loose text', '#ends', '[quote, 3]', '[last.firstChild, 0]', '<br><br><p>Next thirteen', '<br><p>|Next thirteen'],
           ]),
+      ['to a paragraph with a block in it', '#wide', '[first.firstChild, 4]', '[last.firstChild, 0]', String.raw`Head</h3><p>Next \(U\) <span style="display: block">wide</span></p>`, String.raw`Head|Next \(U\) <span style="display: block">wide</span></h3>`],
       ['from an empty item before a heading', '#bullet', '[first.lastChild, 0]', '[last.firstChild, 0]', String.raw`<li><br></li></ul><h3>Next \(P\)`, String.raw`</ul><h3>|Next \(P\)`],
       ['from the only item of a list before a heading', '#only', '[first.lastChild, 0]', '[last.firstChild, 0]', String.raw`<ul><li><br></li></ul><h3>Next \(Q\)`, String.raw`<h3>|Next \(Q\)`],
       ['from an empty item', '#items', '[first.children[1], 0]', '[last.lastChild.firstChild, 0]', '<li><br></li><li>Next eleven', '<li>|Next eleven'],

@@ -349,7 +349,7 @@ function joinParagraphs(host: Element, type: string, from: Node | null = null): 
   if (from && !(loose ? from === first || near.contains(from) : first.contains(from))) return false;
   if (code && !hasMath(second)) return false;
   if (from && loose && !second.matches('p')) return false;
-  if (from && !first.matches('li') && [...second.children].some((child) => !inLine(child))) return false;
+  if (from && second.matches('li') && !first.matches('li') && [...second.children].some((child) => !inLine(child))) return false;
   if (back) between.setStart(second, 0);
   else if (loose) between.setEndBefore(second);
   else between.setEnd(first, first.childNodes.length);

@@ -188,7 +188,7 @@ function serializeNew(source: Source, el: Element, math: MathLookup): string {
     .map((a) => (a.value === '' ? ` ${a.name}` : ` ${a.name}="${a.value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`))
     .join('');
   if (VOID.has(tag)) return `<${tag}${attrs}>`;
-  return `<${tag}${attrs}>${RAW_TEXT.has(tag) && el instanceof HTMLElement ? el.textContent : serializeNewChildren(source, el, math)}</${tag}>`;
+  return `<${tag}${attrs}>${RAW_TEXT.has(tag) && el instanceof HTMLElement ? (el.textContent ?? '').replace(/\n/g, source.crlf ? '\r\n' : '\n') : serializeNewChildren(source, el, math)}</${tag}>`;
 }
 
 export function serializeNewChildren(source: Source, el: Element, math: MathLookup): string {
@@ -325,7 +325,11 @@ function serializeChildren(source: Source, s: SrcEl, el: Element, math: MathLook
     while (k < kids.length && kids[k].kind !== it.kind && kids[k].kind !== 'element') k++;
     const hit = k < kids.length && kids[k].kind === it.kind ? kids[k] : null;
     if (hit) c = k + 1;
-    if (it.kind === 'text') parts.push(hit ? serializeText(source, hit as SrcText, it) : escape(source, it.text, false));
+    if (it.kind === 'text') {
+      const same = (kid: SrcNode | null) => kid?.kind === 'text' && shown(it.text, kid.decoded) === kid.decoded;
+      const from = !same(hit) && it.text.trim() ? (kids.find(same) ?? hit) : hit;
+      parts.push(from ? serializeText(source, from as SrcText, it) : escape(source, it.text, false));
+    }
     else parts.push(hit ? text.slice((hit as SrcComment).range.start, (hit as SrcComment).range.end) : `<!--${it.node.data}-->`);
   }
   return parts.join('');

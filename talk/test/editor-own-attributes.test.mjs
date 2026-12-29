@@ -26,6 +26,13 @@ const MOVES = [
   ],
   ['a paragraph is added at the start', 'texts', `host.prepend(Object.assign(document.createElement('p'), { textContent: 'new' }))`, '<p id="p1">', '<p>new</p><p id="p1">'],
   ['a list is written anew without its first item', 'items', `host.innerHTML = host.innerHTML.replace('<li id="a">low</li>', '')`, '<li id="a">low</li>', ''],
+  [
+    'a link and its text are changed',
+    'links',
+    `await window.BeesonEditor.doc.setContent(host.firstElementChild, host.firstElementChild.innerHTML.replace('id="y" href="#/2">two', 'id="new" href="#/2">twos'))`,
+    '<a id="y" href="#/2">two',
+    '<a id="new" href="#/2">twos',
+  ],
   ['paragraphs are written anew behind a new one', 'colors', `host.innerHTML = '<p>new</p>' + host.innerHTML`, '<p style="color: red">', '<p>new</p><p style="color: red">'],
 ];
 
@@ -71,7 +78,7 @@ describe('each element keeps its own attributes', { concurrency: false }, () => 
   for (const [what, quote, act, from, to] of MOVES) {
     test(`${what}, and the others keep theirs`, { timeout: 60_000 }, async (t) => {
       const page = await open(t);
-      await page.evaluate(`(() => {
+      await page.evaluate(`(async () => {
         const host = document.querySelector('.reveal section.present blockquote.${quote}');
         ${act};
         return true;

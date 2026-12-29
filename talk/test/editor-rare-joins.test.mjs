@@ -32,9 +32,9 @@ const JOINS = [
   ['the start of code of two lines', '#j16', "[at('pre').firstChild, 0]", null, 'Backspace', String.raw`<p>Low \(c\)|one</p><pre>two</pre>`],
 ];
 
-const joined = (quote, content) => {
+const joined = (quote, want, letter) => {
   const start = SOURCE.indexOf(`<blockquote id="${quote.slice(1)}">`) + `<blockquote id="${quote.slice(1)}">`.length;
-  return SOURCE.slice(0, start) + content + SOURCE.slice(SOURCE.indexOf('</blockquote>', start));
+  return SOURCE.slice(0, start) + want.split('|').join(letter) + SOURCE.slice(SOURCE.indexOf('</blockquote>', start));
 };
 
 for (const name of Object.keys(SKIP)) {
@@ -85,14 +85,14 @@ for (const name of Object.keys(SKIP)) {
         const page = await open(t);
         await select(page, quote, start, end);
         await key(page, press);
-        assert.equal(await render(page), joined(quote, want.replace('|', '')));
+        assert.equal(await render(page), joined(quote, want, ''));
         await key(page, 'w');
-        assert.equal(await render(page), joined(quote, want.replace('|', 'w')), 'the letter typed after the join');
+        assert.equal(await render(page), joined(quote, want, 'w'), 'the letter typed after the join');
         await restored(page);
         if (!end) return;
         await select(page, quote, start, end);
         await key(page, 'w');
-        assert.equal(await render(page), joined(quote, want.replace('|', 'w')), 'a letter typed over the selection');
+        assert.equal(await render(page), joined(quote, want, 'w'), 'a letter typed over the selection');
         await restored(page);
       });
     }
@@ -105,7 +105,7 @@ for (const name of Object.keys(SKIP)) {
         const page = await open(t);
         await select(page, quote, start);
         await key(page, 'w');
-        assert.equal(await render(page), joined(quote, want.replace('|', 'w')));
+        assert.equal(await render(page), joined(quote, want, 'w'));
         await restored(page);
       });
 
@@ -115,9 +115,9 @@ for (const name of Object.keys(SKIP)) {
         await page.send('Input.imeSetComposition', { text: '´', selectionStart: 1, selectionEnd: 1 });
         await page.send('Input.insertText', { text: 'é' });
         await frames(page);
-        assert.equal(await render(page), joined(quote, want.replace('|', 'é')));
+        assert.equal(await render(page), joined(quote, want, 'é'));
         await key(page, 'w');
-        assert.equal(await render(page), joined(quote, want.replace('|', 'éw')));
+        assert.equal(await render(page), joined(quote, want, 'éw'));
         await restored(page);
       });
     }

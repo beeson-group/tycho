@@ -11,17 +11,7 @@ import pytycho as ty
 HERE = Path(__file__).resolve().parent
 PAGE = HERE / "ganymede-europa.html"
 
-COLORS = {
-    "background": "#050505",
-    "text": "#f2f2ef",
-    "gray": "#999999",
-    "stable": "#8b5cf6",
-    "unstable": "#ee7410",
-    "jupiter": "#d39c7e",
-    "ganymede": "#a09888",
-    "europa": "#c2ac88",
-}
-MANIFOLD = {"ganymede": COLORS["unstable"], "europa": COLORS["stable"]}
+MANIFOLD = {"ganymede": "unstable", "europa": "stable"}
 RADIUS_KM = {"jupiter": 69911.0, "ganymede": 2634.1, "europa": 1560.8}
 JUPITER_POLE_DEG, JUPITER_MERIDIAN_DEG = (268.056595, 64.495303), (284.95, 870.536)
 SUN_FROM_JUPITER_ICRF_KM, SUN_DAY = (-2.857e8, -6.447e8, -2.694e8), 13347.8
@@ -266,7 +256,7 @@ def camera_keys(film, sight):
 
 
 def surface(name):
-    return {"color": COLORS[name], "radius": RADIUS_KM[name], "texture": name, "image": name}
+    return {"color": name, "radius": RADIUS_KM[name], "texture": name, "image": name}
 
 
 def scene_of(flight, note=""):
@@ -278,8 +268,7 @@ def scene_of(flight, note=""):
     until = int(np.searchsorted(day, flight.burn, side="right"))
     let_go = int(np.flatnonzero(share["ganymede"] < 1)[0])
 
-    theme = {"background": COLORS["background"], "foreground": COLORS["text"]}
-    scene = ty.Scene(title="Ganymede to Europa", theme=theme, light="sun")
+    scene = ty.Scene(title="Ganymede to Europa", light="sun")
     jupiter = scene.frame("jupiter", label="Jupiter", unit="km")
 
     def moving_frame(name):
@@ -322,7 +311,7 @@ def scene_of(flight, note=""):
     for name, moon in flight.moons.items():
         places = lifted(moon.place, moon.speed)
         scene.trajectory_set(f"{name}-path", frame=jupiter, channel_dtypes=dtypes).add(places, channels={"t": day})
-        scene.body(name, trajectory=(f"{name}-path", 0), color=COLORS[name])
+        scene.body(name, trajectory=(f"{name}-path", 0), color=name)
         fixed = scene.frame(
             f"{name}-surface", parent=jupiter, origin={"body": name}, rotation=ty.rotation("z", ty.channel(f"{name}-surface")), unit="km"
         )
@@ -347,9 +336,9 @@ def scene_of(flight, note=""):
     gone = float(np.interp(day[let_go], film.day[moving], film.second[moving]))
     last = seen((0, 0), (at.stop - 1.2, 0), (at.stop, 1))
     table = [
-        (note or month(flight.departure), "Δv [km/s]", "Time [d]", COLORS["gray"]),
+        (note or month(flight.departure), "Δv [km/s]", "Time [d]", "gray"),
         ("Manifolds", written(flight.delta_v, "0.00"), written(flight.days, "00.0"), None),
-        ("Hohmann", written(flight.two_burns.delta_v, "0.00"), written(flight.two_burns.days, "00.0"), COLORS["gray"]),
+        ("Hohmann", written(flight.two_burns.delta_v, "0.00"), written(flight.two_burns.days, "00.0"), "gray"),
     ]
     opacity = {
         "ganymede": [
@@ -370,7 +359,7 @@ def scene_of(flight, note=""):
     layers = [
         ty.trajectories("sight", 0, line=False, **here),
         ty.stars("stars", frame=jupiter),
-        *(ty.trajectories(f"{name}-orbit", 0, color=COLORS["gray"], opacity=0.35, width=1.0, **here) for name in flight.moons),
+        *(ty.trajectories(f"{name}-orbit", 0, color="gray", opacity=0.35, width=1.0, **here) for name in flight.moons),
         *(
             ty.trajectories(f"{name}-manifold-{part}", "all", color=MANIFOLD[name], opacity=keys, width=1.0, **here)
             for name, (first, *later) in opacity.items()
@@ -379,13 +368,13 @@ def scene_of(flight, note=""):
                 ("long", seen((0, 0), (LONGER_FROM, 0), (LONGER_FROM, first[1]), *later)),
             )
         ),
-        ty.trajectories("two-burns", 0, color=COLORS["gray"], dash=(9, 7), width=2.0, opacity=last, **here),
-        ty.trajectories("two-burns-loop", 0, color=COLORS["gray"], width=1.2, opacity=last, **here),
+        ty.trajectories("two-burns", 0, color="gray", dash=(9, 7), width=2.0, opacity=last, **here),
+        ty.trajectories("two-burns-loop", 0, color="gray", width=1.2, opacity=last, **here),
         *(ty.trajectories(f"{name}-way", 0, color=MANIFOLD[name], opacity=ways[name], width=1.6, **here) for name in flight.moons),
         ty.trajectories("craft", 0, reveal="grow", width=2.4, before="hidden", **here),
         *(
             ty.trajectories(
-                name, 0, line=False, head={"shape": "ring", "size": 14, "edge_width": 1.8, "color": COLORS[color]}, opacity=shown, **here
+                name, 0, line=False, head={"shape": "ring", "size": 14, "edge_width": 1.8, "color": color}, opacity=shown, **here
             )
             for name, color, shown in (
                 ("ring", "ganymede", seen((0, 0), (gone, 0), (gone + 0.8, 1), (at.arrival, 1), (at.arrival + 1.0, 0))),
@@ -406,7 +395,7 @@ def scene_of(flight, note=""):
             offset=(0, 48),
             align="center",
             size=14,
-            color=COLORS["gray"],
+            color="gray",
             opacity=seen((0, 0), (10.6, 0), (11.2, 1), (13.4, 1), (14.0, 0)),
         ),
         *(
@@ -446,10 +435,14 @@ def scene_of(flight, note=""):
     return scene
 
 
+def write_page(flight, out, note=""):
+    return scene_of(flight, note).write_html(out, autoplay=False, theme="dark")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Write the film of the transfer from Ganymede to Europa.")
     parser.add_argument("--out", type=Path, default=PAGE)
     parser.add_argument("--transfer", type=Path, default=FILE)
     parser.add_argument("--note", default="", help="the text in place of the month of the departure, e.g. Preliminary")
     args = parser.parse_args()
-    print(scene_of(load(args.transfer), args.note).write_html(args.out, autoplay=False))
+    print(write_page(load(args.transfer), args.out, args.note))

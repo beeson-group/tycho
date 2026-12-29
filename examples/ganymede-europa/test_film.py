@@ -28,6 +28,31 @@ def test_only_what_was_flown_is_white():
     assert [x["reveal"] for x in white] == ["grow"]
 
 
+def colors(value, key=""):
+    if isinstance(value, dict):
+        return {c for k, x in value.items() for c in colors(x, k)}
+    if isinstance(value, list):
+        return {c for x in value for c in colors(x, key)}
+    return {value} if key == "color" else set()
+
+
+def test_every_color_is_a_named_color():
+    assert colors(DOCUMENT) == {"gray", "stable", "unstable", "jupiter", "ganymede", "europa"}
+    assert "theme" not in DOCUMENT
+
+
+def test_the_manifold_left_is_unstable_and_the_manifold_flown_to_is_stable():
+    for name, color in (("ganymede", "unstable"), ("europa", "stable")):
+        for part in ("manifold-short", "manifold-long", "way"):
+            assert [layer["color"] for layer in layers(f"{name}-{part}")] == [color]
+
+
+def test_the_page_is_opened_in_the_dark_theme(tmp_path):
+    page = tmp_path / "film.html"
+    build.write_page(FLIGHT, page)
+    assert '<tycho-viewer theme="dark">' in page.read_text()
+
+
 def test_the_line_keeps_its_shape():
     line = layers("craft")[0]
     assert line["read_from"] == "reference"

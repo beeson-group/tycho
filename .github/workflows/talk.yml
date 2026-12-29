@@ -130,6 +130,39 @@ jobs:
       - name: Compile the demo figures again, since the bytes of the output differ between versions of TeX
         run: rm tikz/*.js && npm run tex
 
+  tex-windows:
+    needs: [changes]
+    if: ${{ needs.changes.outputs.talk == 'true' && (inputs.windows || github.event_name == 'schedule') }}
+    permissions:
+      contents: read
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.windows }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: talk/package-lock.json
+      - run: npm ci
+      - name: Install MiKTeX
+        run: |
+          choco install miktex --yes --no-progress
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "$env:ProgramFiles\MiKTeX\miktex\bin\x64" >> $env:GITHUB_PATH
+      - name: Install the packages of the figures and build the format, since a locked talk does neither
+        run: |
+          miktex --admin packages update-package-database
+          miktex --admin packages require pgf pgfplots lm amsmath amsfonts tools natbib miktex-dvisvgm-bin-x64
+          miktex --admin fndb refresh
+          miktex --admin fontmaps configure
+          miktex --admin formats build latex
+      - run: latex --version && dvisvgm --version
+      - run: node --test test/figures.test.mjs
+
   check:
     name: check (${{ matrix.os }}, ${{ matrix.browser }})
     needs: [changes]

@@ -493,7 +493,7 @@ test('an error names tikz/locked.txt when a locked talk needs a file or a specia
 
 test('a talk locked to its files gives its figures and its preamble no text of another file', { skip: WITHOUT_TEX }, async (t) => {
   alone(t);
-  const outside = folder(t, { 'secret.tex': `${OUTSIDE}\n`, 'secret.ps': `/Helvetica findfont 9 scalefont setfont 0 0 moveto (${OUTSIDE}) show\n` });
+  const outside = realpathSync.native(folder(t, { 'secret.tex': `${OUTSIDE}\n`, 'secret.ps': `/Helvetica findfont 9 scalefont setfont 0 0 moveto (${OUTSIDE}) show\n` }));
   setEnv(t, { HOME: outside, LC_ALL: join(outside, 'secret.tex') });
   const up = `${relative(realpathSync(tmpdir()), realpathSync(outside)).split(sep).join('/')}/secret.tex`;
   const secret = join(outside, 'secret.tex').split(sep).join('/');

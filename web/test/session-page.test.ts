@@ -31,7 +31,28 @@ window.removeEventListener = (type, ...rest) => {
 add('pageshow', (event) => {
   window.__persisted = event.persisted;
   sessionStorage.setItem('shows', String(Number(sessionStorage.getItem('shows') ?? 0) + 1));
-});`;
+});
+const late = sessionStorage.getItem('late');
+if (late !== null) {
+  const open = indexedDB.open.bind(indexedDB);
+  const wait = window.setTimeout.bind(window);
+  window.__waits = [];
+  window.setTimeout = (run, ms) => {
+    if (ms >= 2000) __waits.push(ms);
+    return wait(run, ms >= 2000 ? ms / 10 : ms);
+  };
+  indexedDB.open = (...asked) => {
+    const answer = {};
+    if (late !== 'never') wait(() => {
+      const real = open(...asked);
+      for (const type of ['onupgradeneeded', 'onsuccess', 'onerror']) real[type] = () => {
+        answer.result = real.result;
+        answer[type]?.();
+      };
+    }, Number(late) / 10);
+    return answer;
+  };
+}`;
 
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"></head><body><a id="next" href="../b/">next</a><script src="/tycho.js"></script></body></html>`;
 
@@ -750,6 +771,194 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     expect(queued.asked).toEqual([2000]);
     await run(`await tycho.session.save('a', { tyo: 'one', view: 1 })`);
     expect(await run(`return tycho.session.load('a')`)).toEqual({ tyo: 'one', view: 1 });
+  });
+
+  const reloadLate = async (late: string | null) => {
+    await run(late === null ? `sessionStorage.removeItem('late')` : `sessionStorage.setItem('late', '${late}')`);
+    await moved('location.reload()');
+  };
+  const kept = () => run(`return tycho.session.load('a')`);
+  const answered = `while (!tycho.session.usable()) await new Promise((r) => setTimeout(r, 20));`;
+
+  it('loads the kept state of a tab when IndexedDB opens after more than 2 s', async () => {
+    await fresh();
+    await run(`await tycho.session.save('a', { tyo: '', view: 'kept' })`);
+    await reloadLate('5000');
+    expect(await kept()).toEqual({ tyo: '', view: 'kept' });
+  });
+
+  it.each([
+    ['written', `${answered} await tycho.session.save('a', { tyo: '', view: 'empty' });`],
+    ['pending', `void tycho.session.save('a', { tyo: '', view: 'empty' });`],
+  ])('keeps the state that could not be loaded when the page was not changed and its own state is %s as the page is left', async (_, save) => {
+    await fresh();
+    await run(`await tycho.session.save('a', { tyo: '', view: 'kept' })`);
+    await reloadLate('15000');
+    expect(await kept()).toBeNull();
+    await run(save);
+    await reloadLate(null);
+    expect(await kept()).toEqual({ tyo: '', view: 'kept' });
+  });
+
+  it.each([
+    ['written', `${answered} await tycho.session.save('a', { tyo: '', view: 'changed' });`],
+    ['pending', `void tycho.session.save('a', { tyo: '', view: 'changed' });`],
+  ])('keeps a change of the person after a state could not be loaded, when it is %s as the page is left', async (_, save) => {
+    await fresh();
+    await run(`await tycho.session.save('a', { tyo: '', view: 'kept' })`);
+    await reloadLate('15000');
+    expect(await kept()).toBeNull();
+    await run(`tycho.history.create().record({ label: 'change', undo: () => {}, redo: () => {} }); ${save}`);
+    await reloadLate(null);
+    expect(await kept()).toEqual({ tyo: '', view: 'changed' });
+  });
+
+  const pointerdown = `dispatchEvent(new PointerEvent('pointerdown'));`;
+  const record = `tycho.history.create().record({ label: 'change', undo: () => {}, redo: () => {} });`;
+  it.each([
+    ['keeps a state saved before the action of its drag was recorded', `await tycho.session.save('a', { tyo: '', view: 'dragged' }); ${record}`, 'dragged'],
+    [
+      'keeps an object made after a press, also when no action was recorded',
+      `await tycho.session.save('a', { tyo: 'example', view: 0 }); ${pointerdown} await tycho.session.save('a', { tyo: 'made', view: 'made' });`,
+      'made',
+    ],
+    [
+      'keeps the first object of the page when it is made again after another object was stored',
+      `await tycho.session.save('a', { tyo: 'example', view: 0 }); ${pointerdown} await tycho.session.save('a', { tyo: 'made', view: 'made' });
+      await tycho.session.save('a', { tyo: 'example', view: 'again' });`,
+      'again',
+    ],
+    [
+      'keeps the state that could not be loaded when the first object of the page was only written after its first save, and the page was only pressed',
+      `await tycho.session.save('a', { tyo: '', view: 0 }); await tycho.session.save('a', { tyo: 'example', view: 0 }); ${pointerdown}
+      await tycho.session.save('a', { tyo: 'example', view: 1 });`,
+      'kept',
+    ],
+  ])('%s', async (_, code, view) => {
+    await fresh();
+    await run(`await tycho.session.save('a', { tyo: '', view: 'kept' })`);
+    await reloadLate('15000');
+    expect(await kept()).toBeNull();
+    await run(`${answered} ${code}`);
+    await reloadLate(null);
+    expect(await kept()).toMatchObject({ view });
+  });
+
+  it('keeps the state that could not be loaded when the page was opened with a link of objects and only pressed', async () => {
+    await fresh();
+    await run(`await tycho.session.save('a', { tyo: '', view: 'kept' })`);
+    const link = await run<string>(`return tycho.encodeLink([${JSON.stringify(ORBIT)}])`);
+    await moved(`sessionStorage.setItem('late', '15000'); location.href = '/b/${link}'`);
+    expect(await kept()).toBeNull();
+    await run(`${answered} await tycho.session.save('a', { tyo: 'example', view: 'linked' }); ${pointerdown}`);
+    await moved(`sessionStorage.removeItem('late'); location.href = '/a/'`);
+    expect(await kept()).toEqual({ tyo: '', view: 'kept' });
+  });
+
+  it('keeps the last of two states that wait for a database that does not open', async () => {
+    await fresh();
+    await reloadLate('never');
+    await run(`const first = tycho.session.save('a', { tyo: '', view: 1 });
+      await new Promise((r) => setTimeout(r, 550));
+      void tycho.session.save('a', { tyo: '', view: 2 });
+      await first;
+      await new Promise((r) => setTimeout(r, 1000));`);
+    await reloadLate(null);
+    expect(await kept()).toEqual({ tyo: '', view: 2 });
+  });
+
+  it('keeps a state that waits for the database when the page is left', async () => {
+    await fresh();
+    await run(`await tycho.session.save('a', { tyo: '', view: 'kept' })`);
+    await reloadLate('never');
+    await run(`void tycho.session.save('a', { tyo: '', view: 'waits' }); await new Promise((r) => setTimeout(r, 600));`);
+    await reloadLate(null);
+    expect(await kept()).toEqual({ tyo: '', view: 'waits' });
+  });
+
+  it('stores a state that is pending while the page is loaded again and again, and still stores later ones when such a load gets no answer', async () => {
+    await fresh();
+    await run(`await tycho.session.save('a', { tyo: '', view: 'kept' })`);
+    await moved('location.reload()');
+    expect(
+      await run(`await tycho.session.load('a');
+      void tycho.session.save('a', { tyo: '', view: 'later' });
+      for (let k = 0; k < 40; k++) {
+        if ((await tycho.session.load('a')).view === 'later') return 'stored';
+        await new Promise((r) => setTimeout(r, 50));
+      }`),
+    ).toBe('stored');
+    await run(`const open = IDBDatabase.prototype.transaction;
+      IDBDatabase.prototype.transaction = () => { throw new Error('refused'); };
+      const refused = await tycho.session.load('a');
+      IDBDatabase.prototype.transaction = open;
+      if (refused !== null) throw new Error('the state was loaded');
+      await tycho.session.save('a', { tyo: '', view: 'last' });`);
+    await moved('location.reload()');
+    expect(await kept()).toEqual({ tyo: '', view: 'last' });
+  });
+
+  it('keeps the newer state when a page left while its store was opening is shown again from the back/forward cache', async () => {
+    await fresh();
+    await run(`await tycho.session.load('a')`);
+    await moved(`sessionStorage.setItem('late', '9000'); location.href = '/b/'`);
+    await run(
+      `const wait = window.setTimeout; window.setTimeout = (act, ms) => wait(act, ms >= 2000 ? ms * 10 : ms); sessionStorage.setItem('tycho:pending:a', JSON.stringify({ tyo: '', view: 1, saved: '', seen: Date.now() })); void tycho.session.unsaved();`,
+    );
+    await moved(`sessionStorage.removeItem('late'); location.href = '/a/'`);
+    expect(await kept()).toEqual({ tyo: '', view: 1 });
+    await run(`await tycho.session.save('a', { tyo: '', view: 2 })`);
+    await moved('history.back()');
+    expect(await run('return [location.pathname, __persisted]')).toEqual(['/b/', true]);
+    await run('await new Promise((r) => setTimeout(r, 2000))');
+    await moved(`location.href = '/a/'`);
+    expect(await kept()).toEqual({ tyo: '', view: 2 });
+  });
+
+  it.each([
+    ['moved', `sessionStorage.setItem('tycho:pending:a', copy(1)); await tycho.session.unsaved();`],
+    ['saved', `await tycho.session.unsaved(); sessionStorage.setItem('tycho:pending:a', copy(1)); await tycho.session.save('a', { tyo: '', view: 1 });`],
+    [
+      'saved after an older one',
+      `await tycho.session.unsaved(); sessionStorage.setItem('tycho:pending:a', copy(0)); await tycho.session.save('a', { tyo: '', view: 1 });`,
+    ],
+  ])('removes the copy of a state that was %s into the store, and keeps a copy written during this', async (_, store) => {
+    for (const newer of [false, true]) {
+      await fresh();
+      const left = await run(`const copy = (view) => JSON.stringify({ tyo: '', view, saved: '', seen: Date.now() });
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (value, ...rest) {
+          if (${newer} && value.view === 1) sessionStorage.setItem('tycho:pending:a', copy(2));
+          return put.call(this, value, ...rest);
+        };
+        ${store}
+        return JSON.parse(sessionStorage.getItem('tycho:pending:a'))?.view ?? null;`);
+      expect(left).toBe(newer ? 2 : null);
+    }
+  });
+
+  it('loads nothing in a frame when the page around it left a pending state', async () => {
+    await fresh('/framed/');
+    const inFrame = (code: string) => run(`const live = document.querySelector('iframe').contentWindow; ${code}`);
+    await inFrame(`while (!live.tycho) await new Promise((r) => setTimeout(r, 20));
+      sessionStorage.setItem('tycho:answered', '');
+      sessionStorage.setItem('tycho:pending:a', JSON.stringify({ tyo: 'changed', view: 1, saved: 'first', seen: Date.now() }));`);
+    expect(await inFrame(`return [await live.tycho.session.load('a'), await live.tycho.session.unsaved(), live.__beforeunload]`)).toEqual([null, [], 0]);
+    await inFrame(
+      `await live.tycho.session.save('a', { tyo: 'frame', view: 2 }); live.tycho.session.markSaved('a'); live.dispatchEvent(new PageTransitionEvent('pagehide'));`,
+    );
+    expect(await kept()).toEqual({ tyo: 'changed', view: 1 });
+  });
+
+  it('waits 2 s in each load of a tab in which IndexedDB never answers, and loads the state that was pending when the page was left', async () => {
+    await fresh();
+    await reloadLate('never');
+    expect(await kept()).toBeNull();
+    expect(await run('return __waits')).toEqual([2000]);
+    await run(`await tycho.session.save('a', { tyo: '', view: 'left' })`);
+    await moved('location.reload()');
+    expect(await kept()).toEqual({ tyo: '', view: 'left' });
+    expect(await run('return __waits')).toEqual([2000]);
   });
 
   it('tells at once whether the tab store can keep objects, after the first use of the tab store', async () => {

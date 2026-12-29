@@ -128,6 +128,10 @@ export function canRedo(): boolean {
   return [...live].some((h) => h.can('redo'));
 }
 
+export function hasActions(): boolean {
+  return canRedo() || [...live].some((h) => h.can('undo'));
+}
+
 /**
  * The undo history of a page, made by `tycho.history.create`. Each change made through a control of the page is recorded as one action
  * with {@link record}, and {@link undo} and {@link redo} step through the actions. A new action drops every action that {@link redo} would bring back.

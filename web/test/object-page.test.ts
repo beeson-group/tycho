@@ -597,6 +597,51 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     }
   }, 60_000);
 
+  it.each([
+    ['keeps the object opened by a link', (link: string) => `location.hash = ${JSON.stringify(link)};`, false],
+    [
+      'keeps the object of a dropped file',
+      () => `const drop = new Event('drop', { bubbles: true, cancelable: true });
+        Object.defineProperty(drop, 'dataTransfer', { value: { files: [new File([tycho.write([${SYSTEM}])], 'dropped.tyo')] } });
+        document.dispatchEvent(drop);`,
+      false,
+    ],
+    ['displays the sent object when a link that cannot be read was opened', () => `location.hash = '#tyo=unreadable';`, true],
+  ])(
+    '%s while a sent object waits for the tab store',
+    async (_, opening, replaced) => {
+      await open('');
+      const system = await linkOf(SYSTEM);
+      const { identifier } = (await chrome.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `if (location.pathname.endsWith('/o/')) {
+        const open = indexedDB.open.bind(indexedDB);
+        indexedDB.open = (...asked) => {
+          const answer = {};
+          setTimeout(() => {
+            const real = open(...asked);
+            for (const type of ['onupgradeneeded', 'onsuccess', 'onerror']) real[type] = () => { answer.result = real.result; answer[type]?.(); };
+          }, 1800);
+          return answer;
+        };
+        addEventListener('load', () => setTimeout(() => { ${opening(system)} }, 300));
+      }`,
+      })) as { identifier: string };
+      try {
+        await sendFromMaps(member);
+        await chrome.evaluate(
+          `(async () => { while (!tycho.session.usable()) await new Promise((r) => setTimeout(r, 50)); await new Promise((r) => setTimeout(r, 1000)); })()`,
+        );
+        const at = await chrome.evaluate<Shown>(SETTLED);
+        expect(at.identifier === ORBIT).toBe(replaced);
+        expect(at.status).toBe('');
+        expect(await chrome.evaluate<string>('location.hash')).toBe(replaced ? await linkOf(member) : system);
+      } finally {
+        await chrome.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+      }
+    },
+    60_000,
+  );
+
   it('displays an object sent to it through the tab store whose link is too long for the address, and keeps the address without a fragment', async () => {
     const long = `{ ...${member}, source: { name: 'a test', note: Array.from({ length: 600 }, () => Math.random()).join() } }`;
     const at = await sendFromMaps(long, 1800);

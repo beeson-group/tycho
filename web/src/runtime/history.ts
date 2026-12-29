@@ -13,6 +13,8 @@ export interface HistoryEntry {
   label: string;
   /** Whether an object is opened by this action, e.g. the object of the link that is being opened, see {@link PageHistory.openLinks}. */
   opens?: boolean;
+  /** Whether what the action changed is gone for good, e.g. a sketch whose board was dropped. Such an action is passed over by an undo and a redo. */
+  gone?(): boolean;
   undo(): void;
   redo(): void;
 }
@@ -53,6 +55,7 @@ interface Part {
   scope: string | undefined;
   label: string;
   opens: boolean;
+  gone: () => boolean;
   undo: () => void;
   redo: () => void;
 }
@@ -93,6 +96,10 @@ function scopeOf(kept: Kept): string | undefined {
 
 function opensObject(kept: Kept): boolean {
   return kept.link === 'opening' || kept.link === 'left' || kept.parts.some((p) => p.opens);
+}
+
+function acts(kept: Kept): boolean {
+  return kept.link === 'opening' || kept.link === 'left' || kept.parts.some((p) => !p.gone());
 }
 
 function composedParent(node: Node): Node | null {
@@ -193,10 +200,11 @@ export class PageHistory extends EventTarget {
   /**
    * Opens the links `#tyo=` of the page with `open`, which is called with the fragment of one link at a time. It is called for each link that is
    * opened in the page, and for a link opened before a reload once Back or Forward reaches its entry. The action in which the object is displayed is
-   * recorded with `opens: true` before the promise of `open` is settled. It belongs to the entry of the link, also when the page has moved to another
-   * entry or was changed since. The object of each address is thus displayed after Back and Forward, and a link left before it has opened is
-   * brought by Forward. A link without such an action, e.g. a refused one, is passed by an undo and a redo. When more actions follow a link than are
-   * given an entry, each of them is still undone by one Back, and the browser is returned to the address of the link.
+   * recorded with `opens: true` before the promise of `open` is settled. It belongs to the entry of the link, also when the page has moved to
+   * another entry or was changed since. Once an object is displayed at this entry, a further such action is an action of its own. The object of each
+   * address is thus displayed after Back and Forward, and a link left before it has opened is brought by Forward. A link without such an action,
+   * e.g. a refused one, is passed by an undo and a redo. When more actions follow a link than are given an entry, each of them is still undone by
+   * one Back, and the browser is returned to the address of the link.
    */
   openLinks(open: (address: string) => unknown): void {
     this.openLink = open;
@@ -206,9 +214,19 @@ export class PageHistory extends EventTarget {
 
   /** Records an action. Inside an open gesture, the action is folded into the action of the gesture. */
   record(entry: HistoryEntry): void {
-    const part: Part = { scope: entry.scope, label: entry.label, opens: entry.opens === true, undo: entry.undo, redo: entry.redo };
-    const link = entry.opens === true ? this.running : null;
-    if (link !== null && this.open?.kept != null) this.endGesture();
+    const part: Part = {
+      scope: entry.scope,
+      label: entry.label,
+      opens: entry.opens === true,
+      gone: () => entry.gone?.() === true,
+      undo: entry.undo,
+      redo: entry.redo,
+    };
+    let link = entry.opens === true ? this.linkToFill() : null;
+    if (link !== null && this.open?.kept != null) {
+      this.endGesture();
+      link = this.linkToFill();
+    }
     const open = this.open;
     if (open?.kept != null && (open.kept === this.arriving?.kept || this.done.at(-1) === open.kept)) {
       const last = open.kept.parts.at(-1)!;
@@ -270,7 +288,7 @@ export class PageHistory extends EventTarget {
 
   private scopeFor(change: 'undo' | 'redo', scope: string | null | undefined): string | null | undefined {
     const opened = (list: Kept[]) => {
-      const newest = list.filter((kept) => opensObject(kept) || scopeOf(kept) === scope).at(-1);
+      const newest = list.filter((kept) => acts(kept) && (opensObject(kept) || scopeOf(kept) === scope)).at(-1);
       return newest !== undefined && opensObject(newest);
     };
     return opened(this.done) || (change === 'redo' && opened(this.undone)) ? null : scope;
@@ -279,9 +297,16 @@ export class PageHistory extends EventTarget {
   private find(list: Kept[], scope: string | null | undefined): number {
     for (let i = list.length - 1; i >= 0; i--) {
       const kept = list[i]!;
-      if (scope == null ? kept.link === 'opening' || kept.link === 'left' || kept.parts.length > 0 : scopeOf(kept) === scope) return i;
+      if (acts(kept) && (scope == null || scopeOf(kept) === scope)) return i;
     }
     return -1;
+  }
+
+  private linkToFill(): Kept | null {
+    const link = this.running;
+    if (link === null || link.parts.length === 0) return link;
+    const newest = (link.reversed ? this.undone : this.done).filter((kept) => kept.from !== undefined).at(-1);
+    return newest === link ? null : link;
   }
 
   private keep(kept: Kept): void {
@@ -297,8 +322,9 @@ export class PageHistory extends EventTarget {
     const i = moveBrowser ? this.find(from, scope) : from.length - 1;
     if (i < 0) return false;
     for (const kept of scope == null ? from.splice(i).reverse() : from.splice(i, 1)) {
-      if ((change === 'undo') !== (kept.reversed === true)) for (const p of [...kept.parts].reverse()) p.undo();
-      else for (const p of kept.parts) p.redo();
+      const parts = kept.parts.filter((p) => !p.gone());
+      if ((change === 'undo') !== (kept.reversed === true)) for (const p of parts.reverse()) p.undo();
+      else for (const p of parts) p.redo();
       to.push(kept);
       if (moveBrowser) this.followBrowser(change);
     }

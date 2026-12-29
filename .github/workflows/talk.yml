@@ -160,6 +160,7 @@ jobs:
             if (-not $LASTEXITCODE) { break }
           }
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $PSNativeCommandUseErrorActionPreference = $true
           miktex --admin fndb refresh
           miktex --admin fontmaps configure
           miktex --admin formats build latex

@@ -427,8 +427,8 @@ const ownFolder = (t, dir) => {
       assert.equal(run.status, 0, `${each}: ${run.stdout}${run.stderr}`);
     }
   };
-  set(`--register-root=${dir}`);
   t.after(() => set(`--unregister-root=${dir}`));
+  set(`--register-root=${dir}`);
 };
 const UNREAD = '. While tikz/locked.txt is in the talk, LaTeX reads only tikz/, data/, your TeX folders, and the .tex, .sty, .cls, and .def files beside the deck';
 const LINKED = 'preamble.tex is not read. While tikz/locked.txt is in the talk, preamble.tex has to be a file of the talk folder';

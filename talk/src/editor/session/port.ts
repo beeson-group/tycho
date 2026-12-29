@@ -13,14 +13,14 @@ import { detached, isTextElement, pair, pairElement, renderDeck, renderTextEleme
 import { contentRange, decode, elementRange, parseSource, segmentsOf, VOID } from '../source.ts';
 import { stateOf } from '../tags.ts';
 import { redrawTex as redrawDeckTex } from '../tex/install.ts';
-import { RAW_TEXT, tokenize } from '../tokens.ts';
+import { headRegion, RAW_TEXT, tokenize } from '../tokens.ts';
 import { script } from '../ui/script.ts';
 import { caretOf, mapOffset, markOf, moved, putCaret, runsOf, textIn } from './caret.ts';
 import type { Host } from './host.ts';
 
 const SEND_WAIT = 4000;
 
-const host: Host = { caretOf, mapOffset, markOf, moved, putCaret, runsOf, textIn, fragmentRoot, parseFragment, refreshHeads, mathIn, mathLookup, setContentWithTex, apply, charEdits, edits, mergeTexts, shared, detached, isTextElement, pair, pairElement, renderDeck, renderTextElement, unitsWithin, virtualChildren, contentRange, decode, elementRange, parseSource, segmentsOf, VOID, media, movePage, onlyMoved, stateOf, RAW_TEXT, tokenize };
+const host: Host = { caretOf, mapOffset, markOf, moved, putCaret, runsOf, textIn, fragmentRoot, parseFragment, refreshHeads, mathIn, mathLookup, setContentWithTex, apply, charEdits, edits, mergeTexts, shared, detached, isTextElement, pair, pairElement, renderDeck, renderTextElement, unitsWithin, virtualChildren, contentRange, decode, elementRange, parseSource, segmentsOf, VOID, media, movePage, onlyMoved, stateOf, headRegion, RAW_TEXT, tokenize };
 
 export type Applied = { reload: boolean; changed: Element[] };
 

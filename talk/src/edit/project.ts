@@ -8,7 +8,7 @@ import { Authority } from '../session/authority.ts';
 import { FOLDER, NAMED } from '../embedded.ts';
 import { canEdit, FULL, isToken, type Comment, type HelloRequest, type NameRequest, type OpPost, type OpRequest, type Role } from '../session/protocol.ts';
 import { NOT_TRAJECTORIES, trajectoryText } from '../session/trajectory.ts';
-import { classesOf, decodeAttr, deferMedia, rewriteThemeUrls, tokenize } from '../editor/tokens.ts';
+import { classesOf, decodeAttr, deferMedia, openTag, rewriteThemeUrls, tokenize } from '../editor/tokens.ts';
 import { AppliedTable, readApplied } from './applied.ts';
 import { coldHtml, warmTheme } from './cold.ts';
 import { Comments, isCommentId, isFailure, type CommentsOptions, type Failure } from './comments.ts';
@@ -1243,8 +1243,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       const deferred = deferEditHtml(html, root, !!injectHead);
       html = deferred.html;
       injectHead += deferred.injectDefer;
-      const opened = /<head(\s[^>]*)?>/i.exec(html) ?? /<html(\s[^>]*)?>/i.exec(html) ?? /<!doctype[^>]*>/i.exec(html);
-      const at = opened ? opened.index + opened[0].length : 0;
+      const at = (openTag(html, 'head') ?? openTag(html, 'html') ?? openTag(html, '!doctype'))?.end ?? 0;
       html = `${html.slice(0, at)}${at ? '\n' : ''}${injectHead}${html.slice(at)}`;
     }
     const tag = `${bootJson ? `<script type="application/json" id="beeson-session-boot">${bootJson}</script>\n` : ''}${cold ? editorScripts : ''}`;

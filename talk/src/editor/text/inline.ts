@@ -79,24 +79,28 @@ export function inlineTargets(app: App, notes = false, edge = false): Target[] {
   });
 }
 
-function textsIn(range: Range): Node[] {
+function wordsIn(range: Range): Node[] {
   const root = range.commonAncestorContainer;
-  if (root instanceof Text) return [root];
+  if (root instanceof Text) return range.toString().trim() ? [root] : [];
   const out: Node[] = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
     const edge = (n === range.startContainer && range.startOffset === n.length) || (n === range.endContainer && range.endOffset === 0);
     if (range.intersectsNode(n) && !edge && n.data.trim() && !n.parentElement?.closest('mjx-container')) out.push(n);
   }
-  return out.length ? out : [range.startContainer];
+  return out;
+}
+
+function textsIn(range: Range): Node[] {
+  const words = wordsIn(range);
+  return words.length ? words : [range.startContainer];
 }
 
 const FIGURE = 'mjx-container, img, svg, video, audio, canvas, iframe';
 function contentsIn(range: Range): Node[] {
   const root = elementOf(range.commonAncestorContainer);
-  const texts = textsIn(range);
   const figures = [...(root?.querySelectorAll(FIGURE) ?? [])].filter((el) => range.intersectsNode(el) && !el.parentElement?.closest(FIGURE));
-  return [...texts, ...figures].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+  return [...wordsIn(range), ...figures].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
 }
 
 export function around(host: Element, node: Node, match: Match): Element | null {
@@ -217,58 +221,51 @@ const blockOf = (host: Element, n: Node): Element => {
   return inner && host.contains(inner) ? inner : host;
 };
 
-function trimBlocks(host: Element, range: Range): Range {
-  const content: Node[] = [];
-  const walker = document.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    if (n instanceof Text ? !n.data.trim() : !(n as Element).matches('mjx-container, img, svg')) continue;
-    const edge = (n === range.startContainer && range.startOffset === (n as Text).length) || (n === range.endContainer && range.endOffset === 0);
-    if (range.intersectsNode(n) && !edge && !n.parentElement?.closest('mjx-container, svg')) content.push(n);
-  }
-  const stray = (n: Node) => content.length > 0 && !content.some((c) => blockOf(host, n).contains(c));
-  const [start, end] = [stray(range.startContainer), stray(range.endContainer)];
-  if (!start && !end) return range;
-  const [first, last] = [content[0], content[content.length - 1]];
-  const r = range.cloneRange();
-  const outermost = (n: Node, other: Node): Node => {
-    while (n.parentElement !== blockOf(host, n) && !n.parentElement!.contains(other)) n = n.parentElement!;
-    return n;
+function wholeElements(host: Element, r: Range): Range {
+  const block = blockOf(host, r.commonAncestorContainer);
+  const free = (el: Element) => el !== block && getComputedStyle(el).display.startsWith('inline');
+  const blank = (el: Element, before: boolean, at: Range) => {
+    const gap = document.createRange();
+    gap.selectNodeContents(el);
+    if (before) gap.setEnd(at.startContainer, at.startOffset);
+    else gap.setStart(at.startContainer, at.startOffset);
+    return !contentsIn(gap).length;
   };
-  const inside = first === range.startContainer && range.startOffset > 0;
-  if (!inside) r.setStartBefore(outermost(first, end ? host : range.endContainer));
-  if (end) r.setEndAfter(outermost(last, inside ? first : host));
+  for (const start of [true, false]) {
+    for (;;) {
+      const at = r.cloneRange();
+      at.collapse(start);
+      const el = elementOf(at.startContainer)!;
+      if (!free(el) || el.contains(r.commonAncestorContainer)) break;
+      if (blank(el, start, at)) start ? r.setStartBefore(el) : r.setEndAfter(el);
+      else if (blank(el, !start, at)) start ? r.setStartAfter(el) : r.setEndBefore(el);
+      else break;
+    }
+  }
   return r;
 }
 
 function innerParts(host: Element, range: Range): Range[] {
-  const parts: Text[][] = [];
+  const runs: Node[][] = [];
   let block: Element | null = null;
-  const root = range.commonAncestorContainer;
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
-    const edge = (n === range.startContainer && range.startOffset === n.length) || (n === range.endContainer && range.endOffset === 0);
-    if (!range.intersectsNode(n) || edge || !n.data.trim() || n.parentElement?.closest('mjx-container')) continue;
-    if (blockOf(host, n) === block) parts[parts.length - 1].push(n);
-    else parts.push([n]);
+  for (const n of contentsIn(range)) {
+    if (blockOf(host, n) === block) runs[runs.length - 1].push(n);
+    else runs.push([n]);
     block = blockOf(host, n);
   }
-  if (parts.length < 2) return [range];
-  return parts.map((texts) => {
-    const [a, b] = [texts[0], texts[texts.length - 1]];
-    const r = document.createRange();
-    if (a === range.startContainer) r.setStart(a, range.startOffset);
-    else r.setStart(a, 0);
-    if (b === range.endContainer) r.setEnd(b, range.endOffset);
-    else r.setEnd(b, b.length);
-    return r;
+  if (!runs.length) return [range];
+  return runs.map((run, i) => {
+    const r = range.cloneRange();
+    if (i > 0 || blockOf(host, range.startContainer) !== blockOf(host, run[0])) r.setStartBefore(run[0]);
+    if (i < runs.length - 1 || blockOf(host, range.endContainer) !== blockOf(host, run[0])) r.setEndAfter(run[run.length - 1]);
+    return wholeElements(host, r);
   });
 }
 
 export function setFormat(host: Element, range: Range, match: Match, make: (() => Element) | null): Node[] {
-  const trimmed = trimBlocks(host, range);
-  const parts = innerParts(host, trimmed);
+  const parts = innerParts(host, range);
   if (parts.length > 1) return parts.flatMap((r) => setFormat(host, r, match, make));
-  const nodes = lift(host, trimmed, match);
+  const nodes = lift(host, parts[0], match);
   if (make) {
     wrapRuns(nodes, make);
     return nodes.map((n) => (n.parentNode && n.parentNode !== host && (n.parentNode as Element).matches?.(':not([contenteditable])') ? n.parentNode : n)).filter((n, i, a) => a.indexOf(n) === i);

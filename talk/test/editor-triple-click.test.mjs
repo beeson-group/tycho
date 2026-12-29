@@ -41,7 +41,7 @@ const CASES = [
   ['an item that ends with a formula', 'ten', KEYS.bold, ['ten \\(a\\)', bold('ten \\(a\\)')]],
   ['words before a list in a quote', 'twelve', KEYS.bold, ['twelve', bold('twelve')]],
   ['an item that ends with italic words', 'seventy', KEYS.bold, ['seventy <em>eighty</em>', bold('seventy <em>eighty</em>')]],
-  ['an item that is one step', 'hundred', KEYS.bold, ['<span class="fragment" data-fragment-index="0">hundred</span>', bold('<span class="fragment" data-fragment-index="0">hundred</span>')]],
+  ['an item that is one step', 'hundred', KEYS.bold, ['<span class="fragment" data-fragment-index="0">hundred</span>', '<span class="fragment" data-fragment-index="0"><strong>hundred</strong></span>']],
   ['a paragraph that starts with a citation', 'delta', KEYS.bold, ['<cite>gamma</cite> delta', bold('<cite>gamma</cite> delta')]],
   ['an item, with a color', 'two', exec('text.tone.accent'), ['two', '<span class="tone-accent">two</span>']],
   ['an item, with a link', 'two', link, ['two', '<a href="https://a.org">two</a>']],
@@ -78,7 +78,7 @@ for (const [name, word, change, [from, to]] of CASES)
 
 for (const [name, slide, first, last, whole = first] of [
   ['two whole items', 0, 'one', 'two'],
-  ['two whole items, one of which ends with a formula,', 1, 'ten', 'eleven', 'ten '],
+  ['two whole items, one of which ends with a formula,', 1, 'ten', 'eleven', 'ten \\(a\\)'],
 ])
   test(`${name} are bold, and no item is added`, async (t) => {
     const page = await open(t, slide);
@@ -93,16 +93,16 @@ const A = '<a href="https://a.org">';
 const IMAGE = '<img src="../../brand/favicon-32x32.png" alt="x">';
 
 for (const [name, word, change, edits, slide = 2] of [
-  ['a nested list before a formula', 'fifteen', KEYS.bold, words('fourteen', 'fifteen', 'sixteen')],
+  ['a nested list before a formula', 'fifteen', KEYS.bold, words('fourteen', 'fifteen', 'sixteen', '\\(b\\)')],
   ['a nested list before words', 'seventeen', KEYS.bold, words('seventeen', 'eighteen', 'nineteen')],
   ['a step at the start', 'thirty', KEYS.bold, [['<span class="fragment" data-fragment-index="0">twenty</span> thirty', bold('<span class="fragment" data-fragment-index="0">twenty</span> thirty')]]],
   ['a formula in a paragraph of its own', 'forty', link, [['<p>forty</p><p>\\[c\\]</p>', `<p>${A}forty</a></p><p>${A}\\[c\\]</a></p>`]]],
   ['a citation at the end', 'alpha', KEYS.bold, [['alpha <cite>beta</cite>', bold('alpha <cite>beta</cite>')]], 3],
   ['a step at the end', 'epsilon', KEYS.bold, [['epsilon <span class="fragment" data-fragment-index="0">zeta</span>', bold('epsilon <span class="fragment" data-fragment-index="0">zeta</span>')]], 3],
-  ['words, a list, and a formula', 'eta', KEYS.bold, [['>eta', `>${bold('eta')}`], ['theta', bold('theta')]], 3],
+  ['words, a list, and a formula', 'eta', KEYS.bold, [['>eta', `>${bold('eta')}`], ['theta', bold('theta')], ['\\(e\\)', bold('\\(e\\)')]], 3],
   ['an image at the end', 'fifty', link, [[`fifty ${IMAGE}`, `${A}fifty ${IMAGE}</a>`]]],
 ])
-  test(`Select All in a quote with ${name} keeps every item and step, and changes all that main changes`, async (t) => {
+  test(`Select All in a quote with ${name} keeps every item and step`, async (t) => {
     const page = await open(t, slide);
     await clickText(page, await pointOn(page, word));
     await press(page, 'Mod+a');

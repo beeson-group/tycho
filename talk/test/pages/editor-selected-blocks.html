@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>Editor selected blocks deck</title>
+<link rel="stylesheet" href="../../theme/vendor/reveal/reset.css">
+<link rel="stylesheet" href="../../theme/vendor/reveal/reveal.css">
+<link rel="stylesheet" href="../../theme/vendor/fonts/stix-two-text.css">
+<link rel="stylesheet" href="../../theme/beeson.css">
+<script src="../../theme/mathjax-config.js"></script>
+<script src="../../theme/vendor/mathjax/tex-svg.js"></script>
+</head>
+<body>
+<div class="reveal">
+<div class="slides">
+
+<section>
+  <h2>Low</h2>
+  <blockquote id="nested"><ul><li>one<ul><li>two</li></ul>three</li><li>four</li></ul></blockquote>
+</section>
+
+<section>
+  <h2>Low</h2>
+  <blockquote id="formula"><ul><li>one<ul><li>two</li></ul>\(a\)</li><li>four</li></ul></blockquote>
+</section>
+
+<section>
+  <h2>Low</h2>
+  <blockquote id="into"><ul><li>one<ul><li>two</li><li>three</li></ul></li></ul></blockquote>
+</section>
+
+<section>
+  <h2>Low</h2>
+  <blockquote id="only"><ul><li>\(a\)</li><li>one two</li><li>three</li></ul></blockquote>
+</section>
+
+<section>
+  <h2>Low</h2>
+  <blockquote id="alone"><p>one</p><p>\[a\]</p><p><img src="../../brand/favicon-32x32.png" alt="x"></p></blockquote>
+</section>
+
+<section>
+  <h2>Low</h2>
+  <blockquote id="cite"><p>one <cite>two</cite></p></blockquote>
+</section>
+
+<section>
+  <h2>Low</h2>
+  <blockquote id="behind"><p>one <cite>two</cite> three four</p></blockquote>
+</section>
+
+<section>
+  <h2>Low</h2>
+  <blockquote id="mark"><p><mark>one</mark> two three</p></blockquote>
+</section>
+
+<section>
+  <h2>Low</h2>
+  <blockquote id="steps"><p><span class="fragment" id="s1" data-fragment-index="3">one</span> two</p><p>three <span class="fragment">four</span></p></blockquote>
+</section>
+
+<section>
+  <h2>Low</h2>
+  <blockquote id="split"><p>one <span class="fragment" id="s2" data-fragment-index="3">two three</span> four</p></blockquote>
+</section>
+
+<section>
+  <h2>Low</h2>
+  <blockquote id="film"><p>one</p><p><video src="zz.mp4" width="40"></video></p></blockquote>
+</section>
+
+</div>
+</div>
+<script src="../../theme/vendor/reveal/reveal.js"></script>
+<script src="../../theme/vendor/reveal/notes.js"></script>
+<script src="../../theme/beeson.js"></script>
+<script>Beeson.start({});</script>
+</body>
+</html>

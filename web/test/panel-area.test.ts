@@ -241,7 +241,11 @@ describe('a points layer that the clock does not change', () => {
     const sprites = () => panels.get('p1').draws.get(0).sprites;
     const drawn = (): number[] => Array.from(sprites().position.array.subarray(0, 3 * sprites().points.geometry.drawRange.count));
     const colors = (): number[] =>
-      Array.from(sprites().color.array.subarray(0, 3 * sprites().points.geometry.drawRange.count) as Float32Array, (c) => Math.round(100 * c) / 100);
+      Array.from({ length: sprites().points.geometry.drawRange.count as number }, (_, i) =>
+        ['getX', 'getY', 'getZ'].map((c) => sprites().color[c](i) as number),
+      )
+        .flat()
+        .map((c) => Math.round(100 * c) / 100);
     const tinted = (): boolean => sprites().points.material.vertexColors;
     const marker = (): { color?: string } => sprites().marker;
     const fills = (): number => sprites().position.version;

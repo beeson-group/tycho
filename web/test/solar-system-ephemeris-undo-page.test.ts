@@ -430,7 +430,7 @@ describe.skipIf(chromePath === null || !buildable)('undo, redo, and the steps on
     await open(true);
     const first = await snap();
     const chosen = await run<Snap>(`${STEPS} await choose('halley-2000'); return snap();`);
-    expect(chosen).toEqual({ ...first, legend: 'true true true false true', undo: true });
+    expect(chosen).toEqual({ ...first, legend: 'true true true false true false', undo: true });
     await run(`${STEPS} await choose('equinox'); await choose('halley-2000');`);
     await key('z', META);
     expect(await snap()).toEqual({ ...first, redo: true });

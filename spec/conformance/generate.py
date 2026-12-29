@@ -4715,6 +4715,52 @@ def view_toggles():
     print(f"view-toggles: {len(rejections)} rejections")
 
 
+def beside():
+    doc, w, _ = _view_toggles_doc()
+    doc["requires"].append("layers.beside")
+    layers = doc["panels"]["planet"]["layers"]
+    next(layer for layer in layers if layer["body"] == "moon2")["beside"] = "moon"
+    positions = {"sun": [-1.0, 0.0, 0.0], "planet": [0.0, 0.0, 0.0], "moon": [0.1, 0.0, 0.0], "moon2": [0.0, 0.2, 0.0]}
+    cases = [
+        {
+            "name": f"beside, toggle of {hidden} false: {what}",
+            "source": "analytic",
+            "state": {**doc["initial"], "inputs": {f"show_{hidden}": False}, "panels": {"p1": {"panel": "planet"}}},
+            "frame_index": 0,
+            "tolerance": TOL,
+            "expected": {
+                "panels": {
+                    "p1": {
+                        "frame": "planet_c",
+                        "layers": [
+                            {"kind": "body", "body": layer["body"], "position": positions[layer["body"]]}
+                            for layer in layers
+                            if layer["body"] not in omitted
+                        ],
+                    }
+                }
+            },
+        }
+        for hidden, omitted, what in (
+            ("sun", {"sun"}, "a layer beside a body that is displayed is displayed"),
+            ("moon", {"moon", "moon2"}, "a layer beside a body that is not displayed is omitted"),
+            ("moon2", {"moon2"}, "the toggle of a layer beside a body omits this layer alone"),
+        )
+    ]
+
+    def reject(name, layers):
+        return {"name": f"beside: {name}", "rule": "beside", "scene": {"panels": {"planet": {"layers": layers}}}}
+
+    moon, moon2 = {"kind": "body", "body": "moon"}, {"kind": "body", "body": "moon2"}
+    rejections = [
+        reject("a layer beside a body that no layer of the panel displays", [{**moon2, "beside": "moon"}]),
+        reject("two layers beside the bodies of each other", [{**moon2, "beside": "moon"}, {**moon, "beside": "moon2"}]),
+    ]
+    write("beside", doc, w, cases)
+    (OUT / "beside" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"beside: {len(rejections)} rejections")
+
+
 def view_values():
     doc, w, views_of = _view_toggles_doc()
     doc["inputs"]["show_grid"] = {"kind": "toggle", "default": True, "scope": "shared"}
@@ -5960,6 +6006,7 @@ def main():
     views()
     inner_views()
     view_toggles()
+    beside()
     view_values()
     view_list()
     light()

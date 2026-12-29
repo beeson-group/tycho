@@ -312,6 +312,10 @@ export type Layer =
        */
       clock?: LayerClock;
       /**
+       * The layer marks a place beside the body with this id, e.g. a libration point beside a moon. It is omitted while no layer of the panel displays this body. The body or each head of the layer is hidden while its distance from this body is less than its own size on the screen, and it is displayed in full from twice its size. (rule `beside`)
+       */
+      beside?: Id;
+      /**
        * With false, only the heads are displayed, e.g. for a cloud of moving points. The default is true.
        */
       line?: boolean;
@@ -468,6 +472,10 @@ export type Layer =
        * With true_size, the body is displayed at its radius, as its sphere under a 3d camera and as its portrait under a 2d camera. It is false by default. (rule `true-size`)
        */
       true_size?: boolean;
+      /**
+       * The layer marks a place beside the body with this id, e.g. a libration point beside a moon. It is omitted while no layer of the panel displays this body. The body or each head of the layer is hidden while its distance from this body is less than its own size on the screen, and it is displayed in full from twice its size. (rule `beside`)
+       */
+      beside?: Id;
       /**
        * The layer is omitted while the toggle that this refers to is false. (rule `visible`)
        */
@@ -3378,10 +3386,10 @@ export const CAMERA_KEYS = {
 } as const;
 
 export const LAYER_KEYS = {
-  trajectories: ['kind', 'sets', 'members', 'reveal', 'trail', 'head', 'before', 'after', 'read_from', 'fit', 'color', 'opacity', 'width', 'highlight', 'visible', 'clock', 'line', 'group_opacity', 'dash', 'fill'],
+  trajectories: ['kind', 'sets', 'members', 'reveal', 'trail', 'head', 'before', 'after', 'read_from', 'fit', 'color', 'opacity', 'width', 'highlight', 'visible', 'clock', 'beside', 'line', 'group_opacity', 'dash', 'fill'],
   arrow: ['kind', 'sets', 'members', 'vector', 'scale', 'before', 'after', 'color', 'opacity', 'width', 'head', 'visible', 'clock'],
   inset_box: ['kind', 'panel', 'color', 'opacity', 'width', 'dash', 'min_size', 'visible'],
-  body: ['kind', 'body', 'trail', 'trail_origins', 'size', 'true_size', 'visible', 'opacity'],
+  body: ['kind', 'body', 'trail', 'trail_origins', 'size', 'true_size', 'beside', 'visible', 'opacity'],
   axes: ['kind', 'span', 'visible', 'ticks', 'size', 'opacity', 'titles'],
   grid: ['kind', 'labels', 'visible', 'opacity'],
   label: ['kind', 'text', 'at', 'offset', 'align', 'baseline', 'size', 'color', 'weight', 'linespacing', 'box', 'opacity', 'leader', 'clock', 'visible'],

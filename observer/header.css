@@ -7,7 +7,7 @@
   box-sizing: border-box;
   height: 48px;
   margin: 0;
-  padding: 0 var(--gutter);
+  padding: 0 var(--gutter) 0 10px;
   border-bottom: 1px solid var(--line);
   background: var(--bg);
   color: var(--fg);

@@ -134,7 +134,7 @@ def test_the_page_declares_the_full_view_one_view_per_planet_and_one_per_moon_an
     assert sorted(doc["panels"]) == sorted(["full"] + [p.name for p in build.PLANETS] + [m.name for m in build.ALL_MOONS])
     assert doc["initial"]["panels"]["view"]["panel"] == "jupiter"
     assert all(doc["bodies"][name]["before"] == "hidden" for name, _, _ in build.SPACECRAFT)
-    assert {f"{m.name}-l{k}" for m in build.MOONS for k in range(1, 6)} <= set(doc["bodies"])
+    assert {f"{m.name}-view-l{k}" for m in build.MOONS for k in range(1, 6)} <= set(doc["bodies"])
     sizes = scene.write_html(tmp_path / "page.html")
     assert sizes["page"] < 45e6
     assert sum(v for k, v in sizes.items() if k.split("/")[0] in {m.name for m in build.MOONS}) < 12e6
@@ -396,12 +396,20 @@ def test_every_view_names_a_shared_toggle_that_is_true_at_first_except_for_a_moo
             drawn = [(moon.name, f"{planet.name}-globe", None)] if moon.planet == planet.name else _far_planet(moon.name, planet.name)
             expected[named[planet.name]] += drawn
     for moon in build.ALL_MOONS:
-        points = [(moon.planet, f"{moon.name}-l{k}", None) for k in range(1, 6)] if moon.gm is not None else []
-        points += [(moon.planet, f"{moon.name}-points", "all")] if moon.gm is not None else []
         siblings = [(m.name, f"{moon.name}-globe", None) for m in build.ALL_MOONS if m.planet == moon.planet and m != moon]
         path = f"{moon.name}-path" if moon.name in UNTIL_2050 else moon.name
-        expected[named[moon.name]] = [(moon.planet, path, None), (moon.planet, f"{moon.name}-globe", None), *points, *siblings]
+        expected[named[moon.name]] = [(moon.planet, path, None), (moon.planet, f"{moon.name}-globe", None), *siblings]
     expected |= _small_body_layers(solar_system_ephemeris[2])
+    expected["show-libration-points"] = [
+        (panel, what, members)
+        for moon in build.ALL_MOONS
+        if moon.gm is not None
+        for panel, prefix in ((moon.planet, moon.name), (moon.name, f"{moon.name}-view"))
+        for what, members in [
+            (f"{moon.name}-points", "all"),
+            *((b, None) for b in (f"{prefix}-l{k}" for k in range(1, 6)) if b in doc["bodies"]),
+        ]
+    ]
     for planet in SMALL_MOONS:
         sets = [name for name in doc["trajectory_sets"] if name.startswith(f"{planet}-small-")]
         panels = [planet, *(m.name for m in build.ALL_MOONS if m.planet == planet)]
@@ -510,7 +518,8 @@ def test_a_moon_view_draws_the_five_libration_points_of_its_own_planet_and_moon_
     assert [p["frame"] for p in points] == [f"pair-{moon.name}"] * 5
     assert [p["label"] for p in points] == list(build.L_LABELS.values())
     assert all("trajectory" not in p for p in points)
-    assert all(p["layer"]["size"] == build.L_POINT_SIZE and "visible" not in p["layer"] for p in points)
+    assert all(p["layer"]["size"] == build.L_POINT_SIZE and p["layer"]["visible"] == {"input": "show-libration-points"} for p in points)
+    assert {p["layer"]["beside"] for p in points} == {f"{moon.name}-globe"}
 
 
 @NEEDS_EPHEMERIS
@@ -529,12 +538,14 @@ def test_the_libration_points_of_every_moon_are_the_crosses_of_the_other_pages_a
             (cross,) = crosses
             assert cross["head"] == {**ty.LIBRATION_MARKER, "color": "gray"}
             assert (cross["members"], cross["line"], cross["read_from"], cross["after"]) == ("all", False, "reference", "hidden")
-            assert [disc["opacity"] for disc in discs] == [0.0] * 5
-            assert [disc.get("visible") for disc in discs] == [cross.get("visible")] * 5
+            assert all(disc["opacity"] == 0.0 and doc["bodies"][disc["body"]]["label"] for disc in discs)
+            assert panel == moon.planet or len(discs) == 5
+            assert [layer["visible"] for layer in (cross, *discs)] == [{"input": "show-libration-points"}] * (1 + len(discs))
+            assert [layer["beside"] for layer in (cross, *discs)] == [f"{moon.name}-globe"] * (1 + len(discs))
             frame = f"pair-{moon.name}"
             assert doc["trajectory_sets"][id]["frame"] == frame
             context = Context({}, {"t": np.array([0.0])}.get, 1)
-            places = np.vstack([tree.body_position(disc["body"], frame, context) for disc in discs])
+            places = np.vstack([tree.body_position(f"{moon.name}-view-l{k}", frame, context) for k in range(1, 6)])
             positions = np.asarray(scene._sets[id].positions).reshape(5, 2, 3)
             np.testing.assert_allclose(positions, np.repeat(places[:, None], 2, axis=1), rtol=0, atol=1e-12)
 
@@ -804,8 +815,8 @@ def test_the_sun_lights_the_scene_and_the_date_reads_1972_at_the_first_image_and
 
 
 def _l_labels(doc, planet: str) -> list[str]:
-    points = [doc["bodies"][f"{m.name}-l{k}"] for m in build.ALL_MOONS if m.planet == planet and m.gm is not None for k in range(1, 6)]
-    return sorted(p["label"] for p in points if p.get("label"))
+    ids = [f"{m.name}-l{k}" for m in build.ALL_MOONS if m.planet == planet for k in range(1, 6)]
+    return sorted(doc["bodies"][id]["label"] for id in ids if id in doc["bodies"])
 
 
 @NEEDS_EPHEMERIS
@@ -827,8 +838,8 @@ def test_the_libration_points_of_a_moon_are_at_the_same_places_in_the_view_of_it
     assert {"amalthea", "mimas", "tethys", "dione", "rhea", "iapetus", "miranda", "ariel", "umbriel", "hyperion"} < {m.name for m in known}
     for moon in known:
         for k in range(1, 6):
-            far, near = doc["bodies"][f"{moon.name}-l{k}"], doc["bodies"][f"{moon.name}-view-l{k}"]
-            assert {key: far.get(key) for key in near if key != "label"} == {key: near[key] for key in near if key != "label"}
+            if f"{moon.name}-l{k}" in doc["bodies"]:
+                assert doc["bodies"][f"{moon.name}-l{k}"] == doc["bodies"][f"{moon.name}-view-l{k}"]
 
 
 def _view_normal(tree, planet: str) -> np.ndarray:
@@ -888,23 +899,34 @@ def test_every_planet_view_draws_one_grid_under_its_other_layers_and_no_dashed_r
 def test_the_legend_lists_the_sun_and_the_planets_each_as_the_hide_show_button_of_its_toggle_at_the_bottom_right():
     scene = ty.Scene()
     shown = {name: scene.toggle(f"show-{name}", default=True) for name in ("sun", "earth")}
-    build.legend(scene, [("Sun", "sun", shown["sun"]), ("Earth", "earth", shown["earth"])])
+    points = scene.toggle("show-libration-points", default=False)
+    build.legend(scene, [("Sun", "sun", shown["sun"]), ("Earth", "earth", shown["earth"])], points)
     (legend,) = scene._overlays
     assert [(e["label"], e["marker"]["color"], e["toggle"]) for e in legend["entries"]] == [
         ("Sun", "sun", "show-sun"),
         ("Earth", "earth", "show-earth"),
+        ("Libration points", "gray", "show-libration-points"),
     ]
+    assert legend["entries"][-1]["marker"] == {**ty.LIBRATION_MARKER, "color": "gray"}
     assert (legend["at"], legend["align"], legend["baseline"], legend["columns"]) == ([0.99, 0.99], "end", "bottom", 1)
 
 
 @NEEDS_EPHEMERIS
-def test_the_legend_names_a_toggle_of_the_sun_each_planet_the_spacecraft_halley_and_ceres_and_the_frame_of_each_panel_names_its_origin(
+def test_the_legend_names_a_toggle_of_the_sun_each_planet_the_small_bodies_and_the_points_and_the_frame_of_each_panel_names_its_origin(
     solar_system_ephemeris,
 ):
     doc = solar_system_ephemeris[0].to_document()
     (legend,) = [o for o in doc["overlays"] if o["kind"] == "legend"]
     planets = [f"show-{p.name}" for p in build.PLANETS]
-    assert [e["toggle"] for e in legend["entries"]] == ["show-sun", *planets, "show-spacecraft", "show-halley", "show-ceres"]
+    assert [e["toggle"] for e in legend["entries"]] == [
+        "show-sun",
+        *planets,
+        "show-spacecraft",
+        "show-halley",
+        "show-ceres",
+        "show-libration-points",
+    ]
+    assert doc["inputs"]["show-libration-points"] == {"kind": "toggle", "default": False, "scope": "shared"}
     labels = {pid: doc["frames"][panel["frame"]]["label"] for pid, panel in doc["panels"].items()}
     assert labels["full"] == "inertial, Sun"
     assert all(labels[p.name] == f"inertial, {p.label}" for p in build.PLANETS)
@@ -944,7 +966,7 @@ def _off(doc, panel: str) -> list[str]:
 
 def _hidden_at_first(doc, panel: str) -> list[str]:
     off = _off(doc, panel)
-    return [*off, *(f"show-{name}" for name in sorted(_moons_without_a_map()) if f"show-{name}" not in off)]
+    return [*off, "show-libration-points", *(f"show-{name}" for name in sorted(_moons_without_a_map()) if f"show-{name}" not in off)]
 
 
 SHOWN_L_LABELS = dict(zip(build.L_LABELS.values(), ("ℒ₁", "ℒ₂", "ℒ₃", "ℒ₄", "ℒ₅"), strict=True))
@@ -1201,7 +1223,7 @@ def test_a_hold_of_saturn_hides_it_in_place_a_second_shows_it_and_presses_fly_to
         "inner": "Europa",
     }
     off = {f"small-moons-of-{planet}" for planet in SMALL_MOONS} | {f"show-{moon}" for moon in _moons_without_a_map()}
-    off |= set(_small_body_layers(solar_system_ephemeris[2]))
+    off |= {*_small_body_layers(solar_system_ephemeris[2]), "show-libration-points"}
     full = doc["panels"]["full"]["layers"]
     saturn = [k for k, layer in enumerate(full) if layer.get("visible") == {"input": "show-saturn"}]
     globe = next(k for k, layer in enumerate(doc["panels"]["jupiter"]["layers"]) if layer.get("body") == "jupiter-globe")
@@ -1337,8 +1359,11 @@ def test_the_libration_points_of_the_page_and_of_an_object_of_the_same_pair_coin
         expected = _libration_points_of_an_object(tree, pair, day)
         context = Context({}, {"t": np.array([day])}.get, 1)
         for prefix in (f"{moon}-l", f"{moon}-view-l"):
-            bodies = [f"{prefix}{k}" for k in range(1, 6)]
+            points = [k for k in range(5) if prefix.endswith("-view-l") or f"{prefix}{k + 1}" in document["bodies"]]
+            if points == []:
+                continue
+            bodies = [f"{prefix}{k + 1}" for k in points]
             assert all(document["bodies"][b]["frame"] == frame for b in bodies)
             page = np.vstack([tree.body_position(b, pair["parent"], context) for b in bodies])
             scale = np.linalg.norm(expected[0] - expected[2])
-            np.testing.assert_allclose(page, expected, rtol=0, atol=1e-6 * scale, err_msg=f"{prefix} at {day}")
+            np.testing.assert_allclose(page, expected[points], rtol=0, atol=1e-6 * scale, err_msg=f"{prefix} at {day}")

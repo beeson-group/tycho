@@ -1,0 +1,170 @@
+[
+ {
+  "name": "beside, toggle of sun false: a layer beside a body that is displayed is displayed",
+  "source": "analytic",
+  "state": {
+   "inputs": {
+    "show_sun": false
+   },
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "planet"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "planet_c",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "planet",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "moon",
+       "position": [
+        0.1,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "moon2",
+       "position": [
+        0.0,
+        0.2,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "beside, toggle of moon false: a layer beside a body that is not displayed is omitted",
+  "source": "analytic",
+  "state": {
+   "inputs": {
+    "show_moon": false
+   },
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "planet"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "planet_c",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "planet",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "sun",
+       "position": [
+        -1.0,
+        0.0,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "beside, toggle of moon2 false: the toggle of a layer beside a body omits this layer alone",
+  "source": "analytic",
+  "state": {
+   "inputs": {
+    "show_moon2": false
+   },
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "planet"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "planet_c",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "planet",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "moon",
+       "position": [
+        0.1,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "sun",
+       "position": [
+        -1.0,
+        0.0,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ }
+]

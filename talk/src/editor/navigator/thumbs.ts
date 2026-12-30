@@ -117,16 +117,13 @@ function stillBox(viewer: Viewer, scale: number, ratio: number): HTMLElement {
   const area = 'stageSize' in viewer ? 'stageSize' : 'panelAreaSize';
   const size = viewer[area];
   try {
-    if (size && size.w >= 1 && size.h >= 1) viewer.draw();
-    else {
-      viewer[area] = { w: viewer.canvas.clientWidth, h: viewer.canvas.clientHeight };
-      viewer.draw(Math.min(ratio, (2 * still.width) / viewer.canvas.clientWidth));
-    }
+    viewer[area] = { w: viewer.canvas.clientWidth, h: viewer.canvas.clientHeight };
+    viewer.draw(Math.min(ratio, (2 * still.width) / viewer.canvas.clientWidth));
     shrinkByHalves(still, [viewer.canvas, viewer.paintCanvas].filter((c): c is HTMLCanvasElement => !!c?.width && !!c.height));
     box.append(still);
-  } catch {} finally {
-    if (size) viewer[area] = size;
-  }
+    viewer[area] = size;
+    viewer.draw();
+  } catch {}
   return box;
 }
 

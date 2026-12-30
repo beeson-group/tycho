@@ -89,7 +89,7 @@ type Viewer = HTMLElement & {
   canvas: HTMLCanvasElement | null;
   paintCanvas?: HTMLCanvasElement | null;
   panelAreaSize?: { w: number; h: number };
-  measurePanelArea?(): void;
+  stageSize?: { w: number; h: number };
   draw(ratio?: number): void;
   store?: { readonly playing?: boolean; subscribe?(listener: (change: string) => void): unknown } | null;
 };
@@ -114,20 +114,16 @@ function stillBox(viewer: Viewer, scale: number, ratio: number): HTMLElement {
   still.width = Math.max(1, Math.round(w * scale * ratio));
   still.height = Math.max(1, Math.round(h * scale * ratio));
   still.style.cssText = `position: absolute; left: ${(r.left - host.left) / k}px; top: ${(r.top - host.top) / k}px; width: ${w}px; height: ${h}px`;
-  const size = viewer.panelAreaSize;
+  const area = 'stageSize' in viewer ? 'stageSize' : 'panelAreaSize';
+  const size = viewer[area];
   try {
-    if (size && size.w >= 1 && size.h >= 1) viewer.draw();
-    else {
-      viewer.measurePanelArea?.();
-      const area = viewer.panelAreaSize?.w ?? 0;
-      if (area < 1) return box;
-      viewer.draw(Math.min(ratio, (2 * still.width) / area));
-    }
+    viewer[area] = { w: viewer.canvas.clientWidth, h: viewer.canvas.clientHeight };
+    viewer.draw(Math.min(ratio, (2 * still.width) / viewer.canvas.clientWidth));
     shrinkByHalves(still, [viewer.canvas, viewer.paintCanvas].filter((c): c is HTMLCanvasElement => !!c?.width && !!c.height));
     box.append(still);
-  } catch {} finally {
-    if (size) viewer.panelAreaSize = size;
-  }
+    viewer[area] = size;
+    viewer.draw();
+  } catch {}
   return box;
 }
 
@@ -169,14 +165,19 @@ export function drawBackdrops(slide: Element, clone: Element): void {
   });
 }
 
-function drawSurfaces(slide: Element): void {
-  const all = (window as unknown as { Beeson?: { surfaces?: { el: HTMLElement; fit(): void }[] } }).Beeson?.surfaces ?? [];
-  const due = all.filter((s) => slide.contains(s.el) && !s.el.querySelector(':scope > canvas.surface-image')?.hasAttribute('width'));
-  if (due.length && slide instanceof HTMLElement) laidOut(slide, () => due.forEach((s) => s.fit()));
+type Drawn = { el: HTMLElement; fit(): void };
+function drawUnshown(slide: Element): void {
+  const { surfaces = [], plots = [] } = (window as unknown as { Beeson?: { surfaces?: Drawn[]; plots?: (Drawn & { still(): void })[] } }).Beeson ?? {};
+  const inSlide = (d: Drawn) => slide.contains(d.el);
+  const flat = plots.filter((p) => inSlide(p) && !p.el.querySelector('.plot-area > svg[viewBox]'));
+  const due = [...surfaces.filter((s) => inSlide(s) && !s.el.querySelector(':scope > canvas.surface-image')?.hasAttribute('width')), ...flat];
+  if (!due.length || !(slide instanceof HTMLElement)) return;
+  laidOut(slide, () => due.forEach((d) => d.fit()));
+  for (const p of flat) p.still();
 }
 
 export function cloneSlide(slide: Element, scale: number): HTMLElement {
-  drawSurfaces(slide);
+  drawUnshown(slide);
   const clone = slide.cloneNode(true) as HTMLElement;
   clone.querySelectorAll('aside.notes').forEach((n) => n.remove());
   const from = [...slide.querySelectorAll('canvas')];
@@ -192,9 +193,7 @@ export function cloneSlide(slide: Element, scale: number): HTMLElement {
     canvas.height = Math.max(1, Math.round(h * scale * ratio));
     canvas.style.width = `${w}px`;
     canvas.style.height = `${h}px`;
-    try {
-      if (source.width && source.height) canvas.getContext('2d')?.drawImage(source, 0, 0, canvas.width, canvas.height);
-    } catch {}
+    if (source.width && source.height) shrinkByHalves(canvas, [source]);
   });
   stillViewers(slide, clone, scale);
   clone.querySelectorAll('img[data-defer-src]').forEach((img) => {
@@ -319,6 +318,8 @@ function seen(m: MutationRecord): boolean {
 }
 
 export const DELAY = 300;
+const FOLLOW = 2000;
+const hasOwnCanvas = (slide: Element): boolean => [...slide.querySelectorAll('canvas')].some((c) => !c.closest('.backdrop, .surface, .plot'));
 const redrawnLater = (slide: Element): boolean => !!slide.querySelector('.backdrop') && !slide.classList.contains('present');
 const WAITS = 20;
 
@@ -470,6 +471,7 @@ export class Thumbs {
     drawInto(host, slide, this.deck(), this.width);
     host.dataset.drawn = String(Number(host.dataset.drawn ?? 0) + 1);
     for (const v of slide.querySelectorAll<Viewer>('tycho-viewer')) this.watch(v);
+    if (slide.classList.contains('present') && hasOwnCanvas(slide)) this.soon(slide, FOLLOW);
   }
 
   private drawDue(): void {

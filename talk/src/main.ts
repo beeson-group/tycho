@@ -456,6 +456,11 @@ async function uncover(deck: Deck): Promise<void> {
   if (PLAYED) toEditor('finished');
 }
 
+function layOutAllWhileReady(slides: Element): void {
+  document.addEventListener('ready', () => slides.classList.add('all-laid-out'), { capture: true, once: true });
+  document.addEventListener('ready', () => slides.classList.remove('all-laid-out'), { once: true });
+}
+
 async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   const deck = window.Reveal;
   if (COVERED) document.body.dataset.unfinished = '';
@@ -494,6 +499,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   const config = { ...DEFAULTS, ...editing, ...options, plugins };
   const size = { w: Number(config.width), h: Number(config.height) };
   if (size.w > 0 && size.h > 0) window.BeesonPlaces?.(size);
+  if (EDITING) layOutAllWhileReady(document.querySelector('.reveal .slides')!);
   await deck.initialize(config);
 
   initChrome();

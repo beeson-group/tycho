@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { editorPage } from './helpers/editor.mjs';
+import { freshDeck } from './helpers/fresh.mjs';
 
 let browser;
 before(async () => {
@@ -205,5 +206,22 @@ test('the copy of a slide that was never shown, beside its hovered row, displays
   await page.waitFor(`!!document.querySelector('.beeson-edit-peek:not([hidden]) .backdrop')`, 60000);
   const drawn = await page.waitFor(`${ink}.drawn > 0`, 20000).then(() => true, () => false);
   assert.ok(drawn, 'the backdrop of the last slide, which was never shown, is blank in the copy beside its row');
+  assert.deepEqual(page.errors, []);
+});
+
+test('the thumbnail of a normal form has as many painted pixels after its slide was shown as before', { timeout: 300000 }, async (t) => {
+  const pages = readFileSync('test/pages/backdrops-normal-form.html', 'utf8').replaceAll('../../', '');
+  const text = pages.replace('<section class="section">', `${'<section><h2>Before</h2></section>'.repeat(6)}$&`);
+  const page = await editorPage(browser, { deck: freshDeck(t, text), text, query: 'edit&still&theme=dark', clear: true, page: { width: 1900, height: 1100, scale: 2 } });
+  t.after(() => page.close().catch(() => {}));
+  const at = 6;
+  const ink = `${INK}(document.querySelectorAll('.beeson-edit-nav .row .pic')[${at}]?.shadowRoot?.querySelector('.beeson-thumb .backdrop canvas.dots'))`;
+  assert.ok(await page.waitFor(`${ink}.drawn > 0`, 60000).then(() => true, () => false), 'the backdrop is blank in its thumbnail before its slide is shown');
+  const far = await page.evaluate(ink);
+  const before = await page.evaluate(draws(at));
+  await page.evaluate(`(() => { Reveal.slide(${at}); return true; })()`);
+  await page.waitFor(`${draws(at)} > ${before}`, 60000);
+  const shown = await page.evaluate(ink);
+  assert.ok(shown.drawn > 0.8 * far.drawn, `${shown.drawn} of the pixels of the thumbnail are painted after the slide was shown, and ${far.drawn} before`);
   assert.deepEqual(page.errors, []);
 });

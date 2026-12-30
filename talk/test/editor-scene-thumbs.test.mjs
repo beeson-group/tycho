@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { editorPage } from './helpers/editor.mjs';
@@ -113,5 +114,24 @@ test('a still is taken from a viewer whose WebGL context was released, on a deck
   await page.waitFor(`(() => { const s = ${STILL}; return !!s && s.hash !== ${hash}; })()`, 60000);
   const still = await page.evaluate(STILL);
   assert.ok(still.drawn > 0.5, `the still of the viewer whose context was released is blank, with ${still.drawn} of its pixels drawn`);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a still is taken from a viewer of an older runtime, which names its panel area the stage, on a slide that is not laid out and on the current slide', { timeout: 300000 }, async (t) => {
+  const runtime = 'theme/vendor/tycho/tycho.js';
+  const older = readFileSync(runtime, 'utf8').replaceAll('panelAreaSize', 'stageSize').replaceAll('measurePanelArea', 'measureStage').replaceAll('this.panelArea', 'this.stage');
+  const text = readFileSync('test-deck-3d.html', 'utf8').replace(runtime, 'older-tycho.js');
+  const deck = freshDeck(t, text);
+  writeFileSync(join(dirname(deck), 'older-tycho.js'), older);
+  const page = await editorPage(browser, { deck, text, query: 'edit&still&theme=dark', clear: true });
+  t.after(() => page.close().catch(() => {}));
+  await page.waitFor(loaded, 60000);
+  assert.deepEqual(await page.evaluate(`[${VIEWER}.panelAreaSize ?? null, typeof ${VIEWER}.stageSize]`), [null, 'object'], 'the viewer does not have the names of the older runtime');
+  const shown = `(() => { const s = ${STILL}; return !!s && s.drawn > 0.5; })()`;
+  assert.equal(await page.evaluate(`${VIEWER}.offsetWidth`), 0, 'the slide with the viewer is laid out, and the case is not checked');
+  assert.ok(await page.waitFor(shown, 20000).then(() => true, () => false), 'the scene of a slide that is not laid out is missing in its thumbnail');
+  const { hash } = await page.evaluate(STILL);
+  await page.evaluate(`(() => { Reveal.slide(${SLIDE}); const v = ${VIEWER}; v.seek(1e9); v.seek(v.time * 0.37); return true; })()`);
+  await page.waitFor(`(() => { const s = ${STILL}; return !!s && s.drawn > 0.5 && s.hash !== ${hash}; })()`, 20000);
   assert.deepEqual(page.errors, []);
 });

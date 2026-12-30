@@ -95,7 +95,7 @@ for (const name of Object.keys(SKIP)) {
         })()`);
         await frames(page);
         for (const k of keys) await key(page, k);
-        assert.equal(await render(page), saved(id, want.replace('|', '')));
+        assert.equal(await render(page), saved(id, want.replaceAll('|', '')));
         if (want.includes('|')) {
           await key(page, 'w');
           assert.equal(await render(page), saved(id, want.replace(/\|(<br>)?/, 'w')), 'the letter typed at the caret');

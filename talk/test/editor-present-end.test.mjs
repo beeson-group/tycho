@@ -135,7 +135,7 @@ describe('the end of Present past its last slide', () => {
     });
   }
 
-  const SHOW = `document.querySelector('.beeson-edit-show iframe')?.contentWindow`;
+  const SHOW = `document.querySelector('.beeson-edit-show iframe.finished')?.contentWindow`;
   const showReady = `(() => { try { const w = ${SHOW}; return !!w?.Reveal?.isReady() && (!w.MathJax || (w.MathJax.startup?.promise?.then(() => true) ?? false)); } catch { return false; } })()`;
   async function present(t, platform, n) {
     const page = await load(t, platform, n);
@@ -359,7 +359,7 @@ describe('the slide shown after a show ends', () => {
     return page;
   }
 
-  const SHOW = `document.querySelector('.beeson-edit-show iframe')?.contentWindow`;
+  const SHOW = `document.querySelector('.beeson-edit-show iframe.finished')?.contentWindow`;
   const TAB = 'window.__shows?.at(-1)';
   const ready = (w) => `(() => { try { const w = ${w}; return !!w?.Reveal?.isReady() && (!w.MathJax || (w.MathJax.startup?.promise?.then(() => true) ?? false)); } catch { return false; } })()`;
   const stageGone = `!document.querySelector('.beeson-edit-show')`;

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { openProject } from '../../theme/edit.mjs';
 
-export async function managed(t, deck, { before = async () => {}, files = {} } = {}) {
+export async function managed(t, deck, { before = async () => {}, files = {}, cached = true } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'slides-managed-'));
   const file = join(root, 'index.html');
   writeFileSync(file, deck);
@@ -18,11 +18,12 @@ export async function managed(t, deck, { before = async () => {}, files = {} } =
     const rest = path.replace(/^\/[ps]\/1\//, '');
     asked.push(rest);
     await before(rest);
+    if (!cached) res.setHeader('Cache-Control', 'no-store');
     if (files[rest]) return res.end(files[rest]);
     const role = path.startsWith('/s/') ? 'show' : 'owner';
     const request = { method: req.method, path, query: at < 0 ? '' : req.url.slice(at + 1), headers: req.headers, body: Buffer.concat(chunks), direct: true };
     const { status, headers, body } = await session.handle(request, rest, { userId: role, name: 'Ann', role, direct: true });
-    res.writeHead(status, headers);
+    res.writeHead(status, cached ? headers : { ...headers, 'Cache-Control': 'no-store' });
     res.end(body === undefined ? undefined : typeof body === 'object' && !Buffer.isBuffer(body) ? readFileSync(body.file).subarray(body.start, body.end + 1) : body);
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));

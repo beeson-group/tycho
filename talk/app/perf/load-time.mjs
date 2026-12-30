@@ -331,7 +331,7 @@ const tileOf = (talk) => `[...document.querySelectorAll('button')].find((b) => b
 
 const SLIDE_SHOWN = `async () => {
   const tick = () => new Promise((done) => setTimeout(done, 5));
-  while (!window.Reveal?.isReady?.()) await tick();
+  while (!window.Reveal?.isReady?.() || document.body.hasAttribute('data-unfinished')) await tick();
   const slide = window.Reveal.getCurrentSlide();
   await document.fonts.ready;
   await window.MathJax?.startup?.promise;

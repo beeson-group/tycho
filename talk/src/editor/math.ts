@@ -9,6 +9,7 @@ type MathItem = { math: string; display: boolean; start: { delim?: string }; end
 type MathJaxApi = {
   startup: { promise: Promise<unknown>; document: { getMathItemsWithin(nodes: Element[]): MathItem[]; clearMathItemsWithin(nodes: Element[]): MathItem[] } };
   typesetClear(nodes: Element[]): void;
+  whenReady?(action: () => unknown): Promise<unknown>;
   typesetPromise(nodes: Element[]): Promise<unknown>;
   typeset?(nodes: Element[]): void;
   tex2svgPromise?(tex: string, options?: { display?: boolean }): Promise<Element>;

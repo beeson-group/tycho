@@ -320,7 +320,7 @@ describe('Present in place over the editor', () => {
     return edited;
   }
 
-  const SHOW = `(document.querySelector('.beeson-edit-show iframe')?.contentWindow ?? window.__shows?.at(-1))`;
+  const SHOW = `(document.querySelector('.beeson-edit-show iframe.finished')?.contentWindow ?? window.__shows?.at(-1))`;
   const showReady = `(() => { try { const w = ${SHOW}; if (!w?.Reveal?.isReady()) return false; return !w.MathJax || (w.MathJax.startup?.promise?.then(() => true) ?? false); } catch { return false; } })()`;
   const showHeading = (page) => page.evaluate(`${SHOW}.Reveal.getCurrentSlide().querySelector('h1, h2').textContent.trim()`);
   const editorHeading = (page) => page.evaluate(`Reveal.getCurrentSlide().querySelector('h1, h2').textContent.trim()`);
@@ -951,7 +951,7 @@ describe('Preview Transition and Use Rehearsed Timings', () => {
       t.after(() => rmSync(file, { force: true }));
       const page = await editor(platform, { deck: file, text });
       assert.equal((await page.evaluate(`window.BeesonEditor.state('play.useTimings')`)).checked, false);
-      const SHOW = `document.querySelector('.beeson-edit-show iframe')?.contentWindow`;
+      const SHOW = `document.querySelector('.beeson-edit-show iframe.finished')?.contentWindow`;
       const shown = async () => page.evaluate(`(() => { try { const R = ${SHOW}?.Reveal; return R?.isReady?.() ? R.getIndices().h : null; } catch { return null; } })()`);
       const end = async () => {
         await press(page, 'Escape');

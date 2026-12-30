@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { editorPage } from './helpers/editor.mjs';
@@ -24,13 +25,17 @@ const STILL = `(() => {
   let drawn = 0;
   let light = 0;
   let hash = 0;
+  const tones = new Array(256).fill(0);
   for (let i = 0; i < data.length; i += 4) {
     if (data[i + 3]) drawn++;
-    light += ((data[i] + data[i + 1] + data[i + 2]) / 3) * (data[i + 3] / 255);
+    const tone = ((data[i] + data[i + 1] + data[i + 2]) / 3) * (data[i + 3] / 255);
+    light += tone;
+    tones[Math.round(tone)]++;
     hash = (Math.imul(hash, 31) + data[i] + 7 * data[i + 1] + 13 * data[i + 2] + 17 * data[i + 3]) >>> 0;
   }
   const n = data.length / 4;
-  return { drawn: drawn / n, light: light / n / 255, hash };
+  const ground = tones.indexOf(Math.max(...tones));
+  return { drawn: drawn / n, light: light / n / 255, contrast: tones.reduce((sum, count, tone) => sum + count * Math.abs(tone - ground), 0) / n / 255, hash };
 })()`;
 
 const loaded = `(() => { const v = ${VIEWER}; return !!v && (v.state ?? null) !== null && !!v.shadowRoot.querySelector('canvas'); })()`;
@@ -115,3 +120,49 @@ test('a still is taken from a viewer whose WebGL context was released, on a deck
   assert.ok(still.drawn > 0.5, `the still of the viewer whose context was released is blank, with ${still.drawn} of its pixels drawn`);
   assert.deepEqual(page.errors, []);
 });
+
+function olderDeck(t) {
+  const runtime = 'theme/vendor/tycho/tycho.js';
+  const older = readFileSync(runtime, 'utf8').replaceAll('panelAreaSize', 'stageSize').replaceAll('measurePanelArea', 'measureStage').replaceAll('this.panelArea', 'this.stage');
+  const text = readFileSync('test-deck-3d.html', 'utf8').replace(runtime, 'older-tycho.js');
+  const deck = freshDeck(t, text);
+  writeFileSync(join(dirname(deck), 'older-tycho.js'), older);
+  return { deck, text };
+}
+
+test('a still is taken from a viewer of an older runtime, which names its panel area the stage, on a slide that is not laid out and on the current slide', { timeout: 300000 }, async (t) => {
+  const page = await editorPage(browser, { ...olderDeck(t), query: 'edit&still&theme=dark', clear: true });
+  t.after(() => page.close().catch(() => {}));
+  await page.waitFor(loaded, 60000);
+  assert.deepEqual(await page.evaluate(`[${VIEWER}.panelAreaSize ?? null, typeof ${VIEWER}.stageSize]`), [null, 'object'], 'the viewer does not have the names of the older runtime');
+  const shown = `(() => { const s = ${STILL}; return !!s && s.drawn > 0.5; })()`;
+  assert.equal(await page.evaluate(`${VIEWER}.offsetWidth`), 0, 'the slide with the viewer is laid out, and the case is not checked');
+  assert.ok(await page.waitFor(shown, 20000).then(() => true, () => false), 'the scene of a slide that is not laid out is missing in its thumbnail');
+  const { hash } = await page.evaluate(STILL);
+  await page.evaluate(`(() => { Reveal.slide(${SLIDE}); const v = ${VIEWER}; v.seek(1e9); v.seek(v.time * 0.37); return true; })()`);
+  await page.waitFor(`(() => { const s = ${STILL}; return !!s && s.drawn > 0.5 && s.hash !== ${hash}; })()`, 20000);
+  assert.deepEqual(page.errors, []);
+});
+
+for (const runtime of ['current', 'older']) {
+  for (const mode of ['dark', 'light']) {
+    test(`the still of a scene of the ${runtime} runtime has about the same contrast after its slide was shown as before, in the ${mode} mode, and the scene on the slide keeps its resolution`, { timeout: 300000 }, async (t) => {
+      const deck = runtime === 'older' ? olderDeck(t) : { deck: 'test-deck-3d.html' };
+      const page = await editorPage(browser, { ...deck, query: `edit&still&theme=${mode}`, clear: true, page: { scale: 2 } });
+      t.after(() => page.close().catch(() => {}));
+      await page.waitFor(loaded, 60000);
+      const drawn = `Number(${PIC}.dataset.drawn ?? 0)`;
+      await page.waitFor(`(() => { const s = ${STILL}; return !!s && s.drawn > 0.5; })()`, 60000);
+      const far = await page.evaluate(STILL);
+      const count = await page.evaluate(drawn);
+      await page.evaluate(`(() => { Reveal.slide(${SLIDE}); return true; })()`);
+      await page.waitFor(`${drawn} > ${count}`, 60000);
+      const shown = await page.evaluate(STILL);
+      const ratio = shown.contrast / far.contrast;
+      assert.ok(ratio > 0.8 && ratio < 1.25, `the contrast of the still is ${shown.contrast} after its slide was shown, and ${far.contrast} before`);
+      const [canvas, width] = await page.evaluate(`(() => { const root = ${VIEWER}.shadowRoot; return [root.querySelector('canvas').width, 2 * root.querySelector('canvas').clientWidth]; })()`);
+      assert.ok(width > 0 && Math.abs(canvas - width) <= 1, `the scene on the slide has ${canvas} columns of pixels in place of ${width}`);
+      assert.deepEqual(page.errors, []);
+    });
+  }
+}

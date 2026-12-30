@@ -476,7 +476,7 @@ export class Thumbs {
 
   private drawDue(): void {
     if (!this.width || !this.ready) return;
-    const due = () => [...this.hosts].filter(([slide, host]) => this.dirty.has(slide) && host.getClientRects().length > 0);
+    const due = () => [...this.hosts].filter(([slide, host]) => this.dirty.has(slide) && host.checkVisibility());
     const now = due();
     for (const [slide, host] of now) if (this.inView.has(host)) this.draw(slide);
     if (this.idle || !now.some(([slide]) => this.dirty.has(slide))) return;

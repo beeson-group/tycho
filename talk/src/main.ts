@@ -22,7 +22,7 @@ import { builtIn } from './backdrops.ts';
 import { addRestoreSteps, applyAll, applySteps, initSteps, initTimedSteps, typeset, type Internal } from './steps.ts';
 import { numberTheorems } from './theorems.ts';
 import { counting, typedSlide } from './counting.ts';
-import { forDeck, get, initSwitcher, initTheme, set, toggle } from './switcher.ts';
+import { forDeck, get, hold, initSwitcher, initTheme, set, toggle } from './switcher.ts';
 import { coverAll, initVideos } from './video.ts';
 import { typesetLabel } from './drawn-text.ts';
 import { initViewers } from './viewers.ts';
@@ -682,7 +682,7 @@ if (!EDITING && exported() && new URLSearchParams(location.search).has('edit')) 
 
 const Beeson = {
   start,
-  theme: { get, set: (theme: 'dark' | 'light') => set(theme), toggle: () => toggle() },
+  theme: { get, set: (theme: 'dark' | 'light') => set(theme), toggle: () => toggle(), hold },
   backdrops,
   animated,
   surfaces,

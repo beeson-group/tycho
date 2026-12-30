@@ -75,7 +75,7 @@ Name things after the Term column, and do not use a word of the Avoid column. A 
 ## Changes to tycho.talk
 These rules are for changes to `talk/` of beeson-group/tycho, and they do not apply when you write a talk. The `AGENTS.md` at the root of beeson-group/tycho applies to `talk/` as well, with its hard invariants 1 to 3 and its rules for commits, pull requests, and writing.
 - Do not append to this file or to a skill.
-- Run `npm ci && npm run vendor && npm run build` in a new checkout, for the dependencies, the folder `theme/vendor/`, and the bundles of `theme/`. Run `npm run build` after every change under `src/`, and commit the bundles of `theme/` with the change.
+- Run `npm ci && npm run vendor && npm run build` in a new checkout, for the dependencies, the folder `theme/vendor/`, and the bundles of `theme/`. Run `npm run build` after every change under `src/`.
 - In `talk/`, the scripts of the folder `theme/scripts/` of a talk are in the folder `scripts/`.
 - Keep the editor out of the file `theme/beeson.js`, so that a deck opened without the URL parameter `edit` does not load any of it. Keep the folders `theme/` and `src/editor/` free of React and decoupled from the web app in `app/`.
 - A deck opened from a file cannot load a module script, a worker, or a fetch from its folder. Each generated file that a deck loads is therefore a classic script.

@@ -173,7 +173,6 @@ TOOLS = (
         "and visualize their crossings on user-defined Poincaré sections.",
         True,
         True,
-        "?preview",
     ),
     Tool(
         "corrector",
@@ -183,7 +182,6 @@ TOOLS = (
         "Correct a sketch into a periodic orbit of the CR3BP, and continue it along its family or to the ER3BP, BCR4BP, or HR4BP.",
         True,
         True,
-        "?preview",
     ),
     Tool(
         "optimizer",
@@ -194,8 +192,7 @@ TOOLS = (
         "for the least Δv or the shortest time of flight.",
         True,
         True,
-        "?preview",
-        ("departure", "arrival"),
+        roles=("departure", "arrival"),
     ),
     Tool(
         MAPS,
@@ -1081,11 +1078,12 @@ PLAY = (
 
 def screen(tool: Tool, present: set[str], *, stage: bool = False) -> str:
     width, height = TILE
-    sources = f' data-live="{tool.folder}/{escape(tool.preview)}"' if tool.folder in present else ""
     if tool.licensed:
-        sources += f' data-video="tiles/{tool.folder}.mp4"'
+        source = f' data-video="tiles/{tool.folder}.mp4"'
+    else:
+        source = f' data-live="{tool.folder}/{escape(tool.preview)}"' if tool.folder in present else ""
     return (
-        f'<figure class="pv{" pv-stage" if stage else ""}" data-tool="{tool.folder}" data-name="{tool.name}"{sources}>\n'
+        f'<figure class="pv{" pv-stage" if stage else ""}" data-tool="{tool.folder}" data-name="{tool.name}"{source}>\n'
         f'<img class="pv-still" src="tiles/{tool.folder}.webp" width="{width}" height="{height}" alt="" decoding="async">'
         f'<span class="pv-cover" aria-hidden="true"></span>'
         f'<button type="button" class="pv-pill" aria-pressed="false" aria-label="Play the preview of {tool.name}">'
@@ -1102,7 +1100,7 @@ def tile(tool: Tool, present: set[str], line: str) -> str:
 
 
 def tiles(out: Path, present: set[str]) -> str:
-    previewed = [t for t in shown(present) if t.preview]
+    previewed = [t for t in shown(present) if t.preview or t.licensed]
     if not previewed:
         return ""
     listed = "".join(tile(t, present, catalog_line(out, t.line) if t.folder == "catalog" else t.line) for t in previewed)

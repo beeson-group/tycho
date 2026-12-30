@@ -374,9 +374,9 @@ def test_the_tools_of_another_folder_are_built_open_with_the_logo_of_the_group(o
     assert re.findall(r'<h2><a href="([^"]+)">', landing) == ["catalog/", "propagator/", "corrector/", "optimizer/"]
     assert re.findall(r'<figure class="pv" data-tool="([^"]+)" data-name="[^"]+"([^>]*)>', landing) == [
         ("catalog", ' data-live="catalog/?preview=saturn-titan/resonant/41"'),
-        ("propagator", ' data-live="propagator/?preview" data-video="tiles/propagator.mp4"'),
-        ("corrector", ' data-live="corrector/?preview" data-video="tiles/corrector.mp4"'),
-        ("optimizer", ' data-live="optimizer/?preview" data-video="tiles/optimizer.mp4"'),
+        ("propagator", ' data-video="tiles/propagator.mp4"'),
+        ("corrector", ' data-video="tiles/corrector.mp4"'),
+        ("optimizer", ' data-video="tiles/optimizer.mp4"'),
     ]
 
 
@@ -576,6 +576,7 @@ def test_the_table_of_tools_holds_the_names_and_the_texts_of_the_landing_page(ob
         "1 object, from a link or a .tyo file",
     ]
     assert not [t.folder for t in observer.TOOLS if t.header != "tools" and (t.preview or t.licensed)]
+    assert [t.folder for t in observer.TOOLS if t.preview] == ["catalog"]
 
 
 def test_the_texts_of_the_tools_never_say_launch(observer):
@@ -599,7 +600,7 @@ def test_the_line_of_the_catalog_tile_counts_the_orbits_and_the_systems_of_the_l
 
 
 def test_each_tool_with_a_preview_has_a_small_still_of_the_size_written_in_the_markup_and_a_dylan_licensed_one_a_small_video(observer):
-    previewed = [t for t in observer.TOOLS if t.preview]
+    previewed = [t for t in observer.TOOLS if t.preview or t.licensed]
     assert [t.folder for t in previewed] == ["catalog", "propagator", "corrector", "optimizer"]
     assert sorted(p.name for p in (ROOT / "observer" / "tiles").iterdir()) == sorted(
         [f"{t.folder}.webp" for t in previewed] + [f"{t.folder}.mp4" for t in previewed if t.licensed]
@@ -614,6 +615,7 @@ def test_each_tool_with_a_preview_has_a_small_still_of_the_size_written_in_the_m
             video = (ROOT / "observer" / "tiles" / f"{tool.folder}.mp4").read_bytes()
             assert video[4:8] == b"ftyp"
             assert len(video) < 900_000, f"the video of {tool.folder} has {len(video):,} bytes"
+            assert video.index(b"moov") < video.index(b"mdat"), f"the video of {tool.folder} plays only once it is loaded in full"
 
 
 def test_the_stage_of_a_phone_shows_the_first_tool_with_a_preview_before_the_tiles(sampled):

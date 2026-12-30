@@ -152,11 +152,7 @@ TOOLS = (
         "Solar system",
         "Solar system ephemeris",
         "472 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062",
-        "The Sun, the planets, Pluto, Ceres, Halley's comet, 460 moons, and 5 spacecraft, "
-        "at the positions of the SPICE kernels of NAIF and of JPL's Horizons. "
-        "From 2050, Pioneer 10, Pioneer 11, and New Horizons follow a Kepler orbit about the Sun. "
-        "A press of a button flies to its body. "
-        "A long press hides the body, or shows it again, except for a planet, Pluto, or a moon in its own view.",
+        "View the Sun, planets, moons, and spacecraft at their ephemeris positions, from 1972 to 2062.",
         False,
     ),
     Tool(
@@ -164,8 +160,7 @@ TOOLS = (
         "Catalog",
         "Periodic orbit catalog",
         "{orbits} of {systems}",
-        "JPL's catalog of periodic orbits of the circular restricted three-body problem, checked and extended by the Beeson Group, "
-        "with the stability and the bifurcations of every family.",
+        "Browse periodic orbits of the CR3BP by family, with their stability and bifurcations.",
         False,
         preview="?preview=saturn-titan/resonant/41",
     ),
@@ -174,8 +169,8 @@ TOOLS = (
         "Propagator",
         "Astrodynamics propagator",
         "5 models, 5 integrators",
-        "Pull an initial velocity from a point, and release it. "
-        "Its trajectory is propagated with DyLAN in the S2BP, the CR3BP, the ER3BP, the BCR4BP, or the HR4BP of a planet and its moon.",
+        "Dynamically propagate trajectories in the S2BP, CR3BP, ER3BP, BCR4BP, or HR4BP, "
+        "and visualize their crossings on user-defined Poincaré sections.",
         True,
         True,
         "?preview",
@@ -185,8 +180,7 @@ TOOLS = (
         "Corrector",
         "Differential corrector",
         "4 models, 1 periodic orbit",
-        "Sketch an orbit. It is corrected with DyLAN into a periodic orbit of the CR3BP, "
-        "and the orbit is continued to the ER3BP, the BCR4BP, or the HR4BP.",
+        "Correct a sketch into a periodic orbit of the CR3BP, and continue it along its family or to the ER3BP, BCR4BP, or HR4BP.",
         True,
         True,
         "?preview",
@@ -196,8 +190,8 @@ TOOLS = (
         "Optimizer",
         "Transfer optimizer",
         "2 models, 1 impulsive transfer",
-        "Sketch a transfer from a departure orbit to an arrival orbit. It is fitted with impulsive burns in the S2BP or the CR3BP, "
-        "and the burns are optimized with DyLAN for the least Δv or the shortest time of flight.",
+        "Optimize impulsive or low-thrust transfers between two orbits in the S2BP or CR3BP "
+        "for the least Δv or the shortest time of flight.",
         True,
         True,
         "?preview",
@@ -208,7 +202,7 @@ TOOLS = (
         "Surface maps",
         "Surface maps",
         "Every map that pytycho displays on a body",
-        "The maps of the Sun, the planets, Pluto, Ceres, their moons, and the rings of Saturn, as pytycho ships them.",
+        "View the surface maps of the Sun, planets, dwarf planets, and moons, and of the rings of Saturn.",
         False,
         header="more",
     ),
@@ -217,8 +211,7 @@ TOOLS = (
         "Single object",
         "Single object",
         "1 object, from a link or a .tyo file",
-        "One object of the catalog, opened from its link, its identifier, or a .tyo file. "
-        "The identifier is 32 characters long and is computed from the recipe of the object.",
+        "Open one object of the catalog from its link, its identifier, or a .tyo file.",
         False,
         header="",
     ),

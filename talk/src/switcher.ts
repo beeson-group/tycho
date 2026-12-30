@@ -63,10 +63,11 @@ export const toggle = (): void => part.toggle();
 
 export function hold(): () => void {
   const { key } = deck;
+  if (!key) return () => {};
   deck.key = null;
   return () => {
     deck.key = key;
-    const theme = key && storedTheme(key);
+    const theme = storedTheme(key);
     if (!theme || theme === get()) return;
     deck.show(theme);
     part.label();

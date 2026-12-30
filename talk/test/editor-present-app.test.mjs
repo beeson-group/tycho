@@ -12,7 +12,7 @@ import { press } from './helpers/editor.mjs';
 const SHOW = `document.querySelector('.beeson-edit-show iframe.finished')?.contentWindow`;
 const SHOWN = `${SHOW}?.Reveal?.isReady?.() && ${SHOW}.document.querySelector('section.present h2').textContent`;
 const RENDERED = `[...document.querySelectorAll('.beeson-edit-nav .row, .reveal .slides > section.present')].filter((el) => el.checkVisibility()).length`;
-const DRAWN = `[...document.querySelectorAll('.beeson-edit-nav [data-drawn]')].map((el) => el.dataset.drawn)`;
+const DRAWN = `[...document.querySelectorAll('.beeson-edit-nav [data-drawn]')].map((el) => Number(el.dataset.drawn))`;
 
 test('Present in a talk of the app shows the slide of the editor while every request is unanswered, and Esc returns to the editor at the slide of the show', { timeout: 120_000 }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-present-'));
@@ -50,7 +50,7 @@ test('Present in a talk of the app shows the slide of the editor while every req
   await page.evaluate('Reveal.slide(1)');
   await present();
   assert.equal(await page.evaluate(RENDERED), 0, 'the editor is rendered behind the show');
-  const drawn = await page.evaluate(DRAWN);
+  const drawn = await page.evaluate(`window.__drawn = ${DRAWN}`);
   const modes = `[document, ${SHOW}?.document].map((d) => d?.documentElement.dataset.theme)`;
   const [before] = await page.evaluate(modes);
   const after = before === 'dark' ? 'light' : 'dark';
@@ -62,7 +62,7 @@ test('Present in a talk of the app shows the slide of the editor while every req
   await press(page, 'Escape');
   await page.waitFor(`!document.querySelector('.beeson-edit-show')`);
   assert.equal((await page.evaluate(modes))[0], after, 'the editor is not in the mode of the show after the show');
-  await page.waitFor(`${DRAWN}.every((n, i) => n > ${JSON.stringify(drawn)}[i]) && !document.querySelector('.beeson-edit-nav [data-due]')`);
+  await page.waitFor(`${DRAWN}.every((n, i) => n > window.__drawn[i]) && !document.querySelector('.beeson-edit-nav [data-due]')`);
   assert.notEqual(await page.evaluate(RENDERED), 0, 'the editor is not rendered after the show');
 
   unanswered = [];

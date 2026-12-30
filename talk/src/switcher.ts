@@ -9,6 +9,7 @@ export function get(): Theme {
 }
 
 function ghosts({ x, y }: { x: number; y: number }): { lift: () => void; undo: () => void } | null {
+  for (const fade of document.body.getAnimations()) fade.finish();
   const deck = document.querySelector<HTMLElement>('.reveal');
   const live = [...document.querySelectorAll<HTMLElement>('.backdrop')].map((el) => Orbits.of(el)).filter((o) => o?.tracing) as Orbits[];
   if (!deck || !live.length || !CSS.supports('view-transition-class', 'a') || !CSS.supports('selector(:active-view-transition)')) return null;
@@ -59,6 +60,19 @@ const part = new ThemeToggle(deck);
 
 export const set = (theme: Theme): void => part.set(theme);
 export const toggle = (): void => part.toggle();
+
+export function hold(): () => void {
+  const { key } = deck;
+  if (!key) return () => {};
+  deck.key = null;
+  return () => {
+    deck.key = key;
+    const theme = storedTheme(key);
+    if (!theme || theme === get()) return;
+    deck.show(theme);
+    part.label();
+  };
+}
 
 export function initTheme(): void {
   const asked = new URLSearchParams(location.search).get('theme');

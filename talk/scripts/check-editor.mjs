@@ -115,7 +115,7 @@ async function byteExact(what) {
   if (text !== SOURCE) throw new Error(`${what}: the text differs from the file at character ${[...text].findIndex((c, i) => c !== SOURCE[i])}`);
 }
 
-const SHOW = `document.querySelector('.beeson-edit-show iframe')?.contentWindow`;
+const SHOW = `document.querySelector('.beeson-edit-show iframe.finished')?.contentWindow`;
 const showReady = `(() => { try { const w = ${SHOW}; if (!w?.Reveal?.isReady()) return false; return !w.MathJax || (w.MathJax.startup?.promise?.then(() => true) ?? false); } catch { return false; } })()`;
 const stageGone = `!document.querySelector('.beeson-edit-show')`;
 const showHeading = () => evaluate(`${SHOW}.Reveal.getCurrentSlide().querySelector('h1, h2').textContent.trim()`);

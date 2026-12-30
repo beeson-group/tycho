@@ -40,7 +40,7 @@ async function load(t, platform, n = 0) {
   return page;
 }
 
-const SHOW = `document.querySelector('.beeson-edit-show iframe')?.contentWindow`;
+const SHOW = `document.querySelector('.beeson-edit-show iframe.finished')?.contentWindow`;
 const TAB = 'window.__shows?.at(-1)';
 const ready = (w) => `(() => { try { const w = ${w}; return !!w?.Reveal?.isReady() && (!w.MathJax || (w.MathJax.startup?.promise?.then(() => true) ?? false)); } catch { return false; } })()`;
 const stageGone = `!document.querySelector('.beeson-edit-show')`;

@@ -32,7 +32,7 @@ async function open(t) {
   await page.waitFor(`document.querySelector('.beeson-step-tabs button').getAttribute('aria-pressed') === 'true'`);
   return page;
 }
-const SHOW = `document.querySelector('.beeson-edit-show iframe')?.contentWindow`;
+const SHOW = `document.querySelector('.beeson-edit-show iframe.finished')?.contentWindow`;
 const showReady = `(() => { try { return !!${SHOW}?.Reveal?.isReady(); } catch { return false; } })()`;
 const shownLead = `${SHOW}.document.getElementById('old-lead').textContent`;
 

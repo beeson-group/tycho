@@ -1,10 +1,12 @@
+import { COVER_LIMIT } from '../cover-limit.ts';
 import type { App } from './app.ts';
 import { deferMedia, rewriteThemeUrls, tokenize } from './tokens.ts';
 import { injectStyle, make } from './ui/dom.ts';
 
 const CSS = `
-.beeson-edit-show { position: fixed; inset: 0; z-index: 2147483647; background: #000; }
+.beeson-edit-show { position: fixed; inset: 0; z-index: 2147483647; background: var(--bg); }
 .beeson-edit-show iframe { display: block; width: 100%; height: 100%; border: 0; }
+.beeson-edit-show iframe:not(.finished) { opacity: 0; pointer-events: none; }
 `;
 
 type At = { h: number; v: number };
@@ -93,6 +95,7 @@ export function startShow(app: App, ended?: () => void): Stage {
   let full = false;
   let keep = 0;
   let speaker = false;
+  let cover = 0;
 
   const ours = () => !!fullscreen() && el.contains(fullscreen());
   const enter = () => {
@@ -108,6 +111,7 @@ export function startShow(app: App, ended?: () => void): Stage {
   };
   const end = () => {
     if (!el.isConnected) return;
+    clearTimeout(cover);
     window.removeEventListener('message', onMessage);
     window.removeEventListener('keydown', onKey, true);
     for (const type of ['fullscreenchange', 'webkitfullscreenchange']) document.removeEventListener(type, onChange);
@@ -136,6 +140,10 @@ export function startShow(app: App, ended?: () => void): Stage {
     else if (m.eventName === 'fullscreen') {
       keep = performance.now() + 1000;
       leave();
+    } else if (m.eventName === 'finished') {
+      uncover();
+      frame.focus();
+      frame.contentWindow?.focus();
     }
   };
   const onChange = () => {
@@ -151,11 +159,10 @@ export function startShow(app: App, ended?: () => void): Stage {
     ev.preventDefault();
     ev.stopPropagation();
   };
+  const uncover = () => frame.classList.add('finished');
   let loading = false;
   frame.addEventListener('load', () => {
-    if (!loading) return;
-    if (++loads > 1) return end();
-    frame.contentWindow?.focus();
+    if (loading && ++loads > 1) end();
   });
   window.addEventListener('message', onMessage);
   window.addEventListener('keydown', onKey, true);
@@ -171,7 +178,7 @@ export function startShow(app: App, ended?: () => void): Stage {
       loading = true;
       if (text == null) frame.src = href;
       else writeDeck(frame.contentWindow!, href, text);
-      frame.focus();
+      cover = window.setTimeout(uncover, COVER_LIMIT);
       return frame.contentWindow;
     },
     end,

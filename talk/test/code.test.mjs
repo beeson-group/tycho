@@ -35,8 +35,8 @@ test('the code box of the demo deck is colored, and each step lights the next gr
 
   const tokens = await page.evaluate(`Object.fromEntries([...Reveal.getCurrentSlide().querySelectorAll('pre > code:first-child [class^="hljs-"]')]
     .map((e) => [e.className, getComputedStyle(e).color]))`);
-  assert.equal(tokens['hljs-keyword'], 'rgb(139, 92, 246)');
-  assert.equal(tokens['hljs-title function_'], 'rgb(238, 116, 16)');
+  assert.equal(tokens['hljs-keyword'], 'rgb(201, 79, 230)');
+  assert.equal(tokens['hljs-title function_'], 'rgb(240, 128, 80)');
   assert.equal(tokens['hljs-built_in'], 'rgb(61, 139, 255)');
   assert.equal(tokens['hljs-number'], 'rgb(255, 210, 63)');
   assert.ok(tokens['hljs-ln-n'], 'the lines are numbered');

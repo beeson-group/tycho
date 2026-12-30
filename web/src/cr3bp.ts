@@ -628,7 +628,7 @@ export const LOCAL_STABILITY = Object.freeze({
   colormap: 'magma',
   truncate: { dark: [0.2, 1], light: [0.2, 0.785] },
   span: 0.05,
-  info: 'Finite-time Lyapunov exponent over $\\Delta t$, $\\ln\\sigma_\\max(\\Phi)/\\Delta t$,\nwith $\\Phi$ the state transition matrix.',
+  info: 'Finite-time Lyapunov exponent over $\\Delta t$,\n$\\ln\\sigma_\\max(\\Phi)/\\Delta t$, with $\\Phi$ the state transition matrix.',
 } as const);
 
 /** The Routh critical mass ratio, `(1 - sqrt(23 / 27)) / 2` or about 0.0385. Above it, L4 and L5 are unstable and their manifolds are spirals. */

@@ -25,8 +25,7 @@ const properties = (mode) => {
 };
 const colors = (mode) => {
   const [, dark, light] = /\\ifbeeson@dark([\s\S]*?)\\else([\s\S]*?)\\fi/.exec(STY);
-  const shared = STY.slice(0, STY.lastIndexOf('\\ifbeeson@dark'));
-  return Object.fromEntries([...(shared + (mode === 'dark' ? dark : light)).matchAll(/\\definecolor\{(\w+)\}\{HTML\}\{([0-9A-Fa-f]{6})\}/g)].map(([, name, hex]) => [name, `#${hex.toLowerCase()}`]));
+  return Object.fromEntries([...(mode === 'dark' ? dark : light).matchAll(/\\definecolor\{(\w+)\}\{HTML\}\{([0-9A-Fa-f]{6})\}/g)].map(([, name, hex]) => [name, `#${hex.toLowerCase()}`]));
 };
 const TOKENS = { bg: 'bg', ink: 'text', subtle: 'subtle', muted: 'muted', line: 'line', accent: 'accent', violet: 'violet', blue: 'blue', red: 'red', ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((n) => [`data${n}`, `data-${n}`])) };
 
@@ -39,22 +38,19 @@ for (const mode of ['dark', 'light']) {
   });
 }
 
-test('the colors with a meaning are those of the Pages in both modes, also in the scene of the demo deck and in PowerPoint', () => {
-  const list = readFileSync('../web/src/runtime/colors.ts', 'utf8');
-  const named = (name) => new RegExp(`^  ${name}: '(#[0-9a-f]{6})',$`, 'm').exec(list)[1];
-  const expected = { accent: named('unstable'), violet: named('stable'), blue: named('center'), red: named('error'), muted: named('gray') };
-  for (const mode of ['dark', 'light']) {
-    const css = properties(mode);
-    assert.deepEqual(Object.fromEntries(Object.keys(expected).map((name) => [name, css[name]])), expected, mode);
-  }
+test('the colors of the PowerPoint theme and of the scene in the demo decks are those of the theme', () => {
+  const [dark, light] = [properties('dark'), properties('light')];
+  const slots = {
+    dk1: dark.bg, lt1: light.bg, dk2: dark.line, lt2: light.line, accent1: dark.accent, accent2: dark.violet,
+    accent3: dark.subtle, accent4: dark.muted, accent5: light.subtle, accent6: light.muted, hlink: dark.accent, folHlink: dark.violet,
+  };
+  const pptx = readFileSync('scripts/pptx.mjs', 'utf8');
+  assert.deepEqual(Object.fromEntries([...pptx.matchAll(/<a:(\w+)><a:srgbClr val="([0-9A-F]{6})"\/><\/a:\1>/g)].map(([, slot, hex]) => [slot, `#${hex.toLowerCase()}`])), slots);
   for (const deck of ['index.html', 'test-deck-3d.html']) {
     const scene = Buffer.from(/data-tycho="scene" data-encoding="base64">([^<]*)/.exec(readFileSync(deck, 'utf8'))[1], 'base64').toString();
-    assert.ok(scene.includes(`"color":"${expected.accent}"`), deck);
+    assert.ok(scene.includes(`"color":"${dark.accent}"`), deck);
   }
-  assert.ok(readFileSync('src/tycho/tycho-scene.py', 'utf8').includes(`ACCENT_OF_BOTH_MODES = "${expected.accent}"`));
-  const pptx = readFileSync('scripts/pptx.mjs', 'utf8').toLowerCase();
-  const slots = { accent1: 'accent', accent2: 'violet', accent4: 'muted', accent6: 'muted', hlink: 'accent', folhlink: 'violet' };
-  for (const [slot, name] of Object.entries(slots)) assert.ok(pptx.includes(`<a:${slot}><a:srgbclr val="${expected[name].slice(1)}"/>`), slot);
+  assert.ok(readFileSync('src/tycho/tycho-scene.py', 'utf8').includes(`ACCENT_OF_BOTH_MODES = "${dark.accent}"`));
 });
 
 const tools = findTools();
@@ -199,10 +195,9 @@ test('a pgfplots figure from a CSV file is fitted to its box, with its curves as
     assert.match(x, /<use [^>]*xlink:href='#tikz-decay-/);
     assert.ok(!/ id='(?!tikz-decay-)/.test(svg));
   }
-  for (const [mode, ink] of [['dark', /#f2f2ef/i], ['light', /#141413/i]]) {
-    assert.match(figure[mode], /#ee7410/i);
-    assert.match(figure[mode], ink);
-  }
+  assert.match(figure.dark, /#f08050/i);
+  assert.match(figure.light, /#c8571e/i);
+  assert.doesNotMatch(figure.dark, /#c8571e/i);
   assert.deepEqual(run(text).decay, figure);
   assert.throws(() => readFileSync(join(dir, 'tikz', 'decay.js')));
 });

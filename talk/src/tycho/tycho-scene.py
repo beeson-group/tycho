@@ -14,7 +14,7 @@ RICHARDSON_1980_SEED = (0.8234, 0.1332)
 DENSE = 2000
 SAMPLES = 480
 LAPS = 9
-ACCENT_OF_BOTH_MODES = "#ee7410"
+ACCENT_OF_BOTH_MODES = "#f08050"
 QUARTER_PERIOD_OF_LOOP = 0.25 / LAPS
 VIEWER = re.compile(r"<tycho-viewer\b.*?</tycho-viewer>", re.S)
 

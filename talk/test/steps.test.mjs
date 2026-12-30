@@ -65,8 +65,8 @@ const view = (root) => `(() => {
 })()`;
 
 const TEXT = 'rgb(242, 242, 239)';
-const ACCENT = 'rgb(238, 116, 16)';
-const VIOLET = 'rgb(139, 92, 246)';
+const ACCENT = 'rgb(240, 128, 80)';
+const VIOLET = 'rgb(201, 79, 230)';
 
 const EXPECTED = [
   { display: ['0', false], sentence: '0', first: [TEXT, TEXT], second: TEXT },
@@ -108,8 +108,8 @@ test('the print view shows the kept display and the colors of each step', { time
   assert.deepEqual(seen, EXPECTED);
 });
 
-const BLUE = 'rgb(90, 169, 255)';
-const RED = 'rgb(239, 68, 68)';
+const BLUE = 'rgb(79, 157, 245)';
+const RED = 'rgb(255, 77, 77)';
 
 const tones = (root) => `(() => {
   const root = ${root}, color = (el) => el && getComputedStyle(el).color;

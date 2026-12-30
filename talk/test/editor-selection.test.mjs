@@ -1682,7 +1682,7 @@ test('selected words on a slide are displayed on a tint of the mode of the deck,
       const at = `${mode} deck on a ${scheme} system`;
       assert.ok(contrast(read.selection, read.bg) >= 1.25, `${at}: the selection ${read.selection} is not seen on ${read.bg}`);
       assert.ok(contrast(read.tones.text, read.selection) >= 7, `${at}: the text ${read.tones.text} on ${read.selection}`);
-      for (const tone of tones) assert.ok(contrast(read.tones[tone], read.selection) >= (mode === 'light' && !['text', 'subtle'].includes(tone) ? 1.75 : 3), `${at}: the tone ${tone} ${read.tones[tone]} on ${read.selection}`);
+      for (const tone of tones) assert.ok(contrast(read.tones[tone], read.selection) >= 3, `${at}: the tone ${tone} ${read.tones[tone]} on ${read.selection}`);
       assert.equal(read.span, read.selection, `${at}: the selection across text elements`);
     }
   }

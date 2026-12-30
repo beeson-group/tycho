@@ -3,6 +3,7 @@ import { keepTexOfCopies, mathIn, mathReady, setContentWithTex, type MathLookup 
 import { hasTex } from '../typeset.ts';
 import { fromPoint } from './flow.ts';
 import { showTex } from './shown-tex.ts';
+import { BLOCK, indexOf, mergesInto } from './elements.ts';
 import { isLabel } from './labels.ts';
 import { injectStyle } from '../ui/dom.ts';
 
@@ -314,9 +315,13 @@ const inLine = (node: Node): boolean => node instanceof Text || (node instanceof
 const BLOCKS = 'p, h1, h2, h3, h4, h5, h6';
 const SHOWN = 'img, mjx-container, svg, video, audio, canvas, iframe, object, embed, table, hr, input, button, select, textarea';
 
-function kept(node: ChildNode | null): ChildNode | null {
+const TEXTS = `li, pre, ${BLOCKS}`;
+const isBreak = (node: Node | null): boolean => node instanceof HTMLBRElement;
+const topIn = (block: Element, node: Node): ChildNode => (node.parentNode === block ? (node as ChildNode) : topIn(block, node.parentNode!));
+
+function kept(node: ChildNode | null, side: 'previousSibling' | 'nextSibling' = 'previousSibling'): ChildNode | null {
   let last = node;
-  while (isBlank(last)) last = last.previousSibling;
+  while (isBlank(last) || last instanceof Comment) last = last[side];
   return last;
 }
 
@@ -324,87 +329,29 @@ function lastBlock(node: ChildNode): Element | null {
   if (!(node instanceof Element)) return null;
   const last = kept(node.lastChild);
   if (last && node.matches('ul, ol')) return lastBlock(last);
-  if (!node.matches('li')) return node.matches(BLOCKS) ? node : null;
+  if (!node.matches('li')) return node.matches(TEXTS) ? node : null;
   return last instanceof Element && last.matches(`ul, ol, ${BLOCKS}`) ? lastBlock(last) : node;
 }
 
-function joinParagraphs(host: Element, type: string, from: Node | null = null): boolean {
-  const way = /^delete\w+(Back|For)ward$/.exec(type)?.[1];
-  const sel = window.getSelection();
-  const node = sel?.focusNode;
-  if (!way || !sel?.isCollapsed || !node) return false;
-  const back = way === 'Back';
-  const code = [node, from].map((n) => (n instanceof Element ? n : n?.parentElement)?.closest('pre')).find(Boolean);
-  const between = document.createRange();
-  between.setStart(node, sel.focusOffset);
-  if (code) between.setEnd(code, code.childNodes.length);
-  if (code && (back || from || !/^\n?$/.test(between.toString()))) return false;
-  const second = back ? (node instanceof Element ? node : node.parentElement)?.closest(from ? `li, ${BLOCKS}` : 'p') : [...host.querySelectorAll('p')].find((p) => between.comparePoint(p, 0) > 0);
-  if (!second || second === host || !host.contains(second)) return false;
-  const near = kept(second.previousSibling);
-  if (!near) return false;
-  const loose = inLine(near);
-  const first = loose ? second.parentElement! : lastBlock(near);
-  if (!first || !(back ? second : first).contains(node)) return false;
-  if (from && !(loose ? from === first || near.contains(from) : first.contains(from))) return false;
-  if (code && !hasMath(second)) return false;
-  if (from && loose && !second.matches('p')) return false;
-  if (from && second.matches('li') && !first.matches('li') && [...second.children].some((child) => !inLine(child))) return false;
-  if (back) between.setStart(second, 0);
-  else if (loose) between.setEndBefore(second);
-  else between.setEnd(first, first.childNodes.length);
-  const passed = between.cloneContents();
-  const breaks = passed.querySelectorAll('br').length;
-  if (passed.querySelector(SHOWN) || breaks > (back ? 0 : 1) || !BLANK.test(between.toString())) return false;
-  const line = near instanceof HTMLBRElement ? kept(near.previousSibling) : near;
-  if (![second, loose ? near : first, ...(line && line !== near ? [line] : [])].some(hasMath)) return false;
-  while (near.nextSibling !== second) near.nextSibling!.remove();
-  if (from && /^H/.test(second.tagName) && !first.textContent!.trim() && !first.querySelector(SHOWN)) {
-    let gone = first;
-    while (gone !== near && gone.parentElement!.children.length === 1 && !gone.parentElement!.textContent!.trim()) gone = gone.parentElement!;
-    gone.remove();
-    host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: type }));
-    return true;
+function blockOf(host: Element, node: Node): Element {
+  const pre = (node instanceof Element ? node : node.parentElement)!.closest('pre');
+  if (pre && host.contains(pre)) return pre;
+  return node !== host && inLine(node) ? blockOf(host, node.parentNode!) : (node as Element);
+}
+
+function endOfLine(last: ChildNode): [Node, number] {
+  let end: Node = last;
+  while (end.lastChild && !isMath(end)) end = end.lastChild;
+  if (!(end instanceof Text)) return [end.parentNode!, indexOf(end) + 1];
+  return [end, end.length - (end.parentElement!.closest('pre') && end.data.endsWith('\n') ? 1 : 0)];
+}
+
+function beside(host: Element, node: Node, side: 'previousSibling' | 'nextSibling'): ChildNode | null {
+  for (let at = node; at !== host && !(at instanceof Element && at.matches('td, th')); at = at.parentNode!) {
+    const near = kept(at[side], side);
+    if (near) return near;
   }
-  if (from && !second.matches('p') && !second.textContent!.trim() && !second.querySelector(SHOWN)) {
-    second.remove();
-    const last = kept(first.lastChild);
-    if (last instanceof HTMLBRElement) sel.collapse(first, [...first.childNodes].indexOf(last));
-    else sel.collapse(first, first.childNodes.length);
-    host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: type }));
-    return true;
-  }
-  if (loose && (!line || !inLine(line) || (line !== near && line instanceof HTMLBRElement))) {
-    near.remove();
-    host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: type }));
-    return true;
-  }
-  let last = loose ? near : kept(first.lastChild);
-  if (last instanceof HTMLBRElement) {
-    const br = last;
-    last = br.previousSibling;
-    while (br.nextSibling && br.nextSibling !== second) br.nextSibling.remove();
-    br.remove();
-  }
-  const added = [...second.childNodes].filter((n) => !isBlank(n));
-  if (added.length === 1 && added[0] instanceof HTMLBRElement) second.replaceChildren();
-  const lead = second.firstChild;
-  if (lead instanceof Text) lead.data = lead.data.replace(/^[\t\n\f\r ]+/, '');
-  if (!loose) while (isBlank(first.lastChild) && first.lastChild !== last && first.lastChild.data.includes('\n')) first.lastChild.remove();
-  let next = second.nextSibling;
-  while (isBlank(next)) next = next.nextSibling;
-  if (loose && next && inLine(next)) next.before(document.createElement('br'));
-  let end: Node | null = last && inLine(last) ? last : null;
-  while (end?.lastChild && !isMath(end)) end = end.lastChild;
-  const place = loose ? [...first.childNodes].indexOf(second) : first.childNodes.length;
-  if (!loose) first.append(second);
-  second.replaceWith(...second.childNodes);
-  if (end instanceof Text) {
-    end.data = end.data.replace(/[\t\f\r ]*\n[\t\n\f\r ]*$/, '');
-    sel.collapse(end, end.length);
-  } else sel.collapse(first, place);
-  host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: type }));
-  return true;
+  return null;
 }
 
 function joinLines(host: Element, type: string): boolean {
@@ -468,68 +415,106 @@ function typeBesideFormula(host: Element, text: string): boolean {
   return !!place;
 }
 
-function joinSelected(host: Element, type: string, text: string | null): boolean {
-  const sel = window.getSelection();
-  if (!sel?.rangeCount || sel.isCollapsed || !(type.startsWith('delete') || (type === 'insertText' && text))) return false;
-  const range = sel.getRangeAt(0);
-  const { startContainer, startOffset, endContainer, endOffset } = range;
-  const before = kept(startContainer instanceof Text ? startContainer : startContainer.childNodes[startOffset - 1] ?? null);
-  const breaks = before && inLine(before) && !(before instanceof HTMLBRElement) ? 'br:not(:last-child), ' : '';
-  const empty = [...host.querySelectorAll(`${breaks}ul, ol, li, ${BLOCKS}`)].filter((p) => range.comparePoint(p, 0) === 0 && range.comparePoint(p, p.childNodes.length) === 0 && !p.contains(startContainer) && !p.contains(endContainer));
-  const passed = range.cloneContents();
-  if (range.toString().trim() || passed.querySelector(SHOWN) || passed.querySelectorAll('br').length > 1 + [...host.querySelectorAll('br')].filter((br) => empty.some((p) => p.contains(br))).length) return false;
-  const places = empty.map((p) => [p, p.parentNode!, p.nextSibling] as const);
-  for (const p of empty) p.remove();
-  const blank = /^(\n[\t\n\f\r ]*)?$/.test(range.toString());
-  sel.collapseToEnd();
-  if (!blank || !joinParagraphs(host, 'deleteContentBackward', startContainer)) {
-    for (const [p, parent, next] of places.reverse()) parent.insertBefore(p, next);
-    sel.setBaseAndExtent(startContainer, startOffset, endContainer, endOffset);
-    return false;
-  }
-  if (type === 'insertText') insertAt(host, sel.focusNode!, sel.focusOffset, text!);
-  return true;
+function lineBehind(host: Element, { startContainer: at, startOffset }: Range): ChildNode | null {
+  const inside = at instanceof Text ? null : kept(at.childNodes[startOffset] ?? null, 'nextSibling');
+  let next = inside ?? beside(host, at instanceof Text || !at.lastChild ? at : at.lastChild, 'nextSibling');
+  const block = blockOf(host, at);
+  if (next && isBreak(next) && blockOf(host, next) === block) next = beside(host, next, 'nextSibling');
+  if (!next || (inLine(next) && next.parentNode === block)) return null;
+  while (next instanceof Element && next.matches(`ul, ol, div, blockquote, li:has(> pre:first-child, > :is(${BLOCKS}):first-child)`)) next = kept(next.firstChild, 'nextSibling');
+  return next;
 }
 
-function joinBlocks(host: Element, type: string, text: string | null): boolean {
-  const sel = window.getSelection();
-  if (!sel?.rangeCount || !(/^delete(Content|ByCut)/.test(type) || (type === 'insertText' && text && !sel.isCollapsed))) return false;
-  const range = sel.getRangeAt(0).cloneRange();
-  if (!host.contains(range.commonAncestorContainer)) return false;
-  const blockOf = (n: Node): Element => (n !== host && inLine(n) ? blockOf(n.parentNode!) : (n as Element));
-  const one = sel.isCollapsed;
-  if (one && type === 'deleteContentForward') {
-    let next = [...host.querySelectorAll(`li, pre, ${BLOCKS}`)].find((el) => range.comparePoint(el, 0) > 0);
-    while (next?.firstElementChild?.matches(`pre, ${BLOCKS}`) && !kept(next.firstElementChild.previousSibling)) next = next.firstElementChild;
-    if (!next) return false;
-    range.setEnd(next, 0);
-  } else if (one) {
-    const at = range.startContainer;
-    const pre = type === 'deleteContentBackward' ? (at instanceof Element ? at : at.parentElement)!.closest('pre') : null;
-    let near = pre && pre !== host && host.contains(pre) ? kept(pre.previousSibling) : null;
-    if (near instanceof HTMLBRElement) near = kept(near.previousSibling);
-    const block = near && !inLine(near) ? lastBlock(near) : null;
-    if (!near || near instanceof HTMLBRElement || (!block && !inLine(near))) return false;
-    if (block) range.setStart(block, block.childNodes.length);
-    else range.setStartAfter(near);
+function endBefore(host: Element, second: Element): [Node, number] | null {
+  const near = beside(host, second, 'previousSibling');
+  const block = near && !inLine(near) ? lastBlock(near) : null;
+  if (!near || (!block && !inLine(near))) return null;
+  const last = block ? kept(block.lastChild) : near;
+  if (!last) return [block!, 0];
+  if (last instanceof Element && last.matches('pre')) return [block!, indexOf(last) + 1];
+  if (!inLine(last)) return null;
+  const line = isBreak(last) ? kept(last.previousSibling) : last;
+  return line && inLine(line) && !isBreak(line) ? endOfLine(line) : [last.parentNode!, indexOf(last)];
+}
+
+function lineAt(node: ChildNode): ChildNode[] {
+  let first = node;
+  while (first.previousSibling && inLine(first.previousSibling) && !isBreak(first.previousSibling)) first = first.previousSibling;
+  const line = [first];
+  for (let next = first.nextSibling; next && inLine(next) && !isBreak(line.at(-1)!); next = next.nextSibling) line.push(next);
+  return line;
+}
+
+const isEmpty = (n: Node): boolean => !n.textContent && !(n instanceof Element && (n.matches(`br, ${SHOWN}`) || n.querySelector(`br, ${SHOWN}`)));
+
+function cut(range: Range, block: Element): [Node, number] {
+  let { startContainer: at, startOffset: k } = range;
+  range.deleteContents();
+  while (at !== block && (at instanceof Element || at.parentNode !== block) && isEmpty(at)) {
+    const parent: Node = at.parentNode!;
+    k = indexOf(at);
+    (at as ChildNode).remove();
+    at = parent;
   }
+  return [at, k];
+}
+
+function leaveLists(item: Element, rest: ChildNode[]): void {
+  const list = item.parentElement!;
+  if (!list.matches('ul, ol') || !rest.every((n) => isBlank(n) || (n instanceof Element && n.matches('ul, ol')))) return;
+  const lists = rest.filter((n) => n instanceof Element);
+  if (lists.every((n) => mergesInto(n, list))) item.replaceWith(...lists.flatMap((n) => [...n.childNodes]));
+  else {
+    list.before(...lists);
+    item.remove();
+    if (!list.childElementCount) list.remove();
+  }
+}
+
+const changed = (host: Element, type: string): boolean => host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: type })) || true;
+
+function merge(host: Element, sel: Selection, range: Range, second: Element, own: boolean, way: string | null, type: string, text: string | null): boolean {
+  if (second === host || second.contains(range.startContainer) !== (way === 'Back')) return false;
+  if (way === 'Back') {
+    const lead = range.cloneRange();
+    lead.setStart(second, 0);
+    if (!BLANK.test(lead.toString()) || lead.cloneContents().querySelector(`br, ${SHOWN}`)) return false;
+    const near = kept(second.previousSibling);
+    if (near && isBreak(near) && !(kept(near.previousSibling) && inLine(kept(near.previousSibling)!) && !isBreak(kept(near.previousSibling)!))) {
+      near.remove();
+      return changed(host, type);
+    }
+    const end = endBefore(host, second);
+    if (!end) return false;
+    range.setStart(...end);
+  }
+  const code = blockOf(host, range.startContainer);
+  const left = way === 'For' && code.matches('li > pre') && !code.parentElement!.contains(second);
+  if (left) {
+    const rest = range.cloneRange();
+    rest.setEnd(code, code.childNodes.length);
+    if (!/^\n?$/.test(rest.toString())) return false;
+    range.setStartAfter(code);
+  }
+  const place = [sel.focusNode!, sel.focusOffset] as const;
+  const first = blockOf(host, range.startContainer);
+  const loose = !first.matches(TEXTS);
+  const ends = (n: ChildNode | null) => !n || !inLine(n);
+  const last = range.startContainer === first ? kept(first.childNodes[range.startOffset - 1] ?? null) : null;
+  if (last && isBreak(last) && ends(kept(first.childNodes[range.startOffset] ?? null, 'nextSibling'))) range.setStartBefore(last);
   const { startContainer, startOffset, endContainer, endOffset } = range;
-  const [first, second] = [startContainer, endContainer].map((n) => {
-    const pre = (n instanceof Element ? n : n.parentElement)!.closest('pre');
-    return pre && host.contains(pre) ? pre : blockOf(n);
-  });
-  const loose = !first.matches(`li, pre, ${BLOCKS}`);
-  const topOf = (n: Node): Node => (n === first || n.parentNode === first ? n : topOf(n.parentNode!));
-  const before = kept(startContainer === first ? first.childNodes[startOffset - 1] ?? null : (topOf(startContainer) as ChildNode));
-  if (first === second || second === host || second.contains(first) || !second.matches(`li, pre, ${BLOCKS}`) || first.closest('td, th') !== second.closest('td, th')) return false;
-  if (loose && (!before || !inLine(before) || before instanceof HTMLBRElement)) return false;
-  if (![first, second].some(hasMath) || (!second.matches('pre') && [...second.children].some((el) => !inLine(el))) || (first.matches('pre') && (first.firstElementChild || second.querySelector('br')))) return false;
+  const top = startContainer === first ? null : topIn(first, startContainer);
+  const before = kept(top ?? first.childNodes[startOffset - 1] ?? null);
+  const end = kept(top ? top.nextSibling : first.childNodes[startOffset] ?? null, 'nextSibling');
+  const open = isBreak(end) && ends(kept(end!.nextSibling, 'nextSibling'));
+  if (first === second || second.contains(first) || first.closest('td, th') !== second.closest('td, th')) return false;
+  if (loose && (!before || !inLine(before) || isBreak(before))) return false;
+  if (first.matches('pre') && (first.firstElementChild || second.querySelector('br'))) return false;
   const passed = range.cloneContents();
   const blank = !range.toString().trim() && !passed.querySelector(SHOWN);
-  if (loose && blank && /^H/.test(second.tagName)) return false;
-  if (one && (!blank || !(first.matches('pre') ? /^\n?$/ : BLANK).test(range.toString()) || passed.querySelectorAll('br').length > 1)) return false;
-  const code = second.matches('pre');
-  if (code && (hasMath(second) || (second.querySelector('br') && second.textContent))) return false;
+  if (way && (!blank || !(first.matches('pre') ? /^\n?$/ : BLANK).test(range.toString()) || passed.querySelectorAll('br').length > 1)) return false;
+  const listing = second.matches('pre');
+  if (listing && (hasMath(second) || (second.querySelector('br') && second.textContent))) return false;
   const lead = document.createRange();
   lead.setStart(first, 0);
   lead.setEnd(startContainer, startOffset);
@@ -537,77 +522,152 @@ function joinBlocks(host: Element, type: string, text: string | null): boolean {
   lead.setStart(second, 0);
   lead.setEnd(endContainer, endOffset);
   const whole = BLANK.test(lead.toString()) && !lead.cloneContents().querySelector(`br, ${SHOWN}`);
-  if (starts && whole && !blank) return false;
-  range.deleteContents();
-  let [at, place]: [Node, number] = [startContainer, startOffset];
-  while (at !== first && (at instanceof Element || at.parentNode !== first) && !at.textContent && !(at instanceof Element && at.querySelector(`br, ${SHOWN}`))) {
-    const parent: Node = at.parentNode!;
-    place = [...parent.childNodes].indexOf(at as ChildNode);
-    (at as ChildNode).remove();
-    at = parent;
-  }
+  const [at, k] = cut(range, first);
   const clear = (el: Element) => {
     let gone = el;
     while (gone.parentElement !== host && !gone.parentElement!.contains(el === first ? second : first) && [...gone.parentElement!.childNodes].every((n) => n === gone || isBlank(n))) gone = gone.parentElement!;
     gone.remove();
   };
-  if (starts && whole && /^H/.test(second.tagName)) {
+  if (starts && whole && /^H/.test(second.tagName) && !first.contains(second)) {
     clear(first);
     sel.collapse(second, 0);
   } else {
-    const [line, ...lines] = code ? second.textContent!.split('\n') : [''];
+    const [line, ...lines] = listing ? second.textContent!.split('\n') : [''];
     const more = !!lines.join('\n');
-    for (let k = line.length + 1; more && k; ) {
+    for (let gap = line.length + 1; more && gap; ) {
       const t = document.createTreeWalker(second, NodeFilter.SHOW_TEXT).nextNode() as Text;
-      const n = Math.min(k, t.length);
+      const n = Math.min(gap, t.length);
       t.deleteData(0, n);
       let gone: ChildNode = t;
       while (gone.parentElement !== second && gone.parentElement!.childNodes.length === 1) gone = gone.parentElement!;
       if (!t.data) gone.remove();
-      k -= n;
+      gap -= n;
     }
-    if (whole && !code && second.firstChild instanceof Text) second.firstChild.data = second.firstChild.data.replace(/^[\t\n\f\r ]+/, '');
-    const moved = code ? [document.createTextNode(line)].filter((t) => t.data) : [...second.childNodes].filter((n) => (n instanceof Text ? n.data : n instanceof HTMLBRElement || n.textContent || (n as Element).matches(SHOWN) || (n as Element).querySelector(SHOWN)));
-    if ((moved.at(-1) as Node) instanceof HTMLBRElement && !((moved.at(-2) as Node) instanceof HTMLBRElement) && (moved.length > 1 || !starts)) moved.pop();
+    if (whole && !listing && second.firstChild instanceof Text) second.firstChild.data = second.firstChild.data.replace(/^[\t\n\f\r ]+/, '');
+    const inner = listing ? [] : [...second.childNodes];
+    const nested = second.matches('li') ? inner.findIndex((n) => n instanceof Element && n.matches(BLOCK)) : -1;
+    const rest = nested < 0 ? [] : inner.splice(nested);
+    const moved = listing ? [document.createTextNode(line)].filter((t) => t.data) : inner.filter((n) => (n instanceof Text ? n.data : n instanceof HTMLBRElement || n.textContent || (n as Element).matches(SHOWN) || (n as Element).querySelector(SHOWN)));
+    if (isBreak(moved.at(-1) ?? null) && (moved.length === 1 || ((loose || !own) && !isBreak(moved.at(-2)!)))) moved.pop();
     if (at instanceof Text && !first.matches('pre')) at.data = at.data.replace(/[\t\f\r ]*\n[\t\n\f\r ]*$/, '');
-    const next = at === first ? first.childNodes[place] ?? null : topOf(at).nextSibling;
+    const next = at === first ? first.childNodes[k] ?? null : topIn(first, at).nextSibling;
     for (const n of moved) first.insertBefore(n, next);
-    if (starts && !moved.length) first.insertBefore(document.createElement('br'), next);
-    const rest = second.nextSibling;
-    if (loose && !more && second.parentNode === first && rest && !isBlank(rest) && inLine(rest)) first.insertBefore(document.createElement('br'), rest);
-    if (!more) clear(second);
-    if (at instanceof Text) sel.collapse(at, at.length);
-    else sel.collapse(at, place);
+    if (!moved.length && (starts || open) && ends(kept(next, 'nextSibling'))) first.insertBefore(open ? end! : document.createElement('br'), next);
+    const behind = second.nextSibling;
+    if (loose && !more && second.parentNode === first && behind && !isBlank(behind) && inLine(behind)) first.insertBefore(document.createElement('br'), behind);
+    const item = first.closest('li');
+    if (item && !item.contains(second)) item.append(...rest.splice(0));
+    if (rest.length) leaveLists(second, rest);
+    else if (!more) clear(second);
+    if (left && !moved.length) sel.collapse(...place);
+    else sel.collapse(at, at instanceof Text ? at.length : k);
   }
   if (type === 'insertText') insertAt(host, sel.focusNode!, sel.focusOffset, text!);
-  else host.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: type }));
+  else changed(host, type);
   return true;
 }
 
-function joinLoose(host: Element, type: string, text: string | null): boolean {
+function removes(type: string, text: string | null): boolean {
   const sel = window.getSelection();
-  if (!sel?.rangeCount || sel.isCollapsed) return false;
-  const { startContainer, startOffset, endContainer, endOffset } = sel.getRangeAt(0);
-  let end: Node = endContainer;
-  while (end !== host && inLine(end) && end.parentNode !== host && inLine(end.parentNode!)) end = end.parentNode!;
-  const parent = end.parentElement!;
-  let first = end as ChildNode;
-  if (end === host || !inLine(end) || isBlank(end) || !hasMath(parent) || parent.closest(`li, pre, td, th, ${BLOCKS}`)) return false;
-  while (first.previousSibling && inLine(first.previousSibling) && !(first.previousSibling instanceof HTMLBRElement)) first = first.previousSibling;
-  if (!(kept(first.previousSibling) instanceof Element) || kept(first.previousSibling) instanceof HTMLBRElement) return false;
-  const lead = sel.getRangeAt(0).cloneRange();
-  if (lead.comparePoint(first, 0) !== 0 || first.contains(startContainer)) return false;
-  const line = document.createElement('p');
-  first.before(line);
-  for (let next: ChildNode | null = first; next && inLine(next); next = line.nextSibling) {
-    line.append(next);
-    if (next instanceof HTMLBRElement) break;
+  return !!sel?.rangeCount && (sel.isCollapsed ? /^delete\w+(Back|For)ward$/.test(type) : /^delete(Content|ByCut)/.test(type) || (type === 'insertText' && !!text));
+}
+
+function joinBlocks(host: Element, type: string, text: string | null): boolean {
+  const sel = window.getSelection()!;
+  const way = /^delete\w+(Back|For)ward$/.exec(type)?.[1];
+  const one = sel.isCollapsed;
+  const range = sel.getRangeAt(0).cloneRange();
+  if (!host.contains(range.commonAncestorContainer)) return false;
+  const hold = (n: Node, k: number): (() => [Node, number]) => {
+    const child = n.childNodes[k];
+    return child ? () => [child.parentNode!, indexOf(child)] : () => [n, n instanceof Text ? k : n.childNodes.length];
+  };
+  const [from, to] = [hold(range.startContainer, range.startOffset), hold(range.endContainer, range.endOffset)];
+  const next = one && way === 'For' ? lineBehind(host, range) : range.endContainer.childNodes[range.endOffset] ?? range.endContainer;
+  if (!next) return false;
+  const block = blockOf(host, next);
+  const own = block.matches(TEXTS) && !(block.matches('li') && next !== block && [...block.children].some((c) => !inLine(c) && c.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING));
+  if (!own && (next === block || !inLine(next) || isBlank(next))) return false;
+  const second = own ? block : document.createElement('p');
+  if (!own) {
+    const line = lineAt(topIn(block, next));
+    line[0].before(second);
+    second.append(...line);
   }
-  sel.setBaseAndExtent(startContainer, startOffset, endContainer, endOffset);
-  if (joinBlocks(host, type, text)) return true;
-  line.replaceWith(...line.childNodes);
-  sel.setBaseAndExtent(startContainer, startOffset, endContainer, endOffset);
+  range.setStart(...from());
+  if (one && way === 'For') range.setEnd(second, 0);
+  else range.setEnd(...to());
+  if (merge(host, sel, range, second, own, one ? way! : null, type, text)) return true;
+  if (own) return false;
+  second.replaceWith(...second.childNodes);
+  sel.setBaseAndExtent(...from(), ...to());
   return false;
+}
+
+function nextMath(forward: boolean): Element | null {
+  const s = getSelection();
+  if (!s?.isCollapsed) return null;
+  const { focusNode: n, focusOffset: o } = s;
+  let next: Node | null | undefined;
+  if (n instanceof Text) next = (forward ? o === n.length : o === 0) ? (forward ? n.nextSibling : n.previousSibling) : null;
+  else next = n?.childNodes[forward ? o : o - 1];
+  while (next instanceof Text && !next.data) next = forward ? next.nextSibling : next.previousSibling;
+  return isMath(next) ? next : null;
+}
+function clearLine(host: Element, type: string, text: string | null): boolean {
+  const sel = window.getSelection()!;
+  const range = sel.getRangeAt(0).cloneRange();
+  const math = sel.isCollapsed ? nextMath(type.endsWith('Forward')) : null;
+  if (math) range.selectNode(math);
+  const { startContainer, startOffset, endContainer, endOffset } = range;
+  const block = blockOf(host, startContainer);
+  const first = startContainer === block ? block.childNodes[startOffset] : topIn(block, startContainer);
+  const last = endContainer === block ? block.childNodes[endOffset - 1] : block.contains(endContainer) ? topIn(block, endContainer) : null;
+  const passed = range.cloneContents();
+  if (range.collapsed || !first || !last || !inLine(first) || !inLine(last) || passed.querySelector(BLOCK)) return false;
+  if (!passed.querySelector('mjx-container') && !isMath(kept(last.nextSibling, 'nextSibling'))) return false;
+  if (!passed.querySelector('br')) {
+    const [head, tail] = [range.cloneRange(), range.cloneRange()];
+    head.collapse(true);
+    head.setStartBefore(lineAt(first)[0]);
+    tail.collapse();
+    tail.setEndAfter(lineAt(last).at(-1)!);
+    if (block === host || !block.matches(TEXTS) || [head, tail].some((r) => r.toString().trim() || r.cloneContents().querySelector(SHOWN))) return false;
+  }
+  const [at, k] = cut(range, block);
+  if (last !== first && isEmpty(last)) last.remove();
+  const [before, after] = at === block ? [kept(block.childNodes[k - 1] ?? null), kept(block.childNodes[k] ?? null, 'nextSibling')] : [at, null];
+  const empty = ![before, after].some((n) => n && (n === at || inLine(n as ChildNode)) && !isBreak(n));
+  if (type === 'insertText' && text) insertAt(host, at, k, text);
+  else {
+    if (empty && !isBreak(after)) block.insertBefore(document.createElement('br'), block.childNodes[k] ?? null);
+    sel.collapse(at, k);
+    changed(host, type);
+  }
+  return true;
+}
+
+function toEdge(host: Element, forward: boolean, extend: boolean): boolean {
+  const sel = window.getSelection();
+  const node = sel?.focusNode;
+  if (!node || !host.contains(node)) return false;
+  const block = blockOf(host, node);
+  let at = node === block ? block.childNodes[sel.focusOffset] ?? null : topIn(block, node);
+  const before = at ? at.previousSibling : block.lastChild;
+  if ((!at || !inLine(at) || isBreak(at)) && before && inLine(before) && !isBreak(before)) at = before;
+  if (!at || !inLine(at)) return false;
+  const line = lineAt(at).filter((n) => !isBreak(n));
+  const last = line.length ? kept(forward ? line.at(-1)! : line[0], forward ? 'previousSibling' : 'nextSibling') : null;
+  if (!last || !line.includes(last) || !hasMath(last)) return false;
+  const all = document.createRange();
+  all.setStartBefore(line[0]);
+  all.setEndAfter(line.at(-1)!);
+  sel.modify(extend ? 'extend' : 'move', forward ? 'forward' : 'backward', 'lineboundary');
+  if (all.comparePoint(sel.focusNode!, sel.focusOffset) === 0 && line.some((n) => n !== last && !isBlank(n))) return true;
+  const edge: [Node, number] = [last.parentNode!, indexOf(last) + (forward ? 1 : 0)];
+  if (extend) sel.extend(...edge);
+  else sel.collapse(...edge);
+  return true;
 }
 
 function insertCode(host: Element, pre: Element, text: string): void {
@@ -719,7 +779,7 @@ export function install(app: App): void {
     }
     if (type === 'insertParagraph' || type === 'insertLineBreak') history.break();
     history.beforeTyping(host, type === 'insertFromPaste' ? 'Paste' : type === 'deleteByCut' ? 'Cut' : 'typing');
-    if ((ev.cancelable && (joinSelected(host, type, ev.data) || joinParagraphs(host, type) || joinLines(host, type) || joinLoose(host, type, ev.data) || joinBlocks(host, type, ev.data))) || (type === 'insertText' && ev.data && !host.closest('pre') && (typeBeforeSpace(host, ev.data) || typeBesideFormula(host, ev.data)))) ev.preventDefault();
+    if ((ev.cancelable && (joinLines(host, type) || (removes(type, ev.data) && (joinBlocks(host, type, ev.data) || clearLine(host, type, ev.data))))) || (type === 'insertText' && ev.data && !host.closest('pre') && (typeBeforeSpace(host, ev.data) || typeBesideFormula(host, ev.data)))) ev.preventDefault();
     else if (type === 'insertParagraph' || type === 'insertLineBreak') {
       ev.preventDefault();
       insertPlain(host, '\n');
@@ -813,35 +873,17 @@ export function install(app: App): void {
     getSelection()?.collapse(r.startContainer, r.startOffset);
   };
   const mathAt = (node: Node | null | undefined): Element | null | undefined => (node instanceof Element ? node : node?.parentElement)?.closest('mjx-container');
-  const nextMath = (forward: boolean): Element | null => {
-    const s = getSelection();
-    if (!s?.isCollapsed) return null;
-    const { focusNode: n, focusOffset: o } = s;
-    let next: Node | null | undefined;
-    if (n instanceof Text) next = (forward ? o === n.length : o === 0) ? (forward ? n.nextSibling : n.previousSibling) : null;
-    else next = n?.childNodes[forward ? o : o - 1];
-    while (next instanceof Text && !next.data) next = forward ? next.nextSibling : next.previousSibling;
-    return isMath(next) ? next : null;
-  };
-  const onlyMath = (key: KeyboardEvent): Element | null => {
-    const math = nextMath(true);
-    const block = math?.parentElement;
-    if (!block || [...block.childNodes].some((n) => n !== math && !(n instanceof Text && !n.data))) return null;
-    const { display, direction } = getComputedStyle(block);
-    return display === 'inline' || (key.metaKey && direction === 'rtl') ? null : math;
-  };
   let back = false;
   document.addEventListener('keydown', (ev) => {
     back = /^(ArrowLeft|ArrowUp|Home|PageUp)$/.test(ev.key);
     const host = app.hostOf(ev.target);
-    if (!host || ev.shiftKey || ev.altKey || ev.ctrlKey) return;
-    const last = (ev.metaKey ? ev.key === 'ArrowRight' : ev.key === 'End') && !mathAt(ev.target as Node) ? onlyMath(ev) : null;
-    if (last) {
+    if (!host || ev.altKey || ev.ctrlKey) return;
+    const edge = (ev.metaKey ? /^Arrow(Left|Right)$/ : /^(Home|End)$/).test(ev.key) && !mathAt(ev.target as Node) && !(ev.metaKey && getComputedStyle(host).direction === 'rtl');
+    if (edge && toEdge(host, /^(End|ArrowRight)$/.test(ev.key), ev.shiftKey)) {
       ev.preventDefault();
-      besideMath(last, true);
       return;
     }
-    if (ev.metaKey || !/^Arrow(Left|Right)$/.test(ev.key)) return;
+    if (ev.shiftKey || ev.metaKey || !/^Arrow(Left|Right)$/.test(ev.key)) return;
     const math = nextMath(ev.key === 'ArrowRight');
     if (!math || !host.contains(math)) return;
     ev.preventDefault();

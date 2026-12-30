@@ -1,5 +1,5 @@
 import type { App } from '../app.ts';
-import { besideTextElement, canIndent, canOutdent, canSplit, endOf, indent, offsetIn, outdent, pointAt, rangeOf, rangeTex, rangeWords, selectIn, split, textTarget, type Target } from './elements.ts';
+import { atoms, besideTextElement, canIndent, canOutdent, canSplit, endOf, indent, indexOf, offsetIn, outdent, pointAt, rangeOf, rangeTex, rangeWords, selectIn, split, textTarget, type Target } from './elements.ts';
 import { injectStyle } from '../ui/dom.ts';
 
 export type Place = [Element, number];
@@ -344,15 +344,14 @@ export function install(app: App): void {
   }
 }
 
-function inked(slide: Element): { text: Text; textEl: Element | null }[] {
-  const out: { text: Text; textEl: Element | null }[] = [];
-  const walker = document.createTreeWalker(slide, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    const el = n.parentElement;
-    if (!/\S/.test((n as Text).data) || el?.closest('mjx-container, aside.notes')) continue;
-    out.push({ text: n as Text, textEl: el?.closest('p, li, h1, h2, h3, h4, h5, h6, dt, dd, td, th, figcaption, .caption, .foot, pre, blockquote') ?? null });
-  }
-  return out;
+type Inked = { node: Node; textEl: Element | null };
+
+function inked(slide: Element): Inked[] {
+  return atoms(slide).flatMap((node) => {
+    const el = node.parentElement;
+    if ((node instanceof Text && !/\S/.test(node.data)) || el?.closest('aside.notes')) return [];
+    return [{ node, textEl: el?.closest('p, li, h1, h2, h3, h4, h5, h6, dt, dd, td, th, figcaption, .caption, .foot, pre, blockquote') ?? null }];
+  });
 }
 
 function countTo(slide: Element, node: Node, offset: number): number {
@@ -361,11 +360,11 @@ function countTo(slide: Element, node: Node, offset: number): number {
   let n = 0;
   let textEl: Element | null | undefined;
   for (const t of inked(slide)) {
-    if (textEl !== undefined && t.textEl !== textEl) n += 1;
+    const gap = textEl !== undefined && t.textEl !== textEl ? 1 : 0;
+    if (t.node === node) return n + gap + offset;
+    if (point.comparePoint(t.node.parentNode!, indexOf(t.node)) >= 0) return t.textEl?.contains(node) ? n + gap : n;
+    n += gap + (t.node instanceof Text ? t.node.length : 1);
     textEl = t.textEl;
-    if (t.text === node) return n + offset;
-    if (point.comparePoint(t.text, t.text.length) > 0) return n;
-    n += t.text.length;
   }
   return n;
 }
@@ -376,9 +375,9 @@ function pointOf(slide: Element, n: number): [Node, number] | null {
   for (const t of inked(slide)) {
     if (textEl !== undefined && t.textEl !== textEl) left -= 1;
     textEl = t.textEl;
-    if (left < 0) return [t.text, 0];
-    if (left <= t.text.length) return [t.text, left];
-    left -= t.text.length;
+    const size = t.node instanceof Text ? t.node.length : 1;
+    if (left <= size) return t.node instanceof Text ? [t.node, Math.max(0, left)] : [t.node.parentNode!, indexOf(t.node) + Math.max(0, left)];
+    left -= size;
   }
   return null;
 }

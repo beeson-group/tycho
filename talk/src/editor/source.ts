@@ -30,7 +30,7 @@ export type SrcNode = SrcText | SrcComment | SrcEl;
 export type Source = { text: string; crlf: boolean; doc: Document; slides: SrcEl; body?: SrcEl; fragment?: { home: Element | null } };
 
 export const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
-const PRE_LIKE = new Set(['pre', 'textarea', 'listing']);
+export const PRE_LIKE = new Set(['pre', 'textarea', 'listing']);
 
 let box: HTMLTextAreaElement | null = null;
 

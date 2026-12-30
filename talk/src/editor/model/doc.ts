@@ -1,6 +1,6 @@
 import type { Entry } from '../history.ts';
 import { contentWithTex, setContentWithTex, type MathLookup } from '../math.ts';
-import { childSpace, detached, leadsBack, renderDeck, renderUnit, unitOf, type Pairing } from '../render.ts';
+import { childSpace, detached, keepSpaces, leadsBack, renderDeck, renderUnit, unitOf, type Pairing } from '../render.ts';
 import { media } from '../media/store.ts';
 import type { Source, SrcEl } from '../source.ts';
 import { mergeEdit, renderTag, stateOf, translateIn, translateText, type TagEdit, type TagState } from '../tags.ts';
@@ -195,6 +195,7 @@ export class Doc {
     const { source, pairing } = this.need();
     const u = renderUnit(pairing, this.host.math(), this.host.tags, el, source);
     if (!u) throw new Error(`the ${el.localName} is not in the file`);
+    keepSpaces(el, u.body);
     return u;
   }
 
@@ -391,6 +392,7 @@ export class Doc {
 
   async setContent(textEl: Element, content: string, label = 'content'): Promise<void> {
     let before = contentWithTex(textEl);
+    if (this.need().pairing.elements.has(textEl)) this.unit(textEl);
     const put = async (text: string) => {
       const c = media.resolveText(text);
       if (this.host.restore) await this.host.restore(textEl, c);

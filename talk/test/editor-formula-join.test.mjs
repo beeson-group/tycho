@@ -254,7 +254,7 @@ for (const name of Object.keys(SKIP)) {
     });
 
     for (const [what, quote, start, end, from, to] of [
-      ['from a paragraph of an item to an item with a list', '#sub', '[first.querySelector("p"), 1]', '[first.lastChild.firstChild, 0]', String.raw`<p>Low</p></li><li>Next \(N\)<ul><li>Sub</li></ul></li>`, String.raw`<p>LowNext \(N\)</p></li><li>Sub</li>`],
+      ['from a paragraph of an item to an item with a list', '#sub', '[first.querySelector("p"), 1]', '[first.lastChild.firstChild, 0]', String.raw`<p>Low</p></li><li>Next \(N\)<ul><li>Sub</li></ul></li>`, String.raw`<p>LowNext \(N\)</p><ul><li>Sub</li></ul></li>`],
       ['from a line break in loose text to a heading', '#above', '[quote, 2]', '[last.firstChild, 0]', String.raw`\(R\)<br><h3>Next</h3>`, String.raw`\(R\)Next`],
     ]) {
       test(`Backspace on a selection ${what} joins the two`, { timeout: 60_000 }, async (t) => {

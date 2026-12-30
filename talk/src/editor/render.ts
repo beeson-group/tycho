@@ -1,5 +1,5 @@
 import { RAW_TEXT, type Range } from './tokens.ts';
-import { VOID, contentRange, elementRange, isFragmentRoot, lastEnd, rawRange, type Piece, type Source, type SrcComment, type SrcEl, type SrcNode, type SrcText } from './source.ts';
+import { PRE_LIKE, VOID, contentRange, elementRange, isFragmentRoot, lastEnd, rawRange, type Piece, type Source, type SrcComment, type SrcEl, type SrcNode, type SrcText } from './source.ts';
 import type { MathInfo, MathLookup } from './math.ts';
 import { mergeEdit, renderTag, stateOf, type TagEdit } from './tags.ts';
 import { fragmentIndex, placedIndex } from './shown-steps.ts';
@@ -166,6 +166,11 @@ export function escape(source: Source, text: string, keepNbsp: boolean): string 
   return source.crlf ? s.replace(/\n/g, '\r\n') : s;
 }
 
+const keepBreak = (tag: string, inside: string, lead = /^\r?\n/.exec(inside)?.[0]): string => (PRE_LIKE.has(tag.toLowerCase()) && lead ? lead + inside : inside);
+const keepBreaks = (html: string): string => html.replace(/(<pre(?: [^\s=]+="[^"]*")*>)(?=\n)/g, '$1\n');
+export const htmlIn = (el: Element): string => keepBreaks(el.innerHTML);
+export const htmlOf = (el: Element): string => keepBreaks(el.outerHTML);
+
 type Plain = (it: Item & { kind: 'text' }) => string;
 function serializeNew(source: Source, el: Element, math: MathLookup, plain?: Plain): string {
   const tag = el.localName;
@@ -190,7 +195,7 @@ function serializeNew(source: Source, el: Element, math: MathLookup, plain?: Pla
     .map((a) => (a.value === '' ? ` ${a.name}` : ` ${a.name}="${a.value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`))
     .join('');
   if (VOID.has(tag)) return `<${tag}${attrs}>`;
-  return `<${tag}${attrs}>${RAW_TEXT.has(tag) && el instanceof HTMLElement ? el.innerHTML.replace(/\n/g, source.crlf ? '\r\n' : '\n') : (tag === 'pre' && el.firstChild instanceof Text && el.firstChild.data.startsWith('\n') ? (source.crlf ? '\r\n' : '\n') : '') + serializeNewChildren(source, el, math, plain)}</${tag}>`;
+  return `<${tag}${attrs}>${RAW_TEXT.has(tag) && el instanceof HTMLElement ? el.innerHTML.replace(/\n/g, source.crlf ? '\r\n' : '\n') : keepBreak(tag, serializeNewChildren(source, el, math, plain))}</${tag}>`;
 }
 
 export function serializeNewChildren(source: Source, el: Element, math: MathLookup, plain?: Plain): string {
@@ -201,9 +206,8 @@ export function serializeNewChildren(source: Source, el: Element, math: MathLook
 
 function serializeText(source: Source, s: SrcText, it: Item & { kind: 'text' }, plain: Plain): string {
   const text = source.text;
-  if (shown(it.text, s.decoded) === s.decoded) return text.slice(s.range.start, s.range.end);
+  if (shown(it.text, s.decoded) === s.decoded) return text.slice(s.range.start + s.lead, s.range.end);
   const keepNbsp = s.decoded.includes('\u00a0');
-  const lead = text.slice(s.range.start, s.range.start + s.lead);
   const live = it.pieces;
   const whole = keepNbsp ? it.text : plain(it);
   let at = 0;
@@ -224,9 +228,9 @@ function serializeText(source: Source, s: SrcText, it: Item & { kind: 'text' }, 
       const tex = shown(lp.tex, old) === old ? text.slice(inner.start, inner.end) : escape(source, said.slice(lp.open.length, size - lp.close.length), true);
       return text.slice(r.start, inner.start) + tex + text.slice(inner.end, r.end);
     });
-    return lead + parts.join('');
+    return parts.join('');
   }
-  return lead + escape(source, whole, true);
+  return escape(source, whole, true);
 }
 
 const LIVE_STYLE = ['translate', 'rotate', 'width', 'font-size', 'text-align'];
@@ -372,14 +376,22 @@ function spacesNear(s: SrcEl): [string, string, string][] {
   }
   return out;
 }
-function plainTexts(s: SrcEl, items: Item[], math: MathLookup): Map<Node, string> {
+const written = new WeakMap<Element, Set<string>>();
+export function keepSpaces(el: Element, text: string): void {
+  const slide = el.closest('section');
+  if (!slide || !/&nbsp;|\u00a0/.test(text)) return;
+  const t = document.createElement('template');
+  t.innerHTML = text;
+  written.set(slide, new Set([...(written.get(slide) ?? []), ...spacesIn(t.content.textContent ?? '').map((space) => space.words)]));
+}
+function plainTexts(s: SrcEl, el: Element, items: Item[], math: MathLookup): Map<Node, string> {
   const texts: { node: Node; text: string }[] = [];
   const collect = (all: Item[]) => {
     for (const it of all) if (it.kind === 'text') texts.push({ node: it.pieces[0].node, text: it.text }); else if (it.kind === 'element') collect(virtualChildren(it.el, math));
   };
   collect(items);
   const kept = new Set<number>();
-  const words = new Set(spacesIn(textOf(s)).map((space) => space.words));
+  const words = new Set([...spacesIn(textOf(s)).map((space) => space.words), ...(written.get(el.closest('section')!) ?? [])]);
   const known = (live: string): boolean => {
     if (words.has(live)) return true;
     const [before, gap, after] = live.split(/(\s+)/);
@@ -401,7 +413,7 @@ function serializeChildren(source: Source, s: SrcEl, el: Element, math: MathLook
   const items = virtualChildren(el, math);
   const kids = s.children;
   let texts: Map<Node, string> | null = null;
-  const plain: Plain = (own) => (own.text.includes('\u00a0') ? (texts ??= plainTexts(s, items, math)).get(own.pieces[0].node)! : own.text);
+  const plain: Plain = (own) => (own.text.includes('\u00a0') ? (texts ??= plainTexts(s, el, items, math)).get(own.pieces[0].node)! : own.text);
   const places = new Map<SrcNode, number>(kids.map((kid, i) => [kid, i]));
   const sources = sourcesOf(source, s, items.flatMap((it) => (it.kind === 'element' ? [it.el] : [])), math, inner);
   let c = 0;
@@ -520,9 +532,10 @@ function serializeElement(source: Source, s: SrcEl, el: Element, math: MathLooku
 const EMPTIED = new Set(['li', 'p']);
 const BREAKS = /^(?:\s*<br\s*\/?>)+\s*$/i;
 function contentOf(source: Source, s: SrcEl, el: Element, math: MathLookup, tags: Map<Element, TagEdit>, inner: Map<Element, SrcEl>): string {
-  const out = serializeChildren(source, s, el, math, tags, inner);
-  if (!EMPTIED.has(s.tag.toLowerCase()) || !BREAKS.test(out)) return out;
   const r = contentRange(s);
+  const lead = r ? /^\r?\n/.exec(s.source.text.slice(r.start, r.end))?.[0] : undefined;
+  const out = keepBreak(s.tag, serializeChildren(source, s, el, math, tags, inner), lead);
+  if (!EMPTIED.has(s.tag.toLowerCase()) || !BREAKS.test(out)) return out;
   return r && BREAKS.test(s.source.text.slice(r.start, r.end)) ? out : '';
 }
 

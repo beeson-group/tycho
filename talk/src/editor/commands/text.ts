@@ -120,7 +120,10 @@ export function install(app: App): void {
     in: [...TEXT, 'notes'],
     undoable: true,
     enabled: (a) => (inNotes(a) ? notes.canJoinNotesItem(a) : textElements.canJoinBack(a)),
-    run: (a) => (!inNotes(a) && /^(drop|join)$/.test(textElements.joinKind(a) ?? '') ? textElements.joinBackward(a) : marked(a, () => (inNotes(a) ? notes.joinNotesItem(a) : textElements.joinBackward(a)))),
+    run: (a) => {
+      if (inNotes(a)) return marked(a, () => notes.joinNotesItem(a));
+      return textElements.joinKind(a) === 'outdent' ? marked(a, () => textElements.joinBackward(a)) : textElements.joinBackward(a);
+    },
   });
   define({ id: 'text.joinForward', label: 'Join Paragraphs', keys: { mac: ['Delete'], other: ['Delete'] }, in: TEXT, undoable: true, enabled: textElements.canJoinAhead, run: textElements.joinForward });
 

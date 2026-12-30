@@ -1,6 +1,7 @@
 import type { App } from './app.ts';
 import { mathLookup, type MathInfo, type MathLookup } from './math.ts';
 import { display } from './keymap.ts';
+import { htmlIn } from './render.ts';
 import { paired } from './review/transitions.ts';
 import { injectStyle, make } from './ui/dom.ts';
 import { closeMenus, openMenu, type MenuItem } from './ui/menu.ts';
@@ -95,7 +96,7 @@ function replaced(idx: Indexed, list: Span[], replacement: string): string {
     }
   }
   copy.normalize();
-  return copy.innerHTML;
+  return htmlIn(copy);
 }
 
 function rangeOf(idx: Indexed, m: Span): Range | null {

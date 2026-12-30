@@ -3,7 +3,7 @@ import { formatTargets } from './targets.ts';
 import { mathLookup } from '../math.ts';
 import { fileIndexes, OFF } from '../shown-steps.ts';
 import { tokenize } from '../tokens.ts';
-import { isRuntimeClass, stripRuntime } from '../render.ts';
+import { htmlIn, htmlOf, isRuntimeClass, stripRuntime } from '../render.ts';
 import { renderTag, stateOf, translateIn, type TagEdit } from '../tags.ts';
 import { textStyle } from '../model/templates.ts';
 import { injectStyle } from '../ui/dom.ts';
@@ -17,10 +17,10 @@ html.beeson-editor .reveal ol > li:empty::before { content: counter(list-item); 
 
 const ATOM = 'mjx-container, br, img';
 const LIST = 'ul, ol';
-const BLOCK = `${LIST}, center, dialog, dir, hgroup, menu, search, p, h1, h2, h3, h4, h5, h6, dl, pre, blockquote, table, figure, details, hr, div, section, article, aside, header, footer, main, nav, address, fieldset, form`;
+export const BLOCK = `${LIST}, center, dialog, dir, hgroup, menu, search, p, h1, h2, h3, h4, h5, h6, dl, pre, blockquote, table, figure, details, hr, div, section, article, aside, header, footer, main, nav, address, fieldset, form`;
 const itemsOf = (root: Element): Element[] => [...root.querySelectorAll('li')];
 
-function atoms(root: Node): Node[] {
+export function atoms(root: Node): Node[] {
   const out: Node[] = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode: (n) => {
@@ -32,7 +32,7 @@ function atoms(root: Node): Node[] {
   return out.filter((n) => !n.parentElement?.closest('mjx-container'));
 }
 
-const indexOf = (n: Node) => Array.prototype.indexOf.call(n.parentNode!.childNodes, n) as number;
+export const indexOf = (n: Node) => Array.prototype.indexOf.call(n.parentNode!.childNodes, n) as number;
 
 export function offsetIn(root: Node, node: Node, offset: number): number {
   const point = document.createRange();
@@ -101,10 +101,6 @@ export function textTarget(app: App): Target | null {
   return null;
 }
 
-function keepBreaks(roots: Element[]): void {
-  for (const pre of roots.flatMap((el) => [el, ...el.querySelectorAll('pre')])) if (pre.localName === 'pre' && pre.firstChild instanceof Text && pre.firstChild.data.startsWith('\n')) pre.prepend('\n');
-}
-
 const firstText = (app: App, el: Element): Element => (app.pairing?.byLive.has(el) ? el : [...el.querySelectorAll('*')].find((c) => app.pairing?.byLive.has(c)) ?? el);
 
 export function rangeTex(root: Element, range: Range): string {
@@ -124,8 +120,7 @@ export function rangeTex(root: Element, range: Range): string {
     if (!el.textContent && !el.querySelector(ATOM)) el.remove();
   }
   div.normalize();
-  keepBreaks([div]);
-  return div.innerHTML;
+  return htmlIn(div);
 }
 
 export function rangeWords(root: Element, range: Range): string {
@@ -236,14 +231,15 @@ function partsOf(li: Element): Element[] {
 
 const isPlain = (el: Element): boolean => el.localName === 'p' && !el.attributes.length;
 
+export const mergesInto = (nested: Element, list: Element): boolean => nested.localName === list.localName && ownAttributes(nested).every((a) => a.name === 'class' && [...nested.classList].every((k) => k === kindOf(list) || isRuntimeClass(k)));
+
 function leaving(li: Element, list: Element): { parts: Element[]; nested: Element[]; same: boolean } {
   const parts = partsOf(li);
   let end = parts.length;
   while (end && parts[end - 1].matches(LIST)) end--;
   const nested = parts.splice(end);
-  const merges = (c: Element) => c.localName === list.localName && ownAttributes(c).every((a) => a.name === 'class' && [...c.classList].every((k) => k === kindOf(list) || isRuntimeClass(k)));
   if (!parts[0] || parts[0].matches(LIST)) parts.unshift(document.createElement('p'));
-  return { parts, nested, same: nested.every(merges) };
+  return { parts, nested, same: nested.every((c) => mergesInto(c, list)) };
 }
 
 function dropRuntime(parts: Element[]): void {
@@ -260,9 +256,8 @@ function paragraphsOf(app: App, li: Element, list: Element, parts = partsOf(texC
   const style = Object.fromEntries(placeOf(app, list).filter(([n]) => !own.includes(n)));
   const open = startTag(app, li, 'p', { style });
   dropRuntime(parts);
-  keepBreaks(parts);
-  if (parts.length === 1 && isPlain(parts[0])) return [`${open}${parts[0].innerHTML.trim()}</p>`];
-  const texts = parts.map((el) => (isPlain(el) ? `<p>${el.innerHTML.trim()}</p>` : el.outerHTML));
+  if (parts.length === 1 && isPlain(parts[0])) return [`${open}${htmlIn(parts[0]).trim()}</p>`];
+  const texts = parts.map((el) => (isPlain(el) ? `<p>${htmlIn(el).trim()}</p>` : htmlOf(el)));
   return open === '<p>' ? texts : [`${open.replace(/^<p/, '<div')}${texts.join('')}</div>`];
 }
 
@@ -308,10 +303,12 @@ function indentOf(app: App, el: Element): Indent {
   return { base, step: textStyle(app.source?.text ?? '').step, eol: app.source?.crlf ? '\r\n' : '\n' };
 }
 
-function goOn(list: Element, k: number): Record<string, string | null> {
+const startAt = (list: HTMLOListElement, n: number): { start: string | null } => ({ start: n === 1 && !list.reversed ? null : String(n) });
+
+function goOn(list: Element, k: number): { start?: string | null } {
   if (!(list instanceof HTMLOListElement)) return {};
-  const n = list.start + k;
-  return { start: n === 1 ? null : String(n) };
+  if (list.reversed && !list.hasAttribute('start')) return { start: null };
+  return startAt(list, list.start + (list.reversed ? -k : k));
 }
 
 const cutOff = new WeakSet<Element>();
@@ -321,8 +318,8 @@ function keepCounts(app: App): void {
     if (!cutOff.has(ol) || !(ol instanceof HTMLOListElement)) continue;
     let first = ol.previousElementSibling;
     while (first && !first.matches('ol, ul')) first = first.previousElementSibling;
-    const n = first instanceof HTMLOListElement ? first.start + first.querySelectorAll(':scope > li').length : 1;
-    if (n !== ol.start) app.doc.setTag(ol, { attrs: { start: n === 1 ? null : String(n) } }, 'start at');
+    const attrs = first ? goOn(first, liOf(first).length) : { start: null };
+    if ((attrs.start ?? null) !== ol.getAttribute('start')) app.doc.setTag(ol, { attrs: { start: null, ...attrs } }, 'start at');
   }
 }
 
@@ -394,7 +391,7 @@ export function startList(app: App): HTMLOListElement | null {
 export function setStart(app: App, n: number): void {
   const list = startList(app);
   if (!list || !Number.isInteger(n) || (n === list.start && !cutOff.has(list))) return;
-  if (n !== list.start) app.doc.setTag(list, { attrs: { start: n === 1 ? null : String(n) } }, 'start at');
+  if (n !== list.start) app.doc.setTag(list, { attrs: startAt(list, n) }, 'start at');
   if (!cutOff.delete(list)) return;
   app.history.push({ label: 'start at', undo: () => void cutOff.add(list), redo: () => void cutOff.delete(list) });
 }
@@ -480,7 +477,7 @@ export async function split(app: App): Promise<void> {
       if (el) caretAt(app, el, at)();
     };
     const kept = app.history.keep(() => (done ? nth(k + 1) : nth(k, off)));
-    await app.doc.setContent(host, copy.innerHTML, 'new paragraph');
+    await app.doc.setContent(host, htmlIn(copy), 'new paragraph');
     const now = host.querySelectorAll('li')[k + 1];
     if (now) selectIn(now, 0);
     done = true;
@@ -499,13 +496,10 @@ export async function split(app: App): Promise<void> {
 }
 
 function joinTarget(el: Element): Element {
-  let t = el;
-  for (let list = t.lastElementChild; list?.matches(LIST); list = t.lastElementChild) {
-    const li = [...list.children].reverse().find((c) => c.localName === 'li');
-    if (!li) break;
-    t = li;
-  }
-  return t;
+  let last = el.lastChild;
+  while (last instanceof Comment || (last instanceof Text && !last.data.trim())) last = last.previousSibling;
+  const li = last instanceof Element && last.matches(LIST) ? liOf(last).at(-1) : null;
+  return li ? joinTarget(li) : el;
 }
 
 function textEnd(el: Element): [Node, number] {
@@ -516,16 +510,21 @@ function textEnd(el: Element): [Node, number] {
   return [el, indexOf(n) + 1];
 }
 
-function joined(before: Element, after: string): string {
+function commentsBefore(app: App, el: Element): string {
+  const unit = app.doc.unitText(el);
+  return (unit.slice(0, unit.length - app.doc.elementText(el).length).match(/<!--[^]*?-->/g) ?? []).join('');
+}
+
+function joined(before: Element, comments: string, after: string): string {
   const copy = texCopy(before);
   const target = joinTarget(copy);
   const space = target !== copy && copy.lastChild instanceof Text && !copy.lastChild.data.trim() ? copy.lastChild.data : '';
   if (space) copy.lastChild!.remove();
   trimEnd(target);
   const tail = document.createElement('template');
-  tail.innerHTML = after.replace(/^\s*\n\s*/, '');
+  tail.innerHTML = comments + after.replace(/^\s*\n\s*/, '');
   target.append(tail.content);
-  return copy.innerHTML + space;
+  return htmlIn(copy) + space;
 }
 
 function selectBehind(el: Element): void {
@@ -551,8 +550,7 @@ async function editItem(app: App, { host, item }: Item, name: string, edit: (li:
   const to = spot ?? caret([...copy.querySelectorAll(blocks)].indexOf(target));
   let done = false;
   const kept = app.history.keep(() => (done ? to : back));
-  keepBreaks([copy]);
-  await app.doc.setContent(host, copy.innerHTML, name);
+  await app.doc.setContent(host, htmlIn(copy), name);
   to();
   done = true;
   kept();
@@ -585,7 +583,9 @@ const leaveList = (app: App, at: Item, name: string): Promise<void> =>
     const rest = list.cloneNode(false) as Element;
     if (li.previousElementSibling) {
       rest.removeAttribute('id');
-      for (const [attr, value] of Object.entries(goOn(list, liOf(list).indexOf(li)))) if (value) rest.setAttribute(attr, value);
+      const { start } = goOn(list, liOf(list).indexOf(li));
+      if (start) rest.setAttribute('start', start);
+      else rest.removeAttribute('start');
     }
     const followers = [...list.childNodes].slice(indexOf(li) + 1);
     rest.append(...[...(same ? nested.flatMap((c) => [...c.childNodes]) : []), ...followers].filter((c) => !layoutSpace(c)));
@@ -597,7 +597,7 @@ const leaveList = (app: App, at: Item, name: string): Promise<void> =>
 
 async function join(app: App, before: Element, after: Element): Promise<void> {
   const to = joinCaret(app, before, before, !empty(after));
-  const content = joined(before, rangeTex(after, rangeOf(after, null, null)));
+  const content = joined(before, commentsBefore(app, after), rangeTex(after, rangeOf(after, null, null)));
   let done = false;
   const kept = app.history.keep(() => (done ? to : caretAt(app, after)));
   await app.doc.setContent(before, content, 'join');
@@ -654,7 +654,7 @@ async function unlist(app: App, li: Element): Promise<void> {
   const { parts, nested, same } = leaving(texCopy(li), list);
   dropRuntime(nested);
   const [p] = await app.doc.insert(paragraphsOf(app, li, list, same ? parts : [...parts, ...nested]), list.parentElement!, list, 'list');
-  const subs = same ? nested.flatMap((el) => [...el.children]).map((el) => el.outerHTML) : [];
+  const subs = same ? nested.flatMap((el) => [...el.children]).map(htmlOf) : [];
   if (subs.length) await app.doc.insert(subs, list, li, 'list');
   await app.doc.remove(list.querySelectorAll(':scope > li').length > 1 ? li : list, 'list');
   at = firstText(app, p);
@@ -677,7 +677,8 @@ async function drop(app: App, item: Element, to: Element, end: boolean): Promise
   const spot = end ? joinCaret(app, to, to, !empty(item)) : null;
   let done = false;
   const kept = app.history.keep(() => (done ? (spot ?? caretAt(app, to)) : caretAt(app, item)));
-  if (!empty(item)) await app.doc.setContent(to, joined(to, rangeTex(item, rangeOf(item, null, null))), 'join');
+  const comments = end ? commentsBefore(app, item) : '';
+  if (comments || !empty(item)) await app.doc.setContent(to, joined(to, comments, empty(item) ? '' : rangeTex(item, rangeOf(item, null, null))), 'join');
   const first = end ? null : prevOf(app, item);
   const n = fileList(app, first) ? liOf(first).length : 0;
   await removeJoining(app, [item], 'join');
@@ -770,7 +771,7 @@ export async function indent(app: App): Promise<void> {
     const from = li.parentElement!;
     takeOut(li);
     appendItem(childList(before, from, null), li, null);
-    await app.doc.setContent(host, copy.innerHTML, 'indent');
+    await app.doc.setContent(host, htmlIn(copy), 'indent');
     const now = host.querySelectorAll('li')[k];
     if (now) selectIn(now, offset);
     return;
@@ -783,7 +784,7 @@ export async function indent(app: App): Promise<void> {
   const li = template.content.firstElementChild!;
   appendItem(childList(copy, item.parentElement!, ind), li, ind);
   const k = itemsOf(copy).indexOf(li);
-  await app.doc.setContent(before, copy.innerHTML, 'indent');
+  await app.doc.setContent(before, htmlIn(copy), 'indent');
   await app.doc.remove(item, 'indent');
   const now = before.querySelectorAll('li')[k];
   if (now) selectIn(now, offset);
@@ -811,13 +812,13 @@ export async function outdent(app: App): Promise<void> {
   takeOut(li);
   if (owner !== copy) {
     owner.after(spaceBefore(owner)?.data ?? space, li);
-    await app.doc.setContent(host, copy.innerHTML, 'outdent');
+    await app.doc.setContent(host, htmlIn(copy), 'outdent');
     const now = host.querySelectorAll('li')[k];
     if (now) selectIn(now, offset);
     return;
   }
-  await app.doc.setContent(host, copy.innerHTML, 'outdent');
-  const [node] = await app.doc.insert(li.outerHTML, host.parentElement!, nextOf(app, host), 'outdent');
+  await app.doc.setContent(host, htmlIn(copy), 'outdent');
+  const [node] = await app.doc.insert(htmlOf(li), host.parentElement!, nextOf(app, host), 'outdent');
   selectIn(node, offset);
 }
 
@@ -892,7 +893,7 @@ export async function setList(app: App, kind: ListKind): Promise<void> {
     const k = itemsOf(host).indexOf(item);
     const copy = texCopy(host);
     markList(copy.querySelectorAll('li')[k].parentElement!, kind);
-    await app.doc.setContent(host, copy.innerHTML, 'list');
+    await app.doc.setContent(host, htmlIn(copy), 'list');
     const li = host.querySelectorAll('li')[k];
     if (li) selectIn(li, offset, stop);
     return;
@@ -1011,7 +1012,7 @@ async function markNested(app: App, textEl: Element, kind: ListKind): Promise<vo
     if ([...li.querySelectorAll('ul')].every((ul) => kindOf(ul) === kind)) continue;
     const copy = texCopy(li);
     for (const ul of copy.querySelectorAll('ul')) markList(ul, kind);
-    await app.doc.setContent(li, copy.innerHTML, 'list');
+    await app.doc.setContent(li, htmlIn(copy), 'list');
   }
 }
 
@@ -1151,5 +1152,5 @@ export async function setOwnTex(app: App, el: Element, html: string, label = 'ty
   const holder = document.createElement('div');
   holder.innerHTML = html + tail;
   target.prepend(...holder.childNodes);
-  await app.doc.setContent(host, copy.innerHTML, label);
+  await app.doc.setContent(host, htmlIn(copy), label);
 }

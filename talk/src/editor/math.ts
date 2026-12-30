@@ -1,5 +1,5 @@
 import { fileIndexes, notePlaced } from './shown-steps.ts';
-import { stripRuntime } from './render.ts';
+import { htmlIn, stripRuntime } from './render.ts';
 import { faceInfo, isLabel, typesetLabel } from './text/labels.ts';
 
 export type MathInfo = { tex: string; open: string; close: string; display: boolean };
@@ -75,7 +75,7 @@ export async function previewTex(tex: string, display: boolean): Promise<{ node:
 export const mathReady = (): Promise<unknown> => window.MathJax?.startup?.promise ?? Promise.resolve();
 
 export function contentWithTex(host: Element, replace?: ReadonlyMap<Element, string>): string {
-  return withTex(host, replace).innerHTML;
+  return htmlIn(withTex(host, replace));
 }
 
 function withTex(host: Element, replace?: ReadonlyMap<Element, string>, edit?: (copy: Element, at: (node: Node) => Node | null) => void): Element {
@@ -109,7 +109,6 @@ function withTex(host: Element, replace?: ReadonlyMap<Element, string>, edit?: (
     edit(copy, at);
   }
   copy.normalize();
-  for (const pre of copy.querySelectorAll('pre')) if (pre.firstChild instanceof Text && pre.firstChild.data.startsWith('\n')) pre.prepend('\n');
   return copy;
 }
 
@@ -136,7 +135,7 @@ export function contentWithInline(host: Element, range: Range, tex: string): { c
   const caret = document.createRange();
   caret.setStart(sn, so);
   for (const c of host.querySelectorAll('mjx-container')) if (caret.comparePoint(c, 0) < 0) index++;
-  return { content: copy.innerHTML.replace(mark, escapeHtml(`\\(${tex}\\)`)), index };
+  return { content: htmlIn(copy).replace(mark, escapeHtml(`\\(${tex}\\)`)), index };
 }
 
 const escapeHtml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\u00a0/g, '&nbsp;');

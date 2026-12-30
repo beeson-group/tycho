@@ -204,7 +204,7 @@ for (const name of Object.keys(SKIP)) {
       }
     });
 
-    test('End and Cmd+Right are left to the browser where the caret could reach another line, a nested list, or a citation', { timeout: 120_000 }, async (t) => {
+    test('End and Cmd+Right are left to the browser in a text from right to left and beside a citation', { timeout: 120_000 }, async (t) => {
       const { page, input, select } = await open(t, 2);
       await page.evaluate(`(addEventListener('keydown', (ev) => { window.taken = ev.defaultPrevented; }), true)`);
       const taken = [];
@@ -215,7 +215,7 @@ for (const name of Object.keys(SKIP)) {
           if (await page.evaluate('window.taken')) taken.push(`${key} in ${selector}`);
         }
       }
-      assert.deepEqual(taken, ['End in p', 'End in li li', 'Meta+ArrowRight in li li']);
+      assert.deepEqual(taken, ['End in p', 'End in li', 'Meta+ArrowRight in li', 'End in h3', 'Meta+ArrowRight in h3', 'End in li li', 'Meta+ArrowRight in li li']);
     });
 
     test('a formula typed directly before another one leaves the caret between the two', { timeout: 120_000 }, async (t) => {

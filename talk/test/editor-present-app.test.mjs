@@ -9,7 +9,7 @@ import { openProject } from '../theme/edit.mjs';
 import { open, TALK } from './helpers/client.mjs';
 import { press } from './helpers/editor.mjs';
 
-const SHOW = `document.querySelector('.beeson-edit-show iframe')?.contentWindow`;
+const SHOW = `document.querySelector('.beeson-edit-show iframe.finished')?.contentWindow`;
 const SHOWN = `${SHOW}?.Reveal?.isReady?.() && ${SHOW}.document.querySelector('section.present h2').textContent`;
 
 test('Present in a talk of the app shows the slide of the editor while every request is unanswered, and Esc returns to the editor at the slide of the show', { timeout: 120_000 }, async (t) => {
@@ -42,7 +42,7 @@ test('Present in a talk of the app shows the slide of the editor while every req
   const page = await open(browser, `http://127.0.0.1:${server.address().port}/p/1/index.html?edit&session`);
   const present = async () => {
     await page.evaluate(`void window.BeesonEditor.exec('file.present')`);
-    await page.waitFor(`${SHOWN} === 'Two'`, 20_000);
+    await page.waitFor(`${SHOWN} === 'Two'`, 3000);
   };
   await page.evaluate('Reveal.slide(1)');
   await present();

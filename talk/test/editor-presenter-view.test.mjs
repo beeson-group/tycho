@@ -41,7 +41,7 @@ describe('ends of Present from the speaker view', () => {
     return page;
   }
 
-  const SHOW = `document.querySelector('.beeson-edit-show iframe')?.contentWindow`;
+  const SHOW = `document.querySelector('.beeson-edit-show iframe.finished')?.contentWindow`;
   const TAB = 'window.__shows?.at(-1)';
   const DISPLAY = `!!document.querySelector('dialog.beeson-edit-presenter[open]')`;
   const ready = (w) => `(() => { try { const w = ${w}; return !!w?.Reveal?.isReady() && (!w.MathJax || (w.MathJax.startup?.promise?.then(() => true) ?? false)); } catch { return false; } })()`;
@@ -257,7 +257,7 @@ describe('the keys of PowerPoint in the show', () => {
     });
   }
 
-  const SHOW = `document.querySelector('.beeson-edit-show iframe')?.contentWindow`;
+  const SHOW = `document.querySelector('.beeson-edit-show iframe.finished')?.contentWindow`;
   const showReady = `(() => { try { const w = ${SHOW}; return !!w?.Reveal?.isReady() && (!w.MathJax || (w.MathJax.startup?.promise?.then(() => true) ?? false)); } catch { return false; } })()`;
   const at = (page) => page.evaluate(`(() => { const i = ${SHOW}.Reveal.getIndices(); return [i.h, i.f ?? -1]; })()`);
   async function present(t, platform, n) {

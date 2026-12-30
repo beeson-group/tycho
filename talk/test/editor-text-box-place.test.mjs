@@ -45,7 +45,7 @@ describe('a new text box kept in place', () => {
     return page;
   }
 
-  const SHOW = `document.querySelector('.beeson-edit-show iframe')?.contentWindow`;
+  const SHOW = `document.querySelector('.beeson-edit-show iframe.finished')?.contentWindow`;
   const showReady = `(() => { try { const w = ${SHOW}; return !!w?.Reveal?.isReady() && (!w.MathJax || (w.MathJax.startup?.promise?.then(() => true) ?? false)); } catch { return false; } })()`;
   const showing = (page) => page.evaluate(`!!document.querySelector('.beeson-edit-show')`);
   async function present(t, platform, n) {

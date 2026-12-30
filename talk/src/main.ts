@@ -27,6 +27,8 @@ import { coverAll, initVideos } from './video.ts';
 import { typesetLabel } from './drawn-text.ts';
 import { initViewers } from './viewers.ts';
 import { scenes, serveScenes } from './scene-files.ts';
+import { COVER_LIMIT } from './cover-limit.ts';
+import { slideFinished } from './first-slide.ts';
 import { exported, themeFile, unpackLarge } from './files.ts';
 import type { Deck, RevealOptions, SlideEvent } from './reveal.d.ts';
 
@@ -101,6 +103,8 @@ const PLAYED = !EDITING && window.parent !== window && new URLSearchParams(locat
 const RECEIVER = window.parent !== window && /receiver/i.test(location.search);
 const TAB = !EDITING && window.parent === window && !!window.opener && new URLSearchParams(location.search).has('from-editor');
 const ENDS = (PLAYED || TAB) && !/controls=false/.test(location.search);
+const COVERED = (PLAYED || TAB) && !RECEIVER;
+const limit = COVERED ? new Promise<void>((done) => setTimeout(done, COVER_LIMIT - performance.now())) : new Promise<void>(() => {});
 const toEditor = (eventName: string, state: unknown = window.Reveal.getState()) => (RECEIVER ? window.parent.opener : TAB ? window.opener : window.parent)?.postMessage(JSON.stringify({ namespace: 'beeson', eventName, state }), '*');
 let speaker: Window | null = null;
 
@@ -437,6 +441,21 @@ function completeAll(scope: ParentNode = document): void {
   applyAll(document);
 }
 
+async function uncover(deck: Deck): Promise<void> {
+  const finished = async () => {
+    let slide: HTMLElement;
+    do await slideFinished((slide = deck.getCurrentSlide()), within(slide));
+    while (deck.getCurrentSlide() !== slide);
+  };
+  await Promise.race([finished(), limit]);
+  const slide = deck.getCurrentSlide();
+  if (!still()) show(slide);
+  for (const video of slide.querySelectorAll('video')) if (!video.paused) video.currentTime = 0;
+  delete document.body.dataset.unfinished;
+  if (!Orbits.reduced()) document.body.animate({ opacity: [0, 1] }, { duration: 400, easing: 'ease-out' });
+  if (PLAYED) toEditor('finished');
+}
+
 function layOutAllWhileReady(slides: Element): void {
   document.addEventListener('ready', () => slides.classList.add('all-laid-out'), { capture: true, once: true });
   document.addEventListener('ready', () => slides.classList.remove('all-laid-out'), { once: true });
@@ -444,6 +463,7 @@ function layOutAllWhileReady(slides: Element): void {
 
 async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   const deck = window.Reveal;
+  if (COVERED) document.body.dataset.unfinished = '';
   const plugins = [...(options.plugins ?? [])];
   if (window.RevealNotes && !plugins.includes(window.RevealNotes)) plugins.push(window.RevealNotes);
   if (window.RevealHighlight && !EDITING && !plugins.includes(window.RevealHighlight)) plugins.push(window.RevealHighlight);
@@ -488,6 +508,12 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   void document.fonts.ready.then(() => syncCitations());
   const { internal } = hooks;
   if (internal) initTimedSteps(deck, forDeck, internal);
+  const { autoSlide } = deck.getConfig();
+  const time = (delay: typeof autoSlide) => {
+    deck.getConfig().autoSlide = delay;
+    internal?.cueAutoSlide();
+  };
+  if (COVERED) time(false);
   let current = deck.getCurrentSlide();
   let waits = lazy && !EDITING;
   let turn = 0;
@@ -499,7 +525,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
     const loose = [...slide.querySelectorAll('img')].filter((img) => !img.complete && img.getClientRects().length && !img.closest('.figure-box'));
     if (!EDITING && (loose.length || needsMathIn(slide))) slide.dataset.loading = '';
     const placed = loose.map((img) => new Promise((done) => (img.addEventListener('load', done, { once: true }), img.addEventListener('error', done, { once: true }))));
-    await Promise.all([slide.querySelector('tycho-viewer, .surface') && ensureTycho(), needsMathIn(slide) && ensureMathJax(), ...(EDITING ? [] : placed)]);
+    await Promise.race([limit, Promise.all([slide.querySelector('tycho-viewer, .surface') && ensureTycho(), needsMathIn(slide) && ensureMathJax(), ...(EDITING ? [] : placed)])]);
     delete slide.dataset.loading;
   };
   if (lazy) {
@@ -567,6 +593,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
 
   if (still()) completeAll(lazy ? current : document);
   else show(current);
+  if (COVERED) void uncover(deck).then(() => time(autoSlide));
   if (lazy && !EDITING) void Promise.all([document.fonts.ready, ...within(current).map((o) => o.ready)]).then(() => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(warm, 80))));
   deck.on('slidechanged', (event) => {
     const ev = event as SlideEvent;

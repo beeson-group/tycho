@@ -114,6 +114,7 @@ html[data-theme="light"] .reveal ::selection { background-color: #d3dced; }
   overflow: hidden;
 }
 .reveal .slides section[data-loading], .reveal .slides section[data-loading] * { visibility: hidden !important; }
+body[data-unfinished] { opacity: 0; }
 .reveal .slides.all-laid-out section { display: block !important; }
 .reveal .slides section .backdrop,
 .reveal .slides section .surface,

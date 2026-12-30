@@ -990,7 +990,7 @@ describe('Slide Only twice, and the last small texts', () => {
   }
 
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-  const SHOW = `document.querySelector('.beeson-edit-show iframe')?.contentWindow`;
+  const SHOW = `document.querySelector('.beeson-edit-show iframe.finished')?.contentWindow`;
   const showReady = `(() => { try { const w = ${SHOW}; return !!w?.Reveal?.isReady() && (!w.MathJax || (w.MathJax.startup?.promise?.then(() => true) ?? false)); } catch { return false; } })()`;
   const DISPLAY = 'dialog.beeson-edit-presenter[open]';
   const stepOf = (page) => page.evaluate(`(() => { const m = document.querySelector(${js(DISPLAY)}).textContent.match(/Slide (\\d+) of \\d+.*?Step (\\d+) of (\\d+)/s); return m ? m.slice(1).map(Number) : null; })()`);

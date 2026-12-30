@@ -2134,7 +2134,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
       focused = await chrome.evaluate<string>(`document.activeElement.getAttribute('aria-label') ?? ''`);
     }
     expect(focused).toBe('About pytycho');
-    expect(await chrome.evaluate(`shown()`)).toMatch(/^Hand your trajectories to pytycho as NumPy arrays\./);
+    expect(await chrome.evaluate(`shown()`)).toMatch(/^Write trajectories given as NumPy arrays/);
     await key('Escape', 27);
     expect(await chrome.evaluate(`shown()`)).toBeNull();
   }, 60_000);
@@ -2145,7 +2145,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     await chrome.evaluate(`document.querySelector('.install').scrollIntoView({ block: 'center' })`);
     const icon = await chrome.evaluate<{ x: number; y: number }>(`center('.install .observer-info')`);
     await tap(icon);
-    expect(await chrome.evaluate(`shown()`)).toMatch(/^Hand your trajectories/);
+    expect(await chrome.evaluate(`shown()`)).toMatch(/^Write trajectories given as NumPy arrays/);
     await tap(icon);
     expect(await chrome.evaluate(`shown()`)).toBeNull();
     await chrome.evaluate(`document.querySelector('.tile.locked').scrollIntoView({ block: 'center' })`);
@@ -2171,7 +2171,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     await open('public/');
     await chrome.evaluate(`document.querySelector('.install').scrollIntoView({ block: 'center' })`);
     await hover(await chrome.evaluate(`center('.install .observer-info')`));
-    expect(await chrome.evaluate(`shown()`)).toMatch(/^Hand your trajectories/);
+    expect(await chrome.evaluate(`shown()`)).toMatch(/^Write trajectories given as NumPy arrays/);
     await hover({ x: 5, y: 600 });
     await emulate(390, 844, true);
     expect(await placed()).toEqual(opened);

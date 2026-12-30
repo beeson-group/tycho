@@ -511,9 +511,9 @@ LOCAL_STABILITY = MappingProxyType(
         "colormap": "magma",
         "truncate": {"dark": [0.2, 1], "light": [0.2, 0.785]},
         "span": 0.05,
-        "info": r"The finite-time Lyapunov exponent over the horizon $\Delta t$, $\ln\sigma_\max(\Phi(t+\Delta t, t))/\Delta t$."
+        "info": r"Finite-time Lyapunov exponent over $\Delta t$, $\ln\sigma_\max(\Phi)/\Delta t$,"
         "\n"
-        r"$\Phi$ is the state transition matrix, and $\sigma_\max$ is its largest singular value.",
+        r"with $\Phi$ the state transition matrix.",
     }
 )
 """The label, the title of a section or an axis, the formula, the unit, the colormap, the part of the colormap used in each theme, the least

@@ -578,9 +578,12 @@ def test_the_table_of_tools_holds_the_names_and_the_texts_of_the_landing_page(ob
     assert not [t.folder for t in observer.TOOLS if t.header != "tools" and (t.preview or t.licensed)]
 
 
-def test_the_texts_of_the_tools_say_initial_velocity_and_never_launch(observer):
+def test_the_texts_of_the_tools_never_say_launch(observer):
     assert [t.folder for t in observer.TOOLS if "launch" in f"{t.short} {t.name} {t.line} {t.tip}".lower()] == []
-    assert "initial velocity" in next(t.tip for t in observer.TOOLS if t.folder == "propagator").lower()
+
+
+def test_the_tooltip_of_each_tool_is_one_sentence_of_at_most_160_characters(observer):
+    assert [t.folder for t in observer.TOOLS if ". " in t.tip or len(t.tip) > 160] == []
 
 
 @needs_the_brand_files

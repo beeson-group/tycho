@@ -37,7 +37,7 @@ const RECORDER = `if (window === top) {
     '.beeson-edit-inspector': () => 'inspector',
     '.beeson-edit-inspector > .tabs > button': (el) => 'inspector, ' + el.textContent,
     '.beeson-edit-bottom': () => 'status row',
-    '.beeson-edit-bottom button, .beeson-edit-bottom .count, .beeson-edit-bottom .slider': (el) => 'status row, ' + (el.getAttribute('aria-label') || (el.matches('.count, .slider') ? el.className : el.textContent)),
+    '.beeson-edit-bottom button, .beeson-edit-bottom .count': (el) => 'status row, ' + (el.getAttribute('aria-label') || (el.matches('.count') ? el.className : el.textContent)),
   };
   const collect = (doc, parts, at, cover, into) => {
     for (const [selector, name] of Object.entries(parts)) {

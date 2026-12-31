@@ -978,7 +978,7 @@ describe('table bars and zoom keys during a preview', () => {
     for (const type of ['rawKeyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, ...key, modifiers });
     await frames(page);
   }
-  const zoomOf = (page) => page.evaluate(`document.querySelector('input[aria-label=Zoom]').value`);
+  const zoomOf = (page) => page.evaluate('window.BeesonEditorShell.stage.scale');
 
   for (const platform of PLATFORMS) {
     for (const id of PREVIEWS) {
@@ -1012,9 +1012,9 @@ describe('table bars and zoom keys during a preview', () => {
         await page.waitFor(playingOf('preview.slide'), 3000);
         await frames(page);
         assert.equal(await page.evaluate('document.activeElement.localName'), 'h2', 'the caret is not kept in the heading');
-        const zoom = Number(await zoomOf(page));
+        const zoom = await zoomOf(page);
         await zoomKey(page, platform, out);
-        const now = Number(await zoomOf(page));
+        const now = await zoomOf(page);
         assert.ok(out ? now < zoom : now > zoom, `the zoom after the key is ${now}, from ${zoom}`);
         assert.ok(await page.evaluate(playingOf('preview.slide')), `a zoom ${out ? 'out' : 'in'} key in a text stops Play Slide`);
         assert.deepEqual((await measure(page)).drawn, {}, 'drawn over the slide after the zoom key');

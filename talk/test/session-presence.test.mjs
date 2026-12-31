@@ -591,6 +591,24 @@ test('a pointer move and a scroll over three frames read no layout for presence'
   clean(ben);
 });
 
+test('a flag that is displayed inside its frame in a zoomed slide is displayed above the frame again in the fitted slide', { timeout: 240_000 }, async (t) => {
+  const { pages: [ana, ben] } = await session(t);
+  await show(ana, 'Two');
+  await show(ben, 'Two');
+  await front(ben);
+  await ben.evaluate(`${C}.app.stage.setZoom(2)`);
+  await frame(ben);
+  await ben.evaluate(`(() => { const el = ${C}.app.stage.el; el.scrollTop += ${el(1, 'h2')}.getBoundingClientRect().top - el.getBoundingClientRect().top; })()`);
+  await frame(ben);
+  await select(ana, el(1, 'h2'));
+  await until(() => ben.evaluate(`!!document.querySelector('.flags.inside')`), 'the flag of Ana inside her frame');
+  await ben.evaluate(`${C}.app.stage.setZoom(null)`);
+  for (let i = 0; i < 3; i++) await frame(ben);
+  assert.equal(await ben.evaluate(`document.querySelectorAll('.flags.inside').length`), 0, 'the flag of Ana is still inside her frame three frames after the zoom');
+  clean(ana);
+  clean(ben);
+});
+
 test('a page that reads its source again keeps a remote edit that waits for its history', { timeout: 300_000 }, async (t) => {
   const { server, pages: [ana, ben] } = await session(t);
   await show(ana, 'Two');

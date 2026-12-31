@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -146,8 +146,9 @@ test('only the owner deletes and restores a talk, and a request without a sign-i
   await share(owner, talk, editor, 'ann', 'editor');
   await share(owner, talk, viewer, 'vic', 'viewer');
   const codes = async (run) => Promise.all([editor, viewer, stranger, admin, person(base)].map(async (who) => (await run(who)).status));
+  const { slide } = (await owner.get(`${api}/slides`)).data.slides[1];
   assert.deepEqual(await codes((who) => who.remove(api)), [403, 403, 404, 404, 401]);
-  assert.deepEqual(await codes((who) => who.put(`${api}/cover`, { slide: 2 })), [200, 403, 404, 404, 401]);
+  assert.deepEqual(await codes((who) => who.put(`${api}/cover`, { slide })), [200, 403, 404, 404, 401]);
   assert.deepEqual(await codes((who) => who.patch(api, { title: 'Guarded' })), [200, 403, 404, 404, 401]);
   assert.deepEqual(await codes((who) => who.get(`${api}/slides`)), [200, 200, 404, 404, 401]);
   assert.equal((await owner.post(`${api}/restore`)).status, 404, 'a talk that is not deleted');
@@ -212,24 +213,28 @@ test('the cover is the slide with the attribute data-cover, else the first slide
   assert.throws(() => withCover(plain, 5), /slide not found/);
 });
 
-test('a slide is made the cover with the edits of an open session kept, and a duplicate keeps the cover', { timeout: 60_000 }, async (t) => {
+test('the slide that was chosen is made the cover, also after a slide is inserted before it, with the edits of an open session kept', { timeout: 60_000 }, async (t) => {
   const { running } = await boot(t);
   const owner = await signIn(running.url, 'claudio');
   const talk = await create(owner, 'Covered');
   const api = `/api/projects/${talk.id}`;
   const slides = async (id = talk.id) => (await owner.get(`/api/projects/${id}/slides`)).data;
-  assert.deepEqual([(await slides()).slides.length, (await slides()).cover], [2, 1]);
+  const before = await slides();
+  assert.deepEqual([before.slides.length, before.cover], [2, 1]);
   const session = await running.pool.get(talk.id, talk.slug, talk.themeVersion);
-  const at = session.authority.text.indexOf('First slide');
-  session.authority.enter([{ start: at, end: at + 5, text: 'Other' }], 'p');
-  const set = await owner.put(`${api}/cover`, { slide: 2 });
-  assert.equal(set.status, 200);
-  assert.match(session.authority.text, /<section data-cover>\s*<h2>Other slide/);
-  assert.match(readFileSync(join(running.pool.projectDir(talk.id), 'index.html'), 'utf8'), /<section data-cover>\s*<h2>Other slide/);
-  assert.equal((await slides()).cover, 2);
-  for (const slide of [0, 3, 1.5, '2', null]) assert.equal((await owner.put(`${api}/cover`, { slide })).status, 400);
+  const at = session.authority.text.search(/<section>\s*<h2>First slide/);
+  const equal = '<section><h2>Equal</h2></section>';
+  session.authority.enter([{ start: at, end: at, text: equal + equal }], 'p');
+  assert.equal((await owner.put(`${api}/cover`, { slide: before.slides[1].slide })).status, 200);
+  const file = () => readFileSync(join(running.pool.projectDir(talk.id), 'index.html'), 'utf8');
+  for (const html of [session.authority.text, file()]) assert.match(html, /<h2>Equal<[^]*<section data-cover>\s*<h2>First slide/);
+  const now = await slides();
+  assert.equal(now.cover, 4);
+  for (const slide of [0, 2, '2', null, undefined, before.slides[1].at]) assert.equal((await owner.put(`${api}/cover`, { slide })).status, 404);
+  assert.equal((await owner.put(`${api}/cover`, { slide: now.slides[2].slide })).status, 200);
+  assert.equal((await slides()).cover, 3, 'another slide with the same content is made the cover');
   const copy = (await owner.post(`${api}/duplicate`)).data.project;
-  assert.equal((await slides(copy.id)).cover, 2);
+  assert.equal((await slides(copy.id)).cover, 3, 'a duplicate loses the cover');
 });
 
 test('the picture of a slide is taken after its steps are shown, with nothing left of the slide before', { timeout: 60_000 }, async (t) => {
@@ -493,6 +498,13 @@ const TILES = `[...document.querySelectorAll('.dialog .covers img')]`;
 const inView = `${TILES}.filter((image) => { const [a, b] = [image, image.closest('.dialog')].map((e) => e.getBoundingClientRect()); return a.top < Math.min(b.bottom, innerHeight) && a.bottom > Math.max(b.top, 0); })`;
 const DISPLAYED = `(() => { const tiles = ${inView}; return tiles.length > 0 && tiles.every((image) => image.complete && image.naturalWidth > 0); })()`;
 
+const answered = async (page, pictures) => {
+  for (let before = -1; before !== pictures().length; ) {
+    before = pictures().length;
+    await page.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))).then(() => fetch('/api/projects')).then(() => {})`);
+  }
+};
+
 test('the pictures are fetched when the menu of a talk is opened, the tiles in view first, and Set Cover asks for none again', { timeout: 120_000 }, async (t) => {
   const { running, alice, slides, ready, pictures, lists, clear } = await covered(t, 40);
   await ready();
@@ -528,11 +540,11 @@ test('nothing is fetched before Set Cover on a phone or while data is saved, and
     clear();
     await page.press(tile('Many slides', '.more'));
     await page.shown(item('Set Cover…'));
-    await new Promise((done) => setTimeout(done, 500));
+    await answered(page, pictures);
     assert.deepEqual([pictures().length, lists()], [0, 0], 'fetched before the click');
     await page.press(item('Set Cover…'));
     await page.waitFor(DISPLAYED);
-    await new Promise((done) => setTimeout(done, 300));
+    await answered(page, pictures);
     assert.ok(pictures().length < 60, `${pictures().length} pictures were fetched for the tiles in view`);
   }
 });
@@ -574,8 +586,72 @@ test('the old picture of a changed slide is displayed until the new one is rende
   assert.deepEqual([pictures(), covers()], [[], 0], 'a picture that came late is fetched again');
 });
 
+const COVERS = `[...document.querySelectorAll('.dialog .covers button')]`;
+
+test('Set Cover shows no list of an earlier opening, keeps its tiles in place, and sets the slide that is displayed', { timeout: 120_000 }, async (t) => {
+  const open = await browse(t);
+  for (const width of WIDTHS) {
+    const { running, alice, talk, write, names, ready, lists, clear } = await covered(t, 4);
+    await ready();
+    const page = await open(alice, running.url, { width });
+    await page.choose('Many slides', 'Set Cover…');
+    await page.waitFor(`${COVERS}.length === 4`);
+    await page.key('Escape');
+    await page.waitFor(`!document.querySelector('.dialog')`);
+    await page.evaluate(`(() => { const ask = window.fetch; window.held = new Promise((done) => (window.release = done)); window.fetch = async (...args) => (String(args[0]).includes('/slides') && (await window.held), ask(...args)); })()`);
+    const draw = running.verifier.thumbnails;
+    let go;
+    const held = new Promise((done) => (go = done));
+    running.verifier.thumbnails = async (...args) => (await held, draw.apply(running.verifier, args));
+    write('Before', ...names);
+    await page.choose('Many slides', 'Set Cover…');
+    await page.waitFor(`!!document.querySelector('.dialog .covers')`);
+    assert.equal(await page.evaluate(`${COVERS}.length`), 0, 'the list of the last opening is displayed');
+    await page.evaluate('window.release()');
+    await page.waitFor(`${COVERS}.length === 5`);
+    const tiles = `${COVERS}.map((b) => { const r = b.getBoundingClientRect(); return [b.textContent, b.querySelector('img')?.src, r.x, r.y, r.width, r.height].join(' '); })`;
+    const rest = await page.evaluate(tiles);
+    write('First', 'Second', 'Before', ...names);
+    clear();
+    await page.until(() => lists() > 2, 'the list to be asked for again');
+    assert.deepEqual(await page.evaluate(tiles), rest, 'the tiles are moved while the dialog is open');
+    await page.press(['.dialog .covers button', '4']);
+    const html = () => readFileSync(join(running.pool.projectDir(talk.id), 'index.html'), 'utf8');
+    await page.until(() => html().includes('data-cover'), 'the cover');
+    assert.match(html(), /<section data-cover><h2>Slide 3</, 'another slide than the one displayed is the cover');
+    go();
+  }
+});
+
+test('a list or a picture whose request failed is asked for again while Set Cover is open, and the error is told once', { timeout: 120_000 }, async (t) => {
+  const { running, alice, ready } = await covered(t, 4);
+  await ready();
+  const open = await browse(t);
+  for (const width of WIDTHS) {
+    const page = await open(alice, running.url, { width });
+    const failing = async (...urls) => {
+      await page.send('Network.enable');
+      await page.send('Network.setBlockedURLs', { urls });
+      await page.evaluate(`window.failed = 0`);
+    };
+    await page.evaluate(`(() => { const ask = window.fetch; window.fetch = (...args) => ask(...args).catch((e) => { window.failed++; throw e; }); addEventListener('error', () => window.failed++, true); })()`);
+    await page.evaluate(`window.notes = 0; new MutationObserver((all) => { for (const { addedNodes } of all) for (const node of addedNodes) if (node.matches?.('.toast.error')) window.notes++; }).observe(document.body, { childList: true, subtree: true })`);
+    await failing('*/slides?*');
+    await page.choose('Many slides', 'Set Cover…');
+    await page.waitFor('window.failed > 1');
+    assert.equal(await page.evaluate(`${COVERS}.length`), 0);
+    assert.equal(await page.evaluate('window.notes'), 1);
+    await failing('*/thumb?slide=*');
+    await page.waitFor(`${COVERS}.length === 4`);
+    await page.waitFor('window.failed > 4');
+    assert.equal(await page.evaluate(`${TILES}.filter((image) => image.naturalWidth).length`), 0);
+    await failing();
+    await page.waitFor(`${TILES}.length === 4 && ${DISPLAYED}`);
+  }
+});
+
 test('the address of a picture keeps its picture, and a changed cover has another address', { timeout: 120_000 }, async (t) => {
-  const { running, alice, talk, ready } = await covered(t, 2);
+  const { running, alice, talk, ready, slides } = await covered(t, 2);
   await ready();
   const at = async () => (await alice.get('/api/projects')).data.projects[0].thumbRev;
   const thumb = async (key) => {
@@ -585,7 +661,7 @@ test('the address of a picture keeps its picture, and a changed cover has anothe
   const first = await at();
   const before = await thumb(first);
   assert.match(before.cache, /immutable/);
-  await alice.put(`/api/projects/${talk.id}/cover`, { slide: 2 });
+  await alice.put(`/api/projects/${talk.id}/cover`, { slide: (await slides())[1].slide });
   const second = await at();
   assert.notEqual(second, first);
   assert.deepEqual(await thumb(first), before);
@@ -593,6 +669,42 @@ test('the address of a picture keeps its picture, and a changed cover has anothe
   assert.match(after.cache, /immutable/);
   assert.notEqual(after.picture, before.picture);
   assert.deepEqual(await thumb('unknown'), { cache: 'private, no-cache', picture: after.picture });
+});
+
+test('a cover has another address with a theme of other content under the same version', { timeout: 60_000 }, async (t) => {
+  let talk;
+  const covers = [];
+  for (const css of ['h2 {}', 'h2 {}', 'h2 { color: red; }']) {
+    const { running, dataDir } = await boot(t);
+    mkdirSync(join(dataDir, 'themes', '0.0.1', 'theme'), { recursive: true });
+    writeFileSync(join(dataDir, 'themes', '0.0.1', 'theme', 'beeson.css'), css);
+    const alice = await signIn(running.url, 'alice', 'Alice');
+    const { id } = await create(alice, 'Themed');
+    const dir = running.pool.projectDir(id);
+    if (talk) cpSync(talk, dir, { recursive: true, preserveTimestamps: true });
+    talk ??= dir;
+    running.store.state.projects.find((p) => p.id === id).themeVersion = '0.0.1';
+    covers.push((await alice.get('/api/projects')).data.projects[0].thumbRev);
+  }
+  assert.equal(covers[0], covers[1]);
+  assert.notEqual(covers[0], covers[2]);
+});
+
+test('the pictures of a talk are rendered once, also when the store and project.json name another kind', { timeout: 60_000 }, async (t) => {
+  const { running, alice, talk, ready } = await covered(t, 2);
+  running.store.state.projects.find((p) => p.id === talk.id).kind = 'poster';
+  let rendered = 0;
+  running.verifier.thumbnails = async (_root, _theme, _mode, _poster, slides, keep) => {
+    for (const slide of slides) await keep(slide, Buffer.from(`picture ${rendered++}`));
+  };
+  await ready();
+  for (let visit = 0; visit < 3; visit++) {
+    const [card] = (await alice.get('/api/projects')).data.projects;
+    assert.equal(card.thumbOld, undefined, 'the cover on the home page is not among the pictures of Set Cover');
+    for (const mode of ['dark', 'light']) assert.equal((await alice.get(`/api/projects/${talk.id}/thumb?mode=${mode}&at=${card.thumbRev}`)).status, 200);
+    await ready();
+  }
+  assert.equal(rendered, 4);
 });
 
 test('no answer without a picture is stored by a browser, and a server that closes stops its pictures first and starts none', { timeout: 120_000 }, async (t) => {

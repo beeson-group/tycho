@@ -177,10 +177,12 @@ export function useMenu() {
   return { anchor, toggle, close: () => setAnchor(null) };
 }
 
-type DropdownProps = { label: string; items: MenuEntry[]; className?: string; children?: ReactNode; end?: boolean };
+type DropdownProps = { label: string; items: MenuEntry[]; className?: string; children?: ReactNode; end?: boolean; onOpen?: (open: boolean) => void };
 
-export function Dropdown({ label, items, className = 'more', children, end }: DropdownProps) {
+export function Dropdown({ label, items, className = 'more', children, end, onOpen }: DropdownProps) {
   const { anchor, toggle, close } = useMenu();
+  const opened = useLatest(onOpen);
+  useEffect(() => opened.current?.(!!anchor), [!!anchor]);
   const [busy, setBusy] = useState(false);
   const select = async (run: () => unknown) => {
     anchor?.focus();

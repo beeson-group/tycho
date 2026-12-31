@@ -1,6 +1,8 @@
 export type Style = 'plain' | 'definition' | 'remark';
 export type Kind = { title: string; style: Style; counter: string | null };
 
+export const THEOREM = 'p.theorem';
+
 const usual = (title: string, style: Style): Kind => ({ title, style, counter: null });
 export const USUAL: Record<string, Kind> = {
   theorem: usual('Theorem', 'plain'),

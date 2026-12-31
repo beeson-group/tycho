@@ -40,7 +40,7 @@ export type Project = {
 
 export type Repository = { repo: string; time: number; private?: boolean };
 
-export type Covers = { cover: number; slides: { at: string; old?: string | null }[] };
+export type Covers = { cover: number; slides: { slide: string; at: string; old?: string | null }[] };
 
 export type DeletedProject = { id: string; title: string; deletedAt: number };
 
@@ -228,7 +228,7 @@ export const api = {
   deleteProject: (id: string) => request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   restoreProject: (id: string) => request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
   slides: (id: string, mode: 'dark' | 'light') => request<Covers>(`/api/projects/${encodeURIComponent(id)}/slides?mode=${mode}`),
-  setCover: (id: string, slide: number) =>
+  setCover: (id: string, slide: string) =>
     request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}/cover`, { method: 'PUT', body: JSON.stringify({ slide }) }),
   duplicateProject: (id: string, title?: string) =>
     request<{ project: Project }>(`/api/projects/${encodeURIComponent(id)}/duplicate`, { method: 'POST', body: JSON.stringify({ title }) }),

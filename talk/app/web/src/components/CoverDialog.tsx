@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { api, type Covers, type Project } from '../api.ts';
 import { Dialog, failure, useLatest, useMode } from './ui.tsx';
 
@@ -8,9 +8,16 @@ const PHONE = matchMedia('(max-width: 599.98px), (max-height: 599.98px) and (poi
 const frugal = () => PHONE.matches || !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
 
 type Mode = ReturnType<typeof useMode>;
-type Asked = Covers & { id: string; mode: Mode };
+type Slide = Covers['slides'][number];
+type Asked = { id: string; mode: Mode; cover: string | undefined; slides: Slide[] };
 
-const pictureOf = ({ id, mode }: Asked, { at, old }: Covers['slides'][number]) => {
+const inPlace = (shown: Slide[], next: Slide[]): Slide[] => {
+  const found = new Map(next.map((slide) => [slide.slide, slide]));
+  const known = new Set(shown.map(({ slide }) => slide));
+  return shown.map((slide, i) => found.get(slide.slide) ?? (next.length === shown.length && !known.has(next[i].slide) ? next[i] : slide));
+};
+
+const pictureOf = ({ id, mode }: Asked, { at, old }: Slide) => {
   const shown = old === undefined ? at : old;
   return shown ? `/api/projects/${encodeURIComponent(id)}/thumb?slide=${shown}&mode=${mode}` : null;
 };
@@ -20,24 +27,38 @@ export function useCovers(id: string | null, open: boolean, onError: (text: stri
   const [asked, setAsked] = useState<Asked | null>(null);
   const [round, again] = useReducer((n: number) => n + 1, 0);
   const images = useRef(new Map<string, HTMLImageElement>());
+  const timer = useRef<number>(undefined);
+  const told = useRef(false);
   const fail = useLatest(onError);
   const covers = asked?.id === id ? asked : null;
+  const later = useCallback(() => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(again, AGAIN_MS);
+  }, []);
+
+  useEffect(() => {
+    told.current = false;
+  }, [id, open]);
 
   useEffect(() => {
     if (!id || (!open && frugal())) return;
     let gone = false;
-    let timer: number | undefined;
     api.slides(id, mode).then(
-      (found) => {
+      ({ cover, slides }) => {
         if (gone) return;
-        setAsked({ ...found, id, mode });
-        if (open && found.slides.some((slide) => slide.old !== undefined)) timer = window.setTimeout(again, AGAIN_MS);
+        setAsked((now) => ({ id, mode, cover: slides[cover - 1]?.slide, slides: now?.id === id ? inPlace(now.slides, slides) : slides }));
+        if (open && slides.some((slide) => slide.old !== undefined)) later();
       },
-      (err) => !gone && open && fail.current(failure(err, 'The slides could not be loaded')),
+      (err) => {
+        if (gone || !open) return;
+        if (!told.current) fail.current(failure(err, 'The slides could not be loaded'));
+        told.current = true;
+        later();
+      },
     );
     return () => {
       gone = true;
-      window.clearTimeout(timer);
+      window.clearTimeout(timer.current);
     };
   }, [id, mode, open, round]);
 
@@ -60,15 +81,25 @@ export function useCovers(id: string | null, open: boolean, onError: (text: stri
     };
   }, [covers]);
 
-  useEffect(() => () => images.current.clear(), [id]);
+  useEffect(
+    () => () => {
+      images.current.clear();
+      setAsked(null);
+    },
+    [id],
+  );
 
-  return { covers, again };
+  return { covers, later };
 }
 
-type Props = { project: Project; covers: Asked | null; again: () => void; onSet: () => void; onError: (text: string) => void; onClose: () => void };
+type Props = { project: Project; covers: Asked | null; later: () => void; onSet: () => void; onError: (text: string) => void; onClose: () => void };
 
-export function CoverDialog({ project, covers, again, onSet, onError, onClose }: Props) {
-  const set = async (slide: number) => {
+export function CoverDialog({ project, covers, later, onSet, onError, onClose }: Props) {
+  const tiles = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    for (const image of tiles.current!.querySelectorAll('img')) if (image.complete && !image.naturalWidth) image.setAttribute('src', image.src);
+  }, [covers]);
+  const set = async (slide: string) => {
     onClose();
     try {
       await api.setCover(project.id, slide);
@@ -79,12 +110,12 @@ export function CoverDialog({ project, covers, again, onSet, onError, onClose }:
   };
   return (
     <Dialog title={`Cover of ${project.title}`} size="covers-dialog" onClose={onClose}>
-      <div className="covers">
+      <div className="covers" ref={tiles}>
         {covers?.slides.map((slide, i) => {
           const picture = pictureOf(covers, slide);
           return (
-            <button key={i} type="button" aria-pressed={i + 1 === covers.cover} onClick={() => void set(i + 1)}>
-              <span className="slide">{picture && <img src={picture} alt="" loading="lazy" onError={again} />}</span>
+            <button key={i} type="button" aria-pressed={slide.slide === covers.cover} onClick={() => void set(slide.slide)}>
+              <span className="slide">{picture && <img src={picture} alt="" loading="lazy" onError={later} />}</span>
               {i + 1}
             </button>
           );

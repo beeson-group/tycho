@@ -58,12 +58,13 @@ import {
 } from './files.ts';
 import { authorizeRepoLink, flushSession, GitAutoBackup, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isUnreachable, linkGitRepo, linkTarget, listRepositories, redact, resolveSlide, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback, type GitPullResult } from './git.ts';
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
+import { pictured } from './picture.ts';
 import { ProjectPool } from './pool.ts';
 import { createStore, type AppStore, type Dashboard, type ProjectAccess, type ProjectRecord } from './store.ts';
-import { listThemeVersions, previewThemeMigration, resolveTheme, themeFiles, themeVersionOf, upgradeProjectTheme } from './themes.ts';
+import { listThemeVersions, previewThemeMigration, resolveTheme, themeFiles, themeFingerprint, themeVersionOf, upgradeProjectTheme } from './themes.ts';
 import { transferSlideAssets } from './transfer.ts';
 import { Thumbs, type Picture, type Talk } from './thumbs.ts';
-import { CHECK_MS, deckSlides, WarmVerifier, withCover, type Mode } from './verify.ts';
+import { CHECK_MS, WarmVerifier, withCover, type Mode } from './verify.ts';
 
 export type RunningAppServer = {
   server: Server;
@@ -88,6 +89,7 @@ const JSON_MAX = 16 * 1024 * 1024;
 const ZIP_PIECE = 1024 * 1024;
 const TICKET_TTL_MS = 60_000;
 const PURGE_MS = 60 * 60_000;
+const BUSY_MS = 1000;
 type Face = 'dashboard' | 'deck' | 'show';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const SHARED_ORIGIN_CSP = "object-src 'none'; base-uri 'self'; form-action 'self'";
@@ -582,13 +584,22 @@ export async function startAppServer(
   const gitAutoBackup = new GitAutoBackup(config, pool, { list: () => store.listScheduledBackups(), one: (id) => store.scheduledBackup(id) }, pinTheme, log);
   const verifier = new WarmVerifier(config, pool, log);
   const logoFiles = new LogoFiles(join(config.dataDir, 'logos'));
+  const themeOf = (themeVersion: string): Promise<string> =>
+    Promise.resolve()
+      .then(() => themeFingerprint(resolveTheme(config, themeVersion).overlays))
+      .catch(() => themeVersion);
+  const talkAt = async (id: string, themeVersion: string): Promise<Talk> => {
+    const root = pool.projectDir(id);
+    return { id, root, themeVersion, theme: await themeOf(themeVersion), poster: readProjectMeta(root)?.kind === 'poster' };
+  };
+  let requested = -Infinity;
   const thumbs = new Thumbs(
     join(config.dataDir, 'thumbs'),
     ({ root, themeVersion, poster }, mode, slides, keep, html, signal) => verifier.thumbnails(root, themeVersion, mode, poster, slides, keep, html, signal),
-    (id, themeVersion) => ({ id, root: pool.projectDir(id), themeVersion, poster: readProjectMeta(pool.projectDir(id))?.kind === 'poster' }),
+    talkAt,
     log,
+    { busy: () => exportsQueue.busy || performance.now() - requested < BUSY_MS },
   );
-  const talkOf = ({ id, kind, themeVersion }: Pick<ProjectRecord, 'id' | 'kind' | 'themeVersion'>): Talk => ({ id, root: pool.projectDir(id), themeVersion, poster: kind === 'poster' });
   pool.onEvict((projectId) => verifier.evictProject(projectId));
   const touched = new Map<string, number>();
   pool.onReturn((projectId, themeVersion) => thumbs.returned(projectId, themeVersion));
@@ -632,10 +643,10 @@ export async function startAppServer(
     return (template = dir);
   }
 
-  function cardOf({ people, ...project }: Dashboard['projects'][number]) {
+  async function cardOf({ people, ...project }: Dashboard['projects'][number]) {
     const pictures = new Map(people.map((p) => [personIdOf(p.id), p.avatarUrl]));
     const owner = people.find((p) => p.id === project.ownerId);
-    const cover = thumbs.cover(talkOf(project));
+    const cover = thumbs.cover(await talkAt(project.id, project.themeVersion));
     return {
       ...forRole(project),
       thumbRev: cover?.at ?? null,
@@ -817,7 +828,7 @@ export async function startAppServer(
     }
 
     if (path === '/api/template/thumb' && method === 'GET') {
-      const talk = { id: 'template', root: templateDir(), themeVersion: config.currentThemeVersion, poster: false };
+      const talk = { id: 'template', root: templateDir(), themeVersion: config.currentThemeVersion, theme: await themeOf(config.currentThemeVersion), poster: false };
       writeThumb(req, res, url, thumbs.coverPicture(talk, modeOf(url), ''));
       return;
     }
@@ -845,7 +856,7 @@ export async function startAppServer(
         }
         writeJson(res, 200, {
           ...dashboard,
-          projects: dashboard.projects.map(cardOf),
+          projects: await Promise.all(dashboard.projects.map(cardOf)),
           launches,
           currentThemeVersion: config.currentThemeVersion,
         });
@@ -1068,7 +1079,7 @@ export async function startAppServer(
       }
 
       if (sub === 'slides' && method === 'GET') {
-        const slides = thumbs.slides(talkOf(project), modeOf(url));
+        const slides = thumbs.slides(await talkAt(project.id, project.themeVersion), modeOf(url));
         writeJson(res, slides ? 200 : 404, slides ?? { error: 'file not found' });
         return;
       }
@@ -1077,8 +1088,8 @@ export async function startAppServer(
         const { slide } = await readJsonBody(req);
         await withProject(res, auth.tokenHash, access, canEdit, true, async (_again, session) => {
           const html = session!.authority.text;
-          if (!Number.isInteger(slide) || !deckSlides(html).tags[(slide as number) - 1]) return writeJson(res, 400, { error: 'slide must be the number of a slide of the talk' });
-          const { answer } = session!.authority.enter(diff(html, withCover(html, slide as number)), personIdOf(auth.user.id));
+          const number = pictured(html).slides.findIndex(({ own }) => own === slide) + 1;
+          const { answer } = session!.authority.enter(diff(html, withCover(html, number)), personIdOf(auth.user.id));
           if (!answer.ok) return writeJson(res, 409, { error: `the deck changed during the request: ${answer.reason}` });
           await flushSession(session);
           writeJson(res, 200, { ok: true });
@@ -1088,7 +1099,10 @@ export async function startAppServer(
 
       if (sub === 'thumb' && method === 'GET') {
         const slide = url.searchParams.get('slide');
-        const thumb = slide === null ? thumbs.coverPicture(talkOf(project), modeOf(url), url.searchParams.get('at') ?? '') : thumbs.picture(project.id, modeOf(url), slide);
+        const thumb =
+          slide === null
+            ? thumbs.coverPicture(await talkAt(project.id, project.themeVersion), modeOf(url), url.searchParams.get('at') ?? '')
+            : thumbs.picture(project.id, modeOf(url), slide);
         writeThumb(req, res, url, thumb);
         return;
       }
@@ -2108,6 +2122,7 @@ export async function startAppServer(
   }
 
   async function onRequest(req: IncomingMessage, res: ServerResponse, face: Face): Promise<void> {
+    requested = performance.now();
     if (closing) {
       writeJson(res, 503, { error: 'the server is shutting down' }, { Connection: 'close' });
       return;

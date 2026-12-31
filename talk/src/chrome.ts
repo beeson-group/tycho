@@ -1,3 +1,5 @@
+import { headOf, OUTLINE, runningHeads, type Head } from './heads.ts';
+
 const OWN = ['title', 'section', 'closing'];
 
 function sourceText(el: Element): string {
@@ -21,25 +23,17 @@ export const appendixLetter = (slide: HTMLElement): string | undefined => (slide
 
 export const heading = (slide: HTMLElement): string => slide.dataset.run ?? title(slide);
 
-const letterOf = (k: number): string => (k < 26 ? '' : letterOf(Math.floor(k / 26) - 1)) + String.fromCharCode(65 + (k % 26));
-
-function letterAppendix(slides: HTMLElement[]): void {
+function letterAppendix(slides: HTMLElement[], heads: Head[]): void {
   const lettered = new Set<HTMLElement>();
-  let appendix = false;
-  for (const slide of slides) {
-    if (appendix && slide.classList.contains('section') && slide.dataset.visibility !== 'hidden') {
-      const h = headingOf(slide);
-      if (!h) continue;
-      const letter = letterOf(lettered.size);
-      lettered.add(h);
-      if (h.dataset.appendixLetter !== letter) h.dataset.appendixLetter = letter;
-    }
-    if (slide.classList.contains('closing')) appendix = true;
-  }
+  slides.forEach((slide, k) => {
+    const { letter } = heads[k];
+    if (!letter) return;
+    const h = headingOf(slide)!;
+    lettered.add(h);
+    if (h.dataset.appendixLetter !== letter) h.dataset.appendixLetter = letter;
+  });
   for (const h of document.querySelectorAll<HTMLElement>('.reveal .slides [data-appendix-letter]')) if (!lettered.has(h)) delete h.dataset.appendixLetter;
 }
-
-const APPENDIX = 'Appendix slides';
 
 const made = new WeakMap<Element, string>();
 
@@ -56,27 +50,25 @@ function untypeset(nodes: Element[]): void {
 function fill(): void {
   const slides = [...document.querySelectorAll<HTMLElement>('.reveal .slides section:not(:has(> section))')];
   const sections = slides.filter((s) => s.classList.contains('section'));
+  const heads = runningHeads(
+    slides.map((s) => ({ has: (name) => s.classList.contains(name), lettered: !!headingOf(s) && s.dataset.visibility !== 'hidden', heading: () => heading(s) })),
+  );
   const fresh: Element[] = [];
   const gone: Element[] = [];
-  letterAppendix(slides);
-  let text = '';
-  for (const slide of slides) {
-    if (slide.classList.contains('section')) {
-      const letter = appendixLetter(slide);
-      text = letter ? `Appendix ${letter}: ${heading(slide)}` : heading(slide);
-    }
-    if (slide.classList.contains('closing')) text = APPENDIX;
+  letterAppendix(slides, heads);
+  slides.forEach((slide, k) => {
+    const { text } = heads[k];
     const old = slide.querySelector<HTMLElement>(':scope > div.run[data-generated]');
     const wanted = !OWN.some((c) => slide.classList.contains(c)) && !slide.querySelector('.run:not([data-generated])') && !!text;
     if (old && wanted && made.get(old) === text) {
       if (old.nextElementSibling) slide.append(old);
-      continue;
+      return;
     }
     if (old) {
       gone.push(old);
       old.remove();
     }
-    if (!wanted) continue;
+    if (!wanted) return;
     const run = document.createElement('div');
     run.className = 'run';
     run.dataset.generated = '';
@@ -84,12 +76,9 @@ function fill(): void {
     made.set(run, text);
     slide.append(run);
     fresh.push(run);
-  }
-  const names = sections.map((s) => {
-    const letter = appendixLetter(s);
-    return letter ? `Appendix ${letter}: ${title(s)}` : title(s);
   });
-  for (const list of document.querySelectorAll<HTMLElement>('.reveal :is(ul, ol).outline[data-auto]')) {
+  const names = sections.map((s) => headOf(appendixLetter(s), title(s)));
+  for (const list of document.querySelectorAll<HTMLElement>(`.reveal :is(ul, ol).${OUTLINE}[data-auto]`)) {
     const home = list.closest('section');
     const items = [...list.children];
     const same = items.length === names.length && items.every((li, k) => made.get(li) === names[k]);

@@ -31,12 +31,12 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
   const [duplicating, setDuplicating] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(false);
   const [shown, setShown] = useState<Shown | null>(null);
+  const [menuOf, setMenuOf] = useState<string | null>(null);
   const notes = useRef(0);
   const asks = useRef(0);
 
   const choosing = shown?.kind === 'cover';
-  const ahead = tileMenu.anchor && menuFor?.role !== 'viewer' ? menuFor : null;
-  const covers = useCovers((choosing ? shown.project : ahead)?.id ?? null, choosing, (text) => fail(text));
+  const covers = useCovers(choosing ? shown.project.id : menuOf, choosing, (text) => fail(text));
 
   const say = (text: string, more: Partial<Note> = {}) => setNote({ id: ++notes.current, text, ...more });
   const fail = (text: string) => say(text, { error: true });
@@ -209,7 +209,7 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
                     <span className="meta">{ago(p.updatedAt)}</span>
                   )}
                 </div>
-                <Dropdown label={`Actions on ${p.title}`} items={menuItems(p)} />
+                <Dropdown label={`Actions on ${p.title}`} items={menuItems(p)} onOpen={(open) => p.role !== 'viewer' && setMenuOf((id) => (open ? p.id : id === p.id ? null : id))} />
               </article>
             ))}
         </div>

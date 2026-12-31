@@ -1,48 +1,57 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { hashOf, inputsStamp, MODES, pictured, type Mode } from './verify.ts';
+import { pictured, pictureKeys, type Deck as Pictured, type CodeMedia } from './picture.ts';
+import { MODES, type Mode } from './verify.ts';
 
-export type Talk = { id: string; root: string; themeVersion: string; poster: boolean };
+export type Talk = { id: string; root: string; themeVersion: string; theme: string; poster: boolean };
 export type Picture = { image: Buffer; at: string };
 export type Shown = { at: string; old?: string | null };
-export type Render = (talk: Talk, mode: Mode, slides: number[], keep: (slide: number, picture: Buffer) => void, html: string, signal: AbortSignal) => Promise<void>;
+export type Render = (talk: Talk, mode: Mode, slides: number[], keep: (slide: number, picture: Buffer) => Promise<void>, html: string, signal: AbortSignal) => Promise<void>;
 
 const COVER = 0;
 const DIALOG = 1;
 const LATER = 2;
 type Job = { talk: Talk; mode: Mode; rank: number };
-type Deck = ReturnType<typeof pictured> & { stamp: string };
+type Deck = Pictured & { stamp: string };
 
-const KEY = /^[\w-]{45}$/;
+const KEY = /^[\w-]{22}\.[\w-]{22}$/;
 const QUIET_MS = 5000;
 const RETRY_MS = 30_000;
+const BUSY_MS = 100;
+const PATIENCE_MS = 10_000;
 const TEMPLATE = 'template';
 
-const slideOf = (at: string | null | undefined): string | undefined => at?.slice(0, 22);
+const slideOf = (at: string | null | undefined): string | undefined => at?.split('.')[0];
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const keyOf = (id: string, mode: Mode): string => `${basename(id)}-${mode}`;
 
 export class Thumbs {
   private readonly dir: string;
   private readonly render: Render;
-  private readonly talkAt: (id: string, themeVersion: string) => Talk;
+  private readonly talkAt: (id: string, themeVersion: string) => Promise<Talk>;
   private readonly log: (message: string) => void;
+  private readonly busy: () => boolean;
   private readonly quietMs: number;
   private readonly retryMs: number;
+  private readonly patienceMs: number;
   private readonly decks = new Map<string, Deck>();
+  private readonly media = new Map<string, CodeMedia>();
   private readonly queue = new Map<string, Job>();
   private readonly quiet = new Map<string, { timer: ReturnType<typeof setTimeout>; themeVersion: string }>();
   private readonly failed = new Map<string, number>();
-  private running: { job: Job; stop: AbortController } | null = null;
+  private running: { job: Job; stop: AbortController; keys: string } | null = null;
   private working = false;
   private closed = false;
 
-  constructor(dir: string, render: Render, talkAt: Thumbs['talkAt'], log: (message: string) => void = () => {}, { quietMs = QUIET_MS, retryMs = RETRY_MS } = {}) {
+  constructor(dir: string, render: Render, talkAt: Thumbs['talkAt'], log: (message: string) => void = () => {}, { busy = (): boolean => false, quietMs = QUIET_MS, retryMs = RETRY_MS, patienceMs = PATIENCE_MS } = {}) {
     this.dir = dir;
     this.render = render;
     this.talkAt = talkAt;
     this.log = log;
+    this.busy = busy;
     this.quietMs = quietMs;
     this.retryMs = retryMs;
+    this.patienceMs = patienceMs;
   }
 
   cover(talk: Talk): Shown | null {
@@ -54,12 +63,12 @@ export class Thumbs {
     return this.shown(talk.id, keys, MODES)[deck.cover - 1];
   }
 
-  slides(talk: Talk, mode: Mode): { cover: number; slides: Shown[] } | null {
+  slides(talk: Talk, mode: Mode): { cover: number; slides: (Shown & { slide: string })[] } | null {
     const deck = this.deckOf(talk);
     if (!deck) return null;
     const slides = this.shown(talk.id, this.keysOf(talk, deck), [mode]);
     if (slides.some((slide) => 'old' in slide)) this.ask({ talk, mode, rank: DIALOG });
-    return { cover: deck.cover, slides };
+    return { cover: deck.cover, slides: slides.map((shown, i) => ({ slide: deck.slides[i].own, ...shown })) };
   }
 
   picture(id: string, mode: Mode, at: string): Picture | null {
@@ -93,11 +102,14 @@ export class Thumbs {
     const quiet = this.quiet.get(id);
     if (quiet) quiet.themeVersion = themeVersion;
     if (this.closed || quiet || id === TEMPLATE) return;
-    const timer = setTimeout(() => {
+    const timer = setTimeout(async () => {
       const latest = this.quiet.get(id)!.themeVersion;
       this.quiet.delete(id);
       try {
-        const talk = this.talkAt(id, latest);
+        const talk = await this.talkAt(id, latest);
+        const deck = this.known(talk);
+        const { job, stop, keys } = this.running ?? {};
+        if (job?.talk.id === id && job.rank === LATER && deck && keys && keys !== this.keysOf(talk, deck).join()) stop!.abort();
         for (const mode of MODES) this.ask({ talk, mode, rank: LATER });
       } catch (e) {
         this.log(`the thumbnails of ${id} were not updated: ${(e as Error).message}`);
@@ -110,6 +122,7 @@ export class Thumbs {
   remove(id: string): void {
     this.unquiet(id);
     this.decks.delete(id);
+    this.media.delete(id);
     for (const mode of MODES) this.queue.delete(keyOf(id, mode));
     if (this.running?.job.talk.id === id) this.running.stop.abort();
     for (const name of this.filesOf(id)) rmSync(join(this.dir, name), { force: true });
@@ -162,13 +175,15 @@ export class Thumbs {
   private deckOf(talk: Talk): Deck | null {
     const known = this.known(talk);
     if (known) return known;
-    this.returned(talk.id, talk.themeVersion);
-    return this.read(talk)?.deck ?? null;
+    const found = this.read(talk);
+    if (found) this.returned(talk.id, talk.themeVersion);
+    return found?.deck ?? null;
   }
 
   private keysOf(talk: Talk, deck: Deck): string[] {
-    const rest = hashOf(JSON.stringify([talk.themeVersion, talk.poster, deck.frame, inputsStamp(talk.root, null)]));
-    return deck.slides.map((slide) => `${slide}-${rest}`);
+    const media: CodeMedia = this.media.get(talk.id) ?? new Map();
+    this.media.set(talk.id, media);
+    return pictureKeys(deck, talk, media);
   }
 
   private lastFile(id: string): string {
@@ -230,14 +245,19 @@ export class Thumbs {
     }
   }
 
+  private async idle(waits: () => boolean): Promise<void> {
+    for (const end = Date.now() + this.patienceMs; waits() && this.busy() && Date.now() < end; ) await wait(BUSY_MS);
+  }
+
   private async work(): Promise<void> {
     this.working = true;
     while (this.queue.size) {
       await new Promise((done) => setImmediate(done));
+      await this.idle(() => !!this.queue.size && [...this.queue.values()].every(({ rank }) => rank === LATER));
       const first = [...this.queue.values()].sort((a, b) => a.rank - b.rank)[0];
       if (!first) break;
       this.queue.delete(keyOf(first.talk.id, first.mode));
-      this.running = { job: { ...first }, stop: new AbortController() };
+      this.running = { job: { ...first }, stop: new AbortController(), keys: '' };
       try {
         await this.run(this.running.job, this.running.stop.signal);
       } catch (e) {
@@ -263,9 +283,11 @@ export class Thumbs {
     const missing = found ? this.missing(job, found.deck) : new Map<number, string>();
     const count = missing.size;
     if (found && count) {
-      const keep = (slide: number, image: Buffer) => {
+      this.running!.keys = this.keysOf(talk, found.deck).join();
+      const keep = async (slide: number, image: Buffer) => {
         this.write(missing.get(slide)!, image);
         missing.delete(slide);
+        await this.idle(() => !!missing.size && job.rank === LATER && !signal.aborted);
       };
       try {
         await this.render(talk, mode, [...missing.keys()], keep, found.html, signal);

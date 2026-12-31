@@ -1,6 +1,6 @@
 import { balanced, carry, changes, noteShared, shared, stay } from '../editor/merge.ts';
 import { goesOn, mergeRun, spaced } from './run.ts';
-import { notedTokens, tokenize, type Token } from '../editor/tokens.ts';
+import { tokenize, type Token } from '../editor/tokens.ts';
 import type { Patch } from './protocol.ts';
 
 export type { Patch };
@@ -277,11 +277,6 @@ function cacheSlice(c: TokenCache, count: number): Token[] {
 
 function tokensOf(text: string): TokenCache {
   if (cached?.text === text) return cached;
-  const fromSource = notedTokens(text);
-  if (fromSource) {
-    cached = { text, left: fromSource.tokens, right: [], rightFrom: 0, rightShift: 0, lowercaseLonger: fromSource.lowercaseLonger };
-    return cached;
-  }
   const next = cached && retokenize(cached, text);
   if (next) {
     cached = next;
@@ -413,7 +408,7 @@ function widenRange(text: string, tokens: TokenCache, a: number, b: number): [nu
   for (;;) {
     let s = a, e = b;
     const ta = tagAt(tokens, s), tb = tagAt(tokens, e);
-    if (ta && ta === tb) {
+    if (ta && tb && ta.start === tb.start) {
       const value = valueAround(text, ta, s, e);
       if (value) [s, e] = [value.start, value.end];
       else [s, e] = [ta.start, ta.end];

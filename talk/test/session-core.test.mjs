@@ -6,7 +6,7 @@ import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { Authority, Replica, apply, changes, checksum, conflict, diff, invert, mergePatches, shift, shiftOffset, tokenize, valid } from '../theme/edit.mjs';
 import { edits } from '../src/editor/merge.ts';
-import { mergeTexts, widen } from '../src/session/patch.ts';
+import { diff as patchesOf, mergeTexts, widen } from '../src/session/patch.ts';
 import { moveAnchors } from '../src/session/anchor.ts';
 
 const deck = readFileSync(new URL('../test-deck.html', import.meta.url), 'utf8').replace(/^﻿/, '');
@@ -1635,4 +1635,16 @@ test('an operation that makes the deck longer than 64 MiB is refused, and one th
   assert.equal(long.enter([{ start: 0, end: 1, text: 'x' }], 'p').answer.ok, true);
   assert.equal(long.enter([{ start: 0, end: 50, text: '' }], 'p').answer.ok, true);
   assert.equal(long.text.length, max + 50);
+});
+
+test('after an edit of another length, a change of one attribute value is a patch of this value alone', () => {
+  const slide = (i) => `<section>\n<h2>Title ${i}</h2>\n<img src="media/picture-${i}.png" alt="Picture ${i}" style="left: ${i}px; top: 10px">\n</section>\n`;
+  const first = `<div class="reveal"><div class="slides">\n${Array.from({ length: 60 }, (_, i) => slide(i)).join('')}</div></div>\n`;
+  const typed = first.replace('Title 1<', 'Title 1 hello<');
+  assert.equal(patchesOf(first, typed).length, 1);
+  const patches = patchesOf(typed, typed.replace('left: 40px; top: 10px', 'left: 47px; top: 13px'));
+  assert.deepEqual(
+    patches.map((p) => typed.slice(p.start, p.end)),
+    ['left: 40px; top: 10px'],
+  );
 });

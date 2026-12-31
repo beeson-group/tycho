@@ -1,4 +1,4 @@
-import { RAW_TEXT, classesOf, noteTokens, tokenize, type Attr, type Range, type Token } from './tokens.ts';
+import { RAW_TEXT, classesOf, tokenize, type Attr, type Range, type Token } from './tokens.ts';
 
 export type Segment = { raw: Range; dec: Range; literal: boolean };
 
@@ -44,7 +44,6 @@ const short = (s: string) => (s.length > 40 ? `${s.slice(0, 40)}…` : s).replac
 
 export function parseSource(text: string): Source {
   const tokens = tokenize(text);
-  noteTokens(text, tokens);
   const doc = new DOMParser().parseFromString(text, 'text/html');
   const slides = doc.querySelector('.reveal .slides') ?? doc.querySelector('.slides');
   if (!slides) throw new Error('the file does not have a div.slides element');

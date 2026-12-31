@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { ConvexHttpClient } from 'convex/browser';
 import { makeFunctionReference } from 'convex/server';
 import type { ProjectKind } from '../../src/edit/project.ts';
-import { capped, CLI_TOKEN_EXPIRED, cliTokenExpired, MAX_NAME, MAX_NOTE, MAX_TITLE, newCliTokenName } from '../convex/lib.ts';
+import { capped, CLI_TOKEN_EXPIRED, cliTokenExpired, expired, MAX_NAME, MAX_NOTE, MAX_TITLE, newCliTokenName, restorable } from '../convex/lib.ts';
 import type { Role } from '../../src/session/protocol.ts';
 
 export type UserRecord = {
@@ -37,6 +37,7 @@ export type ProjectRecord = {
   autoBackupMinutes?: number;
   sizeBytes: number;
   archived: boolean;
+  deletedAt?: number;
   createdAt: number;
   updatedAt: number;
 };
@@ -53,6 +54,12 @@ export type ProjectAccess = { project: ProjectRecord; role: Exclude<Role, 'show'
 
 export type ProjectWithRole = ProjectRecord & { role: Exclude<Role, 'show'> };
 
+export type TalkPerson = Pick<UserRecord, 'id' | 'name' | 'avatarUrl'>;
+
+export type DeletedProject = Pick<ProjectRecord, 'id' | 'title' | 'kind'> & { deletedAt: number };
+
+export type Dashboard = { projects: (ProjectWithRole & { people: TalkPerson[] })[]; pendingInvites: PendingInvite[]; deleted: DeletedProject[] };
+
 export type PendingInvite = {
   projectId: string;
   slug: string;
@@ -60,6 +67,7 @@ export type PendingInvite = {
   kind: ProjectKind;
   role: 'owner' | 'editor' | 'viewer';
   invitedBy: string;
+  inviterAvatarUrl?: string;
   createdAt: number;
 };
 
@@ -152,7 +160,7 @@ export interface AppStore {
   listCliTokens(tokenHash: string): Promise<CliTokenSummary[]>;
   revokeCliToken(tokenHash: string, id: string): Promise<void>;
 
-  listDashboard(tokenHash: string): Promise<{ projects: ProjectWithRole[]; pendingInvites: PendingInvite[] }>;
+  listDashboard(tokenHash: string): Promise<Dashboard>;
   getAccess(tokenHash: string, projectId: string): Promise<ProjectAccess | null>;
   getAccessForUser(userId: string, projectId: string): Promise<ProjectAccess | null>;
   getByShowToken(showToken: string): Promise<ShownProject | null>;
@@ -168,6 +176,9 @@ export interface AppStore {
   listScheduledBackups(): Promise<ScheduledBackup[]>;
   scheduledBackup(projectId: string): Promise<ScheduledBackup | null>;
   deleteProject(tokenHash: string, projectId: string): Promise<void>;
+  restoreProject(tokenHash: string, projectId: string): Promise<void>;
+  listExpiredProjects(): Promise<string[]>;
+  forgetProject(projectId: string): Promise<void>;
   rollbackProjectCreation(projectId: string): Promise<void>;
   shareProject(tokenHash: string, projectId: string, targetLogin: string, role: 'editor' | 'viewer'): Promise<{ status: string; targetUserId: string }>;
   respondInvite(tokenHash: string, projectId: string, action: 'accept' | 'decline'): Promise<{ status: 'accepted' | 'declined' }>;
@@ -404,7 +415,14 @@ export class FileStore implements AppStore {
     this.save();
   }
 
-  async listDashboard(tokenHash: string): Promise<{ projects: ProjectWithRole[]; pendingInvites: PendingInvite[] }> {
+  private peopleOf(project: ProjectRecord): TalkPerson[] {
+    return [project.ownerId, ...this.state.memberships.filter((m) => m.projectId === project.id && m.status === 'accepted').map((m) => m.userId)].flatMap((id) => {
+      const person = this.state.users.find((u) => u.id === id);
+      return person ? [{ id, name: person.name, avatarUrl: person.avatarUrl }] : [];
+    });
+  }
+
+  async listDashboard(tokenHash: string): Promise<Dashboard> {
     const user = this.activeUser(tokenHash);
     const byId = new Map<string, ProjectWithRole>();
     for (const p of this.state.projects) {
@@ -424,13 +442,22 @@ export class FileStore implements AppStore {
           kind: p.kind,
           role: m.role,
           invitedBy: inviter?.name ?? 'Group member',
+          inviterAvatarUrl: inviter?.avatarUrl,
           createdAt: m.createdAt,
         });
       } else if (!byId.has(p.id)) {
         byId.set(p.id, { ...p, role: m.role });
       }
     }
-    return { projects: [...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt), pendingInvites };
+    const now = Date.now();
+    return {
+      projects: [...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt).map((p) => ({ ...p, people: this.peopleOf(p) })),
+      pendingInvites,
+      deleted: this.state.projects
+        .filter((p) => p.ownerId === user.id && restorable(p, now))
+        .sort((a, b) => b.deletedAt! - a.deletedAt!)
+        .map((p) => ({ id: p.id, title: p.title, kind: p.kind, deletedAt: p.deletedAt! })),
+    };
   }
 
   async getAccess(tokenHash: string, projectId: string): Promise<ProjectAccess | null> {
@@ -516,7 +543,7 @@ export class FileStore implements AppStore {
   }
 
   async setThemeVersion(projectId: string, themeVersion: string): Promise<string | null> {
-    const project = this.state.projects.find((p) => p.id === projectId && !p.archived);
+    const project = this.state.projects.find((p) => p.id === projectId && (!p.archived || p.deletedAt !== undefined));
     if (!project || project.themeVersion === themeVersion) return null;
     const previous = project.themeVersion;
     project.themeVersion = themeVersion;
@@ -567,8 +594,28 @@ export class FileStore implements AppStore {
     const project = this.state.projects.find((p) => p.id === projectId);
     if (!project) throw new Error('project not found');
     project.archived = true;
-    project.showLinkEnabled = false;
-    project.updatedAt = Date.now();
+    project.deletedAt = Date.now();
+    this.save();
+  }
+
+  async restoreProject(tokenHash: string, projectId: string): Promise<void> {
+    const user = this.activeUser(tokenHash);
+    const project = this.state.projects.find((p) => p.id === projectId);
+    if (!project || project.ownerId !== user.id || !restorable(project, Date.now())) throw new Error('project not found');
+    project.archived = false;
+    delete project.deletedAt;
+    this.save();
+  }
+
+  async listExpiredProjects(): Promise<string[]> {
+    const now = Date.now();
+    return this.state.projects.filter((p) => expired(p, now)).map((p) => p.id);
+  }
+
+  async forgetProject(projectId: string): Promise<void> {
+    const project = this.state.projects.find((p) => p.id === projectId);
+    if (!project || !expired(project, Date.now())) return;
+    delete project.deletedAt;
     this.save();
   }
 
@@ -861,9 +908,9 @@ export class ConvexStore implements AppStore {
     await this.m('auth:revokeCliToken', { tokenHash, id });
   }
 
-  async listDashboard(tokenHash: string): Promise<{ projects: ProjectWithRole[]; pendingInvites: PendingInvite[] }> {
-    const res = await this.q<{ projects: unknown[]; pendingInvites: PendingInvite[] }>('projects:listDashboard', { tokenHash });
-    return { projects: cleanAll<ProjectWithRole>(res.projects), pendingInvites: res.pendingInvites };
+  async listDashboard(tokenHash: string): Promise<Dashboard> {
+    const res = await this.q<Omit<Dashboard, 'projects'> & { projects: unknown[] }>('projects:listDashboard', { tokenHash });
+    return { ...res, projects: cleanAll(res.projects) };
   }
 
   async getAccess(tokenHash: string, projectId: string): Promise<ProjectAccess | null> {
@@ -915,6 +962,18 @@ export class ConvexStore implements AppStore {
 
   async deleteProject(tokenHash: string, projectId: string): Promise<void> {
     await this.m('projects:deleteProject', { tokenHash, projectId });
+  }
+
+  async restoreProject(tokenHash: string, projectId: string): Promise<void> {
+    await this.m('projects:restoreProject', { tokenHash, projectId });
+  }
+
+  listExpiredProjects(): Promise<string[]> {
+    return this.q('projects:listExpiredProjects', { secret: this.secret });
+  }
+
+  async forgetProject(projectId: string): Promise<void> {
+    await this.m('projects:forgetProject', { secret: this.secret, projectId });
   }
 
   async rollbackProjectCreation(projectId: string): Promise<void> {

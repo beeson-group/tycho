@@ -684,6 +684,8 @@ test('the pool serializes evictions and opens, refuses deleted projects, and two
   const deleted = await jsonReq(base, `/api/projects/${project.id}`, { method: 'DELETE', cookie: owner.cookie });
   assert.equal(deleted.status, 200);
   await assert.rejects(pool.get(project.id, project.slug, project.themeVersion), /project not found/);
+  await pool.remove(project.id);
+  await assert.rejects(pool.get(project.id, project.slug, project.themeVersion), /project not found/);
   assert.equal(existsSync(dir), false);
 });
 
@@ -1525,7 +1527,10 @@ function fakeDb(tables) {
   return {
     reads,
     query: (table) => chain((tables[table] ??= []), table),
-    get: async (id) => find(id),
+    get: async (id) => {
+      const row = find(id);
+      return row ? { ...row } : row;
+    },
     normalizeId: (table, id) => (id.startsWith(table) ? id : null),
     patch: async (id, fields) => {
       const row = find(id);
@@ -1759,6 +1764,8 @@ test('a lease keeps a project from idle eviction, and a removed project is forgo
   assert.deepEqual(await pool.sweepIdle(Date.now() + 1000), [project.id]);
 
   await jsonReq(base, `/api/projects/${project.id}`, { method: 'DELETE', cookie: owner.cookie });
+  assert.equal(pool.isDeleting(project.id), true);
+  await pool.remove(project.id);
   assert.equal(pool.isDeleting(project.id), false);
   await assert.rejects(pool.get(project.id, project.slug, project.themeVersion), /project not found/);
 });
@@ -2203,8 +2210,29 @@ async function contractScenario(store, travel) {
   await step('a CLI token of the enabled viewer under an old name', () => store.createCliToken('v2', 'clv11', 'Laptop 1'));
   await step('sign out', () => store.signOut('o'));
   await step('whoami after signing out', () => store.whoami('o'));
+  await step('the owner opens the show link again', () => store.setShowLink('e', project.id, true, 'show2'));
+  await step('the editor cannot delete the talk', () => store.deleteProject('v2', project.id));
   await step('the new owner deletes the talk', () => store.deleteProject('e', project.id));
   await step('the deleted talk', () => store.getAccessForUser(idOf('ann'), project.id));
+  await step('the show link of the deleted talk', () => store.getByShowToken('show2'));
+  await step('the dashboard with a deleted talk', () => store.listDashboard('e'));
+  await step('the admin cannot restore the talk of the owner', () => store.restoreProject('a', project.id));
+  await step('a new deploy moves the deleted talk to its theme', () => store.setThemeVersion(project.id, 'v2'));
+  travel(30 * DAY - 60_000);
+  await step('nothing is expired before 30 days', () => store.listExpiredProjects());
+  await step('a talk that is not expired is not forgotten', () => store.forgetProject(project.id));
+  await step('the owner restores the talk', () => store.restoreProject('e', project.id));
+  await step('the owner cannot restore it twice', () => store.restoreProject('e', project.id));
+  await step('the restored talk', () => store.getAccess('e', project.id));
+  await step('the show link of the restored talk', () => store.getByShowToken('show2'));
+  await step('the dashboard with the restored talk', () => store.listDashboard('e'));
+  await step('the owner deletes the talk again', () => store.deleteProject('e', project.id));
+  travel(30 * DAY);
+  await step('the talk is expired after 30 days', () => store.listExpiredProjects());
+  await step('an expired talk is not listed', () => store.listDashboard('e'));
+  await step('an expired talk cannot be restored', () => store.restoreProject('e', project.id));
+  await step('the expired talk is forgotten', () => store.forgetProject(project.id));
+  await step('a forgotten talk is not expired again', () => store.listExpiredProjects());
   return { results, start, later, finish: Date.now() };
 }
 
@@ -2259,6 +2287,18 @@ test('the file store and the Convex functions answer one scenario of three membe
     rejected: 'This CLI token expired after 90 days without use. Sign in to the dashboard and create a new one under CLI tokens in the account menu.',
   });
   assert.equal(answer('whoami by the CLI token used 31 days ago').login, 'claudio');
+  const deletedOf = (name) => answer(name).deleted.map((p) => [p.title, p.kind]);
+  assert.deepEqual(answer('the show link of the deleted talk'), null);
+  assert.deepEqual([answer('the dashboard with a deleted talk').projects, deletedOf('the dashboard with a deleted talk')], [[], [['Orbits II', 'talk']]]);
+  assert.deepEqual(answer('the admin cannot restore the talk of the owner'), { rejected: 'project not found' });
+  assert.deepEqual(answer('nothing is expired before 30 days'), []);
+  assert.deepEqual([answer('the restored talk').role, answer('the restored talk').project.themeVersion], ['owner', 'v2']);
+  assert.equal(answer('the show link of the restored talk').title, 'Orbits II');
+  assert.deepEqual(answer('the dashboard with the restored talk').projects[0].people.map((p) => p.name), ['ann']);
+  assert.equal(answer('the talk is expired after 30 days').length, 1);
+  assert.deepEqual(deletedOf('an expired talk is not listed'), []);
+  assert.deepEqual(answer('an expired talk cannot be restored'), { rejected: 'project not found' });
+  assert.deepEqual(answer('a forgotten talk is not expired again'), []);
   assert.deepEqual(answer('an eleventh CLI token'), { rejected: 'You have 10 CLI tokens, which is the limit. Delete one to create a new one.' });
   assert.deepEqual(names(answer('CLI tokens')), [
     ['Laptop', true],

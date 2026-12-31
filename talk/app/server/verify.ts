@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { deckSettled, deckUrl, launch } from '../../scripts/chrome.mjs';
 import { allowable, allowedOf, headingProblems, notesProblem, outsideProblems, overlapProblems, slideFacts, stepHalfway, stepProblems, stepResumed, stepSettled, stepsMeasured, stepsSheet, stepWatch } from '../../scripts/slide-problems.mjs';
-import { classesOf, tokenize } from '../../src/editor/tokens.ts';
+import { applyTextEdits, classesOf, tokenize, type Attr, type TextEdit, type Token } from '../../src/editor/tokens.ts';
 import { VOID } from '../../src/session/slides.ts';
 import type { ServerConfig } from './config.ts';
 import type { ProjectSession } from '../../src/edit/project.ts';
@@ -60,33 +60,35 @@ const LIST_SLIDES = `[...document.querySelectorAll('.reveal .slides > section')]
   return stack.length ? [...stack].map((_, v) => [h, v]) : [[h, 0]];
 })`;
 
-type DeckSlides = { leaves: string[]; coords: [number, number][]; frame: string; sections: number };
+type StartTag = Extract<Token, { type: 'start' }>;
+type DeckSlides = { leaves: string[]; tags: StartTag[]; coords: [number, number][]; frame: string; sections: number };
 
 export function deckSlides(html: string): DeckSlides {
-  const tops: { start: number; open: number; end: number; children: { start: number; end: number }[] }[] = [];
-  const stack: { name: string; start: number }[] = [];
+  const tops: { tag: StartTag; start: number; open: number; end: number; children: { tag: StartTag; start: number; end: number }[] }[] = [];
+  const stack: { tag: StartTag; name: string; start: number }[] = [];
   const opened = new Map<string, number[]>();
   let sections = 0;
-  const push = (name: string, start: number) => {
+  const push = (tag: StartTag) => {
+    const { name, start } = tag;
     const at = opened.get(name);
     if (at) at.push(stack.length);
     else opened.set(name, [stack.length]);
-    stack.push({ name, start });
+    stack.push({ tag, name, start });
   };
   const close = (at: number, end: number) => {
     const top = tops[tops.length - 1];
     if (at === 1 && stack[1].name === 'section') top.end = end;
-    else if (at === 2 && stack[1].name === 'section' && stack[2].name === 'section') top.children.push({ start: stack[2].start, end });
+    else if (at === 2 && stack[1].name === 'section' && stack[2].name === 'section') top.children.push({ tag: stack[2].tag, start: stack[2].start, end });
   };
   for (const t of tokenize(html)) {
     if (!stack.length) {
-      if (t.type === 'start' && t.name === 'div' && classesOf(t).includes('slides')) push('div', t.start);
+      if (t.type === 'start' && t.name === 'div' && classesOf(t).includes('slides')) push(t);
       continue;
     }
     if (t.type === 'start' && !VOID.has(t.name)) {
       if (t.name === 'section') sections++;
-      if (stack.length === 1 && t.name === 'section') tops.push({ start: t.start, open: t.end, end: html.length, children: [] });
-      push(t.name, t.start);
+      if (stack.length === 1 && t.name === 'section') tops.push({ tag: t, start: t.start, open: t.end, end: html.length, children: [] });
+      push(t);
     } else if (t.type === 'end') {
       const at = opened.get(t.name)?.at(-1) ?? -1;
       if (at < 0) continue;
@@ -97,6 +99,7 @@ export function deckSlides(html: string): DeckSlides {
     }
   }
   const leaves: string[] = [];
+  const tags: StartTag[] = [];
   const coords: [number, number][] = [];
   let frame = '';
   let from = 0;
@@ -104,21 +107,47 @@ export function deckSlides(html: string): DeckSlides {
     const openTag = html.slice(top.start, top.open);
     if (!top.children.length) {
       leaves.push(html.slice(top.start, top.end));
+      tags.push(top.tag);
       coords.push([h, 0]);
     }
     top.children.forEach((child, v) => {
       leaves.push(`${openTag}${html.slice(child.start, child.end)}`);
+      tags.push(child.tag);
       coords.push([h, v]);
     });
     frame += html.slice(from, top.start);
     from = top.end;
   });
-  return { leaves, coords, frame: frame + html.slice(from), sections };
+  return { leaves, tags, coords, frame: frame + html.slice(from), sections };
 }
 
 export function leafSlides(html: string): string[] {
   return deckSlides(html).leaves;
 }
+
+const attrOf = (tag: StartTag, name: string): Attr | undefined => tag.attrs.find((a) => a.name === name);
+const isHidden = (tag: StartTag): boolean => attrOf(tag, 'data-visibility')?.value === 'hidden';
+const dropped = (html: string, { start, end }: Attr): TextEdit => ({ start: /\s/.test(html[start - 1]) ? start - 1 : start, end, text: '' });
+const added = ({ start, name }: StartTag, text: string): TextEdit => ({ start: start + 1 + name.length, end: start + 1 + name.length, text: ` ${text}` });
+
+export function coverOf(html: string): number {
+  const { tags } = deckSlides(html);
+  const chosen = tags.findIndex((tag) => attrOf(tag, 'data-cover'));
+  return (chosen < 0 ? Math.max(0, tags.findIndex((tag) => !isHidden(tag))) : chosen) + 1;
+}
+
+export function withCover(html: string, slide: number): string {
+  const { tags } = deckSlides(html);
+  if (!tags[slide - 1]) throw new Error('slide not found');
+  const before = tags.flatMap((tag) => tag.attrs.filter((a) => a.name === 'data-cover'));
+  return applyTextEdits(html, [added(tags[slide - 1], 'data-cover'), ...before.map((a) => dropped(html, a))]);
+}
+
+const withLeaves = (html: string): string =>
+  applyTextEdits(
+    html,
+    deckSlides(html).tags.flatMap((tag, i) => [added(tag, `data-leaf="${i + 1}"`), ...(isHidden(tag) ? [dropped(html, attrOf(tag, 'data-visibility')!)] : [])]),
+  );
 
 export function diffChangedSlides(checked: Set<string> | undefined, slides: string[]): number[] {
   if (!checked) return slides.map((_, i) => i + 1);
@@ -158,6 +187,9 @@ export function inputsStamp(root: string, tex: string | null): string {
 const CLOSE_WAIT_MS = 10_000;
 export const CHECK_MS = 30 * 60_000;
 const THUMBNAIL_MS = 2 * 60_000;
+const SLIDE_MS = 10_000;
+const ALL_STEPS = 1e6;
+const PICTURE_CSS = '.theme-switch, .slide-number, .progress, .scrub { visibility: hidden !important; } *, ::before, ::after { transition: none !important; }';
 const THUMB = { talk: { width: 640, height: 360 }, poster: { width: 432, height: 600 } };
 const CACHE_BYTES = 32 * 1024 * 1024;
 const STEP_GUARD = 500;
@@ -328,24 +360,35 @@ export class WarmVerifier {
   }
 
   async thumbnail(root: string, themeVersion: string, mode: 'dark' | 'light', poster = false): Promise<Buffer> {
+    const pictures: Buffer[] = [];
+    await this.thumbnails(root, themeVersion, mode, poster, [coverOf(readFileSync(join(root, 'index.html'), 'utf8'))], (_slide, picture) => pictures.push(picture));
+    return pictures[0];
+  }
+
+  async thumbnails(root: string, themeVersion: string, mode: 'dark' | 'light', poster: boolean, slides: number[], keep: (slide: number, picture: Buffer) => void): Promise<void> {
     const html = readFileSync(join(root, 'index.html'), 'utf8');
     const tex = projectTex(root, html);
     const resolved = resolveTheme(this.config, themeVersion);
     await this.acquire();
     let staged: Staged | null = null;
     let page: PageHandle | null = null;
-    const watch = this.watch(() => page, this.thumbnailMs);
+    const limit = this.thumbnailMs + (slides.length - 1) * SLIDE_MS;
+    const watch = this.watch(() => page, limit);
     try {
-      staged = stage(root, html, tex, resolved.overlays);
+      staged = stage(root, withLeaves(html), tex, resolved.overlays);
       page = await (await this.getBrowser()).newPage(poster ? THUMB.poster : THUMB.talk);
       await staged.open(page);
       await page.goto(deckUrl(staged.url, `theme=${mode}&still`));
       await page.waitFor(deckSettled, 60_000);
-      await page.evaluate(`document.querySelectorAll('.theme-switch, .slide-number, .progress, .scrub').forEach((e) => (e.style.visibility = 'hidden'))`);
-      const { data } = (await page.send('Page.captureScreenshot', { format: 'jpeg', quality: 80 })) as { data: string };
-      return Buffer.from(data, 'base64');
+      await page.evaluate(`document.head.append(Object.assign(document.createElement('style'), { textContent: ${JSON.stringify(PICTURE_CSS)} }))`);
+      for (const slide of slides) {
+        await page.evaluate(`(() => { const { h, v } = Reveal.getIndices(document.querySelector('[data-leaf="${slide}"]')); Reveal.slide(h, v, ${ALL_STEPS}); })()`);
+        await page.waitFor(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
+        await page.waitFor(deckSettled, 60_000);
+        keep(slide, await page.screenshot(undefined, 'jpeg'));
+      }
     } catch (e) {
-      throw watch.late() ? new Error(`the thumbnail was not displayed within ${Math.round(this.thumbnailMs / 1000)} s, hence it was stopped`) : e;
+      throw watch.late() ? new Error(`the thumbnail was not displayed within ${Math.round(limit / 1000)} s, hence it was stopped`) : e;
     } finally {
       watch.stop();
       try {
@@ -580,13 +623,15 @@ export class Thumbs {
   private readonly log: (message: string) => void;
   private readonly busy = new Set<string>();
   private readonly retryMs: number;
+  private readonly renderSlides: (root: string, themeVersion: string, mode: 'dark' | 'light', poster: boolean, slides: number[], keep: (slide: number, picture: Buffer) => void) => Promise<void>;
   private readonly failed = new Map<string, { stamp: string; at: number }>();
 
-  constructor(dir: string, render: Thumbs['render'], log: (message: string) => void = () => {}, retryMs = 30_000) {
+  constructor(dir: string, render: Thumbs['render'], log: (message: string) => void = () => {}, retryMs = 30_000, renderSlides: Thumbs['renderSlides'] = async () => {}) {
     this.dir = dir;
     this.render = render;
     this.log = log;
     this.retryMs = retryMs;
+    this.renderSlides = renderSlides;
   }
 
   private stampOf(root: string, themeVersion: string): string | null {
@@ -598,34 +643,52 @@ export class Thumbs {
     return stamp && createHash('sha256').update(stamp).digest('base64url').slice(0, 16);
   }
 
-  get(projectId: string, root: string, themeVersion: string, mode: 'dark' | 'light', poster = false): { image: Buffer; rev: string | null } | null {
-    const stamp = this.stampOf(root, themeVersion);
-    if (!stamp) return null;
-    const name = `${basename(projectId)}-${mode}`;
+  private kept(name: string, stamp: string): Buffer | null {
     const file = join(this.dir, `${name}.jpg`);
     try {
-      if (readFileSync(`${file}.stamp`, 'utf8') === stamp) return { image: readFileSync(file), rev: this.revOf(root, themeVersion, stamp) };
-    } catch {}
-    const failed = this.failed.get(name);
-    if (!this.busy.has(name) && (failed?.stamp !== stamp || Date.now() - failed.at >= this.retryMs)) {
-      this.busy.add(name);
-      this.render(root, themeVersion, mode, poster)
-        .then((image) => {
-          mkdirSync(this.dir, { recursive: true });
-          writeFileSync(`${file}.tmp`, image);
-          renameSync(`${file}.tmp`, file);
-          writeFileSync(`${file}.stamp`, stamp);
-        })
-        .catch((e) => {
-          this.failed.set(name, { stamp, at: Date.now() });
-          this.log(`the thumbnail of ${projectId} was not displayed: ${(e as Error).message}`);
-        })
-        .finally(() => this.busy.delete(name));
+      return readFileSync(`${file}.stamp`, 'utf8') === stamp ? readFileSync(file) : null;
+    } catch {
+      return null;
     }
+  }
+
+  private keep(name: string, stamp: string, image: Buffer): void {
+    const file = join(this.dir, `${name}.jpg`);
+    mkdirSync(this.dir, { recursive: true });
+    writeFileSync(`${file}.tmp`, image);
+    renameSync(`${file}.tmp`, file);
+    writeFileSync(`${file}.stamp`, stamp);
+  }
+
+  get(projectId: string, root: string, themeVersion: string, mode: 'dark' | 'light', poster = false, slide?: number): { image: Buffer; rev: string | null } | null {
+    const stamp = this.stampOf(root, themeVersion);
+    if (!stamp) return null;
+    const cover = `${basename(projectId)}-${mode}`;
+    const nameOf = (n: number) => `${cover}-${n}`;
+    const image = this.kept(slide === undefined ? cover : nameOf(slide), stamp);
+    if (image) return { image, rev: this.revOf(root, themeVersion, stamp) };
+    const job = slide === undefined ? cover : `${cover}-slides`;
+    const failed = this.failed.get(job);
+    if (this.busy.has(job) || (failed?.stamp === stamp && Date.now() - failed.at < this.retryMs)) return null;
+    const count = slide === undefined ? 0 : deckSlides(readFileSync(join(root, 'index.html'), 'utf8')).tags.length;
+    if (slide !== undefined && slide > count) return null;
+    this.busy.add(job);
+    const missing = Array.from({ length: count }, (_, i) => i + 1).filter((n) => !this.kept(nameOf(n), stamp));
+    const run =
+      slide === undefined
+        ? this.render(root, themeVersion, mode, poster).then((picture) => this.keep(cover, stamp, picture))
+        : this.renderSlides(root, themeVersion, mode, poster, missing, (n, picture) => this.keep(nameOf(n), stamp, picture));
+    run
+      .catch((e) => {
+        this.failed.set(job, { stamp, at: Date.now() });
+        this.log(`the thumbnail of ${projectId} was not displayed: ${(e as Error).message}`);
+      })
+      .finally(() => this.busy.delete(job));
     return null;
   }
 
   remove(projectId: string): void {
-    for (const mode of ['dark', 'light']) for (const end of ['.jpg', '.jpg.stamp']) rmSync(join(this.dir, `${basename(projectId)}-${mode}${end}`), { force: true });
+    const prefix = `${basename(projectId)}-`;
+    for (const name of existsSync(this.dir) ? readdirSync(this.dir) : []) if (name.startsWith(prefix)) rmSync(join(this.dir, name), { force: true });
   }
 }

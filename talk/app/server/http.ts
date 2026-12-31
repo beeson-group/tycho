@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, lstatSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { lstat, open, readFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -12,6 +12,7 @@ import { error, MIME, rangeOf, type Request, type Response } from '../../src/edi
 import { personIdOf } from '../../src/edit/people.ts';
 import { TooLarge, zipOf } from '../../src/edit/zip.ts';
 import { cleanStem, LOGO_CSP, type Caller, type ProjectKind, type ProjectSession } from '../../src/edit/project.ts';
+import { diff } from '../../src/session/patch.ts';
 import { canEdit, type AgentVendor, type VersionOrigin } from '../../src/session/protocol.ts';
 import {
   apiWriteAllowed,
@@ -58,10 +59,10 @@ import {
 import { authorizeRepoLink, flushSession, GitAutoBackup, gitCommit, gitCommitAndSync, gitDiff, GitError, gitFetch, gitHead, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, linkGitRepo, redact, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback } from './git.ts';
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
 import { ProjectPool } from './pool.ts';
-import { createStore, type AppStore, type ProjectAccess, type ProjectRecord } from './store.ts';
+import { createStore, type AppStore, type Dashboard, type ProjectAccess, type ProjectRecord } from './store.ts';
 import { listThemeVersions, previewThemeMigration, resolveTheme, themeFiles, themeVersionOf, upgradeProjectTheme } from './themes.ts';
 import { transferSlideAssets } from './transfer.ts';
-import { CHECK_MS, Thumbs, WarmVerifier } from './verify.ts';
+import { CHECK_MS, coverOf, deckSlides, Thumbs, WarmVerifier, withCover } from './verify.ts';
 
 export type RunningAppServer = {
   server: Server;
@@ -78,12 +79,14 @@ export type RunningAppServer = {
   exportsQueue: ExportQueue;
   gitAutoBackup: GitAutoBackup;
   verifier: WarmVerifier;
+  purgeDeleted: () => Promise<string[]>;
   close: () => Promise<void>;
 };
 
 const JSON_MAX = 16 * 1024 * 1024;
 const ZIP_PIECE = 1024 * 1024;
 const TICKET_TTL_MS = 60_000;
+const PURGE_MS = 60 * 60_000;
 type Face = 'dashboard' | 'deck' | 'show';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const SHARED_ORIGIN_CSP = "object-src 'none'; base-uri 'self'; form-action 'self'";
@@ -436,6 +439,25 @@ const moveOf = (value: unknown): { from: string; to: string; folder: boolean } =
   return { from: String(from ?? ''), to: String(to ?? ''), folder: folder === true };
 };
 
+const modeOf = (url: URL): 'dark' | 'light' => (url.searchParams.get('mode') === 'light' ? 'light' : 'dark');
+
+function writeThumb(req: IncomingMessage, res: ServerResponse, url: URL, thumb: ReturnType<Thumbs['get']>): void {
+  if (!thumb) {
+    res.writeHead(204, { 'Cache-Control': 'no-store' });
+    res.end();
+    return;
+  }
+  const etag = `"${thumb.rev}"`;
+  const kept = { ETag: etag, 'Cache-Control': url.searchParams.get('at') === thumb.rev ? 'private, max-age=31536000, immutable' : 'private, no-cache' };
+  if (req.headers['if-none-match']?.includes(etag)) {
+    res.writeHead(304, kept);
+    res.end();
+    return;
+  }
+  res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': String(thumb.image.length), ...kept });
+  res.end(thumb.image);
+}
+
 export async function startAppServer(
   config: ServerConfig,
   options: { store?: AppStore; log?: (message: string) => void; grants?: CopyGrants } = {},
@@ -552,7 +574,13 @@ export async function startAppServer(
   const gitAutoBackup = new GitAutoBackup(config, pool, { list: () => store.listScheduledBackups(), one: (id) => store.scheduledBackup(id) }, log);
   const verifier = new WarmVerifier(config, pool, log);
   const logoFiles = new LogoFiles(join(config.dataDir, 'logos'));
-  const thumbs = new Thumbs(join(config.dataDir, 'thumbs'), (root, themeVersion, mode, poster) => verifier.thumbnail(root, themeVersion, mode, poster), log);
+  const thumbs = new Thumbs(
+    join(config.dataDir, 'thumbs'),
+    (root, themeVersion, mode, poster) => verifier.thumbnail(root, themeVersion, mode, poster),
+    log,
+    undefined,
+    (root, themeVersion, mode, poster, slides, keep) => verifier.thumbnails(root, themeVersion, mode, poster, slides, keep),
+  );
   pool.onEvict((projectId) => verifier.evictProject(projectId));
   const touched = new Map<string, number>();
   pool.onEdit((projectId) => {
@@ -562,6 +590,49 @@ export async function startAppServer(
     store.touchProject(projectId).catch((e) => log(`could not record the edit of ${projectId}: ${(e as Error).message}`));
   });
   gitAutoBackup.start();
+
+  async function purge(): Promise<string[]> {
+    const purged: string[] = [];
+    for (const projectId of await store.listExpiredProjects()) {
+      try {
+        await pool.remove(projectId);
+        thumbs.remove(projectId);
+        await store.forgetProject(projectId);
+        purged.push(projectId);
+      } catch (e) {
+        log(`could not remove the deleted talk ${projectId}: ${(e as Error).message}`);
+      }
+    }
+    return purged;
+  }
+
+  let purging: Promise<string[]> = Promise.resolve([]);
+  const purgeDeleted = () => (purging = purging.catch(() => []).then(purge));
+  const purgeOnTime = () => void purgeDeleted().catch((e) => log(`could not list the deleted talks: ${(e as Error).message}`));
+  purgeOnTime();
+  const purger = setInterval(purgeOnTime, PURGE_MS);
+  purger.unref();
+
+  let template: string | null = null;
+  function templateDir(): string {
+    if (template) return template;
+    const dir = join(config.dataDir, 'template');
+    rmSync(dir, { recursive: true, force: true });
+    initProjectFolder(dir, { title: '', kind: 'talk', themeVersion: config.currentThemeVersion, template: 'demo', repoRoot: config.repoRoot });
+    return (template = dir);
+  }
+
+  function cardOf({ people, ...project }: Dashboard['projects'][number]) {
+    const pictures = new Map(people.map((p) => [personIdOf(p.id), p.avatarUrl]));
+    const owner = people.find((p) => p.id === project.ownerId);
+    return {
+      ...forRole(project),
+      thumbRev: thumbs.revOf(pool.projectDir(project.id), project.themeVersion),
+      owner: { name: owner?.name ?? '', avatarUrl: owner?.avatarUrl },
+      shared: people.length > 1,
+      present: pool.peopleIn(project.id).map(({ person, name, color }) => ({ name, color, avatarUrl: pictures.get(person) })),
+    };
+  }
 
   async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     const method = req.method ?? 'GET';
@@ -733,6 +804,11 @@ export async function startAppServer(
       return;
     }
 
+    if (path === '/api/template/thumb' && method === 'GET') {
+      writeThumb(req, res, url, closing ? null : thumbs.get('template', templateDir(), config.currentThemeVersion, modeOf(url)));
+      return;
+    }
+
     if (path === '/api/projects') {
       if (method === 'GET') {
         const dashboard = await store.listDashboard(auth.tokenHash);
@@ -748,10 +824,9 @@ export async function startAppServer(
         }
         writeJson(res, 200, {
           ...dashboard,
-          projects: dashboard.projects.map((p) => ({ ...forRole(p), thumbRev: thumbs.revOf(pool.projectDir(p.id), p.themeVersion) })),
+          projects: dashboard.projects.map(cardOf),
           launches,
           currentThemeVersion: config.currentThemeVersion,
-          projectWarnBytes: config.projectWarnBytes,
         });
         return;
       }
@@ -795,6 +870,13 @@ export async function startAppServer(
         return;
       }
 
+      if (sub === 'restore' && method === 'POST') {
+        await store.restoreProject(auth.tokenHash, projectId);
+        pool.readmit(projectId);
+        writeJson(res, 200, { ok: true });
+        return;
+      }
+
       const access = await store.getAccess(auth.tokenHash, projectId);
       if (!access) {
         writeJson(res, 404, { error: 'project not found' });
@@ -835,8 +917,7 @@ export async function startAppServer(
         }
         if (method === 'DELETE') {
           await store.deleteProject(auth.tokenHash, project.id);
-          await pool.remove(project.id);
-          thumbs.remove(project.id);
+          await pool.withdraw(project.id);
           writeJson(res, 200, { ok: true });
           return;
         }
@@ -965,22 +1046,38 @@ export async function startAppServer(
         return;
       }
 
+      if (sub === 'slides' && method === 'GET') {
+        const html = await readFile(join(dir, 'index.html'), 'utf8');
+        writeJson(res, 200, { count: deckSlides(html).tags.length, cover: coverOf(html), thumbRev: thumbs.revOf(dir, project.themeVersion) });
+        return;
+      }
+
+      if (sub === 'cover' && method === 'PUT') {
+        const { slide } = await readJsonBody(req);
+        await withProject(res, auth.tokenHash, access, canEdit, true, async (_again, session) => {
+          const html = session!.authority.text;
+          if (!Number.isInteger(slide) || !deckSlides(html).tags[(slide as number) - 1]) return writeJson(res, 400, { error: 'slide must be the number of a slide of the talk' });
+          const { answer } = session!.authority.enter(diff(html, withCover(html, slide as number)), personIdOf(auth.user.id));
+          if (!answer.ok) return writeJson(res, 409, { error: `the deck changed during the request: ${answer.reason}` });
+          await flushSession(session);
+          writeJson(res, 200, { ok: true });
+        });
+        return;
+      }
+
       if (sub === 'thumb' && method === 'GET') {
-        const thumb = closing ? null : thumbs.get(project.id, dir, project.themeVersion, url.searchParams.get('mode') === 'light' ? 'light' : 'dark', project.kind === 'poster');
-        if (!thumb) {
-          res.writeHead(204, { 'Cache-Control': 'no-store' });
-          res.end();
-          return;
-        }
-        const etag = `"${thumb.rev}"`;
-        const kept = { ETag: etag, 'Cache-Control': url.searchParams.get('at') === thumb.rev ? 'private, max-age=31536000, immutable' : 'private, no-cache' };
-        if (req.headers['if-none-match']?.includes(etag)) {
-          res.writeHead(304, kept);
-          res.end();
-          return;
-        }
-        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': String(thumb.image.length), ...kept });
-        res.end(thumb.image);
+        const slide = Number(url.searchParams.get('slide') ?? NaN);
+        const thumb = closing
+          ? null
+          : thumbs.get(
+              project.id,
+              dir,
+              project.themeVersion,
+              modeOf(url),
+              project.kind === 'poster',
+              Number.isInteger(slide) && slide > 0 ? slide : undefined,
+            );
+        writeThumb(req, res, url, thumb);
         return;
       }
 
@@ -2041,12 +2138,15 @@ export async function startAppServer(
     exportsQueue,
     gitAutoBackup,
     verifier,
+    purgeDeleted,
     close: async () => {
       closing = true;
+      clearInterval(purger);
       const stopped = Promise.all(servers.map((server) => new Promise<void>((done) => server.close(() => done()))));
       const force = setTimeout(() => servers.forEach((server) => server.closeAllConnections()), 300);
       force.unref();
       await gitAutoBackup.stop();
+      await purging.catch(() => {});
       await verifier.close();
       await exportsQueue.drain();
       await pool.closeAll();

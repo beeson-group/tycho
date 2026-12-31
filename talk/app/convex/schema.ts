@@ -69,6 +69,7 @@ export default defineSchema({
     autoBackupMinutes: v.optional(v.number()),
     sizeBytes: v.number(),
     archived: v.boolean(),
+    deletedAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

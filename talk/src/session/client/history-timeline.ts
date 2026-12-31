@@ -9,7 +9,7 @@ export const TIMELINE_CSS = `
 .beeson-session-history h3 { margin: 0; padding: 12px 14px 4px; color: var(--ed-muted); font: 500 12px/18px var(--ed-font); }
 .beeson-session-history .point::before { content: ''; position: absolute; z-index: 1; left: 21px; top: 29px; bottom: -3px; width: 1.5px; background: var(--ed-control-line); pointer-events: none; }
 .beeson-session-history .point.end::before { bottom: auto; height: 7px; }
-.beeson-session-history .point { position: relative; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: start; column-gap: 10px; box-sizing: border-box; width: 100%; min-height: 36px; margin: 0; padding: 7px 14px; border: 0; background: transparent; text-align: left; content-visibility: auto; contain-intrinsic-size: auto 36px; }
+.beeson-session-history .point { position: relative; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: start; column-gap: 10px; box-sizing: border-box; width: 100%; min-height: 36px; margin: 0; padding: 7px 14px; border: 0; background: transparent; text-align: left; }
 .beeson-session-history .point.marked { min-height: 52px; }
 .beeson-session-history .point:hover { background: var(--ed-hover); }
 .beeson-session-history .point[aria-current="true"] { background: var(--ed-pressed); }

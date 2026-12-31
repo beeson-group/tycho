@@ -1,10 +1,10 @@
-import { closeSync, constants, copyFileSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, watch, writeSync, type FSWatcher, type Stats } from 'node:fs';
+import { closeSync, constants, copyFileSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, watch, writeFileSync, type FSWatcher, type Stats } from 'node:fs';
 import { open, readFile, realpath, rename, stat } from 'node:fs/promises';
 import { isUtf8 } from 'node:buffer';
 import { randomBytes } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
 import type { Authority } from '../session/authority.ts';
-import { apply, diff, mergePatches } from '../session/patch.ts';
+import { apply, diff, mergePatches, type Patch } from '../session/patch.ts';
 import { BUDGET, EarlierTexts } from './earlier.ts';
 
 export const AUTHOR = 'file';
@@ -108,7 +108,7 @@ export function readOwnFile(file: string): string {
 export function appendOwnFile(file: string, data: string): void {
   const fd = openOwnSync(file, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT);
   try {
-    writeSync(fd, data);
+    writeFileSync(fd, data);
   } finally {
     closeSync(fd);
   }
@@ -183,6 +183,7 @@ export type DiskOptions = {
   log?: (message: string) => void;
   onWriteError?: (error: WriteError | null) => void;
   onWritten?: (n: number, text: string) => void;
+  onTaken?: (text: string) => void;
   onPoll?: () => void;
   quiet?: number;
   latest?: number;
@@ -217,6 +218,7 @@ export class Disk {
   private log: (message: string) => void;
   private onWriteError: (error: WriteError | null) => void;
   private onWritten: (n: number, text: string) => void;
+  private onTaken: (text: string) => void;
   private onPoll: () => void;
   private timing: { quiet: number; latest: number; poll: number; stable: number; partial: number; budget: number };
 
@@ -229,6 +231,7 @@ export class Disk {
     this.log = options.log ?? (() => {});
     this.onWriteError = options.onWriteError ?? (() => {});
     this.onWritten = options.onWritten ?? (() => {});
+    this.onTaken = options.onTaken ?? (() => {});
     this.onPoll = options.onPoll ?? (() => {});
     this.timing = {
       quiet: options.quiet ?? QUIET,
@@ -256,6 +259,16 @@ export class Disk {
       }
     } catch {}
     authority.observe(() => this.schedule());
+  }
+
+  recover(base: string, ops: Patch[][]): void {
+    this.earlier = new EarlierTexts(base);
+    this.written = base;
+    this.writtenN = -1;
+    this.known = '';
+    let text = base;
+    for (const patches of ops) this.earlier.remember((text = apply(text, patches)));
+    this.schedule();
   }
 
   start(): void {
@@ -488,7 +501,10 @@ export class Disk {
     this.bom = read.bom;
     this.written = this.taken = read.text;
     if (this.authority.text === read.text) this.onWritten((this.writtenN = this.authority.n), read.text);
-    else this.schedule();
+    else {
+      this.onTaken(read.text);
+      this.schedule();
+    }
     return true;
   }
 

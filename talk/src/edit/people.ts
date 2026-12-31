@@ -45,7 +45,7 @@ export type AgentUpdate = {
   done?: boolean;
 };
 
-export type AuthIdentity = { userId: string; name: string; role: Role; host?: boolean };
+export type AuthIdentity = { userId: string; name: string; role: Role; host?: boolean; avatarUrl?: string };
 
 export function personIdOf(userId: string): string {
   if (isPersonId(userId)) return userId;
@@ -161,6 +161,10 @@ export class People {
         this.knownRev++;
       }
       record.last = now;
+    }
+    if (auth?.avatarUrl && record.avatarUrl !== auth.avatarUrl) {
+      record.avatarUrl = auth.avatarUrl;
+      this.knownRev++;
     }
     this.save();
     if (isHost) this.hostPerson = person;
@@ -285,7 +289,7 @@ export class People {
   }
 
   known(): KnownPerson[] {
-    return [...this.records.values()].map(({ person, name, color }) => ({ person, name, color }));
+    return [...this.records.values()].map(({ person, name, color, avatarUrl }) => ({ person, name, color, ...(avatarUrl ? { avatarUrl } : {}) }));
   }
 
   presence(client: string, state: unknown): boolean {

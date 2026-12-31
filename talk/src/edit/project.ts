@@ -21,6 +21,7 @@ import { MoveWatcher } from './moves.ts';
 import { followMoves, renameInProject } from './rename.ts';
 import { isWritten, ROLE_FOLDERS } from '../layout.mjs';
 import { History, type HistoryOptions } from './history.ts';
+import { Journal } from './journal.ts';
 import { error, fileInside, hiddenSegment, json, paramNames, segmentsOf, servedSegment, serveFile, withParam, type Overlays, type Request, type Response } from './http.ts';
 import { hostPolicy, refusedScripts } from './policy.ts';
 import { MediaWatcher } from './media.ts';
@@ -67,6 +68,7 @@ export type Caller = {
   userId: string;
   name: string;
   role: Role;
+  avatarUrl?: string;
   direct?: boolean;
 };
 
@@ -601,10 +603,14 @@ export function openProject(options: ProjectOptions): ProjectSession {
     writeFileSync(join(sessionDir, '.gitignore'), '*\n', { flag: 'wx' });
   } catch {}
   const index = join(root, 'index.html');
-  const { text, bom } = readText(index);
+  const { text: onDisk, bom } = readText(index);
+  const journal = new Journal(join(sessionDir, 'journal.jsonl'), onDisk, log);
+  const unwrittenEdits = journal.read();
+  const text = unwrittenEdits?.text ?? onDisk;
   const zipName = exportName(options.name ?? basename(root));
   const appliedFile = join(sessionDir, 'applied.json');
-  const authority = new Authority(text, { applied: readApplied(appliedFile) });
+  const authority = new Authority(text, { applied: [...readApplied(appliedFile), ...(unwrittenEdits?.applied ?? [])] });
+  authority.observe((op, after) => journal.record(op, after));
   const files = new Files();
   const recent = managed && isRecent(overlays);
   const short = recent && !text.includes(NAMED) ? files.short(text) : text;
@@ -615,16 +621,18 @@ export function openProject(options: ProjectOptions): ProjectSession {
   const touch = () => {
     lastActive = Date.now();
   };
-  const tex = new TexWriter(root, text, { log, onChange: () => people.texChanged(), onWriteError: (m) => people.texFailed(m) });
+  const tex = new TexWriter(root, onDisk, { log, onChange: () => people.texChanged(), onWriteError: (m) => people.texFailed(m) });
   const onWritten = (n: number, written: string) => {
     touch();
     if (authority.written(n)) appliedTable.write(authority.table());
+    journal.written(written, authority.text);
     tex.written(written);
     figures.written(written);
   };
   const disk = new Disk(index, authority, bom, {
     log,
     onWritten,
+    onTaken: (taken) => journal.taken(taken, authority.text),
     onPoll: () => {
       tex.poll();
       figures.poll();
@@ -633,7 +641,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     onWriteError: (e) => people.writeFailed(e),
   });
   const people = new People(shared, join(sessionDir, 'people.json'), log);
-  const figures = new FigureWatcher(root, text, { log, isolated: managed, onChange: () => people.news() });
+  const figures = new FigureWatcher(root, onDisk, { log, isolated: managed, onChange: () => people.news() });
   const mediaWatcher = new MediaWatcher(root, () => people.news());
   people.feed({
     rev: () => mediaWatcher.rev,
@@ -703,6 +711,11 @@ export function openProject(options: ProjectOptions): ProjectSession {
       files.short(history.textOf(v.id) ?? '');
     }
   };
+  if (unwrittenEdits) {
+    appliedTable.write(authority.table());
+    if (text === onDisk) journal.empty();
+    else disk.recover(unwrittenEdits.base, unwrittenEdits.ops);
+  }
   disk.start();
 
   let closed = false;
@@ -1274,7 +1287,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
           if (!managed || clientFor(token, caller) !== null) people.retire(token);
         }
       }
-      const auth: AuthIdentity | undefined = managed && caller ? { userId: caller.userId, name: caller.name, role: caller.role, host: canEdit(caller.role) } : undefined;
+      const auth: AuthIdentity | undefined = managed && caller ? { userId: caller.userId, name: caller.name, role: caller.role, host: canEdit(caller.role), avatarUrl: caller.avatarUrl } : undefined;
       const joined = people.hello(hello.name, hello.person, hello.token, request.direct, hello.claim === true, auth);
       if ('taken' in joined) return json(200, { taken: joined.taken });
       if ('empty' in joined) return error(400, 'the name is empty');
@@ -1395,7 +1408,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
         const places = await fileInside(root, ['theme', 'editor-places.js'], overlays);
         if (places) injectHead += `<script data-slides-places data-role="${caller.role}">${await readFile(places, 'utf8')}</script>\n`;
         injectHead += cold ? '<script type="text/plain" data-slides-editor></script>\n' : editorScripts;
-        const auth: AuthIdentity = { userId: caller.userId, name: caller.name, role: caller.role, host: canEdit(caller.role) };
+        const auth: AuthIdentity = { userId: caller.userId, name: caller.name, role: caller.role, host: canEdit(caller.role), avatarUrl: caller.avatarUrl };
         const joined = people.hello('', undefined, undefined, request.direct, false, auth);
         if (!('taken' in joined) && !('empty' in joined) && !('full' in joined)) {
           const { member, token } = joined;
@@ -1531,6 +1544,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
         await appliedTable.stop();
         if (unwrittenCount) {
           const kept = keepUnwritten(root, disk.bom ? `\ufeff${authority.text}` : authority.text);
+          if (kept) journal.empty();
           log(kept ? `the text of the session is kept in ${kept}` : 'the text of the session could not be kept in any file');
         }
         history.stopSync();

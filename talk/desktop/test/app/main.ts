@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
-import { SHOW_PLACE } from '../../../app/web/src/desktop-labels.ts';
+import { LABELS, SHOW_PLACE } from '../../../app/web/src/desktop-labels.ts';
 import { startDesktop, type Desktop } from '../../app.ts';
 import {
   answers,
@@ -290,6 +290,40 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       for (const contrast of await inPage<number[]>(home, contrasts)) assert.ok(contrast > 60, `a cover has a contrast of ${contrast}`);
       await sleep(800);
       await picture(home, 'home');
+    },
+  ],
+  [
+    'Sign In… opens GitHub in the browser, the talks of the account arrive, and Sign Out leaves them on the device',
+    async ({ home, server }) => {
+      const label = () => inPage<string>(home, `document.querySelector('.me').getAttribute('aria-label')`);
+      const titles = () => inPage<string[]>(home, `[...document.querySelectorAll('.tile .title')].map((e) => e.textContent)`);
+      const both = async (name: string) => {
+        await press(home, '.me');
+        for (const theme of ['light', 'dark'] as const) {
+          nativeTheme.themeSource = theme;
+          await until(() => inPage(home, `matchMedia('(prefers-color-scheme: ${theme})').matches`), theme);
+          await picture(home, `${name}-${theme}`);
+        }
+        nativeTheme.themeSource = 'system';
+      };
+      const before = await titles();
+      assert.equal(await label(), 'Settings');
+      await both('signed-out');
+      await press(home, '.menu [role=menuitem]', LABELS.signIn);
+      const asked = await until(() => calls.find(([name, url]) => name === 'external' && String(url).includes('/login/oauth/authorize')), 'the page of GitHub');
+      assert.match(await (await fetch(String(asked![1]))).text(), /tycho\.talk/);
+      await until(async () => (await label()) === 'Account', 'the picture of the account');
+      const wanted = [...process.env.TYCHO_DESKTOP_TEST_TALKS!.split(','), ...before].sort();
+      await until(async () => (await titles()).length === wanted.length, 'the talks of the other device');
+      assert.deepEqual((await titles()).sort(), wanted);
+      await until(() => inPage(home, `document.querySelectorAll('.tile .thumb img').length === ${wanted.length}`), 'the covers', 25_000);
+      await sleep(800);
+      await both('signed-in');
+      const pid = server().pid;
+      await press(home, '.menu [role=menuitem]', 'Sign Out');
+      await until(async () => (await label()) === 'Settings', 'the cog');
+      assert.deepEqual((await titles()).sort(), wanted);
+      assert.equal(server().pid, pid);
     },
   ],
 ];

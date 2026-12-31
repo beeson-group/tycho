@@ -107,7 +107,7 @@ export async function devicesOf(t, server, login = 'ann') {
       },
       shut: (title) => pool.evict(device.record(title).id),
       create: async (title) => (await device.ask('/api/projects', 'POST', { title })).project.id,
-      settled: () => until(() => isSettled(device), `${name} to be settled: ${logs.join('\n')}`),
+      settled: () => until(() => isSettled({ journals, store, arriving: device.sync.arriving }), `${name} to be settled: ${logs.join('\n')}`),
       async close() {
         if (!open.delete(device)) return;
         await device.signOut();
@@ -125,9 +125,9 @@ export async function devicesOf(t, server, login = 'ann') {
 export const rowsOf = (device, kind) =>
   device.journals.run('SELECT project, name, value FROM synced WHERE kind = ?', kind).map((row) => ({ ...row, value: JSON.parse(row.value) }));
 
-function isSettled(device) {
-  const rows = new Map(rowsOf(device, 'talk').map(({ project, value }) => [project, value]));
-  return !device.sync.arriving && device.records().every(({ id, archived }) => archived || rows.get(id)?.settled);
+function isSettled({ journals, store, arriving }) {
+  const rows = new Map(rowsOf({ journals }, 'talk').map(({ project, value }) => [project, value]));
+  return !arriving && store.records().every(({ id, archived }) => archived || rows.get(id)?.settled);
 }
 
 export function type(session, word, before = '</h1>') {
@@ -186,6 +186,7 @@ export async function desktopOf(t, server, { dataDir, ...options } = {}) {
     ask: (path, method, body) => ask(started, path, method, body),
     me: () => desktop.ask('/api/auth/me'),
     list: () => desktop.ask('/api/projects'),
+    isSettled: () => isSettled({ journals, store: started.store, arriving: syncing.arriving }),
     titles: async () => (await desktop.list()).projects.map(({ title }) => title).sort(),
   });
 }

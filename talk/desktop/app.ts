@@ -1,5 +1,6 @@
 import {
   app,
+  autoUpdater,
   BrowserWindow,
   ipcMain,
   Menu,
@@ -294,6 +295,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
   app.on('second-instance', show);
   app.on('window-all-closed', () => {});
   app.on('before-quit', () => (quitting = true));
+  autoUpdater.on('before-quit-for-update', () => (quitting = true));
   app.on('will-quit', (event) => {
     if (stopped) return;
     event.preventDefault();

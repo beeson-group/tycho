@@ -1,85 +1,91 @@
-import { after, test } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { JOB, publish, publishRun } from '../desktop/publish.mjs';
-import { filesOf, macVersionFile, REPOSITORY } from '../desktop/releases.ts';
+import { JOB, publish } from '../desktop/publish.mjs';
+import { filesOf, REPOSITORY, VERSION_FILE } from '../desktop/releases.ts';
 
 const COMMIT = 'c'.repeat(40);
-const root = mkdtempSync(join(tmpdir(), 'tycho-publish-test-'));
-after(() => rmSync(root, { recursive: true, force: true }));
+const COMMITS = [
+  'feat(talk): a File Tree in the web app (#582)',
+  'fix(web): new threads no longer spike CPU (#583)',
+  'fix(talk,web): a scene is displayed again',
+  'Update README.md (#547)',
+  'perf(talk)!: talks open faster (#590)',
+];
 
-function writeFiles(folder, version, left = []) {
-  for (const name of filesOf(version).filter((name) => !left.includes(name))) {
-    const artifact = join(folder, name.includes('mac') ? `installer-${/arm64|x64/.exec(name)[0]}` : 'installer-windows');
-    mkdirSync(artifact, { recursive: true });
-    writeFileSync(join(artifact, name), name.endsWith('.json') ? macVersionFile(version, /arm64|x64/.exec(name)[0]) : name);
-  }
-  return folder;
-}
-
-function standIn({ themeVersion = '1.2.3', tags = '', ended = 'success' } = {}) {
+function standIn({ themeVersion = '1.2.3', tags = '', ended = 'success', before = 'v1.1.0', files = filesOf('1.2.3') } = {}) {
   const calls = [];
+  const published = {};
   const run = (...args) => {
     calls.push(args);
-    if (args[1] === 'view') return ended;
-    if (args[1] === 'download') writeFiles(args.at(-1), '1.2.3');
-    if (args[0] === 'release') return 'the address of the release';
-    if (args[1]?.includes('/matching-refs/')) return tags;
-    return args[1]?.includes('/contents/') ? JSON.stringify({ themeVersion }) : COMMIT;
+    const [command, action] = args;
+    if (action === 'view') return ended;
+    if (action === 'download')
+      for (const [k, name] of files.entries()) {
+        mkdirSync(join(args.at(-1), `installer-${k}`));
+        writeFileSync(join(args.at(-1), `installer-${k}`, name), name);
+      }
+    if (command === 'release') {
+      for (const path of args.slice(3, args.indexOf('--repo'))) published[basename(path)] = readFileSync(path, 'utf8');
+      return 'the address of the release';
+    }
+    if (action.includes('/matching-refs/')) return tags;
+    if (action.endsWith('/releases')) return before;
+    if (args.some((arg) => arg.includes('/compare/'))) return COMMITS.join('\n');
+    return action.includes('/contents/') ? JSON.stringify({ themeVersion }) : COMMIT;
   };
-  const written = () => calls.filter(([command, action, ...rest]) => command === 'release' || (command === 'api' && [action, ...rest].some((arg) => /^(-X|--method|-f|-F|--field|--raw-field|--input)/.test(arg))));
-  return { calls, run, written };
+  const writing = /^(-X|--method|-f|-F|--field|--raw-field|--input)/;
+  const written = () => calls.filter(([command, ...rest]) => command === 'release' || (command === 'api' && rest.some((arg) => writing.test(arg))));
+  return { calls, published, run, written };
 }
 
-test('the seven files of a version are published as the latest release, with the tag on the commit of the template with this version', () => {
-  const { run, written } = standIn();
-  const folder = writeFiles(join(root, 'complete'), '1.2.3');
-  assert.equal(publish('1.2.3', folder, run), 'the address of the release');
+test('the files of the run are published as the latest release, with the tag on the commit of the template with this version', () => {
+  const { calls, published, run, written } = standIn();
+  assert.equal(publish('1.2.3', '42', run), 'the address of the release');
   const [create, ...more] = written();
   assert.deepEqual(more, []);
   assert.deepEqual(create.slice(0, 3), ['release', 'create', 'v1.2.3']);
-  assert.deepEqual(create.slice(3, 10).map((file) => basename(file)).toSorted(), filesOf('1.2.3').toSorted());
-  assert.ok(create.slice(3, 10).every(existsSync));
-  assert.deepEqual(create.slice(10, 15), ['--repo', REPOSITORY, '--target', COMMIT, '--latest']);
-});
-
-test('the files of a run are downloaded, published, and deleted', () => {
-  const { calls, run, written } = standIn();
-  publishRun('1.2.3', '42', run);
+  assert.deepEqual(create.slice(create.indexOf('--repo'), create.indexOf('--title')), ['--repo', REPOSITORY, '--target', COMMIT, '--latest']);
+  assert.deepEqual(Object.keys(published).toSorted(), [...filesOf('1.2.3'), VERSION_FILE].toSorted());
   const download = calls.find((call) => call[1] === 'download');
   assert.deepEqual(download.slice(0, -1), ['run', 'download', '42', '--repo', 'beeson-group/tycho', '--pattern', 'installer-*', '--dir']);
-  assert.equal(written().length, 1);
   assert.equal(existsSync(download.at(-1)), false);
 });
 
-test('nothing is downloaded from a run in which the job that publishes was skipped, as on a pull request, or did not end', () => {
-  assert.match(readFileSync('../.github/workflows/talk-release.yml', 'utf8'), new RegExp(`^    name: ${JOB}\r?$`, 'm'));
-  for (const ended of ['skipped', 'failure', '']) {
-    const { calls, run } = standIn({ ended });
-    assert.throws(() => publishRun('1.2.3', '42', run), /the run 42 is not the finished run of a release/);
-    assert.equal(calls.length, 1);
-  }
+test('the file of the version has the size and the checksum of each file, and the titles of the pull requests on tycho.talk since the last full release', () => {
+  const { calls, published, run } = standIn();
+  publish('1.2.3', '42', run);
+  const { version, titles, files } = JSON.parse(published[VERSION_FILE]);
+  assert.equal(version, '1.2.3');
+  assert.deepEqual(titles, ['feat(talk): a File Tree in the web app', 'fix(talk,web): a scene is displayed again', 'perf(talk)!: talks open faster']);
+  assert.deepEqual(
+    files,
+    Object.fromEntries(filesOf('1.2.3').map((name) => [name, { size: name.length, sha256: createHash('sha256').update(name).digest('hex') }])),
+  );
+  assert.ok(calls.some((call) => call.includes('repos/beeson-group/tycho/compare/talk-v1.1.0...talk-v1.2.3?per_page=100')));
+  const first = standIn({ before: '' });
+  publish('1.2.3', '42', first.run);
+  assert.deepEqual(JSON.parse(first.published[VERSION_FILE]).titles, []);
 });
 
-test('nothing is published for a prerelease, a template of another version, a tag that exists, or files that are missing or of another version', () => {
-  const complete = writeFiles(join(root, 'again'), '1.2.3');
-  const mixed = writeFiles(join(root, 'mixed'), '1.2.3');
-  writeFileSync(join(mixed, 'installer-x64', 'tycho-talk-mac-x64.json'), macVersionFile('1.2.2', 'x64'));
-  for (const [version, folder, answers, reason] of [
-    ['1.2.3-beta.1', writeFiles(join(root, 'beta'), '1.2.3-beta.1'), { themeVersion: '1.2.3-beta.1' }, /not a version of three numbers/],
-    ['1.2.3', complete, { themeVersion: '1.2.2' }, /themeVersion of beeson-group\/tycho-talk is 1\.2\.2/],
-    ['1.2.3', complete, { tags: 'refs/tags/v1.2.3\nrefs/tags/v1.2.30' }, /the tag v1\.2\.3 is in/],
-    ['1.2.3', writeFiles(join(root, 'part'), '1.2.3', ['RELEASES']), {}, /the files are/],
-    ['1.2.3', writeFiles(join(root, 'older'), '1.2.2'), {}, /the files are/],
-    ['1.2.3', mixed, {}, /tycho-talk-mac-x64\.json is not the file of 1\.2\.3/],
+test('nothing is published for a prerelease, a run that is not of a release, a template of another version, a tag that exists, or other files', () => {
+  assert.match(readFileSync('../.github/workflows/talk-release.yml', 'utf8'), new RegExp(`^    name: ${JOB}\\r?$`, 'm'));
+  for (const [version, answers, reason] of [
+    ['1.2.3-beta.1', { themeVersion: '1.2.3-beta.1', files: filesOf('1.2.3-beta.1') }, /not a version of three numbers/],
+    ['1.2.3', { ended: 'skipped' }, /the run 42 is not the finished run of a release/],
+    ['1.2.3', { ended: '' }, /the run 42 is not the finished run of a release/],
+    ['1.2.3', { themeVersion: '1.2.2' }, /themeVersion of beeson-group\/tycho-talk is 1\.2\.2/],
+    ['1.2.3', { tags: 'refs/tags/v1.2.3\nrefs/tags/v1.2.30' }, /the tag v1\.2\.3 is in/],
+    ['1.2.3', { files: filesOf('1.2.3').slice(1) }, /the files are/],
+    ['1.2.3', { files: filesOf('1.2.2') }, /the files are/],
   ]) {
     const { run, written } = standIn(answers);
-    assert.throws(() => publish(version, folder, run), reason);
+    assert.throws(() => publish(version, '42', run), reason);
     assert.deepEqual(written(), []);
   }
   const { run, written } = standIn({ tags: 'refs/tags/v1.2.30' });
-  publish('1.2.3', complete, run);
+  publish('1.2.3', '42', run);
   assert.equal(written().length, 1);
 });

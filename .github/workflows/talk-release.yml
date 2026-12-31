@@ -141,46 +141,18 @@ jobs:
           fi
 
   publish:
-    name: Publish the installers as a release of beeson-group/tycho-talk
+    name: Write the command that publishes the installers
     needs: [installers, release]
     if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry-run) }}
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    permissions: {}
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
-      - name: Without the credential, only write the command that a person runs
-        id: credential
-        env:
-          GIVEN: ${{ secrets.TYCHO_TALK_TOKEN != '' }}
-        run: |
+      - run: |
           version="${TAG#talk-v}"
           if [[ "$version" == *-* ]]; then
             echo "The installers of $version are only artifacts of this run, since prereleases are not offered to the installed apps." >> "$GITHUB_STEP_SUMMARY"
-          elif [[ "$GIVEN" == true ]]; then
-            echo "version=$version" >> "$GITHUB_OUTPUT"
           else
             echo "The installers of $version are not published yet. Merge the pull request of beeson-group/tycho-talk that sets the themeVersion to $version, then run \`node talk/desktop/publish.mjs $version $GITHUB_RUN_ID\` in a checkout of $TAG." >> "$GITHUB_STEP_SUMMARY"
           fi
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        if: ${{ steps.credential.outputs.version }}
-        with:
-          ref: ${{ format('refs/tags/{0}', env.TAG) }}
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        if: ${{ steps.credential.outputs.version }}
-        with:
-          pattern: installer-*
-          path: installers
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        if: ${{ steps.credential.outputs.version }}
-        with:
-          node-version: 22
-          package-manager-cache: false
-      - name: Publish
-        if: ${{ steps.credential.outputs.version }}
-        env:
-          GH_TOKEN: ${{ secrets.TYCHO_TALK_TOKEN }}
-          VERSION: ${{ steps.credential.outputs.version }}
-        run: node talk/desktop/publish.mjs "$VERSION" installers

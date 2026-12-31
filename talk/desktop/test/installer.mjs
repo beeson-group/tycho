@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { cpSync, existsSync, globSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,19 +25,15 @@ const until = async (check, what) => {
 };
 const plistOf = (app) => join(app, 'Contents', 'Info.plist');
 const signForUpdate = (app) => read('/usr/bin/codesign', '--force', '--sign', '-', '--requirements', '=designated => identifier "talk.tycho.desktop"', app);
-const isTranslating = process.arch === 'arm64' && spawnSync('/usr/bin/arch', ['-x86_64', '/usr/bin/true']).status === 0;
-const updateItself = async (program, offered, file, before = []) => {
-  const [command, ...args] = [...before, program];
+const updateItself = async (program, offered, file) => {
   const name = updateFileOf(offered);
   const { releases, asked, close } = await serveRelease(offered, { [VERSION_FILE]: versionFile(offered, [], [file]), [name]: { path: file } });
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-update-')));
   try {
     const env = { ...process.env, TYCHO_DESKTOP_TEST_DIR: dir, TYCHO_DESKTOP_TEST_RELEASES: releases };
-    const from = Date.now();
-    const { stdout, stderr } = await promisify(execFile)(command, args, { env, timeout: (before.length ? 6 : 2) * START_MS }).catch((e) => {
-      throw new Error(`${e.message}\nkilled: ${e.killed}\n${e.stdout}\n${asked().join('\n')}`);
+    const { stdout, stderr } = await promisify(execFile)(program, [], { env, timeout: 2 * START_MS }).catch((e) => {
+      throw new Error(`${e.message}\n${e.stdout}\n${asked().join('\n')}`);
     });
-    process.stdout.write(`the app ended after ${Date.now() - from} ms\n`);
     const states = stdout.split('\n').flatMap((line) => (line.startsWith('{"status"') ? [JSON.parse(line).status] : []));
     const [, reason] = /^the update to \S+ failed: (.+)$/m.exec(stderr) ?? [];
     return { states: [...new Set(states)], asked: asked(), ...(reason && { reason }) };
@@ -103,9 +99,8 @@ describe('on macOS', { skip: process.platform !== 'darwin' }, () => {
       signForUpdate(app);
     });
 
-    test('an app with a lower version in its bundle than the installed one is refused by macOS, also when a newer version is offered', async (t) => {
-      t.diagnostic(`the app is ${isTranslating ? 'translated from Intel' : 'run by its processor'}`);
-      const { reason, ...refused } = await updateItself(programOf(app), NEWER, zipOf(OLDER), isTranslating ? ['/usr/bin/arch', '-x86_64'] : []);
+    test('an app with a lower version in its bundle than the installed one is refused by macOS, also when a newer version is offered', async () => {
+      const { reason, ...refused } = await updateItself(programOf(app), NEWER, zipOf(OLDER));
       assert.deepEqual(refused, { ...updatedFrom(updateFileOf(NEWER)), states: ['newer', 'downloading', 'ready', 'failed'] });
       assert.match(reason, /downgrade/i);
       assert.equal(existsSync(started()), false);

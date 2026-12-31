@@ -331,8 +331,10 @@ test('a change is given to a waiting device at once', async (t) => {
   const server = await syncServer(t);
   const [first, second] = await together(await server.person('ann'), await server.person('ben'));
   await settle(first, second);
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const waiting = second.receive(20_000);
+  const wait = 20_000;
+  const { setTimeout } = globalThis;
+  t.mock.method(globalThis, 'setTimeout', (end, ms, ...rest) => setTimeout(end, ms === wait ? DAY : ms, ...rest));
+  const waiting = second.receive(wait);
   first.edit(first.text.replace('Words of slide 0', 'New words'));
   await first.send();
   await waiting;

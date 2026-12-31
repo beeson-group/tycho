@@ -406,6 +406,7 @@ export class WarmVerifier {
         const draw = async ({ url, open }: Staged) => {
           page = await opening!;
           await open(page);
+          await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
           await page.goto(deckUrl(url, `theme=${mode}&still`));
           await page.waitFor(deckSettled, 60_000);
           await page.evaluate(`document.head.append(Object.assign(document.createElement('style'), { textContent: ${JSON.stringify(PICTURE_CSS)} }))`);

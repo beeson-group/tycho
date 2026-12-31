@@ -56,7 +56,7 @@ function store(t, slides, options = {}) {
   };
   const talk = { id: 'p1', root, themeVersion: '1.0.0', poster: false };
   const boot = () => {
-    const thumbs = new Thumbs(cache, render, (id, themeVersion) => ({ ...talk, id, themeVersion }), () => {}, { quietMs: 20, retryMs: 60, ...options });
+    const thumbs = new Thumbs(cache, render, (id, themeVersion) => ({ ...talk, id, themeVersion }), () => {}, { quietMs: 20, ...options });
     t.after(() => thumbs.close());
     return thumbs;
   };
@@ -136,7 +136,7 @@ test('the old picture of a slide is displayed until its new one exists, also aft
 });
 
 test('a home page is served its cover before the slides of another talk, and the stopped run goes on where it was', async (t) => {
-  const { talk, boot, state, runs, until } = store(t, ['a', 'b', 'c']);
+  const { talk, boot, state, runs, until } = store(t, ['a', 'b', 'c'], { quietMs: 60_000 });
   const other = store(t, ['x', 'y']).talk;
   const thumbs = boot();
   const order = [];
@@ -177,7 +177,7 @@ test('a save after an upgrade of the theme renders with the new theme', async (t
 });
 
 test('a slide that cannot be rendered is tried again after the retry delay, and the other slides are not held up by it', async (t) => {
-  const { talk, boot, state, until, runs, drawn, texts } = store(t, ['a', 'b', 'c']);
+  const { talk, boot, state, until, runs, drawn, texts } = store(t, ['a', 'b', 'c'], { quietMs: 60_000, retryMs: 60_000 });
   const thumbs = boot();
   let broken = true;
   state.act = (_run, slide) => {
@@ -190,7 +190,8 @@ test('a slide that cannot be rendered is tried again after the retry delay, and 
   await until(() => !thumbs.working, 'the queue is not empty');
   assert.deepEqual(drawn(), [], 'a failed picture is rendered again at once');
   broken = false;
-  await new Promise((done) => setTimeout(done, 70));
+  const now = Date.now;
+  t.mock.method(Date, 'now', () => now() + 60_000);
   assert.deepEqual(texts(thumbs), ['dark a', null, 'dark c']);
   await until(() => !thumbs.working && runs.length > 0, 'the failed picture was not tried again');
   assert.deepEqual(texts(thumbs), ['dark a', 'dark b', 'dark c']);
@@ -288,6 +289,16 @@ test('a check stops the pictures that are rendered, and they go on after it', as
   assert.equal(kept[before], (before % 2) + 1, 'a slide was left out or rendered twice');
   stop.abort();
   await previews;
+});
+
+test('nothing on a slide is animated while its picture is taken', async (t) => {
+  const { preview } = verifier(t);
+  const pictures = [];
+  const moving = '<style>@media (prefers-reduced-motion: no-preference) { .slides h1, .slides h2 { visibility: hidden; } }</style>';
+  for (const html of [blankDeckHtml('Verify'), blankDeckHtml('Verify').replace('</head>', `${moving}</head>`)]) {
+    await preview([2], (_slide, picture) => pictures.push(picture.toString('base64')), html);
+  }
+  assert.equal(pictures[0], pictures[1]);
 });
 
 test('a picture that is stopped or late frees its page, also in a browser that leaves the calls of a closed page unanswered', async (t) => {

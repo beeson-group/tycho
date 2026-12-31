@@ -123,6 +123,21 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
+  if (platform === 'other') test('the crosshair of Insert > Line is kept while the line is drawn, and the elements are reached through a drag with the Format Painter', async () => {
+    const page = await linePage(platform);
+    await exec(page, 'insert.line');
+    const a = await screen(page, 200, 300);
+    const b = await screen(page, 600, 330);
+    await drag(page, a, { dx: b.x - a.x, dy: b.y - a.y, hold: true });
+    const under = `document.elementFromPoint(${b.x}, ${b.y})`;
+    assert.equal(await page.evaluate(`document.documentElement.classList.contains('beeson-dragging')`), true);
+    assert.equal(await page.evaluate(`getComputedStyle(${under}).cursor`), 'crosshair');
+    await press(page, 'Escape');
+    await page.evaluate(`document.documentElement.classList.add('beeson-painting', 'beeson-dragging')`);
+    assert.equal(await page.evaluate(`!!${under}.closest('.reveal .slides')`), true);
+    assert.deepEqual(page.errors, []);
+  });
+
   test(`a drag in the mode of Insert > Line displays a line, with Shift at 45 degrees, and Esc leaves the mode, on ${platform}`, async () => {
     const page = await linePage(platform);
     await exec(page, 'insert.line');

@@ -64,7 +64,7 @@ html.beeson-rotating, html.beeson-rotating * { cursor: grabbing !important; user
 .beeson-marquee { position: fixed; box-sizing: border-box; border: 1px solid var(--ed-select, #7048e8); background: color-mix(in srgb, var(--ed-select, #7048e8) 12%, transparent); }
 html.beeson-editing .reveal .beeson-movable:focus-visible { outline: 2px solid var(--ed-select, #7048e8); outline-offset: 6px; }
 .beeson-cursor-shield { position: fixed; inset: 0; z-index: 99999; display: none; background: transparent; user-select: none; -webkit-user-select: none; }
-html.beeson-dragging .beeson-cursor-shield { display: block; cursor: move; }
+html.beeson-dragging:not(.beeson-drawing-line, .beeson-painting) .beeson-cursor-shield { display: block; cursor: move; }
 html.beeson-band, html.beeson-band .reveal * { cursor: move; }
 html.beeson-editing .reveal .slides section img, html.beeson-editing .reveal .slides section video, html.beeson-editing .reveal .slides section .figure-box, html.beeson-editing .reveal .slides section .plate, html.beeson-editing .reveal .slides section .qr, html.beeson-editing .reveal .slides section .shape { cursor: move; }
 html.beeson-editing .reveal .slides section .shape { pointer-events: auto; }

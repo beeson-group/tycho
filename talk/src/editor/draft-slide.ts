@@ -28,9 +28,13 @@ export function install(app: App): void {
   document.body.append(chip);
   const place = () => {
     const slide = app.current();
+    if (!slide || !isDraft(slide)) {
+      chip.hidden = true;
+      return;
+    }
     const box = document.querySelector('.reveal:not(.beeson-peek)')?.getBoundingClientRect();
     const cell = document.querySelector('.beeson-edit-canvas')?.getBoundingClientRect();
-    chip.hidden = !slide || !isDraft(slide) || !box || !cell || !box.width;
+    chip.hidden = !box || !cell || !box.width;
     if (chip.hidden || !box || !cell) return;
     const { width, height } = chip.getBoundingClientRect();
     const x = Math.min(box.right, cell.right) - width;

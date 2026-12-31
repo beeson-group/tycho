@@ -85,19 +85,18 @@ export function install(app: App): void {
       const at = (el: Element) => now.get(el) ?? now.set(el, placeOf(el, slide)).get(el);
       const checked = (t: Element, f: Element) => live.some((c) => c.seen.get(t) === at(t) && c.seen.get(f) === at(f) && (!c.scope || c.scope.contains(t) || c.scope.contains(f)));
       const turns = new Map<Element, number>();
-      const cachedTurn = (el: Element): number => {
+      const turnOf = (el: Element | null): number => {
+        if (!el || el === slide) return 0;
         const hit = turns.get(el);
         if (hit !== undefined) return hit;
-        let deg = 0;
-        for (let node: Element | null = el; node && node !== slide; node = node.parentElement) deg += parseFloat(getComputedStyle(node).rotate) || 0;
-        const mod = deg % 360;
-        turns.set(el, mod);
-        return mod;
+        const deg = (parseFloat(getComputedStyle(el).rotate) || 0) + turnOf(el.parentElement);
+        turns.set(el, deg);
+        return deg;
       };
       const figures = live.length
         ? [...slide.querySelectorAll(FIGURE)].filter((f) => !f.closest('.plate, .backdrop, .surface, .beeson-off') && !f.parentElement?.closest('.plot') && !f.matches('pre.beeson-pending'))
           .map((f) => {
-            const deg = cachedTurn(f);
+            const deg = turnOf(f) % 360;
             const q = deg ? (() => { const b = orientedBox(f, scaleAt(f), deg); return { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width / 2, h: b.height / 2, a: (deg * Math.PI) / 180 }; })() : null;
             return { el: f, part: partOf(f), r: f.getBoundingClientRect(), q };
           }).filter((f) => f.r.width > 0 && f.r.height > 0)
@@ -114,9 +113,10 @@ export function install(app: App): void {
       };
       const footLines = foot ? lines(foot) : [];
       const intoFoot = (r: DOMRect) => footLines.some((l) => meets(r, l));
+      const updates: [Element, boolean][] = [];
       for (const el of slide.querySelectorAll(HOST)) {
         if (el.closest('aside.notes, .backdrop, .beeson-off') || (el.matches('.beeson-pending') && !el.textContent)) {
-          el.classList.remove('beeson-overflow');
+          if (el.classList.contains('beeson-overflow')) updates.push([el, false]);
           continue;
         }
         const r = el.getBoundingClientRect();
@@ -127,13 +127,14 @@ export function install(app: App): void {
         const under = others.filter((f) => hit.some((l) => (f.q ? cuts(l, f.q) : meets(l, f.r))));
         for (const f of under) pairs.push({ text: el, fig: f.el });
         const onFigure = under.length > 0;
-        const tilted = cachedTurn(el) ? lines(el) : null;
+        const tilted = turnOf(el) % 360 ? lines(el) : null;
         const off = tilted ? tilted.some(past) : past(r);
         const out = r.width > 0 && r.height > 0 && (off || reach || onFigure || (el !== foot && !foot?.contains(el) && (tilted ? tilted.some(intoFoot) : intoFoot(r))));
-        el.classList.toggle('beeson-overflow', out);
+        if (el.classList.contains('beeson-overflow') !== out) updates.push([el, out]);
         if (out) n += 1;
         if (out && onFigure) over += 1;
       }
+      for (const [el, out] of updates) el.classList.toggle('beeson-overflow', out);
     }
     const said = sentencesOf(pairs);
     if (n !== app.overflow || over !== app.overFigure || said.join() !== sentences.join()) {

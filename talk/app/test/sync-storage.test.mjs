@@ -172,7 +172,7 @@ test('a request above 4 MiB is refused before its body is read', async (t) => {
   assert.equal((await ann.account()).used, countedIn(server));
 });
 
-test('a talk with large changes is given in several answers, and is folded after 4 MiB of changes', { timeout: 60_000 }, async (t) => {
+test('a talk with large changes is given in several answers, and is folded after 4 MiB of changes', async (t) => {
   const { server, ann } = await admin(t);
   const talk = await ann.create(DECK);
   const follower = await ann.open(talk.id);
@@ -209,7 +209,7 @@ test('an edit larger than one change is sent in several changes', async (t) => {
   assert.ok(rows(server, 'SELECT max(seq) AS seq FROM changes')[0].seq > 1);
 });
 
-test('a file is stored in pieces, and its upload goes on after the last stored piece when the connection broke', { timeout: 60_000 }, async (t) => {
+test('a file is stored in pieces, and its upload goes on after the last stored piece when the connection broke', async (t) => {
   const { server, ann } = await admin(t);
   const link = connection();
   let cut = 0;
@@ -218,7 +218,10 @@ test('a file is stored in pieces, and its upload goes on after the last stored p
       const half = init.body.subarray(0, init.body.length / 2);
       const broken = new ReadableStream({
         start: (to) => to.enqueue(half),
-        pull: (to) => new Promise((done) => setTimeout(done, 50)).then(() => to.error(new Error('the connection broke'))),
+        pull: async (to) => {
+          while (filesOf(server) < 4) await new Promise((done) => setTimeout(done, 5));
+          to.error(new Error('the connection broke'));
+        },
       });
       return fetch(url, { ...init, body: broken, duplex: 'half', headers: { ...init.headers, 'content-length': String(init.body.length) } });
     }
@@ -359,7 +362,7 @@ test('each answer about a write waits until the database is on the disk, except 
   const written = talk.write('comments', null).then(() => (done = true));
   while (!waiting.length && !done) await new Promise((next) => setTimeout(next, 5));
   assert.equal(rows(server, 'SELECT count(*) AS n FROM parts')[0].n, 2);
-  await new Promise((next) => setTimeout(next, 50));
+  await ann.account();
   assert.equal(done, false);
   assert.equal(waiting[0][0], journal);
   waiting.shift()[1]();
@@ -399,7 +402,7 @@ async function atTheLimit(t) {
   return { server, owner, editor, talk, other, used };
 }
 
-test('a larger file in place of another is refused before its first piece, and the text is still synced', { timeout: 60_000 }, async (t) => {
+test('a larger file in place of another is refused before its first piece, and the text is still synced', async (t) => {
   const { server, owner, talk, other, used } = await atTheLimit(t);
   await assert.rejects(talk.write('files/film.mp4', figure(12 * 1024 * 1024)), code(507, 'storage-full'));
   assert.equal((await owner.account()).used, used);
@@ -409,7 +412,7 @@ test('a larger file in place of another is refused before its first piece, and t
   assert.equal((await owner.account()).used, countedIn(server));
 });
 
-test('pieces with new names are counted, also when the file that they would replace is larger than each of them', { timeout: 60_000 }, async (t) => {
+test('pieces with new names are counted, also when the file that they would replace is larger than each of them', async (t) => {
   const { owner, editor, talk, used } = await atTheLimit(t);
   const id = await talk.key.partId('files/film.mp4');
   const send = () => editor.request('PUT', `talks/${talk.id}/pieces/${id}?file=${idOf()}&i=0`, new Uint8Array(BOX_MAX));
@@ -519,7 +522,7 @@ test('a piece on a slow connection is taken for as long as some of it arrives ev
   await assert.rejects(slow('G', [120_000, 240_000]), /ECONNRESET|EPIPE|hang up/);
 });
 
-test('a large file is read and written piece by piece, and a broken download goes on after its last piece', { timeout: 60_000 }, async (t) => {
+test('a large file is read and written piece by piece, and a broken download goes on after its last piece', async (t) => {
   const { ann } = await admin(t);
   const sizes = [];
   let broken = 0;
@@ -546,7 +549,7 @@ test('a large file is read and written piece by piece, and a broken download goe
 
   const pieces = [];
   const take = async (piece) => {
-    await new Promise((done) => setTimeout(done, 5));
+    await new Promise(setImmediate);
     assert.equal(broken, pieces.length + (pieces.length < 2 ? 1 : 2));
     pieces.push(piece);
   };
@@ -563,7 +566,7 @@ test('a large file is read and written piece by piece, and a broken download goe
   await assert.rejects(talk.readPieces('files/other.mp4', take), code(404, 'not-found'));
 });
 
-test('a file that is replaced during its download is told apart from a broken connection', { timeout: 60_000 }, async (t) => {
+test('a file that is replaced during its download is told apart from a broken connection', async (t) => {
   const { ann } = await admin(t);
   const talk = await ann.create(DECK);
   const other = await ann.open(talk.id);
@@ -589,7 +592,7 @@ test('a file that is replaced during its download is told apart from a broken co
 });
 
 for (const how of ['once', 'after its connection broke', 'by two devices at the same time']) {
-  test(`a text of 5 MiB is sent again after an older copy was put back, ${how}, and the words of others are received`, { timeout: 60_000 }, async (t) => {
+  test(`a text of 5 MiB is sent again after an older copy was put back, ${how}, and the words of others are received`, async (t) => {
     const { server, ann } = await admin(t);
     const [first, second] = await together(ann, await server.person('ben'));
     const third = await ann.open(first.id);

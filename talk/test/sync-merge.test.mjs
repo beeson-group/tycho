@@ -90,12 +90,31 @@ test('words without a known place are not written into a tag, a letter, or anoth
   assert.equal(put(DECK, [{ start: 5, end: 5, text: '\ud800' }]), DECK);
 });
 
-test('2,000 changes without a known place are placed in a text of 5 MB within a second', () => {
+function lettersSearched(run) {
+  const { indexOf, lastIndexOf } = String.prototype;
+  let letters = 0;
+  String.prototype.indexOf = function (words, from = 0) {
+    const at = indexOf.call(this, words, from);
+    letters += (at < 0 ? this.length : at) - from;
+    return at;
+  };
+  String.prototype.lastIndexOf = function (words, from = this.length) {
+    const at = lastIndexOf.call(this, words, from);
+    letters += from - at;
+    return at;
+  };
+  try {
+    run();
+  } finally {
+    Object.assign(String.prototype, { indexOf, lastIndexOf });
+  }
+  return letters;
+}
+
+test('the whole text of 5 MB is not searched for each of 2,000 changes without a known place', () => {
   const text = DECK.repeat(Math.ceil(5_000_000 / DECK.length));
   const patches = Array.from({ length: 2000 }, (_, i) => ({ start: i * 2000 + 40, end: i * 2000 + 40, text: 'w' }));
   const near = patches.map((_, i) => `${i} ${'other words '.repeat(4)}`.slice(0, 40));
-  const start = performance.now();
-  assert.equal(placeNear(text, patches, near).length, 2000);
-  const ms = performance.now() - start;
-  assert.ok(ms < 1000, `${ms} ms`);
+  const letters = lettersSearched(() => assert.equal(placeNear(text, patches, near).length, 2000));
+  assert.ok(letters < 100 * text.length, `${letters} letters`);
 });

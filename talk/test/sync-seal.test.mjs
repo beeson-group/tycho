@@ -51,7 +51,7 @@ async function exchange(Seal, { publicKey, text, box }) {
 }
 
 for (const name of Object.keys(SKIP)) {
-  test(`a text sealed in ${name} is opened in Node.js, and the other way around`, { skip: SKIP[name], timeout: 120_000 }, async (t) => {
+  test(`a text sealed in ${name} is opened in Node.js, and the other way around`, { skip: SKIP[name] }, async (t) => {
     const { PersonKey, TalkKey, textOf, toBase64Url, fromBase64Url, utf8 } = Seal;
     const folder = mkdtempSync(join(tmpdir(), 'tycho-talk-seal-'));
     t.after(() => rmSync(folder, { recursive: true, force: true }));

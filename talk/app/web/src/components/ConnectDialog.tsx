@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { api, type Project, type Repository } from '../api.ts';
-import { ago, Dialog, failure } from './ui.tsx';
+import { api, type Project, type Repository, type User } from '../api.ts';
+import { ago, Avatar, Dialog, failure, Icon } from './ui.tsx';
 
 const SLUG = /^[\w.-]+\/[\w.-]+$/;
 const NAME = /^[\w.-]+$/;
@@ -15,13 +15,14 @@ const nameFor = (title: string): string => {
 };
 
 type Props = {
+  user: User;
   project: Project;
   onConnected: () => Promise<void>;
   onError: (text: string) => void;
   onClose: () => void;
 };
 
-export function ConnectDialog({ project, onConnected, onError, onClose }: Props) {
+export function ConnectDialog({ user, project, onConnected, onError, onClose }: Props) {
   const [query, setQuery] = useState('');
   const [owner, setOwner] = useState('');
   const [found, setFound] = useState<{ query: string; repositories: Repository[] } | null>(null);
@@ -75,7 +76,7 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
   const nameOf = ({ repo }: Repository) => (owner && repo.startsWith(`${owner}/`) ? repo.slice(owner.length + 1) : repo);
   const listed = found?.query === typed;
   const repositories = found?.repositories ?? [];
-  const extra = listed && SLUG.test(typed) ? { repo: typed, time: 0 } : null;
+  const extra: Repository | null = listed && SLUG.test(typed) ? { repo: typed, time: 0 } : null;
   const rows = extra && !repositories.some((r) => same(r.repo, extra.repo)) ? [extra, ...repositories] : repositories;
   const chosen = listed ? rows.find((r) => (picked ? r.repo === picked : same(r.repo, typed) || same(nameOf(r), typed))) : undefined;
   const ready = !busy && !!chosen;
@@ -107,32 +108,41 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
   };
 
   return (
-    <Dialog title="Connect to GitHub" size="connect-dialog" onClose={() => !busy && onClose()}>
-      <input
-        className="field"
-        value={query}
-        readOnly={busy}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setPicked('');
-        }}
-        onKeyDown={move}
-        placeholder={owner ? `Search in ${owner}` : 'Search'}
-        aria-label="Search"
-        spellCheck={false}
-      />
+    <Dialog title="Connect to GitHub" icon="github" size="connect-dialog" onClose={() => !busy && onClose()}>
+      <span className="account">
+        <Avatar name={user.name || user.login} url={user.avatarUrl} />
+        <span>{user.login}</span>
+      </span>
+      <div className="search">
+        <Icon name="magnifier" />
+        <input
+          className="field"
+          value={query}
+          readOnly={busy}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setPicked('');
+          }}
+          onKeyDown={move}
+          placeholder={owner ? `Search in ${owner}` : 'Search'}
+          aria-label="Search"
+          spellCheck={false}
+        />
+      </div>
       <div className="repositories" role="listbox" aria-label="Repositories" aria-busy={!listed} tabIndex={0} onKeyDown={move}>
         {refused && <p className="muted">{refused}</p>}
         {!found && <p className="muted">Loading…</p>}
         {rows.map((r) => (
           <div key={r.repo} ref={r === chosen ? row : undefined} role="option" aria-selected={r === chosen} aria-disabled={busy || undefined} onClick={() => !busy && setPicked(r.repo)}>
-            <span className="grow">{nameOf(r)}</span>
-            <span className="muted">{r.time ? ago(r.time) : ''}</span>
+            <Icon name={r.private ? 'lock' : 'repository'} />
+            <span className="name">{nameOf(r)}</span>
+            {r.private !== undefined && <span className="visibility">{r.private ? 'Private' : 'Public'}</span>}
+            <span className="time">{r.time ? ago(r.time) : ''}</span>
           </div>
         ))}
       </div>
       <div className="end">
-        <a className="new muted" href={busy ? undefined : create} target="_blank" rel="noreferrer" onClick={() => (left.current = true)}>
+        <a className="new" href={busy ? undefined : create} target="_blank" rel="noreferrer" onClick={() => (left.current = true)}>
           New Repository
         </a>
         <button type="button" className="btn" disabled={busy} onClick={onClose}>

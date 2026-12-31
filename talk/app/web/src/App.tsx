@@ -126,7 +126,7 @@ export function App() {
 
   if (route.name === 'project') {
     const { preloaded, updateTheme } = opened?.id === route.id ? opened : {};
-    return <WorkspaceView projectId={route.id} preloaded={preloaded} updateTheme={updateTheme} onBack={() => { setOpened(null); navigate('/'); }} />;
+    return <WorkspaceView user={user} projectId={route.id} preloaded={preloaded} updateTheme={updateTheme} onBack={() => { setOpened(null); navigate('/'); }} />;
   }
 
   return (

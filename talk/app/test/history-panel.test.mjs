@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { GLYPHS, REPOSITORY } from '../../../web/src/runtime/icons.ts';
 import { launch } from '../../scripts/chrome.mjs';
 import { BOT_EMAIL, BOT_NAME } from '../server/git.ts';
 import { recordToasts } from '../../test/helpers/history.mjs';
@@ -302,14 +303,17 @@ test('a script in the deck cannot change the link of the talk without a yes in t
 });
 
 const HOUR = 3_600_000;
-const NAMES = [['scitech-2027', 2], ['lpsc-2027', 24 * 8], ['group-meetings', 24 * 22]];
+const NAMES = [['scitech-2027', 2, true], ['lpsc-2027', 24 * 8, true], ['group-meetings', 24 * 22, false]];
+const PICTURE = '/u/7?v=4';
 const UNLISTED = { full_name: 'beeson-group/Unlisted-Talk', default_branch: 'slides' };
 const CONNECT = `document.querySelector('.connect-dialog')`;
 const ROWS = `[...${CONNECT}.querySelectorAll('[role=option]')].map((e) => [...e.querySelectorAll('span')].map((x) => x.textContent).concat(e.getAttribute('aria-selected')))`;
 const READY = `!${CONNECT}.querySelector('.btn.primary').disabled`;
 const CHOSEN = `${ROWS}.filter((r) => r.at(-1) === 'true').map((r) => r[0]).join()`;
 const PICK = `function (name) { [...document.querySelectorAll('.connect-dialog [role=option]')].find((e) => e.textContent.startsWith(name)).click(); }`;
-const PARTS = `JSON.stringify([${CONNECT}, ...${CONNECT}.querySelectorAll(':scope > *, .end > *')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }))`;
+const PLACES_IN = (found) => `JSON.stringify([${CONNECT}, ...${CONNECT}.querySelectorAll('*')].filter((e) => ${found}).map((e) => { const r = e.getBoundingClientRect(); return [e.localName, r.left, r.top, r.width, r.height].join(' '); }))`;
+const PARTS = PLACES_IN(`!e.closest('.repositories > *')`);
+const IN_ROWS = PLACES_IN(`e.closest('.repositories > *')`);
 const LINK = `${CONNECT}.querySelector('.end a')`;
 const CREATE = (name) => `https://github.com/new?owner=beeson-group&name=${name}&visibility=private`;
 const BACK = `window.dispatchEvent(new Event('focus'))`;
@@ -336,16 +340,17 @@ async function onGithub(t) {
   t.after(() => rmSync(host, { recursive: true, force: true }));
   const bare = (name) => gitAs('Pia', host, ['init', '-q', '--bare', '-b', 'main', join(host, 'beeson-group', `${name}.git`)]);
   for (const name of [...NAMES.map(([name]) => name), 'Unlisted-Talk']) bare(name);
-  const repositories = NAMES.map(([name, hours]) => ({ full_name: `beeson-group/${name}`, pushed_at: new Date(Date.now() - hours * HOUR - 60_000).toISOString(), default_branch: name === 'lpsc-2027' ? 'talks' : 'main' }));
+  const repositories = NAMES.map(([name, hours, hidden]) => ({ full_name: `beeson-group/${name}`, private: hidden, pushed_at: new Date(Date.now() - hours * HOUR - 60_000).toISOString(), default_branch: name === 'lpsc-2027' ? 'talks' : 'main' }));
   github.create = (name) => {
     bare(name);
-    repositories.push({ full_name: `beeson-group/${name}`, pushed_at: new Date().toISOString(), default_branch: 'main' });
+    repositories.push({ full_name: `beeson-group/${name}`, private: true, pushed_at: new Date().toISOString(), default_branch: 'main' });
   };
   const server = createServer(async (req, res) => {
     const answer = (status, data) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data));
     calls.push(`${req.method} ${req.url}`);
     if (github.held && req.url.startsWith(github.held.path)) await github.held.wait;
     if (req.url === github.refused) return answer(500, {});
+    if (req.url.startsWith(PICTURE)) return res.writeHead(200, { 'content-type': 'image/svg+xml', 'access-control-allow-origin': '*' }).end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1" fill="#4b3590"/></svg>');
     if (req.url === '/orgs/beeson-group/installation' || /^\/repos\/[^/]+\/[^/]+\/installation$/.test(req.url)) return answer(200, { id: 7 });
     if (req.url === '/app/installations/7/access_tokens') return answer(201, { token: 'ghs_x' });
     if (req.url.startsWith('/installation/repositories')) return answer(200, { repositories });
@@ -358,6 +363,7 @@ async function onGithub(t) {
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   t.after(() => server.close());
   const talk = await rig(t, { title: 'The Rehearsal Talk', connected: false, extra: { githubAllowedOrgs: ['beeson-group'], githubHost: pathToFileURL(host).href, githubApiBase: `http://127.0.0.1:${server.address().port}`, githubAppId: '1', githubAppPrivateKey: pem } });
+  talk.app.store.state.users.find((user) => user.login === 'pia').avatarUrl = `http://127.0.0.1:${server.address().port}${PICTURE}`;
   return { talk, calls, github, hold };
 }
 
@@ -389,7 +395,7 @@ for (const [device, width, height, mobile] of [['a desktop', 1280, 800, false], 
     const at = await chooser(talk, { width, height, mobile });
     const { page } = at;
     assert.equal(await page.evaluate(`${CONNECT}.querySelector('input').placeholder`), 'Search in beeson-group');
-    assert.deepEqual(await page.evaluate(ROWS), [['scitech-2027', '2 hours ago', 'false'], ['lpsc-2027', '1 week ago', 'false'], ['group-meetings', '3 weeks ago', 'false']]);
+    assert.deepEqual(await page.evaluate(ROWS), [['scitech-2027', 'Private', '2 hours ago', 'false'], ['lpsc-2027', 'Private', '1 week ago', 'false'], ['group-meetings', 'Public', '3 weeks ago', 'false']]);
     assert.deepEqual(await page.evaluate(`[...${CONNECT}.querySelector('.end').children].map((e) => [e.tagName, e.textContent])`), [['A', 'New Repository'], ['BUTTON', 'Cancel'], ['BUTTON', 'Connect']]);
     assert.deepEqual(await page.evaluate(`(({ href, target, rel }) => [href, target, rel])(${LINK})`), [CREATE('talk-the-rehearsal-talk'), '_blank', 'noreferrer']);
     const parts = await page.evaluate(PARTS);
@@ -416,6 +422,56 @@ for (const [device, width, height, mobile] of [['a desktop', 1280, 800, false], 
     await page.waitFor(`!${CONNECT}`);
     assert.deepEqual(await page.evaluate('asked'), []);
     assert.equal((await linkOf(talk)).githubRepo, null);
+    await page.close();
+  });
+}
+
+for (const [width, height, mobile, theme, colors] of [
+  [1440, 900, false, 'light', { link: 'rgb(9, 105, 218)', chosen: 'rgb(221, 244, 255)' }],
+  [390, 844, true, 'dark', { link: 'rgb(68, 147, 248)', chosen: 'rgba(56, 139, 253, 0.16)' }],
+]) {
+  test(`at ${width} px, no part of the window Connect to GitHub is moved while the list and the picture are loaded or by a chosen row, and it has the look of GitHub`, TIME, async (t) => {
+    const { talk, calls, hold } = await onGithub(t);
+    const at = await opened(talk, { width, height, mobile, theme });
+    const { page } = at;
+    await at.shows('Tag Version');
+    const lists = () => calls.filter((c) => c.includes('/installation/repositories')).length;
+    const painted = () => page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))');
+    const before = lists();
+    const showList = hold('/installation/repositories');
+    await at.run(`${Q('.beeson-session-github')}.click()`);
+    await page.waitFor(`${CONNECT}?.querySelector('.repositories').textContent === 'Loading…'`);
+    await painted();
+    const parts = await page.evaluate(PARTS);
+    showList();
+    await page.waitFor(`${ROWS}.length === 3 && ${CONNECT}.querySelector('.account img').naturalWidth > 0`);
+    await painted();
+    assert.equal(await page.evaluate(PARTS), parts, 'a part of the window was moved when the list was loaded');
+    assert.equal(lists(), before + 1, 'the list was loaded more than once');
+
+    assert.equal(await page.evaluate(`${CONNECT}.querySelector('h3').textContent`), 'Connect to GitHub');
+    assert.equal(await page.evaluate(`${CONNECT}.querySelector('.account').textContent`), 'pia');
+    assert.equal(await page.evaluate(`${CONNECT}.querySelector('.account img').getAttribute('src')`), talk.app.store.state.users.find((user) => user.login === 'pia').avatarUrl);
+    const heading = await page.evaluate(`(() => {
+      const [box, logo, title, picture, login] = ['', ' h3 svg', ' h3', ' .account .avatar', ' .account span:last-child'].map((q) => document.querySelector('.connect-dialog' + q).getBoundingClientRect());
+      return [logo.left - box.left < 30, logo.right < title.right, title.right < picture.left, picture.right < login.left, box.right - login.right < 30, Math.abs(logo.top + logo.bottom - picture.top - picture.bottom) < 2];
+    })()`);
+    assert.deepEqual(heading, Array(6).fill(true), 'the logo is not left of the title, or the account is not at the top right');
+
+    const paths = `[...${CONNECT}.querySelectorAll('[role=option]')].map((e) => [...e.querySelectorAll('svg path')].map((p) => p.getAttribute('d')))`;
+    assert.deepEqual(await page.evaluate(paths), [GLYPHS.lock.d, GLYPHS.lock.d, REPOSITORY.d]);
+    const rows = await page.evaluate(IN_ROWS);
+    for (const name of ['scitech-2027', 'group-meetings']) {
+      await callIn(page, PICK, name);
+      await page.waitFor(`${CHOSEN} === '${name}' && ${READY}`);
+      await painted();
+      assert.equal(await page.evaluate(PARTS), parts, `a part of the window was moved when ${name} was chosen`);
+      assert.equal(await page.evaluate(IN_ROWS), rows, `a part of a row was moved when ${name} was chosen`);
+    }
+    const look = await page.evaluate(`[...${CONNECT}.querySelectorAll('[role=option]')].map((e) => [getComputedStyle(e.querySelector('.name')).color, getComputedStyle(e).backgroundColor, getComputedStyle(e).boxShadow])`);
+    const plain = [colors.link, 'rgba(0, 0, 0, 0)', 'none'];
+    assert.deepEqual(look, [plain, plain, [colors.link, colors.chosen, `${colors.link} 3px 0px 0px 0px inset`]]);
+    assert.deepEqual(page.errors, []);
     await page.close();
   });
 }
@@ -501,7 +557,7 @@ test('a typed repository is found without regard to capitals and is connected to
   const at = await chooser(talk);
   await callIn(at.page, TYPE, 'Search', 'Beeson-Group/LPSC-2027');
   await at.page.waitFor(READY);
-  assert.deepEqual(await at.page.evaluate(ROWS), [['lpsc-2027', '1 week ago', 'true']]);
+  assert.deepEqual(await at.page.evaluate(ROWS), [['lpsc-2027', 'Private', '1 week ago', 'true']]);
   await callIn(at.page, TYPE, 'Search', 'Beeson-Group/unlisted-talk');
   await at.page.waitFor(`${READY} && ${ROWS}[0][1] === ''`);
   await callIn(at.page, BUTTON, 'Connect');

@@ -10,13 +10,14 @@ const PLATFORMS = ['mac', 'other'];
 const MENUS = ['File', 'Edit', 'Insert', 'Slide', 'Format', 'Arrange', 'View', 'Help'];
 const REMOVED = ['Rulers', 'Guides', 'Clear All Guides on Slide', 'Copy Guides', 'Paste Guides', 'Grid and Guides', 'Gridlines', 'Snap to Grid', 'Grid Settings…'];
 const KEYS = { mac: ['Mod+R', 'Ctrl+Mod+R', "Mod+'"], other: ['Alt+Shift+R', "Mod+'"] };
-const STORED = {
-  'beeson-edit-rulers': '1',
-  'beeson-edit-grid': '1',
-  'beeson-edit-grid-snap': '1',
-  'beeson-edit-grid-spacing': '60',
-  'beeson-edit-guides-copied': '{"x":[480],"y":[270]}',
-};
+const STORE_SETTINGS = `(() => {
+  localStorage.setItem('beeson-edit-rulers', '1');
+  localStorage.setItem('beeson-edit-grid', '1');
+  localStorage.setItem('beeson-edit-grid-snap', '1');
+  localStorage.setItem('beeson-edit-grid-spacing', '60');
+  localStorage.setItem('beeson-edit-guides-copied', '{"x":[480],"y":[270]}');
+  return localStorage.length;
+})()`;
 const WINDOWS = { '1440 px': { width: 1440, height: 900 }, '390 px': { width: 390, height: 844 } };
 
 let browser;
@@ -30,11 +31,12 @@ after(async () => {
   server?.close();
 });
 
-async function load(t, { platform = 'other', size = WINDOWS['1440 px'], stored = {} } = {}) {
+async function load(t, { platform = 'other', size = WINDOWS['1440 px'], stored = false } = {}) {
   const page = await browser.newPage(size);
   t.after(() => page.close().catch(() => {}));
   await page.goto(`${server.origin}/theme/beeson.css`);
-  await page.evaluate(`(() => { localStorage.clear(); for (const [k, v] of Object.entries(${JSON.stringify(stored)})) localStorage.setItem(k, v); return true; })()`);
+  await page.evaluate('localStorage.clear()');
+  if (stored) assert.equal(await page.evaluate(STORE_SETTINGS), 5);
   await page.goto(`${server.origin}/${DECK}?edit&still&edit-platform=${platform}`);
   await page.waitFor(deckSettled);
   await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -134,7 +136,7 @@ for (const [name, size] of Object.entries(WINDOWS)) {
 
   test(`the stored settings of the rulers and the grid are ignored, at ${name}`, async (t) => {
     const was = await places(await load(t, { size }));
-    const page = await load(t, { size, stored: STORED });
+    const page = await load(t, { size, stored: true });
     assert.deepEqual(await places(page), was, 'a stored setting moves the slide');
     await clickText(page, '.reveal section.present > p:not(.fragment)');
     await press(page, 'End');

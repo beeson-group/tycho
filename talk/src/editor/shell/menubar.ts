@@ -242,7 +242,7 @@ export function install(app: App): void {
     fit();
     warn();
   }).observe(row);
-  app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], dim);
+  app.onPanelRefresh(['content', 'selection', 'slide', 'structure', 'layout'], dim);
   const header = document.querySelector('.beeson-edit-header');
   if (header) header.prepend(row);
   else document.body.append(row);

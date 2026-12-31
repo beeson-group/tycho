@@ -213,7 +213,7 @@ for (const platform of PLATFORMS) {
       await page.evaluate(`Reveal.slide(${n})`);
       await frames(page);
       assert.equal(await count(page), `Slide ${n + 1} of ${total}`);
-      assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-nav .row[aria-current="true"] .no').textContent`), String(n + 1));
+      await page.waitFor(`document.querySelector('.beeson-edit-nav .row[aria-current="true"] .no').textContent === '${n + 1}'`);
     }
     await page.evaluate('Reveal.slide(3)');
     await frames(page);

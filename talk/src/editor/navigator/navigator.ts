@@ -384,17 +384,23 @@ export class Navigator implements Pane {
       if (row.title.textContent !== title) row.title.textContent = title;
       if (row.kind.textContent !== kind) row.kind.textContent = kind;
       row.el.classList.toggle('skip', hidden);
-      row.dots.hidden = !steps;
+      if (row.dots.hidden === steps) row.dots.hidden = !steps;
       const effect = transitionName(this.app, slide);
-      row.trans.hidden = !effect;
+      if (row.trans.hidden === !!effect) row.trans.hidden = !effect;
       const draft = isDraft(slide);
-      row.draft.hidden = !draft;
+      if (row.draft.hidden === draft) row.draft.hidden = !draft;
       const label = `Slide ${i + 1}: ${title}${hidden ? ', hidden' : ''}${draft ? ', draft' : ''}${steps ? ', with steps' : ''}${effect ? `, with the transition ${effect}` : ''}`;
       if (row.el.getAttribute('aria-label') !== label) row.el.setAttribute('aria-label', label);
-      row.el.title = `Slide ${i + 1}: ${title}`;
+      const tip = `Slide ${i + 1}: ${title}`;
+      if (row.el.title !== tip) row.el.title = tip;
     });
     if (changed && this.thumbs) this.thumbs.setHosts(new Map([...this.rows].map(([s, r]) => [s, r.pic])));
     this.paint(focusIn || this.list.contains(document.activeElement));
+    this.refreshed?.();
+  }
+
+  slideShown(): void {
+    this.paint();
     this.refreshed?.();
   }
 
@@ -408,9 +414,9 @@ export class Navigator implements Pane {
     for (const [slide, row] of this.rows) {
       const here = slide === current;
       row.el.classList.toggle('changed', this.changed.has(slide));
-      row.el.setAttribute('aria-current', here ? 'true' : 'false');
-      row.el.setAttribute('aria-selected', sel.has(slide) ? 'true' : 'false');
-      row.el.tabIndex = here ? 0 : -1;
+      if ((row.el.getAttribute('aria-current') === 'true') !== here) row.el.setAttribute('aria-current', String(here));
+      if ((row.el.getAttribute('aria-selected') === 'true') !== sel.has(slide)) row.el.setAttribute('aria-selected', String(sel.has(slide)));
+      if ((row.el.tabIndex === 0) !== here) row.el.tabIndex = here ? 0 : -1;
       if (here && !this.drag) {
         if (this.on) row.el.scrollIntoView({ block: 'nearest' });
         if (focusIn && document.activeElement !== row.el) row.el.focus({ preventScroll: true });

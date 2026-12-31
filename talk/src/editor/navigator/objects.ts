@@ -448,7 +448,7 @@ export function install(app: App): void {
   });
 
   document.body.append(root);
-  app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], () => refresh());
+  app.onPanelRefresh(['content', 'selection', 'slide', 'structure', 'layout'], () => refresh());
   app.listen('resize', () => refresh());
   app.listen('slide', () => (focusKey = null));
   new MutationObserver(() => refresh()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });

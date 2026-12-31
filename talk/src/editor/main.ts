@@ -117,8 +117,8 @@ app.shownSteps = shownSteps;
 app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], () => {
   shownSteps.refresh();
   steps.refresh();
-  nav.refresh();
 });
+app.onPanelRefresh(['content', 'selection', 'slide', 'structure', 'layout'], (flags) => (flags.size === 1 && flags.has('slide') ? nav.slideShown() : nav.refresh()));
 
 installTrusted();
 installCanvas(app);
@@ -217,7 +217,7 @@ async function init(): Promise<void> {
     }
     d.on('slidechanged', () => {
       app.emit('slide');
-      app.invalidate();
+      app.invalidate('slide');
     });
     d.on('resize', () => {
       if (app.stage?.zooming) return;

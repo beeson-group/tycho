@@ -61,6 +61,25 @@ test('a slide changed twice stops the sync, and each choice saves the deck first
   assert.equal((await r.api('git/resolve', { sha: conflicts.sha, slide: 2, use: 'github' })).status, 409);
 });
 
+test('Use GitHub replaces the slide of the conflict while another person adds slides before it', async (t) => {
+  const r = await met(t);
+  const { conflicts } = await r.api('git/commit', { message: 'Mine', sync: true }).then(async () => (await r.api('git/status')).data);
+  const added = [];
+  const typing = setInterval(() => {
+    const text = r.session.authority.text;
+    const at = text.indexOf('<section');
+    added.unshift(`<section>\n  <h2>Added ${added.length + 1}</h2>\n</section>`);
+    r.session.history.replace(`${text.slice(0, at)}${added[0]}\n\n${text.slice(at)}`, 'file');
+  }, 4);
+  const before = r.session.authority.text;
+  const answer = await r.api('git/resolve', { sha: conflicts.sha, slide: conflicts.slides[0].slide, use: 'github' });
+  clearInterval(typing);
+  assert.equal(answer.status, 200, JSON.stringify(answer.data));
+  assert.ok(added.length > 3, `${added.length} slides were added`);
+  const at = before.indexOf('<section');
+  assert.equal(r.session.authority.text, `${before.slice(0, at)}${added.map((slide) => `${slide}\n\n`).join('')}${before.slice(at).replace(ours(3), theirs(3))}`);
+});
+
 test('edits to neighboring lines and files of both sides are merged without a question', async (t) => {
   const r = await met(t, [3], [4, 5]);
   writeFileSync(join(r.peer, 'notes.txt'), 'one\ntwo\nthree\n');

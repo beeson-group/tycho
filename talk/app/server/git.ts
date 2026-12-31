@@ -909,7 +909,8 @@ export async function resolveSlide(
   if (!session) throw new GitError('the deck is not open', 409);
   await flushSession(session);
   const met = await meeting(dir, options.branch, session.authority.text);
-  const conflict = met?.remote === options.sha ? met.slides.find((c) => c.theirs === options.slide) : undefined;
+  const slides = met?.remote === options.sha ? mergeSides(dir, { ...met.sides, ours: unmarked(session.authority.text) }).conflicts : [];
+  const conflict = slides.find((c) => c.theirs === options.slide);
   if (!met || !conflict) throw new GitError('the slide has no conflict any more', 409);
   if (options.use === 'github') {
     const text = withSlide(session.authority.text, met.sides.theirs, conflict.theirs, conflict.ours);

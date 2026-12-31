@@ -28,6 +28,7 @@ export type SealedPart = { id: string; version: Version; account: number; time: 
 
 export type Feed = {
   role: SyncRole;
+  deck: string;
   past: Version[];
   common: number | null;
   follows: boolean;

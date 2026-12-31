@@ -62,6 +62,7 @@ async function seal(key: CryptoKey, label: string, bytes: Bytes): Promise<Bytes>
 
 async function open(key: CryptoKey, label: string, box: Bytes): Promise<Bytes> {
   if (box[0] > FORMAT) throw new NewerFormat('this talk was written with a newer version of tycho.talk');
+  if (box[0] !== FORMAT) throw new Error('this was not written by tycho.talk');
   const iv = box.subarray(1, 1 + IV_BYTES);
   return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: utf8(`${NAME} ${label}`) }, key, box.subarray(1 + IV_BYTES)));
 }

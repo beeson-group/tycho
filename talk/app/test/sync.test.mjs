@@ -47,6 +47,8 @@ test('a sealed text is opened only with the key, the talk, and the label with wh
   const later = box.slice();
   later[0] = 2;
   await assert.rejects(key.open('a label', later), /newer version of tycho.talk/);
+  later[0] = 0;
+  await assert.rejects(key.open('a label', later), /not written by tycho.talk/);
   assert.equal(await key.partId('notes.txt'), await key.partId('notes.txt'));
   assert.notEqual(await key.partId('notes.txt'), await (await TalkKey.make('talk-one')).partId('notes.txt'));
 });

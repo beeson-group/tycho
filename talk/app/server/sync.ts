@@ -363,14 +363,14 @@ export class SyncServer {
   }
 
   private feedAt(account: AccountRow, id: string, past: Version[]): Feed {
-    const { role, oldest, upto } = this.access(account, id, 'read');
+    const { role, deck, oldest, upto } = this.access(account, id, 'read');
     const known = this.pastOf(id);
     const common = commonOf(past, known);
     const follows = common !== null && common >= oldest && common === parseVersion(past.at(-1))!.n;
     const from = follows ? common : upto;
     const changes = this.all<Omit<SealedChange, 'box'> & { box: Uint8Array }>('SELECT n, base, client, seq, account, time, box FROM changes WHERE talk = ? AND n > ? ORDER BY n', id, from);
     const parts = this.all<SealedPart>('SELECT id, version, account, time, size, head FROM parts WHERE talk = ? AND n > ?', id, follows ? from : -1);
-    return { role, past: known, common, follows, upto, changes: changes.map((change) => ({ ...change, box: Buffer.from(change.box).toString('base64url') })), parts };
+    return { role, deck, past: known, common, follows, upto, changes: changes.map((change) => ({ ...change, box: Buffer.from(change.box).toString('base64url') })), parts };
   }
 
   private async feed(req: IncomingMessage, res: ServerResponse, account: AccountRow, id: string, query: URLSearchParams): Promise<void> {

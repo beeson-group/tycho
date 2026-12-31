@@ -15,6 +15,7 @@ type Content = { patches: Patch[]; restores?: Applied };
 type Change = Omit<SealedChange, 'box'> & { content: Content | null };
 type Head = { name: string; gone?: true };
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
+type KnownPart = Omit<SealedPart, 'head'> & Partial<Head>;
 
 export type Part = Omit<SealedPart, 'head'> & Head;
 
@@ -104,11 +105,11 @@ export class SyncAccount {
 export class SyncTalk {
   readonly id: string;
   readonly key: TalkKey;
-  readonly parts = new Map<string, Part>();
   role: SyncRole = 'owner';
   foldAfter = FOLD_AFTER;
   private readonly account: SyncAccount;
   private readonly client = toBase64Url(randomBytes(12));
+  private known = new Map<string, KnownPart>();
   private order = new Order('', 0, []);
   private replica: Replica | null = null;
   private past: Version[] = [];
@@ -133,6 +134,10 @@ export class SyncTalk {
 
   get unsent(): boolean {
     return this.replica!.inFlight || this.replica!.mine !== this.replica!.base;
+  }
+
+  get parts(): Map<string, Part> {
+    return new Map([...this.known.values()].filter((part): part is Part => part.name !== undefined).map((part) => [part.name, part]));
   }
 
   knows(version: Version): boolean {
@@ -226,10 +231,10 @@ export class SyncTalk {
     return next;
   }
 
-  private async feed(wait: number): Promise<{ feed: Feed; changes: Change[]; parts: Part[] }> {
+  private async feed(wait: number): Promise<{ feed: Feed; changes: Change[]; parts: KnownPart[] }> {
     const feed = await this.account.json<Feed>('GET', `talks/${this.id}/changes?past=${this.past.join()}&wait=${wait}`);
     const changes = await Promise.all(feed.changes.map(({ box, ...change }) => this.opened(change, box)));
-    const parts = await Promise.all(feed.parts.map(async ({ head, ...part }) => ({ ...part, ...((await this.json(`head ${part.id}`, head)) as Head) })));
+    const parts = await Promise.all(feed.parts.map(async ({ head, ...part }) => ({ ...part, ...(await this.headOf(part.id, head).catch(() => ({}))) })));
     return { feed, changes, parts };
   }
 
@@ -237,9 +242,16 @@ export class SyncTalk {
     return JSON.parse(textOf(await this.key.open(label, fromBase64Url(box))));
   }
 
+  private async headOf(id: string, box: string): Promise<Head> {
+    const head = (await this.json(`head ${id}`, box)) as Head;
+    if ((await this.key.partId(head.name)) !== id) throw new Error('this head belongs to another part');
+    return head;
+  }
+
   private async opened(change: Omit<SealedChange, 'box'>, box: string): Promise<Change> {
     try {
-      return { ...change, content: (await this.json(labelOf(change), box)) as Content };
+      const content = (await this.json(labelOf(change), box)) as Content;
+      return { ...change, content: isContent(content) ? content : null };
     } catch (e) {
       if (e instanceof NewerFormat) throw e;
       return { ...change, content: null };
@@ -268,10 +280,9 @@ export class SyncTalk {
   private async load(): Promise<void> {
     const asked = this.version;
     const { feed, changes, parts } = await this.feed(0);
-    const deck = parts.find((part) => part.name === DECK)!;
-    const { version, bytes } = await this.contents(deck.id);
+    const { version, bytes } = await this.contents(feed.deck);
     if (this.version !== asked) return;
-    if (version !== deck.version) return this.load();
+    if (version !== parts.find((part) => part.id === feed.deck)?.version) return this.load();
     const { applied, text } = deckOf(bytes);
     const next = new Order(text, feed.upto, applied);
     let common: string | null = null;
@@ -292,7 +303,7 @@ export class SyncTalk {
     this.order = next;
     this.sending = null;
     this.own = 0;
-    this.parts.clear();
+    this.known.clear();
     this.arrived(feed, parts);
   }
 
@@ -306,11 +317,11 @@ export class SyncTalk {
     }
   }
 
-  private arrived(feed: Feed, parts: Part[]): void {
+  private arrived(feed: Feed, parts: KnownPart[]): void {
     this.role = feed.role;
     this.past = feed.past;
     this.upto = feed.upto;
-    for (const part of parts) this.parts.set(part.name, part);
+    for (const part of parts) this.known.set(part.id, part);
   }
 
   private async contents(id: string): Promise<{ version: Version; bytes: Bytes }> {
@@ -326,9 +337,9 @@ export class SyncTalk {
     const id = await this.key.partId(name);
     const head: Head = bytes ? { name } : { name, gone: true };
     const [sealedHead, box] = await this.sealed(id, head, bytes ?? new Uint8Array());
-    const was = this.parts.get(name)?.version ?? '';
+    const was = this.known.get(id)?.version ?? '';
     const part = await this.account.json<Omit<SealedPart, 'head'>>('PUT', `talks/${this.id}/parts/${id}?was=${was}${query}`, bytes ? box : undefined, { [HEAD]: sealedHead });
-    this.parts.set(name, { ...part, ...head });
+    this.known.set(id, { ...part, ...head });
   }
 
   private async fold(): Promise<void> {
@@ -413,6 +424,11 @@ class Order {
     while (this.n < to) applied(this.authority.enter([], '').op!);
   }
 }
+
+const isTable = (table: unknown): table is Applied =>
+  Array.isArray(table) && table.every((one) => Array.isArray(one) && typeof one[0] === 'string' && Number.isSafeInteger(one[1]));
+
+const isContent = (content: Content | null): boolean => content?.restores === undefined || isTable(content.restores);
 
 const nOf = (feed: Feed): number => parseVersion(feed.past.at(-1))!.n;
 

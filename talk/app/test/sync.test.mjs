@@ -376,6 +376,25 @@ test('a change whose answer was lost is sent again, and is in the talk once', as
   assert.equal(rows(server, 'SELECT * FROM changes').length, 1);
 });
 
+test('a change with an older base is stored after another device could not write the talk as a whole', async (t) => {
+  const server = await syncServer(t);
+  let broken = false;
+  const unreliable = (url, init) =>
+    broken && init.method === 'PUT' && url.includes('/parts/') ? Promise.reject(new TypeError('fetch failed')) : fetch(url, init);
+  const [first, second] = await together(await server.person('ann', { fetch: unreliable }), await server.person('ben'));
+  await settle(first, second);
+  first.foldAfter = 1;
+  broken = true;
+  first.edit(first.text.replace('Words of slide 0', 'Words of Ann'));
+  await assert.rejects(first.sync(), /fetch failed/);
+  broken = false;
+  second.edit(second.text.replace('Words of slide 1', 'Words of Ben'));
+  assert.equal(await second.send(), true);
+  await settle(first, second);
+  assert.equal(first.text, DECK.replace('Words of slide 0', 'Words of Ann').replace('Words of slide 1', 'Words of Ben'));
+  assert.equal(first.text, second.text);
+});
+
 for (const stored of [true, false]) {
   test(`a change that was ${stored ? 'stored without an answer' : 'not stored'} is in the talk once after its row could have been removed by two folds`, async (t) => {
     const server = await syncServer(t);

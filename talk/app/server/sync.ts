@@ -55,7 +55,7 @@ const TABLES = `
   CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, login TEXT NOT NULL, name TEXT NOT NULL, avatar_url TEXT NOT NULL, email TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0, max INTEGER NOT NULL DEFAULT ${FIRST_LIMIT}, public_key TEXT);
   CREATE TABLE IF NOT EXISTS sessions (hash TEXT NOT NULL UNIQUE, account INTEGER NOT NULL REFERENCES accounts, time INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS sign_ins (account INTEGER NOT NULL REFERENCES accounts, address TEXT NOT NULL, time INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS talks (id TEXT PRIMARY KEY, owner INTEGER NOT NULL REFERENCES accounts, deck TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, upto INTEGER NOT NULL DEFAULT 0, oldest INTEGER NOT NULL DEFAULT 0, lowest INTEGER NOT NULL DEFAULT 0, time INTEGER NOT NULL) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS talks (id TEXT PRIMARY KEY, owner INTEGER NOT NULL REFERENCES accounts, deck TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, upto INTEGER NOT NULL DEFAULT 0, oldest INTEGER NOT NULL DEFAULT 0, time INTEGER NOT NULL) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS runs (talk TEXT NOT NULL REFERENCES talks, run TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (talk, run)) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS shares (talk TEXT NOT NULL REFERENCES talks, account INTEGER NOT NULL REFERENCES accounts, role TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (talk, account)) WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS shares_of_account ON shares (account);
@@ -66,7 +66,7 @@ const TABLES = `
 `;
 
 type AccountRow = { id: number; login: string; name: string; avatar_url: string; email: string; used: number; max: number; public_key: string | null };
-type TalkRow = { id: string; owner: number; deck: string; n: number; upto: number; oldest: number; lowest: number; role: SyncRole };
+type TalkRow = { id: string; owner: number; deck: string; n: number; upto: number; oldest: number; role: SyncRole };
 type PartRow = SealedPart & { file: string | null };
 type PieceRow = { path: string; size: number };
 type OwnedTalk = { id: string; owner: number };
@@ -561,7 +561,7 @@ export class SyncServer {
       if (earlier) return earlier.n;
       const base = this.numberAt(id, query.get('base'));
       if (base < talk.oldest) throw new Refusal(409, 'removed', 'it is not known any more whether this change was stored');
-      if (base < talk.lowest || base < talk.n - WINDOW || (query.has('newest') && base < talk.n))
+      if (base < talk.upto || base < talk.n - WINDOW || (query.has('newest') && base < talk.n))
         throw new Refusal(409, 'stale', 'this change is based on a text that is too old', talk.n);
       this.charge(talk.owner, box.length + ROW_BYTES);
       const { n, time } = this.next(id);
@@ -610,29 +610,24 @@ export class SyncServer {
     return upto;
   }
 
-  private piecesOf(
-    account: AccountRow,
-    id: string,
-    name: string,
-    query: URLSearchParams,
-  ): { owner: number; file: string; n: number; replaced: number; upto: number | null } {
+  private piecesOf(account: AccountRow, id: string, name: string, query: URLSearchParams): { owner: number; file: string; n: number; replaced: number } {
     const file = matching(query.get('file'), ID);
     const talk = this.one('SELECT id FROM talks WHERE id = ?', id) ? this.access(account, id, 'edit') : null;
     const of = talk ?? { id, owner: account.id };
     const before = this.partOf(id, name)?.file;
     if (talk?.deck === name && before !== file && !query.has('upto')) throw taken();
+    if (talk && before !== file) this.foldAt(talk, name, query);
     const replaced = before ? countedFile(this.filePieces(of, before)) : 0;
-    return { owner: of.owner, file, n: this.filePieces(of, file).length, replaced, upto: talk && before !== file ? this.foldAt(talk, name, query) : null };
+    return { owner: of.owner, file, n: this.filePieces(of, file).length, replaced };
   }
 
   private async piece(req: IncomingMessage, account: AccountRow, id: string, name: string, query: URLSearchParams): Promise<{ n: number }> {
     const i = numberOf(query.get('i'));
     const size = lengthOf(req, BOX_MAX);
     if (!size) throw invalid();
-    const { owner, n, replaced, upto } = this.piecesOf(account, id, name, query);
+    const { owner, n, replaced } = this.piecesOf(account, id, name, query);
     if (i !== n) return { n };
     this.fits(owner, countedFile([{ size }]) - replaced);
-    if (upto !== null) this.all('UPDATE talks SET lowest = max(lowest, ?) WHERE id = ?', upto, id);
     const path = randomBytes(16).toString('hex');
     let kept = false;
     try {

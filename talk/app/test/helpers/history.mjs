@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { loadConfig } from '../../server/config.ts';
 import { startAppServer } from '../../server/http.ts';
+import { callIn, waitIn } from '../../../test/helpers/apply.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..', '..');
 
@@ -111,17 +112,22 @@ export async function rig(t, { owner = 'Pia', title = 'scitech-2027', connected 
 }
 
 const FRAME = `document.querySelector('iframe')?.contentWindow`;
+const IN_TALK = `function (code, given) {
+  const talk = document.querySelector('iframe')?.contentWindow;
+  if (!talk) return null;
+  talk.given = given;
+  return talk.eval(code);
+}`;
 
 export async function openTalk(browser, rigged, { name = 'Pia', width = 1280, height = 800, mobile = false, theme = 'light', script = '' } = {}) {
   const page = await browser.newPage({ width, height, mobile });
   await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
   if (script) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: script });
-  await page.goto(`${rigged.app.url}/`);
-  await page.evaluate(`fetch('/api/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: ${JSON.stringify(JSON.stringify({ login: name.toLowerCase(), name, isOrgMember: true }))} }).then((r) => r.status)`);
-  page.errors.length = 0;
+  const [cookie, value] = (await signIn(rigged.app.url, name)).split('=');
+  await page.send('Network.setCookie', { name: cookie, value, url: rigged.app.url });
   await page.goto(rigged.url);
   await page.waitFor(`!!${FRAME}?.document?.querySelector('.beeson-edit-menubar') && ${FRAME}.eval("window.BeesonSession?.client?.()?.connection === 'online'")`, 60_000);
-  const run = (code) => page.evaluate(`${FRAME}.eval(${JSON.stringify(code)})`);
-  const until = (code, timeout = 15_000) => page.waitFor(`${FRAME}.eval(${JSON.stringify(code)})`, timeout);
+  const run = (code, ...given) => callIn(page, IN_TALK, code, given);
+  const until = (code, timeout = 15_000, ...given) => waitIn(page, IN_TALK, [code, given], timeout);
   return { page, run, until };
 }

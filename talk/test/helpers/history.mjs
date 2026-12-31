@@ -1,6 +1,6 @@
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { front } from './apply.mjs';
+import { callIn, front, waitIn } from './apply.mjs';
 import { C, HISTORY_KEY, TALK } from './client.mjs';
 import { click, press } from './editor.mjs';
 import { startEdit, stopEdit, talkFolder } from './session.mjs';
@@ -20,13 +20,25 @@ export const OLD = `${FRAMES}[0]?.querySelector('section.present')`;
 export const FRAMED = (n) => `(${FRAMES}[${n}]?.querySelectorAll('.beeson-changed-frame').length ?? 0)`;
 export const LIST = `[...document.querySelectorAll('${PANE} .timeline > *')].map((el) => el.matches('h3') ? '# ' + el.textContent : el.matches('.empty') ? el.textContent : (el.matches('.fold') ? '> ' : el.matches('.version') ? '- ' : '') + el.querySelector('.what').textContent)`;
 export const row = (id) => `document.querySelector('${PANE} [data-key="version:${id}"]')`;
-export const named = (text) => `[...document.querySelectorAll('${PANE} .point.marked')].find((e) => e.querySelector('.what').textContent === ${JSON.stringify(text)})`;
-export const action = (label) => `[...document.querySelectorAll('${VIEW} .actions button')].find((b) => b.textContent === ${JSON.stringify(label)})`;
+export const named = (text) => [`${PANE} .point.marked .what`, text];
+export const action = (label) => [`${VIEW} .actions button`, label];
 export const timeIn = (page, t) => page.evaluate(`new Date(${t}).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })`);
 export const versionsOf = (page) => page.evaluate(`${C}.transport.get('history', { token: ${C}.token }).then((a) => a.versions)`);
-export const nameNow = (page, name) => page.evaluate(`${C}.transport.post('history/current/name', { token: ${C}.token, name: ${JSON.stringify(name)} })`);
+export const nameNow = (page, name) => callIn(page, `function (name) { return ${C}.transport.post('history/current/name', { token: ${C}.token, name }); }`, name);
 
-export async function tapOn(page, expression) {
+const MIDDLE = `function (selector, text) {
+  const e = [...document.querySelectorAll(selector)].find((x) => x.textContent === text);
+  e?.scrollIntoView({ block: 'nearest' });
+  const r = e?.getBoundingClientRect();
+  return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+}`;
+
+export async function tapOn(page, target) {
+  if (Array.isArray(target)) await click(page, await waitIn(page, MIDDLE, target));
+  else await tapAt(page, target);
+}
+
+async function tapAt(page, expression) {
   await page.waitFor(`!!(${expression})`);
   await page.evaluate(`(${expression}).scrollIntoView({ block: 'nearest' }), true`);
   const point = await page.evaluate(`(() => { const r = (${expression}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
@@ -39,8 +51,8 @@ export async function openPane(page) {
   await page.waitFor(`${SHOWN} && !${LIST}.includes('Loading versions…')`);
 }
 
-export async function openPoint(page, expression) {
-  await tapOn(page, expression);
+export async function openPoint(page, target) {
+  await tapOn(page, target);
   await page.waitFor(`${FRAMES}.length === 2 && ${FRAMES}.every((d) => d?.querySelector('section.present'))`, 30_000);
 }
 

@@ -14,6 +14,7 @@ const el = (slide, selector) => `document.querySelectorAll('.reveal .slides > se
 const DIALOG = 'dialog.beeson-edit-dialog[open]';
 const button = (scope, text) => `[...document.querySelectorAll('${scope} button')].find((b) => b.textContent === ${JSON.stringify(text)} && b.getClientRects().length)`;
 const HOLD = `(() => { const set = window.setTimeout; window.setTimeout = (fn, ms, ...rest) => set(fn, ms === 6000 ? 3_600_000 : ms, ...rest); return true; })()`;
+const ASIDE = `[...document.querySelectorAll('${PANE} .point.marked')].find((e) => e.querySelector('.what').textContent === 'Set aside')`;
 const INERT = `[...document.querySelectorAll('[inert]')].map((e) => e.className)`;
 const REFUSED = /ERR_CONNECTION_REFUSED|ERR_CONNECTION_RESET|ERR_EMPTY_RESPONSE|ERR_SOCKET_NOT_CONNECTED/;
 
@@ -273,12 +274,12 @@ test('Keep theirs at a conflict sets the text of the page aside, which Show open
     await ann.waitFor('window.__toasts.length > 0', 20_000);
     assert.deepEqual(await ann.evaluate('window.__toasts'), ['Your version of these texts was not sent. It is kept under Set aside in History.|status']);
     await tapOn(ann, button('.beeson-session-toast', 'Show'));
-    await ann.waitFor(`${SHOWN} && ${named('Set aside')}?.getAttribute('aria-current') === 'true'`);
+    await ann.waitFor(`${SHOWN} && ${ASIDE}?.getAttribute('aria-current') === 'true'`);
     await ann.waitFor(`${FRAMES}[0]?.querySelector('section.present p')?.textContent === 'Opening slide'`, 30_000);
     await tapOn(ann, button('.beeson-session-compare', 'Restore All'));
     await ann.waitFor(`!${OPEN}`);
     assert.equal(await converge(server, [ann, ben]), theirs.replace('Initial slide', 'Opening slide'));
-    assert.equal(await ann.evaluate(`!!${named('Set aside')}`), true);
+    assert.equal(await ann.evaluate(`!!${ASIDE}`), true);
     const [, before] = await versionsOf(ann);
     assert.equal(await (await fetch(`${server.edit.url}index.html?version=${before.id}`)).text(), theirs);
     clean(ann);

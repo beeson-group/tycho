@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { caretAtEnd, front } from './helpers/apply.mjs';
+import { callIn, caretAtEnd, front, waitIn } from './helpers/apply.mjs';
 import { C, clean, converge, HISTORY_KEY, ONLINE, open, sessionUrl, show, talk, TALK, TEXT } from './helpers/client.mjs';
 import { click, drag, press, type, typeKeys } from './helpers/editor.mjs';
 import { action, closePoint, craft, crafted, FRAMED, FRAMES, HELD, LIST, MIN, named, nameNow, OLD, OPEN, openPane, openPoint, recordToasts, SHOWN, tapOn, versionsOf, VIEW } from './helpers/history.mjs';
 import { BUBBLE, HOLDER, select, session } from './helpers/presence.mjs';
 import { post } from './helpers/session.mjs';
 
-const el = (slide, selector) => `document.querySelectorAll('.reveal .slides > section')[${slide}].querySelector(${JSON.stringify(selector)})`;
+const el = (slide, selector) => `document.querySelectorAll('.reveal .slides > section')[${slide}].querySelector('${selector}')`;
 const HEADINGS = `${FRAMES}.map((d) => d.querySelector('section.present h2')?.textContent ?? null)`;
 const SUB = `document.querySelector('${VIEW} .info .sub').textContent`;
 
@@ -25,7 +25,7 @@ async function start(t, names, { deck = TALK, url = '' } = {}) {
 
 async function write(server, page, text, mark) {
   writeFileSync(server.file, text);
-  await page.waitFor(`${TEXT}.includes(${JSON.stringify(mark)})`, 20_000);
+  await waitIn(page, `function (mark) { return ${TEXT}.includes(mark); }`, [mark], 20_000);
 }
 
 test('Restore All turns the deck of both pages and index.html back, keeps a text typed meanwhile, tells the other page, and says a failure', { timeout: 300_000 }, async (t) => {
@@ -125,7 +125,7 @@ test('a version of another year names its year above the old slide and in the me
   await ben.waitFor('window.__toasts.length > 0');
   assert.deepEqual(await ben.evaluate('window.__toasts'), [`Ann restored the version of ${when}|status`]);
   await tapOn(ann, `document.querySelector('.beeson-session-history .fold')`);
-  await ann.waitFor(`document.querySelector('.beeson-session-history .point.version .sub')?.textContent === ${JSON.stringify(`Restored the version of ${when}`)}`);
+  await waitIn(ann, `function (text) { return document.querySelector('.beeson-session-history .point.version .sub')?.textContent === text; }`, [`Restored the version of ${when}`]);
   clean(ann);
   clean(ben);
 });
@@ -144,8 +144,8 @@ test('while a version is open, no key changes the deck, the caret is out of the 
   const ids = { ann: await ann.evaluate(`${C}.person`), ben: await ben.evaluate(`${C}.person`) };
   for (const [page, id] of [[ben, ids.ann], [ann, ids.ben]]) {
     await front(page);
-    await page.waitFor(`${C}.resolved().some((r) => r.person === ${JSON.stringify(id)})`);
-    await page.evaluate(`window.BeesonSession.follow().start(${JSON.stringify(id)})`);
+    await waitIn(page, `function (id) { return ${C}.resolved().some((r) => r.person === id); }`, [id]);
+    await callIn(page, `function (id) { return window.BeesonSession.follow().start(id); }`, id);
   }
   await openPane(ann);
   await openPoint(ann, named('Start'));

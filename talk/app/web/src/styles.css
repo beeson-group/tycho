@@ -869,12 +869,26 @@ textarea.field {
   height: 14px;
 }
 
-.pick.bare {
+.pick.more {
+  gap: 0;
   justify-content: center;
   width: 28px;
-  height: 28px;
-  margin-left: auto;
+  height: 26px;
   padding: 0;
+  color: var(--muted);
+  font-weight: inherit;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.pick.more:hover,
+.pick.more[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.pick.more[aria-busy="true"] {
+  font-size: 0;
 }
 
 .share-dialog .pick.boxed {
@@ -1578,22 +1592,6 @@ button:focus-visible > .home-logo .home {
   position: absolute;
   right: 9px;
   bottom: 18px;
-  width: 28px;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 16px;
-  line-height: 1;
-  cursor: default;
-}
-
-.tile .more:hover,
-.tile .more[aria-expanded="true"] {
-  background: var(--hover);
-  color: var(--text);
 }
 
 .empty {
@@ -1640,6 +1638,10 @@ button:focus-visible > .home-logo .home {
   min-width: 5.6em;
   height: 28px;
   text-align: right;
+}
+
+.table .act .more {
+  margin-left: auto;
 }
 
 .table .uses {

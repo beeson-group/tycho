@@ -179,7 +179,7 @@ export function useMenu() {
 
 type DropdownProps = { label: string; items: MenuEntry[]; className?: string; children?: ReactNode; end?: boolean };
 
-export function Dropdown({ label, items, className = 'bare', children, end }: DropdownProps) {
+export function Dropdown({ label, items, className = 'more', children, end }: DropdownProps) {
   const { anchor, toggle, close } = useMenu();
   const [busy, setBusy] = useState(false);
   const select = async (run: () => unknown) => {
@@ -202,8 +202,8 @@ export function Dropdown({ label, items, className = 'bare', children, end }: Dr
         aria-busy={busy || undefined}
         onClick={(e) => !busy && toggle(e.currentTarget)}
       >
-        {children}
-        <Icon name="chevron" />
+        {children ?? '⋯'}
+        {children && <Icon name="chevron" />}
       </button>
       {anchor && <Menu anchor={anchor} items={items.map((item) => item && { ...item, onSelect: () => void select(item.onSelect) })} onClose={close} label={label} end={end} />}
     </>

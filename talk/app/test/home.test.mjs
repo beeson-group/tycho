@@ -420,12 +420,12 @@ test('the home page is one list by the last edit, with the marks beside the name
       assert.ok(Math.abs(card.taller - 26) < 0.6, `${card.taller} px taller than the slide`);
       assert.deepEqual({ ...card, taller: 26 }, { taller: 26, border: '4px', round: ['18 50%', '18 50%', '25 50%', '32 50%'], left: 20, bottom: 20, wide: false });
 
-      const rest = await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img)'));
+      const rest = await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img, .menu, .menu *)'));
       for (const [title, items] of [['Alone', ['Rename', 'Set Cover…', 'Share', 'Duplicate', 'Delete']], ['From Ben', ['Rename', 'Set Cover…', 'Share', 'Duplicate']], ['Only seen', ['Share', 'Duplicate']]]) {
         await page.press(tile(title, '.more'));
         await page.waitFor(`!!document.querySelector('.menu')`);
         assert.deepEqual(await page.evaluate(ITEMS), items, title);
-        assert.deepEqual(await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img)')), rest);
+        assert.deepEqual(await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img, .menu, .menu *)')), rest);
         await page.key('Escape');
         await page.waitFor(`!document.querySelector('.menu')`);
       }
@@ -434,7 +434,7 @@ test('the home page is one list by the last edit, with the marks beside the name
       assert.deepEqual(await page.evaluate(ITEMS), ['Logos…', 'CLI tokens…', 'Sign Out']);
       assert.match(await page.evaluate(`document.querySelector('.menu').textContent`), /^Alice/);
       assert.ok(await page.evaluate(`document.querySelector('.menu').getBoundingClientRect().bottom <= document.querySelector('.me').getBoundingClientRect().top`));
-      assert.deepEqual(await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img)')), rest);
+      assert.deepEqual(await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img, .menu, .menu *)')), rest);
     }),
   );
   const page = await open(admin, base);
@@ -509,12 +509,12 @@ test('Delete shows Undo, and Recently Deleted restores the talk later', { timeou
   for (const width of WIDTHS) {
     const page = await open(alice, running.url, { width });
     await page.waitFor(`document.querySelectorAll('.tile').length === 2`);
-    const rest = await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img)'));
+    const rest = await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img, .menu, .menu *)'));
     await asksTwice(page, {
       width,
       open: () => page.press(tile('Generals', '.more')),
       label: 'Delete',
-      others: '.tool, .tool *, .me, .tile, .tile :not(img)',
+      others: '.tool, .tool *, .me, .tile, .tile :not(img, .menu, .menu *)',
       kept: async () => (await alice.get('/api/projects')).data.projects.length === 2,
     });
     await page.shown(button('Undo'));
@@ -523,7 +523,7 @@ test('Delete shows Undo, and Recently Deleted restores the talk later', { timeou
     assert.ok(await page.evaluate(`document.querySelector('.toast').offsetHeight < 50`), 'the name of the talk is wrapped');
     await page.press(button('Undo'));
     await page.waitFor(`document.querySelectorAll('.tile').length === 2 && !document.querySelector('.toast')`);
-    assert.deepEqual(await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img)')), rest, 'the talk is back in its place');
+    assert.deepEqual(await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img, .menu, .menu *)')), rest, 'the talk is back in its place');
     await page.choose('Generals', 'Delete');
     await page.press(item('Delete'));
     await page.shown(button('Undo'));
@@ -866,6 +866,31 @@ test('a person who does not own the talk sees its people in the window Share, an
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.dialog button, .dialog input, .dialog h4')].map((e) => e.textContent)`), ['Invited people', 'Done']);
 });
 
+test('the three dots of a talk, of a CLI token, and of the rows of the admin are one button', { timeout: 60_000 }, async (t) => {
+  const { running } = await boot(t);
+  const admin = await signIn(running.url, 'ryne', 'Ryne');
+  await create(admin, 'Generals');
+  await admin.post('/api/auth/cli-tokens', { name: 'Desk' });
+  await admin.post('/api/admin/allowlist', { login: 'guest', note: 'Visitor' });
+  await admin.post('/api/admin/invites', { maxUses: 3 });
+  const open = await browse(t);
+  const dots = (selector) => `[...document.querySelectorAll('${selector}')].map((b) => { const box = b.getBoundingClientRect(); const { color, backgroundColor, borderRadius, fontSize, cursor } = getComputedStyle(b); return { text: b.textContent, label: b.getAttribute('aria-label').replace(/ .{10}…$/, ' link'), popup: b.getAttribute('aria-haspopup'), width: box.width, height: box.height, color, backgroundColor, borderRadius, fontSize, cursor }; })`;
+  for (const width of WIDTHS) {
+    const page = await open(admin, running.url, { width });
+    await page.waitFor(`!!document.querySelector('.tile .more')`);
+    const [talk] = await page.evaluate(dots('.tile .more'));
+    assert.deepEqual([talk.text, talk.label, talk.width, talk.height], ['⋯', 'Actions on Generals', 28, 26]);
+    const same = (...names) => names.map((name) => ({ ...talk, label: `Actions on ${name}` }));
+    await page.click('.me');
+    await page.press(item('CLI tokens…'));
+    await page.waitFor(`!!document.querySelector('.dialog .list > div')`);
+    assert.deepEqual(await page.evaluate(dots('.dialog .list button')), same('Desk'), `the tokens at ${width} px`);
+    const table = await open(admin, running.url, { width, path: '/admin' });
+    await table.waitFor(`document.querySelectorAll('.admin .act').length === 3`);
+    assert.deepEqual(await table.evaluate(dots('.admin .act button')), same('Ryne', '@guest', 'link'), `the admin at ${width} px`);
+  }
+});
+
 test('Delete of a CLI token asks a second time, and its error moves nothing', { timeout: 90_000 }, async (t) => {
   const { running } = await boot(t);
   const alice = await signIn(running.url, 'alice', 'Alice');
@@ -877,7 +902,7 @@ test('Delete of a CLI token asks a second time, and its error moves nothing', { 
     await page.click('.me');
     await page.press(item('CLI tokens…'));
     await page.waitFor(`document.querySelectorAll('.dialog .list > div').length === 2`);
-    const row = (name) => ['.dialog .list .grow', name, '.list > div', '.pick'];
+    const row = (name) => ['.dialog .list .grow', name, '.list > div', '.more'];
     const deletes = async (name) => {
       await page.press(row(name));
       await page.press(item('Delete'));
@@ -915,8 +940,8 @@ test('Disable, Remove, and Revoke of the admin ask a second time, and a member i
     await admin.post('/api/admin/invites', { maxUses: 3 });
     const links = await live();
     const page = await open(admin, base, { width, height: 1200, path: '/admin' });
-    await page.waitFor(`document.querySelectorAll('.admin .act .pick').length === ${4 + links}`);
-    const row = (name, inner = '.pick') => ['.admin td', name, 'tr', inner];
+    await page.waitFor(`document.querySelectorAll('.admin .act .more').length === ${4 + links}`);
+    const row = (name, inner = '.more') => ['.admin td', name, 'tr', inner];
     const all = '.tool, .tool *, .me, .admin, .admin :not(.menu, .menu *)';
     const beside = '.tool, .tool *, .me, .admin, .admin :not(.act *)';
     const rest = await page.evaluate(places(beside));
@@ -933,7 +958,7 @@ test('Disable, Remove, and Revoke of the admin ask a second time, and a member i
 
     const token = `${(await list('invites')).find((i) => !i.revoked).token.slice(0, 10)}…`;
     await asksTwice(page, { width, open: () => page.press(row(token)), label: 'Revoke', others: all, kept: async () => (await live()) === links });
-    await page.waitFor(`document.querySelectorAll('.admin .act .pick').length === ${3 + links}`);
+    await page.waitFor(`document.querySelectorAll('.admin .act .more').length === ${3 + links}`);
     await stays('Revoke');
 
     await asksTwice(page, { width, open: () => page.press(row('@guest')), label: 'Remove', others: all, kept: async () => (await list('allowlist')).length === 2 });

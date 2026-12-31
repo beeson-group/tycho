@@ -19,6 +19,8 @@ export class NewerFormat extends Error {}
 export const utf8 = (text: string): Bytes => encoder.encode(text);
 export const textOf = (bytes: Uint8Array): string => decoder.decode(bytes);
 
+export const sumOf = async (bytes: Bytes): Promise<Bytes> => new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+
 export const randomBytes = (length: number): Bytes => crypto.getRandomValues(new Uint8Array(length));
 
 export function toBase64Url(bytes: Uint8Array): string {
@@ -34,7 +36,7 @@ export function fromBase64Url(text: string): Bytes {
   return bytes;
 }
 
-function joined(...parts: Uint8Array[]): Bytes {
+export function joined(...parts: Uint8Array[]): Bytes {
   const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
   let at = 0;
   for (const part of parts) {
@@ -104,8 +106,8 @@ export class TalkKey {
     return this.idOf(utf8(name));
   }
 
-  async fileId(part: string, bytes: Bytes): Promise<string> {
-    return this.idOf(joined(utf8(`file ${part} `), new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))));
+  fileIdOf(part: string, sum: Bytes): Promise<string> {
+    return this.idOf(joined(utf8(`file ${part} `), sum));
   }
 
   private async idOf(name: Bytes): Promise<string> {

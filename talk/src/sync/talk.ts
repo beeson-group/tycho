@@ -18,20 +18,21 @@ import {
   type SyncRole,
   type TalkInfo,
 } from './protocol.ts';
-import { fromBase64Url, NewerFormat, randomBytes, SEAL_BYTES, TalkKey, textOf, toBase64Url, utf8, type Bytes, type PersonKey } from './seal.ts';
+import { fromBase64Url, joined, NewerFormat, randomBytes, SEAL_BYTES, sumOf, TalkKey, textOf, toBase64Url, utf8, type Bytes, type PersonKey } from './seal.ts';
 
 const DECK = 'index.html';
 const EPOCH = 'talk';
 const FOLD_AFTER = 500;
 const FOLD_BYTES = BOX_MAX;
 const CLIENTS = 1000;
-const PIECE_BYTES = BOX_MAX - SEAL_BYTES;
+export const PIECE_BYTES = BOX_MAX - SEAL_BYTES;
 const CHANGE_LETTERS = BOX_MAX / 8;
 
 type Applied = [client: string, seq: number][];
 type Content = { sum: string; patches: Patch[]; restores?: Applied };
 type Change = Omit<SealedChange, 'box'> & { size: number; content: Content | null };
 type Head = { name: string; was: string; file?: string; size?: number; gone?: true };
+export type Source = { size: number; read: (start: number, end: number) => Promise<Bytes> };
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 type Stored = { version: Version } & Partial<Head>;
 type KnownPart = Omit<SealedPart, 'head'> & Partial<Head>;
@@ -250,8 +251,14 @@ export class SyncTalk {
     });
   }
 
-  async write(name: string, bytes: Bytes | null): Promise<void> {
-    await this.put(name, bytes);
+  async readPieces(name: string, take: (piece: Bytes) => Promise<void>, from = 0): Promise<void> {
+    const known = this.parts.get(name);
+    if (!known || known.gone) throw new SyncError(404, 'not-found', 'this file was not found');
+    for (let i = from; i < countOf(known.size!); i++) await take((await this.piece(known.id, i, known)).bytes);
+  }
+
+  async write(name: string, content: Bytes | Source | null): Promise<void> {
+    await this.put(name, content instanceof Uint8Array ? sourceOf(content) : content);
   }
 
   async share(account: number, role: SyncRole, publicKey: string): Promise<void> {
@@ -264,9 +271,9 @@ export class SyncTalk {
 
   async begin(deck: string): Promise<void> {
     const id = await this.key.partId(DECK);
-    const bytes = deckWith([], deck);
-    const file = await this.upload(id, bytes);
-    const head = await this.sealedHead(id, { name: DECK, was: '', file, size: bytes.length });
+    const source = sourceOf(deckWith([], deck));
+    const file = await this.upload(id, source);
+    const head = await this.sealedHead(id, { name: DECK, was: '', file, size: source.size });
     const wrapped = await this.key.wrapFor(this.account.key.publicKey);
     await this.account.request('PUT', `talks/${this.id}?deck=${id}&file=${file}`, undefined, { [HEAD]: head, [KEY]: toBase64Url(wrapped) });
     await this.receive();
@@ -411,34 +418,49 @@ export class SyncTalk {
   }
 
   private async contents(id: string): Promise<Stored & { bytes: Bytes }> {
-    const response = await this.account.request('GET', `talks/${this.id}/parts/${id}`);
-    const head = await this.headOf(id, response.headers.get(HEAD)!);
-    const box = new Uint8Array(await response.arrayBuffer());
-    const pieces = Math.ceil(box.length / BOX_MAX);
-    if (box.length - pieces * SEAL_BYTES !== head.size) throw new Error('this part is not complete');
-    const bytes = new Uint8Array(head.size);
-    for (let i = 0; i < pieces; i++) bytes.set(await this.key.open(pieceOf(id, head.file!, i), box.subarray(i * BOX_MAX, (i + 1) * BOX_MAX)), i * PIECE_BYTES);
-    return { version: response.headers.get(VERSION)!, ...head, bytes };
+    const first = await this.piece(id, 0);
+    const pieces = countOf(first.size!);
+    if (pieces === 1) return first;
+    const bytes = new Uint8Array(first.size!);
+    bytes.set(first.bytes);
+    try {
+      for (let i = 1; i < pieces; i++) bytes.set((await this.piece(id, i, first)).bytes, i * PIECE_BYTES);
+    } catch (e) {
+      if (e instanceof SyncError && e.code === 'changed') return this.contents(id);
+      throw e;
+    }
+    return { ...first, bytes };
   }
 
-  private async upload(id: string, bytes: Bytes, query = ''): Promise<string> {
-    const file = await this.key.fileId(id, bytes);
+  private async piece(id: string, i: number, of?: Stored): Promise<Stored & { bytes: Bytes }> {
+    const response = await this.account.request('GET', `talks/${this.id}/parts/${id}?i=${i}${of ? `&version=${of.version}` : ''}`);
+    const part = of ?? { version: response.headers.get(VERSION)!, ...(await this.headOf(id, response.headers.get(HEAD)!)) };
+    const bytes = await this.key.open(pieceOf(id, part.file!, i), new Uint8Array(await response.arrayBuffer()));
+    if (bytes.length !== Math.min(PIECE_BYTES, part.size! - i * PIECE_BYTES)) throw new Error('this part is not complete');
+    return { ...part, bytes };
+  }
+
+  private async upload(id: string, source: Source, query = ''): Promise<string> {
+    const pieces = countOf(source.size);
+    const pieceAt = (i: number) => source.read(i * PIECE_BYTES, Math.min(source.size, (i + 1) * PIECE_BYTES));
+    const sums: Bytes[] = [];
+    for (let i = 0; i < pieces; i++) sums.push(await sumOf(await pieceAt(i)));
+    const file = await this.key.fileIdOf(id, await sumOf(joined(...sums)));
     const path = `talks/${this.id}/pieces/${id}?file=${file}${query}`;
-    const pieces = Math.max(1, Math.ceil(bytes.length / PIECE_BYTES));
-    const size = bytes.length + pieces * SEAL_BYTES;
+    const size = source.size + pieces * SEAL_BYTES;
     let { n } = pieces > 1 ? await this.account.json<{ n: number }>('GET', path) : { n: 0 };
     while (n < pieces) {
-      const box = await this.key.seal(pieceOf(id, file, n), bytes.subarray(n * PIECE_BYTES, (n + 1) * PIECE_BYTES));
+      const box = await this.key.seal(pieceOf(id, file, n), await pieceAt(n));
       ({ n } = await this.account.json<{ n: number }>('PUT', `${path}&i=${n}&size=${size}`, box));
     }
     return file;
   }
 
-  private async put(name: string, bytes: Bytes | null, query = ''): Promise<void> {
+  private async put(name: string, source: Source | null, query = ''): Promise<void> {
     const id = await this.key.partId(name);
     const was = this.known.get(id)?.version ?? '';
-    const file = bytes && (await this.upload(id, bytes, query));
-    const head: Head = file ? { name, was, file, size: bytes.length } : { name, was, gone: true };
+    const file = source && (await this.upload(id, source, query));
+    const head: Head = file ? { name, was, file, size: source.size } : { name, was, gone: true };
     const path = `talks/${this.id}/parts/${id}?was=${was}${file ? `&file=${file}` : ''}${query}`;
     const part = await this.account.json<Omit<SealedPart, 'head'>>('PUT', path, undefined, { [HEAD]: await this.sealedHead(id, head) });
     this.take({ ...part, ...head });
@@ -450,7 +472,7 @@ export class SyncTalk {
     if (this.own !== n || (n - this.upto < this.foldAfter && size < FOLD_BYTES)) return;
     this.own = 0;
     try {
-      await this.put(DECK, deckWith(this.order.table(), text), `&upto=${this.version}`);
+      await this.put(DECK, sourceOf(deckWith(this.order.table(), text)), `&upto=${this.version}`);
     } catch (e) {
       if (!(e instanceof SyncError)) throw e;
     }
@@ -550,6 +572,10 @@ class Order {
     applied(op);
   }
 }
+
+const sourceOf = (bytes: Bytes): Source => ({ size: bytes.length, read: async (start, end) => bytes.subarray(start, end) });
+
+const countOf = (size: number): number => Math.max(1, Math.ceil(size / PIECE_BYTES));
 
 const isTable = (table: unknown): table is Applied =>
   Array.isArray(table) && table.every((one) => Array.isArray(one) && typeof one[0] === 'string' && Number.isSafeInteger(one[1]));

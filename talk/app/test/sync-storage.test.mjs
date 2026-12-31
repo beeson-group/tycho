@@ -8,6 +8,7 @@ import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import { BOX_MAX } from '../../src/sync/protocol.ts';
 import { randomBytes, SEAL_BYTES, TalkKey, toBase64Url } from '../../src/sync/seal.ts';
+import { PIECE_BYTES } from '../../src/sync/talk.ts';
 import { runBackup } from '../ops/backup.mjs';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
@@ -515,4 +516,73 @@ test('a piece on a slow connection is taken for as long as some of it arrives ev
   };
   assert.equal(await slow('F', Array(14).fill(120_000)), 200);
   await assert.rejects(slow('G', [120_000, 240_000]), /ECONNRESET|EPIPE|hang up/);
+});
+
+test('a large file is read and written piece by piece, and a broken download goes on after its last piece', { timeout: 60_000 }, async (t) => {
+  const { ann } = await admin(t);
+  const sizes = [];
+  let broken = 0;
+  const { fetch } = ann;
+  ann.fetch = async (url, init) => {
+    const answer = await fetch(url, init);
+    if (!/\/(pieces|parts)\//.test(url)) return answer;
+    if (init.method === 'GET' && url.includes('/parts/') && ++broken === 3) throw new TypeError('the connection broke');
+    const body = await answer.arrayBuffer();
+    sizes.push(init.body?.length ?? 0, body.byteLength);
+    return new Response(body, answer);
+  };
+  const talk = await ann.create(DECK);
+  const film = figure(4 * PIECE_BYTES + 1);
+  const steps = [];
+  const read = async (start, end) => {
+    steps.push('read');
+    return film.slice(start, end);
+  };
+  broken = 0;
+  await talk.write('files/film.mp4', { size: film.length, read });
+  assert.equal(steps.length, 10);
+  assert.ok(Math.max(...sizes) <= BOX_MAX);
+
+  const pieces = [];
+  const take = async (piece) => {
+    await new Promise((done) => setTimeout(done, 5));
+    assert.equal(broken, pieces.length + (pieces.length < 2 ? 1 : 2));
+    pieces.push(piece);
+  };
+  broken = 0;
+  await assert.rejects(talk.readPieces('files/film.mp4', take), /the connection broke/);
+  assert.equal(pieces.length, 2);
+  await talk.readPieces('files/film.mp4', take, pieces.length);
+  assert.equal(pieces.length, 5);
+  assert.ok(Buffer.concat(pieces).equals(film));
+  assert.ok(Math.max(...sizes) <= BOX_MAX);
+
+  const same = await (await ann.open(talk.id)).read('files/film.mp4');
+  assert.ok(Buffer.from(same).equals(film));
+  await assert.rejects(talk.readPieces('files/other.mp4', take), code(404, 'not-found'));
+});
+
+test('a file that is replaced during its download is told apart from a broken connection', { timeout: 60_000 }, async (t) => {
+  const { ann } = await admin(t);
+  const talk = await ann.create(DECK);
+  const other = await ann.open(talk.id);
+  const [older, newer] = [figure(2 * PIECE_BYTES), figure(2 * PIECE_BYTES)];
+  await talk.write('files/film.mp4', older);
+  await other.sync();
+  const replace = async () => {
+    await other.write('files/film.mp4', newer);
+  };
+  await assert.rejects(talk.readPieces('files/film.mp4', replace), code(409, 'changed'));
+  await talk.sync();
+  const pieces = [];
+  await talk.readPieces('files/film.mp4', async (piece) => pieces.push(piece));
+  assert.ok(Buffer.concat(pieces).equals(newer));
+
+  const { fetch } = ann;
+  let asked = 0;
+  ann.fetch = async (url, init) => {
+    if (url.includes('/parts/') && init.method === 'GET' && ++asked === 2) await other.write('files/film.mp4', older);
+    return fetch(url, init);
+  };
+  assert.ok(Buffer.from(await talk.read('files/film.mp4')).equals(older));
 });

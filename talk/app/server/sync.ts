@@ -279,9 +279,11 @@ export class SyncServer {
     if (at === 'GET talks * changes') return this.feed(req, res, account, id, query);
     if (at === 'POST talks * changes') return this.answerChange(res, await this.change(req, account, id, query));
     if (at === 'GET talks * pieces *') return answer(res, 200, { n: this.uploadOf(account, id, matching(name, ID), query).n });
-    if (at === 'PUT talks * pieces *') return this.answerFlushed(res, await this.orDropped(id, query, () => this.piece(req, account, id, matching(name, ID), query)));
-    if (at === 'GET talks * parts *') return this.read(res, account, id, name);
-    if (at === 'PUT talks * parts *') return this.answerFlushed(res, await this.orDropped(id, query, () => this.write(req, account, id, matching(name, ID), query)));
+    if (at === 'PUT talks * pieces *')
+      return this.answerFlushed(res, await this.orDropped(id, query, () => this.piece(req, account, id, matching(name, ID), query)));
+    if (at === 'GET talks * parts *') return this.read(res, account, id, name, query);
+    if (at === 'PUT talks * parts *')
+      return this.answerFlushed(res, await this.orDropped(id, query, () => this.write(req, account, id, matching(name, ID), query)));
     if (at === 'PUT talks * people *') return this.answerFlushed(res, this.share(req, account, id, numberOf(name), query.get('role')));
     if (at === 'DELETE talks * people *') return this.answerFlushed(res, this.unshare(account, id, numberOf(name)));
     throw notFound();
@@ -611,23 +613,21 @@ export class SyncServer {
     return { n };
   }
 
-  private async read(res: ServerResponse, account: AccountRow, id: string, name: string): Promise<void> {
+  private async read(res: ServerResponse, account: AccountRow, id: string, name: string, query: URLSearchParams): Promise<void> {
     const talk = this.access(account, id, 'read');
     const part = this.partOf(id, name);
     if (!part?.file) throw notFound();
-    const pieces = this.filePieces(talk, part.file);
+    if (query.has('version') && query.get('version') !== part.version) throw changed();
+    const piece = this.filePieces(talk, part.file)[numberOf(query.get('i') ?? '0')];
+    if (!piece) throw notFound();
     res.writeHead(200, {
       'Content-Type': 'application/octet-stream',
       'Cache-Control': 'no-store',
-      'Content-Length': pieces.reduce((sum, { size }) => sum + size, 0),
+      'Content-Length': piece.size,
       [VERSION]: part.version,
       [HEAD]: part.head,
     });
-    const { files } = this;
-    const stored = async function* () {
-      for (const { path } of pieces) yield* createReadStream(join(files, path));
-    };
-    await pipeline(stored, res).catch((e) => {
+    await pipeline(createReadStream(join(this.files, piece.path)), res).catch((e) => {
       if (e.code !== 'ERR_STREAM_PREMATURE_CLOSE') this.log(`part ${name} of talk ${id} was not read: ${e.message}`);
     });
   }

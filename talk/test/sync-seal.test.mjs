@@ -18,7 +18,7 @@ const SKIP = {
 const TEXT = 'Halo orbits, 😀, and a line\nwith "quotes"';
 
 async function exchange(Seal, { publicKey, text, box }) {
-  const { fromBase64Url, NewerFormat, PersonKey, TalkKey, textOf, toBase64Url, utf8 } = Seal;
+  const { fromBase64Url, NewerFormat, PersonKey, sumOf, TalkKey, textOf, toBase64Url, utf8 } = Seal;
   const person = await PersonKey.make();
   const again = await PersonKey.from(person.text);
   const key = await TalkKey.make('a-talk');
@@ -44,7 +44,7 @@ async function exchange(Seal, { publicKey, text, box }) {
       await refused('a label', (sealed) => (sealed[0] = 2)),
     ],
     text: textOf(await given.open('a label', fromBase64Url(box.sealed))),
-    names: [await given.partId('notes.txt'), await given.fileId('a-part', utf8(text))],
+    names: [await given.partId('notes.txt'), await given.fileIdOf('a-part', await sumOf(utf8(text)))],
     wrapped: toBase64Url(await key.wrapFor(publicKey)),
     sealed: toBase64Url(await key.seal('a label', utf8(text))),
   };
@@ -70,7 +70,7 @@ for (const name of Object.keys(SKIP)) {
     const found = await page.evaluate(`(${exchange})(Seal, ${JSON.stringify(given)})`);
     assert.deepEqual([found.same, found.large, found.refused], [true, true, ['refused', 'refused', 'refused', 'newer']]);
     assert.equal(found.text, TEXT);
-    assert.deepEqual(found.names, [await key.partId('notes.txt'), await key.fileId('a-part', utf8(TEXT))]);
+    assert.deepEqual(found.names, [await key.partId('notes.txt'), await key.fileIdOf('a-part', await Seal.sumOf(utf8(TEXT)))]);
     const theirs = await person.unwrap('a-talk', fromBase64Url(found.wrapped));
     assert.equal(textOf(await theirs.open('a label', fromBase64Url(found.sealed))), TEXT);
   });

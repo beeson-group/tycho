@@ -234,8 +234,9 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
       {shown?.kind === 'share' && (
         <ShareDialog
           projectId={shown.project.id}
+          title={shown.project.title}
           canManage={shown.project.role === 'owner'}
-          onError={fail}
+          onError={(text) => (text ? fail(text) : setNote((last) => (last?.error ? null : last)))}
           onClose={() => {
             setShown(null);
             void load();

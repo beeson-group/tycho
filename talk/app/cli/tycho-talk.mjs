@@ -18,6 +18,8 @@ const VIDEO = /\.(mp4|m4v|webm|mov|ogv|avi|mkv)$/i;
 const LARGE_MEDIA_BYTES = 10 * 1024 * 1024;
 const MERGE_MAX_EDITS = 4000;
 const REFERENCES_MAX_BYTES = 16 * 1024 * 1024;
+const EARLIER_TEXTS = 1000;
+const EARLIER_BYTES = 64 * 1024 * 1024;
 const isText = (rel) => /\.(bib|csv|txt|md)$/i.test(rel) || referenceKind(rel) !== null;
 const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const DEFER = Symbol('defer');
@@ -111,6 +113,13 @@ function hunks(a, b) {
   return out;
 }
 
+const touch = (g, h) => h.a0 < g.a1 || (h.a0 === h.a1 && g.a0 === g.a1 && h.a0 === g.a0);
+
+function lacksNewer(old, newer, mine) {
+  const [missed, edited] = [newer, mine].map((text) => hunks(linesOf(old), linesOf(text)));
+  return !!missed && !!edited && missed.some((g) => !edited.some((h) => (h.a0 < g.a0 || (h.a0 === g.a0 && h.a1 < g.a1) ? touch(h, g) : touch(g, h))));
+}
+
 export function mergeThree(base, ours, theirs) {
   if (ours === theirs || theirs === base) return ours;
   if (ours === base) return theirs;
@@ -119,7 +128,6 @@ export function mergeThree(base, ours, theirs) {
   const found = sides.map((side) => hunks(a, side));
   if (!found[0] || !found[1]) return null;
   const all = found.flatMap((list, s) => list.map((h) => ({ ...h, s }))).sort((p, q) => p.a0 - q.a0 || p.a1 - q.a1);
-  const touch = (g, h) => h.a0 < g.a1 || (h.a0 === h.a1 && g.a0 === g.a1 && h.a0 === g.a0);
   const groups = [];
   for (const h of all) {
     const g = groups[groups.length - 1];
@@ -406,6 +414,74 @@ function readBase(root, rel, sha) {
   return bytes && sha256(bytes) === sha ? bytes : null;
 }
 
+const earlierPath = (rel) => `.slides-sync/earlier/${rel}`;
+
+const earlierNames = (folder) =>
+  readdirSync(folder)
+    .map(Number)
+    .filter((n) => n > 0)
+    .sort((a, b) => a - b);
+
+function removeEarlier(root, rel) {
+  const folder = containedFolder(root, earlierPath(rel));
+  if (folder) rmSync(folder, { recursive: true });
+}
+
+function moveEarlier(root, from, to) {
+  removeEarlier(root, to);
+  const folder = containedFolder(root, earlierPath(from));
+  if (folder) renameSync(folder, contained(root, earlierPath(to), true).abs);
+}
+
+function keepEarlier(root, rel) {
+  const bytes = readContained(root, basePath(rel));
+  if (!bytes || textOf(bytes) === null) return;
+  const before = containedFolder(root, earlierPath(rel));
+  const names = before ? earlierNames(before) : [];
+  names.push((names.at(-1) ?? 0) + 1);
+  const folder = dirname(writeContained(root, `${earlierPath(rel)}/${names.at(-1)}`, bytes));
+  const kept = names.map((n) => join(folder, String(n))).map((file) => ({ file, size: lstatSync(file).size }));
+  let size = kept.reduce((sum, k) => sum + k.size, 0);
+  while (kept.length > EARLIER_TEXTS || size > EARLIER_BYTES) {
+    const { file, size: freed } = kept.shift();
+    rmSync(file);
+    size -= freed;
+  }
+}
+
+function writeBase(root, rel, bytes) {
+  keepEarlier(root, rel);
+  writeContained(root, basePath(rel), bytes);
+}
+
+function takeText(root, rel, bytes) {
+  if (!isText(rel)) return;
+  removeEarlier(root, rel);
+  writeContained(root, basePath(rel), bytes);
+}
+
+async function writtenFrom(root, rel, base, mine) {
+  const folder = containedFolder(root, earlierPath(rel));
+  const [newest, theirs] = [base, mine].map(textOf);
+  if (!folder || newest === null || theirs === null) return base;
+  const kept = earlierNames(folder).map((n) => textOf(readContained(root, `${earlierPath(rel)}/${n}`)));
+  const [first, ...later] = [...kept, newest];
+  const { EarlierTexts } = await sources(['edit/earlier']);
+  const texts = new EarlierTexts(first);
+  for (const text of later) texts.remember(text);
+  const search = texts.nearest(theirs);
+  let step = search.next();
+  while (!step.done) step = search.next();
+  const { text } = step.value;
+  return lacksNewer(text, newest, theirs) ? Buffer.from(text, 'utf8') : base;
+}
+
+async function broughtForward(from, base, mine) {
+  const { apply, diff, mergePatches } = await sources(['session/patch']);
+  const [old, now, edited] = [from, base, mine].map(textOf);
+  return Buffer.from(apply(old, mergePatches(diff(old, now), diff(old, edited), 'ours').patches), 'utf8');
+}
+
 function stateFilePath(root) {
   return join(root, '.slides-sync', 'state.json');
 }
@@ -657,10 +733,11 @@ async function followRenames({ root, origin, token, agent, project, files, local
         const kept = readContained(root, basePath(rel));
         if (kept) writeContained(root, basePath(path), kept);
         removeContained(root, basePath(rel));
+        moveEarlier(root, rel, path);
       }
     }
     files[path] = sha === entry.sha ? entry : { sha, remote: null, local: null };
-    if (base && sha !== entry.sha) writeContained(root, basePath(path), next);
+    if (base && sha !== entry.sha) writeBase(root, path, next);
   }
   return { renamed: moves, left };
 }
@@ -670,7 +747,7 @@ async function syncLocked(root, origin, token, agent, choose = null) {
   const files = { ...state.files };
   const save = () => writeSyncState(root, { ...readSyncState(root), files });
   const project = `/api/projects/${encodeURIComponent(state.projectId)}`;
-  const result = { offline: false, uploaded: [], downloaded: [], removed: [], renamed: [], left: [], conflicts: [], skipped: [] };
+  const result = { offline: false, uploaded: [], downloaded: [], removed: [], renamed: [], left: [], earlier: [], conflicts: [], skipped: [] };
   const listed = await apiJson(origin, token, `${project}/files`);
   const linked = listed.git && typeof listed.git.repo === 'string' ? listed.git : null;
   const remote = remoteOf(listed);
@@ -703,14 +780,17 @@ async function syncLocked(root, origin, token, agent, choose = null) {
   const record = (rel, sha, there, bytes = null) => {
     if (sha === null) {
       delete files[rel];
-      if (isText(rel)) removeContained(root, basePath(rel));
+      if (isText(rel)) {
+        removeContained(root, basePath(rel));
+        removeEarlier(root, rel);
+      }
     } else {
       const now = readContainedWithInfo(root, rel);
       const same = !!now && sha256(now.bytes) === sha;
       const info = same ? now.info : null;
       files[rel] = { sha, remote: there ? { size: there.size, mtimeMs: there.mtimeMs } : null, local: info ? { size: info.size, mtimeMs: info.mtimeMs } : null };
       const kept = bytes ?? (same ? now.bytes : null);
-      if (kept && isText(rel) && !readBase(root, rel, sha)) writeContained(root, basePath(rel), kept);
+      if (kept && isText(rel) && !readBase(root, rel, sha)) writeBase(root, rel, kept);
     }
     save();
   };
@@ -741,9 +821,9 @@ async function syncLocked(root, origin, token, agent, choose = null) {
       }
     }
     const fetchRemote = async () => remoteBytes ?? (await download(rel));
-    const takeRemote = async () => {
+    const takeRemote = async (expected = localSha) => {
       const bytes = remoteSha === null ? null : await fetchRemote();
-      place(rel, bytes, localSha);
+      place(rel, bytes, expected);
       if (bytes === null) result.removed.push(rel);
       else result.downloaded.push(rel);
       record(rel, bytes === null ? null : sha256(bytes), there, bytes);
@@ -763,6 +843,7 @@ async function syncLocked(root, origin, token, agent, choose = null) {
         throw e;
       }
       result.uploaded.push(rel);
+      takeText(root, rel, was);
       const now = readContained(root, rel);
       if (now && now.equals(was)) {
         if (!saved.equals(was)) {
@@ -779,13 +860,20 @@ async function syncLocked(root, origin, token, agent, choose = null) {
     const reconcile = async () => {
       const mine = readContained(root, rel);
       if (!mine) return;
-      offline.set(rel, mine);
       const old = base !== null && isText(rel) ? readBase(root, rel, base) : null;
+      const from = old && remoteSha !== null ? await writtenFrom(root, rel, old, mine) : old;
+      const stale = from !== old;
+      if (stale && from.equals(mine)) {
+        result.earlier.push(rel);
+        return takeRemote(sha256(mine));
+      }
+      offline.set(rel, stale ? await broughtForward(from, old, mine) : mine);
       let sha = remoteSha;
       let theirs = remoteBytes;
       for (let tries = 0; tries < 3; tries++) {
-        if (sha !== null && sha !== base) theirs ??= await download(rel);
-        const merged = sha === null || sha === base ? mine : old && theirs ? mergeBytes(old, mine, theirs) : null;
+        const alone = sha === null || (sha === base && !stale);
+        if (!alone) theirs ??= sha === base ? old : await download(rel);
+        const merged = alone ? mine : from && theirs ? mergeBytes(from, mine, theirs) : null;
         if (!merged) break;
         if (await upload(merged, sha, mine)) return;
         theirs = await download(rel);
@@ -794,6 +882,8 @@ async function syncLocked(root, origin, token, agent, choose = null) {
       pending.push({ rel, mine, theirs, there: sha === remoteSha ? there : null });
     };
     if (localSha === remoteSha) {
+      const now = localSha !== null && localSha !== base ? readContained(root, rel) : null;
+      if (now && sha256(now) === localSha) takeText(root, rel, now);
       if (localSha !== base || !sameStat(known?.local, here) || !sameStat(known?.remote, there) || (localSha !== null && isText(rel) && !contained(root, basePath(rel)).exists)) record(rel, localSha, there);
     } else if (remoteSha === base) {
       if (localSha === null) await takeRemote();
@@ -867,7 +957,7 @@ export async function syncProjectCommand(dir = process.cwd(), env = process.env,
       return { ...result, leftOut: leftOutOf(root, new Set([...Object.keys(readSyncState(root).files), ...(result.deferred ?? [])])) };
     });
   } catch (e) {
-    if (e instanceof TypeError) return { offline: true, error: e.cause?.message ?? e.message, uploaded: [], downloaded: [], removed: [], renamed: [], left: [], conflicts: [], skipped: [] };
+    if (e instanceof TypeError) return { offline: true, error: e.cause?.message ?? e.message, uploaded: [], downloaded: [], removed: [], renamed: [], left: [], earlier: [], conflicts: [], skipped: [] };
     throw e;
   }
 }
@@ -1239,9 +1329,10 @@ export async function hookCommand(harness, event, rawStdin, dir = process.cwd(),
   }
 }
 
-function tellRenames({ renamed, left }) {
+function tellChanges({ renamed, left, earlier }) {
   for (const { from, to } of renamed) console.log(`Renamed ${from} to ${to}, with the references to it`);
   for (const { from, to, error } of left) console.error(`${from} was not renamed to ${to}: ${error}`);
+  for (const rel of earlier) console.error(`${rel} was written with an earlier text of the session, and sync keeps the newer edits and writes them back`);
 }
 
 function parseFlags(argv) {
@@ -1310,7 +1401,7 @@ async function main() {
   if (cmd === 'sync') {
     const res = await syncProjectCommand(pos[0] || process.cwd(), process.env, { branch: typeof flags.branch === 'string' ? flags.branch : null, ask: process.stdin.isTTY ? askBranch : async () => DEFER });
     if (res.offline) console.error(`Offline (${res.error}). Local files kept untouched.`);
-    tellRenames(res);
+    tellChanges(res);
     if (!res.offline) console.log(`Synced: ${res.uploaded.length} uploaded, ${res.downloaded.length} downloaded, ${res.removed.length} removed`);
     if (res.leftOut?.length) {
       const folders = FOLDERS.map((d) => `${d}/`);
@@ -1344,7 +1435,7 @@ async function main() {
     const once = () =>
       syncProjectCommand(dir).then(
         (res) => {
-          tellRenames(res);
+          tellChanges(res);
           for (const c of res.conflicts) console.error(`conflict: ${c.path} changed on the server too, your copy was kept in ${c.kept}`);
         },
         (e) => console.error(e instanceof Error ? e.message : String(e)),

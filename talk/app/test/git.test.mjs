@@ -57,7 +57,7 @@ test('createAppJwt produces valid RS256 signed JWT', () => {
   assert.equal(verifier.verify(publicKey, Buffer.from(s, 'base64url')), true);
 });
 
-test('GitHub sync pane supports co-author attribution, safe pull, branch-on-conflict, and auto-backup', async (t) => {
+test('GitHub sync pane supports co-author attribution, safe pull, a stop at a conflict, and auto-backup', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-git-test-'));
   const dataDir = join(root, 'data');
   const bareRemote = join(root, 'remote.git');
@@ -217,9 +217,8 @@ test('GitHub sync pane supports co-author attribution, safe pull, branch-on-conf
   });
   assert.equal(conflictPull.status, 200);
   const conflictData = await conflictPull.json();
-  assert.equal(conflictData.pull.status, 'conflict-branch');
-  assert.equal(conflictData.pull.conflictBranchPushed, true);
-  assert.match(conflictData.pull.conflictBranch, /^slides-conflict-\d{14}-[0-9a-f]{12}$/);
+  assert.equal(conflictData.pull.status, 'conflict');
+  assert.equal(conflictData.pull.conflicts, 1);
 
   const liveHtml = readFileSync(join(srv.pool.projectDir(project.id), 'index.html'), 'utf8');
   assert.doesNotMatch(liveHtml, /^<{7}/m);
@@ -227,8 +226,7 @@ test('GitHub sync pane supports co-author attribution, safe pull, branch-on-conf
   assert.doesNotMatch(liveHtml, /^>{7}/m);
   assert.match(liveHtml, /Local conflicting headline/);
 
-  const remoteBranches = execFileSync('git', ['--git-dir', bareRemote, 'branch', '--list'], { encoding: 'utf8' });
-  assert.match(remoteBranches, new RegExp(conflictData.pull.conflictBranch));
+  assert.equal(execFileSync('git', ['--git-dir', bareRemote, 'for-each-ref', '--format=%(refname)'], { encoding: 'utf8' }).trim(), 'refs/heads/main');
 
   const logRes = await send(`${srv.url}/api/projects/${project.id}/git/log`, { headers: { Cookie: carol.cookie } });
   assert.equal(logRes.status, 200);
@@ -240,8 +238,7 @@ test('GitHub sync pane supports co-author attribution, safe pull, branch-on-conf
     headers: { Cookie: alice.cookie },
     body: '@article{test2026, author={Test}, title={Auto}, year={2026}}\n',
   });
-  const ran = await srv.gitAutoBackup.tick(Date.now() + 10 * 60_000);
-  assert.deepEqual(ran, [project.id]);
+  assert.deepEqual(await srv.gitAutoBackup.tick(Date.now() + 10 * 60_000), []);
 });
 
 test('co-authors are counted from the last commit on, across compaction of the history and auto-backups', () => {
@@ -445,10 +442,7 @@ test('the Git status and a pull of a GitHub repository need read access of the p
   const pulled = await post(srv, carol.cookie, `${base}/git/pull`);
   assert.equal(pulled.status, 200);
   const { pull } = await pulled.json();
-  assert.equal(pull.status, 'conflict-branch');
-  assert.equal(pull.conflictBranchPushed, false);
-  assert.equal(pull.pushError, 'you need write access to beeson-group/talk to push to it');
-  assert.equal(execFileSync('git', ['--git-dir', bare, 'branch', '--list', 'slides-conflict-*'], { encoding: 'utf8' }).trim(), '');
+  assert.equal(pull.status, 'conflict');
   assert.equal(remoteHead(), peerHead);
   git(peer, 'push', '-q', '-f', 'origin', `${start}:main`);
   granted.set('beeson-group/talk:carol', 'write');
@@ -698,6 +692,10 @@ test('repository link accepts GitHub custom roles when permission grants write a
       res.end(JSON.stringify({ permission: 'write', role_name: 'Lab Maintainer' }));
       return;
     }
+    if (url === '/repos/beeson-group/custom-role-test') {
+      res.end(JSON.stringify({ full_name: 'beeson-group/custom-role-test', default_branch: 'talks' }));
+      return;
+    }
     res.statusCode = 404;
     res.end('{}');
   });
@@ -714,6 +712,7 @@ test('repository link accepts GitHub custom roles when permission grants write a
   const project = await newProject(srv, bob, 'Custom Role');
   const linked = await post(srv, bob.cookie, `/api/projects/${project.id}/git/link`, { repo: 'beeson-group/custom-role-test' });
   assert.equal(linked.status, 200);
+  assert.equal((await linked.json()).githubBranch, 'talks');
 });
 
 test('auto-backup reloads the schedule inside the lock and pulls clean remote commits before pushing ahead', async (t) => {
@@ -1006,7 +1005,7 @@ test('a pull takes a remote change to index.html while the file on disk contains
   }
 });
 
-test('scheduled backups of an unchanged conflict reuse its branch and push it again when it is missing', async (t) => {
+test('a scheduled backup stops at a conflict, makes no branch, and commits nothing until it is resolved', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-git-conflict-reuse-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const bare = join(root, 'remote.git');
@@ -1028,17 +1027,16 @@ test('scheduled backups of an unchanged conflict reuse its branch and push it ag
   assert.equal((await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Local edit' })).json()).commit.committed, true);
 
   const dir = srv.pool.projectDir(project.id);
-  const branches = (where) => execFileSync('git', [...where, 'for-each-ref', '--format=%(refname:short) %(objectname)', 'refs/heads/slides-conflict-*'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean);
+  const refs = (where) => execFileSync('git', [...where, 'for-each-ref', '--format=%(refname)', 'refs/heads'], { encoding: 'utf8' }).trim();
   const now = Date.now();
   assert.deepEqual(await srv.gitAutoBackup.tick(now), [project.id]);
-  const [saved] = branches(['--git-dir', bare]);
-  assert.ok(saved);
-  assert.deepEqual(branches(['-C', dir]), [saved]);
-
-  execFileSync('git', ['--git-dir', bare, 'branch', '-D', saved.split(' ')[0]]);
-  assert.deepEqual(await srv.gitAutoBackup.tick(now + 6 * 60_000), [project.id]);
-  assert.deepEqual(branches(['--git-dir', bare]), [saved]);
-  assert.deepEqual(branches(['-C', dir]), [saved]);
+  const status = async () => (await send(`${srv.url}${base}/git/status`, { headers: { Cookie: alice.cookie } })).json();
+  assert.equal((await status()).conflicts.slides.length, 1);
+  const head = git(dir, 'rev-parse', 'HEAD');
+  writeFileSync(join(dir, 'notes.txt'), 'A note\n');
+  assert.deepEqual(await srv.gitAutoBackup.tick(now + 6 * 60_000), []);
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head);
+  for (const where of [['--git-dir', bare], ['-C', dir]]) assert.equal(refs(where), 'refs/heads/main');
 });
 
 test('a backup tick reads the list of schedules once and then only the schedule of each due project', async (t) => {
@@ -1092,7 +1090,7 @@ test('an idle scheduled project is checked once per interval, not at every tick'
   assert.deepEqual(checked.sort(), [...ids].sort());
 });
 
-test('the first pull into a new project imports the remote talk and its theme pin, and an edited project keeps branch-on-conflict', async (t) => {
+test('the first pull into a new project imports the remote talk and its theme pin, and an edited project is left as it was', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-git-import-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const bare = join(root, 'remote.git');
@@ -1128,13 +1126,29 @@ test('the first pull into a new project imports the remote talk and its theme pi
   assert.equal(listed.project.themeVersion, '0.8.0');
   assert.equal(execFileSync('git', ['--git-dir', bare, 'for-each-ref', 'refs/heads/slides-conflict-*'], { encoding: 'utf8' }).trim(), '');
 
+  const synced = await newProject(srv, alice, 'Synced');
+  assert.equal((await post(srv, alice.cookie, `/api/projects/${synced.id}/git/link`, { repo: bare, branch: 'main' })).status, 200);
+  const sync = await (await post(srv, alice.cookie, `/api/projects/${synced.id}/git/commit`, { message: 'First', sync: true })).json();
+  assert.deepEqual([sync.commit.committed, sync.pull.status, sync.pushed, sync.status.dirty], [false, 'fast-forward', true, false], JSON.stringify(sync));
+  assert.equal((await (await send(`${srv.url}/api/projects/${synced.id}`, { headers: { Cookie: alice.cookie } })).json()).project.themeVersion, '0.8.0');
+
+  const backed = await newProject(srv, alice, 'Backed up');
+  assert.equal((await post(srv, alice.cookie, `/api/projects/${backed.id}/git/link`, { repo: bare, branch: 'main', autoBackupMinutes: 5 })).status, 200);
+  assert.deepEqual(await srv.gitAutoBackup.tick(Date.now()), [backed.id]);
+  const pinned = JSON.parse(readFileSync(join(srv.pool.projectDir(backed.id), 'project.json'), 'utf8')).themeVersion;
+  assert.equal(pinned, '0.8.0', 'the backup did not import the talk');
+  assert.equal((await (await send(`${srv.url}/api/projects/${backed.id}`, { headers: { Cookie: alice.cookie } })).json()).project.themeVersion, pinned);
+  assert.equal(existsSync(join(srv.pool.projectDir(backed.id), 'preamble.tex')), false);
+
   const edited = await newProject(srv, alice, 'Edited first');
   const editedBase = `/api/projects/${edited.id}`;
   const cur = await (await send(`${srv.url}${editedBase}/files/index.html`, { headers: { Cookie: alice.cookie } })).json();
   await send(`${srv.url}${editedBase}/files/index.html`, { method: 'PUT', headers: { Cookie: alice.cookie }, body: cur.text.replace('Start editing here.', 'My own slide.') });
   assert.equal((await post(srv, alice.cookie, `${editedBase}/git/link`, { repo: bare, branch: 'main' })).status, 200);
-  const kept = await (await post(srv, alice.cookie, `${editedBase}/git/pull`)).json();
-  assert.equal(kept.pull.status, 'conflict-branch');
+  const kept = await post(srv, alice.cookie, `${editedBase}/git/pull`);
+  assert.equal(kept.status, 409);
+  assert.match((await kept.json()).error, /unrelated to the history of this project/);
+  assert.equal(existsSync(join(srv.pool.projectDir(edited.id), 'index.html')), true);
   assert.match(readFileSync(join(srv.pool.projectDir(edited.id), 'index.html'), 'utf8'), /My own slide\./);
 });
 

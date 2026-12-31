@@ -3,13 +3,13 @@ import type { CommentsShell } from '../../session/client/handover.ts';
 import { mathLookup } from '../math.ts';
 import type { Navigator } from '../navigator/navigator.ts';
 import { copies } from '../navigator/thumbs.ts';
-import { commentsTab } from '../shell/shell.ts';
+import { sidePanels } from '../shell/shell.ts';
 import { describe } from '../steps.ts';
 
 export function commentsShell(app: App): CommentsShell {
   const slideOf = (el: Element | null) => el?.closest('.reveal .slides section') ?? null;
   return {
-    tab: commentsTab!,
+    tab: sidePanels.comments!,
     describe: (el) => describe(el, (m) => mathLookup()(m)?.tex ?? null),
     target() {
       const s = app.selection;

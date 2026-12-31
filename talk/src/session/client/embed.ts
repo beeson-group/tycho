@@ -1,10 +1,9 @@
 import type { Client } from './client.ts';
 import { Column } from './column.ts';
 import { make, style } from './dom.ts';
-import type { GitEntry } from './git-pane.ts';
+import { connectGit } from './history.ts';
 import { keepRename } from './renames.ts';
-import { loadScript, SCRIPT } from './script.ts';
-import { addStateItem } from './state.ts';
+import { SCRIPT } from './script.ts';
 
 const CSS = `
 .beeson-edit-titlebar .lead button.beeson-session-back { display: inline-flex; flex: none; align-items: center; gap: 8px; height: 22px; padding: 0 6px 0 4px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; cursor: default; white-space: nowrap; }
@@ -108,25 +107,6 @@ export function install(client: Client): void {
       waiting.set(id, { done: done as (value: unknown) => void, fail });
       post({ type: 'slides:git', id, op, args });
     });
-  let git: Promise<{ open(): void }> | null = null;
-  const loadGit = () =>
-    (git ??= loadScript('session-git.js').then(() => {
-      const entry = (window as { BeesonGit?: GitEntry }).BeesonGit;
-      if (!entry) throw new Error('theme/session-git.js did not start');
-      return entry.install({ call, relayout: () => client.app.relayout(), back: () => document.querySelector('.beeson-session-state') });
-    }).catch((e: unknown) => {
-      git = null;
-      throw e;
-    }));
-  let gitItem = false;
-  const openGit = () =>
-    void loadGit().then(
-      (pane) => pane.open(),
-      (e: unknown) => {
-        const d = client.shell.dialog({ title: 'Git and GitHub could not be loaded', text: e instanceof Error ? e.message : String(e), buttons: [{ label: 'OK', value: 'ok', primary: true }] });
-        void d.open().then(() => d.el.remove());
-      },
-    );
   let renewing: Promise<boolean> | null = null;
   let answer: (ticket: unknown) => void = () => {};
   const cookie = (ticket: unknown): Promise<boolean> => {
@@ -192,10 +172,7 @@ export function install(client: Client): void {
     state.title = typeof title === 'string' ? title : '';
     column.sheet = sheet === true;
     state.shown = strings(shown);
-    if (state.shown.has('git') && !gitItem) {
-      gitItem = true;
-      addStateItem({ label: 'Git and GitHub', run: openGit });
-    }
+    if (state.shown.has('git')) connectGit(call);
     column.switcher.hidden = !state.shown.has('files');
     const shareButton = client.shell.bar.querySelector<HTMLElement>('.beeson-session-share');
     if (shareButton && share === false) shareButton.hidden = true;

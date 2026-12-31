@@ -37,8 +37,6 @@ const CSS = `
   .beeson-edit-titlebar .right button.beeson-session-avatar.more[data-fit="wide"], .beeson-edit-titlebar .right button.beeson-session-avatar.extra { display: none; }
   .beeson-edit-titlebar .right button.beeson-session-avatar.more[data-fit="narrow"] { display: inline-flex; }
 }
-html.beeson-in-session .beeson-edit-titlebar.narrow .right button.beeson-session-state { flex: 1 1 32px; min-width: 32px; line-height: normal; }
-html.beeson-in-session .beeson-edit-titlebar.narrow .right button.beeson-session-state .name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .beeson-session-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 `;
 
@@ -69,13 +67,14 @@ export function badge(client: Client, person: string): Badge {
   return { initials: letters, tone: toneOf(color), ink: inkOf(color) };
 }
 
-export function disc(client: Client, person: string): HTMLElement {
-  const b = badge(client, person);
+export function disc(client: Client, person: string, size = 22, name = ''): HTMLElement {
+  const b = person ? badge(client, person) : { initials: initials(name) || '?', tone: 'var(--ed-muted)', ink: 'var(--ed-panel)' };
   const el = make('span', 'beeson-session-disc');
   el.setAttribute('aria-hidden', 'true');
   dress(client, el, person, b);
   el.style.setProperty('--person-frame', '2px');
-  el.style.font = `600 ${b.initials.length > 2 ? 9 : 11}px/1 var(--ed-font, system-ui)`;
+  if (size !== 22) Object.assign(el.style, { width: `${size}px`, height: `${size}px` });
+  el.style.font = `600 ${Math.round((size * (b.initials.length > 2 ? 9 : 11)) / 22)}px/1 var(--ed-font, system-ui)`;
   el.style.letterSpacing = '-0.2px';
   return el;
 }
@@ -276,7 +275,7 @@ export function install(client: Client): void {
   const box = make('span', 'beeson-session-people');
   box.setAttribute('role', 'group');
   box.setAttribute('aria-label', 'People in this session');
-  bar.insertBefore(box, bar.querySelector('.beeson-session-state'));
+  bar.insertBefore(box, bar.querySelector('.beeson-session-clock'));
   const region = () => {
     const el = make('div', 'beeson-session-live');
     el.setAttribute('role', 'status');

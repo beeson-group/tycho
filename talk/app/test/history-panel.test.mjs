@@ -1,0 +1,739 @@
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { launch } from '../../scripts/chrome.mjs';
+import { BOT_EMAIL, BOT_NAME } from '../server/git.ts';
+import { recordToasts } from '../../test/helpers/history.mjs';
+import { callIn } from '../../test/helpers/apply.mjs';
+import { call, deckWith, gitAs, openTalk, rig, slide, SLIDES } from './helpers/history.mjs';
+
+let browser;
+before(async () => (browser = await launch({ offline: false })));
+after(() => browser.close());
+
+const TIME = { timeout: 180_000 };
+const Q = (q) => `document.querySelector('${q}')`;
+const GO = '.beeson-session-history button.go';
+const LINE = '.beeson-session-history .line';
+const MESSAGE = '.beeson-session-history input.message';
+const VIEW = '.beeson-session-compare:not([hidden])';
+const TEXT = 'window.BeesonSession.client().snapshot().mine';
+const FINDERS = `
+  window.actionOf = (label) => [...document.querySelectorAll('.beeson-session-compare .actions button')].find((b) => b.textContent === label);
+  window.pointOf = (text) => [...document.querySelectorAll('.beeson-session-history .point')].find((e) => e.textContent.includes(text));
+  window.itemOf = (label) => [...document.querySelectorAll('.beeson-edit-menu .item')].find((e) => e.querySelector('.label')?.textContent === label);
+  window.placesOf = (parts) => JSON.stringify(parts.map((q) => { const r = (q.localName ? q : document.querySelector(q)).getBoundingClientRect(); return [q, r.left, r.top, r.width, r.height].join(' '); }));
+`;
+const PLACES = 'placesOf(given[0])';
+const SHELL = ['.beeson-edit-titlebar', '.beeson-edit-top', '.beeson-edit-canvas', '.beeson-edit-nav', '.panel.history', '.beeson-session-github', '.beeson-edit-bottom'];
+const BOX = [...SHELL, MESSAGE, GO, LINE, '.beeson-session-history .scroll'];
+const CHANGES = `[...document.querySelectorAll('.beeson-session-history .change')].map((e) => [e.querySelector('.name').textContent, e.querySelector('.what')?.textContent ?? null, e.querySelector('.kind').textContent])`;
+const STATE = `${Q(GO)}?.textContent === given[0] && ${Q(LINE)}.textContent === given[1] && (given[2] === null || ${Q(MESSAGE)}.placeholder === given[2])`;
+
+async function key(at, name, code, text) {
+  for (const type of [text ? 'keyDown' : 'rawKeyDown', 'keyUp']) await at.page.send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code, ...(text && type === 'keyDown' ? { text } : {}) });
+}
+
+async function opened(talk, options) {
+  const at = await openTalk(browser, talk, { script: FINDERS, ...options });
+  at.shows = (label, line = '', message = null, timeout = 15_000) => at.until(STATE, timeout, label, line, message);
+  await at.page.evaluate(`(() => { window.asked = []; window.answer = true; window.confirm = (text) => (asked.push(text), answer); })()`);
+  await at.until(`!!${Q('.beeson-session-clock')}`);
+  await at.run(`${Q('.beeson-session-clock')}.click()`);
+  await at.until(`!!${Q(GO)}`);
+  return at;
+}
+
+const edit = (talk, from, to) => writeFileSync(talk.file, talk.read().replace(from, to));
+const settled = async (at, text) => at.until(`${TEXT}.includes(given[0])`, 15_000, text);
+
+test('one button has the names Commit and Sync, Sync, Resolve, and Tag Version, and no other part is moved', TIME, async (t) => {
+  const talk = await rig(t);
+  await talk.invite('Ben');
+  const at = await opened(talk);
+  await at.shows('Commit and Sync', '', 'No changes');
+  assert.deepEqual(await at.run(`[${Q(GO)}.disabled, ${Q(MESSAGE)}.disabled]`), [true, true]);
+  await at.until(`!!${Q('.beeson-session-history .timeline h3')}`);
+  const places = await at.run(PLACES, [...BOX, '.beeson-session-history .timeline h3']);
+  const shell = await at.run(PLACES, SHELL);
+  const line = await at.run(PLACES, [LINE]);
+
+  talk.peerCommit('Ben', 'Edits of Ben', (s) => s.replace('The text of slide 9', 'Text of Ben'));
+  await at.run(`${Q('.beeson-session-clock')}.click(); ${Q('.beeson-session-clock')}.click()`);
+  await at.shows('Sync', '', 'No changes');
+  assert.equal(await at.run(PLACES, [...BOX, '.beeson-session-history .timeline h3']), places, 'a part was moved by the name Sync');
+  await at.run(`${Q(GO)}.click()`);
+  await settled(at, 'Text of Ben');
+  await at.until(`!${Q(GO)}.hasAttribute('aria-busy')`);
+  await at.shows('Commit and Sync', '', 'No changes');
+  assert.equal(await at.run(PLACES, [...BOX, '.beeson-session-history .timeline h3']), places);
+
+  await at.page.send('Network.enable');
+  await at.page.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await at.shows('Sync', 'Offline', null, 60_000);
+  await at.page.evaluate('performance.clearResourceTimings()');
+  await at.run(`${Q('.beeson-session-clock')}.click(); ${Q('.beeson-session-clock')}.click()`);
+  await at.page.waitFor(`performance.getEntriesByType('resource').some((e) => e.name.includes('/git/status'))`);
+  await at.shows('Sync', 'Offline');
+  assert.equal(await at.run(PLACES, [...BOX, '.beeson-session-history .timeline h3']), places, 'a part was moved by the line Offline');
+  edit(talk, 'The text of slide 11', 'Text 11');
+  await at.page.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await at.shows('Commit and Sync', '', 'Slide 11', 60_000);
+  assert.deepEqual(await at.run(CHANGES), [['Slide 11', 'Outlook', 'M']]);
+
+  for (const file of ['notes.txt', 'tex.js']) writeFileSync(join(talk.dir, file), 'a\n');
+  appendFileSync(join(talk.dir, 'project.json'), '\n');
+  edit(talk, slide(3), slide(3, 'Another Orbit'));
+  await at.shows('Commit and Sync', '', 'Slides 3 and 11');
+  await at.run(`${Q('.beeson-session-clock')}.click(); ${Q('.beeson-session-clock')}.click()`);
+  await at.until(`document.querySelectorAll('.beeson-session-history .change').length === 3`);
+  assert.deepEqual(await at.run(CHANGES), [['Slide 3', 'Another Orbit', 'M'], ['Slide 11', 'Outlook', 'M'], ['notes.txt', null, 'A']]);
+  await at.until(`[...document.querySelectorAll('.beeson-session-history .change .pic')].every((p) => !!p.shadowRoot?.querySelector('section'))`);
+  assert.equal(await at.run(PLACES, SHELL), shell, 'a part of the shell was moved by the list of changes');
+  talk.peerCommit('Ben', 'Twice', (s) => s.replace('The text of slide 3', 'GitHub text 3'));
+  assert.equal(await at.run(`(() => { const b = ${Q(GO)}; b.click(); return b.getAttribute('aria-busy'); })()`), 'true');
+  await at.shows('Resolve', '1 conflict', 'Slide 3');
+  assert.equal(await at.run(`${Q(GO)}.getAttribute('aria-busy')`), null);
+  assert.deepEqual(await at.run(CHANGES), [['Slide 3', 'Another Orbit', 'C']]);
+  assert.equal((await at.run(PLACES, [LINE])).split(' ').at(-1), line.split(' ').at(-1), 'the line has another height');
+  assert.equal(gitAs('Pia', talk.dir, ['log', '-1', '--format=%s']), 'Slides 3 and 11');
+  assert.equal(await at.run(PLACES, SHELL), shell);
+  assert.equal(gitAs('Pia', talk.remote, ['branch', '--format=%(refname:short)']), 'main', 'a branch was made on GitHub');
+  await at.page.close();
+});
+
+test('a picture that was not drawn before History is closed is drawn when History is opened again', TIME, async (t) => {
+  const talk = await rig(t);
+  const at = await opened(talk);
+  await at.shows('Commit and Sync', '', 'No changes');
+  await at.run(`new MutationObserver((_, seen) => {
+    const pic = document.querySelector('.beeson-session-history .change .pic');
+    if (!pic) return;
+    seen.disconnect();
+    window.drawnAtClose = !!pic.shadowRoot;
+    ${Q('.beeson-session-clock')}.click();
+  }).observe(${Q('.beeson-session-history')}, { childList: true, subtree: true })`);
+  edit(talk, 'The text of slide 11', 'Text 11');
+  await at.until('window.drawnAtClose !== undefined');
+  assert.equal(await at.run('drawnAtClose'), false);
+  await at.run(`${Q('.beeson-session-clock')}.click()`);
+  await at.shows('Commit and Sync', '', 'Slide 11');
+  await at.until(`!!${Q('.beeson-session-history .change .pic')}.shadowRoot?.querySelector('section')`);
+  await at.page.close();
+});
+
+test('without a repository, Tag Version adds a mark with the message made from the changed slides', TIME, async (t) => {
+  const talk = await rig(t, { connected: false });
+  const at = await opened(talk);
+  await at.shows('Tag Version', '', 'No changes');
+  const places = await at.run(PLACES, [...SHELL, MESSAGE, GO]);
+  edit(talk, 'The text of slide 3', 'Another text');
+  await at.shows('Tag Version', '', 'Slide 3');
+  await at.run(`${Q(GO)}.click()`);
+  await at.until(`!!pointOf('Slide 3')?.matches('.marked')`);
+  await at.shows('Tag Version', '', 'No changes');
+  assert.equal(await at.run(PLACES, [...SHELL, MESSAGE, GO]), places);
+  edit(talk, 'The text of slide 4', 'One more text');
+  await at.shows('Tag Version', '', 'Slide 4');
+  await at.run(`${Q(MESSAGE)}.focus()`);
+  await at.page.send('Input.insertText', { text: 'For the rehearsal' });
+  await key(at, 'Enter', 13, '\r');
+  await at.until(`!!pointOf('For the rehearsal')?.matches('.marked')`);
+  assert.equal(await at.run(`${Q(MESSAGE)}.value`), '');
+  assert.deepEqual(at.page.errors, []);
+  await at.page.close();
+});
+
+const day = (days, hours, minutes) => {
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  d.setHours(hours, minutes, 0, 0);
+  return d;
+};
+
+test('commits and versions are on one rail by day, automatic versions are folded, and an arrow marks a commit not pushed', TIME, async (t) => {
+  const v = (id, d, name) => ({ id, time: d.getTime(), name });
+  const talk = await rig(t, { versions: [v('a1', day(2, 9, 15)), v('a2', day(2, 10, 5)), v('a3', day(2, 13, 30)), v('b0', day(1, 9, 0), 'Tagged'), v('b1', day(1, 14, 20)), v('b2', day(1, 17, 47))] });
+  await talk.invite('Ben');
+  talk.peerCommit('Ben', 'Shorter introduction\n\nSlides-Agent: claude', (s) => s.replace('The text of slide 2', 'Short'), day(1, 9, 30).toISOString());
+  await talk.api('git/pull', {});
+  edit(talk, 'The text of slide 5', 'Text 5');
+  const at = await opened(talk);
+  await settled(at, 'Text 5');
+  gitAs('Pia', talk.dir, ['commit', '-qam', 'Rehearsal with the group'], day(1, 18, 18).toISOString());
+  await at.run(`${Q('.beeson-session-clock')}.click(); ${Q('.beeson-session-clock')}.click()`);
+  await at.until(`!!pointOf('Rehearsal') && !${Q('.beeson-session-history .change')}`);
+  const ROWS = `[...document.querySelectorAll('.beeson-session-history .timeline > *')].map((e) => e.matches('h3') ? '# ' + e.textContent : [...e.querySelectorAll('.what, .sub, .right')].map((x) => x.textContent || (x.querySelector('svg') ? '^' : '')).filter(Boolean).join(' | '))`;
+  const rows = await at.run(ROWS);
+  const from = rows.indexOf('# Yesterday');
+  assert.deepEqual(rows.slice(from, from + 5), ['# Yesterday', 'Rehearsal with the group | 6:18 PM | ^', '2 versions | 2:20 to 5:47 PM', 'Shorter introduction | 9:30 AM', 'Tagged | 9:00 AM']);
+  assert.equal(rows.at(-1), '3 versions | 9:15 AM to 1:30 PM');
+  assert.equal(await at.run(`pointOf('Shorter').querySelector('.beeson-agent-logo .beeson-agent-glyph').dataset.logo`), 'claude-color');
+  assert.equal(await at.run(`!!pointOf('Shorter').querySelector('.owner')`), true);
+  assert.deepEqual(await at.run(`(() => { const r = pointOf('Rehearsal').querySelector('.beeson-session-disc').getBoundingClientRect(); return [r.width, r.height]; })()`), [16, 16]);
+  const fold = `pointOf('2:20 to 5:47')`;
+  const places = await at.run(PLACES, BOX);
+  const row = `JSON.stringify((() => { const r = ${fold}.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })())`;
+  const foldPlace = await at.run(row);
+  await at.run(`${fold}.focus(); ${fold}.click()`);
+  await at.until(`${fold}.getAttribute('aria-expanded') === 'true'`);
+  assert.equal((await at.run(ROWS)).length, rows.length + 2);
+  assert.equal(await at.run(PLACES, BOX), places, 'a part was moved by an open fold');
+  assert.equal(await at.run(row), foldPlace, 'the row itself was moved');
+  assert.equal(await at.run(`document.activeElement === ${fold}`), true, 'the focus was lost');
+  await at.run(`${fold}.click()`);
+  assert.deepEqual(await at.run(ROWS), rows);
+  const commit = `placesOf([...pointOf('Rehearsal').querySelectorAll('.mark, .what, .sub')])`;
+  const placed = await at.run(commit);
+  await at.run(`${Q(GO)}.click()`);
+  await at.until(`!!pointOf('Rehearsal') && !pointOf('Rehearsal').querySelector('.right svg')`);
+  assert.equal(await at.run(commit), placed, 'the row of a commit was moved when its arrow was removed');
+  gitAs('Pia', talk.dir, ['commit', '-q', '--allow-empty', '-m', 'Automatic backup', `--author=${BOT_NAME} <${BOT_EMAIL}>`], day(1, 18, 30).toISOString());
+  await at.run(`${Q('.beeson-session-clock')}.click(); ${Q('.beeson-session-clock')}.click()`);
+  await at.until(`!!pointOf('6:30 PM')`);
+  await at.run(`pointOf('6:30 PM').click()`);
+  await at.until(`!!${Q('.beeson-session-history .point.version[data-key^="commit:"]')}`);
+  assert.equal(await at.run(`!!${Q('.beeson-session-history .point.version[data-key^="commit:"] .right [aria-label="Not pushed"]')}`), true, 'the automatic commit has no arrow');
+  assert.deepEqual(at.page.errors, []);
+  await at.page.close();
+});
+
+test('a new talk that is connected to the repository of another talk takes that talk, and an edited one is left as it is', TIME, async (t) => {
+  const talk = await rig(t);
+  const fresh = async (title) => {
+    const { project } = (await call(talk.app.url, '/api/projects', { method: 'POST', cookie: talk.cookie, body: { title, template: 'blank' } })).data;
+    const api = (path, body) => call(talk.app.url, `/api/projects/${project.id}/${path}`, { method: body ? 'POST' : 'GET', cookie: talk.cookie, body });
+    assert.equal((await api('git/link', { repo: talk.remote, branch: 'main', autoBackupMinutes: 0 })).status, 200);
+    return { ...talk, api, file: join(talk.app.pool.projectDir(project.id), 'index.html'), dir: talk.app.pool.projectDir(project.id), url: `${talk.app.url}/project/${project.id}` };
+  };
+  const wanted = readFileSync(talk.file, 'utf8');
+  const head = gitAs('Pia', talk.remote, ['rev-parse', 'main']);
+  const taken = await fresh('Taken');
+  const at = await opened(taken);
+  await at.until(`${Q(GO)}.textContent === 'Commit and Sync' && !${Q(GO)}.disabled`);
+  const before = await at.run(TEXT);
+  await at.run(`${Q(GO)}.click()`);
+  await at.until(`${TEXT} === given[0]`, 15_000, wanted);
+  await at.shows('Commit and Sync', '', 'No changes');
+  assert.equal(gitAs('Pia', taken.dir, ['rev-parse', 'HEAD']), head);
+  assert.equal(gitAs('Pia', talk.remote, ['rev-parse', 'main']), head);
+  const { versions } = await at.run(`fetch('.session/history?token=' + window.BeesonSession.client().token).then((r) => r.json())`);
+  const texts = await Promise.all(versions.map((v) => at.run(`fetch('?version=' + given[0]).then((r) => r.text())`, v.id)));
+  assert.ok(texts.includes(before), 'the deck before the import is not a version');
+  await at.page.close();
+
+  const edited = await fresh('Edited');
+  writeFileSync(edited.file, readFileSync(edited.file, 'utf8').replace('Start editing here.', 'My own slide.'));
+  const refused = await edited.api('git/commit', { message: 'Mine', sync: true });
+  assert.equal(refused.status, 409);
+  assert.match(refused.data.error, /unrelated.*an empty repository or a branch that does not exist yet/);
+  assert.match(readFileSync(edited.file, 'utf8'), /My own slide\./);
+  assert.throws(() => gitAs('Pia', edited.dir, ['rev-parse', '--verify', '-q', 'HEAD']), undefined, 'a commit was made in the talk before the sync was refused');
+});
+
+test('the GitHub logo opens a menu of the repository, with Branch and Auto-Backup', TIME, async (t) => {
+  const talk = await rig(t);
+  gitAs('Pia', talk.remote, ['branch', 'rehearsal', 'main']);
+  const at = await opened(talk);
+  await at.shows('Commit and Sync', '', 'No changes');
+  const LOGO = Q('.beeson-session-github');
+  const ITEMS = `[...document.querySelectorAll('.beeson-session-github-menu > :is(.item, .note)')].map((e) => [e.querySelector('.label')?.textContent ?? e.textContent, e.querySelector('.keys')?.textContent ?? ''])`;
+  const places = await at.run(PLACES, BOX);
+  await at.run(`${LOGO}.click()`);
+  await at.until(`!!${Q('.beeson-session-github-menu')}`);
+  assert.deepEqual(await at.run(ITEMS), [[talk.remote, ''], ['Open on GitHub', ''], ['Branch', 'main'], ['Auto-Backup', 'No backups'], ['Change Repository…', ''], ['Disconnect', '']]);
+  assert.equal(await at.run(PLACES, BOX), places, 'a part was moved by the menu');
+  const click = (label) => at.run(`(() => { const e = itemOf(given[0]), r = e.getBoundingClientRect(), o = { bubbles: true, cancelable: true, clientX: r.left + 9, clientY: r.top + 9, pointerType: 'mouse', button: 0 }; for (const n of ['pointerover', 'pointermove', 'pointerdown', 'pointerup']) e.dispatchEvent(new PointerEvent(n, o)); e.dispatchEvent(new MouseEvent('click', o)); })()`, label);
+  await click('Auto-Backup');
+  await at.until(`!!itemOf('Every hour')`);
+  await click('Every hour');
+  await at.until(`!${Q('.beeson-edit-menu')}`);
+  for (let k = 0; k < 40 && (await talk.api('git/status')).data.autoBackupMinutes !== 60; k++) await new Promise((done) => setTimeout(done, 100));
+  assert.equal((await talk.api('git/status')).data.autoBackupMinutes, 60);
+  await at.run(`${LOGO}.click()`);
+  await at.until(`itemOf('Auto-Backup')?.querySelector('.keys').textContent === 'Every hour'`);
+  await click('Branch');
+  await at.until(`!!itemOf('rehearsal')`);
+  await at.run(`${LOGO}.click()`);
+  await at.until(`!${Q('.beeson-edit-menu')}`);
+  await at.run(`${LOGO}.click()`);
+  await click('Disconnect');
+  await at.shows('Tag Version');
+  assert.equal((await talk.api('git/status')).data.githubRepo, null);
+  assert.deepEqual(await at.page.evaluate('asked'), [`Back up this talk to ${talk.remote} on GitHub, branch main, every 60 minutes?`, 'Unlink this talk from its GitHub repository?']);
+  assert.deepEqual(at.page.errors, []);
+  await at.page.close();
+});
+
+const SEND = `new Promise((done) => {
+  addEventListener('message', function heard(ev) { if (ev.data?.type === 'slides:git' && ev.data.id >= 9000) { removeEventListener('message', heard); done(ev.data); } });
+  given[0].forEach(([op, args], n) => parent.postMessage({ type: 'slides:git', id: 9000 + n, op, args }, '*'));
+})`;
+const linkOf = async (talk) => {
+  const { githubRepo, githubBranch, autoBackupMinutes } = (await talk.api('git/status')).data;
+  return { githubRepo, githubBranch, autoBackupMinutes };
+};
+
+test('a script in the deck cannot change the link of the talk without a yes in the app', TIME, async (t) => {
+  const talk = await rig(t);
+  const other = join(talk.root, 'other.git');
+  gitAs('Pia', talk.root, ['init', '-q', '--bare', '-b', 'main', other]);
+  const at = await opened(talk);
+  const before = await linkOf(talk);
+  const connect = { repo: other, branch: 'main', autoBackupMinutes: 5 };
+  await at.page.evaluate('answer = false');
+  for (const [op, args] of [['connect', connect], ['disconnect', {}], ['link', connect], ['link', { repo: '' }]]) {
+    const { ok, value } = await at.run(SEND, [[op, args]]);
+    assert.deepEqual([ok, value?.text ?? null], [true, null], op);
+    assert.deepEqual(await linkOf(talk), before, op);
+  }
+  const link = `Back up this talk to ${other} on GitHub, branch main, every 5 minutes?`;
+  const unlink = 'Unlink this talk from its GitHub repository?';
+  assert.deepEqual(await at.page.evaluate('asked'), [link, unlink, link, unlink]);
+  await at.page.evaluate('answer = true');
+  assert.equal((await at.run(SEND, [['connect', connect]])).ok, true);
+  assert.deepEqual(await linkOf(talk), { githubRepo: other, githubBranch: 'main', autoBackupMinutes: 5 });
+  await at.page.close();
+});
+
+const HOUR = 3_600_000;
+const NAMES = [['scitech-2027', 2], ['lpsc-2027', 24 * 8], ['group-meetings', 24 * 22]];
+const UNLISTED = { full_name: 'beeson-group/Unlisted-Talk', default_branch: 'slides' };
+const CONNECT = `document.querySelector('.connect-dialog')`;
+const ROWS = `[...${CONNECT}.querySelectorAll('[role=option]')].map((e) => [...e.querySelectorAll('span')].map((x) => x.textContent).concat(e.getAttribute('aria-selected')))`;
+const READY = `!${CONNECT}.querySelector('.btn.primary').disabled`;
+const CHOSEN = `${ROWS}.filter((r) => r.at(-1) === 'true').map((r) => r[0]).join()`;
+const PICK = `function (name) { [...document.querySelectorAll('.connect-dialog [role=option]')].find((e) => e.textContent.startsWith(name)).click(); }`;
+const PARTS = `JSON.stringify([${CONNECT}, ...${CONNECT}.querySelectorAll(':scope > *, .end > *')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }))`;
+const LINK = `${CONNECT}.querySelector('.end a')`;
+const CREATE = (name) => `https://github.com/new?owner=beeson-group&name=${name}&visibility=private`;
+const BACK = `window.dispatchEvent(new Event('focus'))`;
+const BUTTON = `function (label) { [...document.querySelectorAll('.connect-dialog .end button')].find((b) => b.textContent === label).click(); }`;
+const TYPE = `function (label, text) {
+  const input = document.querySelector('.connect-dialog input[aria-label="' + label + '"]');
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, text);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}`;
+
+async function onGithub(t) {
+  const pem = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs1', format: 'pem' }).toString();
+  const calls = [];
+  const github = { refused: '', held: null };
+  const hold = (path) => {
+    let release;
+    github.held = { path, wait: new Promise((done) => (release = done)) };
+    return () => {
+      github.held = null;
+      release();
+    };
+  };
+  const host = mkdtempSync(join(tmpdir(), 'slides-github-'));
+  t.after(() => rmSync(host, { recursive: true, force: true }));
+  const bare = (name) => gitAs('Pia', host, ['init', '-q', '--bare', '-b', 'main', join(host, 'beeson-group', `${name}.git`)]);
+  for (const name of [...NAMES.map(([name]) => name), 'Unlisted-Talk']) bare(name);
+  const repositories = NAMES.map(([name, hours]) => ({ full_name: `beeson-group/${name}`, pushed_at: new Date(Date.now() - hours * HOUR - 60_000).toISOString(), default_branch: name === 'lpsc-2027' ? 'talks' : 'main' }));
+  github.create = (name) => {
+    bare(name);
+    repositories.push({ full_name: `beeson-group/${name}`, pushed_at: new Date().toISOString(), default_branch: 'main' });
+  };
+  const server = createServer(async (req, res) => {
+    const answer = (status, data) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data));
+    calls.push(`${req.method} ${req.url}`);
+    if (github.held && req.url.startsWith(github.held.path)) await github.held.wait;
+    if (req.url === github.refused) return answer(500, {});
+    if (req.url === '/orgs/beeson-group/installation' || /^\/repos\/[^/]+\/[^/]+\/installation$/.test(req.url)) return answer(200, { id: 7 });
+    if (req.url === '/app/installations/7/access_tokens') return answer(201, { token: 'ghs_x' });
+    if (req.url.startsWith('/installation/repositories')) return answer(200, { repositories });
+    const wanted = /^\/repos\/([^/]+\/[^/]+)$/.exec(req.url)?.[1].toLowerCase();
+    const known = wanted && [...repositories, UNLISTED].find((x) => x.full_name.toLowerCase() === wanted);
+    if (known) return answer(200, known);
+    if (/\/collaborators\/[^/]+\/permission$/.test(req.url)) return answer(200, { permission: 'write', role_name: 'write' });
+    return answer(403, { message: 'Resource not accessible by integration' });
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  t.after(() => server.close());
+  const talk = await rig(t, { title: 'The Rehearsal Talk', connected: false, extra: { githubAllowedOrgs: ['beeson-group'], githubHost: pathToFileURL(host).href, githubApiBase: `http://127.0.0.1:${server.address().port}`, githubAppId: '1', githubAppPrivateKey: pem } });
+  return { talk, calls, github, hold };
+}
+
+async function chooser(talk, options) {
+  const at = await opened(talk, options);
+  await at.shows('Tag Version');
+  await at.run(`${Q('.beeson-session-github')}.click()`);
+  await at.page.waitFor(`${CONNECT}?.querySelectorAll('[role=option]').length === 3`, 15_000);
+  return at;
+}
+
+test('a script in the deck gets neither the repositories of the owner nor a new repository', TIME, async (t) => {
+  const { talk, calls } = await onGithub(t);
+  const at = await opened(talk);
+  await at.shows('Tag Version');
+  const { id, ok } = await at.run(SEND, [['repositories', { query: '' }], ['create', { name: 'taken' }], ['choose', {}], ['branches', {}]]);
+  assert.deepEqual([id, ok], [9003, true], 'an operation of the window was answered');
+  await at.page.waitFor(`${CONNECT}?.querySelectorAll('[role=option]').length === 3`, 15_000);
+  assert.equal(await at.run(`document.documentElement.outerHTML.includes('lpsc-2027')`), false);
+  assert.equal(calls.some((c) => c.startsWith('POST /orgs/')), false, 'a repository was created');
+  assert.deepEqual(await at.page.evaluate('asked'), []);
+  assert.equal((await linkOf(talk)).githubRepo, null);
+  await at.page.close();
+});
+
+for (const [device, width, height, mobile] of [['a desktop', 1280, 800, false], ['a phone', 390, 844, true]]) {
+  test(`on ${device}, the logo of a talk without a repository opens the window Connect to GitHub`, TIME, async (t) => {
+    const { talk } = await onGithub(t);
+    const at = await chooser(talk, { width, height, mobile });
+    const { page } = at;
+    assert.equal(await page.evaluate(`${CONNECT}.querySelector('input').placeholder`), 'Search in beeson-group');
+    assert.deepEqual(await page.evaluate(ROWS), [['scitech-2027', '2 hours ago', 'false'], ['lpsc-2027', '1 week ago', 'false'], ['group-meetings', '3 weeks ago', 'false']]);
+    assert.deepEqual(await page.evaluate(`[...${CONNECT}.querySelector('.end').children].map((e) => [e.tagName, e.textContent])`), [['A', 'New Repository'], ['BUTTON', 'Cancel'], ['BUTTON', 'Connect']]);
+    assert.deepEqual(await page.evaluate(`(({ href, target, rel }) => [href, target, rel])(${LINK})`), [CREATE('talk-the-rehearsal-talk'), '_blank', 'noreferrer']);
+    const parts = await page.evaluate(PARTS);
+    assert.equal(await page.evaluate(`(() => { const r = ${CONNECT}.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })()`), true, 'the window does not fit');
+    assert.equal(await page.evaluate(READY), false, 'Connect can be used before a row is picked');
+    await key(at, 'ArrowDown', 40);
+    await page.waitFor(`${CHOSEN} === 'scitech-2027' && ${READY}`);
+    await key(at, 'ArrowDown', 40);
+    await page.waitFor(`${CHOSEN} === 'lpsc-2027'`);
+    assert.equal(await page.evaluate(PARTS), parts, 'a part of the window was moved by a pick');
+    await callIn(page, TYPE, 'Search', 'LPSC');
+    await page.waitFor(`${CONNECT}.querySelectorAll('[role=option]').length === 1`);
+    assert.equal(await page.evaluate(PARTS), parts, 'a part of the window was moved by the search');
+    assert.equal(await page.evaluate(`${LINK}.href`), CREATE('LPSC'));
+    await callIn(page, TYPE, 'Search', 'beeson-group/elsewhere');
+    await page.waitFor(`JSON.stringify(${ROWS}) === '[["elsewhere","","true"]]'`);
+    assert.equal(await page.evaluate(`${LINK}.href`), CREATE('talk-the-rehearsal-talk'));
+    assert.equal(await page.evaluate(PARTS), parts, 'a part of the window was moved by the name of a new repository');
+    await callIn(page, BUTTON, 'Connect');
+    await page.waitFor(`!!document.querySelector('.toast.error')`);
+    assert.match(await page.evaluate(`document.querySelector('.toast.error').textContent`), /GitHub did not name the default branch of beeson-group\/elsewhere \(403\)/);
+    assert.equal(await page.evaluate(PARTS), parts, 'a part of the window was moved by an error');
+    await callIn(page, BUTTON, 'Cancel');
+    await page.waitFor(`!${CONNECT}`);
+    assert.deepEqual(await page.evaluate('asked'), []);
+    assert.equal((await linkOf(talk)).githubRepo, null);
+    await page.close();
+  });
+}
+
+test('Connect takes the default branch of the chosen repository, and a repository made on GitHub is listed when the person comes back', TIME, async (t) => {
+  const { talk, calls, github } = await onGithub(t);
+  const at = await chooser(talk);
+  await callIn(at.page, PICK, 'lpsc-2027');
+  await at.page.waitFor(READY);
+  await callIn(at.page, BUTTON, 'Connect');
+  await at.page.waitFor(`!${CONNECT}`, 15_000);
+  assert.deepEqual(await linkOf(talk), { githubRepo: 'beeson-group/lpsc-2027', githubBranch: 'talks', autoBackupMinutes: 0 });
+  await at.until(`${Q(GO)}.textContent !== 'Tag Version'`);
+  assert.equal((await talk.api('git/link', { repo: 'beeson-group/lpsc-2027', branch: 'talks', autoBackupMinutes: 15 })).status, 200);
+
+  await at.run(`${Q('.beeson-session-github')}.click()`);
+  await at.until(`!!itemOf('Change Repository…')`);
+  await at.run(`itemOf('Change Repository…').click()`);
+  await at.page.waitFor(`${CONNECT}?.querySelectorAll('[role=option]').length === 3`, 15_000);
+  assert.deepEqual(await at.page.evaluate(`[${CHOSEN}, ${READY}]`), ['', false], 'a repository is selected without a pick');
+  const lists = () => calls.filter((c) => c.includes('/installation/repositories')).length;
+  const before = lists();
+  await at.page.evaluate(`document.addEventListener('click', (e) => e.target.closest('.connect-dialog a') && e.preventDefault(), true)`);
+  await at.page.evaluate(BACK);
+  await new Promise((done) => setTimeout(done, 400));
+  assert.equal(lists(), before, 'the list was loaded again before New Repository was used');
+  await callIn(at.page, TYPE, 'Search', 'talk-on-halos');
+  await at.page.waitFor(`${ROWS}.length === 0 && ${CONNECT}.querySelector('.repositories').getAttribute('aria-busy') === 'false'`);
+  assert.equal(await at.page.evaluate(`${LINK}.href`), CREATE('talk-on-halos'));
+  await at.page.evaluate(`${LINK}.click()`);
+  github.create('talk-on-halos');
+  await at.page.evaluate(BACK);
+  await at.page.waitFor(`${CHOSEN} === 'talk-on-halos' && ${READY}`, 15_000);
+  await callIn(at.page, TYPE, 'Search', '');
+  await at.page.waitFor(`${ROWS}.length === 4`);
+  assert.deepEqual(await at.page.evaluate(`[${ROWS}[0][0], ${CHOSEN}, ${READY}]`), ['talk-on-halos', '', false], 'the new repository is not first, or it is selected without a pick');
+  await callIn(at.page, PICK, 'talk-on-halos');
+  await at.page.waitFor(READY);
+  await callIn(at.page, BUTTON, 'Connect');
+  await at.page.waitFor(`!${CONNECT}`, 15_000);
+  assert.equal(calls.some((c) => c.startsWith('POST /orgs/')), false, 'the server asked GitHub for a new repository');
+  assert.deepEqual(await linkOf(talk), { githubRepo: 'beeson-group/talk-on-halos', githubBranch: 'main', autoBackupMinutes: 15 });
+  assert.deepEqual(await at.page.evaluate('asked'), []);
+  assert.deepEqual(at.page.errors, []);
+  await at.page.close();
+});
+
+test('Connect waits for the list of the typed text, and never takes a repository that was neither picked nor typed', TIME, async (t) => {
+  const { talk, calls, hold } = await onGithub(t);
+  const at = await chooser(talk);
+  const LIST = '/installation/repositories';
+  const lists = () => calls.filter((c) => c.includes(LIST)).length;
+  for (const typed of ['beeson-group/lpsc-2027', 'lpsc-2027']) {
+    await callIn(at.page, TYPE, 'Search', '');
+    await at.page.waitFor(`${CONNECT}.querySelectorAll('[role=option]').length === 3 && !${READY}`);
+    await callIn(at.page, PICK, 'scitech-2027');
+    await at.page.waitFor(`${CHOSEN} === 'scitech-2027' && ${READY}`);
+    const release = hold(LIST);
+    const before = lists();
+    await callIn(at.page, TYPE, 'Search', typed);
+    assert.equal(await at.page.evaluate(READY), false, 'Connect can be used while the list belongs to another text');
+    for (const end = Date.now() + 15_000; lists() === before && Date.now() < end; ) await new Promise((done) => setTimeout(done, 20));
+    await callIn(at.page, BUTTON, 'Connect');
+    assert.equal(await at.page.evaluate(READY), false);
+    assert.equal((await linkOf(talk)).githubRepo, null);
+    release();
+    await at.page.waitFor(`${CHOSEN} === 'lpsc-2027' && ${READY}`);
+  }
+  await callIn(at.page, TYPE, 'Search', '2027');
+  await at.page.waitFor(`${CONNECT}.querySelectorAll('[role=option]').length === 2`);
+  assert.deepEqual(await at.page.evaluate(`[${CHOSEN}, ${READY}]`), ['', false], 'a part of a name selects a repository');
+  await callIn(at.page, TYPE, 'Search', 'beeson-group/lpsc-2027');
+  await at.page.waitFor(READY);
+  await callIn(at.page, BUTTON, 'Connect');
+  await at.page.waitFor(`!${CONNECT}`, 15_000);
+  assert.deepEqual(await linkOf(talk), { githubRepo: 'beeson-group/lpsc-2027', githubBranch: 'talks', autoBackupMinutes: 0 });
+  assert.deepEqual(at.page.errors, []);
+  await at.page.close();
+});
+
+test('a typed repository is found without regard to capitals and is connected to its default branch', TIME, async (t) => {
+  const { talk } = await onGithub(t);
+  const at = await chooser(talk);
+  await callIn(at.page, TYPE, 'Search', 'Beeson-Group/LPSC-2027');
+  await at.page.waitFor(READY);
+  assert.deepEqual(await at.page.evaluate(ROWS), [['lpsc-2027', '1 week ago', 'true']]);
+  await callIn(at.page, TYPE, 'Search', 'Beeson-Group/unlisted-talk');
+  await at.page.waitFor(`${READY} && ${ROWS}[0][1] === ''`);
+  await callIn(at.page, BUTTON, 'Connect');
+  await at.page.waitFor(`!${CONNECT}`, 15_000);
+  assert.deepEqual(await linkOf(talk), { githubRepo: 'beeson-group/Unlisted-Talk', githubBranch: 'slides', autoBackupMinutes: 0 });
+  assert.equal((await talk.api('git/link', { repo: 'beeson-group/unlisted-talk', branch: 'drafts', autoBackupMinutes: 5 })).status, 200);
+  assert.equal((await talk.api('git/link', { repo: 'Beeson-Group/Unlisted-Talk' })).status, 200);
+  assert.deepEqual(await linkOf(talk), { githubRepo: 'beeson-group/Unlisted-Talk', githubBranch: 'drafts', autoBackupMinutes: 5 }, 'the branch or the interval of the present repository was changed');
+  await at.page.close();
+});
+
+test('while a connection is being made, the search field and the rows cannot be used', TIME, async (t) => {
+  const { talk, calls, hold } = await onGithub(t);
+  const at = await chooser(talk);
+  await callIn(at.page, PICK, 'lpsc-2027');
+  await at.page.waitFor(READY);
+  const parts = await at.page.evaluate(PARTS);
+  const release = hold('/repos/beeson-group/lpsc-2027');
+  await callIn(at.page, BUTTON, 'Connect');
+  await at.page.waitFor(`!${READY}`);
+  await at.page.evaluate(`${CONNECT}.querySelector('input').focus()`);
+  await at.page.send('Input.insertText', { text: 'group' });
+  await callIn(at.page, PICK, 'group-meetings');
+  await key(at, 'ArrowUp', 38);
+  await key(at, 'Escape', 27);
+  await at.page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))');
+  assert.deepEqual(await at.page.evaluate(`[${CONNECT}.querySelector('input').value, ${CHOSEN}, ${ROWS}.length]`), ['', 'lpsc-2027', 3]);
+  assert.equal(await at.page.evaluate(PARTS), parts, 'a part of the window was moved while the connection was made');
+  assert.ok(calls.some((c) => c.startsWith('GET /repos/beeson-group/lpsc-2027')), 'the connection was not started');
+  release();
+  await at.page.waitFor(`!${CONNECT}`, 15_000);
+  assert.equal((await linkOf(talk)).githubRepo, 'beeson-group/lpsc-2027');
+  await at.page.close();
+});
+
+for (const [device, width, height, mobile] of [['a desktop', 1280, 800, false], ['a phone', 390, 844, true]]) {
+  test(`on ${device}, an open version has the old slide above the current one, and Restore Slide and Restore All save the deck first`, TIME, async (t) => {
+    const talk = await rig(t);
+    edit(talk, slide(3), slide(3, 'A Halo Orbit', 'New text 3'));
+    edit(talk, slide(8), slide(8, 'Other Transfers'));
+    const old = gitAs('Pia', talk.dir, ['show', 'HEAD:index.html']);
+    const at = await opened(talk, { width, height, mobile });
+    await at.shows('Commit and Sync', '', 'Slides 3 and 8');
+    const before = await at.run(TEXT);
+    const places = await at.run(PLACES, SHELL);
+    await at.run(`pointOf('First outline').click()`);
+    const FRAMES = `[...document.querySelectorAll('${VIEW} iframe')].map((f) => f.contentDocument)`;
+    await at.until(`${FRAMES}.length === 2 && ${FRAMES}.every((d) => d?.querySelectorAll('.beeson-changed-frame').length === 1)`, 30_000);
+    assert.deepEqual(await at.run(`${FRAMES}.map((d) => d.querySelector('section.present p').textContent)`), ['The text of slide 3', 'New text 3']);
+    assert.deepEqual(await at.run(`[...document.querySelectorAll('${VIEW} .label strong')].map((e) => e.textContent)`), [await at.run(`'Today, ' + pointOf('First outline').querySelector('.sub').textContent`), 'Current']);
+    assert.deepEqual(await at.run(`[${Q(VIEW)}.querySelector('.info strong').textContent, ${Q(VIEW)}.querySelector('.info .sub').textContent]`), ['First outline', '2 slides changed since then']);
+    assert.equal(await at.run(`(() => { const [a, b] = [...document.querySelectorAll('${VIEW} .box')].map((e) => e.getBoundingClientRect()); return a.bottom < b.top && a.left === b.left && a.width === b.width && b.right <= innerWidth; })()`), true, 'the slides are not one above the other');
+    assert.equal(await at.run(PLACES, SHELL.filter((q) => mobile ? !/canvas/.test(q) : true)), mobile ? JSON.stringify(JSON.parse(places).filter((p) => !p.startsWith('.beeson-edit-canvas'))) : places, 'a part was moved by the open version');
+    const buttons = await at.run(`[...document.querySelectorAll('${VIEW} .actions button')].map((b) => { const r = b.getBoundingClientRect(); return [b.textContent, r.top, r.width, r.bottom <= document.querySelector('.beeson-edit-bottom').getBoundingClientRect().top]; })`);
+    assert.deepEqual(buttons.map((b) => b[0]), ['Close', 'Restore Slide', 'Restore All']);
+    if (mobile) assert.ok(buttons.every((b) => b[1] > height * 0.8 && b[3]) && new Set(buttons.map((b) => Math.round(b[2]))).size === 1, JSON.stringify(buttons));
+    else {
+      assert.ok(buttons.every((b) => b[1] < 130));
+      assert.deepEqual(await at.run(`[...document.querySelectorAll('.beeson-edit-nav .row')].map((r) => r.dataset.history ?? '')`), SLIDES.map((_, k) => ([2, 7].includes(k) ? 'M' : '')));
+      await at.run(`document.querySelectorAll('.beeson-edit-nav .row')[7].click()`);
+      await at.until(`${FRAMES}.every((d) => d.querySelector('section.present h2').textContent.match(/Transfer/) && d.querySelectorAll('.beeson-changed-frame').length === 1)`);
+      await at.run(`document.querySelectorAll('.beeson-edit-nav .row')[2].click()`);
+      await at.until(`${FRAMES}[1].querySelector('section.present p').textContent === 'New text 3'`);
+    }
+    await at.run(`actionOf('Restore Slide').click()`);
+    await at.until(`!${TEXT}.includes('New text 3')`);
+    assert.equal(await at.run(TEXT), before.replace('New text 3', 'The text of slide 3'), 'more than the slide was restored');
+    await at.until(`${Q(VIEW)}.querySelector('.info .sub').textContent === '1 slide changed since then'`);
+    const versions = async () => {
+      const { versions: list } = await at.run(`fetch('.session/history?token=' + window.BeesonSession.client().token).then((r) => r.json())`);
+      return Promise.all(list.slice(0, 3).map((x) => at.run(`fetch('?version=' + given[0]).then((r) => r.text())`, x.id)));
+    };
+    let texts = await versions();
+    assert.ok(texts[0].includes('The text of slide 3') && texts[0].includes('Other Transfers'), 'the restore added no version');
+    assert.equal(texts[1], before, 'the deck before the restore was not saved');
+    const between = await at.run(TEXT);
+    await at.run(`actionOf('Restore All').click()`);
+    await at.until(`!${Q(VIEW)} && ${TEXT} !== given[0]`, 15_000, between);
+    assert.equal(await at.run(TEXT), `${old}\n`.slice(0, (await at.run(TEXT)).length));
+    texts = await versions();
+    assert.equal(texts[1], between, 'the deck before Restore All was not saved');
+    assert.equal(await at.run(`document.documentElement.classList.contains('beeson-history')`), false);
+    assert.equal(await at.run(`[...document.querySelectorAll('.beeson-edit-nav .row[data-history]')].length`), 0);
+    assert.deepEqual(at.page.errors, []);
+    await at.page.close();
+  });
+}
+
+test('an open version loads the current deck again once after the edits have stopped, and only when its slide changed', TIME, async (t) => {
+  const talk = await rig(t);
+  edit(talk, slide(3), slide(3, undefined, 'New text 3'));
+  const at = await opened(talk);
+  await at.shows('Commit and Sync', '', 'Slide 3');
+  const { project } = (await talk.api('')).data;
+  const session = await talk.app.pool.lease(talk.id, project.slug, project.themeVersion, (s) => s, true);
+  const typed = async (was, line) => {
+    for (let k = 1; k <= 6; k++) {
+      const text = session.authority.text;
+      session.history.replace(text.replace(`${k === 1 ? was : `${line} ${k - 1}`}<`, `${line} ${k}<`), 'file', { time: 0 });
+      await new Promise((done) => setTimeout(done, 350));
+    }
+  };
+  await at.run(`pointOf('First outline').click()`);
+  const NOW = `document.querySelectorAll('${VIEW} iframe')[1]?.contentDocument`;
+  await at.until(`${NOW}?.querySelector('section.present p')?.textContent === 'New text 3' && ${NOW}.querySelectorAll('.beeson-changed-frame').length === 1`);
+  await at.run(`(() => {
+    window.loads = 0;
+    new MutationObserver((records) => { for (const r of records) for (const n of r.addedNodes) if (n.localName === 'iframe') loads++; }).observe(${Q(VIEW)}, { childList: true, subtree: true });
+  })()`);
+  await typed('The text of slide 9', 'Text 9 of another person');
+  await at.until(`${Q(VIEW)}.querySelector('.info .sub').textContent === '2 slides changed since then'`);
+  assert.equal(await at.run('loads'), 0, 'the deck was loaded for an edit of another slide');
+  await typed('New text 3', 'Text 3 of another person');
+  await at.until(`${NOW}?.querySelector('section.present p')?.textContent === 'Text 3 of another person 6'`);
+  assert.equal(await at.run('loads'), 1, 'the deck was loaded more than once');
+  await at.run(`document.querySelectorAll('.beeson-edit-nav .row')[8].click()`);
+  await at.until(`${NOW}?.querySelector('section.present p')?.textContent === 'Text 9 of another person 6'`);
+  assert.equal(await at.run('loads'), 1, 'the deck was loaded for a slide that it already had');
+  session.history.replace(session.authority.text.replace('<section>', '<section>\n  <h2>Added</h2>\n</section>\n\n<section>').replace('Text 9 of another person 6', 'Last text 9'), 'file', { time: 0 });
+  await at.until(`${NOW}?.querySelector('section.present p')?.textContent === 'Last text 9'`);
+  assert.equal(await at.run('loads'), 2);
+  assert.deepEqual(at.page.errors, []);
+  await at.page.close();
+});
+
+test('a slide deleted since a version is put back, and Escape closes the version', TIME, async (t) => {
+  const talk = await rig(t);
+  writeFileSync(talk.file, deckWith(talk.read(), SLIDES.filter((_, i) => i !== 4)));
+  const at = await opened(talk);
+  await at.shows('Commit and Sync', '', 'Slide 5');
+  assert.deepEqual(await at.run(CHANGES), [['Slide 5', 'The Rotating Frame', 'D']]);
+  await at.run(`pointOf('First outline').click()`);
+  await at.until(`${Q(VIEW)}?.querySelector('iframe')?.contentDocument?.querySelector('section.present h2')?.textContent === 'The Rotating Frame'`);
+  await at.run(`actionOf('Restore Slide').click()`);
+  await at.until(`${TEXT}.includes('The Rotating Frame')`);
+  assert.deepEqual((await at.run(TEXT)).match(/The text of slide \d+/g), SLIDES.map((_, i) => `The text of slide ${i + 1}`));
+  await at.page.evaluate(`document.querySelector('iframe').focus()`);
+  await key(at, 'Escape', 27);
+  await at.until(`!${Q(VIEW)}`);
+  await at.page.close();
+});
+
+test('the other people are told of a slide and of a deck that are taken from a commit or from GitHub', TIME, async (t) => {
+  const talk = await rig(t);
+  await talk.invite('Ben');
+  const now = new Date();
+  now.setMilliseconds(0);
+  talk.peerCommit('Ben', 'Edits of Ben', (s) => s.replace('The text of slide 3<', 'GitHub text 3<'), now.toISOString());
+  edit(talk, slide(3), slide(3, undefined, 'Current text 3'));
+  edit(talk, slide(8), slide(8, undefined, 'Current text 8'));
+  const second = await launch({ offline: false });
+  t.after(() => second.close());
+  const ben = await openTalk(second, talk, { name: 'Ben' });
+  const at = await opened(talk);
+  await recordToasts({ evaluate: ben.run });
+  const lines = [];
+  const told = async (line, time) => {
+    lines.push(`${line}${await ben.run(`new Date(given[0]).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })`, time)}|status`);
+    await ben.until('window.__toasts.length === given[0]', 15_000, lines.length);
+    assert.deepEqual(await ben.run('window.__toasts'), lines);
+  };
+  await at.until(`!!pointOf('First outline')`);
+  const first = Date.parse((await talk.api('git/log')).data.commits.find((c) => c.subject === 'First outline').date);
+  await at.run(`pointOf('First outline').click()`);
+  await at.until(`${Q(VIEW)}?.querySelector('iframe')?.contentDocument?.querySelector('section.present p')?.textContent === 'The text of slide 3'`);
+  await at.run(`document.querySelectorAll('.beeson-edit-nav .row')[7].click()`);
+  await at.until(`${Q(VIEW)}?.querySelector('iframe')?.contentDocument?.querySelector('section.present p')?.textContent === 'The text of slide 8'`);
+  await at.run(`actionOf('Restore Slide').click()`);
+  await told('Pia restored a slide of the version of ', first);
+  await at.until(`!${TEXT}.includes('Current text 8')`);
+  await at.run(`actionOf('Close').click()`);
+  await at.until(`!${Q(VIEW)}`);
+  await at.shows('Commit and Sync', '', 'Slide 3');
+  await at.run(`${Q(GO)}.click()`);
+  await at.shows('Resolve', '1 conflict');
+  await at.run(`${Q(GO)}.click()`);
+  await at.until(`!!actionOf('Use GitHub') && ${Q(VIEW)}.querySelector('.info .sub').textContent === '1 of 1 slide' && !!${Q(VIEW)}.querySelector('iframe')?.contentDocument?.querySelector('section.present')`);
+  await at.run(`actionOf('Use GitHub').click()`);
+  await told('Pia restored a slide of the version of ', now.getTime());
+  await settled(at, 'GitHub text 3');
+  await at.until(`!${Q(VIEW)}`);
+  await at.shows('Commit and Sync', '', 'No changes');
+  await at.run(`pointOf('First outline').click()`);
+  await at.until(`${Q(VIEW)}?.querySelector('iframe')?.contentDocument?.querySelector('section.present p')?.textContent === 'The text of slide 3'`);
+  await at.run(`actionOf('Restore All').click()`);
+  await told('Pia restored the version of ', first);
+  await at.until(`${TEXT}.includes('The text of slide 3')`);
+  assert.deepEqual(at.page.errors, []);
+  assert.deepEqual(ben.page.errors, []);
+  await at.page.close();
+  await ben.page.close();
+});
+
+test('each slide changed twice is chosen by itself, and the last choice syncs the talk', TIME, async (t) => {
+  const talk = await rig(t);
+  await talk.invite('Ben');
+  talk.peerCommit('Ben', 'Edits of Ben', (s) => [3, 8, 10].reduce((x, n) => x.replace(`The text of slide ${n}<`, `GitHub text ${n}<`), s));
+  edit(talk, slide(3), slide(3, undefined, 'Current text 3'));
+  edit(talk, slide(8), slide(8, undefined, 'Current text 8'));
+  const at = await opened(talk);
+  await at.shows('Commit and Sync', '', 'Slides 3 and 8');
+  await at.run(`${Q(GO)}.click()`);
+  await at.shows('Resolve', '2 conflicts', 'Slides 3 and 8');
+  const before = await at.run(TEXT);
+  const backup = await talk.api('git/status');
+  assert.equal(backup.data.conflicts.slides.length, 2);
+  await at.run(`${Q(GO)}.click()`);
+  const HEAD = `[...${Q(VIEW)}.querySelectorAll('.info strong, .info .sub')].map((e) => e.textContent)`;
+  await at.until(`${Q(VIEW)}?.querySelector('.info .sub').textContent === '1 of 2 slides'`);
+  assert.deepEqual(await at.run(HEAD), ['Slide 3 was changed twice', '1 of 2 slides']);
+  assert.deepEqual(await at.run(`[...${Q(VIEW)}.querySelectorAll('.actions button')].map((b) => b.textContent)`), ['Later', 'Use GitHub', 'Use Current']);
+  assert.equal(await at.run(`${Q(VIEW)}.querySelector('.label strong').textContent`), 'GitHub');
+  assert.match(await at.run(`${Q(VIEW)}.querySelector('.label span').textContent`), /^Ben, \d+:\d\d [AP]M$/);
+  await at.run(`actionOf('Later').click()`);
+  await at.until(`!${Q(VIEW)}`);
+  assert.equal(await at.run(TEXT), before);
+  await at.run(`document.querySelectorAll('.beeson-session-history .change')[1].click()`);
+  await at.until(`${Q(VIEW)}?.querySelector('.info strong').textContent === 'Slide 8 was changed twice'`);
+  await at.run(`actionOf('Use GitHub').click()`);
+  await at.until(`${TEXT}.includes('GitHub text 8')`);
+  assert.equal(await at.run(TEXT), before.replace('Current text 8', 'GitHub text 8'));
+  await at.until(`${Q(VIEW)}?.querySelector('.info strong').textContent === 'Slide 3 was changed twice' && ${Q(VIEW)}.querySelector('.info .sub').textContent === '2 of 2 slides'`);
+  await at.until(`!!${Q(VIEW)}.querySelector('iframe')?.contentDocument?.querySelector('section.present')`);
+  await at.run(`actionOf('Use Current').click()`);
+  await at.until(`!${Q(VIEW)}`);
+  await at.shows('Commit and Sync', '', 'No changes');
+  await settled(at, 'GitHub text 10');
+  const after = await at.run(TEXT);
+  assert.equal(after, before.replace('Current text 8', 'GitHub text 8').replace('The text of slide 10', 'GitHub text 10'));
+  await at.until(`!!pointOf('Slides 3 and 8') && !document.querySelector('.beeson-session-history .right [aria-label="Not pushed"]')`);
+  assert.equal(gitAs('Pia', talk.remote, ['show', 'main:index.html']), after.trim());
+  assert.equal(gitAs('Pia', talk.remote, ['branch', '--format=%(refname:short)']), 'main');
+  assert.deepEqual(at.page.errors, []);
+  await at.page.close();
+});

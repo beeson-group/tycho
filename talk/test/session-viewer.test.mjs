@@ -113,7 +113,7 @@ test('a viewer of a managed project gets no editable text, no Format panel, and 
 
   assert.equal(await page.evaluate(`${APP}.history.canUndo`), false);
   await page.evaluate(`${APP}.commands.run('view.comments').then(() => (localStorage.setItem('beeson-inspector', '0'), window.__before = true, location.reload()))`);
-  await page.waitFor(`!window.__before && document.querySelector('[role=tab][aria-selected=true]')?.textContent === 'Comments' && ${APP}.readOnly`, 60_000);
+  await page.waitFor(`!window.__before && document.querySelector('.beeson-edit-inspector > .title:not([hidden]) h2')?.textContent === 'Comments' && ${APP}.readOnly`, 60_000);
   assert.equal(await page.evaluate(`localStorage.getItem('beeson-inspector')`), '0', 'the panel that a viewer reads changes the setting of the editor');
   clean(page);
 });
@@ -154,20 +154,18 @@ test('a person whose role changes between editor and viewer during a session is 
   clean(page, [/status of 403/]);
 });
 
-test('a viewer finds Restore this version and Tag this version off as view only in Version History', { timeout: 180_000 }, async (t) => {
+test('a viewer finds the restores and the button of History off as view only', { timeout: 180_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const page = await open(browser, await project(t, { userId: 'gh-viewer-1', name: 'Jannik', role: 'viewer' }), { name: 'Jannik' });
   await page.evaluate(`${APP}.commands.run('file.history').then(() => true)`);
-  await page.waitFor(`!!document.querySelector('.beeson-session-history:not([hidden]) .row.version')`, 60_000);
-  await click(page, '.beeson-session-history .row.version');
-  await page.waitFor(`!!document.querySelector('.beeson-session-preview .bar .actions')?.isConnected`);
-  const buttons = (scope) => page.evaluate(`[...document.querySelectorAll('${scope} button')].filter((b) => /^(Restore|Tag) this version$/.test(b.textContent)).map((b) => [b.textContent, b.disabled, b.title])`);
-  assert.deepEqual(await buttons('.beeson-session-history'), [['Tag this version', true, 'View only']]);
-  assert.deepEqual(await buttons('.beeson-session-preview .bar'), [['Restore this version', true, 'View only'], ['Tag this version', true, 'View only']]);
-  const colors = await page.evaluate(`[...document.querySelectorAll('.beeson-session-preview .bar button')].filter((b) => !b.classList.contains('slide')).map((b) => [b.disabled, getComputedStyle(b).color])`);
-  const off = new Set(colors.filter(([disabled]) => disabled).map(([, color]) => color));
-  const on = new Set(colors.filter(([disabled]) => !disabled).map(([, color]) => color));
-  assert.ok(on.size && off.size && [...off].every((color) => !on.has(color)), `a button that is off is drawn as off: ${JSON.stringify(colors)}`);
+  await page.waitFor(`!!document.querySelector('.beeson-session-history .point')`, 60_000);
+  assert.deepEqual(await page.evaluate(`(() => { const b = document.querySelector('.beeson-session-history button.go'); return [b.textContent, b.disabled, b.title, document.querySelector('.beeson-session-history input.message').disabled]; })()`), ['Tag Version', true, 'View only', true]);
+  await click(page, '.beeson-session-history .fold');
+  await page.waitFor(`!!document.querySelector('.beeson-session-history .point.version')`);
+  await click(page, '.beeson-session-history .point.version');
+  await page.waitFor(`document.querySelector('.beeson-session-compare:not([hidden]) .side iframe')?.contentDocument?.querySelector('section.present')`);
+  const buttons = await page.evaluate(`[...document.querySelectorAll('.beeson-session-compare .actions button')].map((b) => [b.textContent, b.disabled, b.title])`);
+  assert.deepEqual(buttons, [['Close', false, ''], ['Restore Slide', true, 'View only'], ['Restore All', true, 'View only']]);
   clean(page);
 });

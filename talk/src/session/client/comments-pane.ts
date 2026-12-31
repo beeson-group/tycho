@@ -21,8 +21,6 @@ const PICTURE = 42;
 
 const CSS = `
 .beeson-comments-pane { display: flex; flex-direction: column; min-height: 0; flex: 1; font: 12px/19px var(--ed-font); color: var(--ed-text); }
-.beeson-comments-pane .top { flex: none; display: flex; justify-content: flex-end; padding: 0 12px 4px; }
-.beeson-comments-pane .add.on { background: var(--ed-pressed); color: var(--ed-text); }
 .beeson-comments-pane .list { flex: 1; min-height: 0; overflow: auto; padding: 1px 12px 12px; overscroll-behavior: contain; overflow-anchor: none; }
 .beeson-comments-pane .group { margin: 0 0 18px; border: 1px solid var(--ed-line); border-radius: 10px; background: var(--ed-panel); }
 .beeson-comments-pane h3 { display: flex; align-items: center; gap: 10px; min-height: 24px; margin: 0; padding: 8px 9px; color: var(--ed-muted); font: 400 12px/19px var(--ed-font); font-variant-numeric: tabular-nums; }
@@ -87,7 +85,7 @@ let ids = 0;
 class Pane {
   readonly root = make('div', 'beeson-comments-pane');
   private readonly list = make('div', 'list');
-  private readonly add: HTMLButtonElement;
+  readonly add: HTMLButtonElement;
   private readonly empty = make('p', 'empty', 'No open comments.');
   private readonly fold = make('button', 'fold');
   private readonly count = make('span');
@@ -117,7 +115,7 @@ class Pane {
     this.client = client;
     this.comments = comments;
     style('comments', CSS);
-    this.add = this.button('', client.app.commands.label('insert.comment'), () => void client.app.commands.run('insert.comment'), 'icon add', 'plus');
+    this.add = this.button('', client.app.commands.label('insert.comment'), () => void client.app.commands.run('insert.comment'), 'add', 'plus');
     this.add.addEventListener('pointerdown', (ev) => ev.preventDefault());
     this.add.addEventListener('mousedown', (ev) => ev.preventDefault());
     this.fold.type = 'button';
@@ -126,9 +124,7 @@ class Pane {
       this.unfolded = !this.unfolded;
       this.render();
     });
-    const top = make('div', 'top');
-    top.append(this.add);
-    this.root.append(top, this.list);
+    this.root.append(this.list);
     window.addEventListener('pagehide', () => this.write());
     this.root.addEventListener('keydown', (ev) => this.onKey(ev));
     this.root.addEventListener('focusin', (ev) => {
@@ -1020,8 +1016,8 @@ export function install(client: Client): void {
   const shell = client.shell.comments;
   const comments = new Comments(client);
   const pane = new Pane(client, comments);
+  shell.tab.title.append(pane.add);
   shell.tab.panel.append(pane.root);
-  shell.tab.enable();
   const badges = new Badges(comments, (target) => pane.openAt(target));
   style('comments-button', BUTTON_CSS);
   const button = make('button', 'beeson-session-comments');

@@ -57,7 +57,7 @@ import {
   statProjectFile,
   writeProjectFile,
 } from './files.ts';
-import { authorizeRepoLink, flushSession, GitAutoBackup, gitCommit, gitCommitAndSync, gitDiff, GitError, gitFetch, gitHead, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, linkGitRepo, redact, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback } from './git.ts';
+import { authorizeRepoLink, flushSession, GitAutoBackup, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isUnreachable, linkGitRepo, linkTarget, listRepositories, redact, resolveSlide, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback, type GitPullResult } from './git.ts';
 import { APP_KEY_HEADER } from './key.ts';
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
 import { ProjectPool } from './pool.ts';
@@ -597,7 +597,14 @@ export async function startAppServer(
     }
   }
 
-  const gitAutoBackup = new GitAutoBackup(config, pool, { list: () => store.listScheduledBackups(), one: (id) => store.scheduledBackup(id) }, log);
+  async function pinTheme(projectId: string, { themeVersion }: GitPullResult): Promise<boolean> {
+    if (!themeVersion || (await store.setThemeVersion(projectId, themeVersion)) === null) return false;
+    await store.touchProject(projectId);
+    pool.repin(projectId, themeVersion);
+    return true;
+  }
+
+  const gitAutoBackup = new GitAutoBackup(config, pool, { list: () => store.listScheduledBackups(), one: (id) => store.scheduledBackup(id) }, pinTheme, log);
   const verifier = new WarmVerifier(config, pool, log, undefined, undefined, undefined, undefined, options.launchBrowser);
   const logoFiles = new LogoFiles(join(config.dataDir, 'logos'));
   const thumbs = new Thumbs(
@@ -1519,24 +1526,30 @@ export async function startAppServer(
       const canManage = (r: ProjectAccess['role']) => r === 'owner';
 
       if (sub === 'git/status' && method === 'GET') {
+        const members = await membersOf();
         await withGit(anyRole, async ({ project: current }, session) => {
           await flushSession(session);
           const branch = current.githubBranch || 'main';
           let fetchError: string | null = null;
+          let offline = false;
           let found: boolean | null = null;
           if (url.searchParams.get('fetch') === '1' && current.githubRepo) {
             try {
               found = await gitFetch(dir, config, current.githubRepo, branch, auth.user);
             } catch (e) {
               fetchError = redact(e instanceof Error ? e.message : String(e));
+              offline = isUnreachable(e);
             }
           }
           const status = await gitStatus(dir, branch);
           writeJson(res, 200, {
             status,
+            conflicts: current.githubRepo ? await gitConflicts(dir, branch, session, members) : null,
             fetchError,
+            offline,
             branchMissing: status.initialized && found === false,
             githubRepo: current.githubRepo ?? null,
+            githubUrl: current.githubRepo && !current.githubRepo.startsWith('/') ? `${config.githubHost}/${current.githubRepo}` : null,
             githubBranch: branch,
             autoBackupMinutes: current.githubRepo ? (current.autoBackupMinutes ?? 0) : 0,
             githubAppEnabled: !!(config.githubAppId && config.githubAppPrivateKey),
@@ -1555,7 +1568,50 @@ export async function startAppServer(
 
       if (sub === 'git/log' && method === 'GET') {
         const limit = Number(url.searchParams.get('limit') ?? 30);
-        writeJson(res, 200, { commits: await gitLog(dir, Number.isFinite(limit) ? limit : 30) });
+        writeJson(res, 200, { commits: await gitLog(dir, Number.isFinite(limit) ? limit : 30, await membersOf(), access.project.githubRepo ? access.project.githubBranch || 'main' : null) });
+        return;
+      }
+
+      if (sub === 'git/deck' && method === 'GET') {
+        await withGit(anyRole, async (_again, session) => {
+          const text = await gitDeck(dir, url.searchParams.get('ref') ?? '');
+          if (text === null) return writeJson(res, 404, { error: 'the commit has no index.html' });
+          writeJson(res, 200, { text: session ? session.short(text.replace(/^\ufeff/, '')) : text });
+        });
+        return;
+      }
+
+      if (sub === 'git/branches' && method === 'GET') {
+        const repo = access.project.githubRepo;
+        writeJson(res, 200, { branches: repo ? await gitBranches(dir, config, repo, auth.user) : [] });
+        return;
+      }
+
+      if (sub === 'git/repositories' && method === 'GET') {
+        if (!canManage(role)) {
+          writeJson(res, 403, { error: 'owner permission required to link a repository' });
+          return;
+        }
+        writeJson(res, 200, await listRepositories(config, auth.user, url.searchParams.get('q') ?? ''));
+        return;
+      }
+
+      if (sub === 'git/resolve' && method === 'POST') {
+        if (!canEdit(role)) {
+          writeJson(res, 403, { error: 'editor permission required' });
+          return;
+        }
+        const { sha, slide, use } = await readJsonBody(req);
+        if (typeof sha !== 'string' || !Number.isInteger(slide) || (use !== 'github' && use !== 'current')) {
+          writeJson(res, 400, { error: 'sha, slide, and use are required' });
+          return;
+        }
+        const members = await membersOf();
+        await withGit(canEdit, async ({ project: current }, session) => {
+          const branch = current.githubBranch || 'main';
+          await resolveSlide(dir, { branch, sha, slide: slide as number, use, person: personIdOf(auth.user.id), session });
+          writeJson(res, 200, { conflicts: await gitConflicts(dir, branch, session, members) });
+        });
         return;
       }
 
@@ -1566,7 +1622,7 @@ export async function startAppServer(
         }
         const body = sub === 'git/link' ? await readJsonBody(req) : {};
         const repo = typeof body.repo === 'string' ? body.repo.trim() : '';
-        const branch = typeof body.branch === 'string' && body.branch.trim() ? body.branch.trim() : 'main';
+        const wanted = typeof body.branch === 'string' ? body.branch.trim() : '';
         const minutes = typeof body.autoBackupMinutes === 'number' && Number.isFinite(body.autoBackupMinutes) && body.autoBackupMinutes >= 0 ? Math.floor(body.autoBackupMinutes) : null;
         await withGit(
           canManage,
@@ -1583,9 +1639,11 @@ export async function startAppServer(
             if (parsed.isLocal && auth.user.role !== 'admin') throw new GitError('admin permission required to link a local repository', 403);
             if (!parsed.isLocal) await authorizeRepoLink(config, parsed.normalized, { login: auth.user.login, role: auth.user.role });
             const autoBackupMinutes = minutes ?? (current.githubRepo ? (current.autoBackupMinutes ?? 0) : 0);
-            const unchanged = parsed.normalized === current.githubRepo && branch === (current.githubBranch || 'main');
+            const link = { repo: current.githubRepo, branch: current.githubBranch || 'main' };
+            const target = await linkTarget(config, parsed, wanted, link);
+            const unchanged = target.repo === link.repo && target.branch === link.branch;
             const linked = await withRemoteRollback(dir, async () => {
-              const done = unchanged ? { repo: parsed.normalized, branch } : await linkGitRepo(dir, config, parsed.normalized, branch);
+              const done = unchanged ? target : await linkGitRepo(dir, config, target.repo, target.branch);
               await store.setGitBinding(current.id, { repo: done.repo, branch: done.branch, minutes: autoBackupMinutes });
               return done;
             });
@@ -1604,20 +1662,26 @@ export async function startAppServer(
         const body = await readJsonBody(req);
         const message = typeof body.message === 'string' ? body.message : '';
         const sync = body.sync === true;
+        const agent = agentOf(req, res);
+        if (agent === undefined) return;
+        const harness = agent?.origin.harness ?? null;
         const members = await membersOf();
+        let done: { repinned: boolean; answer: object } | undefined;
         await withGit(canEdit, async ({ project: current }, session) => {
           const branch = current.githubBranch || 'main';
           const authorName = auth.user.name || auth.user.login;
           const authorEmail = userGitEmail(auth.user);
           if (sync) {
             if (!current.githubRepo) throw new GitError('link a GitHub repository before syncing', 400);
-            const result = await gitCommitAndSync(dir, config, { repo: current.githubRepo, branch, message, authorName, authorEmail, primaryUserId: auth.user.id, members, session, actor: auth.user });
-            writeJson(res, 200, { ...result, coAuthors: result.commit.coAuthors, status: await gitStatus(dir, branch) });
+            const result = await gitCommitAndSync(dir, config, { repo: current.githubRepo, branch, message, authorName, authorEmail, primaryUserId: auth.user.id, members, session, actor: auth.user, agent: harness });
+            done = { repinned: await pinTheme(project.id, result.pull), answer: { ...result, coAuthors: result.commit.coAuthors, status: await gitStatus(dir, branch) } };
             return;
           }
-          const commit = await gitCommit(dir, { message, authorName, authorEmail, primaryUserId: auth.user.id, members, session });
-          writeJson(res, 200, { commit, coAuthors: commit.coAuthors, status: await gitStatus(dir, branch) });
+          const commit = await gitCommit(dir, { message, authorName, authorEmail, primaryUserId: auth.user.id, members, session, agent: harness });
+          done = { repinned: false, answer: { commit, coAuthors: commit.coAuthors, status: await gitStatus(dir, branch) } };
         });
+        if (done?.repinned) await pool.evict(project.id);
+        if (done) writeJson(res, 200, done.answer);
         return;
       }
 
@@ -1642,11 +1706,7 @@ export async function startAppServer(
             session,
             actor: auth.user,
           });
-          if (pull.themeVersion && pull.themeVersion !== current.themeVersion) {
-            await store.updateProject(auth.tokenHash, project.id, { themeVersion: pull.themeVersion });
-            pool.repin(project.id, pull.themeVersion);
-            repinned = true;
-          }
+          repinned = await pinTheme(project.id, pull);
           pulled = { pull, status: await gitStatus(dir, branch) };
         });
         if (repinned) await pool.evict(project.id);

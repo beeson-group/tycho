@@ -60,7 +60,7 @@ export function slidesOf(text: string, tokens: Token[] = tokenize(text)): Slide[
   return out;
 }
 
-function childrenOf(html: string): (Range & { name: string; open: number })[] {
+export function childrenOf(html: string): (Range & { name: string; open: number })[] {
   const out: (Range & { name: string; open: number })[] = [];
   const stack: { name: string; start: number; open: number }[] = [];
   const opened = new Map<string, number>();
@@ -265,9 +265,7 @@ export function pairInPlace(to: Int32Array, m: number, textA: (i: number) => str
   }
 }
 
-export function slideChanges(before: string, beforeSlides: Slide[], after: string, afterSlides: Slide[], marks: Range[]): SlideChanges {
-  const a = beforeSlides.map((s) => before.slice(s.start, s.end));
-  const b = afterSlides.map((s) => after.slice(s.start, s.end));
+export function matchSlides(a: string[], b: string[]): { to: Int32Array; matched: { i: number; j: number; same: boolean }[]; past: Set<number> } {
   const matched = pairs(a, b, true, true);
   const to = new Int32Array(a.length).fill(-1);
   for (const p of matched) to[p.i] = p.j;
@@ -292,6 +290,13 @@ export function slideChanges(before: string, beforeSlides: Slide[], after: strin
   to.forEach((j, i) => {
     if (j >= 0 && moved[i] < 0) matched.push({ i, j, same: false });
   });
+  return { to, matched, past };
+}
+
+export function slideChanges(before: string, beforeSlides: Slide[], after: string, afterSlides: Slide[], marks: Range[]): SlideChanges {
+  const a = beforeSlides.map((s) => before.slice(s.start, s.end));
+  const b = afterSlides.map((s) => after.slice(s.start, s.end));
+  const { to, matched, past } = matchSlides(a, b);
   const same = new Set(matched.filter((p) => p.same).map((p) => p.j));
   const slides = new Set<number>();
   afterSlides.forEach((s, j) => {

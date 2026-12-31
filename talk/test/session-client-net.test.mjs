@@ -1001,7 +1001,7 @@ const REACHED = (selector) => `[...document.querySelectorAll(${JSON.stringify(se
   return { name: e.textContent.trim() || e.getAttribute('aria-label'), ok: x >= 0 && x <= innerWidth && e.contains(document.elementFromPoint(x, y)) };
 }).filter((e) => !e.ok).map((e) => e.name)`;
 
-test('on a phone, the menus and the controls of the session are reached while offline, and a tap on the save state reconnects', { timeout: 120_000 }, async (t) => {
+test('on a phone, the menus and the controls of the session are reached while offline, and a tap on the button of the message reconnects', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -1012,7 +1012,7 @@ test('on a phone, the menus and the controls of the session are reached while of
   const controls = '.beeson-edit-menubar [role=menuitem], .beeson-edit-titlebar .right button';
   assert.deepEqual(await page.evaluate(REACHED(controls)), []);
   await page.evaluate(`__net.clear()`);
-  await click(page, '.beeson-session-state');
+  await click(page, '.beeson-session-action');
   await page.waitFor(`${ONLINE} && ${STATE} === 'Saved to index.html'`, 10_000);
   assert.deepEqual(await page.evaluate(REACHED(controls)), []);
   await page.evaluate('window.__corrupt = true');
@@ -1022,29 +1022,6 @@ test('on a phone, the menus and the controls of the session are reached while of
   await page.waitFor(`${C}.blocked`);
   assert.deepEqual(await page.evaluate(REACHED(controls)), []);
   clean(page, [...REFUSED, /status of 400/]);
-});
-
-test('on a phone, the save state shows its text, so that Saving… and Saved differ', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit), { width: 390, height: 844, mobile: true, script: NET });
-  await converge(server, [page]);
-  const shown = `(() => {
-    const n = document.querySelector('.beeson-session-state .name');
-    const r = n.getBoundingClientRect();
-    return r.width > 0 && r.right <= innerWidth && n.scrollWidth <= n.clientWidth && getComputedStyle(n).visibility === 'visible' ? n.textContent : null;
-  })()`;
-  assert.equal(await page.evaluate(shown), 'Saved to index.html');
-  await page.evaluate(`__net.rule('/.session/op', 'hold')`);
-  await show(page, 'One');
-  await caretAtEnd(page, el(0, 'p'));
-  await type(page, ' slow');
-  await page.waitFor(`${STATE} === 'Saving…'`);
-  assert.equal(await page.evaluate(shown), 'Saving…');
-  await page.evaluate(`__net.clear() && __net.release('/.session/op')`);
-  await converge(server, [page]);
-  clean(page);
 });
 
 test('two pages resync after a restart of the edit command, one with an operation in flight and one that typed during the outage', { timeout: 180_000 }, async (t) => {
@@ -1351,7 +1328,7 @@ test('an edit of this page that a live merge drops to keep the tags in order is 
   const moved = server.read();
   await ann.evaluate(`__net.clear() && __net.release('/.session/op')`);
   await ann.waitFor(`window.__toasts.length > 0`);
-  assert.deepEqual(await ann.evaluate('window.__toasts'), ['Your edit clashed with an edit of another person, and was dropped. It is kept under Set aside in Version History.']);
+  assert.deepEqual(await ann.evaluate('window.__toasts'), ['Your edit clashed with an edit of another person, and was dropped. It is kept under Set aside in History.']);
   assert.equal(await converge(server, [ann, ben]), moved);
   clean(ann);
   clean(ben);

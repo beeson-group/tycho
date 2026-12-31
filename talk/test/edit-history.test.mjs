@@ -446,7 +446,7 @@ test('a restore is a new version on top, which every page gets as an operation o
     assert.equal(events.ops.length, 1);
     assert.notEqual(events.ops[0].client, page.client, 'the restore is an operation of someone else for every page');
     assert.equal(events.ops[0].author, ann.person);
-    assert.deepEqual(events.restored, { by: ann.person, id: v1.id, time: v1.time });
+    assert.deepEqual(events.restored, { by: ann.person, time: v1.time });
     assert.equal(typeof events.history, 'number');
   }
   await post(s.edit.port, s.api('presence'), { token: ann.token, state: { slide: 2 } });
@@ -454,6 +454,40 @@ test('a restore is a new version on top, which every page gets as an operation o
   assert.equal(later.restored, undefined);
   assert.equal((await post(s.edit.port, s.api('history/nope/restore'), { token: ann.token })).status, 404);
   assert.equal((await post(s.edit.port, s.api(`history/${v1.id}/restore`), { token: 'n'.repeat(22) })).status, 404);
+});
+
+test('history/replace enters a text as one version, tells the other pages whose version it was, and refuses a text made from an older deck', { timeout: 120_000 }, async (t) => {
+  const s = await session(t);
+  const ann = await s.hello('Ann');
+  const bo = await s.hello('Bo');
+  const first = await s.op(ann, 1, 'One', 'Uno');
+  const before = await s.current();
+  const after = before.replace('Two', 'Deux');
+  const time = Date.UTC(2026, 11, 3, 8, 12);
+  const replace = async (body, page = ann) => {
+    const res = await post(s.edit.port, s.api('history/replace'), { token: page.token, v: first.v, text: after, time, slide: true, ...body });
+    return { status: res.status, ...res.json() };
+  };
+  const old = parseInt(first.v.split(':').at(-1), 10) - 1;
+  const stale = await replace({ v: `${first.v.slice(0, first.v.lastIndexOf(':'))}:${old}` });
+  assert.deepEqual([stale.status, stale.v], [409, first.v]);
+  for (const body of [{ text: 7 }, { time: 'now' }, { time: undefined }]) assert.equal((await replace(body)).status, 400);
+  assert.equal((await replace({ token: 'n'.repeat(22) })).status, 404);
+  assert.equal(await s.current(), before);
+  const done = await replace({});
+  assert.equal(done.status, 200);
+  assert.equal(await s.current(), after);
+  const { versions } = await s.list(bo);
+  assert.equal(versions[0].id, done.id);
+  assert.deepEqual(versions[0].authors, [ann.person]);
+  const page = async (id) => (await fetch(`${s.edit.url}index.html?version=${id}`)).text();
+  assert.deepEqual([await page(versions[0].id), await page(versions[1].id)], [after, before]);
+  assert.deepEqual((await s.events(bo, first.v)).restored, { by: ann.person, time, slide: true });
+  assert.deepEqual(await replace({ v: done.v }), { status: 200, id: null, v: done.v });
+  const whole = await replace({ v: done.v, text: before, slide: undefined });
+  assert.deepEqual((await s.events(bo, done.v)).restored, { by: ann.person, time });
+  assert.equal(await s.current(), before);
+  assert.notEqual(whole.id, null);
 });
 
 test('an operation in flight during a restore is applied on top, unless it conflicts with the restore', { timeout: 120_000 }, async (t) => {
@@ -816,7 +850,7 @@ test('a page that was dropped while two restores were made is told the later one
   const last = await restore(v2);
   const back = await s.events(bo, bo.v);
   assert.equal(back.ops.length, 4);
-  assert.deepEqual(back.restored, { by: ann.person, id: v2.id, time: v2.time });
+  assert.deepEqual(back.restored, { by: ann.person, time: v2.time });
   const cy = await s.hello('Cy');
   assert.equal(cy.v, last.v);
   await dropped(cy);

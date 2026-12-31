@@ -1206,7 +1206,7 @@ test('the field counts the text as it is sent, with each mention as the id of it
   clean(a);
 });
 
-test('while the mode of Version History is on, the badges and the button Comments are out of reach, and a toast of a comment waits for its end', { timeout: 300_000 }, async (t) => {
+test('while a version is open in History, the badges and the button Comments are out of reach, and a toast of a comment waits for its end', { timeout: 300_000 }, async (t) => {
   const { pages: [a, b] } = await pair(t);
   await show(a, 'One');
   await click(a, '.reveal .slides > section:nth-child(1) p');
@@ -1215,11 +1215,15 @@ test('while the mode of Version History is on, the badges and the button Comment
   await a.evaluate(`window.BeesonEditor.exec('view.comments')`);
   await sees(a, `[...document.querySelectorAll('.beeson-comment-badge')].filter((b) => b.getClientRects().length).length`, 1);
   await a.evaluate(`window.BeesonEditor.exec('file.history')`);
+  await a.waitFor(`!!document.querySelector('.beeson-session-history .fold')`);
+  await click(a, '.beeson-session-history .fold');
+  await a.waitFor(`!!document.querySelector('.beeson-session-history .point.version')`);
+  await click(a, '.beeson-session-history .point.version');
   await a.waitFor(`document.documentElement.classList.contains('beeson-history')`);
   await sees(a, `[...document.querySelectorAll('.beeson-comment-badge')].filter((b) => b.getClientRects().length).length`, 0, 'the badges shown in the mode');
   assert.equal(await a.evaluate(`!!document.querySelector('.beeson-session-comments').closest('[inert]')`), true, 'the button Comments is inert');
   await a.evaluate(`document.querySelector('.beeson-session-comments').click()`);
-  assert.equal(await a.evaluate(`document.documentElement.classList.contains('beeson-comments')`), false, 'the tab Comments is not opened');
+  assert.equal(await a.evaluate(`document.documentElement.classList.contains('beeson-comments')`), false, 'the panel Comments is not opened');
   await recordToasts(a);
   await post(b, 0, 'Look, @Ann');
   await sees(a, COUNT, 'Comments, 1 unread');
@@ -1260,7 +1264,7 @@ test('after E on a thread, the focus is on the next thread, which alone takes Ta
   clean(a);
 });
 
-test('the times of the pane follow the locale of the browser, as those of Version History do', { timeout: 300_000 }, async (t) => {
+test('the times of the pane follow the locale of the browser, as those of History do', { timeout: 300_000 }, async (t) => {
   const { pages: [a] } = await pair(t, ['Ann']);
   await a.send('Emulation.setLocaleOverride', { locale: 'de-DE' });
   await post(a, 0, 'In German');

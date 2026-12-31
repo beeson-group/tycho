@@ -59,7 +59,7 @@ test('a page with edit and without session loads neither theme/session.js nor th
   await page.waitFor('window.BeesonEditor.status().texts > 0');
   assert.equal(await page.evaluate(`performance.getEntriesByType('resource').some((e) => e.name.includes('session.js'))`), false);
   assert.equal(await page.evaluate(`document.querySelector('script[src*="session.js"]')`), null);
-  assert.equal(await page.evaluate(`'BeesonSession' in window || 'BeesonEditorSession' in window || !!document.querySelector('.beeson-session-state')`), false);
+  assert.equal(await page.evaluate(`'BeesonSession' in window || 'BeesonEditorSession' in window || !!document.querySelector('.beeson-session-clock')`), false);
   clean(page);
 });
 
@@ -450,20 +450,20 @@ test('a lone surrogate typed into the deck is written as U+FFFD, on the page and
   clean(page);
 });
 
-test('the save state is in view on a phone of 390 px and takes a tap, and the buttons of the dialogs are 32 px high', { timeout: 120_000 }, async (t) => {
+test('the clock is in view on a phone of 390 px and takes a tap, and the buttons of the dialogs are 32 px high', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
   const phone = { width: 390, height: 844, mobile: true };
   const page = await open(browser, sessionUrl(server.edit), phone);
   const box = await page.evaluate(`(() => {
-    const b = document.querySelector('.beeson-session-state');
+    const b = document.querySelector('.beeson-session-clock');
     const r = b.getBoundingClientRect();
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     const after = getComputedStyle(b, '::after');
     return { inside: r.left >= 0 && r.right <= innerWidth, hit: b.contains(hit), height: r.height - parseFloat(after.top) - parseFloat(after.bottom), label: b.getAttribute('aria-label') };
   })()`);
-  assert.deepEqual(box, { inside: true, hit: true, height: 32, label: 'Saved to index.html' });
+  assert.deepEqual(box, { inside: true, hit: true, height: 32, label: 'History' });
 
   const open_ = `document.querySelector('dialog.beeson-edit-dialog[open]')`;
   const heights = (p) => p.evaluate(`[...${open_}.querySelectorAll('.row button')].map((b) => b.offsetHeight)`);
@@ -486,16 +486,16 @@ test('the save state is in view on a phone of 390 px and takes a tap, and the bu
   clean(page);
 });
 
-test('the save state is written once in the title bar, in the title while it has room and otherwise in the button', { timeout: 120_000 }, async (t) => {
+test('the save state is written once in the title bar, in the title while it has room', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
-  const drawn = `[...document.querySelectorAll('.beeson-edit-titlebar .doc .state, .beeson-session-state .name')].filter((el) => el.getClientRects().length).map((el) => [el.matches('.state') ? 'title' : 'button', el.textContent])`;
+  const drawn = `[...document.querySelectorAll('.beeson-edit-titlebar *')].filter((el) => !el.children.length && el.getClientRects().length && /^Saved/.test(el.textContent)).map((el) => el.className)`;
   const wide = await open(browser, sessionUrl(server.edit), { width: 1440, height: 900 });
-  assert.deepEqual(await wide.evaluate(drawn), [['title', 'Saved to index.html']]);
-  assert.deepEqual(await wide.evaluate(`(document.querySelector('.beeson-edit-titlebar .doc').classList.add('tight'), ${drawn})`), [['button', 'Saved to index.html']]);
+  assert.deepEqual(await wide.evaluate(drawn), ['state']);
+  assert.deepEqual(await wide.evaluate(`(document.querySelector('.beeson-edit-titlebar .doc').classList.add('tight'), ${drawn})`), []);
   const phone = await open(browser, sessionUrl(server.edit), { width: 390, height: 844, mobile: true, name: 'Ben' });
-  assert.deepEqual(await phone.evaluate(drawn), [['button', 'Saved to index.html']]);
+  assert.deepEqual(await phone.evaluate(drawn), []);
   clean(wide);
   clean(phone);
 });

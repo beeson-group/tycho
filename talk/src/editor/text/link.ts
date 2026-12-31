@@ -1,7 +1,7 @@
 import type { App } from '../app.ts';
 import { describe, isHidden, numbers } from '../navigator/navigator.ts';
 import { popoverBeside, trapTab } from '../ui/dialog.ts';
-import { injectStyle, make } from '../ui/dom.ts';
+import { highlightSelector, injectStyle, make } from '../ui/dom.ts';
 import { textTarget, type Target } from './elements.ts';
 import { canLink, linkAt, removeLink, setLink } from './inline.ts';
 
@@ -25,8 +25,8 @@ const CSS = `
 .beeson-edit-link .buttons button { padding: 4px 12px; border: 1px solid var(--l-line); border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .beeson-edit-link .buttons button:disabled { opacity: 0.45; cursor: default; }
 .beeson-edit-link .buttons .done { margin-left: auto; border-color: var(--l-select); background: var(--l-select); color: #fff; }
-::highlight(beeson-link) { background-color: color-mix(in srgb, #7a5af8 30%, transparent); }
 `;
+const LINK_HL_CSS = `${highlightSelector('beeson-link')} { background-color: color-mix(in srgb, #7a5af8 30%, transparent); }`;
 
 export type LinkKind = 'slide' | 'webpage' | 'email' | 'phone';
 type Kind = LinkKind;
@@ -210,6 +210,7 @@ export function openLink(app: App, kind0?: Kind, passive = false): void {
     unplace?.();
     unplace = null;
     highlights()?.delete('beeson-link');
+    injectStyle('link-hl', '').textContent = '';
     const h = href();
     dialog.close();
     dialog.remove();
@@ -257,7 +258,10 @@ export function openLink(app: App, kind0?: Kind, passive = false): void {
   dialog.show();
   open = { dialog, close };
   const H = (globalThis as unknown as { Highlight?: HighlightCtor }).Highlight;
-  if (saved && !saved.range.collapsed && H) highlights()?.set('beeson-link', new H(saved.range));
+  if (saved && !saved.range.collapsed && H) {
+    injectStyle('link-hl', '').textContent = LINK_HL_CSS;
+    highlights()?.set('beeson-link', new H(saved.range));
+  }
   show(kind);
   const words = saved && !saved.range.collapsed ? saved.range.getBoundingClientRect() : null;
   unplace = popoverBeside(app, dialog, saved?.host ?? app.selection.elements()[0] ?? document.body, { at: words?.width ? words : undefined });

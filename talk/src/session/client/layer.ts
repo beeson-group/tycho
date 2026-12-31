@@ -74,19 +74,31 @@ export function install(client: Client): void {
   let chips: { flags: HTMLElement; id: string; x: number; y: number; dx: number; dy: number }[] = [];
   let kept = { els: new Map<Element, Kept>(), groups: new Map<Element, Element[]>(), carets: new Map<string, Kept & { el: Element; offset: number; from: number; deg: number; line: number; range: Range | null }>(), W: 1, H: 1, edge: -Infinity, height: 0 };
   const highlights = typeof Highlight === 'function' ? (window.CSS.highlights ?? null) : null;
-  const tint = (): void => {
-    const root = getComputedStyle(document.documentElement);
-    const names = TONES.map((_, i) => `::highlight(beeson-c${i})`);
-    const hidden = ['html.beeson-previewing', 'html.beeson-playing', 'html:not(.beeson-editor)'].flatMap((h) => names.map((n) => `${h} ${n}`));
+  const TEXT_TAGS = (
+    'h1 h2 h3 h4 h5 h6 p li td th dt dd figcaption caption blockquote pre code span a ' +
+    'strong em b i u s sub sup small cite mark abbr q kbd var dfn time del ins aside div label summary'
+  ).split(' ');
+  let tinted = false;
+  const tint = (active = tinted): void => {
+    tinted = active;
     style('highlight', '');
-    document.getElementById('beeson-session-highlight')!.textContent = [
-      ...names.map((n, i) => `${n} { background-color: color-mix(in srgb, ${root.getPropertyValue(TONES[i]).trim() || 'transparent'} 30%, transparent); }`),
-      `${hidden.join(', ')} { background-color: transparent; }`,
-    ].join('\n');
+    const el = document.getElementById('beeson-session-highlight')!;
+    if (!active) {
+      if (el.textContent) el.textContent = '';
+      return;
+    }
+    const root = getComputedStyle(document.documentElement);
+    const rules: string[] = [];
+    const hidden = ['html.beeson-previewing', 'html.beeson-playing', 'html:not(.beeson-editor)'];
+    for (let i = 0; i < TONES.length; i++) {
+      const sel = TEXT_TAGS.map((t) => `${t}::highlight(beeson-c${i})`).join(', ');
+      rules.push(`${sel} { background-color: color-mix(in srgb, ${root.getPropertyValue(TONES[i]).trim() || 'transparent'} 30%, transparent); }`);
+      rules.push(`${hidden.flatMap((h) => TEXT_TAGS.map((t) => `${h} ${t}::highlight(beeson-c${i})`)).join(', ')} { background-color: transparent; }`);
+    }
+    el.textContent = rules.join('\n');
   };
   if (highlights) {
-    tint();
-    new MutationObserver(tint).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    new MutationObserver(() => tinted && tint(true)).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   }
 
   const schedule = (): void => {
@@ -278,7 +290,16 @@ export function install(client: Client): void {
       nodes.push(flags);
     }
     layer.replaceChildren(...nodes);
-    if (highlights) ranges.forEach((list, i) => (list.length ? highlights.set(`beeson-c${i}`, new Highlight(...list)) : highlights.delete(`beeson-c${i}`)));
+    if (highlights) {
+      let any = false;
+      ranges.forEach((list, i) => {
+        if (list.length) {
+          any = true;
+          highlights.set(`beeson-c${i}`, new Highlight(...list));
+        } else highlights.delete(`beeson-c${i}`);
+      });
+      if (any !== tinted) tint(any);
+    }
     flagsOf = next;
     hover(hovered);
     chips = placedChips;
@@ -292,6 +313,7 @@ export function install(client: Client): void {
   client.on('ended', () => {
     cell.remove();
     TONES.forEach((_, i) => highlights?.delete(`beeson-c${i}`));
+    if (tinted) tint(false);
   });
 
   window.addEventListener('pointermove', (ev) => {

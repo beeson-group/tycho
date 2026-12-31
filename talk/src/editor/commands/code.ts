@@ -169,8 +169,8 @@ ${[1, 2, 3].map((d) => `html.beeson-editor .reveal pre[data-beeson-digits="${d}"
 `;
 
 const STYLE = [
-  ...TOKENS.map(([t, color]) => `::highlight(${NAME(t)}) { color: var(--${color}); }`),
-  `::highlight(${DIM}) { color: var(--muted); }`,
+  ...TOKENS.map(([t, color]) => `pre > code::highlight(${NAME(t)}), pre > code span::highlight(${NAME(t)}) { color: var(--${color}); }`),
+  `pre > code::highlight(${DIM}), pre > code span::highlight(${DIM}) { color: var(--muted); }`,
   NUMBERS,
 ].join('\n');
 

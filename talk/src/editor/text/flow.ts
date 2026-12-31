@@ -1,11 +1,14 @@
 import type { App } from '../app.ts';
 import { atoms, besideTextElement, canIndent, canOutdent, canSplit, endOf, indent, indexOf, offsetIn, outdent, pointAt, rangeOf, rangeTex, rangeWords, selectIn, split, textTarget, type Target } from './elements.ts';
-import { injectStyle } from '../ui/dom.ts';
+import { highlightSelector, injectStyle } from '../ui/dom.ts';
 
 export type Place = [Element, number];
 type Way = 'left' | 'right' | 'up' | 'down';
 
-const STYLE = '.reveal ::highlight(beeson-span) { background-color: #1b334d; } html[data-theme="light"] .reveal ::highlight(beeson-span) { background-color: #d3dced; }';
+const STYLE = [
+  `${highlightSelector('beeson-span', '.reveal ')} { background-color: #1b334d; }`,
+  `${highlightSelector('beeson-span', 'html[data-theme="light"] .reveal ')} { background-color: #d3dced; }`,
+].join('\n');
 
 let span: { anchor: Place; focus: Place } | null = null;
 let drag: { from: Element; anchor: Place | null } | null = null;

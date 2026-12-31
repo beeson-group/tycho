@@ -167,7 +167,8 @@ export function stillViewers(slide: Element, clone: Element, scale: number): voi
   const viewers = [...slide.querySelectorAll<Viewer>('tycho-viewer')];
   if (!viewers.length) return;
   const ratio = Math.min(2, window.devicePixelRatio || 1);
-  const wasShown = viewers.map((v) => v.offsetWidth > 0);
+  const shown = slide.classList.contains('present');
+  const wasShown = viewers.map((v) => shown && v.offsetWidth > 0);
   const boxes = () => viewers.map((v, i) => stillBox(v, scale, ratio, wasShown[i]));
   const hidden = viewers.some((v, i) => v.renderer && !wasShown[i]) && slide instanceof HTMLElement;
   const made = hidden ? laidOut(slide, boxes) : boxes();

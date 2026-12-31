@@ -229,6 +229,7 @@ async function init(): Promise<void> {
       v.load();
     }
     d.on('slidechanged', () => {
+      app.current()?.classList.add('beeson-visited');
       app.emit('slide');
       app.invalidate('slide');
     });

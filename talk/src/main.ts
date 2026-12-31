@@ -30,6 +30,7 @@ import { scenes, serveScenes } from './scene-files.ts';
 import { COVER_LIMIT } from './cover-limit.ts';
 import { slideFinished } from './first-slide.ts';
 import { exported, themeFile, unpackLarge } from './files.ts';
+import { refuseFiles } from './refuse-files.ts';
 import type { Deck, RevealOptions, SlideEvent } from './reveal.d.ts';
 
 function numberOf(slide: HTMLElement | null | undefined, counted: HTMLElement[]): [string, string, string] {
@@ -105,6 +106,7 @@ const plots: PlotView[] = [];
 if (exported()) unpackLarge();
 const EDITING = !exported() && new URLSearchParams(location.search).has('edit');
 if (EDITING && !window.BeesonPlaces && document.readyState === 'loading') document.write(`<script src="${themeFile('editor-places.js')}"></script>`);
+if (!EDITING) refuseFiles();
 const PLAYED = !EDITING && window.parent !== window && new URLSearchParams(location.search).has('from-editor');
 const RECEIVER = window.parent !== window && /receiver/i.test(location.search);
 const TAB = !EDITING && window.parent === window && !!window.opener && new URLSearchParams(location.search).has('from-editor');

@@ -884,8 +884,8 @@ test('a file dropped beside the File Tree does nothing, and an open text file st
   await page.waitFor(`!!${VIEW('.cm-content')}`, 20_000);
   const drop = dropper(t);
   const tree = await centerOf(page, ROW('src'));
-  await stays(page, drop, await centerOf(page, VIEW('header strong')), 'the header of an open file', tree);
-  await stays(page, drop, await centerOf(page, VIEW('.cm-gutters')), 'the line numbers of an open file', tree);
+  await stays(page, drop, await centerOf(page, VIEW('header strong')), 'the header of an open file', { from: tree });
+  await stays(page, drop, await centerOf(page, VIEW('.cm-gutters')), 'the line numbers of an open file', { from: tree });
   assert.equal(await page.evaluate(`${VIEW('.cm-content')}.textContent.includes('plain words')`), false);
   await drop(page, await centerOf(page, VIEW('.cm-content')));
   await page.waitFor(`${VIEW('.cm-content')}.textContent.includes('plain words')`, 5000);

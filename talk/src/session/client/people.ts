@@ -1,10 +1,9 @@
 import type { MenuItem, OpenMenu } from '../../editor/ui/menu.ts';
-import { nameKey, type AgentInfo, type Person } from '../protocol.ts';
+import { inkOf, nameKey, toneOf, type AgentInfo, type Person } from '../protocol.ts';
 import { agentText, glyph } from './agents.ts';
 import type { Client } from './client.ts';
 import { fitClass, make, style } from './dom.ts';
 import { askTaken, claimOnReload, initials, nameField, rename } from './join.ts';
-import { toneOf } from './labels.ts';
 import { dress } from './pictures.ts';
 
 export { initials };
@@ -42,8 +41,6 @@ const CSS = `
 `;
 
 const morePeople = (n: number) => `${n} more ${n === 1 ? 'person' : 'people'}`;
-
-export const inkOf = (color: number): string => (((color % 4) + 4) % 4 === 2 ? '#fff' : '#1d1d1f');
 
 export function everyone(client: Client): Someone[] {
   const out = new Map<string, Someone>();

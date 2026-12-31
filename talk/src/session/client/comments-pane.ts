@@ -1,13 +1,13 @@
-import { COMMENT_MAX, MENTION, type Comment } from '../protocol.ts';
+import { COMMENT_MAX, inkOf, MENTION, toneOf, type Comment } from '../protocol.ts';
 import type { Client, Connection } from './client.ts';
 import { Badges } from './comments-badges.ts';
 import { Comments, itemsOf, stamp, type Item, type Place, type Spot } from './comments.ts';
 import { bdi, make, style } from './dom.ts';
 import { stopFollowing } from './follow.ts';
-import { toneOf, whenOf } from './labels.ts';
+import { whenOf } from './labels.ts';
 import type { OpenMenu } from '../../editor/ui/menu.ts';
 import { pageKey } from './page-key.ts';
-import { initials, inkOf, type Badge } from './people.ts';
+import { initials, type Badge } from './people.ts';
 import { dress } from './pictures.ts';
 import { mountToasts, toast, type ToastButton, type ToastKind } from './toast.ts';
 import { Failure } from './transport.ts';

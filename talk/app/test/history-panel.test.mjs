@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { GLYPHS, REPOSITORY } from '../../../web/src/runtime/icons.ts';
 import { launch } from '../../scripts/chrome.mjs';
 import { BOT_EMAIL, BOT_NAME } from '../server/git.ts';
+import { contrast, GROUND, INK } from '../../test/helpers/editor.mjs';
 import { recordToasts } from '../../test/helpers/history.mjs';
 import { callIn } from '../../test/helpers/apply.mjs';
 import { call, deckWith, gitAs, openTalk, rig, slide, SLIDES } from './helpers/history.mjs';
@@ -427,8 +428,8 @@ for (const [device, width, height, mobile] of [['a desktop', 1280, 800, false], 
 }
 
 for (const [width, height, mobile, theme, colors] of [
-  [1440, 900, false, 'light', { link: 'rgb(9, 105, 218)', chosen: 'rgb(221, 244, 255)' }],
-  [390, 844, true, 'dark', { link: 'rgb(68, 147, 248)', chosen: 'rgba(56, 139, 253, 0.16)' }],
+  [1440, 900, false, 'light', { link: 'rgb(9, 105, 218)', chosenLink: 'rgb(9, 105, 218)', chosen: 'rgb(221, 244, 255)' }],
+  [390, 844, true, 'dark', { link: 'rgb(68, 147, 248)', chosenLink: 'rgb(88, 166, 255)', chosen: 'rgba(56, 139, 253, 0.16)' }],
 ]) {
   test(`at ${width} px, no part of the window Connect to GitHub is moved while the list and the picture are loaded or by a chosen row, and it has the look of GitHub`, TIME, async (t) => {
     const { talk, calls, hold } = await onGithub(t);
@@ -468,9 +469,13 @@ for (const [width, height, mobile, theme, colors] of [
       assert.equal(await page.evaluate(PARTS), parts, `a part of the window was moved when ${name} was chosen`);
       assert.equal(await page.evaluate(IN_ROWS), rows, `a part of a row was moved when ${name} was chosen`);
     }
+    const texts = await page.evaluate(`[...${CONNECT}.querySelectorAll('[aria-selected=true] > span')].map((e) => [e.className, ${INK}(e), ${GROUND}(e)])`);
+    const ratios = texts.map(([part, ink, ground]) => [part, Number(contrast(ink, ground).toFixed(2))]);
+    t.diagnostic(JSON.stringify(ratios));
+    assert.deepEqual(ratios.filter(([, ratio]) => ratio < 4.5), [], 'a text on the chosen row has a contrast below 4.5');
     const look = await page.evaluate(`[...${CONNECT}.querySelectorAll('[role=option]')].map((e) => [getComputedStyle(e.querySelector('.name')).color, getComputedStyle(e).backgroundColor, getComputedStyle(e).boxShadow])`);
     const plain = [colors.link, 'rgba(0, 0, 0, 0)', 'none'];
-    assert.deepEqual(look, [plain, plain, [colors.link, colors.chosen, `${colors.link} 3px 0px 0px 0px inset`]]);
+    assert.deepEqual(look, [plain, plain, [colors.chosenLink, colors.chosen, `${colors.chosenLink} 3px 0px 0px 0px inset`]]);
     assert.deepEqual(page.errors, []);
     await page.close();
   });

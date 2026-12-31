@@ -541,6 +541,13 @@ textarea.field {
   box-shadow: inset 3px 0 var(--github-link);
 }
 
+@media (prefers-color-scheme: dark) {
+  .connect-dialog .repositories > [aria-selected="true"] {
+    --github-link: #58a6ff;
+    --github-muted: #b7bdc8;
+  }
+}
+
 .connect-dialog .name {
   color: var(--github-link);
   font-weight: 600;

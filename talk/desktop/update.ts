@@ -1,14 +1,16 @@
 import { app, autoUpdater, session } from 'electron';
+import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
-import { FULL_VERSION, RELEASES, updateFileOf, VERSION_FILE, type Version } from './releases.ts';
+import { promisify } from 'node:util';
+import { isNewer, readVersion, RELEASES, updateFileOf, VERSION_FILE, VERSION_FILE_BYTES } from './releases.ts';
 
 type Offer = { version: string; titles: string[] };
 export type Update = { status: 'none' } | ({ status: 'newer' | 'ready' | 'failed' } & Offer) | ({ status: 'downloading'; fraction: number } & Offer);
@@ -16,14 +18,8 @@ export type Update = { status: 'none' } | ({ status: 'newer' | 'ready' | 'failed
 const HEADERS = { 'User-Agent': 'tycho.talk', 'Accept-Language': '*' };
 const FIRST_CHECK_MS = 60_000;
 const CHECK_MS = 6 * 60 * 60_000;
-const SILENT_MS = 60_000;
-
-export function isNewer(offered: string, installed: string): boolean {
-  const [numbers, suffix] = installed.split('-');
-  const [a, b] = [offered, numbers!].map((version) => version.split('.').map(Number)) as [number[], number[]];
-  const k = a.findIndex((number, i) => number !== b[i]);
-  return k < 0 ? suffix !== undefined : a[k]! > b[k]!;
-}
+const LIMIT_MS = 60_000;
+const PACKAGE_IN_ARCHIVE = 'tycho.talk.app/Contents/Resources/app/package.json';
 
 export function checkRegularly(check: () => Promise<unknown>): void {
   const run = () => void check().catch(() => {});
@@ -33,21 +29,38 @@ export function checkRegularly(check: () => Promise<unknown>): void {
   }, FIRST_CHECK_MS);
 }
 
-async function* read(url: string, silentMs: number) {
-  const silent = new AbortController();
-  const late = setTimeout(() => silent.abort(new Error(`no answer from ${url}`)), silentMs);
+export const updateFolder = () => (process.platform === 'win32' ? resolve(process.execPath, '..', '..', 'update') : join(app.getPath('userData'), 'update'));
+
+export function updateSession() {
+  const own = session.fromPartition('update', { cache: false });
+  own.webRequest.onBeforeRequest(({ url }, answer) => answer({ cancel: !url.startsWith('https://') }));
+  return own;
+}
+
+async function* read(url: string, maxBytes: number, limitMs: number, limitOf: 'request' | 'part') {
+  const ended = new AbortController();
+  const late = setTimeout(() => ended.abort(new Error(`no answer from ${url}`)), limitMs);
+  let bytes = 0;
   try {
-    const requests = session.fromPartition('update', { cache: false });
-    const response = await requests.fetch(url, { headers: HEADERS, credentials: 'omit', signal: silent.signal });
+    const response = await updateSession().fetch(url, { headers: HEADERS, credentials: 'omit', signal: ended.signal });
     if (!response.ok) throw new Error(`the answer ${response.status} from ${url}`);
     for await (const part of Readable.fromWeb(response.body as ReadableStream<Uint8Array>)) {
-      late.refresh();
+      bytes += part.length;
+      if (bytes > maxBytes) throw new Error(`more than ${maxBytes} bytes from ${url}`);
+      if (limitOf === 'part') late.refresh();
       yield part as Uint8Array;
     }
   } finally {
     clearTimeout(late);
-    silent.abort();
+    ended.abort();
   }
+}
+
+const fileFor = (version: string) => updateFileOf(version, app.runningUnderARM64Translation ? 'arm64' : process.arch);
+
+async function versionIn(archive: string): Promise<string> {
+  const { stdout } = await promisify(execFile)('/usr/bin/unzip', ['-p', archive, PACKAGE_IN_ARCHIVE]);
+  return JSON.parse(stdout).version;
 }
 
 async function serve(file: string): Promise<{ server: Server; url: string }> {
@@ -62,8 +75,8 @@ async function serve(file: string): Promise<{ server: Server; url: string }> {
   return { server, url };
 }
 
-export function createUpdate(changed: (update: Update) => void, { releases = RELEASES, silentMs = SILENT_MS } = {}) {
-  const folder = join(app.getPath('userData'), 'update');
+export function createUpdate(changed: (update: Update) => void, { releases = RELEASES, limitMs = LIMIT_MS } = {}) {
+  const folder = updateFolder();
   const remove = () => rm(folder, { recursive: true, force: true });
   let update: Update = { status: 'none' };
   let file = { size: 0, sha256: '' };
@@ -92,13 +105,12 @@ export function createUpdate(changed: (update: Update) => void, { releases = REL
     if (isKept()) return update;
     await (removed ??= remove().catch(() => {}));
     const parts: Uint8Array[] = [];
-    for await (const part of read(`${releases}/latest/download/${VERSION_FILE}`, silentMs)) parts.push(part);
-    const { version, titles, files } = JSON.parse(Buffer.concat(parts).toString()) as Version;
-    if (!FULL_VERSION.test(version)) throw new Error(`${version} is not a version`);
+    for await (const part of read(`${releases}/latest/download/${VERSION_FILE}`, VERSION_FILE_BYTES, limitMs, 'request')) parts.push(part);
+    const { version, titles, files } = readVersion(Buffer.concat(parts).toString());
     if (isKept()) return update;
     if (isNewer(version, app.getVersion())) {
-      const found = files[updateFileOf(version)];
-      if (!found) throw new Error(`${updateFileOf(version)} is not in the release`);
+      const found = files[fileFor(version)];
+      if (!found) throw new Error(`${fileFor(version)} is not in the release`);
       file = found;
       set({ status: 'newer', version, titles });
     } else set({ status: 'none' });
@@ -109,7 +121,8 @@ export function createUpdate(changed: (update: Update) => void, { releases = REL
     if (update.status !== 'newer' && update.status !== 'failed') return;
     const { version, titles } = update;
     const { size, sha256 } = file;
-    const name = updateFileOf(version);
+    const name = fileFor(version);
+    const path = join(folder, name);
     set({ status: 'downloading', version, titles, fraction: 0 });
     try {
       await remove();
@@ -118,18 +131,18 @@ export function createUpdate(changed: (update: Update) => void, { releases = REL
       let received = 0;
       let percent = 0;
       async function* counted() {
-        for await (const part of read(`${releases}/download/v${version}/${name}`, silentMs)) {
+        for await (const part of read(`${releases}/download/v${version}/${name}`, size, limitMs, 'part')) {
           hash.update(part);
           received += part.length;
-          if (received > size) throw new Error(`${name} has more than ${size} bytes`);
           yield part;
           const reached = Math.floor((100 * received) / size);
           if (reached > percent) set({ status: 'downloading', version, titles, fraction: received / size });
           percent = reached;
         }
       }
-      await pipeline(counted, createWriteStream(join(folder, name)));
+      await pipeline(counted, createWriteStream(path));
       if (hash.digest('hex') !== sha256) throw new Error(`${name} is not the file of the release`);
+      if (process.platform === 'darwin' && (await versionIn(path)) !== version) throw new Error(`the app in ${name} is not of the version ${version}`);
       set({ status: 'ready', version, titles });
     } catch (e) {
       await fail(e as Error);
@@ -141,7 +154,7 @@ export function createUpdate(changed: (update: Update) => void, { releases = REL
     installing = true;
     try {
       let url = folder;
-      if (process.platform === 'darwin') ({ server, url } = await serve(join(folder, updateFileOf(update.version))));
+      if (process.platform === 'darwin') ({ server, url } = await serve(join(folder, fileFor(update.version))));
       autoUpdater.setFeedURL({ url });
       autoUpdater.checkForUpdates();
     } catch (e) {

@@ -115,6 +115,7 @@ jobs:
   release:
     name: Attach the theme bundle to the release of the tag
     needs: build
+    if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -143,11 +144,11 @@ jobs:
   publish:
     name: Write the command that publishes the installers
     needs: [installers, release]
-    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry-run) }}
+    if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
     permissions: {}
     env:
-      TAG: ${{ inputs.tag || github.ref_name }}
+      TAG: ${{ github.ref_name }}
     steps:
       - run: |
           version="${TAG#talk-v}"

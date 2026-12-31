@@ -259,17 +259,19 @@ test('the theme bundle is built with read access, and in the job with write acce
   assert.match(attach, /^    needs: build$/m);
   assert.deepEqual([...attach.matchAll(/^      - (?:uses: ([^@\n]+)|name: (\w+))/gm)].map((row) => row[1] ?? row[2]), ['actions/download-artifact', 'Create']);
   assert.match(attach, /^        if: \$\{\{ !inputs\.dry-run \}\}$/m);
+  assert.deepEqual(EVENTS.filter(ruleOf(attach)), ['push', 'workflow_dispatch'], 'the job has a condition of its own');
 });
 
+const EVENTS = [...release.slice(0, release.search(/^permissions:/m)).matchAll(/^  (\w+):$/gm)].map((row) => row[1]);
 const publishing = release.slice(release.search(/^  publish:$/m));
+const ruleOf = (job) => {
+  const rule = /^    if: \$\{\{ (.+) \}\}$/m.exec(job)?.[1] ?? 'true';
+  return (event_name) => new Function('github', `return ${rule}`)({ event_name });
+};
 
-test('the command that publishes is written only for a pushed tag or a run by hand that is not a dry run, never on a pull request', () => {
-  const rule = /^    if: \$\{\{ (.+) \}\}$/m.exec(publishing)[1].replaceAll('inputs.dry-run', "inputs['dry-run']");
-  const isRun = (event_name, inputs = {}) => new Function('github', 'inputs', `return ${rule}`)({ event_name }, inputs);
-  assert.equal(isRun('push'), true);
-  assert.equal(isRun('workflow_dispatch', { 'dry-run': false }), true);
-  assert.equal(isRun('workflow_dispatch', { 'dry-run': true }), false);
-  for (const event of ['pull_request', 'pull_request_target', 'schedule', 'workflow_run']) assert.equal(isRun(event), false, event);
+test('the command that publishes is written only for a pushed tag, whose run is the only one that is accepted by the command', () => {
+  assert.deepEqual(EVENTS, ['push', 'pull_request', 'workflow_dispatch']);
+  assert.deepEqual(EVENTS.filter(ruleOf(publishing)), ['push']);
 });
 
 test('the summary of a release run has the command with the version and the number of the run, and the job has no secret', { skip: process.platform === 'win32' && 'the job is run on Linux' }, (t) => {

@@ -5,12 +5,37 @@ export const WINDOWS_SETUP = 'tycho-talk-windows-x64.exe';
 export const macApp = (arch: string): string => `tycho-talk-mac-${arch}.zip`;
 export const windowsPackage = (version: string): string => `tycho-talk-${version}-full.nupkg`;
 
-export const filesOf = (version: string): string[] => [macApp('arm64'), macApp('x64'), WINDOWS_SETUP, windowsPackage(version)];
-export const updateFileOf = (version: string): string => (process.platform === 'darwin' ? macApp(process.arch) : windowsPackage(version));
+export const filesOf = (version: string): string[] => [macApp('arm64'), macApp('x64'), macApp('universal'), WINDOWS_SETUP, windowsPackage(version)];
+export const updateFileOf = (version: string, arch: string = process.arch): string => (process.platform === 'darwin' ? macApp(arch) : windowsPackage(version));
 
 export type Version = {
   version: string;
   titles: string[];
   files: Record<string, { size: number; sha256: string }>;
 };
-export const FULL_VERSION = /^\d+\.\d+\.\d+$/;
+export const FULL_VERSION = /^\d{1,5}(\.\d{1,5}){2}$/;
+export const VERSION_FILE_BYTES = 64_000;
+export const MAX_TITLES = 100;
+export const TITLE_LENGTH = 150;
+export const NOT_PLAIN = /[\p{Cc}\p{Bidi_Control}]/gu;
+const MAX_FILE_BYTES = 500_000_000;
+const SHA256 = /^[0-9a-f]{64}$/;
+
+const isTitle = (title: unknown) => typeof title === 'string' && title !== '' && [...title].length <= TITLE_LENGTH && title.search(NOT_PLAIN) < 0;
+const isFile = ({ size, sha256 }: { size: unknown; sha256: unknown }) =>
+  Number.isInteger(size) && (size as number) > 0 && (size as number) <= MAX_FILE_BYTES && typeof sha256 === 'string' && SHA256.test(sha256);
+
+export function readVersion(text: string): Version {
+  const { version, titles, files } = JSON.parse(text) as Version;
+  const isVersion = typeof version === 'string' && FULL_VERSION.test(version);
+  if (!isVersion || !Array.isArray(titles) || titles.length > MAX_TITLES || !titles.every(isTitle) || !Object.values(files).every(isFile))
+    throw new Error(`${VERSION_FILE} is not valid`);
+  return { version, titles, files };
+}
+
+export function isNewer(offered: string, installed: string): boolean {
+  const [numbers, suffix] = installed.split('-');
+  const [a, b] = [offered, numbers!].map((version) => version.split('.').map(Number)) as [number[], number[]];
+  const k = a.findIndex((number, i) => number !== b[i]);
+  return k < 0 ? suffix !== undefined : a[k]! > b[k]!;
+}

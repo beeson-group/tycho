@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Desktop, System } from '../app.ts';
+import { updateSession } from '../update.ts';
 
 app.setActivationPolicy?.('accessory');
 export const dir = process.env.TYCHO_DESKTOP_TEST_DIR!;
@@ -18,6 +19,7 @@ export const answers: { login: boolean; folder: string | null; second: { id: num
   folder: place,
   second: null,
 };
+export const trustReleaseServer = () => updateSession().setCertificateVerifyProc(({ hostname }, answer) => answer(hostname === '127.0.0.1' ? 0 : -3));
 export const system: System = {
   visible: false,
   chooseFolder: async (_window, from) => (calls.push(['choose', from]), answers.folder),

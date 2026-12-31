@@ -1,20 +1,24 @@
 import { app, autoUpdater } from 'electron';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import type { ServerResponse } from 'node:http';
+import { createServer, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { release } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { mock } from 'node:test';
 import { versionFile } from '../../publish.mjs';
-import { updateFileOf, VERSION_FILE } from '../../releases.ts';
-import { checkRegularly, createUpdate, isNewer, type Update } from '../../update.ts';
+import { isNewer, macApp, updateFileOf, VERSION_FILE } from '../../releases.ts';
+import { checkRegularly, createUpdate, updateFolder, type Update } from '../../update.ts';
 import { serveRelease, throughRedirects } from '../release-server.mjs';
-import { dir, until } from '../stand-in.ts';
+import { dir, trustReleaseServer, until } from '../stand-in.ts';
 
 const NEWER = '99.0.0';
 const TITLES = ['feat(talk): a File Tree in the web app', 'fix(talk): talks open faster'];
-const SILENT_MS = 1500;
-const CONTENT = Buffer.alloc(3_000_000, 'an update ');
+const LIMIT_MS = 1500;
+const CONTENT = contentOf(NEWER);
+const HALF = CONTENT.length >> 1;
 const NAME = updateFileOf(NEWER);
 const HEADERS = {
   connection: 'keep-alive',
@@ -25,17 +29,30 @@ const HEADERS = {
   'sec-fetch-mode': 'no-cors',
   'sec-fetch-dest': 'empty',
 };
-const folder = join(app.getPath('userData'), 'update');
+const folder = updateFolder();
 const kept = () => (existsSync(folder) ? readdirSync(folder) : []);
+
+function contentOf(version: string): Buffer {
+  const filling = randomBytes(3_000_000);
+  if (process.platform !== 'darwin') return filling;
+  const [bundle, archive] = [`${version}/tycho.talk.app`, `${version}.zip`].map((name) => join(dir, 'archives', name)) as [string, string];
+  const about = join(bundle, 'Contents', 'Resources', 'app', 'package.json');
+  mkdirSync(dirname(about), { recursive: true });
+  writeFileSync(about, JSON.stringify({ version }));
+  writeFileSync(join(bundle, 'filling'), filling);
+  execFileSync('/usr/bin/ditto', ['-c', '-k', '--keepParent', bundle, archive]);
+  return readFileSync(archive);
+}
 
 type Content = Buffer | ((answer: ServerResponse) => void);
 async function offer(version: string, content: Content) {
   const source = join(dir, updateFileOf(version));
-  writeFileSync(source, CONTENT);
+  writeFileSync(source, Buffer.isBuffer(content) ? content : CONTENT);
   const files: Record<string, Content | string> = { [VERSION_FILE]: versionFile(version, TITLES, [source]), [updateFileOf(version)]: content };
   const server = await serveRelease(version, files);
+  trustReleaseServer();
   const states: Update[] = [];
-  const update = createUpdate((state) => states.push(state), { releases: server.releases, silentMs: SILENT_MS });
+  const update = createUpdate((state) => states.push(state), { releases: server.releases, limitMs: LIMIT_MS });
   return { ...server, ...update, files, states, statuses: () => states.map(({ status }) => status).filter((status, k, all) => status !== all[k - 1]) };
 }
 const offering =
@@ -49,7 +66,36 @@ const offering =
       autoUpdater.removeAllListeners();
     }
   };
-const half = (answer: ServerResponse) => answer.writeHead(200, { 'content-length': CONTENT.length }).write(CONTENT.subarray(0, CONTENT.length / 2));
+const half = (answer: ServerResponse) => answer.writeHead(200, { 'content-length': CONTENT.length }).write(CONTENT.subarray(0, HALF));
+
+const ENDLESS = 150_000_000;
+const FEW = 30_000_000;
+function endless(answer: ServerResponse) {
+  const sent = { bytes: 0 };
+  const part = Buffer.alloc(1_000_000, ' ');
+  const write = () => {
+    while (!answer.destroyed && sent.bytes < ENDLESS) {
+      sent.bytes += part.length;
+      if (!answer.write(part)) return void answer.once('drain', write);
+    }
+    answer.end();
+  };
+  write();
+  return sent;
+}
+
+async function redirectToHttp(content: Content | string, run: (redirect: (answer: ServerResponse) => void, asked: string[]) => Promise<void>) {
+  const asked: string[] = [];
+  const server = createServer((request, answer) => (asked.push(request.url!), answer.end(content)));
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const location = `http://127.0.0.1:${(server.address() as AddressInfo).port}/file`;
+  try {
+    await run((answer) => void answer.writeHead(302, { location }).end(), asked);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+}
 
 function standInForTheSystem(answer: (url: string) => void) {
   const { setFeedURL, checkForUpdates, quitAndInstall } = autoUpdater;
@@ -120,10 +166,13 @@ export const checks: [string, () => Promise<void>][] = [
         async ({ check, download, states, statuses, asked, requests }) => {
           await check();
           const ended = download();
-          await until(() => existsSync(join(folder, NAME)) && statSync(join(folder, NAME)).size === CONTENT.length / 2, 'the first half on the disk');
-          await until(() => states.at(-1)!.status === 'downloading' && (states.at(-1) as { fraction: number }).fraction === 0.5, 'the fraction 0.5');
+          await until(() => existsSync(join(folder, NAME)) && statSync(join(folder, NAME)).size === HALF, 'the first half on the disk');
+          await until(
+            () => states.at(-1)!.status === 'downloading' && (states.at(-1) as { fraction: number }).fraction === HALF / CONTENT.length,
+            'the fraction of the first half',
+          );
           await Promise.all([download(), check()]);
-          rest.end(CONTENT.subarray(CONTENT.length / 2));
+          rest.end(CONTENT.subarray(HALF));
           await ended;
           assert.deepEqual(states.at(-1), { status: 'ready', version: NEWER, titles: TITLES });
           assert.deepEqual(statuses(), ['newer', 'downloading', 'ready']);
@@ -152,7 +201,7 @@ export const checks: [string, () => Promise<void>][] = [
         };
         const from = performance.now();
         await download();
-        assert.equal(performance.now() - from < SILENT_MS, cut);
+        assert.equal(performance.now() - from < LIMIT_MS, cut);
         assert.deepEqual(states.at(-1), { status: 'failed', version: NEWER, titles: TITLES });
         assert.deepEqual(kept(), []);
       }
@@ -178,20 +227,21 @@ export const checks: [string, () => Promise<void>][] = [
   [
     'update: the file is handed to the updater of the system from this computer only at the install, and the app is then ended',
     offering(async ({ check, download, install, states }) => {
-      let given = '';
-      const system = standInForTheSystem((url) => {
-        given = url;
-      });
+      const all: string[] = [];
+      const system = standInForTheSystem((url) => void all.push(url));
       try {
         await check();
         await download();
-        assert.equal(given, '');
+        assert.deepEqual(all, []);
         await Promise.all([install(), install()]);
-        await until(() => given, 'the address');
+        await until(() => all.length, 'the address');
+        const given = all[0]!;
         if (process.platform === 'darwin') {
-          const { origin, hostname, pathname } = new URL(given);
+          const { origin, hostname, pathname, port } = new URL(given);
           assert.equal(hostname, '127.0.0.1');
           assert.match(pathname, /^\/[0-9a-f]{64}$/);
+          const listening = ['-nP', '-a', '-p', String(process.pid), `-iTCP:${port}`, '-sTCP:LISTEN', '-Fn'];
+          assert.match(execFileSync('/usr/sbin/lsof', listening, { encoding: 'utf8' }), new RegExp(`^p\\d+\\nf\\d+\\nn127\\.0\\.0\\.1:${port}\\n$`));
           for (const path of ['/', '/update.zip', `/${'0'.repeat(64)}`, `${pathname}/`, `${pathname}?x`]) await assert.rejects(fetch(`${origin}${path}`), path);
           const { url } = (await (await fetch(given)).json()) as { url: string };
           assert.ok(Buffer.from(await (await fetch(url)).arrayBuffer()).equals(CONTENT));
@@ -203,6 +253,7 @@ export const checks: [string, () => Promise<void>][] = [
           autoUpdater.emit('update-downloaded');
         }
         assert.equal(system.quits.length, 1);
+        assert.equal(all.length, 1);
         assert.equal(states.at(-1)!.status, 'ready');
       } finally {
         system.end();
@@ -227,6 +278,154 @@ export const checks: [string, () => Promise<void>][] = [
         system.end();
       }
     }),
+  ],
+  [
+    'update: a check ends when its answer has no end, or is sent too slowly',
+    offering(async ({ check, files, states }) => {
+      let sent = { bytes: 0 };
+      files[VERSION_FILE] = (answer) => void (sent = endless(answer));
+      await assert.rejects(check());
+      assert.ok(sent.bytes < FEW, `${sent.bytes} bytes were sent`);
+      files[VERSION_FILE] = (answer) => {
+        answer.writeHead(200, { 'content-type': 'application/octet-stream' });
+        const dripping = setInterval(() => answer.write(' '), 100);
+        setTimeout(() => answer.end(), 3 * LIMIT_MS);
+        answer.on('close', () => clearInterval(dripping));
+      };
+      const from = performance.now();
+      await assert.rejects(check());
+      assert.ok(performance.now() - from < 2 * LIMIT_MS);
+      assert.deepEqual(states, []);
+    }),
+  ],
+  [
+    'update: a download ends when more bytes are sent than the release says',
+    offering(async ({ check, download, files, states }) => {
+      let sent = { bytes: 0 };
+      files[NAME] = (answer) => void (sent = endless(answer));
+      await check();
+      await download();
+      assert.equal(states.at(-1)!.status, 'failed');
+      assert.ok(sent.bytes < FEW, `${sent.bytes} bytes were sent`);
+      assert.deepEqual(kept(), []);
+    }),
+  ],
+  [
+    'update: a redirect to an address without https is not followed, neither by the check nor by the download',
+    offering(async ({ check, download, files, states, statuses }) => {
+      const about = files[VERSION_FILE]!;
+      await redirectToHttp(about, async (redirect, asked) => {
+        files[VERSION_FILE] = redirect;
+        await assert.rejects(check());
+        assert.deepEqual(asked, []);
+      });
+      assert.deepEqual(states, []);
+      files[VERSION_FILE] = about;
+      await redirectToHttp(CONTENT, async (redirect, asked) => {
+        files[NAME] = redirect;
+        await check();
+        await download();
+        assert.deepEqual(asked, []);
+      });
+      assert.deepEqual(statuses(), ['newer', 'downloading', 'failed']);
+    }),
+  ],
+  [
+    'update: a check whose answer comes after a download has started changes nothing',
+    offering(async ({ check, download, files, asked, statuses }) => {
+      await check();
+      const about = files[VERSION_FILE] as string;
+      let late: ServerResponse | undefined;
+      files[VERSION_FILE] = (answer) => void (late = answer);
+      const checked = check();
+      await until(() => late, 'the second check');
+      await download();
+      late!.end(about);
+      assert.equal((await checked).status, 'ready');
+      assert.deepEqual(statuses(), ['newer', 'downloading', 'ready']);
+      assert.equal(asked().length, 8);
+    }),
+  ],
+  [
+    'update: an answer with values of another kind is refused',
+    offering(async ({ check, files, states }) => {
+      const valid = JSON.parse(files[VERSION_FILE] as string);
+      const file = valid.files[NAME];
+      const others = [
+        ...[undefined, ['99.0.0'], '99.0', '99.0.0-beta.1', '../99.0.0'].map((version) => ({ ...valid, version })),
+        ...[undefined, {}, '<b>', { html: '<b>' }, [1], [''], ['two\nlines'], ['\u202e'], ['x'.repeat(151)], Array(101).fill('x')].map((titles) => ({
+          ...valid,
+          titles,
+        })),
+        ...[undefined, null, '1', 0, -1, 1.5, 500_000_001].map((size) => ({ ...valid, files: { [NAME]: { ...file, size } } })),
+        ...[undefined, null, '', 'g'.repeat(64), 'a'.repeat(63), ['a'.repeat(64)]].map((sha256) => ({ ...valid, files: { [NAME]: { ...file, sha256 } } })),
+        ...[undefined, null, {}, [], { [NAME]: null }].map((given) => ({ ...valid, files: given })),
+        ...[null, [], 1],
+      ];
+      for (const other of others) {
+        files[VERSION_FILE] = JSON.stringify(other);
+        await assert.rejects(check(), `${files[VERSION_FILE]}`);
+      }
+      assert.deepEqual(states, []);
+      files[VERSION_FILE] = JSON.stringify({ ...valid, titles: ['x'.repeat(150), '<tycho-viewer> \u{1f680}'], more: 1 });
+      assert.equal((await check()).status, 'newer');
+    }),
+  ],
+  [
+    'update: an app of another version than the release says is deleted and has failed',
+    async () => {
+      if (process.platform !== 'darwin') return;
+      for (const other of [contentOf('0.0.1'), randomBytes(1000)])
+        await offering(
+          async ({ check, download, states }) => {
+            await check();
+            await download();
+            assert.equal(states.at(-1)!.status, 'failed');
+            assert.deepEqual(kept(), []);
+          },
+          NEWER,
+          other,
+        )();
+    },
+  ],
+  [
+    'update: an app for Intel asks for the file for Intel, and for the one for Apple silicon when it is translated on such a Mac',
+    async () => {
+      if (process.platform !== 'darwin') return;
+      const [intel, silicon] = [macApp('x64'), macApp('arm64')];
+      const [arch, translation] = [Object.getOwnPropertyDescriptor(process, 'arch')!, Object.getOwnPropertyDescriptor(app, 'runningUnderARM64Translation')];
+      Object.defineProperty(process, 'arch', { ...arch, value: 'x64' });
+      try {
+        for (const [translated, name] of [
+          [false, intel],
+          [true, silicon],
+        ] as const) {
+          Object.defineProperty(app, 'runningUnderARM64Translation', { value: translated, configurable: true });
+          await offering(async ({ check, download, install, files, asked, statuses }) => {
+            const about = JSON.parse(files[VERSION_FILE] as string);
+            const [file] = Object.values(about.files);
+            files[VERSION_FILE] = JSON.stringify({ ...about, files: { [intel]: file, [silicon]: file, [macApp('universal')]: file } });
+            files[intel] = files[silicon] = CONTENT;
+            await check();
+            await download();
+            assert.deepEqual(statuses(), ['newer', 'downloading', 'ready']);
+            assert.deepEqual(asked(), [...throughRedirects(VERSION_FILE, 'latest'), ...throughRedirects(name)]);
+            assert.deepEqual(kept(), [name]);
+            let given = '';
+            const system = standInForTheSystem((url) => void (given = url));
+            await install();
+            const { url } = (await (await fetch(given)).json()) as { url: string };
+            assert.ok(Buffer.from(await (await fetch(url)).arrayBuffer()).equals(CONTENT));
+            autoUpdater.emit('update-downloaded');
+            system.end();
+          })();
+        }
+      } finally {
+        Object.defineProperty(process, 'arch', arch);
+        if (translation) Object.defineProperty(app, 'runningUnderARM64Translation', translation);
+        else Reflect.deleteProperty(app, 'runningUnderARM64Translation');
+      }
+    },
   ],
   [
     'update: a check without an answer changes nothing',

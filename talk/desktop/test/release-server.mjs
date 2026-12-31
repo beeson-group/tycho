@@ -1,9 +1,25 @@
-import { createReadStream, statSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { execFileSync } from 'node:child_process';
+import { createReadStream, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { createServer } from 'node:https';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+function makeCertificate() {
+  const dir = mkdtempSync(join(tmpdir(), 'tycho-certificate-'));
+  const [key, cert] = ['key.pem', 'cert.pem'].map((name) => join(dir, name));
+  try {
+    const made = ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=127.0.0.1'];
+    execFileSync('openssl', made, { stdio: 'ignore' });
+    return { key: readFileSync(key), cert: readFileSync(cert) };
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+}
+let certificate;
 
 export async function serveRelease(version, files) {
   const requests = [];
-  const server = createServer((request, answer) => {
+  const server = createServer((certificate ??= makeCertificate()), (request, answer) => {
     const [, place] = request.url.split('/');
     const name = request.url.split('?')[0].split('/').at(-1);
     requests.push({ place, name, url: request.url, headers: request.headers });
@@ -18,7 +34,7 @@ export async function serveRelease(version, files) {
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   return {
-    releases: `http://127.0.0.1:${server.address().port}`,
+    releases: `https://127.0.0.1:${server.address().port}`,
     requests,
     asked: () => requests.map(({ place, name }) => `${place}/${name}`),
     close: () => (server.close(), server.closeAllConnections()),

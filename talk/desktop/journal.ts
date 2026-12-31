@@ -18,13 +18,14 @@ const NOT_READABLE = new Set([DAMAGED, 26]);
 const DATABASE = 'journal.sqlite';
 const BASE = /^[0-9a-f]{12}\.html$/;
 const ASIDE = /-unreadable-\d+$/;
-const ADD_STEP = 'INSERT INTO steps (project, n, applied, patches, sum) VALUES (?, ?, ?, ?, ?)';
+const ADD_STEP = 'INSERT INTO steps (project, n, at, applied, patches, sum) VALUES (?, ?, ?, ?, ?, ?)';
+const LAST_BEFORE = 'SELECT project FROM bases WHERE ? > (SELECT coalesce(max(at), 0) FROM steps WHERE steps.project = bases.project)';
 const TABLES = `
   PRAGMA journal_mode = WAL;
   PRAGMA synchronous = FULL;
   PRAGMA fullfsync = ON;
   CREATE TABLE IF NOT EXISTS bases (project TEXT PRIMARY KEY, file TEXT NOT NULL, sum TEXT NOT NULL) WITHOUT ROWID;
-  CREATE TABLE IF NOT EXISTS steps (project TEXT NOT NULL, n INTEGER NOT NULL, applied TEXT NOT NULL, patches TEXT NOT NULL, sum TEXT NOT NULL, PRIMARY KEY (project, n)) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS steps (project TEXT NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, applied TEXT NOT NULL, patches TEXT NOT NULL, sum TEXT NOT NULL, PRIMARY KEY (project, n)) WITHOUT ROWID;
 `;
 
 function sync(path: string): void {
@@ -53,7 +54,7 @@ export function openJournals(dir: string, log: (message: string) => void): EditJ
     return new DeviceJournals(dir, log);
   } catch (e) {
     log(`the journal could not be opened, hence each change is written to index.html at once: ${(e as Error).message}`);
-    return { of: () => NO_JOURNAL, forget() {}, keepOnly() {}, close() {} };
+    return { of: () => NO_JOURNAL, forget() {}, rename() {}, removeUnknown() {}, close() {} };
   }
 }
 
@@ -100,11 +101,14 @@ export class DeviceJournals implements EditJournals {
       old = new DatabaseSync(join(aside, DATABASE), { readOnly: true });
       for (const { project, file, sum } of old.prepare('SELECT project, file, sum FROM bases').all() as (Base & { project: string })[])
         try {
-          const steps = old.prepare('SELECT n, applied, patches, sum FROM steps WHERE project = ? ORDER BY n').all(project) as (Step & { n: number })[];
+          const steps = old.prepare('SELECT n, at, applied, patches, sum FROM steps WHERE project = ? ORDER BY n').all(project) as (Step & {
+            n: number;
+            at: number;
+          })[];
           this.keep(file, readText(join(aside, file)).text, () => join(aside, file));
           this.together(() => {
             this.run('INSERT INTO bases (project, file, sum) VALUES (?, ?, ?)', project, file, sum);
-            for (const step of steps) this.run(ADD_STEP, project, step.n, step.applied, step.patches, step.sum);
+            for (const step of steps) this.run(ADD_STEP, project, step.n, step.at, step.applied, step.patches, step.sum);
           });
         } catch (e) {
           this.log(`could not take the journal of ${project} into the new journal: ${(e as Error).message}`);
@@ -162,13 +166,17 @@ export class DeviceJournals implements EditJournals {
     for (const { file } of bases) this.remove(file);
   }
 
-  keepOnly(projectIds: string[]): void {
-    const kept = new Set(projectIds);
-    try {
-      for (const { project } of this.run('SELECT project FROM bases') as { project: string }[]) if (!kept.has(project.replace(ASIDE, ''))) this.forget(project);
-    } catch (e) {
-      this.log(`could not remove the journals of deleted talks: ${(e as Error).message}`);
-    }
+  rename(from: string, to: string): void {
+    this.together(() => this.give(from, to));
+  }
+
+  give(from: string, to: string): void {
+    for (const table of ['bases', 'steps']) this.run(`UPDATE ${table} SET project = ? WHERE project = ?`, to, from);
+  }
+
+  removeUnknown(known: string[], before: number): void {
+    const kept = new Set(known);
+    for (const { project } of this.run(LAST_BEFORE, before) as { project: string }[]) if (!kept.has(project.replace(ASIDE, ''))) this.forget(project);
   }
 
   close(): void {
@@ -255,7 +263,7 @@ class DeviceJournal implements EditJournal {
     try {
       this.journals.keep(file, this.deck, this.fileWith);
       this.journals.together(() => {
-        if (aside) for (const table of ['bases', 'steps']) this.journals.run(`UPDATE ${table} SET project = ? WHERE project = ?`, aside, this.project);
+        if (aside) this.journals.give(this.project, aside);
         this.journals.run('DELETE FROM steps WHERE project = ?', this.project);
         this.journals.run('INSERT OR REPLACE INTO bases (project, file, sum) VALUES (?, ?, ?)', this.project, file, checksum(this.deck));
         this.steps = 0;
@@ -272,7 +280,7 @@ class DeviceJournal implements EditJournal {
 
   private append(applied: Applied, patches: Patch[], sum: string): void {
     const n = this.steps + 1;
-    this.journals.run(ADD_STEP, this.project, n, JSON.stringify(applied), JSON.stringify(patches), sum);
+    this.journals.run(ADD_STEP, this.project, n, Date.now(), JSON.stringify(applied), JSON.stringify(patches), sum);
     this.steps = n;
   }
 

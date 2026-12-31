@@ -584,6 +584,7 @@ export async function startAppServer(
     pool.themeIn(folder.dir, themeVersion);
     const slug = `${cleanStem(folder.title, 'talk')}-${randomBytes(3).toString('hex')}`;
     const project = await store.createProject(tokenHash, { slug, title: folder.title.slice(0, MAX_TITLE), kind: folder.kind, themeVersion });
+    if (known) pool.renameJournal(known, project.id);
     on.add(project.id, folder.dir);
     await sized(tokenHash, project, folder.dir);
     return project.id;
@@ -637,6 +638,7 @@ export async function startAppServer(
         log(`could not remove the deleted talk ${projectId}: ${(e as Error).message}`);
       }
     }
+    pool.removeOldJournals();
     return purged;
   }
 

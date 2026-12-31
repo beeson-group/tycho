@@ -1613,7 +1613,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
         const unwrittenCount = await disk.stop();
         await tex.stop();
         await appliedTable.stop();
-        if (unwrittenCount) {
+        if (unwrittenCount && (options.journal?.failed ?? true)) {
           const kept = keepUnwritten(root, disk.bom ? `\ufeff${authority.text}` : authority.text);
           if (kept) emptyJournals();
           log(kept ? `the text of the session is kept in ${kept}` : 'the text of the session could not be kept in any file');

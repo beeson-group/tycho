@@ -63,7 +63,7 @@ test('a slide changed twice stops the sync, and each choice saves the deck first
 
 test('Use GitHub answers only once the slide is in index.html when the journal cannot be written', async (t) => {
   const journal = { failed: true, read: () => null, record() {}, taken() {}, written() {}, empty() {} };
-  const r = await met(t, [3], [3], { journals: { of: () => journal, forget() {}, keepOnly() {}, close() {} } });
+  const r = await met(t, [3], [3], { journals: { of: () => journal, forget() {}, rename() {}, removeUnknown() {}, close() {} } });
   await r.api('git/commit', { message: 'Mine', sync: true });
   const { conflicts } = (await r.api('git/status')).data;
   const answer = await r.api('git/resolve', { sha: conflicts.sha, slide: conflicts.slides[0].slide, use: 'github' });

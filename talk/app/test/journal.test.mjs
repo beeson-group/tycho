@@ -12,6 +12,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
   writeSync,
@@ -392,10 +393,7 @@ test('the text before the changes is written into the journal when index.html ca
   assert.match(start(copy).session.authority.text, /First slide typed</);
 });
 
-async function boot(t, before = () => {}) {
-  const dataDir = folder(t);
-  before(dataDir);
-  const lines = [];
+async function serve(dataDir, lines) {
   const log = (line) => lines.push(line);
   const journals = openJournals(join(dataDir, 'journal'), log);
   const { running: server, origin, key, session } = await startDeviceServer({ dataDir, repoRoot: REPO_ROOT, userName: 'Ann', journals, log });
@@ -421,6 +419,19 @@ async function boot(t, before = () => {}) {
       req.on('error', fail);
       req.end(typeof body === 'string' ? body : body && JSON.stringify(body));
     });
+  const openFolder = async (dir) => {
+    const { id } = JSON.parse((await send('POST', '/api/device/open', { folder: dir })).text);
+    const { project } = JSON.parse((await send('GET', `/api/projects/${id}`)).text);
+    return { id, session: await server.pool.get(id, project.slug, project.themeVersion) };
+  };
+  return { server, journals, send, openFolder };
+}
+
+async function boot(t, before = () => {}) {
+  const dataDir = folder(t);
+  before(dataDir);
+  const lines = [];
+  const { server, journals, send, openFolder } = await serve(dataDir, lines);
   const { project } = JSON.parse((await send('POST', '/api/projects', { title: 'Journal' })).text);
   const talk = join(dataDir, 'talks', 'talk-journal');
   const open = await server.pool.get(project.id, project.slug, project.themeVersion);
@@ -443,6 +454,7 @@ async function boot(t, before = () => {}) {
     dataDir,
     lines,
     send,
+    openFolder,
     post,
     token,
     open,
@@ -555,6 +567,82 @@ test('the newer changes of a page are confirmed only once they are in index.html
   assert.match(answer.text, /First slide one two</);
 });
 
+const stop = async () => {
+  for (const close of running.splice(0)) await close();
+};
+const left = (journals) => journals.run('SELECT project FROM bases ORDER BY project').map(({ project }) => project);
+const DAY = 86_400_000;
+
+async function unplugged(t, app) {
+  const place = talkIn(folder(t));
+  const dir = join(place, 'talk');
+  const { id, session } = await app.openFolder(dir);
+  renameSync(dir, join(place, 'unplugged'));
+  const at = DECK.indexOf('First slide') + 'First slide'.length;
+  assert.ok(session.authority.enter([{ start: at, end: at, text: ' typed' }], 'person_ann').answer.ok);
+  const plugIn = () => {
+    renameSync(join(place, 'unplugged'), dir);
+    assert.equal(readFileSync(join(dir, 'index.html'), 'utf8'), DECK);
+  };
+  const isTyped = async ({ session: again }) => {
+    assert.match(again.authority.text, /First slide typed</);
+    await again.disk.flush();
+    assert.match(readFileSync(join(dir, 'index.html'), 'utf8'), /First slide typed</);
+  };
+  return { id, dir, place, plugIn, isTyped };
+}
+
+for (const kept of [true, false])
+  test(`changes to a folder that is gone are in the talk when it is removed from the list and the folder is opened again, ${kept ? 'with' : 'without'} a temporary folder`, async (t) => {
+    const app = await boot(t);
+    const { id, dir, place, plugIn, isTyped } = await unplugged(t, app);
+    const { TMPDIR } = process.env;
+    process.env.TMPDIR = join(place, 'tmp');
+    if (kept) mkdirSync(join(place, 'tmp'));
+    try {
+      assert.ok((await app.send('DELETE', `/api/projects/${id}`)).status < 300);
+    } finally {
+      if (TMPDIR === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = TMPDIR;
+    }
+    plugIn();
+    const again = await app.openFolder(dir);
+    assert.equal(again.id, id);
+    await isTyped(again);
+  });
+
+test('changes to a folder that is gone are in the talk when the folder is opened again under another identifier', async (t) => {
+  const app = await boot(t);
+  const { id, dir, plugIn, isTyped } = await unplugged(t, app);
+  await stop();
+  rmSync(join(app.dataDir, 'store.json'));
+  plugIn();
+  const again = await (await serve(app.dataDir, app.lines)).openFolder(dir);
+  assert.notEqual(again.id, id);
+  await isTyped(again);
+});
+
+test('the journal of a deleted talk is removed with its folder, and 30 days after its last change when the folder is kept', async (t) => {
+  const { dataDir, lines, send, id: own, openFolder, pool, journals } = await boot(t);
+  const { id: opened } = await openFolder(join(talkIn(folder(t)), 'talk'));
+  for (const id of [own, opened]) {
+    assert.ok((await send('DELETE', `/api/projects/${id}`)).status < 300);
+    recorded(journals, id, 'a');
+    await pool.remove(id);
+  }
+  assert.deepEqual(left(journals), [opened]);
+  await stop();
+  const second = await serve(dataDir, lines);
+  await second.server.purgeDeleted();
+  assert.deepEqual(left(second.journals), [opened]);
+  second.journals.run('UPDATE steps SET at = at - ?', 30 * DAY);
+  await stop();
+  const third = await serve(dataDir, lines);
+  await third.server.purgeDeleted();
+  assert.deepEqual(left(third.journals), []);
+  assert.deepEqual(bases(dataDir), []);
+});
+
 test('a talk is removed when its journal cannot be emptied, and what is left of it is removed at the next start', async (t) => {
   const { dataDir, lines, type, id, pool, journals, talk } = await boot(t);
   await type(' typed');
@@ -566,33 +654,32 @@ test('a talk is removed when its journal cannot be emptied, and what is left of 
   assert.deepEqual(JSON.parse(readFileSync(join(dataDir, 'device.json'), 'utf8')).folders, {});
   assert.equal(lines.filter((line) => line === `could not remove the journal of ${id}: disk I/O error`).length, 1, lines.join('\n'));
   assert.equal(bases(dataDir).length, 1);
-  for (const close of running.splice(0)) await close();
-  const again = openJournals(join(dataDir, 'journal'), (line) => lines.push(line));
-  const { running: server } = await startDeviceServer({ dataDir, repoRoot: REPO_ROOT, userName: 'Ann', journals: again, log: () => {} });
-  running.push(async () => {
-    await server.close();
-    again.close();
-  });
+  journals.run('UPDATE steps SET at = at - ?', 30 * DAY);
+  await stop();
+  await (await serve(dataDir, lines)).server.purgeDeleted();
   assert.deepEqual(bases(dataDir), []);
 });
 
-test('only the journals of talks that the app does not know are removed at the start', async (t) => {
+test('only journals that are older than 30 days are removed, and only of talks that the app does not know', async (t) => {
   const dir = folder(t);
   const known = join(dir, 'known');
   mkdirSync(known);
   const device = new Device(dir);
   const journals = new DeviceJournals(join(dir, 'journal'), assert.fail);
   running.push(() => journals.close());
-  const projects = ['prj_known', 'prj_known-unreadable-1', 'prj_gone', 'prj_gone-unreadable-1'];
-  for (const project of projects) recorded(journals, project, 'a');
-  const left = () => journals.run('SELECT project FROM bases ORDER BY project').map(({ project }) => project);
-  const open = () => new ProjectPool({ idleEvictMs: 0 }, assert.fail, device, journals);
-  open();
-  assert.deepEqual(left(), [...projects].sort(), 'nothing is removed while the list of the talks does not exist');
+  const old = ['prj_known', 'prj_known-unreadable-1', 'prj_gone', 'prj_gone-unreadable-1'];
+  for (const project of old) recorded(journals, project, 'a');
+  journals.run('UPDATE steps SET at = at - ? WHERE n > 1', 30 * DAY);
+  journals.run('UPDATE steps SET at = at - ? WHERE n = 1', 60 * DAY);
+  recorded(journals, 'prj_new', 'a');
+  journals.run("UPDATE steps SET at = at - ? WHERE project = 'prj_new'", 29 * DAY);
+  const pool = new ProjectPool({ idleEvictMs: 0 }, assert.fail, device, journals);
+  pool.removeOldJournals();
+  assert.deepEqual(left(journals), [...old, 'prj_new'].sort(), 'nothing is removed while the list of the talks does not exist');
   device.add('prj_known', known);
-  open();
-  assert.deepEqual(left(), ['prj_known', 'prj_known-unreadable-1']);
-  assert.equal(bases(dir).length, 2);
+  pool.removeOldJournals();
+  assert.deepEqual(left(journals), ['prj_known', 'prj_known-unreadable-1', 'prj_new']);
+  assert.equal(bases(dir).length, 3);
 });
 
 test('the server of the desktop app starts when the journal cannot be opened, and logs the reason once', { timeout: 60_000 }, async (t) => {

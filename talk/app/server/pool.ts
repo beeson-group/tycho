@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { openProject, type ProjectSession } from '../../src/edit/project.ts';
 import type { EditJournals } from '../../src/edit/journal.ts';
 import type { Person } from '../../src/session/protocol.ts';
+import { DELETED_KEPT_DAYS } from '../convex/lib.ts';
 import type { ServerConfig } from './config.ts';
 import type { Device } from './device.ts';
 import { deleteProjectFolder, projectFolder } from './files.ts';
@@ -36,8 +37,6 @@ export class ProjectPool {
     this.log = log;
     this.device = device;
     this.journals = journals;
-    const known = device?.projects();
-    if (known) journals?.keepOnly(known);
     if (config.idleEvictMs > 0) {
       const interval = Math.max(1000, Math.min(60_000, Math.floor(config.idleEvictMs / 3)));
       this.sweeper = setInterval(() => void this.sweepIdle(), interval);
@@ -229,11 +228,9 @@ export class ProjectPool {
       await this.evict(projectId);
       await this.serial(projectId, async () => {
         await this.drained(projectId);
-        if (!this.device || this.device.owns(projectId)) deleteProjectFolder(this.projectDir(projectId));
-        try {
-          this.journals?.forget(projectId);
-        } catch (e) {
-          this.log(`could not remove the journal of ${projectId}: ${(e as Error).message}`);
+        if (!this.device || this.device.owns(projectId)) {
+          deleteProjectFolder(this.projectDir(projectId));
+          this.inJournals(`could not remove the journal of ${projectId}`, (journals) => journals.forget(projectId));
         }
         this.device?.forget(projectId);
       });
@@ -242,6 +239,23 @@ export class ProjectPool {
       this.deleting.delete(projectId);
       this.pins.delete(projectId);
     }
+  }
+
+  private inJournals(failure: string, work: (journals: EditJournals) => void): void {
+    try {
+      if (this.journals) work(this.journals);
+    } catch (e) {
+      this.log(`${failure}: ${(e as Error).message}`);
+    }
+  }
+
+  renameJournal(from: string, to: string): void {
+    this.inJournals(`could not give the journal of ${from} to ${to}`, (journals) => journals.rename(from, to));
+  }
+
+  removeOldJournals(): void {
+    const known = this.device?.projects();
+    if (known) this.inJournals('could not remove the journals of deleted talks', (journals) => journals.removeUnknown(known, Date.now() - DELETED_KEPT_DAYS * 86_400_000));
   }
 
   isDeleting(projectId: string): boolean {

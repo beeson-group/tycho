@@ -13,6 +13,7 @@ import { dropped, iconOf, kindOf, made, moved, renamed, treeOf } from '../../src
 import { uncovered } from '../web/src/tree.ts';
 import { GLYPHS } from '../../src/files/glyphs.ts';
 import { CSS } from '../../src/files/panel.ts';
+import { deckFrame } from './helpers/deck-frame.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -366,16 +367,6 @@ test('a file is served in ranges for a video, and a script is read as text', asy
   }
 });
 
-async function deckFrame(page, origin) {
-  return async (expression) => {
-    const { frameTree } = await page.send('Page.getFrameTree', {});
-    const frame = (frameTree.childFrames ?? []).map((child) => child.frame).find((f) => f.securityOrigin === origin);
-    if (!frame) return undefined;
-    const { executionContextId } = await page.send('Page.createIsolatedWorld', { frameId: frame.id, worldName: 'tree-test' });
-    return (await page.send('Runtime.evaluate', { contextId: executionContextId, expression, returnByValue: true })).result.value;
-  };
-}
-
 async function until(probe, what, ms = 60_000) {
   const end = Date.now() + ms;
   while (!(await probe())) {
@@ -396,7 +387,7 @@ async function openTalk(page, running, deck, title) {
     `fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ title: '${title}' }) }).then((r) => r.json()).then((d) => d.project.id)`,
   );
   await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
-  const inDeck = await deckFrame(page, deck);
+  const inDeck = deckFrame(page, deck);
   await until(
     () => inDeck(`!!document.querySelector('.beeson-session-switch:not([hidden])') && !!document.querySelector('.reveal .slides section')`),
     'the switch of the Navigator to appear',
@@ -461,7 +452,7 @@ test('on a slow computer the slide stays in place from the first layout of the e
     }
     await page.send('Emulation.setCPUThrottlingRate', { rate: 6 });
     await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
-    const inDeck = await deckFrame(page, deck);
+    const inDeck = deckFrame(page, deck);
     await until(() => inDeck(`!!document.querySelector('.beeson-session-switch:not([hidden])')`), 'the switch of the Navigator to appear');
     await inDeck(`${SWITCH('Files')}.click()`);
     await page.waitFor(`!!${ROW('index.html')}`, 20_000);
@@ -659,7 +650,7 @@ test(
     const phone = await browser.newPage({ width: 390, height: 844, mobile: true });
     await scheme(phone);
     await phone.goto(`${running.url}/project/${encodeURIComponent(id)}`);
-    const onPhone = await deckFrame(phone, deck);
+    const onPhone = deckFrame(phone, deck);
     await until(
       () => onPhone(`!!document.querySelector('.reveal .slides section') && !!document.querySelector('.beeson-session-switch:not([hidden])')`),
       'the editor on a phone',
@@ -717,7 +708,7 @@ test(
       `fetch('/api/projects/${id}/invite/respond', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ action: 'accept' }) })`,
     );
     await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
-    const asViewer = await deckFrame(page, deck);
+    const asViewer = deckFrame(page, deck);
     await until(() => asViewer(`!!document.querySelector('.beeson-session-switch:not([hidden])')`), 'the switch for a viewer');
     await asViewer(`${SWITCH('Files')}.click()`);
     await page.waitFor(`!!${ROW('figures')}`, 10_000);
@@ -835,7 +826,7 @@ test('a file opens in place of the deck, a .tex is edited and saved, a viewer on
   const phone = await browser.newPage({ width: 390, height: 844, mobile: true });
   await scheme(phone);
   await phone.goto(`${running.url}/project/${encodeURIComponent(id)}`);
-  const onPhone = await deckFrame(phone, deck);
+  const onPhone = deckFrame(phone, deck);
   await until(() => onPhone(`!!document.querySelector('.beeson-session-switch:not([hidden])')`), 'the editor on a phone');
   await onPhone(`${SWITCH('Files')}.click()`);
   await phone.waitFor(`!!${ROW('references.bib')}`, 10_000);
@@ -857,7 +848,7 @@ test('a file opens in place of the deck, a .tex is edited and saved, a viewer on
     `fetch('/api/projects/${id}/invite/respond', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ action: 'accept' }) })`,
   );
   await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
-  const asViewer = await deckFrame(page, deck);
+  const asViewer = deckFrame(page, deck);
   await until(() => asViewer(`!!document.querySelector('.beeson-session-switch:not([hidden])')`), 'the switch for a viewer');
   await asViewer(`${SWITCH('Files')}.click()`);
   await page.waitFor(`!!${ROW('preamble.tex')}`, 10_000);
@@ -1038,7 +1029,7 @@ test('a file of the tree goes onto the slide from its menu or by a drag, as one 
   const phone = await browser.newPage({ width: 390, height: 844, mobile: true });
   await scheme(phone);
   await phone.goto(`${running.url}/project/${encodeURIComponent(id)}`);
-  const onPhone = await deckFrame(phone, deck);
+  const onPhone = deckFrame(phone, deck);
   await until(
     () => onPhone(`!!document.querySelector('.beeson-session-switch:not([hidden])') && !!document.querySelector('.reveal .slides section')`),
     'the editor on a phone',
@@ -1076,7 +1067,7 @@ test('a file of the tree goes onto the slide from its menu or by a drag, as one 
     `fetch('/api/projects/${id}/invite/respond', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ action: 'accept' }) })`,
   );
   await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
-  const asViewer = await deckFrame(page, deck);
+  const asViewer = deckFrame(page, deck);
   await until(() => asViewer(`!!document.querySelector('.beeson-session-switch:not([hidden])')`), 'the switch for a viewer');
   await asViewer(`${SWITCH('Files')}.click()`);
   await page.waitFor(`!!${ROW('figures')}`, 10_000);
@@ -1101,7 +1092,7 @@ test('a renamed file stays on its slide in each open editor and after a reload, 
   );
   const phone = await browser.newPage({ width: 390, height: 844, mobile: true });
   await phone.goto(`${running.url}/project/${encodeURIComponent(id)}`);
-  const onPhone = await deckFrame(phone, deck);
+  const onPhone = deckFrame(phone, deck);
   await until(() => onPhone(`!!document.querySelector('.beeson-session-switch:not([hidden])') && !!document.querySelector('.reveal .slides section')`), 'the editor on a phone');
   const file = join(running.pool.projectDir(id), 'index.html');
   const named = (name) => readFileSync(file, 'utf8').includes(`src="figures/${name}.svg"`) && existsSync(join(file, '..', 'figures', `${name}.svg`));

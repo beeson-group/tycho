@@ -46,7 +46,7 @@ html.beeson-editor .beeson-edit-canvas { grid-area: canvas; position: relative; 
 html.beeson-editor .beeson-edit-canvas.zoomed { overflow: scroll; }
 html.beeson-editor .beeson-edit-canvas > .spacer { width: 1px; height: 1px; pointer-events: none; }
 html.beeson-editor .beeson-badges { clip-path: var(--ed-cell-clip, none) !important; }
-html.beeson-editing .reveal .slides section :is(.fragment, .r-stack > *) { visibility: visible !important; opacity: 1 !important; transition: none !important; will-change: auto !important; }
+html.beeson-editing .reveal .slides section :is(.fragment, .r-stack > *) { visibility: visible !important; opacity: 1 !important; transition: none !important; will-change: auto !important; isolation: isolate; }
 html.beeson-editing .reveal .slides section :is(.fragment, .r-stack > *).beeson-off { visibility: hidden !important; }
 html.beeson-editing .reveal .slides section > .refs[data-generated] { pointer-events: none; }
 html.beeson-editing .reveal .slides section { contain: style; }

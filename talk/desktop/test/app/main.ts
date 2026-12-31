@@ -213,7 +213,6 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       for (const theme of ['light', 'dark'] as const) {
         nativeTheme.themeSource = theme;
         await until(() => inPage(home, `matchMedia('(prefers-color-scheme: ${theme})').matches`), theme);
-        await sleep(400);
         await picture(home, `settings-${theme}`);
       }
       nativeTheme.themeSource = 'system';

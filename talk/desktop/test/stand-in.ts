@@ -69,7 +69,10 @@ const MAKE_TALK = `function (body) {
 }`;
 export const press = (window: Page, selector: string, text?: string) => until(() => call<boolean>(window, PRESS, selector, text), `${selector} ${text ?? ''}`);
 export const picture = async (window: Page, name: string) => {
-  const image = await window.webContents.capturePage(undefined, { stayHidden: true });
+  const capture = () => window.webContents.capturePage(undefined, { stayHidden: true });
+  await capture();
+  await sleep(300);
+  const image = await capture();
   assert.ok(!image.isEmpty(), name);
   if (pictures) writeFileSync(join(pictures, `${name}.png`), image.toPNG());
 };

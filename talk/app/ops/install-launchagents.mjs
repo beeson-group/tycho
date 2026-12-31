@@ -1,9 +1,8 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseEnv } from 'node:util';
 
 function xmlEscape(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -49,32 +48,14 @@ export function renderLaunchAgents({
   dataDir,
   envFile,
   nodeBin = process.execPath,
-  convexBin = '/opt/homebrew/bin/convex-local-backend',
   logDir = join(homedir(), 'Library', 'Logs'),
-  convex = false,
 }) {
   const absRepo = resolve(repoRoot);
   const absData = resolve(dataDir);
   const absEnv = resolve(envFile);
-  const convexDb = join(absData, 'convex', 'db.sqlite3');
-  const convexStorage = join(absData, 'convex', 'storage');
   const envVars = { TYCHO_TALK_DATA_DIR: absData };
 
-  const convexAgent = {
-    'org.beeson.tycho-talk-convex.plist': plistXml({
-      label: 'org.beeson.tycho-talk-convex',
-      programArgs: [convexBin, '--port', '3210', '--site-proxy-port', '3211', '--local-storage', convexStorage, convexDb],
-      workingDirectory: join(absData, 'convex'),
-      logPath: join(logDir, 'tycho-talk-convex.log'),
-      errPath: join(logDir, 'tycho-talk-convex.log'),
-      envVars,
-      keepAlive: true,
-      processType: 'Interactive',
-    }),
-  };
-
   return {
-    ...(convex ? convexAgent : {}),
     'org.beeson.tycho-talk-server.plist': plistXml({
       label: 'org.beeson.tycho-talk-server',
       programArgs: [nodeBin, '--experimental-strip-types', `--env-file=${absEnv}`, join(absRepo, 'app', 'server', 'main.ts')],
@@ -126,14 +107,11 @@ if (invokedDirectly()) {
   const envFile = resolve(String(flags['env-file'] || join(homedir(), '.config', 'tycho-talk', 'server.env')));
   const agentsDir = resolve(String(flags['out-dir'] || join(homedir(), 'Library', 'LaunchAgents')));
   const settingsFileExists = existsSync(envFile) && statSync(envFile).isFile();
-  const convex = settingsFileExists && !!parseEnv(readFileSync(envFile, 'utf8')).TYCHO_TALK_CONVEX_URL?.trim();
   const plists = renderLaunchAgents({
     repoRoot,
     dataDir,
     envFile,
-    convex,
     ...(flags['node-bin'] ? { nodeBin: String(flags['node-bin']) } : {}),
-    ...(flags['convex-bin'] ? { convexBin: String(flags['convex-bin']) } : {}),
   });
   if (flags.write) {
     if (!settingsFileExists) {
@@ -141,7 +119,6 @@ if (invokedDirectly()) {
       process.exit(1);
     }
     mkdirSync(agentsDir, { recursive: true });
-    if (convex) mkdirSync(join(dataDir, 'convex', 'storage'), { recursive: true });
     for (const [name, xml] of Object.entries(plists)) {
       const target = join(agentsDir, name);
       writeFileSync(target, xml, 'utf8');

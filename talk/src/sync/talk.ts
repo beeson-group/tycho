@@ -1,0 +1,428 @@
+import { Authority } from '../session/authority.ts';
+import { diff, mergeTexts, type Patch } from '../session/patch.ts';
+import { formatVersion, parseVersion, type AppliedOp, type OpAnswer, type OpRequest, type Version } from '../session/protocol.ts';
+import { Replica } from '../session/replica.ts';
+import { HEAD, KEY, knows, SYNC_PATH, VERSION, WINDOW, type AccountInfo, type Feed, type SealedChange, type SealedPart, type SyncRole, type TalkInfo } from './protocol.ts';
+import { fromBase64Url, NewerFormat, randomBytes, TalkKey, textOf, toBase64Url, utf8, type Bytes, type PersonKey } from './seal.ts';
+
+const DECK = 'index.html';
+const EPOCH = 'talk';
+const FOLD_AFTER = 500;
+const CLIENTS = 1000;
+
+type Applied = [client: string, seq: number][];
+type Content = { patches: Patch[]; restores?: Applied };
+type Change = Omit<SealedChange, 'box'> & { content: Content | null };
+type Head = { name: string; gone?: true };
+type Fetch = (url: string, init: RequestInit) => Promise<Response>;
+
+export type Part = Omit<SealedPart, 'head'> & Head;
+
+export class SyncError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly n: number;
+
+  constructor(status: number, code: string, message: string, n = 0) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.n = n;
+  }
+
+  static async of(response: Response): Promise<SyncError> {
+    const { code, error, n } = await response.json().catch(() => ({}));
+    return new SyncError(response.status, code ?? 'failed', error ?? response.statusText, n);
+  }
+}
+
+export class SyncAccount {
+  readonly url: string;
+  readonly session: string;
+  readonly key: PersonKey;
+  id = 0;
+  private readonly fetch: Fetch;
+
+  constructor({ url, session, key, fetch = (to, init) => globalThis.fetch(to, init) }: { url: string; session: string; key: PersonKey; fetch?: Fetch }) {
+    this.url = url;
+    this.session = session;
+    this.key = key;
+    this.fetch = fetch;
+  }
+
+  static async signIn(url: string, token: string): Promise<string> {
+    const response = await fetch(`${url}${SYNC_PATH}sign-in`, { method: 'POST', body: JSON.stringify({ token }) });
+    if (!response.ok) throw await SyncError.of(response);
+    return (await response.json()).session;
+  }
+
+  async request(method: string, path: string, body?: BodyInit, headers: Record<string, string> = {}): Promise<Response> {
+    const response = await this.fetch(`${this.url}${SYNC_PATH}${path}`, { method, body, headers: { ...headers, authorization: `Bearer ${this.session}` } });
+    if (!response.ok) throw await SyncError.of(response);
+    return response;
+  }
+
+  async json<T>(method: string, path: string, body?: BodyInit, headers?: Record<string, string>): Promise<T> {
+    return (await this.request(method, path, body, headers)).json();
+  }
+
+  async account(): Promise<AccountInfo> {
+    const info = await this.json<AccountInfo>('GET', 'account');
+    this.id = info.id;
+    return info;
+  }
+
+  async publish(): Promise<void> {
+    await this.request('PUT', 'account/key', JSON.stringify({ publicKey: this.key.publicKey }));
+    await this.account();
+  }
+
+  setLimit(account: number, limit: number): Promise<AccountInfo> {
+    return this.json('PUT', `accounts/${account}`, JSON.stringify({ limit }));
+  }
+
+  talks(): Promise<TalkInfo[]> {
+    return this.json('GET', 'talks');
+  }
+
+  async create(deck: string): Promise<SyncTalk> {
+    const key = await TalkKey.make(toBase64Url(randomBytes(16)));
+    const talk = new SyncTalk(this, key);
+    await talk.begin(deck);
+    return talk;
+  }
+
+  async open(id: string): Promise<SyncTalk> {
+    const info = (await this.talks()).find((talk) => talk.id === id);
+    if (!info) throw new SyncError(404, 'not-found', 'this talk was not found');
+    const talk = new SyncTalk(this, await this.key.unwrap(id, fromBase64Url(info.key)));
+    await talk.receive();
+    return talk;
+  }
+}
+
+export class SyncTalk {
+  readonly id: string;
+  readonly key: TalkKey;
+  readonly parts = new Map<string, Part>();
+  role: SyncRole = 'owner';
+  foldAfter = FOLD_AFTER;
+  private readonly account: SyncAccount;
+  private readonly client = toBase64Url(randomBytes(12));
+  private order = new Order('', 0, []);
+  private replica: Replica | null = null;
+  private past: Version[] = [];
+  private upto = 0;
+  private own = 0;
+  private sending: { request: OpRequest; box: Bytes; stored: boolean } | null = null;
+  private turn: Promise<unknown> = Promise.resolve();
+
+  constructor(account: SyncAccount, key: TalkKey) {
+    this.account = account;
+    this.key = key;
+    this.id = key.id;
+  }
+
+  get text(): string {
+    return this.replica!.mine;
+  }
+
+  get version(): Version {
+    return this.past.at(-1)!;
+  }
+
+  get unsent(): boolean {
+    return this.replica!.inFlight || this.replica!.mine !== this.replica!.base;
+  }
+
+  knows(version: Version): boolean {
+    return knows(this.past, version);
+  }
+
+  edit(text: string, from = this.text): void {
+    this.replica!.edit(from === this.text ? text : mergeTexts(from, this.text, text));
+  }
+
+  async sync(wait = 0): Promise<void> {
+    const failed = await this.send().then(
+      () => null,
+      (e) => e,
+    );
+    await this.receive(wait);
+    if (failed) throw failed;
+    await this.fold();
+  }
+
+  send(): Promise<void> {
+    return this.alone(async () => {
+      if (!this.sending) {
+        const request = this.replica!.outgoing();
+        if (!request) return;
+        const { client, seq, base, patches } = request;
+        this.sending = { request, box: await this.sealedChange({ client, seq, base: parseVersion(base)!.n }, { patches }), stored: false };
+      }
+      const sending = this.sending;
+      if (sending.stored) return;
+      const { client, seq, base } = sending.request;
+      try {
+        await this.post(client, seq, formatVersion(parseVersion(this.version)!.epoch, parseVersion(base)!.n), sending.box);
+        sending.stored = true;
+      } catch (e) {
+        if (!(e instanceof SyncError) || e.status !== 409) throw e;
+        if (e.code === 'stale' && this.sending === sending) this.refused(seq, { ok: false, reason: 'conflict', v: formatVersion(EPOCH, e.n) });
+      }
+    });
+  }
+
+  async receive(wait = 0): Promise<void> {
+    const asked = this.version;
+    const { feed, changes, parts } = await this.feed(wait);
+    if (this.version !== asked) return;
+    if (!feed.follows) return this.alone(() => this.load());
+    const replica = this.replica!;
+    this.order.follow(
+      changes,
+      nOf(feed),
+      (op) => {
+        if (op.client === this.client) this.own = this.order.n;
+        replica.receive(op);
+      },
+      (change, answer) => {
+        if (change.client === this.client) this.refused(change.seq, answer);
+      },
+    );
+    if (!replica.inFlight) this.sending = null;
+    this.arrived(feed, parts);
+  }
+
+  async read(name: string): Promise<Bytes | null> {
+    const part = this.parts.get(name);
+    return !part || part.gone ? null : (await this.contents(part.id)).bytes;
+  }
+
+  async write(name: string, bytes: Bytes | null): Promise<void> {
+    await this.put(name, bytes, '');
+  }
+
+  async share(account: number, role: SyncRole, publicKey: string): Promise<void> {
+    await this.account.request('PUT', `talks/${this.id}/people/${account}?role=${role}`, undefined, { [KEY]: toBase64Url(await this.key.wrapFor(publicKey)) });
+  }
+
+  async unshare(account: number): Promise<void> {
+    await this.account.request('DELETE', `talks/${this.id}/people/${account}`);
+  }
+
+  async begin(deck: string): Promise<void> {
+    const id = await this.key.partId(DECK);
+    const wrapped = await this.key.wrapFor(this.account.key.publicKey);
+    const [head, box] = await this.sealed(id, { name: DECK }, deckWith([], deck));
+    await this.account.request('PUT', `talks/${this.id}?deck=${id}`, box, { [HEAD]: head, [KEY]: toBase64Url(wrapped) });
+    await this.receive();
+  }
+
+  private alone<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.turn.then(work);
+    this.turn = next.catch(() => {});
+    return next;
+  }
+
+  private async feed(wait: number): Promise<{ feed: Feed; changes: Change[]; parts: Part[] }> {
+    const feed = await this.account.json<Feed>('GET', `talks/${this.id}/changes?past=${this.past.join()}&wait=${wait}`);
+    const changes = await Promise.all(feed.changes.map(({ box, ...change }) => this.opened(change, box)));
+    const parts = await Promise.all(feed.parts.map(async ({ head, ...part }) => ({ ...part, ...((await this.json(`head ${part.id}`, head)) as Head) })));
+    return { feed, changes, parts };
+  }
+
+  private async json(label: string, box: string): Promise<unknown> {
+    return JSON.parse(textOf(await this.key.open(label, fromBase64Url(box))));
+  }
+
+  private async opened(change: Omit<SealedChange, 'box'>, box: string): Promise<Change> {
+    try {
+      return { ...change, content: (await this.json(labelOf(change), box)) as Content };
+    } catch (e) {
+      if (e instanceof NewerFormat) throw e;
+      return { ...change, content: null };
+    }
+  }
+
+  private sealedChange(change: { client: string; seq: number; base: number }, content: Content): Promise<Bytes> {
+    return this.key.seal(labelOf(change), utf8(JSON.stringify(content)));
+  }
+
+  private post(client: string, seq: number, base: Version, box: Bytes, query = ''): Promise<Response> {
+    return this.account.request('POST', `talks/${this.id}/changes?client=${client}&seq=${seq}&base=${base}${query}`, box);
+  }
+
+  private refused(seq: number, answer: OpAnswer): void {
+    const replica = this.replica!;
+    replica.answer({ client: this.client, seq, base: formatVersion(EPOCH, -1), patches: [] }, answer);
+    if (replica.needsResync) this.follow(this.order);
+    this.sending = null;
+  }
+
+  private follow(order: Order): void {
+    this.replica!.resync(order.text, order.version, order.applied.get(this.client), undefined, [], true);
+  }
+
+  private async load(): Promise<void> {
+    const asked = this.version;
+    const { feed, changes, parts } = await this.feed(0);
+    const deck = parts.find((part) => part.name === DECK)!;
+    const { version, bytes } = await this.contents(deck.id);
+    if (this.version !== asked) return;
+    if (version !== deck.version) return this.load();
+    const { applied, text } = deckOf(bytes);
+    const next = new Order(text, feed.upto, applied);
+    let common: string | null = null;
+    const see = () => {
+      if (next.n === feed.common) common = next.text;
+    };
+    see();
+    next.follow(changes, nOf(feed), see);
+    if (!this.replica) this.replica = new Replica(this.client, next.text, next.version);
+    else {
+      const from = feed.common === this.order.n ? this.order.text : this.order.textBefore(next, feed.common, common);
+      if (from !== this.order.text) {
+        await this.restore(mergeTexts(from, next.text, this.order.text, true), next, nOf(feed), feed.past.at(-1)!);
+        return this.load();
+      }
+      this.follow(next);
+    }
+    this.order = next;
+    this.sending = null;
+    this.own = 0;
+    this.parts.clear();
+    this.arrived(feed, parts);
+  }
+
+  private async restore(text: string, over: Order, base: number, version: Version): Promise<void> {
+    const change = { client: toBase64Url(randomBytes(12)), seq: 1, base };
+    const box = await this.sealedChange(change, { patches: diff(over.text, text), restores: this.order.table() });
+    try {
+      await this.post(change.client, change.seq, version, box, '&newest');
+    } catch (e) {
+      if (!(e instanceof SyncError) || e.status !== 409) throw e;
+    }
+  }
+
+  private arrived(feed: Feed, parts: Part[]): void {
+    this.role = feed.role;
+    this.past = feed.past;
+    this.upto = feed.upto;
+    for (const part of parts) this.parts.set(part.name, part);
+  }
+
+  private async contents(id: string): Promise<{ version: Version; bytes: Bytes }> {
+    const response = await this.account.request('GET', `talks/${this.id}/parts/${id}`);
+    return { version: response.headers.get(VERSION)!, bytes: await this.key.open(`part ${id}`, new Uint8Array(await response.arrayBuffer())) };
+  }
+
+  private async sealed(id: string, head: Head, bytes: Bytes): Promise<[head: string, box: Bytes]> {
+    return [toBase64Url(await this.key.seal(`head ${id}`, utf8(JSON.stringify(head)))), await this.key.seal(`part ${id}`, bytes)];
+  }
+
+  private async put(name: string, bytes: Bytes | null, query: string): Promise<void> {
+    const id = await this.key.partId(name);
+    const head: Head = bytes ? { name } : { name, gone: true };
+    const [sealedHead, box] = await this.sealed(id, head, bytes ?? new Uint8Array());
+    const was = this.parts.get(name)?.version ?? '';
+    const part = await this.account.json<Omit<SealedPart, 'head'>>('PUT', `talks/${this.id}/parts/${id}?was=${was}${query}`, bytes ? box : undefined, { [HEAD]: sealedHead });
+    this.parts.set(name, { ...part, ...head });
+  }
+
+  private async fold(): Promise<void> {
+    const { n, text } = this.order;
+    if (this.own !== n || n - this.upto < this.foldAfter) return;
+    try {
+      await this.put(DECK, deckWith(this.order.table(), text), `&upto=${this.version}`);
+    } catch (e) {
+      if (!(e instanceof SyncError)) throw e;
+    }
+  }
+}
+
+class Order {
+  readonly applied: Map<string, number>;
+  private readonly authority: Authority;
+  private steps: { n: number; was: Applied }[] = [];
+
+  constructor(text: string, n: number, applied: Applied) {
+    this.applied = new Map(applied);
+    this.authority = new Authority(text, { epoch: EPOCH, maxOps: WINDOW, maxBytes: Infinity });
+    this.authority.reset(text, n);
+  }
+
+  get n(): number {
+    return this.authority.n;
+  }
+
+  get text(): string {
+    return this.authority.text;
+  }
+
+  get version(): Version {
+    return this.authority.version;
+  }
+
+  table(): Applied {
+    return [...this.applied].slice(-CLIENTS);
+  }
+
+  follow(changes: Change[], to: number, applied: (op: AppliedOp) => void, refused: (change: Change, answer: OpAnswer) => void = () => {}): void {
+    for (const change of changes) {
+      const { n, client, seq, base, content, account } = change;
+      this.fill(n - 1, applied);
+      const { op, answer } = this.authority.submit({ client, seq, base: formatVersion(EPOCH, base), patches: content?.patches as Patch[] }, String(account));
+      if (op) {
+        this.reached(content?.restores ?? [[client, seq]]);
+        applied(op);
+      } else {
+        this.fill(n, applied);
+        refused(change, { ...answer, v: this.version });
+      }
+    }
+    this.fill(to, applied);
+  }
+
+  textBefore(other: Order, known: number | null, common: string | null): string {
+    const reached = new Map(this.applied);
+    const lacks = () => [...reached].some(([client, seq]) => (other.applied.get(client) ?? 0) < seq);
+    let { n } = this;
+    for (const step of this.steps.filter((one) => one.n > this.authority.oldest).reverse()) {
+      if (!lacks()) break;
+      n = step.n - 1;
+      for (const [client, seq] of step.was) reached.set(client, seq);
+    }
+    if (!lacks() || (known !== null && known >= n)) return this.authority.textAt(Math.max(n, known ?? 0))!;
+    if (common === null) throw new SyncError(0, 'apart', 'the server has an older copy of this talk, and the text that both have in common is not known');
+    return common;
+  }
+
+  private reached(changes: Applied): void {
+    const was = changes.map(([client]): [string, number] => [client, this.applied.get(client) ?? 0]);
+    changes.forEach(([client, seq], i) => {
+      this.applied.delete(client);
+      this.applied.set(client, Math.max(seq, was[i][1]));
+    });
+    this.steps.push({ n: this.n, was });
+    if (this.steps.length > WINDOW) this.steps.shift();
+  }
+
+  private fill(to: number, applied: (op: AppliedOp) => void): void {
+    while (this.n < to) applied(this.authority.enter([], '').op!);
+  }
+}
+
+const nOf = (feed: Feed): number => parseVersion(feed.past.at(-1))!.n;
+
+const labelOf = ({ client, seq, base }: { client: string; seq: number; base: number }): string => `change ${client} ${seq} ${base}`;
+
+const deckWith = (applied: Applied, text: string): Bytes => utf8(`${JSON.stringify(applied)}\n${text}`);
+
+function deckOf(bytes: Bytes): { applied: Applied; text: string } {
+  const all = textOf(bytes);
+  const end = all.indexOf('\n');
+  return { applied: JSON.parse(all.slice(0, end)), text: all.slice(end + 1) };
+}
+

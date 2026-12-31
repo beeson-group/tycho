@@ -13,10 +13,11 @@ export type ServerConfig = {
   themesDir: string;
   webDistDir: string;
   currentThemeVersion: string;
-  convexUrl: string | null;
   internalSecret: string;
   githubClientId: string;
   githubClientSecret: string;
+  githubDesktopClientId: string;
+  githubDesktopClientSecret: string;
   githubOrg: string;
   githubAllowedOrgs: string[];
   githubAppId: string;
@@ -147,10 +148,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     themesDir,
     webDistDir,
     currentThemeVersion: overrides.currentThemeVersion ?? currentThemeVersion,
-    convexUrl: overrides.convexUrl !== undefined ? overrides.convexUrl : env.TYCHO_TALK_CONVEX_URL?.trim() || null,
     internalSecret: overrides.internalSecret ?? env.TYCHO_TALK_INTERNAL_SECRET ?? '',
     githubClientId: overrides.githubClientId ?? env.TYCHO_TALK_GITHUB_CLIENT_ID ?? '',
     githubClientSecret: overrides.githubClientSecret ?? env.TYCHO_TALK_GITHUB_CLIENT_SECRET ?? '',
+    githubDesktopClientId: overrides.githubDesktopClientId ?? env.TYCHO_TALK_GITHUB_DESKTOP_CLIENT_ID ?? '',
+    githubDesktopClientSecret: overrides.githubDesktopClientSecret ?? env.TYCHO_TALK_GITHUB_DESKTOP_CLIENT_SECRET ?? '',
     githubOrg: overrides.githubOrg ?? env.TYCHO_TALK_GITHUB_ORG ?? '',
     githubAllowedOrgs: (overrides.githubAllowedOrgs ?? (env.TYCHO_TALK_GITHUB_ALLOWED_ORGS ?? '').split(',')).map((s) => s.trim()).filter(Boolean),
     githubAppId: overrides.githubAppId ?? env.TYCHO_TALK_GITHUB_APP_ID ?? '',

@@ -3,9 +3,11 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
 export const VIDEO_EXTS = ['.mp4', '.m4v', '.webm', '.mov', '.ogv', '.avi', '.mkv'];
+const COPY = 'backup.sqlite';
 const MAX_SNAPSHOT_FILE_BYTES = 5 * 1024 * 1024;
 
 const reasonOf = (e) => String(e?.stderr || e?.message || e).trim().split('\n')[0];
@@ -38,66 +40,39 @@ function copyMetadataTree(srcDir, destDir) {
   return { files, skippedLarge };
 }
 
-export function snapshotConvexDb(dataDir, env = process.env) {
-  const convexDb = join(dataDir, 'convex', 'db.sqlite3');
-  if (!existsSync(convexDb)) return { exists: false, ok: true, path: null, error: null };
-  const snapPath = join(dataDir, 'convex', 'backup-snapshot.sqlite3');
-  const partPath = `${snapPath}.part`;
-  rmSync(partPath, { force: true });
+function copyDatabase(dataDir) {
+  const live = join(dataDir, 'sync', 'sync.sqlite');
+  if (!existsSync(live)) return;
+  const copy = join(dataDir, 'sync', COPY);
+  const part = `${copy}.part`;
+  rmSync(part, { force: true });
+  const run = (path, sql, ...values) => {
+    const database = new DatabaseSync(path, { timeout: 10_000 });
+    try {
+      for (const one of sql) database.prepare(one).run(...values);
+    } finally {
+      database.close();
+    }
+  };
   try {
-    execFileSync('sqlite3', [convexDb, `VACUUM INTO '${partPath.replace(/'/g, "''")}'`], { stdio: 'pipe', env });
-    renameSync(partPath, snapPath);
-    return { exists: true, ok: true, path: snapPath, error: null };
+    run(live, ['VACUUM INTO ?'], part);
+    run(part, ['DELETE FROM sign_ins', 'VACUUM']);
+    renameSync(part, copy);
   } catch (e) {
-    rmSync(partPath, { force: true });
-    return {
-      exists: true,
-      ok: false,
-      path: null,
-      error: `sqlite3 could not snapshot convex/db.sqlite3 (${reasonOf(e)}), and the live database was not copied`,
-    };
+    rmSync(part, { force: true });
+    throw new Error(`sync/sync.sqlite was not copied (${reasonOf(e)})`);
   }
 }
 
-export function stageMetadataSnapshot(dataDir, destDir, env = process.env, dbSnap = null) {
+export function stageMetadataSnapshot(dataDir, destDir) {
   mkdirSync(destDir, { recursive: true });
   let files = 0;
   let skippedLarge = 0;
-  const errors = [];
-  let sqliteFailed = false;
 
   const storeJson = join(dataDir, 'store.json');
   if (existsSync(storeJson)) {
     copyFileSync(storeJson, join(destDir, 'store.json'));
     files++;
-  }
-
-  if (dbSnap) {
-    if (dbSnap.exists) {
-      if (dbSnap.ok && dbSnap.path) {
-        mkdirSync(join(destDir, 'convex'), { recursive: true });
-        copyFileSync(dbSnap.path, join(destDir, 'convex', 'db.sqlite3'));
-        files++;
-      } else {
-        sqliteFailed = true;
-        if (dbSnap.error) errors.push(dbSnap.error);
-      }
-    }
-  } else {
-    const convexDb = join(dataDir, 'convex', 'db.sqlite3');
-    if (existsSync(convexDb)) {
-      mkdirSync(join(destDir, 'convex'), { recursive: true });
-      const targetDb = join(destDir, 'convex', 'db.sqlite3');
-      rmSync(targetDb, { force: true });
-      try {
-        execFileSync('sqlite3', [convexDb, `VACUUM INTO '${targetDb.replace(/'/g, "''")}'`], { stdio: 'pipe', env });
-        files++;
-      } catch (e) {
-        rmSync(targetDb, { force: true });
-        sqliteFailed = true;
-        errors.push(`sqlite3 could not snapshot convex/db.sqlite3 (${reasonOf(e)}), and the live database was not copied`);
-      }
-    }
   }
 
   for (const name of ['projects', 'logos']) {
@@ -107,7 +82,7 @@ export function stageMetadataSnapshot(dataDir, destDir, env = process.env, dbSna
     skippedLarge += res.skippedLarge;
   }
 
-  return { files, skippedLarge, errors, sqliteFailed };
+  return { files, skippedLarge };
 }
 
 export function dataDirOf(raw) {
@@ -119,8 +94,8 @@ export function dataDirOf(raw) {
 
 export function mirrorArgs(dataDir) {
   return {
-    rsync: ['-az', '--delete', '--exclude', '/exports/', '--exclude', '/convex/db.sqlite3*'],
-    restic: ['backup', dataDir, '--exclude', join(dataDir, 'exports'), '--exclude', join(dataDir, 'convex', 'db.sqlite3*')],
+    rsync: ['-az', '--delete', '--exclude', '/exports/', '--exclude', '/sync/sync.sqlite*'],
+    restic: ['backup', dataDir, '--exclude', join(dataDir, 'exports'), '--exclude', join(dataDir, 'sync', 'sync.sqlite*')],
   };
 }
 
@@ -132,15 +107,19 @@ export function runBackup(options = {}) {
   const gitRemote = options.gitRemote ?? env.TYCHO_TALK_BACKUP_GITHUB_REPO ?? '';
   const stageBase = resolve(options.stageDir || env.TYCHO_TALK_BACKUP_STAGE_DIR || tmpdir());
   const dryRun = options.dryRun === true;
-  const summary = { restic: 'skipped', rsync: 'skipped', metadataGit: 'skipped', files: 0, skippedLarge: 0, sqliteFailed: false, errors: [] };
+  const summary = { restic: 'skipped', rsync: 'skipped', metadataGit: 'skipped', files: 0, skippedLarge: 0, errors: [] };
   const args = mirrorArgs(dataDir);
-  const dbSnap = !dryRun && (resticRepo || sshTarget || gitRemote) ? snapshotConvexDb(dataDir, env) : null;
-  if (dbSnap && !dbSnap.ok) {
-    summary.sqliteFailed = true;
-    if (dbSnap.error) summary.errors.push(dbSnap.error);
+  let uncopied = null;
+  if (!dryRun && (resticRepo || sshTarget)) {
+    try {
+      copyDatabase(dataDir);
+    } catch (e) {
+      uncopied = e;
+      summary.errors.push(reasonOf(e));
+    }
   }
   const databaseBackedUp = () => {
-    if (dbSnap && !dbSnap.ok) throw new Error('the Convex database was not backed up');
+    if (uncopied) throw new Error('the database was not backed up');
   };
 
   if (resticRepo) {
@@ -196,19 +175,12 @@ export function runBackup(options = {}) {
           git('reset', '--soft', 'FETCH_HEAD');
         } catch {}
       }
-      const counts = stageMetadataSnapshot(dataDir, stage, env, dbSnap);
+      const counts = stageMetadataSnapshot(dataDir, stage);
       summary.files = counts.files;
       summary.skippedLarge = counts.skippedLarge;
-      summary.sqliteFailed = counts.sqliteFailed;
-      for (const err of counts.errors) if (!summary.errors.includes(err)) summary.errors.push(err);
       if (dryRun) {
         summary.metadataGit = 'dry-run';
       } else {
-        if (counts.sqliteFailed) {
-          try {
-            git('checkout', 'FETCH_HEAD', '--', 'convex/db.sqlite3');
-          } catch {}
-        }
         git('add', '-A');
         if (git('status', '--porcelain').trim()) {
           git('commit', '-m', `Nightly backup ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`);
@@ -239,8 +211,8 @@ export function runRestore(target, options = {}) {
   const newest = JSON.parse(listed).sort((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1);
   if (!newest) throw new Error('the repository does not contain a snapshot');
   execFileSync('restic', ['-r', resticRepo, 'restore', `${newest.id}:${newest.paths[0]}`, '--target', dest], { stdio: ['inherit', 'ignore', 'inherit'], env });
-  const dbSnapshot = join(dest, 'convex', 'backup-snapshot.sqlite3');
-  if (existsSync(dbSnapshot)) renameSync(dbSnapshot, join(dest, 'convex', 'db.sqlite3'));
+  const copy = join(dest, 'sync', COPY);
+  if (existsSync(copy)) renameSync(copy, join(dest, 'sync', 'sync.sqlite'));
   return { snapshot: newest.id, time: newest.time, from: newest.paths[0], to: dest };
 }
 

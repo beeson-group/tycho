@@ -31,7 +31,7 @@ import {
   verifyProjectTicket,
   type TicketPurpose,
 } from './auth.ts';
-import { freeCliTokenName, MAX_TITLE } from '../convex/lib.ts';
+import { freeCliTokenName, MAX_TITLE } from './limits.ts';
 import { isWildcardOrigin, projectLabel, projectOrigin, type ServerConfig } from './config.ts';
 import { readTalkFolder, type Device, type OpenedFolder } from './device.ts';
 import { ExportQueue } from './exports.ts';
@@ -62,7 +62,9 @@ import { authorizeRepoLink, flushSession, GitAutoBackup, gitBranches, gitCommit,
 import { APP_KEY_HEADER } from './key.ts';
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
 import { ProjectPool } from './pool.ts';
-import { createStore, type AppStore, type Dashboard, type ProjectAccess, type ProjectRecord } from './store.ts';
+import { SYNC_PATH } from '../../src/sync/protocol.ts';
+import { FileStore, type AppStore, type Dashboard, type ProjectAccess, type ProjectRecord } from './store.ts';
+import { SyncServer } from './sync.ts';
 import { listThemeVersions, previewThemeMigration, themeFiles, themeVersionOf, upgradeProjectTheme } from './themes.ts';
 import { transferSlideAssets } from './transfer.ts';
 import { CHECK_MS, coverOf, deckSlides, Thumbs, WarmVerifier, withCover, type LaunchBrowser } from './verify.ts';
@@ -78,6 +80,7 @@ export type RunningAppServer = {
   showPort: number | null;
   showOrigin: string | null;
   store: AppStore;
+  sync: SyncServer | null;
   pool: ProjectPool;
   exportsQueue: ExportQueue;
   gitAutoBackup: GitAutoBackup;
@@ -467,8 +470,9 @@ export async function startAppServer(
   options: { store?: AppStore; log?: (message: string) => void; grants?: CopyGrants; device?: Device; journals?: EditJournals; key?: string; launchBrowser?: LaunchBrowser } = {},
 ): Promise<RunningAppServer> {
   const log = options.log ?? ((m: string) => process.stderr.write(`${m}\n`));
-  const store = options.store ?? createStore(config.convexUrl, config.internalSecret, config.dataDir);
+  const store = options.store ?? new FileStore(join(config.dataDir, 'store.json'));
   const device = options.device ?? null;
+  const sync = device ? null : new SyncServer(config, log);
   const pool = new ProjectPool(config, log, device, options.journals);
   const grants = options.grants ?? new CopyGrants();
   const ticketSecret = config.internalSecret || randomBytes(32).toString('base64url');
@@ -644,7 +648,10 @@ export async function startAppServer(
   const purgeDeleted = () => (purging = purging.catch(() => []).then(purge));
   const purgeOnTime = () => void purgeDeleted().catch((e) => log(`could not list the deleted talks: ${(e as Error).message}`));
   purgeOnTime();
-  const purger = setInterval(purgeOnTime, PURGE_MS);
+  const purger = setInterval(() => {
+    purgeOnTime();
+    sync?.purge();
+  }, PURGE_MS);
   purger.unref();
 
   let template: string | null = null;
@@ -674,6 +681,8 @@ export async function startAppServer(
     const path = url.pathname;
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+
+    if (sync && path.startsWith(SYNC_PATH)) return sync.handle(req, res, url);
 
     if (!SAFE_METHODS.has(method) && !apiWriteAllowed(req, dashboardOrigin)) {
       writeJson(res, 403, { error: 'cross-origin write rejected' });
@@ -2257,6 +2266,7 @@ export async function startAppServer(
     showPort: showListener?.port ?? null,
     showOrigin,
     store,
+    sync,
     pool,
     exportsQueue,
     gitAutoBackup,
@@ -2265,6 +2275,7 @@ export async function startAppServer(
     close: async () => {
       closing = true;
       clearInterval(purger);
+      sync?.stop();
       const stopped = Promise.all(servers.map((server) => new Promise<void>((done) => server.close(() => done()))));
       const force = setTimeout(() => servers.forEach((server) => server.closeAllConnections()), 300);
       force.unref();
@@ -2274,6 +2285,7 @@ export async function startAppServer(
       await exportsQueue.drain();
       await pool.closeAll();
       await stopped;
+      sync?.close();
       clearTimeout(force);
     },
   };

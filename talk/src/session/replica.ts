@@ -167,7 +167,7 @@ export class Replica {
     return { text: this.mine === before ? null : this.mine, conflicts };
   }
 
-  resync(text: string, v: Version, applied?: number, wins?: Side, conflicts: Patch[] = []): string | null {
+  resync(text: string, v: Version, applied?: number, wins?: Side, conflicts: Patch[] = [], nested = false): string | null {
     const parsed = parseVersion(v);
     if (!parsed) throw new Error(`${v} is not a version`);
     const before = this.mine;
@@ -175,7 +175,7 @@ export class Replica {
     const ours = this.ours(from);
     const theirs = alignTo(from, diff(from, text), ours);
     const kept = theirs.filter((t) => !ours.some((o) => o.start === t.start && o.end === t.end && o.text === t.text));
-    const both = mergePatches(kept, ours, wins, from, false, wins);
+    const both = mergePatches(kept, ours, wins, from, nested, wins);
     conflicts.push(...both.conflicts);
     const added = this.remine(from, both.patches, ours);
     this.others = [...moveOffsets(this.others, before, this.mine), ...added];

@@ -9,14 +9,13 @@ import { readProjectMeta } from '../../src/edit/project.ts';
 import { FOLDERS } from '../../src/layout.mjs';
 import { applyMove, describePlan, planMove } from '../cli/migrate.mjs';
 import { BOT_EMAIL, BOT_NAME, gitCommit } from '../server/git.ts';
-import { createStore } from '../server/store.ts';
+import { FileStore } from '../server/store.ts';
 import { previewThemeMigration, writeProjectMeta } from '../server/themes.ts';
 import { renderLaunchAgents } from './install-launchagents.mjs';
 
-const CONVEX = 'org.beeson.tycho-talk-convex';
 const SERVER = 'org.beeson.tycho-talk-server';
 const BACKUP = 'org.beeson.tycho-talk-backup';
-const LABELS = [CONVEX, SERVER, BACKUP];
+const LABELS = [SERVER, BACKUP];
 const MAIN = `${sep}${join('app', 'server', 'main.ts')}`;
 const VERSION = /^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$/;
 const OLD_CHECKOUT_SETTINGS = ['TYCHO_TALK_REPO_ROOT', 'TYCHO_TALK_WEB_DIST'];
@@ -293,14 +292,10 @@ async function steps(options, log) {
   }
 
   const nodeBin = serverArgs[0] ?? process.execPath;
-  const convexBin = programArgs(installed[CONVEX])[0];
-  const convex = !!env.TYCHO_TALK_CONVEX_URL?.trim();
-  const rendered = renderLaunchAgents({ repoRoot: checkout, dataDir, envFile, nodeBin, convex, ...(convexBin ? { convexBin } : {}) });
-  const plists = Object.fromEntries(LABELS.map((label) => [label, rendered[`${label}.plist`] ?? null]));
+  const rendered = renderLaunchAgents({ repoRoot: checkout, dataDir, envFile, nodeBin });
+  const plists = Object.fromEntries(LABELS.map((label) => [label, rendered[`${label}.plist`]]));
   const changed = LABELS.filter((label) => installed[label] !== plists[label]);
-  const written = changed.filter((label) => plists[label] !== null);
-  log(written.length ? `Writing the LaunchAgents ${written.join(', ')} into ${agentsDir}` : `The LaunchAgents in ${agentsDir} are up to date`);
-  if (changed.includes(CONVEX) && !convex) log(`Removing the LaunchAgent ${CONVEX} from ${agentsDir}, since TYCHO_TALK_CONVEX_URL is not set in ${envFile}`);
+  log(changed.length ? `Writing the LaunchAgents ${changed.join(', ')} into ${agentsDir}` : `The LaunchAgents in ${agentsDir} are up to date`);
   const write = (contents) => {
     mkdirSync(agentsDir, { recursive: true });
     for (const label of changed) {
@@ -314,7 +309,7 @@ async function steps(options, log) {
   const projectsDir = join(dataDir, 'projects');
   const plans = planProjects(projectsDir, log);
   log(`Setting the theme version in the store of each project whose project.json has ${version}, while the server is stopped`);
-  const store = () => createStore(env.TYCHO_TALK_CONVEX_URL?.trim() || null, env.TYCHO_TALK_INTERNAL_SECRET ?? '', dataDir);
+  const store = () => new FileStore(join(dataDir, 'store.json'));
   let pinned = null;
   const move = async () => {
     if (pinned) return;

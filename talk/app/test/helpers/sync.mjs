@@ -1,0 +1,172 @@
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { loadConfig } from '../../server/config.ts';
+import { startAppServer } from '../../server/http.ts';
+import { PersonKey } from '../../../src/sync/seal.ts';
+import { SyncAccount } from '../../../src/sync/talk.ts';
+
+export const REPO_ROOT = resolve(import.meta.dirname, '..', '..', '..');
+const APP = { id: 'desktop-app', secret: 'desktop-secret' };
+const SCOPES = ['read:org', 'read:user', 'user:email'];
+
+const PARAGRAPHS = 6;
+export const DECK = `<!doctype html>\n<html>\n<head></head>\n<body>\n${Array.from({ length: PARAGRAPHS }, (_, i) => `<section>\n  <h2>Slide ${i}</h2>\n  <p>Words of slide ${i}.</p>\n</section>\n`).join('')}</body>\n</html>\n`;
+
+export async function fakeGithub(t) {
+  const people = new Map();
+  const asked = [];
+  const server = createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    asked.push(`${req.method} ${req.url}`);
+    const answer = (status, data) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(data));
+    };
+    if (req.method === 'POST' && req.url === `/applications/${APP.id}/token`) {
+      const basic = `Basic ${Buffer.from(`${APP.id}:${APP.secret}`).toString('base64')}`;
+      const person = people.get(JSON.parse(body).access_token);
+      if (req.headers.authorization !== basic) return answer(401, { message: 'Bad credentials' });
+      if (!person || person.app !== APP.id) return answer(404, { message: 'Not Found' });
+      return answer(200, { scopes: person.scopes, app: { client_id: APP.id }, user: { id: person.id, login: person.login } });
+    }
+    const person = people.get(req.headers.authorization?.replace('Bearer ', ''));
+    if (!person) return answer(401, { message: 'Bad credentials' });
+    const { id, login, name, email, emails } = person;
+    if (req.url === '/user') return answer(200, { id, login, name, email, avatar_url: `https://avatars.example/${id}` });
+    if (req.url === '/user/emails') return answer(200, emails);
+    answer(404, { message: 'Not Found' });
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  t.after(() => server.close());
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    asked,
+    token(login, extra = {}) {
+      const token = `gho_${login}${people.size}`;
+      const id = [...people.values()].find((p) => p.login === login)?.id ?? 1000 + people.size;
+      people.set(token, { id, login, name: `${login} Example`, email: `${login}@example.org`, emails: [], scopes: SCOPES, app: APP.id, ...extra });
+      return token;
+    },
+  };
+}
+
+export async function syncServer(t, extra = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'tycho-talk-sync-'));
+  const github = await fakeGithub(t);
+  const config = (port) =>
+    loadConfig(
+      {},
+      {
+        host: '127.0.0.1',
+        port,
+        dataDir: join(root, 'data'),
+        repoRoot: REPO_ROOT,
+        devAuth: true,
+        secureCookies: false,
+        githubApiBase: github.url,
+        githubDesktopClientId: APP.id,
+        githubDesktopClientSecret: APP.secret,
+        ...extra,
+      },
+    );
+  let app = await startAppServer(config(0), { log: () => {} });
+  const { port } = app;
+  const server = {
+    root,
+    github,
+    dir: join(root, 'data', 'sync'),
+    url: `http://127.0.0.1:${port}`,
+    purge: () => app.sync.purge(),
+    stop: async () => {
+      await app?.close();
+      app = null;
+    },
+    start: async () => {
+      app = await startAppServer(config(port), { log: () => {} });
+    },
+    copy: async () => {
+      await server.stop();
+      const to = mkdtempSync(join(root, 'copy-'));
+      cpSync(server.dir, to, { recursive: true });
+      await server.start();
+      return to;
+    },
+    putBack: async (copy) => {
+      await server.stop();
+      rmSync(server.dir, { recursive: true });
+      cpSync(copy, server.dir, { recursive: true });
+      await server.start();
+    },
+    person: (login, options = {}) => signedIn(server.url, github, login, options),
+  };
+  t.after(async () => {
+    await server.stop();
+    rmSync(root, { recursive: true, force: true });
+  });
+  return server;
+}
+
+async function patientFetch(...request) {
+  for (let i = 0; ; i++) {
+    try {
+      return await fetch(...request);
+    } catch (e) {
+      if (i === 5) throw e;
+    }
+  }
+}
+
+export async function signedIn(url, github, login, options = {}) {
+  const session = await SyncAccount.signIn(url, github.token(login));
+  const account = new SyncAccount({ url, session, key: await PersonKey.make(), fetch: patientFetch, ...options });
+  await account.publish();
+  return account;
+}
+
+export const env = (root, github) => ({
+  PATH: process.env.PATH,
+  TYCHO_TALK_DATA_DIR: join(root, 'data'),
+  TYCHO_TALK_DEV_AUTH: '1',
+  TYCHO_TALK_GITHUB_API_BASE: github.url,
+  TYCHO_TALK_GITHUB_DESKTOP_CLIENT_ID: APP.id,
+  TYCHO_TALK_GITHUB_DESKTOP_CLIENT_SECRET: APP.secret,
+});
+
+export const filesIn = (dir) =>
+  readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name))
+    .map((path) => ({ path, bytes: readFileSync(path) }));
+
+export async function together(first, ...others) {
+  const talk = await first.create(DECK);
+  const talks = [talk];
+  for (const person of others) {
+    await talk.share(person.id, 'editor', person.key.publicKey);
+    talks.push(await person.open(talk.id));
+  }
+  return talks;
+}
+
+export async function settle(...talks) {
+  for (let round = 0; round < 40; round++) {
+    for (const talk of talks) await talk.sync();
+    if (talks.every((talk) => !talk.unsent && talk.version === talks[0].version)) return;
+  }
+  throw new Error('the devices did not come to one version');
+}
+
+export function writeWord(talk, r, word, slide = r.int(PARAGRAPHS)) {
+  const { text } = talk;
+  const at = text.indexOf('.</p>', text.indexOf(`<h2>Slide ${slide}</h2>`));
+  const spaces = [at];
+  for (let i = text.lastIndexOf(' ', at); i > text.lastIndexOf('<p>', at); i = text.lastIndexOf(' ', i - 1)) spaces.push(i);
+  const place = r.chance(0.6) ? at : spaces[r.int(spaces.length)];
+  talk.edit(`${text.slice(0, place)} ${word}${text.slice(place)}`);
+}
+
+let words = 0;
+export const newWord = () => String.fromCodePoint(0x4e00 + words++);

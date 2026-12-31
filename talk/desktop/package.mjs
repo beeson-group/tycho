@@ -11,7 +11,7 @@ const ELECTRON = join(HERE, 'node_modules', 'electron', 'dist');
 const FILES = [
   ...['brand', 'figures', 'scripts', 'src', 'styles', 'theme', 'tikz', 'videos'],
   ...['index.html', 'preamble.tex', 'references.bib', 'tex.js', 'LICENSE', 'NOTICE', 'AUTHORS'],
-  ...['app/server', 'app/convex/lib.ts', 'app/web/dist', 'app/web/src/desktop-labels.ts', 'app/node_modules/convex', 'desktop/preload.cjs'],
+  ...['app/server', 'app/web/dist', 'app/web/src/desktop-labels.ts', 'desktop/preload.cjs'],
   ...globSync('desktop/*.ts', { cwd: TALK }),
 ];
 const NOT_USED = ['ElectronAsarIntegrity', 'NSAudioCaptureUsageDescription', 'NSBluetoothAlwaysUsageDescription', 'NSBluetoothPeripheralUsageDescription', 'NSCameraUsageDescription', 'NSMicrophoneUsageDescription'];

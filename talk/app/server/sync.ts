@@ -10,9 +10,11 @@ import { canEdit, formatVersion, parseVersion, type Version } from '../../src/se
 import {
   BOX_MAX,
   commonOf,
+  FORMAT,
   HEAD,
   KEY,
   knows,
+  NEWER_FORMAT,
   pastUntil,
   SYNC_PATH,
   VERSION,
@@ -30,8 +32,11 @@ import { hashToken } from './store.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const SIGN_IN_KEPT = 30 * DAY;
-const SIGN_INS_MAX = 60;
-const SIGN_INS_WITHIN = 10 * 60 * 1000;
+const FAILED_MAX = 60;
+const FAILED_MAX_OF_ALL = 600;
+const FAILED_WITHIN = 10 * 60 * 1000;
+const SIGN_INS_AT_ONCE = 20;
+const ALL = 'all';
 const UPLOAD_KEPT = DAY;
 const FIRST_LIMIT = 1_000_000_000;
 const DISK_LEFT = 5_000_000_000;
@@ -55,7 +60,7 @@ const TABLES = `
   CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, login TEXT NOT NULL, name TEXT NOT NULL, avatar_url TEXT NOT NULL, email TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0, max INTEGER NOT NULL DEFAULT ${FIRST_LIMIT}, public_key TEXT);
   CREATE TABLE IF NOT EXISTS sessions (hash TEXT NOT NULL UNIQUE, account INTEGER NOT NULL REFERENCES accounts, time INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS sign_ins (account INTEGER NOT NULL REFERENCES accounts, address TEXT NOT NULL, time INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS talks (id TEXT PRIMARY KEY, owner INTEGER NOT NULL REFERENCES accounts, deck TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, upto INTEGER NOT NULL DEFAULT 0, oldest INTEGER NOT NULL DEFAULT 0, time INTEGER NOT NULL) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS talks (id TEXT PRIMARY KEY, owner INTEGER NOT NULL REFERENCES accounts, deck TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, upto INTEGER NOT NULL DEFAULT 0, oldest INTEGER NOT NULL DEFAULT 0, format INTEGER NOT NULL DEFAULT 0, time INTEGER NOT NULL) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS runs (talk TEXT NOT NULL REFERENCES talks, run TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (talk, run)) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS shares (talk TEXT NOT NULL REFERENCES talks, account INTEGER NOT NULL REFERENCES accounts, role TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (talk, account)) WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS shares_of_account ON shares (account);
@@ -72,6 +77,8 @@ type PartRow = SealedPart & { file: string | null };
 type PieceRow = { path: string; size: number };
 type OwnedTalk = { id: string; owner: number };
 type PartInfo = Omit<SealedPart, 'head'>;
+type Upload = { owner: number; file: string; n: number; stored: number; replaced: number };
+type Failed = { count: number; until: number };
 type GithubUser = { id: number; login: string; name: string | null; email: string | null; avatar_url: string | null };
 
 class Refusal extends Error {
@@ -146,7 +153,8 @@ function networkOf(address: string): string {
 }
 
 const flushed = (file: number) => new Promise<void>((done, fail) => fsync(file, (e) => (e ? fail(e) : done())));
-const countedFile = (pieces: { size: number }[]) => pieces.reduce((sum, { size }) => sum + ROW_BYTES + Math.ceil(size / BLOCK_BYTES) * BLOCK_BYTES, 0);
+const counted = (size: number) => Math.ceil(size / BOX_MAX) * ROW_BYTES + Math.ceil(size / BLOCK_BYTES) * BLOCK_BYTES;
+const countedFile = (pieces: { size: number }[]) => pieces.reduce((sum, { size }) => sum + counted(size), 0);
 
 export class SyncServer {
   private readonly config: ServerConfig;
@@ -159,7 +167,9 @@ export class SyncServer {
   private readonly statements = new Map<string, StatementSync>();
   private readonly run = randomBytes(6).toString('base64url');
   private readonly waiting = new Map<string, Set<() => void>>();
-  private readonly attempts = new Map<string, { count: number; until: number }>();
+  private readonly failed = new Map<string, Failed>();
+  private readonly nextSignIns: (() => void)[] = [];
+  private signingIn = 0;
   private flushing: Promise<void> = Promise.resolve();
   private nextFlush: Promise<void> | null = null;
   private unused = new Set<string>();
@@ -188,7 +198,7 @@ export class SyncServer {
     const now = Date.now();
     this.all('DELETE FROM sign_ins WHERE time < ?', now - SIGN_IN_KEPT);
     this.all('DELETE FROM sessions WHERE time < ?', now - SIGN_IN_KEPT);
-    for (const [address, { until }] of this.attempts) if (until <= now) this.attempts.delete(address);
+    for (const [network, { until }] of this.failed) if (until <= now) this.failed.delete(network);
     this.together(() => {
       const left = this.all<OwnedTalk & { file: string }>(
         'SELECT talk AS id, owner, file FROM pieces p WHERE NOT EXISTS (SELECT 1 FROM parts WHERE talk = p.talk AND file = p.file) GROUP BY talk, owner, file HAVING max(time) < ?',
@@ -274,10 +284,12 @@ export class SyncServer {
     if (at === 'DELETE talks *') return this.answerFlushed(res, this.erase(account, id));
     if (at === 'GET talks * changes') return this.feed(req, res, account, id, query);
     if (at === 'POST talks * changes') return this.answerChange(res, await this.change(req, account, id, query));
-    if (at === 'GET talks * pieces *') return answer(res, 200, { n: this.piecesOf(account, id, matching(name, ID), query).n });
-    if (at === 'PUT talks * pieces *') return this.answerFlushed(res, await this.piece(req, account, id, matching(name, ID), query));
-    if (at === 'GET talks * parts *') return this.read(res, account, id, matching(name, ID), numberOf(query.get('from') ?? '0'));
-    if (at === 'PUT talks * parts *') return this.answerFlushed(res, this.write(req, account, id, matching(name, ID), query));
+    if (at === 'GET talks * pieces *') return answer(res, 200, { n: this.uploadOf(account, id, matching(name, ID), query).n });
+    if (at === 'PUT talks * pieces *')
+      return this.answerFlushed(res, await this.orDropped(id, query, () => this.piece(req, account, id, matching(name, ID), query)));
+    if (at === 'GET talks * parts *') return this.read(res, account, id, matching(name, ID), query);
+    if (at === 'PUT talks * parts *')
+      return this.answerFlushed(res, await this.orDropped(id, query, () => this.write(req, account, id, matching(name, ID), query)));
     if (at === 'PUT talks * people *') return this.answerFlushed(res, this.share(req, account, id, numberOf(name), query.get('role')));
     if (at === 'DELETE talks * people *') return this.answerFlushed(res, this.unshare(account, id, numberOf(name)));
     throw notFound();
@@ -321,20 +333,56 @@ export class SyncServer {
     }
   }
 
-  private limitSignIns(req: IncomingMessage): void {
-    const network = networkOf(addressOf(req));
-    const now = Date.now();
-    const known = this.attempts.get(network);
-    const attempts = known && known.until > now ? known : { count: 0, until: now + SIGN_INS_WITHIN };
-    this.attempts.set(network, attempts);
-    if (++attempts.count > SIGN_INS_MAX) throw new Refusal(429, 'too-many', 'there were too many sign-ins from this address, try again in a few minutes');
+  private failedOf(network: string): Failed {
+    const known = this.failed.get(network);
+    return known && known.until > Date.now() ? known : { count: 0, until: Date.now() + FAILED_WITHIN };
+  }
+
+  private async inTurn<T>(network: string, check: () => Promise<T>): Promise<T> {
+    if (this.signingIn < SIGN_INS_AT_ONCE) this.signingIn++;
+    else await new Promise<void>((begin) => this.nextSignIns.push(begin));
+    try {
+      if (this.failedOf(network).count >= FAILED_MAX || this.failedOf(ALL).count >= FAILED_MAX_OF_ALL)
+        throw new Refusal(429, 'too-many', 'too many sign-ins have failed, try again in a few minutes');
+      return await check().catch((e) => {
+        if (e instanceof Refusal && e.status === 403)
+          for (const from of [network, ALL]) {
+            const { count, until } = this.failedOf(from);
+            this.failed.set(from, { count: count + 1, until });
+          }
+        throw e;
+      });
+    } finally {
+      const begin = this.nextSignIns.shift();
+      if (begin) begin();
+      else this.signingIn--;
+    }
   }
 
   private async signIn(req: IncomingMessage): Promise<string> {
-    const { githubDesktopClientId: id, githubDesktopClientSecret: secret, githubApiBase: api } = this.config;
+    const { githubDesktopClientId: id, githubDesktopClientSecret: secret } = this.config;
     if (!id || !secret) throw new Refusal(503, 'closed', 'the desktop app is not registered at GitHub yet');
     const token = matching((await jsonOf(req)).token, TOKEN);
-    this.limitSignIns(req);
+    const user = await this.inTurn(networkOf(addressOf(req)), () => this.githubUser(token, id, secret));
+    const session = randomBytes(32).toString('base64url');
+    const now = Date.now();
+    this.together(() => {
+      this.all(
+        'INSERT INTO accounts (id, login, name, avatar_url, email) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET login = excluded.login, name = excluded.name, avatar_url = excluded.avatar_url, email = excluded.email',
+        user.id,
+        user.login,
+        user.name?.trim() || user.login,
+        user.avatar_url ?? '',
+        user.email ?? '',
+      );
+      this.all('INSERT INTO sessions (hash, account, time) VALUES (?, ?, ?)', hashToken(session), user.id, now);
+      this.all('INSERT INTO sign_ins (account, address, time) VALUES (?, ?, ?)', user.id, addressOf(req), now);
+    });
+    return session;
+  }
+
+  private async githubUser(token: string, id: string, secret: string): Promise<GithubUser> {
+    const api = this.config.githubApiBase;
     const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'tycho-talk-web' };
     const signal = AbortSignal.timeout(GITHUB_TIMEOUT);
     const noAnswer = () => new Refusal(502, 'github', 'GitHub could not check the sign-in');
@@ -358,22 +406,7 @@ export class SyncServer {
       return (await response.json()) as T;
     };
     const user = await ask<GithubUser>('/user');
-    const email = user.email ?? (await ask<{ email: string; primary: boolean }[]>('/user/emails')).find(({ primary }) => primary)?.email ?? '';
-    const session = randomBytes(32).toString('base64url');
-    const now = Date.now();
-    this.together(() => {
-      this.all(
-        'INSERT INTO accounts (id, login, name, avatar_url, email) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET login = excluded.login, name = excluded.name, avatar_url = excluded.avatar_url, email = excluded.email',
-        user.id,
-        user.login,
-        user.name?.trim() || user.login,
-        user.avatar_url ?? '',
-        email,
-      );
-      this.all('INSERT INTO sessions (hash, account, time) VALUES (?, ?, ?)', hashToken(session), user.id, now);
-      this.all('INSERT INTO sign_ins (account, address, time) VALUES (?, ?, ?)', user.id, addressOf(req), now);
-    });
-    return session;
+    return { ...user, email: user.email ?? (await ask<{ email: string; primary: boolean }[]>('/user/emails')).find(({ primary }) => primary)?.email ?? null };
   }
 
   private signedIn(req: IncomingMessage): AccountRow {
@@ -435,6 +468,12 @@ export class SyncServer {
     if (owner !== undefined) throw owner === account.id ? erased() : taken();
   }
 
+  private writtenIn(format: number, talk: string): void {
+    if (!format || format > FORMAT) throw invalid();
+    if (!this.one('UPDATE talks SET format = ? WHERE id = ? AND format <= ? RETURNING id', format, talk, format))
+      throw new Refusal(426, NEWER_FORMAT, 'this talk was written with a newer version of tycho.talk');
+  }
+
   private pastOf(talk: string): Version[] {
     return this.all<{ run: string; n: number }>('SELECT run, n FROM runs WHERE talk = ? ORDER BY n DESC LIMIT ?', talk, PAST_KEPT)
       .reverse()
@@ -455,14 +494,14 @@ export class SyncServer {
     return { n, version: formatVersion(this.run, n), time };
   }
 
-  private fits(owner: number, bytes: number): void {
+  private fits(owner: number, bytes: number, replaced = 0): void {
     const { used, max } = this.one<AccountRow>('SELECT used, max FROM accounts WHERE id = ?', owner)!;
-    if (bytes > 0 && used + bytes > max) throw storageFull('storage of the owner of this talk');
+    if (used + bytes - replaced > max) throw storageFull('storage of the owner of this talk');
     if (this.freeBytes() < DISK_LEFT) throw storageFull('disk of the server');
   }
 
   private charge(owner: number, bytes: number, replaced = 0): void {
-    if (bytes > 0) this.fits(owner, bytes - replaced);
+    if (bytes > 0) this.fits(owner, bytes, replaced);
     this.all('UPDATE accounts SET used = used + ? WHERE id = ?', bytes, owner);
   }
 
@@ -601,6 +640,7 @@ export class SyncServer {
       const talk = this.access(account, id, 'edit');
       const earlier = stored();
       if (earlier) return earlier.n;
+      this.writtenIn(box[0], id);
       const base = this.numberAt(id, query.get('base'));
       if (base < talk.oldest) throw new Refusal(409, 'removed', 'it is not known any more whether this change was stored');
       if (base < talk.upto || base < talk.n - WINDOW || (query.has('newest') && base < talk.n))
@@ -624,23 +664,21 @@ export class SyncServer {
     return { n };
   }
 
-  private async read(res: ServerResponse, account: AccountRow, id: string, name: string, from: number): Promise<void> {
+  private async read(res: ServerResponse, account: AccountRow, id: string, name: string, query: URLSearchParams): Promise<void> {
     const talk = this.access(account, id, 'read');
     const part = this.partOf(id, name);
     if (!part?.file) throw notFound();
-    const pieces = this.filePieces(talk, part.file).slice(from);
+    if (query.has('version') && query.get('version') !== part.version) throw changed();
+    const piece = this.filePieces(talk, part.file)[numberOf(query.get('i') ?? '0')];
+    if (!piece) throw notFound();
     res.writeHead(200, {
       'Content-Type': 'application/octet-stream',
       'Cache-Control': 'no-store',
-      'Content-Length': pieces.reduce((sum, { size }) => sum + size, 0),
+      'Content-Length': piece.size,
       [VERSION]: part.version,
       [HEAD]: part.head,
     });
-    const { files } = this;
-    const stored = async function* () {
-      for (const { path } of pieces) yield* createReadStream(join(files, path));
-    };
-    await pipeline(stored, res).catch((e) => {
+    await pipeline(createReadStream(join(this.files, piece.path)), res).catch((e) => {
       if (e.code !== 'ERR_STREAM_PREMATURE_CLOSE') this.log(`part ${name} of talk ${id} was not read: ${e.message}`);
     });
   }
@@ -652,7 +690,25 @@ export class SyncServer {
     return upto;
   }
 
-  private piecesOf(account: AccountRow, id: string, name: string, query: URLSearchParams): { owner: number; file: string; n: number; replaced: number } {
+  private async orDropped<T>(id: string, query: URLSearchParams, work: () => T | Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (e) {
+      const file = query.get('file');
+      if (file && query.has('upto') && e instanceof Refusal && ['changed', 'unknown'].includes(e.code))
+        this.together(() => {
+          const talk = this.one<OwnedTalk>('SELECT id, owner FROM talks WHERE id = ?', id)!;
+          if (!this.isInUse(id, file)) this.charge(talk.owner, -this.removeFile(talk, file));
+        });
+      throw e;
+    }
+  }
+
+  private isInUse(talk: string, file: string): boolean {
+    return this.one('SELECT id FROM parts WHERE talk = ? AND file = ?', talk, file) !== undefined;
+  }
+
+  private uploadOf(account: AccountRow, id: string, name: string, query: URLSearchParams): Upload {
     const file = matching(query.get('file'), ID);
     const talk = this.one('SELECT id FROM talks WHERE id = ?', id) ? this.access(account, id, 'edit') : null;
     if (!talk) this.notErased(account, id);
@@ -660,17 +716,25 @@ export class SyncServer {
     const before = this.partOf(id, name)?.file;
     if (talk?.deck === name && before !== file && !query.has('upto')) throw taken();
     if (talk && before !== file) this.foldAt(talk, name, query);
-    const replaced = before ? countedFile(this.filePieces(of, before)) : 0;
-    return { owner: of.owner, file, n: this.filePieces(of, file).length, replaced };
+    const pieces = this.filePieces(of, file);
+    if (query.has('i') && numberOf(query.get('i')) === pieces.length && this.isInUse(id, file)) throw changed();
+    return {
+      owner: of.owner,
+      file,
+      n: pieces.length,
+      stored: pieces.reduce((sum, { size }) => sum + size, 0),
+      replaced: before ? countedFile(this.filePieces(of, before)) : 0,
+    };
   }
 
   private async piece(req: IncomingMessage, account: AccountRow, id: string, name: string, query: URLSearchParams): Promise<{ n: number }> {
     const i = numberOf(query.get('i'));
     const size = lengthOf(req, BOX_MAX);
+    const whole = numberOf(query.get('size') ?? '0');
     if (!size) throw invalid();
-    const { owner, n, replaced } = this.piecesOf(account, id, name, query);
+    const { owner, n, stored, replaced } = this.uploadOf(account, id, name, query);
     if (i !== n) return { n };
-    this.fits(owner, countedFile([{ size }]) - replaced);
+    this.fits(owner, counted(Math.max(size, whole - stored)), replaced);
     const path = randomBytes(16).toString('hex');
     let kept = false;
     try {
@@ -682,9 +746,9 @@ export class SyncServer {
         await handle.close();
       }
       return this.together(() => {
-        const { owner, file, n, replaced } = this.piecesOf(account, id, name, query);
+        const { owner, file, n, replaced } = this.uploadOf(account, id, name, query);
         if (i !== n) return { n };
-        this.charge(owner, countedFile([{ size }]), replaced);
+        this.charge(owner, counted(size), replaced);
         this.all('INSERT INTO pieces (talk, file, i, owner, path, size, time) VALUES (?, ?, ?, ?, ?, ?, ?)', id, file, i, owner, path, size, Date.now());
         kept = true;
         return { n: n + 1 };
@@ -715,6 +779,7 @@ export class SyncServer {
 
   private putPart(req: IncomingMessage, account: AccountRow, talk: OwnedTalk, name: string, file: string | null, before?: PartRow): PartInfo {
     const head = matching(req.headers[HEAD], SEALED);
+    this.writtenIn(Buffer.from(head, 'base64url')[0], talk.id);
     if (file && !this.filePieces(talk, file).length) throw new Refusal(409, 'missing', 'this file was not uploaded');
     const freed = before ? before.head.length + ROW_BYTES + (before.file ? this.removeFile(talk, before.file) : 0) : 0;
     this.charge(talk.owner, head.length + ROW_BYTES - freed);

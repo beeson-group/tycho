@@ -1,12 +1,14 @@
 import type { Role, Version } from '../session/protocol.ts';
 import { formatVersion, parseVersion } from '../session/protocol.ts';
 
+export const FORMAT = 1;
 export const SYNC_PATH = '/api/sync/';
 export const WINDOW = 1000;
 export const BOX_MAX = 4 * 1024 * 1024;
 export const HEAD = 'x-head';
 export const KEY = 'x-key';
 export const VERSION = 'x-version';
+export const NEWER_FORMAT = 'newer-format';
 
 export type SyncRole = Extract<Role, 'owner' | 'editor' | 'viewer'>;
 

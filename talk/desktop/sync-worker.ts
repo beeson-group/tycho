@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { closeSync, fsyncSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { open, rm, type FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -21,7 +21,6 @@ export type SyncWorkerData = { dir: string; answers: MessagePort; signal: Shared
 const { dir, answers, signal: shared } = workerData as SyncWorkerData;
 const port = parentPort!;
 const signal = new Int32Array(shared);
-const CHUNK = 1024 * 1024;
 const TRIES = 5;
 
 const post = (message: FromWorker) => port.postMessage(message);
@@ -56,21 +55,10 @@ async function read(handle: FileHandle, bytes: Uint8Array, start: number): Promi
   return at;
 }
 
-async function sumOf(handle: FileHandle): Promise<Bytes> {
-  const hash = createHash('sha256');
-  const chunk = new Uint8Array(CHUNK);
-  for (let at = 0, size = CHUNK; size === CHUNK; at += size) {
-    size = await read(handle, chunk, at);
-    hash.update(chunk.subarray(0, size));
-  }
-  return new Uint8Array(hash.digest());
-}
-
 async function withSource<T>(path: string, work: (source: Source) => Promise<T>): Promise<T> {
   const handle = await open(path, 'r');
   try {
     const { size, mtimeMs } = await handle.stat();
-    const sum = await sumOf(handle);
     const piece = async (start: number, end: number) => {
       const bytes = new Uint8Array(end - start);
       const got = await read(handle, bytes, start);
@@ -78,7 +66,7 @@ async function withSource<T>(path: string, work: (source: Source) => Promise<T>)
       if (got !== bytes.length || now.size !== size || now.mtimeMs !== mtimeMs) throw changed();
       return bytes;
     };
-    return await work({ size, sum, read: piece });
+    return await work({ size, read: piece });
   } finally {
     await handle.close();
   }
@@ -322,7 +310,7 @@ const calls: { [Name in keyof SyncCalls]: (given: Given<Name>) => ReturnType<Syn
     await rm(raw);
   },
 
-  fileId: ({ project, name, path }) => withSource(path, async ({ sum }) => of(project).talk.key.fileIdOf(await of(project).talk.key.partId(name), sum)),
+  fileId: ({ project, name, path }) => withSource(path, (source) => of(project).talk.fileOf(name, source)),
 
   close: ({ project }) => {
     talks.get(project)?.close();

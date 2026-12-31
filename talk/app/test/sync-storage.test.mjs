@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import { BOX_MAX } from '../../src/sync/protocol.ts';
 import { randomBytes, SEAL_BYTES, TalkKey, toBase64Url } from '../../src/sync/seal.ts';
+import { PIECE_BYTES } from '../../src/sync/talk.ts';
 import { runBackup } from '../ops/backup.mjs';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
@@ -21,6 +24,7 @@ const figure = (length) => {
   for (let i = 0; i < length; i += 65_536) crypto.getRandomValues(out.subarray(i, i + 65_536));
   return out;
 };
+const sealed = (length) => new Uint8Array(length).fill(1, 0, 1);
 const filesOf = (server) => filesIn(join(server.dir, 'files')).length;
 const countedIn = (server) =>
   rows(
@@ -96,7 +100,7 @@ test('each talk, person, part, piece, and change is counted, and nothing is stor
 
   await ann.setLimit(ann.id, 0);
   await assert.rejects(ann.create(DECK), code(507, 'storage-full'));
-  const head = { 'x-head': 'head' };
+  const head = { 'x-head': 'AQAA' };
   await assert.rejects(ann.request('PUT', `talks/${talk.id}/parts/${'B'.repeat(22)}?was=`, undefined, head), code(507, 'storage-full'));
   await assert.rejects(ann.request('POST', `talks/${talk.id}/changes?client=${'C'.repeat(22)}&seq=1&base=${talk.version}`), code(507, 'storage-full'));
   await assert.rejects(talk.share(ben.id, 'editor', ben.key.publicKey), code(507, 'storage-full'));
@@ -196,23 +200,23 @@ test('a request above 4 MiB is refused before its body is read', async (t) => {
     ['POST', change],
     ['PUT', piece],
   ]) {
-    await assert.rejects(ann.request(method, path, new Uint8Array(BOX_MAX + 1)), code(413, 'too-large'));
+    await assert.rejects(ann.request(method, path, sealed(BOX_MAX + 1)), code(413, 'too-large'));
     await assert.rejects(ann.request(method, path, new Uint8Array(20 * BOX_MAX)), code(413, 'too-large'));
   }
   assert.equal(filesOf(server), 1);
   assert.equal(countedIn(server), used);
   await ann.request('PUT', piece, new Uint8Array(BOX_MAX));
-  await ann.request('POST', change, new Uint8Array(BOX_MAX));
+  await ann.request('POST', change, sealed(BOX_MAX));
   assert.equal((await ann.account()).used, countedIn(server));
 });
 
-test('a talk with large changes is given in several answers, and is folded after 4 MiB of changes', { timeout: 60_000 }, async (t) => {
+test('a talk with large changes is given in several answers, and is folded after 4 MiB of changes', async (t) => {
   const { server, ann } = await admin(t);
   const talk = await ann.create(DECK);
   const follower = await ann.open(talk.id);
   const { version } = talk;
   for (let i = 0; i < 7; i++)
-    await ann.request('POST', `talks/${talk.id}/changes?client=${toBase64Url(randomBytes(12))}&seq=1&base=${version}`, new Uint8Array(BOX_MAX));
+    await ann.request('POST', `talks/${talk.id}/changes?client=${toBase64Url(randomBytes(12))}&seq=1&base=${version}`, sealed(BOX_MAX));
   const feed = async (query) => ann.request('GET', `talks/${talk.id}/changes?${query}`).then((answer) => answer.arrayBuffer());
   for (const query of [`past=${version}`, 'whole=0']) assert.ok((await feed(query)).byteLength < 1.4 * BOX_MAX);
   const opened = await ann.open(talk.id);
@@ -243,7 +247,7 @@ test('an edit larger than one change is sent in several changes', async (t) => {
   assert.ok(rows(server, 'SELECT max(seq) AS seq FROM changes')[0].seq > 1);
 });
 
-test('a file is stored in pieces, and its upload goes on after the last stored piece when the connection broke', { timeout: 60_000 }, async (t) => {
+test('a file is stored in pieces, and its upload goes on after the last stored piece when the connection broke', async (t) => {
   const { server, ann } = await admin(t);
   const link = connection();
   let cut = 0;
@@ -252,7 +256,10 @@ test('a file is stored in pieces, and its upload goes on after the last stored p
       const half = init.body.subarray(0, init.body.length / 2);
       const broken = new ReadableStream({
         start: (to) => to.enqueue(half),
-        pull: (to) => new Promise((done) => setTimeout(done, 50)).then(() => to.error(new Error('the connection broke'))),
+        pull: async (to) => {
+          while (filesOf(server) < 4) await new Promise((done) => setTimeout(done, 5));
+          to.error(new Error('the connection broke'));
+        },
       });
       return fetch(url, { ...init, body: broken, duplex: 'half', headers: { ...init.headers, 'content-length': String(init.body.length) } });
     }
@@ -393,7 +400,7 @@ test('each answer about a write waits until the database is on the disk, except 
   const written = talk.write('comments', null).then(() => (done = true));
   while (!waiting.length && !done) await new Promise((next) => setTimeout(next, 5));
   assert.equal(rows(server, 'SELECT count(*) AS n FROM parts')[0].n, 2);
-  await new Promise((next) => setTimeout(next, 50));
+  await ann.account();
   assert.equal(done, false);
   assert.equal(waiting[0][0], journal);
   waiting.shift()[1]();
@@ -419,3 +426,238 @@ test('a server is closed once, also when it is asked to close again after anothe
   const talk = await ann.create(DECK);
   assert.equal((await ann.open(talk.id)).text, DECK);
 });
+
+const idOf = () => toBase64Url(randomBytes(16));
+
+async function atTheLimit(t) {
+  const { server, ann } = await admin(t);
+  const [owner, editor] = [await server.person('ben'), await server.person('cy')];
+  const [talk, other] = await together(owner, editor);
+  await talk.write('files/film.mp4', figure(5 * 1024 * 1024));
+  await other.sync();
+  const { used } = await owner.account();
+  await ann.setLimit(owner.id, used + 10_000);
+  return { server, owner, editor, talk, other, used };
+}
+
+test('a larger file in place of another is refused before its first piece, and the text is still synced', async (t) => {
+  const { server, owner, talk, other, used } = await atTheLimit(t);
+  await assert.rejects(talk.write('files/film.mp4', figure(12 * 1024 * 1024)), code(507, 'storage-full'));
+  assert.equal((await owner.account()).used, used);
+  talk.edit(talk.text.replace('Words of slide 0', 'Words after it'));
+  await settle(talk, other);
+  await talk.write('files/film.mp4', figure(5 * 1024 * 1024));
+  assert.equal((await owner.account()).used, countedIn(server));
+});
+
+test('pieces with new names are counted, also when the file that they would replace is larger than each of them', async (t) => {
+  const { owner, editor, talk, used } = await atTheLimit(t);
+  const id = await talk.key.partId('files/film.mp4');
+  const send = () => editor.request('PUT', `talks/${talk.id}/pieces/${id}?file=${idOf()}&i=0`, new Uint8Array(BOX_MAX));
+  await send();
+  for (let i = 0; i < 3; i++) await assert.rejects(send(), code(507, 'storage-full'));
+  assert.ok((await owner.account()).used < used + 1.01 * BOX_MAX);
+});
+
+test('a piece is not added to a file that a part of the talk names', async (t) => {
+  const { server, ann } = await admin(t);
+  const [talk, other] = await together(ann, await server.person('ben'));
+  await talk.write('comments', bytes('a comment'));
+  const files = rows(server, 'SELECT id, file FROM parts');
+  assert.equal(files.length, 2);
+  for (const { id } of files)
+    for (const { file } of files) {
+      const upto = id === files[0].id ? '' : `&upto=${talk.version}`;
+      for (const query of ['', upto])
+        await assert.rejects(ann.request('PUT', `talks/${talk.id}/pieces/${id}?file=${file}&i=1${query}`, new Uint8Array(100)), (e) => e.status === 409);
+    }
+  await other.sync();
+  assert.equal((await ann.open(talk.id)).text, DECK);
+  assert.equal(textOf(await other.read('comments')), 'a comment');
+});
+
+test('the pieces of a text that was refused as a whole are not counted any more', async (t) => {
+  const { server, ann } = await admin(t);
+  const [first, second] = await together(ann, await server.person('ben'));
+  first.edit(first.text.replace('Words of slide 0', 'Words of Ann'));
+  await first.send();
+  await first.receive();
+  second.edit(second.text.replace('Words of slide 1', 'Words of Ben'));
+  const id = await first.key.partId('index.html');
+  const query = `file=${idOf()}&upto=${first.version}`;
+  await ann.request('PUT', `talks/${first.id}/pieces/${id}?${query}&i=0`, new Uint8Array(BOX_MAX));
+  await second.send();
+  assert.equal(rows(server, 'SELECT * FROM pieces').length, 2);
+  const { version } = first.parts.get('index.html');
+  await assert.rejects(ann.request('PUT', `talks/${first.id}/parts/${id}?was=${version}&${query}`, undefined, { 'x-head': 'AQ' }), code(409, 'changed'));
+  assert.equal(rows(server, 'SELECT * FROM pieces').length, 1);
+  assert.equal((await ann.account()).used, countedIn(server));
+  await settle(first, second);
+  assert.equal(first.text, DECK.replace('Words of slide 0', 'Words of Ann').replace('Words of slide 1', 'Words of Ben'));
+});
+
+test('the server goes on after old files could not be removed, and the reason is in its log', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const said = [];
+  const { server, ann } = await admin(t, { log: (message) => said.push(message) });
+  const talk = await ann.create(DECK);
+  const files = join(server.dir, 'files');
+  fs.renameSync(files, `${files}-away`);
+  t.mock.timers.tick(60 * 60 * 1000);
+  fs.renameSync(`${files}-away`, files);
+  assert.equal(said.filter((message) => /old data.*ENOENT/.test(message)).length, 1);
+  assert.equal((await ann.open(talk.id)).text, DECK);
+});
+
+test('a file that is written during the first look for unused files is kept', async (t) => {
+  const { server, ann } = await admin(t);
+  const talk = await ann.create(DECK);
+  const { fetch } = ann;
+  ann.fetch = async (url, init) => {
+    if (init.method !== 'PUT' || !url.includes('&i=')) return fetch(url, init);
+    const body = new ReadableStream({
+      start: (to) => to.enqueue(init.body.subarray(0, 10)),
+      pull: async (to) => {
+        while (filesOf(server) < 2) await new Promise((done) => setTimeout(done, 5));
+        server.purge();
+        to.enqueue(init.body.subarray(10));
+        to.close();
+      },
+    });
+    return fetch(url, { ...init, body, duplex: 'half', headers: { ...init.headers, 'content-length': String(init.body.length) } });
+  };
+  await talk.write('comments', bytes('written during the purge'));
+  ann.fetch = fetch;
+  for (let i = 0; i < 2; i++) server.purge();
+  assert.equal(textOf(await talk.read('comments')), 'written during the purge');
+});
+
+test('a piece on a slow connection is taken for as long as some of it arrives every two minutes', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { server, ann } = await admin(t);
+  const talk = await ann.create(DECK);
+  const size = 20_000;
+  const slow = async (file, pauses) => {
+    const upload = request(`${server.url}/api/sync/talks/${talk.id}/pieces/${'B'.repeat(22)}?file=${file.repeat(22)}&i=0`, {
+      method: 'PUT',
+      headers: { authorization: `Bearer ${ann.session}`, 'content-length': size },
+    });
+    const answered = once(upload, 'response');
+    const arrived = () => Math.max(0, ...filesIn(join(server.dir, 'files')).map(({ bytes: { length } }) => length % size));
+    const send = async (i) => {
+      upload.write(new Uint8Array(1000));
+      while (arrived() < 1000 * i) await new Promise((done) => setTimeout(done, 5));
+    };
+    await send(1);
+    for (const [i, pause] of pauses.entries()) {
+      await send(i + 2);
+      t.mock.timers.tick(pause);
+    }
+    upload.end(new Uint8Array(size - 1000 * (pauses.length + 1)));
+    return (await answered)[0].statusCode;
+  };
+  assert.equal(await slow('F', Array(14).fill(120_000)), 200);
+  await assert.rejects(slow('G', [120_000, 240_000]), /ECONNRESET|EPIPE|hang up/);
+});
+
+test('a large file is read and written piece by piece, and a broken download goes on after its last piece', async (t) => {
+  const { ann } = await admin(t);
+  const sizes = [];
+  let broken = 0;
+  const { fetch } = ann;
+  ann.fetch = async (url, init) => {
+    const answer = await fetch(url, init);
+    if (!/\/(pieces|parts)\//.test(url)) return answer;
+    if (init.method === 'GET' && url.includes('/parts/') && ++broken === 3) throw new TypeError('the connection broke');
+    const body = await answer.arrayBuffer();
+    sizes.push(init.body?.length ?? 0, body.byteLength);
+    return new Response(body, answer);
+  };
+  const talk = await ann.create(DECK);
+  const film = figure(4 * PIECE_BYTES + 1);
+  const steps = [];
+  const read = async (start, end) => {
+    steps.push('read');
+    return film.slice(start, end);
+  };
+  broken = 0;
+  await talk.write('files/film.mp4', { size: film.length, read });
+  assert.equal(steps.length, 10);
+  assert.ok(Math.max(...sizes) <= BOX_MAX);
+
+  const pieces = [];
+  const take = async (piece) => {
+    await new Promise(setImmediate);
+    assert.equal(broken, pieces.length + (pieces.length < 2 ? 1 : 2));
+    pieces.push(piece);
+  };
+  broken = 0;
+  await assert.rejects(talk.readPieces('files/film.mp4', take), /the connection broke/);
+  assert.equal(pieces.length, 2);
+  await talk.readPieces('files/film.mp4', take, pieces.length);
+  assert.equal(pieces.length, 5);
+  assert.ok(Buffer.concat(pieces).equals(film));
+  assert.ok(Math.max(...sizes) <= BOX_MAX);
+
+  const same = await (await ann.open(talk.id)).read('files/film.mp4');
+  assert.ok(Buffer.from(same).equals(film));
+  await assert.rejects(talk.readPieces('files/other.mp4', take), code(404, 'not-found'));
+});
+
+test('a file that is replaced during its download is told apart from a broken connection', async (t) => {
+  const { ann } = await admin(t);
+  const talk = await ann.create(DECK);
+  const other = await ann.open(talk.id);
+  const [older, newer] = [figure(2 * PIECE_BYTES), figure(2 * PIECE_BYTES)];
+  await talk.write('files/film.mp4', older);
+  await other.sync();
+  const replace = async () => {
+    await other.write('files/film.mp4', newer);
+  };
+  await assert.rejects(talk.readPieces('files/film.mp4', replace), code(409, 'changed'));
+  await talk.sync();
+  const pieces = [];
+  await talk.readPieces('files/film.mp4', async (piece) => pieces.push(piece));
+  assert.ok(Buffer.concat(pieces).equals(newer));
+
+  const { fetch } = ann;
+  let asked = 0;
+  ann.fetch = async (url, init) => {
+    if (url.includes('/parts/') && init.method === 'GET' && ++asked === 2) await other.write('files/film.mp4', older);
+    return fetch(url, init);
+  };
+  assert.ok(Buffer.from(await talk.read('files/film.mp4')).equals(older));
+});
+
+for (const how of ['once', 'after its connection broke', 'by two devices at the same time']) {
+  test(`a text of 5 MiB is sent again after an older copy was put back, ${how}, and the words of others are received`, async (t) => {
+    const { server, ann } = await admin(t);
+    const [first, second] = await together(ann, await server.person('ben'));
+    const third = await ann.open(first.id);
+    const older = await server.copy();
+    const large = Array.from({ length: 5 * 1024 }, (_, i) => `    <p>${i} ${toBase64Url(randomBytes(780))}</p>\n`).join('');
+    assert.ok(large.length > 5 * 1024 * 1024);
+    first.edit(first.text.replace('</section>', `${large}</section>`));
+    const twice = how.startsWith('by two');
+    await settle(...(twice ? [first, third] : [first]));
+    await server.putBack(older);
+    second.edit(second.text.replace('Words of slide 3', 'Words of Ben'));
+    await second.sync();
+    if (how.startsWith('after')) {
+      const { fetch } = ann;
+      let sent = 0;
+      ann.fetch = async (url, init) => {
+        const answer = await fetch(url, init);
+        if (init.method === 'PUT' && ++sent === 1) throw new TypeError('fetch failed');
+        return answer;
+      };
+      await assert.rejects(first.sync(), /fetch failed/);
+    }
+    second.edit(second.text.replace('Words of slide 4', 'Later words of Ben'));
+    await Promise.all([first.sync(), second.sync(), ...(twice ? [third.sync()] : [])]);
+    await settle(first, second, third);
+    const text = DECK.replace('</section>', `${large}</section>`).replace('Words of slide 3', 'Words of Ben').replace('Words of slide 4', 'Later words of Ben');
+    for (const talk of [first, second, third, await ann.open(first.id)])
+      assert.ok(talk.text === text, `${talk.text.length} letters in place of ${text.length}`);
+  });
+}

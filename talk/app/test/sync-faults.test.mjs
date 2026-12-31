@@ -1,38 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseVersion } from '../../src/session/protocol.ts';
-import { randomBytes, TalkKey, toBase64Url } from '../../src/sync/seal.ts';
-import { bytes, code, DECK, rows, settle, syncServer, textOf, together } from './helpers/sync.mjs';
+import { toBase64Url } from '../../src/sync/seal.ts';
+import { bytes, code, DECK, postChange, replaceWords, rows, settle, shared, textOf } from './helpers/sync.mjs';
 
 const differs = code(0, 'differs');
-
-async function shared(t) {
-  const server = await syncServer(t);
-  const [ann, ben] = [await server.person('ann'), await server.person('ben')];
-  const [first, second] = await together(ann, ben);
-  await settle(first, second);
-  return { server, ann, ben, first, second };
-}
-
-const replaceWords = (talk, slide, words) => talk.edit(talk.text.replace(`Words of slide ${slide}`, words));
-
-const postChange = async (account, talk, content) => {
-  const client = toBase64Url(randomBytes(12));
-  const { n } = parseVersion(talk.version);
-  await account.request(
-    'POST',
-    `talks/${talk.id}/changes?client=${client}&seq=1&base=${talk.version}`,
-    await talk.key.seal(`change ${client} 1 ${n}`, bytes(JSON.stringify(content))),
-  );
-};
 
 test('a part whose head cannot be opened is left out by every device, and is written again', async (t) => {
   const { ann, ben, first, second } = await shared(t);
   await first.write('comments', bytes('a comment'));
   const { key } = first;
   const parts = [
-    [await key.partId('name'), 'AAAA'],
-    [await key.partId('cover'), toBase64Url(Uint8Array.of(7, 7))],
+    [await key.partId('name'), 'AQAA'],
+    [await key.partId('cover'), toBase64Url(Uint8Array.of(1, 7))],
     [await key.partId('versions/1'), toBase64Url(await key.seal(`head ${await key.partId('versions/1')}`, bytes('null')))],
     [await key.partId('notes'), toBase64Url(await key.seal(`head ${await key.partId('notes')}`, bytes('{"name":"comments","was":"","gone":true}')))],
   ];
@@ -60,32 +39,33 @@ test('a change whose content has another form is passed over by every device', a
   assert.equal((await ann.open(first.id)).text, first.text);
 });
 
-test('a device notices that the server dropped a change, and keeps its own text', async (t) => {
+test('a change that the server dropped is sent again by its author, after another device has noticed it', async (t) => {
   const { server, ben, first, second } = await shared(t);
   replaceWords(second, 5, 'Words of Ben');
-  const { text } = second;
   replaceWords(first, 0, 'Dropped words');
   await first.sync();
   rows(server, 'DELETE FROM changes');
   replaceWords(first, 1, 'Later words');
   await first.sync();
-  for (let i = 0; i < 2; i++) await assert.rejects(second.receive(), differs);
-  assert.equal(second.text, text);
-  await assert.rejects(ben.open(first.id), differs);
+  await settle(first, second);
+  for (const talk of [first, second, await ben.open(first.id)])
+    assert.equal(
+      talk.text,
+      ['Dropped words', 'Later words'].reduce((text, words, i) => text.replace(`Words of slide ${i}`, words), DECK).replace('Words of slide 5', 'Words of Ben'),
+    );
 });
 
-test('a device notices that the server dropped a change that it had already received', async (t) => {
-  const { server, first, second } = await shared(t);
+test('a change that the server dropped after two devices had received it is sent again', async (t) => {
+  const { server, ben, first, second } = await shared(t);
   replaceWords(first, 0, 'Dropped words');
   await settle(first, second);
   rows(server, 'DELETE FROM changes');
-  rows(server, 'UPDATE talks SET oldest = n + 1');
-  for (const talk of [first, second]) {
-    const { text } = talk;
-    await assert.rejects(talk.receive(), differs);
-    assert.equal(talk.text, text);
-    assert.ok(text.includes('Dropped words'));
-  }
+  const opened = await ben.open(first.id);
+  assert.equal(opened.text, DECK);
+  replaceWords(opened, 1, 'Later words');
+  await settle(first, second, opened);
+  const text = DECK.replace('Words of slide 0', 'Dropped words').replace('Words of slide 1', 'Later words');
+  for (const talk of [first, second, opened, await ben.open(first.id)]) assert.equal(talk.text, text);
 });
 
 test('a change that was changed on the way once is received after the talk was loaded again', async (t) => {
@@ -106,15 +86,6 @@ test('a change that was changed on the way once is received after the talk was l
   await second.receive();
   assert.equal(dropped, true);
   assert.equal(second.text, first.text);
-});
-
-test('two devices whose texts differ are told so with the next change', async (t) => {
-  const { ann, first, second } = await shared(t);
-  await postChange(ann, first, { sum: '3-00000000', patches: [{ start: 0, end: 0, text: 'x' }] });
-  for (const talk of [first, second]) {
-    await assert.rejects(talk.sync(), differs);
-    assert.equal(talk.text, DECK);
-  }
 });
 
 test('a device notices that the server gives older content of a part, and keeps the text in sync', async (t) => {

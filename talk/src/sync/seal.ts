@@ -1,7 +1,8 @@
+import { FORMAT } from './protocol.ts';
+
 export type Bytes = Uint8Array<ArrayBuffer>;
 
-const FORMAT = 1;
-const NAME = `tycho.talk ${FORMAT}`;
+const KEYS = 'tycho.talk 1';
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
 export const SEAL_BYTES = 1 + IV_BYTES + TAG_BYTES;
@@ -14,14 +15,18 @@ const CURVE = { name: 'ECDH', namedCurve: 'P-256' };
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
-export class NewerFormat extends Error {}
+export class NewerFormat extends Error {
+  constructor() {
+    super('this talk was written with a newer version of tycho.talk');
+  }
+}
 
 export const utf8 = (text: string): Bytes => encoder.encode(text);
 export const textOf = (bytes: Uint8Array): string => decoder.decode(bytes);
 
-export const randomBytes = (length: number): Bytes => crypto.getRandomValues(new Uint8Array(length));
-
 export const sumOf = async (bytes: Bytes): Promise<Bytes> => new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+
+export const randomBytes = (length: number): Bytes => crypto.getRandomValues(new Uint8Array(length));
 
 export function toBase64Url(bytes: Uint8Array): string {
   let binary = '';
@@ -36,7 +41,7 @@ export function fromBase64Url(text: string): Bytes {
   return bytes;
 }
 
-function joined(...parts: Uint8Array[]): Bytes {
+export function joined(...parts: Uint8Array[]): Bytes {
   const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
   let at = 0;
   for (const part of parts) {
@@ -52,23 +57,24 @@ const derived = (purpose: string, bound: Uint8Array = new Uint8Array()): HkdfPar
   name: 'HKDF',
   hash: 'SHA-256',
   salt: new Uint8Array(),
-  info: joined(utf8(`${NAME} ${purpose}`), bound),
+  info: joined(utf8(`${KEYS} ${purpose}`), bound),
 });
 
 const cipherKey = (secret: CryptoKey, params: HkdfParams): Promise<CryptoKey> =>
   crypto.subtle.deriveKey(params, secret, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 
+const labelIn = (format: number, label: string): Bytes => utf8(`tycho.talk ${format} ${label}`);
+
 async function seal(key: CryptoKey, label: string, bytes: Bytes): Promise<Bytes> {
   const iv = randomBytes(IV_BYTES);
-  const sealed = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: utf8(`${NAME} ${label}`) }, key, bytes);
+  const sealed = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: labelIn(FORMAT, label) }, key, bytes);
   return joined(Uint8Array.of(FORMAT), iv, new Uint8Array(sealed));
 }
 
 async function open(key: CryptoKey, label: string, box: Bytes): Promise<Bytes> {
-  if (box[0] > FORMAT) throw new NewerFormat('this talk was written with a newer version of tycho.talk');
-  if (box[0] !== FORMAT) throw new Error('this was not written by tycho.talk');
+  if (box[0] > FORMAT) throw new NewerFormat();
   const iv = box.subarray(1, 1 + IV_BYTES);
-  return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: utf8(`${NAME} ${label}`) }, key, box.subarray(1 + IV_BYTES)));
+  return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: labelIn(box[0], label) }, key, box.subarray(1 + IV_BYTES)));
 }
 
 export class TalkKey {
@@ -106,11 +112,7 @@ export class TalkKey {
     return this.idOf(utf8(name));
   }
 
-  async fileId(part: string, bytes: Bytes): Promise<string> {
-    return this.fileIdOf(part, await sumOf(bytes));
-  }
-
-  fileIdOf(part: string, sum: Uint8Array): Promise<string> {
+  fileIdOf(part: string, sum: Bytes): Promise<string> {
     return this.idOf(joined(utf8(`file ${part} `), sum));
   }
 

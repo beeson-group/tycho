@@ -316,7 +316,7 @@ class Menu {
     });
     row.el.addEventListener('click', () => this.activate(at()));
     row.el.addEventListener('pointerup', (ev) => {
-      if (ev.button === 0 && performance.now() - this.opened > 250) this.activate(at());
+      if (ev.pointerType === 'mouse' && ev.button === 0 && performance.now() - this.opened > 250) this.activate(at());
     });
     return row;
   }

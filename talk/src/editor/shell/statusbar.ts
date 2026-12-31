@@ -10,11 +10,15 @@ const CSS = `
 .beeson-edit-bottom button:hover { background: var(--ed-hover); }
 .beeson-edit-bottom button.on, .beeson-edit-bottom button[aria-pressed="true"] { background: var(--ed-pressed); }
 .beeson-edit-bottom button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -1px; }
-.beeson-edit-bottom .count { display: inline-grid; justify-items: center; white-space: nowrap; min-width: 9ch; color: var(--ed-text); font-variant-numeric: tabular-nums; }
-.beeson-edit-bottom .count::before { content: attr(data-widest); height: 0; visibility: hidden; }
+.beeson-edit-bottom .count { min-width: 0; overflow-x: clip; display: inline-grid; justify-items: center; white-space: nowrap; color: var(--ed-text); font-variant-numeric: tabular-nums; }
+.beeson-edit-bottom .count::before { content: attr(data-texts); height: 0; overflow: hidden; white-space: pre; visibility: hidden; }
 .beeson-edit-bottom .rule { width: 1px; height: 14px; background: var(--ed-line); flex: none; }
 .beeson-edit-bottom .gap { flex: 1; }
 `;
+
+const shown = (n: number, total: number) => `Slide ${n} of ${total}`;
+const hidden = (n: number, total: number) => (n > 1 ? `Hidden slide, after slide ${n - 1} of ${total}` : total ? `Hidden slide, before slide 1 of ${total}` : 'Hidden slide, no slide in the show');
+const longest = (all: number) => [shown(all, all), hidden(all, all - 1), hidden(1, all - 1), hidden(1, 0)].join('\n');
 
 export function install(app: App): void {
   injectStyle('statusbar', CSS);
@@ -36,27 +40,22 @@ export function install(app: App): void {
     document.querySelector('.theme-switch')?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
   }, fail);
 
-  const show = (n: number, total: number) => {
-    countEl.textContent = `Slide ${n} of ${total}`;
-    countEl.dataset.widest = `Slide ${total} of ${total}`;
-  };
   const count = () => {
     const d = app.deck();
     if (!d) return;
     const slides = [...app.slides().querySelectorAll(':scope > section')];
     const cur = app.current();
     const i = cur ? slides.indexOf(cur) : -1;
+    countEl.dataset.texts = longest(Math.max(slides.length, d.getTotalSlides()));
     if (i < 0) {
       const top = cur ? slides.findIndex((s) => s.contains(cur)) : -1;
       const before = slides.slice(0, Math.max(top, 0)).filter(isHidden).length;
-      show(d.getSlidePastCount() + 1 - before, d.getTotalSlides() - slides.filter(isHidden).length);
+      countEl.textContent = shown(d.getSlidePastCount() + 1 - before, d.getTotalSlides() - slides.filter(isHidden).length);
       return;
     }
     const n = showPlaces(slides)[i];
     const total = slides.filter((s) => !isHidden(s)).length;
-    if (!isHidden(slides[i])) show(n, total);
-    else if (n > 1) countEl.textContent = `Hidden slide, after slide ${n - 1} of ${total}`;
-    else countEl.textContent = total ? `Hidden slide, before slide 1 of ${total}` : 'Hidden slide, no slide in the show';
+    countEl.textContent = (isHidden(slides[i]) ? hidden : shown)(n, total);
   };
   app.listen('slide', count);
   app.listen('history', count);

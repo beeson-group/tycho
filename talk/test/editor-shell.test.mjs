@@ -529,6 +529,7 @@ describe('the contrast of muted labels and placeholders', () => {
 
 const SCREENS = [{ width: 1440, height: 900 }, { width: 390, height: 844, mobile: true }];
 const PART_NAME = `(e.getAttribute('aria-label') || (e.localName === 'button' ? e.textContent : e.className))`;
+const CUT_OFF = `[...document.querySelectorAll('.beeson-edit-bottom > *')].filter((e) => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth || e.scrollWidth > e.clientWidth; }).map((e) => ${PART_NAME})`;
 const STATUS_PLACES = `[...document.querySelectorAll('.beeson-edit-bottom > *')].map((e) => { const r = e.getBoundingClientRect(); return [${PART_NAME}, r.left, r.top, r.width, r.height].join(' '); })`;
 
 for (const screen of SCREENS) {
@@ -544,7 +545,7 @@ for (const screen of SCREENS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`the parts of the status bar keep their places when the zoom, the panes, the mode, and the slide change at ${screen.width} px`, async (t) => {
+  test(`the parts of the status bar keep their places when the zoom, the panes, the mode, and the slide change and when the slide is hidden at ${screen.width} px`, async (t) => {
     const browser = await launch();
     t.after(() => browser.close());
     const page = await editorPage(browser, { page: screen, clear: true });
@@ -580,6 +581,13 @@ for (const screen of SCREENS) {
     await exec('navigate.next');
     assert.match(await count(), /^Slide 10 of \d\d$/);
     await kept('the slide 10');
+    for (const [move, text] of [[null, /^Hidden slide, after slide 9 of \d\d$/], ['navigate.first', /^Hidden slide, before slide 1 of \d\d$/]]) {
+      if (move) await exec(move);
+      await exec('slide.hide');
+      assert.match(await count(), text);
+      await kept(String(text));
+      assert.deepEqual(await page.evaluate(CUT_OFF), []);
+    }
     assert.deepEqual(page.errors, []);
   });
 }
@@ -592,15 +600,21 @@ test('on a phone, the zoom, the Steps, and the Navigator are changed by taps wit
     const at = await page.evaluate(`(() => {
       const el = [...document.querySelectorAll(${JSON.stringify(part)})].find((e) => (e.querySelector('.label') ?? e).textContent.trim() === ${JSON.stringify(name)});
       if (!el) return null;
-      const r = el.getBoundingClientRect();
+      const word = document.createRange();
+      word.selectNodeContents(el.querySelector('.label') ?? el);
+      const r = word.getBoundingClientRect();
       const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      window.__stray = [];
+      window.__tapped = el;
       return el.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
     })()`);
     assert.ok(at, `${name} is not on the screen`);
     await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...at, radiusX: 4, radiusY: 4, force: 1, id: 1 }] });
     await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await new Promise((done) => setTimeout(done, 400));
+    assert.deepEqual(await page.evaluate('window.__stray'), [], `the tap on ${name} clicks something else`);
   };
+  await page.evaluate(`window.addEventListener('click', (ev) => window.__tapped.contains(ev.target) || window.__stray.push(ev.target.textContent.trim() || ev.target.className), true)`);
   const view = async (...path) => {
     await tap('.beeson-edit-menubar [role=menuitem]', 'View');
     for (const name of path) await tap('.beeson-edit-menu .item', name);
@@ -624,6 +638,7 @@ test('on a phone, the zoom, the Steps, and the Navigator are changed by taps wit
     ['view.steps', () => view('Steps')],
     ['view.steps', () => tool('Steps')],
     ['view.navigator', () => tool('View')],
+    ['view.navigator', () => view('Navigator')],
   ]) {
     const before = await shown(id);
     await toggle();

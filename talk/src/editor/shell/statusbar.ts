@@ -10,27 +10,25 @@ const CSS = `
 .beeson-edit-bottom button:hover { background: var(--ed-hover); }
 .beeson-edit-bottom button.on, .beeson-edit-bottom button[aria-pressed="true"] { background: var(--ed-pressed); }
 .beeson-edit-bottom button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -1px; }
-.beeson-edit-bottom .count { min-width: 0; overflow-x: clip; display: inline-grid; justify-items: center; white-space: nowrap; color: var(--ed-text); font-variant-numeric: tabular-nums; }
-.beeson-edit-bottom .count::before { content: attr(data-texts); height: 0; overflow: hidden; white-space: pre; visibility: hidden; }
+.beeson-edit-bottom .count { min-width: 0; overflow-x: clip; white-space: nowrap; color: var(--ed-text); font-variant-numeric: tabular-nums; }
 .beeson-edit-bottom .rule { width: 1px; height: 14px; background: var(--ed-line); flex: none; }
 .beeson-edit-bottom .gap { flex: 1; }
 `;
 
 const shown = (n: number, total: number) => `Slide ${n} of ${total}`;
 const hidden = (n: number, total: number) => (n > 1 ? `Hidden slide, after slide ${n - 1} of ${total}` : total ? `Hidden slide, before slide 1 of ${total}` : 'Hidden slide, no slide in the show');
-const longest = (all: number) => [shown(all, all), hidden(all, all - 1), hidden(1, all - 1), hidden(1, 0)].join('\n');
 
 export function install(app: App): void {
   injectStyle('statusbar', CSS);
   const bottom = make('div', 'beeson-edit-bottom beeson-edit-region');
   const prevButton = button('‹', 'Previous slide', 'Previous slide');
-  const countEl = make('span', 'count');
   const nextButton = button('›', 'Next slide', 'Next slide');
+  const countEl = make('span', 'count');
 
   const modeButton = button('', 'Flip the slide between dark and light mode, D', 'Flip the mode of the slide');
   modeButton.append(icon('contrast', 14));
 
-  bottom.append(prevButton, countEl, nextButton, make('span', 'gap'), app.notes.button, make('span', 'rule'), modeButton);
+  bottom.append(prevButton, nextButton, countEl, make('span', 'gap'), app.notes.button, make('span', 'rule'), modeButton);
   const fail = (e: unknown) => app.fail(e);
   wire(prevButton, () => app.commands.run('navigate.previous'), fail);
   wire(nextButton, () => app.commands.run('navigate.next'), fail);
@@ -46,7 +44,6 @@ export function install(app: App): void {
     const slides = [...app.slides().querySelectorAll(':scope > section')];
     const cur = app.current();
     const i = cur ? slides.indexOf(cur) : -1;
-    countEl.dataset.texts = longest(Math.max(slides.length, d.getTotalSlides()));
     if (i < 0) {
       const top = cur ? slides.findIndex((s) => s.contains(cur)) : -1;
       const before = slides.slice(0, Math.max(top, 0)).filter(isHidden).length;

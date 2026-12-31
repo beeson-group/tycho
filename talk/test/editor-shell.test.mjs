@@ -527,21 +527,22 @@ describe('the contrast of muted labels and placeholders', () => {
   }
 });
 
-const SCREENS = [{ width: 1440, height: 900 }, { width: 390, height: 844, mobile: true }];
+const SCREENS = [{ width: 1440, height: 900 }, { width: 390, height: 844, mobile: true }, { width: 360, height: 800, mobile: true }];
 const PART_NAME = `(e.getAttribute('aria-label') || (e.localName === 'button' ? e.textContent : e.className))`;
-const CUT_OFF = `[...document.querySelectorAll('.beeson-edit-bottom > *')].filter((e) => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth || e.scrollWidth > e.clientWidth; }).map((e) => ${PART_NAME})`;
-const STATUS_PLACES = `[...document.querySelectorAll('.beeson-edit-bottom > *')].map((e) => { const r = e.getBoundingClientRect(); return [${PART_NAME}, r.left, r.top, r.width, r.height].join(' '); })`;
+const CUT_OFF = `[...document.querySelectorAll('.beeson-edit-bottom > *')].filter((e) => e.scrollWidth > e.clientWidth).map((e) => ${PART_NAME})`;
+const OFF_SCREEN = `[...document.querySelectorAll('.beeson-edit-bottom > *')].filter((e) => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; }).map((e) => ${PART_NAME})`;
+const STATUS_PLACES = `[...document.querySelectorAll('.beeson-edit-bottom > :not(.gap)')].map((e) => { const r = e.getBoundingClientRect(); return [${PART_NAME}, r.left, r.top, r.height, ...(e.matches('.count') ? [] : [r.width])].join(' '); })`;
 
 for (const screen of SCREENS) {
-  test(`the status bar has the count between its arrows, Notes, and the mode button at ${screen.width} px`, async (t) => {
+  test(`the status bar has the two arrows, the count, Notes, and the mode button at ${screen.width} px`, async (t) => {
     const browser = await launch();
     t.after(() => browser.close());
     const page = await editorPage(browser, { page: screen });
     const bar = await page.evaluate(`(() => {
       const parts = [...document.querySelectorAll('.beeson-edit-bottom > *')];
-      return { names: parts.map((e) => ${PART_NAME}), inside: parts.every((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }), end: innerWidth - parts.at(-1).getBoundingClientRect().right };
+      return { names: parts.map((e) => ${PART_NAME}), off: ${OFF_SCREEN}, end: innerWidth - parts.at(-1).getBoundingClientRect().right };
     })()`);
-    assert.deepEqual(bar, { names: ['Previous slide', 'count', 'Next slide', 'gap', 'Notes', 'rule', 'Flip the mode of the slide'], inside: true, end: 8 });
+    assert.deepEqual(bar, { names: ['Previous slide', 'Next slide', 'count', 'gap', 'Notes', 'rule', 'Flip the mode of the slide'], off: [], end: 8 });
     assert.deepEqual(page.errors, []);
   });
 
@@ -586,7 +587,8 @@ for (const screen of SCREENS) {
       await exec('slide.hide');
       assert.match(await count(), text);
       await kept(String(text));
-      assert.deepEqual(await page.evaluate(CUT_OFF), []);
+      assert.deepEqual(await page.evaluate(OFF_SCREEN), []);
+      if (screen.width >= 390) assert.deepEqual(await page.evaluate(CUT_OFF), []);
     }
     assert.deepEqual(page.errors, []);
   });

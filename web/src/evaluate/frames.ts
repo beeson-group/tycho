@@ -2,7 +2,7 @@ import { fail } from '../errors.js';
 import { INDEX_CHANNEL, type ConstantScalar, type Frame, type Scalar, type Scene, type TrajectorySet } from '../scene.js';
 import { bound, TrajectoryClock } from './clock.js';
 import type { SetCache, SetData } from './sets.js';
-import { Kinematics, PairFrame, rotate, type MotionHost, type MotionTrack } from './pair.js';
+import { Kinematics, PairFrame, rotate, rotateColumns, type MotionHost, type MotionTrack, type Turn } from './pair.js';
 import type { Vec3 } from './types.js';
 
 export interface Context {
@@ -149,6 +149,69 @@ interface Edge {
   at?: { known: Known; route: Route };
 }
 
+function cross(f: Edge, q: Float64Array, origins: Float64Array | null, scales: Float64Array | null, turn: Turn | null, inverse: boolean): void {
+  if (scales !== null && scales.includes(0)) fail('origin', `the scale of frame ${f.child} is zero`);
+  if (!inverse) {
+    if (origins !== null) for (let a = 0; a < q.length; a++) q[a] = q[a]! - origins[a]!;
+    if (turn !== null) rotateColumns(q, f.rotation!.axis, turn, false);
+    if (scales !== null) for (let a = 0; a < q.length; a++) q[a] = scales[(a / 3) | 0]! * q[a]!;
+    return;
+  }
+  if (scales !== null) for (let a = 0; a < q.length; a++) q[a] = q[a]! / scales[(a / 3) | 0]!;
+  if (turn !== null) rotateColumns(q, f.rotation!.axis, turn, true);
+  for (let a = 0; a < q.length; a++) q[a] = (origins === null ? 0 : origins[a]!) + q[a]!;
+}
+
+const ONE = {
+  point: new Float64Array(3),
+  origin: new Float64Array(3),
+  scale: new Float64Array(1),
+  turn: { cos: new Float64Array(1), sin: new Float64Array(1) },
+};
+
+const isChannel = (s: Scalar): s is { channel: string } => s !== null && typeof s === 'object' && 'channel' in s && s.channel !== INDEX_CHANNEL;
+
+class Columns {
+  readonly samples: number;
+  readonly ctx: Context;
+  private readonly channels = new Map<string, Float64Array>();
+  private readonly turns = new Map<Float64Array, Turn>();
+
+  constructor(
+    set: SetData,
+    readonly first: number,
+    readonly end: number,
+    revolution: number,
+  ) {
+    this.samples = set.start(end) - set.start(first);
+    this.ctx = { set, trajectory: first, sample: 0, shifted: false, revolution };
+  }
+
+  scalar(s: Scalar): Float64Array {
+    if (!isChannel(s)) return new Float64Array(this.samples).fill(scalarValue(s, this.ctx));
+    let values = this.channels.get(s.channel);
+    if (values === undefined) {
+      const { set, revolution } = this.ctx;
+      this.channels.set(s.channel, (values = set.channelColumn(s.channel, this.first, this.end, revolution!)));
+    }
+    return values;
+  }
+
+  turn(s: Scalar): Turn {
+    const angles = this.scalar(s);
+    let turn = this.turns.get(angles);
+    if (turn === undefined) {
+      turn = { cos: new Float64Array(angles.length), sin: new Float64Array(angles.length) };
+      for (let i = 0; i < angles.length; i++) {
+        turn.cos[i] = Math.cos(angles[i]!);
+        turn.sin[i] = Math.sin(angles[i]!);
+      }
+      this.turns.set(angles, turn);
+    }
+    return turn;
+  }
+}
+
 interface Route {
   up: Edge[];
   down: Edge[];
@@ -185,6 +248,7 @@ export class Frames implements MotionHost {
   private readonly clocks = new Map<string, TrajectoryClock>();
   private readonly timeChannel: { channel: string };
   private readonly origins: Vec3[] = [];
+  private readonly shared = new Map<SetData, Map<string, Columns>>();
   private depth = 0;
 
   constructor(scene: Scene, sets?: SetCache) {
@@ -357,7 +421,7 @@ export class Frames implements MotionHost {
 
   transform(p: Vec3, from: string, to: string, ctx: Context): Vec3 {
     const q: Vec3 = [p[0], p[1], p[2]];
-    this.transformInto(q, from, to, ctx);
+    this.along(q, this.route(from, to), ctx);
     return q;
   }
 
@@ -371,10 +435,6 @@ export class Frames implements MotionHost {
       byTarget.set(to, r);
     }
     return r;
-  }
-
-  transformInto(q: Vec3, from: string, to: string, ctx: Context): void {
-    this.along(q, this.route(from, to), ctx);
   }
 
   private along(q: Vec3, { up, down }: Route, ctx: Context): void {
@@ -440,51 +500,135 @@ export class Frames implements MotionHost {
       f.pair.apply(q, inverse);
       return;
     }
-    let o0 = 0;
-    let o1 = 0;
-    let o2 = 0;
+    let origins: Float64Array | null = null;
     if (Array.isArray(f.origin)) {
-      o0 = scalarValue(f.origin[0]!, ctx);
-      o1 = scalarValue(f.origin[1]!, ctx);
-      o2 = scalarValue(f.origin[2]!, ctx);
+      const o = f.origin;
+      const o0 = scalarValue(o[0]!, ctx);
+      const o1 = scalarValue(o[1]!, ctx);
+      const o2 = scalarValue(o[2]!, ctx);
+      origins = ONE.origin;
+      origins[0] = o0;
+      origins[1] = o1;
+      origins[2] = o2;
     } else if (f.origin !== undefined) {
       const o = (this.origins[this.depth] ??= [0, 0, 0]);
       this.depth++;
-      let at = f.at;
-      if (at === undefined) {
-        const known = this.known(f.origin.body);
-        at = f.at = { known, route: this.route(known.frame, f.parent) };
-      }
+      const at = this.originOf(f, f.origin.body);
       try {
         this.place(at.known, at.route, ctx, o);
       } finally {
         this.depth--;
       }
-      o0 = o[0];
-      o1 = o[1];
-      o2 = o[2];
+      origins = ONE.origin;
+      origins[0] = o[0];
+      origins[1] = o[1];
+      origins[2] = o[2];
     }
-    const scale = f.scale === undefined ? 1 : scalarValue(f.scale, ctx);
-    if (scale === 0) fail('origin', `the scale of frame ${f.child} is zero`);
-    const rot = f.rotation;
-    const angle = rot === undefined ? 0 : scalarValue(rot.angle, ctx);
-    if (!inverse) {
-      q[0] = q[0] - o0;
-      q[1] = q[1] - o1;
-      q[2] = q[2] - o2;
-      if (rot !== undefined) rotate(q, rot.axis, angle, false);
-      q[0] = scale * q[0];
-      q[1] = scale * q[1];
-      q[2] = scale * q[2];
-      return;
+    let scales: Float64Array | null = null;
+    if (f.scale !== undefined) (scales = ONE.scale)[0] = scalarValue(f.scale, ctx);
+    let turn: Turn | null = null;
+    if (f.rotation !== undefined) {
+      const angle = scalarValue(f.rotation.angle, ctx);
+      turn = ONE.turn;
+      turn.cos[0] = Math.cos(angle);
+      turn.sin[0] = Math.sin(angle);
     }
-    q[0] = q[0] / scale;
-    q[1] = q[1] / scale;
-    q[2] = q[2] / scale;
-    if (rot !== undefined) rotate(q, rot.axis, angle, true);
-    q[0] = o0 + q[0];
-    q[1] = o1 + q[1];
-    q[2] = o2 + q[2];
+    const { point: p } = ONE;
+    p[0] = q[0];
+    p[1] = q[1];
+    p[2] = q[2];
+    cross(f, p, origins, scales, turn, inverse);
+    q[0] = p[0]!;
+    q[1] = p[1]!;
+    q[2] = p[2]!;
+  }
+
+  share(sets: Iterable<SetData>): void {
+    this.shared.clear();
+    for (const set of sets) this.shared.set(set, new Map());
+  }
+
+  private columns(set: SetData, first: number, end: number, revolution: number): Columns {
+    const shared = this.shared.get(set);
+    const key = `${first} ${end} ${revolution}`;
+    const columns = shared?.get(key) ?? new Columns(set, first, end, revolution);
+    shared?.set(key, columns);
+    return columns;
+  }
+
+  trajectoriesInto(set: SetData, first: number, end: number, revolution: number, to: string, out: Float64Array): void {
+    set.positionsInto(first, end, out);
+    this.columnsAlong(out, this.route(set.def.frame, to), this.columns(set, first, end, revolution));
+  }
+
+  private columnsAlong(out: Float64Array, { up, down }: Route, columns: Columns): void {
+    for (const f of up) this.columnsEdge(f, out, columns, true);
+    for (const f of down) this.columnsEdge(f, out, columns, false);
+  }
+
+  private eachSample(out: Float64Array, columns: Columns, move: (q: Vec3, ctx: Context) => void): void {
+    const q: Vec3 = [0, 0, 0];
+    const { ctx, first, end } = columns;
+    let a = 0;
+    for (ctx.trajectory = first; ctx.trajectory < end; ctx.trajectory++)
+      for (ctx.sample = 0; ctx.sample < ctx.set.count(ctx.trajectory); ctx.sample++, a += 3) {
+        q[0] = out[a]!;
+        q[1] = out[a + 1]!;
+        q[2] = out[a + 2]!;
+        move(q, ctx);
+        out[a] = q[0];
+        out[a + 1] = q[1];
+        out[a + 2] = q[2];
+      }
+  }
+
+  private columnsEdge(f: Edge, out: Float64Array, columns: Columns, inverse: boolean): void {
+    if (f.pair !== undefined) return this.eachSample(out, columns, (q, ctx) => this.edge(f, q, ctx, inverse));
+    const origins = this.columnsOrigin(f, columns);
+    const scales = f.scale === undefined ? null : columns.scalar(f.scale);
+    cross(f, out, origins, scales, f.rotation === undefined ? null : columns.turn(f.rotation.angle), inverse);
+  }
+
+  private columnsOrigin(f: Edge, columns: Columns): Float64Array | null {
+    if (f.origin === undefined) return null;
+    if (Array.isArray(f.origin)) return this.columnsPoint(f.origin, columns);
+    const { known, route } = this.originOf(f, f.origin.body);
+    return this.columnsPlace(known, route, columns);
+  }
+
+  private columnsPoint(position: Scalar[], columns: Columns): Float64Array {
+    const out = new Float64Array(3 * columns.samples);
+    position.forEach((s, c) => {
+      const varies = isChannel(s);
+      const values = varies ? columns.scalar(s) : out;
+      const value = varies ? 0 : scalarValue(s, columns.ctx);
+      for (let i = 0; i < columns.samples; i++) out[3 * i + c] = varies ? values[i]! : value;
+    });
+    return out;
+  }
+
+  private columnsPlace(known: Known, route: Route, columns: Columns): Float64Array {
+    if (known.tracks !== null) {
+      const out = new Float64Array(3 * columns.samples);
+      this.eachSample(out, columns, (q, ctx) => void this.place(known, route, ctx, q));
+      return out;
+    }
+    const out = this.columnsPoint(known.body.position!, columns);
+    this.columnsAlong(out, route, columns);
+    return out;
+  }
+
+  bodyPositions(bodyId: string, frame: string, set: SetData, trajectory: number, revolution: number): Float64Array {
+    const known = this.known(bodyId);
+    return this.columnsPlace(known, this.route(known.frame, frame), this.columns(set, trajectory, trajectory + 1, revolution));
+  }
+
+  private originOf(f: Edge, bodyId: string): { known: Known; route: Route } {
+    if (f.at === undefined) {
+      const known = this.known(bodyId);
+      f.at = { known, route: this.route(known.frame, f.parent) };
+    }
+    return f.at;
   }
 
   requirements(from: string, to: string, req: Requirements = { channels: new Set(), attrs: new Set() }): Requirements {

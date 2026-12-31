@@ -151,10 +151,10 @@ describe('the close and keys of Slide Sorter', () => {
   for (const platform of PLATFORMS) {
     if (platform === 'other') test(`a value typed into the Zoom dialog replaces the value shown (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: 'test/pages/editor-r16-4.html' });
-      await click(page, '.beeson-edit-bottom .percent');
+      await choose(page, 'View', 'Zoom');
       await sleep(100);
       const at = await itemAt(page, 'Zoom…');
-      assert.ok(at, 'the zoom menu of the status bar does not have Zoom…');
+      assert.ok(at, 'the menu View > Zoom does not have Zoom…');
       await clickText(page, at);
       await page.waitFor(`document.activeElement?.name === 'percent'`);
       assert.match(await page.evaluate('document.activeElement.value'), /^\d+$/);

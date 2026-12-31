@@ -123,33 +123,6 @@ describe('Slide Only, Customize Toolbar, and Find scopes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a drag of the zoom slider near its tick at 100% snaps to 100% (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      const slider = '.beeson-edit-bottom .slider input';
-      const thumb = async () => {
-        const r = await boxOf(page, slider);
-        const v = Number(await page.evaluate(`document.querySelector(${js(slider)}).value`));
-        return { x: r.x + 7 + ((r.w - 14) * v) / 1000, y: r.y + r.h / 2 };
-      };
-      const tick = await center(page, '.beeson-edit-bottom .slider .tick');
-      const readout = () => page.evaluate(`document.querySelector('.beeson-edit-top [data-command="toolbar.zoom"] .readout').textContent`);
-      assert.match(await readout(), /^\d+%$/);
-      let from = await thumb();
-      await drag(page, from, { dx: tick.x + 3 - from.x, dy: 0, steps: 12 });
-      await frames(page);
-      assert.equal(await readout(), '100%');
-      assert.ok(Math.abs((await thumb()).x - tick.x) < 1, `the thumb is at ${(await thumb()).x} and the tick at ${tick.x}`);
-      from = await thumb();
-      await drag(page, from, { dx: 12, dy: 0, steps: 6 });
-      await frames(page);
-      assert.ok(Number((await readout()).replace('%', '')) > 110, await readout());
-      await page.evaluate(`document.querySelector(${js(slider)}).focus()`);
-      for (let i = 0; i < 3; i++) await press(page, 'ArrowLeft');
-      assert.notEqual(await readout(), '100%');
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
-
     if (platform === 'other') test(`Customize Toolbar adds and removes items by drags, sets Show, keeps the layout for the deck, and the default set restores it (${platform})`, async (t) => {
       let page = await load(t, platform);
       const defaults = await toolbarIds(page);

@@ -433,10 +433,13 @@ function stretchOf(cam: Camera): THREE.Vector3 {
   return cam.kind === '3d' && cam.stretch !== undefined ? new THREE.Vector3(...cam.stretch) : new THREE.Vector3(1, 1, 1);
 }
 
-function quadGeometry(): THREE.InstancedBufferGeometry {
+function quadGeometry(shared = new Shared()): THREE.InstancedBufferGeometry {
   const g = new THREE.InstancedBufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0], 3));
-  g.setIndex([0, 1, 2, 2, 1, 3]);
+  g.setAttribute(
+    'position',
+    shared.get('corners', () => new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0], 3)),
+  );
+  g.setIndex(shared.get('triangles', () => new THREE.Uint16BufferAttribute([0, 1, 2, 2, 1, 3], 1)));
   return g;
 }
 
@@ -482,6 +485,11 @@ export class Shared {
 
   dispose(): void {
     for (const v of this.cache.values()) if (v instanceof THREE.BufferGeometry) v.dispose();
+  }
+
+  clear(): void {
+    this.dispose();
+    this.cache.clear();
   }
 }
 
@@ -1011,6 +1019,33 @@ interface TrajectorySource {
   kernel: boolean;
   dist: Float32Array | null;
   distPairs: Float32Array | null;
+  readonly shown: Shared;
+}
+
+function boundingSphere(positions: Float32Array): THREE.Sphere {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let z0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  let z1 = -Infinity;
+  for (let a = 0; a < positions.length; a += 3) {
+    const x = positions[a]!;
+    const y = positions[a + 1]!;
+    const z = positions[a + 2]!;
+    x0 = Math.min(x0, x);
+    y0 = Math.min(y0, y);
+    z0 = Math.min(z0, z);
+    x1 = Math.max(x1, x);
+    y1 = Math.max(y1, y);
+    z1 = Math.max(z1, z);
+  }
+  return new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)).getBoundingSphere(new THREE.Sphere());
+}
+
+function sharedColoring(ctx: DrawContext, spec: ColorSpec | undefined, set: SetData): { key: string; coloring: Coloring } {
+  const key = JSON.stringify([spec ?? null, ctx.theme.background], (_, v: unknown) => (typeof v === 'string' ? v + themed(v, ctx.theme) : v));
+  return { key, coloring: ctx.shared.get(`coloring\0${set.id}\0${key}`, () => coloring(spec, set, ctx.theme)) };
 }
 
 class Pass {
@@ -1051,11 +1086,15 @@ class Pass {
     const a = this.arrays(what);
     const build = () => (this.wide ? this.quads(what, a) : this.lines(what, a));
     const name = () => `${this.wide ? 'quads' : 'lines'}\0${Object.values(a).map((x) => x && keyOf(x))}`;
-    const geometry = what === 'set' ? this.src.ctx.shared.get(name(), build) : build();
+    const geometry = this.cache(what).get(name(), build);
     this.obj = this.wide ? new THREE.Mesh(geometry, this.mat) : new THREE.LineSegments(geometry, this.mat);
     this.obj.frustumCulled = false;
     this.obj.renderOrder = this.holder.parent?.renderOrder ?? 0;
     this.holder.add(this.obj);
+  }
+
+  private cache(what: 'set' | number): Shared {
+    return what === 'set' ? this.src.ctx.shared : this.src.shown;
   }
 
   private arrays(what: 'set' | number): { pos: Float32Array; u: Float32Array; tr: Float32Array; col: Float32Array | null; dist: Float32Array | null } {
@@ -1072,13 +1111,16 @@ class Pass {
     }
     const s = set.start(what);
     const m = set.count(what);
+    const { shown, distPairs } = this.src;
     return {
-      pos: trajectoryRevolutionPairs(geo, what, revolution),
-      u: readingPairs(readings.u, s, m),
-      tr: new Float32Array(2 * (m - 1)).fill(what),
-      col: c.kind === 'sample' ? slicePairs(c.rgb, 3, s, m) : null,
+      pos: shown.get(`pos\0${what}\0${geo.revolutionKey(revolution)}`, () => trajectoryRevolutionPairs(geo, what, revolution)),
+      u: shown.get(`u\0${what}`, () => readingPairs(readings.u, s, m)),
+      tr: shown.get(`t\0${what}`, () => new Float32Array(2 * (m - 1)).fill(what)),
+      col: c.kind === 'sample' ? shown.get(`c\0${what}`, () => slicePairs(c.rgb, 3, s, m)) : null,
       dist:
-        dist === null ? null : this.src.distPairs !== null ? this.src.distPairs.subarray(2 * (s - what), 2 * (s - what + m - 1)) : slicePairs(dist, 1, s, m),
+        dist === null
+          ? null
+          : shown.get(`d\0${what}`, () => (distPairs !== null ? distPairs.subarray(2 * (s - what), 2 * (s - what + m - 1)) : slicePairs(dist, 1, s, m))),
     };
   }
 
@@ -1094,11 +1136,10 @@ class Pass {
 
   private lines(what: 'set' | number, a: ReturnType<Pass['arrays']>): THREE.BufferGeometry {
     const attr = (name: string, array: Float32Array, k: number) =>
-      what === 'set'
-        ? this.src.ctx.shared.get(`gl\0${name}\0${this.src.set.id}\0${keyOf(array)}`, () => new THREE.BufferAttribute(array, k))
-        : new THREE.BufferAttribute(array, k);
+      this.cache(what).get(`gl\0${name}\0${this.src.set.id}\0${keyOf(array)}`, () => new THREE.BufferAttribute(array, k));
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', attr('position', a.pos, 3));
+    g.boundingSphere = boundingSphere(a.pos);
     g.setAttribute('useg', attr('useg', a.u, 2));
     g.setAttribute('trajectory', attr('trajectory', a.tr, 1));
     if (a.col) g.setAttribute('tcolor', attr('tcolor', a.col, 3));
@@ -1108,10 +1149,8 @@ class Pass {
 
   private quads(what: 'set' | number, a: ReturnType<Pass['arrays']>): THREE.InstancedBufferGeometry {
     const buffer = (name: string, array: Float32Array, stride: number) =>
-      what === 'set'
-        ? this.src.ctx.shared.get(`gpu\0${name}\0${this.src.set.id}\0${keyOf(array)}`, () => new THREE.InstancedInterleavedBuffer(array, stride))
-        : new THREE.InstancedInterleavedBuffer(array, stride);
-    const g = quadGeometry();
+      this.cache(what).get(`gpu\0${name}\0${this.src.set.id}\0${keyOf(array)}`, () => new THREE.InstancedInterleavedBuffer(array, stride));
+    const g = quadGeometry(this.cache(what));
     const pos = buffer('pos', a.pos, 6);
     g.setAttribute('instanceStart', new THREE.InterleavedBufferAttribute(pos, 3, 0));
     g.setAttribute('instanceEnd', new THREE.InterleavedBufferAttribute(pos, 3, 3));
@@ -1134,7 +1173,6 @@ class Pass {
   private clear(): void {
     if (this.obj === null) return;
     this.holder.remove(this.obj);
-    if (this.shown !== 'set') this.obj.geometry.dispose();
     this.obj = null;
   }
 
@@ -1531,7 +1569,7 @@ export class TrajectoryDraw implements Draw {
     const readings = this.clocks ?? ctx.geometry.readings(set.id, INDEX_CHANNEL);
     this.spec = revealSpec(layer, set.periodic, clockRevolutions(plan.clock));
     this.color = plan.color;
-    const color = coloring(plan.color, set, ctx.theme);
+    const { key: colorKey, coloring: color } = sharedColoring(ctx, plan.color, set);
     this.kernel = kernelOf(ctx, layer, set);
     this.drawsLine = layer.line !== false;
     this.flatMark = layer.group_opacity === true ? (plan.index % 255) + 1 : 0;
@@ -1542,11 +1580,12 @@ export class TrajectoryDraw implements Draw {
       geo: this.geo,
       display: this.geo.frame,
       readings,
-      colorKey: JSON.stringify([plan.color ?? null, ctx.theme.background], (_, v: unknown) => (typeof v === 'string' ? v + themed(v, ctx.theme) : v)),
+      colorKey,
       coloring: color,
       kernel: this.kernel !== null,
       dist: dashed ? ctx.shared.get(`dist\0${set.id}\0${this.geo.frame}`, () => arclengths(set, this.geo.positions)) : null,
       distPairs: null,
+      shown: new Shared(),
     };
     this.width = layer.width ?? 1;
     this.hiWidth = layer.highlight?.width ?? this.width;
@@ -1639,11 +1678,7 @@ export class TrajectoryDraw implements Draw {
       arclengths(this.set, this.geo.positions, this.planeAxes[1], ratio, s.dist);
       s.ctx.shared.touch(pairs(this.set, s.dist, 1, s.distPairs));
     }
-    for (const p of this.passes.values()) {
-      p.holder.removeFromParent();
-      p.dispose();
-    }
-    this.passes.clear();
+    this.dropPasses();
     this.filled = false;
     return true;
   }
@@ -1799,11 +1834,7 @@ export class TrajectoryDraw implements Draw {
     if (s.dist === null || s.distPairs !== null) return false;
     s.dist = new Float32Array(this.set.samples);
     s.distPairs = pairs(this.set, s.dist, 1);
-    for (const p of this.passes.values()) {
-      p.holder.removeFromParent();
-      p.dispose();
-    }
-    this.passes.clear();
+    this.dropPasses();
     this.filled = false;
     return true;
   }
@@ -1816,6 +1847,15 @@ export class TrajectoryDraw implements Draw {
       this.alphas.data[4 * t] = centre === null ? this.opacity : kernelOpacity(this.opacity, k, k.extent, Math.abs(k.values[t]! - centre));
     }
     this.alphas.texture.needsUpdate = true;
+  }
+
+  private dropPasses(): void {
+    for (const p of this.passes.values()) {
+      p.holder.removeFromParent();
+      p.dispose();
+    }
+    this.passes.clear();
+    this.src.shown.clear();
   }
 
   private showPass(p: Pass): void {
@@ -1921,9 +1961,11 @@ export class TrajectoryDraw implements Draw {
     if (changed) {
       const single = plan.layer.members !== 'all' && plan.members.length === 1 ? plan.members[0]! : -1;
       this.members = plan.members;
+      const baseWhat = single >= 0 ? (single === h ? null : single) : plan.members.length > 0 ? 'set' : null;
+      if (h !== this.highlight || baseWhat !== this.baseWhat) this.src.shown.clear();
       this.highlight = h;
       this.selected = plan.selected;
-      this.baseWhat = single >= 0 ? (single === h ? null : single) : plan.members.length > 0 ? 'set' : null;
+      this.baseWhat = baseWhat;
       this.skip = single < 0 && h !== null ? h : -1;
       for (const p of this.passes.values()) this.showPass(p);
       for (let t = 0; t < this.set.trajectories; t++) this.ranges.data.set(EMPTY_RANGE, 4 * t);
@@ -2063,7 +2105,7 @@ export class TrajectoryDraw implements Draw {
   }
 
   dispose(): void {
-    for (const p of this.passes.values()) p.dispose();
+    this.dropPasses();
     this.ranges.texture.dispose();
     this.alphas?.texture.dispose();
     this.pieces.dispose();
@@ -2106,7 +2148,7 @@ class PointsDraw implements Draw {
     const layer = plan.layer;
     this.layer = layer;
     const m = layer.marker ?? {};
-    this.coloring = coloring(plan.color, plan.set, ctx.theme);
+    this.coloring = sharedColoring(ctx, plan.color, plan.set).coloring;
     const fill = plan.color === undefined ? ctx.theme.foreground : typeof plan.color === 'string' ? plan.color : undefined;
     const tinted = this.coloring.kind === 'sample';
     this.sprites = new MarkerSprites(themedMarker({ ...m, color: fill }, ctx.theme), typeof m.size === 'number' ? m.size : 4, tinted);
@@ -3701,6 +3743,7 @@ export class PanelAreaRenderer implements ContextHolder {
   pressed: (pid: string) => boolean = () => true;
   private gl: THREE.WebGLRenderer | null = null;
   private canvasUsed = false;
+  private compiled = false;
   private readonly preserveDrawingBuffer: boolean;
   private ctx: DrawContext;
   private readonly panels = new Map<string, PanelRender>();
@@ -3756,8 +3799,10 @@ export class PanelAreaRenderer implements ContextHolder {
   connect(): void {
     if (this.live) return;
     this.release();
-    if (this.canvasUsed) {
+    const again = this.canvasUsed;
+    if (again) {
       const fresh = this.canvas.cloneNode(false) as HTMLCanvasElement;
+      fresh.width = fresh.height = 1;
       this.canvas.replaceWith(fresh);
       this.canvas = fresh;
     }
@@ -3765,6 +3810,7 @@ export class PanelAreaRenderer implements ContextHolder {
     const gl = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, stencil: true, preserveDrawingBuffer: this.preserveDrawingBuffer });
     gl.outputColorSpace = THREE.LinearSRGBColorSpace;
     gl.autoClear = false;
+    gl.debug.checkShaderErrors = !again;
     const canvas = this.canvas;
     canvas.addEventListener('webglcontextlost', () => {
       if (this.canvas !== canvas || this.gl === null) return;
@@ -3783,6 +3829,7 @@ export class PanelAreaRenderer implements ContextHolder {
       this.onChange();
     });
     this.gl = gl;
+    this.compiled = false;
     this.size = { w: 0, h: 0, ratio: 0 };
     const phone = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     this.ctx.maps!.limit = Math.min(gl.capabilities.maxTextureSize, phone ? PHONE_MAP_WIDTH : Infinity);
@@ -3795,6 +3842,12 @@ export class PanelAreaRenderer implements ContextHolder {
     this.dropTargets();
     gl.dispose();
     if (!gl.getContext().isContextLost()) gl.forceContextLoss();
+    this.retireDraws();
+    this.dropRetired();
+    this.ctx.shared.dispose();
+    this.ctx = { ...this.ctx, shared: new Shared() };
+    this.ctx.geometry.release();
+    for (const p of this.panels.values()) if (p.ctx !== null) p.ctx = this.ctx;
   }
 
   private dropTargets(): void {
@@ -4871,8 +4924,7 @@ export class PanelAreaRenderer implements ContextHolder {
     const w = Math.max(1, Math.floor(width));
     const h = Math.max(1, Math.floor(height));
     if (w !== this.size.w || h !== this.size.h || pixelRatio !== this.size.ratio) {
-      gl.setPixelRatio(pixelRatio);
-      gl.setSize(w, h, false);
+      gl.setDrawingBufferSize(w, h, pixelRatio);
       this.size = { w, h, ratio: pixelRatio };
     }
     const s = timeAt(this.ctx.scene.clock, q);
@@ -4887,17 +4939,23 @@ export class PanelAreaRenderer implements ContextHolder {
     gl.setClearColor(this.background, 1);
     gl.clear();
     gl.setScissorTest(true);
+    const displayed = (p: PanelRender) => p.error === null && p.rect.w >= 1 && p.rect.h >= 1 && opacityAt(p.plan?.declared.opacity, s) > 0;
+    const kept = new Set<string>();
+    for (const [pid] of drawn) {
+      const p = this.panel(pid);
+      if (!replan && (p.plan !== null || p.error !== null)) continue;
+      if (p.keepView) kept.add(pid);
+      this.replan(p, state);
+    }
+    this.ctx.geometry.shareColumns();
     for (const [pid, outer] of drawn) {
       const p = this.panel(pid);
-      const replanned = replan || (p.plan === null && p.error === null);
-      const kept = replanned && p.keepView;
-      if (replanned) this.replan(p, state);
       const rect = inset(outer, (p.plan ?? p.planBeforeError)?.declared.margin);
       const resized = rect.w !== p.rect.w || rect.h !== p.rect.h;
       p.outer = outer;
       p.rect = rect;
       this.advance(p, state, q);
-      if (p.needsFit || (resized && !p.userMoved && !p.held && !kept)) this.fit(p);
+      if (p.needsFit || (resized && !p.userMoved && !p.held && !kept.has(pid))) this.fit(p);
       else if (resized) this.aspect(p);
       this.keyed(p, state, q);
       this.keyed3d(p, q);
@@ -4909,7 +4967,12 @@ export class PanelAreaRenderer implements ContextHolder {
       depthRange(p);
       this.dress(p, q, w, h, pixelRatio);
       if (p.flight !== null) this.dress(p.flight.from, q, w, h, pixelRatio);
+      if (this.compiled || !displayed(p)) continue;
+      for (const scene of [p.sky, p.staticScene, p.scene]) gl.compile(scene, p.drawn);
+      gl.getContext().flush();
+      this.compiled = true;
     }
+    this.ctx.geometry.dropColumns();
     for (const [pid] of drawn) {
       const p = this.panel(pid);
       const rect = p.rect;
@@ -4917,7 +4980,7 @@ export class PanelAreaRenderer implements ContextHolder {
         errors.set(pid, p.error);
         continue;
       }
-      if (rect.w < 1 || rect.h < 1 || opacityAt(p.plan?.declared.opacity, s) <= 0) continue;
+      if (!displayed(p)) continue;
       const y = h - rect.y - rect.h;
       gl.setViewport(rect.x, y, rect.w, rect.h);
       gl.setScissor(rect.x, y, rect.w, rect.h);

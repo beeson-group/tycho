@@ -316,7 +316,7 @@ class Menu {
     });
     row.el.addEventListener('click', () => this.activate(at()));
     row.el.addEventListener('pointerup', (ev) => {
-      if (ev.button === 0 && performance.now() - this.opened > 250) this.activate(at());
+      if (ev.pointerType === 'mouse' && ev.button === 0 && performance.now() - this.opened > 250) this.activate(at());
     });
     return row;
   }
@@ -654,8 +654,8 @@ export function splitButton(app: App, main: HTMLButtonElement, items: () => Menu
 
 export type SelectOption = { value: string; label: string };
 
-export function chromeSelect(app: App, options: { label: string; choices: () => SelectOption[]; value: () => string; text?: () => string; onChange: (value: string) => void; className?: string }): HTMLButtonElement {
-  const b = make('button', `beeson-edit-select ${options.className ?? ''}`.trim());
+export function chromeSelect(app: App, options: { label: string; choices: () => SelectOption[]; value: () => string; text?: () => string; onChange: (value: string) => void }): HTMLButtonElement {
+  const b = make('button', 'beeson-edit-select');
   b.type = 'button';
   b.setAttribute('aria-haspopup', 'menu');
   b.setAttribute('aria-expanded', 'false');

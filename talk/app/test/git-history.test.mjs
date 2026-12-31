@@ -191,6 +191,58 @@ test('the repositories come from the installation of the App, and a missing perm
   assert.deepEqual([editor.status, editor.data.error], [403, 'owner permission required to link a repository']);
 });
 
+test('a blank talk with an uploaded file, or with an edited version tagged before it was connected, is refused with a message, and a tagged version is never lost', async (t) => {
+  const r = await rig(t);
+  const head = gitAs('Pia', r.remote, ['rev-parse', 'main']);
+  const blank = async (title) => {
+    const { id } = (await call(r.app.url, '/api/projects', { method: 'POST', cookie: r.cookie, body: { title, template: 'blank' } })).data.project;
+    const api = (path, body) => call(r.app.url, `/api/projects/${id}/${path}`, { method: body ? 'POST' : 'GET', cookie: r.cookie, body });
+    return { ...r, id, api, dir: r.app.pool.projectDir(id) };
+  };
+  const refused = async (talk) => {
+    const deck = () => readFileSync(join(talk.dir, 'index.html'), 'utf8');
+    assert.equal((await talk.api('git/status')).status, 200);
+    const before = deck();
+    assert.equal((await talk.api('git/link', { repo: r.remote, branch: 'main', autoBackupMinutes: 5 })).status, 200);
+    for (const [path, body] of [['git/commit', { message: 'Mine', sync: true }], ['git/pull', {}]]) {
+      const { status, data } = await talk.api(path, body);
+      assert.equal(status, 409, path);
+      assert.match(data.error, /unrelated.*an empty repository or a branch that does not exist yet/);
+    }
+    await r.app.gitAutoBackup.tick(Date.now());
+    assert.equal(deck(), before);
+    assert.equal(gitAs('Pia', r.remote, ['rev-parse', 'main']), head);
+  };
+
+  const uploaded = await blank('Uploaded');
+  const put = await fetch(`${r.app.url}/api/projects/${uploaded.id}/files/figures/orbit.txt`, { method: 'PUT', headers: { cookie: r.cookie, origin: r.app.url, 'x-slides-app': '1' }, body: 'my orbit' });
+  assert.equal(put.ok, true);
+  await refused(uploaded);
+  assert.equal(readFileSync(join(uploaded.dir, 'figures', 'orbit.txt'), 'utf8'), 'my orbit');
+
+  const tag = async (talk, change) => {
+    const session = await opened(talk);
+    if (change) session.history.replace(change(session.authority.text), 'file', { time: 0 });
+    const { id } = session.history.name('current', 'Before GitHub');
+    const text = session.history.textOf(id);
+    assert.equal(text, session.authority.text);
+    return () => {
+      assert.deepEqual(session.history.list().versions.filter((v) => v.name).map((v) => [v.id, v.name]), [[id, 'Before GitHub']]);
+      assert.equal(session.history.textOf(id), text);
+    };
+  };
+  const tagged = await blank('Tagged');
+  const kept = await tag(tagged, (s) => s.replace('Start editing here.', 'My own slide.'));
+  await refused(tagged);
+  kept();
+
+  const unedited = await blank('Unedited');
+  const still = await tag(unedited);
+  assert.equal((await unedited.api('git/link', { repo: r.remote, branch: 'main' })).status, 200);
+  assert.equal((await unedited.api('git/commit', { message: 'Mine', sync: true })).data.pull.status, 'fast-forward');
+  still();
+});
+
 test('the branches come from the repository, and only a network fault is told as offline', async (t) => {
   const r = await rig(t);
   gitAs('Pia', r.remote, ['branch', 'rehearsal', 'main']);

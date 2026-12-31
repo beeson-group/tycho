@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { opens } from '../../../../src/image-file.ts';
 import { DEFAULT_LOGOS, LOGO_LABELS } from '../../../../src/layout.mjs';
 import { api, copyText, type CliToken, type LogoName, type Logos, type User } from '../api.ts';
-import { Action, ago, Dialog, failure, HomeLogo, initials, Menu, useMenu } from './ui.tsx';
+import { Action, ago, Dialog, failure, Home, initials, Menu, useMenu } from './ui.tsx';
 
 export type Section = 'all' | 'yours' | 'shared' | 'admin';
 
@@ -36,8 +36,7 @@ export function Shell({ user, section, counts, onGo, onLogout, tools, children }
     <div className={`browser${section === 'admin' ? ' admin' : ''}`}>
       <aside className="side">
         <button type="button" className="brand" onClick={() => onGo('all')}>
-          <HomeLogo />
-          tycho.talk
+          <Home />
         </button>
         <nav aria-label="Talks">
           {item('all')}

@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { MOST_TEXT, readPreamble } from '../preamble.ts';
 import { Authority } from '../session/authority.ts';
+import { apply, checksum, valid } from '../session/patch.ts';
 import { FOLDER, NAMED } from '../embedded.ts';
-import { canEdit, FULL, isToken, type Comment, type HelloRequest, type NameRequest, type OpPost, type OpRequest, type Role } from '../session/protocol.ts';
+import { canEdit, formatVersion, FULL, isToken, parseVersion, PAST_MAX, type Comment, type HelloRequest, type NameRequest, type Newer, type OpPost, type OpRequest, type Role, type Version } from '../session/protocol.ts';
 import { NOT_TRAJECTORIES, trajectoryText } from '../session/trajectory.ts';
 import { classesOf, decodeAttr, deferMediaEdits, themeUrlEdit, tokenize, type Attr, type TextEdit } from '../editor/tokens.ts';
 import { AppliedTable, readApplied } from './applied.ts';
@@ -20,7 +21,8 @@ import { assertSafeProjectPath, deleteProjectFile, deleteProjectSubfolder, edita
 import { MoveWatcher } from './moves.ts';
 import { followMoves, renameInProject } from './rename.ts';
 import { isWritten, ROLE_FOLDERS } from '../layout.mjs';
-import { History, type HistoryOptions } from './history.ts';
+import { History, operationOf, type HistoryOptions } from './history.ts';
+import { Lineage, merged, type Fork } from './lineage.ts';
 import { error, fileInside, hiddenSegment, json, paramNames, segmentsOf, servedSegment, serveFile, withParam, type Overlays, type Request, type Response } from './http.ts';
 import { hostPolicy, refusedScripts } from './policy.ts';
 import { MediaWatcher } from './media.ts';
@@ -604,13 +606,14 @@ export function openProject(options: ProjectOptions): ProjectSession {
   const { text, bom } = readText(index);
   const zipName = exportName(options.name ?? basename(root));
   const appliedFile = join(sessionDir, 'applied.json');
-  const authority = new Authority(text, { applied: readApplied(appliedFile) });
+  const authority = new Authority(text, { applied: readApplied(appliedFile), knows: (v) => lineage.knows(v) });
   const files = new Files();
   const recent = managed && isRecent(overlays);
   const short = recent && !text.includes(NAMED) ? files.short(text) : text;
   const split = short === text ? null : new Shared(authority, files, short);
   const shared = split?.authority ?? authority;
   const appliedTable = new AppliedTable(appliedFile, log);
+  const lineage = new Lineage(join(sessionDir, 'lineage.jsonl'), authority.version, text, short, log);
   let lastActive = Date.now();
   const touch = () => {
     lastActive = Date.now();
@@ -619,6 +622,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
   const onWritten = (n: number, written: string) => {
     touch();
     if (authority.written(n)) appliedTable.write(authority.table());
+    lineage.written(formatVersion(authority.epoch, n), written);
     tex.written(written);
     figures.written(written);
   };
@@ -702,6 +706,20 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (!hashes.some((hash) => !files.bytes(hash))) return;
       files.short(history.textOf(v.id) ?? '');
     }
+  };
+  const restore = (fork: Fork, past: Version[], { patches, sent }: Newer, person: string, was: string): boolean => {
+    if (!valid(patches, fork.text.length, fork.text)) return false;
+    const newer = apply(fork.text, patches);
+    const lost = sent ? authority.missing(was) : null;
+    if (lost && !valid(sent, newer.length, newer)) return false;
+    recall([...patches, ...(lost ? sent! : [])].flatMap((p) => files.missing(p.text)));
+    const text = merged(shared.version, fork.text, lost ? apply(newer, sent!) : newer, shared.text);
+    if (split && files.missing(text).length) return false;
+    const ours = operationOf(authority.text, split ? files.full(text) : text);
+    if (ours.length && !authority.enter(ours, person).answer.ok) return false;
+    lineage.learn(past, newer, fork.v, lost ? { v: lost.v, patches: sent! } : undefined);
+    if (lost) authority.restored(was);
+    return true;
   };
   disk.start();
 
@@ -1280,7 +1298,18 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if ('empty' in joined) return error(400, 'the name is empty');
       if ('full' in joined) return error(503, FULL);
       const { member, token } = joined;
-      const applied = typeof hello.was === 'string' ? authority.applied(hello.was) : undefined;
+      const past = Array.isArray(hello.past) && hello.past.length <= PAST_MAX && hello.past.every(parseVersion) ? hello.past : [];
+      const was = typeof hello.was === 'string' ? hello.was : '';
+      const editing = past.length > 0 && !requireEditor(caller);
+      const behind = editing && !lineage.knows(past[past.length - 1]);
+      const lost = editing ? authority.missing(was) : null;
+      let fork = behind || lost ? lineage.fork(past) : null;
+      let apart = behind && !fork;
+      if (fork && hello.newer?.fork === fork.v && hello.newer.sum === checksum(fork.text)) {
+        apart = !restore(fork, past, hello.newer, member.person, was);
+        fork = null;
+      }
+      const applied = fork ? lost?.seq : authority.applied(was);
       const answer = {
         client: member.client,
         token,
@@ -1296,7 +1325,10 @@ export function openProject(options: ProjectOptions): ProjectSession {
         figures: figures.state(),
         media: mediaWatcher.snapshot(),
         ...(applied === undefined ? {} : { applied }),
+        past: lineage.past,
+        ...(apart ? { apart } : {}),
       };
+      if (fork) return json(200, { ...answer, fork: fork.v, text: fork.text });
       const ops = typeof hello.v === 'string' ? shared.since(hello.v) : null;
       return json(200, ops ? { ...answer, ops } : { ...answer, text: shared.text });
     }

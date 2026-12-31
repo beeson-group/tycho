@@ -20,6 +20,7 @@ export { externalUrlsOf } from './single.ts';
 export type { Caller, CloseOptions, ProjectKind, ProjectLimits, ProjectMeta, ProjectOptions, ProjectSession } from './project.ts';
 export { personIdOf } from './people.ts';
 export { decode, Disk } from './disk.ts';
+export { Lineage } from './lineage.ts';
 export { History, moveMarks, operationOf } from './history.ts';
 export { slideChanges, slidesOf } from '../session/slides.ts';
 export { checkAnchors, moveAnchors, REMOVED_MAX, slideAnchorAt, slideAt, startTagAt } from '../session/anchor.ts';

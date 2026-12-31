@@ -31,6 +31,7 @@ export type Project = {
   sizeBytes: number;
   updatedAt: number;
   role: ProjectRole;
+  thumbRev?: string | null;
 };
 
 export type ListedProject = Pick<Project, 'id' | 'title' | 'kind' | 'ownerId' | 'themeVersion' | 'updatedAt'> & {

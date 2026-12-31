@@ -216,6 +216,25 @@ test('managed project enforces auth, show link, viewer commenting without editin
   assert.equal(badPreamble.status, 403);
 });
 
+test('the first page over a far link contains the trajectories of the project as they are on disk', async (t) => {
+  const { base, projectDir, themeDir, brandDir } = makeFixture();
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  mkdirSync(join(projectDir, 'data'));
+  writeFileSync(join(projectDir, 'data', 'halo.js'), 'window.halo = "first";\n');
+  writeFileSync(join(projectDir, 'index.html'), DECK.replace('<h2>First', '<div class="backdrop" data-trajectories="data/halo.js"></div><h2>First'));
+  const project = openProject({ root: projectDir, managed: true, themeFingerprint: 'abcdef012345', overlays: { theme: themeDir, brand: brandDir } });
+  t.after(() => project.close());
+  const owner = { userId: 'u1', name: 'Owner', role: 'owner' };
+  const page = async () => {
+    const res = await project.handle(req('GET', '/index.html', { query: `edit&session&far&v=${project.shared.version}`, headers: { 'sec-fetch-mode': 'navigate', accept: 'text/html' } }), 'index.html', owner);
+    assert.equal(res.status, 200);
+    return /window\.halo = "(\w+)"/.exec(res.body.toString('utf8'))?.[1];
+  };
+  assert.equal(await page(), 'first');
+  writeFileSync(join(projectDir, 'data', 'halo.js'), 'window.halo = "second";\n');
+  assert.equal(await page(), 'second');
+});
+
 test('disconnectUser immediately ends active polls and revokes tokens', async (t) => {
   const { base, projectDir, themeDir, brandDir } = makeFixture();
   const project = openProject({

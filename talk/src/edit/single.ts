@@ -4,7 +4,7 @@ import { decodeAttr, LOGO_ATTRS, tokenize, withTheme, type Attr } from '../edito
 import { dataFileOf } from '../backdrop-files.ts';
 import { ROLE_FOLDERS } from '../layout.mjs';
 import { CSS_ATTRS, CSS_IMPORT, cssUrls, URL_ATTRS, URL_LISTS } from '../references.ts';
-import { dirInside, fileInside, MIME, segmentsOf, type Overlays } from './http.ts';
+import { dirInside, fileInside, mapLimit, MIME, segmentsOf, type Overlays } from './http.ts';
 import { Changed } from './zip.ts';
 
 const AT = 'http://talk.invalid/t/';
@@ -174,7 +174,15 @@ async function build(root: string, html: string, tex: string | null, limit: numb
   const files = new Map<string, string | Buffer | Found>();
   let total = 0;
 
-  const locate = async (value: string, from = ''): Promise<{ name: string; file: string } | null | undefined> => {
+  type Place = { name: string; file: string } | null | undefined;
+  const located = new Map<string, Promise<Place>>();
+  const locate = (value: string, from = ''): Promise<Place> => {
+    const key = `${from}\0${value}`;
+    const known = located.get(key) ?? find(value, from);
+    located.set(key, known);
+    return known;
+  };
+  const find = async (value: string, from: string): Promise<Place> => {
     let url: URL;
     try {
       url = new URL(decodeAttr(value).trim(), AT + from);
@@ -296,11 +304,9 @@ async function build(root: string, html: string, tex: string | null, limit: numb
           if (at && MATHJAX.test(at.name)) {
             const dir = at.name.slice(0, at.name.lastIndexOf('/'));
             const folder = await dirInside(root, dir.split('/'), overlays);
-            for (const name of folder ? await walk(folder) : []) {
-              if (`${dir}/${name}` === at.name) continue;
-              const file = await fileInside(root, `${dir}/${name}`.split('/'), overlays);
-              if (file) await keep(`${dir}/${name}`, file);
-            }
+            const names = (folder ? await walk(folder) : []).map((name) => `${dir}/${name}`).filter((name) => name !== at.name);
+            const found = await mapLimit(names, (name) => fileInside(root, name.split('/'), overlays));
+            for (const [i, name] of names.entries()) if (found[i]) await keep(name, found[i]);
           }
         }
       }

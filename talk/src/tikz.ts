@@ -145,7 +145,7 @@ export function compilingFigure(name: string | null): void {
   for (const n of [was, name]) if (n && !previews.has(n) && !window.beesonFigures?.[n]) drawAgain(n);
 }
 
-export function redrawFigures(mode: Mode): void {
+export function redrawFigures(mode: Mode, scope: ParentNode = document): void {
   latest = mode;
-  for (const el of figuresUnder(document)) if (drawn.has(el)) draw(el, mode);
+  for (const el of figuresUnder(scope)) if (drawn.has(el)) draw(el, mode);
 }

@@ -320,7 +320,15 @@ export function install(app: App): void {
   });
   app.listen('slide', () => format && fillFormat());
   app.onRefresh(['selection', 'content', 'structure'], () => format && fillFormat());
-  new MutationObserver(() => format && fillFormat()).observe(html, { attributes: true, attributeFilter: ['data-theme'] });
+  let themeFormatTimer = 0;
+  new MutationObserver(() => {
+    clearTimeout(themeFormatTimer);
+    if (!format) return;
+    themeFormatTimer = window.setTimeout(() => {
+      themeFormatTimer = 0;
+      if (format) fillFormat();
+    }, 500);
+  }).observe(html, { attributes: true, attributeFilter: ['data-theme'] });
 
   function placeOf(target: Element | null): { kind: Context; target: Element | null } | null {
     if (!target || target.closest('[inert], .beeson-edit-menu, dialog, input, textarea, select, aside.notes')) return null;

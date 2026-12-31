@@ -68,7 +68,35 @@ export function addRestoreSteps(root: ParentNode): void {
   }
 }
 
+function applyTableRules(slide: Element): void {
+  for (const table of slide.querySelectorAll('table')) {
+    const sections = [...table.children].filter((c) => c.tagName === 'THEAD' || c.tagName === 'TBODY' || c.tagName === 'TFOOT');
+    const lastRow = sections.at(-1)?.lastElementChild;
+    const hiddenTail = !!lastRow && lastRow.tagName === 'TR' && lastRow.classList.contains('fragment') && !lastRow.classList.contains('visible');
+    table.classList.toggle('has-hidden-tail', hiddenTail);
+    for (const cell of table.querySelectorAll('.closing-row-cell')) cell.classList.remove('closing-row-cell');
+    if (!hiddenTail) continue;
+    const allRows = sections.flatMap((sec) => [...sec.children].filter((c) => c.tagName === 'TR'));
+    let lastShownIdx = -1;
+    for (let i = 0; i < allRows.length; i++) {
+      const tr = allRows[i];
+      if (!tr.classList.contains('fragment') || tr.classList.contains('visible')) lastShownIdx = i;
+    }
+    if (lastShownIdx < 0) continue;
+    const secRows = [...allRows[lastShownIdx].parentElement!.children].filter((c) => c.tagName === 'TR');
+    const localLast = secRows.indexOf(allRows[lastShownIdx]);
+    for (let r = 0; r <= localLast; r++) {
+      const spanNeeded = localLast - r + 1;
+      for (const cell of secRows[r].children) {
+        const span = Number(cell.getAttribute('rowspan') ?? 1) || 1;
+        if (r === localLast ? span <= 1 : span === spanNeeded) cell.classList.add('closing-row-cell');
+      }
+    }
+  }
+}
+
 export function applySteps(slide: Element): void {
+  applyTableRules(slide);
   const frags = [...slide.querySelectorAll<HTMLElement>('.fragment')];
   if (!slide.querySelector('section')) slide.toggleAttribute('data-complete', !slide.hasAttribute(MOVES_ON) && frags.every((f) => f.classList.contains('visible')));
   const names = [...new Set(frags.flatMap((f) => words(f.dataset.highlight)))];

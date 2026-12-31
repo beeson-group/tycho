@@ -581,6 +581,7 @@ export class Thumbs {
   private readonly busy = new Set<string>();
   private readonly retryMs: number;
   private readonly failed = new Map<string, { stamp: string; at: number }>();
+  private readonly revs = new Map<string, { themeVersion: string; rev: string }>();
 
   constructor(dir: string, render: Thumbs['render'], log: (message: string) => void = () => {}, retryMs = 30_000) {
     this.dir = dir;
@@ -589,14 +590,25 @@ export class Thumbs {
     this.retryMs = retryMs;
   }
 
-  get(projectId: string, root: string, themeVersion: string, mode: 'dark' | 'light', poster = false): Buffer | null {
+  changed(projectId: string): void {
+    this.revs.delete(projectId);
+  }
+
+  revOf(projectId: string, themeVersion: string): string | null {
+    const known = this.revs.get(projectId);
+    return known?.themeVersion === themeVersion ? known.rev : null;
+  }
+
+  get(projectId: string, root: string, themeVersion: string, mode: 'dark' | 'light', poster = false): { image: Buffer; rev: string } | null {
     const deck = statSync(join(root, 'index.html'), { throwIfNoEntry: false });
     if (!deck) return null;
     const stamp = `${themeVersion}:${deck.mtimeMs}:${deck.size}:${inputsStamp(root, null)}`;
+    const rev = createHash('sha256').update(stamp).digest('base64url').slice(0, 16);
+    this.revs.set(projectId, { themeVersion, rev });
     const name = `${basename(projectId)}-${mode}`;
     const file = join(this.dir, `${name}.jpg`);
     try {
-      if (readFileSync(`${file}.stamp`, 'utf8') === stamp) return readFileSync(file);
+      if (readFileSync(`${file}.stamp`, 'utf8') === stamp) return { image: readFileSync(file), rev };
     } catch {}
     const failed = this.failed.get(name);
     if (!this.busy.has(name) && (failed?.stamp !== stamp || Date.now() - failed.at >= this.retryMs)) {
@@ -618,6 +630,7 @@ export class Thumbs {
   }
 
   remove(projectId: string): void {
+    this.revs.delete(projectId);
     for (const mode of ['dark', 'light']) for (const end of ['.jpg', '.jpg.stamp']) rmSync(join(this.dir, `${basename(projectId)}-${mode}${end}`), { force: true });
   }
 }

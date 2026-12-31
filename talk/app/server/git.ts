@@ -375,33 +375,38 @@ export async function withRemoteRollback<T>(dir: string, work: () => Promise<T>)
   }
 }
 
+const PATH_FIELD: Record<string, number> = { 1: 8, 2: 9, u: 10 };
+
 export async function gitStatus(dir: string, linkedBranch = 'main'): Promise<GitStatusInfo> {
   if (!existsSync(join(dir, '.git'))) {
     return { initialized: false, branch: linkedBranch, remote: null, dirty: false, ahead: 0, behind: 0, files: [] };
   }
-  const branch = await runGit(dir, ['symbolic-ref', '--short', 'HEAD']).then(
-    (r) => r.stdout.trim() || linkedBranch,
-    () => linkedBranch,
-  );
-  const remote = await runGit(dir, ['remote', 'get-url', 'origin']).then(
-    (r) => r.stdout.trim() || null,
-    () => null,
-  );
-  const porcelain = await runGit(dir, ['status', '--porcelain', '-uall']).then((r) => r.stdout);
-  const files: GitFileStatus[] = porcelain
-    .split(/\r?\n/)
-    .filter(Boolean)
-    .map((line) => ({ status: line.slice(0, 2).trim() || 'M', path: line.slice(3).trim() }));
-  const { ahead, behind } = await aheadBehind(dir, linkedBranch);
+  const [remote, porcelain] = await Promise.all([originUrl(dir), runGit(dir, ['status', '--porcelain=v2', '--branch', '-z', '-uall']).then((r) => r.stdout)]);
+  let branch = linkedBranch;
+  let born = true;
+  let upstream = '';
+  let counts: { ahead: number; behind: number } | null = null;
+  const files: GitFileStatus[] = [];
+  const records = porcelain.split('\0');
+  for (let i = 0; i < records.length; i++) {
+    const fields = records[i].split(' ');
+    const [kind, key, value] = fields;
+    if (kind === '#') {
+      if (key === 'branch.oid') born = value !== '(initial)';
+      else if (key === 'branch.head' && value !== '(detached)') branch = value;
+      else if (key === 'branch.upstream') upstream = value;
+      else if (key === 'branch.ab') counts = { ahead: Number(value), behind: -Number(fields[3]) };
+    } else if (kind === '?') files.push({ status: '??', path: records[i].slice(2) });
+    else if (kind in PATH_FIELD) {
+      files.push({ status: key.replaceAll('.', ''), path: fields.slice(PATH_FIELD[kind]).join(' ') });
+      if (kind === '2') i++;
+    }
+  }
+  const { ahead, behind } = !born ? { ahead: 0, behind: 0 } : counts && upstream === `origin/${linkedBranch}` ? counts : await aheadBehind(dir, linkedBranch);
   return { initialized: true, branch, remote, dirty: files.length > 0, ahead, behind, files };
 }
 
 async function aheadBehind(dir: string, linkedBranch: string): Promise<{ ahead: number; behind: number }> {
-  const head = await runGit(dir, ['rev-parse', '--verify', '-q', 'HEAD']).then(
-    (r) => r.stdout.trim(),
-    () => '',
-  );
-  if (!head) return { ahead: 0, behind: 0 };
   const tracking = `refs/remotes/origin/${linkedBranch}`;
   const known = await runGit(dir, ['rev-parse', '--verify', '-q', tracking]).then(
     () => true,

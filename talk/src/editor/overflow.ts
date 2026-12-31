@@ -7,19 +7,6 @@ const FIGURE = 'img, video, canvas, iframe, tycho-viewer, .plot, .qr, .tikz, tab
 
 type Turned = { x: number; y: number; w: number; h: number; a: number };
 
-function turnOf(el: Element, slide: Element): number {
-  let deg = 0;
-  for (let at: Element | null = el; at && at !== slide; at = at.parentElement) deg += parseFloat(getComputedStyle(at).rotate) || 0;
-  return deg % 360;
-}
-
-function turnedOf(f: Element, slide: Element): Turned | null {
-  const deg = turnOf(f, slide);
-  if (!deg) return null;
-  const b = orientedBox(f, scaleAt(f), deg);
-  return { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width / 2, h: b.height / 2, a: (deg * Math.PI) / 180 };
-}
-
 function cuts(r: DOMRect, q: Turned): boolean {
   const w = r.width / 2 - 1, h = r.height / 2 - 1;
   const dx = q.x - (r.left + r.width / 2), dy = q.y - (r.top + r.height / 2);
@@ -80,7 +67,8 @@ html.beeson-editing .reveal .beeson-overflow { outline: 2px dashed var(--accent,
 
 export function install(app: App): void {
   injectStyle('overflow', CSS);
-  app.onRefresh(ALL, () => {
+  app.onRefresh(ALL, (flags) => {
+    if (flags.size === 1 && flags.has('selection')) return;
     const slide = app.current();
     const box = app.slides().getBoundingClientRect();
     let n = 0;
@@ -96,8 +84,24 @@ export function install(app: App): void {
       const now = new Map<Element, string>();
       const at = (el: Element) => now.get(el) ?? now.set(el, placeOf(el, slide)).get(el);
       const checked = (t: Element, f: Element) => live.some((c) => c.seen.get(t) === at(t) && c.seen.get(f) === at(f) && (!c.scope || c.scope.contains(t) || c.scope.contains(f)));
-      const figures = [...slide.querySelectorAll(FIGURE)].filter((f) => !f.closest('.plate, .backdrop, .surface, .beeson-off') && !f.parentElement?.closest('.plot') && !f.matches('pre.beeson-pending'))
-        .map((f) => ({ el: f, part: partOf(f), r: f.getBoundingClientRect(), q: turnedOf(f, slide) })).filter((f) => f.r.width > 0 && f.r.height > 0);
+      const turns = new Map<Element, number>();
+      const cachedTurn = (el: Element): number => {
+        const hit = turns.get(el);
+        if (hit !== undefined) return hit;
+        let deg = 0;
+        for (let node: Element | null = el; node && node !== slide; node = node.parentElement) deg += parseFloat(getComputedStyle(node).rotate) || 0;
+        const mod = deg % 360;
+        turns.set(el, mod);
+        return mod;
+      };
+      const figures = live.length
+        ? [...slide.querySelectorAll(FIGURE)].filter((f) => !f.closest('.plate, .backdrop, .surface, .beeson-off') && !f.parentElement?.closest('.plot') && !f.matches('pre.beeson-pending'))
+          .map((f) => {
+            const deg = cachedTurn(f);
+            const q = deg ? (() => { const b = orientedBox(f, scaleAt(f), deg); return { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width / 2, h: b.height / 2, a: (deg * Math.PI) / 180 }; })() : null;
+            return { el: f, part: partOf(f), r: f.getBoundingClientRect(), q };
+          }).filter((f) => f.r.width > 0 && f.r.height > 0)
+        : [];
       const lines = (el: Element) => {
         const range = document.createRange();
         range.selectNodeContents(el);
@@ -118,12 +122,12 @@ export function install(app: App): void {
         const r = el.getBoundingClientRect();
         const reach = !!el.closest('section.figure > .caption') && above.some((b) => meets(r, b));
         const part = partOf(el);
-        const others = figures.filter((f) => f.part !== part && checked(el, f.el));
+        const others = figures.length ? figures.filter((f) => f.part !== part && checked(el, f.el)) : [];
         const hit = (others.length ? lines(el) : []).map((l) => DOMRect.fromRect({ x: Math.max(l.left, r.left), y: Math.max(l.top, r.top), width: Math.min(l.right, r.right) - Math.max(l.left, r.left), height: Math.min(l.bottom, r.bottom) - Math.max(l.top, r.top) })).filter((l) => l.width > 1 && l.height > 1);
         const under = others.filter((f) => hit.some((l) => (f.q ? cuts(l, f.q) : meets(l, f.r))));
         for (const f of under) pairs.push({ text: el, fig: f.el });
         const onFigure = under.length > 0;
-        const tilted = turnOf(el, slide) ? lines(el) : null;
+        const tilted = cachedTurn(el) ? lines(el) : null;
         const off = tilted ? tilted.some(past) : past(r);
         const out = r.width > 0 && r.height > 0 && (off || reach || onFigure || (el !== foot && !foot?.contains(el) && (tilted ? tilted.some(intoFoot) : intoFoot(r))));
         el.classList.toggle('beeson-overflow', out);

@@ -8,7 +8,7 @@ export type Transition = 'none' | 'fade' | 'magic' | 'push';
 
 const RUNTIME = /^(fragment|visible|current-fragment|faint|fade-[\w-]+|semi-fade-out|current-visible|grow|shrink|strike|highlight-[\w-]+)$/;
 
-const slidesOf = (app: App): Element[] => [...app.slides().querySelectorAll(':scope > section')];
+export const slidesOf = (app: App): Element[] => [...app.slides().children].filter((s) => s.localName === 'section');
 
 export function nextShown(app: App, slide: Element): Element | null {
   const list = slidesOf(app);

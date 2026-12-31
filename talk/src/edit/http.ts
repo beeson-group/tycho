@@ -138,3 +138,18 @@ const decodeName = (part: string) => {
 };
 
 export const paramNames = (query: string) => new Set(query.split('&').filter(Boolean).map(decodeName));
+
+const FILES_AT_ONCE = 8;
+
+export async function mapLimit<T, R>(items: readonly T[], fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(FILES_AT_ONCE, items.length) }, worker));
+  return out;
+}

@@ -20,10 +20,40 @@ const failed = (v: Element) => !!v.shadowRoot?.querySelector('.status.error');
 export function whenLoaded(v: Element): Promise<void> {
   let load = loads.get(v);
   if (!load) {
-    const until = performance.now() + 60000;
     load = new Promise((done) => {
-      const poll = () => (loaded(v) || failed(v) || performance.now() > until ? done() : setTimeout(poll, 50));
-      poll();
+      if (loaded(v) || failed(v)) return done();
+      let settled = false;
+      let raf = 0;
+      let timer = 0;
+      let observer: MutationObserver | null = null;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        cancelAnimationFrame(raf);
+        clearTimeout(timer);
+        observer?.disconnect();
+        done();
+      };
+      const check = () => {
+        if (loaded(v) || failed(v)) finish();
+      };
+      const watch = () => {
+        if (settled) return;
+        check();
+        if (settled) return;
+        const root = v.shadowRoot;
+        if (!root) {
+          raf = requestAnimationFrame(watch);
+          return;
+        }
+        observer = new MutationObserver(check);
+        observer.observe(root, { attributes: true, attributeFilter: ['class', 'hidden'], childList: true, subtree: true });
+        check();
+      };
+      timer = window.setTimeout(finish, 60000);
+      if (window.customElements?.get('tycho-viewer')) watch();
+      else if (window.customElements?.whenDefined) void window.customElements.whenDefined('tycho-viewer').then(watch);
+      else watch();
     });
     loads.set(v, load);
   }

@@ -151,6 +151,21 @@ function initLiveShow(): void {
     bustMedia(document, changed);
   };
 
+  const COMPLEX = 'aside.notes, mjx-container, [data-defer-src], [data-defer-poster], tycho-viewer, .tikz, .surface, .plot, .qr, .backdrop, canvas, svg';
+  const REVEAL_STYLE = /^(?:top:\s*-?[\d.]+px;\s*)?display:\s*(?:block|none);?$/;
+  const cleanSection = (el: HTMLElement): string | null => {
+    if (el.querySelector(COMPLEX)) return null;
+    const copy = el.cloneNode(true) as HTMLElement;
+    copy.classList.remove('present', 'past', 'future');
+    if (!copy.classList.length) copy.removeAttribute('class');
+    copy.removeAttribute('hidden');
+    copy.removeAttribute('aria-hidden');
+    const style = copy.getAttribute('style');
+    if (style !== null && REVEAL_STYLE.test(style.trim())) copy.removeAttribute('style');
+    if (copy.getAttribute('data-visibility') === 'uncounted' && copy.matches('.title, .section, .closing')) copy.removeAttribute('data-visibility');
+    return copy.outerHTML;
+  };
+
   const reconcileDeck = async (html: string, base?: string) => {
     const container = slidesContainer();
     if (!container) return;
@@ -186,6 +201,29 @@ function initLiveShow(): void {
         }
       }
       if (placed.length) await settle(placed, null);
+    } else if (!known && incoming.length === existing.length && activeIndex >= 0) {
+      const activeWas = cleanSection(existing[activeIndex]);
+      const activeNow = activeWas === null ? null : cleanSection(incoming[activeIndex]);
+      if (activeWas !== null && activeWas === activeNow) {
+        const placed: HTMLElement[] = [];
+        for (let i = 0; i < incoming.length; i++) {
+          if (i === activeIndex) continue;
+          const was = cleanSection(existing[i]);
+          if (was !== null && was === cleanSection(incoming[i])) continue;
+          const sec = swap(existing[i], nextRaw[i]);
+          if (sec) placed.push(sec);
+        }
+        if (placed.length) await settle(placed, null);
+        return;
+      }
+      const state = win.Reveal?.isReady() ? win.Reveal.getState() : null;
+      const frag = document.createDocumentFragment();
+      for (const sec of incoming) frag.append(document.importNode(sec, true));
+      win.Beeson?.unmount?.(container);
+      container.replaceChildren(frag);
+      pendingCurrent = null;
+      renderPill();
+      await settle([...container.querySelectorAll<HTMLElement>(':scope > section')], state);
     } else {
       const state = win.Reveal?.isReady() ? win.Reveal.getState() : null;
       const frag = document.createDocumentFragment();
@@ -200,16 +238,28 @@ function initLiveShow(): void {
 
   let polling: Promise<void> | null = null;
   let again = false;
+  let pollCount = 0;
   const pollOnce = async () => {
-    const res = await fetch(`.session/live?since=${encodeURIComponent(version)}${latestSections ? '' : '&base'}`, { cache: 'no-store' });
+    const askBase = !latestSections && pollCount > 0;
+    pollCount++;
+    const res = await fetch(`.session/live?since=${encodeURIComponent(version)}${askBase ? '&base' : ''}`, { cache: 'no-store' });
     if (!res.ok) return;
     const data = (await res.json()) as LivePayload;
     if (data.media) refreshMedia(data.media, data.mediaRev);
     if (!data.v || data.v === version) {
-      if (typeof data.base === 'string') latestSections ??= sectionsOf(data.base);
+      if (typeof data.base === 'string' && !latestSections) latestSections = sectionsOf(data.base);
       return;
     }
-    if (typeof data.text === 'string') await reconcileDeck(data.text, data.base);
+    if (typeof data.text === 'string') {
+      let base = data.base;
+      if (!latestSections && base === undefined) {
+        try {
+          const baseRes = await fetch(`.session/live?since=${encodeURIComponent(version)}&base`, { cache: 'no-store' });
+          if (baseRes.ok) base = ((await baseRes.json()) as LivePayload).base;
+        } catch {}
+      }
+      await reconcileDeck(data.text, base);
+    }
     version = data.v;
   };
   const poll = (): Promise<void> => {

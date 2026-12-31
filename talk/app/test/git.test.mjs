@@ -9,7 +9,7 @@ import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadConfig } from '../server/config.ts';
-import { collectCoAuthors, createAppJwt, gitDiff, gitEnv, githubHooks, recordCommitCursor } from '../server/git.ts';
+import { collectCoAuthors, createAppJwt, gitDiff, gitEnv, githubHooks, gitStatus, recordCommitCursor } from '../server/git.ts';
 import { startAppServer } from '../server/http.ts';
 import { personIdOf } from '../../src/edit/people.ts';
 
@@ -1136,4 +1136,33 @@ test('the first pull into a new project imports the remote talk and its theme pi
   const kept = await (await post(srv, alice.cookie, `${editedBase}/git/pull`)).json();
   assert.equal(kept.pull.status, 'conflict-branch');
   assert.match(readFileSync(join(srv.pool.projectDir(edited.id), 'index.html'), 'utf8'), /My own slide\./);
+});
+
+test('gitStatus matches branch, remote, dirty files, ahead, and behind with packed and missing tracking refs', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-git-status-fast-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bare = join(root, 'remote.git');
+  const dir = join(root, 'work');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  execFileSync('git', ['init', '-q', '-b', 'main', dir]);
+  assert.equal((await gitStatus(join(root, 'missing'), 'main')).initialized, false);
+  writeFileSync(join(dir, 'index.html'), '<h1>one</h1>\n');
+  git(dir, 'add', 'index.html');
+  git(dir, 'commit', '-q', '-m', 'init');
+  const localOnly = await gitStatus(dir, 'main');
+  assert.deepEqual([localOnly.initialized, localOnly.branch, localOnly.remote, localOnly.dirty, localOnly.ahead, localOnly.behind], [true, 'main', null, false, 1, 0]);
+  git(dir, 'remote', 'add', 'origin', bare);
+  git(dir, 'push', '-q', '-u', 'origin', 'main');
+  git(dir, 'pack-refs', '--all');
+  const packedClean = await gitStatus(dir, 'main');
+  assert.deepEqual([packedClean.remote, packedClean.dirty, packedClean.ahead, packedClean.behind], [bare, false, 0, 0]);
+  writeFileSync(join(dir, 'index.html'), '<h1>two</h1>\n');
+  writeFileSync(join(dir, 'new.txt'), 'untracked\n');
+  const dirty = await gitStatus(dir, 'main');
+  assert.equal(dirty.dirty, true);
+  assert.deepEqual(dirty.files.map((f) => f.path).sort(), ['index.html', 'new.txt']);
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'ahead');
+  const ahead = await gitStatus(dir, 'main');
+  assert.deepEqual([ahead.dirty, ahead.ahead, ahead.behind], [false, 1, 0]);
 });

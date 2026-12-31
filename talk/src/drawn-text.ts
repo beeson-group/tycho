@@ -1,4 +1,4 @@
-type Typesetter = { startup?: { promise?: Promise<unknown> }; tex2svgPromise?: (tex: string, options: { display: boolean }) => Promise<HTMLElement> };
+type Typesetter = { startup?: { promise?: Promise<unknown> }; typeset?: (elements?: Element[]) => void; tex2svgPromise?: (tex: string, options: { display: boolean }) => Promise<HTMLElement> };
 type Waiting = { tex: string; put: (node: Element | null) => void };
 
 const mathjax = () => {
@@ -40,6 +40,13 @@ function untypeset(tex: string, reason: string): HTMLElement {
 
 async function typesetQueue(before: unknown): Promise<void> {
   await Promise.resolve(before).catch(() => undefined);
+  const ensureFontCache = () => {
+    const mj = mathjax();
+    if (typeof document !== 'undefined' && mj?.typeset && !document.getElementById('MJX-SVG-global-cache')) {
+      try { mj.typeset([]); } catch {}
+    }
+  };
+  ensureFontCache();
   let since = performance.now();
   while (queue.length) {
     const tex = queue[0];
@@ -47,6 +54,7 @@ async function typesetQueue(before: unknown): Promise<void> {
     const node = mj?.tex2svgPromise
       ? await mj.tex2svgPromise(tex, { display: false }).catch((error: unknown) => untypeset(tex, error instanceof Error ? error.message : String(error)))
       : untypeset(tex, 'MathJax is not loaded');
+    ensureFontCache();
     node.removeAttribute('tabindex');
     formulas.set(tex, node);
     queue.shift();

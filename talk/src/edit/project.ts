@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
 import { createHash, randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -8,9 +8,9 @@ import { Authority } from '../session/authority.ts';
 import { FOLDER, NAMED } from '../embedded.ts';
 import { canEdit, FULL, isToken, type Comment, type HelloRequest, type NameRequest, type OpPost, type OpRequest, type Role } from '../session/protocol.ts';
 import { NOT_TRAJECTORIES, trajectoryText } from '../session/trajectory.ts';
-import { classesOf, decodeAttr, deferMedia, HEAD, openTag, rewriteThemeUrls, tokenize } from '../editor/tokens.ts';
+import { classesOf, decodeAttr, deferMediaEdits, themeUrlEdit, tokenize, type Attr, type TextEdit } from '../editor/tokens.ts';
 import { AppliedTable, readApplied } from './applied.ts';
-import { coldHtml, warmTheme } from './cold.ts';
+import { coldLoader, coldRun, coldScript, coldTail, warmTheme } from './cold.ts';
 import { Comments, isCommentId, isFailure, type CommentsOptions, type Failure } from './comments.ts';
 import { AUTHOR, Disk, readOwnFile, readText, renameRetried } from './disk.ts';
 import { Files, Shared, toFull, toShort } from './embedded.ts';
@@ -267,6 +267,21 @@ function boxOf(value: unknown): Box | null {
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
+const fileHashCache = new Map<string, { size: number; mtimeMs: number; hash: string }>();
+const FILE_HASH_CACHE_MAX = 2048;
+
+async function cachedFileHash(file: string, info: { size: number; mtimeMs: number }): Promise<string> {
+  const cached = fileHashCache.get(file);
+  if (cached && cached.size === info.size && cached.mtimeMs === info.mtimeMs) return cached.hash;
+  const hash = sha256(await readFile(file));
+  if (fileHashCache.size >= FILE_HASH_CACHE_MAX) {
+    const oldest = fileHashCache.keys().next().value;
+    if (oldest !== undefined) fileHashCache.delete(oldest);
+  }
+  fileHashCache.set(file, { size: info.size, mtimeMs: info.mtimeMs, hash });
+  return hash;
+}
+
 async function sameFile(dir: string, name: string, size: number, hash: string): Promise<string | null> {
   const dot = name.lastIndexOf('.');
   const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -278,7 +293,8 @@ async function sameFile(dir: string, name: string, size: number, hash: string): 
   for (const f of found.sort((a, b) => a.n - b.n)) {
     const file = join(dir, f.name);
     try {
-      if ((await stat(file)).size === size && sha256(await readFile(file)) === hash) return f.name;
+      const info = await stat(file);
+      if (info.size === size && (await cachedFileHash(file, info)) === hash) return f.name;
     } catch {}
   }
   return null;
@@ -297,47 +313,108 @@ function bodyOf(request: Request): Record<string, unknown> | Response {
 
 const isResponse = (x: unknown): x is Response => !!x && typeof (x as Response).status === 'number' && typeof (x as Response).headers === 'object';
 
-function deferEditHtml(html: string, root: string, editing: boolean): { html: string; injectDefer: string } {
+type TransformOptions = {
+  stripNotes: boolean;
+  rewriteFp: string | null;
+  defer: boolean;
+  editing: boolean;
+  cold: boolean;
+  overlays: Overlays | undefined;
+  editorUrls: string[];
+};
+
+type TransformedHtml = {
+  beforeHead: string;
+  between: string;
+  afterBody: string;
+  hasHeadAt: boolean;
+  hasBody: boolean;
+  injectDefer: string;
+  coldEditor: string;
+};
+
+type EditSpan = TextEdit & { cold?: boolean };
+
+async function transformIndexHtml(html: string, root: string, opts: TransformOptions): Promise<TransformedHtml> {
   const tokens = tokenize(html);
+  const loader = opts.cold && opts.rewriteFp ? coldLoader(opts.rewriteFp, root, opts.overlays) : null;
+  const edits: EditSpan[] = [];
+  const coldLinks: { start: number; end: number; url: string; rewriteEdit: EditSpan | null }[] = [];
+  const scripts: { start: number; end: number; rewritten: string; srcEdit: EditSpan | null; attrs: Attr[]; emptyBody: boolean }[] = [];
+  const backdrops = new Set<string>();
+  let notesDepth = 0;
+  let notesStart = 0;
+  let inSlides = false;
   let slideDepth = 0;
   let slideIndex = -1;
-  let inSlides = false;
   let firstStart = -1;
   let firstEnd = -1;
-  for (const t of tokens) {
-    if (t.type === 'start' && t.name === 'div' && classesOf(t).includes('slides')) {
-      inSlides = true;
+  let headEnd = 0;
+  let htmlEnd = 0;
+  let doctypeEnd = 0;
+  let bodyAt = -1;
+
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (opts.stripNotes) {
+      if (notesDepth > 0) {
+        if (t.type === 'start' && t.name === 'aside') notesDepth++;
+        else if (t.type === 'end' && t.name === 'aside' && --notesDepth === 0) edits.push({ start: notesStart, end: t.end, text: '' });
+        continue;
+      }
+      if (t.type === 'start' && t.name === 'aside' && classesOf(t).includes('notes')) {
+        notesStart = t.start;
+        notesDepth = 1;
+        continue;
+      }
+    }
+    if (t.type === 'end') {
+      if (t.name === 'section' && slideDepth > 0) {
+        slideDepth--;
+        if (slideDepth === 0 && slideIndex === 0) firstEnd = t.end;
+      } else if (t.name === 'body') {
+        bodyAt = t.start;
+      }
       continue;
     }
-    if (!inSlides) continue;
-    if (t.type === 'start' && t.name === 'section') {
+    if (t.type === 'other') {
+      if (!doctypeEnd && /^<!doctype/i.test(html.slice(t.start, t.start + 9))) doctypeEnd = t.end;
+      continue;
+    }
+    if (t.type !== 'start') continue;
+    if (t.name === 'head' && !headEnd) headEnd = t.end;
+    else if (t.name === 'html' && !htmlEnd) htmlEnd = t.end;
+    if (t.name === 'div' && classesOf(t).includes('slides')) inSlides = true;
+    if (inSlides && t.name === 'section') {
       if (slideDepth === 0) {
         slideIndex++;
         if (slideIndex === 0) firstStart = t.start;
       }
       slideDepth++;
-    } else if (t.type === 'end' && t.name === 'section' && slideDepth > 0) {
-      slideDepth--;
-      if (slideDepth === 0 && slideIndex === 0) {
-        firstEnd = t.end;
-        break;
-      }
     }
-  }
-  const firstSlide = firstStart >= 0 && firstEnd > firstStart ? html.slice(firstStart, firstEnd) : '';
-  const firstClean = firstSlide.replace(/<(code|pre|aside)\b[\s\S]*?<\/\1>/gi, '');
-  const needsMath = /\\\(|\\\[/.test(firstClean);
-  const needsThree = /<tycho-viewer\b|\bclass\s*=\s*["'][^"']*\bsurface\b/i.test(firstSlide);
-  const defer: { tycho?: string; mathjaxConfig?: string; mathjax?: string; rest: string[] } = { rest: [] };
-  const edits: { start: number; end: number; text: string }[] = [];
-  let texInline: string | null = null;
-  try {
-    texInline = readFileSync(join(root, 'tex.js'), 'utf8').replace(/<\/script/gi, '<\\/script');
-  } catch {}
-  for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i];
-    if (t.type === 'start' && t.name === 'script') {
-      const src = t.attrs.find((a) => a.name === 'src')?.value ?? '';
+    if (loader && slideIndex === 0 && slideDepth > 0) {
+      const data = t.attrs.find((a) => a.name === 'data-trajectories')?.value ?? '';
+      if (/\.js$/.test(data)) backdrops.add(/^(theme|brand)\//.test(data) ? `@${opts.rewriteFp}/${data}` : data);
+    }
+    if (opts.defer && slideIndex > 0 && (t.name === 'img' || t.name === 'video')) {
+      deferMediaEdits(html, t, edits);
+      continue;
+    }
+    if (t.name === 'link' && opts.rewriteFp) {
+      const href = t.attrs.find((a) => a.name === 'href' && a.value !== null) ?? null;
+      const rewriteEdit = href ? themeUrlEdit(html, href, opts.rewriteFp) : null;
+      const url = rewriteEdit ? rewriteEdit.text : (href?.value ?? '');
+      const rel = t.attrs.find((a) => a.name === 'rel')?.value ?? '';
+      if (loader && /\bstylesheet\b/i.test(rel) && loader.versioned.test(url)) coldLinks.push({ start: t.start, end: t.end, url, rewriteEdit });
+      else if (rewriteEdit) edits.push(rewriteEdit);
+      continue;
+    }
+    if (t.name === 'script') {
+      const srcAttr = t.attrs.find((a) => a.name === 'src' && a.value !== null) ?? null;
+      const srcEdit = srcAttr && opts.rewriteFp ? themeUrlEdit(html, srcAttr, opts.rewriteFp) : null;
+      const rewritten = srcEdit ? srcEdit.text : (srcAttr?.value ?? '');
+      const nextToken = tokens[i + 1];
+      const emptyBody = nextToken?.type === 'end' && nextToken.name === 'script';
       let endToken = t.end;
       for (let j = i + 1; j < tokens.length; j++) {
         const next = tokens[j];
@@ -347,29 +424,156 @@ function deferEditHtml(html: string, root: string, editing: boolean): { html: st
           break;
         }
       }
-      if (/^(?:\.\/)?tex\.js$/.test(src) && texInline !== null) {
-        edits.push({ start: t.start, end: endToken, text: `<script data-slides-tex>${texInline}</script>` });
-      } else if (editing && /(?:^|\/)(?:highlight|notes)\.js$/.test(src)) {
-        defer.rest.push(src);
-        edits.push({ start: t.start, end: endToken, text: '' });
-      } else if (!needsThree && /(?:^|\/)tycho\.js$/.test(src)) {
-        defer.tycho = src;
-        edits.push({ start: t.start, end: endToken, text: '' });
-      } else if (!needsMath && /(?:^|\/)mathjax-config\.js$/.test(src)) {
-        defer.mathjaxConfig = src;
-        edits.push({ start: t.start, end: endToken, text: '' });
-      } else if (!needsMath && /(?:^|\/)tex-svg\.js$/.test(src)) {
-        defer.mathjax = src;
-        edits.push({ start: t.start, end: endToken, text: '' });
-      }
-      continue;
+      if (opts.defer || srcEdit || (loader && emptyBody)) scripts.push({ start: t.start, end: endToken, rewritten, srcEdit, attrs: t.attrs, emptyBody });
     }
   }
-  let out = html;
-  for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
-  out = deferMedia(out);
-  const injectDefer = `<script>window.__slidesDefer=${JSON.stringify(defer).replace(/</g, '\\u003c')};</script>\n`;
-  return { html: out, injectDefer };
+  if (notesDepth > 0) edits.push({ start: notesStart, end: html.length, text: '' });
+
+  const firstSlide = firstStart >= 0 && firstEnd > firstStart ? html.slice(firstStart, firstEnd) : '';
+  const firstClean = opts.defer ? firstSlide.replace(/<(code|pre|aside)\b[\s\S]*?<\/\1>/gi, '') : '';
+  const needsMath = /\\\(|\\\[/.test(firstClean);
+  const needsThree = /<tycho-viewer\b|\bclass\s*=\s*["'][^"']*\bsurface\b/i.test(firstSlide);
+  const defer: { tycho?: string; mathjaxConfig?: string; mathjax?: string; rest: string[] } = { rest: [] };
+  let texRead = false;
+  let texInline: string | null = null;
+  const readTex = () => {
+    if (!texRead) {
+      texRead = true;
+      try {
+        texInline = readFileSync(join(root, 'tex.js'), 'utf8').replace(/<\/script/gi, '<\\/script');
+      } catch {}
+    }
+    return texInline;
+  };
+
+  const warm: string[] = [];
+  let faces = '';
+  let beeson = false;
+  for (const link of coldLinks) {
+    const got = await loader!.piece(link.url);
+    if (got) {
+      faces += got.faces ?? '';
+      warm.push(...got.urls);
+      edits.push({ start: link.start, end: link.end, text: `<style>${got.text}</style>`, cold: true });
+    } else if (link.rewriteEdit) {
+      edits.push(link.rewriteEdit);
+    }
+  }
+  for (const s of scripts) {
+    if (opts.defer && s.rewritten) {
+      if (/^(?:\.\/)?tex\.js$/.test(s.rewritten)) {
+        const inline = readTex();
+        if (inline !== null) {
+          edits.push({ start: s.start, end: s.end, text: `<script data-slides-tex>${inline}</script>` });
+          continue;
+        }
+      } else if (opts.editing && /(?:^|\/)(?:highlight|notes)\.js$/.test(s.rewritten)) {
+        defer.rest.push(s.rewritten);
+        edits.push({ start: s.start, end: s.end, text: '' });
+        continue;
+      } else if (!needsThree && /(?:^|\/)tycho\.js$/.test(s.rewritten)) {
+        defer.tycho = s.rewritten;
+        edits.push({ start: s.start, end: s.end, text: '' });
+        continue;
+      } else if (!needsMath && /(?:^|\/)mathjax-config\.js$/.test(s.rewritten)) {
+        defer.mathjaxConfig = s.rewritten;
+        edits.push({ start: s.start, end: s.end, text: '' });
+        continue;
+      } else if (!needsMath && /(?:^|\/)tex-svg\.js$/.test(s.rewritten)) {
+        defer.mathjax = s.rewritten;
+        edits.push({ start: s.start, end: s.end, text: '' });
+        continue;
+      }
+    }
+    if (loader && s.emptyBody && loader.versioned.test(s.rewritten)) {
+      const got = await loader.piece(s.rewritten);
+      if (got) {
+        const attrs = s.attrs.filter((a) => a.name !== 'src' && a.name !== 'defer').map((a) => ` ${a.name}${a.value === null ? '' : `="${a.value}"`}`).join('');
+        warm.push(...got.urls);
+        beeson ||= /\/theme\/beeson\.js$/.test(s.rewritten);
+        edits.push({ start: s.start, end: s.end, text: coldScript(s.rewritten, got.text, attrs), cold: true });
+        continue;
+      }
+    }
+    if (s.srcEdit) edits.push(s.srcEdit);
+  }
+
+  let coldEditor = '';
+  let coldCount = 0;
+  for (const e of edits) if (e.cold) coldCount++;
+  const editorParts: string[] = [];
+  if (loader && opts.editorUrls.length) {
+    for (const url of opts.editorUrls) {
+      const got = await loader.piece(url);
+      if (got) {
+        warm.push(...got.urls);
+        editorParts.push(coldScript(url, got.text, ' defer'));
+        coldCount++;
+      } else {
+        editorParts.push(`<script defer src="${url}"></script>\n`);
+      }
+    }
+  }
+
+  edits.sort((a, b) => a.start - b.start);
+  if (loader && coldCount > 0) {
+    const late: string[] = [];
+    let data = `<style>${faces}</style>`;
+    for (const url of beeson ? backdrops : new Set<string>()) {
+      const file = await loader.piece(url);
+      if (!file) continue;
+      data += coldScript(url, file.text);
+      late.push(url);
+      if (loader.versioned.test(url)) warm.push(url);
+    }
+    const runTag = coldRun(late);
+    const tailTag = `${data}${coldTail(opts.rewriteFp!, warm)}`;
+    const firstCold = edits.find((e) => e.cold);
+    if (firstCold) firstCold.text = runTag + firstCold.text;
+    else if (editorParts.length) editorParts[0] = runTag + editorParts[0];
+    if (editorParts.length) editorParts[editorParts.length - 1] += tailTag;
+    else {
+      const lastCold = [...edits].reverse().find((e) => e.cold);
+      if (lastCold) lastCold.text += tailTag;
+    }
+    coldEditor = editorParts.join('');
+  }
+
+  const headAt = headEnd || htmlEnd || doctypeEnd || 0;
+  const hasBody = bodyAt >= 0;
+  const splitBody = hasBody ? bodyAt : html.length;
+  const beforeHeadParts: string[] = [];
+  const betweenParts: string[] = [];
+  const afterBodyParts: string[] = [];
+  const pushSlice = (from: number, to: number) => {
+    if (to <= from) return;
+    if (from < headAt) {
+      const end = Math.min(to, headAt);
+      beforeHeadParts.push(html.slice(from, end));
+      from = end;
+    }
+    if (to > from && from < splitBody) {
+      const end = Math.min(to, splitBody);
+      betweenParts.push(html.slice(from, end));
+      from = end;
+    }
+    if (to > from) afterBodyParts.push(html.slice(from, to));
+  };
+  const pushText = (at: number, text: string) => {
+    if (!text) return;
+    if (at < headAt) beforeHeadParts.push(text);
+    else if (at < splitBody) betweenParts.push(text);
+    else afterBodyParts.push(text);
+  };
+  let cursor = 0;
+  for (const e of edits) {
+    if (e.start > cursor) pushSlice(cursor, e.start);
+    pushText(e.start, e.text);
+    cursor = e.end;
+  }
+  pushSlice(cursor, html.length);
+  const injectDefer = opts.defer ? `<script>window.__slidesDefer=${JSON.stringify(defer).replace(/</g, '\\u003c')};</script>\n` : '';
+  return { beforeHead: beforeHeadParts.join(''), between: betweenParts.join(''), afterBody: afterBodyParts.join(''), hasHeadAt: headAt > 0, hasBody, injectDefer, coldEditor };
 }
 
 function isRecent(overlays: Overlays | undefined): boolean {
@@ -1039,12 +1243,15 @@ export function openProject(options: ProjectOptions): ProjectSession {
         if (request.method !== 'GET') return error(405, 'GET');
         const query = new URLSearchParams(request.query);
         const since = query.get('since') ?? '';
+        const wantBase = query.has('base');
         const media = mediaWatcher.snapshot();
-        const text = caller.role === 'show' ? withoutNotes(shared.text) : shared.text;
         if (since && since === shared.version) {
-          return json(200, { v: shared.version, mediaRev: mediaWatcher.rev, media, unchanged: true, ...(query.has('base') ? { base: text } : {}) });
+          if (!wantBase) return json(200, { v: shared.version, mediaRev: mediaWatcher.rev, media, unchanged: true });
+          const base = caller.role === 'show' ? strippedText() : shared.text;
+          return json(200, { v: shared.version, mediaRev: mediaWatcher.rev, media, unchanged: true, base });
         }
-        const at = since && query.has('base') && caller.role !== 'show' ? shared.reach(since) : null;
+        const text = caller.role === 'show' ? strippedText() : shared.text;
+        const at = since && wantBase && caller.role !== 'show' ? shared.reach(since) : null;
         const base = at === null ? null : shared.textAt(at);
         return json(200, { v: shared.version, mediaRev: mediaWatcher.rev, media, text, ...(base === null ? {} : { base }) });
       }
@@ -1143,6 +1350,9 @@ export function openProject(options: ProjectOptions): ProjectSession {
   }
 
   const refused = new Set<string>();
+  let ready = { of: '', pages: new Map<string, TransformedHtml>() };
+  let strippedCache = { version: '', text: '' };
+  const strippedText = () => (strippedCache.version === shared.version ? strippedCache.text : (strippedCache = { version: shared.version, text: withoutNotes(shared.text) }).text);
   async function indexHtml(request: Request, caller?: Caller): Promise<Response> {
     const names = paramNames(request.query);
     let version = shared.version;
@@ -1150,10 +1360,10 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const navigation = mode ? mode === 'navigate' : (request.headers.accept ?? '').includes('text/html');
     const whole = names.has('print-pdf') || (!names.has('session') && (names.has('edit') || !navigation));
     let html = whole ? authority.text : shared.text;
-    if (managed && caller?.role === 'show' && (names.has('edit') || names.has('session') || names.has('version') || names.has('aside'))) {
+    const stripNotes = managed && caller?.role === 'show';
+    if (stripNotes && (names.has('edit') || names.has('session') || names.has('version') || names.has('aside'))) {
       return error(403, 'this show link is view only');
     }
-    if (managed && caller?.role === 'show') html = withoutNotes(html);
     const extra: Record<string, string> = managed && caller ? { 'x-slides-managed': '1', 'x-slides-role': caller.role } : {};
     const guard = (text: string): Record<string, string> => {
       if (managed) return {};
@@ -1176,6 +1386,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     let bootJson: string | null = null;
     let injectHead = '';
     let editorScripts = '';
+    let editorUrls: string[] = [];
     const cold = names.has('far') && !!options.themeFingerprint && warmTheme(request.headers.cookie) !== options.themeFingerprint;
     if (names.has('session')) {
       const v = new URLSearchParams(request.query).get('v');
@@ -1192,10 +1403,11 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (managed && caller && names.has('edit') && navigation) {
         const vJson = JSON.stringify(version);
         const themePrefix = options.themeFingerprint ? `@${options.themeFingerprint}/theme` : 'theme';
+        editorUrls = [`${themePrefix}/editor-session.js`, `${themePrefix}/session.js`, `${themePrefix}/editor.js`];
         injectHead = `<script>try{const u=new URL(location.href);if(u.searchParams.has('ticket')||u.searchParams.get('v')!==${vJson}){u.searchParams.delete('ticket');u.searchParams.set('v',${vJson});history.replaceState(null,'',u.pathname+u.search.replace(/=(?=&|$)/g,'')+u.hash);}}catch{}</script>\n`;
-        editorScripts = `<script defer src="${themePrefix}/editor-session.js"></script>\n`
-          + `<script defer src="${themePrefix}/session.js" data-slides-session></script>\n`
-          + `<script defer src="${themePrefix}/editor.js" data-slides-editor></script>\n`;
+        editorScripts = `<script defer src="${editorUrls[0]}"></script>\n`
+          + `<script defer src="${editorUrls[1]}" data-slides-session></script>\n`
+          + `<script defer src="${editorUrls[2]}" data-slides-editor></script>\n`;
         const places = await fileInside(root, ['theme', 'editor-places.js'], overlays);
         if (places) injectHead += `<script data-slides-places data-role="${caller.role}">${await readFile(places, 'utf8')}</script>\n`;
         injectHead += cold ? '<script type="text/plain" data-slides-editor></script>\n' : editorScripts;
@@ -1231,35 +1443,46 @@ export function openProject(options: ProjectOptions): ProjectSession {
       }
     }
     const shown = managed && !!options.liveShow && !names.has('edit') && !names.has('session') && !names.has('print-pdf') && !names.has('version') && !names.has('aside');
-    if (shown) {
-      const tag = `<script defer src=".session/live-show.js" data-slides-version="${version.replace(/[^A-Za-z0-9._-]/g, '')}" data-slides-media-rev="${mediaWatcher.rev}"></script>`;
-      const closeBody = html.lastIndexOf('</body>');
-      html = closeBody >= 0 ? `${html.slice(0, closeBody)}${tag}\n${html.slice(closeBody)}` : `${html}\n${tag}\n`;
+    const rewriteFp = managed && options.themeFingerprint && ((shown && navigation) || names.has('session') || names.has('from-editor')) ? options.themeFingerprint : null;
+    const defer = Boolean(injectHead || (recent && shown && navigation));
+    const useCold = Boolean(cold && editorUrls.length && rewriteFp);
+    const liveTag = shown ? `<script defer src=".session/live-show.js" data-slides-version="${version.replace(/[^A-Za-z0-9._-]/g, '')}" data-slides-media-rev="${mediaWatcher.rev}"></script>` : '';
+    if (!rewriteFp && !defer && !useCold) {
+      if (stripNotes) html = whole ? withoutNotes(html) : strippedText();
+      if (liveTag) {
+        const closeBody = html.lastIndexOf('</body>');
+        html = closeBody >= 0 ? `${html.slice(0, closeBody)}${liveTag}\n${html.slice(closeBody)}` : `${html}\n${liveTag}\n`;
+      }
+      const tag = `${bootJson ? `<script type="application/json" id="beeson-session-boot">${bootJson}</script>\n` : ''}`;
+      if (tag) {
+        const closeBody = html.lastIndexOf('</body>');
+        html = closeBody >= 0 ? `${html.slice(0, closeBody)}${tag}${html.slice(closeBody)}` : `${html}\n${tag}`;
+      }
+      const body = Buffer.from(disk.bom ? `\ufeff${html}` : html, 'utf8');
+      return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'x-session-version': version, ...extra, ...guard(html) }, body };
     }
-    if (managed && options.themeFingerprint && ((shown && navigation) || names.has('session') || names.has('from-editor'))) {
-      html = rewriteThemeUrls(html, options.themeFingerprint);
+    const tex = statSync(join(root, 'tex.js'), { throwIfNoEntry: false });
+    const of = `${version} ${tex?.mtimeMs} ${tex?.size}`;
+    if (ready.of !== of) ready = { of, pages: new Map() };
+    const { pages } = ready;
+    const kind = `${whole} ${stripNotes} ${rewriteFp} ${defer} ${!!injectHead}`;
+    let prepared = useCold ? undefined : pages.get(kind);
+    if (!prepared) {
+      prepared = await transformIndexHtml(html, root, { stripNotes, rewriteFp, defer, editing: !!injectHead, cold: useCold, overlays, editorUrls: useCold ? editorUrls : [] });
+      if (!useCold) pages.set(kind, prepared);
     }
-    if (injectHead || (recent && shown && navigation)) {
-      const deferred = deferEditHtml(html, root, !!injectHead);
-      html = deferred.html;
-      injectHead += deferred.injectDefer;
-      const at = (openTag(html, HEAD) ?? openTag(html, /<html[\s/>]/i) ?? openTag(html, /<!doctype/i))?.end ?? 0;
-      html = `${html.slice(0, at)}${at ? '\n' : ''}${injectHead}${html.slice(at)}`;
-    }
-    const tag = `${bootJson ? `<script type="application/json" id="beeson-session-boot">${bootJson}</script>\n` : ''}${cold ? editorScripts : ''}`;
-    if (tag) {
-      const closeBody = html.lastIndexOf('</body>');
-      html = closeBody >= 0 ? `${html.slice(0, closeBody)}${tag}${html.slice(closeBody)}` : `${html}\n${tag}`;
-    }
-    if (cold && editorScripts) html = await coldHtml(html, options.themeFingerprint!, root, overlays);
-    const body = Buffer.from(disk.bom ? `\ufeff${html}` : html, 'utf8');
-    return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'x-session-version': version, ...extra, ...guard(html) }, body };
+    const headChunk = defer ? `${prepared.hasHeadAt ? '\n' : ''}${injectHead}${prepared.injectDefer}` : '';
+    const bodyLead = liveTag ? `${liveTag}\n` : '';
+    const bodyTail = `${bootJson ? `<script type="application/json" id="beeson-session-boot">${bootJson}</script>\n` : ''}${useCold ? prepared.coldEditor : ''}`;
+    const out = `${prepared.beforeHead}${headChunk}${prepared.between}${bodyLead}${bodyTail}${prepared.afterBody}`;
+    const body = Buffer.from(disk.bom ? `\ufeff${out}` : out, 'utf8');
+    return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'x-session-version': version, ...extra, ...guard(out) }, body };
   }
 
   let loaded = { version: '', paths: new Set<string>() };
   const shownToViewer = (segments: string[]): boolean => {
     if (shownToShowLink(segments)) return true;
-    if (loaded.version !== shared.version) loaded = { version: shared.version, paths: loadedBy(withoutNotes(shared.text)) };
+    if (loaded.version !== shared.version) loaded = { version: shared.version, paths: loadedBy(strippedText()) };
     return loaded.paths.has(segments.join('/'));
   };
 

@@ -691,7 +691,8 @@ export function install(app: App): void {
     const fingerprint = /\/@([0-9a-f]{12})\/theme\/$/.exec(themeUrl('.'))?.[1];
     const version = show && fingerprint ? (app.session?.shown ?? null) : null;
     const tex = (window as { beesonTex?: Tex }).beesonTex;
-    const text = later ? render() : downloaded && !app.handle ? app.saved : version !== null ? shownDeck(render(), fingerprint!, version, tex ? texScript(tex) : null) : null;
+    const deckText = () => (!app.dirty && !app.tagEdits.size && app.saved !== null ? app.saved : render());
+    const text = later ? render() : downloaded && !app.handle ? app.saved : version !== null ? shownDeck(deckText(), fingerprint!, version, tex ? texScript(tex) : null) : null;
     const url = `${deckAddress(show ? [] : ['from-editor'])}${hash}`;
     if (show) return { win: show.load(url, text) };
     const win = window.open(text === null ? url : '', '_blank');

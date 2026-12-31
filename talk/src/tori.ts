@@ -57,11 +57,17 @@ function spot(state: State, torus: Torus, n: number, turn: number): Float64Array
   const phase = state.verticalTurn * turn + ((TAU + torus.rotation) * n) / M;
   const s = torus.sums;
   let x = s[m * 4], y = s[m * 4 + 2];
+  const c1 = Math.cos(phase), s1 = Math.sin(phase);
+  let cos = c1, sin = s1;
   for (let k = 1; k <= J; k++) {
     const o = (k * M + m) * 4;
-    const cos = Math.cos(k * phase), sin = Math.sin(k * phase);
     x += 2 * (s[o] * cos - s[o + 1] * sin);
     y += 2 * (s[o + 2] * cos - s[o + 3] * sin);
+    if (k < J) {
+      const nextCos = cos * c1 - sin * s1;
+      sin = sin * c1 + cos * s1;
+      cos = nextCos;
+    }
   }
   state.at[0] = x;
   state.at[1] = y;
@@ -132,12 +138,15 @@ function draw(frame: Frame<State>, seconds: number, duration: number): void {
   const lo = tori[0].alpha, hi = tori[tori.length - 1].alpha;
   const alone = shown.length === 1;
   const length = TRAIN * STEPS * (alone ? ALONE : 1);
-  const point = (torus: Torus, at: number, turn: number): [number, number] => {
-    const from = Math.floor(at);
+  let px = 0, py = 0, qx = 0, qy = 0;
+  const pointInto = (torus: Torus, at: number, turn: number, out: 0 | 1): void => {
+    const from = Math.floor(at), frac = at - from;
     const a = spot(state, torus, from, turn);
     const ax = a[0], ay = a[1];
     const b = spot(state, torus, from + 1, turn);
-    return [X(ax + (b[0] - ax) * (at - from)), Y(ay + (b[1] - ay) * (at - from))];
+    const rx = X(ax + (b[0] - ax) * frac), ry = Y(ay + (b[1] - ay) * frac);
+    if (out === 0) { px = rx; py = ry; }
+    else { qx = rx; qy = ry; }
   };
   const dot = (x: number, y: number, size: number) => {
     g.moveTo(x + DOT * size, y);
@@ -155,12 +164,12 @@ function draw(frame: Frame<State>, seconds: number, duration: number): void {
     g.beginPath();
     for (let r = 0; r < orbits; r++) {
       let a = head;
-      let [px, py] = point(tori[n], a, r / orbits);
+      pointInto(tori[n], a, r / orbits, 0);
       dot(px, py, HEAD);
       let carry = DOT_SPACING;
       while (a > first) {
         const b = Math.max(first, Math.ceil(a) - 1);
-        const [qx, qy] = point(tori[n], b, r / orbits);
+        pointInto(tori[n], b, r / orbits, 1);
         const segment = Math.hypot(qx - px, qy - py);
         while (carry <= segment) {
           const f = carry / segment;

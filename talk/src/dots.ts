@@ -12,7 +12,6 @@ type AnyKind = Kind<unknown, unknown>;
 const KINDS: Record<string, AnyKind> = { poincare: poincare as unknown as AnyKind, tori: tori as unknown as AnyKind, normalForm: normalForm as unknown as AnyKind };
 export const DOTTED = Object.keys(KINDS);
 
-const SECONDS_BETWEEN_FRAMES = 1 / 31;
 const FAINTEST_CONTRAST = 1.6;
 const SHARPEST = 3;
 const PRINT_SHARPNESS = 2;
@@ -222,6 +221,7 @@ export class Dots {
         this.fittedFor = key;
       }
     }
+    this.colors = null;
     this.redraw();
   }
 
@@ -274,12 +274,9 @@ export class Dots {
     if (this.raf || (this.finished && !this.kind.endless)) return;
     const span = this.span;
     this.t0 = performance.now() - (this.finished ? span * 1000 : 0);
-    let drawn = -Infinity;
     const tick = (now: number) => {
       this.raf = requestAnimationFrame(tick);
       const seconds = (now - (this.t0 ?? now)) / 1000;
-      if (seconds - drawn < SECONDS_BETWEEN_FRAMES) return;
-      drawn = seconds;
       if (seconds >= span) this.finished = true;
       if (this.finished && !this.kind.endless) {
         this.stop();
@@ -294,6 +291,7 @@ export class Dots {
     this.pending = false;
     this.finished = true;
     this.t0 = null;
+    this.colors = null;
     this.redraw();
   }
 

@@ -1,6 +1,6 @@
 import type { App } from '../../editor/app.ts';
 import type { Applied, Port } from '../../editor/session/port.ts';
-import { apply, diff, mergePatches } from '../patch.ts';
+import { apply, checksumAsync, diff, mergePatches } from '../patch.ts';
 import { dropped, early, keeps } from './copy.ts';
 import { NAME, store } from './join.ts';
 import { canEdit, FULL, type AppliedOp, type CommentsEvent, type Ended, type EventsAnswer, type FigureState, type HelloAnswer, type HelloRequest, type KnownPerson, type OpPost, type Patch, type Person, type Presence, type Restored, type Role, type Taken, type Token, type Version } from '../protocol.ts';
@@ -104,6 +104,9 @@ export class Client {
   private changes = 0;
   private changeWaiters: (() => void)[] = [];
   private framed = false;
+  private frameTimer = 0;
+  private frameStarted = 0;
+  private sumGen = 0;
   private driving = false;
   private deciding = false;
   private inbox: AppliedOp[] = [];
@@ -290,7 +293,7 @@ export class Client {
     if (this.acked()) return Promise.resolve();
     if (this.ended) return Promise.reject(new Error('The session has ended'));
     if (this.blocked) return Promise.reject(new Error(BLOCKED));
-    if (this.dirty) this.frame();
+    if (this.dirty || this.framed) this.runFrame();
     return new Promise((done, fail) => this.ackWaiters.push({ done, fail }));
   }
 
@@ -339,18 +342,24 @@ export class Client {
     this.emit('edited');
   }
 
+  private runFrame(): void {
+    this.framed = false;
+    clearTimeout(this.frameTimer);
+    this.frameTimer = 0;
+    this.frameStarted = 0;
+    void this.drive();
+  }
+
   private frame(): void {
-    if (this.framed) return;
-    this.framed = true;
-    const run = () => {
-      if (!this.framed) return;
-      this.framed = false;
-      cancelAnimationFrame(raf);
-      clearTimeout(whileOccluded);
-      void this.drive();
-    };
-    const raf = requestAnimationFrame(run);
-    const whileOccluded = window.setTimeout(run, 100);
+    const now = performance.now();
+    if (!this.framed) {
+      this.framed = true;
+      this.frameStarted = now;
+    } else if (now - this.frameStarted >= 600) {
+      return;
+    }
+    clearTimeout(this.frameTimer);
+    this.frameTimer = window.setTimeout(() => this.runFrame(), 180);
   }
 
   private read(): string | null {
@@ -433,7 +442,25 @@ export class Client {
     const was = { text: sync.base, v: sync.version };
     const before = sync.mine;
     const dropped: Patch[] = [];
-    const out = sync.receive(ops, dropped);
+    const deferSum = sync.base.length > 200_000 && ops.length > 0;
+    const out = sync.receive(ops, dropped, !deferSum);
+    if (deferSum && !sync.needsResync) {
+      const gen = ++this.sumGen;
+      const version = sync.version;
+      const text = sync.base;
+      const expected = ops[ops.length - 1].sum;
+      const pieces =
+        ops.length === 1 && ops[0].patches.length === 1
+          ? [was.text.slice(0, ops[0].patches[0].start), ops[0].patches[0].text, was.text.slice(ops[0].patches[0].end)]
+          : text;
+      void checksumAsync(pieces, () => !!this.ended || this.sumGen !== gen || this.sync !== sync || sync.version !== version).then((sum) => {
+        if (sum === null || this.ended || this.sync !== sync || sync.version !== version) return;
+        if (sum !== expected) {
+          sync.flagResync();
+          void this.drive();
+        }
+      });
+    }
     this.emit('rebased', before);
     if (dropped.length) this.emit('dropped', before);
     if (sync.version !== was.v) this.emit('base', was.text, was.v, ops);

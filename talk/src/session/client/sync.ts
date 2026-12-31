@@ -73,8 +73,12 @@ export class Sync {
     this.replica.answer(post, answer);
   }
 
-  receive(ops: AppliedOp[], dropped?: Patch[]): string | null {
-    return this.replica.receiveAll(ops, dropped);
+  receive(ops: AppliedOp[], dropped?: Patch[], verifySum = true): string | null {
+    return this.replica.receiveAll(ops, dropped, verifySum);
+  }
+
+  flagResync(): void {
+    this.replica.needsResync = true;
   }
 
   resync({ text, v, past }: Whole, wins?: Side): string | null {

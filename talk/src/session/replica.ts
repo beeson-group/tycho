@@ -1,6 +1,6 @@
 import type { AppliedOp, Newer, OpAnswer, OpRequest, Patch, Version } from './protocol.ts';
 import { formatVersion, parseVersion } from './protocol.ts';
-import { alignTo, apply, checksum, coreOf, diff, mergePatches, moveOffsets, placed, shift, valid, wellFormed } from './patch.ts';
+import { alignTo, apply, checksum, coreOf, diff, mergePatches, moveOffsets, placed, shift, valid, wellFormed, wellFormedEdit } from './patch.ts';
 
 export type Side = 'ours' | 'theirs';
 
@@ -27,6 +27,7 @@ export class Replica {
   private waitFor = -1;
   private places: number[] = [];
   private others: number[] = [];
+  private formed = false;
 
   constructor(client: string, text: string, v: Version, seq = 0) {
     const parsed = parseVersion(v);
@@ -34,6 +35,7 @@ export class Replica {
     this.id = client;
     this.base = text;
     this.mine = text;
+    this.formed = wellFormed(text) === text;
     this.epoch = parsed.epoch;
     this.n = parsed.n;
     this.seq = seq;
@@ -74,7 +76,8 @@ export class Replica {
 
   edit(text: string, places: readonly number[] = []): string | null {
     const was = this.mine;
-    this.mine = wellFormed(text);
+    this.mine = this.formed ? wellFormedEdit(was, text) : wellFormed(text);
+    this.formed = true;
     const moved = moveOffsets(this.places, was, this.mine);
     this.places = [...moved, ...places.filter((h) => !moved.includes(h))];
     this.others = moveOffsets(this.others, was, this.mine);
@@ -146,9 +149,9 @@ export class Replica {
     return this.mine === before ? null : this.mine;
   }
 
-  receiveAll(ops: AppliedOp[], dropped: Patch[] = []): string | null {
+  receiveAll(ops: AppliedOp[], dropped: Patch[] = [], verifySum = true): string | null {
     const before = this.mine;
-    ops.forEach((op, i) => this.take(op, 'ours', dropped, i === ops.length - 1, false));
+    ops.forEach((op, i) => this.take(op, 'ours', dropped, verifySum && i === ops.length - 1, false));
     return this.mine === before ? null : this.mine;
   }
 

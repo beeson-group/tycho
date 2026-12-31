@@ -13,16 +13,57 @@ function offsets(lines: string[]): number[] {
 
 type Hunk = { a0: number; a1: number; b0: number; b1: number };
 
-const CHUNK = 2048;
+const CHUNK = 65536;
+const SMALL_CHUNK = 2048;
+
+type SharedHint = { base: string; text: string; start: number; endA: number; endB: number };
+const HINT_KEY = '__beesonSharedHints';
+
+function hints(): SharedHint[] {
+  const g = globalThis as Record<string, unknown>;
+  let list = g[HINT_KEY] as SharedHint[] | undefined;
+  if (!list) {
+    list = [];
+    g[HINT_KEY] = list;
+  }
+  return list;
+}
+
+export function noteShared(base: string, text: string, start: number, endA: number, endB: number): void {
+  if (base === text) return;
+  const list = hints();
+  list.unshift({ base, text, start, endA, endB });
+  if (list.length > 4) list.length = 4;
+}
+
+function hintBounds(a: string, b: string): [number, number] | null {
+  const list = hints();
+  let fromA: SharedHint | null = null;
+  let fromB: SharedHint | null = null;
+  for (const h of list) {
+    if (h.base === a && h.text === b) return [h.start, a.length - h.endA];
+    if (h.base === b && h.text === a) return [h.start, b.length - h.endA];
+    if (!fromA && h.text === a) fromA = h;
+    if (!fromB && h.text === b) fromB = h;
+  }
+  if (fromA && fromB && fromA.base === fromB.base) {
+    return [Math.min(fromA.start, fromB.start), Math.min(fromA.base.length - fromA.endA, fromB.base.length - fromB.endA)];
+  }
+  return null;
+}
 
 export function shared(a: string, b: string): [number, number] {
+  if (a === b) return [a.length, 0];
   const n = Math.min(a.length, b.length);
-  let s = 0;
+  const bound = hintBounds(a, b);
+  let s = bound ? Math.min(n, bound[0]) : 0;
   while (s + CHUNK <= n && a.slice(s, s + CHUNK) === b.slice(s, s + CHUNK)) s += CHUNK;
+  while (s + SMALL_CHUNK <= n && a.slice(s, s + SMALL_CHUNK) === b.slice(s, s + SMALL_CHUNK)) s += SMALL_CHUNK;
   while (s < n && a.charCodeAt(s) === b.charCodeAt(s)) s += 1;
   const most = n - s;
-  let t = 0;
+  let t = bound ? Math.min(most, bound[1]) : 0;
   while (t + CHUNK <= most && a.slice(a.length - t - CHUNK, a.length - t) === b.slice(b.length - t - CHUNK, b.length - t)) t += CHUNK;
+  while (t + SMALL_CHUNK <= most && a.slice(a.length - t - SMALL_CHUNK, a.length - t) === b.slice(b.length - t - SMALL_CHUNK, b.length - t)) t += SMALL_CHUNK;
   while (t < most && a.charCodeAt(a.length - 1 - t) === b.charCodeAt(b.length - 1 - t)) t += 1;
   return [s, t];
 }

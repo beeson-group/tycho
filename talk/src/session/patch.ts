@@ -1,6 +1,6 @@
-import { balanced, carry, changes, shared, stay } from '../editor/merge.ts';
+import { balanced, carry, changes, noteShared, shared, stay } from '../editor/merge.ts';
 import { goesOn, mergeRun, spaced } from './run.ts';
-import { tokenize, type Token } from '../editor/tokens.ts';
+import { notedTokens, tokenize, type Token } from '../editor/tokens.ts';
 import type { Patch } from './protocol.ts';
 
 export type { Patch };
@@ -27,6 +27,15 @@ export function wellFormed(text: string): string {
   return parts.join('');
 }
 
+export function wellFormedEdit(was: string, text: string): string {
+  if (was === text) return text;
+  const [s, t] = shared(was, text);
+  const from = Math.max(0, s - 1);
+  const to = Math.min(text.length, text.length - t + 1);
+  const slice = text.slice(from, to);
+  return wellFormed(slice) === slice ? text : wellFormed(text);
+}
+
 export const MAX_PATCHES = 2000;
 
 export function valid(patches: unknown, n: number, text?: string): patches is Patch[] {
@@ -45,6 +54,12 @@ export function valid(patches: unknown, n: number, text?: string): patches is Pa
 
 export function apply(text: string, patches: Patch[]): string {
   if (patches.length === 0) return text;
+  if (patches.length === 1) {
+    const p = patches[0];
+    const out = text.slice(0, p.start) + p.text + text.slice(p.end);
+    noteShared(text, out, p.start, p.end, p.start + p.text.length);
+    return out;
+  }
   const parts: string[] = [];
   let at = 0;
   for (const p of patches) {
@@ -222,12 +237,58 @@ export function mergeTexts(base: string, theirs: string, ours: string, once = fa
   return apply(base, mergePatches(t, o, 'ours', base, true, undefined, !once).patches);
 }
 
-let cached: { text: string; tokens: Token[]; lowercaseLonger: boolean } | null = null;
-function tokensOf(text: string): Token[] {
-  if (cached?.text === text) return cached.tokens;
-  const tokens = (cached && retokenize(cached, text)) ?? tokenize(text);
-  cached = { text, tokens, lowercaseLonger: text.includes('\u0130') };
-  return tokens;
+type TokenCache = {
+  text: string;
+  left: Token[];
+  right: Token[];
+  rightFrom: number;
+  rightShift: number;
+  lowercaseLonger: boolean;
+};
+
+let cached: TokenCache | null = null;
+
+function cacheLength(c: TokenCache): number {
+  return c.left.length + (c.right.length - c.rightFrom);
+}
+
+function cacheSpan(c: TokenCache, k: number): { start: number; end: number; type: Token['type'] } {
+  if (k < c.left.length) return c.left[k];
+  const t = c.right[c.rightFrom + k - c.left.length];
+  return { start: t.start + c.rightShift, end: t.end + c.rightShift, type: t.type };
+}
+
+function cacheToken(c: TokenCache, k: number): Token {
+  if (k < c.left.length) return c.left[k];
+  const t = c.right[c.rightFrom + k - c.left.length];
+  return c.rightShift ? moved(t, c.rightShift) : t;
+}
+
+function cacheSlice(c: TokenCache, count: number): Token[] {
+  if (count <= c.left.length) return c.left.slice(0, count);
+  const out = c.left.slice();
+  const extra = count - c.left.length;
+  for (let i = 0; i < extra; i++) {
+    const t = c.right[c.rightFrom + i];
+    out.push(c.rightShift ? moved(t, c.rightShift) : t);
+  }
+  return out;
+}
+
+function tokensOf(text: string): TokenCache {
+  if (cached?.text === text) return cached;
+  const fromSource = notedTokens(text);
+  if (fromSource) {
+    cached = { text, left: fromSource.tokens, right: [], rightFrom: 0, rightShift: 0, lowercaseLonger: fromSource.lowercaseLonger };
+    return cached;
+  }
+  const next = cached && retokenize(cached, text);
+  if (next) {
+    cached = next;
+    return cached;
+  }
+  cached = { text, left: tokenize(text), right: [], rightFrom: 0, rightShift: 0, lowercaseLonger: text.includes('\u0130') };
+  return cached;
 }
 
 const AHEAD = 12;
@@ -237,58 +298,88 @@ function moved(t: Token, d: number): Token {
   return { ...t, start: t.start + d, end: t.end + d, attrs: t.attrs.map((a) => ({ ...a, start: a.start + d, end: a.end + d })) };
 }
 
-function retokenize(last: { text: string; tokens: Token[]; lowercaseLonger: boolean }, text: string): Token[] | null {
-  const old = last.tokens, n = text.length, d = n - last.text.length;
+function retokenize(last: TokenCache, text: string): TokenCache | null {
+  const total = cacheLength(last), n = text.length, d = n - last.text.length;
   const [p, e] = shared(last.text, text), tail = n - e;
   if (last.lowercaseLonger || text.slice(p, tail).includes('\u0130')) return null;
-  let lo = 0, hi = old.length;
+  let lo = 0, hi = total;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (old[mid].end + AHEAD <= p) lo = mid + 1;
+    if (cacheSpan(last, mid).end + AHEAD <= p) lo = mid + 1;
     else hi = mid;
   }
   let kept = lo;
-  while (kept > 0 && old[kept - 1].type === 'start') kept--;
-  const from = kept ? old[kept - 1].end : 0;
+  while (kept > 0 && cacheSpan(last, kept - 1).type === 'start') kept--;
+  const from = kept ? cacheSpan(last, kept - 1).end : 0;
   const joins = (at: number): number => {
-    let lo = 0, hi = old.length - 1;
+    let lo = 0, hi = total - 1;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
-      if (old[mid].start < at) lo = mid + 1;
-      else if (old[mid].start > at) hi = mid - 1;
-      else return mid > 0 && old[mid - 1].type === 'start' ? -1 : mid;
+      const start = cacheSpan(last, mid).start;
+      if (start < at) lo = mid + 1;
+      else if (start > at) hi = mid - 1;
+      else return mid > 0 && cacheSpan(last, mid - 1).type === 'start' ? -1 : mid;
     }
     return -1;
   };
   for (let width = 1024; ; width *= 4) {
     const to = Math.min(n, Math.max(from, tail) + width);
     if (2 * (to - from) > n) return null;
-    const out = old.slice(0, kept);
+    const out = cacheSlice(last, kept);
     let afterStart = false;
     let wider = false;
     for (const t of tokenize(text.slice(from, to))) {
       const start = t.start + from;
       const j = start >= tail && !afterStart ? joins(start - d) : -1;
       if (j >= 0) {
-        for (let i = j; i < old.length; i++) out.push(d ? moved(old[i], d) : old[i]);
-        return out;
+        if (j >= last.left.length) {
+          return {
+            text,
+            left: out,
+            right: last.right,
+            rightFrom: last.rightFrom + (j - last.left.length),
+            rightShift: last.rightShift + d,
+            lowercaseLonger: false,
+          };
+        }
+        if (last.rightFrom >= last.right.length) {
+          return {
+            text,
+            left: out,
+            right: last.left,
+            rightFrom: j,
+            rightShift: d,
+            lowercaseLonger: false,
+          };
+        }
+        for (let i = j; i < last.left.length; i++) out.push(d ? moved(last.left[i], d) : last.left[i]);
+        return {
+          text,
+          left: out,
+          right: last.right,
+          rightFrom: last.rightFrom,
+          rightShift: last.rightShift + d,
+          lowercaseLonger: false,
+        };
       }
       if ((wider = to < n && t.end + from + AHEAD > to)) break;
       out.push(moved(t, from));
       afterStart = t.type === 'start';
     }
-    if (!wider && to === n) return out;
+    if (!wider && to === n) {
+      return { text, left: out, right: [], rightFrom: 0, rightShift: 0, lowercaseLonger: false };
+    }
   }
 }
 
-function tagAt(tokens: Token[], i: number): Token | null {
-  let lo = 0, hi = tokens.length - 1;
+function tagAt(tokens: TokenCache, i: number): Token | null {
+  let lo = 0, hi = cacheLength(tokens) - 1;
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
-    const t = tokens[mid];
-    if (t.end <= i) lo = mid + 1;
-    else if (t.start > i) hi = mid - 1;
-    else return (t.type === 'start' || t.type === 'end') && t.start < i ? t : null;
+    const span = cacheSpan(tokens, mid);
+    if (span.end <= i) lo = mid + 1;
+    else if (span.start > i) hi = mid - 1;
+    else return (span.type === 'start' || span.type === 'end') && span.start < i ? cacheToken(tokens, mid) : null;
   }
   return null;
 }
@@ -318,7 +409,7 @@ function referenceAt(text: string, i: number): { start: number; end: number } | 
   return null;
 }
 
-function widenRange(text: string, tokens: Token[], a: number, b: number): [number, number] {
+function widenRange(text: string, tokens: TokenCache, a: number, b: number): [number, number] {
   for (;;) {
     let s = a, e = b;
     const ta = tagAt(tokens, s), tb = tagAt(tokens, e);
@@ -485,6 +576,28 @@ export function checksum(text: string): string {
     h = Math.imul(h, 0x01000193);
   }
   return `${text.length.toString(16)}-${(h >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+export async function checksumAsync(pieces: string | string[], stop?: () => boolean): Promise<string | null> {
+  const list = Array.isArray(pieces) ? pieces : [pieces];
+  let h = 0x811c9dc5;
+  let total = 0;
+  for (const p of list) total += p.length;
+  const chunk = 65536;
+  await new Promise((r) => setTimeout(r, 0));
+  for (const piece of list) {
+    const n = piece.length;
+    for (let at = 0; at < n; at += chunk) {
+      if (stop?.()) return null;
+      const end = Math.min(n, at + chunk);
+      for (let i = at; i < end; i++) {
+        h ^= piece.charCodeAt(i);
+        h = Math.imul(h, 0x01000193);
+      }
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  }
+  return `${total.toString(16)}-${(h >>> 0).toString(16).padStart(8, '0')}`;
 }
 
 function lineStart(text: string, i: number): number {

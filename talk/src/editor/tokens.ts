@@ -255,3 +255,14 @@ export function makeMediaDeferrer(): (html: string, t: Token, edits: TextEdit[])
     if (index > 0) deferMediaEdits(html, t, edits);
   };
 }
+
+const TOKENS_KEY = '__beesonNotedTokens';
+
+export function noteTokens(text: string, tokens: Token[]): void {
+  (globalThis as Record<string, unknown>)[TOKENS_KEY] = { text, tokens, lowercaseLonger: text.includes('\u0130') };
+}
+
+export function notedTokens(text: string): { tokens: Token[]; lowercaseLonger: boolean } | null {
+  const hit = (globalThis as Record<string, unknown>)[TOKENS_KEY] as { text: string; tokens: Token[]; lowercaseLonger: boolean } | undefined;
+  return hit && hit.text === text ? { tokens: hit.tokens, lowercaseLonger: hit.lowercaseLonger } : null;
+}

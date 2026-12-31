@@ -31,7 +31,7 @@ const END = {
   'member cap': 'The continuation stopped at its cap of new members',
   'time limit': 'The continuation stopped at its time limit',
 };
-const SIDE = { min: 440, default: 520, stage: 480 };
+const SIDE = { min: 440, opened: 520, share: 0.35, stage: 480 };
 const PLOT = { box: 130, sections: 70, stage: 240 };
 const PLANAR_ONLY = 'The Transfer optimizer fits planar orbits only.';
 const ROUNDOFF = 1e-3;
@@ -1103,7 +1103,8 @@ function syncArcSend(object) {
 }
 
 function buildDivider() {
-  ui.divider = el('tycho-divider', { 'aria-label': 'Width of the columns', side: 'after', property: '--side', min: SIDE.min, default: SIDE.default });
+  const opened = Math.max(SIDE.opened, Math.round(SIDE.share * innerWidth));
+  ui.divider = el('tycho-divider', { 'aria-label': 'Width of the columns', side: 'after', property: '--side', min: SIDE.min, default: opened });
   return ui.divider;
 }
 

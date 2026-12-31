@@ -636,6 +636,80 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
     });
   }
 
+  describe('the width of the right column', () => {
+    interface Columns {
+      stage: number;
+      column: number;
+      value: string | null;
+      over: number;
+      tops: string[];
+    }
+    const HELPERS = `
+      const divider = document.querySelector('#first > tycho-divider');
+      const columns = async () => {
+        await new Promise((r) => setTimeout(r, 100));
+        await settle();
+        const across = (selector) => Math.round(document.querySelector(selector).getBoundingClientRect().width);
+        return {
+          stage: across('#stage'),
+          column: across('#member'),
+          value: divider.getAttribute('aria-valuenow'),
+          over: document.documentElement.scrollWidth - innerWidth,
+          tops: ['.observer', '#stage', '#title', '#menus', '#filters', '#manifolds', '#member', '#chart'].map((selector) => {
+            const r = document.querySelector(selector).getBoundingClientRect();
+            return selector + ' ' + Math.round(r.top) + ' ' + Math.round(r.height);
+          }),
+        };
+      };`;
+    const open = async (width: number) => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+      await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+    };
+    const drag = async (from: number, to: number) => {
+      const at = (type: string, x: number, buttons: number) =>
+        chrome.send('Input.dispatchMouseEvent', { type, x, y: 450, button: 'left', buttons, clickCount: 1 });
+      await at('mousePressed', from, 1);
+      await at('mouseMoved', (from + to) / 2, 1);
+      await at('mouseMoved', to, 1);
+      await at('mouseReleased', to, 0);
+      return run<Columns>(`${HELPERS} return columns();`);
+    };
+
+    for (const [width, column] of [
+      [1001, 520],
+      [1280, 520],
+      [1485, 520],
+      [1600, 560],
+      [1920, 672],
+      [2560, 896],
+    ] as const) {
+      it(`is ${column} px when the page is opened in a window ${width} px wide, i.e. 35 % of the window and at least 520 px`, async () => {
+        await open(width);
+        expect(await run<Columns>(`${HELPERS} return columns();`)).toMatchObject({ stage: width - column, column, value: String(column), over: 0 });
+        expect(await errors()).toEqual([]);
+      }, 60_000);
+    }
+
+    it('is changed by a drag of the divider between 440 px and the window less 480 px, keeps the other parts at their heights, and goes back to the width at the opening with Home', async () => {
+      await open(1920);
+      const first = await run<Columns>(`window.before = places(); ${HELPERS} return columns();`);
+      const wider = await drag(first.stage, first.stage - 200);
+      expect(wider).toEqual({ ...first, stage: first.stage - 200, column: 872, value: '872' });
+      const widest = await drag(wider.stage, 0);
+      expect(widest).toEqual({ ...first, stage: 480, column: 1440, value: '1440' });
+      const narrowest = await drag(widest.stage, 1919);
+      expect(narrowest).toEqual({ ...first, stage: 1480, column: 440, value: '440' });
+      const back = await run<Columns & { moved: string[] }>(`${HELPERS}
+        divider.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+        const now = await columns();
+        return { ...now, moved: moved(before) };`);
+      expect(back).toEqual({ ...first, moved: [] });
+      expect(await errors()).toEqual([]);
+    }, 60_000);
+  });
+
   for (const { name, width, height, phone } of [
     { name: 'a desktop with the side column at its narrowest', width: 1280, height: 800, phone: false },
     { name: 'a phone 320 px wide', width: 320, height: 640, phone: true },
@@ -2080,10 +2154,10 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       const back = await run<Look>(look);
       await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1001, height: 800, deviceScaleFactor: 1, mobile: false });
       const resized = await run<Look>(look);
-      expect(wide).toMatchObject({ stage: 1600 - 520, clear: true, level: true, row: false });
-      expect(narrowed).toMatchObject({ stage: 1600 - 520 - 352, clear: true, level: true });
+      expect(wide).toMatchObject({ stage: 1600 - 560, clear: true, level: true, row: false });
+      expect(narrowed).toMatchObject({ stage: 1600 - 560 - 352, clear: true, level: true });
       expect(back).toEqual(wide);
-      expect(resized).toEqual(fresh);
+      expect(resized).toMatchObject({ stage: 480, clear: true, level: true, row: true });
       expect(fresh).toMatchObject({ stage: 1001 - 520, clear: true, row: true });
       for (const seen of [fresh, wide, narrowed]) expect(seen.scrubber).toBeGreaterThanOrEqual(120);
       await press('ArrowLeft');

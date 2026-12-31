@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, webContents } from 'electron';
+import { app, BrowserWindow, Menu, screen, webContents } from 'electron';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
@@ -111,6 +111,52 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     },
   ],
   [
+    'with a second screen, Present displays the show on it and Presenter View in the window, until the screen is removed',
+    async (desktop) => {
+      const { window, home, cached } = desktop;
+      const id = await makeTalk(home, 'Two Screens', 'demo');
+      cached.open(id);
+      await until(() => inFront(desktop) === 'talk' && window.webContents.getURL().endsWith(id), 'the talk in front');
+      await editorOf(window);
+      const extended = (on: boolean) => inDeck(window, `Object.defineProperty(screen, 'isExtended', { configurable: true, value: ${on} }), true`);
+      const presenter = () => inDeck<boolean>(window, `!!document.querySelector('dialog.beeson-edit-presenter[open]')`);
+      const type = (keyCode: string) => (['keyDown', 'keyUp'] as const).forEach((type) => window.webContents.sendInputEvent({ type, keyCode }));
+      const present = () => inDeck(window, `window.BeesonEditor.exec('file.present').catch(() => {}), true`);
+      const bounds = { x: 200, y: 100, width: 1100, height: 620 };
+      answers.second = { id: -7, bounds };
+      const others = new Set(BrowserWindow.getAllWindows());
+      const opened = () => BrowserWindow.getAllWindows().find((w) => !others.has(w) && w.webContents.getURL().includes('from-editor'));
+      assert.equal(await inDeck(window, `document.featurePolicy?.allowsFeature('window-management')`), true);
+      await extended(true);
+      await present();
+      const show = (await until(opened, 'the show'))!;
+      await until(presenter, 'Presenter View');
+      assert.deepEqual(show.getContentBounds(), bounds);
+      assert.equal(show.isAlwaysOnTop(), true);
+      assert.equal(show.isVisible(), false);
+      const at = () => show.webContents.executeJavaScript(`window.Reveal?.isReady() ? Reveal.getState().indexh : -1`) as Promise<number>;
+      await until(async () => (await at()) === 0, 'the first slide of the show');
+      type('Right');
+      await until(async () => (await at()) === 1, 'the next slide in the show');
+      await picture(window, 'presenter');
+      (screen as unknown as NodeJS.EventEmitter).emit('display-removed', {}, { id: -7 });
+      await until(() => show.isDestroyed(), 'the end of the show');
+      assert.equal(await presenter(), true);
+      type('Escape');
+      await until(async () => !(await presenter()), 'the end of Presenter View');
+      answers.second = null;
+      await extended(false);
+      await inDeck(window, `Element.prototype.requestFullscreen = async () => {}, true`);
+      await present();
+      await until(() => inDeck(window, `!!document.querySelector('.beeson-edit-show')`), 'the show in the window');
+      assert.equal(await presenter(), false);
+      await inDeck(window, `window.focus(), true`);
+      type('Escape');
+      await until(() => inDeck(window, `!document.querySelector('.beeson-edit-show')`), 'the end of the show in the window');
+      cached.home();
+    },
+  ],
+  [
     'File > Open Folder… opens a folder, and Settings… opens the Settings window',
     async (desktop) => {
       const { window, home } = desktop;
@@ -197,7 +243,7 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
         return Math.max(...lights) - Math.min(...lights);
       }))`;
       for (const contrast of await inPage<number[]>(home, contrasts)) assert.ok(contrast > 60, `a cover has a contrast of ${contrast}`);
-      await sleep(300);
+      await sleep(800);
       await picture(home, 'home');
     },
   ],

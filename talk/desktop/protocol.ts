@@ -18,3 +18,5 @@ export function isOwnUrl(url: string, ports: DevicePorts): boolean {
   if (protocol !== 'http:') return false;
   return (hostname === HOME_HOST && port === String(ports.home)) || (hostname.endsWith(DECK_HOSTS) && port === String(ports.decks));
 }
+
+export const isShowUrl = (url: string) => URL.canParse(url) && new URL(url).searchParams.has('from-editor');

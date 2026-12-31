@@ -9,8 +9,7 @@
   "scripts": {
     "start": "electron .",
     "typecheck": "tsc --noEmit",
-    "test": "node test/run.mjs",
-    "measure": "node test/run.mjs --measure=../demo"
+    "test": "node test/run.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

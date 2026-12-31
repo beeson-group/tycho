@@ -4,12 +4,14 @@ import {
   ipcMain,
   Menu,
   nativeTheme,
+  screen,
   session,
   utilityProcess,
   WebContentsView,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
   type MenuItemConstructorOptions,
+  type Rectangle,
   type UtilityProcess,
   type WebContents,
 } from 'electron';
@@ -19,7 +21,7 @@ import { APP_KEY_HEADER } from '../app/server/key.ts';
 import { CachedTalk } from './cached-talk.ts';
 import { menuTemplate } from './menu.ts';
 import { HiddenPages } from './pages.ts';
-import { isOwnUrl, type ServerMessage, type ServerRequest, type ServerStarted } from './protocol.ts';
+import { isOwnUrl, isShowUrl, type ServerMessage, type ServerRequest, type ServerStarted } from './protocol.ts';
 
 export type System = {
   visible: boolean;
@@ -28,6 +30,7 @@ export type System = {
   openExternal: (url: string) => void;
   openAtLogin: () => boolean;
   setOpenAtLogin: (on: boolean) => void;
+  secondDisplay: (window: BrowserWindow) => { id: number; bounds: Rectangle } | null;
 };
 
 export type Desktop = {
@@ -44,6 +47,7 @@ const PERMISSIONS = new Set(['fullscreen', 'clipboard-read', 'clipboard-sanitize
 const WEB = /^(https?|mailto):/;
 const BLANK = 'about:blank';
 const COLLECT_GARBAGE = `gc({ type: 'major', execution: 'async', flavor: 'last-resort' })`;
+const FULL_SCREEN = { frame: false, roundedCorners: false, hasShadow: false, enableLargerThanScreen: true, movable: false, resizable: false, fullscreenable: false };
 const TIDY_MS = 10_000;
 const DRAWN_WHILE_HIDDEN = { show: true };
 const STOP_MS = 10_000;
@@ -113,6 +117,17 @@ export async function startDesktop(system: System): Promise<Desktop> {
   );
   session.defaultSession.setPermissionCheckHandler((_contents, permission, requestingOrigin) => PERMISSIONS.has(permission) && own(requestingOrigin));
 
+  const fillDisplay = (show: BrowserWindow, { id, bounds }: { id: number; bounds: Rectangle }) => {
+    show.setAlwaysOnTop(true, 'screen-saver');
+    show.setBounds(bounds);
+    const removed = (_event: unknown, display: { id: number }) => {
+      if (display.id === id) show.close();
+    };
+    screen.on('display-removed', removed);
+    show.once('closed', () => screen.off('display-removed', removed));
+    if (system.visible) show.showInactive();
+  };
+
   const guard = (contents: WebContents) => {
     contents.on('will-navigate', (event) => {
       if (own(event.url) || !event.isMainFrame) return;
@@ -120,12 +135,19 @@ export async function startDesktop(system: System): Promise<Desktop> {
       if (WEB.test(event.url)) system.openExternal(event.url);
     });
     contents.setWindowOpenHandler(({ url }) => {
+      const display = own(url) && isShowUrl(url) ? system.secondDisplay(window) : null;
+      if (display)
+        return { action: 'allow', overrideBrowserWindowOptions: { ...display.bounds, ...FULL_SCREEN, show: false, backgroundColor: '#000000', webPreferences: { preload: undefined } } };
       if (url === '' || url === 'about:blank' || own(url))
         return { action: 'allow', overrideBrowserWindowOptions: { show: system.visible, webPreferences: { preload: undefined } } };
       if (WEB.test(url)) system.openExternal(url);
       return { action: 'deny' };
     });
-    contents.on('did-create-window', (child) => guard(child.webContents));
+    contents.on('did-create-window', (child, { url }) => {
+      guard(child.webContents);
+      const display = isShowUrl(url) ? system.secondDisplay(window) : null;
+      if (display) fillDisplay(child, display);
+    });
   };
 
   const webPreferences = { preload: join(import.meta.dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false };

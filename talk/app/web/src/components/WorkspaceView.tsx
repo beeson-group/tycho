@@ -435,6 +435,7 @@ export function WorkspaceView({ projectId, preloaded, updateTheme, onBack }: Pro
     title: project?.title ?? '',
     shown: [canEdit && 'slides', 'files', !desktop && 'git', upgradeAvailable && canEdit && 'theme', !desktop && 'exports'].filter(Boolean),
     share: !desktop,
+    screens: !!desktop,
     sheet: phone,
   });
   const toDeck = (message: object) => {
@@ -567,7 +568,7 @@ export function WorkspaceView({ projectId, preloaded, updateTheme, onBack }: Pro
     <div className="workspace">
       {!ready && titlebar}
       {frameSrc ? (
-        <iframe key={frameKey} ref={iframeRef} src={frameSrc} title={project?.title ?? 'Slides editor'} allow="fullscreen; clipboard-read; clipboard-write" onLoad={({ currentTarget: frame }) => void setTimeout(() => frame.isConnected && setWaited(true), 5000)} />
+        <iframe key={frameKey} ref={iframeRef} src={frameSrc} title={project?.title ?? 'Slides editor'} allow={`fullscreen; clipboard-read; clipboard-write${desktop ? '; window-management' : ''}`} onLoad={({ currentTarget: frame }) => void setTimeout(() => frame.isConnected && setWaited(true), 5000)} />
       ) : (
         <div className="frame" />
       )}

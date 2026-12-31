@@ -184,7 +184,8 @@ export function install(client: Client): void {
       return;
     }
     if (ev.data?.type !== 'slides:app') return;
-    const { title, shown, sheet, share } = ev.data as { title?: unknown; shown?: unknown; sheet?: unknown; share?: unknown };
+    const { title, shown, sheet, share, screens } = ev.data as { title?: unknown; shown?: unknown; sheet?: unknown; share?: unknown; screens?: unknown };
+    if (screens === true) client.app.secondScreen = () => (screen as Screen & { isExtended?: boolean }).isExtended === true;
     state.title = typeof title === 'string' ? title : '';
     column.sheet = sheet === true;
     state.shown = strings(shown);

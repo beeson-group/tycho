@@ -5,6 +5,7 @@ import { basename, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { menuTemplate } from '../../desktop/menu.ts';
 import { launch } from '../../scripts/chrome.mjs';
+import { press as pressKeys } from '../../test/helpers/editor.mjs';
 import { startDeviceServer } from '../server/device-server.ts';
 import { LABELS, SYSTEM_LABELS } from '../web/src/desktop-labels.ts';
 
@@ -190,3 +191,38 @@ for (const width of [1440, 390]) {
     assert.equal(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth`), true);
   });
 }
+
+for (const [desktop, screens] of [
+  [true, 2],
+  [true, 1],
+  [false, 2],
+])
+  test(`Present ${desktop ? 'in the desktop app' : 'in a browser'} with ${screens} screens opens ${desktop && screens === 2 ? 'Presenter View and the show in a window' : 'the show over the editor'}`, { timeout: 60_000 }, async (t) => {
+    const { open } = await boot(t);
+    const page = await open({ desktop });
+    await page.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `Object.defineProperty(Screen.prototype, 'isExtended', { get: () => ${screens === 2} }); Element.prototype.requestFullscreen = async () => {};`,
+    });
+    const { id } = (await page.ask('/api/projects', { title: 'Two Screens' })).project;
+    await page.goto(new URL(`/project/${id}`, await page.evaluate('location.href')).href);
+    const inDeck = async (expression) => {
+      const { frameTree } = await page.send('Page.getFrameTree', {});
+      const frame = frameTree.childFrames?.[0]?.frame;
+      if (!frame) return undefined;
+      const { executionContextId } = await page.send('Page.createIsolatedWorld', { frameId: frame.id, worldName: 'show-test' });
+      return (await page.send('Runtime.evaluate', { contextId: executionContextId, expression, returnByValue: true })).result.value;
+    };
+    const until = async (expression) => {
+      for (const end = Date.now() + 15_000; !(await inDeck(expression)); await new Promise((done) => setTimeout(done, 50))) assert.ok(Date.now() < end, expression);
+    };
+    await until(`!!document.querySelector('.beeson-edit-top') && !!document.querySelector('.reveal .slides section.present')`);
+    if (desktop) await until(`document.querySelector('.beeson-session-share')?.checkVisibility() === false`);
+    await inDeck(`document.querySelector('.reveal').focus(), window.focus()`);
+    await page.evaluate(`document.querySelector('iframe').focus()`);
+    await pressKeys(page, 'Mod+Enter');
+    const beside = desktop && screens === 2;
+    await until(beside ? `!!document.querySelector('dialog.beeson-edit-presenter[open]')` : `!!document.querySelector('.beeson-edit-show iframe')`);
+    assert.equal(await inDeck(`!!document.querySelector('.beeson-edit-show')`), !beside);
+    assert.equal(await inDeck(`!!document.querySelector('dialog.beeson-edit-presenter[open]')`), beside);
+    await page.close();
+  });

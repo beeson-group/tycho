@@ -13,7 +13,7 @@ app.setPath('sessionData', join(dir, 'session'));
 export const place = join(dir, 'place');
 mkdirSync(place);
 export const calls: unknown[][] = [];
-export const answers: { login: boolean; folder: string | null } = { login: false, folder: place };
+export const answers: { login: boolean; folder: string | null; second: { id: number; bounds: Electron.Rectangle } | null } = { login: false, folder: place, second: null };
 export const system: System = {
   visible: false,
   chooseFolder: async (_window, from) => (calls.push(['choose', from]), answers.folder),
@@ -21,6 +21,7 @@ export const system: System = {
   openExternal: (url) => void calls.push(['external', url]),
   openAtLogin: () => answers.login,
   setOpenAtLogin: (on) => void (answers.login = on),
+  secondDisplay: () => answers.second,
 };
 
 export const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));

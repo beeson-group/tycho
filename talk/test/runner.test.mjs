@@ -190,7 +190,7 @@ test('outside CI, the test files and the processes that they start are run at th
   writeFileSync(
     join(root, 'priority.test.mjs'),
     `import assert from 'node:assert/strict';
-     import { execFileSync, spawn } from 'node:child_process';
+     import { spawn } from 'node:child_process';
      import { getPriority } from 'node:os';
      import { test } from 'node:test';
      test('the priority', async () => {

@@ -315,8 +315,8 @@ async function prepare(settings) {
     const shown = await call(appPort, `/api/projects/${encodeURIComponent(ids[0])}/show-link`, { method: 'POST', cookie, body: { enabled: true } });
     if (!shown.data?.url) throw new Error(`the show link was not made: ${shown.status}`);
     const end = Date.now() + LIMIT;
-    for (const address of ids.flatMap((id) => ['light', 'dark'].map((mode) => `/api/projects/${encodeURIComponent(id)}/thumb?mode=${mode}&at=0`))) {
-      while ((await call(appPort, address, { cookie })).status !== 200) {
+    for (const address of ids.flatMap((id) => ['light', 'dark'].map((mode) => `/api/projects/${encodeURIComponent(id)}/slides?mode=${mode}`))) {
+      while (!(await call(appPort, address, { cookie })).data?.slides?.every((slide) => slide.old === undefined)) {
         if (Date.now() > end) throw new Error('the thumbnails of the talks were not made');
         await sleep(500);
       }

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { deckSettled, deckUrl, launch } from '../../scripts/chrome.mjs';
 import { allowable, allowedOf, headingProblems, notesProblem, outsideProblems, overlapProblems, slideFacts, stepHalfway, stepProblems, stepResumed, stepSettled, stepsMeasured, stepsSheet, stepWatch } from '../../scripts/slide-problems.mjs';
 import { applyTextEdits, classesOf, tokenize, type Attr, type TextEdit, type Token } from '../../src/editor/tokens.ts';
@@ -130,17 +130,25 @@ const isHidden = (tag: StartTag): boolean => attrOf(tag, 'data-visibility')?.val
 const dropped = (html: string, { start, end }: Attr): TextEdit => ({ start: /\s/.test(html[start - 1]) ? start - 1 : start, end, text: '' });
 const added = ({ start, name }: StartTag, text: string): TextEdit => ({ start: start + 1 + name.length, end: start + 1 + name.length, text: ` ${text}` });
 
-export function coverOf(html: string): number {
-  const { tags } = deckSlides(html);
+const coverIn = (tags: StartTag[]): number => {
   const chosen = tags.findIndex((tag) => attrOf(tag, 'data-cover'));
   return (chosen < 0 ? Math.max(0, tags.findIndex((tag) => !isHidden(tag))) : chosen) + 1;
-}
+};
+const coverMarks = (html: string, tags: StartTag[]): TextEdit[] => tags.flatMap((tag) => tag.attrs.filter((a) => a.name === 'data-cover').map((a) => dropped(html, a)));
+
+export const coverOf = (html: string): number => coverIn(deckSlides(html).tags);
 
 export function withCover(html: string, slide: number): string {
   const { tags } = deckSlides(html);
   if (!tags[slide - 1]) throw new Error('slide not found');
-  const before = tags.flatMap((tag) => tag.attrs.filter((a) => a.name === 'data-cover'));
-  return applyTextEdits(html, [added(tags[slide - 1], 'data-cover'), ...before.map((a) => dropped(html, a))]);
+  return applyTextEdits(html, [added(tags[slide - 1], 'data-cover'), ...coverMarks(html, tags)]);
+}
+
+export function pictured(html: string): { slides: string[]; frame: string; cover: number } {
+  const found = deckSlides(html);
+  const marks = coverMarks(html, found.tags);
+  const { leaves, frame } = marks.length ? deckSlides(applyTextEdits(html, marks)) : found;
+  return { slides: leaves.map(hashOf), frame: hashOf(frame.replace(/\s+/g, ' ')), cover: coverIn(found.tags) };
 }
 
 const withLeaves = (html: string): string =>
@@ -154,7 +162,7 @@ export function diffChangedSlides(checked: Set<string> | undefined, slides: stri
   return slides.flatMap((slide, i) => (checked.has(hashOf(slide)) ? [] : [i + 1]));
 }
 
-const hashOf = (text: string): string => createHash('sha256').update(text).digest('base64url').slice(0, 22);
+export const hashOf = (text: string): string => createHash('sha256').update(text).digest('base64url').slice(0, 22);
 
 const UNSTAGED = new Set(['index.html', 'project.json']);
 
@@ -193,7 +201,8 @@ const PICTURE_CSS = '.theme-switch, .slide-number, .progress, .scrub { visibilit
 const THUMB = { talk: { width: 640, height: 360 }, poster: { width: 432, height: 600 } };
 const CACHE_BYTES = 32 * 1024 * 1024;
 const STEP_GUARD = 500;
-const MODES = ['dark', 'light'] as const;
+export const MODES = ['dark', 'light'] as const;
+export type Mode = (typeof MODES)[number];
 
 type Facts = { allow: string | null; words: number; layout: string; heading: { left: number; top: number } | null };
 type Known = { stamp: string; checked: Set<string>; facts: Map<string, Record<'dark' | 'light', Facts>> };
@@ -208,7 +217,9 @@ export class WarmVerifier {
   private launching: Promise<BrowserHandle> | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private active = 0;
-  private waiters: { admit: () => void; refuse: (e: Error) => void }[] = [];
+  private waiters: { admit: () => void; refuse: (e: Error) => void; preview: boolean }[] = [];
+  private checks = 0;
+  private readonly previews = new Set<AbortController>();
   private drained: (() => void)[] = [];
   private closed = false;
   private readonly known = new Map<string, Known>();
@@ -271,24 +282,29 @@ export class WarmVerifier {
     return entry.result;
   }
 
-  private async acquire(): Promise<void> {
+  private async acquire(preview = false): Promise<void> {
     if (this.closed) throw new Error('verifier closing');
+    if (!preview) {
+      this.checks++;
+      for (const running of this.previews) running.abort();
+    }
     if (this.idleTimer) {
       clearTimeout(this.idleTimer);
       this.idleTimer = null;
     }
-    while (this.active >= this.config.warmChromeTabs) {
-      await new Promise<void>((admit, refuse) => this.waiters.push({ admit, refuse }));
+    while (this.active >= this.config.warmChromeTabs || (preview && this.checks)) {
+      await new Promise<void>((admit, refuse) => this.waiters.push({ admit, refuse, preview }));
       if (this.closed) throw new Error('verifier closing');
     }
     this.active++;
   }
 
-  private release(): void {
+  private release(preview = false): void {
     this.active = Math.max(0, this.active - 1);
-    const next = this.waiters.shift();
-    if (next) {
-      next.admit();
+    if (!preview) this.checks--;
+    const next = this.waiters.findIndex((waiter) => !waiter.preview || !this.checks);
+    if (next >= 0) {
+      this.waiters.splice(next, 1)[0].admit();
       return;
     }
     if (this.active === 0) for (const done of this.drained.splice(0)) done();
@@ -359,61 +375,85 @@ export class WarmVerifier {
     await this.shutdownBrowser();
   }
 
-  async thumbnail(root: string, themeVersion: string, mode: 'dark' | 'light', poster = false): Promise<Buffer> {
-    const pictures: Buffer[] = [];
-    await this.thumbnails(root, themeVersion, mode, poster, [coverOf(readFileSync(join(root, 'index.html'), 'utf8'))], (_slide, picture) => pictures.push(picture));
-    return pictures[0];
-  }
-
-  async thumbnails(root: string, themeVersion: string, mode: 'dark' | 'light', poster: boolean, slides: number[], keep: (slide: number, picture: Buffer) => void): Promise<void> {
-    const html = readFileSync(join(root, 'index.html'), 'utf8');
-    const tex = projectTex(root, html);
-    const resolved = resolveTheme(this.config, themeVersion);
-    await this.acquire();
-    let staged: Staged | null = null;
-    let page: PageHandle | null = null;
-    const limit = this.thumbnailMs + (slides.length - 1) * SLIDE_MS;
-    const watch = this.watch(() => page, limit);
-    try {
-      staged = stage(root, withLeaves(html), tex, resolved.overlays);
-      page = await (await this.getBrowser()).newPage(poster ? THUMB.poster : THUMB.talk);
-      await staged.open(page);
-      await page.goto(deckUrl(staged.url, `theme=${mode}&still`));
-      await page.waitFor(deckSettled, 60_000);
-      await page.evaluate(`document.head.append(Object.assign(document.createElement('style'), { textContent: ${JSON.stringify(PICTURE_CSS)} }))`);
-      for (const slide of slides) {
-        await page.evaluate(`(() => { const { h, v } = Reveal.getIndices(document.querySelector('[data-leaf="${slide}"]')); Reveal.slide(h, v, ${ALL_STEPS}); })()`);
-        await page.waitFor(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
-        await page.waitFor(deckSettled, 60_000);
-        keep(slide, await page.screenshot(undefined, 'jpeg'));
-      }
-    } catch (e) {
-      throw watch.late() ? new Error(`the thumbnail was not displayed within ${Math.round(limit / 1000)} s, hence it was stopped`) : e;
-    } finally {
-      watch.stop();
+  async thumbnails(
+    root: string,
+    themeVersion: string,
+    mode: Mode,
+    poster: boolean,
+    slides: number[],
+    keep: (slide: number, picture: Buffer) => void,
+    html = readFileSync(join(root, 'index.html'), 'utf8'),
+    signal = new AbortController().signal,
+  ): Promise<void> {
+    const left = [...slides];
+    while (left.length && !signal.aborted) {
+      await this.acquire(true);
+      const halt = new AbortController();
+      this.previews.add(halt);
+      if (this.checks) halt.abort();
+      const stop = AbortSignal.any([signal, halt.signal]);
+      const limit = this.thumbnailMs + (left.length - 1) * SLIDE_MS;
+      let staged: Staged | null = null;
+      let opening: Promise<PageHandle> | null = null;
+      let page: PageHandle | null = null;
+      const watch = this.watch(() => page, limit);
       try {
-        if (page) await page.close().catch(() => {});
-        staged?.cleanup();
+        const stopped = new Promise<never>((_, refuse) => stop.addEventListener('abort', () => refuse(new Error('the thumbnail was stopped'))));
+        stopped.catch(() => {});
+        stop.throwIfAborted();
+        staged = stage(root, withLeaves(html), projectTex(root, html), resolveTheme(this.config, themeVersion).overlays);
+        opening = this.getBrowser().then((browser) => browser.newPage(poster ? THUMB.poster : THUMB.talk));
+        const draw = async ({ url, open }: Staged) => {
+          page = await opening!;
+          await open(page);
+          await page.goto(deckUrl(url, `theme=${mode}&still`));
+          await page.waitFor(deckSettled, 60_000);
+          await page.evaluate(`document.head.append(Object.assign(document.createElement('style'), { textContent: ${JSON.stringify(PICTURE_CSS)} }))`);
+          while (left.length) {
+            await page.evaluate(`(() => { const { h, v } = Reveal.getIndices(document.querySelector('[data-leaf="${left[0]}"]')); Reveal.slide(h, v, ${ALL_STEPS}); })()`);
+            await page.waitFor(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
+            await page.waitFor(deckSettled, 60_000);
+            const picture = await page.screenshot(undefined, 'jpeg');
+            if (stop.aborted) return;
+            keep(left.shift()!, picture);
+          }
+        };
+        await Promise.race([draw(staged), stopped, watch.over]);
+      } catch (e) {
+        if (watch.late()) throw new Error(`the thumbnail was not displayed within ${Math.round(limit / 1000)} s, hence it was stopped`);
+        if (!stop.aborted) throw e;
       } finally {
-        this.release();
+        try {
+          await (opening as Promise<PageHandle> | null)?.then((open) => open.close()).catch(() => {});
+          staged?.cleanup();
+        } finally {
+          watch.stop();
+          this.previews.delete(halt);
+          this.release(true);
+        }
       }
     }
   }
 
-  private watch(page: () => PageHandle | null, ms: number): { late: () => boolean; stop: () => void } {
+  private watch(page: () => PageHandle | null, ms: number): { late: () => boolean; stop: () => void; over: Promise<never> } {
     let late = false;
-    const timer = setTimeout(async () => {
-      late = true;
-      const open = page();
-      const closed = open
-        ? await open.close().then(
-            () => true,
-            () => false,
-          )
-        : false;
-      if (!closed) await this.shutdownBrowser();
-    }, ms);
-    return { late: () => late, stop: () => clearTimeout(timer) };
+    let timer: ReturnType<typeof setTimeout>;
+    const over = new Promise<never>((_, refuse) => {
+      timer = setTimeout(async () => {
+        late = true;
+        const open = page();
+        const closed = open
+          ? await open.close().then(
+              () => true,
+              () => false,
+            )
+          : false;
+        if (!closed) await this.shutdownBrowser();
+        refuse(new Error('late'));
+      }, ms);
+    });
+    over.catch(() => {});
+    return { late: () => late, stop: () => clearTimeout(timer), over };
   }
 
   async check(options: {
@@ -614,81 +654,5 @@ export class WarmVerifier {
         this.release();
       }
     }
-  }
-}
-
-export class Thumbs {
-  private readonly dir: string;
-  private readonly render: (root: string, themeVersion: string, mode: 'dark' | 'light', poster: boolean) => Promise<Buffer>;
-  private readonly log: (message: string) => void;
-  private readonly busy = new Set<string>();
-  private readonly retryMs: number;
-  private readonly renderSlides: (root: string, themeVersion: string, mode: 'dark' | 'light', poster: boolean, slides: number[], keep: (slide: number, picture: Buffer) => void) => Promise<void>;
-  private readonly failed = new Map<string, { stamp: string; at: number }>();
-
-  constructor(dir: string, render: Thumbs['render'], log: (message: string) => void = () => {}, retryMs = 30_000, renderSlides: Thumbs['renderSlides'] = async () => {}) {
-    this.dir = dir;
-    this.render = render;
-    this.log = log;
-    this.retryMs = retryMs;
-    this.renderSlides = renderSlides;
-  }
-
-  private stampOf(root: string, themeVersion: string): string | null {
-    const deck = statSync(join(root, 'index.html'), { throwIfNoEntry: false });
-    return deck ? `${themeVersion}:${deck.mtimeMs}:${deck.size}:${inputsStamp(root, null)}` : null;
-  }
-
-  revOf(root: string, themeVersion: string, stamp = this.stampOf(root, themeVersion)): string | null {
-    return stamp && createHash('sha256').update(stamp).digest('base64url').slice(0, 16);
-  }
-
-  private kept(name: string, stamp: string): Buffer | null {
-    const file = join(this.dir, `${name}.jpg`);
-    try {
-      return readFileSync(`${file}.stamp`, 'utf8') === stamp ? readFileSync(file) : null;
-    } catch {
-      return null;
-    }
-  }
-
-  private keep(name: string, stamp: string, image: Buffer): void {
-    const file = join(this.dir, `${name}.jpg`);
-    mkdirSync(this.dir, { recursive: true });
-    writeFileSync(`${file}.tmp`, image);
-    renameSync(`${file}.tmp`, file);
-    writeFileSync(`${file}.stamp`, stamp);
-  }
-
-  get(projectId: string, root: string, themeVersion: string, mode: 'dark' | 'light', poster = false, slide?: number): { image: Buffer; rev: string | null } | null {
-    const stamp = this.stampOf(root, themeVersion);
-    if (!stamp) return null;
-    const cover = `${basename(projectId)}-${mode}`;
-    const nameOf = (n: number) => `${cover}-${n}`;
-    const image = this.kept(slide === undefined ? cover : nameOf(slide), stamp);
-    if (image) return { image, rev: this.revOf(root, themeVersion, stamp) };
-    const job = slide === undefined ? cover : `${cover}-slides`;
-    const failed = this.failed.get(job);
-    if (this.busy.has(job) || (failed?.stamp === stamp && Date.now() - failed.at < this.retryMs)) return null;
-    const count = slide === undefined ? 0 : deckSlides(readFileSync(join(root, 'index.html'), 'utf8')).tags.length;
-    if (slide !== undefined && slide > count) return null;
-    this.busy.add(job);
-    const missing = Array.from({ length: count }, (_, i) => i + 1).filter((n) => !this.kept(nameOf(n), stamp));
-    const run =
-      slide === undefined
-        ? this.render(root, themeVersion, mode, poster).then((picture) => this.keep(cover, stamp, picture))
-        : this.renderSlides(root, themeVersion, mode, poster, missing, (n, picture) => this.keep(nameOf(n), stamp, picture));
-    run
-      .catch((e) => {
-        this.failed.set(job, { stamp, at: Date.now() });
-        this.log(`the thumbnail of ${projectId} was not displayed: ${(e as Error).message}`);
-      })
-      .finally(() => this.busy.delete(job));
-    return null;
-  }
-
-  remove(projectId: string): void {
-    const prefix = `${basename(projectId)}-`;
-    for (const name of existsSync(this.dir) ? readdirSync(this.dir) : []) if (name.startsWith(prefix)) rmSync(join(this.dir, name), { force: true });
   }
 }

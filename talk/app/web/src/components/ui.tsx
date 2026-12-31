@@ -24,7 +24,7 @@ export function Dialog({ title, onClose, size, onSubmit, children }: DialogProps
   useEffect(() => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const box = ref.current;
-    const first = box?.querySelector<HTMLElement>('input:not([type=hidden]):not([readonly]), textarea, select, button');
+    const first = box?.querySelector<HTMLElement>('input:not([type=hidden]):not([readonly]), textarea, select, button:not([aria-pressed])');
     (first ?? box)?.focus();
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key !== 'Escape') return;
@@ -277,16 +277,18 @@ const onScheme = (changed: () => void) => {
   return () => LIGHT.removeEventListener('change', changed);
 };
 
-export function Picture({ src, at }: { src: string; at: string }) {
-  const mode = useSyncExternalStore(onScheme, () => LIGHT.matches) ? 'light' : 'dark';
-  const base = `${src}${src.includes('?') ? '&' : '?'}mode=${mode}&at=${encodeURIComponent(at)}`;
-  const [shown, setShown] = useState('');
+export const useMode = () => (useSyncExternalStore(onScheme, () => LIGHT.matches) ? 'light' : 'dark');
+
+export function Picture({ src, at, old }: { src: string; at: string; old?: string | null }) {
+  const mode = useMode();
+  const urlOf = (key: string) => `${src}?mode=${mode}&at=${encodeURIComponent(key)}`;
+  const url = urlOf(at);
+  const [shown, setShown] = useState(() => (old ? urlOf(old) : ''));
   useEffect(() => {
     let attempt = 0;
     let timer: number | undefined;
     let image: HTMLImageElement | null = null;
     const ask = () => {
-      const url = attempt ? `${base}.${attempt}` : base;
       image = new Image();
       image.onload = () => setShown(url);
       image.onerror = () => {
@@ -300,7 +302,7 @@ export function Picture({ src, at }: { src: string; at: string }) {
       window.clearTimeout(timer);
       if (image) image.onload = image.onerror = null;
     };
-  }, [base]);
+  }, [url]);
   return shown ? <img src={shown} alt="" /> : null;
 }
 

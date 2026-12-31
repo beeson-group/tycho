@@ -126,7 +126,7 @@ async function play(app: App, parts: Part[]): Promise<void> {
       if (stopped) return;
       showStep(host, slide, k);
       videos?.update(reached);
-      const now = '.backdrop.fragment.current-fragment:not(.beeson-off)';
+      const now = '.backdrop.fragment.current-fragment:not(.beeson-off), section:has(.fragment.current-fragment[data-backdrop-play]) .backdrop:not(.beeson-off)';
       for (const el of host.shadowRoot?.querySelectorAll<HTMLElement>(now) ?? []) {
         const o = theme()?.preview?.(el);
         if (!o) continue;

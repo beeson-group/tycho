@@ -10,7 +10,7 @@ describe('the Preview button of the toolbar', () => {
   const DECK = 'test/pages/editor-r22-2.html';
   const MAIN = '.beeson-edit-top [data-command="preview.slide"]';
   const LAYER = '.beeson-edit-play';
-  const BOTH = 0, BACKDROP = 1, STEPS = 2, NEITHER = 3, STEPPED = 4;
+  const BOTH = 0, BACKDROP = 1, STEPS = 2, NEITHER = 3, STEPPED = 4, CUED = 5;
 
   let browser;
   let server;
@@ -165,11 +165,14 @@ describe('the Preview button of the toolbar', () => {
       assert.deepEqual(await drawn(), before, 'the slide is not drawn as the editor draws it');
     });
 
-    if (platform === 'other') test(`Play Steps traces a backdrop that is a step at its step (${platform})`, async () => {
-      const page = await previewPage(platform, STEPPED, { motion: true, step: 700 });
+    for (const [what, slide, first, samples] of [
+      ['that is a step at its step', STEPPED, 'on on', ['none', 'on off', 'on on', 'none']],
+      ['with a Start step from this step on', CUED, 'dim on on', ['none', 'off off off', 'on off off', 'dim on on', 'on on on', 'none']],
+    ]) if (platform === 'other') test(`Play Steps traces a backdrop ${what} (${platform})`, async () => {
+      const page = await previewPage(platform, slide, { motion: true, step: 700 });
       await page.evaluate(SAMPLE);
       await exec(page, 'preview.steps');
-      await page.waitFor(`window.__samples.includes('on on')`, 4000);
+      await page.waitFor(`window.__samples.includes('${first}')`, 4000);
       const ink = `new Promise((done) => requestAnimationFrame(() => {
       const c = document.querySelector('${LAYER} .shot').shadowRoot.querySelector('.backdrop canvas.orbits-base');
       const pen = Object.assign(document.createElement('canvas'), { width: c.width, height: c.height }).getContext('2d');
@@ -185,7 +188,7 @@ describe('the Preview button of the toolbar', () => {
       const later = await page.evaluate(ink);
       assert.ok(later > early, `the backdrop is not traced at its step (${early}, then ${later})`);
       await page.waitFor(`window.__samples.at(-1) === 'none'`, 6000);
-      assert.deepEqual(await page.evaluate('window.__samples'), ['none', 'on off', 'on on', 'none']);
+      assert.deepEqual(await page.evaluate('window.__samples'), samples);
       await unchanged(page);
     });
 

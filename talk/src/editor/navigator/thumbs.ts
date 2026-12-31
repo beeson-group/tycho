@@ -13,6 +13,7 @@ const CSS = `
 .reveal.beeson-thumb :is(.fragment, .r-stack > *) { visibility: visible !important; opacity: 1 !important; }
 :host([data-away]) .slides > section > :not(.backdrop, :has(.backdrop)) { display: none !important; }
 .reveal.beeson-thumb :is(.fragment, .r-stack > *).beeson-off { visibility: hidden !important; }
+.reveal.beeson-thumb .beeson-backdrops-waiting :is(.backdrop, .backdrop *) { visibility: hidden !important; }
 .reveal.beeson-thumb:not([data-theme="light"]) .for-light, .reveal.beeson-thumb[data-theme="light"] .for-dark { display: none !important; }
 .reveal.beeson-thumb[data-theme="dark"] .invert { filter: invert(1) hue-rotate(180deg); }
 .reveal.beeson-thumb[data-theme="light"] { --lockup: url("BRAND/lockup-light.png"); }

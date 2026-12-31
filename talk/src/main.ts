@@ -19,7 +19,7 @@ import { mount as mountBundles, unmount as unmountBundle, type Bundle } from './
 import { fly } from './fly.ts';
 import { fileOf, fitView, register, trajectoriesFor, type View } from './trajectories.ts';
 import { builtIn } from './backdrops.ts';
-import { addRestoreSteps, applyAll, applySteps, initSteps, initTimedSteps, typeset, type Internal } from './steps.ts';
+import { addRestoreSteps, applyAll, applySteps, backdropCues, backdropsWaiting, initSteps, initTimedSteps, typeset, type Internal } from './steps.ts';
 import { numberTheorems } from './theorems.ts';
 import { counting, typedSlide } from './counting.ts';
 import { forDeck, get, hold, initSwitcher, initTheme, set, toggle } from './switcher.ts';
@@ -480,18 +480,14 @@ function stepPlots(slide: Element): void {
 }
 
 const waiting = (o: Backdrop) => o.el.classList.contains('fragment') && !o.el.classList.contains('visible');
-const cuesOf = (slide: Element | null | undefined): Element[] => (slide ? [...slide.querySelectorAll('.fragment[data-backdrop-play]')] : []);
-const held = (o: Backdrop, slide: Element | null = o.el.closest('section')): boolean => {
-  const cues = cuesOf(slide);
-  return cues.length > 0 && !cues.some((f) => f.classList.contains('visible'));
-};
+const held = (o: Backdrop, slide: Element | null = o.el.closest('section')): boolean => backdropsWaiting(slide);
 const restOrComplete = (o: Backdrop) => (!EDITING && held(o) ? o.reset() : o.complete());
 
 function animated(o: Backdrop, slide: Element | null = o.el.closest('section')): boolean {
   if (waiting(o) || held(o, slide)) return false;
   const loop = o.el.hasAttribute('data-loop');
   if (slide?.hasAttribute('data-auto-animate')) return loop;
-  return loop || o.el.hasAttribute('data-live') || TRACED.some((c) => slide?.classList.contains(c)) || cuesOf(slide).length > 0;
+  return loop || o.el.hasAttribute('data-live') || TRACED.some((c) => slide?.classList.contains(c)) || backdropCues(slide).length > 0;
 }
 
 function playBackdrop(o: Backdrop, slide: HTMLElement): void {

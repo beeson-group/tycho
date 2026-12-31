@@ -479,6 +479,7 @@ export async function startAppServer(
   const usedTickets = new Map<string, number>();
   const fileLocks = new Map<string, Promise<unknown>>();
   let closing = false;
+  let closed: Promise<void> | null = null;
 
   const withFileLock = <T>(projectId: string, work: () => Promise<T>): Promise<T> => {
     const prev = fileLocks.get(projectId) ?? Promise.resolve();
@@ -2262,6 +2263,23 @@ export async function startAppServer(
   if (showListener) showOrigin = config.showOrigin ?? `http://${config.host}:${showListener.port}`;
   const servers = [main, deckListener, showListener].flatMap((listener) => (listener ? [listener.server] : []));
 
+  const shutDown = async (): Promise<void> => {
+    closing = true;
+    clearInterval(purger);
+    sync?.stop();
+    const stopped = Promise.all(servers.map((server) => new Promise<void>((done) => server.close(() => done()))));
+    const force = setTimeout(() => servers.forEach((server) => server.closeAllConnections()), 300);
+    force.unref();
+    await gitAutoBackup.stop();
+    await purging.catch(() => {});
+    await verifier.close();
+    await exportsQueue.drain();
+    await pool.closeAll();
+    await stopped;
+    await sync?.close();
+    clearTimeout(force);
+  };
+
   return {
     server: main.server,
     url,
@@ -2279,21 +2297,6 @@ export async function startAppServer(
     gitAutoBackup,
     verifier,
     purgeDeleted,
-    close: async () => {
-      closing = true;
-      clearInterval(purger);
-      sync?.stop();
-      const stopped = Promise.all(servers.map((server) => new Promise<void>((done) => server.close(() => done()))));
-      const force = setTimeout(() => servers.forEach((server) => server.closeAllConnections()), 300);
-      force.unref();
-      await gitAutoBackup.stop();
-      await purging.catch(() => {});
-      await verifier.close();
-      await exportsQueue.drain();
-      await pool.closeAll();
-      await stopped;
-      await sync?.close();
-      clearTimeout(force);
-    },
+    close: () => (closed ??= shutDown()),
   };
 }

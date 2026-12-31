@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
-import fs, { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
+import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import { BOX_MAX } from '../../src/sync/protocol.ts';
 import { randomBytes, SEAL_BYTES, TalkKey, toBase64Url } from '../../src/sync/seal.ts';
 import { runBackup } from '../ops/backup.mjs';
-import { bytes, code, connection, count, DECK, filesIn, rows, settle, syncServer, textOf, together } from './helpers/sync.mjs';
+import { loadConfig } from '../server/config.ts';
+import { startAppServer } from '../server/http.ts';
+import { bytes, code, connection, count, DECK, filesIn, REPO_ROOT, rows, settle, syncServer, textOf, together } from './helpers/sync.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
 const ADMIN = { adminExternalIds: ['github:1000'] };
@@ -365,4 +368,15 @@ test('each answer about a write waits until the database is on the disk, except 
   fs.fsync = fsync;
   syncBuiltinESMExports();
   waiting.shift()[1]();
+});
+
+test('a server is closed once, also when it is asked to close again after another server was started', async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'tycho-talk-closed-'));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const closed = await startAppServer(loadConfig({}, { host: '127.0.0.1', port: 0, dataDir, repoRoot: REPO_ROOT, devAuth: true, secureCookies: false }), { log: () => {} });
+  await Promise.all([closed.close(), closed.close()]);
+  const { ann } = await admin(t);
+  await closed.close();
+  const talk = await ann.create(DECK);
+  assert.equal((await ann.open(talk.id)).text, DECK);
 });

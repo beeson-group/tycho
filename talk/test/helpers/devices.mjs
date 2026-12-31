@@ -1,16 +1,10 @@
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { openProject, Replica } from "../../theme/edit.mjs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openProject, Replica } from '../../theme/edit.mjs';
 
 const PARAGRAPHS = 6;
-const DECK = `<!doctype html>\n<html>\n<head></head>\n<body>\n${Array.from({ length: PARAGRAPHS }, (_, i) => `<section>\n  <h2>Slide ${i}</h2>\n  <p>Words of slide ${i}.</p>\n</section>\n`).join("")}</body>\n</html>\n`;
+const DECK = `<!doctype html>\n<html>\n<head></head>\n<body>\n${Array.from({ length: PARAGRAPHS }, (_, i) => `<section>\n  <h2>Slide ${i}</h2>\n  <p>Words of slide ${i}.</p>\n</section>\n`).join('')}</body>\n</html>\n`;
 
 export function random(seed) {
   let a = seed >>> 0;
@@ -25,9 +19,9 @@ export function random(seed) {
 
 export class Server {
   constructor(deck = DECK) {
-    this.root = mkdtempSync(join(tmpdir(), "slides devices-"));
-    this.file = join(this.root, "index.html");
-    this.session = join(this.root, ".session");
+    this.root = mkdtempSync(join(tmpdir(), 'slides devices-'));
+    this.file = join(this.root, 'index.html');
+    this.session = join(this.root, '.session');
     mkdirSync(this.root, { recursive: true });
     writeFileSync(this.file, deck);
     this.open();
@@ -41,38 +35,37 @@ export class Server {
     const body = Buffer.from(JSON.stringify(value));
     const answer = await this.project.handle(
       {
-        method: "POST",
+        method: 'POST',
         path: `.session/${route}`,
-        query: "",
-        headers: { "content-type": "application/json" },
+        query: '',
+        headers: { 'content-type': 'application/json' },
         body,
         direct: true,
       },
       `.session/${route}`,
     );
-    if (answer.status !== 200)
-      throw new Error(`${route}: ${answer.status} ${answer.body}`);
+    if (answer.status !== 200) throw new Error(`${route}: ${answer.status} ${answer.body}`);
     return JSON.parse(String(answer.body));
   }
 
   async events(token, since) {
     const answer = await this.project.handle(
       {
-        method: "GET",
-        path: ".session/events",
+        method: 'GET',
+        path: '.session/events',
         query: `token=${token}&since=${since}&hold=0`,
         headers: {},
         body: Buffer.alloc(0),
         direct: true,
       },
-      ".session/events",
+      '.session/events',
     );
     return answer.status === 200 ? JSON.parse(String(answer.body)) : null;
   }
 
   async copy() {
     await this.project.disk.flush();
-    return readFileSync(this.file, "utf8");
+    return readFileSync(this.file, 'utf8');
   }
 
   close() {
@@ -102,11 +95,9 @@ export class Device {
       token: this.token,
       was: replica?.sender,
       past: replica?.lineage,
-      ...(fork
-        ? { newer: replica.newerThan(fork.v, fork.text, fork.applied) }
-        : {}),
+      ...(fork ? { newer: replica.newerThan(fork.v, fork.text, fork.applied) } : {}),
     };
-    const answer = await server.post("hello", request);
+    const answer = await server.post('hello', request);
     Object.assign(this, { person: answer.person, token: answer.token });
     if (answer.fork !== undefined) {
       this.fork = {
@@ -129,7 +120,7 @@ export class Device {
   async send(server, lose = false) {
     const request = this.replica.outgoing();
     if (!request) return;
-    const answer = await server.post("op", { ...request, token: this.token });
+    const answer = await server.post('op', { ...request, token: this.token });
     if (!lose) this.replica.answer(request, answer);
   }
 
@@ -147,14 +138,9 @@ export class Device {
 
   write(r, word, slide = r.int(PARAGRAPHS)) {
     const text = this.replica.mine;
-    const at = text.indexOf(".</p>", text.indexOf(`<h2>Slide ${slide}</h2>`));
+    const at = text.indexOf('.</p>', text.indexOf(`<h2>Slide ${slide}</h2>`));
     const spaces = [at];
-    for (
-      let i = text.lastIndexOf(" ", at);
-      i > text.lastIndexOf("<p>", at);
-      i = text.lastIndexOf(" ", i - 1)
-    )
-      spaces.push(i);
+    for (let i = text.lastIndexOf(' ', at); i > text.lastIndexOf('<p>', at); i = text.lastIndexOf(' ', i - 1)) spaces.push(i);
     const place = r.chance(0.6) ? at : spaces[r.int(spaces.length)];
     this.replica.edit(`${text.slice(0, place)} ${word}${text.slice(place)}`);
   }
@@ -163,19 +149,11 @@ export class Device {
 export async function olderText(seed, edits) {
   const r = random(seed);
   const server = new Server();
-  const devices = ["Ann", "Ben", "Cy"].map((name) => new Device(name));
+  const devices = ['Ann', 'Ben', 'Cy'].map((name) => new Device(name));
   const words = [];
   const write = (device) => {
-    words.push(
-      Array.from({ length: 8 }, () => String.fromCharCode(97 + r.int(26))).join(
-        "",
-      ),
-    );
-    device.write(
-      r,
-      words.at(-1),
-      edits.apart ? 2 * devices.indexOf(device) + r.int(2) : undefined,
-    );
+    words.push(Array.from({ length: 8 }, () => String.fromCharCode(97 + r.int(26))).join(''));
+    device.write(r, words.at(-1), edits.apart ? 2 * devices.indexOf(device) + r.int(2) : undefined);
   };
   try {
     for (const device of devices) await device.hello(server);
@@ -187,9 +165,7 @@ export async function olderText(seed, edits) {
       write(device);
       if (r.chance(0.8)) await devices[r.int(3)].step(server);
     }
-    for (const device of devices)
-      if (device.online && r.chance(0.3))
-        await device.send(server, r.chance(0.7));
+    for (const device of devices) if (device.online && r.chance(0.3)) await device.send(server, r.chance(0.7));
     await server.copy();
     await server.close();
     if (edits.putBack !== false) writeFileSync(server.file, older);
@@ -199,12 +175,9 @@ export async function olderText(seed, edits) {
       write(devices[r.int(3)]);
       for (let k = r.int(3); k >= 0; k--) await devices[r.int(3)].step(server);
     }
-    for (let round = 0; round < 20; round++)
-      for (const device of devices) await device.step(server);
+    for (let round = 0; round < 20; round++) for (const device of devices) await device.step(server);
     const text = server.project.authority.text;
-    const same =
-      devices.every((d) => d.replica.mine === text) &&
-      (await server.copy()) === text;
+    const same = devices.every((d) => d.replica.mine === text) && (await server.copy()) === text;
     const times = words.map((word) => text.split(word).length - 1);
     return {
       words: words.length,

@@ -1,15 +1,9 @@
-import { randomBytes } from "node:crypto";
-import { unlinkSync, writeFileSync } from "node:fs";
-import { apply, checksum, diff } from "../session/patch.ts";
-import {
-  formatVersion,
-  parseVersion,
-  PAST_MAX,
-  type Patch,
-  type Version,
-} from "../session/protocol.ts";
-import { Replica } from "../session/replica.ts";
-import { appendOwnFile, readOwnFile, renameRetriedSync } from "./disk.ts";
+import { randomBytes } from 'node:crypto';
+import { unlinkSync, writeFileSync } from 'node:fs';
+import { apply, checksum, diff } from '../session/patch.ts';
+import { formatVersion, parseVersion, PAST_MAX, type Patch, type Version } from '../session/protocol.ts';
+import { Replica } from '../session/replica.ts';
+import { appendOwnFile, readOwnFile, renameRetriedSync } from './disk.ts';
 
 type Entry = { v: Version; sum?: string };
 
@@ -17,13 +11,8 @@ export type Fork = { v: Version; text: string };
 
 const ENTRIES = 10_000;
 
-export function merged(
-  from: Version,
-  base: string,
-  mine: string,
-  theirs: string,
-): string {
-  const replica = new Replica("", base, from);
+export function merged(from: Version, base: string, mine: string, theirs: string): string {
+  const replica = new Replica('', base, from);
   replica.edit(mine);
   replica.resync(theirs, from);
   return replica.mine;
@@ -32,7 +21,7 @@ export function merged(
 function read(file: string): Entry[] {
   let lines: string[];
   try {
-    lines = readOwnFile(file).split("\n");
+    lines = readOwnFile(file).split('\n');
   } catch {
     return [];
   }
@@ -63,13 +52,7 @@ export class Lineage {
   private sent: { v: Version; patches: Patch[] }[] = [];
   private failed = false;
 
-  constructor(
-    file: string,
-    v: Version,
-    text: string,
-    shared: string,
-    log: (message: string) => void,
-  ) {
+  constructor(file: string, v: Version, text: string, shared: string, log: (message: string) => void) {
     this.file = file;
     this.log = log;
     this.epoch = parseVersion(v)!.epoch;
@@ -78,13 +61,12 @@ export class Lineage {
     const at = entries.map((e) => e.sum).lastIndexOf(sum);
     if (at >= 0) entries.length = at + 1;
     for (const e of entries) this.reach(e.v);
-    for (let i = at; i >= 0 && entries[i].sum === sum; i--)
-      this.texts.set(entries[i].v, shared);
+    for (let i = at; i >= 0 && entries[i].sum === sum; i--) this.texts.set(entries[i].v, shared);
     this.last.set(this.epoch, Infinity);
     this.attempt(() => {
-      const tmp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
+      const tmp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
       try {
-        writeFileSync(tmp, [...entries, { v, sum }].map(lineOf).join(""));
+        writeFileSync(tmp, [...entries, { v, sum }].map(lineOf).join(''));
         renameRetriedSync(tmp, file);
       } catch (e) {
         try {
@@ -118,21 +100,13 @@ export class Lineage {
       const seen = this.sent.filter((s) => within(s.v, past[past.length - 1]));
       return {
         v,
-        text: seen.reduce(
-          (all, s) => merged(v, text, apply(text, s.patches), all),
-          text,
-        ),
+        text: seen.reduce((all, s) => merged(v, text, apply(text, s.patches), all), text),
       };
     }
     return null;
   }
 
-  learn(
-    past: Version[],
-    text: string,
-    fork: Version,
-    op?: { v: Version; patches: Patch[] },
-  ): void {
+  learn(past: Version[], text: string, fork: Version, op?: { v: Version; patches: Patch[] }): void {
     const v = past[past.length - 1],
       before = this.texts.get(fork)!;
     if (v !== fork) {
@@ -140,10 +114,7 @@ export class Lineage {
         .filter((s) => !within(s.v, v))
         .map((s) => ({
           v: s.v,
-          patches: diff(
-            text,
-            merged(v, before, apply(before, s.patches), text),
-          ),
+          patches: diff(text, merged(v, before, apply(before, s.patches), text)),
         }));
     }
     if (op) this.sent.push(op);
@@ -163,7 +134,7 @@ export class Lineage {
   }
 
   private append(entries: Entry[]): void {
-    this.attempt(() => appendOwnFile(this.file, entries.map(lineOf).join("")));
+    this.attempt(() => appendOwnFile(this.file, entries.map(lineOf).join('')));
   }
 
   private attempt(write: () => void): void {
@@ -171,8 +142,7 @@ export class Lineage {
       write();
       this.failed = false;
     } catch (e) {
-      if (!this.failed)
-        this.log(`could not write ${this.file}: ${(e as Error).message}`);
+      if (!this.failed) this.log(`could not write ${this.file}: ${(e as Error).message}`);
       this.failed = true;
     }
   }

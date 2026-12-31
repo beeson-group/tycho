@@ -382,7 +382,7 @@ function seen(m: MutationRecord): boolean {
     const kept = (v: string | null) => (v ?? '').split(/\s+/).filter((c) => c && !isRuntimeClass(c)).sort().join(' ');
     return kept(m.oldValue) !== kept(el.getAttribute('class'));
   }
-  if (name === 'style') return el.localName !== 'section';
+  if (name === 'style' || name === 'data-shown') return el.localName !== 'section';
   return !QUIET.has(name);
 }
 

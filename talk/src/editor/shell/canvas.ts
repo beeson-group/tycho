@@ -50,7 +50,7 @@ html.beeson-editing .reveal .slides section :is(.fragment, .r-stack > *) { visib
 html.beeson-editing .reveal .slides section :is(.fragment, .r-stack > *).beeson-off { visibility: hidden !important; }
 html.beeson-editing .reveal .slides section > .refs[data-generated] { pointer-events: none; }
 html.beeson-editing .reveal .slides section { contain: style; }
-html.beeson-editing .reveal .slides section.beeson-visited[hidden] { display: block !important; content-visibility: hidden !important; visibility: hidden !important; pointer-events: none !important; }
+html.beeson-editing .reveal .slides section[data-shown][hidden] { display: block !important; content-visibility: hidden !important; visibility: hidden !important; pointer-events: none !important; }
 `;
 
 export function install(app: App): void {

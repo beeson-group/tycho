@@ -222,14 +222,14 @@ async function init(): Promise<void> {
       slideNumber: false,
       showNotes: false,
     });
-    app.current()?.classList.add('beeson-visited');
+    app.current()?.setAttribute('data-shown', '');
     for (const v of document.querySelectorAll<HTMLVideoElement>('.reveal .slides video')) {
       if (v.paused) continue;
       v.pause();
       v.load();
     }
     d.on('slidechanged', () => {
-      app.current()?.classList.add('beeson-visited');
+      app.current()?.setAttribute('data-shown', '');
       app.emit('slide');
       app.invalidate('slide');
     });

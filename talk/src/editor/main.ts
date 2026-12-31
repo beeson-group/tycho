@@ -115,9 +115,9 @@ app.nav = nav;
 app.steps = steps;
 app.shownSteps = shownSteps;
 app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], (flags) => {
+  nav.refresh(flags);
   shownSteps.refresh();
   steps.refresh();
-  nav.refresh(flags);
 });
 
 installTrusted();

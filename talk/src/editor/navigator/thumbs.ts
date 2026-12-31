@@ -215,9 +215,9 @@ export function cloneSlide(slide: Element, scale: number): HTMLElement {
   drawUnshown(slide);
   const clone = cloneElementForThumb(slide);
   clone.querySelectorAll('aside.notes').forEach((n) => n.remove());
+  clone.querySelectorAll('mjx-container svg, .tikz svg').forEach(flattenGlyphs);
   const from = [...slide.querySelectorAll('canvas')];
   const ratio = Math.min(2, window.devicePixelRatio || 1);
-  clone.querySelectorAll('mjx-container svg, .tikz svg').forEach(flattenGlyphs);
   const size = () => from.map((c) => [c.offsetWidth, c.offsetHeight]);
   let sizes = size();
   if (sizes.some(([w]) => !w) && slide instanceof HTMLElement) sizes = laidOut(slide, size);
@@ -796,7 +796,7 @@ export class Thumbs {
     };
     const step = () => {
       this.later = null;
-      if (!this.scrollerOpen() || !this.scroller.checkVisibility()) return;
+      if (!this.scrollerOpen()) return;
       const list = due();
       if (!list.length) return;
       const visible = list.find(([, host]) => this.inView.has(host));

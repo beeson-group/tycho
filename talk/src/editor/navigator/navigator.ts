@@ -154,6 +154,8 @@ export class Navigator implements Pane {
   private slideNums: string[] = [];
   private dirtySlides = new Set<Element>();
   private watch: MutationObserver | null = null;
+  private pendingScroll: Element | null = null;
+  private scrollRaf = 0;
   table: { shown: boolean; focus(slide: Element | null): void } | null = null;
   refreshed: (() => void) | null = null;
 
@@ -497,18 +499,6 @@ export class Navigator implements Pane {
       for (const s of this.paintedChanged) if (!this.changed.has(s)) touch.add(s);
       for (const s of this.changed) if (!this.paintedChanged.has(s)) touch.add(s);
     }
-    let scrollTo: number | null = null;
-    if (current && !this.drag && this.on && (moved || full)) {
-      const row = this.rows.get(current);
-      if (row) {
-        const top = row.el.offsetTop;
-        const bottom = top + row.el.offsetHeight;
-        const viewTop = this.list.scrollTop;
-        const viewBottom = viewTop + this.list.clientHeight;
-        if (top < viewTop) scrollTo = top;
-        else if (bottom > viewBottom) scrollTo = bottom - this.list.clientHeight;
-      }
-    }
     for (const slide of touch) {
       const row = this.rows.get(slide);
       if (!row) continue;
@@ -522,7 +512,25 @@ export class Navigator implements Pane {
     this.paintedSelected = sel;
     this.paintedChanged = new Set(this.changed);
     this.paintedFirst = first;
-    if (scrollTo !== null) this.list.scrollTop = scrollTo;
+    if (current && !this.drag && this.on && (moved || full)) {
+      this.pendingScroll = current;
+      if (!this.scrollRaf) {
+        this.scrollRaf = requestAnimationFrame(() => {
+          this.scrollRaf = 0;
+          const target = this.pendingScroll;
+          this.pendingScroll = null;
+          if (!target || this.drag || !this.on) return;
+          const row = this.rows.get(target);
+          if (!row) return;
+          const top = row.el.offsetTop;
+          const bottom = top + row.el.offsetHeight;
+          const viewTop = this.list.scrollTop;
+          const viewBottom = viewTop + this.list.clientHeight;
+          if (top < viewTop) this.list.scrollTop = top;
+          else if (bottom > viewBottom) this.list.scrollTop = bottom - this.list.clientHeight;
+        });
+      }
+    }
     if (current && !this.drag && focusIn) {
       const row = this.rows.get(current);
       if (row && document.activeElement !== row.el) row.el.focus({ preventScroll: true });

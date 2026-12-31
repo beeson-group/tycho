@@ -243,7 +243,7 @@ for (const [width, scheme] of [[1280, 'light'], [390, 'dark']]) {
     assert.equal(await page.evaluate(options), 'Princeton Engineering,None|Beeson Group,None');
     const boxes = `[...document.querySelectorAll('.browser, .browser *:not(option, .logo *, input)')].map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); })`;
     const at = await page.evaluate(boxes);
-    assert.ok(await page.evaluate(`['.side', '.me', '.tool h1', '.content', '.dialog', '.logo', '.end'].every((part) => document.querySelector('.browser ' + part))`));
+    assert.ok(await page.evaluate(`['.tool', '.brand', '.me', '.content', '.dialog', '.logo', '.end'].every((part) => document.querySelector('.browser ' + part))`));
     for (const [left, , right] of at) assert.ok(left >= 0 && right <= width, `${left} to ${right}`);
     const pick = (name, value) => page.evaluate(`(() => { const s = document.querySelector('#logo-${name}'); s.value = '${value}'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     const give = (name, type, text) => page.evaluate(`(() => { const i = document.querySelectorAll('.dialog input[type=file]')[1]; const d = new DataTransfer(); d.items.add(new File([${JSON.stringify(text)}], '${name}', { type: '${type}' })); i.files = d.files; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);

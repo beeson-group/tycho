@@ -1,23 +1,21 @@
 import { useEffect, useState } from 'react';
-import { api, HttpError, onUnauthorized, type AppConfig, type PreloadedProject, type User } from './api.ts';
+import { api, HttpError, onUnauthorized, type AppConfig, type User } from './api.ts';
 import { AdminView } from './components/AdminView.tsx';
-import { DashboardView } from './components/DashboardView.tsx';
+import { DashboardView, type OpenTalk } from './components/DashboardView.tsx';
 import { LoginView } from './components/LoginView.tsx';
 import { SECTION_PATHS, type Section } from './components/Shell.tsx';
 import { WorkspaceView } from './components/WorkspaceView.tsx';
 
 const accounts = typeof BroadcastChannel === 'function' ? new BroadcastChannel('tycho-talk-account') : null;
 
-type Route = { name: 'dashboard'; section: 'all' | 'yours' | 'shared' } | { name: 'admin' } | { name: 'project'; id: string } | { name: 'login' };
+type Route = { name: 'dashboard' } | { name: 'admin' } | { name: 'project'; id: string } | { name: 'login' };
 
 function parseRoute(pathname: string): Route {
   if (pathname === '/admin') return { name: 'admin' };
-  if (pathname === '/yours') return { name: 'dashboard', section: 'yours' };
-  if (pathname === '/shared') return { name: 'dashboard', section: 'shared' };
   if (pathname === '/login') return { name: 'login' };
   const m = /^\/project\/([^/]+)/.exec(pathname);
   if (m) return { name: 'project', id: decodeURIComponent(m[1]) };
-  return { name: 'dashboard', section: 'all' };
+  return { name: 'dashboard' };
 }
 
 let asked = parseRoute(window.location.pathname).name === 'dashboard' ? api.dashboard() : null;
@@ -34,7 +32,7 @@ export function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const [offline, setOffline] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [preloaded, setPreloaded] = useState<PreloadedProject | null>(null);
+  const [opened, setOpened] = useState<(OpenTalk & { id: string }) | null>(null);
 
   useEffect(() => {
     const onPop = () => setRoute(parseRoute(window.location.pathname));
@@ -127,17 +125,17 @@ export function App() {
   }
 
   if (route.name === 'project') {
-    return <WorkspaceView projectId={route.id} preloaded={preloaded?.project.id === route.id ? preloaded : undefined} onBack={() => { setPreloaded(null); navigate('/'); }} />;
+    const { preloaded, updateTheme } = opened?.id === route.id ? opened : {};
+    return <WorkspaceView projectId={route.id} preloaded={preloaded} updateTheme={updateTheme} onBack={() => { setOpened(null); navigate('/'); }} />;
   }
 
   return (
     <DashboardView
       user={user}
-      section={route.name === 'dashboard' ? route.section : 'all'}
       first={askedDashboard}
       onGo={go}
-      onOpenProject={(id, next) => {
-        setPreloaded(next ?? null);
+      onOpenProject={(id, talk) => {
+        setOpened({ id, ...talk });
         navigate(`/project/${encodeURIComponent(id)}`);
       }}
       onLogout={signOut}

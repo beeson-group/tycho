@@ -84,16 +84,16 @@ test('built PWA shell, manifest icons, service worker, config, and SPA routes ar
   assert.match(await spa.text(), /<div id="root"><\/div>/);
 });
 
-test('the logo and the name are the way home on every section, and the logo becomes a house on hover and on focus without moving a part', { timeout: 120_000 }, async (t) => {
-  const running = await boot(t);
+test('the logo and the name are the way home from the administration, and the logo becomes a house on hover and on focus without moving a part', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t, { adminLogins: ['claudio'] });
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   for (const width of [1280, 390]) {
     const page = await browser.newPage({ width, height: 800 });
     await page.goto(`${running.url}/`);
     assert.equal(await pageSignIn(page, 'claudio'), 200);
-    await page.goto(`${running.url}/yours`);
-    await page.waitFor(`document.querySelector('.tool h1')?.textContent === 'Yours'`);
+    await page.goto(`${running.url}/admin`);
+    await page.waitFor(`document.querySelectorAll('.admin .table').length > 0`);
     assert.equal(await page.evaluate('document.title'), 'tycho.talk');
     assert.equal(await page.evaluate(`document.querySelector('.brand').textContent.trim()`), 'tycho.talk');
     await page.evaluate(`document.querySelector('.brand img').decode()`);
@@ -101,7 +101,7 @@ test('the logo and the name are the way home on every section, and the logo beco
     const look = () =>
       page.evaluate(`({
         seen: ['img', '.home'].map((part) => getComputedStyle(document.querySelector('.brand ' + part)).visibility),
-        places: [...document.querySelectorAll('.side, .side *:not(path), .main, .tool, .tool h1')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(' '); }),
+        places: [...document.querySelectorAll('.tool, .tool *:not(path), .content, .me')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(' '); }),
       })`);
     const at = await page.evaluate(`(() => { const r = document.querySelector('.brand').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     const move = (x, y) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
@@ -117,7 +117,7 @@ test('the logo and the name are the way home on every section, and the logo beco
     await page.evaluate(`document.querySelector('.brand').focus({ focusVisible: true })`);
     assert.deepEqual(await look(), house, `on focus at ${width} px`);
     await page.evaluate(`document.querySelector('.brand').click()`);
-    await page.waitFor(`document.querySelector('.tool h1').textContent === 'All talks' && location.pathname === '/'`);
+    await page.waitFor(`!document.querySelector('.admin') && location.pathname === '/'`);
   }
 });
 
@@ -159,7 +159,7 @@ test('the logo and the name are at the top left of the home page, of the bar whi
     assert.equal(await pageSignIn(page, 'claudio'), 200);
     await page.goto(`${running.url}/`);
     await page.waitFor(`document.querySelector('.brand img')?.naturalWidth > 0`);
-    const home = await page.evaluate(markOf('.brand', '.side'));
+    const home = await page.evaluate(markOf('.brand', '.tool'));
     const look = { name: 'tycho.talk', font: true, fontSize: '15px', fontWeight: '400', letterSpacing: '0.3px', logo: [20, 20], gap: home.look.gap, color: home.text };
     assert.deepEqual(home.look, look, `the home page ${where}`);
     assert.deepEqual([home.lines, home.fits], [1, true], `the home page ${where}`);
@@ -266,8 +266,8 @@ const SIGNED_OUT = `!!document.querySelector('.login')`;
 const ITEM = (text) => `[...document.querySelectorAll('[role=menuitem]')].find((b) => b.textContent.trim() === ${JSON.stringify(text)})`;
 async function signOut(page) {
   await page.evaluate(`document.querySelector('.me').click()`);
-  await page.waitFor(`!!${ITEM('Sign out')}`);
-  await page.evaluate(`${ITEM('Sign out')}.click()`);
+  await page.waitFor(`!!${ITEM('Sign Out')}`);
+  await page.evaluate(`${ITEM('Sign Out')}.click()`);
 }
 
 test('a sign-out in one tab sends the other tabs to the sign-in page, and a sign-in brings them back', { timeout: 120_000 }, async (t) => {
@@ -419,7 +419,7 @@ test('a talk on an older theme, whose editor has no menu of the app, offers the 
   assert.equal(await page.evaluate(`document.querySelector('iframe').getBoundingClientRect().top - document.querySelector('.titlebar').getBoundingClientRect().bottom`), 0, 'the bar covers the menus of the older editor');
   assert.equal(await page.evaluate(`document.documentElement.scrollWidth > document.documentElement.clientWidth`), false);
   await page.evaluate(`${UPDATE}.click()`);
-  await page.waitFor(`${DIALOG_TITLE}.includes('Update theme')`, 5000);
+  await page.waitFor(`${DIALOG_TITLE}.includes('Update Theme')`, 5000);
   assert.match(await page.evaluate(`document.querySelector('.dialog').textContent`), new RegExp(`theme ${current.replace(/\./g, '\\.')}`));
   await page.evaluate(`[...document.querySelectorAll('.dialog button')].find((b) => b.textContent.trim() === 'Update').click()`);
   await page.waitFor(`${DIALOG_TITLE}.length === 0`, 30_000);
@@ -474,22 +474,6 @@ test('the sign-in page shows group members only the GitHub sign-in, and the invi
   assert.equal(await page.evaluate(`[...document.querySelectorAll('input')].filter((i) => i.getClientRects().length).length`), 0);
 });
 
-test('a new talk starts from Blank or Template, with Your Title as the placeholder of its title', { timeout: 120_000 }, async (t) => {
-  const running = await boot(t);
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ width: 1280, height: 800 });
-  await page.goto(`${running.url}/`);
-  assert.equal(await pageSignIn(page, 'claudio'), 200);
-  await page.goto(`${running.url}/`);
-  await page.waitFor(SIGNED_IN);
-  await page.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'New talk').click()`);
-  await page.waitFor(`${DIALOG_TITLE}.includes('New talk')`, 5000);
-  assert.equal(await page.evaluate(`document.querySelector('.dialog input[name=title]').placeholder`), 'Your Title');
-  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.dialog [role=radiogroup]')].map((g) => [...g.querySelectorAll('[role=radio]')].map((r) => r.textContent.trim()))`), [['Blank', 'Template'], ['Talk', 'Poster']]);
-  assert.equal(await page.evaluate(`[...document.querySelectorAll('.dialog select')].length`), 0);
-});
-
 test('no view scrolls sideways at a phone width, and the actions on a talk are kept in its menu', { timeout: 120_000 }, async (t) => {
   const running = await boot(t, { adminLogins: ['claudio'] });
   const browser = await launch({ offline: false });
@@ -507,13 +491,13 @@ test('no view scrolls sideways at a phone width, and the actions on a talk are k
   assert.equal(await page.evaluate(`[...document.querySelectorAll('.tile button, .tile a')].some((b) => b.getClientRects().length && b.textContent.trim() === 'Delete')`), false);
   await page.waitFor(`!!document.querySelector('.tile .more')`, 5000);
   await page.evaluate(`document.querySelector('.tile .more').click()`);
-  await page.waitFor(`!!${ITEM('Delete…')}`, 5000);
+  await page.waitFor(`!!${ITEM('Delete')}`, 5000);
   await page.goto(`${running.url}/admin`);
   await page.waitFor(`!!document.querySelector('.admin')`);
   assert.equal(await page.evaluate(WIDE), false);
 });
 
-test('every view offers CLI tokens, New talk names its choices, the admin tables fit a phone, and a tile shows the first slide of its talk (#329)', { timeout: 180_000 }, async (t) => {
+test('every view offers CLI tokens, the admin tables fit a phone, and a tile shows the first slide of its talk (#329)', { timeout: 180_000 }, async (t) => {
   const running = await boot(t, { adminLogins: ['claudio'] });
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
@@ -523,19 +507,12 @@ test('every view offers CLI tokens, New talk names its choices, the admin tables
   await page.evaluate(`fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ title: 'Demo', template: 'demo' }) })`);
   await page.goto(`${running.url}/`);
   await page.waitFor(`(() => { const i = document.querySelector('.thumb img'); return !!i && i.complete && i.naturalWidth > 0 && !!i.getClientRects().length; })()`, 120_000);
-  assert.equal(await page.evaluate(`!!document.querySelector('.thumb strong')?.getClientRects().length`), false, 'the title is drawn over the slide');
   const thumbMode = () => page.evaluate(`new URL(document.querySelector('.thumb img').src).searchParams.get('mode')`);
   for (const scheme of ['light', 'dark']) {
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
     await page.waitFor(`new URL(document.querySelector('.thumb img').src).searchParams.get('mode') === ${JSON.stringify(scheme)}`, 5000).catch(() => {});
     assert.equal(await thumbMode(), scheme, `the tile does not follow the system to ${scheme} mode`);
   }
-
-  await page.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'New talk').click()`);
-  await page.waitFor(`${DIALOG_TITLE}.includes('New talk')`, 5000);
-  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.dialog .choices > span')].filter((s) => s.getClientRects().length).map((s) => s.textContent)`), ['Start from', 'Kind']);
-  await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-  await page.waitFor(`${DIALOG_TITLE}.length === 0`, 5000);
 
   await page.goto(`${running.url}/admin`);
   await page.waitFor(`!!document.querySelector('.admin')`);

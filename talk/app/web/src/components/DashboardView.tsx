@@ -1,66 +1,79 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import { api, type PendingInvite, type PreloadedProject, type Project, type ProjectLaunch, type User } from '../api.ts';
+import { useEffect, useRef, useState } from 'react';
+import { inkOf, toneOf } from '../../../../src/session/protocol.ts';
+import { api, type DeletedProject, type PendingInvite, type PreloadedProject, type Project, type ProjectLaunch, type User } from '../api.ts';
+import { ShareDialog } from './ShareDialog.tsx';
 import { Shell, type Section } from './Shell.tsx';
-import { Action, ago, Dialog, failure, Menu, Segmented, Toast, useMenu } from './ui.tsx';
+import { Action, ago, Avatar, Dialog, failure, Icon, Menu, type MenuEntry, Picture, Segmented, Toast, useLatest, useMenu } from './ui.tsx';
+
+export type OpenTalk = { preloaded?: PreloadedProject; updateTheme?: boolean };
 
 type Props = {
   user: User;
-  section: Exclude<Section, 'admin'>;
   first: typeof api.dashboard;
   onGo: (section: Section) => void;
-  onOpenProject: (id: string, preloaded?: PreloadedProject) => void;
+  onOpenProject: (id: string, talk?: OpenTalk) => void;
   onLogout: () => void;
 };
 
-const ROLE_NAMES = { owner: 'an owner', editor: 'an editor', viewer: 'a viewer' } as const;
+type Start = 'blank' | 'demo' | 'poster';
+type Shown = { kind: 'share' | 'cover' | 'rename'; project: Project };
+type Note = { id: number; text: string; error?: boolean; undo?: string };
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024 * 1024 * 1024) return `${Math.max(1, Math.round(bytes / (1024 * 1024)))} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-}
-
-export function DashboardView({ user, section, first, onGo, onOpenProject, onLogout }: Props) {
+export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Props) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [launches, setLaunches] = useState<Record<string, { launch: ProjectLaunch; issuedAt: number }>>({});
   const [invites, setInvites] = useState<PendingInvite[]>([]);
+  const [deleted, setDeleted] = useState<DeletedProject[]>([]);
   const [currentThemeVersion, setCurrentThemeVersion] = useState('');
-  const [warnBytes, setWarnBytes] = useState(2 * 1024 * 1024 * 1024);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [tileNotes, setTileNotes] = useState<Record<string, { text: string; error?: boolean; busy?: boolean }>>({});
+  const [note, setNote] = useState<Note | null>(null);
+  const [duplicating, setDuplicating] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(false);
-  const [newTitle, setNewTitle] = useState('');
-  const [newKind, setNewKind] = useState<'talk' | 'poster'>('talk');
-  const [newTemplate, setNewTemplate] = useState<'blank' | 'demo'>('blank');
+  const [shown, setShown] = useState<Shown | null>(null);
   const [menuFor, setMenuFor] = useState<Project | null>(null);
   const tileMenu = useMenu();
+  const notes = useRef(0);
+  const asks = useRef(0);
+
+  const say = (text: string, more: Partial<Note> = {}) => setNote({ id: ++notes.current, text, ...more });
+  const fail = (text: string) => say(text, { error: true });
 
   const load = async (ask = api.dashboard) => {
+    const asked = ++asks.current;
     try {
       const data = await ask();
+      if (asked !== asks.current) return;
       const issuedAt = Date.now();
       setProjects(data.projects);
       setLaunches(Object.fromEntries(Object.entries(data.launches ?? {}).map(([id, launch]) => [id, { launch, issuedAt }])));
       setInvites(data.pendingInvites);
+      setDeleted(data.deleted);
       setCurrentThemeVersion(data.currentThemeVersion);
-      setWarnBytes(data.projectWarnBytes);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The talks could not be loaded');
+      fail(failure(err, 'The talks could not be loaded'));
     } finally {
       setLoading(false);
     }
   };
 
+  const reload = useLatest(load);
   useEffect(() => {
     void load(first);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void reload.current();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
   }, []);
 
-  const create = async () => {
-    const { project } = await api.createProject({ title: newTitle.trim() || 'Your Title', kind: newKind, template: newTemplate });
-    setShowNew(false);
-    setNewTitle('');
-    onOpenProject(project.id);
-    return 'Created, opening it';
+  const attempt = async (run: () => Promise<unknown>, failed: string) => {
+    try {
+      await run();
+      return true;
+    } catch (err) {
+      fail(failure(err, failed));
+      return false;
+    }
   };
 
   const respond = async (projectId: string, action: 'accept' | 'decline') => {
@@ -69,96 +82,76 @@ export function DashboardView({ user, section, first, onGo, onOpenProject, onLog
     return null;
   };
 
-  const onTile = async (p: Project, doing: string, run: () => Promise<string>, failed: string) => {
-    setTileNotes((n) => ({ ...n, [p.id]: { text: doing, busy: true } }));
-    let note: { text: string; error?: boolean };
-    try {
-      note = { text: await run() };
-    } catch (err) {
-      note = { text: failure(err, failed), error: true };
-    }
-    setTileNotes((n) => ({ ...n, [p.id]: note }));
-    if (!note.error)
-      window.setTimeout(
-        () =>
-          setTileNotes((n) => {
-            const { [p.id]: _, ...rest } = n;
-            return rest;
-          }),
-        4000,
-      );
+  const rename = async (p: Project, title: string) => {
+    setShown(null);
+    if (!title || title === p.title) return;
+    setProjects((all) => all.map((q) => (q.id === p.id ? { ...q, title } : q)));
+    await attempt(() => api.updateProject(p.id, { title }), 'The talk could not be renamed');
+    await load();
   };
 
-  const duplicate = (p: Project) =>
-    onTile(
-      p,
-      'Duplicating…',
-      async () => {
-        await api.duplicateProject(p.id, `${p.title} (Copy)`);
-        await load();
-        return `Duplicated as ${p.title} (Copy)`;
-      },
-      'The talk could not be duplicated',
-    );
-
-  const remove = (p: Project) => {
-    if (!window.confirm(`Delete “${p.title}” and all its files?`)) return;
-    return onTile(
-      p,
-      'Deleting…',
-      async () => {
-        await api.deleteProject(p.id);
-        await load();
-        return 'Deleted';
-      },
-      'The talk could not be deleted',
-    );
+  const duplicate = async (p: Project) => {
+    if (duplicating) return;
+    setDuplicating(p.id);
+    if (await attempt(() => api.duplicateProject(p.id, `${p.title} (Copy)`), 'The talk could not be duplicated')) await load();
+    setDuplicating(null);
   };
 
-  const yours = projects.filter((p) => p.ownerId === user.id);
-  const openProject = (p: Project) => {
+  const remove = async (p: Project) => {
+    if (!(await attempt(() => api.deleteProject(p.id), 'The talk could not be deleted'))) return;
+    setProjects((all) => all.filter((q) => q.id !== p.id));
+    setDeleted((all) => [{ id: p.id, title: p.title, deletedAt: Date.now() }, ...all]);
+    say(`${p.title} deleted`, { undo: p.id });
+  };
+
+  const restored = async () => {
+    setNote(null);
+    await load();
+  };
+
+  const undo = async (id: string) => {
+    if (await attempt(() => api.restoreProject(id), 'The talk could not be restored')) await restored();
+  };
+
+  const openProject = (p: Project, updateTheme = false) => {
     const entry = launches[p.id];
-    onOpenProject(p.id, entry ? { project: p, ...entry.launch, issuedAt: entry.issuedAt } : undefined);
+    onOpenProject(p.id, { preloaded: entry && { project: p, ...entry.launch, issuedAt: entry.issuedAt }, updateTheme });
   };
-  const shared = projects.filter((p) => p.ownerId !== user.id);
-  const shown = section === 'yours' ? yours : section === 'shared' ? shared : projects;
-  const sorted = [...shown].sort((a, b) => b.updatedAt - a.updatedAt);
 
-  const notes = (p: Project) =>
-    [
-      currentThemeVersion && p.themeVersion !== currentThemeVersion && p.role !== 'viewer' && 'Theme update',
-      p.sizeBytes >= warnBytes && formatBytes(p.sizeBytes),
-      p.role === 'viewer' && 'View only',
-    ].filter(Boolean) as string[];
-
-  const tileItems = (p: Project) => [
-    { label: 'Open', onSelect: () => openProject(p) },
-    { label: 'Present', onSelect: () => void window.open(`/p/${encodeURIComponent(p.id)}/index.html`, '_blank', 'noopener') },
-    null,
+  const menuItems = (p: Project): MenuEntry[] => [
+    ...(p.role === 'viewer'
+      ? []
+      : [
+          { label: 'Rename', onSelect: () => setShown({ kind: 'rename', project: p }) },
+          { label: 'Set Cover…', onSelect: () => setShown({ kind: 'cover', project: p }) },
+        ]),
+    { label: 'Share', onSelect: () => setShown({ kind: 'share', project: p }) },
     { label: 'Duplicate', onSelect: () => void duplicate(p) },
-    ...(p.role === 'owner' ? [null, { label: 'Delete…', onSelect: () => void remove(p) }] : []),
+    ...(p.role === 'owner' ? [{ label: 'Delete', onSelect: () => void remove(p) }] : []),
   ];
 
+  const newTalk = (
+    <button type="button" className="btn primary" onClick={() => setShowNew(true)}>
+      New Talk
+    </button>
+  );
+
   return (
-    <Shell
-      user={user}
-      section={section}
-      counts={{ all: projects.length, yours: yours.length, shared: shared.length }}
-      onGo={onGo}
-      onLogout={onLogout}
-      tools={
-        <button type="button" className="btn primary" onClick={() => setShowNew(true)}>
-          New talk
-        </button>
-      }
-    >
+    <Shell user={user} deleted={deleted} onRestored={restored} onGo={onGo} onLogout={onLogout} tools={newTalk}>
       {invites.length > 0 && (
         <section className="invites" aria-label="Invitations">
           {invites.map((inv) => (
             <div className="invite" key={inv.projectId}>
-              <p>
-                {inv.invitedBy} shared <strong>{inv.title}</strong> with you as {ROLE_NAMES[inv.role]}.
-              </p>
+              <Avatar name={inv.invitedBy} url={inv.inviterAvatarUrl} />
+              {inv.role === 'viewer' ? (
+                <p>
+                  {inv.invitedBy} shared <strong>{inv.title}</strong> with you as a viewer.
+                </p>
+              ) : (
+                <p>
+                  {inv.invitedBy} invited you to edit <strong>{inv.title}</strong>
+                </p>
+              )}
               <div className="row">
                 <Action run={() => respond(inv.projectId, 'decline')} failed="The invitation could not be declined">
                   Decline
@@ -172,119 +165,184 @@ export function DashboardView({ user, section, first, onGo, onOpenProject, onLog
         </section>
       )}
 
-      {!loading && sorted.length === 0 && (
+      {!loading && projects.length === 0 && (
         <div className="empty">
-          <p>{section === 'shared' ? 'No talk is shared with you yet.' : 'You have no talks yet.'}</p>
-          {section !== 'shared' && (
-            <button type="button" className="btn primary" onClick={() => setShowNew(true)}>
-              New talk
-            </button>
-          )}
+          <p>You have no talks yet.</p>
+          {newTalk}
         </div>
       )}
 
-      {sorted.length > 0 && (
+      {projects.length > 0 && (
         <div className="grid">
-          {sorted.map((p) => {
-            const extra = notes(p);
-            const tile = tileNotes[p.id];
-            return (
+          {[...projects]
+            .sort((a, b) => b.updatedAt - a.updatedAt)
+            .map((p) => (
               <article className="tile" key={p.id}>
-                <Thumb project={p} onOpen={() => openProject(p)} />
+                <button type="button" className="thumb" onClick={() => openProject(p)} aria-label={`Open ${p.title}`}>
+                  <Picture src={`/api/projects/${encodeURIComponent(p.id)}/thumb`} at={p.thumbRev ?? String(p.updatedAt)} />
+                </button>
+                <div className="people">
+                  {p.present.map((person, i) => (
+                    <Avatar key={i} name={person.name} url={person.avatarUrl} tone={toneOf(person.color)} ink={inkOf(person.color)} />
+                  ))}
+                </div>
                 <div className="cap">
-                  <span className="title" title={p.title}>
-                    {p.title}
-                  </span>
-                  <button
-                    type="button"
-                    className="more"
-                    aria-label={`Actions on ${p.title}`}
-                    aria-haspopup="menu"
-                    aria-expanded="false"
-                    onClick={(e) => {
-                      setMenuFor(p);
-                      tileMenu.toggle(e.currentTarget);
-                    }}
-                  >
-                    ⋯
-                  </button>
-                  {tile ? (
-                    <span className={`meta result${tile.error ? ' error' : ''}${tile.busy ? ' busy' : ''}`} role={tile.error ? 'alert' : 'status'}>
-                      {tile.text}
+                  <div className="name">
+                    <span className="title">{p.title}</span>
+                    {p.ownerId !== user.id ? p.owner.name && <Avatar name={p.owner.name} url={p.owner.avatarUrl} /> : p.shared && <Icon name="people" label="Shared" />}
+                    {p.role === 'viewer' && <Icon name="eye" label="View only" />}
+                    {currentThemeVersion && p.themeVersion !== currentThemeVersion && p.role !== 'viewer' && (
+                      <button type="button" className="update" aria-label="Update Theme" onClick={() => openProject(p, true)}>
+                        <Icon name="update" />
+                      </button>
+                    )}
+                  </div>
+                  {shown?.kind === 'rename' && shown.project.id === p.id && <NameField name={p.title} onDone={(title) => void rename(p, title)} />}
+                  {duplicating === p.id ? (
+                    <span className="meta result busy" role="status">
+                      Duplicating…
                     </span>
                   ) : (
-                    <span className="meta">
-                      Edited {ago(p.updatedAt)}
-                      {extra.length > 0 && <span className="note">, {extra.join(', ').toLowerCase()}</span>}
-                    </span>
+                    <span className="meta">{ago(p.updatedAt)}</span>
                   )}
                 </div>
+                <button
+                  type="button"
+                  className="more"
+                  aria-label={`Actions on ${p.title}`}
+                  aria-haspopup="menu"
+                  aria-expanded="false"
+                  onClick={(e) => {
+                    setMenuFor(p);
+                    tileMenu.toggle(e.currentTarget);
+                  }}
+                >
+                  ⋯
+                </button>
               </article>
-            );
-          })}
+            ))}
         </div>
       )}
 
-      {tileMenu.anchor && menuFor && <Menu anchor={tileMenu.anchor} label={`Actions on ${menuFor.title}`} onClose={tileMenu.close} items={tileItems(menuFor)} />}
+      {tileMenu.anchor && menuFor && <Menu anchor={tileMenu.anchor} label={`Actions on ${menuFor.title}`} onClose={tileMenu.close} items={menuItems(menuFor)} />}
 
-      {showNew && (
-        <Dialog title="New talk" onClose={() => setShowNew(false)} onSubmit={(e) => e.preventDefault()}>
-          <input className="field" name="title" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Your Title" aria-label="Title" />
-          <div className="choices">
-            <span className="muted">Start from</span>
-            <Segmented label="Start from" value={newTemplate} options={[['blank', 'Blank'], ['demo', 'Template']]} onChange={setNewTemplate} />
-            <span className="muted">Kind</span>
-            <Segmented label="Kind" value={newKind} options={[['talk', 'Talk'], ['poster', 'Poster']]} onChange={setNewKind} />
-          </div>
-          <div className="end">
-            <button type="button" className="btn" onClick={() => setShowNew(false)}>
-              Cancel
-            </button>
-            <Action type="submit" className="btn primary" run={create} failed="The talk could not be created">
-              Create
-            </Action>
-          </div>
-        </Dialog>
+      {shown?.kind === 'share' && (
+        <ShareDialog
+          projectId={shown.project.id}
+          canManage={shown.project.role === 'owner'}
+          onError={fail}
+          onClose={() => {
+            setShown(null);
+            void load();
+          }}
+        />
       )}
 
-      {error && <Toast text={error} error onDone={() => setError('')} />}
+      {shown?.kind === 'cover' && <CoverDialog project={shown.project} onSet={() => void load()} onError={fail} onClose={() => setShown(null)} />}
+
+      {showNew && <NewTalkDialog onCreated={(id) => onOpenProject(id)} onClose={() => setShowNew(false)} />}
+
+      {note && <Toast key={note.id} text={note.text} error={note.error} undo={note.undo ? () => void undo(note.undo!) : undefined} onDone={() => setNote(null)} />}
     </Shell>
   );
 }
 
-const LIGHT = matchMedia('(prefers-color-scheme: light)');
-const onScheme = (changed: () => void) => {
-  LIGHT.addEventListener('change', changed);
-  return () => LIGHT.removeEventListener('change', changed);
-};
-
-function Thumb({ project: p, onOpen }: { project: Project; onOpen: () => void }) {
-  const [shown, setShown] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const [waiting, setWaiting] = useState(false);
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = window.setTimeout(() => {
-      setWaiting(false);
-      setAttempt((n) => n + 1);
-    }, attempt < 20 ? Math.min(3000, 250 * 2 ** attempt) : 30000);
-    return () => window.clearTimeout(timer);
-  }, [waiting, attempt]);
-  const at = attempt === 0 && p.thumbRev ? p.thumbRev : `${p.updatedAt}.${attempt}`;
-  const mode = useSyncExternalStore(onScheme, () => LIGHT.matches) ? 'light' : 'dark';
+function NameField({ name, onDone }: { name: string; onDone: (name: string) => void }) {
+  const [value, setValue] = useState(name);
+  const input = useRef<HTMLInputElement>(null);
+  const closed = useRef(false);
+  useEffect(() => input.current?.select(), []);
+  const done = (next: string) => {
+    if (closed.current) return;
+    closed.current = true;
+    onDone(next.trim());
+  };
   return (
-    <button type="button" className={`thumb${p.kind === 'poster' ? ' poster' : ''}${shown ? ' drawn' : ''}`} onClick={onOpen} aria-label={`Open ${p.title}`}>
-      <img
-        src={`/api/projects/${encodeURIComponent(p.id)}/thumb?mode=${mode}&at=${at}`}
-        alt=""
-        hidden={!shown}
-        onLoad={() => setShown(true)}
-        onError={() => {
-          setShown(false);
-          setWaiting(true);
-        }}
+    <input
+      ref={input}
+      className="field"
+      value={value}
+      aria-label="Name"
+      onChange={(e) => setValue(e.target.value)}
+      onBlur={() => done(value)}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === 'Enter') done(value);
+        if (e.key === 'Escape') done(name);
+      }}
+    />
+  );
+}
+
+function CoverDialog({ project, onSet, onError, onClose }: { project: Project; onSet: () => void; onError: (text: string) => void; onClose: () => void }) {
+  const [slides, setSlides] = useState<{ count: number; cover: number; thumbRev: string | null }>({ count: 0, cover: 0, thumbRev: null });
+  useEffect(() => {
+    api.slides(project.id).then(setSlides, (err) => onError(failure(err, 'The slides could not be loaded')));
+  }, [project.id]);
+  const set = async (slide: number) => {
+    onClose();
+    try {
+      await api.setCover(project.id, slide);
+      onSet();
+    } catch (err) {
+      onError(failure(err, 'The cover could not be set'));
+    }
+  };
+  return (
+    <Dialog title={`Cover of ${project.title}`} size="covers-dialog" onClose={onClose}>
+      <div className="covers">
+        {Array.from({ length: slides.count }, (_, i) => i + 1).map((slide) => (
+          <button key={slide} type="button" aria-pressed={slide === slides.cover} onClick={() => void set(slide)}>
+            <span className="slide">
+              <Picture src={`/api/projects/${encodeURIComponent(project.id)}/thumb?slide=${slide}`} at={slides.thumbRev ?? ''} />
+            </span>
+            {slide}
+          </button>
+        ))}
+      </div>
+    </Dialog>
+  );
+}
+
+function NewTalkDialog({ onCreated, onClose }: { onCreated: (id: string) => void; onClose: () => void }) {
+  const [title, setTitle] = useState('');
+  const [start, setStart] = useState<Start>('blank');
+  const create = async () => {
+    const { project } = await api.createProject({ title, kind: start === 'poster' ? 'poster' : 'talk', template: start === 'demo' ? 'demo' : 'blank' });
+    onCreated(project.id);
+    return null;
+  };
+  return (
+    <Dialog title="New Talk" onClose={onClose} onSubmit={(e) => e.preventDefault()}>
+      <input className="field" name="title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Name" aria-label="Name" />
+      <Segmented
+        label="Start from"
+        className="starts"
+        value={start}
+        options={[
+          ['blank', <><span className="slide" />Blank</>],
+          ['demo', <><span className="slide"><Picture src="/api/template/thumb" at="" /></span>Template</>],
+          ['poster', <><span className="slide"><PosterIcon /></span>Poster</>],
+        ]}
+        onChange={setStart}
       />
-      {!shown && <strong>{p.title}</strong>}
-    </button>
+      <div className="end">
+        <button type="button" className="btn" onClick={onClose}>
+          Cancel
+        </button>
+        <Action type="submit" className="btn primary" run={create} failed="The talk could not be created">
+          Create
+        </Action>
+      </div>
+    </Dialog>
+  );
+}
+
+function PosterIcon() {
+  return (
+    <svg viewBox="0 0 48 68" aria-hidden="true">
+      <rect x="1" y="1" width="46" height="66" rx="2" fill="none" stroke="currentColor" />
+      <path d="M6 7h36v15H6zM6 26h16v17H6zM26 26h16v17H26zM6 47h16v14H6zM26 47h16v14H26z" fill="currentColor" opacity="0.35" />
+    </svg>
   );
 }

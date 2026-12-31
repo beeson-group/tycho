@@ -6,14 +6,29 @@ import {
   canManageProject,
   capped,
   effectiveRole,
+  expired,
   MAX_NAME,
   MAX_TITLE,
   mutation,
   query,
   requireActiveUser,
+  restorable,
   type DataModel,
   type DbReader,
 } from './lib.ts';
+
+async function peopleOf(db: DbReader, project: DocumentByName<DataModel, 'projects'>) {
+  const memberships = await db
+    .query('memberships')
+    .withIndex('by_project', (q) => q.eq('projectId', project._id))
+    .collect();
+  const people = [];
+  for (const id of [project.ownerId, ...memberships.filter((m) => m.status === 'accepted').map((m) => m.userId)]) {
+    const person = await db.get(id);
+    if (person) people.push({ id: person._id, name: person.name, avatarUrl: person.avatarUrl });
+  }
+  return people;
+}
 
 export const listDashboard = query({
   args: { tokenHash: v.string() },
@@ -44,16 +59,23 @@ export const listDashboard = query({
           kind: project.kind,
           role: m.role,
           invitedBy: inviter?.name ?? 'Group member',
+          inviterAvatarUrl: inviter?.avatarUrl,
           createdAt: m.createdAt,
         });
       } else if (!byId.has(project._id)) {
         byId.set(project._id, { project, role: m.role });
       }
     }
-    const projects = [...byId.values()]
-      .sort((a, b) => b.project.updatedAt - a.project.updatedAt)
-      .map(({ project, role }) => ({ ...project, id: project._id, role }));
-    return { projects, pendingInvites };
+    const projects = [];
+    for (const { project, role } of [...byId.values()].sort((a, b) => b.project.updatedAt - a.project.updatedAt)) {
+      projects.push({ ...project, id: project._id, role, people: await peopleOf(ctx.db, project) });
+    }
+    const now = Date.now();
+    const deleted = owned
+      .filter((p) => restorable(p, now))
+      .sort((a, b) => b.deletedAt! - a.deletedAt!)
+      .map((p) => ({ id: p._id, title: p.title, kind: p.kind, deletedAt: p.deletedAt! }));
+    return { projects, pendingInvites, deleted };
   },
 });
 
@@ -144,12 +166,42 @@ export const updateProject = mutation({
 });
 
 export const deleteProject = mutation({
-  args: { tokenHash: v.string(), projectId: v.id('projects') },
+  args: { tokenHash: v.string(), projectId: v.id('projects'), restorable: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     const user = await requireActiveUser(ctx.db, args.tokenHash);
     const role = await effectiveRole(ctx.db, user, args.projectId);
     if (!canManageProject(role)) throw new Error('owner permission required');
-    await ctx.db.patch(args.projectId, { archived: true, showLinkEnabled: false, updatedAt: Date.now() });
+    await ctx.db.patch(args.projectId, { archived: true, ...(args.restorable ? { deletedAt: Date.now() } : { showLinkEnabled: false }) });
+    return { ok: true };
+  },
+});
+
+export const restoreProject = mutation({
+  args: { tokenHash: v.string(), projectId: v.id('projects') },
+  handler: async (ctx, args) => {
+    const user = await requireActiveUser(ctx.db, args.tokenHash);
+    const project = await ctx.db.get(args.projectId);
+    if (!project || project.ownerId !== user._id || !restorable(project, Date.now())) throw new Error('project not found');
+    await ctx.db.patch(args.projectId, { archived: false, deletedAt: undefined });
+    return { ok: true };
+  },
+});
+
+export const listExpiredProjects = query({
+  args: { secret: v.string() },
+  handler: async (ctx, args) => {
+    assertInternal(args.secret);
+    const now = Date.now();
+    return (await ctx.db.query('projects').collect()).filter((p) => expired(p, now)).map((p) => p._id);
+  },
+});
+
+export const forgetProject = mutation({
+  args: { secret: v.string(), projectId: v.id('projects') },
+  handler: async (ctx, args) => {
+    assertInternal(args.secret);
+    const project = await ctx.db.get(args.projectId);
+    if (project && expired(project, Date.now())) await ctx.db.patch(args.projectId, { deletedAt: undefined });
     return { ok: true };
   },
 });
@@ -176,7 +228,7 @@ export const setThemeVersion = mutation({
   handler: async (ctx, args) => {
     assertInternal(args.secret);
     const project = await ctx.db.get(args.projectId);
-    if (!project || project.archived || project.themeVersion === args.themeVersion) return null;
+    if (!project || (project.archived && project.deletedAt === undefined) || project.themeVersion === args.themeVersion) return null;
     await ctx.db.patch(args.projectId, { themeVersion: capped(args.themeVersion, MAX_NAME, 'the theme version') });
     return project.themeVersion;
   },

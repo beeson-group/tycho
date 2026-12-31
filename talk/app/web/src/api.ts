@@ -32,7 +32,12 @@ export type Project = {
   updatedAt: number;
   role: ProjectRole;
   thumbRev?: string | null;
+  owner: { name: string; avatarUrl?: string };
+  shared: boolean;
+  present: { name: string; color: number; avatarUrl?: string }[];
 };
+
+export type DeletedProject = { id: string; title: string; deletedAt: number };
 
 export type ListedProject = Pick<Project, 'id' | 'title' | 'kind' | 'ownerId' | 'themeVersion' | 'updatedAt'> & {
   createdAt: number;
@@ -52,6 +57,7 @@ export type PendingInvite = {
   kind: 'talk' | 'poster';
   role: 'owner' | 'editor' | 'viewer';
   invitedBy: string;
+  inviterAvatarUrl?: string;
   createdAt: number;
 };
 
@@ -191,7 +197,7 @@ export const api = {
   revokeCliToken: (id: string) => request<{ ok: true }>(`/api/auth/cli-tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   dashboard: () =>
-    request<{ projects: Project[]; launches?: Record<string, ProjectLaunch>; pendingInvites: PendingInvite[]; currentThemeVersion: string; projectWarnBytes: number }>('/api/projects'),
+    request<{ projects: Project[]; launches?: Record<string, ProjectLaunch>; pendingInvites: PendingInvite[]; deleted: DeletedProject[]; currentThemeVersion: string }>('/api/projects'),
   createProject: (body: { title: string; kind?: 'talk' | 'poster'; template?: 'blank' | 'demo' }) =>
     request<{ project: Project }>('/api/projects', { method: 'POST', body: JSON.stringify(body) }),
   getProject: (id: string) =>
@@ -209,6 +215,10 @@ export const api = {
   updateProject: (id: string, body: { title?: string }) =>
     request<{ project: Project }>(`/api/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteProject: (id: string) => request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  restoreProject: (id: string) => request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
+  slides: (id: string) => request<{ count: number; cover: number; thumbRev: string | null }>(`/api/projects/${encodeURIComponent(id)}/slides`),
+  setCover: (id: string, slide: number) =>
+    request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}/cover`, { method: 'PUT', body: JSON.stringify({ slide }) }),
   duplicateProject: (id: string, title?: string) =>
     request<{ project: Project }>(`/api/projects/${encodeURIComponent(id)}/duplicate`, { method: 'POST', body: JSON.stringify({ title }) }),
 

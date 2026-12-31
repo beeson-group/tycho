@@ -597,11 +597,11 @@ test('the Git drawer of the app is gone, the Share dialog follows an accepted in
   await press('.dialog .person button', 'Editor');
   await page.waitFor(`!!document.querySelector('.menu')`, 5000);
   await press('.menu [role^=menuitem]', 'Remove access');
-  await page.waitFor(`/@ada\\s+Remove access\\s+Cancel\\s+Confirm/.test(${TEXT})`, 5000);
+  await page.waitFor(`document.activeElement.textContent === 'Cancel'`, 5000);
   await new Promise((done) => setTimeout(done, 500));
   const people = async () => (await call(running.url, `/api/projects/${encodeURIComponent(id)}/shares`, { cookie: owner })).data.members.map((m) => m.login);
   assert.deepEqual(await people(), ['claudio', 'ada'], 'the collaborator was removed without a yes');
-  await press('.dialog button', 'Confirm');
+  await press('.menu [role=menuitem]', 'Remove');
   await page.waitFor(`!/@ada/.test(${TEXT})`, 5000);
   assert.deepEqual(await people(), ['claudio']);
 });

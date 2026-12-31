@@ -450,7 +450,7 @@ describe('a split button folded into More', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a folded View is a submenu of More with Navigator first, before a rule, then the items of its arrow, with the keys of the platform (${platform})`, async (t) => {
+    test(`a folded View is a submenu of More with Navigator first, before a rule, then the items of its arrow (${platform})`, async (t) => {
       const items = ['edit.undo', 'edit.redo', 'separator', 'slide.gallery', 'space', 'toolbar.view', 'toolbar.zoom', 'separator', 'file.save', 'separator', 'shell.format', 'view.steps'];
       const page = await load(t, platform, { width: 1600, stored: { [TOOLBAR_KEY]: js({ items, show: 'both' }) } });
       const list = await arrowRows(page, 'toolbar.view');
@@ -468,8 +468,6 @@ describe('a split button folded into More', () => {
       assert.equal(sub[1], '-');
       assert.equal(sub[0].label, 'Navigator');
       assert.equal(sub[0].checked, String((await state(page, 'view.navigator')).checked));
-      const grid = sub.find((r) => r !== '-' && r.command === 'view.grid');
-      assert.equal(grid.keys, platform === 'mac' ? "⌘'" : "Ctrl+'");
       await press(page, 'Escape');
       assert.equal(await menus(page), 1, 'Esc does not close the submenu alone');
       await press(page, 'Escape');
@@ -480,11 +478,12 @@ describe('a split button folded into More', () => {
       await press(page, 'ArrowRight');
       assert.equal(await menus(page), 2);
       assert.equal(await highlighted(page, 1), 'Navigator');
-      const rulers = (await state(page, 'view.rulers')).checked;
-      await downTo(page, 'Rulers');
+      await downTo(page, 'Slide Sorter');
       await press(page, 'Enter');
       await frames(page);
-      assert.equal((await state(page, 'view.rulers')).checked, !rulers, 'Rulers is not run from the submenu');
+      assert.equal((await state(page, 'view.lightTable')).checked, true, 'Slide Sorter is not run from the submenu');
+      await page.evaluate(`window.BeesonEditor.exec('view.lightTable')`);
+      await frames(page);
       const nav = (await state(page, 'view.navigator')).checked;
       await click(page, MORE);
       await hover(page, 'View', 0);

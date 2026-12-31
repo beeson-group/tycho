@@ -528,21 +528,26 @@ describe('the contrast of muted labels and placeholders', () => {
 });
 
 const SCREENS = [{ width: 1440, height: 900 }, { width: 390, height: 844, mobile: true }, { width: 360, height: 800, mobile: true }];
-const PART_NAME = `(e.getAttribute('aria-label') || (e.localName === 'button' ? e.textContent : e.className))`;
-const CUT_OFF = `[...document.querySelectorAll('.beeson-edit-bottom > *')].filter((e) => e.scrollWidth > e.clientWidth).map((e) => ${PART_NAME})`;
-const OFF_SCREEN = `[...document.querySelectorAll('.beeson-edit-bottom > *')].filter((e) => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; }).map((e) => ${PART_NAME})`;
-const STATUS_PLACES = `[...document.querySelectorAll('.beeson-edit-bottom > :not(.gap)')].map((e) => { const r = e.getBoundingClientRect(); return [${PART_NAME}, r.left, r.top, r.height, ...(e.matches('.count') ? [] : [r.width])].join(' '); })`;
+const PART_NAME = `(e.localName === 'button' ? e.getAttribute('aria-label') || e.textContent : e.className)`;
+const CUT_OFF = `[...document.querySelectorAll('.beeson-edit-bottom > *')].filter((e) => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth || e.scrollWidth > e.clientWidth; }).map((e) => ${PART_NAME})`;
+const STATUS_PLACES = `[...document.querySelectorAll('.beeson-edit-bottom > *')].map((e) => {
+  const words = document.createRange();
+  words.selectNodeContents(e);
+  const r = e.getBoundingClientRect();
+  return [${PART_NAME}, r.left, r.top, r.width, r.height, 'from', words.getBoundingClientRect().left].join(' ');
+})`;
+const STATUS_COUNT = `(() => { const e = document.querySelector('.beeson-edit-bottom .count'); return [e.textContent, e.getAttribute('aria-label'), e.title]; })()`;
 
 for (const screen of SCREENS) {
-  test(`the status bar has the two arrows, the count, Notes, and the mode button at ${screen.width} px`, async (t) => {
+  test(`the status bar has the count between its arrows, Notes, and the mode button at ${screen.width} px`, async (t) => {
     const browser = await launch();
     t.after(() => browser.close());
     const page = await editorPage(browser, { page: screen });
     const bar = await page.evaluate(`(() => {
       const parts = [...document.querySelectorAll('.beeson-edit-bottom > *')];
-      return { names: parts.map((e) => ${PART_NAME}), off: ${OFF_SCREEN}, end: innerWidth - parts.at(-1).getBoundingClientRect().right };
+      return { names: parts.map((e) => ${PART_NAME}), cut: ${CUT_OFF}, end: innerWidth - parts.at(-1).getBoundingClientRect().right };
     })()`);
-    assert.deepEqual(bar, { names: ['Previous slide', 'Next slide', 'count', 'gap', 'Notes', 'rule', 'Flip the mode of the slide'], off: [], end: 8 });
+    assert.deepEqual(bar, { names: ['Previous slide', 'count', 'Next slide', 'gap', 'Notes', 'rule', 'Flip the mode of the slide'], cut: [], end: 8 });
     assert.deepEqual(page.errors, []);
   });
 
@@ -551,14 +556,15 @@ for (const screen of SCREENS) {
     t.after(() => browser.close());
     const page = await editorPage(browser, { page: screen, clear: true });
     const exec = (id) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)})`);
-    const count = () => page.evaluate(`document.querySelector('.beeson-edit-bottom .count').textContent`);
+    const count = () => page.evaluate(STATUS_COUNT);
     for (let n = 1; n < 9; n++) await exec('navigate.next');
     await frames(page);
-    assert.match(await count(), /^Slide 9 of \d\d$/);
+    assert.deepEqual(await count(), ['Slide 9 of 13', null, '']);
     const places = await page.evaluate(STATUS_PLACES);
     const kept = async (change) => {
       await frames(page);
       assert.deepEqual(await page.evaluate(STATUS_PLACES), places, change);
+      assert.deepEqual(await page.evaluate(CUT_OFF), [], change);
     };
     for (const id of ['zoom.in', 'zoom.out', 'zoom.actual', 'zoom.fit']) {
       await exec(id);
@@ -580,16 +586,54 @@ for (const screen of SCREENS) {
     await exec('view.slideDark');
     await kept('the mode');
     await exec('navigate.next');
-    assert.match(await count(), /^Slide 10 of \d\d$/);
+    assert.deepEqual(await count(), ['Slide 10 of 13', null, '']);
     await kept('the slide 10');
-    for (const [move, text] of [[null, /^Hidden slide, after slide 9 of \d\d$/], ['navigate.first', /^Hidden slide, before slide 1 of \d\d$/]]) {
-      if (move) await exec(move);
-      await exec('slide.hide');
-      assert.match(await count(), text);
-      await kept(String(text));
-      assert.deepEqual(await page.evaluate(OFF_SCREEN), []);
-      if (screen.width >= 390) assert.deepEqual(await page.evaluate(CUT_OFF), []);
+    await exec('slide.hide');
+    assert.deepEqual(await count(), ['Hidden slide', 'Hidden slide, after slide 9 of 12', '']);
+    await kept('the hidden slide after slide 9');
+    await exec('slide.hide');
+    assert.deepEqual(await count(), ['Slide 10 of 13', null, '']);
+    await kept('the slide 10 shown again');
+    await exec('navigate.first');
+    await exec('slide.hide');
+    assert.deepEqual(await count(), ['Hidden slide', 'Hidden slide, before slide 1 of 12', '']);
+    await kept('the hidden slide before slide 1');
+    assert.deepEqual(page.errors, []);
+  });
+
+  test(`the parts of the status bar keep their places in decks of 9, 10, and 11 slides with a hidden slide, in Arial, at ${screen.width} px`, async (t) => {
+    const browser = await launch();
+    t.after(() => browser.close());
+    const page = await editorPage(browser, { page: screen, clear: true });
+    const exec = (id) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)})`);
+    const places = async () => {
+      await frames(page);
+      assert.deepEqual(await page.evaluate(CUT_OFF), []);
+      return [(await page.evaluate(STATUS_COUNT))[0], await page.evaluate(STATUS_PLACES)];
+    };
+    const RIGHT_END = 4;
+    const ends = [];
+    await page.evaluate(`document.querySelector('.beeson-edit-bottom').style.fontFamily = 'Arial'`);
+    for (let n = 0; n < 4; n++) await exec('slide.delete');
+    for (const total of [9, 10, 11]) {
+      if (total > 9) await exec('slide.duplicate');
+      await exec('navigate.last');
+      const [last, kept] = await places();
+      assert.equal(last, `Slide ${total} of ${total}`);
+      for (const [id, text] of [
+        ['navigate.previous', `Slide ${total - 1} of ${total}`],
+        ['navigate.first', `Slide 1 of ${total}`],
+        ['slide.hide', 'Hidden slide'],
+        ['navigate.next', `Slide 1 of ${total - 1}`],
+        ['navigate.previous', 'Hidden slide'],
+        ['slide.hide', `Slide 1 of ${total}`],
+      ]) {
+        await exec(id);
+        assert.deepEqual(await places(), [text, kept]);
+      }
+      ends.push(kept.slice(RIGHT_END));
     }
+    assert.deepEqual(ends, [ends[0], ends[0], ends[0]], 'the right end of the status bar moved when a slide was added');
     assert.deepEqual(page.errors, []);
   });
 }

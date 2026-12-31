@@ -476,6 +476,8 @@ export const EDITOR_GLYPHS = {
  */
 export type IconName = keyof typeof GLYPHS;
 
+export const ICON_LINE_WIDTH = 1.5;
+
 export function glyphSvg({ d, filled = [] }: Glyph): SVGSVGElement {
   const svg = document.createElementNS(SVG, 'svg');
   const attrs = {
@@ -484,7 +486,7 @@ export function glyphSvg({ d, filled = [] }: Glyph): SVGSVGElement {
     focusable: 'false',
     fill: 'none',
     stroke: 'currentColor',
-    'stroke-width': '2',
+    'stroke-width': String(ICON_LINE_WIDTH),
     'stroke-linecap': 'round',
     'stroke-linejoin': 'round',
   };

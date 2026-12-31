@@ -21,6 +21,7 @@ export type TrajectoryFile = { families: TrajectoryData[]; bodies: Record<string
 export type Dot = { x: number; y: number; mass?: number };
 export type View = { cx: number; cy: number; half: number };
 export type Box = { left: number; top: number; width: number; height: number };
+export type Placed = Box & { slide: { width: number; height: number }; scale: number };
 
 export const FILL = 0.93;
 const MARGIN = 40;

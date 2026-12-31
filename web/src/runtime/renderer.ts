@@ -124,7 +124,7 @@ import {
   type TrajectoryGeometry,
   type TrajectoryReadings,
 } from './geometry.js';
-import { GLYPHS, type IconName } from './icons.js';
+import { GLYPHS, ICON_LINE_WIDTH, type IconName } from './icons.js';
 import { clipLiangBarsky, outlineTriangles } from './outline.js';
 import { MorphDraw } from './morph.js';
 import { SurfaceDraw } from './surface.js';
@@ -2986,7 +2986,7 @@ function glyphTexture(name: IconName, texels: number): THREE.Texture {
   const g = c.getContext('2d')!;
   g.scale(texels / 24, texels / 24);
   g.strokeStyle = '#fff';
-  g.lineWidth = 2;
+  g.lineWidth = ICON_LINE_WIDTH;
   g.lineCap = 'round';
   g.lineJoin = 'round';
   for (const d of glyph.d) g.stroke(new Path2D(d));

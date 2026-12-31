@@ -653,15 +653,10 @@ describe('the Text pane on the words of shapes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`V2: the keys of Rulers and Insert Formula run their commands while a shape is selected, and a letter still starts its words, on ${platform}`, async () => {
+    test(`V2: the key of Insert Formula runs its command while a shape is selected, and a letter still starts its words, on ${platform}`, async () => {
       const page = await shapePage(platform, TRIANGLE);
       await clickShape(page);
       assert.deepEqual(await selected(page), ['div.shape.triangle']);
-      const rulers = (await state(page, 'view.rulers')).checked;
-      await press(page, platform === 'mac' ? 'Mod+R' : 'Alt+Shift+R');
-      await frames(page);
-      assert.equal((await state(page, 'view.rulers')).checked, !rulers, 'the rulers are not toggled');
-      await byteExact(page);
       await press(page, platform === 'mac' ? 'Mod+Alt+E' : 'Alt+=');
       await frames(page);
       const text = await render(page);

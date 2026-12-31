@@ -203,6 +203,24 @@ for (const [name, options] of [['at 1280 px', {}], ['on a phone of 390 px', { wi
   });
 }
 
+for (const [name, options] of [['at 1280 px', {}], ['on a phone of 390 px', { width: 390, height: 844, mobile: true }]]) {
+  test(`${name}, the title bar, the toolbar, and the status row are not changed by the styles of the panel`, { timeout: 300_000 }, async (t) => {
+    const { pages: [a, b] } = await session(t, ['Ann', 'Ben'], undefined, options);
+    await post(b, 0, 'A comment');
+    await openPane(a);
+    await a.waitFor(`document.querySelectorAll('${PANE} article').length === 1`);
+    const parts = `[...document.querySelectorAll('.beeson-edit-titlebar *, .beeson-edit-menubar *, .beeson-edit-top, .beeson-edit-top *, .beeson-edit-bottom *')].filter((n) => !n.closest('svg')).map((n) => { const r = n.getBoundingClientRect(); return [n.className, r.left, r.top, r.width, r.height].join(' '); })`;
+    await frame(a);
+    const was = await a.evaluate(parts);
+    assert.ok(was.length > 20);
+    await a.evaluate(`[...document.querySelectorAll('style')].filter((s) => s.textContent.includes('.beeson-comments-pane article')).forEach((s) => { s.disabled = true; })`);
+    await frame(a);
+    assert.equal(await a.evaluate(`getComputedStyle(document.querySelector('${PANE} article')).paddingLeft`), '0px');
+    assert.deepEqual(await a.evaluate(parts), was);
+    clean(a);
+  });
+}
+
 test('a thread below an opened thread stays under the pointer when it is clicked in a long list', { timeout: 300_000 }, async (t) => {
   const { pages: [a] } = await session(t, ['Ann']);
   const ids = [];

@@ -149,6 +149,34 @@ ${viewer.repeat(VIEWERS)}
     expect(allocated).toEqual([1, shown]);
   }, 120000);
 
+  it('starts the shaders of a viewer that gets a context again before it waits for the first one, and does not check them again', async () => {
+    await show(0);
+    for (let i = VIEWERS - 10; i < VIEWERS; i++) await show(i);
+    await chrome.evaluate(`(() => {
+      const own = WebGL2RenderingContext.prototype;
+      const { linkProgram, getProgramParameter, getProgramInfoLog } = own;
+      window.programs = [];
+      window.restoreContext = () => Object.assign(own, { linkProgram, getProgramParameter, getProgramInfoLog });
+      const note = (gl, what) => gl.canvas === document.querySelector('tycho-viewer').renderer.canvas && window.programs.push(what);
+      own.linkProgram = function (program) {
+        note(this, 'start');
+        return linkProgram.call(this, program);
+      };
+      own.getProgramParameter = function (program, name) {
+        note(this, 'wait');
+        return getProgramParameter.call(this, program, name);
+      };
+      own.getProgramInfoLog = function (program) {
+        note(this, 'check');
+        return getProgramInfoLog.call(this, program);
+      };
+    })()`);
+    await show(0);
+    const programs = await chrome.evaluate<string[]>('(window.restoreContext(), window.programs)');
+    expect(programs.slice(0, 4)).toEqual(['start', 'start', 'start', 'start']);
+    expect(programs).not.toContain('check');
+  }, 120000);
+
   it('keeps the camera and the time of a viewer whose context was released while the viewer was out of view', async () => {
     const last = VIEWERS - 1;
     await show(last);

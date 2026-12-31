@@ -15,6 +15,8 @@ export function vertexRevolution(v: Vertex): number {
   return (v.revolution ?? 0) - (v.shifted ? 1 : 0);
 }
 
+const BLOCK_SAMPLES = 16384;
+
 interface RevolutionStore {
   buf: Float64Array;
   done: Uint8Array;
@@ -62,18 +64,24 @@ export class TrajectoryGeometry {
   ensure(t: number, revolution: number | boolean): Float64Array {
     const j = revolutionNumber(revolution);
     const st = this.store(j);
-    if (st.done[t] === 1) return st.buf;
-    const set = this.set;
-    const k = this.storeRevolution(j);
-    this.frames.trajectoryInto(set, t, k, this.frame, st.buf.subarray(3 * set.start(t), 3 * (set.start(t) + set.count(t))));
-    st.done[t] = 1;
+    if (st.done[t] === 0) this.convert(st, t, t + 1, j);
     return st.buf;
+  }
+
+  private convert(st: RevolutionStore, first: number, end: number, j: number): void {
+    const { set } = this;
+    this.frames.trajectoriesInto(set, first, end, this.storeRevolution(j), this.frame, st.buf.subarray(3 * set.start(first), 3 * set.start(end)));
+    st.done.fill(1, first, end);
   }
 
   revolutionPositions(j: number): Float64Array {
     const st = this.store(j);
     if (!st.all) {
-      for (let t = 0; t < this.set.trajectories; t++) this.ensure(t, j);
+      const { set } = this;
+      for (let first = 0, end = 0; first < set.trajectories; first = end) {
+        while (end < set.trajectories && (end === first || set.start(end + 1) - set.start(first) <= BLOCK_SAMPLES)) end++;
+        this.convert(st, first, end, j);
+      }
       st.all = true;
     }
     return st.buf;
@@ -196,6 +204,15 @@ export class GeometryCache {
     this.geometries.clear();
     this.readingsBy.clear();
     this.bodyTrails.clear();
+  }
+
+  shareColumns(): void {
+    const sets = [...this.geometries.values()].filter((g) => !g.invariant).map((g) => g.set);
+    this.frames.share(sets.filter((set, i) => sets.indexOf(set) !== i));
+  }
+
+  dropColumns(): void {
+    this.frames.share([]);
   }
 
   bytes(name: string): Uint8Array {
@@ -428,19 +445,23 @@ export function slicePairs(values: ArrayLike<number>, k: number, s: number, m: n
 
 function writeTrajectoryPairs(g: TrajectoryGeometry, t: number, revolution: number, out: Float32Array, j: number): void {
   const m = g.set.count(t);
-  const own = g.trajectory(t, revolution);
-  const joint = [0, 0, 0];
-  if (revolution < g.top) g.gpuSample(t, revolution, m - 1, joint);
-  for (let i = 0; i + 1 < m; i++, j++) {
-    for (let c = 0; c < 3; c++) {
-      out[6 * j + c] = own[3 * i + c]!;
-      out[6 * j + 3 + c] = i + 2 === m && revolution < g.top ? joint[c]! : own[3 * (i + 1) + c]!;
-    }
+  const own = g.ensure(t, revolution);
+  const first = 3 * g.set.start(t);
+  for (let a = first, o = 6 * j; a < first + 3 * (m - 1); a += 3, o += 6) {
+    out[o] = own[a]!;
+    out[o + 1] = own[a + 1]!;
+    out[o + 2] = own[a + 2]!;
+    out[o + 3] = own[a + 3]!;
+    out[o + 4] = own[a + 4]!;
+    out[o + 5] = own[a + 5]!;
   }
+  if (m > 1 && revolution < g.top) g.gpuSample(t, revolution, m - 1, out, 6 * (j + m - 2) + 3);
 }
 
 export function revolutionPairs(g: TrajectoryGeometry, revolution: number): Float32Array {
   const out = new Float32Array(6 * segmentCount(g.set));
+  g.revolutionPositions(revolution);
+  if (revolution < g.top) g.revolutionPositions(revolution + 1);
   for (let t = 0; t < g.set.trajectories; t++) writeTrajectoryPairs(g, t, revolution, out, firstSegment(g.set, t));
   return out;
 }
@@ -553,7 +574,8 @@ export class BodyTrailTable {
     const b = revolutionOf(ub, revolutions);
     const copy = (j: number, i0: number, i1: number) => {
       if (i1 > i0) {
-        out.set(this.revolution(j).subarray(3 * i0, 3 * i1), 3 * n);
+        const buf = this.revolution(j);
+        for (let a = 3 * i0, b = 3 * n; a < 3 * i1; a++, b++) out[b] = buf[a]!;
         n += i1 - i0;
       }
     };

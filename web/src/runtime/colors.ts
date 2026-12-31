@@ -324,7 +324,8 @@ export function coloring(spec: ColorSpec = 'text', set: SetData, theme: Theme): 
   if (scale.perTrajectory) {
     for (let t = 0; t < set.trajectories; t++) {
       colorAt(colormapPosition(scale.values[t]!, scale.range, scale.truncate), rgb);
-      for (let i = set.start(t); i < set.start(t) + set.count(t); i++) out.set(rgb, 3 * i);
+      const end = 3 * (set.start(t) + set.count(t));
+      for (let a = 3 * set.start(t); a < end; a++) out[a] = rgb[a % 3]!;
     }
   } else {
     for (let i = 0; i < set.samples; i++) out.set(colorAt(colormapPosition(scale.values[i]!, scale.range, scale.truncate), rgb), 3 * i);

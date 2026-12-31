@@ -90,6 +90,10 @@ class PixelGl {
     return v.copy(this.scissor);
   }
   initRenderTarget(): void {}
+  compile(): void {}
+  getContext(): { flush(): void } {
+    return { flush: () => undefined };
+  }
   setRenderTarget(t: THREE.WebGLRenderTarget | null): void {
     this.target = t;
   }
@@ -120,7 +124,7 @@ function pixelStage(layout: Layout) {
   return stageOf(scene, data, layout);
 }
 
-function stageOf(scene: Scene, data: MemoryStore, layout: Layout) {
+function stageOf(scene: Scene, data: MemoryStore, layout: Layout, shown: State['panels'] = { p1: { panel: 'main' }, p2: { panel: 'main' } }) {
   const geometry = new GeometryCache(scene, data);
   const ctx = { scene, geometry, shared: new Shared(), theme: sceneTheme(scene), disc: new THREE.Texture() };
   const blit = { scene: new THREE.Scene(), camera: new THREE.Camera(), material: { uniforms: { uUnderlay: { value: null } } } };
@@ -151,7 +155,7 @@ function stageOf(scene: Scene, data: MemoryStore, layout: Layout) {
     corner: new THREE.Vector2(),
     onChange: () => undefined,
   });
-  const state: State = { clock: { channel: 'time' }, panels: { p1: { panel: 'main' }, p2: { panel: 'main' } }, layout };
+  const state: State = { clock: { channel: 'time' }, panels: shown, layout };
   const at = (s: number, inputs?: State['inputs']) => stage.renderAt(inputs === undefined ? state : { ...state, inputs }, s / 8, 100, 40, 1);
   const shows = (pid: string): number[] => gl.seen(panels.get(pid).underlay);
   return { at, shows, panels };
@@ -213,6 +217,69 @@ describe('the underlay shared by the panels', () => {
     const rebuilt = [...panels.values()].map((p) => p.rebuiltAt);
     at(2);
     expect([...panels.values()].map((p) => p.rebuiltAt)).toEqual(rebuilt);
+  });
+});
+
+describe('the arrays that the panels of one frame share', () => {
+  const row: Layout = { kind: 'split', dir: 'row', ratio: 0.5, a: { kind: 'panel', id: 'p1' }, b: { kind: 'panel', id: 'p2' } };
+  const angles = [1.234, 2.345, 3.456];
+
+  function turningStage(change: (scene: Scene) => void = () => undefined) {
+    const scene = baseScene({ version: '0.4' });
+    scene.frames.b = { parent: 'a', rotation: { axis: 'z', angle: { channel: 'time' } } };
+    scene.frames.c = { parent: 'a', origin: [1, 0, 0], rotation: { axis: 'z', angle: { channel: 'time' } } };
+    scene.panels.main!.frame = 'b';
+    scene.panels.other = { ...scene.panels.main!, frame: 'c' };
+    change(scene);
+    const data = new MemoryStore()
+      .add('off', [0, 3], 'uint32')
+      .add('pos', [
+        [0, 0],
+        [10, 1],
+        [4, 7],
+      ])
+      .add('time', angles);
+    return stageOf(scene, data, row, { p1: { panel: 'main' }, p2: { panel: 'other' } });
+  }
+
+  it('computes the cosine of a rotation once per sample for two panels with the same trajectories', () => {
+    const { at } = turningStage();
+    const cos = vi.spyOn(Math, 'cos');
+    at(0);
+    const computed = cos.mock.calls.map(([angle]) => angle).filter((angle) => angles.includes(angle));
+    cos.mockRestore();
+    expect(computed.sort()).toEqual(angles);
+  });
+
+  it('keeps one copy of the arrays of the member shown for all of its revolutions', () => {
+    const { at, panels } = turningStage((scene) => {
+      scene.clock.revolutions = 3;
+      scene.trajectory_sets.s!.periodic = true;
+      scene.panels.main!.layers = [{ kind: 'trajectories', sets: { set: 's' }, members: { index: 0 }, width: 3, reveal: 'none' }];
+    });
+    at(0);
+    const kept = new Set<ArrayLike<number>>();
+    const quads: THREE.Mesh[] = [...panels.get('p1').draws.get(0).passes.values()].map((pass) => pass.obj);
+    expect(quads.length).toBe(3);
+    for (const { geometry } of quads)
+      for (const a of [geometry.index!, ...Object.values(geometry.attributes)])
+        kept.add(a instanceof THREE.InterleavedBufferAttribute ? a.data.array : a.array);
+    const contents = [...kept].map((a) => Array.from(a).join());
+    expect(contents.filter((c, i) => contents.indexOf(c) !== i)).toEqual([]);
+  });
+
+  it('sorts each line by the center that three.js gives its vertices', () => {
+    const { at, panels } = turningStage();
+    at(0);
+    const lines: THREE.LineSegments[] = [];
+    for (const p of panels.values())
+      for (const s of [p.scene, p.staticScene]) s.traverse((o: THREE.Object3D) => o instanceof THREE.LineSegments && lines.push(o));
+    expect(lines.length).toBeGreaterThanOrEqual(2);
+    for (const { geometry } of lines) {
+      const own = geometry.boundingSphere!.center.toArray();
+      geometry.computeBoundingSphere();
+      expect(own).toEqual(geometry.boundingSphere!.center.toArray());
+    }
   });
 });
 

@@ -96,13 +96,14 @@ export class SetData {
     return [p[row]!, p[row + 1]!, this.dim === 3 ? p[row + 2]! : 0];
   }
 
-  positionInto(t: number, i: number, out: Vec3): Vec3 {
-    const row = (this.offsets[t]! + i) * this.dim;
-    const p = this.positions;
-    out[0] = p[row]!;
-    out[1] = p[row + 1]!;
-    out[2] = this.dim === 3 ? p[row + 2]! : 0;
-    return out;
+  positionsInto(first: number, end: number, out: Float64Array): void {
+    const own = this.positions.subarray(this.start(first) * this.dim, this.start(end) * this.dim);
+    if (this.dim === 3) return out.set(own);
+    for (let a = 0, b = 0; b < own.length; a += 3, b += 2) {
+      out[a] = own[b]!;
+      out[a + 1] = own[b + 1]!;
+      out[a + 2] = 0;
+    }
   }
 
   blend(t: number, k: number, w: number, out: Vec3): Vec3 {
@@ -214,14 +215,14 @@ export class SetData {
     return sampleOf(this.channel(name), this.offsets[t]!, m, i, periods);
   }
 
-  channelColumn(name: string, t: number, revolution: number): Float64Array {
-    const m = this.count(t);
-    const out = new Float64Array(m);
-    if (this.lagrange || this.uniform(name) !== null) for (let i = 0; i < m; i++) out[i] = this.channelBetween(name, t, i, 0, false, revolution);
-    else {
-      const c = this.channel(name);
-      const s = this.offsets[t]!;
-      for (let i = 0; i < m; i++) out[i] = sampleOf(c, s, m, i, revolution);
+  channelColumn(name: string, first: number, end: number, revolution: number): Float64Array {
+    const from = this.start(first);
+    const out = new Float64Array(this.start(end) - from);
+    const c = this.lagrange || this.uniform(name) !== null ? null : this.channel(name);
+    for (let t = first; t < end; t++) {
+      const m = this.count(t);
+      const s = this.start(t);
+      for (let i = 0; i < m; i++) out[s - from + i] = c === null ? this.channelBetween(name, t, i, 0, false, revolution) : sampleOf(c, s, m, i, revolution);
     }
     return out;
   }

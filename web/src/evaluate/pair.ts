@@ -6,29 +6,34 @@ import type { Vec3 } from './types.js';
 
 export type Axis = 'x' | 'y' | 'z';
 
-export interface Points {
-  [i: number]: number;
+const TURNED: Record<Axis, readonly [number, number]> = { x: [1, 2], y: [2, 0], z: [0, 1] };
+
+export interface Turn {
+  cos: Float64Array;
+  sin: Float64Array;
 }
 
-export function rotateAt(q: Points, a: number, axis: Axis, c: number, s: number): void {
-  const x = q[a]!;
-  const y = q[a + 1]!;
-  const z = q[a + 2]!;
-  if (axis === 'z') {
-    q[a] = c * x - s * y;
-    q[a + 1] = s * x + c * y;
-  } else if (axis === 'x') {
-    q[a + 1] = c * y - s * z;
-    q[a + 2] = s * y + c * z;
-  } else {
-    q[a] = c * x + s * z;
-    q[a + 2] = -s * x + c * z;
+export function rotateColumns(q: Float64Array, axis: Axis, { cos, sin }: Turn, transpose: boolean): void {
+  const [u, v] = TURNED[axis];
+  const sign = transpose ? -1 : 1;
+  for (let i = 0, a = 0; i < cos.length; i++, a += 3) {
+    const c = cos[i]!;
+    const s = sign * sin[i]!;
+    const x = q[a + u]!;
+    const y = q[a + v]!;
+    q[a + u] = c * x - s * y;
+    q[a + v] = s * x + c * y;
   }
 }
 
 export function rotate(q: Vec3, axis: Axis, angle: number, transpose: boolean): void {
-  const s = Math.sin(angle);
-  rotateAt(q, 0, axis, Math.cos(angle), transpose ? -s : s);
+  const [u, v] = TURNED[axis];
+  const c = Math.cos(angle);
+  const s = transpose ? -Math.sin(angle) : Math.sin(angle);
+  const x = q[u]!;
+  const y = q[v]!;
+  q[u] = c * x - s * y;
+  q[v] = s * x + c * y;
 }
 
 function turnRate(v: Vec3, p: Vec3, axis: Axis, rate: number): void {

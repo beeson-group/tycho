@@ -104,6 +104,7 @@ export class ChangesBox {
     } finally {
       this.busy = false;
       this.go.removeAttribute('aria-busy');
+      this.soon(0);
     }
   }
 
@@ -128,6 +129,7 @@ export class ChangesBox {
   slides: Change[] = [];
 
   private count(): void {
+    if (this.busy) return;
     const text = this.client.snapshot()?.mine;
     if (!this.on || text === undefined || this.base === null || text === this.read) return;
     this.read = text;

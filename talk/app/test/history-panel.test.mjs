@@ -58,7 +58,7 @@ test('one button has the names Commit and Sync, Sync, Resolve, and Tag Version, 
   assert.equal(await at.run(PLACES([...BOX, '.beeson-session-history .timeline h3'])), places, 'a part was moved by the name Sync');
   await at.run(`${Q(GO)}.click()`);
   await settled(at, 'Text of Ben');
-  await at.until(state('Commit and Sync', '', 'No changes'));
+  await at.until(`${state('Commit and Sync', '', 'No changes')} && !${Q(GO)}.hasAttribute('aria-busy')`);
   assert.equal(await at.run(PLACES([...BOX, '.beeson-session-history .timeline h3'])), places);
 
   await at.page.send('Network.enable');

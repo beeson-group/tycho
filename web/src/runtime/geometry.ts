@@ -202,6 +202,12 @@ export class GeometryCache {
     this.frames = new Frames(scene, this.sets);
   }
 
+  release(): void {
+    this.geometries.clear();
+    this.readingsBy.clear();
+    this.bodyTrails.clear();
+  }
+
   bytes(name: string): Uint8Array {
     if (!this.data.has(name)) fail('body', `the data container does not contain array ${JSON.stringify(name)}`);
     const v = this.data.array(name);

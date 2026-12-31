@@ -102,6 +102,23 @@ ${viewer.repeat(VIEWERS)}
     expect(wrong).toEqual([]);
   }, 120000);
 
+  it('keeps the arrays of the viewers that have a context only', async () => {
+    for (let i = 0; i < VIEWERS; i++) await show(i);
+    const kept = await chrome.evaluate<{ live: boolean; bytes: number }[]>(`[...document.querySelectorAll('tycho-viewer')].map(({ renderer }) => {
+      const seen = new Set();
+      const bytes = (at) => {
+        if (at === null || typeof at !== 'object' || seen.has(at)) return 0;
+        seen.add(at);
+        if (ArrayBuffer.isView(at)) return seen.has(at.buffer) ? 0 : (seen.add(at.buffer), at.byteLength);
+        return (at instanceof Map ? [...at.values()] : Object.values(at)).reduce((sum, v) => sum + bytes(v), 0);
+      };
+      const { shared, geometry } = renderer.ctx;
+      return { live: renderer.live, bytes: [shared, geometry.geometries, geometry.readingsBy, geometry.bodyTrails, ...[...renderer.panels.values()].map((p) => p.ctx?.shared)].reduce((sum, v) => sum + bytes(v), 0) };
+    })`);
+    expect(kept.filter((k) => k.live).length).toBeLessThanOrEqual(9);
+    for (const k of kept) expect(k.bytes > 0, JSON.stringify(k)).toBe(k.live);
+  }, 120000);
+
   it('keeps the camera and the time of a viewer whose context was released while the viewer was out of view', async () => {
     const last = VIEWERS - 1;
     await show(last);

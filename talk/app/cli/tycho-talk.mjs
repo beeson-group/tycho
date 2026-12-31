@@ -1421,7 +1421,7 @@ async function main() {
     } else if (res.deferred) {
       console.error(`${res.deferred.join(', ')} changed here and in the app, and the changes overlap. The files were left as they are. Run tycho-talk sync --branch <name> to put your offline edits on a new branch of ${res.repo}.`);
     } else if (branch) {
-      console.log(`The edits of the app were pushed to ${branch.into} of ${branch.repo}, and your offline edits to the new branch ${branch.branch}. Merge ${branch.branch} into ${branch.into} in ${branch.repo}, resolving the conflicts, then press Pull in the Git drawer of the app.`);
+      console.log(`The edits of the app were pushed to ${branch.into} of ${branch.repo}, and your offline edits to the new branch ${branch.branch}. Merge ${branch.branch} into ${branch.into} in ${branch.repo}, resolving the conflicts, then press Sync under History in the app.`);
     } else if (res.conflicts.length && res.branchError) {
       console.error(`No branch was made, since ${res.branchError}. Your offline edits were set aside as listed above.`);
     } else if (res.conflicts.length && res.repo === null) {

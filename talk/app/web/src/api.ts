@@ -100,15 +100,19 @@ export type GitCommitEntry = {
   authorName: string;
   date: string;
   subject: string;
+  person: string | null;
+  agent: string | null;
+  auto: boolean;
+  pushed: boolean;
 };
 
+export type GitConflicts = { sha: string; person: string | null; authorName: string; date: string; slides: { slide: number; number: number }[] };
+
 export type GitPullResult = {
-  status: 'up-to-date' | 'fast-forward' | 'merged' | 'conflict-branch' | 'no-remote';
+  status: 'up-to-date' | 'fast-forward' | 'merged' | 'conflict' | 'no-remote';
   branch: string;
   sha?: string;
-  conflictBranch?: string;
-  conflictBranchPushed?: boolean;
-  pushError?: string;
+  conflicts?: number;
   message: string;
 };
 
@@ -285,11 +289,19 @@ export const api = {
     request<{ job: ExportJob }>(`/api/projects/${encodeURIComponent(projectId)}/exports`, { method: 'POST', body: JSON.stringify({ format, mode }) }),
 
   gitStatus: (projectId: string, fetch = false) =>
-    request<{ status: GitStatusInfo; fetchError: string | null; githubRepo: string | null; githubBranch: string; autoBackupMinutes: number; githubAppEnabled: boolean }>(
+    request<{ status: GitStatusInfo; conflicts: GitConflicts | null; fetchError: string | null; offline: boolean; githubRepo: string | null; githubUrl: string | null; githubBranch: string; autoBackupMinutes: number; githubAppEnabled: boolean }>(
       `/api/projects/${encodeURIComponent(projectId)}/git/status${fetch ? '?fetch=1' : ''}`,
     ),
   gitDiff: (projectId: string) => request<{ diff: string; truncated: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/git/diff`),
-  gitLog: (projectId: string) => request<{ commits: GitCommitEntry[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/log`),
+  gitLog: (projectId: string) => request<{ commits: GitCommitEntry[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/log?limit=100`),
+  gitBranches: (projectId: string) => request<{ branches: string[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/branches`),
+  gitDeck: (projectId: string, ref: string) => request<{ text: string }>(`/api/projects/${encodeURIComponent(projectId)}/git/deck?ref=${encodeURIComponent(ref)}`),
+  gitResolve: (projectId: string, body: { sha: string; slide: number; use: string }) =>
+    request<{ conflicts: GitConflicts | null }>(`/api/projects/${encodeURIComponent(projectId)}/git/resolve`, { method: 'POST', body: JSON.stringify(body) }),
+  gitRepositories: (projectId: string, query: string) =>
+    request<{ owner: string; repositories: { repo: string; time: number }[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/repositories?q=${encodeURIComponent(query)}`),
+  gitCreateRepository: (projectId: string, name: string) =>
+    request<{ repo: string }>(`/api/projects/${encodeURIComponent(projectId)}/git/repositories`, { method: 'POST', body: JSON.stringify({ name }) }),
   gitLink: (projectId: string, body: { repo: string; branch?: string; autoBackupMinutes?: number }) =>
     request<{ githubRepo: string | null; githubBranch: string; autoBackupMinutes: number; status: GitStatusInfo }>(
       `/api/projects/${encodeURIComponent(projectId)}/git/link`,

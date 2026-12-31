@@ -377,16 +377,27 @@ export class History {
   restore(id: unknown, person: string): { id: string | null } | null {
     const i = this.indexOf(id);
     if (i < 0) return null;
-    const target = this.textAt(i);
     const was = this.versions[i];
-    this.close();
-    if (this.authority.text === target) return { id: null };
-    this.authority.enter(operationOf(this.authority.text, target), person);
-    const v = this.close(false, was.id);
+    const v = this.replace(this.textAt(i), person, was.id);
+    if (!v) return { id: null };
     this.restored = { n: this.authority.n, told: { by: person, id: was.id, time: was.time } };
     this.restores++;
     this.changed();
-    return { id: v?.id ?? null };
+    return { id: v.id };
+  }
+
+  replace(text: string, person: string, restored?: string): VersionInfo | null {
+    this.close();
+    if (this.authority.text === text) return null;
+    this.authority.enter(operationOf(this.authority.text, text), person);
+    return this.close(false, restored);
+  }
+
+  add(person: string): VersionInfo {
+    this.close();
+    const v = this.version([person], [], [], this.lastText);
+    this.push(v, this.lastText);
+    return info(v);
   }
 
   restoredAfter(since: unknown): Restored | null {

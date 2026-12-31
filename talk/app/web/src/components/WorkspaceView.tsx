@@ -521,7 +521,7 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
     }
   };
 
-  const conflictOf = (pull?: GitPullResult) => (pull?.conflictBranch ? `The pull conflicted. Your slides were kept on the branch ${pull.conflictBranch}${pull.conflictBranchPushed ? ', which was pushed to GitHub.' : ', which is on this server only.'}` : null);
+  const conflictOf = (pull?: GitPullResult) => (pull?.status === 'conflict' ? pull.message : null);
   const GIT: Record<string, (args: Record<string, unknown>) => Promise<unknown>> = {
     load: async ({ fetch }) => {
       const [st, lg] = await Promise.all([api.gitStatus(projectId, fetch === true), api.gitLog(projectId)]);
@@ -532,10 +532,14 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
         ahead: st.status.ahead,
         behind: st.status.behind,
         fetchError: st.fetchError,
+        offline: st.offline,
+        title: project?.title ?? '',
         repo: st.githubRepo ?? '',
         linkedBranch: st.githubBranch || 'main',
         autoBackupMinutes: st.autoBackupMinutes ?? 0,
         linked: !!st.githubRepo,
+        url: st.githubUrl,
+        conflicts: st.conflicts,
         commits: lg.commits,
         canEdit,
         canManage,
@@ -547,11 +551,24 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
       await loadFiles();
     },
     diff: () => api.gitDiff(projectId),
+    branches: () => api.gitBranches(projectId),
+    deck: ({ ref }) => api.gitDeck(projectId, String(ref)),
+    resolve: ({ sha, slide, use }) => api.gitResolve(projectId, { sha: String(sha), slide: Number(slide), use: String(use) }),
+    repositories: ({ query }) => api.gitRepositories(projectId, String(query ?? '')),
+    create: ({ name }) => api.gitCreateRepository(projectId, String(name)),
+    connect: async ({ repo, branch, autoBackupMinutes }) => {
+      await api.gitLink(projectId, { repo: String(repo), branch: typeof branch === 'string' && branch ? branch : 'main', autoBackupMinutes: typeof autoBackupMinutes === 'number' ? autoBackupMinutes : undefined });
+      await loadMeta();
+    },
+    disconnect: async () => {
+      await api.gitUnlink(projectId);
+      await loadMeta();
+    },
     commit: async ({ message, sync }) => {
       const res = await api.gitCommit(projectId, { message: typeof message === 'string' && message ? message : undefined, sync: sync === true });
       if (res.pushError) throw new Error(`${res.commit.committed ? 'Committed' : 'Nothing to commit'}, but not pushed: ${res.pushError}`);
       const conflict = conflictOf(res.pull);
-      const text = conflict ? `Kept your slides on ${res.pull!.conflictBranch}` : !res.commit.committed ? (sync && res.pushed ? 'Nothing to commit, synced' : 'Nothing to commit') : sync && res.pushed ? `Committed and synced ${res.commit.message}` : `Committed ${res.commit.message}`;
+      const text = conflict ? conflict : !res.commit.committed ? (sync && res.pushed ? 'Nothing to commit, synced' : 'Nothing to commit') : sync && res.pushed ? `Committed and synced ${res.commit.message}` : `Committed ${res.commit.message}`;
       return { text, conflict, committed: res.commit.committed };
     },
     pull: async () => {

@@ -49,7 +49,7 @@ export const deckWith = (text, slides) => {
   return `${text.slice(0, at)}\n\n${slides.join('\n\n')}${text.slice(last)}`;
 };
 
-export async function rig(t, { owner = 'Pia', title = 'scitech-2027', connected = true, slides = SLIDES, extra = {} } = {}) {
+export async function rig(t, { owner = 'Pia', title = 'scitech-2027', connected = true, slides = SLIDES, versions = [], extra = {} } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'slides-history-test-'));
   const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir: join(root, 'data'), repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, idleEvictMs: 0, adminLogins: [owner.toLowerCase()], allowLocalGitRemotes: true, ...extra });
   const app = await startAppServer(config, { log: () => {} });
@@ -64,7 +64,20 @@ export async function rig(t, { owner = 'Pia', title = 'scitech-2027', connected 
   const dir = app.pool.projectDir(id);
   const file = join(dir, 'index.html');
   const read = () => readFileSync(file, 'utf8');
-  writeFileSync(file, deckWith(read(), slides));
+  if (versions.length) {
+    const texts = versions.map((v) => deckWith(read(), v.slides ?? slides));
+    const rows = [{ kind: 'base', time: versions[0].time - 60_000, text: texts[0] }];
+    versions.forEach((v, i) => {
+      const was = texts[Math.max(0, i - 1)];
+      const now = texts[i] + (i % 2 ? '\n' : '');
+      if (i % 2) texts[i] = now;
+      rows.push({ kind: 'version', id: v.id, time: v.time, authors: v.authors ?? ['file'], slides: [], patches: [{ start: 0, end: was.length, text: now }], marks: [] });
+      if (v.name) rows.push({ kind: 'name', id: v.id, name: v.name });
+    });
+    mkdirSync(join(dir, '.session'), { recursive: true });
+    writeFileSync(join(dir, '.session', 'history.jsonl'), rows.map((r) => `${JSON.stringify(r)}\n`).join(''));
+    writeFileSync(file, texts.at(-1));
+  } else writeFileSync(file, deckWith(read(), slides));
   const remote = join(root, 'remote.git');
   const peer = join(root, 'peer');
   const api = (path, body, as = cookie) => call(app.url, `/api/projects/${encodeURIComponent(id)}/${path}`, { method: body === undefined ? 'GET' : 'POST', cookie: as, body });
@@ -86,10 +99,6 @@ export async function rig(t, { owner = 'Pia', title = 'scitech-2027', connected 
       gitAs(name, peer, ['commit', '-q', '-m', message], date);
       gitAs(name, peer, ['push', '-q', 'origin', 'main']);
       return gitAs(name, peer, ['rev-parse', 'HEAD']);
-    },
-    seed: (rows) => {
-      mkdirSync(join(dir, '.session'), { recursive: true });
-      writeFileSync(join(dir, '.session', 'history.jsonl'), rows.map((r) => `${JSON.stringify(r)}\n`).join(''));
     },
   };
   if (connected) {

@@ -593,7 +593,7 @@ test('when the edits of the app cannot be pushed first, no branch is made and th
   const synced = await syncProjectCommand(dir, env, { branch: 'vestini/offline' });
   assert.equal(synced.offlineBranch, undefined);
   assert.deepEqual(synced.deferred, ['index.html']);
-  assert.match(synced.branchError, /Pull and Push in the Git drawer/);
+  assert.match(synced.branchError, /Commit and Sync under History/);
   assert.equal(git(remote, 'rev-parse', 'main'), ahead);
   assert.equal(git(remote, 'branch', '--list', 'vestini/offline'), '');
   assert.equal(readFileSync(deck, 'utf8'), mine);
@@ -620,7 +620,7 @@ test('without a terminal, the sync of a linked project waits for --branch, a pro
   assert.equal(existsSync(join(linked.dir, '.slides-sync', 'conflicts')), false);
   const made = await sync(linked.dir, '--branch', 'vestini/offline');
   assert.equal(made.status, 2, made.stderr);
-  assert.match(made.stdout, /edits of the app were pushed to main of .*, and your offline edits to the new branch vestini\/offline\. Merge vestini\/offline into main in .*, then press Pull/);
+  assert.match(made.stdout, /edits of the app were pushed to main of .*, and your offline edits to the new branch vestini\/offline\. Merge vestini\/offline into main in .*, then press Sync under History/);
   assert.equal(git(linked.remote, 'show', 'vestini/offline:index.html'), mine.trim());
   assert.equal(readFileSync(join(linked.dir, 'index.html'), 'utf8'), linked.session.authority.text);
 

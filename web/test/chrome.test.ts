@@ -474,17 +474,17 @@ describe('the chrome under a DOM stand-in', () => {
   });
   afterEach(() => uninstall());
 
-  it('makes icons as inline SVG from path strings on 24 px with a stroke of 2, and fills the parts that are filled', () => {
+  it('makes icons as inline SVG from path strings on 24 px with a line of 1.5, and fills the parts that are filled', () => {
     const house = icon('house') as unknown as FakeElement;
     expect(house.namespaceURI).toBe('http://www.w3.org/2000/svg');
     expect(house.getAttribute('viewBox')).toBe('0 0 24 24');
-    expect([house.getAttribute('fill'), house.getAttribute('stroke'), house.getAttribute('stroke-width')]).toEqual(['none', 'currentColor', '2']);
+    expect([house.getAttribute('fill'), house.getAttribute('stroke'), house.getAttribute('stroke-width')]).toEqual(['none', 'currentColor', '1.5']);
     expect(house.getAttribute('aria-hidden')).toBe('true');
     expect(byTag(house, 'path').map((p) => p.getAttribute('d'))).toEqual(GLYPHS.house.d);
     const play = icon('play') as unknown as FakeElement;
     expect([play.getAttribute('viewBox'), play.getAttribute('stroke-width'), play.children[0]!.getAttribute('fill')]).toEqual([
       '0 0 24 24',
-      '2',
+      '1.5',
       'currentColor',
     ]);
     for (const g of Object.values<Glyph>(GLYPHS)) for (const d of [...g.d, ...(g.filled ?? [])]) expect(d).toMatch(/^[Mm][-0-9.,\sMmLlHhVvCcSsQqTtAaZz]+$/);

@@ -6,9 +6,9 @@ import { CIRCLE_ARROW_UP, EDITOR_GLYPHS, GLYPHS, PEOPLE } from '../../web/src/ru
 import { hasIcon } from '../src/editor/ui/icons.ts';
 
 const SHARED = resolve('../web/src/runtime/icons.ts');
-const filesOf = (folder) =>
+const filesOf = (folder, kinds = /\.(ts|tsx|js|mjs|py|html)$/) =>
   readdirSync(folder, { recursive: true })
-    .filter((path) => /\.(ts|tsx|js|mjs|py|html)$/.test(path) && !/node_modules|vendor|dist/.test(path))
+    .filter((path) => kinds.test(path) && !/node_modules|vendor|dist/.test(path))
     .map((path) => join(folder, path))
     .filter((path) => path !== SHARED);
 
@@ -23,6 +23,15 @@ test('there is one copy of each icon of the editor and of the runtime', () => {
     const text = readFileSync(file, 'utf8');
     for (const [name, path] of paths) if (path.length > 12) assert.ok(!text.includes(path), `${file} has a copy of the icon ${name}`);
   }
+});
+
+test('the line width of the icons is written once', () => {
+  const drawsGlyph = /import \{[^}]*\b(?!SVG\b)[A-Z]{3,}\b[^}]*\} from '[^']*\/icons(\.\w+)?'/;
+  const files = ['src', 'app/web/src', '../web/src', '../observer'].flatMap((folder) => filesOf(resolve(folder), /\.(ts|tsx|js|css|html|py)$/));
+  const drawing = files.filter((file) => drawsGlyph.test(readFileSync(file, 'utf8')));
+  assert.ok(drawing.length > 4);
+  for (const file of [SHARED, ...drawing]) assert.doesNotMatch(readFileSync(file, 'utf8'), /(stroke-?width|lineWidth)\W{0,8}\d/i, `${file} writes a line width`);
+  for (const file of files) assert.doesNotMatch(readFileSync(file, 'utf8'), /(svg\.i|icon)( svg)?\s*\{[^}]*stroke-width/, `${file} sets the line width of an icon in a style`);
 });
 
 test('the editor has no icon on a grid of its own', () => {

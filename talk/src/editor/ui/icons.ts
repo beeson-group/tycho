@@ -1,6 +1,6 @@
 import { HOUSE } from '../../../../web/src/runtime/house.ts';
 import { shapePath } from '../../shapes.ts';
-import { TABLE, TEX } from '../../shared-icons.ts';
+import { GITHUB, TABLE, TEX } from '../../shared-icons.ts';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -43,8 +43,8 @@ const PATHS: Record<string, string[]> = {
   'line-arrow': ['M4 16 15.5 4.5', 'M10 4.5h5.5V10'],
   'line-curve': ['M3.5 16C4.75 9 9 5.25 15.5 5', 'M12.75 2.5 15.5 5l-2.75 2.5'],
   'line-elbow': ['M3.5 16h6.5V5h5.5', 'M13 2.5l2.5 2.5L13 7.5'],
-  cloud: ['M6 15.5h8.25a3.25 3.25 0 0 0 .4-6.48A4.75 4.75 0 0 0 5.6 8.6 3.5 3.5 0 0 0 6 15.5z'],
-  'cloud-off': ['M6 15.5h8.25a3.25 3.25 0 0 0 .4-6.48A4.75 4.75 0 0 0 5.6 8.6 3.5 3.5 0 0 0 6 15.5z', 'M3.5 3.5l13 13'],
+  clock: ['M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14z', 'M10 6v4.25l2.75 1.75'],
+  'arrow-up': ['M10 15.5v-11', 'M5.5 9 10 4.5 14.5 9'],
   orbit: ['M2.5 10a7.5 3.75 0 1 0 15 0a7.5 3.75 0 1 0-15 0', 'F8.5 10a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0'],
   lock: ['M5.5 9h9v7.5h-9z', 'M7.5 9V6.5a2.5 2.5 0 0 1 5 0V9'],
   unlock: ['M5.5 9h9v7.5h-9z', 'M12.5 9V6a2.5 2.5 0 0 1 5 0v1'],
@@ -52,7 +52,7 @@ const PATHS: Record<string, string[]> = {
 };
 
 type Shared = { grid: number; d: readonly string[]; width?: number };
-const SHARED: Record<string, Shared> = { home: { ...HOUSE, width: 40 / HOUSE.grid }, table: TABLE, formula: { ...TEX, width: 1.25 } };
+const SHARED: Record<string, Shared> = { home: { ...HOUSE, width: 40 / HOUSE.grid }, table: TABLE, formula: { ...TEX, width: 1.25 }, github: GITHUB };
 
 const SHAPE_BOXES: Record<string, [number, number]> = {
   rounded: [16, 12], rectangle: [16, 12], ellipse: [16, 12], triangle: [16, 14], arrow: [16, 12],

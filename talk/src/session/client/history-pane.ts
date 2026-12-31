@@ -9,31 +9,12 @@ const FOLD = 30 * 60_000;
 const RESTORE_WAIT = 5000;
 
 const STYLE = `
-html.beeson-editor.beeson-history { --ed-insp-col: 288px; }
-html.beeson-editor.beeson-history body > .beeson-edit-inspector { display: none; }
-html.beeson-history :is(.beeson-edit-top, .beeson-edit-menubar, .beeson-edit-nav, .beeson-edit-pane, .beeson-edit-sorter, .beeson-edit-objects, .beeson-edit-bottom) { opacity: 0.45; }
-html.beeson-editor body > .beeson-session-history { grid-area: insp; position: relative; z-index: 50; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; background: var(--ed-panel); border-left: 1px solid var(--ed-line); color: var(--ed-text); font: 12px/1.4 var(--ed-font); }
-html.beeson-editor body > .beeson-session-history[hidden] { display: none; }
-@media (max-width: 855.98px) {
-  html.beeson-editor.beeson-history { --ed-nav-col: 0px; }
-  html.beeson-editor.beeson-history body > :is(.beeson-edit-nav, .beeson-edit-nav-edge) { display: none; }
-}
-@media (max-width: 599.98px) {
-  html.beeson-editor.beeson-history { --ed-insp-col: 0px; }
-  html.beeson-editor body > .beeson-session-history { position: fixed; left: 0; right: 0; bottom: 28px; height: 55vh; height: 55dvh; z-index: 70; border-left: 0; border-top: 1px solid var(--ed-line); box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.18); }
-  html.beeson-editor.beeson-history:has(body > .beeson-session-history:not(.peek)) .beeson-edit-canvas { margin-bottom: max(0px, calc(55vh - var(--ed-notes-row))); margin-bottom: max(0px, calc(55dvh - var(--ed-notes-row))); }
-  html.beeson-editor body > .beeson-session-history.peek { height: auto; max-height: 55vh; max-height: 55dvh; padding-bottom: 6px; }
-  .beeson-session-history.peek > :not(.head, .rows), .beeson-session-history.peek .rows > :not(.row[aria-current="true"], .folded), .beeson-session-history.peek .folded > :not([aria-current="true"]) { display: none; }
-  .beeson-session-history.peek .show-list { display: block; }
-  html.beeson-history .beeson-session-toast { bottom: calc(55vh + 36px); bottom: calc(55dvh + 36px); }
-}
-.beeson-session-history .show-list { display: none; min-height: 32px; padding: 0 10px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); white-space: nowrap; }
+html.beeson-history :is(.beeson-edit-top, .beeson-edit-menubar, .beeson-edit-pane, .beeson-edit-sorter, .beeson-edit-objects, .beeson-edit-bottom) { opacity: 0.45; }
+.beeson-session-history { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; padding-bottom: 12px; font: 12px/1.4 var(--ed-font); }
 .beeson-session-history button, .beeson-session-preview button { font: inherit; color: inherit; }
 .beeson-session-history button:disabled, .beeson-session-preview button:disabled { color: var(--ed-faint); }
 .beeson-session-history :is(button, input):focus-visible, .beeson-session-preview :is(button, input):focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
-.beeson-session-history .head { display: flex; align-items: center; gap: 8px; padding: 8px 8px 4px 14px; }
-.beeson-session-history h2 { flex: 1; min-width: 0; margin: 0; font: 600 13px/1.3 var(--ed-font); }
-.beeson-session-history .back, .beeson-session-history .name-current, .beeson-session-preview .bar button { min-height: 32px; padding: 0 10px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); white-space: nowrap; }
+.beeson-session-history .name-current, .beeson-session-preview .bar button { min-height: 32px; padding: 0 10px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); white-space: nowrap; }
 .beeson-session-history label.named { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 14px; }
 .beeson-session-history label.named input { margin: 0; width: 16px; height: 16px; accent-color: var(--ed-select); }
 .beeson-session-history h3 { margin: 12px 14px 4px; color: var(--ed-muted); font: 600 11px/1.3 var(--ed-font); }
@@ -100,9 +81,8 @@ function install(client: Client, { toast, stopFollowing, presenceOf }: HistoryHo
   let loading: Promise<void> | null = null;
   let on = false;
   let selected: Selected = { kind: 'current' };
-  let peek = false;
   const opened = new Set<string>();
-  let back: Element | null = null;
+  let previewing = false;
   let shownTime: number | null = null;
   let midnight = 0;
   let naming = false;
@@ -117,22 +97,6 @@ function install(client: Client, { toast, stopFollowing, presenceOf }: HistoryHo
   function build(): HTMLElement {
     style('history', STYLE);
     const el = make('div', 'beeson-session-history');
-    el.setAttribute('role', 'complementary');
-    el.setAttribute('aria-label', 'Version History');
-    el.hidden = true;
-    const head = make('div', 'head');
-    const title = make('h2', '', 'Version History');
-    const backButton = make('button', 'back', 'Back to editor');
-    backButton.type = 'button';
-    backButton.addEventListener('click', () => close());
-    const showList = make('button', 'show-list', 'Versions');
-    showList.type = 'button';
-    showList.addEventListener('click', () => {
-      peek = false;
-      el.classList.remove('peek');
-      el.querySelector<HTMLElement>('.row[aria-current="true"]')?.focus();
-    });
-    head.append(title, showList, backButton);
     const label = make('label', 'named');
     named = make('input');
     named.type = 'checkbox';
@@ -146,9 +110,10 @@ function install(client: Client, { toast, stopFollowing, presenceOf }: HistoryHo
     if (client.readOnly) Object.assign(nameCurrent, { disabled: true, title: 'View only' });
     asideHead = make('h3', 'aside-head', 'Set aside');
     asideList = make('div', 'rows aside-list');
-    el.append(head, label, list, asideHead, asideList);
+    el.append(label, list, asideHead, asideList);
     el.addEventListener('dragover', (ev) => ev.preventDefault());
-    (shell.inspector ?? document.body.lastElementChild)?.after(el);
+    shell.tab.panel.append(el);
+    shell.tab.onShown(() => (shell.tab.shown() ? show() : hide()));
     return el;
   }
 
@@ -276,7 +241,7 @@ function install(client: Client, { toast, stopFollowing, presenceOf }: HistoryHo
     const nodes: Node[] = [
       row('current', { kind: 'current' }, deferred ? 'deferred' : '', () => {
         const parts: (Node | string)[] = [make('span', 'title', 'Current version')];
-        if (deferred) parts.push(make('span', 'sub', 'The deck was changed. It is loaded again when Version History is closed.'));
+        if (deferred) parts.push(make('span', 'sub', 'The deck was changed. It is loaded again when this version is closed.'));
         return parts;
       }),
       nameCurrent,
@@ -315,14 +280,14 @@ function install(client: Client, { toast, stopFollowing, presenceOf }: HistoryHo
 
   function showSelected(): void {
     if (selected.kind === 'current') {
-      pane?.classList.remove('peek');
       preview?.hide();
+      leave();
       return;
     }
     const id = selected.id;
     const info = selected.kind === 'version' ? answer?.versions.find((v) => v.id === id) : answer?.aside.find((a) => a.id === id);
-    pane!.classList.toggle('peek', peek && !!info);
     if (!info) return;
+    enter();
     preview ??= new Preview(client, pane!, { restore, name: (v) => void name(v.id, v.name ?? '') });
     if (selected.kind === 'aside') {
       preview.showAside(info as AsideInfo);
@@ -335,7 +300,6 @@ function install(client: Client, { toast, stopFollowing, presenceOf }: HistoryHo
 
   function choose(select: Selected): void {
     selected = select;
-    peek = select.kind !== 'current';
     render();
   }
 
@@ -349,44 +313,53 @@ function install(client: Client, { toast, stopFollowing, presenceOf }: HistoryHo
     }, next - now.getTime() + 100);
   }
 
-  function open(aside?: string): void {
-    if (client.connection === 'ended') return;
-    pane ??= build();
-    if (aside) {
-      selected = { kind: 'aside', id: aside };
-      peek = true;
-    }
-    if (!on) {
-      on = true;
-      back = document.activeElement;
-      if (!(back instanceof HTMLElement) || back === document.body || back.closest('.beeson-session-toast')) back = document.querySelector('.beeson-session-state');
-      if (!aside) selected = { kind: 'current' };
-      pane.hidden = false;
-      getSelection()?.removeAllRanges();
-      stopFollowing();
-      presenceOf(client)?.set({ mode: 'history' });
-      shell.setMode(true, close);
-      stale = true;
-      arm();
-    }
-    render();
-    pane.querySelector<HTMLElement>('.row[aria-current="true"]')?.focus();
-    void load();
+  function enter(): void {
+    if (previewing) return;
+    previewing = true;
+    getSelection()?.removeAllRanges();
+    stopFollowing();
+    presenceOf(client)?.set({ mode: 'history' });
+    shell.setMode(true, () => choose({ kind: 'current' }));
   }
 
-  function close(): void {
-    if (!on || !pane) return;
-    on = false;
-    clearTimeout(midnight);
-    pane.hidden = true;
-    preview?.hide();
+  function leave(): void {
+    if (!previewing) return;
+    previewing = false;
     shell.setMode(false);
     presenceOf(client)?.set({ mode: 'edit' });
-    if (back instanceof HTMLElement && back.isConnected && !back.closest('[inert]')) back.focus();
-    back = null;
     const go = release;
     release = deferred = null;
     go?.();
+  }
+
+  function open(aside?: string): void {
+    if (client.connection === 'ended') return;
+    pane ??= build();
+    if (aside) selected = { kind: 'aside', id: aside };
+    if (on) render();
+    else shell.tab.set(true);
+  }
+
+  function show(): void {
+    if (on) return;
+    on = true;
+    stale = true;
+    arm();
+    render();
+    void load();
+  }
+
+  function hide(): void {
+    if (!on) return;
+    on = false;
+    clearTimeout(midnight);
+    selected = { kind: 'current' };
+    preview?.hide();
+    leave();
+  }
+
+  function close(): void {
+    if (on) shell.tab.set(false);
   }
 
   function fail(title: string, e: unknown): void {
@@ -517,7 +490,7 @@ function install(client: Client, { toast, stopFollowing, presenceOf }: HistoryHo
     try {
       const a = await client.transport.post<RestoreAnswer>(`history/${encodeURIComponent(v.id)}/restore`, { token: client.token });
       await reached(a.v, text);
-      close();
+      choose({ kind: 'current' });
     } catch (e) {
       fail('The version could not be restored', e);
     }
@@ -542,8 +515,9 @@ function install(client: Client, { toast, stopFollowing, presenceOf }: HistoryHo
   client.on('ended', () => close());
   return {
     open,
+    close,
     defer() {
-      if (!on) return null;
+      if (!previewing) return null;
       if (!deferred) {
         deferred = new Promise((done) => (release = done));
         render();

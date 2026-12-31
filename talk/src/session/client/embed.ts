@@ -4,7 +4,6 @@ import { make, style } from './dom.ts';
 import type { GitEntry } from './git-pane.ts';
 import { keepRename } from './renames.ts';
 import { loadScript, SCRIPT } from './script.ts';
-import { addStateItem } from './state.ts';
 
 const CSS = `
 .beeson-edit-titlebar .lead button.beeson-session-back { display: inline-flex; align-items: center; gap: 2px; height: 22px; padding: 0 8px 0 2px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; cursor: default; white-space: nowrap; }
@@ -18,6 +17,9 @@ const CSS = `
 .beeson-edit-titlebar .lead button.beeson-session-back .home { display: none; color: var(--ed-text); }
 .beeson-edit-titlebar .lead button.beeson-session-back:is(:hover, :focus-visible):has(.logo) .logo { display: none; }
 .beeson-edit-titlebar .lead button.beeson-session-back:is(:hover, :focus-visible):has(.logo) .home { display: block; }
+.beeson-edit-inspector .title button.beeson-session-github { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ed-muted); }
+.beeson-edit-inspector .title button.beeson-session-github:hover, .beeson-edit-inspector .title button.beeson-session-github[aria-expanded="true"] { background: var(--ed-hover); color: var(--ed-text); }
+.beeson-edit-inspector .title button.beeson-session-github:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
 .beeson-session-file :is(.beeson-edit-top, .beeson-edit-bottom) { opacity: 0.4; }
 `;
 
@@ -106,7 +108,7 @@ export function install(client: Client): void {
     (git ??= loadScript('session-git.js').then(() => {
       const entry = (window as { BeesonGit?: GitEntry }).BeesonGit;
       if (!entry) throw new Error('theme/session-git.js did not start');
-      return entry.install({ call, relayout: () => client.app.relayout(), back: () => document.querySelector('.beeson-session-state') });
+      return entry.install({ call, relayout: () => client.app.relayout(), back: () => document.querySelector('.beeson-session-github') });
     }).catch((e: unknown) => {
       git = null;
       throw e;
@@ -182,7 +184,13 @@ export function install(client: Client): void {
     state.shown = strings(shown);
     if (state.shown.has('git') && !gitItem) {
       gitItem = true;
-      addStateItem({ label: 'Git and GitHub', run: openGit });
+      const logo = make('button', 'beeson-session-github');
+      logo.type = 'button';
+      logo.title = 'GitHub';
+      logo.setAttribute('aria-label', 'GitHub');
+      logo.append(client.shell.icon('github', 16));
+      logo.addEventListener('click', openGit);
+      client.shell.history.tab.title.append(logo);
     }
     column.switcher.hidden = !state.shown.has('files');
     named();

@@ -180,7 +180,7 @@ export class Preview {
     this.el.hidden = true;
     this.bar = make('div', 'bar');
     this.el.append(this.bar);
-    pane.after(this.el);
+    document.body.append(this.el);
     const layout = () => this.layout();
     window.addEventListener('resize', layout);
     window.visualViewport?.addEventListener('resize', layout);

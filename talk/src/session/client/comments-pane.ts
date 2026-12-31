@@ -927,7 +927,6 @@ export function install(client: Client): void {
   const comments = new Comments(client);
   const pane = new Pane(client, comments);
   shell.tab.panel.append(pane.root);
-  shell.tab.enable();
   const badges = new Badges(comments, (target) => pane.openAt(target));
   style('comments-button', BUTTON_CSS);
   const button = make('button', 'beeson-session-comments');

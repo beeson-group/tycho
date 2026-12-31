@@ -546,7 +546,7 @@ export function install(app: App): void {
       el.classList.toggle('beeson-empty', !!ms.length && !ms.map((m) => texOf.get(m)).join('').trim());
     }
   };
-  app.onRefresh(['content', 'structure'], (flags) => markEmpty(flags.has('structure') ? app.slides() : app.current()));
+  app.onRefresh(['content', 'slide', 'structure'], (flags) => markEmpty(flags.has('structure') ? app.slides() : app.current()));
 
   const openTex = (node: Element, math: Element, entry: Entry | null) => {
     app.math.open(math, entry ?? undefined, () => {

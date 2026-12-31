@@ -335,3 +335,34 @@ test('a server starts from the backup, and the newer edits and files are sent ag
     for (const talk of [first, second, opened]) assert.equal(count(talk.text, words), 1);
   assert.equal((await ann.account()).used, countedIn(server));
 });
+
+test('each answer about a write waits until the database is on the disk, except the answer about a change', async (t) => {
+  const { fsync } = fs;
+  t.after(() => {
+    fs.fsync = fsync;
+    syncBuiltinESMExports();
+  });
+  const { server, ann } = await admin(t);
+  const talk = await ann.create(DECK);
+  const waiting = [];
+  fs.fsync = (file, done) => waiting.push([fs.fstatSync(file).ino, () => fsync(file, done)]);
+  syncBuiltinESMExports();
+  const journal = fs.statSync(join(server.dir, 'sync.sqlite-wal')).ino;
+  let done = false;
+  const written = talk.write('comments', null).then(() => (done = true));
+  while (!waiting.length && !done) await new Promise((next) => setTimeout(next, 5));
+  assert.equal(rows(server, 'SELECT count(*) AS n FROM parts')[0].n, 2);
+  await new Promise((next) => setTimeout(next, 50));
+  assert.equal(done, false);
+  assert.equal(waiting[0][0], journal);
+  waiting.shift()[1]();
+  await written;
+
+  talk.edit(talk.text.replace('Words of slide 0', 'Words'));
+  assert.equal(await talk.send(), true);
+  while (!waiting.length) await new Promise((next) => setTimeout(next, 5));
+  assert.equal(waiting[0][0], journal);
+  fs.fsync = fsync;
+  syncBuiltinESMExports();
+  waiting.shift()[1]();
+});

@@ -2285,7 +2285,7 @@ export async function startAppServer(
       await exportsQueue.drain();
       await pool.closeAll();
       await stopped;
-      sync?.close();
+      await sync?.close();
       clearTimeout(force);
     },
   };

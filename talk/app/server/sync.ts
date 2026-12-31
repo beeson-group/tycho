@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { createReadStream, existsSync, mkdirSync, readdirSync, rmSync, statfsSync } from 'node:fs';
+import { closeSync, createReadStream, existsSync, fsync, mkdirSync, openSync, readdirSync, rmSync, statfsSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isIPv6 } from 'node:net';
@@ -50,6 +50,7 @@ const PUBLIC_KEY = /^[A-Za-z0-9_-]{87}$/;
 const TABLES = `
   PRAGMA journal_mode = WAL;
   PRAGMA synchronous = FULL;
+  PRAGMA fullfsync = OFF;
   PRAGMA checkpoint_fullfsync = ON;
   CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, login TEXT NOT NULL, name TEXT NOT NULL, avatar_url TEXT NOT NULL, email TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0, max INTEGER NOT NULL DEFAULT ${FIRST_LIMIT}, public_key TEXT);
   CREATE TABLE IF NOT EXISTS sessions (hash TEXT NOT NULL UNIQUE, account INTEGER NOT NULL REFERENCES accounts, time INTEGER NOT NULL);
@@ -142,6 +143,7 @@ function networkOf(address: string): string {
   return [...first, ...Array<string>(last ? 8 - first.length - last.length : 0).fill('0'), ...(last ?? [])].slice(0, 4).join(':');
 }
 
+const flushed = (file: number) => new Promise<void>((done, fail) => fsync(file, (e) => (e ? fail(e) : done())));
 const countedFile = (pieces: { size: number }[]) => pieces.reduce((sum, { size }) => sum + ROW_BYTES + Math.ceil(size / BLOCK_BYTES) * BLOCK_BYTES, 0);
 
 export class SyncServer {
@@ -151,10 +153,13 @@ export class SyncServer {
   private readonly dir: string;
   private readonly files: string;
   private readonly database: DatabaseSync;
+  private readonly journal: number;
   private readonly statements = new Map<string, StatementSync>();
   private readonly run = randomBytes(6).toString('base64url');
   private readonly waiting = new Map<string, Set<() => void>>();
   private readonly attempts = new Map<string, { count: number; until: number }>();
+  private flushing: Promise<void> = Promise.resolve();
+  private nextFlush: Promise<void> | null = null;
   private unused = new Set<string>();
   private stopping = false;
 
@@ -170,8 +175,10 @@ export class SyncServer {
         return bavail * bsize;
       });
     mkdirSync(this.files, { recursive: true, mode: 0o700 });
-    this.database = new DatabaseSync(join(this.dir, 'sync.sqlite'));
+    const path = join(this.dir, 'sync.sqlite');
+    this.database = new DatabaseSync(path);
     this.database.exec(TABLES);
+    this.journal = openSync(`${path}-wal`, 'r+');
     this.purge();
   }
 
@@ -216,8 +223,20 @@ export class SyncServer {
     for (const talk of [...this.waiting.keys()]) this.wake(talk);
   }
 
-  close(): void {
-    if (this.database.isOpen) this.database.close();
+  async close(): Promise<void> {
+    await this.flush();
+    closeSync(this.journal);
+    this.database.close();
+  }
+
+  private flush(): Promise<void> {
+    this.nextFlush ??= this.flushing.then(() => {
+      this.nextFlush = null;
+      const flush = flushed(this.journal);
+      this.flushing = flush.catch((e) => this.log(`the database was not flushed to the disk: ${(e as Error).message}`));
+      return flush;
+    });
+    return this.nextFlush;
   }
 
   async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
@@ -238,26 +257,36 @@ export class SyncServer {
     if (more.length) throw notFound();
     const at = [req.method, first, id && '*', what, name && '*'].filter(Boolean).join(' ');
     const query = url.searchParams;
-    if (at === 'POST sign-in') return answer(res, 200, { session: await this.signIn(req) });
+    if (at === 'POST sign-in') return this.answerFlushed(res, { session: await this.signIn(req) });
 
     const account = this.signedIn(req);
     if (at === 'GET account') return answer(res, 200, infoOf(account));
-    if (at === 'PUT account *' && id === 'key') return answer(res, 200, this.setKey(account, await jsonOf(req)));
-    if (at === 'PUT accounts *') return answer(res, 200, this.setLimit(account, numberOf(id), await jsonOf(req)));
+    if (at === 'PUT account *' && id === 'key') return this.answerFlushed(res, this.setKey(account, await jsonOf(req)));
+    if (at === 'PUT accounts *') return this.answerFlushed(res, this.setLimit(account, numberOf(id), await jsonOf(req)));
     if (at === 'GET talks') return answer(res, 200, this.talksOf(account));
     if (first !== 'talks') throw notFound();
 
     matching(id, ID);
-    if (at === 'PUT talks *') return answer(res, 200, this.create(req, account, id, query));
+    if (at === 'PUT talks *') return this.answerFlushed(res, this.create(req, account, id, query));
     if (at === 'GET talks * changes') return this.feed(req, res, account, id, query);
-    if (at === 'POST talks * changes') return answer(res, 200, await this.change(req, account, id, query));
+    if (at === 'POST talks * changes') return this.answerChange(res, await this.change(req, account, id, query));
     if (at === 'GET talks * pieces *') return answer(res, 200, { n: this.piecesOf(account, id, matching(name, ID), query).n });
-    if (at === 'PUT talks * pieces *') return answer(res, 200, await this.piece(req, account, id, matching(name, ID), query));
+    if (at === 'PUT talks * pieces *') return this.answerFlushed(res, await this.piece(req, account, id, matching(name, ID), query));
     if (at === 'GET talks * parts *') return this.read(res, account, id, name);
-    if (at === 'PUT talks * parts *') return answer(res, 200, this.write(req, account, id, matching(name, ID), query));
-    if (at === 'PUT talks * people *') return answer(res, 200, this.share(req, account, id, numberOf(name), query.get('role')));
-    if (at === 'DELETE talks * people *') return answer(res, 200, this.unshare(account, id, numberOf(name)));
+    if (at === 'PUT talks * parts *') return this.answerFlushed(res, this.write(req, account, id, matching(name, ID), query));
+    if (at === 'PUT talks * people *') return this.answerFlushed(res, this.share(req, account, id, numberOf(name), query.get('role')));
+    if (at === 'DELETE talks * people *') return this.answerFlushed(res, this.unshare(account, id, numberOf(name)));
     throw notFound();
+  }
+
+  private async answerFlushed(res: ServerResponse, data: unknown): Promise<void> {
+    await this.flush();
+    answer(res, 200, data);
+  }
+
+  private answerChange(res: ServerResponse, data: { n: number }): void {
+    answer(res, 200, data);
+    this.flush().catch(() => {});
   }
 
   private statement(sql: string): StatementSync {

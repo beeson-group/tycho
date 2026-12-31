@@ -152,6 +152,8 @@ export class Navigator implements Pane {
   private paintedFirst: Element | null = null;
   private slideIndex = new Map<Element, number>();
   private slideNums: string[] = [];
+  private dirtySlides = new Set<Element>();
+  private watch: MutationObserver | null = null;
   table: { shown: boolean; focus(slide: Element | null): void } | null = null;
   refreshed: (() => void) | null = null;
 
@@ -357,6 +359,28 @@ export class Navigator implements Pane {
     return { el, no, pic, dots, trans, draft, num, title, kind };
   }
 
+  private noteRecords(records: MutationRecord[]): void {
+    for (const m of records) {
+      const node = m.target instanceof Element ? m.target : m.target.parentElement;
+      const slide = node?.closest('.reveal .slides > section');
+      if (slide) this.dirtySlides.add(slide);
+    }
+  }
+
+  private ensureWatch(): void {
+    if (this.watch) return;
+    const slides = this.app.slides();
+    if (!slides.matches('.slides')) return;
+    this.watch = new MutationObserver((records) => this.noteRecords(records));
+    this.watch.observe(slides, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['class', 'data-visibility', 'data-transition', 'data-auto-animate', 'data-draft'],
+    });
+  }
+
   private updateRow(slide: Element, row: Row, i: number, num: string): void {
     const { title, kind } = describe(slide);
     const hidden = isHidden(slide);
@@ -379,28 +403,41 @@ export class Navigator implements Pane {
   }
 
   refresh(flags?: ReadonlySet<Flag>): void {
+    this.ensureWatch();
+    if (this.watch) this.noteRecords(this.watch.takeRecords());
     const focusIn = this.list.contains(document.activeElement);
     if (flags && !flags.has('structure') && this.rows.size > 0) {
-      if (flags.has('content')) {
-        const cur = this.app.current();
-        const curRow = cur ? this.rows.get(cur) : undefined;
-        const curIdx = cur ? this.slideIndex.get(cur) : undefined;
-        if (cur && curRow && curIdx !== undefined && isHidden(cur) === curRow.el.classList.contains('skip')) {
-          this.updateRow(cur, curRow, curIdx, this.slideNums[curIdx] ?? '');
-          const prev = cur.previousElementSibling;
-          const prevRow = prev ? this.rows.get(prev) : undefined;
-          const prevIdx = prev ? this.slideIndex.get(prev) : undefined;
-          if (prev && prevRow && prevIdx !== undefined) this.updateRow(prev, prevRow, prevIdx, this.slideNums[prevIdx] ?? '');
+      if (flags.has('content') && this.dirtySlides.size > 0) {
+        let needsFull = false;
+        const targets = new Set<Element>();
+        for (const slide of this.dirtySlides) {
+          const row = this.rows.get(slide);
+          if (!row || isHidden(slide) !== row.el.classList.contains('skip')) {
+            needsFull = true;
+            break;
+          }
+          targets.add(slide);
+          const prev = slide.previousElementSibling;
+          if (prev && this.rows.has(prev)) targets.add(prev);
+        }
+        if (!needsFull) {
+          this.dirtySlides.clear();
+          for (const slide of targets) {
+            const row = this.rows.get(slide)!;
+            const idx = this.slideIndex.get(slide)!;
+            this.updateRow(slide, row, idx, this.slideNums[idx] ?? '');
+          }
           this.paint(focusIn);
           this.refreshed?.();
           return;
         }
-      } else {
+      } else if (!flags.has('content') || this.dirtySlides.size === 0) {
         this.paint(focusIn);
         this.refreshed?.();
         return;
       }
     }
+    this.dirtySlides.clear();
     const slides = this.slides();
     const nums = places(slides);
     const kept = new Set(slides);

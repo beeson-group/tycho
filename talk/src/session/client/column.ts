@@ -7,7 +7,7 @@ const CSS = `
 .beeson-edit-nav .beeson-session-switch button { flex: 1; min-width: 0; padding: 3px 0; border: 0; border-radius: 5px; background: transparent; color: var(--ed-text); font: 500 12px/1.3 var(--ed-font); cursor: default; }
 .beeson-edit-nav .beeson-session-switch button[aria-pressed="true"] { background: var(--ed-segment); box-shadow: 0 0.5px 2px rgba(0, 0, 0, 0.2); }
 .beeson-edit-nav .beeson-session-switch button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
-.beeson-edit-nav.beeson-session-files > :not(.beeson-session-switch) { visibility: hidden; }
+.beeson-edit-nav.beeson-session-files > :not(.beeson-session-switch) { opacity: 0; pointer-events: none; content-visibility: hidden; }
 `;
 
 export type Rect = { x: number; y: number; width: number; height: number };

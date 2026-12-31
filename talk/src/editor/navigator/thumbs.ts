@@ -11,7 +11,7 @@ const CSS = `
 .reveal.beeson-thumb .slides > section { display: block !important; position: absolute; inset: 0; transform: none !important; }
 .reveal.beeson-thumb * { transition: none !important; }
 .reveal.beeson-thumb :is(.fragment, .r-stack > *) { visibility: visible !important; opacity: 1 !important; }
-:host([data-away]) .slides > section > :not(.backdrop, :has(.backdrop)) { display: none !important; }
+:host([data-away]) .beeson-thumb:not(.beeson-thumb-busy) { content-visibility: hidden; }
 .reveal.beeson-thumb :is(.fragment, .r-stack > *).beeson-off { visibility: hidden !important; }
 .reveal.beeson-thumb .beeson-backdrops-waiting :is(.backdrop, .backdrop *) { visibility: hidden !important; }
 .reveal.beeson-thumb:not([data-theme="light"]) .for-light, .reveal.beeson-thumb[data-theme="light"] .for-dark { display: none !important; }
@@ -336,9 +336,18 @@ export function drawInto(host: HTMLElement, slide: Element, deck: Size, width: n
   root.append(wrap);
   const loading = [...root.querySelectorAll('link')].filter((l) => !settled.has(l));
   const ended = (l: HTMLLinkElement) => new Promise((done) => ['load', 'error'].forEach((type) => l.addEventListener(type, done, { once: true })));
-  if (loading.length) return Promise.all(loading.map(ended)).then(() => (clone.isConnected ? Promise.all(drawBackdrops(slide, clone)) : null));
-  const backdrops = drawBackdrops(slide, clone);
-  return backdrops.length ? Promise.all(backdrops) : null;
+  const finish = (promises: Promise<void>[]) => {
+    if (!promises.length) return null;
+    wrap.classList.add('beeson-thumb-busy');
+    return Promise.all(promises).finally(() => wrap.classList.remove('beeson-thumb-busy'));
+  };
+  if (loading.length) {
+    wrap.classList.add('beeson-thumb-busy');
+    return Promise.all(loading.map(ended))
+      .then(() => (clone.isConnected ? Promise.all(drawBackdrops(slide, clone)) : null))
+      .finally(() => wrap.classList.remove('beeson-thumb-busy'));
+  }
+  return finish(drawBackdrops(slide, clone));
 }
 
 function copyInto(host: HTMLElement, from: Element, deck: Size, width: number): void {
@@ -359,7 +368,7 @@ function copyInto(host: HTMLElement, from: Element, deck: Size, width: number): 
   root.append(wrap);
 }
 
-const QUIET = new Set(['contenteditable', 'tabindex', 'aria-hidden', 'hidden', 'role', 'aria-label', 'data-appendix', 'data-visibility', 'data-draft', COPIED_TEX]);
+const QUIET = new Set(['contenteditable', 'tabindex', 'aria-hidden', 'hidden', 'inert', 'role', 'aria-label', 'data-appendix', 'data-visibility', 'data-draft', COPIED_TEX]);
 
 function seen(m: MutationRecord): boolean {
   if (m.type !== 'attributes') return true;
@@ -430,6 +439,8 @@ type CanvasWatch = { timer: number; lastHash: number | null; stable: number };
 
 export class Thumbs {
   private readonly app: App;
+  private readonly scroller: HTMLElement;
+  private readonly inNav: boolean;
   private readonly hosts = new Map<Element, HTMLElement>();
   private readonly dirty = new Set<Element>();
   private readonly themeOnly = new Set<Element>();
@@ -449,6 +460,8 @@ export class Thumbs {
 
   constructor(app: App, scroller: HTMLElement, source: Thumbs | null = null) {
     this.app = app;
+    this.scroller = scroller;
+    this.inNav = scroller.closest('.beeson-edit-nav') !== null;
     this.source = source;
     if (source) {
       source.copies.add(this);
@@ -678,9 +691,19 @@ export class Thumbs {
     }
   }
 
+  private scrollerOpen(): boolean {
+    if (!this.scroller.isConnected || this.scroller.closest('[hidden], .beeson-session-files')) return false;
+    if (this.inNav && !document.documentElement.classList.contains('beeson-nav')) return false;
+    return true;
+  }
+
+  private hostShown(host: HTMLElement): boolean {
+    return host.isConnected && !host.closest('[hidden], .row.skip');
+  }
+
   private original(slide: Element): HTMLElement | null {
     const host = this.source?.hosts.get(slide);
-    return host?.checkVisibility() ? host : null;
+    return host && this.source!.scrollerOpen() && this.source!.hostShown(host) ? host : null;
   }
 
   private copy(slide: Element, host: HTMLElement): boolean {
@@ -729,9 +752,16 @@ export class Thumbs {
   }
 
   private drawDue(): void {
-    if (!this.width || !this.ready) return;
+    if (!this.width || !this.ready || !this.dirty.size || !this.scrollerOpen()) return;
     const waits = (slide: Element) => !!this.original(slide) && this.source!.dirty.has(slide);
-    const due = () => [...this.hosts].filter(([slide, host]) => this.dirty.has(slide) && host.checkVisibility() && !waits(slide));
+    const due = (): [Element, HTMLElement][] => {
+      const out: [Element, HTMLElement][] = [];
+      for (const slide of this.dirty) {
+        const host = this.hosts.get(slide);
+        if (host && this.hostShown(host) && !waits(slide)) out.push([slide, host]);
+      }
+      return out;
+    };
     const now = due();
     if (!now.length) return;
     for (const [slide, host] of now) {
@@ -755,6 +785,7 @@ export class Thumbs {
     };
     const step = () => {
       this.later = null;
+      if (!this.scrollerOpen() || !this.scroller.checkVisibility()) return;
       const list = due();
       if (!list.length) return;
       const visible = list.find(([, host]) => this.inView.has(host));

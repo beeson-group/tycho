@@ -107,6 +107,26 @@ test('one button has the names Commit and Sync, Sync, Resolve, and Tag Version, 
   await at.page.close();
 });
 
+test('a picture that was not drawn before History is closed is drawn when History is opened again', TIME, async (t) => {
+  const talk = await rig(t);
+  const at = await opened(talk);
+  await at.shows('Commit and Sync', '', 'No changes');
+  await at.run(`new MutationObserver((_, seen) => {
+    const pic = document.querySelector('.beeson-session-history .change .pic');
+    if (!pic) return;
+    seen.disconnect();
+    window.drawnAtClose = !!pic.shadowRoot;
+    ${Q('.beeson-session-clock')}.click();
+  }).observe(${Q('.beeson-session-history')}, { childList: true, subtree: true })`);
+  edit(talk, 'The text of slide 11', 'Text 11');
+  await at.until('window.drawnAtClose !== undefined');
+  assert.equal(await at.run('drawnAtClose'), false);
+  await at.run(`${Q('.beeson-session-clock')}.click()`);
+  await at.shows('Commit and Sync', '', 'Slide 11');
+  await at.until(`!!${Q('.beeson-session-history .change .pic')}.shadowRoot?.querySelector('section')`);
+  await at.page.close();
+});
+
 test('without a repository, Tag Version adds a mark with the message made from the changed slides', TIME, async (t) => {
   const talk = await rig(t, { connected: false });
   const at = await opened(talk);

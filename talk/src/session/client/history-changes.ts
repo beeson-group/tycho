@@ -123,7 +123,6 @@ export class ChangesBox {
 
   stop(): void {
     clearTimeout(this.timer);
-    this.due.clear();
   }
 
   slides: Change[] = [];

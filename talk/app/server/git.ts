@@ -205,7 +205,7 @@ async function collaboratorPermission(config: ServerConfig, repo: string, login:
 
 export const githubHooks: { permission: RepoPermission } = { permission: collaboratorPermission };
 
-export type GitActor = { login: string; role: string; self?: boolean };
+export type GitActor = { login: string; role: string; self?: boolean; isOrgMember?: boolean };
 
 type Access = 'read' | 'write';
 
@@ -268,13 +268,16 @@ export async function listRepositories(config: ServerConfig, user: GitActor, que
 export async function createRepository(config: ServerConfig, user: GitActor, name: string): Promise<string> {
   const [org] = orgsOf(config);
   if (!org) throw new GitError('no organization is set up on this server, so a repository cannot be created', 400);
+  const isMember = user.isOrgMember === true && org.toLowerCase() === config.githubOrg.toLowerCase();
+  if (user.role !== 'admin' && !isMember) throw new GitError(`only a member of ${org} can create a repository in it`, 403);
   const { normalized: repo } = validateRepoInput(`${org}/${name.trim()}`, false);
   const headers = { ...apiHeaders(`Bearer ${await orgToken(config, org)}`), 'Content-Type': 'application/json' };
   const res = await fetch(`${config.githubApiBase}/orgs/${encodeURIComponent(org)}/repos`, { method: 'POST', headers, body: JSON.stringify({ name: repo.split('/')[1], private: true }) });
   if (res.status === 403 || res.status === 404) throw new GitError(`the GitHub App is not allowed to create a repository in ${org} (${res.status})`, 403);
   if (res.status === 422) throw new GitError(`GitHub did not create ${repo}, choose another name`, 409);
   if (!res.ok) throw new GitError(`GitHub did not create ${repo} (${res.status})`, 502);
-  await fetch(`${config.githubApiBase}/repos/${repo}/collaborators/${encodeURIComponent(user.login)}`, { method: 'PUT', headers, body: JSON.stringify({ permission: 'push' }) });
+  const granted = await fetch(`${config.githubApiBase}/repos/${repo}/collaborators/${encodeURIComponent(user.login)}`, { method: 'PUT', headers, body: JSON.stringify({ permission: 'push' }) });
+  if (!granted.ok) throw new GitError(`${repo} was created, but GitHub did not give ${user.login} access to it (${granted.status})`, 502);
   return repo;
 }
 

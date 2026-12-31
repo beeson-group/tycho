@@ -1438,7 +1438,7 @@ export async function startAppServer(
           writeJson(res, 403, { error: 'owner permission required to link a repository' });
           return;
         }
-        const actor = { login: auth.user.login, role: auth.user.role };
+        const actor = { login: auth.user.login, role: auth.user.role, isOrgMember: auth.user.isOrgMember };
         if (method === 'GET') {
           writeJson(res, 200, await listRepositories(config, actor, url.searchParams.get('q') ?? ''));
           return;

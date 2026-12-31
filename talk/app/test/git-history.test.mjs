@@ -107,6 +107,7 @@ test('the repositories come from the installation of the App, and a missing perm
   const pem = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs1', format: 'pem' }).toString();
   const asked = [];
   let may = false;
+  let grants = false;
   const github = createServer((req, res) => {
     let body = '';
     req.on('data', (d) => (body += d));
@@ -129,13 +130,13 @@ test('the repositories come from the installation of the App, and a missing perm
       const access = /^\/repos\/beeson-group\/([\w-]+)\/collaborators\/ben\/permission$/.exec(req.url);
       if (access) return answer(200, { permission: access[1] === 'secret' ? 'read' : 'write' });
       if (req.url === '/orgs/beeson-group/repos' && may) return answer(201, {});
-      if (req.method === 'PUT' && may) return answer(204);
+      if (req.method === 'PUT' && grants) return answer(204);
       return answer(403, { message: 'Resource not accessible by integration' });
     });
   });
   await new Promise((done) => github.listen(0, '127.0.0.1', done));
   t.after(() => github.close());
-  const r = await rig(t, { connected: false, extra: { githubAllowedOrgs: ['beeson-group'], githubApiBase: `http://127.0.0.1:${github.address().port}`, githubAppId: '1', githubAppPrivateKey: pem } });
+  const r = await rig(t, { connected: false, extra: { githubOrg: 'beeson-group', githubAllowedOrgs: ['beeson-group'], githubApiBase: `http://127.0.0.1:${github.address().port}`, githubAppId: '1', githubAppPrivateKey: pem } });
   const ben = await signIn(r.app.url, 'Ben');
   const own = (await call(r.app.url, '/api/projects', { method: 'POST', cookie: ben, body: { title: 'Of Ben', template: 'blank' } })).data.project.id;
   const ask = (path, body) => call(r.app.url, `/api/projects/${own}/git/repositories${path}`, { method: body ? 'POST' : 'GET', cookie: ben, body });
@@ -146,9 +147,17 @@ test('the repositories come from the installation of the App, and a missing perm
   const refused = await ask('', { name: 'new-talk' });
   assert.deepEqual([refused.status, refused.data.error], [403, 'the GitHub App is not allowed to create a repository in beeson-group (403)']);
   may = true;
+  const alone = await ask('', { name: 'new-talk' });
+  assert.deepEqual([alone.status, alone.data.error], [502, 'beeson-group/new-talk was created, but GitHub did not give ben access to it (403)']);
+  grants = true;
   assert.deepEqual((await ask('', { name: 'new-talk' })).data, { repo: 'beeson-group/new-talk' });
   assert.ok(asked.some(([method, url, body]) => method === 'POST' && url === '/orgs/beeson-group/repos' && body === '{"name":"new-talk","private":true}'));
   assert.equal((await ask('', { name: '../x' })).status, 400);
+  const before = asked.length;
+  await call(r.app.url, '/api/auth/dev-login', { method: 'POST', body: { login: 'ben', name: 'Ben', isOrgMember: false } });
+  const outside = await ask('', { name: 'of-a-guest' });
+  assert.deepEqual([outside.status, outside.data.error], [403, 'only a member of beeson-group can create a repository in it']);
+  assert.equal(asked.length, before);
   await r.api('shares', { login: 'ben', role: 'editor' });
   await r.api('invite/respond', { action: 'accept' });
   assert.equal((await call(r.app.url, `/api/projects/${r.id}/git/repositories`, { cookie: ben })).status >= 403, true);

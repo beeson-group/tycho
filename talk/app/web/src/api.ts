@@ -312,8 +312,6 @@ export const api = {
     request<{ conflicts: GitConflicts | null }>(`/api/projects/${encodeURIComponent(projectId)}/git/resolve`, { method: 'POST', body: JSON.stringify(body) }),
   gitRepositories: (projectId: string, query: string) =>
     request<{ owner: string; repositories: Repository[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/repositories?q=${encodeURIComponent(query)}`),
-  gitCreateRepository: (projectId: string, name: string) =>
-    request<{ repo: string }>(`/api/projects/${encodeURIComponent(projectId)}/git/repositories`, { method: 'POST', body: JSON.stringify({ name }) }),
   gitLink: (projectId: string, body: { repo: string; branch?: string; autoBackupMinutes?: number }) =>
     request<{ githubRepo: string | null; githubBranch: string; autoBackupMinutes: number; status: GitStatusInfo }>(
       `/api/projects/${encodeURIComponent(projectId)}/git/link`,

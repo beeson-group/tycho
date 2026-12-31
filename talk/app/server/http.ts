@@ -56,7 +56,7 @@ import {
   statProjectFile,
   writeProjectFile,
 } from './files.ts';
-import { authorizeRepoLink, createRepository, flushSession, GitAutoBackup, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isUnreachable, linkGitRepo, linkTarget, listRepositories, redact, resolveSlide, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback, type GitPullResult } from './git.ts';
+import { authorizeRepoLink, flushSession, GitAutoBackup, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isUnreachable, linkGitRepo, linkTarget, listRepositories, redact, resolveSlide, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback, type GitPullResult } from './git.ts';
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
 import { ProjectPool } from './pool.ts';
 import { createStore, type AppStore, type Dashboard, type ProjectAccess, type ProjectRecord } from './store.ts';
@@ -1537,18 +1537,12 @@ export async function startAppServer(
         return;
       }
 
-      if (sub === 'git/repositories' && (method === 'GET' || method === 'POST')) {
+      if (sub === 'git/repositories' && method === 'GET') {
         if (!canManage(role)) {
           writeJson(res, 403, { error: 'owner permission required to link a repository' });
           return;
         }
-        const actor = { login: auth.user.login, role: auth.user.role, isOrgMember: auth.user.isOrgMember };
-        if (method === 'GET') {
-          writeJson(res, 200, await listRepositories(config, actor, url.searchParams.get('q') ?? ''));
-          return;
-        }
-        const { name } = await readJsonBody(req);
-        writeJson(res, 200, { repo: await createRepository(config, actor, typeof name === 'string' ? name : '') });
+        writeJson(res, 200, await listRepositories(config, auth.user, url.searchParams.get('q') ?? ''));
         return;
       }
 

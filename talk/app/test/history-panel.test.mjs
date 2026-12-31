@@ -309,7 +309,10 @@ const ROWS = `[...${CONNECT}.querySelectorAll('[role=option]')].map((e) => [...e
 const READY = `!${CONNECT}.querySelector('.btn.primary').disabled`;
 const CHOSEN = `${ROWS}.filter((r) => r.at(-1) === 'true').map((r) => r[0]).join()`;
 const PICK = `function (name) { [...document.querySelectorAll('.connect-dialog [role=option]')].find((e) => e.textContent.startsWith(name)).click(); }`;
-const PARTS = `JSON.stringify([${CONNECT}, ...${CONNECT}.querySelectorAll(':scope > *, .end > button')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }))`;
+const PARTS = `JSON.stringify([${CONNECT}, ...${CONNECT}.querySelectorAll(':scope > *, .end > *')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }))`;
+const LINK = `${CONNECT}.querySelector('.end a')`;
+const CREATE = (name) => `https://github.com/new?owner=beeson-group&name=${name}&visibility=private`;
+const BACK = `window.dispatchEvent(new Event('focus'))`;
 const BUTTON = `function (label) { [...document.querySelectorAll('.connect-dialog .end button')].find((b) => b.textContent === label).click(); }`;
 const TYPE = `function (label, text) {
   const input = document.querySelector('.connect-dialog input[aria-label="' + label + '"]');
@@ -317,7 +320,7 @@ const TYPE = `function (label, text) {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }`;
 
-async function onGithub(t, creates) {
+async function onGithub(t) {
   const pem = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs1', format: 'pem' }).toString();
   const calls = [];
   const github = { refused: '', held: null };
@@ -334,6 +337,10 @@ async function onGithub(t, creates) {
   const bare = (name) => gitAs('Pia', host, ['init', '-q', '--bare', '-b', 'main', join(host, 'beeson-group', `${name}.git`)]);
   for (const name of [...NAMES.map(([name]) => name), 'Unlisted-Talk']) bare(name);
   const repositories = NAMES.map(([name, hours]) => ({ full_name: `beeson-group/${name}`, pushed_at: new Date(Date.now() - hours * HOUR - 60_000).toISOString(), default_branch: name === 'lpsc-2027' ? 'talks' : 'main' }));
+  github.create = (name) => {
+    bare(name);
+    repositories.push({ full_name: `beeson-group/${name}`, pushed_at: new Date().toISOString(), default_branch: 'main' });
+  };
   const server = createServer(async (req, res) => {
     const answer = (status, data) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data));
     calls.push(`${req.method} ${req.url}`);
@@ -345,12 +352,6 @@ async function onGithub(t, creates) {
     const wanted = /^\/repos\/([^/]+\/[^/]+)$/.exec(req.url)?.[1].toLowerCase();
     const known = wanted && [...repositories, UNLISTED].find((x) => x.full_name.toLowerCase() === wanted);
     if (known) return answer(200, known);
-    if (creates && req.url === '/orgs/beeson-group/repos') {
-      bare('the-rehearsal-talk');
-      repositories.push({ full_name: 'beeson-group/the-rehearsal-talk', pushed_at: new Date().toISOString(), default_branch: 'main' });
-      return answer(201, {});
-    }
-    if (creates && req.method === 'PUT' && req.url.includes('/collaborators/')) return answer(201, {});
     if (/\/collaborators\/[^/]+\/permission$/.test(req.url)) return answer(200, { permission: 'write', role_name: 'write' });
     return answer(403, { message: 'Resource not accessible by integration' });
   });
@@ -369,7 +370,7 @@ async function chooser(talk, options) {
 }
 
 test('a script in the deck gets neither the repositories of the owner nor a new repository', TIME, async (t) => {
-  const { talk, calls } = await onGithub(t, true);
+  const { talk, calls } = await onGithub(t);
   const at = await opened(talk);
   await at.shows('Tag Version');
   const { id, ok } = await at.run(SEND, [['repositories', { query: '' }], ['create', { name: 'taken' }], ['choose', {}], ['branches', {}]]);
@@ -384,12 +385,13 @@ test('a script in the deck gets neither the repositories of the owner nor a new 
 
 for (const [device, width, height, mobile] of [['a desktop', 1280, 800, false], ['a phone', 390, 844, true]]) {
   test(`on ${device}, the logo of a talk without a repository opens the window Connect to GitHub`, TIME, async (t) => {
-    const { talk } = await onGithub(t, false);
+    const { talk } = await onGithub(t);
     const at = await chooser(talk, { width, height, mobile });
     const { page } = at;
     assert.equal(await page.evaluate(`${CONNECT}.querySelector('input').placeholder`), 'Search in beeson-group');
     assert.deepEqual(await page.evaluate(ROWS), [['scitech-2027', '2 hours ago', 'false'], ['lpsc-2027', '1 week ago', 'false'], ['group-meetings', '3 weeks ago', 'false']]);
-    assert.deepEqual(await page.evaluate(`[...${CONNECT}.querySelectorAll('.end button')].map((b) => b.textContent)`), ['New Repository', 'Cancel', 'Connect']);
+    assert.deepEqual(await page.evaluate(`[...${CONNECT}.querySelector('.end').children].map((e) => [e.tagName, e.textContent])`), [['A', 'New Repository'], ['BUTTON', 'Cancel'], ['BUTTON', 'Connect']]);
+    assert.deepEqual(await page.evaluate(`(({ href, target, rel }) => [href, target, rel])(${LINK})`), [CREATE('talk-the-rehearsal-talk'), '_blank', 'noreferrer']);
     const parts = await page.evaluate(PARTS);
     assert.equal(await page.evaluate(`(() => { const r = ${CONNECT}.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })()`), true, 'the window does not fit');
     assert.equal(await page.evaluate(READY), false, 'Connect can be used before a row is picked');
@@ -401,17 +403,15 @@ for (const [device, width, height, mobile] of [['a desktop', 1280, 800, false], 
     await callIn(page, TYPE, 'Search', 'LPSC');
     await page.waitFor(`${CONNECT}.querySelectorAll('[role=option]').length === 1`);
     assert.equal(await page.evaluate(PARTS), parts, 'a part of the window was moved by the search');
+    assert.equal(await page.evaluate(`${LINK}.href`), CREATE('LPSC'));
     await callIn(page, TYPE, 'Search', 'beeson-group/elsewhere');
     await page.waitFor(`JSON.stringify(${ROWS}) === '[["elsewhere","","true"]]'`);
-    await callIn(page, BUTTON, 'New Repository');
-    await page.waitFor(`document.activeElement.getAttribute('aria-label') === 'New Repository'`);
-    assert.equal(await page.evaluate('document.activeElement.value'), 'the-rehearsal-talk');
-    assert.equal(await page.evaluate(PARTS), parts, 'a part of the window was moved by a new repository');
+    assert.equal(await page.evaluate(`${LINK}.href`), CREATE('talk-the-rehearsal-talk'));
+    assert.equal(await page.evaluate(PARTS), parts, 'a part of the window was moved by the name of a new repository');
     await callIn(page, BUTTON, 'Connect');
     await page.waitFor(`!!document.querySelector('.toast.error')`);
-    assert.match(await page.evaluate(`document.querySelector('.toast.error').textContent`), /the GitHub App is not allowed to create a repository in beeson-group \(403\)/);
+    assert.match(await page.evaluate(`document.querySelector('.toast.error').textContent`), /GitHub did not name the default branch of beeson-group\/elsewhere \(403\)/);
     assert.equal(await page.evaluate(PARTS), parts, 'a part of the window was moved by an error');
-    assert.equal(await page.evaluate(`${CONNECT}.querySelector('[role=option] input').value`), 'the-rehearsal-talk');
     await callIn(page, BUTTON, 'Cancel');
     await page.waitFor(`!${CONNECT}`);
     assert.deepEqual(await page.evaluate('asked'), []);
@@ -420,8 +420,8 @@ for (const [device, width, height, mobile] of [['a desktop', 1280, 800, false], 
   });
 }
 
-test('Connect takes the default branch of the chosen repository, and New Repository creates and connects in one step', TIME, async (t) => {
-  const { talk, calls } = await onGithub(t, true);
+test('Connect takes the default branch of the chosen repository, and a repository made on GitHub is listed when the person comes back', TIME, async (t) => {
+  const { talk, calls, github } = await onGithub(t);
   const at = await chooser(talk);
   await callIn(at.page, PICK, 'lpsc-2027');
   await at.page.waitFor(READY);
@@ -436,19 +436,35 @@ test('Connect takes the default branch of the chosen repository, and New Reposit
   await at.run(`itemOf('Change Repository…').click()`);
   await at.page.waitFor(`${CONNECT}?.querySelectorAll('[role=option]').length === 3`, 15_000);
   assert.deepEqual(await at.page.evaluate(`[${CHOSEN}, ${READY}]`), ['', false], 'a repository is selected without a pick');
-  await callIn(at.page, BUTTON, 'New Repository');
-  await at.page.waitFor(`!!${CONNECT}.querySelector('[role=option] input')`);
+  const lists = () => calls.filter((c) => c.includes('/installation/repositories')).length;
+  const before = lists();
+  await at.page.evaluate(`document.addEventListener('click', (e) => e.target.closest('.connect-dialog a') && e.preventDefault(), true)`);
+  await at.page.evaluate(BACK);
+  await new Promise((done) => setTimeout(done, 400));
+  assert.equal(lists(), before, 'the list was loaded again before New Repository was used');
+  await callIn(at.page, TYPE, 'Search', 'talk-on-halos');
+  await at.page.waitFor(`${ROWS}.length === 0 && ${CONNECT}.querySelector('.repositories').getAttribute('aria-busy') === 'false'`);
+  assert.equal(await at.page.evaluate(`${LINK}.href`), CREATE('talk-on-halos'));
+  await at.page.evaluate(`${LINK}.click()`);
+  github.create('talk-on-halos');
+  await at.page.evaluate(BACK);
+  await at.page.waitFor(`${CHOSEN} === 'talk-on-halos' && ${READY}`, 15_000);
+  await callIn(at.page, TYPE, 'Search', '');
+  await at.page.waitFor(`${ROWS}.length === 4`);
+  assert.deepEqual(await at.page.evaluate(`[${ROWS}[0][0], ${CHOSEN}, ${READY}]`), ['talk-on-halos', '', false], 'the new repository is not first, or it is selected without a pick');
+  await callIn(at.page, PICK, 'talk-on-halos');
+  await at.page.waitFor(READY);
   await callIn(at.page, BUTTON, 'Connect');
   await at.page.waitFor(`!${CONNECT}`, 15_000);
-  assert.deepEqual(calls.filter((c) => /^(POST \/orgs|PUT)/.test(c)), ['POST /orgs/beeson-group/repos', 'PUT /repos/beeson-group/the-rehearsal-talk/collaborators/pia']);
-  assert.deepEqual(await linkOf(talk), { githubRepo: 'beeson-group/the-rehearsal-talk', githubBranch: 'main', autoBackupMinutes: 15 });
+  assert.equal(calls.some((c) => c.startsWith('POST /orgs/')), false, 'the server asked GitHub for a new repository');
+  assert.deepEqual(await linkOf(talk), { githubRepo: 'beeson-group/talk-on-halos', githubBranch: 'main', autoBackupMinutes: 15 });
   assert.deepEqual(await at.page.evaluate('asked'), []);
   assert.deepEqual(at.page.errors, []);
   await at.page.close();
 });
 
 test('Connect waits for the list of the typed text, and never takes a repository that was neither picked nor typed', TIME, async (t) => {
-  const { talk, calls, hold } = await onGithub(t, false);
+  const { talk, calls, hold } = await onGithub(t);
   const at = await chooser(talk);
   const LIST = '/installation/repositories';
   const lists = () => calls.filter((c) => c.includes(LIST)).length;
@@ -481,7 +497,7 @@ test('Connect waits for the list of the typed text, and never takes a repository
 });
 
 test('a typed repository is found without regard to capitals and is connected to its default branch', TIME, async (t) => {
-  const { talk } = await onGithub(t, false);
+  const { talk } = await onGithub(t);
   const at = await chooser(talk);
   await callIn(at.page, TYPE, 'Search', 'Beeson-Group/LPSC-2027');
   await at.page.waitFor(READY);
@@ -498,7 +514,7 @@ test('a typed repository is found without regard to capitals and is connected to
 });
 
 test('while a connection is being made, the search field and the rows cannot be used', TIME, async (t) => {
-  const { talk, calls, hold } = await onGithub(t, false);
+  const { talk, calls, hold } = await onGithub(t);
   const at = await chooser(talk);
   await callIn(at.page, PICK, 'lpsc-2027');
   await at.page.waitFor(READY);
@@ -518,25 +534,6 @@ test('while a connection is being made, the search field and the rows cannot be 
   release();
   await at.page.waitFor(`!${CONNECT}`, 15_000);
   assert.equal((await linkOf(talk)).githubRepo, 'beeson-group/lpsc-2027');
-  await at.page.close();
-});
-
-test('when a new repository was created but not connected, the message says so, and Connect connects it', TIME, async (t) => {
-  const { talk, calls, github } = await onGithub(t, true);
-  github.refused = '/repos/beeson-group/the-rehearsal-talk';
-  const at = await chooser(talk);
-  await callIn(at.page, BUTTON, 'New Repository');
-  await at.page.waitFor(`!!${CONNECT}.querySelector('[role=option] input')`);
-  await callIn(at.page, BUTTON, 'Connect');
-  await at.page.waitFor(`!!document.querySelector('.toast.error')`, 15_000);
-  assert.match(await at.page.evaluate(`document.querySelector('.toast.error').textContent`), /beeson-group\/the-rehearsal-talk was created, but it is not connected yet: .*\(500\)/);
-  assert.equal((await linkOf(talk)).githubRepo, null);
-  assert.deepEqual(await at.page.evaluate(`[${CHOSEN}, ${READY}]`), ['the-rehearsal-talk', true]);
-  github.refused = '';
-  await callIn(at.page, BUTTON, 'Connect');
-  await at.page.waitFor(`!${CONNECT}`, 15_000);
-  assert.deepEqual(await linkOf(talk), { githubRepo: 'beeson-group/the-rehearsal-talk', githubBranch: 'main', autoBackupMinutes: 0 });
-  assert.equal(calls.filter((c) => c === 'POST /orgs/beeson-group/repos').length, 1);
   await at.page.close();
 });
 

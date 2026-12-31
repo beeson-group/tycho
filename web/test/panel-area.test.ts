@@ -58,8 +58,7 @@ class PixelGl {
     return [...out].sort();
   }
 
-  setPixelRatio(): void {}
-  setSize(w: number, h: number): void {
+  setDrawingBufferSize(w: number, h: number): void {
     this.w = w;
     this.h = h;
     this.underlay = new Int32Array(w * h);

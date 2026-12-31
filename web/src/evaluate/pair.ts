@@ -4,24 +4,31 @@ import type { TrajectoryClock } from './clock.js';
 import type { SetData } from './sets.js';
 import type { Vec3 } from './types.js';
 
-type Axis = 'x' | 'y' | 'z';
+export type Axis = 'x' | 'y' | 'z';
+
+export interface Points {
+  [i: number]: number;
+}
+
+export function rotateAt(q: Points, a: number, axis: Axis, c: number, s: number): void {
+  const x = q[a]!;
+  const y = q[a + 1]!;
+  const z = q[a + 2]!;
+  if (axis === 'z') {
+    q[a] = c * x - s * y;
+    q[a + 1] = s * x + c * y;
+  } else if (axis === 'x') {
+    q[a + 1] = c * y - s * z;
+    q[a + 2] = s * y + c * z;
+  } else {
+    q[a] = c * x + s * z;
+    q[a + 2] = -s * x + c * z;
+  }
+}
 
 export function rotate(q: Vec3, axis: Axis, angle: number, transpose: boolean): void {
-  const c = Math.cos(angle);
-  const s = transpose ? -Math.sin(angle) : Math.sin(angle);
-  const x = q[0];
-  const y = q[1];
-  const z = q[2];
-  if (axis === 'z') {
-    q[0] = c * x - s * y;
-    q[1] = s * x + c * y;
-  } else if (axis === 'x') {
-    q[1] = c * y - s * z;
-    q[2] = s * y + c * z;
-  } else {
-    q[0] = c * x + s * z;
-    q[2] = -s * x + c * z;
-  }
+  const s = Math.sin(angle);
+  rotateAt(q, 0, axis, Math.cos(angle), transpose ? -s : s);
 }
 
 function turnRate(v: Vec3, p: Vec3, axis: Axis, rate: number): void {

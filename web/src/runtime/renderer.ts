@@ -3758,6 +3758,7 @@ export class PanelAreaRenderer implements ContextHolder {
     this.release();
     if (this.canvasUsed) {
       const fresh = this.canvas.cloneNode(false) as HTMLCanvasElement;
+      fresh.width = fresh.height = 1;
       this.canvas.replaceWith(fresh);
       this.canvas = fresh;
     }
@@ -4877,8 +4878,7 @@ export class PanelAreaRenderer implements ContextHolder {
     const w = Math.max(1, Math.floor(width));
     const h = Math.max(1, Math.floor(height));
     if (w !== this.size.w || h !== this.size.h || pixelRatio !== this.size.ratio) {
-      gl.setPixelRatio(pixelRatio);
-      gl.setSize(w, h, false);
+      gl.setDrawingBufferSize(w, h, pixelRatio);
       this.size = { w, h, ratio: pixelRatio };
     }
     const s = timeAt(this.ctx.scene.clock, q);

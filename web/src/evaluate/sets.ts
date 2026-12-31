@@ -9,6 +9,11 @@ export interface Uniform {
   step: number;
 }
 
+function sampleOf(c: TypedArray, s: number, m: number, i: number, periods: number): number {
+  const v = c[s + i]!;
+  return periods === 0 ? v : v + periods * (c[s + m - 1]! - c[s]!);
+}
+
 export class SetData {
   readonly id: string;
   readonly def: TrajectorySet;
@@ -19,6 +24,7 @@ export class SetData {
   private readonly offsets: TypedArray;
   private readonly positions: TypedArray;
   private readonly channels = new Map<string, TypedArray>();
+  private readonly uniforms = new Map<string, Uniform>([[INDEX_CHANNEL, { start: 0, step: 1 }]]);
   private readonly parameters = new Map<string, TypedArray>();
   private readonly weights = new Float64Array(LAGRANGE_POINTS);
   private readonly rates = new Float64Array(LAGRANGE_POINTS);
@@ -58,6 +64,7 @@ export class SetData {
       const uniform = u.start !== undefined || u.step !== undefined;
       if (uniform === (u.array !== undefined) || (uniform && !(Number.isFinite(u.start) && Number.isFinite(u.step) && u.step !== 0)))
         fail('uniform-channel', `channel ${name} of trajectory set ${id} has neither an array nor a finite start and a finite step that is not zero`);
+      if (uniform) this.uniforms.set(name, c as Uniform);
     }
     const interpolation = def.interpolation ?? 'linear';
     if (interpolation !== 'linear' && interpolation !== 'lagrange-8')
@@ -174,9 +181,7 @@ export class SetData {
   }
 
   uniform(name: string): Uniform | null {
-    if (name === INDEX_CHANNEL) return { start: 0, step: 1 };
-    const def = this.def.channels?.[name];
-    return def !== undefined && Object.hasOwn(this.def.channels ?? {}, name) && 'step' in def ? def : null;
+    return this.uniforms.get(name) ?? null;
   }
 
   channel(name: string, rule = 'transform-channels'): TypedArray {
@@ -206,10 +211,19 @@ export class SetData {
     if (name === INDEX_CHANNEL) return periods === 0 ? i : i + periods * (m - 1);
     const u = this.uniform(name);
     if (u !== null) return u.start + (i + periods * (m - 1)) * u.step;
-    const c = this.channel(name);
-    const s = this.offsets[t]!;
-    const v = c[s + i]!;
-    return periods === 0 ? v : v + periods * (c[s + m - 1]! - c[s]!);
+    return sampleOf(this.channel(name), this.offsets[t]!, m, i, periods);
+  }
+
+  channelColumn(name: string, t: number, revolution: number): Float64Array {
+    const m = this.count(t);
+    const out = new Float64Array(m);
+    if (this.lagrange || this.uniform(name) !== null) for (let i = 0; i < m; i++) out[i] = this.channelBetween(name, t, i, 0, false, revolution);
+    else {
+      const c = this.channel(name);
+      const s = this.offsets[t]!;
+      for (let i = 0; i < m; i++) out[i] = sampleOf(c, s, m, i, revolution);
+    }
+    return out;
   }
 
   channelBetween(name: string, t: number, k: number, w: number, shifted: boolean, revolution = 0): number {

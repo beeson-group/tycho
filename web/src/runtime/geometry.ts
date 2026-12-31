@@ -1,7 +1,7 @@
 import type { DataStore } from '../container.js';
 import { fail } from '../errors.js';
 import { bound, clockRevolutions, revolutionOf, TrajectoryClock } from '../evaluate/clock.js';
-import { Frames, type Context } from '../evaluate/frames.js';
+import { Frames } from '../evaluate/frames.js';
 import { LAGRANGE_POINTS, lagrangeWindow } from '../evaluate/lagrange.js';
 import { clocked, HEAD_POINTS, hasHead, headPoints, point, vertexPosition, type Vertex } from '../evaluate/layers.js';
 import type { Vec3 } from '../evaluate/types.js';
@@ -65,17 +65,7 @@ export class TrajectoryGeometry {
     if (st.done[t] === 1) return st.buf;
     const set = this.set;
     const k = this.storeRevolution(j);
-    const s = set.start(t);
-    const q: Vec3 = [0, 0, 0];
-    const ctx: Context = { set, trajectory: t, sample: 0, shifted: false, revolution: k };
-    const buf = st.buf;
-    for (let i = 0; i < set.count(t); i++) {
-      ctx.sample = i;
-      this.frames.transformInto(set.positionInto(t, i, q), set.def.frame, this.frame, ctx);
-      buf[3 * (s + i)] = q[0];
-      buf[3 * (s + i) + 1] = q[1];
-      buf[3 * (s + i) + 2] = q[2];
-    }
+    this.frames.trajectoryInto(set, t, k, this.frame, st.buf.subarray(3 * set.start(t), 3 * (set.start(t) + set.count(t))));
     st.done[t] = 1;
     return st.buf;
   }
@@ -512,10 +502,7 @@ export class BodyTrailTable {
     const k = this.invariant ? 0 : j;
     let buf = this.revolutions.get(k);
     if (buf === undefined) {
-      buf = new Float64Array(3 * this.m);
-      const { set, trajectory } = this;
-      for (let i = 0; i < this.m; i++)
-        buf.set(this.frames.bodyPosition(this.body, this.display, { set, trajectory, sample: i, shifted: false, revolution: k }), 3 * i);
+      buf = this.frames.bodyPositions(this.body, this.display, this.set, this.trajectory, k);
       this.revolutions.set(k, buf);
     }
     return buf;

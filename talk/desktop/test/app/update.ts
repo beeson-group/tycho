@@ -251,13 +251,14 @@ export const checks: [string, () => Promise<void>][] = [
       assert.equal(states.at(-1)!.status, 'ready');
       assert.equal(requests.length, 8);
       const { electron, chrome, node } = process.versions;
-      const languages = [app.getLocale(), app.getSystemLocale(), ...app.getPreferredSystemLanguages()];
-      const told = [app.getVersion(), electron, chrome, chrome.split('.')[0]!, node, release(), process.getSystemVersion(), ...languages];
+      const languages = [app.getLocale(), app.getSystemLocale(), ...app.getPreferredSystemLanguages()].map((language) => language.split(/[-_]/)[0]!);
+      const told = [app.getVersion(), electron, chrome, chrome.split('.')[0]!, node, release(), process.getSystemVersion()];
       for (const { place, url, headers } of requests) {
         const { host, ...sent } = headers;
         if (place !== 'files') assert.ok(!url.includes('?'), url);
-        const text = `${url.replaceAll(NEWER, '')}\n${JSON.stringify(sent)}`.toLowerCase();
+        const text = [url.replaceAll(NEWER, ''), ...Object.values(sent)].join('\n').toLowerCase();
         for (const word of [...told, 'mozilla', 'windows nt', 'macintosh', 'darwin']) assert.ok(!text.includes(word.toLowerCase()), `${word} is in ${text}`);
+        for (const language of languages) assert.ok(!text.split(/[^a-z]+/).includes(language), `${language} is in ${text}`);
         assert.deepEqual(sent, HEADERS);
       }
     }),

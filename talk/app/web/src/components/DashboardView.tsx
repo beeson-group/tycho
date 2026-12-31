@@ -99,8 +99,9 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
 
   const remove = async (p: Project) => {
     if (!(await attempt(() => api.deleteProject(p.id), 'The talk could not be deleted'))) return;
+    setProjects((all) => all.filter((q) => q.id !== p.id));
+    setDeleted((all) => [{ id: p.id, title: p.title, deletedAt: Date.now() }, ...all]);
     say(`${p.title} deleted`, { undo: p.id });
-    await load();
   };
 
   const restored = async () => {

@@ -471,6 +471,27 @@ test('Delete shows Undo, and Recently Deleted restores the talk later', { timeou
   }
 });
 
+test('Undo and Recently Deleted work after a delete while the list cannot be loaded', { timeout: 60_000 }, async (t) => {
+  const { running } = await boot(t);
+  const alice = await signIn(running.url, 'alice', 'Alice');
+  for (const title of ['Kept', 'Generals']) await create(alice, title);
+  const open = await browse(t);
+  const page = await open(alice, running.url);
+  await page.shown(tile('Generals', '.more'));
+  await page.evaluate(`(() => { const real = window.fetch; window.fetch = (url, init) => (url === '/api/projects' ? Promise.reject(new Error('offline')) : real(url, init)); window.online = () => (window.fetch = real); })()`);
+  await page.choose('Generals', 'Delete');
+  await page.shown(button('Undo'));
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(await page.evaluate(`document.querySelector('.toast').textContent`), 'Generals deletedUndo');
+  assert.deepEqual(await page.evaluate(TITLES), ['Kept']);
+  await page.click('.me');
+  await page.shown(item('Recently Deleted'));
+  await page.key('Escape');
+  await page.evaluate(`void window.online()`);
+  await page.press(button('Undo'));
+  await page.shown(tile('Generals', '.more'));
+});
+
 test('an invitation is a bar above the list with Decline and Accept', { timeout: 60_000 }, async (t) => {
   const { running } = await boot(t);
   const [alice, ben] = [await signIn(running.url, 'alice', 'Alice'), await signIn(running.url, 'ben', 'Ben')];

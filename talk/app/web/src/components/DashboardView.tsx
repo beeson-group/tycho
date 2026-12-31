@@ -127,7 +127,7 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
         ]),
     { label: 'Share', onSelect: () => setShown({ kind: 'share', project: p }) },
     { label: 'Duplicate', onSelect: () => void duplicate(p) },
-    ...(p.role === 'owner' ? [{ label: 'Delete', onSelect: () => void remove(p) }] : []),
+    ...(p.role === 'owner' ? [{ label: 'Delete', danger: true, onSelect: () => void remove(p) }] : []),
   ];
 
   const newTalk = (

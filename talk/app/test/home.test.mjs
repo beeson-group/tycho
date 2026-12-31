@@ -13,7 +13,7 @@ import { suggest } from '../web/src/suggest.ts';
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 const DAY = 86_400_000;
 const WIDTHS = [1440, 390];
-const KEYS = { Backspace: 8, Enter: 13, Escape: 27, ArrowUp: 38, ArrowDown: 40 };
+const KEYS = { Backspace: 8, Enter: 13, Escape: 27, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
 
 async function boot(t, extra = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), 'slides-home-test-'));
@@ -330,6 +330,66 @@ async function browse(t) {
   };
 }
 
+const ENTRIES = `[...document.querySelectorAll('.menu [role^=menuitem]')].map((i) => i.textContent)`;
+const RED = `document.querySelector('.menu .danger')`;
+const ERROR_COLOR = `(() => { const e = document.createElement('i'); e.style.color = 'var(--error)'; document.body.append(e); const { color } = getComputedStyle(e); e.remove(); return color; })()`;
+
+async function asksTwice(page, { width, open, label, verb = label, others, kept }) {
+  const clicks = async (at, count) => {
+    for (let n = 1; n <= count; n++) {
+      if (width < 600) {
+        await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+        await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      } else for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: n });
+    }
+  };
+  const rest = await page.evaluate(places(others));
+  assert.ok(Object.keys(rest).length > 10, others);
+  await open();
+  await page.shown(item(label));
+  const entries = await page.evaluate(ENTRIES);
+  assert.equal(entries.at(-1), label, 'the red entry is the last one');
+  assert.equal(await page.evaluate(`${RED}.previousElementSibling?.getAttribute('role') ?? null`), entries.length > 1 ? 'separator' : null);
+  assert.equal(await page.evaluate(`getComputedStyle(${RED}).color`), await page.evaluate(ERROR_COLOR));
+  const menu = await page.evaluate(places('.menu'));
+  const shows = async (expected, focused, what) => {
+    const read = `[${ENTRIES}, document.activeElement.textContent]`;
+    await page.waitFor(`JSON.stringify(${read}) === ${JSON.stringify(JSON.stringify([expected, focused]))}`, 3000).catch(() => {});
+    assert.deepEqual(await page.evaluate(read), [expected, focused], `${label}: ${what} at ${width} px`);
+    assert.deepEqual(await page.evaluate(places('.menu')), menu, `${label}: the menu after ${what} at ${width} px`);
+    assert.deepEqual(await page.evaluate(places(others)), rest, `${label}: the other parts after ${what} at ${width} px`);
+    assert.equal(await kept(), true, `${label} is run by ${what} at ${width} px`);
+  };
+  const asked = (what, focused = 'Cancel') => shows([...entries.slice(0, -1), 'Cancel', verb], focused, what);
+  const back = (what) => shows(entries, label, what);
+  for (const share of [0.2, 0.8]) {
+    const at = await page.evaluate(`(() => { const r = ${RED}.getBoundingClientRect(); return { x: r.left + r.width * ${share}, y: r.top + r.height / 2 }; })()`);
+    await clicks(at, 1);
+    await asked('one click');
+    if (width > 600) {
+      for (const x of [at.x + 1, at.x]) await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y: at.y });
+      await asked('a move of the mouse');
+    }
+    await page.key('Enter');
+    await back('Return after one click');
+    await clicks(at, 2);
+    await back('a double click');
+  }
+  await page.key('Enter');
+  await asked('Return');
+  await page.key('ArrowRight');
+  await asked('the right arrow key', verb);
+  await page.key('Escape');
+  await back('Escape');
+  await page.key('Escape');
+  await page.waitFor(`!${RED}`);
+  await open();
+  await page.press(item(label));
+  await page.press(['.menu .danger', verb]);
+  await page.waitFor(`!document.querySelector('.menu')`);
+  await page.until(async () => !(await kept()), `${label} at ${width} px`);
+}
+
 const edited = (running, project, days) => {
   running.store.state.projects.find((p) => p.id === project.id).updatedAt = Date.now() - days * DAY;
 };
@@ -449,7 +509,13 @@ test('Delete shows Undo, and Recently Deleted restores the talk later', { timeou
     const page = await open(alice, running.url, { width });
     await page.waitFor(`document.querySelectorAll('.tile').length === 2`);
     const rest = await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img)'));
-    await page.choose('Generals', 'Delete');
+    await asksTwice(page, {
+      width,
+      open: () => page.press(tile('Generals', '.more')),
+      label: 'Delete',
+      others: '.tool, .tool *, .me, .tile, .tile :not(img)',
+      kept: async () => (await alice.get('/api/projects')).data.projects.length === 2,
+    });
     await page.shown(button('Undo'));
     await page.waitFor(`document.querySelectorAll('.tile').length === 1`);
     assert.equal(await page.evaluate(`document.querySelector('.toast').textContent`), 'Generals deletedUndo');
@@ -458,6 +524,7 @@ test('Delete shows Undo, and Recently Deleted restores the talk later', { timeou
     await page.waitFor(`document.querySelectorAll('.tile').length === 2 && !document.querySelector('.toast')`);
     assert.deepEqual(await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img)')), rest, 'the talk is back in its place');
     await page.choose('Generals', 'Delete');
+    await page.press(item('Delete'));
     await page.shown(button('Undo'));
     await page.click('.me');
     await page.shown(item('Sign Out'));
@@ -482,6 +549,7 @@ test('Undo and Recently Deleted work after a delete while the list cannot be loa
   await page.shown(tile('Generals', '.more'));
   await page.evaluate(`(() => { const real = window.fetch; window.fetch = (url, init) => (url === '/api/projects' ? Promise.reject(new Error('offline')) : real(url, init)); window.online = () => (window.fetch = real); })()`);
   await page.choose('Generals', 'Delete');
+  await page.press(item('Delete'));
   await page.shown(button('Undo'));
   await new Promise((done) => setTimeout(done, 300));
   assert.equal(await page.evaluate(`document.querySelector('.toast').textContent`), 'Generals deletedUndo');
@@ -747,23 +815,6 @@ test('in the window Share nothing else moves when a role, the access of a person
     }, 'the role of a person is changed');
     assert.equal((await ben.get(`/api/projects/${talk.id}`)).data.project.role, 'viewer');
 
-    const rest = await page.evaluate(places('.dialog, .dialog *'));
-    const above = '.dialog > h3, .ask, .ask *, .person:nth-of-type(-n + 2), .person:nth-of-type(-n + 2) :not(.pick, .pick *)';
-    const top = `document.querySelector('.members').lastElementChild.getBoundingClientRect().top`;
-    const lastAt = await page.evaluate(top);
-    await stays(above, async () => {
-      await page.press(member(long));
-      await page.press(choice('Remove access'));
-      await page.reads(`${PEOPLE}[1]`, `${long} @ben Remove access`);
-      await page.shown(button('Confirm'));
-    }, 'the removal is asked');
-    assert.ok((await page.evaluate(top)) > lastAt + 20);
-    assert.equal(await page.evaluate(`getComputedStyle(document.querySelectorAll('.person .pick')[0]).color`), await page.evaluate(`(() => { const e = document.createElement('i'); e.style.color = 'var(--error)'; document.body.append(e); const { color } = getComputedStyle(e); e.remove(); return color; })()`));
-    await page.press(button('Cancel'));
-    await page.reads(`${PEOPLE}[1]`, `${long} @ben Viewer`);
-    assert.deepEqual(await page.evaluate(places('.dialog, .dialog *')), rest);
-    assert.equal((await alice.get(`/api/projects/${talk.id}/shares`)).data.members.length, 4);
-
     const link = async (label) => {
       await page.click('.dialog .pick.where');
       await page.press(choice(label));
@@ -786,9 +837,14 @@ test('in the window Share nothing else moves when a role, the access of a person
     assert.notEqual(await page.evaluate(LINK), old, 'a link that is switched off and on again is a new one');
     assert.equal((await fetch(old)).status, 404);
 
-    await page.press(member(long));
-    await page.press(choice('Remove access'));
-    await page.press(button('Confirm'));
+    await asksTwice(page, {
+      width,
+      open: () => page.press(member(long)),
+      label: 'Remove access',
+      verb: 'Remove',
+      others: '.dialog, .dialog :not(.menu, .menu *)',
+      kept: async () => (await alice.get(`/api/projects/${talk.id}/shares`)).data.members.length === 4,
+    });
     await page.reads(PEOPLE, ['Alice @alice Owner', 'Mira @mira Viewer', `Zoe @${far} · Invited Viewer`]);
     assert.equal((await ben.get(`/api/projects/${talk.id}`)).status, 404);
     assert.equal(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth`), true);
@@ -807,6 +863,82 @@ test('a person who does not own the talk sees its people in the window Share, an
   const page = await openShare(open, ben, running.url, 'Together', 1440);
   await page.reads(PEOPLE, ['Alice @alice Owner', 'Ben @ben Editor']);
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.dialog button, .dialog input, .dialog h4')].map((e) => e.textContent)`), ['Invited people', 'Done']);
+});
+
+test('Delete of a CLI token asks a second time, and its error moves nothing', { timeout: 90_000 }, async (t) => {
+  const { running } = await boot(t);
+  const alice = await signIn(running.url, 'alice', 'Alice');
+  for (const name of ['Desk', 'Laptop']) await alice.post('/api/auth/cli-tokens', { name });
+  const open = await browse(t);
+  for (const width of WIDTHS) {
+    if (width !== WIDTHS[0]) await alice.post('/api/auth/cli-tokens', { name: 'Laptop' });
+    const page = await open(alice, running.url, { width });
+    await page.click('.me');
+    await page.press(item('CLI tokens…'));
+    await page.waitFor(`document.querySelectorAll('.dialog .list > div').length === 2`);
+    const row = (name) => ['.dialog .list .grow', name, '.list > div', '.pick'];
+    const deletes = async (name) => {
+      await page.press(row(name));
+      await page.press(item('Delete'));
+      await page.press(item('Delete'));
+    };
+    const rest = await page.evaluate(places('.dialog, .dialog *'));
+    await page.evaluate(`(() => { const real = window.fetch; window.fetch = (url, init) => (init?.method === 'DELETE' ? Promise.reject(new Error('offline')) : real(url, init)); window.online = () => (window.fetch = real); })()`);
+    await deletes('Laptop');
+    await page.waitFor(`document.querySelector('.dialog [role=alert]')?.textContent === 'offline'`);
+    assert.deepEqual(await page.evaluate(places('.dialog, .dialog *')), rest, `the error at ${width} px`);
+    await page.evaluate(`void window.online()`);
+    await asksTwice(page, {
+      width,
+      open: () => page.press(row('Laptop')),
+      label: 'Delete',
+      others: '.dialog, .dialog :not(.menu, .menu *)',
+      kept: async () => (await alice.get('/api/auth/cli-tokens')).data.tokens.length === 2,
+    });
+    await page.waitFor(`document.querySelectorAll('.dialog .list > div').length === 1 && document.querySelector('.dialog .list .grow').textContent === 'Desk'`);
+    assert.equal(await page.evaluate(`document.querySelector('.dialog [role=alert]').textContent`), '');
+  }
+});
+
+test('Disable, Remove, and Revoke of the admin ask a second time, and a member is enabled at one click', { timeout: 120_000 }, async (t) => {
+  const { running } = await boot(t);
+  const base = running.url;
+  const [admin] = [await signIn(base, 'ryne', 'Ryne'), await signIn(base, 'ben', 'Ben')];
+  await admin.post('/api/admin/allowlist', { login: 'kept', note: 'Visitor' });
+  await admin.post('/api/admin/invites', { maxUses: 3 });
+  const open = await browse(t);
+  const list = async (name) => (await admin.get(`/api/admin/${name}`)).data[name];
+  const live = async () => (await list('invites')).filter((i) => !i.revoked).length;
+  for (const width of WIDTHS) {
+    await admin.post('/api/admin/allowlist', { login: 'guest', note: 'Visitor' });
+    await admin.post('/api/admin/invites', { maxUses: 3 });
+    const links = await live();
+    const page = await open(admin, base, { width, height: 1200, path: '/admin' });
+    await page.waitFor(`document.querySelectorAll('.admin .act .pick').length === ${4 + links}`);
+    const row = (name, inner = '.pick') => ['.admin td', name, 'tr', inner];
+    const all = '.tool, .tool *, .me, .admin, .admin :not(.menu, .menu *)';
+    const beside = '.tool, .tool *, .me, .admin, .admin :not(.act *)';
+    const rest = await page.evaluate(places(beside));
+    const stays = async (what) => assert.deepEqual(await page.evaluate(places(beside)), rest, `${what} at ${width} px`);
+
+    const active = async () => (await list('users')).find((u) => u.login === 'ben').status === 'active';
+    await asksTwice(page, { width, open: () => page.press(row('Ben')), label: 'Disable', others: all, kept: active });
+    await page.shown(['.admin button', 'Enable']);
+    await stays('Disable');
+    await page.press(['.admin button', 'Enable']);
+    await page.until(active, 'Enable');
+    await page.shown(row('Ben'));
+    await stays('Enable');
+
+    const token = `${(await list('invites')).find((i) => !i.revoked).token.slice(0, 10)}…`;
+    await asksTwice(page, { width, open: () => page.press(row(token)), label: 'Revoke', others: all, kept: async () => (await live()) === links });
+    await page.waitFor(`document.querySelectorAll('.admin .act .pick').length === ${3 + links}`);
+    await stays('Revoke');
+
+    await asksTwice(page, { width, open: () => page.press(row('@guest')), label: 'Remove', others: all, kept: async () => (await list('allowlist')).length === 2 });
+    await page.until(async () => (await page.textOf(row('@guest'))) === null, 'the login to leave the page');
+    assert.equal(await page.textOf(row('@kept', '.muted')), 'Visitor');
+  }
 });
 
 test('the colors of the rings are those of the theme', () => {

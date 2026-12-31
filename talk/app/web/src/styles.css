@@ -193,7 +193,8 @@ textarea {
   opacity: 0.7;
 }
 
-.btn[aria-busy="true"]::before {
+.btn[aria-busy="true"]::before,
+.pick[aria-busy="true"]::after {
   content: "";
   flex: none;
   width: 10px;
@@ -212,6 +213,7 @@ textarea {
 
 @media (prefers-reduced-motion: reduce) {
   .btn[aria-busy="true"]::before,
+  .pick[aria-busy="true"]::after,
   .result.busy::before {
     animation: none;
     border-right-color: currentColor;
@@ -315,7 +317,7 @@ textarea.field {
   object-fit: contain;
 }
 
-.dialog .logo-error {
+.dialog .end > .error {
   flex: 1;
   height: 2lh;
   overflow: auto;
@@ -596,6 +598,7 @@ textarea.field {
 }
 
 .share-dialog .icon,
+.pick .icon,
 .menu .choice .icon {
   flex: none;
   width: 16px;
@@ -825,14 +828,7 @@ textarea.field {
   padding-right: 0;
 }
 
-.share-dialog .confirm {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 2px 0 8px;
-}
-
-.share-dialog .pick {
+.pick {
   display: flex;
   flex: none;
   align-items: center;
@@ -846,27 +842,39 @@ textarea.field {
   white-space: nowrap;
 }
 
-.share-dialog .pick:hover {
+.pick:hover {
   background: var(--hover);
 }
 
-.share-dialog .pick[aria-expanded="true"] {
+.pick[aria-expanded="true"] {
   background: var(--pressed);
 }
 
-.share-dialog .pick > .icon:last-child {
+.pick > .icon:last-child {
   width: 14px;
   height: 14px;
   color: var(--muted);
 }
 
-.share-dialog .pick[aria-expanded="true"] > .icon:last-child {
+.pick[aria-expanded="true"] > .icon:last-child {
   transform: rotate(180deg);
 }
 
-.share-dialog .pick.danger,
-.share-dialog .pick.danger > .icon:last-child {
-  color: var(--error);
+.pick[aria-busy="true"] > .icon:last-child {
+  display: none;
+}
+
+.pick[aria-busy="true"]::after {
+  width: 14px;
+  height: 14px;
+}
+
+.pick.bare {
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0;
 }
 
 .share-dialog .pick.boxed {
@@ -1032,6 +1040,7 @@ textarea.field {
 }
 
 .menu {
+  --row: 24px;
   position: fixed;
   z-index: 60;
   min-width: 200px;
@@ -1050,7 +1059,7 @@ textarea.field {
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: 24px;
+  height: var(--row);
   padding: 0 10px 0 22px;
   border: 0;
   border-radius: 5px;
@@ -1289,22 +1298,22 @@ button:focus-visible > .home-logo .home {
 }
 
 .browser .menu {
+  --row: 32px;
   min-width: 216px;
   border-radius: 10px;
 }
 
 .browser .menu [role="menuitem"] {
-  height: 32px;
   padding: 0 11px;
 }
 
 .menu:has(.choice) {
+  --row: 32px;
   min-width: 190px;
 }
 
 .menu .choice[role] {
   gap: 10px;
-  height: 32px;
   padding: 0 9px;
 }
 
@@ -1316,8 +1325,43 @@ button:focus-visible > .home-logo .home {
   margin-left: auto;
 }
 
-.menu .choice.danger {
+.menu [role="menuitem"].danger {
   color: var(--error);
+}
+
+.menu .twice {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  height: var(--row);
+  padding: 2px 3px;
+}
+
+.menu .twice > [role] {
+  justify-content: center;
+  height: 100%;
+  padding: 0;
+  border: 1px solid var(--control-line);
+  background: var(--control);
+}
+
+.menu .twice > .cancel:hover {
+  background: linear-gradient(var(--hover), var(--hover)), var(--control);
+}
+
+.menu .twice > .danger {
+  border-color: transparent;
+  background: var(--error);
+  color: #fff;
+  font-weight: 600;
+}
+
+.menu .twice > .danger:hover {
+  background: color-mix(in srgb, var(--error) 85%, var(--panel));
+}
+
+.menu .twice > :focus {
+  outline: 2px solid var(--focus);
 }
 
 .menu .head {
@@ -1591,6 +1635,18 @@ button:focus-visible > .home-logo .home {
   white-space: nowrap;
 }
 
+.table .act {
+  box-sizing: content-box;
+  min-width: 5.6em;
+  height: 28px;
+  text-align: right;
+}
+
+.table .uses {
+  box-sizing: content-box;
+  min-width: 7.4em;
+}
+
 .table .field {
   width: auto;
   min-width: 180px;
@@ -1761,6 +1817,10 @@ button:focus-visible > .home-logo .home {
 
   .table td:first-child {
     flex: 1 0 100%;
+  }
+
+  .table .act {
+    margin-left: auto;
   }
 
   .table .field {

@@ -431,6 +431,71 @@ textarea.field {
   width: 820px;
 }
 
+.connect-dialog > .field {
+  height: 34px;
+}
+
+.connect-dialog .repositories {
+  flex: none;
+  height: 172px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+}
+
+.connect-dialog .repositories > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 34px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+  cursor: default;
+}
+
+.connect-dialog .repositories > [aria-selected="true"] {
+  background: var(--pressed);
+}
+
+.connect-dialog .repositories > [aria-disabled="true"] {
+  color: var(--muted);
+}
+
+.connect-dialog .repositories .grow {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connect-dialog .repositories .grow + .muted {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.connect-dialog .repositories .field {
+  margin: 0 -8px;
+  width: calc(100% + 16px);
+}
+
+.connect-dialog .repositories p {
+  margin: 10px 12px;
+}
+
+.connect-dialog .new {
+  margin-right: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.connect-dialog .new:hover {
+  color: var(--text);
+}
+
 .dialog h3 {
   margin: 0;
   font-size: 14px;

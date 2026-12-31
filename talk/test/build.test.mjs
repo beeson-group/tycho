@@ -22,7 +22,7 @@ test('the theme is built in a folder with a space in its name', (t) => {
   const root = copy(t);
   execFileSync(process.execPath, [join(root, 'build.mjs')], { stdio: 'pipe', cwd: root });
 
-  for (const file of ['theme/beeson.js', 'theme/live-show.js', 'theme/editor.js', 'theme/editor-places.js', 'theme/editor-tex.js', 'theme/editor-pdf.js', 'theme/editor-session.js', 'theme/edit.mjs', 'theme/session.js', 'theme/session-history.js', 'theme/session-git.js', 'theme/session-files.js']) {
+  for (const file of ['theme/beeson.js', 'theme/live-show.js', 'theme/editor.js', 'theme/editor-places.js', 'theme/editor-tex.js', 'theme/editor-pdf.js', 'theme/editor-session.js', 'theme/edit.mjs', 'theme/session.js', 'theme/session-history.js', 'theme/session-files.js']) {
     assert.ok(readFileSync(join(root, file), 'utf8') === readFileSync(resolve(file), 'utf8'), `${file} is not built from the current source, run npm run build`);
   }
 });
@@ -78,17 +78,17 @@ test('the session code of the editor shares no module with theme/editor.js', (t)
   assert.match(refusal("\nimport { markOf as editorMark } from './caret.ts';\nexport const seen = editorMark;\n"), /src\/editor\/session\/caret\.ts, imported by src\/editor\/session\/tree\.ts/);
 });
 
-test('Version History shares with theme/session.js only modules without state of their own', (t) => {
+test('History shares with theme/session.js only modules without state of their own', (t) => {
   const root = copy(t);
-  const preview = join(root, 'src/session/client/preview.ts');
-  appendFileSync(preview, "\nimport { toast as seenToast } from './toast.ts';\nexport const seen = seenToast;\n");
+  const compare = join(root, 'src/session/client/history-compare.ts');
+  appendFileSync(compare, "\nimport { toast as seenToast } from './toast.ts';\nexport const seen = seenToast;\n");
   let message = '';
   try {
     execFileSync(process.execPath, [join(root, 'build.mjs')], { stdio: 'pipe', cwd: root });
   } catch (e) {
     message = String(e.stderr);
   }
-  assert.match(message, /src\/session\/client\/toast\.ts, imported by src\/session\/client\/preview\.ts/);
+  assert.match(message, /src\/session\/client\/toast\.ts, imported by src\/session\/client\/history-compare\.ts/);
 });
 
 test('the theme bundle carries none of the editor, which is all in theme/editor.js', () => {
@@ -135,27 +135,22 @@ test('theme/session.js is under 276 kB', () => {
   assert.ok(size < 276 * 1024, `theme/session.js is ${Math.round(size / 1024)} kB`);
 });
 
-test('theme/session-git.js is under 14 kB', () => {
-  const size = statSync(resolve('theme/session-git.js')).size;
-  assert.ok(size < 14 * 1024, `theme/session-git.js is ${Math.round(size / 1024)} kB`);
-});
-
 test('theme/session-files.js is under 40 kB', () => {
   const size = statSync(resolve('theme/session-files.js')).size;
   assert.ok(size < 40 * 1024, `theme/session-files.js is ${Math.round(size / 1024)} kB`);
 });
 
-test('theme/session-history.js is under 40 kB', () => {
+test('theme/session-history.js is under 64 kB', () => {
   const size = statSync(resolve('theme/session-history.js')).size;
-  assert.ok(size < 40 * 1024, `theme/session-history.js is ${Math.round(size / 1024)} kB`);
+  assert.ok(size < 64 * 1024, `theme/session-history.js is ${Math.round(size / 1024)} kB`);
 });
 
-const BUNDLES = /^theme\/(?:beeson|live-show|editor|editor-tex|editor-pdf|editor-session|session|session-history|session-git|session-files)\.js$|^theme\/edit\.mjs$/;
+const BUNDLES = /^theme\/(?:beeson|live-show|editor|editor-tex|editor-pdf|editor-session|session|session-history|session-files)\.js$|^theme\/edit\.mjs$/;
 
 test('each bundle that npm run build writes opens with its legal banner', () => {
   const bundles = readdirSync('theme')
     .map((f) => `theme/${f}`)
     .filter((f) => BUNDLES.test(f));
-  assert.equal(bundles.length, 11);
+  assert.equal(bundles.length, 10);
   for (const file of bundles) assert.match(readFileSync(file, 'utf8'), /^\/\*! \S+ \d+\.\d+\.\d+\S*, .+ AGPL-3\.0 license, https:\/\/github\.com\/beeson-group\/tycho\/tree\/main\/talk\. /, file);
 });

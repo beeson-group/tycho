@@ -60,7 +60,7 @@ test('a guest is told that the host is not running, and the end of the session b
     await server.edit.exited;
     await front(guest);
     await guest.waitFor(`${STATE} === "The host's edit command is not running"`, 20_000);
-    assert.equal(await guest.evaluate(`document.querySelector('.beeson-session-state').classList.contains('warn')`), true);
+    assert.equal(await guest.evaluate(`document.querySelector('.beeson-edit-note:not([hidden]) span')?.textContent`), "The host's edit command is not running");
     await server.start(['--port', String(port)]);
     await until(async () => (await fetch(`${relay.url}/${key}/index.html`)).status === 200, 'the edit command to register with the relay again');
     await guest.evaluate(`${C}.tryNow()`);
@@ -80,9 +80,9 @@ test('a guest is told that the host is not running, and the end of the session b
     await guest.waitFor(`document.querySelector('dialog.beeson-edit-dialog[open] h3')?.textContent === 'Ann ended the session'`);
     const dialog = await guest.evaluate(`(() => {
       const d = document.querySelector('dialog.beeson-edit-dialog[open]');
-      return { text: d.querySelector('p').textContent, buttons: [...d.querySelectorAll('.row button')].map((b) => b.textContent), state: !!document.querySelector('.beeson-session-state'), autosave: !document.querySelector('.beeson-edit-titlebar button.autosave').hidden };
+      return { text: d.querySelector('p').textContent, buttons: [...d.querySelectorAll('.row button')].map((b) => b.textContent), clock: !!document.querySelector('.beeson-session-clock'), autosave: !document.querySelector('.beeson-edit-titlebar button.autosave').hidden };
     })()`);
-    assert.deepEqual(dialog, { text: "Your changes up to now are in Ann's deck.", buttons: ['Download a copy', 'Close'], state: false, autosave: true });
+    assert.deepEqual(dialog, { text: "Your changes up to now are in Ann's deck.", buttons: ['Download a copy', 'Close'], clock: false, autosave: true });
     await guest.evaluate(`[...document.querySelectorAll('dialog.beeson-edit-dialog[open] .row button')].find((b) => b.textContent === 'Close').click()`);
     assert.equal(await guest.evaluate(`!!document.querySelector('dialog.beeson-edit-dialog[open]')`), false);
     await front(host);
@@ -158,7 +158,7 @@ test('a page whose operation is refused as invalid after a resync stops sending,
   clean(page, [/status of 400/]);
 });
 
-test('a message of the session stays closed while its countdown runs, and its action is then in the button of the save state', { timeout: 120_000 }, async (t) => {
+test('a message of the session stays closed while its countdown runs, and a load of the page again takes the updated script', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -170,9 +170,8 @@ test('a message of the session stays closed while its countdown runs, and its ac
   await page.waitFor(`(${note}) === 'Script updated in deck' && ${ACTION} === 'Load again'`);
   await click(page, '.beeson-edit-note button.close');
   assert.equal(await page.evaluate(note), null);
-  await click(page, '.beeson-session-state').catch((e) => {
-    if (!/Inspected target navigated or closed/.test(e.message)) throw e;
-  });
+  assert.equal(await page.evaluate(STATE), 'Script updated in deck');
+  await page.evaluate('setTimeout(() => location.reload()), true');
   await until(async () => (await loads(page).catch(() => 0)) > count, 'the page to load again');
   await page.waitFor(`document.readyState === 'complete' && ${ONLINE}`);
   server.edit.child.kill('SIGKILL');

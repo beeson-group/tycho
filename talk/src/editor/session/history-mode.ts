@@ -1,6 +1,7 @@
 import type { App } from '../app.ts';
 import { OUTSIDE_DIALOGS } from '../commands.ts';
 import { script } from '../ui/script.ts';
+import { sidePanels } from '../shell/shell.ts';
 import type { HistoryShell } from '../../session/client/handover.ts';
 
 let on = false;
@@ -27,22 +28,23 @@ export function historyShell(app: App): HistoryShell {
   let opener = () => {};
   app.commands.define({
     id: 'file.history',
-    label: 'Version History',
+    label: 'History',
     keys: { mac: ['Mod+Alt+Shift+H'], other: ['Alt+Shift+H'] },
     in: OUTSIDE_DIALOGS,
     inText: true,
     menu: { bar: 'File', group: 'save', order: 24 },
     enabled: (a) => !!a.session,
+    checked: () => sidePanels.history!.shown(),
     run: () => opener(),
   });
   const q = (s: string) => document.querySelector<HTMLElement>(s);
   return {
-    inspector: q('.beeson-edit-inspector'),
+    tab: sidePanels.history!,
     onCommand: (fn) => void (opener = fn),
     setMode(state, back) {
       on = state;
       esc = back ?? null;
-      for (const el of document.querySelectorAll<HTMLElement>('.beeson-edit-top, .beeson-edit-menubar, .beeson-edit-nav, .beeson-edit-nav-edge, .beeson-edit-canvas, .reveal:not(.beeson-peek), .beeson-edit-pane, .beeson-edit-sorter, .beeson-edit-objects, .beeson-edit-inspector, .beeson-edit-bottom, .beeson-overlay, .beeson-line-layer, .beeson-table-bars')) el.inert = state;
+      for (const el of document.querySelectorAll<HTMLElement>('.beeson-edit-top, .beeson-edit-menubar, .beeson-edit-nav-edge, .beeson-edit-canvas, .reveal:not(.beeson-peek), .beeson-edit-pane, .beeson-edit-sorter, .beeson-edit-objects, .beeson-edit-bottom, .beeson-overlay, .beeson-line-layer, .beeson-table-bars')) el.inert = state;
       document.documentElement.classList.toggle('beeson-history', state);
       app.relayout();
     },

@@ -45,7 +45,7 @@ export const TALK = `<!doctype html>
 export const C = 'window.BeesonSession.client()';
 export const ONLINE = `(window.BeesonSession?.client?.()?.connection === 'online')`;
 export const TEXT = 'window.BeesonEditor.session.text()';
-export const STATE = `document.querySelector('.beeson-session-state')?.getAttribute('aria-label')`;
+export const STATE = `document.querySelector('.beeson-edit-titlebar .doc .state')?.textContent`;
 export const SIGTERM_TELLS_THE_PAGES = process.platform !== 'win32';
 
 export async function talk(t, { args = [], env = {}, deck = TALK } = {}) {

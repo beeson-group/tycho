@@ -14,6 +14,25 @@ export async function sessionPage(browser, options = {}) {
   return page;
 }
 
+export async function callIn(page, source, ...values) {
+  const { result: root } = await page.send('Runtime.evaluate', { expression: 'window' });
+  const { result, exceptionDetails } = await page.send('Runtime.callFunctionOn', { objectId: root.objectId, functionDeclaration: source, arguments: values.map((value) => ({ value })), awaitPromise: true, returnByValue: true });
+  if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+  return result.value;
+}
+
+export async function waitIn(page, source, values, timeout = 15_000) {
+  const moved = (error) => {
+    if (!/navigated or closed|Cannot find context|Could not find object/.test(error.message)) throw error;
+    return null;
+  };
+  for (const end = Date.now() + timeout; ; await new Promise((done) => setTimeout(done, 50))) {
+    const found = await callIn(page, source, ...values).catch(moved);
+    if (found) return found;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${source} with ${values.join(', ')}\n${page.errors.join('\n')}`);
+  }
+}
+
 export const front = (page) => page.send('Page.bringToFront');
 
 export async function hide(page, other) {

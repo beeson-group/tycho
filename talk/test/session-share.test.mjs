@@ -303,7 +303,7 @@ test('the Share dialog connects a host to the relay, and a guest joins through t
     assert.deepEqual(await menu(lea), ['Lea Lane', 'Change Name…', 'Leave Session']);
     await press(lea, item('Leave Session'));
     await lea.waitFor(`document.querySelector('dialog.beeson-session-left')?.open`);
-    assert.deepEqual(await lea.evaluate(`({ title: document.querySelector('dialog.beeson-session-left h3').textContent, connection: ${C}.connection, controls: !!document.querySelector('.beeson-session-share, .beeson-session-people, .beeson-session-state') })`), { title: 'You left the session', connection: 'ended', controls: false });
+    assert.deepEqual(await lea.evaluate(`({ title: document.querySelector('dialog.beeson-session-left h3').textContent, connection: ${C}.connection, controls: !!document.querySelector('.beeson-session-share, .beeson-session-people, .beeson-session-clock') })`), { title: 'You left the session', connection: 'ended', controls: false });
     await until(async () => (await avatars(host)).length === 2, 'Lea Lane to leave the page of the host');
     await lea.evaluate(`(${dialogButton('beeson-session-left', 'Join again')}).click()`).catch(() => {});
     await lea.waitFor(`document.readyState === 'complete' && ${ONLINE}`);
@@ -412,7 +412,7 @@ test('on a phone of 390 px the controls of the session are in view with a hit ar
   assert.deepEqual(list.map((a) => a.text), ['BC', 'CD', '+1', 'PP']);
 
   const controls = await phone.evaluate(`[...document.querySelectorAll('.beeson-edit-titlebar .right button')].filter((b) => b.getClientRects().length).map((b) => ({ name: b.getAttribute('aria-label') ?? b.textContent, ...${HIT}(b) }))`);
-  assert.deepEqual(controls.map((c) => bare(c.name)), ['Ben Carter', 'Cleo Diaz', '1 more person', 'Pia Park, you', 'Saved to index.html', 'Comments', 'Share']);
+  assert.deepEqual(controls.map((c) => bare(c.name)), ['Ben Carter', 'Cleo Diaz', '1 more person', 'Pia Park, you', 'History', 'Comments', 'Share']);
   for (const c of controls) {
     assert.ok(c.inside && c.hit, `${c.name} is in view and takes a tap`);
     assert.ok(c.width >= 32 && c.height >= 32, `${c.name} has a hit area of ${c.width} by ${c.height} px`);

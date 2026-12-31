@@ -13,7 +13,7 @@ import { describeObject } from '../navigator/objects.ts';
 import { backdropAt } from '../commands/backdrop.ts';
 import { PANE_KEYS } from '../commands/view.ts';
 import { tileSlide } from '../navigator/sorter.ts';
-import { COMMENTS_KEY, commentsShown, formatShown, inSession, INSPECTOR_KEY, NAV_DEFAULT, NAV_MAX, NAV_MIN, NAV_WIDTH_KEY, navWidth as keptNavWidth, SOLO, STATUS_H } from './places.ts';
+import { COMMENTS_KEY, commentsShown, formatShown, inSession, INSPECTOR_KEY, NAV_DEFAULT, NAV_MAX, NAV_MIN, NAV_WIDTH_KEY, navWidth as keptNavWidth, PANES, SOLO, STATUS_H } from './places.ts';
 
 const CHROME = 'html.beeson-editor .beeson-edit-header, html.beeson-editor .beeson-edit-inspector, html.beeson-editor .beeson-edit-bottom, html.beeson-editor .beeson-edit-pane, html.beeson-editor dialog.beeson-edit-dialog, html.beeson-editor .beeson-edit-menus';
 
@@ -31,21 +31,29 @@ html.beeson-resizing, html.beeson-resizing * { cursor: ew-resize !important; use
 html.beeson-editor body > .beeson-edit-nav-edge:hover, html.beeson-editor body > .beeson-edit-nav-edge:focus-visible { outline: none; background: color-mix(in srgb, var(--ed-select) 45%, transparent); }
 html.beeson-editor .beeson-edit-peek { left: calc(var(--ed-nav-col) + 8px); }
 html.beeson-editor body > .beeson-edit-pane { grid-area: notes; position: relative; inset: auto; height: auto; min-height: 0; z-index: 0; background: var(--ed-panel); border-top: 1px solid var(--ed-line); color: var(--ed-faint); font: 11px/1.4 var(--ed-font); padding: 6px 12px; }
-html.beeson-editor body > .beeson-edit-inspector { grid-area: insp; position: relative; z-index: 50; min-width: 0; min-height: 0; display: none; flex-direction: column; background: var(--ed-panel); border-left: 1px solid var(--ed-line); color: var(--ed-text); font: 12px/1.4 var(--ed-font); }
-html.beeson-editor:is(.beeson-steps, .beeson-format, .beeson-comments) body > .beeson-edit-inspector { display: flex; }
+html.beeson-editor body > .beeson-edit-inspector { grid-area: insp; position: relative; z-index: 54; min-width: 0; min-height: 0; display: none; flex-direction: column; background: var(--ed-panel); border-left: 1px solid var(--ed-line); color: var(--ed-text); font: 12px/1.4 var(--ed-font); }
+html.beeson-editor${PANES} body > .beeson-edit-inspector { display: flex; }
 @media ${SOLO} {
-  html.beeson-editor.beeson-nav:is(.beeson-steps, .beeson-format, .beeson-comments) body > :is(.beeson-edit-nav, .beeson-edit-nav-edge) { display: none; }
+  html.beeson-editor.beeson-nav${PANES} body > :is(.beeson-edit-nav, .beeson-edit-nav-edge) { display: none; }
 }
 @media ${PHONE} {
   html.beeson-editor body.reveal-viewport { grid-template-rows: minmax(var(--ed-top-row), auto) minmax(160px, 1fr) minmax(0, var(--ed-notes-row)) minmax(0, var(--ed-insp-row)) ${STATUS_H}px; grid-template-areas: "top top top" "nav canvas canvas" "nav notes notes" "insp insp insp" "status status status"; }
   html.beeson-editor body > .beeson-edit-inspector { border-left: 0; border-top: 1px solid var(--ed-line); }
 }
 .beeson-edit-inspector .tabs { display: flex; margin: 10px 12px 6px; padding: 2px; border-radius: 7px; background: var(--ed-pressed); }
-.beeson-edit-inspector .tabs button[hidden] { display: none; }
+.beeson-edit-inspector :is(.tabs, .title)[hidden] { display: none; }
 .beeson-edit-inspector .tabs button { position: relative; flex: 1; padding: 3px 0; border: 0; border-radius: 5px; background: transparent; color: var(--ed-text); font: 500 12px/1.3 var(--ed-font); cursor: default; }
 .beeson-edit-inspector .tabs button::after { content: ''; position: absolute; inset: -6px 0; }
 .beeson-edit-inspector .tabs button[aria-selected="true"] { background: var(--ed-segment); box-shadow: 0 0.5px 2px rgba(0, 0, 0, 0.2); }
 .beeson-edit-inspector .tabs button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
+.beeson-edit-inspector .title { flex: none; display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 40px; margin-top: 2px; padding: 0 8px 0 14px; }
+.beeson-edit-inspector .title button { position: relative; flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ed-muted); cursor: default; }
+.beeson-edit-inspector .title button::after { content: ''; position: absolute; inset: -6px -4px; }
+.beeson-edit-inspector .title button:not(:disabled):hover { background: var(--ed-hover); }
+.beeson-edit-inspector .title button:is([aria-expanded="true"], .on) { background: var(--ed-pressed); color: var(--ed-text); }
+.beeson-edit-inspector .title button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
+.beeson-edit-inspector .title button:disabled { color: var(--ed-faint); }
+.beeson-edit-inspector .title h2 { flex: 1; min-width: 0; margin: 0; font: 600 14px/1.3 var(--ed-font); }
 .beeson-edit-inspector > .panel { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .beeson-edit-inspector > .panel[hidden] { display: none; }
 html.beeson-editor .beeson-edit-inspector .beeson-edit-side { position: static; inset: auto; width: auto; flex: 1; min-height: 0; border: 0; background: transparent; color: var(--ed-text); font: 12px/1.4 var(--ed-font); }
@@ -59,8 +67,11 @@ declare global {
   }
 }
 
-export type CommentsTab = { panel: HTMLElement; enable(): void; shown(): boolean; set(on: boolean): void; onShown(fn: () => void): void };
-export let commentsTab: CommentsTab | null = null;
+export type SidePanel = { panel: HTMLElement; title: HTMLElement; shown(): boolean; set(on: boolean): void; onShown(fn: () => void): void };
+export const sidePanels: { comments: SidePanel | null; history: SidePanel | null } = { comments: null, history: null };
+
+type Tab = 'format' | 'steps';
+type Side = 'comments' | 'history';
 
 export function install(app: App): void {
   injectStyle('shell', CSS);
@@ -75,14 +86,11 @@ export function install(app: App): void {
   tabs.setAttribute('aria-label', 'Inspector');
   const formatTab = make('button', '', 'Format');
   const stepsTab = make('button', '', 'Steps');
-  const commentsButton = make('button', '', 'Comments');
   const formatPanel = make('div', 'panel format');
   const stepsPanel = make('div', 'panel steps');
-  const commentsPanel = make('div', 'panel comments');
-  commentsButton.hidden = !inSession();
-  const ids = ['format', 'steps', 'comments'] as const;
-  const buttons = [formatTab, stepsTab, commentsButton];
-  const panels = [formatPanel, stepsPanel, commentsPanel];
+  const ids: Tab[] = ['format', 'steps'];
+  const buttons = [formatTab, stepsTab];
+  const panels = [formatPanel, stepsPanel];
   for (const [tab, panel, id] of ids.map((id, i) => [buttons[i], panels[i], id] as const)) {
     tab.type = 'button';
     tab.id = `beeson-edit-tab-${id}`;
@@ -93,7 +101,18 @@ export function install(app: App): void {
     panel.setAttribute('aria-labelledby', tab.id);
   }
   tabs.append(...buttons);
-  inspector.append(tabs, ...panels);
+  const sides = (['comments', 'history'] as const).map((id) => {
+    const title = make('div', 'title');
+    const h = make('h2', '', id === 'history' ? 'History' : 'Comments');
+    h.id = `beeson-edit-title-${id}`;
+    title.append(h);
+    const panel = make('div', `panel ${id}`);
+    panel.id = `beeson-edit-panel-${id}`;
+    panel.setAttribute('role', 'region');
+    panel.setAttribute('aria-labelledby', h.id);
+    return { id, title, panel, onShown: [] as (() => void)[] };
+  });
+  inspector.append(tabs, ...sides.map((side) => side.title), ...panels, ...sides.map((side) => side.panel));
 
   const edge = make('div', 'beeson-edit-nav-edge beeson-edit-region');
   edge.tabIndex = 0;
@@ -144,13 +163,10 @@ export function install(app: App): void {
   });
   edge.addEventListener('dblclick', () => setNavWidth(NAV_DEFAULT));
 
-  let format = false;
-  let comments = false;
-  let commentsReady = false;
-  const onComments: (() => void)[] = [];
+  let pane: 'format' | Side | null = null;
   let stepsBefore = false;
   let started = false;
-  let shownTab: string | null = null;
+  let shownTab: Tab | Side | null = null;
   let yielded: string | null = null;
   let forNav = false;
   const navToggle = app.nav.toggle.bind(app.nav);
@@ -163,35 +179,38 @@ export function install(app: App): void {
     }
   };
   const narrow = () => matchMedia(SOLO).matches;
-  const commandOf = (tab: string | null) => (tab === 'steps' ? 'view.steps' : tab === 'comments' ? 'view.comments' : 'shell.format');
-  const setTab = (tab: 'format' | 'comments', on: boolean) => {
-    format = tab === 'format' ? on : on ? false : format;
-    comments = tab === 'comments' ? on : on ? false : comments;
+  const commandOf = (tab: Tab | Side | null) => (tab === 'steps' ? 'view.steps' : tab === 'comments' ? 'view.comments' : tab === 'history' ? 'file.history' : 'shell.format');
+  const setPane = (to: 'format' | Side, on: boolean) => {
+    if (on) pane = to;
+    else if (pane === to) pane = null;
     if (on && app.steps.shown) app.steps.toggle();
     syncInspector();
     app.relayout();
   };
-  const setFormat = (on: boolean) => setTab('format', on);
+  const setFormat = (on: boolean) => setPane('format', on);
   function syncInspector(): void {
     const steps = app.steps.shown;
-    if (steps && !stepsBefore) format = comments = false;
+    if (steps && !stepsBefore) pane = null;
     stepsBefore = steps;
-    html.classList.toggle('beeson-format', format);
-    html.classList.toggle('beeson-comments', comments);
-    const tab = steps ? 'steps' : format ? 'format' : comments ? 'comments' : null;
+    html.classList.toggle('beeson-format', pane === 'format');
+    html.classList.toggle('beeson-comments', pane === 'comments');
+    html.classList.toggle('beeson-history-panel', pane === 'history');
+    const tab = steps ? 'steps' : pane;
     ids.forEach((id, i) => {
       buttons[i].setAttribute('aria-selected', String(tab === id));
       buttons[i].tabIndex = tab === id ? 0 : -1;
       panels[i].hidden = tab !== id;
     });
+    tabs.hidden = tab === 'comments' || tab === 'history';
+    for (const side of sides) side.title.hidden = side.panel.hidden = tab !== side.id;
     if (tab === 'format') fillFormat();
     const was = shownTab;
     shownTab = tab;
-    if ((was === 'comments') !== (tab === 'comments')) {
+    if (was !== tab) {
       try {
         sessionStorage.setItem(COMMENTS_KEY, tab === 'comments' ? '1' : '0');
       } catch {}
-      for (const fn of onComments) fn();
+      for (const side of sides) if (was === side.id || tab === side.id) for (const fn of side.onShown) fn();
     }
     let reopen: string | null = null;
     if (tab) yielded = null;
@@ -205,34 +224,21 @@ export function install(app: App): void {
   }
   const fail = (e: unknown) => app.fail(e);
   formatTab.addEventListener('click', () => {
-    if (!format) setFormat(true);
+    if (pane !== 'format') setFormat(true);
   });
   stepsTab.addEventListener('click', () => {
     if (!app.steps.shown) void app.commands.run('view.steps').catch(fail);
-  });
-  commentsButton.addEventListener('click', () => {
-    if (!comments) setTab('comments', true);
   });
   tabs.addEventListener('keydown', (ev) => {
     if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
     ev.preventDefault();
     ev.stopPropagation();
-    const shown = buttons.filter((b) => !b.hidden);
-    const at = shown.indexOf(document.activeElement as HTMLButtonElement);
-    const next = shown[(at + (ev.key === 'ArrowRight' ? 1 : shown.length - 1)) % shown.length];
+    const next = buttons[(buttons.indexOf(document.activeElement as HTMLButtonElement) + 1) % buttons.length];
     next.click();
     next.focus();
   });
-  commentsTab = {
-    panel: commentsPanel,
-    enable: () => {
-      commentsReady = true;
-      commentsButton.hidden = commentsButton.disabled = false;
-    },
-    shown: () => shownTab === 'comments',
-    set: (on) => setTab('comments', on),
-    onShown: (fn) => void onComments.push(fn),
-  };
+  for (const { id, panel, title, onShown } of sides)
+    sidePanels[id] = { panel, title, shown: () => shownTab === id, set: (on) => setPane(id, on), onShown: (fn) => void onShown.push(fn) };
 
   function fillFormat(): void {
     fillPanes(app, formatPanel);
@@ -241,9 +247,9 @@ export function install(app: App): void {
   app.commands.define({
     id: 'shell.format',
     label: 'Format',
-    checked: () => format,
+    checked: () => pane === 'format',
     ...PANE_KEYS(1),
-    run: () => setFormat(!format),
+    run: () => setFormat(pane !== 'format'),
     menu: { bar: 'View', group: 'panes', order: 11 },
     toolbar: { group: 'inspector', order: 60, icon: 'format' },
   });
@@ -267,13 +273,13 @@ export function install(app: App): void {
       if (!slideOnly() && app.commands.get('view.lightTable') && app.commands.state('view.lightTable').checked) await app.commands.run('view.lightTable');
       const back = reopen;
       reopen = null;
-      if (back && !slideOnly() && !format && !comments && !app.steps.shown) {
+      if (back && !slideOnly() && !pane && !app.steps.shown) {
         await app.commands.run(back);
         if (app.nav.seen) app.nav.toggle();
         app.relayout();
         return;
       }
-      if (app.nav.shown && !app.nav.seen) reopen = commandOf(app.steps.shown ? 'steps' : comments ? 'comments' : null);
+      if (app.nav.shown && !app.nav.seen) reopen = commandOf(app.steps.shown ? 'steps' : pane);
       app.nav.toggle();
       if (app.nav.shown && !app.nav.seen) app.nav.toggle();
       app.relayout();
@@ -297,7 +303,7 @@ export function install(app: App): void {
     reveal.after(...after.filter((el): el is Element => !!el));
     const peek = document.querySelector('.beeson-edit-peek');
     if (peek) document.body.append(peek);
-    if (!app.steps.shown && (commentsShown() || formatShown())) setTab(commentsShown() ? 'comments' : 'format', true);
+    if (!app.steps.shown && (commentsShown() || formatShown())) setPane(commentsShown() ? 'comments' : 'format', true);
     syncInspector();
     started = true;
   }
@@ -305,19 +311,18 @@ export function install(app: App): void {
   document.body.append(header, inspector, edge);
   app.listen('resize', () => app.stage.live || syncInspector());
   app.listen('report', () => {
-    commentsButton.hidden = !commentsReady && !app.session && !inSession();
-    if (commentsButton.hidden && comments) setTab(formatShown() ? 'format' : 'comments', formatShown());
+    if (pane === 'comments' && !app.session && !inSession() && !sidePanels.comments!.panel.hasChildNodes()) setPane(formatShown() ? 'format' : 'comments', formatShown());
     ids.forEach((id, i) => {
       const s = app.commands.get(commandOf(id)) ? app.commands.state(commandOf(id)) : null;
-      buttons[i].disabled = s ? !s.enabled : id === 'comments' && !commentsReady;
+      buttons[i].disabled = !!s && !s.enabled;
       buttons[i].title = s?.why ?? '';
     });
-    if (format && formatTab.disabled) setFormat(false);
+    if (pane === 'format' && formatTab.disabled) setFormat(false);
     if (app.steps.shown && stepsTab.disabled) app.steps.toggle();
   });
-  app.listen('slide', () => format && fillFormat());
-  app.onRefresh(['selection', 'content', 'structure'], () => format && fillFormat());
-  new MutationObserver(() => format && fillFormat()).observe(html, { attributes: true, attributeFilter: ['data-theme'] });
+  app.listen('slide', () => pane === 'format' && fillFormat());
+  app.onRefresh(['selection', 'content', 'structure'], () => pane === 'format' && fillFormat());
+  new MutationObserver(() => pane === 'format' && fillFormat()).observe(html, { attributes: true, attributeFilter: ['data-theme'] });
 
   function placeOf(target: Element | null): { kind: Context; target: Element | null } | null {
     if (!target || target.closest('[inert], .beeson-edit-menu, dialog, input, textarea, select, aside.notes')) return null;

@@ -8,6 +8,7 @@ import { until } from './helpers/session.mjs';
 
 const COMMENT_KEY = process.platform === 'darwin' ? 'Mod+Alt+M' : 'Shift+F2';
 const PANE = '.beeson-edit-inspector .panel.comments';
+const ADD = '.beeson-edit-inspector .title .add';
 const DRAFT = `${PANE} .draft textarea`;
 const ARTICLE = (id) => `${PANE} article[data-id="${id}"]`;
 const CARDS = `[...document.querySelectorAll('${PANE} .group')].map((c) => ({ title: c.querySelector('h3').textContent, texts: [...c.querySelectorAll('article .text')].map((p) => p.textContent) }))`;
@@ -84,7 +85,7 @@ const WAYS = {
     await pressAt(page, COMMENT_ITEM);
   },
   'the shortcut': (page) => press(page, COMMENT_KEY),
-  'the "+" of the panel': (page) => click(page, `${PANE} .add`),
+  'the "+" of the panel': (page) => click(page, `${ADD}`),
 };
 
 test('a comment is started from the Insert menu, with a right click, with the shortcut, and with "+", on the selected element or else on the slide', { timeout: 300_000 }, async (t) => {
@@ -108,12 +109,12 @@ test('a comment is started from the Insert menu, with a right click, with the sh
   }
 
   await caretAtEnd(a, `document.querySelector('${PARAGRAPH}')`);
-  await click(a, `${PANE} .add`);
+  await click(a, `${ADD}`);
   await sees(a, drafts, [['On Paragraph: First slide', 0, 'Slide 1', true, true]], 'the draft from "+" on the text element of the caret');
   await type(a, 'From the panel');
   await click(a, `${PANE} .draft .actions .primary`);
   await sees(a, CARDS, [{ title: 'Slide 1', texts: ['From the panel'] }]);
-  await click(a, `${PANE} .add`);
+  await click(a, `${ADD}`);
   await a.waitFor(`document.activeElement?.matches('${DRAFT}')`);
   await click(a, `${PANE} article .text`);
   await sees(a, drafts, [], 'an empty draft that lost the focus');
@@ -147,7 +148,7 @@ const PLACES = `(() => {
     const r = el?.getBoundingClientRect();
     if (r?.width) out[name] = [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10);
   };
-  put('+', document.querySelector('${PANE} .add'));
+  put('+', document.querySelector('${ADD}'));
   for (const [k, card] of [...document.querySelectorAll('${PANE} .group')].entries()) {
     put(k + ' picture', card.querySelector('.picture'));
     put(k + ' title', card.querySelector('h3 > span:last-child'));
@@ -236,10 +237,10 @@ for (const [name, options] of [['at 1280 px', {}], ['on a phone of 390 px', { wi
 test('a thread below an opened thread stays under the pointer when it is clicked in a long list', { timeout: 300_000 }, async (t) => {
   const { pages: [a] } = await session(t, ['Ann']);
   const ids = [];
-  for (let k = 0; k < 14; k++) ids.push(await post(a, 0, `Thread ${k}`));
+  for (let k = 0; k < 20; k++) ids.push(await post(a, 0, `Thread ${k}`));
   for (let k = 0; k < 4; k++) await act(a, ids[5], 'reply', { text: `Reply ${k}` });
   await openPane(a);
-  await sees(a, `document.querySelectorAll('${PANE} article').length`, 14);
+  await sees(a, `document.querySelectorAll('${PANE} article').length`, 20);
   await a.evaluate(`document.querySelector('${ARTICLE(ids[5])}').scrollIntoView({ block: 'start' })`);
   await click(a, `${ARTICLE(ids[5])} .text`);
   await a.waitFor(`!!document.querySelector('${ARTICLE(ids[5])} .reply')`);

@@ -29,6 +29,7 @@ export type ClientEvents = {
   apart: [before: string];
   state: [];
   ended: [Ended];
+  edited: [];
   hello: [];
   history: [number];
   restored: [Restored];
@@ -335,6 +336,7 @@ export class Client {
     this.dirty = true;
     this.frame();
     this.check();
+    this.emit('edited');
   }
 
   private frame(): void {

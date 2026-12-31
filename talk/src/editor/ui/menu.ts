@@ -6,7 +6,7 @@ import { icon } from './icons.ts';
 
 export type MenuItem =
   | { command: string; arg?: unknown; label?: string; path?: string[]; icon?: string }
-  | { label: string; items: MenuItem[] | (() => MenuItem[]); disabled?: boolean }
+  | { label: string; items: MenuItem[] | (() => MenuItem[]); value?: string; disabled?: boolean }
   | { label: string; run: () => unknown; checked?: boolean | null; disabled?: boolean; keys?: string }
   | { note: string }
   | { search: { bars: string[] } }
@@ -384,6 +384,7 @@ class Menu {
       enabled = !item.disabled;
       const items = item.items;
       submenu = typeof items === 'function' ? items : () => items;
+      keys = item.value ?? '';
     } else {
       label = item.label;
       enabled = !item.disabled;

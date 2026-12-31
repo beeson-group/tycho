@@ -1,477 +1,355 @@
-import { parseVersion, VERSION_NAME_MAX, type AsideInfo, type HistoryAnswer, type RestoreAnswer, type Version, type VersionInfo } from '../protocol.ts';
+import { parseVersion, VERSION_NAME_MAX, type HistoryAnswer, type RestoreAnswer, type Restored, type Version, type VersionInfo } from '../protocol.ts';
+import { placesOf, withSlide, type SlideChange } from '../decks.ts';
 import type { Client } from './client.ts';
-import { bdi, make, style } from './dom.ts';
+import { make, style } from './dom.ts';
+import { ChangesBox, CHANGES_CSS, type Change, type Changes, type ChangeKind, type State } from './history-changes.ts';
+import { Compare, type Opened } from './history-compare.ts';
+import { installGithub } from './history-github.ts';
 import type { HistoryEntry, HistoryHost, HistoryPane } from './history.ts';
-import { authorsOf, dateOf, dayLabel, personOf, slidesText, timeOf, whenOf } from './labels.ts';
-import { Preview } from './preview.ts';
+import { Timeline, TIMELINE_CSS } from './history-timeline.ts';
+import { keyOf, plural, pointsOf, type GitView, type Point } from './history-types.ts';
+import { dayLabel, timeOf, whenOf } from './labels.ts';
 
-const FOLD = 30 * 60_000;
 const RESTORE_WAIT = 5000;
+const RETRIES = 4;
 
 const STYLE = `
-html.beeson-editor.beeson-history { --ed-insp-col: 288px; }
-html.beeson-editor.beeson-history body > .beeson-edit-inspector { display: none; }
-html.beeson-history :is(.beeson-edit-top, .beeson-edit-menubar, .beeson-edit-nav, .beeson-edit-pane, .beeson-edit-sorter, .beeson-edit-objects, .beeson-edit-bottom) { opacity: 0.45; }
-html.beeson-editor body > .beeson-session-history { grid-area: insp; position: relative; z-index: 50; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; background: var(--ed-panel); border-left: 1px solid var(--ed-line); color: var(--ed-text); font: 12px/1.4 var(--ed-font); }
-html.beeson-editor body > .beeson-session-history[hidden] { display: none; }
-@media (max-width: 855.98px) {
-  html.beeson-editor.beeson-history { --ed-nav-col: 0px; }
-  html.beeson-editor.beeson-history body > :is(.beeson-edit-nav, .beeson-edit-nav-edge) { display: none; }
-}
-@media (max-width: 599.98px) {
-  html.beeson-editor.beeson-history { --ed-insp-col: 0px; }
-  html.beeson-editor body > .beeson-session-history { position: fixed; left: 0; right: 0; bottom: 28px; height: 55vh; height: 55dvh; z-index: 70; border-left: 0; border-top: 1px solid var(--ed-line); box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.18); }
-  html.beeson-editor.beeson-history:has(body > .beeson-session-history:not(.peek)) .beeson-edit-canvas { margin-bottom: max(0px, calc(55vh - var(--ed-notes-row))); margin-bottom: max(0px, calc(55dvh - var(--ed-notes-row))); }
-  html.beeson-editor body > .beeson-session-history.peek { height: auto; max-height: 55vh; max-height: 55dvh; padding-bottom: 6px; }
-  .beeson-session-history.peek > :not(.head, .rows), .beeson-session-history.peek .rows > :not(.row[aria-current="true"], .folded), .beeson-session-history.peek .folded > :not([aria-current="true"]) { display: none; }
-  .beeson-session-history.peek .show-list { display: block; }
-  html.beeson-history .beeson-session-toast { bottom: calc(55vh + 36px); bottom: calc(55dvh + 36px); }
-}
-.beeson-session-history .show-list { display: none; min-height: 32px; padding: 0 10px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); white-space: nowrap; }
-.beeson-session-history button, .beeson-session-preview button { font: inherit; color: inherit; }
-.beeson-session-history button:disabled, .beeson-session-preview button:disabled { color: var(--ed-faint); }
-.beeson-session-history :is(button, input):focus-visible, .beeson-session-preview :is(button, input):focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
-.beeson-session-history .head { display: flex; align-items: center; gap: 8px; padding: 8px 8px 4px 14px; }
-.beeson-session-history h2 { flex: 1; min-width: 0; margin: 0; font: 600 13px/1.3 var(--ed-font); }
-.beeson-session-history .back, .beeson-session-history .name-current, .beeson-session-preview .bar button { min-height: 32px; padding: 0 10px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); white-space: nowrap; }
-.beeson-session-history label.named { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 14px; }
-.beeson-session-history label.named input { margin: 0; width: 16px; height: 16px; accent-color: var(--ed-select); }
-.beeson-session-history h3 { margin: 12px 14px 4px; color: var(--ed-muted); font: 600 11px/1.3 var(--ed-font); }
-.beeson-session-history .rows { display: flex; flex-direction: column; padding: 0 6px; }
-.beeson-session-history .row { display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-height: 40px; box-sizing: border-box; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; text-align: left; }
-.beeson-session-history .row:hover { background: var(--ed-hover); }
-.beeson-session-history .row[aria-current="true"] { background: var(--ed-pressed); }
-.beeson-session-history .row .title { font-weight: 600; overflow-wrap: anywhere; }
-.beeson-session-history .row .sub, .beeson-session-history .row .slides { color: var(--ed-muted); }
-.beeson-session-history .who { display: flex; flex-wrap: wrap; gap: 2px 10px; }
-.beeson-session-history .who > span, .beeson-session-preview .who > span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
-.beeson-session-history .dot, .beeson-session-preview .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
-.beeson-session-history .fold { align-self: flex-start; min-height: 32px; margin: 0 0 2px 8px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ed-muted); }
-.beeson-session-history .fold:hover { background: var(--ed-hover); }
-.beeson-session-history .folded { display: flex; flex-direction: column; padding-left: 12px; }
-.beeson-session-history .folded[hidden] { display: none; }
-.beeson-session-history .name-current { align-self: flex-start; margin: 2px 8px 0; }
-.beeson-session-history .empty { margin: 8px 14px; color: var(--ed-muted); }
-.beeson-session-history .aside-list[hidden] { display: none; }
-dialog.beeson-session-history-dialog input { display: block; width: 100%; box-sizing: border-box; height: 32px; margin: 0 0 16px; padding: 0 8px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); font: inherit; }
-dialog.beeson-session-history-dialog .row button { min-height: 32px; }
-dialog.beeson-session-history-dialog .count { margin: -8px 0 16px; color: var(--ed-error); }
+html.beeson-history :is(.beeson-edit-top, .beeson-edit-menubar, .beeson-edit-pane, .beeson-edit-sorter, .beeson-edit-objects, .beeson-edit-bottom) { opacity: 0.45; }
+:is(.beeson-session-history, .beeson-session-compare, .beeson-edit-nav) { --ed-changed: #b97a08; --ed-added: #2b8a3e; }
+@media (prefers-color-scheme: dark) { :is(.beeson-session-history, .beeson-session-compare, .beeson-edit-nav) { --ed-changed: #e5a53a; --ed-added: #57c26a; } }
+.beeson-session-history { flex: 1; min-height: 0; display: flex; flex-direction: column; color: var(--ed-text); font: 12px/18px var(--ed-font); }
+.beeson-session-history .scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; }
+.beeson-session-history button { font: inherit; color: inherit; cursor: default; }
+.beeson-session-history :is(button, input):focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
+.beeson-session-history button.go:focus-visible { outline-offset: 1px; }
+${CHANGES_CSS}
+${TIMELINE_CSS}
+@media (max-width: 599.98px) { html.beeson-editor.beeson-history-panel body > .beeson-edit-inspector { grid-area: 2 / 1 / 5 / -1; } }
 `;
 
-type Selected = { kind: 'current' } | { kind: 'version'; id: string } | { kind: 'aside'; id: string };
+type Selected = { kind: 'point'; key: string } | { kind: 'conflicts' };
 
-const dayKey = (t: number) => new Date(t).toDateString();
-const keyOf = (s: Selected) => (s.kind === 'current' ? 'current' : `${s.kind}:${s.id}`);
+const kindOf = (status: string): ChangeKind => (/[?A]/.test(status) ? 'A' : /D/.test(status) ? 'D' : 'M');
 
-function place(parent: Element, nodes: Node[]): void {
-  const want = new Set(nodes);
-  for (const c of [...parent.childNodes]) if (!want.has(c)) c.remove();
-  let at = parent.firstChild;
-  for (const n of nodes) {
-    if (n === at) at = at.nextSibling;
-    else parent.insertBefore(n, at);
-  }
-}
-
-export function foldsOf(versions: VersionInfo[]): { head: VersionInfo; rest: VersionInfo[] }[] {
-  const out: { head: VersionInfo; rest: VersionInfo[] }[] = [];
-  for (const v of versions) {
-    const last = out[out.length - 1];
-    const prev = last ? last.rest[last.rest.length - 1] ?? last.head : null;
-    if (last && prev && !v.name && !v.start && !last.head.name && prev.time - v.time < FOLD && dayKey(prev.time) === dayKey(v.time)) last.rest.push(v);
-    else out.push({ head: v, rest: [] });
-  }
-  return out;
-}
-
-function install(client: Client, { toast, stopFollowing, presenceOf }: HistoryHost): HistoryPane {
+function install(client: Client, host: HistoryHost): HistoryPane {
   const shell = client.shell.history;
   const restoreWait = Number(new URLSearchParams(location.search).get('session-restore-wait')) || RESTORE_WAIT;
-  let pane: HTMLElement | null = null;
-  let list: HTMLElement;
-  let asideHead: HTMLElement;
-  let asideList: HTMLElement;
-  let named: HTMLInputElement;
-  let nameCurrent: HTMLButtonElement;
-  let preview: Preview | null = null;
+  const { toast, stopFollowing, presenceOf } = host;
+  let el: HTMLElement | null = null;
+  let box: ChangesBox;
+  let timeline: Timeline;
+  let compare: Compare | null = null;
   let answer: HistoryAnswer | null = null;
   let failed = false;
-  let stale = true;
-  let loading: Promise<void> | null = null;
+  let view: GitView | null = null;
+  let gitError = '';
+  let reading: Promise<void> | null = null;
+  let again: { fetch: boolean } | null = null;
   let on = false;
-  let selected: Selected = { kind: 'current' };
-  let peek = false;
-  const opened = new Set<string>();
-  let back: Element | null = null;
+  let selected: Selected | null = null;
+  let start: number | undefined;
+  let meeting = 0;
+  let previewing = false;
   let shownTime: number | null = null;
   let midnight = 0;
-  let naming = false;
   let release: (() => void) | null = null;
   let deferred: Promise<void> | null = null;
-  const rows = new Map<string, { el: HTMLButtonElement; sig: string | null }>();
-  const folds = new Map<string, { button: HTMLButtonElement; inner: HTMLElement }>();
-  const heads = new Map<string, HTMLElement>();
-  const notes = new Map<string, HTMLElement>();
-  const used = new Set<string>();
-
-  function build(): HTMLElement {
-    style('history', STYLE);
-    const el = make('div', 'beeson-session-history');
-    el.setAttribute('role', 'complementary');
-    el.setAttribute('aria-label', 'Version History');
-    el.hidden = true;
-    const head = make('div', 'head');
-    const title = make('h2', '', 'Version History');
-    const backButton = make('button', 'back', 'Back to editor');
-    backButton.type = 'button';
-    backButton.addEventListener('click', () => close());
-    const showList = make('button', 'show-list', 'Versions');
-    showList.type = 'button';
-    showList.addEventListener('click', () => {
-      peek = false;
-      el.classList.remove('peek');
-      el.querySelector<HTMLElement>('.row[aria-current="true"]')?.focus();
-    });
-    head.append(title, showList, backButton);
-    const label = make('label', 'named');
-    named = make('input');
-    named.type = 'checkbox';
-    named.addEventListener('change', render);
-    label.append(named, document.createTextNode('Only show tagged versions'));
-    list = make('div', 'rows versions');
-    nameCurrent = make('button', 'name-current', 'Tag this version');
-    nameCurrent.type = 'button';
-    nameCurrent.dataset.id = 'name-current';
-    nameCurrent.addEventListener('click', () => void name('current', ''));
-    if (client.readOnly) Object.assign(nameCurrent, { disabled: true, title: 'View only' });
-    asideHead = make('h3', 'aside-head', 'Set aside');
-    asideList = make('div', 'rows aside-list');
-    el.append(head, label, list, asideHead, asideList);
-    el.addEventListener('dragover', (ev) => ev.preventDefault());
-    (shell.inspector ?? document.body.lastElementChild)?.after(el);
-    return el;
-  }
-
-  async function load(): Promise<void> {
-    if (loading) return loading;
-    loading = (async () => {
-      while (stale) {
-        stale = false;
-        try {
-          answer = await client.transport.get<HistoryAnswer>('history', { token: client.token });
-          failed = false;
-        } catch {
-          failed = true;
-        }
-      }
-      loading = null;
-      render();
-    })();
-    return loading;
-  }
-
-  const isSelected = (s: Selected) => selected.kind === s.kind && (s.kind === 'current' || (selected as { id: string }).id === s.id);
-
-  function row(className: string, select: Selected, sig: string, parts: () => (Node | string)[]): HTMLButtonElement {
-    const id = keyOf(select);
-    let r = rows.get(id);
-    if (!r) {
-      const b = make('button', `row ${className}`);
-      b.type = 'button';
-      b.dataset.id = id;
-      b.addEventListener('click', () => choose(select));
-      r = { el: b, sig: null };
-      rows.set(id, r);
-    }
-    if (r.sig !== sig) {
-      r.el.replaceChildren(...parts());
-      r.sig = sig;
-    }
-    const is = String(isSelected(select));
-    if (r.el.getAttribute('aria-current') !== is) r.el.setAttribute('aria-current', is);
-    used.add(id);
-    return r.el;
-  }
-
-  function versionRow(v: VersionInfo): HTMLButtonElement {
-    const was = v.restored ? answer?.versions.find((x) => x.id === v.restored) : undefined;
-    const restored = v.restored ? (was ? `Restored the version of ${whenOf(was.time)}` : 'Restored an earlier version') : '';
-    const originText = v.origin ? `${v.origin.model} · ${v.origin.harness}` : '';
-    const sig = JSON.stringify([v.name, timeOf(v.time), restored, v.start, originText, v.authors.map((a) => personOf(client, a)), v.slides]);
-    return row('version', { kind: 'version', id: v.id }, sig, () => {
-      const parts: (Node | string)[] = [make('span', 'title', v.name ?? timeOf(v.time))];
-      if (v.name) parts.push(make('span', 'sub', timeOf(v.time)));
-      if (restored) parts.push(make('span', 'sub', restored));
-      parts.push(v.start ? make('span', 'who', 'Start of the history') : authorsOf(client, v.authors));
-      if (originText) parts.push(make('span', 'sub', originText));
-      if (v.slides.length) parts.push(make('span', 'slides', slidesText(v.slides)));
-      return parts;
-    });
-  }
-
-  function note(text: string): HTMLElement {
-    let p = notes.get(text);
-    if (!p) notes.set(text, (p = make('p', 'empty', text)));
-    used.add(`note:${text}`);
-    return p;
-  }
-
-  function heading(key: string, label: string): HTMLElement {
-    let h = heads.get(key);
-    if (!h) heads.set(key, (h = make('h3', 'day')));
-    if (h.textContent !== label) h.textContent = label;
-    used.add(`day:${key}`);
-    return h;
-  }
-
-  function foldOf(fold: { rest: VersionInfo[] }): Node[] {
-    const key = fold.rest[fold.rest.length - 1]!.id;
-    if (selected.kind === 'version' && fold.rest.some((v) => v.id === (selected as { id: string }).id)) opened.add(key);
-    let f = folds.get(key);
-    if (!f) {
-      const button = make('button', 'fold');
-      button.type = 'button';
-      button.dataset.id = `fold:${key}`;
-      button.addEventListener('click', () => {
-        if (!opened.delete(key)) opened.add(key);
-        render();
-      });
-      folds.set(key, (f = { button, inner: make('div', 'folded') }));
-    }
-    used.add(`fold:${key}`);
-    const shown = opened.has(key);
-    const text = `${shown ? 'Hide' : 'Show'} ${fold.rest.length} more`;
-    if (f.button.textContent !== text) f.button.textContent = text;
-    if (f.button.getAttribute('aria-expanded') !== String(shown)) f.button.setAttribute('aria-expanded', String(shown));
-    if (f.inner.hidden === shown) f.inner.hidden = !shown;
-    place(f.inner, shown ? fold.rest.map(versionRow) : []);
-    return [f.button, f.inner];
-  }
-
-  function anchorOf(): { el: Element; top: number } | null {
-    if (!pane || pane.scrollTop <= 0) return null;
-    const top = pane.getBoundingClientRect().top;
-    for (const el of pane.querySelectorAll('.rows > :not(.folded), .folded > *')) {
-      const r = el.getBoundingClientRect();
-      if (r.height && r.bottom > top) return { el, top: r.top };
-    }
-    return null;
-  }
-
-  function render(): void {
-    if (!pane || !on) return;
-    const active = document.activeElement instanceof HTMLElement && pane.contains(document.activeElement) ? document.activeElement : null;
-    const anchor = anchorOf();
-    let merged: number | null = null;
-    let lost = false;
-    if (answer && selected.kind !== 'current') {
-      const id = selected.id;
-      if (!(selected.kind === 'version' ? answer.versions.some((v) => v.id === id) : answer.aside.some((a) => a.id === id))) {
-        if (selected.kind === 'version') merged = shownTime;
-        lost = !!preview && (preview.el.contains(document.activeElement) || document.activeElement === document.body);
-        selected = { kind: 'current' };
-      }
-    }
-    used.clear();
-    const nodes: Node[] = [
-      row('current', { kind: 'current' }, deferred ? 'deferred' : '', () => {
-        const parts: (Node | string)[] = [make('span', 'title', 'Current version')];
-        if (deferred) parts.push(make('span', 'sub', 'The deck was changed. It is loaded again when Version History is closed.'));
-        return parts;
-      }),
-      nameCurrent,
-    ];
-    const versions = (answer?.versions ?? []).filter((v) => !named.checked || v.name);
-    if (failed) nodes.push(note('The versions cannot be read while the page is offline.'));
-    if (!answer) {
-      if (!failed) nodes.push(note('Loading versions…'));
-    } else if (!versions.length) nodes.push(note(named.checked && answer.versions.length ? 'No tagged versions yet.' : 'The deck does not have earlier versions yet.'));
-    let day = '';
-    for (const fold of foldsOf(versions)) {
-      const label = dayLabel(fold.head.time);
-      if (label !== day) nodes.push(heading(dayKey(fold.head.time), (day = label)));
-      nodes.push(versionRow(fold.head));
-      if (fold.rest.length) nodes.push(...foldOf(fold));
-    }
-    place(list, nodes);
-    const asides = answer?.aside ?? [];
-    asideHead.hidden = asideList.hidden = !asides.length;
-    place(
-      asideList,
-      asides.map((a) =>
-        row('aside', { kind: 'aside', id: a.id }, JSON.stringify([dayLabel(a.time), timeOf(a.time), personOf(client, a.author)]), () => [make('span', 'title', `${dayLabel(a.time)}, ${timeOf(a.time)}`), authorsOf(client, [a.author])]),
-      ),
-    );
-    for (const [map, prefix] of [[rows, ''], [folds, 'fold:'], [heads, 'day:'], [notes, 'note:']] as const) {
-      for (const k of map.keys()) if (!used.has(prefix + k)) map.delete(k);
-    }
-    const id = active?.dataset.id;
-    if (active && id && document.activeElement !== active) pane.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)?.focus();
-    if (anchor?.el.isConnected) pane.scrollTop += anchor.el.getBoundingClientRect().top - anchor.top;
-    showSelected();
-    if (lost) pane.querySelector<HTMLElement>('.row.current')?.focus();
-    if (merged !== null) toast(`The version of ${whenOf(merged)} was merged into a later one.`);
-  }
-
-  function showSelected(): void {
-    if (selected.kind === 'current') {
-      pane?.classList.remove('peek');
-      preview?.hide();
-      return;
-    }
-    const id = selected.id;
-    const info = selected.kind === 'version' ? answer?.versions.find((v) => v.id === id) : answer?.aside.find((a) => a.id === id);
-    pane!.classList.toggle('peek', peek && !!info);
-    if (!info) return;
-    preview ??= new Preview(client, pane!, { restore, name: (v) => void name(v.id, v.name ?? '') });
-    if (selected.kind === 'aside') {
-      preview.showAside(info as AsideInfo);
-      return;
-    }
-    const v = info as VersionInfo;
-    shownTime = v.time;
-    preview.showVersion(v);
-  }
-
-  function choose(select: Selected): void {
-    selected = select;
-    peek = select.kind !== 'current';
-    render();
-  }
-
-  function arm(): void {
-    clearTimeout(midnight);
-    const now = new Date();
-    const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
-    midnight = window.setTimeout(() => {
-      render();
-      arm();
-    }, next - now.getTime() + 100);
-  }
-
-  function open(aside?: string): void {
-    if (client.connection === 'ended') return;
-    pane ??= build();
-    if (aside) {
-      selected = { kind: 'aside', id: aside };
-      peek = true;
-    }
-    if (!on) {
-      on = true;
-      back = document.activeElement;
-      if (!(back instanceof HTMLElement) || back === document.body || back.closest('.beeson-session-toast')) back = document.querySelector('.beeson-session-state');
-      if (!aside) selected = { kind: 'current' };
-      pane.hidden = false;
-      getSelection()?.removeAllRanges();
-      stopFollowing();
-      presenceOf(client)?.set({ mode: 'history' });
-      shell.setMode(true, close);
-      stale = true;
-      arm();
-    }
-    render();
-    pane.querySelector<HTMLElement>('.row[aria-current="true"]')?.focus();
-    void load();
-  }
-
-  function close(): void {
-    if (!on || !pane) return;
-    on = false;
-    clearTimeout(midnight);
-    pane.hidden = true;
-    preview?.hide();
-    shell.setMode(false);
-    presenceOf(client)?.set({ mode: 'edit' });
-    if (back instanceof HTMLElement && back.isConnected && !back.closest('[inert]')) back.focus();
-    back = null;
-    const go = release;
-    release = deferred = null;
-    go?.();
-  }
+  let points: Point[] = [];
+  let baseKey = '';
+  let github = false;
+  const texts = new Map<string, Promise<string>>();
 
   function fail(title: string, e: unknown): void {
-    const d = client.shell.dialog({ title, text: e instanceof Error ? e.message : String(e), buttons: [{ label: 'OK', value: 'ok', primary: true }], className: 'beeson-session-history-dialog' });
+    const d = client.shell.dialog({ title, text: e instanceof Error ? e.message : String(e), buttons: [{ label: 'OK', value: 'ok', primary: true }] });
     void d.open('ok').then(() => d.el.remove());
   }
 
-  async function newestName(): Promise<string> {
-    const v = answer?.versions[0];
-    const snap = client.snapshot();
-    if (!v?.name || !snap || snap.mine !== snap.base) return '';
-    try {
-      const url = new URL(location.href);
-      url.search = `?version=${encodeURIComponent(v.id)}`;
-      url.hash = '';
-      const r = await fetch(url.href, { cache: 'no-store' });
-      const text = r.ok ? (await r.text()).replace(/^﻿/, '') : null;
-      const now = client.snapshot();
-      return text !== null && now && text === now.base && now.mine === now.base ? v.name : '';
-    } catch {
-      return '';
-    }
+  function build(): void {
+    style('history', STYLE);
+    el = make('div', 'beeson-session-history');
+    box = new ChangesBox(client, open, fail);
+    box.changed = render;
+    timeline = new Timeline(client, host, (p) => choose({ kind: 'point', key: keyOf(p) }));
+    timeline.timeOfVersion = (id) => answer?.versions.find((v) => v.id === id)?.time ?? null;
+    timeline.el.addEventListener('fold', render);
+    const scroll = make('div', 'scroll');
+    scroll.append(timeline.el);
+    el.append(box.el, scroll);
+    shell.tab.panel.append(el);
+    shell.tab.onShown(() => (shell.tab.shown() ? show() : hide()));
+    host.onGit(connected);
+    connected();
   }
 
-  async function name(id: string, was: string): Promise<void> {
-    if (naming) return;
-    naming = true;
-    try {
-      await ask(id, id === 'current' ? await newestName() : was);
-    } finally {
-      naming = false;
-    }
+  function connected(): void {
+    const git = host.git();
+    if (!git || github) return;
+    github = true;
+    installGithub({ client, git, title: shell.tab.title, view: () => view, reload: () => load(false), fail });
+    if (on) void load(true);
   }
 
-  async function ask(id: string, was: string): Promise<void> {
-    const input = make('input');
-    input.type = 'text';
-    input.value = was;
-    input.spellcheck = false;
-    input.setAttribute('aria-label', 'Tag of the version');
-    const count = make('p', 'count');
-    count.id = 'beeson-session-name-count';
-    count.hidden = true;
-    const body = make('div');
-    body.append(input, count);
-    const d = client.shell.dialog({
-      title: 'Tag this version',
-      body,
-      buttons: [
-        { label: 'Cancel', value: 'cancel' },
-        { label: 'Save', value: 'save', primary: true },
-      ],
-      className: 'beeson-session-history-dialog',
-    });
-    const save = d.buttons.get('save')!;
-    const update = () => {
-      const n = Array.from(input.value.replace(/\s+/g, ' ').trim()).length;
-      const over = n > VERSION_NAME_MAX;
-      count.hidden = !over;
-      count.textContent = over ? `${n} of at most ${VERSION_NAME_MAX} characters` : '';
-      if (over) input.setAttribute('aria-describedby', count.id);
-      else input.removeAttribute('aria-describedby');
-      const label = !n && id !== 'current' && was ? 'Remove tag' : 'Save';
-      if (save.textContent !== label) save.textContent = label;
-      save.disabled = over || (!n && id !== 'current' && !was);
-    };
-    input.addEventListener('input', update);
-    update();
-    const answered = d.open();
-    input.select();
-    const value = await answered;
-    d.el.remove();
-    if (value !== 'save' || (id === 'current' && !input.value.trim())) return;
-    try {
-      const v = await client.transport.post<VersionInfo>(`history/${encodeURIComponent(id)}/name`, { token: client.token, name: input.value });
-      if (answer) {
-        const at = answer.versions.findIndex((x) => x.id === v.id);
-        if (at >= 0) answer.versions[at] = v;
-        else answer.versions.unshift(v);
+  function load(fetch: boolean): Promise<void> {
+    if (reading) {
+      again = { fetch: fetch || !!again?.fetch };
+      return reading;
+    }
+    reading = (async () => {
+      for (let next: { fetch: boolean } | null = { fetch }; next; ) {
+        again = null;
+        await Promise.all([loadVersions(), loadGit(next.fetch)]);
+        await loadBase();
+        render();
+        next = again;
       }
-      stale = true;
-      render();
-      void load();
+    })().finally(() => (reading = null));
+    return reading;
+  }
+
+  async function loadVersions(): Promise<void> {
+    try {
+      answer = await client.transport.get<HistoryAnswer>('history', { token: client.token });
+      failed = false;
+    } catch {
+      failed = true;
+    }
+  }
+
+  async function loadGit(fetch: boolean): Promise<void> {
+    const git = host.git();
+    if (!git) return;
+    try {
+      const was = view;
+      view = await git<GitView>('load', { fetch });
+      if (!fetch && was?.fetchError && was.repo === view.repo) Object.assign(view, { fetchError: was.fetchError, offline: was.offline });
+      gitError = '';
     } catch (e) {
-      fail('The version could not be tagged', e);
+      gitError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  function textOf(kind: Point['kind'], id: string): Promise<string> {
+    const key = `${kind}:${id}`;
+    const have = texts.get(key);
+    if (have) return have;
+    const read = kind === 'commit' ? host.git()!<{ text: string }>('deck', { ref: id }).then((a) => a.text) : page(kind, id);
+    texts.set(key, read);
+    if (texts.size > 6) texts.delete(texts.keys().next().value!);
+    read.catch(() => texts.delete(key));
+    return read;
+  }
+
+  async function page(kind: 'version' | 'aside', id: string): Promise<string> {
+    const url = new URL(location.href);
+    url.search = `?${kind}=${encodeURIComponent(id)}`;
+    url.hash = '';
+    const r = await fetch(url.href, { cache: 'no-store' });
+    if (!r.ok) throw new Error(`The ${kind === 'version' ? 'version' : 'text'} could not be read`);
+    return (await r.text()).replace(/^\ufeff/, '');
+  }
+
+  async function loadBase(): Promise<void> {
+    if (host.git() && !view) return;
+    const versions = answer?.versions ?? [];
+    const head = view?.commits[0];
+    let from: { kind: Point['kind']; id: string } | null = head ? { kind: 'commit', id: head.hash } : null;
+    if (!view?.linked) {
+      const tagged = versions.find((v) => v.name);
+      if (tagged && (!head || tagged.time > Date.parse(head.date))) from = { kind: 'version', id: tagged.id };
+      if (!from && versions.length) from = { kind: 'version', id: versions[versions.length - 1].id };
+    }
+    const key = from ? keyOf(from) : view?.linked ? 'none' : '';
+    if (key === baseKey) return;
+    if (!from) {
+      baseKey = key;
+      return box.setBase(key ? '' : null);
+    }
+    try {
+      const text = await textOf(from.kind, from.id);
+      baseKey = key;
+      box.setBase(text);
+    } catch {}
+  }
+
+  function changesOf(): Changes {
+    const files = (view?.linked ? view.changes : []).filter((f) => f.path !== 'index.html' || box.outside).map((f) => ({ path: f.path, kind: kindOf(f.status) }));
+    const conflicts = view?.conflicts ? box.conflicts(view.conflicts) : [];
+    const met = new Set(conflicts.map((c) => c.slide));
+    return { slides: [...conflicts, ...box.slides.filter((c) => !met.has(c.slide))].sort((a, b) => a.number - b.number), files };
+  }
+
+  function stateOf({ slides, files }: Changes): State {
+    const some = slides.length + files.length > 0;
+    if (host.git() && !view) return { label: 'Commit and Sync', line: gitError, error: true, run: null, typed: true };
+    if (!view?.linked) return { label: 'Tag Version', line: '', run: some ? tag : null, typed: true };
+    const n = view.conflicts?.slides.length ?? 0;
+    if (n) return { label: 'Resolve', line: plural(n, 'conflict'), run: async () => resolve(), typed: false };
+    const commit = (message: string) => act('commit', { message, sync: true });
+    const pull = () => act('pull');
+    const dirty = some || view.changes.length > 0 || view.ahead > 0;
+    if (client.connection !== 'online' || view.offline) return { label: 'Sync', line: 'Offline', run: dirty ? commit : pull, typed: some };
+    const line = view.fetchError ? `GitHub could not be reached: ${view.fetchError}` : '';
+    if (dirty) return { label: 'Commit and Sync', line, error: true, run: commit, typed: some };
+    if (view.behind || line) return { label: 'Sync', line, error: true, run: pull, typed: false };
+    return { label: 'Commit and Sync', line: '', run: null, typed: false };
+  }
+
+  async function act(op: 'commit' | 'pull', args: object = {}): Promise<void> {
+    await client.flush();
+    try {
+      await host.git()!(op, args);
+      if (view) Object.assign(view, { fetchError: null, offline: false });
+    } finally {
+      await load(false);
+    }
+  }
+
+  async function tag(message: string): Promise<void> {
+    await client.flush();
+    await client.transport.post<VersionInfo>('history/current/name', { token: client.token, name: Array.from(message).slice(0, VERSION_NAME_MAX).join('') });
+    await load(false);
+  }
+
+  function open(c: Change): void {
+    if (c.kind === 'C') {
+      const met = view?.conflicts?.slides.find((x) => x.number === c.number);
+      return resolve(met?.slide);
+    }
+    if (selected) choose(null);
+    const slide = client.shell.slides.all()[c.slide];
+    if (!slide) return;
+    client.app.showSlide(slide);
+    if (innerWidth < 600) close();
+  }
+
+  function resolve(slide?: number): void {
+    const met = view?.conflicts;
+    if (!met) return;
+    if (selected?.kind !== 'conflicts') meeting = met.slides.length;
+    start = slide ?? met.slides[0].slide;
+    choose({ kind: 'conflicts' });
+  }
+
+  function render(): void {
+    if (!el || !on) return;
+    const versions = answer?.versions ?? [];
+    points = pointsOf(versions, (view?.commits ?? []).map((c) => (view!.linked ? c : { ...c, pushed: true })), answer?.aside ?? []);
+    let merged: number | null = null;
+    if (answer && selected?.kind === 'point' && !points.some((p) => keyOf(p) === (selected as { key: string }).key)) {
+      if (selected.key.startsWith('version:')) merged = shownTime;
+      selected = null;
+    }
+    if (selected?.kind === 'conflicts' && !view?.conflicts) selected = null;
+    const changes = changesOf();
+    box.render(changes, stateOf(changes));
+    let note: string | null = null;
+    if (!answer) note = failed ? 'The versions cannot be read while the page is offline.' : 'Loading versions…';
+    else if (!points.length) note = 'The deck does not have earlier versions yet.';
+    timeline.render(points, selected?.kind === 'point' ? selected.key : null, note);
+    showSelected();
+    if (merged !== null) toast(`The version of ${whenOf(merged)} was merged into a later one.`);
+  }
+
+  function choose(next: Selected | null): void {
+    selected = next;
+    render();
+  }
+
+  function showSelected(): void {
+    if (!selected) {
+      compare?.hide();
+      leave();
+      return;
+    }
+    const point = points.find((p) => keyOf(p) === (selected as { key?: string }).key);
+    if (selected.kind === 'point' && !point) return;
+    const next = selected.kind === 'conflicts' ? conflictsOpened() : pointOpened(point!);
+    enter();
+    compare ??= new Compare(client, shell.tab.panel, fail);
+    void compare.open(next);
+  }
+
+  function pointOpened(p: Point): Opened {
+    shownTime = p.time;
+    const when = `${dayLabel(p.time)}, ${timeOf(p.time)}`;
+    return {
+      key: keyOf(p),
+      read: () => textOf(p.kind, p.id),
+      label: when,
+      by: timeline.nameOf(p),
+      title: () => p.title || when,
+      sub: (changes) => `${plural(changes.length, 'slide')} changed since then`,
+      actions: [
+        { label: 'Close', run: () => choose(null) },
+        { label: 'Restore Slide', edits: true, slide: true, run: (at) => at ? enterText((text) => withSlide(text, at.old, at.change.before, placesOf(at.old, text)[at.change.before]), { time: p.time, slide: true }) : undefined },
+        { label: 'Restore All', edits: true, primary: true, run: (_, old) => restoreAll(p, old) },
+      ],
+    };
+  }
+
+  function conflictsOpened(): Opened {
+    const met = view!.conflicts!;
+    const time = Date.parse(met.date);
+    const by = (met.person && client.known.find((k) => k.person === met.person)?.name) || met.authorName;
+    const use = (side: 'github' | 'current') => async (at: { change: SlideChange } | null) => {
+      if (!at) return;
+      await client.flush();
+      const { conflicts } = await host.git()!<{ conflicts: GitView['conflicts'] }>('resolve', { sha: met.sha, slide: at.change.before, use: side });
+      if (view) view.conflicts = conflicts;
+      if (conflicts?.slides.length) {
+        start = conflicts.slides[0].slide;
+        render();
+        return void load(false);
+      }
+      const message = box.message.value.trim() || box.message.placeholder;
+      choose(null);
+      await act('commit', { message, sync: true });
+    };
+    return {
+      key: `conflicts:${met.sha}:${met.slides.map((s) => s.slide).join()}`,
+      read: () => textOf('commit', met.sha),
+      label: 'GitHub',
+      by: `${by}, ${timeOf(time)}`,
+      only: met.slides,
+      start,
+      title: (change) => `Slide ${change?.number ?? met.slides[0].number} was changed twice`,
+      sub: (changes, change) => `${Math.max(meeting, changes.length) - changes.length + Math.max(0, changes.indexOf(change!)) + 1} of ${plural(Math.max(meeting, changes.length), 'slide')}`,
+      actions: [
+        { label: 'Later', run: () => choose(null) },
+        { label: 'Use GitHub', edits: true, slide: true, run: use('github') },
+        { label: 'Use Current', edits: true, slide: true, primary: true, run: use('current') },
+      ],
+    };
+  }
+
+  async function restoreAll(p: Point, old: string): Promise<void> {
+    if (p.kind === 'version') {
+      await client.flush();
+      const a = await client.transport.post<RestoreAnswer>(`history/${encodeURIComponent(p.id)}/restore`, { token: client.token });
+      await reached(a.v, old);
+    } else await enterText(() => old, { time: p.time });
+    choose(null);
+  }
+
+  async function enterText(change: (text: string) => string | null, from: Pick<Restored, 'time' | 'slide'>): Promise<void> {
+    for (let n = 1; ; n++) {
+      await client.flush();
+      const now = client.snapshot();
+      if (!now || now.mine !== now.base) {
+        if (n < RETRIES) continue;
+        throw new Error('The deck is not saved yet.');
+      }
+      const text = change(now.mine);
+      if (text === null) throw new Error('The slide could not be restored');
+      try {
+        const a = await client.transport.post<RestoreAnswer>('history/replace', { token: client.token, v: now.v, text, ...from });
+        await reached(a.v, text);
+        compare?.refresh();
+        return;
+      } catch (e) {
+        if (n >= RETRIES || (e as { status?: number }).status !== 409) throw e;
+        await new Promise((done) => setTimeout(done, 300));
+      }
     }
   }
 
@@ -500,52 +378,91 @@ function install(client: Client, { toast, stopFollowing, presenceOf }: HistoryHo
     });
   }
 
-  async function restore(v: VersionInfo, text: string | null): Promise<void> {
-    const when = dayLabel(v.time) === 'Today' ? `at ${timeOf(v.time)}` : `on ${dateOf(v.time)} at ${timeOf(v.time)}`;
-    const d = client.shell.dialog({
-      title: 'Restore this version?',
-      text: `The deck goes back to how it was ${when}. The current version is kept in the history.`,
-      buttons: [
-        { label: 'Cancel', value: 'cancel' },
-        { label: 'Restore', value: 'restore', primary: true },
-      ],
-      className: 'beeson-session-history-dialog',
-    });
-    const value = await d.open('restore');
-    d.el.remove();
-    if (value !== 'restore') return;
-    try {
-      const a = await client.transport.post<RestoreAnswer>(`history/${encodeURIComponent(v.id)}/restore`, { token: client.token });
-      await reached(a.v, text);
-      close();
-    } catch (e) {
-      fail('The version could not be restored', e);
-    }
+  function arm(): void {
+    clearTimeout(midnight);
+    const now = new Date();
+    const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+    midnight = window.setTimeout(() => {
+      render();
+      arm();
+    }, next - now.getTime() + 100);
   }
 
+  function enter(): void {
+    if (previewing) return;
+    previewing = true;
+    getSelection()?.removeAllRanges();
+    stopFollowing();
+    presenceOf(client)?.set({ mode: 'history' });
+    shell.setMode(true, () => choose(null));
+  }
+
+  function leave(): void {
+    if (!previewing) return;
+    previewing = false;
+    shell.setMode(false);
+    presenceOf(client)?.set({ mode: 'edit' });
+    if (compare) compare.deferred = false;
+    const go = release;
+    release = deferred = null;
+    go?.();
+  }
+
+  function openPane(aside?: string): void {
+    if (client.connection === 'ended') return;
+    if (!el) build();
+    if (aside) {
+      selected = { kind: 'point', key: `aside:${aside}` };
+      if (!answer?.aside.some((a) => a.id === aside)) answer = null;
+    }
+    if (!on) shell.tab.set(true);
+    else if (aside) void load(false);
+  }
+
+  function show(): void {
+    if (on) return;
+    on = box.on = true;
+    arm();
+    box.soon(0);
+    render();
+    void load(false).then(() => (on && view?.linked ? load(true) : undefined));
+  }
+
+  function hide(): void {
+    if (!on) return;
+    on = box.on = false;
+    box.stop();
+    clearTimeout(midnight);
+    selected = null;
+    compare?.hide();
+    leave();
+  }
+
+  function close(): void {
+    if (on) shell.tab.set(false);
+  }
+
+  const reload = () => void (on && load(false));
+  client.on('edited', () => box?.soon());
+  client.on('base', () => box?.soon());
   client.on('history', (rev) => {
-    if (answer && rev === answer.rev) return;
-    stale = true;
-    if (on) void load();
+    if (rev !== answer?.rev) reload();
   });
-  client.on('hello', () => {
-    stale = true;
-    if (on) void load();
-  });
+  client.on('hello', reload);
   client.on('known', render);
   client.on('state', () => {
-    if (on && failed && client.connection === 'online') {
-      stale = true;
-      void load();
-    }
+    if (on && failed && client.connection === 'online') reload();
+    else render();
   });
   client.on('ended', () => close());
   return {
-    open,
+    open: openPane,
+    close,
     defer() {
-      if (!on) return null;
+      if (!previewing) return null;
       if (!deferred) {
         deferred = new Promise((done) => (release = done));
+        if (compare) compare.deferred = true;
         render();
       }
       return deferred;

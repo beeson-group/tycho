@@ -3,6 +3,7 @@ import { api, HttpError, type ExportJob, type FileEntry, type GitPullResult, typ
 import type { Move } from '../../../../src/references.ts';
 import { kindOf } from '../../../../src/files/tree.ts';
 import { uncovered } from '../tree.ts';
+import { ConnectDialog } from './ConnectDialog.tsx';
 import { Files } from './Files.tsx';
 import { FileView, type Draft } from './FileView.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
@@ -162,6 +163,8 @@ export function WorkspaceView({ projectId, preloaded, updateTheme, onBack }: Pro
   const renames = useRef<Move[]>([]);
   const [openFolders] = useState(() => new Set<string>());
   const [showShare, setShowShare] = useState(false);
+  const [showConnect, setShowConnect] = useState(false);
+  const choosing = useRef<(() => void)[]>([]);
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [upgradeHits, setUpgradeHits] = useState<{ rule: string; count: number }[]>([]);
   const [showTransfer, setShowTransfer] = useState(false);
@@ -480,7 +483,12 @@ export function WorkspaceView({ projectId, preloaded, updateTheme, onBack }: Pro
     }
   };
 
-  const conflictOf = (pull?: GitPullResult) => (pull?.conflictBranch ? `The pull conflicted. Your slides were kept on the branch ${pull.conflictBranch}${pull.conflictBranchPushed ? ', which was pushed to GitHub.' : ', which is on this server only.'}` : null);
+  const closeConnect = () => {
+    setShowConnect(false);
+    for (const done of choosing.current.splice(0)) done();
+  };
+
+  const conflictOf = (pull?: GitPullResult) => (pull?.status === 'conflict' ? pull.message : null);
   const GIT: Record<string, (args: Record<string, unknown>) => Promise<unknown>> = {
     load: async ({ fetch }) => {
       const [st, lg] = await Promise.all([api.gitStatus(projectId, fetch === true), api.gitLog(projectId)]);
@@ -491,10 +499,13 @@ export function WorkspaceView({ projectId, preloaded, updateTheme, onBack }: Pro
         ahead: st.status.ahead,
         behind: st.status.behind,
         fetchError: st.fetchError,
+        offline: st.offline,
         repo: st.githubRepo ?? '',
         linkedBranch: st.githubBranch || 'main',
         autoBackupMinutes: st.autoBackupMinutes ?? 0,
         linked: !!st.githubRepo,
+        url: st.githubUrl,
+        conflicts: st.conflicts,
         commits: lg.commits,
         canEdit,
         canManage,
@@ -506,11 +517,36 @@ export function WorkspaceView({ projectId, preloaded, updateTheme, onBack }: Pro
       await loadFiles();
     },
     diff: () => api.gitDiff(projectId),
+    branches: () => api.gitBranches(projectId),
+    deck: ({ ref }) => api.gitDeck(projectId, String(ref)),
+    resolve: ({ sha, slide, use }) => api.gitResolve(projectId, { sha: String(sha), slide: Number(slide), use: String(use) }),
+    choose: async () => {
+      if (!canManage) throw new Error('owner permission required to link a repository');
+      await loadMeta();
+      await new Promise<void>((done) => {
+        choosing.current.push(done);
+        setShowConnect(true);
+      });
+    },
+    connect: async ({ repo, branch, autoBackupMinutes }) => {
+      const body = { repo: String(repo), branch: typeof branch === 'string' && branch ? branch : 'main', autoBackupMinutes: typeof autoBackupMinutes === 'number' && autoBackupMinutes >= 0 ? autoBackupMinutes : undefined };
+      const every = body.autoBackupMinutes ? `, every ${body.autoBackupMinutes} minutes` : '';
+      if (!window.confirm(`Back up this talk to ${body.repo} on GitHub, branch ${body.branch}${every}?`)) return false;
+      await api.gitLink(projectId, body);
+      await loadMeta();
+      return true;
+    },
+    disconnect: async () => {
+      if (!window.confirm('Unlink this talk from its GitHub repository?')) return false;
+      await api.gitUnlink(projectId);
+      await loadMeta();
+      return true;
+    },
     commit: async ({ message, sync }) => {
       const res = await api.gitCommit(projectId, { message: typeof message === 'string' && message ? message : undefined, sync: sync === true });
       if (res.pushError) throw new Error(`${res.commit.committed ? 'Committed' : 'Nothing to commit'}, but not pushed: ${res.pushError}`);
       const conflict = conflictOf(res.pull);
-      const text = conflict ? `Kept your slides on ${res.pull!.conflictBranch}` : !res.commit.committed ? (sync && res.pushed ? 'Nothing to commit, synced' : 'Nothing to commit') : sync && res.pushed ? `Committed and synced ${res.commit.message}` : `Committed ${res.commit.message}`;
+      const text = conflict ? conflict : !res.commit.committed ? (sync && res.pushed ? 'Nothing to commit, synced' : 'Nothing to commit') : sync && res.pushed ? `Committed and synced ${res.commit.message}` : `Committed ${res.commit.message}`;
       return { text, conflict, committed: res.commit.committed };
     },
     pull: async () => {
@@ -518,13 +554,10 @@ export function WorkspaceView({ projectId, preloaded, updateTheme, onBack }: Pro
       return { text: res.pull.message, conflict: conflictOf(res.pull) };
     },
     push: async () => ({ text: `Pushed ${(await api.gitPush(projectId)).pushed.branch}` }),
-    link: async ({ repo, branch, autoBackupMinutes }) => {
-      const target = typeof repo === 'string' ? repo.trim() : '';
-      if (!window.confirm(target ? `Back up this talk to ${target} on GitHub?` : 'Unlink this talk from its GitHub repository?')) return { text: null };
-      if (target) await api.gitLink(projectId, { repo: target, branch: typeof branch === 'string' && branch ? branch : 'main', autoBackupMinutes: typeof autoBackupMinutes === 'number' && autoBackupMinutes >= 0 ? autoBackupMinutes : undefined });
-      else await api.gitUnlink(projectId);
-      await loadMeta();
-      return { text: target ? `Linked ${target}` : 'Unlinked' };
+    link: async (args) => {
+      const target = typeof args.repo === 'string' ? args.repo.trim() : '';
+      const done = await (target ? GIT.connect!({ ...args, repo: target }) : GIT.disconnect!({}));
+      return { text: !done ? null : target ? `Linked ${target}` : 'Unlinked' };
     },
   };
 
@@ -651,6 +684,8 @@ export function WorkspaceView({ projectId, preloaded, updateTheme, onBack }: Pro
       )}
 
       {showShare && <ShareDialog projectId={projectId} canManage={canManage} onShowLink={loadMeta} onError={setError} onClose={() => setShowShare(false)} />}
+
+      {showConnect && project && <ConnectDialog project={project} onConnected={loadMeta} onError={setError} onClose={closeConnect} />}
 
       {showUpgrade && (
         <Dialog title="Update Theme" onClose={() => setShowUpgrade(false)}>

@@ -12,6 +12,7 @@ const slideEl = (slide) => `document.querySelectorAll('.reveal .slides > section
 const COMMENT_KEY = process.platform === 'darwin' ? 'Mod+Alt+M' : 'Shift+F2';
 const TAB_KEY = (n) => (process.platform === 'darwin' ? `Ctrl+Mod+${n}` : `Ctrl+Shift+${n}`);
 const PANE = '.beeson-edit-inspector .panel.comments';
+const ADD = '.beeson-edit-inspector .title .add';
 const OFFLINE = 'Comments can be sent once you are back online';
 const ENDED = 'The session has ended';
 
@@ -38,7 +39,7 @@ const EMPTY = `document.querySelector('${PANE} .empty')?.textContent ?? null`;
 const COUNT = `document.querySelector('.beeson-session-comments').getAttribute('aria-label')`;
 const TOASTS = `[...document.querySelectorAll('.beeson-session-toast > span')].map((s) => s.textContent)`;
 const TABS = `[...document.querySelectorAll('.beeson-edit-inspector .tabs button')].filter((b) => !b.hidden).map((b) => b.textContent)`;
-const TAB = `document.querySelector('.beeson-edit-inspector .tabs button[aria-selected="true"]')?.textContent ?? null`;
+const TAB = `(document.querySelector('.beeson-edit-inspector > .title:not([hidden]) h2') ?? document.querySelector('.beeson-edit-inspector .tabs:not([hidden]) button[aria-selected="true"]'))?.textContent ?? null`;
 const REFUSED = [/ERR_CONNECTION_REFUSED|ERR_CONNECTION_RESET|ERR_EMPTY_RESPONSE|ERR_SOCKET_NOT_CONNECTED/, /status of 502/, /status of 404 .*\/\.session\/events\?/];
 
 const HITS = (selector) => `[...document.querySelectorAll(${JSON.stringify(selector)})].filter((b) => b.getClientRects().length).map((b) => {
@@ -517,19 +518,19 @@ for (const from of ['online', 'offline']) {
     if (from === 'online') await a.waitFor(`window.__answers > window.__before`);
     assert.deepEqual(await a.evaluate(`window.BeesonEditor.state('insert.comment')`), { id: 'insert.comment', label: 'Comment', enabled: false, checked: null, why: ENDED });
     await sees(a, SENDS, [['Comment', true, ENDED], ['Resolve', true, ENDED], ['Thread actions', true, ENDED], ['Reply', true, ENDED]]);
-    assert.deepEqual(await a.evaluate(`(() => { const b = document.querySelector('${PANE} .add'); return [b.disabled, b.title]; })()`), [true, ENDED]);
+    assert.deepEqual(await a.evaluate(`(() => { const b = document.querySelector('${ADD}'); return [b.disabled, b.title]; })()`), [true, ENDED]);
     assert.equal(await a.evaluate(`__net.count('/.session/events') - window.__polls`), 0, 'the page polled after it left');
     clean(a, from === 'offline' ? REFUSED : [/status of 404 .*\/\.session\/events\?/]);
   });
 }
 
-test('the three tabs of the inspector and the keys of the pane, text that looks like HTML, and a phone of 390 px', { timeout: 300_000 }, async (t) => {
+test('the panels of the inspector and the keys of the pane, text that looks like HTML, and a phone of 390 px', { timeout: 300_000 }, async (t) => {
   const { browser, server, pages: [a, b] } = await pair(t, ['<b>Ann</b>', 'Ben']);
   const RAW = '<img src=x onerror="window.__html = 1"><b>bold</b> & <script>window.__html = 2</script>';
 
-  await t.test('the tabs Format, Steps, and Comments take their keys and the arrow keys', async () => {
+  await t.test('Format, Steps, and Comments take their keys, and the two tabs take the arrow keys', async () => {
     await front(a);
-    assert.deepEqual(await a.evaluate(TABS), ['Format', 'Steps', 'Comments']);
+    assert.deepEqual(await a.evaluate(TABS), ['Format', 'Steps']);
     await click(a, '.reveal .slides > section:nth-child(1)');
     for (const [n, tab] of [[4, 'Comments'], [1, 'Format'], [2, 'Steps'], [4, 'Comments'], [4, null]]) {
       await press(a, TAB_KEY(n));
@@ -537,10 +538,11 @@ test('the three tabs of the inspector and the keys of the pane, text that looks 
     }
     await press(a, TAB_KEY(1));
     await a.evaluate(`document.querySelector('#beeson-edit-tab-format').focus()`);
-    for (const [key, tab] of [['ArrowRight', 'Steps'], ['ArrowRight', 'Comments'], ['ArrowRight', 'Format'], ['ArrowLeft', 'Comments']]) {
+    for (const [key, tab] of [['ArrowRight', 'Steps'], ['ArrowRight', 'Format'], ['ArrowLeft', 'Steps']]) {
       await press(a, key);
       await sees(a, `[${TAB}, document.activeElement.textContent]`, [tab, tab], `the tab after ${key}`);
     }
+    await press(a, TAB_KEY(4));
     assert.equal(await a.evaluate(`window.BeesonEditor.state('view.comments').checked`), true, 'the command Comments checked');
   });
 

@@ -6,7 +6,7 @@ import type { TreeHooks } from '../../editor/media/tree.ts';
 import type { Port } from '../../editor/session/port.ts';
 import type { PresenceHooks, Shape } from '../../editor/session/presence.ts';
 import type { SlideHooks } from '../../editor/session/slides.ts';
-import type { CommentsTab } from '../../editor/shell/shell.ts';
+import type { SidePanel } from '../../editor/shell/shell.ts';
 import type { Dialog, DialogOptions, ExportMode, ModePicker } from '../../editor/ui/dialog.ts';
 import type { MenuItem, MenuOptions, OpenMenu } from '../../editor/ui/menu.ts';
 
@@ -34,7 +34,7 @@ export type Handover = {
 };
 
 export type HistoryShell = {
-  inspector: HTMLElement | null;
+  tab: SidePanel;
   onCommand(fn: () => void): void;
   setMode(on: boolean, back?: () => void): void;
   canvas(): DOMRect;
@@ -42,7 +42,7 @@ export type HistoryShell = {
 };
 
 export type CommentsShell = {
-  tab: CommentsTab;
+  tab: SidePanel;
   describe(el: Element): { kind: string; text: string };
   target(): { el: Element | null; slide: Element | null };
   frame(el: Element | null, slide: Element | null): void;

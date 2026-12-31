@@ -216,7 +216,6 @@ async function init(): Promise<void> {
       autoPlayMedia: false,
       keyboard: false,
       autoAnimate: false,
-      viewDistance: 1,
       controls: false,
       progress: false,
       slideNumber: false,

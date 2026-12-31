@@ -496,7 +496,7 @@ export class Frames {
         this.grouping.title = label;
         this.grouping.setAttribute('aria-label', label);
         this.grouping.classList.toggle('filled', filled);
-        this.grouping.innerHTML = groupIcon(filled);
+        this.grouping.replaceChildren(icon(filled ? 'ungroup' : 'group', 16));
       }
       const left = Math.min(...columns.map((c) => c.at.left)), top = Math.min(...columns.map((c) => c.at.top));
       const at = columns.length === 1 ? { ...buttons[0], top: buttons[0].top + ROW } : { left: left - HANDLE_GAP - HANDLE, top: top - ROW, width: HANDLE, height: HANDLE };
@@ -596,8 +596,6 @@ export class Frames {
     this.gaps.slice(n).forEach((d) => (d.hidden = true));
   }
 }
-
-const groupIcon = (filled: boolean): string => `<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="2.5" width="15" height="15" rx="1"${filled ? '' : ' stroke-dasharray="2 2.6"'}/><rect x="5.5" y="5.5" width="5" height="5"${filled ? ' fill="currentColor"' : ''}/><rect x="9.5" y="9.5" width="5" height="5"${filled ? ' fill="currentColor"' : ''}/></svg>`;
 
 let installed: Frames | null = null;
 

@@ -160,8 +160,8 @@ describe('clipboard commands and keys in the menus', () => {
 })()`);
 
   for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`the insert group of the toolbar is Table, Text, Formula, Shape, and Media, with labels while they fit (${platform})`, async (t) => {
-      for (const [width, labels] of [[1600, true], [1080, true]]) {
+    if (platform === 'other') test(`the insert group of the toolbar is Table, Text, Formula, Shape, Media, and QR Code, with labels while they fit (${platform})`, async (t) => {
+      for (const [width, labels] of [[1600, true], [1140, true]]) {
         const page = await load(t, platform, { size: { width, height: 800 } });
         const group = await insertGroup(page);
         assert.deepEqual(group.map((b) => [b.id, b.text, b.split]), [
@@ -170,6 +170,7 @@ describe('clipboard commands and keys in the menus', () => {
           ['insert.formula', 'Formula', false],
           ['insert.shape.rounded', 'Shape', true],
           ['insert.image', 'Media', true],
+          ['insert.qr', 'QR Code', false],
         ], `${width}: the insert group`);
         assert.ok(group.every((b) => b.label === labels), `${width}: the labels`);
         assert.equal(await page.evaluate(`!!document.querySelector('.beeson-edit-top .more-groups')`), false, `${width}: the menu More`);
@@ -181,7 +182,7 @@ describe('clipboard commands and keys in the menus', () => {
       }
     });
 
-    if (platform === 'other') test(`the arrow of Media lists the inserts of a picture, and QR Code from it is inserted and undone byte for byte (${platform})`, async (t) => {
+    if (platform === 'other') test(`the arrow of Media lists the inserts of a picture without QR Code, whose button inserts one that is undone byte for byte (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: LAYOUTS });
       await page.evaluate(`Reveal.slide(${MATH})`);
       await sleep(200);
@@ -189,12 +190,14 @@ describe('clipboard commands and keys in the menus', () => {
       await click(page, await center(page, '.beeson-edit-split:has([data-command="insert.image"]) .more'));
       await sleep(100);
       const rows = await menuRows(page);
-      assert.deepEqual(rows.map((r) => r.label), ['Image…', 'Video…', 'TikZ Figure', 'QR Code', 'Backdrop…', 'Choose File…']);
+      assert.deepEqual(rows.map((r) => r.label), ['Image…', 'Video…', 'TikZ Figure', 'Backdrop…', 'Choose File…']);
       assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-edit-menu .rule').length`), 1, 'Choose File… is not set apart by a rule');
-      await click(page, await center(page, '.beeson-edit-menu .item[data-command="insert.qr"]'));
+      assert.ok((await barMenu(page, 'Insert')).some((r) => r.id === 'insert.qr' && r.label === 'QR Code'), 'QR Code is not in the menu Insert');
+      await press(page, 'Escape');
+      await click(page, await center(page, '.beeson-edit-top [data-command="insert.qr"]'));
       await sleep(300);
       const edited = await render(page);
-      assert.ok(edited.length > page.source.length && edited.includes('class="qr"'), 'QR Code of the list of Media did not insert a QR code');
+      assert.ok(edited.length > page.source.length && edited.includes('class="qr"'), 'the button QR Code did not insert a QR code');
       await page.evaluate('window.BeesonEditor.undo()');
       await sleep(150);
       assert.equal(await render(page), page.source);

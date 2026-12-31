@@ -53,7 +53,7 @@ const CSS = `
 .beeson-edit-menu.help { min-width: 300px; max-width: 560px; }
 .beeson-edit-menu .search { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; margin: -5px -5px 0; padding: 8px 11px 4px 13px; background: var(--ed-menu); }
 .beeson-edit-menu .search .field { position: relative; flex: 1; display: flex; align-items: center; }
-.beeson-edit-menu .search svg { position: absolute; left: 6px; width: 12px; height: 12px; color: var(--ed-muted); pointer-events: none; }
+.beeson-edit-menu .search svg { position: absolute; left: 5px; color: var(--ed-muted); pointer-events: none; }
 .beeson-edit-menu .search input { flex: 1; min-width: 0; height: 22px; box-sizing: border-box; padding: 0 6px 0 22px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); font: inherit; outline: none; }
 .beeson-edit-menu .search input:focus { border-color: transparent; box-shadow: 0 0 0 3px var(--ed-focus); }
 .beeson-edit-menu .search input::-webkit-search-cancel-button { display: none; }
@@ -333,8 +333,7 @@ class Menu {
     input.setAttribute('aria-autocomplete', 'list');
     input.setAttribute('aria-controls', this.el.id);
     input.setAttribute('aria-expanded', 'false');
-    field.innerHTML = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="5" cy="5" r="3.6"/><path d="M7.7 7.7 11 11" stroke-linecap="round"/></svg>';
-    field.append(input);
+    field.append(icon('search', 14), input);
     box.append(make('span', 'name', 'Search'), field);
     const results = make('div', 'results');
     results.setAttribute('role', 'group');

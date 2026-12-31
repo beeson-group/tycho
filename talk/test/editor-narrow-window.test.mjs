@@ -402,7 +402,7 @@ describe('a split button folded into More', () => {
       await click(page, MORE);
       await frames(page);
       const root = await rows(page, 0);
-      assert.deepEqual(root.map((r) => (r === '-' ? '-' : r.label)), ['Table', 'Text', 'Formula', 'Shape', 'Media', '-', 'Preview', 'Present', '-', 'Save']);
+      assert.deepEqual(root.map((r) => (r === '-' ? '-' : r.label)), ['Table', 'Text', 'Formula', 'Shape', 'Media', 'QR Code', '-', 'Preview', 'Present', '-', 'Save']);
       for (const r of root) if (r !== '-') assert.equal(r.sub, Object.values(SPLITS).includes(r.label), `${r.label} opens a submenu: ${r.sub}`);
       for (const [id, label] of Object.entries(SPLITS)) {
         await hover(page, label, 0);

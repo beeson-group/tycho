@@ -5,6 +5,7 @@ import { inflateSync } from 'node:zlib';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { byteExact, press } from './helpers/editor.mjs';
+import { CONTRAST } from '../../web/src/runtime/icons.ts';
 
 const clipAtEnd = `(async () => {
   const root = document.documentElement;
@@ -325,6 +326,24 @@ const switchBox = `(() => {
   const b = document.querySelector('.theme-switch').getBoundingClientRect();
   return { width: Math.round(b.width * 10) / 10, height: Math.round(b.height * 10) / 10 };
 })()`;
+
+test('the mode button and the one of the status bar show the same phase of the Moon in both modes', { timeout: 120000 }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ width: 1280, height: 800 });
+  const moon = { grid: '0 0 24 24', d: [...CONTRAST.d, ...CONTRAST.filled], fill: 'currentColor' };
+  const seen = (selector) => page.evaluate(`(() => {
+    const svg = document.querySelector('${selector}');
+    return { grid: svg.getAttribute('viewBox'), d: [...svg.children].map((p) => p.getAttribute('d')), fill: svg.lastElementChild.getAttribute('fill') };
+  })()`);
+  for (const theme of ['dark', 'light']) {
+    await page.goto(deckUrl('test-deck.html', `edit&still&theme=${theme}`));
+    await page.waitFor(deckSettled);
+    await page.waitFor('window.BeesonEditor?.ready.then(() => true)');
+    assert.deepEqual(await seen('.theme-switch svg'), moon, theme);
+    assert.deepEqual(await seen('.beeson-edit-bottom [aria-label="Flip the mode of the slide"] svg'), moon, theme);
+  }
+});
 
 test('the mode button is at least 24 px wide and high on a phone, in both modes, and keeps its size of 28 px of the slide on a desktop', { timeout: 120000 }, async (t) => {
   const browser = await launch();

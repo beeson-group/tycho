@@ -105,10 +105,9 @@ async function touch(page, selector) {
   }
 }
 
-async function comment(page, text, how = 'key') {
+async function comment(page, text) {
   await front(page);
-  if (how === 'key') await press(page, COMMENT_KEY);
-  else await click(page, '[data-command="insert.comment"]');
+  await press(page, COMMENT_KEY);
   await page.waitFor(`document.activeElement?.matches('${PANE} .draft textarea')`);
   await type(page, text);
   const label = await page.evaluate(`document.querySelector('${PANE} .draft .anchor').textContent`);
@@ -144,7 +143,7 @@ test('a comment on an element, on the text element of the caret, and on a slide 
   await b.waitFor(`${badgeOf(el(1, 'h2'))} === '1*'`);
 
   await click(a, '.beeson-edit-nav .row:nth-of-type(2)');
-  assert.equal(await comment(a, 'On the slide', 'toolbar'), 'On Slide 2');
+  assert.equal(await comment(a, 'On the slide'), 'On Slide 2');
   await front(b);
   await b.waitFor(`${badgeOf(slideEl(1), true)} === '1*'`);
 

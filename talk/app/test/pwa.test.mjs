@@ -176,11 +176,15 @@ test('the logo and the name are at the top left of the home page, of the bar whi
     assert.deepEqual(editor.look, look, `the editor ${where}`);
     assert.deepEqual({ ...editor, look: null }, { look: null, text: home.text, lines: 1, left: opening.left, inside: true, height, fits: true }, `the editor ${where}`);
 
-    const places = () => page.evaluate(`[...${DECK}.querySelectorAll('.beeson-edit-titlebar, .beeson-edit-titlebar .lead, .beeson-session-back, .beeson-session-back .name, .beeson-edit-titlebar :is(.doc, .right, [role=menuitem])')].map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(' '); })`);
-    const rest = await places();
-    await page.evaluate(`${DECK}.querySelector('.beeson-session-back').focus({ focusVisible: true })`);
-    assert.equal(await page.evaluate(`getComputedStyle(${DECK}.querySelector('.beeson-session-back .home')).display`), 'block');
-    assert.deepEqual(await places(), rest, `the house in place of the logo moves a part ${where}`);
+    const [rest, house, focused] = await page.evaluate(`(() => {
+      const doc = ${DECK};
+      const places = () => [...doc.querySelectorAll('.beeson-edit-titlebar, .beeson-edit-titlebar .lead, .beeson-session-back, .beeson-session-back .name, .beeson-edit-titlebar :is(.doc, .right, [role=menuitem])')].map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(' '); });
+      const rest = places();
+      doc.querySelector('.beeson-session-back').focus({ focusVisible: true });
+      return [rest, getComputedStyle(doc.querySelector('.beeson-session-back .home')).display, places()];
+    })()`);
+    assert.equal(house, 'block');
+    assert.deepEqual(focused, rest, `the house in place of the logo moves a part ${where}`);
     await page.close();
   }
 });
@@ -203,17 +207,20 @@ test('the title bar of the editor stays one row of 28 px with the name and with 
       await page.evaluate(`(async () => {
         const doc = ${DECK};
         const row = doc.querySelector('.beeson-edit-titlebar');
-        const me = doc.querySelector('.beeson-session-avatar.me');
-        for (const el of doc.querySelectorAll('.other')) el.remove();
-        for (let i = 0; i < ${others}; i++) {
-          const other = me.cloneNode(true);
-          other.classList.replace('me', 'other');
-          me.after(other);
-        }
         const painted = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-        for (const wide of ['calc(100% - 1px)', '']) {
-          row.style.width = wide;
-          await painted();
+        for (let tries = 0; tries < 50; tries++) {
+          const me = doc.querySelector('.beeson-session-avatar.me');
+          for (const el of doc.querySelectorAll('.other')) el.remove();
+          for (let i = 0; i < ${others}; i++) {
+            const other = me.cloneNode(true);
+            other.classList.replace('me', 'other');
+            me.after(other);
+          }
+          for (const wide of ['calc(100% - 1px)', '']) {
+            row.style.width = wide;
+            await painted();
+          }
+          if (me.isConnected && row.querySelectorAll('.other').length === ${others}) break;
         }
         return [${width}, row.offsetHeight, row.scrollWidth <= row.clientWidth, row.querySelectorAll('.other').length];
       })()`),

@@ -818,7 +818,7 @@ export async function startAppServer(
 
     if (path === '/api/template/thumb' && method === 'GET') {
       const talk = { id: 'template', root: templateDir(), themeVersion: config.currentThemeVersion, poster: false };
-      writeThumb(req, res, url, closing ? null : thumbs.coverPicture(talk, modeOf(url), ''));
+      writeThumb(req, res, url, thumbs.coverPicture(talk, modeOf(url), ''));
       return;
     }
 
@@ -2206,13 +2206,13 @@ export async function startAppServer(
     purgeDeleted,
     close: async () => {
       closing = true;
+      thumbs.close();
       clearInterval(purger);
       const stopped = Promise.all(servers.map((server) => new Promise<void>((done) => server.close(() => done()))));
       const force = setTimeout(() => servers.forEach((server) => server.closeAllConnections()), 300);
       force.unref();
       await gitAutoBackup.stop();
       await purging.catch(() => {});
-      thumbs.close();
       await verifier.close();
       await exportsQueue.drain();
       await pool.closeAll();

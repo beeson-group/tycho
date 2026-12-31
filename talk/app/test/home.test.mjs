@@ -513,6 +513,60 @@ test('the old picture of a changed slide is displayed until the new one is rende
   assert.deepEqual([pictures(), covers()], [[], 0], 'a picture that came late is fetched again');
 });
 
+test('the address of a picture keeps its picture, and a changed cover has another address', { timeout: 120_000 }, async (t) => {
+  const { running, alice, talk, ready } = await covered(t, 2);
+  await ready();
+  const at = async () => (await alice.get('/api/projects')).data.projects[0].thumbRev;
+  const thumb = async (key) => {
+    const res = await fetch(`${running.url}/api/projects/${talk.id}/thumb?mode=dark&at=${key}`, { headers: { cookie: alice.cookie } });
+    return { cache: res.headers.get('cache-control'), picture: createHash('sha256').update(Buffer.from(await res.arrayBuffer())).digest('hex') };
+  };
+  const first = await at();
+  const before = await thumb(first);
+  assert.match(before.cache, /immutable/);
+  await alice.put(`/api/projects/${talk.id}/cover`, { slide: 2 });
+  const second = await at();
+  assert.notEqual(second, first);
+  assert.deepEqual(await thumb(first), before);
+  const after = await thumb(second);
+  assert.match(after.cache, /immutable/);
+  assert.notEqual(after.picture, before.picture);
+  assert.deepEqual(await thumb('unknown'), { cache: 'private, no-cache', picture: after.picture });
+});
+
+test('no answer without a picture is stored by a browser, and a server that closes stops its pictures first and starts none', { timeout: 120_000 }, async (t) => {
+  const { running, alice, talk, slides } = await covered(t, 2);
+  const bob = await signIn(running.url, 'bob', 'Bob');
+  const answer = async (path, cookie) => {
+    const res = await fetch(`${running.url}/api/projects/${path}`, { headers: cookie ? { cookie } : {} });
+    return [res.status, res.headers.get('cache-control')];
+  };
+  const runs = [];
+  running.verifier.thumbnails = (...args) => new Promise((done) => {
+    const signal = args.at(-1);
+    runs.push(signal);
+    signal.addEventListener('abort', done);
+  });
+  const path = `${talk.id}/thumb?mode=dark`;
+  assert.deepEqual(await answer(`${path}&at=0`, alice.cookie), [204, 'no-store']);
+  assert.deepEqual(await answer(`${path}&slide=${(await slides())[0].at}`, alice.cookie), [204, 'no-store']);
+  assert.deepEqual(await answer(`${path}&at=0`), [401, 'no-store']);
+  assert.deepEqual(await answer(`${path}&at=0`, bob.cookie), [404, 'no-store']);
+  assert.deepEqual(await answer('unknown/thumb?mode=dark&at=0', alice.cookie), [404, 'no-store']);
+  assert.equal(runs.length, 1);
+  const stop = running.gitAutoBackup.stop.bind(running.gitAutoBackup);
+  const seen = {};
+  running.gitAutoBackup.stop = async () => {
+    seen.stopped = runs[0].aborted;
+    seen.answer = await answer(`${path}&at=0`, alice.cookie).catch(() => null);
+    await stop();
+  };
+  await running.close();
+  assert.equal(seen.stopped, true, 'a picture is still rendered while the server closes');
+  assert.deepEqual(seen.answer, null);
+  assert.equal(runs.length, 1);
+});
+
 test('Delete shows Undo, and Recently Deleted restores the talk later', { timeout: 90_000 }, async (t) => {
   const { running } = await boot(t);
   const alice = await signIn(running.url, 'alice', 'Alice');

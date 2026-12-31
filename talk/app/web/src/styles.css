@@ -637,8 +637,14 @@ textarea.field {
   display: grid;
   place-items: center;
   flex: none;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
+}
+
+.home-name {
+  flex: none;
+  font: 400 15px/1 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', 'URW Palladio L', Georgia, serif;
+  letter-spacing: 0.02em;
 }
 
 .home-logo > * {
@@ -677,18 +683,12 @@ button:focus-visible > .home-logo .home {
   align-self: flex-start;
   gap: 8px;
   margin: 0 0 10px 6px;
-  padding: 2px 4px;
+  padding: 3px 4px;
   border: 0;
   border-radius: 5px;
   background: transparent;
   color: inherit;
-  font: 500 17px/1 var(--serif);
   cursor: default;
-}
-
-.side .brand .home-logo {
-  width: 22px;
-  height: 22px;
 }
 
 .side nav {
@@ -1045,8 +1045,12 @@ button:focus-visible > .home-logo .home {
 }
 
 .titlebar .back {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
   height: 22px;
-  padding: 0 4px;
+  padding: 0 6px 0 4px;
   border: 0;
   border-radius: 5px;
   background: transparent;

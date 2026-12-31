@@ -308,7 +308,7 @@ export function install(app: App): void {
   document.body.append(header, inspector, edge);
   app.listen('resize', () => app.stage.live || syncInspector());
   app.listen('report', () => {
-    if (pane === 'comments' && !app.session && !inSession()) setPane(formatShown() ? 'format' : 'comments', formatShown());
+    if (pane === 'comments' && !app.session && !inSession() && !sidePanels.comments!.panel.hasChildNodes()) setPane(formatShown() ? 'format' : 'comments', formatShown());
     ids.forEach((id, i) => {
       const s = app.commands.get(commandOf(id)) ? app.commands.state(commandOf(id)) : null;
       buttons[i].disabled = !!s && !s.enabled;

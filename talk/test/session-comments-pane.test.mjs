@@ -1196,8 +1196,10 @@ test('while a version is open in History, the badges and the button Comments are
   await a.evaluate(`window.BeesonEditor.exec('view.comments')`);
   await sees(a, `[...document.querySelectorAll('.beeson-comment-badge')].filter((b) => b.getClientRects().length).length`, 1);
   await a.evaluate(`window.BeesonEditor.exec('file.history')`);
-  await a.waitFor(`!!document.querySelector('.beeson-session-history .point')`);
-  await click(a, '.beeson-session-history .point');
+  await a.waitFor(`!!document.querySelector('.beeson-session-history .fold')`);
+  await click(a, '.beeson-session-history .fold');
+  await a.waitFor(`!!document.querySelector('.beeson-session-history .point.version')`);
+  await click(a, '.beeson-session-history .point.version');
   await a.waitFor(`document.documentElement.classList.contains('beeson-history')`);
   await sees(a, `[...document.querySelectorAll('.beeson-comment-badge')].filter((b) => b.getClientRects().length).length`, 0, 'the badges shown in the mode');
   assert.equal(await a.evaluate(`!!document.querySelector('.beeson-session-comments').closest('[inert]')`), true, 'the button Comments is inert');

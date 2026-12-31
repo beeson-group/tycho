@@ -6,17 +6,19 @@ import { keepRename } from './renames.ts';
 import { SCRIPT } from './script.ts';
 
 const CSS = `
-.beeson-edit-titlebar .lead button.beeson-session-back { display: inline-flex; align-items: center; gap: 2px; height: 22px; padding: 0 8px 0 2px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; cursor: default; white-space: nowrap; }
+.beeson-edit-titlebar .lead button.beeson-session-back { display: inline-flex; flex: none; align-items: center; gap: 8px; height: 22px; padding: 0 6px 0 4px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; cursor: default; white-space: nowrap; }
 .beeson-edit-titlebar .lead button.beeson-session-back:hover { background: var(--ed-hover); }
 .beeson-edit-titlebar .lead button.beeson-session-back:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
 .beeson-edit-titlebar .lead button.beeson-session-back svg { flex: none; color: var(--ed-muted); }
-.beeson-edit-titlebar .lead button.beeson-session-back .logo { display: block; width: 18px; height: 18px; border-radius: 50%; }
-.beeson-edit-titlebar .lead button.beeson-session-back:has(.logo) { padding: 0 4px; }
-.beeson-edit-titlebar.narrow .lead button.beeson-session-back { padding: 0 2px 0 4px; }
-.beeson-edit-titlebar.narrow .lead button.beeson-session-back .name { display: none; }
+.beeson-edit-titlebar .lead button.beeson-session-back .logo { display: block; width: 20px; height: 20px; border-radius: 50%; }
+.beeson-edit-titlebar .lead button.beeson-session-back .name { font: 400 15px/1 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', 'URW Palladio L', Georgia, serif; letter-spacing: 0.02em; }
 .beeson-edit-titlebar .lead button.beeson-session-back .home { display: none; color: var(--ed-text); }
 .beeson-edit-titlebar .lead button.beeson-session-back:is(:hover, :focus-visible):has(.logo) .logo { display: none; }
 .beeson-edit-titlebar .lead button.beeson-session-back:is(:hover, :focus-visible):has(.logo) .home { display: block; }
+@media (min-width: 800px) and (max-width: 1119.98px) {
+  .beeson-edit-titlebar .lead button.beeson-session-back { padding-right: 2px; }
+  .beeson-edit-titlebar .beeson-edit-menubar [role=menuitem] { padding: 0 3px; }
+}
 .beeson-session-file :is(.beeson-edit-top, .beeson-edit-bottom) { opacity: 0.4; }
 `;
 
@@ -51,11 +53,11 @@ export function install(client: Client): void {
   back.setAttribute('aria-label', 'Back to the talks');
   const logo = make('img', 'logo');
   logo.alt = '';
-  logo.addEventListener('error', () => logo.replaceWith(client.shell.icon('chevron-left', 16), make('span', 'name', 'Talks')), { once: true });
+  logo.addEventListener('error', () => logo.replaceWith(client.shell.icon('chevron-left', 20)), { once: true });
   logo.src = SCRIPT ? new URL('../brand/logo.png', SCRIPT).href : new URL('brand/logo.png', document.baseURI).href;
-  const home = client.shell.icon('home', 18);
+  const home = client.shell.icon('home', 20);
   home.classList.add('home');
-  back.append(logo, home);
+  back.append(logo, home, make('span', 'name', 'tycho.talk'));
   back.addEventListener('click', () => post({ type: 'slides:back' }));
   client.shell.lead.prepend(back);
   const named = () => client.port.title(client.connection === 'joining' && client.retryAt === null ? '' : state.title || null);

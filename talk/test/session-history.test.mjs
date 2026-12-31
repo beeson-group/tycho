@@ -92,8 +92,8 @@ test('the panel of a page offline reads the versions once the page is online aga
   await server.edit.exited;
   await ann.waitFor(`${C}.connection === 'offline'`);
   await openPane(ann);
-  await ann.waitFor(`${LIST}[0] === 'The versions cannot be read while the page is offline.'`, 20_000);
-  assert.equal(await ann.evaluate(`${LIST}[2]`), 'Kept');
+  await new Promise((done) => setTimeout(done, 1000));
+  assert.deepEqual(await ann.evaluate(`${LIST}.slice(0, 2)`), ['# Today', 'Kept']);
   await server.start(['--port', String(port)]);
   await until(async () => (await ann.evaluate(ONLINE)) || void (await ann.evaluate(`${C}.tryNow(), true`)), 'the page to be online', 40_000);
   await ann.waitFor(`${LIST}[0] === '# Today' && ${LIST}[1] === 'Kept'`, 20_000);

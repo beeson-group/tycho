@@ -139,7 +139,7 @@ const history = await build({
   minifySyntax: true,
   metafile: true,
   write: false,
-  banner: { js: `/*! session-history.js ${version}, the Version History of the synchronous editor of the beeson theme. AGPL-3.0 license, https://github.com/beeson-group/tycho/tree/main/talk. */` },
+  banner: { js: `/*! session-history.js ${version}, the History panel of the synchronous editor of the beeson theme. AGPL-3.0 license, https://github.com/beeson-group/tycho/tree/main/talk. */` },
 });
 writeApart(history, 'theme/session-history.js', { from: inputsOf(session), shared: ['src/editor/tokens.ts', 'src/session/protocol.ts', 'src/session/slides.ts', 'src/session/client/dom.ts', 'src/session/client/labels.ts', 'src/session/client/trusted.ts'], allowed: 'may share with theme/session.js only modules without state of their own, and takes the others from src/session/client/history.ts', write: false });
 writeApart(history, 'theme/session-history.js', sessionToEditor);

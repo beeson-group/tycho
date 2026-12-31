@@ -47,24 +47,27 @@ test('one button has the names Commit and Sync, Sync, Resolve, and Tag Version, 
   const at = await opened(talk);
   await at.until(state('Commit and Sync', '', 'No changes'));
   assert.deepEqual(await at.run(`[${Q(GO)}.disabled, ${Q(MESSAGE)}.disabled]`), [true, true]);
-  const places = await at.run(PLACES(BOX));
+  await at.until(`!!${Q('.beeson-session-history .timeline h3')}`);
+  const places = await at.run(PLACES([...BOX, '.beeson-session-history .timeline h3']));
   const shell = await at.run(PLACES(SHELL));
   const line = await at.run(PLACES([LINE]));
 
   talk.peerCommit('Ben', 'Edits of Ben', (s) => s.replace('The text of slide 9', 'Text of Ben'));
   await at.run(`${Q('.beeson-session-clock')}.click(); ${Q('.beeson-session-clock')}.click()`);
   await at.until(state('Sync', '', 'No changes'));
-  assert.equal(await at.run(PLACES(BOX)), places, 'a part was moved by the name Sync');
+  assert.equal(await at.run(PLACES([...BOX, '.beeson-session-history .timeline h3'])), places, 'a part was moved by the name Sync');
   await at.run(`${Q(GO)}.click()`);
   await settled(at, 'Text of Ben');
   await at.until(state('Commit and Sync', '', 'No changes'));
-  assert.equal(await at.run(PLACES(BOX)), places);
+  assert.equal(await at.run(PLACES([...BOX, '.beeson-session-history .timeline h3'])), places);
 
   await at.page.send('Network.enable');
   await at.page.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
-  edit(talk, 'The text of slide 11', 'Text 11');
   await at.until(state('Sync', 'Offline'), 60_000);
-  assert.equal(await at.run(PLACES(BOX)), places, 'a part was moved by the line Offline');
+  await at.run(`${Q('.beeson-session-clock')}.click(); ${Q('.beeson-session-clock')}.click()`);
+  await new Promise((done) => setTimeout(done, 1000));
+  assert.equal(await at.run(PLACES([...BOX, '.beeson-session-history .timeline h3'])), places, 'a part was moved by the line Offline');
+  edit(talk, 'The text of slide 11', 'Text 11');
   await at.page.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   await at.until(state('Commit and Sync', '', 'Slide 11'), 60_000);
   assert.deepEqual(await at.run(CHANGES), [['Slide 11', 'Outlook', 'M']]);

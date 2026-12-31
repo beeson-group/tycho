@@ -243,8 +243,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
     const changes = changesOf();
     box.render(changes, stateOf(changes));
     let note: string | null = null;
-    if (failed) note = 'The versions cannot be read while the page is offline.';
-    else if (!answer) note = 'Loading versions…';
+    if (!answer) note = failed ? 'The versions cannot be read while the page is offline.' : 'Loading versions…';
     else if (!points.length) note = 'The deck does not have earlier versions yet.';
     timeline.render(points, selected?.kind === 'point' ? selected.key : null, note);
     showSelected();

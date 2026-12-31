@@ -182,11 +182,10 @@ test('the mark of an agent on a thumbnail is its logo in a black circle with a r
   await show(cal, 'Two');
   await show(ben, 'One');
   await ben.waitFor(`document.querySelectorAll('.beeson-edit-nav .beeson-session-dots i').length === 2`);
-  const marks = await ben.evaluate(`[...document.querySelectorAll('.beeson-edit-nav .beeson-session-dots i')].map((n) => ({ agent: n.classList.contains('agent'), label: n.getAttribute('aria-label'), tone: n.style.getPropertyValue('--tone'), ring: getComputedStyle(n).boxShadow, w: n.getBoundingClientRect().width, logo: n.querySelector('.beeson-agent-logo') && (${LOGO})(n.querySelector('.beeson-agent-logo')) }))`);
+  const marks = await ben.evaluate(`[...document.querySelectorAll('.beeson-edit-nav .beeson-session-dots i')].map((n) => ({ agent: n.classList.contains('agent'), label: n.getAttribute('aria-label'), tone: (() => { const probe = document.createElement('i'); probe.style.color = n.style.getPropertyValue('--tone'); document.body.append(probe); const color = getComputedStyle(probe).color; probe.remove(); return color; })(), ring: getComputedStyle(n).boxShadow, w: n.getBoundingClientRect().width, logo: n.querySelector('.beeson-agent-logo') && (${LOGO})(n.querySelector('.beeson-agent-logo')) }))`);
   const [person, agent] = [marks.find((m) => !m.agent), marks.find((m) => m.agent)];
   assert.deepEqual([person.w, person.logo], [10, null], 'a person has a dot as before');
   assert.deepEqual(agent.logo, { w: 16, h: 16, radius: '50%', circle: 'rgb(0, 0, 0)', file: 'claude-color', filter: 'none' });
-  const tone = await ben.evaluate(`(() => { const n = document.createElement('i'); n.style.color = ${JSON.stringify(agent.tone)}; document.body.append(n); const c = getComputedStyle(n).color; n.remove(); return c; })()`);
-  assert.equal(agent.ring, `${tone} 0px 0px 0px 1.5px`);
+  assert.equal(agent.ring, `${agent.tone} 0px 0px 0px 1.5px`);
   for (const page of [ana, ben, cal]) clean(page);
 });

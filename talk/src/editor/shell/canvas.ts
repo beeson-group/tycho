@@ -49,6 +49,7 @@ html.beeson-editor .beeson-badges { clip-path: var(--ed-cell-clip, none) !import
 html.beeson-editing .reveal .slides section :is(.fragment, .r-stack > *) { visibility: visible !important; opacity: 1 !important; transition: none !important; will-change: auto !important; }
 html.beeson-editing .reveal .slides section :is(.fragment, .r-stack > *).beeson-off { visibility: hidden !important; }
 html.beeson-editing .reveal .slides section > .refs[data-generated] { pointer-events: none; }
+html.beeson-editing .reveal .slides section { contain: style; }
 `;
 
 export function install(app: App): void {

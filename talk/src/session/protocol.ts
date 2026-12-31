@@ -153,6 +153,9 @@ export const THREADS_MAX = 2000;
 export type ShareAnswer = { link: string | null; error?: string };
 
 export const COLORS = ['--data-2', '--data-3', '--data-5', '--data-7'] as const;
+const colorOf = (color: number): number => ((color % COLORS.length) + COLORS.length) % COLORS.length;
+export const toneOf = (color: number): string => `var(${COLORS[colorOf(color)]})`;
+export const inkOf = (color: number): string => (colorOf(color) === 2 ? '#fff' : '#1d1d1f');
 
 const HIDDEN = /^[\p{Default_Ignorable_Code_Point}\p{Bidi_Control}\p{Cf}]$/u;
 const SELECTOR = /^[\ufe00-\ufe0f\u{e0100}-\u{e01ef}]$/u;

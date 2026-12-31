@@ -13,7 +13,7 @@ import { loadConfig, projectOrigin } from '../server/config.ts';
 import { blankDeckHtml, duplicateProjectFolder, initProjectFolder, projectFolder, readOnlyNoFollow, writeProjectFile } from '../server/files.ts';
 import { startAppServer } from '../server/http.ts';
 import { transferSlideAssets } from '../server/transfer.ts';
-import { getFunctionName } from 'convex/server';
+import { getFunctionName, makeFunctionReference } from 'convex/server';
 import { convexToJson, jsonToConvex } from 'convex/values';
 import { ConvexStore, FileStore } from '../server/store.ts';
 import * as adminModule from '../convex/admin.ts';
@@ -683,6 +683,8 @@ test('the pool serializes evictions and opens, refuses deleted projects, and two
 
   const deleted = await jsonReq(base, `/api/projects/${project.id}`, { method: 'DELETE', cookie: owner.cookie });
   assert.equal(deleted.status, 200);
+  await assert.rejects(pool.get(project.id, project.slug, project.themeVersion), /project not found/);
+  await pool.remove(project.id);
   await assert.rejects(pool.get(project.id, project.slug, project.themeVersion), /project not found/);
   assert.equal(existsSync(dir), false);
 });
@@ -1525,7 +1527,10 @@ function fakeDb(tables) {
   return {
     reads,
     query: (table) => chain((tables[table] ??= []), table),
-    get: async (id) => find(id),
+    get: async (id) => {
+      const row = find(id);
+      return row ? { ...row } : row;
+    },
     normalizeId: (table, id) => (id.startsWith(table) ? id : null),
     patch: async (id, fields) => {
       const row = find(id);
@@ -1769,6 +1774,8 @@ test('a lease keeps a project from idle eviction, and a removed project is forgo
   assert.deepEqual(await pool.sweepIdle(Date.now() + 1000), [project.id]);
 
   await jsonReq(base, `/api/projects/${project.id}`, { method: 'DELETE', cookie: owner.cookie });
+  assert.equal(pool.isDeleting(project.id), true);
+  await pool.remove(project.id);
   assert.equal(pool.isDeleting(project.id), false);
   await assert.rejects(pool.get(project.id, project.slug, project.themeVersion), /project not found/);
 });
@@ -2213,8 +2220,29 @@ async function contractScenario(store, travel) {
   await step('a CLI token of the enabled viewer under an old name', () => store.createCliToken('v2', 'clv11', 'Laptop 1'));
   await step('sign out', () => store.signOut('o'));
   await step('whoami after signing out', () => store.whoami('o'));
+  await step('the owner opens the show link again', () => store.setShowLink('e', project.id, true, 'show2'));
+  await step('the editor cannot delete the talk', () => store.deleteProject('v2', project.id));
   await step('the new owner deletes the talk', () => store.deleteProject('e', project.id));
   await step('the deleted talk', () => store.getAccessForUser(idOf('ann'), project.id));
+  await step('the show link of the deleted talk', () => store.getByShowToken('show2'));
+  await step('the dashboard with a deleted talk', () => store.listDashboard('e'));
+  await step('the admin cannot restore the talk of the owner', () => store.restoreProject('a', project.id));
+  await step('a new deploy moves the deleted talk to its theme', () => store.setThemeVersion(project.id, 'v2'));
+  travel(30 * DAY - 60_000);
+  await step('nothing is expired before 30 days', () => store.listExpiredProjects());
+  await step('a talk that is not expired is not forgotten', () => store.forgetProject(project.id));
+  await step('the owner restores the talk', () => store.restoreProject('e', project.id));
+  await step('the owner cannot restore it twice', () => store.restoreProject('e', project.id));
+  await step('the restored talk', () => store.getAccess('e', project.id));
+  await step('the show link of the restored talk', () => store.getByShowToken('show2'));
+  await step('the dashboard with the restored talk', () => store.listDashboard('e'));
+  await step('the owner deletes the talk again', () => store.deleteProject('e', project.id));
+  travel(30 * DAY);
+  await step('the talk is expired after 30 days', () => store.listExpiredProjects());
+  await step('an expired talk is not listed', () => store.listDashboard('e'));
+  await step('an expired talk cannot be restored', () => store.restoreProject('e', project.id));
+  await step('the expired talk is forgotten', () => store.forgetProject(project.id));
+  await step('a forgotten talk is not expired again', () => store.listExpiredProjects());
   return { results, start, later, finish: Date.now() };
 }
 
@@ -2269,6 +2297,18 @@ test('the file store and the Convex functions answer one scenario of three membe
     rejected: 'This CLI token expired after 90 days without use. Sign in to the dashboard and create a new one under CLI tokens in the account menu.',
   });
   assert.equal(answer('whoami by the CLI token used 31 days ago').login, 'claudio');
+  const deletedOf = (name) => answer(name).deleted.map((p) => [p.title, p.kind]);
+  assert.deepEqual(answer('the show link of the deleted talk'), null);
+  assert.deepEqual([answer('the dashboard with a deleted talk').projects, deletedOf('the dashboard with a deleted talk')], [[], [['Orbits II', 'talk']]]);
+  assert.deepEqual(answer('the admin cannot restore the talk of the owner'), { rejected: 'project not found' });
+  assert.deepEqual(answer('nothing is expired before 30 days'), []);
+  assert.deepEqual([answer('the restored talk').role, answer('the restored talk').project.themeVersion], ['owner', 'v2']);
+  assert.equal(answer('the show link of the restored talk').title, 'Orbits II');
+  assert.deepEqual(answer('the dashboard with the restored talk').projects[0].people.map((p) => p.name), ['ann']);
+  assert.equal(answer('the talk is expired after 30 days').length, 1);
+  assert.deepEqual(deletedOf('an expired talk is not listed'), []);
+  assert.deepEqual(answer('an expired talk cannot be restored'), { rejected: 'project not found' });
+  assert.deepEqual(answer('a forgotten talk is not expired again'), []);
   assert.deepEqual(answer('an eleventh CLI token'), { rejected: 'You have 10 CLI tokens, which is the limit. Delete one to create a new one.' });
   assert.deepEqual(names(answer('CLI tokens')), [
     ['Laptop', true],
@@ -2282,6 +2322,59 @@ test('the file store and the Convex functions answer one scenario of three membe
   assert.deepEqual(answer('CLI tokens of the enabled viewer'), []);
   assert.equal(answer('whoami by a CLI token of the disabled viewer'), null);
   assert.ok(answer('a CLI token of the enabled viewer under an old name').id);
+});
+
+function oldFunctions(store) {
+  const { query, mutation } = store.client;
+  const nameOf = (ref, args, call) => {
+    const name = getFunctionName(ref);
+    if (/:(restoreProject|listExpiredProjects|forgetProject)$/.test(name)) throw new Error(`Could not find public function for '${name}'`);
+    if (name === 'projects:deleteProject' && Object.keys(args).some((k) => !['tokenHash', 'projectId'].includes(k))) throw new Error('ArgumentValidationError: Object contains an extra field');
+    return call(ref, args);
+  };
+  store.client = {
+    mutation: async (ref, args) => nameOf(ref, args, mutation),
+    query: async (ref, args) => {
+      const answer = await nameOf(ref, args, query);
+      if (getFunctionName(ref) !== 'projects:listDashboard') return answer;
+      return { projects: answer.projects.map(({ people: _, ...p }) => p), pendingInvites: answer.pendingInvites.map(({ inviterAvatarUrl: _, ...i }) => i) };
+    },
+  };
+  return store;
+}
+
+test('the server lists the talks and deletes none for good while the Convex functions are those from before Recently Deleted', async (t) => {
+  process.env.TYCHO_TALK_INTERNAL_SECRET = 'secret';
+  const dataDir = mkdtempSync(join(tmpdir(), 'tycho-talk-test-'));
+  const config = loadConfig({}, { port: 0, host: '127.0.0.1', repoRoot: REPO_ROOT, dataDir, devAuth: true, secureCookies: false, idleEvictMs: 0 });
+  const running = await startAppServer(config, { log: () => {}, store: oldFunctions(convexStoreOver(fakeDb({}))) });
+  t.after(async () => {
+    await running.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+  const owner = await signIn(running.url, 'claudio');
+  const project = (await jsonReq(running.url, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Kept' } })).data.project;
+  const list = () => jsonReq(running.url, '/api/projects', { cookie: owner.cookie });
+  const before = await list();
+  assert.equal(before.status, 200);
+  assert.deepEqual([before.data.projects.map((p) => p.title), before.data.pendingInvites, before.data.deleted], [['Kept'], [], []]);
+  assert.equal((await jsonReq(running.url, `/api/projects/${project.id}`, { method: 'DELETE', cookie: owner.cookie })).status, 400);
+  assert.deepEqual((await list()).data.projects.map((p) => p.title), ['Kept']);
+  assert.ok(existsSync(join(running.pool.projectDir(project.id), 'index.html')));
+  assert.equal((await jsonReq(running.url, `/api/projects/${project.id}`, { cookie: owner.cookie })).status, 200);
+});
+
+test('a talk that a server from before Recently Deleted deletes, with its files, is never offered for a restore', async () => {
+  process.env.TYCHO_TALK_INTERNAL_SECRET = 'secret';
+  const store = convexStoreOver(fakeDb({}));
+  const later = Date.now() + DAY;
+  await store.authenticateOAuth({ provider: 'github', externalId: 'ann', login: 'ann', name: 'Ann', isOrgMember: true, isBootstrapAdmin: false, sessionTokenHash: 'a', sessionExpiresAt: later });
+  const { id } = await store.createProject('a', { slug: 'gone', title: 'Gone', kind: 'talk', themeVersion: '1' });
+  await store.setShowLink('a', id, true, 'show');
+  await store.client.mutation(makeFunctionReference('projects:deleteProject'), { tokenHash: 'a', projectId: id });
+  const { projects, deleted } = await store.listDashboard('a');
+  assert.deepEqual([projects, deleted, await store.getByShowToken('show')], [[], [], null]);
+  await assert.rejects(store.restoreProject('a', id), /project not found/);
 });
 
 test('the CLI token routes propose a free name, refuse a taken name and an eleventh token, and refuse a token unused for 90 days until it is deleted', async (t) => {

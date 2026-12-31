@@ -18,6 +18,15 @@ export function capped(text: string, max: number, what: string): string {
   return text;
 }
 
+export const DELETED_KEPT_DAYS = 30;
+
+type Deletable = { archived: boolean; deletedAt?: number };
+
+export const restorable = (project: Deletable, now: number): boolean =>
+  project.archived && project.deletedAt !== undefined && now - project.deletedAt < DELETED_KEPT_DAYS * 86_400_000;
+
+export const expired = (project: Deletable, now: number): boolean => project.archived && project.deletedAt !== undefined && !restorable(project, now);
+
 export const MAX_CLI_TOKENS = 10;
 export const CLI_TOKEN_IDLE_DAYS = 90;
 export const CLI_TOKEN_EXPIRED = `This CLI token expired after ${CLI_TOKEN_IDLE_DAYS} days without use. Sign in to the dashboard and create a new one under CLI tokens in the account menu.`;

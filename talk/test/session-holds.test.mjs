@@ -587,7 +587,7 @@ test('a locked paragraph selected as an element takes Enter, Escape, Tab, PageUp
   await holding(ana, ben, SECOND, ' typed');
   const kind = () => ben.evaluate(`${C}.app.selection.kind`);
   const slides = `document.querySelectorAll('.reveal .slides > section').length`;
-  const drafts = `[...document.querySelectorAll('.beeson-comments textarea')].filter((x) => x.getClientRects().length).length`;
+  const drafts = `[...document.querySelectorAll('.beeson-comments-pane textarea')].filter((x) => x.getClientRects().length).length`;
   const cases = [
     ['Enter', () => press(ben, 'Enter'), async () => (await kind()) === 'text' && (await caretIn(ben, SECOND))],
     ['Escape', () => press(ben, 'Escape'), async () => (await kind()) === 'none'],

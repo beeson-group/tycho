@@ -4,7 +4,7 @@ import { Badges } from './comments-badges.ts';
 import { Comments, itemsOf, stamp, type Item, type Place, type Spot } from './comments.ts';
 import { bdi, make, style } from './dom.ts';
 import { stopFollowing } from './follow.ts';
-import { whenOf } from './labels.ts';
+import { dayLabel, whenOf } from './labels.ts';
 import type { OpenMenu } from '../../editor/ui/menu.ts';
 import { pageKey } from './page-key.ts';
 import { initials, type Badge } from './people.ts';
@@ -17,51 +17,66 @@ const JOINED = 'Comments can be sent once you have joined';
 const UNSENT: Record<Connection, string> = { online: '', ended: ENDED, joining: JOINED, 'no-host': "Comments can be sent once the host's edit command runs", offline: 'Comments can be sent once you are back online' };
 const unsent = (c: Client) => (c.connection === 'offline' && c.full ? `The session is full. ${JOINED}` : UNSENT[c.connection]);
 
+const PICTURE = 42;
+
 const CSS = `
-.beeson-comments { display: flex; flex-direction: column; min-height: 0; flex: 1; font: 12px/1.4 var(--ed-font); color: var(--ed-text); }
-.beeson-comments .filters { display: flex; gap: 2px; margin: 4px 12px 8px; padding: 2px; border-radius: 7px; background: var(--ed-hover); }
-.beeson-comments .filters button { flex: 1; min-height: 32px; border: 0; border-radius: 5px; background: transparent; color: var(--ed-text); font: 500 12px/1.2 var(--ed-font); }
-.beeson-comments .filters button[aria-pressed="true"] { background: var(--ed-segment); box-shadow: 0 0.5px 2px rgba(0, 0, 0, 0.2); }
-.beeson-comments .list { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 12px; overscroll-behavior: contain; }
-.beeson-comments h3 { margin: 10px 4px 4px; color: var(--ed-muted); font: 600 11px/1.3 var(--ed-font); }
-.beeson-comments .empty { margin: 16px 8px; color: var(--ed-muted); }
-.beeson-comments article, .beeson-comments .draft { position: relative; margin: 0 0 8px; padding: 8px 8px 8px 11px; border: 1px solid var(--ed-line); border-radius: 8px; background: var(--ed-control); outline: none; }
-.beeson-comments article:focus-visible, .beeson-comments article.focused { border-color: var(--ed-focus); outline: 2px solid var(--ed-focus); outline-offset: 1px; }
-.beeson-comments article.unread { box-shadow: inset 3px 0 0 var(--ed-focus); }
-.beeson-comments .item + .item { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--ed-line); }
-.beeson-comments .head { display: flex; align-items: center; gap: 6px; min-height: 32px; }
-.beeson-comments .avatar { --person-frame: 1.5px; font: 600 10px/1 var(--ed-font); }
-.beeson-comments .who { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.beeson-comments .time { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ed-muted); }
-.beeson-comments .anchor, .beeson-comments .resolved-by { margin: 0 0 4px; color: var(--ed-muted); overflow-wrap: anywhere; }
-.beeson-comments .text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.beeson-comments .mention { color: var(--ed-text); font-weight: 600; text-decoration-line: underline; text-decoration-color: var(--ed-select); text-decoration-thickness: 2px; text-underline-offset: 2px; }
-.beeson-comments button.icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ed-muted); }
-.beeson-comments button.icon:not(:disabled):hover { background: var(--ed-hover); color: var(--ed-text); }
-.beeson-comments :is(button.icon, button.text-button):disabled { color: var(--ed-faint); }
-.beeson-comments button.text-button, .beeson-comments .actions button { min-height: 32px; padding: 0 10px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); font: inherit; }
-.beeson-comments .actions button.primary { border-color: transparent; background: var(--ed-ink); color: var(--ed-on-ink); }
-.beeson-comments .actions button:disabled { opacity: 0.5; }
-.beeson-comments button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
-.beeson-comments .field { position: relative; margin-top: 8px; }
-.beeson-comments textarea { display: block; box-sizing: border-box; width: 100%; min-height: 32px; max-height: 160px; padding: 6px 8px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-panel); color: var(--ed-text); font: 16px/1.35 var(--ed-font); resize: none; }
-@media (pointer: fine) { .beeson-comments textarea { font-size: 12px; } }
-.beeson-comments textarea:focus { outline: 2px solid var(--ed-focus); outline-offset: -1px; }
-.beeson-comments .actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
-.beeson-comments .reply:not(.open) .actions { display: none; }
-.beeson-comments .error { margin: 6px 0 0; color: var(--ed-error); }
-.beeson-comments .people { position: absolute; left: 0; right: 0; top: 100%; z-index: 5; margin: 2px 0 0; padding: 4px; border: 1px solid var(--ed-menu-line); border-radius: 8px; background: var(--ed-menu); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); list-style: none; }
-.beeson-comments .people li { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 6px; border-radius: 5px; }
-.beeson-comments .people li[aria-selected="true"] { background: var(--ed-highlight); color: var(--ed-text); }
-.beeson-comments .people .here { margin-left: auto; font-size: 11px; }
+.beeson-comments-pane { display: flex; flex-direction: column; min-height: 0; flex: 1; font: 12px/19px var(--ed-font); color: var(--ed-text); }
+.beeson-comments-pane .top { flex: none; display: flex; justify-content: flex-end; padding: 0 12px 4px; }
+.beeson-comments-pane .add.on { background: var(--ed-pressed); color: var(--ed-text); }
+.beeson-comments-pane .list { flex: 1; min-height: 0; overflow: auto; padding: 1px 12px 12px; overscroll-behavior: contain; overflow-anchor: none; }
+.beeson-comments-pane .group { margin: 0 0 18px; border: 1px solid var(--ed-line); border-radius: 10px; background: var(--ed-panel); }
+.beeson-comments-pane h3 { display: flex; align-items: center; gap: 10px; min-height: 24px; margin: 0; padding: 8px 9px; color: var(--ed-muted); font: 400 12px/19px var(--ed-font); font-variant-numeric: tabular-nums; }
+.beeson-comments-pane .picture { flex: none; display: block; width: ${PICTURE}px; aspect-ratio: 16 / 9; border-radius: 3px; background: var(--ed-canvas); box-shadow: 0 0 0 1px var(--ed-control-line); }
+.beeson-comments-pane .threads { border-top: 1px solid var(--ed-line); border-radius: 0 0 9px 9px; background: var(--ed-bg); }
+.beeson-comments-pane .empty { margin: 16px 8px; color: var(--ed-muted); }
+.beeson-comments-pane article, .beeson-comments-pane .draft { padding: 7px 10px 10px 11px; border-radius: 9px; outline: none; }
+.beeson-comments-pane article:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
+.beeson-comments-pane .item { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 9px; align-items: start; }
+.beeson-comments-pane .item + .item { margin-top: 15px; }
+.beeson-comments-pane .head { display: flex; gap: 7px; }
+.beeson-comments-pane .item.one .head { padding-right: 24px; }
+.beeson-comments-pane .item.two .head { padding-right: 56px; }
+.beeson-comments-pane .tools { position: absolute; top: -2px; right: -5px; display: flex; gap: 8px; }
+.beeson-comments-pane .avatar { --person-frame: 0px; font: 600 10px/1 var(--ed-font); }
+.beeson-comments-pane .item > .avatar { position: relative; margin-top: 3px; outline: 1.5px solid var(--tone); outline-offset: 1.5px; }
+.beeson-comments-pane article.unread > .item:first-child > .avatar::before { content: ''; position: absolute; left: -7px; top: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--ed-focus); }
+.beeson-comments-pane .who { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.beeson-comments-pane .time { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ed-muted); font-variant-numeric: tabular-nums; }
+.beeson-comments-pane .resolved-by, .beeson-comments-pane .replies { margin: 0 0 0 31px; color: var(--ed-muted); overflow-wrap: anywhere; }
+.beeson-comments-pane .text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.beeson-comments-pane .mention { color: var(--ed-guide); font-weight: 600; }
+@media (prefers-color-scheme: light) { .beeson-comments-pane .mention { color: color-mix(in srgb, var(--ed-guide) 82%, #000); } }
+.beeson-comments-pane button.icon { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ed-muted); }
+.beeson-comments-pane button.icon::after { content: ''; position: absolute; inset: -4px; }
+.beeson-comments-pane button.icon:not(:disabled):hover { background: var(--ed-hover); color: var(--ed-text); }
+.beeson-comments-pane :is(button.icon, button.text-button):disabled { color: var(--ed-faint); }
+.beeson-comments-pane button.text-button, .beeson-comments-pane .actions button { min-height: 32px; padding: 0 10px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); font: inherit; }
+.beeson-comments-pane button.text-button { margin: 10px 0 0 31px; }
+.beeson-comments-pane .actions button.primary { border-color: transparent; background: var(--ed-ink); color: var(--ed-on-ink); }
+.beeson-comments-pane .actions button:disabled { opacity: 0.5; }
+.beeson-comments-pane button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
+.beeson-comments-pane .fold { display: flex; align-items: center; gap: 6px; min-height: 32px; margin: 0 0 8px; padding: 0 8px 0 0; border: 0; border-radius: 6px; background: transparent; color: var(--ed-muted); font: inherit; font-variant-numeric: tabular-nums; }
+.beeson-comments-pane .fold[hidden] { display: none; }
+.beeson-comments-pane .fold:hover { color: var(--ed-text); }
+.beeson-comments-pane .fold[aria-expanded="true"] svg { transform: rotate(90deg); }
+.beeson-comments-pane .field { position: relative; }
+.beeson-comments-pane .reply { margin: 10px 0 0 31px; }
+.beeson-comments-pane textarea { display: block; box-sizing: border-box; width: 100%; min-height: 32px; max-height: 160px; padding: 6px 9px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); font: 16px/1.35 var(--ed-font); resize: none; }
+.beeson-comments-pane textarea::placeholder { color: var(--ed-muted); opacity: 1; }
+@media (pointer: fine) { .beeson-comments-pane textarea { font-size: 12px; } }
+.beeson-comments-pane textarea:focus { border-color: var(--ed-focus); outline: 1px solid var(--ed-focus); outline-offset: -1px; }
+.beeson-comments-pane .actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+.beeson-comments-pane .field:not(.filled, .edit) .actions { display: none; }
+.beeson-comments-pane .error { margin: 6px 0 0; color: var(--ed-error); }
+.beeson-comments-pane .people { position: absolute; left: 0; right: 0; top: 100%; z-index: 5; margin: 2px 0 0; padding: 4px; border: 1px solid var(--ed-menu-line); border-radius: 8px; background: var(--ed-menu); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); list-style: none; }
+.beeson-comments-pane .people li { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 6px; border-radius: 5px; }
+.beeson-comments-pane .people li[aria-selected="true"] { background: var(--ed-highlight); color: var(--ed-text); }
+.beeson-comments-pane .people .here { margin-left: auto; font-size: 11px; }
 `;
 
-type Filter = 'open' | 'mine' | 'resolved';
-const FILTERS: [Filter, string, string][] = [
-  ['open', 'Open', 'No open comments.'],
-  ['mine', 'For You', 'No open comments for you.'],
-  ['resolved', 'Resolved', 'No resolved comments.'],
-];
+type Group = { box: HTMLElement; picture: HTMLElement | null; title: HTMLElement; threads: HTMLElement };
+type Groups = Map<Element | null, Group>;
+type Pictures = ReturnType<Client['shell']['comments']['pictures']>;
 
 type Mark = { start: number; end: number; person: string };
 type Kept = { text: string; marks: Mark[] };
@@ -70,19 +85,24 @@ type Field = { box: HTMLElement; area: HTMLTextAreaElement; send: HTMLButtonElem
 let ids = 0;
 
 class Pane {
-  readonly root = make('div', 'beeson-comments');
+  readonly root = make('div', 'beeson-comments-pane');
   private readonly list = make('div', 'list');
-  private readonly filters = make('div', 'filters');
-  private readonly empty = make('p', 'empty');
-  private filter: Filter = 'open';
+  private readonly add: HTMLButtonElement;
+  private readonly empty = make('p', 'empty', 'No open comments.');
+  private readonly fold = make('button', 'fold');
+  private readonly count = make('span');
+  private readonly groups: { open: Groups; resolved: Groups } = { open: new Map(), resolved: new Map() };
+  private readonly pictures: { open?: Pictures; resolved?: Pictures } = {};
+  private unfolded = false;
   private focused: string | null = null;
-  private draft: { el: Element | null; slide: Element; box: HTMLElement; label: HTMLElement; field: Field } | null = null;
+  private opened: string | null = null;
+  private known = '';
+  private draft: { el: Element | null; slide: Element; box: HTMLElement; label: HTMLElement; avatar: HTMLElement; field: Field } | null = null;
   private editing: { id: string; reply: string | null; field: Field } | null = null;
   private menu: OpenMenu | null = null;
   private nodes = new Map<string, HTMLElement>();
   private signs = new Map<string, string>();
   private replies = new Map<string, Field>();
-  private groups = new Map<Element | string, HTMLElement>();
   private order: string[] = [];
   private drawn = new Map<string, { t: Comment; p: Place | null }>();
   private pending = new Map<string, Kept>();
@@ -97,16 +117,18 @@ class Pane {
     this.client = client;
     this.comments = comments;
     style('comments', CSS);
-    this.filters.setAttribute('role', 'group');
-    this.filters.setAttribute('aria-label', 'Show');
-    for (const [f, label] of FILTERS) {
-      const b = make('button', '', label);
-      b.type = 'button';
-      b.dataset.filter = f;
-      b.addEventListener('click', () => this.setFilter(f));
-      this.filters.append(b);
-    }
-    this.root.append(this.filters, this.list);
+    this.add = this.button('', client.app.commands.label('insert.comment'), () => void client.app.commands.run('insert.comment'), 'icon add', 'plus');
+    this.add.addEventListener('pointerdown', (ev) => ev.preventDefault());
+    this.add.addEventListener('mousedown', (ev) => ev.preventDefault());
+    this.fold.type = 'button';
+    this.fold.append(client.shell.icon('chevron-right', 16), this.count);
+    this.fold.addEventListener('click', () => {
+      this.unfolded = !this.unfolded;
+      this.render();
+    });
+    const top = make('div', 'top');
+    top.append(this.add);
+    this.root.append(top, this.list);
     window.addEventListener('pagehide', () => this.write());
     this.root.addEventListener('keydown', (ev) => this.onKey(ev));
     this.root.addEventListener('focusin', (ev) => {
@@ -131,17 +153,6 @@ class Pane {
   private badgeOf(person: string, name: string): Badge {
     const color = this.colorOf(person);
     return { initials: initials(name) || '?', tone: toneOf(color), ink: inkOf(color) };
-  }
-
-  setFilter(f: Filter): void {
-    this.filter = f;
-    this.render();
-  }
-
-  private visible(t: Comment): boolean {
-    if (this.filter === 'resolved') return !!t.resolved;
-    if (t.resolved) return this.busy(t);
-    return this.filter === 'open' || this.comments.mine(t);
   }
 
   private busy(t: Comment): boolean {
@@ -171,50 +182,33 @@ class Pane {
   }
 
   render(): void {
-    const had = !!document.activeElement?.closest('.beeson-comments article');
+    const active = document.activeElement instanceof HTMLElement && this.list.contains(document.activeElement) ? document.activeElement : null;
+    const had = !!active?.closest('article');
     const give = this.salvage();
     this.retarget();
-    for (const b of this.filters.children) {
-      const pressed = String((b as HTMLElement).dataset.filter === this.filter);
-      if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed', pressed);
-    }
+    this.known = this.client.known.map((k) => `${k.person}=${k.name}`).join(',');
     const places = this.comments.places();
-    const shown = this.sorted(places).filter((t) => this.visible(t));
-    const want: HTMLElement[] = [];
-    if (this.draft) want.push(this.draft.box);
-    const groups = new Map<Element | string, HTMLElement>();
-    let group: Element | string | null = null;
-    for (const t of shown) {
-      const p = places.get(t.id) ?? null;
-      const g = p?.slide ?? 'On the deck';
-      if (g !== group && !groups.has(g)) {
-        const text = p?.slide ? (p.number === null ? 'Slide' : `Slide ${p.number}`) : 'On the deck';
-        const h = this.groups.get(g) ?? make('h3');
-        if (h.textContent !== text) h.textContent = text;
-        groups.set(g, h);
-        want.push(h);
-      }
-      group = g;
-      want.push(this.thread(t, p));
+    const threads = this.sorted(places);
+    const open = threads.filter((t) => !t.resolved || this.busy(t));
+    const resolved = threads.filter((t) => t.resolved && !this.busy(t));
+    if (!resolved.length) this.unfolded = false;
+    const shown = [...open, ...(this.unfolded ? resolved : [])];
+    if (this.opened && !shown.some((t) => t.id === this.opened)) this.opened = null;
+    const want = this.groupsOf('open', open, places);
+    if (!want.length) want.push(this.empty);
+    want.push(this.fold, ...this.groupsOf('resolved', this.unfolded ? resolved : [], places));
+    this.fold.hidden = !resolved.length;
+    const count = `${resolved.length} resolved`;
+    if (this.count.textContent !== count) this.count.textContent = count;
+    if (this.fold.getAttribute('aria-expanded') !== String(this.unfolded)) this.fold.setAttribute('aria-expanded', String(this.unfolded));
+    const ended = this.client.connection === 'ended';
+    if (this.add.disabled !== ended) {
+      this.add.disabled = ended;
+      this.add.title = ended ? ENDED : this.client.app.commands.label('insert.comment');
     }
-    this.groups = groups;
-    this.empty.textContent = FILTERS.find((f) => f[0] === this.filter)![2];
-    if (!shown.length && !this.draft) want.push(this.empty);
+    this.add.classList.toggle('on', !!this.draft);
     const scroll = this.list.scrollTop;
-    const keep = new Set(want);
-    for (const child of [...this.list.children]) if (!keep.has(child as HTMLElement)) child.remove();
-    const put = (nodes: HTMLElement[], at: Element | null) => {
-      for (const node of nodes) {
-        if (node === at) at = at.nextElementSibling;
-        else this.list.insertBefore(node, at);
-      }
-    };
-    const pin = want.findIndex((n) => n.parentNode === this.list && n.contains(document.activeElement));
-    if (pin < 0) put(want, this.list.firstElementChild);
-    else {
-      put(want.slice(0, pin), this.list.firstElementChild);
-      put(want.slice(pin + 1), want[pin].nextElementSibling);
-    }
+    arrange(this.list, want);
     if (this.list.scrollTop !== scroll) this.list.scrollTop = scroll;
     const before = this.order;
     this.order = shown.map((t) => t.id);
@@ -229,17 +223,56 @@ class Pane {
         this.drawn.delete(id);
       } else {
         const tab = id === (this.focused ?? this.order[0]) ? 0 : -1;
-        if (node.tabIndex !== tab) node.tabIndex = tab;
-        node.classList.toggle('focused', id === this.focused);
+        if (node.getAttribute('tabindex') !== String(tab)) node.tabIndex = tab;
       }
     }
     if (give?.isConnected) give.focus();
-    else if (had && !this.list.contains(document.activeElement)) {
+    else if (active?.isConnected) {
+      if (document.activeElement !== active) active.focus({ preventScroll: true });
+    } else if (had && !this.list.contains(document.activeElement)) {
       const node = this.focused ? this.nodes.get(this.focused) : null;
-      if (node?.isConnected) node.focus({ preventScroll: true });
-      else this.filters.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
+      (node?.isConnected ? node : this.add).focus({ preventScroll: true });
     }
     this.updateDraft();
+  }
+
+  private groupsOf(kind: 'open' | 'resolved', threads: Comment[], places: Map<string, Place>): HTMLElement[] {
+    const threadsOf = new Map<Element | null, HTMLElement[]>();
+    const numbers = new Map<Element | null, number | null>();
+    for (const t of threads) {
+      const p = places.get(t.id) ?? null;
+      const slide = p?.slide ?? null;
+      if (!threadsOf.has(slide)) {
+        threadsOf.set(slide, []);
+        numbers.set(slide, p?.number ?? null);
+      }
+      threadsOf.get(slide)!.push(this.thread(t, p));
+    }
+    const d = kind === 'open' ? this.draft : null;
+    if (d) {
+      if (!threadsOf.has(d.slide)) {
+        threadsOf.set(d.slide, []);
+        numbers.set(d.slide, this.comments.numberAt(d.slide));
+      }
+      threadsOf.get(d.slide)!.unshift(d.box);
+    }
+    const slides = [...threadsOf.keys()].sort((a, b) => (a && b ? (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1) : a ? 1 : b ? -1 : 0));
+    const groups = this.groups[kind];
+    for (const slide of groups.keys()) if (!threadsOf.has(slide)) groups.delete(slide);
+    const hosts = new Map<Element, HTMLElement>();
+    const boxes = slides.map((slide) => {
+      const group = groups.get(slide) ?? newGroup(slide);
+      groups.set(slide, group);
+      const n = numbers.get(slide);
+      const title = !slide ? 'On the deck' : n === null ? 'Slide' : `Slide ${n}`;
+      if (group.title.textContent !== title) group.title.textContent = title;
+      if (slide && group.picture) hosts.set(slide, group.picture);
+      arrange(group.threads, threadsOf.get(slide)!);
+      return group.box;
+    });
+    if (hosts.size) this.pictures[kind] ??= this.shell.pictures(this.list, PICTURE);
+    this.pictures[kind]?.setHosts(hosts);
+    return boxes;
   }
 
   private salvage(): HTMLElement | null {
@@ -311,13 +344,15 @@ class Pane {
       if (!this.comments.threads.has(id)) continue;
       const f = this.replies.get(id);
       if (!f) this.pending.set(id, k);
-      else if (!f.area.value) {
-        f.load(k);
-        f.box.classList.add('open');
-      }
+      else if (!f.area.value) f.load(k);
     }
     const d = saved?.draft;
-    if (!d?.text || this.draft?.field.area.value) return;
+    if (!d?.text || this.draft?.field.area.value) {
+      const id = Object.keys(saved?.replies ?? {}).find((key) => this.comments.threads.has(key));
+      if (id && !this.draft) this.opened = id;
+      this.render();
+      return;
+    }
     const el = d.el ? this.comments.spotted(d.el) : null;
     const slide = el?.closest(SLIDES) ?? (d.slide ? this.comments.spotted(d.slide) : null) ?? this.shell.target().slide;
     if (!slide) return;
@@ -331,7 +366,7 @@ class Pane {
     if (!node) {
       node = make('article');
       node.dataset.id = t.id;
-      node.setAttribute('aria-describedby', `beeson-comment-text-${t.id}`);
+      node.setAttribute('aria-describedby', `beeson-comment-anchor-${t.id} beeson-comment-text-${t.id}`);
       node.addEventListener('click', (ev) => {
         if ((ev.target as Element).closest('button, textarea, a, .people')) return;
         this.open(t.id);
@@ -341,84 +376,98 @@ class Pane {
     this.drawn.set(t.id, { t, p });
     const unread = this.comments.unread(t);
     node.classList.toggle('unread', unread);
-    node.classList.toggle('focused', this.focused === t.id);
     const aria = `Thread by ${this.nameOf(t.author)}${t.resolved ? ', resolved' : ''}${unread ? ', unread' : ''}`;
     if (node.getAttribute('aria-label') !== aria) node.setAttribute('aria-label', aria);
-    const answering = !t.resolved || this.busy(t);
+    const opened = this.opened === t.id;
+    const answering = opened && (!t.resolved || this.busy(t));
     const names = itemsOf(t).map((i) => `${this.nameOf(i.author)}|${this.colorOf(i.author)}`).join(',');
-    const known = this.client.known.map((k) => `${k.person}=${k.name}`).join(',');
     const { anchor: _a, slide: _s, ...shown } = t;
-    const sign = JSON.stringify([shown, !!t.anchor, names, known, this.label(t, p), unsent(this.client), answering]);
+    const sign = JSON.stringify([shown, !!t.anchor, names, this.known, this.label(t, p), unsent(this.client), opened, answering, dayLabel(t.time)]);
     if (this.signs.get(t.id) === sign && !force) return node;
     if (this.editing?.id === t.id && !force) return node;
     this.signs.set(t.id, sign);
-    const reply = this.replyField(t);
-    const parts: HTMLElement[] = [this.item(t, t, true)];
-    for (const r of t.replies) parts.push(this.item(t, r, false));
+    const reply = answering ? this.replyField(t) : null;
+    const parts: HTMLElement[] = [this.item(t, t, true, opened)];
+    if (opened) for (const r of t.replies) parts.push(this.item(t, r, false, true));
+    else if (t.replies.length) parts.push(make('p', 'replies', t.replies.length === 1 ? '1 reply' : `${t.replies.length} replies`));
     if (t.resolved) {
       const by = make('p', 'resolved-by', 'Resolved by ');
       by.append(...named(this.nameOf(t.resolved.by), `, ${whenOf(t.resolved.time)}`));
       parts.splice(1, 0, by);
     }
-    const keep = answering && node.contains(document.activeElement) && reply.box.contains(document.activeElement);
-    const children = [...parts, ...(answering ? [reply.box] : [])];
-    if (keep) {
+    if (opened && t.resolved && !answering) parts.push(this.whenOnline(this.button('Reopen', 'Reopen', () => this.act(t.id, 'reopen'), 'text-button')));
+    if (reply && node.contains(reply.box) && reply.box.contains(document.activeElement)) {
       for (const c of [...node.children]) if (c !== reply.box) c.remove();
       node.prepend(...parts);
-    } else node.replaceChildren(...children);
+    } else node.replaceChildren(...parts, ...(reply ? [reply.box] : []));
     return node;
   }
 
-  private item(t: Comment, i: Item, root: boolean): HTMLElement {
-    const online = this.client.connection === 'online';
-    const box = make('div', 'item');
-    const head = make('div', 'head');
-    const name = this.nameOf(i.author);
+  private whenOnline(b: HTMLButtonElement): HTMLButtonElement {
+    if (this.client.connection === 'online') return b;
+    b.disabled = true;
+    b.title = unsent(this.client);
+    return b;
+  }
+
+  private more(t: Comment, reply: string | null): HTMLButtonElement {
+    const items = [
+      { label: 'Edit', run: () => this.edit(t, reply) },
+      { label: 'Delete', run: () => void this.remove(t, reply) },
+    ];
+    const more = this.button('⋯', reply ? 'Reply actions' : 'Thread actions', (ev) => {
+      if (this.menu) return this.menu.close();
+      const m = this.client.shell.menu(items, {
+        anchor: more.getBoundingClientRect(),
+        placement: 'below',
+        owner: more,
+        keyboard: ev.detail === 0,
+        label: more.title,
+        onClose: () => {
+          if (this.menu === m) this.menu = null;
+        },
+      });
+      this.menu = m;
+    }, 'icon more');
+    more.setAttribute('aria-haspopup', 'menu');
+    return this.whenOnline(more);
+  }
+
+  private avatar(person: string): HTMLElement {
     const avatar = make('span', 'avatar');
-    dress(this.client, avatar, i.author, this.badgeOf(i.author, name));
+    dress(this.client, avatar, person, this.badgeOf(person, this.nameOf(person)));
     avatar.setAttribute('aria-hidden', 'true');
-    const when = make('span', 'time', whenOf(i.time) + (i.edited ? ' (edited)' : ''));
-    const who = make('span', 'who', name);
+    return avatar;
+  }
+
+  private item(t: Comment, i: Item, root: boolean, opened: boolean): HTMLElement {
+    const mine = i.author === this.client.person;
+    const count = Number(root && !t.resolved) + Number(mine);
+    const box = make('div', `item${['', ' one', ' two'][count]}`);
+    const body = make('div', 'body');
+    const head = make('div', 'head');
+    const who = make('span', 'who', this.nameOf(i.author));
     who.dir = 'auto';
-    head.append(avatar, who, when);
-    const offline = (b: HTMLButtonElement) => {
-      b.disabled = !online;
-      if (!online) b.title = unsent(this.client);
-      return b;
-    };
+    head.append(who, make('span', 'time', whenIn(i.time) + (i.edited ? ' (edited)' : '')));
+    body.append(head);
     if (root) {
-      if (t.resolved) head.append(offline(this.button('Reopen', 'Reopen', () => this.act(t.id, 'reopen'), 'text-button')));
-      else head.append(offline(this.button('', 'Resolve', () => this.act(t.id, 'resolve'), 'icon resolve', 'check')));
+      const anchor = make('p', 'anchor', this.label(t, this.comments.places().get(t.id) ?? null));
+      anchor.id = `beeson-comment-anchor-${t.id}`;
+      anchor.hidden = true;
+      body.append(anchor);
     }
-    if (i.author === this.client.person) {
-      const items = [
-        { label: 'Edit', run: () => this.edit(t, root ? null : i.id) },
-        { label: 'Delete', run: () => void this.remove(t, root ? null : i.id) },
-      ];
-      const more = this.button('⋯', root ? 'Thread actions' : 'Reply actions', (ev) => {
-        if (this.menu) return this.menu.close();
-        const m = this.client.shell.menu(items, {
-          anchor: more.getBoundingClientRect(),
-          placement: 'below',
-          owner: more,
-          keyboard: ev.detail === 0,
-          label: more.title,
-          onClose: () => {
-            if (this.menu === m) this.menu = null;
-          },
-        });
-        this.menu = m;
-      }, 'icon more');
-      more.setAttribute('aria-haspopup', 'menu');
-      head.append(offline(more));
-    }
-    box.append(head);
-    if (root) box.append(make('p', 'anchor', this.label(t, this.comments.places().get(t.id) ?? null)));
-    if (this.editing && this.editing.id === t.id && this.editing.reply === (root ? null : i.id)) box.append(this.editing.field.box);
+    if (this.editing && this.editing.id === t.id && this.editing.reply === (root ? null : i.id)) body.append(this.editing.field.box);
     else {
       const text = this.text(i.text);
       if (root) text.id = `beeson-comment-text-${t.id}`;
-      box.append(text);
+      body.append(text);
+    }
+    box.append(this.avatar(i.author), body);
+    if (opened && count) {
+      const tools = make('div', 'tools');
+      if (root && !t.resolved) tools.append(this.whenOnline(this.button('', 'Resolve', () => this.act(t.id, 'resolve'), 'icon resolve', 'check')));
+      if (mine) tools.append(this.more(t, root ? null : i.id));
+      box.append(tools);
     }
     return box;
   }
@@ -452,7 +501,6 @@ class Pane {
       const kept = this.pending.get(t.id);
       this.pending.delete(t.id);
       const leave = () => {
-        f!.box.classList.remove('open');
         this.keep();
         this.nodes.get(t.id)?.focus();
       };
@@ -465,12 +513,6 @@ class Pane {
         leave();
       }, kept, leave);
       f.box.classList.add('reply');
-      if (kept?.text) f.box.classList.add('open');
-      const field = f;
-      f.area.addEventListener('focus', () => field.box.classList.add('open'));
-      f.area.addEventListener('blur', () => setTimeout(() => {
-        if (!field.area.value && !field.box.contains(document.activeElement)) field.box.classList.remove('open');
-      }, 150));
       this.replies.set(t.id, f);
     }
     return f;
@@ -549,6 +591,7 @@ class Pane {
       const disabled = busy || !online || !area.value.trim() || extra > 0;
       if (go.disabled !== disabled) go.disabled = disabled;
       if (go.title !== unsent(this.client)) go.title = unsent(this.client);
+      box.classList.toggle('filled', !!area.value.trim());
       if (extra > 0) {
         over = true;
         error.textContent = `The text is ${extra} ${extra === 1 ? 'character' : 'characters'} too long.`;
@@ -718,26 +761,31 @@ class Pane {
     return f;
   }
 
-  startDraft(el: Element | null, slide: Element, focus = true): void {
+  startDraft(el: Element | null, slide: Element): void {
     if (inHistory()) return;
     stopFollowing();
     this.shell.tab.set(true);
-    if (this.filter === 'resolved') this.filter = 'open';
+    this.opened = null;
     this.drafted(el, slide);
     this.render();
-    if (focus) this.draft?.field.area.focus();
+    this.draft?.field.area.focus({ preventScroll: true });
+    this.draft?.box.scrollIntoView({ block: 'nearest' });
   }
 
   private drafted(el: Element | null, slide: Element): void {
     if (!this.draft) {
       const box = make('div', 'draft');
+      const item = make('div', 'item');
+      const avatar = this.avatar(this.client.person);
       const label = make('p', 'anchor');
+      label.id = `beeson-comment-draft-${++ids}`;
+      label.hidden = true;
       const discard = () => {
         this.draft = null;
         this.keep();
         this.render();
       };
-      const field = this.field('Comment, or type @ to mention someone', 'Comment', async (text) => {
+      const field = this.field('Comment', 'Comment', async (text) => {
         this.retarget();
         const d = this.draft!;
         const thread = await this.comments.add(d.el, d.slide, text);
@@ -750,8 +798,13 @@ class Pane {
         if (field.area.value.trim()) field.area.blur();
         else discard();
       });
-      box.append(label, field.box);
-      this.draft = { el, slide, box, label, field };
+      field.area.setAttribute('aria-describedby', label.id);
+      field.area.addEventListener('blur', () => setTimeout(() => {
+        if (this.draft?.field === field && !field.area.value.trim() && !field.box.contains(document.activeElement)) discard();
+      }, 150));
+      item.append(avatar, field.box);
+      box.append(label, item);
+      this.draft = { el, slide, box, label, avatar, field };
     }
     this.draft.el = el;
     this.draft.slide = slide;
@@ -760,6 +813,8 @@ class Pane {
   }
 
   private updateDraft(): void {
+    const { person } = this.client;
+    if (this.draft) dress(this.client, this.draft.avatar, person, this.badgeOf(person, this.nameOf(person)));
     for (const box of this.root.querySelectorAll('.field')) (box as HTMLElement & { sync?: () => void }).sync?.();
   }
 
@@ -784,7 +839,9 @@ class Pane {
       await this.comments.act(t.id, 'edit', { text: value, ...(reply ? { reply } : {}) });
       done();
     }, done, { text, marks });
+    field.box.classList.add('edit');
     this.editing = { id: t.id, reply, field };
+    this.opened = t.id;
     this.thread(t, this.comments.places().get(t.id) ?? null, true);
     field.area.focus();
     field.area.setSelectionRange(field.area.value.length, field.area.value.length);
@@ -821,9 +878,17 @@ class Pane {
     if (!t || inHistory()) return;
     stopFollowing();
     this.shell.tab.set(true);
-    if (!this.visible(t)) this.filter = t.resolved ? 'resolved' : 'open';
+    const top = () => {
+      const node = this.nodes.get(id);
+      return node?.isConnected ? node.getBoundingClientRect().top : null;
+    };
+    const was = top();
+    this.opened = id;
+    if (t.resolved && !this.busy(t)) this.unfolded = true;
     this.focus(id, true);
     this.render();
+    const now = top();
+    if (was !== null && now !== null) this.list.scrollTop += now - was;
     const p = this.comments.places().get(id);
     if (p) this.shell.frame(p.el, p.slide);
     const node = this.nodes.get(id);
@@ -834,18 +899,15 @@ class Pane {
   private focus(id: string, read: boolean): void {
     if (this.focused !== id) {
       this.focused = id;
-      for (const [k, node] of this.nodes) {
-        node.classList.toggle('focused', k === id);
-        node.tabIndex = k === id ? 0 : -1;
-      }
+      for (const [k, node] of this.nodes) node.tabIndex = k === id ? 0 : -1;
     }
     if (read || this.shell.tab.shown()) this.comments.markRead(id);
   }
 
   openMine(): void {
-    this.filter = 'mine';
-    this.shell.tab.set(true);
-    this.render();
+    const t = this.sorted(this.comments.places()).find((x) => !x.resolved && this.comments.mine(x) && this.comments.unread(x));
+    if (t) this.open(t.id);
+    else this.shell.tab.set(true);
   }
 
   openAt(target: Element): void {
@@ -873,21 +935,49 @@ class Pane {
     else if (key === 'j') move(1);
     else if (key === 'k') move(-1);
     else if (key === 'r' && !t.resolved) {
-      const f = this.replies.get(id);
-      f?.box.classList.add('open');
-      f?.area.focus();
+      if (this.opened !== id) this.open(id);
+      this.replies.get(id)?.area.focus();
     } else if (key === 'e') {
       if (this.client.connection === 'online') void this.act(id, t.resolved ? 'reopen' : 'resolve');
     }
     else if (key === 'u') {
       (document.activeElement as HTMLElement | null)?.blur();
-      this.focused = null;
+      this.focused = this.opened = null;
       this.render();
     } else return;
     ev.preventDefault();
     ev.stopPropagation();
   }
 }
+
+function newGroup(slide: Element | null): Group {
+  const box = make('div', 'group');
+  const head = make('h3');
+  const title = make('span');
+  const threads = make('div', 'threads');
+  const picture = slide ? make('span', 'picture') : null;
+  picture?.setAttribute('aria-hidden', 'true');
+  head.append(...(picture ? [picture] : []), title);
+  box.append(head, threads);
+  return { box, picture, title, threads };
+}
+
+function arrange(parent: HTMLElement, want: HTMLElement[]): void {
+  const keep = new Set<Element>(want);
+  for (const child of [...parent.children]) if (!keep.has(child)) child.remove();
+  const put = (nodes: HTMLElement[], at: Element | null) => {
+    for (const node of nodes) {
+      if (node === at) at = at.nextElementSibling;
+      else parent.insertBefore(node, at);
+    }
+  };
+  const pin = want.findIndex((n) => n.parentNode === parent && n.contains(document.activeElement));
+  if (pin < 0) return put(want, parent.firstElementChild);
+  put(want.slice(0, pin), parent.firstElementChild);
+  put(want.slice(pin + 1), want[pin].nextElementSibling);
+}
+
+const whenIn = (t: number): string => (dayLabel(t) === 'Yesterday' ? 'Yesterday' : whenOf(t));
 
 const inHistory = (): boolean => document.documentElement.classList.contains('beeson-history');
 

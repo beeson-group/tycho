@@ -54,6 +54,11 @@ async function openPane(page) {
   await page.waitFor(`!!document.querySelector('${PANE}:not([hidden])')`);
 }
 
+async function openThread(page, id) {
+  await click(page, `${ARTICLE(id)} .text`);
+  await page.waitFor(`!!document.querySelector('${ARTICLE(id)} :is(.reply textarea, .text-button)')`);
+}
+
 async function menu(page, label) {
   const item = `[...document.querySelectorAll('.beeson-edit-menu [role^="menuitem"]')].find((i) => (i.querySelector('.label') ?? i).textContent === ${JSON.stringify(label)})`;
   await page.waitFor(`!!${item}`);
@@ -261,6 +266,7 @@ test('while the comments are read only, a draft and a reply stay in their fields
   await sees(a, field(`${PANE} .draft`), { value: 'A kept draft', error: told, sending: false });
   await sees(a, 'window.__toasts', [told]);
 
+  await openThread(a, id);
   await click(a, `${ARTICLE(id)} .reply textarea`);
   await type(a, 'A kept reply');
   await click(a, `${ARTICLE(id)} .reply .actions .primary`);
@@ -287,6 +293,7 @@ test('after a press of Reply or Comment, the focus is on the thread of a saved r
   })()`;
   const answered = (box) => `(() => { const b = document.querySelector(${JSON.stringify(box)}); return !!b && !b.querySelector('.actions .primary').disabled && !!b.querySelector('.error:not([hidden])'); })()`;
 
+  await openThread(a, id);
   await click(a, `${ARTICLE(id)} .reply textarea`);
   await type(a, 'A saved reply');
   await click(a, `${ARTICLE(id)} .reply .actions .primary`);
@@ -353,7 +360,7 @@ test('the pane groups the threads by their slide, and two slides with one number
     await click(a, '.reveal section.present > p');
     await comment(a, `On ${heading}`);
   }
-  await sees(a, `[...document.querySelectorAll('${PANE} .list > *')].map((n) => n.localName === 'h3' ? 'heading ' + n.textContent : n.querySelector('.text')?.textContent)`, ['heading Slide 3', 'On Down', 'heading Slide 3', 'On Three']);
+  await sees(a, `[...document.querySelectorAll('${PANE} :is(h3, article .text)')].map((n) => n.localName === 'h3' ? 'heading ' + n.textContent : n.textContent)`, ['heading Slide 3', 'On Down', 'heading Slide 3', 'On Three']);
   clean(a);
 });
 
@@ -393,7 +400,7 @@ test('a slide of a vertical stack after a hidden slide has the number of its row
   await comment(a, 'On Up');
   const row = await a.evaluate(`document.querySelectorAll('.beeson-edit-nav .row .no')[2].textContent`);
   assert.equal(row, '2');
-  await sees(a, `[...document.querySelectorAll('${PANE} .list > *')].map((n) => n.localName === 'h3' ? 'heading ' + n.textContent : n.querySelector('.text')?.textContent)`, [`heading Slide ${row}`, 'On Up']);
+  await sees(a, `[...document.querySelectorAll('${PANE} :is(h3, article .text)')].map((n) => n.localName === 'h3' ? 'heading ' + n.textContent : n.textContent)`, [`heading Slide ${row}`, 'On Up']);
   await sees(a, `document.querySelector('.beeson-edit-bottom .count').textContent.split(' of ')[0]`, `Slide ${row}`);
   clean(a);
 });
@@ -406,6 +413,7 @@ test('a reply being typed when its thread is deleted by another person becomes t
   const id = await a.evaluate(`document.querySelector('${PANE} article').dataset.id`);
   await openPane(b);
   await sees(b, `!!document.querySelector('${ARTICLE(id)}')`, true);
+  await openThread(b, id);
   await click(b, `${ARTICLE(id)} .reply textarea`);
   await type(b, 'A long reply typed by Ben');
   await act(a, id, 'delete');
@@ -425,6 +433,7 @@ test('a reply being typed when its thread is resolved by another person stays, a
   const id = await a.evaluate(`document.querySelector('${PANE} article').dataset.id`);
   await openPane(b);
   await sees(b, `!!document.querySelector('${ARTICLE(id)}')`, true);
+  await openThread(b, id);
   await click(b, `${ARTICLE(id)} .reply textarea`);
   await type(b, 'Reply before resolve');
   await act(a, id, 'resolve');
@@ -434,6 +443,8 @@ test('a reply being typed when its thread is resolved by another person stays, a
     return { by: document.querySelector('${ARTICLE(id)} .resolved-by').textContent.replace(/, .*/, ''), value: area?.value, focused: document.activeElement === area };
   })()`), { by: 'Resolved by Ann', value: 'Reply before resolve', focused: true });
   await click(b, `${ARTICLE(id)} .reply .actions .primary`);
+  await sees(a, `document.querySelector('${ARTICLE(id)} .replies')?.textContent ?? null`, '1 reply');
+  await openThread(a, id);
   await sees(a, `(() => { const t = document.querySelector('${ARTICLE(id)}'); return t && [!!t.querySelector('.resolved-by'), [...t.querySelectorAll('.text')].map((p) => p.textContent)]; })()`, [false, ['Thread to resolve', 'Reply before resolve']]);
   clean(a);
   clean(b);
@@ -448,6 +459,7 @@ test('a live update that moves the thread of a reply being typed keeps its node,
   await click(a, '.reveal .slides > section:nth-child(2) > p');
   await comment(a, 'On Two');
   const id = await a.evaluate(`[...document.querySelectorAll('${PANE} article')].find((n) => n.querySelector('.text').textContent === 'On Two').dataset.id`);
+  await openThread(a, id);
   await click(a, `${ARTICLE(id)} .reply textarea`);
   await type(a, 'typing a reply');
   await a.evaluate(`document.querySelector('${ARTICLE(id)}').__mark = 1`);
@@ -478,6 +490,7 @@ test('offline, Resolve, Reopen, Edit, Delete, and the send buttons are disabled,
   await sees(a, `!!document.querySelector('${ARTICLE(one)}')`, true);
   await act(a, one, 'resolve');
   await sees(a, `!!document.querySelector('${ARTICLE(one)}')`, false);
+  await openThread(a, id);
   await click(a, `${ARTICLE(id)} .reply textarea`);
   await type(a, 'Typed before the stop');
   await until(() => readFileSync(join(server.talk, '.session', 'comments.json'), 'utf8').includes('"resolved"'), 'the edit command to write the comments');
@@ -487,9 +500,11 @@ test('offline, Resolve, Reopen, Edit, Delete, and the send buttons are disabled,
   await a.waitFor(`/^Offline/.test(${STATE})`);
   const CONTROLS = (thread) => `[...document.querySelectorAll('${ARTICLE(thread)} :is(.resolve, .text-button, .more, .reply .actions .primary)')].map((b) => [b.getAttribute('aria-label') || b.textContent, b.disabled, b.title])`;
   await sees(a, CONTROLS(id), [['Resolve', true, OFFLINE], ['Thread actions', true, OFFLINE], ['Reply', true, OFFLINE]]);
-  await a.evaluate(`document.querySelector('${PANE} .filters [data-filter="resolved"]').click()`);
-  await sees(a, CONTROLS(one), [['Reopen', true, OFFLINE], ['Thread actions', true, OFFLINE]]);
-  await a.evaluate(`document.querySelector('${PANE} .filters [data-filter="open"]').click()`);
+  await a.evaluate(`document.querySelector('${PANE} .fold').click()`);
+  await openThread(a, one);
+  await sees(a, CONTROLS(one), [['Thread actions', true, OFFLINE], ['Reopen', true, OFFLINE]]);
+  await a.evaluate(`document.querySelector('${PANE} .fold').click()`);
+  await openThread(a, id);
   await a.evaluate(`document.querySelector('${ARTICLE(id)}').focus()`);
   await recordToasts(a);
   await press(a, 'E');
@@ -529,6 +544,7 @@ test('a draft and a reply being typed are kept through a reload of the page, and
       return set.call(this, k, v);
     };
   })()`);
+  await openThread(a, id);
   await click(a, `${ARTICLE(id)} .reply textarea`);
   await typeKeys(a, 'Half a reply');
   await caretAtEnd(a, el(0, 'h2'));
@@ -545,6 +561,7 @@ test('a draft and a reply being typed are kept through a reload of the page, and
   await a.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
   await a.waitFor(ONLINE);
   await sees(a, `(() => { const d = document.querySelector('${DRAFT}'); return d && [d.value, document.querySelector('${PANE} .draft .anchor').textContent]; })()`, ['Half a draft', 'On Heading: One']);
+  await openThread(a, id);
   await sees(a, `document.querySelector('${ARTICLE(id)} .reply textarea')?.value ?? null`, 'Half a reply');
 
   await click(a, `${ARTICLE(id)} .reply .actions .primary`);
@@ -1069,6 +1086,7 @@ test('a mention is toasted once, also after a reload of the page, a reply, and a
   await a.waitFor(ONLINE);
   await openPane(a);
   await sees(a, THREADS, [{ anchor: 'On Slide 2', texts: ['Look, @Ann'] }]);
+  await openThread(a, id);
   await act(b, id, 'reply', { text: 'plain reply', mentions: [] });
   await sees(a, THREADS, [{ anchor: 'On Slide 2', texts: ['Look, @Ann', 'plain reply'] }]);
   assert.deepEqual(await a.evaluate(TOASTS), []);
@@ -1159,6 +1177,7 @@ test('an edit of a comment keeps two mentions with one shown name apart', { time
   })()`);
   await openPane(a);
   await sees(a, `document.querySelector('${ARTICLE(id)} .text')?.textContent ?? null`, 'cc @Someone and @Someone');
+  await openThread(a, id);
   await click(a, `${ARTICLE(id)} > .item:first-child .more`);
   await menu(a, 'Edit');
   await a.waitFor(`document.activeElement?.matches('${ARTICLE(id)} textarea')`);
@@ -1274,7 +1293,7 @@ test('more toasts than three in a row are joined into one, and each toast has a 
   await click(a, '.beeson-session-toast button[aria-label="Close"]');
   await sees(a, TOASTS, ['4 new comments']);
   await click(a, '.beeson-session-toast button:not([aria-label="Close"])');
-  await sees(a, `[${TOASTS}, document.documentElement.classList.contains('beeson-comments'), document.querySelector('${PANE} .filters [aria-pressed="true"]')?.dataset.filter]`, [[], true, 'mine']);
+  await sees(a, `[${TOASTS}, document.documentElement.classList.contains('beeson-comments'), !!document.activeElement?.closest('article')?.querySelector('.reply')]`, [[], true, true]);
   clean(a);
   clean(b);
 });
@@ -1330,13 +1349,13 @@ test('the text of a comment takes the direction of its words, and a name in runn
   await sees(a, `[...document.querySelectorAll('.beeson-session-toast > span bdi')].map((n) => n.textContent)`, ['Ben']);
   await act(b, id, 'resolve');
   await openPane(a);
-  await a.evaluate(`document.querySelector('${PANE} .filters [data-filter="resolved"]').click()`);
-  await sees(a, `!!document.querySelector('${ARTICLE(id)} .text')`, true);
+  await sees(a, `document.querySelector('${PANE} .fold').textContent`, '1 resolved');
+  await a.evaluate(`document.querySelector('${PANE} .fold').click()`);
+  await sees(a, `!!document.querySelector('${ARTICLE(id)} .resolved-by')`, true);
   assert.deepEqual(await a.evaluate(`(() => {
     const t = document.querySelector('${ARTICLE(id)}');
     return { text: t.querySelector('.text').dir, mention: t.querySelector('.mention').localName, by: [...t.querySelectorAll('.resolved-by bdi')].map((n) => n.textContent), who: t.querySelector('.who').dir };
   })()`), { text: 'auto', mention: 'bdi', by: ['Ben'], who: 'auto' });
-  await a.evaluate(`document.querySelector('${PANE} .filters [data-filter="open"]').click()`);
   await caretAtEnd(a, el(0, 'h2'));
   await press(a, COMMENT_KEY);
   await a.waitFor(`document.activeElement?.matches('${DRAFT}')`);
@@ -1374,7 +1393,7 @@ test('the key of the command Comment opens a draft while the focus is in the pan
 });
 
 for (const scheme of ['dark', 'light']) {
-  test(`in ${scheme} mode, the text of a badge, a count, and a mention reaches 4.5:1, and the unread bar and the focus 3:1`, { timeout: 300_000 }, async (t) => {
+  test(`in ${scheme} mode, the text of a badge, a count, and a mention reaches 4.5:1, and the unread dot and the focus 3:1`, { timeout: 300_000 }, async (t) => {
     const { pages: [a, b] } = await pair(t);
     await show(a, 'One');
     await click(a, '.reveal .slides > section:nth-child(1) p');
@@ -1385,12 +1404,14 @@ for (const scheme of ['dark', 'light']) {
     await openPane(a);
     await sees(a, `!!document.querySelector('${ARTICLE(theirs)}.unread .mention')`, true);
     await a.evaluate(`document.querySelector('${ARTICLE(mine)}').focus()`);
+    await press(a, 'K');
+    await a.evaluate(`(() => { const t = document.querySelector('${ARTICLE(mine)}'); t.blur(); t.focus(); })()`);
     await show(a, 'One');
     await sees(a, `document.querySelectorAll('.beeson-comment-badge').length`, 1);
     const one = await a.evaluate(`[${INK}(document.querySelector('.beeson-comment-badge')), ${GROUND}(document.querySelector('.beeson-comment-badge'))]`);
     const counts = await a.evaluate(`[...document.querySelectorAll('.beeson-edit-nav .beeson-comment-count')].map((c) => [c.className, ${INK}(c), ${GROUND}(c)])`);
     const mention = await a.evaluate(`(() => { const m = document.querySelector('${ARTICLE(theirs)} .mention'); return [${INK}(m), ${GROUND}(m)]; })()`);
-    const bar = await a.evaluate(`(() => { const t = document.querySelector('${ARTICLE(theirs)}'); return ['rgb(' + getComputedStyle(t).boxShadow.match(/rgba?\\(([^)]*)\\)/)[1] + ')', ${GROUND}(t)]; })()`);
+    const dot = await a.evaluate(`(() => { const n = document.querySelector('${ARTICLE(theirs)} .avatar'); return [getComputedStyle(n, '::before').backgroundColor, ${GROUND}(n.closest('.threads'))]; })()`);
     const focus = await a.evaluate(`(() => { const t = document.querySelector('${ARTICLE(mine)}'); const s = getComputedStyle(t); return [s.outlineStyle, s.outlineColor, ${GROUND}(t.parentElement)]; })()`);
     await show(a, 'Two');
     await sees(a, `document.querySelectorAll('.beeson-comment-badge.unread').length`, 1);
@@ -1400,10 +1421,10 @@ for (const scheme of ['dark', 'light']) {
       unreadBadge: contrast(...unread) >= 4.5,
       counts: counts.length === 2 && counts.every(([, ink, ground]) => contrast(ink, ground) >= 4.5),
       mention: contrast(...mention) >= 4.5,
-      bar: contrast(...bar) >= 3,
+      dot: contrast(...dot) >= 3,
       focus: focus[0] !== 'none' && contrast(focus[1], focus[2]) >= 3,
     };
-    assert.deepEqual(ratios, { badge: true, unreadBadge: true, counts: true, mention: true, bar: true, focus: true }, JSON.stringify({ one, unread, counts, mention, bar, focus }));
+    assert.deepEqual(ratios, { badge: true, unreadBadge: true, counts: true, mention: true, dot: true, focus: true }, JSON.stringify({ one, unread, counts, mention, dot, focus }));
     clean(a);
     clean(b);
   });
@@ -1416,7 +1437,7 @@ test('the accessibility tree of Chrome lists the field of a mention as a combobo
   const id = await post(b, 0, 'Described by its text');
   await openPane(a);
   await sees(a, `!!document.querySelector('${ARTICLE(id)}')`, true);
-  await axIs(a, ARTICLE(id), { name: 'Thread by Ben, unread', description: 'Described by its text' }, 'the thread');
+  await axIs(a, ARTICLE(id), { name: 'Thread by Ben, unread', description: 'On Slide 1 Described by its text' }, 'the thread');
   await until(async () => ['generic', 'none'].includes((await ax(a, `${PANE} .list`))?.role), 'the list of threads to be without a role', 5000);
   await show(a, 'One');
   await click(a, '.reveal .slides > section:nth-child(1) p');
@@ -1442,23 +1463,22 @@ for (const scheme of ['dark', 'light']) {
     await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
     await openPane(a);
     await sees(a, `!!document.querySelector('${ARTICLE(open)}')`, true);
+    await a.evaluate(`document.querySelector('${PANE} .fold').click()`);
     const look = async () => {
-      const read = (id) => a.evaluate(`[...document.querySelectorAll('${ARTICLE(id)} .head button')].map((b) => { const s = getComputedStyle(b); return [b.getAttribute('aria-label') || b.textContent, b.disabled, s.color, s.opacity]; })`);
-      const out = await read(open);
-      await a.evaluate(`document.querySelector('${PANE} .filters [data-filter="resolved"]').click()`);
-      await sees(a, `!!document.querySelector('${ARTICLE(done)}')`, true);
-      out.push(...(await read(done)));
-      await a.evaluate(`document.querySelector('${PANE} .filters [data-filter="open"]').click()`);
-      await sees(a, `!!document.querySelector('${ARTICLE(open)}')`, true);
+      const out = [];
+      for (const id of [open, done]) {
+        await openThread(a, id);
+        out.push(...(await a.evaluate(`[...document.querySelectorAll('${ARTICLE(id)} :is(.tools button, .text-button)')].map((b) => { const s = getComputedStyle(b); return [b.getAttribute('aria-label') || b.textContent, b.disabled, s.color, s.opacity]; })`)));
+      }
       return out;
     };
     await front(a);
     const on = await look();
     await goOffline(a);
     await a.waitFor(`/^Offline/.test(${STATE})`);
-    await sees(a, `document.querySelector('${ARTICLE(open)} .resolve').disabled`, true);
+    await sees(a, `document.querySelector('${ARTICLE(done)} .text-button').disabled`, true);
     const off = await look();
-    assert.deepEqual(on.map(([name, disabled]) => [name, disabled]), [['Resolve', false], ['Thread actions', false], ['Reopen', false], ['Thread actions', false]]);
+    assert.deepEqual(on.map(([name, disabled]) => [name, disabled]), [['Resolve', false], ['Thread actions', false], ['Thread actions', false], ['Reopen', false]]);
     assert.deepEqual(off.map(([name, disabled, color, opacity], k) => [name, disabled, color !== on[k][2] || opacity !== on[k][3]]), on.map(([name]) => [name, true, true]), JSON.stringify({ on, off }));
     clean(a, REFUSED);
   });
@@ -1514,6 +1534,7 @@ test('j and k typed in a reply are text, and the focus stays in its thread', { t
   await post(a, 1, 'Second');
   await openPane(a);
   await sees(a, `document.querySelectorAll('${PANE} article').length`, 2);
+  await openThread(a, first);
   await click(a, `${ARTICLE(first)} .reply textarea`);
   await typeKeys(a, 'jk');
   await sees(a, `[document.activeElement.value, ${ACTIVE}]`, ['jk', first]);
@@ -1561,6 +1582,7 @@ test('Mod+Enter in the field of a comment or of a reply sends it, and in another
   }
 
   const id = await a.evaluate(`document.querySelector('${PANE} article').dataset.id`);
+  await openThread(a, id);
   for (const [k, key] of ['Mod+Enter', OTHER].entries()) {
     await a.waitFor(`document.querySelectorAll('${ARTICLE(id)} .item').length === ${k + 1}`);
     await click(a, `${ARTICLE(id)} .reply textarea`);
@@ -1606,6 +1628,7 @@ test('Esc in a draft or a reply with text keeps the text and leaves the field, C
   await openPane(a);
   await sees(a, `!!document.querySelector('${ARTICLE(id)}')`, true, 'the thread in the pane');
   const reply = `(() => { const r = document.querySelector('${ARTICLE(id)} .reply textarea'); return r && { value: r.value, focused: document.activeElement === r }; })()`;
+  await openThread(a, id);
   await click(a, `${ARTICLE(id)} .reply textarea`);
   await type(a, 'Kept by Esc');
   await press(a, 'Escape');
@@ -1619,6 +1642,7 @@ test('Esc in a draft or a reply with text keeps the text and leaves the field, C
   await a.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
   await a.waitFor(ONLINE);
   await openPane(a);
+  await openThread(a, id);
   await sees(a, reply, { value: '', focused: false }, 'the reply after a reload');
   assert.deepEqual(await stored(a), [{ text: 'A thread', mentions: [], replies: [] }]);
   clean(a);
@@ -1691,7 +1715,7 @@ test('a draft on a theorem is labeled by its kind, on a cell as a table cell, an
     await a.evaluate(`window.BeesonEditor.exec('insert.comment', { kind: 'element', target: ${el(0, selector)} })`);
     await a.waitFor(`!!document.querySelector('${PANE} .draft')`);
     const got = await a.evaluate(`document.querySelector('${PANE} .draft .anchor').textContent`);
-    await click(a, `${PANE} .draft .actions button:not(.primary)`);
+    await press(a, 'Escape');
     await a.waitFor(`!document.querySelector('${PANE} .draft')`);
     return got;
   };
@@ -1923,6 +1947,7 @@ test('a letter typed by another person before the anchors of many threads does n
   const none = await changes();
   for (let k = 0; k < 60; k++) await postOn(a, 1 + (k % 19), 'p', k % 2, `Thread ${k}`);
   await sees(a, `document.querySelectorAll('${PANE} article').length`, 60);
+  await sees(a, `document.querySelectorAll('${PANE} [data-due]').length`, 0);
   await frame(a);
   assert.ok((await changes()) <= none, 'the changes of the pane with 60 threads are not more than with none');
   clean(a);
@@ -1999,12 +2024,11 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
   });
 }
 
-test('a thread that a person only replied to is listed under For You, and a later reply of another person is unread for them', { timeout: 300_000 }, async (t) => {
+test('a later reply of another person in a thread that a person only replied to is unread for them', { timeout: 300_000 }, async (t) => {
   const { pages: [a, b] } = await pair(t);
   const id = await post(a, 0, 'A thread of Ann');
   await act(b, id, 'reply', { text: 'A reply of Ben', mentions: [] });
   await openPane(b);
-  await b.evaluate(`document.querySelector('${PANE} .filters [data-filter="mine"]').click()`);
   await sees(b, `[...document.querySelectorAll('${PANE} article')].map((a) => a.dataset.id)`, [id]);
   await click(b, `${ARTICLE(id)} .text`);
   await sees(b, COUNT, 'Comments');

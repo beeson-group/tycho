@@ -183,16 +183,18 @@ export function cloneElementForThumb(slide: Element): HTMLElement {
   return copy(slide) as HTMLElement;
 }
 
-export function drawBackdrops(slide: Element, clone: Element): void {
-  const preview = (window as unknown as { Beeson?: { preview?(el: HTMLElement): unknown } }).Beeson?.preview;
+export function drawBackdrops(slide: Element, clone: Element): Promise<void>[] {
+  const preview = (window as unknown as { Beeson?: { preview?(el: HTMLElement): { ready: Promise<void> } } }).Beeson?.preview;
   const from = slide.querySelectorAll('.backdrop');
+  const drawing: Promise<void>[] = [];
   clone.querySelectorAll<HTMLElement>('.backdrop').forEach((el, i) => {
     const canvas = from[i]?.querySelector(':scope > canvas.orbits-base, :scope > canvas.dots');
-    if (preview && canvas && !canvas.hasAttribute('width')) preview(el);
+    if (preview && canvas && !canvas.hasAttribute('width')) drawing.push(preview(el).ready);
   });
   clone.querySelectorAll<HTMLElement>('.backdrop .label').forEach((l) => {
     if (!l.style.left) l.remove();
   });
+  return drawing;
 }
 
 type Drawn = { el: HTMLElement; fit(): void };
@@ -295,7 +297,7 @@ export type Size = { width: number; height: number };
 
 const settled = new WeakSet<HTMLLinkElement>();
 
-export function drawInto(host: HTMLElement, slide: Element, deck: Size, width: number): void {
+function styledRoot(host: HTMLElement): ShadowRoot {
   const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
   const { links, adopted } = deckStyles();
   root.adoptedStyleSheets = adopted;
@@ -308,6 +310,11 @@ export function drawInto(host: HTMLElement, slide: Element, deck: Size, width: n
       return copy;
     }));
   }
+  return root;
+}
+
+export function drawInto(host: HTMLElement, slide: Element, deck: Size, width: number): Promise<unknown> | null {
+  const root = styledRoot(host);
   const wrap = document.createElement('div');
   wrap.className = 'reveal beeson-thumb';
   const theme = document.documentElement.dataset.theme;
@@ -329,8 +336,27 @@ export function drawInto(host: HTMLElement, slide: Element, deck: Size, width: n
   root.append(wrap);
   const loading = [...root.querySelectorAll('link')].filter((l) => !settled.has(l));
   const ended = (l: HTMLLinkElement) => new Promise((done) => ['load', 'error'].forEach((type) => l.addEventListener(type, done, { once: true })));
-  if (loading.length) void Promise.all(loading.map(ended)).then(() => clone.isConnected && drawBackdrops(slide, clone));
-  else drawBackdrops(slide, clone);
+  if (loading.length) return Promise.all(loading.map(ended)).then(() => (clone.isConnected ? Promise.all(drawBackdrops(slide, clone)) : null));
+  const backdrops = drawBackdrops(slide, clone);
+  return backdrops.length ? Promise.all(backdrops) : null;
+}
+
+function copyInto(host: HTMLElement, from: Element, deck: Size, width: number): void {
+  const root = styledRoot(host);
+  const wrap = from.cloneNode(true) as HTMLElement;
+  const scaled = from.querySelector<HTMLElement>('.slides')!;
+  const smaller = width / deck.width / new DOMMatrix(scaled.style.transform).a;
+  wrap.querySelector<HTMLElement>('.slides')!.style.transform = `scale(${width / deck.width})`;
+  const drawn = [...from.querySelectorAll('canvas')];
+  wrap.querySelectorAll('canvas').forEach((canvas, i) => {
+    const { width: w, height: h } = drawn[i];
+    if (!w || !h) return;
+    canvas.width = Math.max(1, Math.round(w * smaller));
+    canvas.height = Math.max(1, Math.round(h * smaller));
+    shrinkByHalves(canvas, [drawn[i]]);
+  });
+  root.querySelector('.beeson-thumb')?.remove();
+  root.append(wrap);
 }
 
 const QUIET = new Set(['contenteditable', 'tabindex', 'aria-hidden', 'hidden', 'role', 'aria-label', 'data-appendix', 'data-visibility', 'data-draft', COPIED_TEX]);
@@ -413,12 +439,21 @@ export class Thumbs {
   private readonly waits = new Map<Element, number>();
   private readonly scenes = new WeakSet<Element>();
   private readonly seenBy: IntersectionObserver;
+  private readonly source: Thumbs | null;
+  private readonly copies = new Set<Thumbs>();
+  private readonly drawings = new Map<Element, number>();
+  private readonly copied = new WeakMap<HTMLElement, number>();
   private later: { urgent: boolean; stop: () => void } | null = null;
   private width = 0;
   private ready = !('__slidesDefer' in window);
 
-  constructor(app: App, scroller: HTMLElement) {
+  constructor(app: App, scroller: HTMLElement, source: Thumbs | null = null) {
     this.app = app;
+    this.source = source;
+    if (source) {
+      source.copies.add(this);
+      this.ready = source.ready;
+    }
     document.addEventListener('beeson:ready', () => {
       this.ready = true;
       this.drawDue();
@@ -634,12 +669,39 @@ export class Thumbs {
     return { width: s.offsetWidth || 1920, height: s.offsetHeight || 1080 };
   }
 
+  private told(slide: Element): void {
+    this.drawings.set(slide, (this.drawings.get(slide) ?? 0) + 1);
+    for (const copy of this.copies) {
+      if (!copy.hosts.has(slide)) continue;
+      copy.markDue(slide);
+      copy.drawDue();
+    }
+  }
+
+  private original(slide: Element): HTMLElement | null {
+    const host = this.source?.hosts.get(slide);
+    return host?.checkVisibility() ? host : null;
+  }
+
+  private copy(slide: Element, host: HTMLElement): boolean {
+    const from = this.original(slide)?.shadowRoot?.querySelector('.beeson-thumb');
+    if (!from) return false;
+    const drawing = this.source!.drawings.get(slide) ?? 0;
+    if (this.copied.get(host) === drawing) return true;
+    this.copied.set(host, drawing);
+    copyInto(host, from, this.deck(), this.width);
+    if (slide.classList.contains('present') && hasOwnCanvas(slide)) this.trackOwnCanvases(slide);
+    return true;
+  }
+
   private draw(slide: Element): boolean {
     const host = this.hosts.get(slide);
     const themeSwitch = this.themeOnly.delete(slide);
     this.dirty.delete(slide);
     host?.removeAttribute('data-due');
     if (!host || !this.width || !slide.isConnected) return false;
+    if (this.copy(slide, host)) return true;
+    this.copied.delete(host);
     if (themeSwitch && isCssOnly(slide)) {
       const wrap = host.shadowRoot?.querySelector<HTMLElement>('.beeson-thumb');
       if (wrap) {
@@ -647,6 +709,7 @@ export class Thumbs {
         if (mode) wrap.dataset.theme = mode;
         else delete wrap.dataset.theme;
         host.dataset.drawn = String(Number(host.dataset.drawn ?? 0) + 1);
+        this.told(slide);
         return false;
       }
     }
@@ -656,8 +719,10 @@ export class Thumbs {
       this.soon(slide);
       if (host.shadowRoot?.querySelector('.beeson-thumb')) return false;
     } else this.waits.delete(slide);
-    drawInto(host, slide, this.deck(), this.width);
+    const pending = drawInto(host, slide, this.deck(), this.width);
     host.dataset.drawn = String(Number(host.dataset.drawn ?? 0) + 1);
+    this.told(slide);
+    if (pending) void pending.then(() => this.told(slide), () => {});
     for (const v of slide.querySelectorAll<Viewer>('tycho-viewer')) this.watch(v);
     if (slide.classList.contains('present') && hasOwnCanvas(slide)) this.trackOwnCanvases(slide);
     return true;
@@ -665,7 +730,8 @@ export class Thumbs {
 
   private drawDue(): void {
     if (!this.width || !this.ready) return;
-    const due = () => [...this.hosts].filter(([slide, host]) => this.dirty.has(slide) && host.checkVisibility());
+    const waits = (slide: Element) => !!this.original(slide) && this.source!.dirty.has(slide);
+    const due = () => [...this.hosts].filter(([slide, host]) => this.dirty.has(slide) && host.checkVisibility() && !waits(slide));
     const now = due();
     if (!now.length) return;
     for (const [slide, host] of now) {
@@ -706,9 +772,19 @@ export class Thumbs {
   }
 }
 
+let navigatorThumbs: Thumbs | null = null;
+
+export function copies(app: App, scroller: HTMLElement, width: number): Thumbs {
+  const thumbs = new Thumbs(app, scroller, navigatorThumbs);
+  thumbs.setWidth(width);
+  followTheme(thumbs);
+  return thumbs;
+}
+
 export function install(app: App): void {
   const nav = app.nav as unknown as { list: HTMLElement; useThumbs(t: Thumbs): void };
   const thumbs = new Thumbs(app, nav.list);
+  navigatorThumbs = thumbs;
   nav.useThumbs(thumbs);
   followTheme(thumbs);
 }

@@ -130,11 +130,9 @@ test('the log names the person, the agent, the automatic commits, and the commit
   assert.equal((await r.api('git/deck?ref=main')).status, 404);
 });
 
-test('the repositories come from the installation of the App, and a missing permission is told', async (t) => {
+test('the repositories come from the installation of the App, and the server creates none', async (t) => {
   const pem = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs1', format: 'pem' }).toString();
   const asked = [];
-  let may = false;
-  let grants = false;
   const github = createServer((req, res) => {
     let body = '';
     req.on('data', (d) => (body += d));
@@ -156,8 +154,6 @@ test('the repositories come from the installation of the App, and a missing perm
       }
       const access = /^\/repos\/beeson-group\/([\w-]+)\/collaborators\/ben\/permission$/.exec(req.url);
       if (access) return answer(200, { permission: access[1] === 'secret' ? 'read' : 'write' });
-      if (req.url === '/orgs/beeson-group/repos' && may) return answer(201, {});
-      if (req.method === 'PUT' && grants) return answer(204);
       return answer(403, { message: 'Resource not accessible by integration' });
     });
   });
@@ -171,20 +167,8 @@ test('the repositories come from the installation of the App, and a missing perm
   assert.equal(listed.data.owner, 'beeson-group', JSON.stringify(listed.data));
   assert.deepEqual(listed.data.repositories.map((x) => x.repo), ['beeson-group/scitech-2027', 'beeson-group/old']);
   assert.deepEqual((await ask('?q=SciTech')).data.repositories.map((x) => x.repo), ['beeson-group/scitech-2027']);
-  const refused = await ask('', { name: 'new-talk' });
-  assert.deepEqual([refused.status, refused.data.error], [403, 'the GitHub App is not allowed to create a repository in beeson-group (403)']);
-  may = true;
-  const alone = await ask('', { name: 'new-talk' });
-  assert.deepEqual([alone.status, alone.data.error], [502, 'beeson-group/new-talk was created, but it is not connected yet, since GitHub did not give ben access to it (403)']);
-  grants = true;
-  assert.deepEqual((await ask('', { name: 'new-talk' })).data, { repo: 'beeson-group/new-talk' });
-  assert.ok(asked.some(([method, url, body]) => method === 'POST' && url === '/orgs/beeson-group/repos' && body === '{"name":"new-talk","private":true}'));
-  assert.equal((await ask('', { name: '../x' })).status, 400);
-  const before = asked.length;
-  await call(r.app.url, '/api/auth/dev-login', { method: 'POST', body: { login: 'ben', name: 'Ben', isOrgMember: false } });
-  const outside = await ask('', { name: 'of-a-guest' });
-  assert.deepEqual([outside.status, outside.data.error], [403, 'only a member of beeson-group can create a repository in it']);
-  assert.equal(asked.length, before);
+  assert.equal((await ask('', { name: 'new-talk' })).status, 404);
+  assert.equal(asked.some(([method, url]) => method !== 'GET' && !url.endsWith('/access_tokens')), false, 'the server changed something on GitHub');
   await r.invite('Ben');
   assert.equal((await r.api('git/status', undefined, ben)).status, 200);
   const editor = await r.api('git/repositories', undefined, ben);

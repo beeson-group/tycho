@@ -476,20 +476,14 @@ textarea.field {
   font-variant-numeric: tabular-nums;
 }
 
-.connect-dialog .repositories .field {
-  margin: 0 -8px;
-  width: calc(100% + 16px);
-}
-
 .connect-dialog .repositories p {
   margin: 10px 12px;
 }
 
 .connect-dialog .new {
+  align-self: center;
   margin-right: auto;
-  padding: 0;
-  border: 0;
-  background: transparent;
+  text-decoration: none;
 }
 
 .connect-dialog .new:hover {

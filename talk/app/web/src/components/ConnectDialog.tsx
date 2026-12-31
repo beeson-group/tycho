@@ -3,11 +3,16 @@ import { api, type Project, type Repository } from '../api.ts';
 import { ago, Dialog, failure } from './ui.tsx';
 
 const SLUG = /^[\w.-]+\/[\w.-]+$/;
+const NAME = /^[\w.-]+$/;
 const SEARCH_AFTER_MS = 250;
+const LIST_AGAIN_AFTER_MS = 1000;
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-const nameFor = (title: string): string => title.normalize('NFKD').replace(/[^\w\s.-]/g, '').trim().replace(/[\s_]+/g, '-').toLowerCase().slice(0, 80);
+const nameFor = (title: string): string => {
+  const words = title.normalize('NFKD').replace(/[^\w\s.-]/g, '').trim().replace(/[\s_]+/g, '-').toLowerCase();
+  return (/^talk(-|$)/.test(words) ? words : `talk-${words}`).slice(0, 80).replace(/-+$/, '');
+};
 
 type Props = {
   project: Project;
@@ -21,10 +26,11 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
   const [owner, setOwner] = useState('');
   const [found, setFound] = useState<{ query: string; repositories: Repository[] } | null>(null);
   const [refused, setRefused] = useState('');
-  const [made, setMade] = useState<Repository | null>(null);
   const [picked, setPicked] = useState('');
-  const [name, setName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [returns, setReturns] = useState(0);
+  const left = useRef(false);
+  const listedAt = useRef(0);
   const row = useRef<HTMLDivElement>(null);
 
   const typed = query.trim();
@@ -50,45 +56,52 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
       current = false;
       window.clearTimeout(timer);
     };
-  }, [project.id, typed]);
+  }, [project.id, typed, returns]);
+
+  useEffect(() => {
+    const back = () => {
+      if (!left.current || document.visibilityState !== 'visible' || Date.now() - listedAt.current < LIST_AGAIN_AFTER_MS) return;
+      listedAt.current = Date.now();
+      setReturns((count) => count + 1);
+    };
+    window.addEventListener('focus', back);
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      window.removeEventListener('focus', back);
+      document.removeEventListener('visibilitychange', back);
+    };
+  }, []);
 
   const nameOf = ({ repo }: Repository) => (owner && repo.startsWith(`${owner}/`) ? repo.slice(owner.length + 1) : repo);
   const listed = found?.query === typed;
   const repositories = found?.repositories ?? [];
-  const extra = made ?? (listed && SLUG.test(typed) ? { repo: typed, time: 0 } : null);
+  const extra = listed && SLUG.test(typed) ? { repo: typed, time: 0 } : null;
   const rows = extra && !repositories.some((r) => same(r.repo, extra.repo)) ? [extra, ...repositories] : repositories;
-  const chosen = name === null && listed ? rows.find((r) => (picked ? r.repo === picked : same(r.repo, typed) || same(nameOf(r), typed))) : undefined;
-  const ready = !busy && !!(name === null ? chosen : name.trim());
+  const chosen = listed ? rows.find((r) => (picked ? r.repo === picked : same(r.repo, typed) || same(nameOf(r), typed))) : undefined;
+  const ready = !busy && !!chosen;
+  const create = `https://github.com/new?${new URLSearchParams({ ...(owner && { owner }), name: NAME.test(typed) ? typed : nameFor(project.title), visibility: 'private' })}`;
 
   useEffect(() => {
     row.current?.scrollIntoView({ block: 'nearest' });
   }, [chosen?.repo]);
 
   const connect = async () => {
-    if (!ready) return;
+    if (busy || !chosen) return;
     setBusy(true);
     onError('');
-    let repo = chosen?.repo ?? '';
     try {
-      if (name !== null) {
-        repo = (await api.gitCreateRepository(project.id, name.trim())).repo;
-        setMade({ repo, time: Date.now() });
-        setPicked(repo);
-        setName(null);
-      }
-      await api.gitLink(project.id, { repo });
+      await api.gitLink(project.id, { repo: chosen.repo });
       await onConnected();
       onClose();
     } catch (err) {
-      const reason = failure(err, 'the talk could not be connected');
-      onError(name !== null && repo ? `${repo} was created, but it is not connected yet: ${reason}` : reason);
+      onError(failure(err, 'the talk could not be connected'));
       setBusy(false);
     }
   };
 
   const move = (ev: KeyboardEvent) => {
     const step = ev.key === 'ArrowDown' ? 1 : ev.key === 'ArrowUp' ? -1 : 0;
-    if (!step || busy || name !== null || !rows.length) return;
+    if (!step || busy || !rows.length) return;
     ev.preventDefault();
     setPicked(rows[Math.max(0, Math.min(rows.length - 1, (chosen ? rows.indexOf(chosen) : -1) + step))]!.repo);
   };
@@ -102,8 +115,6 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
         onChange={(e) => {
           setQuery(e.target.value);
           setPicked('');
-          setMade(null);
-          setName(null);
         }}
         onKeyDown={move}
         placeholder={owner ? `Search in ${owner}` : 'Search'}
@@ -111,45 +122,19 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
         spellCheck={false}
       />
       <div className="repositories" role="listbox" aria-label="Repositories" aria-busy={!listed} tabIndex={0} onKeyDown={move}>
-        {name !== null && (
-          <div role="option" aria-selected="true">
-            <input
-              className="field"
-              autoFocus
-              value={name}
-              readOnly={busy}
-              onChange={(e) => setName(e.target.value)}
-              onFocus={(e) => e.currentTarget.select()}
-              onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && void connect()}
-              aria-label="New Repository"
-              spellCheck={false}
-            />
-          </div>
-        )}
-        {name === null && refused && <p className="muted">{refused}</p>}
-        {!found && rows.length === 0 && name === null && <p className="muted">Loading…</p>}
+        {refused && <p className="muted">{refused}</p>}
+        {!found && <p className="muted">Loading…</p>}
         {rows.map((r) => (
-          <div
-            key={r.repo}
-            ref={r === chosen ? row : undefined}
-            role="option"
-            aria-selected={r === chosen}
-            aria-disabled={busy || undefined}
-            onClick={() => {
-              if (busy) return;
-              setPicked(r.repo);
-              setName(null);
-            }}
-          >
+          <div key={r.repo} ref={r === chosen ? row : undefined} role="option" aria-selected={r === chosen} aria-disabled={busy || undefined} onClick={() => !busy && setPicked(r.repo)}>
             <span className="grow">{nameOf(r)}</span>
             <span className="muted">{r.time ? ago(r.time) : ''}</span>
           </div>
         ))}
       </div>
       <div className="end">
-        <button type="button" className="new muted" disabled={busy} onClick={() => setName((was) => was ?? nameFor(project.title))}>
+        <a className="new muted" href={busy ? undefined : create} target="_blank" rel="noreferrer" onClick={() => (left.current = true)}>
           New Repository
-        </button>
+        </a>
         <button type="button" className="btn" disabled={busy} onClick={onClose}>
           Cancel
         </button>

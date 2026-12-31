@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createCipheriv, createHash, X509Certificate } from 'node:crypto';
 import { once } from 'node:events';
-import { cpSync, appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { createSecureServer } from 'node:http2';
 import { connect, createServer as createTcpServer } from 'node:net';
@@ -536,34 +536,25 @@ export async function measure({ repo, runs, conditions, log = () => {} }) {
   const { key, cert, trust } = certificate(dir);
   const front = await startFront({ key, cert, appPort, deckPort });
   const settings = { repo, dataDir: join(dir, 'data'), appPort, deckPort };
-  const variants = (process.env.VARIANTS ?? 'off,before,both').split(',');
-  const all = Object.fromEntries(variants.map((variant) => [variant, empty(conditions)]));
+  const results = empty(conditions);
   try {
     const { session, show } = await prepare(settings, log);
-    const [pictures, covers] = [join(settings.dataDir, 'thumbs'), join(dir, 'covers')];
-    cpSync(pictures, covers, { recursive: true });
-    for (let n = 1; n <= runs; n++) for (const variant of n % 2 ? variants : variants.toReversed()) {
-      const results = all[variant];
-      process.env.PICTURES = variant;
-      rmSync(pictures, { recursive: true });
-      cpSync(covers, pictures, { recursive: true });
+    for (let n = 1; n <= runs; n++) {
       for (const name of conditions) {
         const server = await startServer(settings);
         try {
           front.emulate({ rtt: 0, streamMbit: Infinity, mbit: Infinity });
-          await run({ origin: APP, session, talk: OPENED, show, name, label: `${variant}, run ${n} of ${runs}`, proxy: front.proxy, trust, count: front.count, ready: () => front.emulate(LINK) }, results, log);
+          await run({ origin: APP, session, talk: OPENED, show, name, label: `run ${n} of ${runs}`, proxy: front.proxy, trust, count: front.count, ready: () => front.emulate(LINK) }, results, log);
         } finally {
           await server.stop();
         }
       }
-      log(`${variant}: ${readdirSync(pictures).length - readdirSync(covers).length} pictures were rendered`);
     }
   } finally {
     await front.close();
     rmSync(dir, { recursive: true, force: true });
   }
-  for (const [variant, results] of Object.entries(all)) process.stdout.write(`\n${variant}\n${table(results)}\n`);
-  return all[variants.at(-1)];
+  return results;
 }
 
 const seconds = (ms) => (ms / 1000).toFixed(3);

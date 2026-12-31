@@ -178,7 +178,7 @@ export function install(client: Client): void {
       return;
     }
     if (ev.data?.type !== 'slides:app') return;
-    const { title, shown, sheet } = ev.data as { title?: unknown; shown?: unknown; sheet?: unknown };
+    const { title, shown, sheet, share } = ev.data as { title?: unknown; shown?: unknown; sheet?: unknown; share?: unknown };
     state.title = typeof title === 'string' ? title : '';
     column.sheet = sheet === true;
     state.shown = strings(shown);
@@ -187,6 +187,8 @@ export function install(client: Client): void {
       addStateItem({ label: 'Git and GitHub', run: openGit });
     }
     column.switcher.hidden = !state.shown.has('files');
+    const shareButton = client.shell.bar.querySelector<HTMLElement>('.beeson-session-share');
+    if (shareButton && share === false) shareButton.hidden = true;
     named();
     tell();
   });

@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import { api, HttpError, onUnauthorized, type AppConfig, type User } from './api.ts';
+import { desktop, type Desktop, type DesktopCommand } from './desktop.ts';
 import { AdminView } from './components/AdminView.tsx';
 import { DashboardView, type OpenTalk } from './components/DashboardView.tsx';
 import { LoginView } from './components/LoginView.tsx';
+import { SettingsDialog } from './components/SettingsDialog.tsx';
 import { SECTION_PATHS, type Section } from './components/Shell.tsx';
+import { failure, Toast, useLatest } from './components/ui.tsx';
 import { WorkspaceView } from './components/WorkspaceView.tsx';
 
 const accounts = typeof BroadcastChannel === 'function' ? new BroadcastChannel('tycho-talk-account') : null;
@@ -27,6 +30,41 @@ const askedDashboard = () => {
 };
 
 export function App() {
+  return (
+    <>
+      <Pages />
+      {desktop && <DesktopWindows desktop={desktop} />}
+    </>
+  );
+}
+
+function DesktopWindows({ desktop }: { desktop: Desktop }) {
+  const [settings, setSettings] = useState(false);
+  const [error, setError] = useState('');
+  const run = useLatest(async (command: DesktopCommand) => {
+    if (command.name === 'settings') return setSettings(true);
+    try {
+      const { id } = await api.openFolder(command.folder);
+      navigateTo(`/project/${encodeURIComponent(id)}`);
+    } catch (err) {
+      setError(failure(err, 'The folder could not be opened'));
+    }
+  });
+  useEffect(() => desktop.onCommand((command) => void run.current(command)), []);
+  return (
+    <>
+      {settings && <SettingsDialog desktop={desktop} onClose={() => setSettings(false)} />}
+      {error && <Toast text={error} error onDone={() => setError('')} />}
+    </>
+  );
+}
+
+const navigateTo = (path: string) => {
+  window.history.pushState(null, '', path);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+};
+
+function Pages() {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.pathname));
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [user, setUser] = useState<User | null | undefined>(undefined);

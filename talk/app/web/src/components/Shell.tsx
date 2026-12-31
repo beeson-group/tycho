@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { opens } from '../../../../src/image-file.ts';
 import { DEFAULT_LOGOS, LOGO_LABELS } from '../../../../src/layout.mjs';
 import { api, copyText, type CliToken, type DeletedProject, type LogoName, type Logos, type User } from '../api.ts';
-import { Action, ago, Avatar, Dialog, failure, Home, Menu, useMenu } from './ui.tsx';
+import { desktop } from '../desktop.ts';
+import { SYSTEM_LABELS } from '../desktop-labels.ts';
+import { Action, ago, Avatar, Cog, Dialog, failure, Home, Menu, type MenuEntry, useMenu } from './ui.tsx';
 
 export type Section = 'talks' | 'admin';
 
@@ -23,6 +25,20 @@ export function Shell({ user, deleted, onRestored, onGo, onLogout, tools, childr
   const [shown, setShown] = useState<'logos' | 'tokens' | 'deleted' | null>(null);
   const name = user.name || user.login;
   const close = () => setShown(null);
+  const label = desktop ? SYSTEM_LABELS.settingsWindow : 'Account';
+  const logos: MenuEntry = { label: 'Logos…', onSelect: () => setShown('logos') };
+  const recent: MenuEntry[] = deleted.length ? [{ label: 'Recently Deleted', onSelect: () => setShown('deleted') }] : [];
+  const items: MenuEntry[] = desktop
+    ? [logos, ...recent]
+    : [
+        null,
+        logos,
+        { label: 'CLI tokens…', onSelect: () => setShown('tokens') },
+        ...(user.role === 'admin' ? [{ label: 'Administration', onSelect: () => onGo('admin') }] : []),
+        ...recent,
+        null,
+        { label: 'Sign Out', onSelect: onLogout },
+      ];
   return (
     <div className="browser">
       <header className="tool">
@@ -32,30 +48,24 @@ export function Shell({ user, deleted, onRestored, onGo, onLogout, tools, childr
         {tools}
       </header>
       <main className="content">{children}</main>
-      <button type="button" className="me" aria-label="Account" aria-haspopup="menu" aria-expanded="false" onClick={(e) => me.toggle(e.currentTarget)}>
-        <Avatar name={name} url={user.avatarUrl} />
+      <button type="button" className="me" aria-label={label} aria-haspopup="menu" aria-expanded="false" onClick={(e) => me.toggle(e.currentTarget)}>
+        {desktop ? <Cog /> : <Avatar name={name} url={user.avatarUrl} />}
       </button>
       {me.anchor && (
         <Menu
           anchor={me.anchor}
-          label="Account"
+          label={label}
           gap={12}
           onClose={me.close}
           head={
-            <div className="head">
-              <strong>{name}</strong>
-              {user.email && <span>{user.email}</span>}
-            </div>
+            !desktop && (
+              <div className="head">
+                <strong>{name}</strong>
+                {user.email && <span>{user.email}</span>}
+              </div>
+            )
           }
-          items={[
-            null,
-            { label: 'Logos…', onSelect: () => setShown('logos') },
-            { label: 'CLI tokens…', onSelect: () => setShown('tokens') },
-            ...(user.role === 'admin' ? [{ label: 'Administration', onSelect: () => onGo('admin') }] : []),
-            ...(deleted.length ? [{ label: 'Recently Deleted', onSelect: () => setShown('deleted') }] : []),
-            null,
-            { label: 'Sign Out', onSelect: onLogout },
-          ]}
+          items={items}
         />
       )}
       {shown === 'logos' && <LogosDialog onClose={close} />}

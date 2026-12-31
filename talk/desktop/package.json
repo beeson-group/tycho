@@ -1,0 +1,19 @@
+{
+  "name": "tycho-talk-desktop",
+  "productName": "tycho.talk",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "main": "main.ts",
+  "scripts": {
+    "start": "electron .",
+    "typecheck": "tsc --noEmit",
+    "test": "node test/run.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "electron": "45.8.3",
+    "typescript": "^7.0.2"
+  }
+}

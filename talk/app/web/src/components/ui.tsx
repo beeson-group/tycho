@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { HOUSE } from '../../../../../web/src/runtime/house.ts';
+import { GLYPHS } from '../../../../../web/src/runtime/icons.ts';
 
 export const NOTE_MS = 4000;
 const UNDO_MS = 8000;
@@ -304,6 +305,17 @@ export function Picture({ src, at }: { src: string; at: string }) {
     };
   }, [base]);
   return shown ? <img src={shown} alt="" /> : null;
+}
+
+export function Cog() {
+  const { grid, d } = GLYPHS.settings;
+  return (
+    <span className="avatar cog">
+      <svg className="icon" viewBox={`0 0 ${grid} ${grid}`} aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d={d.join(' ')} />
+      </svg>
+    </span>
+  );
 }
 
 export function Home() {

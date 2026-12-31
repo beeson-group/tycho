@@ -32,10 +32,13 @@ export type Project = {
   updatedAt: number;
   role: ProjectRole;
   thumbRev?: string | null;
+  folder?: string;
   owner: { name: string; avatarUrl?: string };
   shared: boolean;
   present: { name: string; color: number; avatarUrl?: string }[];
 };
+
+export type DeviceSettings = { location: string; name: string };
 
 export type DeletedProject = { id: string; title: string; deletedAt: number };
 
@@ -195,6 +198,12 @@ export const api = {
   listCliTokens: () => request<{ tokens: CliToken[]; defaultName: string }>('/api/auth/cli-tokens'),
   createCliToken: (name: string) => request<{ id: string; token: string }>('/api/auth/cli-tokens', { method: 'POST', body: JSON.stringify({ name }) }),
   revokeCliToken: (id: string) => request<{ ok: true }>(`/api/auth/cli-tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  deviceSettings: () => request<DeviceSettings>('/api/device'),
+  changeDeviceSettings: (change: Partial<DeviceSettings>) => request<DeviceSettings>('/api/device', { method: 'PATCH', body: JSON.stringify(change) }),
+  openFolder: (folder: string) => request<{ id: string }>('/api/device/open', { method: 'POST', body: JSON.stringify({ folder }) }),
+  moveProject: (id: string, to: string) =>
+    request<{ folder: string }>(`/api/projects/${encodeURIComponent(id)}/move`, { method: 'POST', body: JSON.stringify({ to }) }),
 
   dashboard: () =>
     request<{ projects: Project[]; launches?: Record<string, ProjectLaunch>; pendingInvites: PendingInvite[]; deleted: DeletedProject[]; currentThemeVersion: string }>('/api/projects'),

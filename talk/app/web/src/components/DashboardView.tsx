@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { inkOf, toneOf } from '../../../../src/session/protocol.ts';
-import { api, type DeletedProject, type PendingInvite, type PreloadedProject, type Project, type ProjectLaunch, type User } from '../api.ts';
+import { api, copyText, type DeletedProject, type PendingInvite, type PreloadedProject, type Project, type ProjectLaunch, type User } from '../api.ts';
+import { desktop, type Desktop } from '../desktop.ts';
+import { LABELS } from '../desktop-labels.ts';
 import { ShareDialog } from './ShareDialog.tsx';
 import { Shell, type Section } from './Shell.tsx';
 import { Action, ago, Avatar, Dialog, failure, Icon, Menu, type MenuEntry, Picture, Segmented, Toast, useLatest, useMenu } from './ui.tsx';
@@ -125,10 +127,25 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
           { label: 'Rename', onSelect: () => setShown({ kind: 'rename', project: p }) },
           { label: 'Set Cover…', onSelect: () => setShown({ kind: 'cover', project: p }) },
         ]),
-    { label: 'Share', onSelect: () => setShown({ kind: 'share', project: p }) },
+    ...(desktop ? [] : [{ label: 'Share', onSelect: () => setShown({ kind: 'share', project: p }) }]),
     { label: 'Duplicate', onSelect: () => void duplicate(p) },
     ...(p.role === 'owner' ? [{ label: 'Delete', onSelect: () => void remove(p) }] : []),
+    ...(desktop && p.folder ? folderItems(desktop, p, p.folder) : []),
   ];
+
+  const folderItems = (on: Desktop, p: Project, folder: string): MenuEntry[] => [
+    null,
+    { label: LABELS.showInFinder, onSelect: () => void attempt(() => on.showInFinder(folder), 'The folder could not be shown') },
+    { label: LABELS.copyPath, onSelect: () => void attempt(() => copyText(folder), 'The path could not be copied') },
+    { label: LABELS.moveTo, onSelect: () => void attempt(() => move(on, p, folder), 'The talk could not be moved') },
+  ];
+
+  const move = async (on: Desktop, p: Project, folder: string) => {
+    const to = await on.chooseFolder(folder);
+    if (!to) return;
+    await api.moveProject(p.id, to);
+    await load();
+  };
 
   const newTalk = (
     <button type="button" className="btn primary" onClick={() => setShowNew(true)}>

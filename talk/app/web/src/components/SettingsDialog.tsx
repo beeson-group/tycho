@@ -1,0 +1,91 @@
+import { useEffect, useState } from 'react';
+import { api, type DeviceSettings } from '../api.ts';
+import type { Desktop } from '../desktop.ts';
+import { LABELS, SYSTEM_LABELS } from '../desktop-labels.ts';
+import { Dialog, failure } from './ui.tsx';
+
+export function SettingsDialog({ desktop, onClose }: { desktop: Desktop; onClose: () => void }) {
+  const [settings, setSettings] = useState<DeviceSettings | null>(null);
+  const [name, setName] = useState('');
+  const [login, setLogin] = useState<boolean | null>(null);
+  const [error, setError] = useState('');
+
+  const show = (saved: DeviceSettings) => {
+    setSettings(saved);
+    setName(saved.name);
+  };
+  const attempt = async (run: () => Promise<void>, failed: string) => {
+    setError('');
+    try {
+      await run();
+    } catch (err) {
+      setError(failure(err, failed));
+    }
+  };
+
+  useEffect(() => {
+    void attempt(async () => show(await api.deviceSettings()), 'The settings could not be loaded');
+    void attempt(async () => setLogin(await desktop.openAtLogin()), 'The settings could not be loaded');
+  }, []);
+
+  const save = (change: Partial<DeviceSettings>) => attempt(async () => show(await api.changeDeviceSettings(change)), 'The setting could not be saved');
+  const saveName = async () => {
+    if (settings && name !== settings.name) await save({ name });
+  };
+  const choose = async () => {
+    const folder = settings && (await desktop.chooseFolder(settings.location));
+    if (folder) await save({ location: folder });
+  };
+
+  return (
+    <Dialog
+      title={SYSTEM_LABELS.settingsWindow}
+      onClose={() => {
+        void saveName();
+        onClose();
+      }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void saveName();
+      }}
+    >
+      <div className="stack">
+        <label htmlFor="device-location">{LABELS.location}</label>
+        <button id="device-location" type="button" className="field path" aria-describedby="device-location-path" disabled={!settings} title={settings?.location} onClick={() => void attempt(choose, 'The setting could not be saved')}>
+          <bdi id="device-location-path">{settings?.location}</bdi>
+        </button>
+      </div>
+      <div className="stack">
+        <label htmlFor="device-name">{LABELS.name}</label>
+        <input id="device-name" className="field" value={name} disabled={!settings} spellCheck={false} onChange={(e) => setName(e.target.value)} onBlur={() => void saveName()} />
+      </div>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={login ?? false}
+          disabled={login === null}
+          onChange={(e) => {
+            const on = e.target.checked;
+            void attempt(async () => setLogin(await desktop.setOpenAtLogin(on)), 'The setting could not be saved');
+          }}
+        />
+        {LABELS.openAtLogin}
+      </label>
+      <div className="end">
+        <p className="error logo-error" role="alert">
+          {error}
+        </p>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            void saveName();
+            onClose();
+          }}
+        >
+          Done
+        </button>
+      </div>
+    </Dialog>
+  );
+}

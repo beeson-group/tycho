@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
+import { after, before, test } from 'node:test';
+import { menuTemplate } from '../../desktop/menu.ts';
+import { launch } from '../../scripts/chrome.mjs';
+import { startDeviceServer } from '../server/device-server.ts';
+import { LABELS, SYSTEM_LABELS } from '../web/src/desktop-labels.ts';
+
+const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
+const ALLOWED = new Set([...Object.values(LABELS), ...Object.values(SYSTEM_LABELS)]);
+const LABELS_SHOWN = `[...new Set([...document.querySelectorAll('body, body *')].flatMap((e) => [e.getAttribute('aria-label'), e.getAttribute('placeholder'), ...[...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data.trim())]).filter(Boolean))]`;
+const ITEMS = `[...document.querySelectorAll('.menu [role=menuitem], .menu [role=separator]')].map((i) => i.textContent)`;
+const press = (selector, text) => `[...document.querySelectorAll('${selector}')].find((e) => ${text ? `e.textContent.trim() === ${JSON.stringify(text)}` : 'true'}).click()`;
+const STAND_IN = (place) => `(() => {
+  const at = { calls: [], place: ${JSON.stringify(place)}, login: false, run: null };
+  window.standIn = at;
+  window.tychoDesktop = {
+    chooseFolder: async (from) => (at.calls.push(['choose', from]), at.place),
+    showInFinder: async (folder) => void at.calls.push(['show', folder]),
+    openAtLogin: async () => at.login,
+    setOpenAtLogin: async (on) => (at.calls.push(['login', on]), (at.login = on)),
+    onCommand: (run) => ((at.run = run), () => {}),
+  };
+})()`;
+
+let browser;
+before(async () => (browser = await launch({ offline: false })));
+after(() => browser.close());
+
+const folder = (t) => {
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-desktop-page-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
+
+async function boot(t) {
+  const { running, origin, key, session } = await startDeviceServer({ dataDir: folder(t), repoRoot: REPO_ROOT, userName: 'Ann', log: () => {} });
+  t.after(() => running.close());
+  const place = folder(t);
+  const open = async ({ desktop = true, width = 1440, height = 844, scheme = 'dark' } = {}) => {
+    const page = await browser.newPage({ width, height, mobile: width < 600 });
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+    await page.send('Network.enable');
+    await page.send('Network.setExtraHTTPHeaders', { headers: { 'x-tycho-app': key } });
+    await page.send('Network.setCookie', { name: 'slides_session', value: session, url: origin });
+    if (desktop) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: STAND_IN(place) });
+    await page.goto(`${origin}/`);
+    await page.waitFor(`!!document.querySelector('.me')`, 5000);
+    const wait = page.waitFor;
+    page.waitFor = (expression, ms = 5000) => wait(expression, ms);
+    const ask = (path, body, method = 'POST') =>
+      page.evaluate(`fetch(${JSON.stringify(path)}, { method: '${method}', headers: { 'x-slides-app': '1', 'content-type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }).then((r) => r.json())`);
+    return Object.assign(page, { ask });
+  };
+  return { running, open, place };
+}
+
+const labelsOf = async (page, title) => {
+  const seen = new Set();
+  const look = async () => (await page.evaluate(LABELS_SHOWN)).forEach((text) => seen.add(text));
+  await look();
+  await page.evaluate(press('.tile .more'));
+  await page.waitFor(`!!document.querySelector('.menu')`);
+  await look();
+  await page.evaluate(press('.tile .more'));
+  await page.evaluate(press('.me'));
+  await page.waitFor(`!!document.querySelector('.menu')`);
+  await look();
+  await page.evaluate(press('.me'));
+  if (await page.evaluate(`!!window.standIn`)) {
+    await page.evaluate(`window.standIn.run({ name: 'settings' })`);
+    await page.waitFor(`document.querySelector('.dialog input.field')?.value !== '' && !document.querySelector('.dialog [type=checkbox]').disabled`);
+    await look();
+  }
+  return seen;
+};
+
+test('the app displays only the labels of the desktop labels file beyond the labels of the web app', { timeout: 60_000 }, async (t) => {
+  const { open, place } = await boot(t);
+  const web = await open({ desktop: false });
+  await web.ask('/api/projects', { title: 'Generals' });
+  await web.goto(web.url ?? (await web.evaluate('location.href')));
+  await web.waitFor(`!!document.querySelector('.tile')`);
+  const known = await labelsOf(web);
+  const app = await open();
+  await app.waitFor(`!!document.querySelector('.tile')`);
+  const { location, name } = await app.evaluate(`fetch('/api/device').then((r) => r.json())`);
+  const shown = await labelsOf(app);
+  const own = [...shown].filter((text) => !known.has(text) && text !== location && text !== name);
+  const words = own.filter((text) => text !== 'Done');
+  assert.deepEqual(words.filter((text) => !ALLOWED.has(text)), []);
+  for (const label of [LABELS.location, LABELS.name, LABELS.openAtLogin, LABELS.showInFinder, LABELS.copyPath, LABELS.moveTo, SYSTEM_LABELS.settingsWindow]) assert.ok(shown.has(label), label);
+  for (const label of ['Share', 'CLI tokens…', 'Sign Out', 'Account']) assert.ok(known.has(label) && !shown.has(label), label);
+  for (const label of Object.values(LABELS)) assert.ok(!known.has(label), label);
+  assert.equal(basename(place).startsWith('tycho-desktop-page-'), true);
+});
+
+test('each entry of the menu bar has a role of the system or a label of the desktop labels file', () => {
+  const entries = (items) => items.flatMap((item) => [item, ...entries(item.submenu ?? [])]);
+  const all = entries(menuTemplate({ settings: () => {}, openFolder: () => {} }));
+  for (const item of all) assert.ok(item.type === 'separator' || (item.role && !item.label) || ALLOWED.has(item.label), JSON.stringify(item));
+  assert.ok(all.some((item) => item.label === LABELS.openFolder));
+});
+
+test('the "…" menu ends with the folder of the talk, and Move To… moves it', { timeout: 60_000 }, async (t) => {
+  const { open, place } = await boot(t);
+  const page = await open();
+  await page.ask('/api/projects', { title: 'Low Energy' });
+  await page.goto(await page.evaluate('location.href'));
+  await page.waitFor(`!!document.querySelector('.tile')`);
+  const choose = async (label) => {
+    await page.evaluate(press('.tile .more'));
+    await page.waitFor(`!!document.querySelector('.menu')`);
+    const items = await page.evaluate(ITEMS);
+    await page.evaluate(press('.menu [role=menuitem]', label));
+    return items;
+  };
+  const [{ folder: at }] = (await page.evaluate(`fetch('/api/projects').then((r) => r.json())`)).projects;
+  assert.deepEqual(await choose(LABELS.showInFinder), ['Rename', 'Set Cover…', 'Duplicate', 'Delete', '', LABELS.showInFinder, LABELS.copyPath, LABELS.moveTo]);
+  await page.waitFor(`window.standIn.calls.length === 1`);
+  await page.evaluate(`Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => void window.standIn.calls.push(['copy', text]) } })`);
+  await choose(LABELS.copyPath);
+  await choose(LABELS.moveTo);
+  await page.waitFor(`fetch('/api/projects').then((r) => r.json()).then((d) => d.projects[0].folder === ${JSON.stringify(join(place, 'talk-low-energy'))})`);
+  assert.deepEqual(await page.evaluate(`window.standIn.calls`), [['show', at], ['copy', at], ['choose', at]]);
+});
+
+test('Settings are saved, and Open Folder… opens the talk of the folder', { timeout: 60_000 }, async (t) => {
+  const { open, place } = await boot(t);
+  const page = await open();
+  await page.evaluate(`window.standIn.run({ name: 'settings' })`);
+  await page.waitFor(`document.querySelector('.dialog input.field')?.value === 'talk-<title>'`);
+  assert.equal(await page.evaluate(`document.querySelector('.dialog [type=checkbox]').checked`), false);
+  await page.evaluate(press('.dialog button.path'));
+  await page.waitFor(`document.querySelector('.dialog button.path').textContent === ${JSON.stringify(place)}`);
+  await page.evaluate(press('.dialog [type=checkbox]'));
+  await page.waitFor(`document.querySelector('.dialog [type=checkbox]').checked`);
+  await page.evaluate(`document.querySelector('.dialog input.field').select()`);
+  await page.send('Input.insertText', { text: '2026-<title>' });
+  await page.evaluate(press('.dialog button', 'Done'));
+  await page.waitFor(`fetch('/api/device').then((r) => r.json()).then((d) => d.name === '2026-<title>')`);
+  assert.deepEqual(await page.evaluate(`fetch('/api/device').then((r) => r.json())`), { location: place, name: '2026-<title>' });
+  assert.deepEqual(await page.evaluate(`window.standIn.calls.at(-1)`), ['login', true]);
+
+  mkdirSync(join(place, 'empty'));
+  await page.evaluate(`window.standIn.run({ name: 'open', folder: ${JSON.stringify(join(place, 'empty'))} })`);
+  await page.waitFor(`/not a talk/.test(document.querySelector('.toast.error')?.textContent)`);
+  writeFileSync(join(place, 'empty', 'index.html'), '<!doctype html><title>Opened</title><div class="reveal"><div class="slides"><section><h2>One</h2></section></div></div>');
+  await page.evaluate(`window.standIn.run({ name: 'open', folder: ${JSON.stringify(join(place, 'empty'))} })`);
+  await page.waitFor(`location.pathname.startsWith('/project/')`);
+});
+
+for (const width of [1440, 390]) {
+  test(`at ${width} px nothing in the Settings window is moved when a setting changes`, { timeout: 60_000 }, async (t) => {
+    const { open } = await boot(t);
+    const page = await open({ width });
+    await page.evaluate(`window.standIn.run({ name: 'settings' })`);
+    await page.waitFor(`document.querySelector('.dialog input.field')?.value === 'talk-<title>'`);
+    const places = `[...document.querySelectorAll('.dialog, .dialog > *, .dialog button, .dialog input')].map((e) => { const r = e.getBoundingClientRect(); return [e.className, r.x, r.y, r.width, r.height].join(' '); })`;
+    const before = await page.evaluate(places);
+    await page.evaluate(press('.dialog button.path'));
+    await page.evaluate(press('.dialog [type=checkbox]'));
+    await page.waitFor(`document.querySelector('.dialog [type=checkbox]').checked && !document.querySelector('.dialog button.path').textContent.endsWith('/talks')`);
+    assert.deepEqual(await page.evaluate(places), before);
+    assert.equal(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth`), true);
+  });
+}

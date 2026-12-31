@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { desktop } from '../desktop.ts';
 import { api, HttpError, type ExportJob, type FileEntry, type GitPullResult, type PreloadedProject, type Project } from '../api.ts';
 import type { Move } from '../../../../src/references.ts';
 import { kindOf } from '../../../../src/files/tree.ts';
@@ -432,7 +433,8 @@ export function WorkspaceView({ projectId, preloaded, updateTheme, onBack }: Pro
   const appState = () => ({
     type: 'slides:app',
     title: project?.title ?? '',
-    shown: [canEdit && 'slides', 'files', 'git', upgradeAvailable && canEdit && 'theme', 'exports'].filter(Boolean),
+    shown: [canEdit && 'slides', 'files', !desktop && 'git', upgradeAvailable && canEdit && 'theme', !desktop && 'exports'].filter(Boolean),
+    share: !desktop,
     sheet: phone,
   });
   const toDeck = (message: object) => {

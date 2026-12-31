@@ -79,7 +79,7 @@ export function chromeArgs({ profile, offline = true, wholeFrames = false, proxy
     ...(sandbox ? [] : ['--no-sandbox']),
     ...(platform === 'darwin' ? ['--disable-features=MacAppCodeSignClone'] : []),
     ...(platform === 'win32' ? ['--disable-features=TcpPortRandomizationWin'] : []),
-    `--host-resolver-rules=MAP * ~NOTFOUND${offline && !proxy ? '' : ', EXCLUDE 127.0.0.1'}`,
+    `--host-resolver-rules=MAP * ~NOTFOUND${offline && !proxy ? '' : ', EXCLUDE 127.0.0.1, EXCLUDE *.localhost'}`,
     ...(proxy ? [`--proxy-server=${proxy}`, '--proxy-bypass-list=<-loopback>'] : []),
     ...(trust ? [`--ignore-certificate-errors-spki-list=${trust}`] : []),
     ...(wholeFrames ? ['--run-all-compositor-stages-before-draw'] : []),

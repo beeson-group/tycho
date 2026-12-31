@@ -367,6 +367,43 @@ for (const [device, width, height, mobile] of [['a desktop', 1280, 800, false], 
   });
 }
 
+test('an open version loads the current deck again once after the edits have stopped, and only when its slide changed', TIME, async (t) => {
+  const talk = await rig(t);
+  edit(talk, slide(3), slide(3, undefined, 'New text 3'));
+  const at = await opened(talk);
+  await at.shows('Commit and Sync', '', 'Slide 3');
+  const { project } = (await talk.api('')).data;
+  const session = await talk.app.pool.lease(talk.id, project.slug, project.themeVersion, (s) => s, true);
+  const typed = async (was, line) => {
+    for (let k = 1; k <= 6; k++) {
+      const text = session.authority.text;
+      session.history.replace(text.replace(`${k === 1 ? was : `${line} ${k - 1}`}<`, `${line} ${k}<`), 'file', { time: 0 });
+      await new Promise((done) => setTimeout(done, 350));
+    }
+  };
+  await at.run(`pointOf('First outline').click()`);
+  const NOW = `document.querySelectorAll('${VIEW} iframe')[1]?.contentDocument`;
+  await at.until(`${NOW}?.querySelector('section.present p')?.textContent === 'New text 3' && ${NOW}.querySelectorAll('.beeson-changed-frame').length === 1`);
+  await at.run(`(() => {
+    window.loads = 0;
+    new MutationObserver((records) => { for (const r of records) for (const n of r.addedNodes) if (n.localName === 'iframe') loads++; }).observe(${Q(VIEW)}, { childList: true, subtree: true });
+  })()`);
+  await typed('The text of slide 9', 'Text 9 of another person');
+  await at.until(`${Q(VIEW)}.querySelector('.info .sub').textContent === '2 slides changed since then'`);
+  assert.equal(await at.run('loads'), 0, 'the deck was loaded for an edit of another slide');
+  await typed('New text 3', 'Text 3 of another person');
+  await at.until(`${NOW}?.querySelector('section.present p')?.textContent === 'Text 3 of another person 6'`);
+  assert.equal(await at.run('loads'), 1, 'the deck was loaded more than once');
+  await at.run(`document.querySelectorAll('.beeson-edit-nav .row')[8].click()`);
+  await at.until(`${NOW}?.querySelector('section.present p')?.textContent === 'Text 9 of another person 6'`);
+  assert.equal(await at.run('loads'), 1, 'the deck was loaded for a slide that it already had');
+  session.history.replace(session.authority.text.replace('<section>', '<section>\n  <h2>Added</h2>\n</section>\n\n<section>').replace('Text 9 of another person 6', 'Last text 9'), 'file', { time: 0 });
+  await at.until(`${NOW}?.querySelector('section.present p')?.textContent === 'Last text 9'`);
+  assert.equal(await at.run('loads'), 2);
+  assert.deepEqual(at.page.errors, []);
+  await at.page.close();
+});
+
 test('a slide deleted since a version is put back, and Escape closes the version', TIME, async (t) => {
   const talk = await rig(t);
   writeFileSync(talk.file, deckWith(talk.read(), SLIDES.filter((_, i) => i !== 4)));

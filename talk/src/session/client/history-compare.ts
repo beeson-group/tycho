@@ -58,6 +58,7 @@ html, body { overflow: hidden !important; }
 const FIT = /^(h[1-6]|p|ul|ol|blockquote|pre)$/;
 const NAVIGATION = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 const MEASURE = [0, 150, 600, 1500];
+const EDITS_STOPPED = 1000;
 
 type RevealLike = { isReady?(): boolean; on?(type: string, fn: () => void): void; configure?(o: object): void; getIndices(el: Element): { h: number; v?: number }; slide(h: number, v?: number): void };
 
@@ -105,6 +106,13 @@ function rectOf(el: Element): DOMRect {
   return tight.width && tight.height ? tight : own;
 }
 
+type Deck = { around: string; slides: string[] };
+
+const deckOf = (text: string, slides: Slide[]): Deck => ({
+  around: slides.length ? `${text.slice(0, slides[0].start)}\0${text.slice(slides[slides.length - 1].end)}` : text,
+  slides: slides.map((s) => text.slice(s.start, s.end)),
+});
+
 class Side {
   readonly el = make('div', 'side');
   readonly name = make('strong');
@@ -117,6 +125,8 @@ class Side {
   private at = -1;
   private paths: Path[] = [];
   private loaded = false;
+  private href = '';
+  private drawn: Deck | null = null;
   text: string | null = null;
   slides: Slide[] = [];
 
@@ -132,6 +142,7 @@ class Side {
     this.timers.forEach(clearTimeout);
     this.frame?.remove();
     this.frame = null;
+    this.drawn = null;
     this.text = null;
     this.loaded = false;
     this.slides = [];
@@ -139,9 +150,24 @@ class Side {
 
   write(text: string, href: string): void {
     if (this.text === text) return;
-    this.clear();
     this.text = text;
     this.slides = slidesOf(text);
+    this.href = href;
+  }
+
+  private drawnAt(at: number): number {
+    if (!this.drawn || this.text === null || at < 0) return -1;
+    const deck = deckOf(this.text, this.slides);
+    if (deck.around !== this.drawn.around) return -1;
+    return this.drawn.slides[at] === deck.slides[at] ? at : this.drawn.slides.indexOf(deck.slides[at]);
+  }
+
+  private draw(): void {
+    const { text, slides, href } = this;
+    if (text === null) return;
+    this.clear();
+    Object.assign(this, { text, slides });
+    this.drawn = deckOf(text, slides);
     const frame = make('iframe');
     frame.title = this.title;
     frame.tabIndex = -1;
@@ -168,9 +194,10 @@ class Side {
     this.at = at;
     this.paths = paths;
     this.el.classList.toggle('none', at < 0);
+    if (!this.frame || (at >= 0 && this.drawnAt(at) < 0)) this.draw();
     const w = this.frame?.contentWindow as (Window & { Reveal?: RevealLike }) | null | undefined;
     if (!this.loaded || !w || at < 0) return;
-    const section = leaves(w.document)[at];
+    const section = leaves(w.document)[this.drawnAt(at)];
     if (section && w.Reveal) {
       const { h, v } = w.Reveal.getIndices(section);
       w.Reveal.slide(h, v);
@@ -187,7 +214,7 @@ class Side {
     const doc = this.frame?.contentDocument;
     if (!doc?.body || !this.loaded) return;
     doc.querySelectorAll('.beeson-changed-frame').forEach((el) => el.remove());
-    const section = leaves(doc)[this.at];
+    const section = leaves(doc)[this.drawnAt(this.at)];
     if (!section) return;
     const { clientWidth: W, clientHeight: H } = doc.documentElement;
     for (const path of this.paths) {
@@ -369,16 +396,16 @@ export class Compare {
   private later(): void {
     if (!this.opened) return;
     clearTimeout(this.timer);
-    this.timer = window.setTimeout(() => this.refresh(), 300);
+    this.timer = window.setTimeout(() => this.refresh(), EDITS_STOPPED);
   }
 
   refresh(): void {
     if (!this.opened || this.then.text === null || this.client.snapshot()?.mine === this.now.text) return;
     const { before, after } = this.at;
     this.compute();
-    const change = this.changes.find((c) => (after >= 0 ? c.after === after : c.before === before));
+    const change = this.changes.find((c) => (before >= 0 ? c.before === before : c.after === after));
     if (change) this.pick(change);
-    else this.choose(Math.min(Math.max(0, after), this.now.slides.length - 1));
+    else this.choose(Math.min(Math.max(0, before >= 0 ? this.to[before] : after), this.now.slides.length - 1));
   }
 
   private compute(): void {

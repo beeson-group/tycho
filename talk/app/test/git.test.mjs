@@ -1121,6 +1121,12 @@ test('the first pull into a new project imports the remote talk and its theme pi
   assert.equal(listed.project.themeVersion, '0.8.0');
   assert.equal(execFileSync('git', ['--git-dir', bare, 'for-each-ref', 'refs/heads/slides-conflict-*'], { encoding: 'utf8' }).trim(), '');
 
+  const synced = await newProject(srv, alice, 'Synced');
+  assert.equal((await post(srv, alice.cookie, `/api/projects/${synced.id}/git/link`, { repo: bare, branch: 'main' })).status, 200);
+  const sync = await (await post(srv, alice.cookie, `/api/projects/${synced.id}/git/commit`, { message: 'First', sync: true })).json();
+  assert.deepEqual([sync.commit.committed, sync.pull.status, sync.pushed, sync.status.dirty], [false, 'fast-forward', true, false], JSON.stringify(sync));
+  assert.equal((await (await send(`${srv.url}/api/projects/${synced.id}`, { headers: { Cookie: alice.cookie } })).json()).project.themeVersion, '0.8.0');
+
   const edited = await newProject(srv, alice, 'Edited first');
   const editedBase = `/api/projects/${edited.id}`;
   const cur = await (await send(`${srv.url}${editedBase}/files/index.html`, { headers: { Cookie: alice.cookie } })).json();

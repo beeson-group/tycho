@@ -1119,6 +1119,10 @@ export async function gitCommitAndSync(
   },
 ): Promise<{ commit: { committed: boolean; sha: string | null; message: string; coAuthors: CoAuthor[] }; pull: GitPullResult; pushed: boolean; pushError?: string }> {
   await authorizeRepoUse(config, options.repo, options.actor, 'write', 'to push to it');
+  if (!(await gitHead(dir))) {
+    const pull = await gitPullSafe(dir, config, options);
+    if (pull.status === 'fast-forward') return { commit: { committed: false, sha: pull.sha ?? null, message: 'Nothing to commit', coAuthors: [] }, pull, pushed: true };
+  }
   const commit = await gitCommit(dir, options);
   const pull = await gitPullSafe(dir, config, options);
   if (pull.status === 'conflict' || pull.status === 'no-remote') return { commit, pull, pushed: false };

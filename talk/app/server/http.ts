@@ -56,7 +56,7 @@ import {
   statProjectFile,
   writeProjectFile,
 } from './files.ts';
-import { authorizeRepoLink, createRepository, flushSession, GitAutoBackup, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isUnreachable, linkGitRepo, listRepositories, redact, resolveSlide, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback } from './git.ts';
+import { authorizeRepoLink, createRepository, flushSession, GitAutoBackup, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isUnreachable, linkGitRepo, listRepositories, redact, resolveSlide, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback, type GitPullResult } from './git.ts';
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
 import { ProjectPool } from './pool.ts';
 import { createStore, type AppStore, type Dashboard, type ProjectAccess, type ProjectRecord } from './store.ts';
@@ -1601,6 +1601,13 @@ export async function startAppServer(
         return;
       }
 
+      const repin = async (current: ProjectRecord, pull: GitPullResult) => {
+        if (!pull.themeVersion || pull.themeVersion === current.themeVersion) return false;
+        await store.updateProject(auth.tokenHash, project.id, { themeVersion: pull.themeVersion });
+        pool.repin(project.id, pull.themeVersion);
+        return true;
+      };
+
       if (sub === 'git/commit' && method === 'POST') {
         if (!canEdit(role)) {
           writeJson(res, 403, { error: 'editor permission required' });
@@ -1613,6 +1620,7 @@ export async function startAppServer(
         if (agent === undefined) return;
         const harness = agent?.origin.harness ?? null;
         const members = await membersOf();
+        let done: { repinned: boolean; answer: object } | undefined;
         await withGit(canEdit, async ({ project: current }, session) => {
           const branch = current.githubBranch || 'main';
           const authorName = auth.user.name || auth.user.login;
@@ -1620,12 +1628,14 @@ export async function startAppServer(
           if (sync) {
             if (!current.githubRepo) throw new GitError('link a GitHub repository before syncing', 400);
             const result = await gitCommitAndSync(dir, config, { repo: current.githubRepo, branch, message, authorName, authorEmail, primaryUserId: auth.user.id, members, session, actor: auth.user, agent: harness });
-            writeJson(res, 200, { ...result, coAuthors: result.commit.coAuthors, status: await gitStatus(dir, branch) });
+            done = { repinned: await repin(current, result.pull), answer: { ...result, coAuthors: result.commit.coAuthors, status: await gitStatus(dir, branch) } };
             return;
           }
           const commit = await gitCommit(dir, { message, authorName, authorEmail, primaryUserId: auth.user.id, members, session, agent: harness });
-          writeJson(res, 200, { commit, coAuthors: commit.coAuthors, status: await gitStatus(dir, branch) });
+          done = { repinned: false, answer: { commit, coAuthors: commit.coAuthors, status: await gitStatus(dir, branch) } };
         });
+        if (done?.repinned) await pool.evict(project.id);
+        if (done) writeJson(res, 200, done.answer);
         return;
       }
 
@@ -1650,11 +1660,7 @@ export async function startAppServer(
             session,
             actor: auth.user,
           });
-          if (pull.themeVersion && pull.themeVersion !== current.themeVersion) {
-            await store.updateProject(auth.tokenHash, project.id, { themeVersion: pull.themeVersion });
-            pool.repin(project.id, pull.themeVersion);
-            repinned = true;
-          }
+          repinned = await repin(current, pull);
           pulled = { pull, status: await gitStatus(dir, branch) };
         });
         if (repinned) await pool.evict(project.id);

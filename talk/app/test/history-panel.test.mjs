@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { appendFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { launch } from '../../scripts/chrome.mjs';
-import { deckWith, gitAs, openTalk, rig, slide, SLIDES } from './helpers/history.mjs';
+import { call, deckWith, gitAs, openTalk, rig, slide, SLIDES } from './helpers/history.mjs';
 
 let browser;
 before(async () => (browser = await launch({ offline: false })));
@@ -168,6 +168,39 @@ test('commits and versions are on one rail by day, automatic versions are folded
   assert.equal(await at.run(commit), placed, 'the row of a commit was moved when its arrow was removed');
   assert.deepEqual(at.page.errors, []);
   await at.page.close();
+});
+
+test('a new talk that is connected to the repository of another talk takes that talk, and an edited one is left as it is', TIME, async (t) => {
+  const talk = await rig(t);
+  const fresh = async (title) => {
+    const { project } = (await call(talk.app.url, '/api/projects', { method: 'POST', cookie: talk.cookie, body: { title, template: 'blank' } })).data;
+    const api = (path, body) => call(talk.app.url, `/api/projects/${project.id}/${path}`, { method: body ? 'POST' : 'GET', cookie: talk.cookie, body });
+    assert.equal((await api('git/link', { repo: talk.remote, branch: 'main', autoBackupMinutes: 0 })).status, 200);
+    return { ...talk, api, file: join(talk.app.pool.projectDir(project.id), 'index.html'), dir: talk.app.pool.projectDir(project.id), url: `${talk.app.url}/project/${project.id}` };
+  };
+  const wanted = readFileSync(talk.file, 'utf8');
+  const head = gitAs('Pia', talk.remote, ['rev-parse', 'main']);
+  const taken = await fresh('Taken');
+  const at = await opened(taken);
+  await at.until(`${Q(GO)}.textContent === 'Commit and Sync' && !${Q(GO)}.disabled`);
+  const before = await at.run(TEXT);
+  await at.run(`${Q(GO)}.click()`);
+  await at.until(`${TEXT} === given[0]`, 15_000, wanted);
+  await at.shows('Commit and Sync', '', 'No changes');
+  assert.equal(gitAs('Pia', taken.dir, ['rev-parse', 'HEAD']), head);
+  assert.equal(gitAs('Pia', talk.remote, ['rev-parse', 'main']), head);
+  const { versions } = await at.run(`fetch('.session/history?token=' + window.BeesonSession.client().token).then((r) => r.json())`);
+  const texts = await Promise.all(versions.map((v) => at.run(`fetch('?version=' + given[0]).then((r) => r.text())`, v.id)));
+  assert.ok(texts.includes(before), 'the deck before the import is not a version');
+  await at.page.close();
+
+  const edited = await fresh('Edited');
+  writeFileSync(edited.file, readFileSync(edited.file, 'utf8').replace('Start editing here.', 'My own slide.'));
+  const refused = await edited.api('git/commit', { message: 'Mine', sync: true });
+  assert.equal(refused.status, 409);
+  assert.match(refused.data.error, /unrelated.*an empty repository or a branch that does not exist yet/);
+  assert.match(readFileSync(edited.file, 'utf8'), /My own slide\./);
+  assert.throws(() => gitAs('Pia', edited.dir, ['rev-parse', '--verify', '-q', 'HEAD']), undefined, 'a commit was made in the talk before the sync was refused');
 });
 
 test('the GitHub logo opens a menu of the repository, with Branch and Auto-Backup', TIME, async (t) => {

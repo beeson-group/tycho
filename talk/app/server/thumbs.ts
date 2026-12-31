@@ -15,7 +15,8 @@ type Job = { talk: Talk; mode: Mode; rank: number };
 type Deck = Pictured & { stamp: string };
 
 const KEY = /^[\w-]{22}\.[\w-]{22}$/;
-const QUIET_MS = 5000;
+const VARIANT = process.env.PICTURES ?? '';
+const QUIET_MS = VARIANT ? 0 : 5000;
 const RETRY_MS = 30_000;
 const BUSY_MS = 100;
 const PATIENCE_MS = 10_000;
@@ -230,7 +231,7 @@ export class Thumbs {
   }
 
   private ask(job: Job): void {
-    if (this.closed) return;
+    if (this.closed || (VARIANT === 'off' && job.rank === LATER)) return;
     const key = keyOf(job.talk.id, job.mode);
     const waiting = this.queue.get(key);
     if (!waiting || job.rank <= waiting.rank) this.queue.set(key, job);

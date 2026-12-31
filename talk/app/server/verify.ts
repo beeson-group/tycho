@@ -331,7 +331,7 @@ export class WarmVerifier {
     if (!warm.launching) {
       const launchBrowser = launch as (opts?: { proxy?: string; low?: boolean }) => ReturnType<typeof launch>;
       warm.launching = stageProxy()
-        .then((proxy) => launchBrowser({ proxy, low: warm === this.previewing }))
+        .then((proxy) => launchBrowser({ proxy, low: warm === this.previewing && process.env.PICTURES !== 'plain' }))
         .then(async (b) => {
           warm.launching = null;
           if (this.closed) {

@@ -102,6 +102,81 @@ ${viewer.repeat(VIEWERS)}
     expect(wrong).toEqual([]);
   }, 120000);
 
+  it('keeps the arrays of the viewers that have a context only', async () => {
+    for (let i = 0; i < VIEWERS; i++) await show(i);
+    const kept = await chrome.evaluate<{ live: boolean; bytes: number }[]>(`[...document.querySelectorAll('tycho-viewer')].map(({ renderer }) => {
+      const seen = new Set();
+      const bytes = (at) => {
+        if (at === null || typeof at !== 'object' || seen.has(at)) return 0;
+        seen.add(at);
+        if (ArrayBuffer.isView(at)) return seen.has(at.buffer) ? 0 : (seen.add(at.buffer), at.byteLength);
+        return (at instanceof Map ? [...at.values()] : Object.values(at)).reduce((sum, v) => sum + bytes(v), 0);
+      };
+      const { shared, geometry } = renderer.ctx;
+      return { live: renderer.live, bytes: [shared, geometry.geometries, geometry.readingsBy, geometry.bodyTrails, ...[...renderer.panels.values()].map((p) => p.ctx?.shared)].reduce((sum, v) => sum + bytes(v), 0) };
+    })`);
+    expect(kept.filter((k) => k.live).length).toBeLessThanOrEqual(9);
+    for (const k of kept) expect(k.bytes > 0, JSON.stringify(k)).toBe(k.live);
+  }, 120000);
+
+  it('allocates the drawing buffer once when a viewer gets a context again', async () => {
+    await show(0);
+    for (let i = VIEWERS - 10; i < VIEWERS; i++) await show(i);
+    await chrome.evaluate(`(() => {
+      const { getContext } = HTMLCanvasElement.prototype;
+      const width = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'width');
+      window.allocated = new Map();
+      window.restoreCanvas = () => {
+        HTMLCanvasElement.prototype.getContext = getContext;
+        Object.defineProperty(HTMLCanvasElement.prototype, 'width', width);
+      };
+      HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+        if (kind === 'webgl2' && !window.allocated.has(this)) window.allocated.set(this, [this.width]);
+        return getContext.call(this, kind, ...rest);
+      };
+      Object.defineProperty(HTMLCanvasElement.prototype, 'width', { ...width, set(w) {
+        width.set.call(this, w);
+        window.allocated.get(this)?.push(w);
+      } });
+    })()`);
+    const { lost } = await show(0);
+    const { allocated, shown } = await chrome.evaluate<{ allocated: number[]; shown: number }>(`(() => {
+      window.restoreCanvas();
+      const { canvas } = document.querySelector('tycho-viewer').renderer;
+      return { allocated: window.allocated.get(canvas), shown: canvas.width };
+    })()`);
+    expect(lost).toBe(false);
+    expect(allocated).toEqual([1, shown]);
+  }, 120000);
+
+  it('starts the shaders of a viewer that gets a context again before it waits for the first one, and does not check them again', async () => {
+    await show(0);
+    for (let i = VIEWERS - 10; i < VIEWERS; i++) await show(i);
+    await chrome.evaluate(`(() => {
+      const own = WebGL2RenderingContext.prototype;
+      const { linkProgram, getProgramParameter, getProgramInfoLog } = own;
+      window.programs = [];
+      window.restoreContext = () => Object.assign(own, { linkProgram, getProgramParameter, getProgramInfoLog });
+      const note = (gl, what) => gl.canvas === document.querySelector('tycho-viewer').renderer.canvas && window.programs.push(what);
+      own.linkProgram = function (program) {
+        note(this, 'start');
+        return linkProgram.call(this, program);
+      };
+      own.getProgramParameter = function (program, name) {
+        note(this, 'wait');
+        return getProgramParameter.call(this, program, name);
+      };
+      own.getProgramInfoLog = function (program) {
+        note(this, 'check');
+        return getProgramInfoLog.call(this, program);
+      };
+    })()`);
+    await show(0);
+    const programs = await chrome.evaluate<string[]>('(window.restoreContext(), window.programs)');
+    expect(programs.slice(0, 4)).toEqual(['start', 'start', 'start', 'start']);
+    expect(programs).not.toContain('check');
+  }, 120000);
+
   it('keeps the camera and the time of a viewer whose context was released while the viewer was out of view', async () => {
     const last = VIEWERS - 1;
     await show(last);

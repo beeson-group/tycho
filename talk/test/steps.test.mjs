@@ -308,6 +308,17 @@ test('the closing rule of a table whose rows are steps is displayed under the la
   assert.deepEqual(print.errors, []);
 });
 
+test('in the editor, where all rows of a table are shown, its closing rule is under the last row', { timeout: 60000 }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ width: 1440, height: 900 });
+  await page.goto(deckUrl('test/pages/table-steps.html', 'edit'));
+  await page.waitFor(`window.BeesonEditor && window.BeesonEditor.ready.then(() => true)`, 30000);
+  const { shown, rule } = await page.evaluate(CLOSING_RULE(`document.querySelector('.reveal .slides section.present')`));
+  assert.deepEqual({ shown, rule }, { shown: 4, rule: 'table' });
+  assert.deepEqual(page.errors, []);
+});
+
 const RULE_SPAN = (section) => `(() => {
   const table = ${section}.querySelector('table');
   const box = table.getBoundingClientRect();

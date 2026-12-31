@@ -601,8 +601,8 @@ export class Thumbs {
   flipTheme(): void {
     for (const s of this.hosts.keys()) {
       if (redrawnLater(s)) continue;
+      if (!this.timers.has(s) && !this.dirty.has(s)) this.themeOnly.add(s);
       clearTimeout(this.timers.get(s));
-      this.themeOnly.add(s);
       this.timers.set(
         s,
         window.setTimeout(() => {

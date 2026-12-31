@@ -556,7 +556,6 @@ export async function startAppServer(
   pool.onEvict((projectId) => verifier.evictProject(projectId));
   const touched = new Map<string, number>();
   pool.onEdit((projectId) => {
-    thumbs.changed(projectId);
     const now = Date.now();
     if (now - (touched.get(projectId) ?? 0) < 60_000) return;
     touched.set(projectId, now);
@@ -749,7 +748,7 @@ export async function startAppServer(
         }
         writeJson(res, 200, {
           ...dashboard,
-          projects: dashboard.projects.map((p) => ({ ...forRole(p), thumbRev: thumbs.revOf(p.id, p.themeVersion) })),
+          projects: dashboard.projects.map((p) => ({ ...forRole(p), thumbRev: thumbs.revOf(pool.projectDir(p.id), p.themeVersion) })),
           launches,
           currentThemeVersion: config.currentThemeVersion,
           projectWarnBytes: config.projectWarnBytes,
@@ -803,7 +802,6 @@ export async function startAppServer(
       }
       const { project, role } = access;
       const dir = pool.projectDir(project.id);
-      if (method !== 'GET') res.once('finish', () => thumbs.changed(project.id));
 
       if (sub === '') {
         if (method === 'GET') {
@@ -1889,7 +1887,6 @@ export async function startAppServer(
         const caller: Caller = { userId: again.access.user.id, name: again.access.user.name, role: again.access.role, direct: true };
         const query = url.search.startsWith('?') ? url.search.slice(1) : '';
         const response = await session!.handle(toProjectRequest(req, url.pathname, query, body), rest, caller);
-        if (!reading) thumbs.changed(projectId);
         const headers = isolated ? framedBy(response.headers, `'self' ${dashboardOrigin}`) : protect(response.headers);
         await sendResponse(req, res, { ...response, headers: { ...headers, ...extraAuthHeaders, 'x-edit-command': '1' } });
         return { done: true };

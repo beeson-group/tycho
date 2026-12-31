@@ -459,8 +459,8 @@ function cloneVisible(node: Element): Element | null {
   const styled = node as HTMLElement | SVGElement;
   if (styled.style?.display === 'none' || styled.style?.opacity === '0.00' || styled.style?.opacity === '0') return null;
   const copy = node.cloneNode(false) as Element;
-  for (const child of node.children) {
-    const kept = cloneVisible(child);
+  for (const child of node.childNodes) {
+    const kept = child instanceof Element ? cloneVisible(child) : child.cloneNode();
     if (kept) copy.append(kept);
   }
   return copy;
@@ -492,7 +492,6 @@ export class PlotView {
   private overlay!: HTMLElement;
   private tabButtons: { b: HTMLButtonElement; i: number }[] = [];
   private offered: number[] = [];
-  private bar!: HTMLElement;
   private playButton!: HTMLButtonElement;
   private scrub!: HTMLElement;
   private fill!: HTMLElement;
@@ -519,20 +518,15 @@ export class PlotView {
   private once = false;
   private waitingReveal = false;
   private resumeOnMultiFrame = false;
-  private scrubWidth = 0;
-  private barVisible = false;
   private lastU = -1;
   private lastFade = -1;
   private lastValueText = '';
-  private lastFillFrac = -1;
+  private lastAt = '';
   private lastActiveIdx = -1;
   private lastFaderOpacity = '';
-  private lastLabelOpacity = '';
+  private lastLabelFade = '';
   private lastHeldFade = '';
-  private resized = new ResizeObserver(() => {
-    this.updateBarMetrics();
-    this.fit();
-  });
+  private resized = new ResizeObserver(() => this.fit());
 
   constructor(el: HTMLElement) {
     this.el = el;
@@ -636,7 +630,6 @@ export class PlotView {
 
     const controls = document.createElement('div');
     controls.className = 'plot-bar';
-    this.bar = controls;
     this.playButton = document.createElement('button');
     this.playButton.type = 'button';
     this.playButton.className = 'plot-play';
@@ -681,21 +674,8 @@ export class PlotView {
     controls.append(this.playButton, this.scrub, readout);
     this.body.append(controls);
     this.el.append(this.body);
-    this.resized.observe(controls);
     this.setPlaying(false);
     this.markTabs();
-  }
-
-  private updateBarMetrics(): void {
-    const visible = this.bar ? this.bar.offsetWidth > 0 : false;
-    const width = visible ? this.scrub.offsetWidth : 0;
-    if (visible !== this.barVisible || width !== this.scrubWidth) {
-      this.barVisible = visible;
-      this.scrubWidth = width;
-      this.lastFillFrac = -1;
-      this.lastValueText = '';
-      this.lastU = -1;
-    }
   }
 
   private hiddenByFragment(): boolean {
@@ -724,7 +704,6 @@ export class PlotView {
 
   fit(): void {
     if (!this.spec) return;
-    this.updateBarMetrics();
     const W = this.area.offsetWidth, H = this.area.offsetHeight;
     if (!W || !H) return;
     if (W === this.W && H === this.H) return;
@@ -929,10 +908,10 @@ export class PlotView {
     this.lastU = -1;
     this.lastFade = -1;
     this.lastValueText = '';
-    this.lastFillFrac = -1;
+    this.lastAt = '';
     this.lastActiveIdx = -1;
     this.lastFaderOpacity = '';
-    this.lastLabelOpacity = '';
+    this.lastLabelFade = '';
     this.lastHeldFade = '';
     const tab = this.plot.tabs[this.tab];
     for (const m of this.plot.marks) {
@@ -1136,43 +1115,36 @@ export class PlotView {
     const faderOp = this.fade < 1 ? String(this.fade) : '';
     if (faderOp !== this.lastFaderOpacity) {
       this.lastFaderOpacity = faderOp;
-      for (const f of this.faders) {
-        f.style.transition = faderOp ? 'none' : '';
-        f.style.opacity = faderOp;
-      }
+      for (const f of this.faders) f.style.opacity = faderOp;
     }
-    const labelOp = this.fade < 1 ? String(Math.max(0, 2 * this.fade - 1)) : '';
-    if (labelOp !== this.lastLabelOpacity) {
-      this.lastLabelOpacity = labelOp;
-      for (const el of this.fadeLabels) {
-        el.style.transition = labelOp ? 'none' : '';
-        el.style.opacity = labelOp;
-      }
+    const labelFade = this.fade < 1 ? `opacity(${Math.max(0, 2 * this.fade - 1)})` : '';
+    if (labelFade !== this.lastLabelFade) {
+      this.lastLabelFade = labelFade;
+      for (const el of this.fadeLabels) el.style.filter = labelFade;
     }
     if (this.held.length) {
       const heldKey = `${this.fade}`;
       if (heldKey !== this.lastHeldFade) {
         this.lastHeldFade = heldKey;
-        const heldHtmlOp = String(Math.max(0, 1 - 2 * this.fade));
-        const heldSvgOp = String(1 - this.fade);
-        for (const node of this.held) node.style.opacity = node instanceof HTMLElement ? heldHtmlOp : heldSvgOp;
+        for (const node of this.held) {
+          if (node instanceof HTMLElement) node.style.filter = `opacity(${Math.max(0, 1 - 2 * this.fade)})`;
+          else node.style.opacity = String(1 - this.fade);
+        }
       }
     }
     const value = valueAt(tab.values, u);
     this.el.dispatchEvent(new CustomEvent('beeson:plot-frame', { bubbles: true, detail: { value } }));
-    if (this.barVisible) {
-      const text = formatNumber(value, this.plot.parameter.digits);
-      if (text !== this.lastValueText) {
-        this.lastValueText = text;
-        this.value.textContent = text;
-      }
-      const length = this.length;
-      const frac = length > 0 ? this.timeOf(u) / length : 0;
-      if (frac !== this.lastFillFrac) {
-        this.lastFillFrac = frac;
-        this.fill.style.transform = `scaleX(${frac})`;
-        this.knob.style.transform = `translate3d(${(frac * this.scrubWidth).toFixed(1)}px, 0, 0)`;
-      }
+    const text = formatNumber(value, this.plot.parameter.digits);
+    if (text !== this.lastValueText) {
+      this.lastValueText = text;
+      this.value.textContent = text;
+    }
+    const length = this.length;
+    const at = `${(length > 0 ? this.timeOf(u) / length : 0) * 100}%`;
+    if (at !== this.lastAt) {
+      this.lastAt = at;
+      this.fill.style.width = at;
+      this.knob.style.left = at;
     }
     if (tab.active) {
       const idx = clamp(Math.round(u), 0, tab.active.length - 1);
@@ -1196,7 +1168,6 @@ export class PlotView {
     for (const node of [...this.faders, ...this.fadeLabels]) {
       const copy = cloneVisible(node) as SVGElement | HTMLElement | null;
       if (!copy || (copy.localName === 'g' && !copy.children.length)) continue;
-      copy.style.transition = 'none';
       node.before(copy);
       this.held.push(copy);
       const gate = this.gated.find((g) => g.node === node);

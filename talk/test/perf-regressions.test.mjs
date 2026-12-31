@@ -5,7 +5,9 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
+import { loopFade } from '../src/plot.ts';
 import { fitView } from '../src/trajectories.ts';
+import { clickText, editorPage, press, type } from './helpers/editor.mjs';
 
 const TALK = resolve(import.meta.dirname, '..');
 
@@ -484,7 +486,9 @@ test('uncounted slides typeset speaker notes in the background and update figure
   assert.deepEqual(deckPage.errors, []);
 });
 
-test('moving plot labels snap opacity during loop fade without CSS transition lag', { timeout: 120_000 }, async (t) => {
+const LOOKS = `const seen = (el) => { const c = getComputedStyle(el); return Number(c.opacity) * Number(/opacity\\(([\\d.e-]+)\\)/.exec(c.filter)?.[1] ?? 1); };`;
+
+test('in the fade of a loop, the labels of a plot follow the fade at once, and a label that is not due or not shown yet stays hidden', { timeout: 120_000 }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'tycho-perf-fade-'));
   linkTalkAssets(root);
   const spec = {
@@ -492,10 +496,18 @@ test('moving plot labels snap opacity during loop fade without CSS transition la
     hold: 0,
     fade: 0.4,
     panels: [{ id: 'p', axes: false, x: { range: [0, 1] }, y: { range: [0, 1] }, equal: true, margin: [6, 6, 6, 6], curves: [{ points: [[0, 0], [1, 1]], width: 1.5 }] }],
-    marks: [{ id: 'l', panel: 'p', kind: 'label' }],
-    tabs: [{ name: 'main', values: [0, 1], data: { l: { at: [[0.2, 0.2], [0.8, 0.8]], text: ['A', 'B'] } } }],
+    marks: [{ id: 'l', panel: 'p', kind: 'label' }, { id: 'later', panel: 'p', kind: 'label' }, { id: 'e', panel: 'p', kind: 'events' }],
+    tabs: [{
+      name: 'main',
+      values: [0, 1],
+      data: {
+        l: { at: [[0.2, 0.2], [0.8, 0.8]], text: ['now', 'now'] },
+        later: { at: [[0.4, 0.2], [0.6, 0.8]], text: ['step', 'step'] },
+        e: [{ frame: 1, at: [0.5, 0.5], text: 'event' }],
+      },
+    }],
   };
-  const slide0 = `<section><h2>Fade</h2><script type="application/json" id="fade-lbl">${JSON.stringify(spec)}</script><div class="plot bare" data-plot="fade-lbl" style="width:240px;height:240px;"></div></section>`;
+  const slide0 = `<section><h2>Fade</h2><script type="application/json" id="fade-lbl">${JSON.stringify(spec)}</script><div class="plot bare" data-plot="fade-lbl" style="width:240px;height:240px;"></div><span class="fragment" data-plot-show="later"></span></section>`;
   writeFileSync(join(root, 'index.html'), makeDeckHtml([slide0]));
   const browser = await launch();
   t.after(async () => {
@@ -505,31 +517,68 @@ test('moving plot labels snap opacity during loop fade without CSS transition la
   const page = await browser.newPage({ width: 1440, height: 900, scale: 2, motion: true });
   await page.goto(pathToFileURL(join(root, 'index.html')).href);
   await page.waitFor(deckSettled, 30_000);
-  const res = await page.evaluate(`(async () => {
+  const at = (ms) => page.evaluate(`(async () => {
+    ${LOOKS}
     const view = Beeson.plots[0];
     view.pause();
+    view.u = 0;
+    view.draw();
+    await new Promise((r) => setTimeout(r, 500));
     view.t0 = 1000;
     view.pass = 0;
-    view.tick(1000 + 600);
+    view.tick(1000 + ${ms});
     await new Promise((r) => setTimeout(r, 40));
-    const labels = [...view.el.querySelectorAll('.plot-labels .plot-mark')];
-    const held = labels[0];
-    const live = labels[1];
-    return {
-      count: labels.length,
-      heldInlineTransition: held?.style.transition,
-      heldInlineOpacity: held?.style.opacity,
-      heldComputedOpacity: held ? Number(getComputedStyle(held).opacity) : NaN,
-      liveInlineTransition: live?.style.transition,
-      liveInlineOpacity: live?.style.opacity,
-      liveComputedOpacity: live ? Number(getComputedStyle(live).opacity) : NaN,
-    };
+    const of = (text) => [...view.el.querySelectorAll('.plot-labels .plot-mark')].filter((l) => (l.querySelector('[aria-label]')?.getAttribute('aria-label') ?? l.textContent) === text).map((l) => Math.round(100 * seen(l)) / 100);
+    return { now: of('now'), step: of('step'), event: of('event') };
   })()`);
-  assert.equal(res.count, 2);
-  assert.equal(res.heldInlineTransition, 'none');
-  assert.ok(res.heldComputedOpacity < 1e-6, `the held label is at ${res.heldComputedOpacity}`);
-  assert.equal(res.liveInlineTransition, 'none');
-  assert.ok(res.liveComputedOpacity < 1e-6, `the live label is at ${res.liveComputedOpacity}`);
+  const { now, step } = await at(600);
+  assert.deepEqual(now, [0, 0]);
+  assert.deepEqual(step.filter(Boolean), []);
+  const end = await at(760);
+  assert.deepEqual(end.now, [0, Math.round(100 * (2 * loopFade(0.76, 0.4, 0, 0.4) - 1)) / 100]);
+  assert.deepEqual(end.step.filter(Boolean), [], 'the label of a later step is shown');
+  assert.equal(end.event.at(-1), 0, 'the label of an event is shown before its frame');
+  assert.deepEqual(page.errors, []);
+});
+
+test('the knob of a plot stays at the end of the line behind it when the readout gets wider', { timeout: 60_000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'tycho-perf-knob-'));
+  linkTalkAssets(root);
+  const spec = {
+    duration: 4,
+    parameter: { label: 'A long name of the parameter', digits: 4 },
+    panels: [{ id: 'p', x: { range: [0, 1] }, y: { range: [0, 1] } }],
+    marks: [{ id: 'm', panel: 'p', kind: 'points' }],
+    tabs: [{ name: 'a', values: [0.5, 50000, 0.5], data: { m: [[0, 0], [1, 1], [0, 0]] } }],
+  };
+  writeFileSync(join(root, 'index.html'), makeDeckHtml([`<section><h2>Knob</h2><script type="application/json" id="k">${JSON.stringify(spec)}</script><div class="plot" data-plot="k" style="width:700px;height:500px;"></div></section>`]));
+  const browser = await launch();
+  t.after(async () => {
+    await browser.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const page = await browser.newPage({ width: 1440, height: 900, scale: 2 });
+  await page.goto(pathToFileURL(join(root, 'index.html')).href);
+  await page.waitFor(deckSettled, 30_000);
+  const seen = await page.evaluate(`(async () => {
+    const view = Beeson.plots[0];
+    const box = (name) => view.el.querySelector(name).getBoundingClientRect();
+    view.pause();
+    const out = [];
+    for (const u of [0, 1, 2]) {
+      view.u = u;
+      view.draw();
+      const knob = box('.plot-knob'), fill = box('.plot-fill'), bar = box('.plot-scrub');
+      out.push({ off: Math.abs(knob.left + knob.width / 2 - fill.right), share: fill.width / bar.width, bar: bar.width });
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return out;
+  })()`);
+  assert.ok(seen[1].bar < seen[0].bar - 5, 'the readout does not get wider, so this test proves nothing');
+  seen.forEach(({ off, share }, i) => {
+    assert.ok(off < 0.5, `the knob is ${off.toFixed(1)} px from the end of its line`);
+    assert.ok(Math.abs(share - i / 2) < 0.01, `the line covers ${share} of the bar`);
+  });
   assert.deepEqual(page.errors, []);
 });
 
@@ -588,5 +637,38 @@ test('fade-out and semi-fade-out plots play while visible and 1-frame tab play b
   assert.deepEqual(out.stillAgain, { playing: false, label: 'Play' });
   assert.deepEqual(out.armedOnStill, { playing: false, label: 'Pause' });
   assert.deepEqual(out.backResumed, { playing: true, label: 'Pause' });
+  assert.deepEqual(page.errors, []);
+});
+
+test('a thumbnail shows an edit after which the mode is switched, with the Navigator open and hidden', { timeout: 60_000 }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await editorPage(browser, { deck: 'test/pages/table-steps.html' });
+  const drawn = `document.querySelectorAll('.beeson-edit-nav .row .pic').length === 2 && !document.querySelector('.beeson-edit-nav [data-due]')`;
+  await page.waitFor(drawn, 20_000);
+  const thumb = `(() => { const root = document.querySelector('.beeson-edit-nav .row .pic').shadowRoot; return [root.querySelector('h2').textContent, root.querySelector('.beeson-thumb').dataset.theme]; })()`;
+  const flip = async () => {
+    const theme = await page.evaluate(`document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'`);
+    await page.evaluate(`(BeesonEditor.exec('view.slideDark'), 1)`);
+    await page.waitFor(`document.documentElement.dataset.theme === '${theme}'`, 10_000);
+    return theme;
+  };
+  const settled = async (text, theme) => {
+    await page.waitFor(`${drawn} && ${thumb}[1] === '${theme}'`, 20_000);
+    await sleep(400);
+    assert.deepEqual(await page.evaluate(thumb), [text, theme]);
+  };
+  await clickText(page, '.reveal .slides section.present h2');
+  await press(page, 'End');
+  await type(page, ' open');
+  await settled('Rows shown one at a time open', await flip());
+  await page.evaluate(`(BeesonEditor.exec('view.navigator'), 1)`);
+  await page.waitFor(`!document.querySelector('.beeson-edit-nav .row .pic').checkVisibility()`);
+  await type(page, ' hidden');
+  await sleep(600);
+  const theme = await flip();
+  await sleep(1200);
+  await page.evaluate(`(BeesonEditor.exec('view.navigator'), 1)`);
+  await settled('Rows shown one at a time open hidden', theme);
   assert.deepEqual(page.errors, []);
 });

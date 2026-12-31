@@ -381,7 +381,7 @@ export class SyncTalk {
       if (canEdit(feed.role) && next.lacks(this.order.applied, unknown)) {
         if (restored === RESTORES_MAX) throw differs();
         const from = this.order.textBefore(next, unknown, known, common);
-        await this.restore(mergeTexts(from, next.text, this.order.text, true), next, feed.past.at(-1)!);
+        await this.restore(mergeTexts(from, next.text, this.order.text, true), next, feed.past.at(-1)!, deck.version);
         return this.load(restored + 1);
       }
       this.follow(next);
@@ -397,13 +397,17 @@ export class SyncTalk {
     if (wrong.length) throw differs();
   }
 
-  private async restore(text: string, over: Order, version: Version): Promise<void> {
+  private async restore(text: string, over: Order, version: Version, was: string): Promise<void> {
     const change = { client: toBase64Url(randomBytes(12)), seq: 1, base: over.n };
     const patches = diff(over.text, text);
     const content = { sum: over.sumAt(over.n)!, patches, near: nearOf(over.text, patches), restores: this.order.table() };
     const box = await this.sealedChange(change, content);
     try {
-      await this.post(change.client, change.seq, version, box, '&newest');
+      if (box.length <= BOX_MAX) await this.post(change.client, change.seq, version, box, '&newest');
+      else {
+        over.reached(this.order.table());
+        await this.rewrite(over.table(), text, version, was);
+      }
     } catch (e) {
       if (!(e instanceof SyncError) || e.status !== 409) throw e;
     }
@@ -467,8 +471,8 @@ export class SyncTalk {
     return file;
   }
 
-  private rewrite(applied: Applied, text: string, version: Version): Promise<void> {
-    return this.put(DECK, sourceOf(deckWith(applied, text)), `&upto=${version}`, { upto: numberIn(version), sum: checksum(text) });
+  private rewrite(applied: Applied, text: string, version: Version, was?: string): Promise<void> {
+    return this.put(DECK, sourceOf(deckWith(applied, text)), `&upto=${version}`, { was, upto: numberIn(version), sum: checksum(text) });
   }
 
   private async put(name: string, source: Source | null, query = '', about: Partial<Head> = {}): Promise<void> {

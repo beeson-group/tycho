@@ -587,3 +587,36 @@ test('a file that is replaced during its download is told apart from a broken co
   };
   assert.ok(Buffer.from(await talk.read('files/film.mp4')).equals(older));
 });
+
+for (const how of ['once', 'after its connection broke', 'by two devices at the same time']) {
+  test(`a text of 5 MiB is sent again after an older copy was put back, ${how}, and the words of others are received`, { timeout: 60_000 }, async (t) => {
+    const { server, ann } = await admin(t);
+    const [first, second] = await together(ann, await server.person('ben'));
+    const third = await ann.open(first.id);
+    const older = await server.copy();
+    const large = Array.from({ length: 5 * 1024 }, (_, i) => `    <p>${i} ${toBase64Url(randomBytes(780))}</p>\n`).join('');
+    assert.ok(large.length > 5 * 1024 * 1024);
+    first.edit(first.text.replace('</section>', `${large}</section>`));
+    const twice = how.startsWith('by two');
+    await settle(...(twice ? [first, third] : [first]));
+    await server.putBack(older);
+    second.edit(second.text.replace('Words of slide 3', 'Words of Ben'));
+    await second.sync();
+    if (how.startsWith('after')) {
+      const { fetch } = ann;
+      let sent = 0;
+      ann.fetch = async (url, init) => {
+        const answer = await fetch(url, init);
+        if (init.method === 'PUT' && ++sent === 1) throw new TypeError('fetch failed');
+        return answer;
+      };
+      await assert.rejects(first.sync(), /fetch failed/);
+    }
+    second.edit(second.text.replace('Words of slide 4', 'Later words of Ben'));
+    await Promise.all([first.sync(), second.sync(), ...(twice ? [third.sync()] : [])]);
+    await settle(first, second, third);
+    const text = DECK.replace('</section>', `${large}</section>`).replace('Words of slide 3', 'Words of Ben').replace('Words of slide 4', 'Later words of Ben');
+    for (const talk of [first, second, third, await ann.open(first.id)])
+      assert.ok(talk.text === text, `${talk.text.length} letters in place of ${text.length}`);
+  });
+}

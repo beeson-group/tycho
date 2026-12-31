@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { Desktop, System } from '../app.ts';
 
 app.setActivationPolicy?.('accessory');
+app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 export const dir = process.env.TYCHO_DESKTOP_TEST_DIR!;
 export const pictures = process.env.TYCHO_DESKTOP_TEST_PICTURES;
 app.setPath('userData', join(dir, 'data'));

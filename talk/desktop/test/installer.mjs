@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, globSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, globSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -49,6 +49,11 @@ test('the setup program installs the app, which starts, and the app is uninstall
   await until(() => powershell(`(Get-Process -Id ${app.pid}).MainWindowTitle`) === NAME, 'the window of the app');
   read('taskkill.exe', '/PID', String(app.pid), '/T', '/F');
   read(join(installed, 'Update.exe'), '--uninstall', '-s');
-  await until(() => !existsSync(join(installed, program)), 'the end of the uninstall');
+  await until(() => !existsSync(join(installed, program)), 'the end of the uninstall').catch((e) => {
+    console.log(powershell(`Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '${installed}*' } | Select-Object ProcessId, ParentProcessId, CommandLine | Format-List | Out-String -Width 400`));
+    for (const log of [...globSync(join(process.env.LOCALAPPDATA, 'SquirrelTemp', '*.log')), ...globSync(join(installed, '**', '*.log'))]) console.log(log, readFileSync(log, 'utf8'));
+    console.log(readdirSync(installed), shortcuts.map(existsSync));
+    throw e;
+  });
   assert.deepEqual(shortcuts.map(existsSync), [false, false]);
 });

@@ -3795,6 +3795,12 @@ export class PanelAreaRenderer implements ContextHolder {
     this.dropTargets();
     gl.dispose();
     if (!gl.getContext().isContextLost()) gl.forceContextLoss();
+    this.retireDraws();
+    this.dropRetired();
+    this.ctx.shared.dispose();
+    this.ctx = { ...this.ctx, shared: new Shared() };
+    this.ctx.geometry.release();
+    for (const p of this.panels.values()) if (p.ctx !== null) p.ctx = this.ctx;
   }
 
   private dropTargets(): void {

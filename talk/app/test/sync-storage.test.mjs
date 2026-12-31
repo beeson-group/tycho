@@ -115,6 +115,10 @@ test('an erased talk leaves only its identifier on the server, and is not sent a
   talk.edit(talk.text.replace('Words of slide 0', 'Words of a deleted talk'));
   await talk.sync();
   await seen.receive();
+  await seen.write('files/notes.png', figure(BOX_MAX + 10));
+  await talk.receive();
+  assert.equal((await ben.account()).used, 0);
+  assert.equal((await ann.account()).used, countedIn(server));
   await assert.rejects(ben.erase(talk.id), code(403, 'forbidden'));
 
   const waiting = assert.rejects(talk.receive(30_000), code(410, 'erased'));

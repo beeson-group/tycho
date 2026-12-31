@@ -276,7 +276,7 @@ export class SyncServer {
     if (at === 'POST talks * changes') return this.answerChange(res, await this.change(req, account, id, query));
     if (at === 'GET talks * pieces *') return answer(res, 200, { n: this.piecesOf(account, id, matching(name, ID), query).n });
     if (at === 'PUT talks * pieces *') return this.answerFlushed(res, await this.piece(req, account, id, matching(name, ID), query));
-    if (at === 'GET talks * parts *') return this.read(res, account, id, name, numberOf(query.get('from') ?? '0'));
+    if (at === 'GET talks * parts *') return this.read(res, account, id, matching(name, ID), numberOf(query.get('from') ?? '0'));
     if (at === 'PUT talks * parts *') return this.answerFlushed(res, this.write(req, account, id, matching(name, ID), query));
     if (at === 'PUT talks * people *') return this.answerFlushed(res, this.share(req, account, id, numberOf(name), query.get('role')));
     if (at === 'DELETE talks * people *') return this.answerFlushed(res, this.unshare(account, id, numberOf(name)));

@@ -246,6 +246,7 @@ test('a talk is reached only by the people with whom it is shared, in their role
   const talk = await ann.create(DECK);
   await assert.rejects(ben.open(talk.id), code(404, 'not-found'));
   await assert.rejects(ann.open('A'.repeat(22)), code(404, 'not-found'));
+  await assert.rejects(ann.request('GET', `talks/${talk.id}/parts/notes.png`), code(400, 'invalid'));
   await talk.share(ben.id, 'viewer', ben.key.publicKey);
   const seen = await ben.open(talk.id);
   assert.equal(seen.text, talk.text);

@@ -571,7 +571,14 @@ export async function startAppServer(
     }
   }
 
-  const gitAutoBackup = new GitAutoBackup(config, pool, { list: () => store.listScheduledBackups(), one: (id) => store.scheduledBackup(id) }, log);
+  async function pinTheme(projectId: string, { themeVersion }: GitPullResult): Promise<boolean> {
+    if (!themeVersion || (await store.setThemeVersion(projectId, themeVersion)) === null) return false;
+    await store.touchProject(projectId);
+    pool.repin(projectId, themeVersion);
+    return true;
+  }
+
+  const gitAutoBackup = new GitAutoBackup(config, pool, { list: () => store.listScheduledBackups(), one: (id) => store.scheduledBackup(id) }, pinTheme, log);
   const verifier = new WarmVerifier(config, pool, log);
   const logoFiles = new LogoFiles(join(config.dataDir, 'logos'));
   const thumbs = new Thumbs(
@@ -1601,13 +1608,6 @@ export async function startAppServer(
         return;
       }
 
-      const repin = async (current: ProjectRecord, pull: GitPullResult) => {
-        if (!pull.themeVersion || pull.themeVersion === current.themeVersion) return false;
-        await store.updateProject(auth.tokenHash, project.id, { themeVersion: pull.themeVersion });
-        pool.repin(project.id, pull.themeVersion);
-        return true;
-      };
-
       if (sub === 'git/commit' && method === 'POST') {
         if (!canEdit(role)) {
           writeJson(res, 403, { error: 'editor permission required' });
@@ -1628,7 +1628,7 @@ export async function startAppServer(
           if (sync) {
             if (!current.githubRepo) throw new GitError('link a GitHub repository before syncing', 400);
             const result = await gitCommitAndSync(dir, config, { repo: current.githubRepo, branch, message, authorName, authorEmail, primaryUserId: auth.user.id, members, session, actor: auth.user, agent: harness });
-            done = { repinned: await repin(current, result.pull), answer: { ...result, coAuthors: result.commit.coAuthors, status: await gitStatus(dir, branch) } };
+            done = { repinned: await pinTheme(project.id, result.pull), answer: { ...result, coAuthors: result.commit.coAuthors, status: await gitStatus(dir, branch) } };
             return;
           }
           const commit = await gitCommit(dir, { message, authorName, authorEmail, primaryUserId: auth.user.id, members, session, agent: harness });
@@ -1660,7 +1660,7 @@ export async function startAppServer(
             session,
             actor: auth.user,
           });
-          repinned = await repin(current, pull);
+          repinned = await pinTheme(project.id, pull);
           pulled = { pull, status: await gitStatus(dir, branch) };
         });
         if (repinned) await pool.evict(project.id);

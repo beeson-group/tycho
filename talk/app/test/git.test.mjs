@@ -1127,6 +1127,14 @@ test('the first pull into a new project imports the remote talk and its theme pi
   assert.deepEqual([sync.commit.committed, sync.pull.status, sync.pushed, sync.status.dirty], [false, 'fast-forward', true, false], JSON.stringify(sync));
   assert.equal((await (await send(`${srv.url}/api/projects/${synced.id}`, { headers: { Cookie: alice.cookie } })).json()).project.themeVersion, '0.8.0');
 
+  const backed = await newProject(srv, alice, 'Backed up');
+  assert.equal((await post(srv, alice.cookie, `/api/projects/${backed.id}/git/link`, { repo: bare, branch: 'main', autoBackupMinutes: 5 })).status, 200);
+  assert.deepEqual(await srv.gitAutoBackup.tick(Date.now()), [backed.id]);
+  const pinned = JSON.parse(readFileSync(join(srv.pool.projectDir(backed.id), 'project.json'), 'utf8')).themeVersion;
+  assert.equal(pinned, '0.8.0', 'the backup did not import the talk');
+  assert.equal((await (await send(`${srv.url}/api/projects/${backed.id}`, { headers: { Cookie: alice.cookie } })).json()).project.themeVersion, pinned);
+  assert.equal(existsSync(join(srv.pool.projectDir(backed.id), 'preamble.tex')), false);
+
   const edited = await newProject(srv, alice, 'Edited first');
   const editedBase = `/api/projects/${edited.id}`;
   const cur = await (await send(`${srv.url}${editedBase}/files/index.html`, { headers: { Cookie: alice.cookie } })).json();

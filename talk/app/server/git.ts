@@ -1143,20 +1143,24 @@ export async function gitCommitAndSync(
 
 export type BackupSchedules = { list: () => Promise<ScheduledBackup[]>; one: (projectId: string) => Promise<ScheduledBackup | null> };
 
+export type PinTheme = (projectId: string, pull: GitPullResult) => Promise<boolean>;
+
 export class GitAutoBackup {
   private readonly config: ServerConfig;
   private readonly pool: ProjectPool;
   private readonly schedules: BackupSchedules;
+  private readonly pinTheme: PinTheme;
   private readonly log: (message: string) => void;
   private readonly lastRun = new Map<string, number>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private running: Promise<string[]> | null = null;
   private stopped = false;
 
-  constructor(config: ServerConfig, pool: ProjectPool, schedules: BackupSchedules, log: (message: string) => void = () => {}) {
+  constructor(config: ServerConfig, pool: ProjectPool, schedules: BackupSchedules, pinTheme: PinTheme, log: (message: string) => void = () => {}) {
     this.config = config;
     this.pool = pool;
     this.schedules = schedules;
+    this.pinTheme = pinTheme;
     this.log = log;
   }
 
@@ -1197,12 +1201,19 @@ export class GitAutoBackup {
       if (schedule.minutes <= 0 || now - (this.lastRun.get(projectId) ?? 0) < schedule.minutes * 60_000) continue;
       if (this.pool.isDeleting(projectId)) continue;
       try {
+        let repinned = false;
         const done = await withGitLock(projectId, async () => {
           const fresh = await this.schedules.one(projectId);
           if (!fresh || fresh.minutes <= 0 || now - (this.lastRun.get(projectId) ?? 0) < fresh.minutes * 60_000) return false;
           if (this.pool.isDeleting(projectId)) return false;
-          return this.pool.lease(projectId, fresh.slug, fresh.themeVersion, (session) => this.backup(projectId, fresh, session, now), false);
+          const backup = async (session?: ProjectSession) => {
+            const { ran, pull } = await this.backup(projectId, fresh, session, now);
+            if (pull) repinned = await this.pinTheme(projectId, pull);
+            return ran;
+          };
+          return this.pool.lease(projectId, fresh.slug, fresh.themeVersion, backup, false);
         });
+        if (repinned) await this.pool.evict(projectId);
         if (done) ran.push(projectId);
       } catch (e) {
         this.log(`auto-backup failed for ${projectId}: ${redact((e as Error).message)}`);
@@ -1211,14 +1222,14 @@ export class GitAutoBackup {
     return ran;
   }
 
-  private async backup(projectId: string, schedule: ScheduledBackup, session: ProjectSession | undefined, now: number): Promise<boolean> {
+  private async backup(projectId: string, schedule: ScheduledBackup, session: ProjectSession | undefined, now: number): Promise<{ ran: boolean; pull?: GitPullResult }> {
     this.lastRun.set(projectId, now);
     const dir = this.pool.projectDir(projectId);
-    if (!existsSync(join(dir, '.git'))) return false;
+    if (!existsSync(join(dir, '.git'))) return { ran: false };
     await flushSession(session);
     const status = await gitStatus(dir, schedule.branch);
-    if (!status.remote || (!status.dirty && status.ahead === 0)) return false;
-    if (await gitConflicts(dir, schedule.branch, session)) return false;
+    if (!status.remote || (!status.dirty && status.ahead === 0)) return { ran: false };
+    if (await gitConflicts(dir, schedule.branch, session)) return { ran: false };
     const actor = schedule.owner && { ...schedule.owner, self: false };
     if (!status.dirty) {
       const pull = await gitPullSafe(dir, this.config, {
@@ -1233,11 +1244,11 @@ export class GitAutoBackup {
       });
       if (pull.status === 'conflict') {
         this.log(`auto-backup of ${projectId} stopped at ${pull.message}`);
-        return true;
+        return { ran: true, pull };
       }
-      if (pull.status === 'no-remote') return false;
+      if (pull.status === 'no-remote') return { ran: false };
       await gitPush(dir, this.config, schedule.repo, schedule.branch, actor);
-      return true;
+      return { ran: true, pull };
     }
     const result = await gitCommitAndSync(dir, this.config, {
       repo: schedule.repo,
@@ -1252,6 +1263,6 @@ export class GitAutoBackup {
     });
     if (result.pull.status === 'conflict') this.log(`auto-backup of ${projectId} stopped at ${result.pull.message}`);
     if (result.pushError) this.log(`auto-backup of ${projectId} was committed but not pushed: ${result.pushError}`);
-    return true;
+    return { ran: true, pull: result.pull };
   }
 }

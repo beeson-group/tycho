@@ -8,9 +8,9 @@ import { flattenGlyphs } from './flat-glyphs.ts';
 const CSS = `
 :host { display: block; position: relative; overflow: hidden; contain: strict; }
 .reveal.beeson-thumb { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; overflow: hidden; background: var(--bg); pointer-events: none; }
-.reveal.beeson-thumb .slides { position: absolute; inset: 0 auto auto 0; margin: 0; transform-origin: 0 0; pointer-events: none; }
-.reveal.beeson-thumb .slides > section { display: block !important; position: absolute; inset: 0; transform: none !important; }
-.reveal.beeson-thumb * { transition: none !important; }
+.reveal.beeson-thumb .slides { position: absolute; inset: 0 auto auto 0; margin: 0; transform-origin: 0 0; perspective: none; pointer-events: none; }
+.reveal.beeson-thumb .slides > section { display: block !important; position: absolute; inset: 0; transform: none !important; perspective: none !important; }
+.reveal.beeson-thumb * { transition: none !important; will-change: auto !important; }
 .reveal.beeson-thumb :is(.fragment, .r-stack > *) { visibility: visible !important; opacity: 1 !important; }
 :host([data-away]) .beeson-thumb:not(.beeson-thumb-busy) { content-visibility: hidden; }
 :host([data-away]:not([data-seen])) .slides > section > :not(.backdrop, :has(.backdrop)) { display: none !important; }

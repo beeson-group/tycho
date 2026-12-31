@@ -2,7 +2,8 @@ import type { App } from '../app.ts';
 import { ALPHAS, BRANCHES, COLORMAPS, FAMILIES, FRAMES, LABELS, NAMES, PLANES, PLANE_NAMES, SYSTEMS, SYSTEM_NAMES, brouckePick, colormapName, dottedDrawing, drawnBy, entryName, isBroucke, labeledDrawing, library, liveOf, planePick, probeLibrary, selectedBackdrop, startStep, startSteps, systemPick, toriPick, WITH_THE_SLIDE, type Pick } from '../commands/backdrop.ts';
 import { openMenu, type MenuItem } from '../ui/menu.ts';
 import { injectStyle, make } from '../ui/dom.ts';
-import { button, checkbox, glyph, keepFocus, note, numberField, row, section, type Control, type Run } from './controls.ts';
+import { icon } from '../ui/icons.ts';
+import { button, checkbox, keepFocus, note, numberField, row, section, type Control, type Run } from './controls.ts';
 import { COLOR_CSS, stepButton } from './formula.ts';
 
 function popup(app: App, label: string, current: () => string, list: () => MenuItem[], enabled: () => boolean, ready?: () => Promise<void>): Control {
@@ -12,7 +13,7 @@ function popup(app: App, label: string, current: () => string, list: () => MenuI
   b.setAttribute('aria-label', label);
   b.title = label;
   const text = make('span');
-  b.append(text, glyph('chevron-down', 16));
+  b.append(text, icon('chevron-down', 16));
   const open = (keyboard: boolean) => openMenu(app, list(), { anchor: b.getBoundingClientRect(), placement: 'below', owner: b, keyboard, label, className: 'select', onClose: () => sync() });
   let asked = 0;
   const show = (keyboard: boolean) => {

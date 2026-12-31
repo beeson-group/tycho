@@ -1070,12 +1070,6 @@ def observer_header(root: str, current: str, present: set[str], *, logo: bool, f
     )
 
 
-PLAY = (
-    '<svg class="play" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1.2v9.6L10.6 6z"/></svg>'
-    '<svg class="stop" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="1"/></svg>'
-)
-
-
 def screen(tool: Tool, present: set[str], *, stage: bool = False) -> str:
     width, height = TILE
     if tool.licensed:
@@ -1087,7 +1081,7 @@ def screen(tool: Tool, present: set[str], *, stage: bool = False) -> str:
         f'<img class="pv-still" src="tiles/{tool.folder}.webp" width="{width}" height="{height}" alt="" decoding="async">'
         f'<span class="pv-cover" aria-hidden="true"></span>'
         f'<button type="button" class="pv-pill" aria-pressed="false" aria-label="Play the preview of {tool.name}">'
-        f"{PLAY}<span>Play</span></button>\n</figure>\n"
+        f"{icon('play')}{icon('stop')}<span>Play</span></button>\n</figure>\n"
     )
 
 

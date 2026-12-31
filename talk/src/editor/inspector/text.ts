@@ -5,22 +5,14 @@ import { isShape, toneOfShape } from '../commands/shape.ts';
 import { kindOf, listKind, type ListKind, selectedTextElements, startList, styleOf, styleWhy } from '../text/elements.ts';
 import { around, FORMATS, inlineTargets, isTone, type FormatName } from '../text/inline.ts';
 import { injectStyle, make } from '../ui/dom.ts';
+import { icon } from '../ui/icons.ts';
 import { closeMenus, menuOpen, openMenu, type MenuItem } from '../ui/menu.ts';
 import { parseNumber } from '../ui/number.ts';
-import { GLYPHS, button, entering, glyph, keepFocus, note, numberField, row, section, segmented, textField, type Control, type Run } from './controls.ts';
+import { button, entering, keepFocus, note, numberField, row, section, segmented, textField, type Control, type Run } from './controls.ts';
 import { COLOR_CSS, coloredItem, openSteps, stepButton, toneName } from './formula.ts';
-
-Object.assign(GLYPHS, {
-  'text-left': ['M3.5 5h13', 'M3.5 8.5h9', 'M3.5 12h13', 'M3.5 15.5h9'],
-  'text-center': ['M3.5 5h13', 'M5.5 8.5h9', 'M3.5 12h13', 'M5.5 15.5h9'],
-  'bullet-arrow': ['M8 5.5l4.5 4.5L8 14.5'],
-  'bullet-dot': ['M10 6.25a3.75 3.75 0 1 1 0 7.5 3.75 3.75 0 0 1 0-7.5z'],
-  'bullet-dash': ['M5.5 10h9'],
-});
 
 const STYLES = ['body', 'small', 'subheading', 'caption', 'footnote'];
 const CASES = ['sentence', 'lower', 'upper', 'title', 'toggle'];
-const SVG = 'http://www.w3.org/2000/svg';
 
 const CSS = `
 .beeson-edit-inspector .ed-seg .u { font: 14px/1 Georgia, "Times New Roman", serif; text-decoration: underline; }
@@ -29,35 +21,15 @@ const CSS = `
 .beeson-edit-inspector .ed-btn.case .aa { font: 14px/1 Georgia, "Times New Roman", serif; }
 .beeson-edit-inspector .ed-seg.bullets button { height: 32px; }
 .beeson-edit-inspector .ed-seg.bullets span { display: inline-flex; align-items: center; gap: 6px; }
-.beeson-edit-inspector .ed-seg.bullets svg { stroke-width: 2px; }
 .beeson-edit-inspector .ed-colored.words .sym { font: 12px/1.3 var(--ed-font); }
 `;
-
-function brush(): SVGSVGElement {
-  const svg = document.createElementNS(SVG, 'svg');
-  svg.setAttribute('viewBox', '0 0 20 20');
-  svg.setAttribute('width', '18');
-  svg.setAttribute('height', '18');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.classList.add('beeson-icon');
-  for (const [d, fill] of [['M4 3.5h10.5v4H4z', 'none'], ['M14.5 5.5h1.75v4h-6.5v2.5', 'none'], ['M8.5 12h2.5v5h-2.5z', 'currentColor']]) {
-    const path = document.createElementNS(SVG, 'path');
-    path.setAttribute('d', d);
-    path.setAttribute('fill', fill);
-    path.setAttribute('stroke', 'currentColor');
-    path.setAttribute('stroke-width', '1.5');
-    path.setAttribute('stroke-linejoin', 'round');
-    svg.append(path);
-  }
-  return svg;
-}
 
 function painter(app: App, run: Run): Control {
   const b = make('button', 'ed-btn painter');
   b.type = 'button';
   b.dataset.command = 'text.formatPainter';
   b.title = 'Format Painter';
-  b.append(brush(), make('span', '', 'Format Painter'));
+  b.append(icon('brush', 18), make('span', '', 'Format Painter'));
   keepFocus(b);
   b.addEventListener('click', (ev) => void run('text.formatPainter', ev.detail === 2 ? { sticky: true } : undefined));
   const sync = () => {
@@ -74,7 +46,7 @@ function changeCase(app: App): Control {
   b.type = 'button';
   b.title = 'Change Case';
   b.setAttribute('aria-haspopup', 'menu');
-  b.append(make('span', 'aa', 'Aa'), make('span', '', 'Change Case'), glyph('chevron-down', 14));
+  b.append(make('span', 'aa', 'Aa'), make('span', '', 'Change Case'), icon('chevron-down', 14));
   const ids = CASES.map((c) => `text.case.${c}`).filter((id) => app.commands.get(id));
   const open = (keyboard: boolean) => {
     const items: MenuItem[] = ids.map((command) => ({ command }));
@@ -162,7 +134,7 @@ function stylePopup(app: App): Control {
   b.setAttribute('aria-label', 'Paragraph Style');
   b.title = 'Paragraph Style';
   const text = make('span');
-  b.append(text, glyph('chevron-down', 16));
+  b.append(text, icon('chevron-down', 16));
   const ids = STYLES.map((s) => `text.style.${s}`).filter((id) => app.commands.get(id));
   const open = (keyboard: boolean) => {
     const items: MenuItem[] = ids.map((command) => ({ command }));
@@ -316,7 +288,7 @@ function theoremSection(app: App, run: Run, el: HTMLElement): Control {
   b.setAttribute('aria-expanded', 'false');
   b.setAttribute('aria-label', 'Kind');
   const text = make('span', 'value');
-  b.append(text, glyph('chevron-down', 14));
+  b.append(text, icon('chevron-down', 14));
   const open = (keyboard: boolean) => {
     const items = Object.entries(deckKinds()).map(([k, { title }]) => ({ label: title, checked: kind() === k, run: () => void run('theorem.kind', { el, value: k }) }));
     openMenu(app, items, { anchor: b.getBoundingClientRect(), placement: 'below', owner: b, keyboard, label: 'Kind', className: 'select' });
@@ -353,9 +325,9 @@ export function textPane(app: App, run: Run): Control[] {
   const color = colorStep(app, run, () => tones?.sync());
   tones = swatches(app, run, color.step, color.fresh);
   const bulleted = listState(app, ...BULLETS);
-  const bullet = (kind: ListKind, title: string, icon: string) => ({ command: `text.list.${kind}`, title, text: () => {
+  const bullet = (kind: ListKind, title: string, glyph: string) => ({ command: `text.list.${kind}`, title, text: () => {
     const s = make('span', '', title);
-    s.prepend(glyph(icon, 20));
+    s.prepend(icon(glyph));
     return s;
   }, pressed: listState(app, kind), off: () => (bulleted() === true ? null : 'A bullet is chosen only for a bulleted list') });
   return [
@@ -389,7 +361,7 @@ export function textPane(app: App, run: Run): Control[] {
         { command: 'text.list.ul', text: 'Bullets', title: 'Bullets', pressed: bulleted, click: () => (bulleted() === true ? undefined : run('text.list.ul')) },
         { command: 'text.list.ol', text: 'Numbers', title: 'Numbers', pressed: listState(app, 'ol') },
       ], 'List')]),
-      row([segmented(app, run, [bullet('ul', 'Arrows', 'bullet-arrow'), bullet('dots', 'Dots', 'bullet-dot'), bullet('dashes', 'Dashes', 'bullet-dash')], 'Bullet', 'bullets')]),
+      row([segmented(app, run, [bullet('ul', 'Arrows', 'chevron-right'), bullet('dots', 'Dots', 'bullet-dot'), bullet('dashes', 'Dashes', 'minus')], 'Bullet', 'bullets')]),
       row([segmented(app, run, [
         { command: 'text.outdent', icon: 'outdent', title: 'Decrease Indent Level' },
         { command: 'text.indent', icon: 'indent', title: 'Increase Indent Level' },

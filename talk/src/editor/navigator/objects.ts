@@ -10,40 +10,8 @@ import { injectStyle, make, store, stored } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 
 const KEY = 'beeson-edit-objects';
-const SVG = 'http://www.w3.org/2000/svg';
 const DRAG_START = 4;
 const NAME_MAX = 34;
-
-const GLYPHS: Record<string, string[]> = {
-  line: ['M4.5 15.5 15.5 4.5'],
-  arrow: ['M4.5 15.5 15.5 4.5', 'M9.5 4.5h6v6'],
-  code: ['M7 6l-4 4 4 4', 'M13 6l4 4-4 4'],
-  group: ['M3 3.5h9v9H3z', 'M8 7.5h9v9H8z'],
-  plot: ['M3.5 3.5v13h13', 'M6.5 12.5l3-4 3 2 3.5-5'],
-  search: ['M8.5 3.5a5 5 0 1 1 0 10 5 5 0 0 1 0-10z', 'M12.25 12.25 16.5 16.5'],
-};
-
-function glyph(name: string, size = 16): SVGSVGElement {
-  const paths = GLYPHS[name];
-  if (!paths) return icon(name, size);
-  const svg = document.createElementNS(SVG, 'svg');
-  svg.setAttribute('viewBox', '0 0 20 20');
-  svg.setAttribute('width', String(size));
-  svg.setAttribute('height', String(size));
-  svg.setAttribute('aria-hidden', 'true');
-  svg.classList.add('beeson-icon');
-  for (const d of paths) {
-    const path = document.createElementNS(SVG, 'path');
-    path.setAttribute('d', d);
-    path.setAttribute('fill', 'none');
-    path.setAttribute('stroke', 'currentColor');
-    path.setAttribute('stroke-width', '1.5');
-    path.setAttribute('stroke-linecap', 'round');
-    path.setAttribute('stroke-linejoin', 'round');
-    svg.append(path);
-  }
-  return svg;
-}
 
 const CSS = `
 html.beeson-editor { --ed-objects-h: 45%; }
@@ -92,7 +60,7 @@ export function describeObject(el: Element): { kind: string; icon: string; name:
   const named = (kind: string, glyphName: string, words = '') => ({ kind, icon: glyphName, name: words ? `${kind}: ${words}` : kind });
   if (el.matches(LINE)) {
     const line = el.querySelector(':scope > line, :scope > path');
-    return line?.hasAttribute('marker-end') || line?.hasAttribute('marker-start') ? named('Arrow', 'arrow') : named('Line', 'line');
+    return line?.hasAttribute('marker-end') || line?.hasAttribute('marker-start') ? named('Arrow', 'line-arrow') : named('Line', 'line-straight');
   }
   if (el.matches('.shape')) return named(SHAPE_KINDS.find(([k]) => k === shapeKind(el))![1], 'shape', wordsOf(el));
   if (el.matches('div.math')) return named('Formula', 'formula');
@@ -141,7 +109,7 @@ export function install(app: App): void {
   field.type = 'search';
   field.placeholder = 'Search';
   field.setAttribute('aria-label', 'Search the elements');
-  search.append(glyph('search', 14), field);
+  search.append(icon('search', 14), field);
   root.append(head, list, empty, search);
   root.hidden = true;
 
@@ -201,7 +169,7 @@ export function install(app: App): void {
     b.setAttribute('aria-pressed', String(all));
     b.setAttribute('aria-label', all ? 'Unlock' : 'Lock');
     b.title = all ? 'Unlock' : 'Lock';
-    b.append(glyph(all ? 'lock' : 'unlock', 14));
+    b.append(icon(all ? 'lock' : 'unlock', 14));
     b.addEventListener('pointerdown', (ev) => ev.stopPropagation());
     b.addEventListener('click', (ev) => {
       ev.stopPropagation();
@@ -225,7 +193,7 @@ export function install(app: App): void {
     if (!item.el) {
       const open = !folded.has(item.group) || !!field.value.trim();
       row.setAttribute('aria-expanded', String(open));
-      twist.append(glyph('chevron-right', 12));
+      twist.append(icon('chevron-right', 12));
       twist.addEventListener('pointerdown', (ev) => ev.stopPropagation());
       twist.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -234,7 +202,7 @@ export function install(app: App): void {
     }
     const kind = make('span', 'kind');
     const d = item.el ? describeObject(item.el) : { kind: 'Group', icon: 'group' };
-    kind.append(glyph(d.icon, 16));
+    kind.append(icon(d.icon, 16));
     row.dataset.kind = d.kind;
     const name = make('span', 'name', nameOf(item));
     row.append(twist, kind, name, lockButton(item));

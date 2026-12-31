@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, screen, webContents } from 'electron';
+import { app, BrowserWindow, Menu, nativeTheme, screen, webContents } from 'electron';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
@@ -14,6 +14,7 @@ import {
   inFront,
   inPage,
   makeTalk,
+  originOf,
   picture,
   pictures,
   place,
@@ -209,7 +210,13 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       items[0]!.submenu!.items.find((i) => i.label === 'Settings…')!.click();
       await until(() => inPage(home, `document.querySelector('.dialog input.field')?.value === 'talk-<title>'`), 'the settings');
       assert.equal(await inPage(home, `document.querySelector('.dialog [type=checkbox]').checked`), false);
-      await picture(home, 'settings');
+      for (const theme of ['light', 'dark'] as const) {
+        nativeTheme.themeSource = theme;
+        await until(() => inPage(home, `matchMedia('(prefers-color-scheme: ${theme})').matches`), theme);
+        await sleep(400);
+        await picture(home, `settings-${theme}`);
+      }
+      nativeTheme.themeSource = 'system';
       await press(home, '.dialog [type=checkbox]');
       await until(() => answers.login, 'Open at Login');
       await press(home, '.dialog button', 'Done');
@@ -221,7 +228,7 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       await inPage(home, `void window.open('https://example.org/')`);
       await inPage(home, `location.assign('https://example.org/away')`);
       await until(() => calls.filter(([name]) => name === 'external').length === 2, 'both links');
-      assert.ok(home.webContents.getURL().startsWith(origin()));
+      assert.equal(originOf(home.webContents), origin());
     },
   ],
   [
@@ -241,7 +248,7 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       process.kill(pid, 'SIGKILL');
       await until(() => server().pid && server().pid !== pid, 'another server');
       await until(
-        () => home.webContents.getURL().startsWith(origin()) && inPage(home, `!!document.querySelector('.me') && fetch('/api/projects').then((r) => r.ok)`),
+        () => originOf(home.webContents) === origin() && inPage(home, `!!document.querySelector('.me') && fetch('/api/projects').then((r) => r.ok)`),
         'the home page',
       );
     },
@@ -303,7 +310,7 @@ startDesktop(system).then(
       }
     }
     assert.equal(
-      webContents.getAllWebContents().some((c) => c.getURL().startsWith('https://example.org')),
+      webContents.getAllWebContents().some((c) => originOf(c) === 'https://example.org'),
       false,
     );
     const server = desktop.server();

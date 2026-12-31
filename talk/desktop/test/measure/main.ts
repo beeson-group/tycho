@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { cpSync } from 'node:fs';
 import { join } from 'node:path';
 import { startDesktop, type Desktop } from '../../app.ts';
-import { deckFrame, editorOf, inDeck, inFront, inPage, place, press, sleep, system, until, type Page } from '../stand-in.ts';
+import { call, deckFrame, editorOf, inDeck, inFront, inPage, place, press, sleep, system, until, type Page } from '../stand-in.ts';
 
 const REVEALS = 20;
 const SETTLED_MS = 11_500;
@@ -140,9 +140,12 @@ startDesktop(system)
     window.setBounds({ x: display.bounds.x + 40, y: display.bounds.y + 40, width: 1440, height: 900 });
     const folder = join(place, 'talk');
     cpSync(process.env.TYCHO_DESKTOP_TEST_TALK!, folder, { recursive: true });
-    const id = await inPage<string>(
+    const id = await call<string>(
       home,
-      `fetch('/api/device/open', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: ${JSON.stringify(JSON.stringify({ folder }))} }).then((r) => r.json()).then((d) => d.id)`,
+      `function (folder) {
+        return fetch('/api/device/open', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ folder }) }).then((r) => r.json()).then((d) => d.id);
+      }`,
+      folder,
     );
     await home.webContents.loadURL(`${desktop.origin()}/`);
     await until(() => inPage(home, `!!document.querySelector('.tile .thumb img')`), 'the cover', 40_000).catch(() => console.log('no cover'));

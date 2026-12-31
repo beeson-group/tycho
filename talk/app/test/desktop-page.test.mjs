@@ -13,12 +13,26 @@ const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 const ALLOWED = new Set([...Object.values(LABELS), ...Object.values(SYSTEM_LABELS)]);
 const LABELS_SHOWN = `[...new Set([...document.querySelectorAll('body, body *')].flatMap((e) => [e.getAttribute('aria-label'), e.getAttribute('placeholder'), ...[...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data.trim())]).filter(Boolean))]`;
 const ITEMS = `[...document.querySelectorAll('.menu [role=menuitem], .menu [role=separator]')].map((i) => i.textContent)`;
-const press = (selector, text) => `[...document.querySelectorAll('${selector}')].find((e) => ${text ? `e.textContent.trim() === ${JSON.stringify(text)}` : 'true'}).click()`;
-const STAND_IN = (place) => `(() => {
-  const at = { calls: [], place: ${JSON.stringify(place)}, login: false, runs: new Set(), run: (command) => at.runs.forEach((run) => run(command)) };
+const call = async (page, run, ...values) => {
+  const { result: root } = await page.send('Runtime.evaluate', { expression: 'window' });
+  const { result, exceptionDetails } = await page.send('Runtime.callFunctionOn', {
+    objectId: root.objectId,
+    functionDeclaration: String(run),
+    arguments: values.map((value) => ({ value })),
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  assert.equal(exceptionDetails, undefined);
+  return result.value;
+};
+const press = (page, selector, text) =>
+  call(page, (at, name) => [...document.querySelectorAll(at)].find((e) => name === undefined || e.textContent.trim() === name).click(), selector, text);
+const command = (page, value) => call(page, (sent) => window.standIn.run(sent), value);
+const STAND_IN = `(() => {
+  const at = { calls: [], login: false, runs: new Set(), run: (command) => at.runs.forEach((run) => run(command)) };
   window.standIn = at;
   window.tychoDesktop = {
-    chooseFolder: async (from) => (at.calls.push(['choose', from]), at.place),
+    chooseFolder: async (from) => (at.calls.push(['choose', from]), sessionStorage.getItem('place')),
     showInFinder: async (folder) => void at.calls.push(['show', folder]),
     openAtLogin: async () => at.login,
     setOpenAtLogin: async (on) => (at.calls.push(['login', on]), (at.login = on)),
@@ -54,13 +68,21 @@ async function boot(t) {
     await page.send('Network.enable');
     await page.send('Network.setExtraHTTPHeaders', { headers: { 'x-tycho-app': key } });
     await page.send('Network.setCookie', { name: 'slides_session', value: session, url: origin });
-    if (desktop) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: STAND_IN(place) });
+    if (desktop) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: STAND_IN });
     await page.goto(`${origin}/`);
+    await call(page, (chosen) => sessionStorage.setItem('place', chosen), place);
     await page.waitFor(`!!document.querySelector('.me')`, 5000);
     const wait = page.waitFor;
     page.waitFor = (expression, ms = 5000) => wait(expression, ms);
     const ask = (path, body, method = 'POST') =>
-      page.evaluate(`fetch(${JSON.stringify(path)}, { method: '${method}', headers: { 'x-slides-app': '1', 'content-type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }).then((r) => r.json())`);
+      call(
+        page,
+        (at, verb, sent) =>
+          fetch(at, { method: verb, headers: { 'x-slides-app': '1', 'content-type': 'application/json' }, body: JSON.stringify(sent) }).then((r) => r.json()),
+        path,
+        method,
+        body,
+      );
     return Object.assign(page, { ask });
   };
   return { running, open, place };
@@ -70,14 +92,14 @@ const labelsOf = async (page, title) => {
   const seen = new Set();
   const look = async () => (await page.evaluate(LABELS_SHOWN)).forEach((text) => seen.add(text));
   await look();
-  await page.evaluate(press('.tile .more'));
+  await press(page, '.tile .more');
   await page.waitFor(`!!document.querySelector('.menu')`);
   await look();
-  await page.evaluate(press('.tile .more'));
-  await page.evaluate(press('.me'));
+  await press(page, '.tile .more');
+  await press(page, '.me');
   await page.waitFor(`!!document.querySelector('.menu')`);
   await look();
-  await page.evaluate(press('.me'));
+  await press(page, '.me');
   if (await page.evaluate(`!!window.standIn`)) {
     await page.evaluate(`window.standIn.run({ name: 'settings' })`);
     await page.waitFor(`document.querySelector('.dialog input.field')?.value !== '' && !document.querySelector('.dialog [type=checkbox]').disabled`);
@@ -99,8 +121,12 @@ test('the app displays only the labels of the desktop labels file beyond the lab
   const shown = await labelsOf(app);
   const own = [...shown].filter((text) => !known.has(text) && text !== location && text !== name);
   const words = own.filter((text) => text !== 'Done');
-  assert.deepEqual(words.filter((text) => !ALLOWED.has(text)), []);
-  for (const label of [LABELS.location, LABELS.name, LABELS.openAtLogin, LABELS.showInFinder, LABELS.copyPath, LABELS.moveTo, SYSTEM_LABELS.settingsWindow]) assert.ok(shown.has(label), label);
+  assert.deepEqual(
+    words.filter((text) => !ALLOWED.has(text)),
+    [],
+  );
+  for (const label of [LABELS.location, LABELS.name, LABELS.openAtLogin, LABELS.showInFinder, LABELS.copyPath, LABELS.moveTo, SYSTEM_LABELS.settingsWindow])
+    assert.ok(shown.has(label), label);
   for (const label of ['Share', 'CLI tokens…', 'Sign Out', 'Account']) assert.ok(known.has(label) && !shown.has(label), label);
   for (const label of Object.values(LABELS)) assert.ok(!known.has(label), label);
   assert.equal(basename(place).startsWith('tycho-desktop-page-'), true);
@@ -120,20 +146,31 @@ test('the "…" menu ends with the folder of the talk, and Move To… moves it',
   await page.goto(await page.evaluate('location.href'));
   await page.waitFor(`!!document.querySelector('.tile')`);
   const choose = async (label) => {
-    await page.evaluate(press('.tile .more'));
+    await press(page, '.tile .more');
     await page.waitFor(`!!document.querySelector('.menu')`);
     const items = await page.evaluate(ITEMS);
-    await page.evaluate(press('.menu [role=menuitem]', label));
+    await press(page, '.menu [role=menuitem]', label);
     return items;
   };
   const [{ folder: at }] = (await page.evaluate(`fetch('/api/projects').then((r) => r.json())`)).projects;
   assert.deepEqual(await choose(LABELS.showInFinder), ['Rename', 'Set Cover…', 'Duplicate', 'Delete', '', LABELS.showInFinder, LABELS.copyPath, LABELS.moveTo]);
   await page.waitFor(`window.standIn.calls.some(([name]) => name === 'show')`);
-  await page.evaluate(`Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => void window.standIn.calls.push(['copy', text]) } })`);
+  await page.evaluate(
+    `Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => void window.standIn.calls.push(['copy', text]) } })`,
+  );
   await choose(LABELS.copyPath);
   await choose(LABELS.moveTo);
-  await page.waitFor(`fetch('/api/projects').then((r) => r.json()).then((d) => d.projects[0].folder === ${JSON.stringify(join(place, 'talk-low-energy'))})`);
-  assert.deepEqual(await page.evaluate(`window.standIn.calls.filter(([name]) => name !== 'cache')`), [['show', at], ['copy', at], ['choose', at]]);
+  const moved = join(place, 'talk-low-energy');
+  for (const end = Date.now() + 5000; ; await new Promise((done) => setTimeout(done, 50))) {
+    const [{ folder: now }] = (await page.evaluate(`fetch('/api/projects').then((r) => r.json())`)).projects;
+    if (now === moved) break;
+    assert.ok(Date.now() < end, now);
+  }
+  assert.deepEqual(await page.evaluate(`window.standIn.calls.filter(([name]) => name !== 'cache')`), [
+    ['show', at],
+    ['copy', at],
+    ['choose', at],
+  ]);
 });
 
 test('Settings are saved, and Open Folder… opens the talk of the folder', { timeout: 60_000 }, async (t) => {
@@ -142,22 +179,26 @@ test('Settings are saved, and Open Folder… opens the talk of the folder', { ti
   await page.evaluate(`window.standIn.run({ name: 'settings' })`);
   await page.waitFor(`document.querySelector('.dialog input.field')?.value === 'talk-<title>'`);
   assert.equal(await page.evaluate(`document.querySelector('.dialog [type=checkbox]').checked`), false);
-  await page.evaluate(press('.dialog button.path'));
-  await page.waitFor(`document.querySelector('.dialog button.path').textContent === ${JSON.stringify(place)}`);
-  await page.evaluate(press('.dialog [type=checkbox]'));
+  await press(page, '.dialog button.path');
+  await page.waitFor(`!document.querySelector('.dialog button.path').textContent.endsWith('/talks')`);
+  assert.equal(await page.evaluate(`document.querySelector('.dialog button.path').textContent`), place);
+  await press(page, '.dialog [type=checkbox]');
   await page.waitFor(`document.querySelector('.dialog [type=checkbox]').checked`);
   await page.evaluate(`document.querySelector('.dialog input.field').select()`);
   await page.send('Input.insertText', { text: '2026-<title>' });
-  await page.evaluate(press('.dialog button', 'Done'));
+  await press(page, '.dialog button', 'Done');
   await page.waitFor(`fetch('/api/device').then((r) => r.json()).then((d) => d.name === '2026-<title>')`);
   assert.deepEqual(await page.evaluate(`fetch('/api/device').then((r) => r.json())`), { location: place, name: '2026-<title>' });
   assert.deepEqual(await page.evaluate(`window.standIn.calls.at(-1)`), ['login', true]);
 
   mkdirSync(join(place, 'empty'));
-  await page.evaluate(`window.standIn.run({ name: 'open', folder: ${JSON.stringify(join(place, 'empty'))} })`);
+  await command(page, { name: 'open', folder: join(place, 'empty') });
   await page.waitFor(`/not a talk/.test(document.querySelector('.toast.error')?.textContent)`);
-  writeFileSync(join(place, 'empty', 'index.html'), '<!doctype html><title>Opened</title><div class="reveal"><div class="slides"><section><h2>One</h2></section></div></div>');
-  await page.evaluate(`window.standIn.run({ name: 'open', folder: ${JSON.stringify(join(place, 'empty'))} })`);
+  writeFileSync(
+    join(place, 'empty', 'index.html'),
+    '<!doctype html><title>Opened</title><div class="reveal"><div class="slides"><section><h2>One</h2></section></div></div>',
+  );
+  await command(page, { name: 'open', folder: join(place, 'empty') });
   await page.waitFor(`window.standIn.calls.at(-1)[0] === 'open'`);
   const { projects } = await page.evaluate(`fetch('/api/projects').then((r) => r.json())`);
   assert.deepEqual(await page.evaluate(`window.standIn.calls.at(-1)`), ['open', projects.find((p) => p.title === 'Opened').id, false]);
@@ -188,9 +229,11 @@ for (const width of [1440, 390]) {
     await page.waitFor(`document.querySelector('.dialog input.field')?.value === 'talk-<title>'`);
     const places = `[...document.querySelectorAll('.dialog, .dialog > *, .dialog button, .dialog input')].map((e) => { const r = e.getBoundingClientRect(); return [e.className, r.x, r.y, r.width, r.height].join(' '); })`;
     const before = await page.evaluate(places);
-    await page.evaluate(press('.dialog button.path'));
-    await page.evaluate(press('.dialog [type=checkbox]'));
-    await page.waitFor(`document.querySelector('.dialog [type=checkbox]').checked && !document.querySelector('.dialog button.path').textContent.endsWith('/talks')`);
+    await press(page, '.dialog button.path');
+    await press(page, '.dialog [type=checkbox]');
+    await page.waitFor(
+      `document.querySelector('.dialog [type=checkbox]').checked && !document.querySelector('.dialog button.path').textContent.endsWith('/talks')`,
+    );
     assert.deepEqual(await page.evaluate(places), before);
     assert.equal(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth`), true);
   });
@@ -201,32 +244,37 @@ for (const [desktop, screens] of [
   [true, 1],
   [false, 2],
 ])
-  test(`Present ${desktop ? 'in the desktop app' : 'in a browser'} with ${screens} screens opens ${desktop && screens === 2 ? 'Presenter View and the show in a window' : 'the show over the editor'}`, { timeout: 60_000 }, async (t) => {
-    const { open } = await boot(t);
-    const page = await open({ desktop });
-    await page.send('Page.addScriptToEvaluateOnNewDocument', {
-      source: `Object.defineProperty(Screen.prototype, 'isExtended', { get: () => ${screens === 2} }); Element.prototype.requestFullscreen = async () => {};`,
-    });
-    const { id } = (await page.ask('/api/projects', { title: 'Two Screens' })).project;
-    await page.goto(new URL(`/project/${id}`, await page.evaluate('location.href')).href);
-    const inDeck = async (expression) => {
-      const { frameTree } = await page.send('Page.getFrameTree', {});
-      const frame = frameTree.childFrames?.[0]?.frame;
-      if (!frame) return undefined;
-      const { executionContextId } = await page.send('Page.createIsolatedWorld', { frameId: frame.id, worldName: 'show-test' });
-      return (await page.send('Runtime.evaluate', { contextId: executionContextId, expression, returnByValue: true })).result.value;
-    };
-    const until = async (expression) => {
-      for (const end = Date.now() + 15_000; !(await inDeck(expression)); await new Promise((done) => setTimeout(done, 50))) assert.ok(Date.now() < end, expression);
-    };
-    await until(`!!document.querySelector('.beeson-edit-top') && !!document.querySelector('.reveal .slides section.present')`);
-    if (desktop) await until(`document.querySelector('.beeson-session-share')?.checkVisibility() === false`);
-    await inDeck(`document.querySelector('.reveal').focus(), window.focus()`);
-    await page.evaluate(`document.querySelector('iframe').focus()`);
-    await pressKeys(page, 'Mod+Enter');
-    const beside = desktop && screens === 2;
-    await until(beside ? `!!document.querySelector('dialog.beeson-edit-presenter[open]')` : `!!document.querySelector('.beeson-edit-show iframe')`);
-    assert.equal(await inDeck(`!!document.querySelector('.beeson-edit-show')`), !beside);
-    assert.equal(await inDeck(`!!document.querySelector('dialog.beeson-edit-presenter[open]')`), beside);
-    await page.close();
-  });
+  test(
+    `Present ${desktop ? 'in the desktop app' : 'in a browser'} with ${screens} screens opens ${desktop && screens === 2 ? 'Presenter View and the show in a window' : 'the show over the editor'}`,
+    { timeout: 60_000 },
+    async (t) => {
+      const { open } = await boot(t);
+      const page = await open({ desktop });
+      await page.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `Object.defineProperty(Screen.prototype, 'isExtended', { get: () => ${screens === 2} }); Element.prototype.requestFullscreen = async () => {};`,
+      });
+      const { id } = (await page.ask('/api/projects', { title: 'Two Screens' })).project;
+      await page.goto(new URL(`/project/${id}`, await page.evaluate('location.href')).href);
+      const inDeck = async (expression) => {
+        const { frameTree } = await page.send('Page.getFrameTree', {});
+        const frame = frameTree.childFrames?.[0]?.frame;
+        if (!frame) return undefined;
+        const { executionContextId } = await page.send('Page.createIsolatedWorld', { frameId: frame.id, worldName: 'show-test' });
+        return (await page.send('Runtime.evaluate', { contextId: executionContextId, expression, returnByValue: true })).result.value;
+      };
+      const until = async (expression) => {
+        for (const end = Date.now() + 15_000; !(await inDeck(expression)); await new Promise((done) => setTimeout(done, 50)))
+          assert.ok(Date.now() < end, expression);
+      };
+      await until(`!!document.querySelector('.beeson-edit-top') && !!document.querySelector('.reveal .slides section.present')`);
+      if (desktop) await until(`document.querySelector('.beeson-session-share')?.checkVisibility() === false`);
+      await inDeck(`document.querySelector('.reveal').focus(), window.focus()`);
+      await page.evaluate(`document.querySelector('iframe').focus()`);
+      await pressKeys(page, 'Mod+Enter');
+      const beside = desktop && screens === 2;
+      await until(beside ? `!!document.querySelector('dialog.beeson-edit-presenter[open]')` : `!!document.querySelector('.beeson-edit-show iframe')`);
+      assert.equal(await inDeck(`!!document.querySelector('.beeson-edit-show')`), !beside);
+      assert.equal(await inDeck(`!!document.querySelector('dialog.beeson-edit-presenter[open]')`), beside);
+      await page.close();
+    },
+  );

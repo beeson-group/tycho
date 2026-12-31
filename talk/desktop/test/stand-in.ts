@@ -13,7 +13,11 @@ app.setPath('sessionData', join(dir, 'session'));
 export const place = join(dir, 'place');
 mkdirSync(place);
 export const calls: unknown[][] = [];
-export const answers: { login: boolean; folder: string | null; second: { id: number; bounds: Electron.Rectangle } | null } = { login: false, folder: place, second: null };
+export const answers: { login: boolean; folder: string | null; second: { id: number; bounds: Electron.Rectangle } | null } = {
+  login: false,
+  folder: place,
+  second: null,
+};
 export const system: System = {
   visible: false,
   chooseFolder: async (_window, from) => (calls.push(['choose', from]), answers.folder),
@@ -41,20 +45,35 @@ export async function until<T>(read: () => Promise<T> | T, what: string, ms = 15
 
 export type Page = { webContents: Electron.WebContents };
 export const inPage = <T>(window: Page, code: string): Promise<T> => window.webContents.executeJavaScript(code, true) as Promise<T>;
-export const press = (window: Page, selector: string, text?: string) =>
-  until(
-    () =>
-      inPage<boolean>(
-        window,
-        `(() => { const e = [...document.querySelectorAll('${selector}')].find((e) => ${text ? `e.textContent.trim() === ${JSON.stringify(text)}` : 'true'}); e?.click(); return !!e; })()`,
-      ),
-    `${selector} ${text ?? ''}`,
-  );
+export const call = async <T>({ webContents: { debugger: page } }: Page, run: string, ...values: unknown[]): Promise<T> => {
+  if (!page.isAttached()) page.attach('1.3');
+  const { result: root } = await page.sendCommand('Runtime.evaluate', { expression: 'window' });
+  const { result, exceptionDetails } = await page.sendCommand('Runtime.callFunctionOn', {
+    objectId: root.objectId,
+    functionDeclaration: run,
+    arguments: values.map((value) => ({ value })),
+    awaitPromise: true,
+    returnByValue: true,
+    userGesture: true,
+  });
+  assert.equal(exceptionDetails, undefined);
+  return result.value as T;
+};
+const PRESS = `function (selector, text) {
+  const found = [...document.querySelectorAll(selector)].find((e) => text === undefined || e.textContent.trim() === text);
+  found?.click();
+  return !!found;
+}`;
+const MAKE_TALK = `function (body) {
+  return fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json()).then((d) => d.project.id);
+}`;
+export const press = (window: Page, selector: string, text?: string) => until(() => call<boolean>(window, PRESS, selector, text), `${selector} ${text ?? ''}`);
 export const picture = async (window: Page, name: string) => {
   const image = await window.webContents.capturePage(undefined, { stayHidden: true });
   assert.ok(!image.isEmpty(), name);
   if (pictures) writeFileSync(join(pictures, `${name}.png`), image.toPNG());
 };
+export const originOf = (page: Electron.WebContents) => (URL.canParse(page.getURL()) ? new URL(page.getURL()).origin : '');
 export const deckFrame = (window: Page) => window.webContents.mainFrame.framesInSubtree.find((f) => f.origin.includes('-deck.'));
 export const inDeck = <T>(window: Page, code: string) => deckFrame(window)!.executeJavaScript(code, true) as Promise<T>;
 
@@ -62,8 +81,4 @@ export const inFront = ({ home, cached }: Desktop) => (cached.inFront && !home.g
 export const editorOf = async (window: Page) => {
   await until(() => deckFrame(window) && inDeck(window, `!!document.querySelector('.beeson-edit-top') && !!window.Reveal?.isReady()`), 'the editor');
 };
-export const makeTalk = (home: Page, title: string, template = 'blank') =>
-  inPage<string>(
-    home,
-    `fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: '${title}', template: '${template}' }) }).then((r) => r.json()).then((d) => d.project.id)`,
-  );
+export const makeTalk = (home: Page, title: string, template = 'blank') => call<string>(home, MAKE_TALK, { title, template });

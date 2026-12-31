@@ -410,6 +410,15 @@ describe('the parts of the presenter display', () => {
   const KEY = `localStorage.getItem('beeson-presenter-parts:' + ${PAGE_KEY})`;
   const box = (label) => `.beeson-edit-presenter .parts label:nth-child(${['Current Slide', 'Next Slide', 'Speaker Notes', 'Clock', 'Timer'].indexOf(label) + 1})`;
   const count = (page) => page.evaluate(`document.querySelector('.beeson-edit-presenter .count').textContent`);
+  const BACKDROPS = 'test/pages/editor-r22-2.html';
+  const BACKDROP_SEEN = `const seen = (shot) => {
+    const el = document.querySelector('.beeson-edit-presenter ' + shot + ' .pic:not([hidden])')?.shadowRoot?.querySelector('.backdrop');
+    if (!el) return 'none';
+    const c = el.querySelector('canvas.orbits-base');
+    if (!(c ?? el).checkVisibility({ visibilityProperty: true, opacityProperty: true })) return 'hidden';
+    if (!c?.width) return 'blank';
+    return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v) ? 'shown' : 'blank';
+  };`;
 
   for (const platform of PLATFORMS) {
     if (platform === 'other') test(`Customize Presenter View… of the Play menu opens the display with a popover of its parts, and each part unchecked is hidden and kept for the deck (${platform})`, async (t) => {
@@ -482,6 +491,45 @@ describe('the parts of the presenter display', () => {
       await page.waitFor(`!document.querySelector('dialog.beeson-edit-presenter[open]')`);
       assert.equal(await render(page), page.source);
       assert.deepEqual(page.errors, []);
+    });
+
+    for (const [name, command] of [['Presenter View', 'play.presenter'], ['Rehearse Timings', 'play.rehearse']]) if (platform === 'other') test(`${name} displays a backdrop with a Start step from this step on, as a still picture, in Current Slide and in Next Slide (${platform})`, async (t) => {
+      const page = await load(t, platform, { deck: BACKDROPS, n: 3 });
+      await exec(page, command);
+      await page.waitFor(`!!document.querySelector('dialog.beeson-edit-presenter[open]')`);
+      const at = async (h, step) => {
+        const seen = `(() => { ${BACKDROP_SEEN} return ['.shot.current', '.shot:not(.current)'].map(seen); })()`;
+        await page.waitFor(`!${seen}.includes('blank')`, 10000);
+        await page.evaluate('new Promise((done) => setTimeout(() => done(true), 200))');
+        return { at: `slide ${h}, step ${step}`, seen: await page.evaluate(seen) };
+      };
+      const go = async (key) => { await press(page, key); await frames(page); };
+      const stages = [];
+      for (const [h, step] of [[4, 0], [5, 0], [5, 1], [6, 0], [6, 1], [6, 2], [6, 3]]) {
+        if (h !== 4 || step) await go('ArrowRight');
+        stages.push(await at(h, step));
+      }
+      await go('ArrowLeft');
+      await go('ArrowLeft');
+      stages.push(await at(6, 1));
+      assert.deepEqual(stages, [
+        { at: 'slide 4, step 0', seen: ['none', 'hidden'] },
+        { at: 'slide 5, step 0', seen: ['hidden', 'shown'] },
+        { at: 'slide 5, step 1', seen: ['shown', 'hidden'] },
+        { at: 'slide 6, step 0', seen: ['hidden', 'hidden'] },
+        { at: 'slide 6, step 1', seen: ['hidden', 'shown'] },
+        { at: 'slide 6, step 2', seen: ['shown', 'shown'] },
+        { at: 'slide 6, step 3', seen: ['shown', 'none'] },
+        { at: 'slide 6, step 1', seen: ['hidden', 'shown'] },
+      ]);
+      assert.equal(await render(page), page.source);
+      assert.deepEqual(page.errors, []);
+    });
+
+    if (platform === 'other') test(`Presenter View displays a backdrop that starts with its slide from step 0 (${platform})`, async (t) => {
+      const page = await load(t, platform, { deck: BACKDROPS });
+      await exec(page, 'play.rehearse');
+      await page.waitFor(`(() => { ${BACKDROP_SEEN} return ['.shot.current', '.shot:not(.current)'].every((shot) => seen(shot) === 'shown'); })()`, 10000);
     });
   }
 });

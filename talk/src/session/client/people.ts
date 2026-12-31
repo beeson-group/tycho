@@ -1,5 +1,6 @@
 import type { MenuItem, OpenMenu } from '../../editor/ui/menu.ts';
 import { nameKey, type AgentInfo, type Person } from '../protocol.ts';
+import { agentText, glyph } from './agents.ts';
 import type { Client } from './client.ts';
 import { fitClass, make, style } from './dom.ts';
 import { askTaken, claimOnReload, initials, nameField, rename } from './join.ts';
@@ -13,7 +14,6 @@ export type Badge = { initials: string; tone: string; ink: string };
 
 const HOLD = 500;
 const SLOP = 10;
-const HERE = typeof document === 'undefined' ? '' : ((document.currentScript as HTMLScriptElement | null)?.src ?? '');
 const OTHERS = 4;
 const OTHERS_NARROW = 2;
 const SAY_GAP = 1000;
@@ -27,8 +27,8 @@ const CSS = `
 .beeson-edit-titlebar .right button.beeson-session-avatar.more { width: auto; padding: 0 6px; background: var(--ed-pressed); color: var(--ed-text); }
 .beeson-edit-titlebar .right button.beeson-session-avatar.me { box-shadow: 0 0 0 1.5px var(--ed-bg), 0 0 0 3px var(--tone); }
 .beeson-edit-titlebar .right button.beeson-session-avatar.agent { background: var(--ed-panel, #2c2c2e); color: var(--ed-text, #f5f5f7); border: 1px solid var(--ed-line, rgba(255,255,255,0.2)); }
-.beeson-edit-titlebar .right button.beeson-session-avatar.agent .agent-glyph { width: 13px; height: 13px; display: block; filter: invert(1); }
-html[data-theme="light"] .beeson-edit-titlebar .right button.beeson-session-avatar.agent .agent-glyph { filter: none; }
+.beeson-edit-titlebar .right button.beeson-session-avatar.agent .beeson-agent-glyph { width: 13px; height: 13px; }
+@media (prefers-color-scheme: dark) { .beeson-edit-titlebar .right button.beeson-session-avatar.agent .beeson-agent-glyph:not([data-logo$="-color"]) { filter: invert(1); } }
 .beeson-edit-titlebar .right button.beeson-session-avatar.agent .agent-owner-dot { position: absolute; right: -2px; bottom: -2px; width: 8px; height: 8px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 0 1.5px var(--ed-bg); }
 .beeson-edit-titlebar .right button.beeson-session-avatar:focus-visible { outline-offset: 3px; }
 .beeson-edit-titlebar .right button.beeson-session-avatar::after { content: ''; position: absolute; inset: -5px; }
@@ -357,24 +357,18 @@ export function install(client: Client): void {
     const look = badge(client, person);
     b.classList.toggle('agent', !!agent);
     if (agent) {
-      const icon = agent.vendor === 'anthropic' || agent.vendor === 'openai' || agent.vendor === 'google' ? agent.vendor : 'agent';
-      const sig = `${icon}:${agent.ownerColor}`;
-      if (b.dataset.agentSig !== sig) {
-        b.dataset.agentSig = sig;
-        const img = make('img', 'agent-glyph') as HTMLImageElement;
-        img.src = HERE ? new URL(`vendor/agent-icons/${icon}.svg`, HERE).href : `theme/vendor/agent-icons/${icon}.svg`;
-        img.alt = '';
-        const dot = make('span', 'agent-owner-dot');
-        b.replaceChildren(img, dot);
+      if (b.dataset.harness !== agent.harness) {
+        b.dataset.harness = agent.harness;
+        b.replaceChildren(glyph(agent.harness), make('span', 'agent-owner-dot'));
       }
-      const full = `${agent.model} · ${agent.harness} · ${agent.owner} · ${agent.phase}`;
+      const full = agentText(agent);
       b.style.setProperty('--tone', toneOf(agent.ownerColor));
       b.style.setProperty('--ink', inkOf(agent.ownerColor));
       b.setAttribute('aria-label', full);
       b.title = full;
       return;
     }
-    delete b.dataset.agentSig;
+    delete b.dataset.harness;
     if (b.textContent !== look.initials) b.textContent = look.initials;
     b.classList.toggle('long', look.initials.length > 2);
     b.style.setProperty('--tone', look.tone);

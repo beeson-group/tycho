@@ -1,4 +1,5 @@
 import type { Shape } from '../../editor/session/presence.ts';
+import { agentText, logo, shortModel } from './agents.ts';
 import type { Client } from './client.ts';
 import { bdi, make, style } from './dom.ts';
 import { badge } from './people.ts';
@@ -27,6 +28,13 @@ html.beeson-previewing .beeson-presence, html.beeson-playing .beeson-presence, h
 .beeson-presence .flag { box-sizing: border-box; height: 18px; max-width: 160px; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; border-radius: 4px 4px 4px 0; background: var(--tone); color: var(--on); box-shadow: 0 0 0 1px var(--edge); font: 600 11px/18px system-ui, sans-serif; }
 .beeson-presence .flag.more { background: var(--ed-panel, #2c2c2e); color: var(--ed-text, #f5f5f7); --tone: var(--ed-panel, #2c2c2e); }
 .beeson-presence .flag .short { display: none; }
+.beeson-presence .flag.agent { display: flex; align-items: flex-start; gap: 5px; padding: 0 7px 0 2px; }
+.beeson-presence .flag.agent .beeson-agent-logo { width: 14px; height: 14px; margin-top: 2px; }
+.beeson-presence .flag.agent .beeson-agent-glyph { width: 10px; height: 10px; }
+.beeson-presence .flags:not(.hover) .flag.agent .long { display: none; }
+.beeson-presence .flags:not(.hover) .flag.agent .short { display: block; overflow: hidden; text-overflow: ellipsis; }
+.beeson-presence .flags.hover:has(.agent) { z-index: 1; width: max-content; max-width: var(--room); margin-left: var(--shift, 0px); }
+.beeson-presence .flags.hover .flag.agent { max-width: none; height: auto; white-space: normal; }
 .beeson-presence .flags:not(.hover) .flag.chip { width: 16px; height: 16px; padding: 0; border-radius: 50%; text-align: center; font-size: 8px; line-height: 16px; text-overflow: clip; }
 .beeson-presence .flags:not(.hover) .flag.chip .long { display: none; }
 .beeson-presence .flags:not(.hover) .flag.chip .short { display: inline; }
@@ -44,11 +52,11 @@ const placed = (s: Shape, px: number): Partial<CSSStyleDeclaration> => ({
 });
 
 let pen: CanvasRenderingContext2D | null | undefined;
-const widthOf = (text: string): number => {
+const widthOf = (text: string, around = 12): number => {
   if (pen === undefined) pen = document.createElement('canvas').getContext('2d');
   if (!pen) return 160;
   pen.font = '600 11px system-ui, sans-serif';
-  return Math.min(160, Math.ceil(pen.measureText(text).width) + 12);
+  return Math.min(160, Math.ceil(pen.measureText(text).width) + around);
 };
 
 export function install(client: Client): void {
@@ -56,7 +64,6 @@ export function install(client: Client): void {
   style('presence', CSS);
   const cell = make('div', 'beeson-presence-cell');
   const layer = make('div', 'beeson-presence');
-  cell.setAttribute('aria-hidden', 'true');
   cell.append(layer);
   document.body.append(cell);
   let frame = 0;
@@ -148,17 +155,46 @@ export function install(client: Client): void {
 
   const flagOf = (r: Resolved, now: number, soon: (at: number) => void): { flag: HTMLElement; chip: boolean; width: number } => {
     const from = nameFrom(r, now);
-    const agentText = r.agent ? `${r.agent.model} · ${r.agent.harness} · ${r.agent.owner} · ${r.agent.phase}` : null;
     const collapsed = !r.typing && !r.agent && now - from >= NAMED;
     if (!collapsed && !r.typing && !r.agent) soon(from + NAMED);
-    const flag = make('div', `flag c${r.color % 4}${collapsed ? ' chip' : ''}`);
+    const flag = make('div', `flag c${r.color % 4}${collapsed ? ' chip' : ''}${r.agent ? ' agent' : ''}`);
     flag.dataset.client = r.client;
     const long = make('span', 'long');
-    if (agentText) long.append(bdi(agentText));
-    else long.append(bdi(r.name), r.typing ? ' is typing' : '');
+    if (r.agent) {
+      const full = agentText(r.agent);
+      const short = shortModel(r.agent.model);
+      flag.setAttribute('role', 'img');
+      flag.setAttribute('aria-label', full);
+      long.append(bdi(full));
+      flag.append(logo(r.agent.harness), long, make('span', 'short', short));
+      return { flag, chip: false, width: widthOf(short, 28) };
+    }
+    flag.setAttribute('aria-hidden', 'true');
+    long.append(bdi(r.name), r.typing ? ' is typing' : '');
     flag.append(long, make('span', 'short', badge(client, r.person).initials));
-    flag.title = agentText ?? r.name;
-    return { flag, chip: collapsed, width: collapsed ? 16 : widthOf(agentText ?? (r.typing ? `${r.name} is typing` : r.name)) };
+    flag.title = r.name;
+    return { flag, chip: collapsed, width: collapsed ? 16 : widthOf(r.typing ? `${r.name} is typing` : r.name) };
+  };
+
+  const hover = (h: Element | null): void => {
+    flagsOf.get(hovered!)?.classList.remove('hover');
+    hovered = h;
+    const flags = flagsOf.get(h!);
+    flags?.classList.add('hover');
+    const v = flags?.querySelector('.agent') && app.stage?.viewport;
+    if (!flags || !v) return;
+    flags.style.setProperty('--room', `${v.width - 2}px`);
+    flags.style.removeProperty('--shift');
+    const r = flags.getBoundingClientRect();
+    flags.style.setProperty('--shift', `${Math.min(0, Math.max(v.right - 1 - r.right, v.left + 1 - r.left))}px`);
+  };
+  const labelAt = (ev: PointerEvent): Element | null => {
+    for (const [el, flags] of flagsOf) {
+      if (!flags.querySelector('.agent')) continue;
+      const r = flags.getBoundingClientRect();
+      if (ev.clientX >= r.left && ev.clientX < r.right && ev.clientY >= r.top && ev.clientY < r.bottom) return el;
+    }
+    return null;
   };
 
   function draw(): void {
@@ -209,8 +245,11 @@ export function install(client: Client): void {
         if (m.chip) placedChips.push({ flags, id: framed[i].client, x: s.x, y: s.y, dx: left - out, dy: (inside ? 3 + row : -3) - out - 16 });
         left += m.width + 2;
       }
-      if (people.length > FLAGS) flags.append(make('div', 'flag more', `+${people.length - FLAGS}`));
-      if (el === hovered || kept.groups.get(el)?.includes(hovered!)) flags.classList.add('hover');
+      if (people.length > FLAGS) {
+        const more = make('div', 'flag more', `+${people.length - FLAGS}`);
+        more.setAttribute('aria-hidden', 'true');
+        flags.append(more);
+      }
       for (const m of kept.groups.get(el) ?? [el]) next.set(m, flags);
       nodes.push(flags);
     }
@@ -241,6 +280,7 @@ export function install(client: Client): void {
     layer.replaceChildren(...nodes);
     if (highlights) ranges.forEach((list, i) => (list.length ? highlights.set(`beeson-c${i}`, new Highlight(...list)) : highlights.delete(`beeson-c${i}`)));
     flagsOf = next;
+    hover(hovered);
     chips = placedChips;
     for (const id of [...named.keys()]) if (!list.some((r) => r.client === id)) named.delete(id);
     clearTimeout(timer);
@@ -254,16 +294,15 @@ export function install(client: Client): void {
     TONES.forEach((_, i) => highlights?.delete(`beeson-c${i}`));
   });
 
-  window.addEventListener('pointermove', () => {
-    const h = shell.presence.hovered();
-    if (h === hovered) return;
-    flagsOf.get(hovered!)?.classList.remove('hover');
-    hovered = h;
-    flagsOf.get(h!)?.classList.add('hover');
+  window.addEventListener('pointermove', (ev) => {
+    if (ev.pointerType === 'touch') return;
+    const h = labelAt(ev) ?? shell.presence.hovered();
+    if (h !== hovered) hover(h);
   }, { passive: true });
 
   window.addEventListener('pointerdown', (ev) => {
     eat = false;
+    if (ev.pointerType === 'touch') hover(labelAt(ev));
     const target = ev.target instanceof Element ? ev.target : null;
     const html = document.documentElement.classList;
     if (!chips.length || !target || !html.contains('beeson-editor') || html.contains('beeson-previewing') || html.contains('beeson-playing')) return;

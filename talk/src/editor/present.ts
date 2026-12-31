@@ -1,5 +1,5 @@
 import { counting, typedSlide } from '../counting.ts';
-import { addRestoreSteps, applySteps } from '../steps.ts';
+import { addRestoreSteps, applySteps, backdropsWaiting } from '../steps.ts';
 import type { App } from './app.ts';
 import { drawInto } from './navigator/thumbs.ts';
 import { injectStyle, make, store, stored } from './ui/dom.ts';
@@ -82,6 +82,7 @@ export function showStep(host: HTMLElement, slide: Element, k: number): void {
     f.classList.toggle('current-fragment', steps[i] === k - 1);
   });
   applySteps(clone);
+  clone.classList.toggle('beeson-backdrops-waiting', backdropsWaiting(clone));
   (frags as HTMLElement[]).forEach((f, i) => {
     const seen = i >= steps.length || seenAt(kinds[i], steps[i], k) || f.classList.contains('play');
     const dim = seen && k < n && steps[i] < k - 1 && kinds[i] !== 'dim' && !f.matches('.backdrop, [data-held], .faint, video, :has(video), .r-stack > *') && !f.parentElement?.closest('.fragment.visible');

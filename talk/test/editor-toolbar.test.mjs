@@ -324,22 +324,20 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
     assert.ok(at, `the open menu does not have ${label}`);
     await clickText(page, at);
   }
-  const percentText = (page) => page.evaluate(`document.querySelector('.beeson-edit-bottom .percent .value').textContent`);
+  const percentText = (page) => page.evaluate(`document.querySelector('.beeson-edit-top [data-command="toolbar.zoom"] .readout').textContent`);
   for (const platform of ['other']) {
-    test(`the Zoom popup shows and sets the percentage, and a typed one sets it from the status bar and from View > Zoom (${platform})`, async (t) => {
+    test(`the Zoom popup shows and sets the percentage, and a typed one sets it from the Zoom dialog (${platform})`, async (t) => {
       const page = await load(t, platform);
-      const face = () => page.evaluate(`document.querySelector('.beeson-edit-top [data-command="toolbar.zoom"] .readout').textContent`);
-      assert.match(await percentText(page), /^\d+%$/);
-      assert.equal(await face(), await percentText(page), 'the face does not show the fitted percentage');
+      const fitted = await page.evaluate('Math.round(window.BeesonEditorShell.stage.fitScale() * 100)');
+      assert.equal(await percentText(page), `${fitted}%`, 'the face does not show the fitted percentage');
       await click(page, '.beeson-edit-top [data-command="toolbar.zoom"]');
       const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => [i.querySelector('.label').textContent, i.getAttribute('aria-checked')])`);
       assert.deepEqual(items[0], ['Fit Slide', 'true']);
       await clickItem(page, '200%');
       await frames(page);
-      assert.equal(await face(), '200%');
+      assert.equal(await percentText(page), '200%');
 
-      await click(page, '.beeson-edit-bottom .percent');
-      await clickItem(page, 'Zoom…');
+      void run(page, 'zoom.custom');
       await page.waitFor(`!!document.querySelector('dialog.beeson-edit-dialog[open] input[name="percent"]')`);
       assert.equal(await page.evaluate(`document.activeElement.name`), 'percent');
       await page.evaluate(`document.activeElement.select()`);

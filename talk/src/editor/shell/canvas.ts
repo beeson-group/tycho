@@ -12,8 +12,7 @@ export type Stage = {
   readonly el: HTMLElement;
   toSlide(p: { x: number; y: number }): { x: number; y: number };
   toScreen(p: { x: number; y: number }): { x: number; y: number };
-  setZoom(zoom: number | null, about?: { x: number; y: number }, live?: boolean): void;
-  settle(): void;
+  setZoom(zoom: number | null, about?: { x: number; y: number }): void;
   zoomIn(): void;
   zoomOut(): void;
   zoomTo(box: { left: number; top: number; width: number; height: number }): void;
@@ -278,7 +277,6 @@ export function install(app: App): void {
     toSlide,
     toScreen,
     setZoom,
-    settle: settleZoom,
     zoomIn: () => step(1),
     zoomOut: () => step(-1),
     zoomTo,

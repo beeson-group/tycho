@@ -1161,7 +1161,7 @@ describe('locked figure menus, code line steps, and readouts', () => {
     const c = document.querySelector('.beeson-edit-canvas');
     const r = c.getBoundingClientRect();
     const s = document.querySelector('.reveal:not(.beeson-peek)').getBoundingClientRect();
-    const zoom = [...document.querySelectorAll('.beeson-edit-bottom *')].find((e) => !e.children.length && /^\\d+%$/.test(e.textContent.trim()))?.textContent.trim();
+    const zoom = document.querySelector('.beeson-edit-top [data-command="toolbar.zoom"] .readout').textContent;
     return { cell: { x: r.left + c.clientLeft, y: r.top + c.clientTop, w: c.clientWidth, h: c.clientHeight }, slide: { x: s.left, y: s.top, w: s.width, h: s.height }, scale: Reveal.getScale(), zoom };
   })()`);
 

@@ -599,7 +599,7 @@ test('the end of the session closes the dialog of a download that is on its way 
   const pages = [];
   for (const name of ['Ann', 'Ben', 'Cy']) pages.push(await editorOn(browser, sessionUrl(server.edit), { name }));
   const [waiting, refused, finished] = pages;
-  const HOME = `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Navigator')`;
+  const HOME = `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Notes')`;
   for (const page of [waiting, refused]) await page.evaluate(`(${HOME}.focus(), true)`);
   await waiting.evaluate('window.__hold.piece = true');
   await choose(waiting, PATH);

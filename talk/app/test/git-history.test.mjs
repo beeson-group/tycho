@@ -144,8 +144,8 @@ test('the repositories come from the installation of the App, and the server cre
       if (req.url.startsWith('/installation/repositories')) {
         return answer(200, {
           repositories: [
-            { full_name: 'beeson-group/old', pushed_at: '2026-01-01T00:00:00Z' },
-            { full_name: 'beeson-group/scitech-2027', pushed_at: '2026-12-01T00:00:00Z' },
+            { full_name: 'beeson-group/old', pushed_at: '2026-01-01T00:00:00Z', private: false },
+            { full_name: 'beeson-group/scitech-2027', pushed_at: '2026-12-01T00:00:00Z', private: true },
             { full_name: 'beeson-group/secret', pushed_at: '2026-12-02T00:00:00Z' },
             { full_name: 'beeson-group/gone', pushed_at: '2026-12-03T00:00:00Z', archived: true },
             { full_name: 'other/repo', pushed_at: '2026-12-03T00:00:00Z' },
@@ -165,7 +165,8 @@ test('the repositories come from the installation of the App, and the server cre
   const ask = (path, body) => call(r.app.url, `/api/projects/${own}/git/repositories${path}`, { method: body ? 'POST' : 'GET', cookie: ben, body });
   const listed = await ask('');
   assert.equal(listed.data.owner, 'beeson-group', JSON.stringify(listed.data));
-  assert.deepEqual(listed.data.repositories.map((x) => x.repo), ['beeson-group/scitech-2027', 'beeson-group/old']);
+  assert.deepEqual(listed.data.repositories.map((x) => [x.repo, x.private]), [['beeson-group/scitech-2027', true], ['beeson-group/old', false]]);
+  assert.deepEqual(asked.map(([, url]) => url.replace(/^\/repos\/.*\//, '')), ['/orgs/beeson-group/installation', '/app/installations/7/access_tokens', '/installation/repositories?per_page=100&page=1', 'permission', 'permission', 'permission'], 'the list needs another request to GitHub');
   assert.deepEqual((await ask('?q=SciTech')).data.repositories.map((x) => x.repo), ['beeson-group/scitech-2027']);
   assert.equal((await ask('', { name: 'new-talk' })).status, 404);
   assert.equal(asked.some(([method, url]) => method !== 'GET' && !url.endsWith('/access_tokens')), false, 'the server changed something on GitHub');

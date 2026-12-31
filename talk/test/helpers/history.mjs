@@ -27,7 +27,7 @@ export const versionsOf = (page) => page.evaluate(`${C}.transport.get('history',
 export const nameNow = (page, name) => callIn(page, `function (name) { return ${C}.transport.post('history/current/name', { token: ${C}.token, name }); }`, name);
 
 const MIDDLE = `function (selector, text) {
-  const e = [...document.querySelectorAll(selector)].find((x) => x.textContent === text);
+  const e = [...document.querySelectorAll(selector)].find((x) => x.textContent === text && x.getClientRects().length);
   e?.scrollIntoView({ block: 'nearest' });
   const r = e?.getBoundingClientRect();
   return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;

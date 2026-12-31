@@ -3,16 +3,16 @@ import { writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { startRelay } from '../scripts/relay.mjs';
-import { caretAtEnd, front } from './helpers/apply.mjs';
+import { caretAtEnd, front, waitIn } from './helpers/apply.mjs';
 import { C, clean, converge, ONLINE, open, sessionUrl, show, talk, TALK, TEXT } from './helpers/client.mjs';
 import { press, type, typeKeys } from './helpers/editor.mjs';
 import { craft, crafted, FRAMES, GO, HELD, LIST, MESSAGE, MIN, named, nameNow, OPEN, openPane, openPoint, PANE, QUICK, recordToasts, row, SHOWN, tapOn, timeIn, versionsOf } from './helpers/history.mjs';
 import { downloads, goOffline, goOnline, press as pressConflict, tab } from './helpers/offline.mjs';
 import { guestKey, post, until } from './helpers/session.mjs';
 
-const el = (slide, selector) => `document.querySelectorAll('.reveal .slides > section')[${slide}].querySelector(${JSON.stringify(selector)})`;
+const el = (slide, selector) => `document.querySelectorAll('.reveal .slides > section')[${slide}].querySelector('${selector}')`;
 const DIALOG = 'dialog.beeson-edit-dialog[open]';
-const button = (scope, text) => `[...document.querySelectorAll('${scope} button')].find((b) => b.textContent === ${JSON.stringify(text)} && b.getClientRects().length)`;
+const button = (scope, text) => [`${scope} button`, text];
 const HOLD = `(() => { const set = window.setTimeout; window.setTimeout = (fn, ms, ...rest) => set(fn, ms === 6000 ? 3_600_000 : ms, ...rest); return true; })()`;
 const ASIDE = `[...document.querySelectorAll('${PANE} .point.marked')].find((e) => e.querySelector('.what').textContent === 'Set aside')`;
 const INERT = `[...document.querySelectorAll('[inert]')].map((e) => e.className)`;
@@ -364,7 +364,7 @@ test('a change of index.html from outside over a text that Ann typed is told on 
   await ann.waitFor(`${TEXT}.includes('Two by an agent')`, 20_000);
   writeFileSync(server.file, read.replace('<h2>One</h2>', '<h2>Uno</h2>'));
   await converge(server, [ann, ben, cy]);
-  for (const page of [ben, cy]) await page.waitFor(`document.querySelector('.beeson-session-toast span')?.textContent === ${JSON.stringify(OVERWRITTEN)}`, 20_000);
+  for (const page of [ben, cy]) await waitIn(page, `function (text) { return document.querySelector('.beeson-session-toast span')?.textContent === text; }`, [OVERWRITTEN], 20_000);
   assert.deepEqual(await ben.evaluate(TOAST), { lines: 1, inside: true });
   assert.equal((await cy.evaluate(TOAST)).inside, true);
   for (const page of [ben, cy]) {

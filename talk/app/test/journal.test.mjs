@@ -176,6 +176,25 @@ test('a journal that cannot be read is kept beside a new one, and a base that is
   assert.deepEqual(bases(dir), []);
 });
 
+test('changes that cannot be read from the journal are kept in it after index.html is written again', async (t) => {
+  const dir = talkIn(folder(t));
+  start(dir).type('First slide', ' typed');
+  const copy = killed(t, dir);
+  const [base] = bases(copy);
+  writeFileSync(join(copy, 'talk', 'index.html'), DECK.replace('<h2>Two</h2>', '<h2>Two, by git</h2>'));
+  writeFileSync(join(copy, 'journal', base), 'damaged');
+  const again = start(copy);
+  assert.equal(again.lines.filter((line) => /could not read the journal/.test(line)).length, 1);
+  again.type('First slide', ' again');
+  await again.close();
+  assert.match(again.read(), /First slide again</);
+  assert.deepEqual(bases(copy), [base]);
+  const journals = new DeviceJournals(join(copy, 'journal'), () => {});
+  running.push(() => journals.close());
+  assert.equal(journals.run('SELECT patches FROM steps').length, ' typed'.length);
+  assert.deepEqual(bases(copy), [base]);
+});
+
 async function boot(t) {
   const dataDir = folder(t);
   const log = () => {};

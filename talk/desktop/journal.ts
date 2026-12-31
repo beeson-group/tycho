@@ -122,6 +122,19 @@ export class DeviceJournals implements EditJournals {
     for (const { file } of bases) this.remove(file);
   }
 
+  setAside(projectId: string): void {
+    const aside = `${projectId}-unreadable-${Date.now()}`;
+    try {
+      this.together(() => {
+        this.run('UPDATE bases SET project = ? WHERE project = ?', aside, projectId);
+        this.run('UPDATE steps SET project = ? WHERE project = ?', aside, projectId);
+      });
+      this.log(`the changes that could not be read were kept in the journal as ${aside}`);
+    } catch (e) {
+      this.log(`could not keep the changes of ${projectId} apart: ${(e as Error).message}`);
+    }
+  }
+
   close(): void {
     this.database.close();
   }
@@ -147,7 +160,6 @@ class DeviceJournal implements EditJournal {
     this.fileWith = fileWith;
     const [base] = this.journals.run('SELECT file, sum FROM bases WHERE project = ?', this.project) as Base[];
     if (!base) return null;
-    this.stored = true;
     const steps = this.journals.run('SELECT applied, patches, sum FROM steps WHERE project = ? ORDER BY n', this.project) as Step[];
     const sum = checksum(deck);
     const sums = [base.sum, ...steps.map((step) => step.sum)];
@@ -160,9 +172,11 @@ class DeviceJournal implements EditJournal {
       if (checksum(text) !== sums.at(-1)) throw new Error('its changes do not lead to the last text');
       for (const step of steps) for (const [client, seq] of JSON.parse(step.applied) as Applied) this.applied.set(client, seq);
       this.steps = steps.length;
+      this.stored = true;
       return { base: from, ops: [operationOf(from, text)], text, applied: [...this.applied] };
     } catch (e) {
       this.journals.log(`could not read the journal of ${this.project}: ${(e as Error).message}`);
+      this.journals.setAside(this.project);
       return null;
     }
   }

@@ -1,0 +1,94 @@
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { front } from './apply.mjs';
+import { C, HISTORY_KEY, TALK } from './client.mjs';
+import { click, press } from './editor.mjs';
+import { startEdit, stopEdit, talkFolder } from './session.mjs';
+
+export const MIN = 60_000;
+export const QUICK = { TYCHO_TALK_HISTORY: JSON.stringify({ quiet: 2000 }) };
+export const HELD = { TYCHO_TALK_HISTORY: JSON.stringify({ quiet: 3_600_000, longest: 3_600_000 }) };
+
+export const PANE = '.beeson-session-history';
+export const SHOWN = `!!document.querySelector('.panel.history:not([hidden]) ${PANE}')`;
+export const VIEW = '.beeson-session-compare:not([hidden])';
+export const OPEN = `!!document.querySelector('${VIEW}')`;
+export const GO = `document.querySelector('${PANE} button.go')`;
+export const MESSAGE = `document.querySelector('${PANE} input.message')`;
+export const FRAMES = `[...document.querySelectorAll('${VIEW} iframe')].map((f) => f.contentDocument)`;
+export const OLD = `${FRAMES}[0]?.querySelector('section.present')`;
+export const FRAMED = (n) => `(${FRAMES}[${n}]?.querySelectorAll('.beeson-changed-frame').length ?? 0)`;
+export const LIST = `[...document.querySelectorAll('${PANE} .timeline > *')].map((el) => el.matches('h3') ? '# ' + el.textContent : el.matches('.empty') ? el.textContent : (el.matches('.fold') ? '> ' : el.matches('.version') ? '- ' : '') + el.querySelector('.what').textContent)`;
+export const row = (id) => `document.querySelector('${PANE} [data-key="version:${id}"]')`;
+export const named = (text) => `[...document.querySelectorAll('${PANE} .point.marked')].find((e) => e.querySelector('.what').textContent === ${JSON.stringify(text)})`;
+export const action = (label) => `[...document.querySelectorAll('${VIEW} .actions button')].find((b) => b.textContent === ${JSON.stringify(label)})`;
+export const timeIn = (page, t) => page.evaluate(`new Date(${t}).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })`);
+export const versionsOf = (page) => page.evaluate(`${C}.transport.get('history', { token: ${C}.token }).then((a) => a.versions)`);
+export const nameNow = (page, name) => page.evaluate(`${C}.transport.post('history/current/name', { token: ${C}.token, name: ${JSON.stringify(name)} })`);
+
+export async function tapOn(page, expression) {
+  await page.waitFor(`!!(${expression})`);
+  await page.evaluate(`(${expression}).scrollIntoView({ block: 'nearest' }), true`);
+  const point = await page.evaluate(`(() => { const r = (${expression}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  await click(page, point);
+}
+
+export async function openPane(page) {
+  await front(page);
+  await press(page, HISTORY_KEY);
+  await page.waitFor(`${SHOWN} && !${LIST}.includes('Loading versions…')`);
+}
+
+export async function openPoint(page, expression) {
+  await tapOn(page, expression);
+  await page.waitFor(`${FRAMES}.length === 2 && ${FRAMES}.every((d) => d?.querySelector('section.present'))`, 30_000);
+}
+
+export async function closePoint(page) {
+  await press(page, 'Escape');
+  await page.waitFor(`!${OPEN}`);
+}
+
+const AFTER = TALK.indexOf('First slide') + 'First slide'.length;
+
+export function craft(versions) {
+  const lines = [JSON.stringify({ kind: 'base', time: versions[0].time - MIN, text: TALK })];
+  let added = 0;
+  versions.forEach((v, i) => {
+    const id = v.id ?? `v${i}`;
+    if (v.start) lines.push(JSON.stringify({ kind: 'version', id, time: v.time, authors: [], slides: [], patches: [], marks: [], start: true }));
+    else {
+      added++;
+      lines.push(JSON.stringify({ kind: 'version', id, time: v.time, authors: ['pa'], slides: [1], patches: [{ start: AFTER, end: AFTER, text: 'x' }], marks: [{ start: AFTER, end: AFTER + 1, author: 'pa' }] }));
+    }
+    if (v.name) lines.push(JSON.stringify({ kind: 'name', id, name: v.name }));
+  });
+  return { jsonl: `${lines.join('\n')}\n`, text: TALK.slice(0, AFTER) + 'x'.repeat(added) + TALK.slice(AFTER) };
+}
+
+export async function crafted(t, { jsonl, text }, env = {}) {
+  const folder = talkFolder(t, text);
+  for (const dir of ['theme', 'brand']) cpSync(resolve(dir), join(folder.talk, dir), { recursive: true });
+  mkdirSync(join(folder.talk, '.session'));
+  writeFileSync(join(folder.talk, '.session', 'history.jsonl'), jsonl);
+  const file = join(folder.talk, 'index.html');
+  const server = { ...folder, file, read: () => readFileSync(file, 'utf8') };
+  server.edit = await startEdit(folder.talk, { env: { XDG_CONFIG_HOME: folder.config, APPDATA: folder.config, ...env } });
+  t.after(async () => {
+    await stopEdit(server.edit);
+    rmSync(folder.root, { recursive: true, force: true });
+  });
+  return server;
+}
+
+export const recordToasts = (page) => page.evaluate(`(() => {
+  window.__toasts = [];
+  new MutationObserver((records) => {
+    for (const r of records) {
+      if (!r.target.matches?.('.beeson-session-toast')) continue;
+      for (const n of r.addedNodes) if (n.localName === 'span') window.__toasts.push(n.textContent + '|' + r.target.getAttribute('role'));
+    }
+  }).observe(document.body, { childList: true, subtree: true });
+  return true;
+})()`);
+

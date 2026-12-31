@@ -10,6 +10,7 @@ import { own } from './trusted.ts';
 const NARROW = 600;
 const PAD = 28;
 const GAP = 14;
+const LEAST = 280;
 const LABEL = 26;
 
 const CSS = `
@@ -24,6 +25,7 @@ const CSS = `
 .beeson-session-compare .info button[hidden] { display: none; }
 .beeson-session-compare .actions { grid-area: actions; gap: 8px; padding: 0 12px; }
 .beeson-session-compare .actions button { box-sizing: border-box; height: 28px; padding: 0 11px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); font: 500 12px/1 var(--ed-font); white-space: nowrap; }
+@media (pointer: coarse) { .beeson-session-compare .actions button { height: 32px; } }
 .beeson-session-compare .actions button.primary { border-color: transparent; background: var(--ed-ink); color: var(--ed-on-ink); }
 .beeson-session-compare .actions button:not(:disabled):hover { filter: brightness(0.95); }
 .beeson-session-compare .actions button:disabled { opacity: 0.45; }
@@ -302,7 +304,7 @@ export class Compare {
     const ratio = (deck.offsetWidth || 1920) / (deck.offsetHeight || 1080);
     const pad = narrow ? 16 : PAD;
     const high = (this.stage.clientHeight - 2 * PAD - GAP) / 2 - LABEL;
-    const w = Math.max(80, Math.floor(narrow ? width - 2 * pad : Math.min(width - 2 * pad, high * ratio)));
+    const w = Math.max(80, Math.floor(Math.min(width - 2 * pad, narrow ? Infinity : Math.max(LEAST, high * ratio))));
     this.el.style.setProperty('--w', `${w}px`);
     this.el.style.setProperty('--h', `${Math.round(w / ratio)}px`);
     this.then.measure();

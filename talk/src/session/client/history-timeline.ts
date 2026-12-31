@@ -43,6 +43,7 @@ export class Timeline {
   readonly el = make('div', 'timeline');
   private readonly opened = new Set<string>();
   private shown = '';
+  private nodes = new Map<string, { sign: string; el: HTMLElement }>();
   private readonly client: Client;
   private readonly host: HistoryHost;
   private readonly choose: (p: Point) => void;
@@ -65,20 +66,42 @@ export class Timeline {
     const first = scroller && scroller.scrollTop > 0 ? [...this.el.querySelectorAll<HTMLElement>('[data-key]')].find((el) => el.getBoundingClientRect().bottom > top) : undefined;
     const was = first && { key: first.dataset.key!, top: first.getBoundingClientRect().top };
     const focused = this.el.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : undefined;
-    const nodes: Node[] = note === null ? [] : [make('p', 'empty', note)];
+    const kept = new Map<string, { sign: string; el: HTMLElement }>();
+    const nodes: HTMLElement[] = [];
+    const add = (key: string, sign: unknown, make: () => HTMLElement) => {
+      const text = JSON.stringify(sign);
+      const was = this.nodes.get(key);
+      const entry = was?.sign === text ? was : { sign: text, el: make() };
+      kept.set(key, entry);
+      nodes.push(entry.el);
+    };
+    const row = (p: Point) => {
+      const key = keyOf(p);
+      const was = p.version?.restored;
+      const who = [...new Set([p.person, ...(p.version?.authors ?? [])])].map((id) => id && this.known({ ...p, person: id }) && personOf(this.client, id));
+      add(key, [p, key === selected, was && whenOf(this.timeOfVersion(was) ?? 0), who], () => this.row(p, selected));
+    };
+    if (note !== null) add('note', note, () => make('p', 'empty', note));
     for (const e of entries) {
-      if (e.kind === 'day') nodes.push(this.keyed(make('h3', 'day', dayLabel(e.time)), e.key));
-      else if (e.kind === 'mark') nodes.push(this.row(e.point, selected));
+      if (e.kind === 'day') add(e.key, dayLabel(e.time), () => this.keyed(make('h3', 'day', dayLabel(e.time)), e.key));
+      else if (e.kind === 'mark') row(e.point);
       else {
         const open = this.opened.has(e.key);
-        nodes.push(this.fold(e.key, e.points, open));
-        if (open) nodes.push(...e.points.map((p) => this.row(p, selected)));
+        add(e.key, [e.points.length, e.points[0].time, e.points[e.points.length - 1].time, open], () => this.fold(e.key, e.points, open));
+        if (open) e.points.forEach(row);
       }
     }
-    nodes.forEach((n, i) => (n as HTMLElement).classList.toggle('end', !(nodes[i + 1] as HTMLElement | undefined)?.classList.contains('point')));
-    this.el.replaceChildren(...nodes);
+    this.nodes = kept;
+    nodes.forEach((n, i) => n.classList.toggle('end', !nodes[i + 1]?.classList.contains('point')));
+    const used = new Set<Node>(nodes);
+    for (const el of [...this.el.children]) if (!used.has(el)) el.remove();
+    let next = this.el.firstChild;
+    for (const n of nodes) {
+      if (n === next) next = next.nextSibling;
+      else this.el.insertBefore(n, next);
+    }
     const at = (key: string) => this.el.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
-    if (focused) at(focused)?.focus({ preventScroll: true });
+    if (focused && (document.activeElement as HTMLElement | null)?.dataset.key !== focused) at(focused)?.focus({ preventScroll: true });
     const now = was && at(was.key);
     if (now) scroller!.scrollTop += now.getBoundingClientRect().top - was.top;
   }

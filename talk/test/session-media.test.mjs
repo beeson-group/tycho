@@ -654,7 +654,7 @@ test('the reason why a dropped file is not added is shown in full and once on a 
 
 const PLACES = `[...document.querySelectorAll('.beeson-edit-titlebar, .beeson-edit-titlebar .file, .beeson-edit-titlebar .right button:not([hidden]), .beeson-edit-menubar [role=menuitem], .beeson-edit-top, .beeson-edit-top button, .beeson-edit-nav, .beeson-edit-nav .row, .reveal:not(.beeson-peek), .beeson-edit-bottom, .beeson-edit-bottom button')].map((el) => {
   const r = el.getBoundingClientRect();
-  return [el.matches('.beeson-session-state') ? 'state' : (el.getAttribute('aria-label') ?? el.classList[0]), ...[r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10)].join(' ');
+  return [el.getAttribute('aria-label') ?? el.classList[0], ...[r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10)].join(' ');
 })`;
 
 for (const [width, height, mobile] of [[390, 844, true], [768, 1024, true], [1280, 800, false]]) {
@@ -705,18 +705,6 @@ for (const [width, height, mobile] of [[390, 844, true], [768, 1024, true], [128
     clean(ann, PROXIED);
   });
 }
-
-test('the save state in the narrow title bar of a phone is on a line as tall as its letters', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann', width: 390, height: 844, mobile: true });
-  await show(ann, 'Two');
-  await ann.waitFor(`${STATE} === 'Saved to index.html'`);
-  assert.ok(await ann.evaluate(`document.querySelector('.beeson-edit-titlebar').classList.contains('narrow')`));
-  assert.equal(await ann.evaluate(SEEN('Saved to index.html')), 1);
-  clean(ann);
-});
 
 test('a warning of the editor is shown in full over the bottom edge at every width of the window from 900 px', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });

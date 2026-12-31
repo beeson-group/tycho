@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -69,7 +69,8 @@ test('one button has the names Commit and Sync, Sync, Resolve, and Tag Version, 
   await at.until(state('Commit and Sync', '', 'Slide 11'), 60_000);
   assert.deepEqual(await at.run(CHANGES), [['Slide 11', 'Outlook', 'M']]);
 
-  writeFileSync(join(talk.dir, 'notes.txt'), 'a\n');
+  for (const file of ['notes.txt', 'tex.js']) writeFileSync(join(talk.dir, file), 'a\n');
+  appendFileSync(join(talk.dir, 'project.json'), '\n');
   edit(talk, slide(3), slide(3, 'Another Orbit'));
   await at.until(state('Commit and Sync', '', 'Slides 3 and 11'));
   await at.run(`${Q('.beeson-session-clock')}.click(); ${Q('.beeson-session-clock')}.click()`);
@@ -78,8 +79,9 @@ test('one button has the names Commit and Sync, Sync, Resolve, and Tag Version, 
   await at.until(`[...document.querySelectorAll('.beeson-session-history .change .pic')].every((p) => !!p.shadowRoot?.querySelector('section'))`);
   assert.equal(await at.run(PLACES(SHELL)), shell, 'a part of the shell was moved by the list of changes');
   talk.peerCommit('Ben', 'Twice', (s) => s.replace('The text of slide 3', 'GitHub text 3'));
-  await at.run(`${Q(GO)}.click()`);
+  assert.equal(await at.run(`(() => { const b = ${Q(GO)}; b.click(); return b.getAttribute('aria-busy'); })()`), 'true');
   await at.until(state('Resolve', '1 conflict', 'Slide 3'));
+  assert.equal(await at.run(`${Q(GO)}.getAttribute('aria-busy')`), null);
   assert.deepEqual(await at.run(CHANGES), [['Slide 3', 'Another Orbit', 'C']]);
   assert.equal((await at.run(PLACES([LINE]))).split(' ').at(-1), line.split(' ').at(-1), 'the line has another height');
   assert.equal(gitAs('Pia', talk.dir, ['log', '-1', '--format=%s']), 'Slides 3 and 11');

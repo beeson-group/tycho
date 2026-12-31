@@ -262,7 +262,9 @@ function install(client: Client, host: HistoryHost): HistoryPane {
       leave();
       return;
     }
-    const next = selected.kind === 'conflicts' ? conflictsOpened() : pointOpened(points.find((p) => keyOf(p) === (selected as { key: string }).key)!);
+    const point = points.find((p) => keyOf(p) === (selected as { key?: string }).key);
+    if (selected.kind === 'point' && !point) return;
+    const next = selected.kind === 'conflicts' ? conflictsOpened() : pointOpened(point!);
     enter();
     compare ??= new Compare(client, shell.tab.panel, fail);
     void compare.open(next);

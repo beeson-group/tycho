@@ -68,6 +68,12 @@ export function addRestoreSteps(root: ParentNode): void {
   }
 }
 
+export const backdropCues = (slide: Element | null | undefined): Element[] => (slide ? [...slide.querySelectorAll('.fragment[data-backdrop-play]')] : []);
+export const backdropsWaiting = (slide: Element | null): boolean => {
+  const cues = backdropCues(slide);
+  return cues.length > 0 && !cues.some((f) => f.classList.contains('visible'));
+};
+
 export function applySteps(slide: Element): void {
   const frags = [...slide.querySelectorAll<HTMLElement>('.fragment')];
   if (!slide.querySelector('section')) slide.toggleAttribute('data-complete', !slide.hasAttribute(MOVES_ON) && frags.every((f) => f.classList.contains('visible')));

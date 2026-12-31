@@ -359,3 +359,13 @@ states that the HEASARC does not own its copyright. The same page states that
 the 4th edition is copyright by Yale University Observatory, and that Yale
 University Observatory or the authors may own the copyright of the 5th
 edition.
+
+## Logos of coding agents
+
+The Claude logo is a trademark of Anthropic, the ChatGPT logo is a trademark
+of OpenAI, the Cursor logo is a trademark of Anysphere, and the Antigravity
+logo is a trademark of Google. We display them unchanged in tycho.talk, only to
+show which coding agent edits a slide, and none of these companies endorses
+tycho.talk. We copied the four files in `talk/theme/vendor/agent-icons/` from
+`@lobehub/icons-static-svg` 1.107.0, https://github.com/lobehub/lobe-icons,
+which is under the MIT license in the file `LICENSE-lobehub` of the same folder.

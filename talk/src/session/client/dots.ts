@@ -1,6 +1,7 @@
 import type { Edit } from '../../editor/merge.ts';
 import { shiftOffset } from '../patch.ts';
 import { parseVersion, type AppliedOp, type Patch } from '../protocol.ts';
+import { logo } from './agents.ts';
 import type { Client } from './client.ts';
 import { make, style } from './dom.ts';
 import { callName } from './follow.ts';
@@ -13,6 +14,10 @@ const CSS = `
 .beeson-edit-nav .row.skip .beeson-session-dots { top: -6px; }
 .beeson-session-dots i { box-sizing: border-box; flex: none; width: 10px; height: 10px; border-radius: 5px; background: var(--tone); color: var(--ink); box-shadow: 0 0 0 1.5px var(--ed-panel); font: normal 600 8px/10px var(--ed-font, system-ui); font-style: normal; text-align: center; letter-spacing: -0.2px; }
 .beeson-session-dots i.chip { width: auto; min-width: 14px; height: 12px; padding: 0 3px; border-radius: 6px; line-height: 12px; }
+.beeson-session-dots i.agent { width: 16px; height: 16px; border-radius: 50%; background: none; box-shadow: 0 0 0 1.5px var(--tone); }
+.beeson-session-dots i.agent + i, .beeson-session-dots i + i.agent { margin-left: 2px; }
+.beeson-session-dots i.agent .beeson-agent-logo { width: 16px; height: 16px; }
+.beeson-session-dots i.agent .beeson-agent-glyph { width: 11px; height: 11px; }
 .beeson-session-dots i.more { width: auto; height: 12px; padding: 0 3px; border-radius: 6px; background: var(--ed-panel); color: var(--ed-text); line-height: 12px; }
 .beeson-edit-sorter .beeson-session-dots { top: 6px; right: 6px; gap: 3px; }
 .beeson-edit-sorter .beeson-session-dots i { width: 16px; height: 16px; border-radius: 8px; line-height: 16px; }
@@ -20,7 +25,7 @@ const CSS = `
 .beeson-session-dots .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 `;
 
-type On = { person: string; name: string; color: number };
+type On = { person: string; name: string; color: number; harness?: string };
 
 function between(a: string, b: string): Patch[] {
   if (a === b) return [];
@@ -76,7 +81,8 @@ export function install(client: Client): void {
     const list = on.slice(0, on.length > MAX ? MAX : on.length).map((p) => {
       const look = badge(client, p.person);
       const chip = big || shared(p.color);
-      const el = dot(chip && !big ? 'chip' : '', chip ? look.initials : '', p.name);
+      const el = p.harness ? dot('agent', '', p.name) : dot(chip && !big ? 'chip' : '', chip ? look.initials : '', p.name);
+      if (p.harness) el.append(logo(p.harness));
       el.style.setProperty('--tone', look.tone);
       el.style.setProperty('--ink', look.ink);
       return el;
@@ -99,7 +105,7 @@ export function install(client: Client): void {
     for (const r of client.resolved()) {
       if (r.person === client.person || !r.person || !r.slide?.isConnected) continue;
       const list = on.get(r.slide) ?? [];
-      if (!list.some((p) => p.person === r.person)) list.push({ person: r.person, name: r.name, color: r.color });
+      if (!list.some((p) => p.person === r.person)) list.push({ person: r.person, name: r.name, color: r.color, harness: r.agent?.harness });
       on.set(r.slide, list);
     }
     for (const list of on.values()) list.sort((a, b) => (order.get(a.person) ?? 0) - (order.get(b.person) ?? 0));

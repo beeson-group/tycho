@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'react';
 import { api, copyText, type DeletedProject, type ListedProject, type User } from '../api.ts';
-import { Shell, type Section } from './Shell.tsx';
+import { Shell, type Account, type Section } from './Shell.tsx';
 import { Action, Toast, ago, failure } from './ui.tsx';
 
 type Props = {
-  user: User;
+  account: Account;
   onGo: (section: Section) => void;
-  onLogout: () => void;
 };
 
-export function AdminView({ user, onGo, onLogout }: Props) {
+export function AdminView({ account, onGo }: Props) {
   const [users, setUsers] = useState<User[]>([]);
   const [projects, setProjects] = useState<ListedProject[]>([]);
   const [allowlist, setAllowlist] = useState<{ id: string; login: string; note?: string }[]>([]);
@@ -72,7 +71,7 @@ export function AdminView({ user, onGo, onLogout }: Props) {
   };
 
   return (
-    <Shell user={user} deleted={deleted} onRestored={load} onGo={onGo} onLogout={onLogout}>
+    <Shell account={account} deleted={deleted} onRestored={load} onGo={onGo}>
       <div className="admin">
         <h1>Group administration</h1>
         <section>

@@ -118,6 +118,15 @@ export const registrationOf = (server) => ({
   githubApi: server.github.url,
 });
 
+const SEALED = 'sealed:';
+export const keychain = {
+  seal: async (text) => `${SEALED}${Buffer.from(text).toString('base64')}`,
+  open: async (sealed) => {
+    if (!sealed.startsWith(SEALED)) throw new Error('this was not encrypted on this device');
+    return Buffer.from(sealed.slice(SEALED.length), 'base64').toString();
+  },
+};
+
 export async function syncServer(t, extra = {}, options = {}) {
   const root = mkdtempSync(join(tmpdir(), 'tycho-talk-sync-'));
   const github = await fakeGithub(t);

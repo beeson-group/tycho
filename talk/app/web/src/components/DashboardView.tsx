@@ -1,33 +1,33 @@
 import { useEffect, useRef, useState } from 'react';
 import { inkOf, toneOf } from '../../../../src/session/protocol.ts';
-import { api, copyText, type DeletedProject, type PendingInvite, type PreloadedProject, type Project, type ProjectLaunch, type User } from '../api.ts';
+import { api, copyText, type DeletedProject, type PendingInvite, type PreloadedProject, type Project, type ProjectLaunch } from '../api.ts';
 import { cacheTalk, desktop, type Desktop } from '../desktop.ts';
 import { LABELS } from '../desktop-labels.ts';
 import { ShareDialog } from './ShareDialog.tsx';
-import { Shell, type Section } from './Shell.tsx';
+import { Shell, type Account, type Section } from './Shell.tsx';
 import { Action, ago, Avatar, Dialog, failure, Icon, Menu, type MenuEntry, Picture, Segmented, Toast, useLatest, useMenu } from './ui.tsx';
 
 export type OpenTalk = { preloaded?: PreloadedProject; updateTheme?: boolean };
 
 type Props = {
-  user: User;
+  account: Account;
   first: typeof api.dashboard;
   onGo: (section: Section) => void;
   onOpenProject: (id: string, talk?: OpenTalk) => void;
-  onLogout: () => void;
 };
 
 type Start = 'blank' | 'demo' | 'poster';
 type Shown = { kind: 'share' | 'cover' | 'rename'; project: Project };
 type Note = { id: number; text: string; error?: boolean; undo?: string };
 
-export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Props) {
+export function DashboardView({ account, first, onGo, onOpenProject }: Props) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [launches, setLaunches] = useState<Record<string, { launch: ProjectLaunch; issuedAt: number }>>({});
   const [invites, setInvites] = useState<PendingInvite[]>([]);
   const [deleted, setDeleted] = useState<DeletedProject[]>([]);
   const [currentThemeVersion, setCurrentThemeVersion] = useState('');
   const [loading, setLoading] = useState(true);
+  const [arriving, setArriving] = useState(false);
   const [note, setNote] = useState<Note | null>(null);
   const [duplicating, setDuplicating] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(false);
@@ -51,6 +51,7 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
       setInvites(data.pendingInvites);
       setDeleted(data.deleted);
       setCurrentThemeVersion(data.currentThemeVersion);
+      setArriving(data.arriving === true);
       if (desktop) cacheTalk(desktop, data.projects);
     } catch (err) {
       fail(failure(err, 'The talks could not be loaded'));
@@ -161,7 +162,7 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
   );
 
   return (
-    <Shell user={user} deleted={deleted} onRestored={restored} onGo={onGo} onLogout={onLogout} tools={newTalk}>
+    <Shell account={account} deleted={deleted} onRestored={restored} onGo={onGo} tools={newTalk}>
       {invites.length > 0 && (
         <section className="invites" aria-label="Invitations">
           {invites.map((inv) => (
@@ -189,7 +190,7 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
         </section>
       )}
 
-      {!loading && projects.length === 0 && (
+      {!loading && !arriving && projects.length === 0 && (
         <div className="empty">
           <p>You have no talks yet.</p>
           {newTalk}
@@ -213,7 +214,7 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
                 <div className="cap">
                   <div className="name">
                     <span className="title">{p.title}</span>
-                    {p.ownerId !== user.id ? p.owner.name && <Avatar name={p.owner.name} url={p.owner.avatarUrl} /> : p.shared && <Icon name="people" label="Shared" />}
+                    {p.ownerId !== account.user.id ? p.owner.name && <Avatar name={p.owner.name} url={p.owner.avatarUrl} /> : p.shared && <Icon name="people" label="Shared" />}
                     {p.role === 'viewer' && <Icon name="eye" label="View only" />}
                     {currentThemeVersion && p.themeVersion !== currentThemeVersion && p.role !== 'viewer' && (
                       <button type="button" className="update" aria-label="Update Theme" onClick={() => openProject(p, true)}>

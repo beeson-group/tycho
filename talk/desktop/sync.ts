@@ -32,6 +32,7 @@ export const TIMES = {
   walk: 5 * 60_000,
   parts: 30_000,
   most: 5 * 60_000,
+  again: 10_000,
 };
 
 export type DeviceSyncOptions = {

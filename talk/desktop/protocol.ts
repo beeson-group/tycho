@@ -5,8 +5,10 @@ export type PageCall =
   | { op: 'send'; page: number; method: string; params?: Record<string, unknown> }
   | { op: 'close'; page: number };
 
+export type KeychainCall = { op: 'seal' | 'open'; text: string };
+
 export type ServerRequest = { name: 'start'; dataDir: string; repoRoot: string } | { name: 'stop' } | { name: 'answer'; id: number; value?: unknown; error?: string };
-export type ServerMessage = ({ name: 'started' } & ServerStarted) | { name: 'page'; id: number; call: PageCall } | { name: 'memory'; short: boolean };
+export type ServerMessage = ({ name: 'started' } & ServerStarted) | { name: 'page'; id: number; call: PageCall } | { name: 'keychain'; id: number; call: KeychainCall } | { name: 'browse'; url: string } | { name: 'news'; show: boolean } | { name: 'memory'; short: boolean };
 export type ServerStarted = { origin: string; key: string; session: string; ports: DevicePorts };
 
 const HOME_HOST = 'app.tycho.localhost';

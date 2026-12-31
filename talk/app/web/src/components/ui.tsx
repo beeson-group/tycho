@@ -264,9 +264,10 @@ export function Icon({ name, label }: { name: keyof typeof ICONS; label?: string
 type AvatarProps = { name: string; url?: string; tone?: string; ink?: string };
 
 export function Avatar({ name, url, tone, ink }: AvatarProps) {
+  const [missing, setMissing] = useState('');
   return (
     <span className="avatar" role="img" aria-label={name} style={tone ? ({ '--tone': tone, '--tone-ink': ink } as CSSProperties) : undefined}>
-      {url ? <img src={url} alt="" /> : initials(name)}
+      {url && url !== missing ? <img src={url} alt="" onError={() => setMissing(url)} /> : initials(name)}
     </span>
   );
 }

@@ -2,10 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { startDeviceServer, type DeviceServer } from '../app/server/device-server.ts';
-import { openJournals } from './journal.ts';
+import { DeviceJournals, openJournals } from './journal.ts';
 import { watchMemory } from './memory.ts';
 import { launchPages } from './page.ts';
-import type { PageCall, ServerMessage, ServerRequest } from './protocol.ts';
+import type { KeychainCall, PageCall, ServerMessage, ServerRequest } from './protocol.ts';
+import { readRegistration } from './registration.ts';
+import { Syncing } from './syncing.ts';
 
 type Port = {
   on: (event: 'message', run: (event: { data: ServerRequest }) => void) => void;
@@ -24,28 +26,56 @@ function userName(): string {
 
 const asked = new Map<number, { done: (value: unknown) => void; fail: (e: Error) => void }>();
 let last = 0;
-const callPage = (call: PageCall) =>
-  new Promise<unknown>((done, fail) => {
-    asked.set(++last, { done, fail });
-    port.postMessage({ name: 'page', id: last, call });
+const ask = <T>(post: (id: number) => void) =>
+  new Promise<T>((done, fail) => {
+    asked.set(++last, { done: done as (value: unknown) => void, fail });
+    post(last);
   });
+const callPage = (call: PageCall) => ask<unknown>((id) => port.postMessage({ name: 'page', id, call }));
+const callKeychain = (call: KeychainCall) => ask<string>((id) => port.postMessage({ name: 'keychain', id, call }));
+const log = (message: string) => void process.stderr.write(`${message}\n`);
 
 let started: Promise<DeviceServer> | null = null;
 let journals: ReturnType<typeof openJournals> | null = null;
+let syncing: Syncing | null = null;
+
+function syncingIn(dataDir: string, name: string): Syncing | null {
+  const registration = readRegistration(import.meta.dirname, process.env);
+  if (!registration || !(journals instanceof DeviceJournals)) return null;
+  return new Syncing({
+    dataDir,
+    userName: name,
+    registration,
+    journals,
+    log,
+    keychain: { seal: (text) => callKeychain({ op: 'seal', text }), open: (text) => callKeychain({ op: 'open', text }) },
+    openBrowser: (url) => port.postMessage({ name: 'browse', url }),
+    onNews: () => port.postMessage({ name: 'news', show: false }),
+    onSignedIn: () => port.postMessage({ name: 'news', show: true }),
+  });
+}
 
 port.on('message', ({ data }) => {
   if (data.name === 'start') {
-    journals = openJournals(join(data.dataDir, 'journal'), (message) => process.stderr.write(`${message}\n`));
+    const name = userName();
+    journals = openJournals(join(data.dataDir, 'journal'), log);
+    syncing = syncingIn(data.dataDir, name);
     started = startDeviceServer({
       dataDir: data.dataDir,
       repoRoot: data.repoRoot,
-      userName: userName(),
+      userName: name,
       journals,
       launchBrowser: launchPages(callPage),
+      account: syncing ?? undefined,
     });
     watchMemory((short) => port.postMessage({ name: 'memory', short }));
     started.then(
-      ({ origin, key, session, ports }) => port.postMessage({ name: 'started', origin, key, session, ports }),
+      (server) => {
+        const { origin, key, session, ports } = server;
+        port.postMessage({ name: 'started', origin, key, session, ports });
+        if (syncing) syncing.start(server).catch((e: Error) => log(`the sync could not be started: ${e.stack ?? e.message}`));
+        else if (server.store.deviceAccount() !== undefined) server.store.setDeviceAccount(name);
+      },
       (e: Error) => {
         process.stderr.write(`${e.stack ?? e.message}\n`);
         process.exit(1);
@@ -58,7 +88,10 @@ port.on('message', ({ data }) => {
     else call?.fail(new Error(data.error));
   } else
     void (started ?? Promise.resolve(null))
-      .then((server) => server?.running.close())
+      .then(async (server) => {
+        await syncing?.close();
+        await server?.running.close();
+      })
       .then(() => journals?.close())
       .finally(() => process.exit(0));
 });

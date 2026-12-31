@@ -72,6 +72,7 @@ function Pages() {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.pathname));
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [user, setUser] = useState<User | null | undefined>(undefined);
+  const [signedIn, setSignedIn] = useState<boolean>();
   const [offline, setOffline] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [opened, setOpened] = useState<(OpenTalk & { id: string }) | null>(null);
@@ -87,17 +88,31 @@ function Pages() {
     setUser(null);
   };
 
+  const loadMe = async () => {
+    const me = await api.me();
+    if (!me.user) return leave();
+    setUser(me.user);
+    setSignedIn(me.signedIn);
+  };
+
   useEffect(() => {
     setOffline(false);
     void api.config().then(setConfig, () => setOffline(true));
-    void api.me().then(
-      (me) => (me.user ? setUser(me.user) : leave()),
-      (err: unknown) => {
-        if (err instanceof HttpError) setUser(null);
-        else setOffline(true);
-      },
-    );
+    void loadMe().catch((err: unknown) => {
+      if (err instanceof HttpError) setUser(null);
+      else setOffline(true);
+    });
   }, [attempt]);
+
+  useEffect(
+    () =>
+      desktop?.onCommand(({ name }) => {
+        if (name !== 'home') return;
+        asked = null;
+        void loadMe().catch(() => {});
+      }),
+    [],
+  );
 
   const userId = user === undefined ? undefined : (user?.id ?? null);
   useEffect(() => {
@@ -115,6 +130,7 @@ function Pages() {
   useEffect(() => onUnauthorized(leave), []);
 
   const signOut = () => {
+    if (desktop) return void api.signOut().then(loadMe, () => {});
     void api
       .logout()
       .catch(() => {})
@@ -162,8 +178,10 @@ function Pages() {
     );
   }
 
+  const account = { user, signedIn, onSignIn: () => void api.signIn().catch(() => {}), onLogout: signOut };
+
   if (route.name === 'admin' && user.role === 'admin') {
-    return <AdminView user={user} onGo={go} onLogout={signOut} />;
+    return <AdminView account={account} onGo={go} />;
   }
 
   if (route.name === 'project') {
@@ -174,7 +192,7 @@ function Pages() {
 
   return (
     <DashboardView
-      user={user}
+      account={account}
       first={askedDashboard}
       onGo={go}
       onOpenProject={(id, talk) => {
@@ -182,7 +200,6 @@ function Pages() {
         setOpened({ id, ...talk });
         navigate(`/project/${encodeURIComponent(id)}`);
       }}
-      onLogout={signOut}
     />
   );
 }

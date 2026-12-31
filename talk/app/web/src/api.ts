@@ -196,7 +196,7 @@ export const api = {
   setLogo: (name: LogoName, choice: string) => request<Logos>(`/api/logos/${name}`, { method: 'POST', body: JSON.stringify({ choice }) }),
   uploadLogo: (name: LogoName, file: File) => request<Logos>(`/api/logos/${name}?name=${encodeURIComponent(file.name)}`, { method: 'PUT', body: file }),
   config: () => request<AppConfig>('/api/config'),
-  me: () => request<{ user: User | null }>('/api/auth/me'),
+  me: () => request<{ user: User | null; signedIn?: boolean }>('/api/auth/me'),
   devLogin: (body: { login: string; name?: string; inviteToken?: string; isOrgMember?: boolean }) =>
     request<{ user: User }>('/api/auth/dev-login', { method: 'POST', body: JSON.stringify(body) }),
   logout: () => request<{ ok: true }>('/api/auth/logout', { method: 'POST' }),
@@ -206,12 +206,14 @@ export const api = {
 
   deviceSettings: () => request<DeviceSettings>('/api/device'),
   changeDeviceSettings: (change: Partial<DeviceSettings>) => request<DeviceSettings>('/api/device', { method: 'PATCH', body: JSON.stringify(change) }),
+  signIn: () => request('/api/device/sign-in', { method: 'POST' }),
+  signOut: () => request('/api/device/sign-out', { method: 'POST' }),
   openFolder: (folder: string) => request<{ id: string }>('/api/device/open', { method: 'POST', body: JSON.stringify({ folder }) }),
   moveProject: (id: string, to: string) =>
     request<{ folder: string }>(`/api/projects/${encodeURIComponent(id)}/move`, { method: 'POST', body: JSON.stringify({ to }) }),
 
   dashboard: () =>
-    request<{ projects: Project[]; launches?: Record<string, ProjectLaunch>; pendingInvites: PendingInvite[]; deleted: DeletedProject[]; currentThemeVersion: string }>('/api/projects'),
+    request<{ projects: Project[]; launches?: Record<string, ProjectLaunch>; pendingInvites: PendingInvite[]; deleted: DeletedProject[]; currentThemeVersion: string; arriving?: boolean }>('/api/projects'),
   createProject: (body: { title: string; kind?: 'talk' | 'poster'; template?: 'blank' | 'demo' }) =>
     request<{ project: Project }>('/api/projects', { method: 'POST', body: JSON.stringify(body) }),
   getProject: (id: string) =>

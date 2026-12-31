@@ -8,9 +8,23 @@ import { DeviceJournals } from '../../../desktop/journal.ts';
 import { DeviceSync } from '../../../desktop/sync.ts';
 import { PersonKey } from '../../../src/sync/seal.ts';
 import { SyncAccount } from '../../../src/sync/talk.ts';
-import { REPO_ROOT, syncServer } from './sync.mjs';
+import { Syncing } from '../../../desktop/syncing.ts';
+import { keychain, registrationOf, REPO_ROOT, syncServer } from './sync.mjs';
 
-const FAST = { round: 400, soon: 20, offline: 100, offlineMost: 400, opened: 10, quiet: 20, gap: 10, wait: 2000, walk: 0, parts: 300, most: 500 };
+export const FAST = {
+  round: 400,
+  soon: 20,
+  offline: 100,
+  offlineMost: 400,
+  opened: 10,
+  quiet: 20,
+  gap: 10,
+  wait: 2000,
+  walk: 0,
+  parts: 300,
+  most: 500,
+  again: 100,
+};
 export const read = (path) => readFileSync(path, 'utf8');
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -22,7 +36,7 @@ export async function until(read, what, ms = 15_000) {
   }
 }
 
-function ask({ origin, key, session, ports }, path, method, body) {
+export function ask({ origin, key, session, ports }, path, method = 'GET', body = undefined) {
   const headers = {
     host: new URL(origin).host,
     origin,
@@ -74,7 +88,7 @@ export async function devicesOf(t, server, login = 'ann') {
       pool,
       news: 0,
       sync: null,
-      ask: (path, method = 'GET', body = undefined) => ask(started, path, method, body),
+      ask: (path, method, body) => ask(started, path, method, body),
       async signIn(given = account) {
         const options = { person, dataDir, store, device: started.device, pool, journals, log, onNews: () => device.news++, times: { ...FAST, ...times } };
         device.sync = new DeviceSync({ ...options, account: given ?? (await accountOf()) });
@@ -132,4 +146,46 @@ export async function pair(t, title = 'Shared', times = {}) {
   await until(() => b.record(title), 'the talk to arrive');
   await b.settled();
   return { server, a, b, ...devices };
+}
+
+export async function desktopOf(t, server, { dataDir, ...options } = {}) {
+  const dir = dataDir ?? realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-desktop-')));
+  const desktop = { dataDir: dir, logs: [], news: 0, shown: 0 };
+  const log = (message) => desktop.logs.push(message);
+  const journals = new DeviceJournals(join(dir, 'journal'), log);
+  const syncing = new Syncing({
+    dataDir: dir,
+    userName: 'Device',
+    journals,
+    registration: registrationOf(server),
+    keychain,
+    openBrowser: (url) => void fetch(url).then((page) => page.text()),
+    log,
+    onNews: () => desktop.news++,
+    onSignedIn: () => desktop.shown++,
+    times: FAST,
+    ...options,
+  });
+  const started = await startDeviceServer({ dataDir: dir, repoRoot: REPO_ROOT, userName: 'Device', journals, log, account: syncing });
+  let closed = false;
+  desktop.close = async () => {
+    if (closed) return;
+    closed = true;
+    await syncing.close();
+    await started.running.close();
+    journals.close();
+  };
+  t.after(async () => {
+    await desktop.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const starting = syncing.start(started);
+  return Object.assign(desktop, started, {
+    syncing,
+    starting,
+    ask: (path, method, body) => ask(started, path, method, body),
+    me: () => desktop.ask('/api/auth/me'),
+    list: () => desktop.ask('/api/projects'),
+    titles: async () => (await desktop.list()).projects.map(({ title }) => title).sort(),
+  });
 }

@@ -1,4 +1,4 @@
-import { app, dialog, screen, shell } from 'electron';
+import { app, dialog, safeStorage, screen, shell } from 'electron';
 import { startDesktop } from './app.ts';
 
 if (!app.requestSingleInstanceLock()) app.exit(0);
@@ -11,6 +11,10 @@ else
     },
     showInFinder: (folder) => shell.showItemInFolder(folder),
     openExternal: (url) => void shell.openExternal(url),
+    keychain: {
+      seal: async (text) => (await safeStorage.encryptStringAsync(text)).toString('base64'),
+      open: async (sealed) => (await safeStorage.decryptStringAsync(Buffer.from(sealed, 'base64'))).result,
+    },
     openAtLogin: () => app.getLoginItemSettings().openAtLogin,
     setOpenAtLogin: (openAtLogin) => app.setLoginItemSettings({ openAtLogin }),
     secondDisplay: (window) => {

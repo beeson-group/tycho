@@ -20,6 +20,7 @@ export type AccountOptions = {
 };
 
 const PATIENCE_MS = 10 * 60_000;
+const LEAVE_MS = 3000;
 
 export class DeviceAccount {
   onChange: (() => void) | null = null;
@@ -27,6 +28,7 @@ export class DeviceAccount {
   private kept: Kept | null = null;
   private signedIn: SyncAccount | null = null;
   private waiting: AbortController | null = null;
+  private leaving: Promise<unknown> = Promise.resolve();
 
   constructor(options: AccountOptions) {
     this.options = options;
@@ -43,13 +45,12 @@ export class DeviceAccount {
   async start(): Promise<void> {
     const { file, keychain, log } = this.options;
     const sealed = await readFile(file, 'utf8').catch(() => null);
-    if (sealed === null) return;
     try {
-      const kept = JSON.parse(await keychain.open(sealed)) as Kept;
-      await this.use(kept);
+      if (sealed !== null) await this.use(JSON.parse(await keychain.open(sealed)) as Kept);
     } catch (e) {
-      return log(`the account of this device could not be read, hence nobody is signed in: ${(e as Error).message}`);
+      log(`the account of this device could not be read, hence nobody is signed in: ${(e as Error).message}`);
     }
+    this.onChange?.();
     await this.keepGist().catch((e: Error) => log(`could not check the gist of the key: ${e.message}`));
   }
 
@@ -81,12 +82,13 @@ export class DeviceAccount {
   async signOut(): Promise<void> {
     const { kept, signedIn } = this;
     await this.end();
-    await signedIn?.signOut().catch(() => {});
-    if (kept) await this.removeTokens(kept.tokens);
+    if (!kept) return;
+    this.leaving = Promise.all([this.leaving, signedIn?.signOut().catch(() => {}), this.removeTokens(kept.tokens)]);
   }
 
-  close(): void {
+  async close(): Promise<void> {
     this.waiting?.abort(new Error('the app was closed'));
+    await Promise.race([this.leaving, new Promise((done) => setTimeout(done, LEAVE_MS).unref())]);
   }
 
   private async keyOf(session: string, gists: KeyGists): Promise<{ key: PersonKey; profile: Profile }> {
@@ -127,6 +129,7 @@ export class DeviceAccount {
   }
 
   private async renew(kept: Kept): Promise<string> {
+    if (this.kept !== kept) throw new SyncError(0, 'signed-out', 'nobody is signed in on this device');
     try {
       kept.session = await SyncAccount.signIn(this.options.registration.server, kept.tokens.server);
     } catch (e) {

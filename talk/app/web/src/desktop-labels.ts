@@ -6,6 +6,7 @@ export const LABELS = {
   copyPath: 'Copy Path',
   moveTo: 'Move To…',
   openFolder: 'Open Folder…',
+  signIn: 'Sign In…',
 } as const;
 
 export const SHOW_PLACE = 'window';

@@ -89,6 +89,8 @@ export type RunningAppServer = {
   close: () => Promise<void>;
 };
 
+export type DeviceAccounts = { arriving: boolean; signIn: () => void; signOut: () => Promise<void> };
+
 const JSON_MAX = 16 * 1024 * 1024;
 const ZIP_PIECE = 1024 * 1024;
 const TICKET_TTL_MS = 60_000;
@@ -467,7 +469,7 @@ function writeThumb(req: IncomingMessage, res: ServerResponse, url: URL, thumb: 
 
 export async function startAppServer(
   config: ServerConfig,
-  options: { store?: AppStore; log?: (message: string) => void; grants?: CopyGrants; device?: Device; journals?: EditJournals; key?: string; launchBrowser?: LaunchBrowser; freeBytes?: () => number } = {},
+  options: { store?: AppStore; log?: (message: string) => void; grants?: CopyGrants; device?: Device; journals?: EditJournals; key?: string; launchBrowser?: LaunchBrowser; freeBytes?: () => number; account?: DeviceAccounts } = {},
 ): Promise<RunningAppServer> {
   const log = options.log ?? ((m: string) => process.stderr.write(`${m}\n`));
   const store = options.store ?? new FileStore(join(config.dataDir, 'store.json'));
@@ -778,7 +780,7 @@ export async function startAppServer(
         writeJson(res, 200, { user: null });
         return;
       }
-      writeJson(res, 200, { user: auth.user });
+      writeJson(res, 200, { user: auth.user, signedIn: options.account && auth.user.account !== undefined });
       return;
     }
 
@@ -874,6 +876,7 @@ export async function startAppServer(
           projects: dashboard.projects.map(cardOf),
           launches,
           currentThemeVersion: config.currentThemeVersion,
+          arriving: options.account?.arriving,
         });
         return;
       }
@@ -914,6 +917,18 @@ export async function startAppServer(
       const body = await readJsonBody(req);
       const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
       writeJson(res, 200, device.change({ location: text(body.location), name: text(body.name) }));
+      return;
+    }
+
+    if (options.account && path === '/api/device/sign-in' && method === 'POST') {
+      options.account.signIn();
+      writeJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (options.account && path === '/api/device/sign-out' && method === 'POST') {
+      await options.account.signOut();
+      writeJson(res, 200, { ok: true });
       return;
     }
 

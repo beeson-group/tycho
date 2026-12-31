@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { desktopOf, sleep, until } from './helpers/devices.mjs';
+import { keychain, syncServer } from './helpers/sync.mjs';
+
+const signIn = async (desktop) => {
+  await desktop.ask('/api/device/sign-in', 'POST');
+  await until(async () => (await desktop.me()).signedIn, `the sign-in: ${desktop.logs.join('\n')}`);
+};
+
+test('a person signs in on two devices, has all talks on both, and keeps them after Sign Out', async (t) => {
+  const server = await syncServer(t);
+  const [a, b] = [await desktopOf(t, server), await desktopOf(t, server)];
+  await a.ask('/api/projects', 'POST', { title: 'Before' });
+  const before = await a.me();
+  assert.deepEqual([before.signedIn, before.user.name, before.user.avatarUrl], [false, 'Device', undefined]);
+  assert.ok(!(await a.list()).arriving);
+  await signIn(a);
+  const { user } = await a.me();
+  assert.deepEqual([user.id, user.name, user.email], [before.user.id, 'ann Example', 'ann@example.org']);
+  await until(() => a.shown === 1, 'the window to be displayed');
+  await signIn(b);
+  await until(async () => (await b.titles()).includes('Before'), 'the talk of the other device');
+  await until(async () => !(await b.list()).arriving, 'the end of the arrival');
+  await b.ask('/api/projects', 'POST', { title: 'After' });
+  await until(async () => (await a.titles()).length === 2, 'the talk of the second device');
+
+  await a.ask('/api/device/sign-out', 'POST');
+  const after = await a.me();
+  assert.deepEqual([after.signedIn, after.user.name, after.user.email, after.user.avatarUrl], [false, 'Device', undefined, undefined]);
+  assert.deepEqual(await a.titles(), ['After', 'Before']);
+  assert.equal(existsSync(join(a.dataDir, 'account')), false);
+  assert.equal((await a.list()).arriving, false);
+  await b.ask('/api/projects', 'POST', { title: 'Alone' });
+  await sleep(1000);
+  assert.deepEqual(await a.titles(), ['After', 'Before']);
+  assert.deepEqual([...a.logs, ...b.logs], []);
+});
+
+test('the account is displayed from the first request after a restart, before the keychain answers', async (t) => {
+  const server = await syncServer(t);
+  const first = await desktopOf(t, server);
+  await signIn(first);
+  await first.close();
+  let open;
+  const again = await desktopOf(t, server, {
+    dataDir: first.dataDir,
+    keychain: { ...keychain, open: (sealed) => new Promise((done) => (open = () => done(keychain.open(sealed)))) },
+  });
+  assert.deepEqual([(await again.me()).signedIn, (await again.me()).user.name, (await again.list()).arriving], [true, 'ann Example', true]);
+  open();
+  await until(async () => !(await again.list()).arriving, 'the end of the arrival');
+  await again.close();
+
+  const broken = await desktopOf(t, server, {
+    dataDir: first.dataDir,
+    keychain: { ...keychain, open: async () => Promise.reject(new Error('the keychain is locked')) },
+  });
+  await broken.starting;
+  assert.deepEqual([(await broken.me()).signedIn, (await broken.me()).user.name], [false, 'Device']);
+  assert.match(broken.logs.join(), /the keychain is locked/);
+});
+
+test('a sign-in that is refused in the browser changes nothing, and the next one works', async (t) => {
+  const server = await syncServer(t);
+  const desktop = await desktopOf(t, server);
+  server.github.browser.denies = true;
+  await desktop.ask('/api/device/sign-in', 'POST');
+  await until(() => desktop.logs.length, 'the refusal');
+  assert.match(desktop.logs[0], /the sign-in was not finished: .*access_denied/);
+  assert.deepEqual([(await desktop.me()).signedIn, desktop.shown], [false, 0]);
+  server.github.browser.denies = false;
+  await signIn(desktop);
+});
+
+test('the sync begins again when its thread ends', async (t) => {
+  const server = await syncServer(t);
+  const [a, b] = [await desktopOf(t, server), await desktopOf(t, server)];
+  await signIn(a);
+  await signIn(b);
+  await until(async () => !(await a.list()).arriving, 'the first round');
+  await a.syncing.sync.thread.worker.terminate();
+  await b.ask('/api/projects', 'POST', { title: 'Later' });
+  await until(async () => (await a.titles()).includes('Later'), 'the talk after the restart of the thread');
+});
+
+test('news are told at most once a second, and the last of them is not lost', async (t) => {
+  const server = await syncServer(t);
+  const desktop = await desktopOf(t, server);
+  await signIn(desktop);
+  await until(() => desktop.news > 0, 'the news');
+  const { news } = desktop;
+  for (let i = 0; i < 20; i++) desktop.syncing.tell();
+  assert.ok(desktop.news <= news + 1);
+  await until(() => desktop.news > news, 'the news that were held back');
+});

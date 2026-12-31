@@ -8,17 +8,9 @@ import { DeviceAccount } from '../../desktop/account.ts';
 import { patient } from '../../desktop/patient.ts';
 import { readRegistration, REGISTRATION, registrationIn } from '../../desktop/registration.ts';
 import { PersonKey } from '../../src/sync/seal.ts';
-import { DECK, registrationOf, rows, syncServer } from './helpers/sync.mjs';
+import { DECK, keychain, registrationOf, rows, syncServer } from './helpers/sync.mjs';
 
 const FILE = 'tycho.talk.key.json';
-const sealed = (text) => `sealed:${Buffer.from(text).toString('base64')}`;
-const keychain = {
-  seal: async (text) => sealed(text),
-  open: async (text) => {
-    if (!text.startsWith('sealed:')) throw new Error('this was not encrypted on this device');
-    return Buffer.from(text.slice(7), 'base64').toString();
-  },
-};
 
 function deviceOf(t, server, options = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'tycho-talk-account-'));
@@ -166,6 +158,7 @@ test('Sign Out ends the session, removes both tokens at GitHub, and leaves the g
   await device.account.signOut();
   assert.equal(device.account.current, null);
   assert.equal(existsSync(device.file), false);
+  await device.account.close();
   assert.equal(rows(server, 'SELECT * FROM sessions').length, 0);
   assert.equal(server.github.people.size, 0);
   assert.equal(server.github.gists.size, 1);

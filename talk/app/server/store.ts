@@ -435,12 +435,14 @@ export class FileStore implements AppStore {
     return { ...user };
   }
 
-  setDeviceAccount(name: string, account?: DeviceProfile): UserRecord {
-    const user = this.deviceUser()!;
+  deviceAccount(): number | undefined {
+    return this.deviceUser()?.account;
+  }
+
+  setDeviceAccount(name: string, account?: DeviceProfile): void {
     const { id, login = 'device', email, avatarUrl } = account ?? {};
-    Object.assign(user, { account: id, login, name: account?.name ?? name, email, avatarUrl });
+    Object.assign(this.deviceUser()!, { account: id, login, name: account?.name ?? name, email, avatarUrl });
     this.save();
-    return { ...user };
   }
 
   records(): ProjectRecord[] {

@@ -54,9 +54,9 @@ const folder = (t) => {
   return dir;
 };
 
-async function boot(t) {
+async function boot(t, account) {
   const dataDir = realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-desktop-page-')));
-  const { running, origin, key, session } = await startDeviceServer({ dataDir, repoRoot: REPO_ROOT, userName: 'Ann', log: () => {} });
+  const { running, origin, key, session, store } = await startDeviceServer({ dataDir, repoRoot: REPO_ROOT, userName: 'Ann', log: () => {}, account });
   t.after(async () => {
     await running.close();
     rmSync(dataDir, { recursive: true, force: true });
@@ -85,7 +85,7 @@ async function boot(t) {
       );
     return Object.assign(page, { ask });
   };
-  return { running, open, place };
+  return { running, open, place, store };
 }
 
 const labelsOf = async (page, title) => {
@@ -238,6 +238,54 @@ for (const width of [1440, 390]) {
     assert.equal(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth`), true);
   });
 }
+
+const PROFILE = { id: 1000, login: 'ann', name: 'Ann Example', email: 'ann@example.org', avatarUrl: 'http://127.0.0.1:1/ann.png' };
+const PLACES = `[...document.querySelectorAll('body *')].filter((e) => !e.closest('.menu, .avatar')).map((e) => { const r = e.getBoundingClientRect(); return [e.tagName, e.classList[0], r.x, r.y, r.width, r.height].join(' '); })`;
+
+for (const width of [1440, 390])
+  test(`at ${width} px a sign-in and Sign Out change only the button of the account and its menu`, { timeout: 60_000 }, async (t) => {
+    const account = { arriving: false, signIn: () => store.setDeviceAccount('Ann', PROFILE), signOut: async () => store.setDeviceAccount('Ann') };
+    const { open, store } = await boot(t, account);
+    const page = await open({ width });
+    const [{ project }] = [await page.ask('/api/projects', { title: 'Gone' }), await page.ask('/api/projects', { title: 'Low Energy' })];
+    await page.ask(`/api/projects/${project.id}`, undefined, 'DELETE');
+    await command(page, { name: 'home' });
+    await page.waitFor(`document.querySelectorAll('.tile').length === 1`);
+    const menu = async (label) => {
+      await press(page, '.me');
+      await page.waitFor(`!!document.querySelector('.menu')`);
+      const shown = [await page.evaluate(`document.querySelector('.menu .head')?.innerText`), ...(await page.evaluate(ITEMS))];
+      await press(page, '.menu [role=menuitem]', label);
+      await page.waitFor(`!document.querySelector('.menu')`);
+      return shown;
+    };
+    const button = `[document.querySelector('.me').getAttribute('aria-label'), document.querySelector('.me').innerText]`;
+    const before = await page.evaluate(PLACES);
+    assert.deepEqual(await page.evaluate(button), ['Settings', '']);
+    assert.deepEqual(await menu(LABELS.signIn), [undefined, 'Logos…', 'Recently Deleted', '', LABELS.signIn]);
+    await command(page, { name: 'home' });
+    await page.waitFor(`document.querySelector('.me').innerText === 'AE'`);
+    assert.deepEqual(await page.evaluate(button), ['Account', 'AE']);
+    assert.deepEqual(await page.evaluate(PLACES), before);
+    assert.deepEqual(await menu('Sign Out'), ['Ann Example\nann@example.org', '', 'Logos…', 'Recently Deleted', '', 'Sign Out']);
+    await page.waitFor(`document.querySelector('.me').getAttribute('aria-label') === 'Settings'`);
+    assert.deepEqual(await page.evaluate(PLACES), before);
+    assert.equal(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth`), true);
+  });
+
+test('the page does not say that there are no talks while the talks of the account arrive', { timeout: 60_000 }, async (t) => {
+  const account = { arriving: true, signIn: () => {}, signOut: async () => {} };
+  const { open } = await boot(t, account);
+  const page = await open();
+  await page.waitFor(`window.standIn.calls.some(([name]) => name === 'cache')`);
+  const empty = `!!document.querySelector('.empty')`;
+  await command(page, { name: 'home' });
+  await page.waitFor(`window.standIn.calls.filter(([name]) => name === 'cache').length === 2`);
+  assert.equal(await page.evaluate(empty), false);
+  account.arriving = false;
+  await command(page, { name: 'home' });
+  await page.waitFor(empty);
+});
 
 for (const [desktop, screens] of [
   [true, 2],

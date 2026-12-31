@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
+import { REGISTRATION, registrationIn } from './registration.ts';
 
 const IDENTIFIER = 'talk.tycho.desktop';
 const NAME = 'tycho.talk';
@@ -50,6 +51,11 @@ export function packageApp(folder, { main = 'desktop/main.ts', more = [] } = {})
   const { version } = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8'));
   const { name, version: theme, license } = JSON.parse(readFileSync(join(TALK, 'package.json'), 'utf8'));
   writeFileSync(join(resources, 'app', 'package.json'), JSON.stringify({ name, productName: NAME, version: theme, license, type: 'module', main }, null, 2));
+  const registration = registrationIn(process.env);
+  if (registration) {
+    const { clientId, clientSecret, server } = registration;
+    writeFileSync(join(resources, 'app', 'desktop', REGISTRATION), JSON.stringify({ clientId, clientSecret, server }));
+  }
   writeIcon(join(resources, 'icon.icns'));
   plist(
     join(contents, 'Info.plist'),

@@ -3,42 +3,41 @@ import { opens } from '../../../../src/image-file.ts';
 import { DEFAULT_LOGOS, LOGO_LABELS } from '../../../../src/layout.mjs';
 import { api, copyText, type CliToken, type DeletedProject, type LogoName, type Logos, type User } from '../api.ts';
 import { desktop } from '../desktop.ts';
-import { SYSTEM_LABELS } from '../desktop-labels.ts';
+import { LABELS, SYSTEM_LABELS } from '../desktop-labels.ts';
 import { Action, ago, Avatar, Cog, Dialog, failure, Home, Menu, type MenuEntry, useMenu } from './ui.tsx';
 
 export type Section = 'talks' | 'admin';
 
 export const SECTION_PATHS: Record<Section, string> = { talks: '/', admin: '/admin' };
 
+export type Account = { user: User; signedIn?: boolean; onSignIn: () => void; onLogout: () => void };
+
 type Props = {
-  user: User;
+  account: Account;
   deleted: DeletedProject[];
   onRestored: () => Promise<void>;
   onGo: (section: Section) => void;
-  onLogout: () => void;
   tools?: ReactNode;
   children: ReactNode;
 };
 
-export function Shell({ user, deleted, onRestored, onGo, onLogout, tools, children }: Props) {
+export function Shell({ account: { user, signedIn, onSignIn, onLogout }, deleted, onRestored, onGo, tools, children }: Props) {
   const me = useMenu();
   const [shown, setShown] = useState<'logos' | 'tokens' | 'deleted' | null>(null);
   const name = user.name || user.login;
   const close = () => setShown(null);
-  const label = desktop ? SYSTEM_LABELS.settingsWindow : 'Account';
+  const hasAccount = !desktop || signedIn;
+  const label = hasAccount ? 'Account' : SYSTEM_LABELS.settingsWindow;
   const logos: MenuEntry = { label: 'Logos…', onSelect: () => setShown('logos') };
   const recent: MenuEntry[] = deleted.length ? [{ label: 'Recently Deleted', onSelect: () => setShown('deleted') }] : [];
-  const items: MenuEntry[] = desktop
-    ? [logos, ...recent]
-    : [
-        null,
-        logos,
-        { label: 'CLI tokens…', onSelect: () => setShown('tokens') },
-        ...(user.role === 'admin' ? [{ label: 'Administration', onSelect: () => onGo('admin') }] : []),
-        ...recent,
-        null,
-        { label: 'Sign Out', onSelect: onLogout },
-      ];
+  const web: MenuEntry[] = [
+    { label: 'CLI tokens…', onSelect: () => setShown('tokens') },
+    ...(user.role === 'admin' ? [{ label: 'Administration', onSelect: () => onGo('admin') }] : []),
+  ];
+  const signIn: MenuEntry[] = signedIn === undefined ? [] : [null, { label: LABELS.signIn, onSelect: onSignIn }];
+  const items: MenuEntry[] = hasAccount
+    ? [null, logos, ...(desktop ? [] : web), ...recent, null, { label: 'Sign Out', onSelect: onLogout }]
+    : [logos, ...recent, ...signIn];
   return (
     <div className="browser">
       <header className="tool">
@@ -49,7 +48,7 @@ export function Shell({ user, deleted, onRestored, onGo, onLogout, tools, childr
       </header>
       <main className="content">{children}</main>
       <button type="button" className="me" aria-label={label} aria-haspopup="menu" aria-expanded="false" onClick={(e) => me.toggle(e.currentTarget)}>
-        {desktop ? <Cog /> : <Avatar name={name} url={user.avatarUrl} />}
+        {hasAccount ? <Avatar name={name} url={user.avatarUrl} /> : <Cog />}
       </button>
       {me.anchor && (
         <Menu
@@ -58,7 +57,7 @@ export function Shell({ user, deleted, onRestored, onGo, onLogout, tools, childr
           gap={12}
           onClose={me.close}
           head={
-            !desktop && (
+            hasAccount && (
               <div className="head">
                 <strong>{name}</strong>
                 {user.email && <span>{user.email}</span>}

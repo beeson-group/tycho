@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { EditJournals } from '../../src/edit/journal.ts';
 import { loadConfig } from './config.ts';
 import { Device } from './device.ts';
-import { startAppServer, type RunningAppServer } from './http.ts';
+import { startAppServer, type DeviceAccounts, type RunningAppServer } from './http.ts';
 import { FileStore, hashToken } from './store.ts';
 import type { LaunchBrowser } from './verify.ts';
 
@@ -39,6 +39,7 @@ export type DeviceServerOptions = {
   journals?: EditJournals;
   log?: (message: string) => void;
   launchBrowser?: LaunchBrowser;
+  account?: DeviceAccounts;
 };
 
 export async function startDeviceServer(options: DeviceServerOptions): Promise<DeviceServer> {
@@ -63,7 +64,7 @@ export async function startDeviceServer(options: DeviceServerOptions): Promise<D
   const store = new FileStore(join(options.dataDir, 'store.json'));
   const { id: person } = store.signInDevice(hashToken(session), options.userName);
   const device = new Device(options.dataDir);
-  const running = await startAppServer(config, { store, log: options.log, device, journals: options.journals, key, launchBrowser: options.launchBrowser });
+  const running = await startAppServer(config, { store, log: options.log, device, journals: options.journals, key, launchBrowser: options.launchBrowser, account: options.account });
   const ports = { home: running.port, decks: running.deckPort! };
   writeFileSync(file, `${JSON.stringify(ports)}\n`);
   return { running, origin: `http://app.tycho.localhost:${ports.home}`, decks: running.deckOrigin!, key, session, ports, store, device, person };

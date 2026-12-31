@@ -23,6 +23,10 @@ export const system: System = {
   chooseFolder: async (_window, from) => (calls.push(['choose', from]), answers.folder),
   showInFinder: (folder) => void calls.push(['show', folder]),
   openExternal: (url) => void calls.push(['external', url]),
+  keychain: {
+    seal: async (text) => Buffer.from(text).toString('base64'),
+    open: async (sealed) => Buffer.from(sealed, 'base64').toString(),
+  },
   openAtLogin: () => answers.login,
   setOpenAtLogin: (on) => void (answers.login = on),
   secondDisplay: () => answers.second,

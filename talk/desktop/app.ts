@@ -18,6 +18,7 @@ import {
 import { join, resolve } from 'node:path';
 import type { DesktopCommand } from '../app/web/src/desktop.ts';
 import { APP_KEY_HEADER } from '../app/server/key.ts';
+import type { Keychain } from './account.ts';
 import { CachedTalk } from './cached-talk.ts';
 import { menuTemplate } from './menu.ts';
 import { HiddenPages } from './pages.ts';
@@ -28,6 +29,7 @@ export type System = {
   chooseFolder: (window: BrowserWindow, from?: string) => Promise<string | null>;
   showInFinder: (folder: string) => void;
   openExternal: (url: string) => void;
+  keychain: Keychain;
   openAtLogin: () => boolean;
   setOpenAtLogin: (on: boolean) => void;
   secondDisplay: (window: BrowserWindow) => { id: number; bounds: Rectangle } | null;
@@ -66,6 +68,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
   let stopped = false;
   let started!: ServerStarted;
   let server: UtilityProcess;
+  let news = (_show: boolean) => {};
   const crashes: number[] = [];
 
   const own = (url: string) => isOwnUrl(url, started.ports);
@@ -80,8 +83,11 @@ export async function startDesktop(system: System): Promise<Desktop> {
       from.on('message', (message: ServerMessage) => {
         if (message.name === 'started') return done(message);
         if (message.name === 'memory') return cached.shortOfMemory(message.short);
-        const { id, call } = message;
-        pages.answer(call).then(
+        if (message.name === 'browse') return WEB.test(message.url) ? system.openExternal(message.url) : undefined;
+        if (message.name === 'news') return news(message.show);
+        const { id } = message;
+        const answer: Promise<unknown> = message.name === 'keychain' ? system.keychain[message.call.op](message.call.text) : pages.answer(message.call);
+        answer.then(
           (value) => from.postMessage({ name: 'answer', id, value } satisfies ServerRequest),
           (e: Error) => from.postMessage({ name: 'answer', id, error: e.message } satisfies ServerRequest),
         );
@@ -243,12 +249,18 @@ export async function startDesktop(system: System): Promise<Desktop> {
     contents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
       if (isMainFrame && !isSameDocument) waiting.set(contents, []);
     });
-  const command = (given: DesktopCommand) => {
-    show();
-    const contents = cached.inFront ? talk : home.webContents;
+  const tell = (contents: WebContents, given: DesktopCommand) => {
     const before = waiting.get(contents);
     if (before) before.push(given);
     else contents.send('command', given);
+  };
+  const command = (given: DesktopCommand) => {
+    show();
+    tell(cached.inFront ? talk : home.webContents, given);
+  };
+  news = (shown) => {
+    if (shown) show();
+    if (!cached.inFront) tell(home.webContents, { name: 'home' });
   };
 
   const fromApp = ({ sender, senderFrame }: { sender: WebContents; senderFrame: IpcMainInvokeEvent['senderFrame'] }) =>

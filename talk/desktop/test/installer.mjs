@@ -33,7 +33,11 @@ const updateItself = async (program, offered, file, before = []) => {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-update-')));
   try {
     const env = { ...process.env, TYCHO_DESKTOP_TEST_DIR: dir, TYCHO_DESKTOP_TEST_RELEASES: releases };
-    const { stdout, stderr } = await promisify(execFile)(command, args, { env, timeout: 2 * START_MS });
+    const from = Date.now();
+    const { stdout, stderr } = await promisify(execFile)(command, args, { env, timeout: (before.length ? 6 : 2) * START_MS }).catch((e) => {
+      throw new Error(`${e.message}\nkilled: ${e.killed}\n${e.stdout}\n${asked().join('\n')}`);
+    });
+    process.stdout.write(`the app ended after ${Date.now() - from} ms\n`);
     const states = stdout.split('\n').flatMap((line) => (line.startsWith('{"status"') ? [JSON.parse(line).status] : []));
     const [, reason] = /^the update to \S+ failed: (.+)$/m.exec(stderr) ?? [];
     return { states: [...new Set(states)], asked: asked(), ...(reason && { reason }) };

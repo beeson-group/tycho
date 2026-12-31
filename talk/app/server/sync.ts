@@ -10,9 +10,11 @@ import { canEdit, formatVersion, parseVersion, type Version } from '../../src/se
 import {
   BOX_MAX,
   commonOf,
+  FORMAT,
   HEAD,
   KEY,
   knows,
+  NEWER_FORMAT,
   pastUntil,
   SYNC_PATH,
   VERSION,
@@ -58,7 +60,7 @@ const TABLES = `
   CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, login TEXT NOT NULL, name TEXT NOT NULL, avatar_url TEXT NOT NULL, email TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0, max INTEGER NOT NULL DEFAULT ${FIRST_LIMIT}, public_key TEXT);
   CREATE TABLE IF NOT EXISTS sessions (hash TEXT NOT NULL UNIQUE, account INTEGER NOT NULL REFERENCES accounts, time INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS sign_ins (account INTEGER NOT NULL REFERENCES accounts, address TEXT NOT NULL, time INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS talks (id TEXT PRIMARY KEY, owner INTEGER NOT NULL REFERENCES accounts, deck TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, upto INTEGER NOT NULL DEFAULT 0, oldest INTEGER NOT NULL DEFAULT 0, time INTEGER NOT NULL) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS talks (id TEXT PRIMARY KEY, owner INTEGER NOT NULL REFERENCES accounts, deck TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, upto INTEGER NOT NULL DEFAULT 0, oldest INTEGER NOT NULL DEFAULT 0, format INTEGER NOT NULL DEFAULT 0, time INTEGER NOT NULL) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS runs (talk TEXT NOT NULL REFERENCES talks, run TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (talk, run)) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS shares (talk TEXT NOT NULL REFERENCES talks, account INTEGER NOT NULL REFERENCES accounts, role TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (talk, account)) WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS shares_of_account ON shares (account);
@@ -448,6 +450,12 @@ export class SyncServer {
     return talk;
   }
 
+  private writtenIn(format: number, talk: string): void {
+    if (!format || format > FORMAT) throw invalid();
+    if (!this.one('UPDATE talks SET format = ? WHERE id = ? AND format <= ? RETURNING id', format, talk, format))
+      throw new Refusal(426, NEWER_FORMAT, 'this talk was written with a newer version of tycho.talk');
+  }
+
   private pastOf(talk: string): Version[] {
     return this.all<{ run: string; n: number }>('SELECT run, n FROM runs WHERE talk = ? ORDER BY n DESC LIMIT ?', talk, PAST_KEPT)
       .reverse()
@@ -590,6 +598,7 @@ export class SyncServer {
       const talk = this.access(account, id, 'edit');
       const earlier = stored();
       if (earlier) return earlier.n;
+      this.writtenIn(box[0], id);
       const base = this.numberAt(id, query.get('base'));
       if (base < talk.oldest) throw new Refusal(409, 'removed', 'it is not known any more whether this change was stored');
       if (base < talk.upto || base < talk.n - WINDOW || (query.has('newest') && base < talk.n))
@@ -727,6 +736,7 @@ export class SyncServer {
 
   private putPart(req: IncomingMessage, account: AccountRow, talk: OwnedTalk, name: string, file: string | null, before?: PartRow): PartInfo {
     const head = matching(req.headers[HEAD], SEALED);
+    this.writtenIn(Buffer.from(head, 'base64url')[0], talk.id);
     if (file && !this.filePieces(talk, file).length) throw new Refusal(409, 'missing', 'this file was not uploaded');
     const freed = before ? before.head.length + ROW_BYTES + (before.file ? this.removeFile(talk, before.file) : 0) : 0;
     this.charge(talk.owner, head.length + ROW_BYTES - freed);

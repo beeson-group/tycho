@@ -1,7 +1,8 @@
+import { FORMAT } from './protocol.ts';
+
 export type Bytes = Uint8Array<ArrayBuffer>;
 
-const FORMAT = 1;
-const NAME = `tycho.talk ${FORMAT}`;
+const KEYS = 'tycho.talk 1';
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
 export const SEAL_BYTES = 1 + IV_BYTES + TAG_BYTES;
@@ -14,7 +15,11 @@ const CURVE = { name: 'ECDH', namedCurve: 'P-256' };
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
-export class NewerFormat extends Error {}
+export class NewerFormat extends Error {
+  constructor() {
+    super('this talk was written with a newer version of tycho.talk');
+  }
+}
 
 export const utf8 = (text: string): Bytes => encoder.encode(text);
 export const textOf = (bytes: Uint8Array): string => decoder.decode(bytes);
@@ -52,23 +57,24 @@ const derived = (purpose: string, bound: Uint8Array = new Uint8Array()): HkdfPar
   name: 'HKDF',
   hash: 'SHA-256',
   salt: new Uint8Array(),
-  info: joined(utf8(`${NAME} ${purpose}`), bound),
+  info: joined(utf8(`${KEYS} ${purpose}`), bound),
 });
 
 const cipherKey = (secret: CryptoKey, params: HkdfParams): Promise<CryptoKey> =>
   crypto.subtle.deriveKey(params, secret, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 
+const labelIn = (format: number, label: string): Bytes => utf8(`tycho.talk ${format} ${label}`);
+
 async function seal(key: CryptoKey, label: string, bytes: Bytes): Promise<Bytes> {
   const iv = randomBytes(IV_BYTES);
-  const sealed = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: utf8(`${NAME} ${label}`) }, key, bytes);
+  const sealed = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: labelIn(FORMAT, label) }, key, bytes);
   return joined(Uint8Array.of(FORMAT), iv, new Uint8Array(sealed));
 }
 
 async function open(key: CryptoKey, label: string, box: Bytes): Promise<Bytes> {
-  if (box[0] > FORMAT) throw new NewerFormat('this talk was written with a newer version of tycho.talk');
-  if (box[0] !== FORMAT) throw new Error('this was not written by tycho.talk');
+  if (box[0] > FORMAT) throw new NewerFormat();
   const iv = box.subarray(1, 1 + IV_BYTES);
-  return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: utf8(`${NAME} ${label}`) }, key, box.subarray(1 + IV_BYTES)));
+  return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: labelIn(box[0], label) }, key, box.subarray(1 + IV_BYTES)));
 }
 
 export class TalkKey {

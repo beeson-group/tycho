@@ -1,12 +1,14 @@
 import { Authority } from '../session/authority.ts';
-import { checksum, diff, mergeTexts, type Patch } from '../session/patch.ts';
+import { checksum, diff, mergeTexts, valid, type Patch } from '../session/patch.ts';
 import { canEdit, formatVersion, parseVersion, type AppliedOp, type OpAnswer, type OpRequest, type Version } from '../session/protocol.ts';
 import { Replica } from '../session/replica.ts';
+import { nearOf, placeNear } from './place.ts';
 import {
   BOX_MAX,
   HEAD,
   KEY,
   knows,
+  NEWER_FORMAT,
   pastUntil,
   SYNC_PATH,
   VERSION,
@@ -25,13 +27,15 @@ const EPOCH = 'talk';
 const FOLD_AFTER = 500;
 const FOLD_BYTES = BOX_MAX;
 const CLIENTS = 1000;
+const RELOAD_AFTER = 60_000;
+const RESTORES_MAX = 10;
 export const PIECE_BYTES = BOX_MAX - SEAL_BYTES;
 const CHANGE_LETTERS = BOX_MAX / 8;
 
 type Applied = [client: string, seq: number][];
-type Content = { sum: string; patches: Patch[]; restores?: Applied };
+type Content = { sum: string; patches: Patch[]; near?: string[]; after?: number; restores?: Applied };
 type Change = Omit<SealedChange, 'box'> & { size: number; content: Content | null };
-type Head = { name: string; was: string; file?: string; size?: number; gone?: true };
+type Head = { name: string; was: string; file?: string; size?: number; gone?: true; upto?: number; sum?: string };
 export type Source = { size: number; read: (start: number, end: number) => Promise<Bytes> };
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 type Stored = { version: Version } & Partial<Head>;
@@ -51,8 +55,9 @@ export class SyncError extends Error {
     this.n = n;
   }
 
-  static async of(response: Response): Promise<SyncError> {
+  static async of(response: Response): Promise<Error> {
     const { code, error, n } = await response.json().catch(() => ({}));
+    if (code === NEWER_FORMAT) return new NewerFormat();
     return new SyncError(response.status, code ?? 'failed', error ?? response.statusText, n);
   }
 }
@@ -138,6 +143,9 @@ export class SyncTalk {
   private upto = 0;
   private sizes: { n: number; size: number }[] = [];
   private own = 0;
+  private doubted = false;
+  private reloaded = 0;
+  private repaired = 0;
   private sending: { request: OpRequest; box: Bytes; stored: boolean } | null = null;
   private turn: Promise<unknown> = Promise.resolve();
 
@@ -188,7 +196,9 @@ export class SyncTalk {
         if (!request) return false;
         const { client, seq, patches } = request;
         const base = parseVersion(request.base)!.n;
-        this.sending = { request, box: await this.sealedChange({ client, seq, base }, { sum: this.order.sumAt(base)!, patches }), stored: false };
+        const near = nearOf(this.replica!.base, patches);
+        const content = { sum: this.order.sumAt(base)!, patches, near, after: this.order.applied.get(client) };
+        this.sending = { request, box: await this.sealedChange({ client, seq, base }, content), stored: false };
       }
       const sending = this.sending;
       if (sending.stored) return false;
@@ -212,27 +222,27 @@ export class SyncTalk {
     const { feed, changes, parts } = await this.feed(`wait=${wait}`);
     if (this.version !== asked) return;
     if (!feed.follows || parts.some((part) => this.differs(this.known.get(part.id), part, feed.past))) return this.alone(() => this.load());
-    try {
-      this.order.follow(
-        changes,
-        nOf(feed),
-        (op) => {
-          if (op.client === this.client) this.own = this.order.n;
-          replica.receive(op);
-        },
-        (change, answer) => {
-          if (change.client === this.client) this.refused(change.seq, answer);
-        },
-      );
-    } catch (e) {
-      if (!isDiffers(e)) throw e;
-      this.past = pastUntil(feed.past, this.order.n);
-      return this.alone(() => this.load());
-    } finally {
-      if (!replica.inFlight) this.sending = null;
-    }
+    this.order.follow(
+      changes,
+      nOf(feed),
+      (op) => {
+        if (op.client === this.client) this.own = this.order.n;
+        replica.receive(op);
+      },
+      (change, answer) => {
+        if (change.client === this.client) this.refused(change.seq, answer);
+      },
+      () => (this.doubted = true),
+    );
+    if (!replica.inFlight) this.sending = null;
     for (const part of parts) this.take(part);
     this.arrived(feed, changes);
+    const { upto, sum } = parts.find(({ id }) => id === feed.deck) ?? {};
+    if (sum !== undefined && (this.order.sumAt(upto!) ?? sum) !== sum) this.doubted = true;
+    if (this.doubted && Date.now() - this.reloaded >= RELOAD_AFTER) {
+      this.reloaded = Date.now();
+      return this.alone(() => this.load());
+    }
     if (feed.more) await this.receive();
   }
 
@@ -288,7 +298,7 @@ export class SyncTalk {
   private async feed(query: string): Promise<{ feed: Feed; changes: Change[]; parts: KnownPart[] }> {
     const feed = await this.account.json<Feed>('GET', `talks/${this.id}/changes?past=${this.past.join()}&${query}`);
     const changes = await Promise.all(feed.changes.map(({ box, ...change }) => this.opened(change, fromBase64Url(box))));
-    const parts = await Promise.all(feed.parts.map(async ({ head, ...part }) => ({ ...part, ...(await this.headOf(part.id, head).catch(() => ({}))) })));
+    const parts = await Promise.all(feed.parts.map(async ({ head, ...part }) => ({ ...part, ...(await this.headOf(part.id, head).catch(unlessNewer)) })));
     return { feed, changes, parts };
   }
 
@@ -326,8 +336,7 @@ export class SyncTalk {
       const content = (await this.json(labelOf(change), box)) as Content;
       return { ...change, size, content: isContent(content) ? content : null };
     } catch (e) {
-      if (e instanceof NewerFormat) throw e;
-      return { ...change, size, content: null };
+      return { ...change, size, ...unlessNewer(e), content: null };
     }
   }
 
@@ -350,12 +359,12 @@ export class SyncTalk {
     this.replica!.resync(order.text, order.version, order.applied.get(this.client), undefined, [], true);
   }
 
-  private async load(): Promise<void> {
+  private async load(restored = 0): Promise<void> {
     const asked = this.version;
     const { feed, changes, parts } = await this.whole();
     const deck = await this.contents(feed.deck);
     if (this.version !== asked) return;
-    if (deck.version !== parts.get(feed.deck)?.version) return this.load();
+    if (deck.version !== parts.get(feed.deck)?.version) return this.load(restored);
     if (deck.name !== DECK) throw differs();
     const { applied, text } = deckOf(deck.bytes);
     const next = new Order(text, feed.upto, applied);
@@ -367,17 +376,17 @@ export class SyncTalk {
     next.follow(changes, nOf(feed), see);
     if (!this.replica) this.replica = new Replica(this.client, next.text, next.version);
     else {
-      if (feed.common === this.order.n) {
-        if (next.lacks(this.order)) throw differs();
-      } else if (canEdit(feed.role)) {
-        const from = this.order.textBefore(next, feed.common, common);
-        if (from !== this.order.text) {
-          await this.restore(mergeTexts(from, next.text, this.order.text, true), next, nOf(feed), feed.past.at(-1)!);
-          return this.load();
-        }
+      const known = feed.common === this.order.n ? null : feed.common;
+      const unknown = known === null && next.applied.size >= CLIENTS ? Infinity : 0;
+      if (canEdit(feed.role) && next.lacks(this.order.applied, unknown)) {
+        if (restored === RESTORES_MAX) throw differs();
+        const from = this.order.textBefore(next, unknown, known, common);
+        await this.restore(mergeTexts(from, next.text, this.order.text, true), next, feed.past.at(-1)!);
+        return this.load(restored + 1);
       }
       this.follow(next);
     }
+    this.doubted = false;
     this.order = next;
     this.sending = null;
     this.own = 0;
@@ -388,9 +397,11 @@ export class SyncTalk {
     if (wrong.length) throw differs();
   }
 
-  private async restore(text: string, over: Order, base: number, version: Version): Promise<void> {
-    const change = { client: toBase64Url(randomBytes(12)), seq: 1, base };
-    const box = await this.sealedChange(change, { sum: over.sumAt(base)!, patches: diff(over.text, text), restores: this.order.table() });
+  private async restore(text: string, over: Order, version: Version): Promise<void> {
+    const change = { client: toBase64Url(randomBytes(12)), seq: 1, base: over.n };
+    const patches = diff(over.text, text);
+    const content = { sum: over.sumAt(over.n)!, patches, near: nearOf(over.text, patches), restores: this.order.table() };
+    const box = await this.sealedChange(change, content);
     try {
       await this.post(change.client, change.seq, version, box, '&newest');
     } catch (e) {
@@ -456,31 +467,40 @@ export class SyncTalk {
     return file;
   }
 
-  private async put(name: string, source: Source | null, query = ''): Promise<void> {
+  private rewrite(applied: Applied, text: string, version: Version): Promise<void> {
+    return this.put(DECK, sourceOf(deckWith(applied, text)), `&upto=${version}`, { upto: numberIn(version), sum: checksum(text) });
+  }
+
+  private async put(name: string, source: Source | null, query = '', about: Partial<Head> = {}): Promise<void> {
     const id = await this.key.partId(name);
-    const was = this.known.get(id)?.version ?? '';
+    const was = about.was ?? this.known.get(id)?.version ?? '';
     const file = source && (await this.upload(id, source, query));
-    const head: Head = file ? { name, was, file, size: source.size } : { name, was, gone: true };
+    const head: Head = file ? { ...about, name, was, file, size: source.size } : { name, was, gone: true };
     const path = `talks/${this.id}/parts/${id}?was=${was}${file ? `&file=${file}` : ''}${query}`;
     const part = await this.account.json<Omit<SealedPart, 'head'>>('PUT', path, undefined, { [HEAD]: await this.sealedHead(id, head) });
     this.take({ ...part, ...head });
   }
 
   private async fold(): Promise<void> {
-    const { n, text } = this.order;
+    if (this.doubted) return;
+    const { n, text, placed } = this.order;
     const size = this.sizes.reduce((sum, one) => sum + one.size, 0);
-    if (this.own !== n || (n - this.upto < this.foldAfter && size < FOLD_BYTES)) return;
+    const long = this.own === n && (n - this.upto >= this.foldAfter || size >= FOLD_BYTES);
+    const repairs = placed > this.upto && canEdit(this.role) && Date.now() - this.repaired >= RELOAD_AFTER;
+    if (!long && !repairs) return;
     this.own = 0;
+    if (repairs) this.repaired = Date.now();
     try {
-      await this.put(DECK, sourceOf(deckWith(this.order.table(), text)), `&upto=${this.version}`);
+      await this.rewrite(this.order.table(), text, this.version);
     } catch (e) {
       if (!(e instanceof SyncError)) throw e;
     }
   }
 }
 
-class Order {
+export class Order {
   readonly applied: Map<string, number>;
+  placed = 0;
   private readonly authority: Authority;
   private readonly sums: Map<number, string>;
   private steps: { n: number; was: Applied }[] = [];
@@ -512,19 +532,28 @@ class Order {
     return this.sums.get(n);
   }
 
-  lacks(other: Order): boolean {
-    const unknown = this.applied.size < CLIENTS ? 0 : Infinity;
-    return other.table().some(([client, seq]) => (this.applied.get(client) ?? unknown) < seq);
+  lacks(reached: Map<string, number>, unknown: number): boolean {
+    return [...reached].some(([client, seq]) => (this.applied.get(client) ?? unknown) < seq);
   }
 
-  follow(changes: Change[], to: number, applied: (op: AppliedOp) => void, refused: (change: Change, answer: OpAnswer) => void = () => {}): void {
+  follow(
+    changes: Change[],
+    to: number,
+    applied: (op: AppliedOp) => void,
+    refused: (change: Change, answer: OpAnswer) => void = () => {},
+    differs: () => void = () => {},
+  ): void {
     for (const change of changes) {
       const { n, client, seq, base, content, account } = change;
       this.fill(n - 1, applied);
-      if (content && content.sum !== this.sumAt(base)) throw differs();
-      const { op, answer } = this.authority.submit({ client, seq, base: formatVersion(EPOCH, base), patches: content?.patches as Patch[] }, String(account));
+      const same = !content || content.sum === this.sumAt(base);
+      if (!same) differs();
+      const patches = same ? content?.patches : placeNear(this.text, content.patches, content.near);
+      const request = { client, seq, base: same ? formatVersion(EPOCH, base) : this.version, patches: patches as Patch[] };
+      const { op, answer } = this.authority.submit(request, String(account));
       if (op) {
-        this.reached(content?.restores ?? [[client, seq]]);
+        if (!same) this.placed = this.n;
+        if (same || (this.applied.get(client) ?? 0) >= (content.after ?? 0)) this.reached(content?.restores ?? [[client, seq]]);
         this.follows(op, applied);
       } else {
         this.fill(n, applied);
@@ -534,21 +563,20 @@ class Order {
     this.fill(to, applied);
   }
 
-  textBefore(other: Order, known: number | null, common: string | null): string {
+  textBefore(other: Order, unknown: number, known: number | null, common: string | null): string {
     const reached = new Map(this.applied);
-    const lacks = () => [...reached].some(([client, seq]) => (other.applied.get(client) ?? 0) < seq);
     let { n } = this;
     for (const step of this.steps.filter((one) => one.n > this.authority.oldest).reverse()) {
-      if (!lacks()) break;
+      if (!other.lacks(reached, unknown)) break;
       n = step.n - 1;
       for (const [client, seq] of step.was) reached.set(client, seq);
     }
-    if (!lacks() || (known !== null && known >= n)) return this.authority.textAt(Math.max(n, known ?? 0))!;
+    if (!other.lacks(reached, unknown) || (known !== null && known >= n)) return this.authority.textAt(Math.max(n, known ?? 0))!;
     if (common === null) throw new SyncError(0, 'apart', 'the server has an older copy of this talk, and the text that both have in common is not known');
     return common;
   }
 
-  private reached(changes: Applied): void {
+  reached(changes: Applied): void {
     const was = changes.map(([client]): [string, number] => [client, this.applied.get(client) ?? 0]);
     changes.forEach(([client, seq], i) => {
       this.applied.delete(client);
@@ -580,7 +608,17 @@ const countOf = (size: number): number => Math.max(1, Math.ceil(size / PIECE_BYT
 const isTable = (table: unknown): table is Applied =>
   Array.isArray(table) && table.every((one) => Array.isArray(one) && typeof one[0] === 'string' && Number.isSafeInteger(one[1]));
 
-const isContent = (content: Content | null): boolean => typeof content?.sum === 'string' && (content.restores === undefined || isTable(content.restores));
+const isContent = (content: Content | null): boolean =>
+  typeof content?.sum === 'string' &&
+  valid(content.patches, Infinity) &&
+  (content.near === undefined || (Array.isArray(content.near) && content.near.every((words) => typeof words === 'string'))) &&
+  (content.after === undefined || Number.isSafeInteger(content.after)) &&
+  (content.restores === undefined || isTable(content.restores));
+
+function unlessNewer(e: unknown): Record<string, never> {
+  if (e instanceof NewerFormat) throw e;
+  return {};
+}
 
 const numberIn = (version: string): number => parseVersion(version)?.n ?? -1;
 

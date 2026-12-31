@@ -1,11 +1,12 @@
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { loadConfig } from '../../server/config.ts';
 import { startAppServer } from '../../server/http.ts';
-import { PersonKey } from '../../../src/sync/seal.ts';
+import { parseVersion } from '../../../src/session/protocol.ts';
+import { PersonKey, randomBytes, toBase64Url } from '../../../src/sync/seal.ts';
 import { SyncAccount } from '../../../src/sync/talk.ts';
 
 export const REPO_ROOT = resolve(import.meta.dirname, '..', '..', '..');
@@ -55,7 +56,7 @@ export async function fakeGithub(t) {
   };
 }
 
-export async function syncServer(t, extra = {}, options = {}) {
+export async function syncServer(t, extra = {}, { start = startAppServer, ...options } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'tycho-talk-sync-'));
   const github = await fakeGithub(t);
   const config = (port) =>
@@ -74,7 +75,7 @@ export async function syncServer(t, extra = {}, options = {}) {
         ...extra,
       },
     );
-  let app = await startAppServer(config(0), { log: () => {}, ...options });
+  let app = await start(config(0), { log: () => {}, ...options });
   const { port } = app;
   const server = {
     root,
@@ -87,7 +88,7 @@ export async function syncServer(t, extra = {}, options = {}) {
       app = null;
     },
     start: async () => {
-      app = await startAppServer(config(port), { log: () => {}, ...options });
+      app = await start(config(port), { log: () => {}, ...options });
     },
     copy: async () => {
       await server.stop();
@@ -149,9 +150,9 @@ async function patientFetch(...request) {
   }
 }
 
-export async function signedIn(url, github, login, options = {}) {
+export async function signedIn(url, github, login, { app = { SyncAccount, PersonKey }, ...options } = {}) {
   const session = await SyncAccount.signIn(url, github.token(login));
-  const account = new SyncAccount({ url, session, key: await PersonKey.make(), fetch: patientFetch, ...options });
+  const account = new app.SyncAccount({ url, session, key: await app.PersonKey.make(), fetch: patientFetch, ...options });
   await account.publish();
   return account;
 }
@@ -200,3 +201,43 @@ export function writeWord(talk, r, word, slide = r.int(PARAGRAPHS)) {
 
 let words = 0;
 export const newWord = () => String.fromCodePoint(0x4e00 + words++);
+
+export async function shared(t, options = {}) {
+  const server = await syncServer(t);
+  const [ann, ben] = [await server.person('ann', options.ann), await server.person('ben', options.ben)];
+  const [first, second] = await together(ann, ben);
+  await settle(first, second);
+  return { server, ann, ben, first, second };
+}
+
+export const replaceWords = (talk, slide, words) => talk.edit(talk.text.replace(`Words of slide ${slide}`, words));
+
+export const postChange = async (account, talk, content, client = toBase64Url(randomBytes(12))) => {
+  const { n } = parseVersion(talk.version);
+  await account.request(
+    'POST',
+    `talks/${talk.id}/changes?client=${client}&seq=1&base=${talk.version}`,
+    await talk.key.seal(`change ${client} 1 ${n}`, bytes(JSON.stringify(content))),
+  );
+};
+
+export async function appWith(t, changes) {
+  const root = mkdtempSync(join(tmpdir(), 'tycho-talk-app-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const own = { [REPO_ROOT]: 'src', [join(REPO_ROOT, 'app')]: 'server' };
+  for (const [from, copied] of Object.entries(own)) {
+    const to = join(root, 'talk', from.slice(REPO_ROOT.length));
+    mkdirSync(to, { recursive: true });
+    cpSync(join(from, copied), join(to, copied), { recursive: true });
+    for (const name of readdirSync(from)) if (name !== copied && name !== 'app') symlinkSync(join(from, name), join(to, name));
+  }
+  for (const [name, [from, to]] of Object.entries(changes)) {
+    const path = join(root, 'talk', 'src', name);
+    const text = readFileSync(path, 'utf8');
+    if (text.split(from).length !== 2) throw new Error(`${from} is not found once in ${name}`);
+    writeFileSync(path, text.replace(from, to));
+  }
+  const load = (path) => import(join(root, 'talk', path));
+  const [{ SyncAccount }, { PersonKey }] = [await load('src/sync/talk.ts'), await load('src/sync/seal.ts')];
+  return { SyncAccount, PersonKey, start: async (...options) => (await load('app/server/http.ts')).startAppServer(...options) };
+}

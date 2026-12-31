@@ -24,6 +24,7 @@ const figure = (length) => {
   for (let i = 0; i < length; i += 65_536) crypto.getRandomValues(out.subarray(i, i + 65_536));
   return out;
 };
+const sealed = (length) => new Uint8Array(length).fill(1, 0, 1);
 const filesOf = (server) => filesIn(join(server.dir, 'files')).length;
 const countedIn = (server) =>
   rows(
@@ -99,7 +100,7 @@ test('each talk, person, part, piece, and change is counted, and nothing is stor
 
   await ann.setLimit(ann.id, 0);
   await assert.rejects(ann.create(DECK), code(507, 'storage-full'));
-  const head = { 'x-head': 'head' };
+  const head = { 'x-head': 'AQAA' };
   await assert.rejects(ann.request('PUT', `talks/${talk.id}/parts/${'B'.repeat(22)}?was=`, undefined, head), code(507, 'storage-full'));
   await assert.rejects(ann.request('POST', `talks/${talk.id}/changes?client=${'C'.repeat(22)}&seq=1&base=${talk.version}`), code(507, 'storage-full'));
   await assert.rejects(talk.share(ben.id, 'editor', ben.key.publicKey), code(507, 'storage-full'));
@@ -161,13 +162,13 @@ test('a request above 4 MiB is refused before its body is read', async (t) => {
     ['POST', change],
     ['PUT', piece],
   ]) {
-    await assert.rejects(ann.request(method, path, new Uint8Array(BOX_MAX + 1)), code(413, 'too-large'));
+    await assert.rejects(ann.request(method, path, sealed(BOX_MAX + 1)), code(413, 'too-large'));
     await assert.rejects(ann.request(method, path, new Uint8Array(20 * BOX_MAX)), code(413, 'too-large'));
   }
   assert.equal(filesOf(server), 1);
   assert.equal(countedIn(server), used);
   await ann.request('PUT', piece, new Uint8Array(BOX_MAX));
-  await ann.request('POST', change, new Uint8Array(BOX_MAX));
+  await ann.request('POST', change, sealed(BOX_MAX));
   assert.equal((await ann.account()).used, countedIn(server));
 });
 
@@ -177,7 +178,7 @@ test('a talk with large changes is given in several answers, and is folded after
   const follower = await ann.open(talk.id);
   const { version } = talk;
   for (let i = 0; i < 7; i++)
-    await ann.request('POST', `talks/${talk.id}/changes?client=${toBase64Url(randomBytes(12))}&seq=1&base=${version}`, new Uint8Array(BOX_MAX));
+    await ann.request('POST', `talks/${talk.id}/changes?client=${toBase64Url(randomBytes(12))}&seq=1&base=${version}`, sealed(BOX_MAX));
   const feed = async (query) => ann.request('GET', `talks/${talk.id}/changes?${query}`).then((answer) => answer.arrayBuffer());
   for (const query of [`past=${version}`, 'whole=0']) assert.ok((await feed(query)).byteLength < 1.4 * BOX_MAX);
   const opened = await ann.open(talk.id);

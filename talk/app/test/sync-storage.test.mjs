@@ -373,7 +373,8 @@ test('each answer about a write waits until the database is on the disk, except 
 test('a server is closed once, also when it is asked to close again after another server was started', async (t) => {
   const dataDir = mkdtempSync(join(tmpdir(), 'tycho-talk-closed-'));
   t.after(() => rmSync(dataDir, { recursive: true, force: true }));
-  const closed = await startAppServer(loadConfig({}, { host: '127.0.0.1', port: 0, dataDir, repoRoot: REPO_ROOT, devAuth: true, secureCookies: false }), { log: () => {} });
+  const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir, repoRoot: REPO_ROOT, devAuth: true, secureCookies: false });
+  const closed = await startAppServer(config, { log: () => {} });
   await Promise.all([closed.close(), closed.close()]);
   const { ann } = await admin(t);
   await closed.close();

@@ -1951,7 +1951,7 @@ test('a letter typed by another person before the anchors of many threads does n
   const none = await changes();
   for (let k = 0; k < 60; k++) await postOn(a, 1 + (k % 19), 'p', k % 2, `Thread ${k}`);
   await sees(a, `document.querySelectorAll('${PANE} article').length`, 60);
-  await sees(a, `document.querySelectorAll('${PANE} [data-due]').length`, 0);
+  await sees(a, `[...document.querySelectorAll('${PANE} .picture')].filter((picture) => !picture.hasAttribute('data-away') && !picture.shadowRoot?.querySelector('.beeson-thumb')).length`, 0);
   await frame(a);
   assert.ok((await changes()) <= none, 'the changes of the pane with 60 threads are not more than with none');
   clean(a);

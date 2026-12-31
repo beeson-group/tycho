@@ -1,16 +1,16 @@
 import type { App } from '../app.ts';
-import { injectStyle, make, stored, store } from '../ui/dom.ts';
+import { injectStyle, make, phone, stored, store } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { transitionOf } from '../review/transitions.ts';
 import type { MoveSection, RenameSection } from '../commands/slide.ts';
 import { describe, droppedOrder, isHidden, showPlaces, type MoveTo, type Navigator } from './navigator.ts';
 import { draftChip, isDraft } from '../draft-slide.ts';
-import { followTheme, Thumbs } from './thumbs.ts';
+import { copies, DELAY, DETAIL, type Copies } from './thumbs.ts';
 
 const SIZE_KEY = 'beeson-sorter-size';
 const HIDE_KEY = 'beeson-sorter-hide';
 const MIN = 120;
-const MAX = 360;
+const MAX = DETAIL;
 const DEFAULT = 220;
 const DRAG_START = 4;
 
@@ -111,7 +111,8 @@ export class Sorter {
   private readonly closed = new Set<Element | string>();
   private readonly groups = new Map<Element | string, { head: HTMLButtonElement; title: HTMLElement; count: HTMLElement; box: HTMLElement; slides: Element[] }>();
   private renaming: HTMLInputElement | null = null;
-  private thumbs: Thumbs | null = null;
+  private readonly thumbs: Copies;
+  private waiting = 0;
   private anchor: Element | null = null;
   private drag: Drag | null = null;
   private eatClick = false;
@@ -153,10 +154,13 @@ export class Sorter {
     bar.append(hideLabel, this.count, size, done);
     this.scroller.append(this.drop);
     this.el.append(this.scroller, bar);
+    this.thumbs = copies(app, this.scroller, Number(this.slider.value), MAX);
+    this.measure();
     this.scroller.addEventListener('keydown', (ev) => this.onKey(ev));
     this.scroller.addEventListener('pointerdown', (ev) => this.onDown(ev));
     app.onRefresh(['content', 'structure', 'slide', 'selection'], () => {
       if (!this.el.hidden) this.refresh();
+      this.drawAhead();
     });
   }
 
@@ -166,18 +170,14 @@ export class Sorter {
 
   toggle(on = this.el.hidden): void {
     if (!this.el.isConnected) document.body.append(this.el);
-    if (!this.thumbs) {
-      this.thumbs = new Thumbs(this.app, this.scroller);
-      followTheme(this.thumbs);
-    }
     this.el.hidden = !on;
     (this.app.nav as Navigator).table = this;
     if (on) {
       this.refresh();
-      this.measure();
       this.focus();
+      this.thumbs.show();
     } else {
-      this.thumbs.setHosts(new Map());
+      this.thumbs.hide();
       const current = this.app.current();
       (this.app.nav as Navigator).focus(current);
     }
@@ -185,9 +185,24 @@ export class Sorter {
   }
 
   private measure(): void {
-    const w = Number(this.slider.value) || DEFAULT;
+    const w = Number(this.slider.value);
     this.el.style.setProperty('--tile-w', `${w}px`);
-    this.thumbs?.setWidth(w);
+    this.thumbs.setWidth(w);
+    this.drawAhead();
+  }
+
+  private drawAhead(): void {
+    clearTimeout(this.waiting);
+    this.waiting = window.setTimeout(() => this.thumbs.source.ahead(this.shown && !phone() ? this.slides() : this.slidesInView()), DELAY);
+  }
+
+  private slidesInView(): Element[] {
+    const slides = this.slides().filter((s) => !(this.hide.checked && isHidden(s)));
+    const w = Number(this.slider.value);
+    const columns = Math.max(1, Math.floor((innerWidth - 34) / (w + 22)));
+    const rows = Math.ceil(innerHeight / ((w * 9) / 16 + 42));
+    const end = Math.max(columns * rows, slides.indexOf(this.app.current()!) + 1);
+    return slides.slice(end - columns * rows, end);
   }
 
   private slides(): Element[] {
@@ -254,7 +269,7 @@ export class Sorter {
     this.count.textContent = `${slides.length} ${slides.length === 1 ? 'slide' : 'slides'}`;
     const hosts = new Map<Element, HTMLElement>();
     for (const [s, t] of this.tiles) if (t.el.isConnected && !t.el.parentElement?.hidden) hosts.set(s, t.pic);
-    this.thumbs?.setHosts(hosts);
+    this.thumbs.setHosts(hosts);
     (this.app.nav as Navigator).refreshed?.();
   }
 
@@ -274,7 +289,8 @@ export class Sorter {
       if (ev.detail === 0 || triangle.contains(ev.target as Node)) {
         if (this.closed.has(key)) this.closed.delete(key);
         else this.closed.add(key);
-        return this.refresh();
+        this.refresh();
+        return this.thumbs.show();
       }
       const list = group.slides.filter((s) => !(this.hide.checked && isHidden(s)));
       if (list.length) this.select(list, list[0], list[0]);

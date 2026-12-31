@@ -22,7 +22,8 @@ import { MoveWatcher } from './moves.ts';
 import { followMoves, renameInProject } from './rename.ts';
 import { isWritten, ROLE_FOLDERS } from '../layout.mjs';
 import { History, operationOf, type HistoryOptions } from './history.ts';
-import { Lineage, merged, type Fork } from './lineage.ts';
+import { Journal } from './journal.ts';
+import { isEarlier, Lineage, merged, type Fork } from './lineage.ts';
 import { error, fileInside, hiddenSegment, json, paramNames, segmentsOf, servedSegment, serveFile, withParam, type Overlays, type Request, type Response } from './http.ts';
 import { hostPolicy, refusedScripts } from './policy.ts';
 import { MediaWatcher } from './media.ts';
@@ -604,32 +605,48 @@ export function openProject(options: ProjectOptions): ProjectSession {
     writeFileSync(join(sessionDir, '.gitignore'), '*\n', { flag: 'wx' });
   } catch {}
   const index = join(root, 'index.html');
-  const { text, bom } = readText(index);
+  const { text: onDisk, bom } = readText(index);
+  const journal = new Journal(join(sessionDir, 'journal.jsonl'), onDisk, log);
+  const lineageFile = join(sessionDir, 'lineage.jsonl');
+  let unwrittenEdits = journal.read();
+  if (unwrittenEdits && unwrittenEdits.base !== onDisk && isEarlier(lineageFile, onDisk)) {
+    const kept = keepUnwritten(root, bom ? `\ufeff${unwrittenEdits.text}` : unwrittenEdits.text);
+    if (kept) journal.empty();
+    log(kept ? `the text of the session is kept in ${kept}` : 'the text of the session could not be kept in any file');
+    unwrittenEdits = null;
+  }
+  const text = unwrittenEdits?.text ?? onDisk;
   const zipName = exportName(options.name ?? basename(root));
   const appliedFile = join(sessionDir, 'applied.json');
-  const authority = new Authority(text, { applied: readApplied(appliedFile), knows: (v) => lineage.knows(v) });
+  const authority = new Authority(text, {
+    applied: [...readApplied(appliedFile), ...(unwrittenEdits?.applied ?? [])],
+    knows: (v) => lineage.knows(v),
+  });
+  authority.observe((op, after) => journal.record(op, after));
   const files = new Files();
   const recent = managed && isRecent(overlays);
   const short = recent && !text.includes(NAMED) ? files.short(text) : text;
   const split = short === text ? null : new Shared(authority, files, short);
   const shared = split?.authority ?? authority;
   const appliedTable = new AppliedTable(appliedFile, log);
-  const lineage = new Lineage(join(sessionDir, 'lineage.jsonl'), authority.version, text, short, log);
+  const lineage = new Lineage(lineageFile, authority.version, text, short, log, unwrittenEdits !== null);
   let lastActive = Date.now();
   const touch = () => {
     lastActive = Date.now();
   };
-  const tex = new TexWriter(root, text, { log, onChange: () => people.texChanged(), onWriteError: (m) => people.texFailed(m) });
+  const tex = new TexWriter(root, onDisk, { log, onChange: () => people.texChanged(), onWriteError: (m) => people.texFailed(m) });
   const onWritten = (n: number, written: string) => {
     touch();
     if (authority.written(n)) appliedTable.write(authority.table());
     lineage.written(formatVersion(authority.epoch, n), written);
+    journal.written(written, authority.text);
     tex.written(written);
     figures.written(written);
   };
   const disk = new Disk(index, authority, bom, {
     log,
     onWritten,
+    onTaken: (taken) => journal.taken(taken, authority.text),
     onPoll: () => {
       tex.poll();
       figures.poll();
@@ -638,7 +655,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     onWriteError: (e) => people.writeFailed(e),
   });
   const people = new People(shared, join(sessionDir, 'people.json'), log);
-  const figures = new FigureWatcher(root, text, { log, isolated: managed, onChange: () => people.news() });
+  const figures = new FigureWatcher(root, onDisk, { log, isolated: managed, onChange: () => people.news() });
   const mediaWatcher = new MediaWatcher(root, () => people.news());
   people.feed({
     rev: () => mediaWatcher.rev,
@@ -722,6 +739,11 @@ export function openProject(options: ProjectOptions): ProjectSession {
     if (lost) authority.restored(was);
     return true;
   };
+  if (unwrittenEdits) {
+    appliedTable.write(authority.table());
+    if (text === onDisk) journal.empty();
+    else disk.recover(unwrittenEdits.base, unwrittenEdits.ops);
+  }
   disk.start();
 
   let closed = false;
@@ -1305,7 +1327,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       const behind = editing && !lineage.knows(past[past.length - 1]);
       const lost = editing ? authority.missing(was) : null;
       let fork = behind || lost ? lineage.fork(past) : null;
-      let apart = behind && !fork;
+      let apart = behind && !fork && !unwrittenEdits;
       if (fork && hello.newer?.fork === fork.v && hello.newer.sum === checksum(fork.text)) {
         apart = !restore(fork, past, hello.newer, member.person, was);
         fork = null;
@@ -1564,6 +1586,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
         await appliedTable.stop();
         if (unwrittenCount) {
           const kept = keepUnwritten(root, disk.bom ? `\ufeff${authority.text}` : authority.text);
+          if (kept) journal.empty();
           log(kept ? `the text of the session is kept in ${kept}` : 'the text of the session could not be kept in any file');
         }
         history.stopSync();

@@ -11,6 +11,11 @@ export type Fork = { v: Version; text: string };
 
 const ENTRIES = 10_000;
 
+export function isEarlier(file: string, text: string): boolean {
+  const sums = read(file).flatMap((e) => e.sum ?? []);
+  return sums.slice(0, -1).includes(checksum(text)) && sums[sums.length - 1] !== checksum(text);
+}
+
 export function merged(from: Version, base: string, mine: string, theirs: string): string {
   const replica = new Replica('', base, from);
   replica.edit(mine);
@@ -52,13 +57,13 @@ export class Lineage {
   private sent: { v: Version; patches: Patch[] }[] = [];
   private failed = false;
 
-  constructor(file: string, v: Version, text: string, shared: string, log: (message: string) => void) {
+  constructor(file: string, v: Version, text: string, shared: string, log: (message: string) => void, recovered = false) {
     this.file = file;
     this.log = log;
     this.epoch = parseVersion(v)!.epoch;
     const sum = checksum(text);
     const entries = read(file);
-    const at = entries.map((e) => e.sum).lastIndexOf(sum);
+    const at = recovered ? -1 : entries.map((e) => e.sum).lastIndexOf(sum);
     if (at >= 0) entries.length = at + 1;
     for (const e of entries) this.reach(e.v);
     for (let i = at; i >= 0 && entries[i].sum === sum; i--) this.texts.set(entries[i].v, shared);

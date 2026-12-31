@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { apply, Authority, checksum, Lineage, Replica } from '../theme/edit.mjs';
-import { olderText } from './helpers/devices.mjs';
+import { Device, olderText, Server } from './helpers/devices.mjs';
 
 function folder(t) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), 'slides lineage-'));
@@ -115,4 +115,37 @@ for (const putBack of [true, false]) {
       }
     },
   );
+}
+
+for (const putBack of [true, false]) {
+  test(`edits that a crash left in the journal are kept ${putBack ? 'in a file of the session when an older text is put back, and the page brings its newer edits' : 'when index.html is as the crash left it'}`, async (t) => {
+    const server = new Server();
+    t.after(() => server.remove());
+    const page = new Device('Ann');
+    const type = async (words) => {
+      page.replica.edit(page.replica.mine.replace('slide 0', `slide 0 ${words}`));
+      await page.step(server);
+      await page.step(server);
+      return server.copy();
+    };
+    await page.hello(server);
+    const older = await type('one');
+    const newer = await type('two');
+    await server.close();
+    const at = newer.indexOf('two');
+    const journal = { base: newer, applied: [['another', 1]], patches: [{ start: at, end: at, text: 'three ' }] };
+    writeFileSync(join(server.session, 'journal.jsonl'), `\n${JSON.stringify(journal)}`);
+    if (putBack) writeFileSync(server.file, older);
+    server.open();
+    page.online = false;
+    for (let i = 0; i < 4; i++) await page.step(server);
+    const kept = readdirSync(server.session).filter((name) => name.startsWith('unwritten-'));
+    assert.equal(await server.copy(), putBack ? newer : apply(newer, journal.patches));
+    assert.equal(page.replica.mine, readFileSync(server.file, 'utf8'));
+    assert.equal(page.apart, false);
+    assert.deepEqual(
+      kept.map((name) => readFileSync(join(server.session, name), 'utf8')),
+      putBack ? [apply(newer, journal.patches)] : [],
+    );
+  });
 }

@@ -1,7 +1,8 @@
 import { app, dialog, screen, shell } from 'electron';
 import { startDesktop } from './app.ts';
+import { isSquirrelEvent } from './squirrel.ts';
 
-if (!app.requestSingleInstanceLock()) app.exit(0);
+if (isSquirrelEvent(process.argv[1]) || !app.requestSingleInstanceLock()) app.exit(0);
 else
   startDesktop({
     visible: true,

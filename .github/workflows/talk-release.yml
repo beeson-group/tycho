@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - talk-v*
+  pull_request:
+    paths: [talk/desktop/**, .github/workflows/talk-release.yml]
   workflow_dispatch:
     inputs:
       tag:
@@ -18,7 +20,7 @@ permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ inputs.tag || github.ref_name }}${{ inputs.dry-run && '-dry-run' || '' }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   FORCE_COLOR: 3
@@ -26,6 +28,7 @@ env:
 jobs:
   windows:
     name: Windows
+    if: ${{ github.event_name != 'pull_request' }}
     permissions:
       contents: read
     uses: $/.github/workflows/talk.yml
@@ -66,30 +69,74 @@ jobs:
           path: talk/dist/tycho-talk-theme-*.tar.gz
           if-no-files-found: error
 
+  installers:
+    name: Installer (${{ matrix.os }})
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-26-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: talk/desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.tag && !inputs.dry-run && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Build the theme and the home page, which are parts of the app
+        working-directory: talk
+        run: npm ci && npm run vendor && npm run build && npm --prefix app ci && npm --prefix app run build
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Test the packaged app
+        run: node test/run.mjs --packaged
+      - name: Package the app
+        run: npm run package
+      - name: Make the installer
+        run: npm run installer
+      - name: Test the installer
+        run: npm run test:installer
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: installer-${{ matrix.os }}
+          path: talk/desktop/dist/installer/*
+          compression-level: 0
+          if-no-files-found: error
+
   release:
-    name: Attach the theme bundle to the release of the tag
-    needs: build
+    name: Attach the theme bundle and the installers to the release of the tag
+    needs: [build, installers]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: theme
-      - name: Create the release of the tag, never the latest release, which is the one of pytycho, or replace its asset
+          pattern: "{theme,installer-*}"
+          path: assets
+          merge-multiple: true
+      - name: Create the release of the tag, never the latest release, which is the one of pytycho, or replace its assets
         if: ${{ !inputs.dry-run }}
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           version="${TAG#talk-v}"
-          asset="tycho-talk-theme-$version.tar.gz"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$TAG" "$asset" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --clobber
           else
             prerelease=false
             if [[ "$version" == *-* ]]; then prerelease=true; fi
-            gh release create "$TAG" "$asset" --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --prerelease="$prerelease" \
+            gh release create "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --prerelease="$prerelease" \
               --title "tycho.talk $version" \
               --notes "tycho.talk $version: the theme bundle that the launchers and the Pages workflow of a talk repository download for its themeVersion."
           fi

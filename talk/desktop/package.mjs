@@ -1,13 +1,17 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
+import 'electron';
 
 const IDENTIFIER = 'talk.tycho.desktop';
-const NAME = 'tycho.talk';
+export const NAME = 'tycho.talk';
 const HERE = import.meta.dirname;
 const TALK = resolve(HERE, '..');
 const ELECTRON = join(HERE, 'node_modules', 'electron', 'dist');
+const RCEDIT = join(HERE, 'node_modules', 'electron-winstaller', 'vendor', 'rcedit.exe');
+export const TALK_PACKAGE = JSON.parse(readFileSync(join(TALK, 'package.json'), 'utf8'));
+export const DIST = join(HERE, 'dist');
 const FILES = [
   ...['brand', 'figures', 'scripts', 'src', 'styles', 'theme', 'tikz', 'videos'],
   ...['index.html', 'preamble.tex', 'references.bib', 'tex.js', 'LICENSE', 'NOTICE', 'AUTHORS'],
@@ -16,6 +20,9 @@ const FILES = [
 ];
 const NOT_USED = ['ElectronAsarIntegrity', 'NSAudioCaptureUsageDescription', 'NSBluetoothAlwaysUsageDescription', 'NSBluetoothPeripheralUsageDescription', 'NSCameraUsageDescription', 'NSMicrophoneUsageDescription'];
 const ICON_SIZES = [16, 32, 128];
+const WINDOWS_ICONS = { 32: 'favicon-32x32.png', 192: 'favicon-192x192.png', 240: 'logo.png' };
+const ICON_HEADER = 6;
+const ICON_ENTRY = 16;
 
 const run = (command, ...args) => execFileSync(command, args, { stdio: ['ignore', 'ignore', 'inherit'] });
 const plist = (file, values, removed = []) => {
@@ -23,7 +30,7 @@ const plist = (file, values, removed = []) => {
   for (const key of removed) run('/usr/bin/plutil', '-remove', key, file);
 };
 
-function writeIcon(to) {
+function writeMacIcon(to) {
   const dir = mkdtempSync(join(tmpdir(), 'tycho-icon-'));
   const set = join(dir, 'icon.iconset');
   mkdirSync(set);
@@ -34,23 +41,31 @@ function writeIcon(to) {
   rmSync(dir, { recursive: true });
 }
 
-export function packageApp(folder, { main = 'desktop/main.ts', more = [] } = {}) {
-  for (const built of ['theme/editor.js', 'theme/vendor/tycho/tycho.js', 'app/web/dist/index.html'])
-    if (!existsSync(join(TALK, built))) throw new Error(`${built} is missing, hence run the builds of talk/ and talk/app first`);
-  const bundle = join(folder, `${NAME}.app`);
-  const contents = join(bundle, 'Contents');
-  const resources = join(contents, 'Resources');
-  rmSync(bundle, { recursive: true, force: true });
-  mkdirSync(folder, { recursive: true });
-  run('/bin/cp', '-cR', join(ELECTRON, 'Electron.app'), bundle);
-  rmSync(join(resources, 'default_app.asar'));
-  rmSync(join(resources, 'electron.icns'));
-  for (const file of [...FILES, ...more]) cpSync(join(TALK, file), join(resources, 'app', file), { recursive: true });
-  for (const file of ['LICENSE', 'LICENSES.chromium.html']) cpSync(join(ELECTRON, file), join(resources, 'electron', file));
-  const { version } = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8'));
-  const { name, version: theme, license } = JSON.parse(readFileSync(join(TALK, 'package.json'), 'utf8'));
-  writeFileSync(join(resources, 'app', 'package.json'), JSON.stringify({ name, productName: NAME, version: theme, license, type: 'module', main }, null, 2));
-  writeIcon(join(resources, 'icon.icns'));
+function writeWindowsIcon(to) {
+  const images = Object.entries(WINDOWS_ICONS).map(([size, file]) => ({ size: Number(size), png: readFileSync(join(TALK, 'brand', file)) }));
+  const head = Buffer.alloc(ICON_HEADER + ICON_ENTRY * images.length);
+  head.writeUInt16LE(1, 2);
+  head.writeUInt16LE(images.length, 4);
+  let offset = head.length;
+  images.forEach(({ size, png }, i) => {
+    const at = ICON_HEADER + ICON_ENTRY * i;
+    head.writeUInt8(size, at);
+    head.writeUInt8(size, at + 1);
+    head.writeUInt16LE(1, at + 4);
+    head.writeUInt16LE(32, at + 6);
+    head.writeUInt32LE(png.length, at + 8);
+    head.writeUInt32LE(offset, at + 12);
+    offset += png.length;
+  });
+  writeFileSync(to, Buffer.concat([head, ...images.map(({ png }) => png)]));
+}
+
+const signMacApp = (app) => run('/usr/bin/codesign', '--force', '--deep', '--sign', '-', app);
+
+function finishMacApp(app, version) {
+  const contents = join(app, 'Contents');
+  rmSync(join(contents, 'Resources', 'electron.icns'));
+  writeMacIcon(join(contents, 'Resources', 'icon.icns'));
   plist(
     join(contents, 'Info.plist'),
     {
@@ -68,8 +83,49 @@ export function packageApp(folder, { main = 'desktop/main.ts', more = [] } = {})
     const kind = /\((\w+)\)/.exec(basename(helper))?.[1];
     plist(join(contents, helper, 'Contents', 'Info.plist'), { CFBundleIdentifier: [IDENTIFIER, 'helper', kind].filter(Boolean).join('.') });
   }
-  run('/usr/bin/codesign', '--force', '--deep', '--sign', '-', bundle);
-  return bundle;
+  signMacApp(app);
 }
 
-if (import.meta.main) process.stdout.write(`${packageApp(join(HERE, 'dist'))}\n`);
+function finishWindowsApp(app, version) {
+  const program = join(app, `${NAME}.exe`);
+  renameSync(join(app, 'electron.exe'), program);
+  renameSync(join(app, 'electron_wer.dll'), join(app, `${NAME}_wer.dll`));
+  const icon = join(app, 'resources', 'icon.ico');
+  writeWindowsIcon(icon);
+  const { author } = TALK_PACKAGE;
+  const texts = { ProductName: NAME, FileDescription: NAME, CompanyName: author, LegalCopyright: author, InternalName: NAME, OriginalFilename: `${NAME}.exe` };
+  run(
+    RCEDIT,
+    program,
+    ...['--set-icon', icon, '--set-file-version', version, '--set-product-version', version],
+    ...Object.entries(texts).flatMap(([key, value]) => ['--set-version-string', key, value]),
+  );
+}
+
+const SYSTEMS = {
+  darwin: { folder: `${NAME}.app`, from: 'Electron.app', resources: 'Contents/Resources', program: 'Contents/MacOS/Electron', finish: finishMacApp },
+  win32: { folder: NAME, from: '.', resources: 'resources', program: `${NAME}.exe`, finish: finishWindowsApp },
+};
+const SYSTEM = SYSTEMS[process.platform];
+export const APP = join(DIST, SYSTEM.folder);
+export const programOf = (app) => join(app, SYSTEM.program);
+
+export function packageApp(folder, { main = 'desktop/main.ts', more = [] } = {}) {
+  for (const built of ['theme/editor.js', 'theme/vendor/tycho/tycho.js', 'app/web/dist/index.html'])
+    if (!existsSync(join(TALK, built))) throw new Error(`${built} is missing, hence run the builds of talk/ and talk/app first`);
+  const app = join(folder, SYSTEM.folder);
+  const resources = join(app, SYSTEM.resources);
+  rmSync(app, { recursive: true, force: true });
+  mkdirSync(folder, { recursive: true });
+  if (process.platform === 'darwin') run('/bin/cp', '-cR', join(ELECTRON, SYSTEM.from), app);
+  else cpSync(join(ELECTRON, SYSTEM.from), app, { recursive: true });
+  rmSync(join(resources, 'default_app.asar'));
+  for (const file of [...FILES, ...more]) cpSync(join(TALK, file), join(resources, 'app', file), { recursive: true });
+  for (const file of ['LICENSE', 'LICENSES.chromium.html']) cpSync(join(ELECTRON, file), join(resources, 'electron', file));
+  const { name, version, description, author, license } = TALK_PACKAGE;
+  writeFileSync(join(resources, 'app', 'package.json'), JSON.stringify({ name, productName: NAME, version, description, author, license, type: 'module', main }, null, 2));
+  SYSTEM.finish(app, version);
+  return app;
+}
+
+if (import.meta.main) process.stdout.write(`${packageApp(DIST)}\n`);

@@ -462,12 +462,14 @@ export function glyphSvg({ d, filled = [] }: Glyph): SVGSVGElement {
     'stroke-linejoin': 'round',
   };
   for (const [k, v] of Object.entries(attrs)) svg.setAttribute(k, v);
-  for (const path of [...d, ...filled]) {
+  const add = (path: string, fill: boolean) => {
     const p = document.createElementNS(SVG, 'path');
     p.setAttribute('d', path);
-    if (filled.includes(path)) p.setAttribute('fill', 'currentColor');
+    if (fill) p.setAttribute('fill', 'currentColor');
     svg.appendChild(p);
-  }
+  };
+  for (const path of d) add(path, false);
+  for (const path of filled) add(path, true);
   return svg;
 }
 

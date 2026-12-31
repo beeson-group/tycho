@@ -7,7 +7,8 @@ import { stopFollowing } from './follow.ts';
 import { whenOf } from './labels.ts';
 import type { OpenMenu } from '../../editor/ui/menu.ts';
 import { pageKey } from './page-key.ts';
-import { initials } from './people.ts';
+import { initials, type Badge } from './people.ts';
+import { dress } from './pictures.ts';
 import { mountToasts, toast, type ToastButton, type ToastKind } from './toast.ts';
 import { Failure } from './transport.ts';
 
@@ -29,7 +30,7 @@ const CSS = `
 .beeson-comments article.unread { box-shadow: inset 3px 0 0 var(--ed-focus); }
 .beeson-comments .item + .item { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--ed-line); }
 .beeson-comments .head { display: flex; align-items: center; gap: 6px; min-height: 32px; }
-.beeson-comments .avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; font: 600 10px/1 var(--ed-font); }
+.beeson-comments .avatar { --person-frame: 1.5px; font: 600 10px/1 var(--ed-font); }
 .beeson-comments .who { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .beeson-comments .time { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ed-muted); }
 .beeson-comments .anchor, .beeson-comments .resolved-by { margin: 0 0 4px; color: var(--ed-muted); overflow-wrap: anywhere; }
@@ -125,6 +126,11 @@ class Pane {
   private colorOf(person: string): number {
     if (person === this.client.person) return this.client.color;
     return this.client.known.find((k) => k.person === person)?.color ?? 0;
+  }
+
+  private badgeOf(person: string, name: string): Badge {
+    const color = this.colorOf(person);
+    return { initials: initials(name) || '?', tone: toneOf(color), ink: inkOf(color) };
   }
 
   setFilter(f: Filter): void {
@@ -368,9 +374,8 @@ class Pane {
     const box = make('div', 'item');
     const head = make('div', 'head');
     const name = this.nameOf(i.author);
-    const avatar = make('span', 'avatar', initials(name) || '?');
-    avatar.style.background = toneOf(this.colorOf(i.author));
-    avatar.style.color = inkOf(this.colorOf(i.author));
+    const avatar = make('span', 'avatar');
+    dress(this.client, avatar, i.author, this.badgeOf(i.author, name));
     avatar.setAttribute('aria-hidden', 'true');
     const when = make('span', 'time', whenOf(i.time) + (i.edited ? ' (edited)' : ''));
     const who = make('span', 'who', name);
@@ -593,9 +598,8 @@ class Pane {
         li.id = `${people.id}-${k}`;
         li.setAttribute('role', 'option');
         li.setAttribute('aria-selected', String(k === active));
-        const a = make('span', 'avatar', initials(c.name) || '?');
-        a.style.background = toneOf(this.colorOf(c.person));
-        a.style.color = inkOf(this.colorOf(c.person));
+        const a = make('span', 'avatar');
+        dress(this.client, a, c.person, this.badgeOf(c.person, c.name));
         const name = make('span', '', c.name);
         name.dir = 'auto';
         li.append(a, name);

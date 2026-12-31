@@ -4,6 +4,7 @@ import { agentText, glyph } from './agents.ts';
 import type { Client } from './client.ts';
 import { fitClass, make, style } from './dom.ts';
 import { askTaken, claimOnReload, initials, nameField, rename } from './join.ts';
+import { dress } from './pictures.ts';
 
 export { initials };
 
@@ -20,9 +21,9 @@ const SAID = 8;
 
 const CSS = `
 .beeson-session-people { display: inline-flex; align-items: center; gap: 10px; flex: none; }
-.beeson-edit-titlebar .right button.beeson-session-avatar { position: relative; justify-content: center; width: 22px; min-width: 22px; padding: 0; border-radius: 11px; background: var(--tone); color: var(--ink); font: 600 11px/1 var(--ed-font); letter-spacing: -0.2px; -webkit-touch-callout: none; touch-action: manipulation; }
+.beeson-edit-titlebar .right button.beeson-session-avatar { --person-frame: 2px; position: relative; justify-content: center; width: 22px; min-width: 22px; padding: 0; border-radius: 11px; font: 600 11px/1 var(--ed-font); letter-spacing: -0.2px; -webkit-touch-callout: none; touch-action: manipulation; }
 .beeson-edit-titlebar .right button.beeson-session-avatar.long { font-size: 9px; letter-spacing: -0.3px; }
-.beeson-edit-titlebar .right button.beeson-session-avatar:hover { background: var(--tone); filter: brightness(1.08); }
+.beeson-edit-titlebar .right button.beeson-session-avatar:hover { background: var(--person-picture, var(--tone)); filter: brightness(1.08); }
 .beeson-edit-titlebar .right button.beeson-session-avatar.more { width: auto; padding: 0 6px; background: var(--ed-pressed); color: var(--ed-text); }
 .beeson-edit-titlebar .right button.beeson-session-avatar.me { box-shadow: 0 0 0 1.5px var(--ed-bg), 0 0 0 3px var(--tone); }
 .beeson-edit-titlebar .right button.beeson-session-avatar.agent { background: var(--ed-panel, #2c2c2e); color: var(--ed-text, #f5f5f7); border: 1px solid var(--ed-line, rgba(255,255,255,0.2)); }
@@ -68,11 +69,14 @@ export function badge(client: Client, person: string): Badge {
   return { initials: letters, tone: toneOf(color), ink: inkOf(color) };
 }
 
-export function disc(client: Client, person: string, size = 22): HTMLElement {
+export function disc(client: Client, person: string): HTMLElement {
   const b = badge(client, person);
-  const el = make('span', 'beeson-session-disc', b.initials);
+  const el = make('span', 'beeson-session-disc');
   el.setAttribute('aria-hidden', 'true');
-  el.style.cssText = `display: inline-grid; place-items: center; flex: none; width: ${size}px; height: ${size}px; border-radius: 50%; background: ${b.tone}; color: ${b.ink}; font: 600 ${b.initials.length > 2 ? 9 : 11}px/1 var(--ed-font, system-ui); letter-spacing: -0.2px;`;
+  dress(client, el, person, b);
+  el.style.setProperty('--person-frame', '2px');
+  el.style.font = `600 ${b.initials.length > 2 ? 9 : 11}px/1 var(--ed-font, system-ui)`;
+  el.style.letterSpacing = '-0.2px';
   return el;
 }
 
@@ -366,10 +370,8 @@ export function install(client: Client): void {
       return;
     }
     delete b.dataset.harness;
-    if (b.textContent !== look.initials) b.textContent = look.initials;
+    dress(client, b, person, look);
     b.classList.toggle('long', look.initials.length > 2);
-    b.style.setProperty('--tone', look.tone);
-    b.style.setProperty('--ink', look.ink);
     b.setAttribute('aria-label', label);
     b.title = name;
   };

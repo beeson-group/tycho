@@ -1579,6 +1579,16 @@ test('both stores revoke a missing invite as a no-op, and keep the email and ava
   assert.deepEqual([again.email, again.avatarUrl, again.name], ['r@lab', 'https://a/r', 'Ryne']);
 });
 
+test('the picture of an account is passed to the sessions of its talks', async (t) => {
+  const { running } = await bootServer(t);
+  const login = { provider: 'github', externalId: '7', login: 'ana', name: 'Ana', avatarUrl: 'https://a/ana', isOrgMember: true, isBootstrapAdmin: false };
+  await running.store.authenticateOAuth({ ...login, sessionTokenHash: createHash('sha256').update('raw').digest('hex'), sessionExpiresAt: Date.now() + 60_000 });
+  const cookie = 'slides_session=raw';
+  const { data } = await jsonReq(running.url, '/api/projects', { method: 'POST', cookie, body: { title: 'Orbits', kind: 'talk' } });
+  const hello = await jsonReq(running.url, `/p/${data.project.id}/.session/hello`, { method: 'POST', cookie, body: { name: '' } });
+  assert.deepEqual(hello.data.known.map((p) => [p.name, p.avatarUrl]), [['Ana', 'https://a/ana']]);
+});
+
 const ADMIN_LIST_KEYS = ['createdAt', 'id', 'kind', 'ownerId', 'ownerLogin', 'ownerName', 'sharedWith', 'themeVersion', 'title', 'updatedAt'];
 
 test('in both stores an admin reaches a talk only as its owner or through a share, and lists every talk without a way to read it', async () => {

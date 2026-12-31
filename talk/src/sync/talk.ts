@@ -1,6 +1,6 @@
 import { Authority } from '../session/authority.ts';
 import { diff, mergeTexts, type Patch } from '../session/patch.ts';
-import { formatVersion, parseVersion, type AppliedOp, type OpAnswer, type OpRequest, type Version } from '../session/protocol.ts';
+import { canEdit, formatVersion, parseVersion, type AppliedOp, type OpAnswer, type OpRequest, type Version } from '../session/protocol.ts';
 import { Replica } from '../session/replica.ts';
 import {
   BOX_MAX,
@@ -175,23 +175,25 @@ export class SyncTalk {
     await this.fold();
   }
 
-  send(): Promise<void> {
+  send(): Promise<boolean> {
     return this.alone(async () => {
       if (!this.sending) {
         const request = this.replica!.outgoing(undefined, CHANGE_LETTERS);
-        if (!request) return;
+        if (!request) return false;
         const { client, seq, base, patches } = request;
         this.sending = { request, box: await this.sealedChange({ client, seq, base: parseVersion(base)!.n }, { patches }), stored: false };
       }
       const sending = this.sending;
-      if (sending.stored) return;
+      if (sending.stored) return false;
       const { client, seq, base } = sending.request;
       try {
         await this.post(client, seq, formatVersion(parseVersion(this.version)!.epoch, parseVersion(base)!.n), sending.box);
-        sending.stored = true;
+        return (sending.stored = true);
       } catch (e) {
         if (!(e instanceof SyncError) || e.status !== 409) throw e;
-        if (e.code === 'stale' && this.sending === sending) this.refused(seq, { ok: false, reason: 'conflict', v: formatVersion(EPOCH, e.n) });
+        if (e.code === 'removed') await this.load();
+        else if (e.code === 'stale' && this.sending === sending) this.refused(seq, { ok: false, reason: 'conflict', v: formatVersion(EPOCH, e.n) });
+        return false;
       }
     });
   }
@@ -334,10 +336,12 @@ export class SyncTalk {
     next.follow(changes, nOf(feed), see);
     if (!this.replica) this.replica = new Replica(this.client, next.text, next.version);
     else {
-      const from = feed.common === this.order.n ? this.order.text : this.order.textBefore(next, feed.common, common);
-      if (from !== this.order.text) {
-        await this.restore(mergeTexts(from, next.text, this.order.text, true), next, nOf(feed), feed.past.at(-1)!);
-        return this.load();
+      if (feed.common !== this.order.n && canEdit(feed.role)) {
+        const from = this.order.textBefore(next, feed.common, common);
+        if (from !== this.order.text) {
+          await this.restore(mergeTexts(from, next.text, this.order.text, true), next, nOf(feed), feed.past.at(-1)!);
+          return this.load();
+        }
       }
       this.follow(next);
     }
@@ -441,7 +445,7 @@ class Order {
   }
 
   table(): Applied {
-    return [...this.applied].slice(-CLIENTS);
+    return [...this.applied];
   }
 
   follow(changes: Change[], to: number, applied: (op: AppliedOp) => void, refused: (change: Change, answer: OpAnswer) => void = () => {}): void {
@@ -480,6 +484,10 @@ class Order {
       this.applied.delete(client);
       this.applied.set(client, Math.max(seq, was[i][1]));
     });
+    for (const one of [...this.applied].slice(0, -CLIENTS)) {
+      this.applied.delete(one[0]);
+      was.push(one);
+    }
     this.steps.push({ n: this.n, was });
     if (this.steps.length > WINDOW) this.steps.shift();
   }

@@ -531,6 +531,7 @@ export class SyncServer {
       const earlier = stored();
       if (earlier) return earlier.n;
       const base = this.numberAt(id, query.get('base'));
+      if (base < talk.oldest) throw new Refusal(409, 'removed', 'it is not known any more whether this change was stored');
       if (base < talk.lowest || base < talk.n - WINDOW || (query.has('newest') && base < talk.n))
         throw new Refusal(409, 'stale', 'this change is based on a text that is too old', talk.n);
       this.charge(talk.owner, box.length + ROW_BYTES);

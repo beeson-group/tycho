@@ -118,7 +118,7 @@ h1 {
 
 @media (prefers-reduced-motion: reduce) {
   .caret,
-  .pv.loading .pv-pill .stop {
+  .pv.loading .pv-pill [data-observer-icon="stop"] {
     animation: none;
   }
 
@@ -230,23 +230,22 @@ h1 {
   -webkit-tap-highlight-color: transparent;
 }
 
-.pv-pill svg {
+.pv-pill .observer-icon {
   flex: none;
   width: 11px;
   height: 11px;
-  fill: currentColor;
 }
 
-.pv-pill .stop,
-.pv:is(.playing, .loading) .pv-pill .play {
+.pv-pill [data-observer-icon="stop"],
+.pv:is(.playing, .loading) .pv-pill [data-observer-icon="play"] {
   display: none;
 }
 
-.pv:is(.playing, .loading) .pv-pill .stop {
+.pv:is(.playing, .loading) .pv-pill [data-observer-icon="stop"] {
   display: block;
 }
 
-.pv.loading .pv-pill .stop {
+.pv.loading .pv-pill [data-observer-icon="stop"] {
   animation: pv-wait 0.9s ease-in-out infinite alternate;
 }
 
@@ -264,7 +263,7 @@ h1 {
     justify-content: center;
   }
 
-  .pv-pill span {
+  .pv-pill span:not(.observer-icon) {
     position: absolute;
     width: 1px;
     height: 1px;

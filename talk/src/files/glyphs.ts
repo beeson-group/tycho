@@ -1,6 +1,7 @@
-import { TABLE, TEX } from '../shared-icons.ts';
+import { TABLE } from '../../../web/src/runtime/icons.ts';
+import { TEX } from '../shared-icons.ts';
 
-export type Glyph = { d: string[]; base?: string[]; tint?: string; baseTint?: string; grid?: number; width?: number };
+export type Glyph = { d: readonly string[]; base?: readonly string[]; tint?: string; baseTint?: string; grid?: number; width?: number };
 
 const FILE = 'M4.5 2h4.38a1.5 1.5 0 0 1 1.06.44l2.12 2.12a1.5 1.5 0 0 1 .44 1.06v6.88a1.5 1.5 0 0 1-1.5 1.5h-6.5A1.5 1.5 0 0 1 3 12.5v-9A1.5 1.5 0 0 1 4.5 2z';
 const CORNER = 'M9.25 2.25V4.5a1 1 0 0 0 1 1h2.25';
@@ -25,7 +26,7 @@ export const GLYPHS: Record<string, Glyph> = {
     tint: 'orange',
     d: ['M3.5 3h9A1.5 1.5 0 0 1 14 4.5v5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 9.5v-5A1.5 1.5 0 0 1 3.5 3z', 'M8 11v2.5', 'M5.5 13.5h5'],
   },
-  table: { tint: 'green', ...TABLE },
+  table: { tint: 'green', grid: 24, ...TABLE },
   pdf: {
     tint: 'red',
     width: 1.1,
@@ -35,7 +36,7 @@ export const GLYPHS: Record<string, Glyph> = {
       'M7.75 4.35C7.71 4.35 7.64 4.51 7.62 4.79C7.61 5.07 7.6 5.53 7.66 6.03C7.72 6.54 7.81 7.19 7.96 7.81C8.11 8.44 8.32 9.22 8.56 9.78C8.79 10.34 9.08 10.81 9.36 11.18C9.63 11.55 9.95 11.81 10.2 12.02C10.45 12.23 10.71 12.37 10.88 12.45C11.04 12.53 11.17 12.52 11.19 12.48C11.21 12.45 11.15 12.34 11 12.23C10.85 12.13 10.6 11.98 10.29 11.86C9.98 11.75 9.57 11.62 9.14 11.55C8.72 11.48 8.21 11.43 7.75 11.43C7.29 11.43 6.78 11.48 6.36 11.55C5.93 11.62 5.52 11.75 5.21 11.86C4.9 11.98 4.65 12.13 4.5 12.23C4.35 12.34 4.29 12.45 4.31 12.48C4.33 12.52 4.46 12.53 4.62 12.45C4.79 12.37 5.05 12.23 5.3 12.02C5.55 11.81 5.87 11.55 6.14 11.18C6.42 10.81 6.71 10.34 6.94 9.78C7.18 9.22 7.39 8.44 7.54 7.81C7.69 7.19 7.78 6.54 7.84 6.03C7.9 5.53 7.89 5.07 7.88 4.79C7.86 4.51 7.79 4.35 7.75 4.35z',
     ],
   },
-  tex: { tint: 'blue', width: 1.1, ...TEX },
+  tex: { tint: 'blue', width: 1.1, grid: 24, ...TEX },
   bib: { tint: 'blue', d: ['M10.25 8a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0z', 'M10.25 5.75V9a1.75 1.75 0 0 0 3.5 0V8a5.75 5.75 0 1 0-2.25 4.56'] },
   js: {
     tint: 'yellow',

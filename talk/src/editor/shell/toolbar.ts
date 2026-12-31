@@ -19,44 +19,25 @@ type Show = 'both' | 'icon' | 'text';
 const SHOWS: [Show, string][] = [['both', 'Icon and Text'], ['icon', 'Icon Only'], ['text', 'Text Only']];
 const storeKey = () => `beeson-edit-toolbar:${pageKey()}`;
 
-const EXTRA: Record<string, { label: string; icon: string | string[] }> = {
+const EXTRA: Record<string, { label: string; icon: string }> = {
   'file.open': { label: 'Open', icon: 'open' },
-  'find.open': { label: 'Find', icon: ['M8.5 3.5a5 5 0 1 0 0 10 5 5 0 0 0 0-10z', 'M12.25 12.25 16.5 16.5'] },
+  'find.open': { label: 'Find', icon: 'search' },
   'view.notes': { label: 'Notes', icon: 'notes' },
-  'play.rehearse': { label: 'Rehearse', icon: ['M3 4.5h14v9H3z', 'M8.75 7v4l3.25-2z', 'M7 16.5h6'] },
-  'arrange.group': { label: 'Group', icon: ['M2.75 2.75h14.5v14.5H2.75z', 'M5.5 5.5H10V10H5.5z', 'M10 10h4.5v4.5H10z'] },
-  'arrange.ungroup': { label: 'Ungroup', icon: ['M3.5 3.5h6v6h-6z', 'M10.5 10.5h6v6h-6z'] },
-  'arrange.lock': { label: 'Lock', icon: ['M5 9h10v7.5H5z', 'M7 9V6.75a3 3 0 0 1 6 0V9'] },
-  'arrange.unlock': { label: 'Unlock', icon: ['M5 9h10v7.5H5z', 'M7 9V6.75a3 3 0 0 1 5.8-1.1'] },
-  'text.bigger': { label: 'Bigger', icon: ['M2.75 16 6.75 4.5 10.75 16', 'M4.25 12h5', 'M15 5.5v5', 'M12.5 8h5'] },
-  'text.smaller': { label: 'Smaller', icon: ['M2.75 16 6.75 4.5 10.75 16', 'M4.25 12h5', 'M12.5 8h5'] },
-  'text.copyStyle': { label: 'Copy Style', icon: ['M12.5 3.25l4.25 4.25-7.5 7.5H5v-4.25z', 'M10.5 5.25l4.25 4.25'] },
-  'text.pasteStyle': { label: 'Paste Style', icon: ['M6 4.5H4.5v12h11v-12H14', 'M7 3h6v3H7z', 'M7.5 10h5', 'M7.5 13h5'] },
-  'text.link': { label: 'Link', icon: ['M8.5 11.5a3 3 0 0 0 4.24 0l2.5-2.5a3 3 0 0 0-4.24-4.24l-1 1', 'M11.5 8.5a3 3 0 0 0-4.24 0l-2.5 2.5a3 3 0 0 0 4.24 4.24l1-1'] },
+  'play.rehearse': { label: 'Rehearse', icon: 'rehearse' },
+  'arrange.group': { label: 'Group', icon: 'group' },
+  'arrange.ungroup': { label: 'Ungroup', icon: 'ungroup' },
+  'arrange.lock': { label: 'Lock', icon: 'lock' },
+  'arrange.unlock': { label: 'Unlock', icon: 'unlock' },
+  'text.bigger': { label: 'Bigger', icon: 'bigger' },
+  'text.smaller': { label: 'Smaller', icon: 'smaller' },
+  'text.copyStyle': { label: 'Copy Style', icon: 'copy-style' },
+  'text.pasteStyle': { label: 'Paste Style', icon: 'paste-style' },
+  'text.link': { label: 'Link', icon: 'link' },
 };
-const MARKS: Record<string, { label: string; icon: string[] }> = {
-  [SEPARATOR]: { label: 'Separator', icon: ['M10 3.5v13'] },
-  [SPACE]: { label: 'Space', icon: ['M3 6.5v7', 'M17 6.5v7', 'M3 10h14'] },
+const MARKS: Record<string, { label: string; icon: string }> = {
+  [SEPARATOR]: { label: 'Separator', icon: 'separator' },
+  [SPACE]: { label: 'Space', icon: 'space' },
 };
-
-function glyph(face: string | string[]): SVGSVGElement {
-  if (typeof face === 'string') return icon(face);
-  const svg = icon('square');
-  svg.replaceChildren(...face.map((d) => {
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    const filled = d.startsWith('F');
-    path.setAttribute('d', filled ? `M${d.slice(1)}` : d);
-    path.setAttribute('fill', filled ? 'currentColor' : 'none');
-    if (!filled) {
-      path.setAttribute('stroke', 'currentColor');
-      path.setAttribute('stroke-width', '1.5');
-      path.setAttribute('stroke-linecap', 'round');
-      path.setAttribute('stroke-linejoin', 'round');
-    }
-    return path;
-  }));
-  return svg;
-}
 
 const CSS = `
 .beeson-edit-top { display: flex; align-items: center; gap: 2px; height: ${TOOLBAR_H}px; padding: 0 10px; box-sizing: border-box; font: 11px/1.2 var(--ed-font); color: var(--ed-text); user-select: none; -webkit-user-select: none; }
@@ -127,7 +108,7 @@ function toolbarLabel(app: App, c: Command): string {
   return c.toolbar?.label ?? EXTRA[c.id]?.label ?? app.commands.label(c.id);
 }
 
-const faceOf = (c: Command): string | string[] => c.toolbar?.icon ?? EXTRA[c.id]?.icon ?? 'square';
+const faceOf = (c: Command): string => c.toolbar?.icon ?? EXTRA[c.id]?.icon ?? 'square';
 
 export function install(app: App): void {
   injectStyle('toolbar', CSS);
@@ -191,7 +172,7 @@ export function install(app: App): void {
     b.type = 'button';
     b.dataset.command = c.id;
     const label = toolbarLabel(app, c);
-    const face = c.id === 'toolbar.zoom' ? make('span', 'readout', zoomText()) : glyph(faceOf(c));
+    const face = c.id === 'toolbar.zoom' ? make('span', 'readout', zoomText()) : icon(faceOf(c));
     b.append(face, make('span', 'label', label));
     if (!POPUPS.has(c.id)) {
       const kept = (a: Element | null) => !!a && ((a as HTMLElement).isContentEditable || entering.has(a) || onSlides(app));
@@ -239,7 +220,7 @@ export function install(app: App): void {
     }
     return out;
   }
-  const layout = (groups = app.commands.forToolbar()): string[] => (kept ?? defaults(groups)).filter((id) => id === SEPARATOR || id === SPACE || app.commands.get(id));
+  const layout = (groups = app.commands.forToolbar()): string[] => (kept ?? defaults(groups)).filter((id) => id === SEPARATOR || id === SPACE || app.commands.get(id)?.toolbar || (app.commands.get(id) && EXTRA[id]));
 
   const variantsOf = (c: Command, groups: Group[]): Command[] => {
     const split = c.toolbar?.split;
@@ -369,10 +350,10 @@ export function install(app: App): void {
       if (c.id === 'file.save') el.classList.toggle('on', app.dirty);
       if (c.id === 'preview.slide' && !customizing) {
         const on = playing();
-        const face = on ? 'pause' : String(faceOf(c));
+        const face = on ? 'pause' : faceOf(c);
         const svg = el.querySelector<SVGSVGElement>(':scope > svg');
         if (svg && svg.dataset.face !== face) {
-          const g = glyph(face);
+          const g = icon(face);
           g.dataset.face = face;
           svg.replaceWith(g);
         }
@@ -493,7 +474,7 @@ export function install(app: App): void {
   };
   const isMark = (id: string) => id === SEPARATOR || id === SPACE;
   const nameOf = (id: string) => (isMark(id) ? MARKS[id].label : toolbarLabel(app, app.commands.get(id)!));
-  const faceFor = (id: string) => glyph(isMark(id) ? MARKS[id].icon : faceOf(app.commands.get(id)!));
+  const faceFor = (id: string) => icon(isMark(id) ? MARKS[id].icon : faceOf(app.commands.get(id)!));
 
   const paletteIds = (): string[] => {
     const ids = defaults(app.commands.forToolbar()).filter((id) => !isMark(id));

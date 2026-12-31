@@ -3,20 +3,7 @@ import { captionHeight, groupBoxOf, groupFrameOf, heightSet, positionOf, resizab
 import { angleOf, attachedLines, groupAngle } from '../commands/order.ts';
 import { imageOf, viewerOf } from '../commands/figure.ts';
 import { turnable } from '../canvas/hit.ts';
-import { GLYPHS, button, checkbox, note, numberField, row, section, segmented, type Control, type Run } from './controls.ts';
-
-Object.assign(GLYPHS, {
-  'order-front': ['M3.5 7.5h9v9h-9z', 'F7.5 3.5h9v9h-9z'],
-  'order-forward': ['M5 9.5h10v7H5z', 'M10 7V2.5', 'M8 4.5l2-2 2 2'],
-  'order-backward': ['M5 3.5h10v7H5z', 'M10 13v4.5', 'M8 15.5l2 2 2-2'],
-  'order-back': ['M7.5 3.5h9v9h-9z', 'F3.5 7.5h4v9h-4zM7.5 12.5h5v4h-5z'],
-  group: ['M5 5h5.5v5.5H5z', 'M9.5 9.5H15V15H9.5z', 'M2.5 4.5v-2h2', 'M15.5 2.5h2v2', 'M17.5 15.5v2h-2', 'M4.5 17.5h-2v-2'],
-  ungroup: ['M3.5 3.5H9V9H3.5z', 'M11 11h5.5v5.5H11z'],
-  lock: ['M5.5 9h9v7.5h-9z', 'M7.5 9V6.5a2.5 2.5 0 0 1 5 0V9'],
-  unlock: ['M5.5 9h9v7.5h-9z', 'M7.5 9V6.5a2.5 2.5 0 0 1 4.9-.7'],
-  'flip-h': ['M10 2.5v15', 'M8 5.5 3 14.5h5z', 'F12 5.5l5 9h-5z'],
-  'flip-v': ['M2.5 10h15', 'M5.5 8 14.5 3v5z', 'F5.5 12l9 5v-5z'],
-});
+import { button, checkbox, note, numberField, row, section, segmented, type Control, type Run } from './controls.ts';
 
 const shared = (values: number[]): number | null => (values.length && values.every((v) => Math.round(v) === Math.round(values[0])) ? values[0] : null);
 

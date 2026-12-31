@@ -1,51 +1,19 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { extname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { fitView } from '../src/trajectories.ts';
 
 const TALK = resolve(import.meta.dirname, '..');
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.woff2': 'font/woff2',
-  '.json': 'application/json',
-};
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 function linkTalkAssets(dir) {
   symlinkSync(join(TALK, 'theme'), join(dir, 'theme'));
   symlinkSync(join(TALK, 'brand'), join(dir, 'brand'));
-}
-
-async function serveDir(dir) {
-  const srv = createServer((req, res) => {
-    const raw = decodeURIComponent((req.url ?? '/').split('?')[0]);
-    const path = join(dir, raw === '/' ? 'index.html' : raw.replace(/^\/+/, ''));
-    if (!existsSync(path)) {
-      res.writeHead(404).end();
-      return;
-    }
-    res.writeHead(200, { 'content-type': MIME[extname(path)] ?? 'application/octet-stream' });
-    res.end(readFileSync(path));
-  });
-  await new Promise((done) => srv.listen(0, '127.0.0.1', done));
-  return {
-    url: `http://127.0.0.1:${srv.address().port}`,
-    async close() {
-      srv.closeAllConnections();
-      await new Promise((done) => srv.close(done));
-    },
-  };
 }
 
 function makeTrajectories(count = 400, points = 1950) {
@@ -122,18 +90,16 @@ test('mountRest typesets a 60-slide MathJax deck incrementally and prioritizes j
     `<section><h2>Slide ${i + 1}</h2><p>Formula \\(x_{${i}}^2 + y_{${i}}^2 = ${i + 1}\\).</p></section>`,
   );
   writeFileSync(join(root, 'index.html'), makeDeckHtml(slides));
-  const srv = await serveDir(root);
-  const browser = await launch({ offline: false });
+  const browser = await launch();
   t.after(async () => {
     await browser.close();
-    await srv.close();
     rmSync(root, { recursive: true, force: true });
   });
   const page = await browser.newPage({ width: 1440, height: 900, scale: 2, motion: true });
   await page.send('Page.addScriptToEvaluateOnNewDocument', {
     source: `window.__lt = []; new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__lt.push({ start: e.startTime, dur: e.duration }); }).observe({ type: 'longtask', buffered: true });`,
   });
-  await page.goto(`${srv.url}/index.html`);
+  await page.goto(pathToFileURL(join(root, 'index.html')).href);
   await page.waitFor(`window.Reveal?.isReady?.() && !document.body.hasAttribute('data-unfinished')`, 30_000);
   const afterReady = await page.evaluate(`performance.now()`);
   await page.evaluate(`Reveal.slide(50)`);
@@ -162,16 +128,14 @@ for (const deferred of [false, true])
     const math = '<script src="theme/mathjax-config.js"></script>\n<script src="theme/vendor/mathjax/tex-svg.js"></script>';
     const later = `<script>window.__slidesDefer = { mathjaxConfig: 'theme/mathjax-config.js', mathjax: 'theme/vendor/mathjax/tex-svg.js', rest: [] };</script>`;
     writeFileSync(join(root, 'index.html'), deferred ? html.replace(math, later) : html);
-    const srv = await serveDir(root);
-    const browser = await launch({ offline: false });
+    const browser = await launch();
     t.after(async () => {
       await browser.close();
-      await srv.close();
       rmSync(root, { recursive: true, force: true });
     });
     const page = await browser.newPage({ width: 1280, height: 720, motion: true });
     await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `for (const type of ['beeson:math-ready', 'beeson:ready']) document.addEventListener(type, () => { window[type] = true; });` });
-    await page.goto(`${srv.url}/index.html`);
+    await page.goto(pathToFileURL(join(root, 'index.html')).href);
     await page.waitFor(`window[${JSON.stringify(deferred ? 'beeson:ready' : 'beeson:math-ready')}] === true`, 30_000);
     const seen = await page.evaluate(`(async () => {
       const raw = (slide) => !slide.hasAttribute('data-loading') && slide.textContent.includes('\\\\(');
@@ -207,15 +171,13 @@ test('multi-plot slide shares one rAF loop, pauses hidden-fragment plots, and pa
     <div class="fragment" data-fragment-index="1">${makePlotMarkup('p5', 5.2)}</div>
   </section>`;
   writeFileSync(join(root, 'index.html'), makeDeckHtml([slide0, slide1]));
-  const srv = await serveDir(root);
-  const browser = await launch({ offline: false });
+  const browser = await launch();
   t.after(async () => {
     await browser.close();
-    await srv.close();
     rmSync(root, { recursive: true, force: true });
   });
   const page = await browser.newPage({ width: 1440, height: 900, scale: 2, motion: true });
-  await page.goto(`${srv.url}/index.html`);
+  await page.goto(pathToFileURL(join(root, 'index.html')).href);
   await page.waitFor(deckSettled, 30_000);
   const stats = await page.evaluate(`(async () => {
     Reveal.slide(1);
@@ -274,15 +236,13 @@ test('plot-only deck builds MathJax SVG font cache without clipping axis titles 
   const slide0 = `<section><h2>Plots</h2><script type="application/json" id="only-plot">${JSON.stringify(spec)}</script><div class="plot bare" data-plot="only-plot" style="width:480px;height:360px;"></div></section>`;
   const slide1 = `<section><h2>Notes only</h2><p>Plain text.</p><aside class="notes">Remember \\(\\alpha + \\beta = 1\\).</aside></section>`;
   writeFileSync(join(root, 'index.html'), makeDeckHtml([slide0, slide1]));
-  const srv = await serveDir(root);
-  const browser = await launch({ offline: false });
+  const browser = await launch();
   t.after(async () => {
     await browser.close();
-    await srv.close();
     rmSync(root, { recursive: true, force: true });
   });
   const page = await browser.newPage({ width: 1440, height: 900, scale: 2, motion: true });
-  await page.goto(`${srv.url}/index.html`);
+  await page.goto(pathToFileURL(join(root, 'index.html')).href);
   await page.waitFor(deckSettled, 30_000);
   await sleep(600);
   const check = await page.evaluate(`(() => {
@@ -311,7 +271,7 @@ test('plot-only deck builds MathJax SVG font cache without clipping axis titles 
 });
 
 test('title backdrop WebGL mid-trace glow matches Canvas2D without blob saturation', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
+  const browser = await launch();
   t.after(() => browser.close());
   const sampleAt = async (disableGl) => {
     const page = await browser.newPage({ width: 1440, height: 900, scale: 2, motion: true });
@@ -368,18 +328,16 @@ test('editor mode flip updates CSS-only thumbs in place without long tasks and s
     `<section><h2>Slide ${i + 1}</h2><p>Plain slide content ${i + 1}.</p></section>`,
   );
   writeFileSync(join(root, 'index.html'), makeDeckHtml(slides));
-  const srv = await serveDir(root);
-  const browser = await launch({ offline: false });
+  const browser = await launch();
   t.after(async () => {
     await browser.close();
-    await srv.close();
     rmSync(root, { recursive: true, force: true });
   });
   const page = await browser.newPage({ width: 1440, height: 900, scale: 2, motion: true });
   await page.send('Page.addScriptToEvaluateOnNewDocument', {
     source: `window.__lt = []; new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__lt.push(e.duration); }).observe({ type: 'longtask', buffered: true });`,
   });
-  await page.goto(`${srv.url}/index.html?edit&theme=dark`);
+  await page.goto(`${pathToFileURL(join(root, 'index.html')).href}?edit&theme=dark`);
   await page.waitFor(`window.BeesonEditor && window.BeesonEditor.ready.then(() => true)`, 30_000);
   await page.waitFor(`document.querySelectorAll('.beeson-edit-nav .row .pic').length === 116 && !document.querySelector('.beeson-edit-nav [data-due]')`, 30_000);
   const styled = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-nav .row .pic')].map((pic) => getComputedStyle(pic.shadowRoot.querySelector('h2')).display !== 'none')`);
@@ -449,7 +407,7 @@ test('a backdrop has the size of the window after a resize on another slide', { 
 });
 
 test('stillBox draws an off-screen tycho-viewer once per thumbnail update', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
+  const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ width: 1440, height: 900, scale: 2 });
   await page.goto(`${pathToFileURL(join(TALK, 'test-deck-3d.html')).href}?edit&still&theme=dark`);
@@ -492,15 +450,13 @@ test('uncounted slides typeset speaker notes in the background and update figure
     `<script>window.beesonFigures = ${JSON.stringify(figData)};</script>\n<script src="theme/beeson.js"></script>`,
   );
   writeFileSync(join(root, 'index.html'), html);
-  const srv = await serveDir(root);
-  const browser = await launch({ offline: false });
+  const browser = await launch();
   t.after(async () => {
     await browser.close();
-    await srv.close();
     rmSync(root, { recursive: true, force: true });
   });
   const page = await browser.newPage({ width: 1440, height: 900, scale: 2, motion: true });
-  await page.goto(`${srv.url}/index.html`);
+  await page.goto(pathToFileURL(join(root, 'index.html')).href);
   await page.waitFor(deckSettled, 30_000);
   await page.waitFor(`document.querySelectorAll('.reveal .slides > section')[1].querySelectorAll('aside.notes mjx-container').length > 0`, 10_000);
   await page.waitFor(`!!document.querySelectorAll('.reveal .slides > section')[1].querySelector('.tikz svg rect')`, 10_000);
@@ -541,15 +497,13 @@ test('moving plot labels snap opacity during loop fade without CSS transition la
   };
   const slide0 = `<section><h2>Fade</h2><script type="application/json" id="fade-lbl">${JSON.stringify(spec)}</script><div class="plot bare" data-plot="fade-lbl" style="width:240px;height:240px;"></div></section>`;
   writeFileSync(join(root, 'index.html'), makeDeckHtml([slide0]));
-  const srv = await serveDir(root);
-  const browser = await launch({ offline: false });
+  const browser = await launch();
   t.after(async () => {
     await browser.close();
-    await srv.close();
     rmSync(root, { recursive: true, force: true });
   });
   const page = await browser.newPage({ width: 1440, height: 900, scale: 2, motion: true });
-  await page.goto(`${srv.url}/index.html`);
+  await page.goto(pathToFileURL(join(root, 'index.html')).href);
   await page.waitFor(deckSettled, 30_000);
   const res = await page.evaluate(`(async () => {
     const view = Beeson.plots[0];
@@ -590,15 +544,13 @@ test('fade-out and semi-fade-out plots play while visible and 1-frame tab play b
     ${makePlotMarkup('pf3', 4.0, '', [stillTab])}
   </section>`;
   writeFileSync(join(root, 'index.html'), makeDeckHtml([slide0, slide1]));
-  const srv = await serveDir(root);
-  const browser = await launch({ offline: false });
+  const browser = await launch();
   t.after(async () => {
     await browser.close();
-    await srv.close();
     rmSync(root, { recursive: true, force: true });
   });
   const page = await browser.newPage({ width: 1440, height: 900, scale: 2, motion: true });
-  await page.goto(`${srv.url}/index.html`);
+  await page.goto(pathToFileURL(join(root, 'index.html')).href);
   await page.waitFor(deckSettled, 30_000);
   const out = await page.evaluate(`(async () => {
     Reveal.slide(1);

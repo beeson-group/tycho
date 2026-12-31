@@ -5,11 +5,12 @@ import { fileInside, segmentsOf, type Overlays } from './http.ts';
 const INLINE_FONT = /latin-modern-roman-(?:400-normal|400-italic|500-normal)\.woff2$/;
 const FACE = /@font-face\s*\{[^}]*\}/gi;
 const CSS_URL = /url\((["']?)(?![a-z]+:|\/|#)([^"')]+)\1\)/gi;
+const inlined = (urls: string[]): string => JSON.stringify(urls).replace(/</g, '\\u003c');
 export const coldRun = (late: string[]): string =>
-  `<script>{const c=window.__slidesCold=()=>{const t=document.querySelector('script[data-cold]'),s=document.createElement('script');for(const a of t.attributes)if(a.name!=='type'&&a.name!=='data-cold')s.setAttribute(a.name,a.value);Object.defineProperty(s,'src',{value:new URL(t.dataset.cold,document.baseURI).href});s.text=t.text.replaceAll('<\\x01','<');t.replaceWith(s)};c.late=${JSON.stringify(late)}.map((u)=>new URL(u,document.baseURI).href);c.done=new Promise((r)=>c.end=r)}</script>`;
+  `<script>{const c=window.__slidesCold=()=>{const t=document.querySelector('script[data-cold]'),s=document.createElement('script');for(const a of t.attributes)if(a.name!=='type'&&a.name!=='data-cold')s.setAttribute(a.name,a.value);Object.defineProperty(s,'src',{value:new URL(t.dataset.cold,document.baseURI).href});s.text=t.text.replaceAll('<\\x01','<');t.replaceWith(s)};c.late=${inlined(late)}.map((u)=>new URL(u,document.baseURI).href);c.done=new Promise((r)=>c.end=r)}</script>`;
 export const coldScript = (url: string, text: string, attrs = ''): string => `<script type="text/plain" data-cold="${url}"${attrs}>${text}</script><script>__slidesCold()</script>`;
 export const coldTail = (fp: string, warm: string[]): string =>
-  `<script>__slidesCold.end();setTimeout(()=>Promise.all(${JSON.stringify(warm)}.concat(window.__slidesDefer?.rest??[]).map((u)=>fetch(u).then((r)=>r.ok?r.arrayBuffer():Promise.reject()))).then(()=>{document.cookie='slides_tv=${fp}; Path='+location.pathname.replace(/[^/]*$/,'')+'; Max-Age=31536000; SameSite=Lax'+(location.protocol==='https:'?'; Secure':'')},()=>{}),0)</script>`;
+  `<script>__slidesCold.end();setTimeout(()=>Promise.all(${inlined(warm)}.concat(window.__slidesDefer?.rest??[]).map((u)=>fetch(u).then((r)=>r.ok?r.arrayBuffer():Promise.reject()))).then(()=>{document.cookie='slides_tv=${fp}; Path='+location.pathname.replace(/[^/]*$/,'')+'; Max-Age=31536000; SameSite=Lax'+(location.protocol==='https:'?'; Secure':'')},()=>{}),0)</script>`;
 
 type Piece = { text: string; urls: string[]; faces?: string };
 const pieces = new Map<string, Promise<Piece | null>>();

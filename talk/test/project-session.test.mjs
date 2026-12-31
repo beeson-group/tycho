@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { inflateRawSync } from 'node:zlib';
 import { canConfine, compileFigure, findTools, sandboxProfile } from '../scripts/figures.mjs';
 import { externalUrlsOf, openProject, readProjectMeta } from '../theme/edit.mjs';
+import { coldRun, coldTail } from '../src/edit/cold.ts';
 import { cleanStem } from '../src/edit/project.ts';
 import { cssExternalUrls, singleOf } from '../src/edit/single.ts';
 import { install as installEnd } from '../src/session/client/end.ts';
@@ -910,4 +911,13 @@ test('the URLs of a style are read in linear time when a url( is not closed', ()
     assert.ok(performance.now() - start < 5000, `${tail.slice(0, 8)} took ${performance.now() - start} ms`);
   }
   assert.deepEqual(cssExternalUrls(`a{b:url(https://b.test/y.woff)} c{d:URL('//c.test/z')} e{f:url()} g{h:url("data:x")} i{j:url(https://d.test/a b)}`), ['https://b.test/y.woff', '//c.test/z']);
+});
+
+test('a file name of a deck cannot end the inline scripts of the first visit', () => {
+  const name = 'a</script><script>alert(1)</script>.js';
+  for (const html of [coldRun([name]), coldTail('abc', [name])]) {
+    assert.equal(html.match(/<\/script/g).length, 1);
+    const [list] = JSON.parse(/\["a.*?\.js"\]/.exec(html)[0]);
+    assert.equal(list, name);
+  }
 });

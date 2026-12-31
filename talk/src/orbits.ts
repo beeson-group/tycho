@@ -708,8 +708,6 @@ export class Orbits {
   private finished = false;
   private W = 0;
   private H = 0;
-  private boxW = 0;
-  private boxH = 0;
   private scale = 1;
   private lw = 1;
   private paths: Path[] = [];
@@ -1017,22 +1015,6 @@ export class Orbits {
     const w = this.el.offsetWidth, h = this.el.offsetHeight;
     if (r.width === 0 || r.height === 0 || w === 0 || h === 0) return;
     this.unghost();
-    const targetW = Math.max(1, Math.round(r.width * dpr));
-    const targetH = Math.max(1, Math.round(r.height * dpr));
-    if (
-      this.W > 0 &&
-      w === this.boxW &&
-      h === this.boxH &&
-      this.pathsFor === [this.W, this.H, this.cx, this.cy, this.half].join() &&
-      targetW <= this.W * 1.35 &&
-      targetW >= this.W * 0.5 &&
-      targetH <= this.H * 1.35 &&
-      targetH >= this.H * 0.5
-    ) {
-      return;
-    }
-    this.boxW = w;
-    this.boxH = h;
     if (this.fitted && this.trajectories.length) {
       const section = this.el.closest('section');
       const box = { left: this.el.offsetLeft, top: this.el.offsetTop, width: w, height: h };

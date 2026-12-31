@@ -88,7 +88,7 @@ function watchPairing(pairing: Pairing, liveSlides: Element): void {
   rootObservers.get(liveSlides)?.disconnect();
   const tracker: Tracker = {
     dirty: new Set(),
-    all: false,
+    all: true,
     drain() {
       note(observer.takeRecords());
     },
@@ -823,14 +823,12 @@ function fastDeck(source: Source, pairing: Pairing, math: MathLookup, tags: Map<
   const slices: { start: number; end: number; html: string }[] = [];
   let delta = 0;
   for (const { c, m, range } of items) {
-    const beforeEdits = r.edits.length;
+    const beforeEdits = r.edits.length, beforeWarnings = r.warnings.length;
     const html = r.element(m, c, range.start + delta);
     if (r.edits.length !== beforeEdits) {
       slices.push({ start: range.start, end: range.end, html });
       delta += html.length - (range.end - range.start);
-    } else {
-      tracker.dirty.delete(c);
-    }
+    } else if (r.warnings.length === beforeWarnings) tracker.dirty.delete(c);
   }
   let text = source.text;
   let sharedStart = -1;
@@ -870,6 +868,23 @@ function fastDeck(source: Source, pairing: Pairing, math: MathLookup, tags: Map<
   return { text: out, edits: [...r.edits, { start, end, text: tag }], changed: r.changed, warnings: r.warnings, places: r.places.map((p) => p + grown) };
 }
 
+function watchFrom(source: Source, pairing: Pairing, r: Renderer): void {
+  const tracker = trackers.get(pairing), root = pairing.root;
+  if (!tracker || !root || r.warnings.length) return;
+  const live = [...root.children].filter((c) => c.localName === 'section' && !generated(c));
+  const inFile = source.slides.children.filter((s): s is SrcEl => s.kind === 'element' && s.tag === 'section');
+  if (live.length !== inFile.length || live.some((c, i) => pairing.elements.get(c) !== inFile[i])) return;
+  const ranges = inFile.map(elementRange);
+  const dirty = new Set<Element>();
+  for (const e of r.edits) {
+    const i = ranges.findIndex((range) => range && range.start <= e.start && e.end <= range.end);
+    if (i < 0) return;
+    dirty.add(live[i]);
+  }
+  tracker.dirty = dirty;
+  tracker.all = false;
+}
+
 export function renderDeck(source: Source, pairing: Pairing, math: MathLookup, tags: Map<Element, TagEdit> = new Map()): Rendered {
   const fast = fastDeck(source, pairing, math, tags);
   if (fast) return fast;
@@ -877,6 +892,7 @@ export function renderDeck(source: Source, pairing: Pairing, math: MathLookup, t
   const range = elementRange(source.slides);
   let text = source.text;
   if (range && pairing.root) text = text.slice(0, range.start) + r.element(source.slides, pairing.root, range.start) + text.slice(range.end);
+  watchFrom(source, pairing, r);
   const body = source.body;
   const edit = body && pairing.root && tags.get(document.body);
   const tag = edit ? renderTag(source.text, body.open!, body.attrs, edit) : null;

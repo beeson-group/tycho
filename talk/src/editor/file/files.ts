@@ -745,7 +745,7 @@ export function install(app: App): void {
   });
   void loadRecents().then(() => app.report()).catch(() => {});
   app.listen('history', () => {
-    if (app.dirty && !app.session) cleanIfSaved();
+    if (app.dirty) cleanIfSaved();
   });
   app.listen('dirty', scheduleAutosave);
   app.listen('session', () => {

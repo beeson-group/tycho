@@ -9,6 +9,7 @@ import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
 import { coverOf, Thumbs, withCover } from '../server/verify.ts';
 import { suggest } from '../web/src/suggest.ts';
+import { dropper, stays } from './helpers/drop.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 const DAY = 86_400_000;
@@ -939,6 +940,23 @@ test('Disable, Remove, and Revoke of the admin ask a second time, and a member i
     await page.until(async () => (await page.textOf(row('@guest'))) === null, 'the login to leave the page');
     assert.equal(await page.textOf(row('@kept', '.muted')), 'Visitor');
   }
+});
+
+test('a file dropped on the home page or on a dialog does nothing, and the cursor shows that it is refused', { timeout: 60_000 }, async (t) => {
+  const { running } = await boot(t);
+  const alice = await signIn(running.url, 'alice', 'Alice');
+  await create(alice, 'L1 Gateway');
+  const drop = dropper(t);
+  const page = await (await browse(t))(alice, running.url);
+  await page.waitFor(`!!document.querySelector('.tile')`);
+  const centerOf = (selector) => page.evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  await stays(page, drop, await centerOf('.tile'), 'a talk');
+  await stays(page, drop, { x: 720, y: 800 }, 'the page below the talks');
+  await page.press(button('New Talk'));
+  await page.waitFor(`!!document.querySelector('.dialog input')`);
+  await stays(page, drop, await centerOf('.dialog'), 'a dialog');
+  await stays(page, drop, await centerOf('.dialog input'), 'a field of a dialog');
+  await stays(page, drop, { x: 8, y: 8 }, 'the page behind a dialog');
 });
 
 test('the colors of the rings are those of the theme', () => {

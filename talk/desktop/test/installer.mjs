@@ -67,7 +67,8 @@ describe('on macOS', { skip: process.platform !== 'darwin' }, () => {
         close();
       }
       assert.deepEqual(askedFor(requests), asked);
-      console.log(JSON.stringify(requests.map(({ place, name, search, headers }) => ({ place, name, search, headers }))));
+      const { host, connection, ...sent } = requests[0].headers;
+      assert.deepEqual(sent, { accept: 'application/json', 'accept-encoding': 'gzip, deflate', 'accept-language': '*', 'user-agent': 'tycho.talk' });
       if (answer) await until(() => existsSync(app) && statSync(app).ino !== folder, 'the installed update');
     }
   });
@@ -116,7 +117,9 @@ describe('on Windows', { skip: process.platform !== 'win32' || !process.env.CI }
       } finally {
         close();
       }
-      console.log(JSON.stringify(requests.map(({ place, name, search, headers }) => ({ place, name, search, headers }))));
+      const { host, connection, ...sent } = requests[0].headers;
+      assert.deepEqual(sent, {});
+      assert.deepEqual([...new URLSearchParams(requests[0].search).keys()], ['id', 'localVersion', 'arch']);
       const packed = released.find((file) => file.endsWith('-full.nupkg'));
       const asked = askedFor(requests);
       assert.deepEqual(asked.slice(0, 3), throughRedirects('RELEASES'));

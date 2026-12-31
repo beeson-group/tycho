@@ -62,7 +62,20 @@ export const PEOPLE = {
   d: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M5 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0', 'M22 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75'],
 } as const;
 
+export const REPOSITORY = {
+  d: [
+    'M10 2v7.751a.25.25 0 0 0 .407.195l2.28-1.834a.5.5 0 0 1 .627 0l2.28 1.834A.25.25 0 0 0 16 9.751V2',
+    'M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20',
+  ],
+} as const;
+
 export const CIRCLE_ARROW_UP = { d: ['M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0', 'm16 12-4-4-4 4', 'M12 16V8'] } as const;
+
+export const GLOBE = { d: ['M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0', 'M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20', 'M2 12h20'] } as const;
+
+export const BAN = { d: ['M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0', 'M4.929 4.929 19.07 19.071'] } as const;
+
+export const CHECK = { d: ['M20 6 9 17l-5-5'] } as const;
 
 export const GLYPHS = {
   house: HOUSE,
@@ -251,7 +264,7 @@ export const EDITOR_GLYPHS = {
   navigator: { d: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2-2v-14a2 2 0 0 1 2-2z', 'M9 3v18'] },
   inspector: { d: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2-2v-14a2 2 0 0 1 2-2z', 'M15 3v18'] },
   notes: { d: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2-2v-14a2 2 0 0 1 2-2z', 'M3 15h18'] },
-  check: { d: ['M20 6 9 17l-5-5'] },
+  check: CHECK,
   minus: { d: ['M5 12h14'] },
   fit: { d: ['M8 3H5a2 2 0 0 0-2 2v3', 'M21 8V5a2 2 0 0 0-2-2h-3', 'M3 16v3a2 2 0 0 0 2 2h3', 'M16 21h3a2 2 0 0 0 2-2v-3'] },
   crop: { d: ['M6 2v14a2 2 0 0 0 2 2h14', 'M18 22V8a2 2 0 0 0-2-2H2'] },

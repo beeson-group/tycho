@@ -43,6 +43,10 @@
   --data-3: #009e73;
   --data-5: #0072b2;
   --data-7: #cc79a7;
+  --github-link: #0969da;
+  --github-line: #d1d9e0;
+  --github-muted: #59636e;
+  --github-chosen: #ddf4ff;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
   --serif: "Latin Modern Roman", "STIX Two Text", Georgia, serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -75,6 +79,10 @@
     --deck-bg: #050505;
     --deck-text: #f2f2ef;
     --deck-muted: #7c7c76;
+    --github-link: #4493f8;
+    --github-line: #3d444d;
+    --github-muted: #9198a1;
+    --github-chosen: rgba(56, 139, 253, 0.16);
   }
 }
 
@@ -431,63 +439,494 @@ textarea.field {
   width: 820px;
 }
 
-.connect-dialog > .field {
-  height: 34px;
+.dialog.connect-dialog {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  gap: 14px;
+  width: 540px;
 }
 
-.connect-dialog .repositories {
+.connect-dialog > * {
+  grid-column: 1 / -1;
+}
+
+.connect-dialog .icon {
+  display: block;
   flex: none;
-  height: 172px;
-  overflow: auto;
-  overscroll-behavior: contain;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--bg);
+  width: 16px;
+  height: 16px;
 }
 
-.connect-dialog .repositories > div {
+.connect-dialog > h3 {
   display: flex;
+  grid-column: 1;
   align-items: center;
-  gap: 12px;
-  height: 34px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--line);
-  cursor: default;
+  gap: 10px;
+  font-size: 16px;
 }
 
-.connect-dialog .repositories > [aria-selected="true"] {
-  background: var(--pressed);
+.connect-dialog > h3 .icon {
+  width: 22px;
+  height: 22px;
 }
 
-.connect-dialog .repositories > [aria-disabled="true"] {
-  color: var(--muted);
+.connect-dialog .account {
+  display: flex;
+  grid-column: 2;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 600;
 }
 
-.connect-dialog .repositories .grow {
-  flex: 1;
+.connect-dialog .account .avatar {
+  width: 20px;
+  height: 20px;
+}
+
+.connect-dialog .account > :last-child,
+.connect-dialog .name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.connect-dialog .repositories .grow + .muted {
+.connect-dialog .search {
+  position: relative;
+}
+
+.connect-dialog .search .icon {
+  position: absolute;
+  top: 9px;
+  left: 10px;
+  color: var(--github-muted);
+  pointer-events: none;
+}
+
+.connect-dialog .field {
+  height: 34px;
+  padding-left: 34px;
+  border-color: var(--github-line);
+}
+
+.connect-dialog .repositories {
+  height: 231px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--github-line);
+  border-radius: 8px;
+}
+
+.connect-dialog .repositories > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 46px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--github-line);
+  color: var(--github-muted);
+  cursor: default;
+}
+
+.connect-dialog .repositories > :nth-child(n + 5):last-child {
+  height: 45px;
+  border-bottom: 0;
+}
+
+.connect-dialog .repositories > [aria-selected="true"] {
+  background: var(--github-chosen);
+  box-shadow: inset 3px 0 var(--github-link);
+}
+
+@media (prefers-color-scheme: dark) {
+  .connect-dialog .repositories > [aria-selected="true"] {
+    --github-link: #58a6ff;
+    --github-muted: #b7bdc8;
+  }
+}
+
+.connect-dialog .name {
+  color: var(--github-link);
+  font-weight: 600;
+}
+
+.connect-dialog [aria-disabled="true"] .name {
+  color: inherit;
+}
+
+.connect-dialog .visibility {
   flex: none;
+  padding: 0 7px;
+  border: 1px solid var(--github-line);
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.connect-dialog .time {
+  flex: none;
+  margin-left: auto;
   font-variant-numeric: tabular-nums;
 }
 
 .connect-dialog .repositories p {
-  margin: 10px 12px;
+  margin: 13px 12px;
 }
 
 .connect-dialog .new {
   align-self: center;
   margin-right: auto;
+  color: var(--github-link);
   text-decoration: none;
 }
 
 .connect-dialog .new:hover {
+  text-decoration: underline;
+}
+
+.dialog.share-dialog {
+  gap: 0;
+  width: 540px;
+  padding: 0;
+  overflow: visible;
+}
+
+.share-dialog .icon,
+.menu .choice .icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.share-dialog > h3 {
+  flex: none;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--line);
+  overflow: hidden;
+  font-size: 16px;
+  line-height: 51px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-dialog .ask {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  padding: 18px 24px 0;
+}
+
+.share-dialog .ask > .btn {
+  height: 36px;
+  padding: 0 16px;
+}
+
+.share-dialog .names {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.share-dialog .chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 8px;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  background: var(--control);
+}
+
+.share-dialog .chips:focus-within {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px var(--focus);
+}
+
+.share-dialog .chips input {
+  flex: 1 0 auto;
+  height: 24px;
+  padding: 0 2px;
+  border: 0;
+  outline: none;
+  background: transparent;
+}
+
+@media (pointer: coarse) {
+  .connect-dialog .field,
+  .share-dialog .chips input {
+    font-size: 16px;
+  }
+}
+
+.share-dialog .chips input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.share-dialog .chip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding-left: 3px;
+  border-radius: 12px;
+  background: var(--pressed);
+}
+
+.share-dialog .chip > :nth-child(2) {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-dialog .chip button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-left: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.share-dialog .chip button:hover {
   color: var(--text);
+}
+
+.share-dialog .chip button:focus-visible {
+  outline-offset: -2px;
+}
+
+.share-dialog .chip .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.share-dialog .suggest {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 5px);
+  right: 0;
+  left: 0;
+  max-height: min(232px, 40dvh);
+  padding: 5px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--menu-line);
+  border-radius: 9px;
+  background: var(--panel);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.28);
+}
+
+.share-dialog .suggest > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 9px;
+  border-radius: 6px;
+  cursor: default;
+}
+
+.share-dialog .suggest > [aria-selected="true"] {
+  background: var(--highlight);
+}
+
+.share-dialog .suggest b {
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.share-dialog .who {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 17px;
+}
+
+.share-dialog .who > *,
+.share-dialog .handle > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-dialog .handle {
+  display: flex;
+}
+
+.share-dialog .handle > * + * {
+  flex: none;
+  white-space: pre;
+}
+
+.share-dialog :is(.suggest, .person) .avatar {
+  width: 32px;
+  height: 32px;
+  font-size: 12px;
+}
+
+.share-dialog .shares {
+  min-height: 0;
+  padding: 22px 24px 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.share-dialog h4 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.share-dialog .members {
+  margin-top: 8px;
+}
+
+.share-dialog .members + h4 {
+  margin-top: 20px;
+}
+
+.share-dialog .person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 46px;
+}
+
+.share-dialog .role {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  font-weight: 500;
+}
+
+.share-dialog .managed .role {
+  width: 10em;
+  padding-right: 28px;
+}
+
+.share-dialog .managed .role:has(.pick) {
+  padding-right: 0;
+}
+
+.share-dialog .confirm {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 2px 0 8px;
+}
+
+.share-dialog .pick {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.share-dialog .pick:hover {
+  background: var(--hover);
+}
+
+.share-dialog .pick[aria-expanded="true"] {
+  background: var(--pressed);
+}
+
+.share-dialog .pick > .icon:last-child {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+
+.share-dialog .pick[aria-expanded="true"] > .icon:last-child {
+  transform: rotate(180deg);
+}
+
+.share-dialog .pick.danger,
+.share-dialog .pick.danger > .icon:last-child {
+  color: var(--error);
+}
+
+.share-dialog .pick.boxed {
+  justify-content: space-between;
+  width: 6.6em;
+  height: 36px;
+  padding: 0 9px 0 12px;
+  border: 1px solid var(--control-line);
+  background: var(--control);
+}
+
+.share-dialog .pick.boxed[aria-expanded="true"] {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px var(--focus);
+}
+
+.share-dialog .pick.where {
+  margin: 6px 0 0 -10px;
+}
+
+.share-dialog .link {
+  height: 42px;
+  margin-top: 10px;
+}
+
+.share-dialog .url {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  padding: 4px 4px 4px 12px;
+  border-radius: 6px;
+  background: var(--canvas);
+}
+
+.share-dialog .url code {
+  flex: 1;
+  min-width: 0;
+  max-height: 100%;
+  overflow: auto;
+  font: 12.5px/17px var(--mono);
+  word-break: break-all;
+  -webkit-user-select: all;
+  user-select: all;
+}
+
+.share-dialog .url .btn {
+  font-weight: 500;
+}
+
+.share-dialog .url .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.share-dialog > .end {
+  flex: none;
+  margin: 0;
+  padding: 12px 24px;
+  border-top: 1px solid var(--line);
 }
 
 .dialog h3 {
@@ -857,6 +1296,28 @@ button:focus-visible > .home-logo .home {
 .browser .menu [role="menuitem"] {
   height: 32px;
   padding: 0 11px;
+}
+
+.menu:has(.choice) {
+  min-width: 190px;
+}
+
+.menu .choice[role] {
+  gap: 10px;
+  height: 32px;
+  padding: 0 9px;
+}
+
+.menu .choice[aria-checked="true"]::before {
+  content: none;
+}
+
+.menu .choice > .icon + .icon {
+  margin-left: auto;
+}
+
+.menu .choice.danger {
+  color: var(--error);
 }
 
 .menu .head {
@@ -1337,6 +1798,42 @@ button:focus-visible > .home-logo .home {
     width: 100%;
     max-height: calc(100dvh - 24px);
     padding: 16px;
+  }
+
+  .dialog.share-dialog {
+    width: 100%;
+    padding: 0;
+  }
+
+  .share-dialog > h3 {
+    padding: 0 16px;
+  }
+
+  .share-dialog .ask {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding: 16px 16px 0;
+  }
+
+  .share-dialog .names {
+    flex: 0 0 100%;
+  }
+
+  .share-dialog .shares {
+    padding: 22px 16px 18px;
+  }
+
+  .share-dialog .link {
+    height: 56px;
+  }
+
+  .share-dialog .url code {
+    font-size: 11.5px;
+    line-height: 16px;
+  }
+
+  .share-dialog > .end {
+    padding: 12px 16px;
   }
 }
 

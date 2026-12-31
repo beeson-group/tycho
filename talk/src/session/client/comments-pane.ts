@@ -193,7 +193,7 @@ class Pane {
     const want = this.groupsOf('open', open, places);
     if (!want.length) want.push(this.empty);
     want.push(this.fold, ...this.groupsOf('resolved', this.unfolded ? resolved : [], places));
-    this.fold.hidden = !resolved.length;
+    if (this.fold.hidden !== !resolved.length) this.fold.hidden = !resolved.length;
     const count = `${resolved.length} resolved`;
     if (this.count.textContent !== count) this.count.textContent = count;
     if (this.fold.getAttribute('aria-expanded') !== String(this.unfolded)) this.fold.setAttribute('aria-expanded', String(this.unfolded));

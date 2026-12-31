@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { CIRCLE_ARROW_UP, EDITOR_GLYPHS, GLYPHS, PEOPLE } from '../../web/src/runtime/icons.ts';
+import { BAN, CIRCLE_ARROW_UP, EDITOR_GLYPHS, GLOBE, GLYPHS, PEOPLE, REPOSITORY } from '../../web/src/runtime/icons.ts';
 import { hasIcon } from '../src/editor/ui/icons.ts';
 
 const SHARED = resolve('../web/src/runtime/icons.ts');
@@ -13,7 +13,7 @@ const filesOf = (folder) =>
     .filter((path) => path !== SHARED);
 
 test('there is one copy of each icon of the editor and of the runtime', () => {
-  const sets = [GLYPHS, EDITOR_GLYPHS, { people: PEOPLE, circleArrowUp: CIRCLE_ARROW_UP }];
+  const sets = [GLYPHS, EDITOR_GLYPHS, { people: PEOPLE, circleArrowUp: CIRCLE_ARROW_UP, globe: GLOBE, ban: BAN, repository: REPOSITORY }];
   const paths = sets.flatMap((set) => Object.entries(set).flatMap(([name, { d, filled = [] }]) => [...d, ...filled].map((path) => [name, path])));
   const own = Object.entries(EDITOR_GLYPHS).map(([name, glyph]) => [JSON.stringify(glyph), name]);
   assert.equal(new Set([...own, ...Object.entries(GLYPHS).map(([name, glyph]) => [JSON.stringify(glyph), name])].map(([glyph]) => glyph)).size, own.length + Object.keys(GLYPHS).length);

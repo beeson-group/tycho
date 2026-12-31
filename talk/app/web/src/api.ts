@@ -37,7 +37,7 @@ export type Project = {
   present: { name: string; color: number; avatarUrl?: string }[];
 };
 
-export type Repository = { repo: string; time: number };
+export type Repository = { repo: string; time: number; private?: boolean };
 
 export type DeletedProject = { id: string; title: string; deletedAt: number };
 
@@ -71,6 +71,8 @@ export type Member = {
   role: 'owner' | 'editor' | 'viewer';
   status: 'pending' | 'accepted';
 };
+
+export type Person = Pick<Member, 'login' | 'name' | 'avatarUrl'>;
 
 export type FileEntry = {
   path: string;
@@ -230,15 +232,16 @@ export const api = {
 
   respondInvite: (projectId: string, action: 'accept' | 'decline') =>
     request<{ status: string }>(`/api/projects/${encodeURIComponent(projectId)}/invite/respond`, { method: 'POST', body: JSON.stringify({ action }) }),
+  people: () => request<{ people: Person[] }>('/api/people'),
   listMembers: (projectId: string) => request<{ members: Member[] }>(`/api/projects/${encodeURIComponent(projectId)}/shares`),
   shareProject: (projectId: string, login: string, role: 'editor' | 'viewer') =>
     request<{ status: string }>(`/api/projects/${encodeURIComponent(projectId)}/shares`, { method: 'POST', body: JSON.stringify({ login, role }) }),
   revokeMember: (projectId: string, userId: string) =>
     request<{ ok: true }>(`/api/projects/${encodeURIComponent(projectId)}/shares/${encodeURIComponent(userId)}`, { method: 'DELETE' }),
-  setShowLink: (projectId: string, enabled: boolean, rotate = false) =>
+  setShowLink: (projectId: string, enabled: boolean) =>
     request<{ showLinkEnabled: boolean; showLinkToken: string | null; url: string | null }>(
       `/api/projects/${encodeURIComponent(projectId)}/show-link`,
-      { method: 'POST', body: JSON.stringify({ enabled, rotate }) },
+      { method: 'POST', body: JSON.stringify({ enabled }) },
     ),
 
   previewUpgrade: (projectId: string) =>

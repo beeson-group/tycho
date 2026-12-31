@@ -381,3 +381,72 @@ test('a server is closed once, also when it is asked to close again after anothe
   const talk = await ann.create(DECK);
   assert.equal((await ann.open(talk.id)).text, DECK);
 });
+
+const idOf = () => toBase64Url(randomBytes(16));
+
+async function atTheLimit(t) {
+  const { server, ann } = await admin(t);
+  const [owner, editor] = [await server.person('ben'), await server.person('cy')];
+  const [talk, other] = await together(owner, editor);
+  await talk.write('files/film.mp4', figure(5 * 1024 * 1024));
+  await other.sync();
+  const { used } = await owner.account();
+  await ann.setLimit(owner.id, used + 10_000);
+  return { server, owner, editor, talk, other, used };
+}
+
+test('a larger file in place of another is refused before its first piece, and the text is still synced', { timeout: 60_000 }, async (t) => {
+  const { server, owner, talk, other, used } = await atTheLimit(t);
+  await assert.rejects(talk.write('files/film.mp4', figure(12 * 1024 * 1024)), code(507, 'storage-full'));
+  assert.equal((await owner.account()).used, used);
+  talk.edit(talk.text.replace('Words of slide 0', 'Words after it'));
+  await settle(talk, other);
+  await talk.write('files/film.mp4', figure(5 * 1024 * 1024));
+  assert.equal((await owner.account()).used, countedIn(server));
+});
+
+test('pieces with new names are counted, also when the file that they would replace is larger than each of them', { timeout: 60_000 }, async (t) => {
+  const { owner, editor, talk, used } = await atTheLimit(t);
+  const id = await talk.key.partId('files/film.mp4');
+  const send = () => editor.request('PUT', `talks/${talk.id}/pieces/${id}?file=${idOf()}&i=0`, new Uint8Array(BOX_MAX));
+  await send();
+  for (let i = 0; i < 3; i++) await assert.rejects(send(), code(507, 'storage-full'));
+  assert.ok((await owner.account()).used < used + 1.01 * BOX_MAX);
+});
+
+test('a piece is not added to a file that a part of the talk names', async (t) => {
+  const { server, ann } = await admin(t);
+  const [talk, other] = await together(ann, await server.person('ben'));
+  await talk.write('comments', bytes('a comment'));
+  const files = rows(server, 'SELECT id, file FROM parts');
+  assert.equal(files.length, 2);
+  for (const { id } of files)
+    for (const { file } of files) {
+      const upto = id === files[0].id ? '' : `&upto=${talk.version}`;
+      for (const query of ['', upto])
+        await assert.rejects(ann.request('PUT', `talks/${talk.id}/pieces/${id}?file=${file}&i=1${query}`, new Uint8Array(100)), (e) => e.status === 409);
+    }
+  await other.sync();
+  assert.equal((await ann.open(talk.id)).text, DECK);
+  assert.equal(textOf(await other.read('comments')), 'a comment');
+});
+
+test('the pieces of a text that was refused as a whole are not counted any more', async (t) => {
+  const { server, ann } = await admin(t);
+  const [first, second] = await together(ann, await server.person('ben'));
+  first.edit(first.text.replace('Words of slide 0', 'Words of Ann'));
+  await first.send();
+  await first.receive();
+  second.edit(second.text.replace('Words of slide 1', 'Words of Ben'));
+  const id = await first.key.partId('index.html');
+  const query = `file=${idOf()}&upto=${first.version}`;
+  await ann.request('PUT', `talks/${first.id}/pieces/${id}?${query}&i=0`, new Uint8Array(BOX_MAX));
+  await second.send();
+  assert.equal(rows(server, 'SELECT * FROM pieces').length, 2);
+  const { version } = first.parts.get('index.html');
+  await assert.rejects(ann.request('PUT', `talks/${first.id}/parts/${id}?was=${version}&${query}`, undefined, { 'x-head': 'AQ' }), code(409, 'changed'));
+  assert.equal(rows(server, 'SELECT * FROM pieces').length, 1);
+  assert.equal((await ann.account()).used, countedIn(server));
+  await settle(first, second);
+  assert.equal(first.text, DECK.replace('Words of slide 0', 'Words of Ann').replace('Words of slide 1', 'Words of Ben'));
+});

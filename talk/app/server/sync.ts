@@ -71,6 +71,7 @@ type PartRow = SealedPart & { file: string | null };
 type PieceRow = { path: string; size: number };
 type OwnedTalk = { id: string; owner: number };
 type PartInfo = Omit<SealedPart, 'head'>;
+type Upload = { owner: number; file: string; n: number; stored: number; replaced: number };
 type GithubUser = { id: number; login: string; name: string | null; email: string | null; avatar_url: string | null };
 
 class Refusal extends Error {
@@ -144,7 +145,8 @@ function networkOf(address: string): string {
 }
 
 const flushed = (file: number) => new Promise<void>((done, fail) => fsync(file, (e) => (e ? fail(e) : done())));
-const countedFile = (pieces: { size: number }[]) => pieces.reduce((sum, { size }) => sum + ROW_BYTES + Math.ceil(size / BLOCK_BYTES) * BLOCK_BYTES, 0);
+const counted = (size: number) => Math.ceil(size / BOX_MAX) * ROW_BYTES + Math.ceil(size / BLOCK_BYTES) * BLOCK_BYTES;
+const countedFile = (pieces: { size: number }[]) => pieces.reduce((sum, { size }) => sum + counted(size), 0);
 
 export class SyncServer {
   private readonly config: ServerConfig;
@@ -270,10 +272,10 @@ export class SyncServer {
     if (at === 'PUT talks *') return this.answerFlushed(res, this.create(req, account, id, query));
     if (at === 'GET talks * changes') return this.feed(req, res, account, id, query);
     if (at === 'POST talks * changes') return this.answerChange(res, await this.change(req, account, id, query));
-    if (at === 'GET talks * pieces *') return answer(res, 200, { n: this.piecesOf(account, id, matching(name, ID), query).n });
-    if (at === 'PUT talks * pieces *') return this.answerFlushed(res, await this.piece(req, account, id, matching(name, ID), query));
+    if (at === 'GET talks * pieces *') return answer(res, 200, { n: this.uploadOf(account, id, matching(name, ID), query).n });
+    if (at === 'PUT talks * pieces *') return this.answerFlushed(res, await this.orDropped(id, query, () => this.piece(req, account, id, matching(name, ID), query)));
     if (at === 'GET talks * parts *') return this.read(res, account, id, name);
-    if (at === 'PUT talks * parts *') return this.answerFlushed(res, this.write(req, account, id, matching(name, ID), query));
+    if (at === 'PUT talks * parts *') return this.answerFlushed(res, await this.orDropped(id, query, () => this.write(req, account, id, matching(name, ID), query)));
     if (at === 'PUT talks * people *') return this.answerFlushed(res, this.share(req, account, id, numberOf(name), query.get('role')));
     if (at === 'DELETE talks * people *') return this.answerFlushed(res, this.unshare(account, id, numberOf(name)));
     throw notFound();
@@ -437,14 +439,14 @@ export class SyncServer {
     return { n, version: formatVersion(this.run, n), time };
   }
 
-  private fits(owner: number, bytes: number): void {
+  private fits(owner: number, bytes: number, replaced = 0): void {
     const { used, max } = this.one<AccountRow>('SELECT used, max FROM accounts WHERE id = ?', owner)!;
-    if (bytes > 0 && used + bytes > max) throw storageFull('storage of the owner of this talk');
+    if (used + bytes - replaced > max) throw storageFull('storage of the owner of this talk');
     if (this.freeBytes() < DISK_LEFT) throw storageFull('disk of the server');
   }
 
   private charge(owner: number, bytes: number, replaced = 0): void {
-    if (bytes > 0) this.fits(owner, bytes - replaced);
+    if (bytes > 0) this.fits(owner, bytes, replaced);
     this.all('UPDATE accounts SET used = used + ? WHERE id = ?', bytes, owner);
   }
 
@@ -610,24 +612,50 @@ export class SyncServer {
     return upto;
   }
 
-  private piecesOf(account: AccountRow, id: string, name: string, query: URLSearchParams): { owner: number; file: string; n: number; replaced: number } {
+  private async orDropped<T>(id: string, query: URLSearchParams, work: () => T | Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (e) {
+      const file = query.get('file');
+      if (file && query.has('upto') && e instanceof Refusal && ['changed', 'unknown'].includes(e.code))
+        this.together(() => {
+          const talk = this.one<OwnedTalk>('SELECT id, owner FROM talks WHERE id = ?', id)!;
+          if (!this.isInUse(id, file)) this.charge(talk.owner, -this.removeFile(talk, file));
+        });
+      throw e;
+    }
+  }
+
+  private isInUse(talk: string, file: string): boolean {
+    return this.one('SELECT id FROM parts WHERE talk = ? AND file = ?', talk, file) !== undefined;
+  }
+
+  private uploadOf(account: AccountRow, id: string, name: string, query: URLSearchParams): Upload {
     const file = matching(query.get('file'), ID);
     const talk = this.one('SELECT id FROM talks WHERE id = ?', id) ? this.access(account, id, 'edit') : null;
     const of = talk ?? { id, owner: account.id };
     const before = this.partOf(id, name)?.file;
     if (talk?.deck === name && before !== file && !query.has('upto')) throw taken();
     if (talk && before !== file) this.foldAt(talk, name, query);
-    const replaced = before ? countedFile(this.filePieces(of, before)) : 0;
-    return { owner: of.owner, file, n: this.filePieces(of, file).length, replaced };
+    const pieces = this.filePieces(of, file);
+    if (query.has('i') && numberOf(query.get('i')) === pieces.length && this.isInUse(id, file)) throw changed();
+    return {
+      owner: of.owner,
+      file,
+      n: pieces.length,
+      stored: pieces.reduce((sum, { size }) => sum + size, 0),
+      replaced: before ? countedFile(this.filePieces(of, before)) : 0,
+    };
   }
 
   private async piece(req: IncomingMessage, account: AccountRow, id: string, name: string, query: URLSearchParams): Promise<{ n: number }> {
     const i = numberOf(query.get('i'));
     const size = lengthOf(req, BOX_MAX);
+    const whole = numberOf(query.get('size') ?? '0');
     if (!size) throw invalid();
-    const { owner, n, replaced } = this.piecesOf(account, id, name, query);
+    const { owner, n, stored, replaced } = this.uploadOf(account, id, name, query);
     if (i !== n) return { n };
-    this.fits(owner, countedFile([{ size }]) - replaced);
+    this.fits(owner, counted(Math.max(size, whole - stored)), replaced);
     const path = randomBytes(16).toString('hex');
     let kept = false;
     try {
@@ -639,9 +667,9 @@ export class SyncServer {
         await handle.close();
       }
       return this.together(() => {
-        const { owner, file, n, replaced } = this.piecesOf(account, id, name, query);
+        const { owner, file, n, replaced } = this.uploadOf(account, id, name, query);
         if (i !== n) return { n };
-        this.charge(owner, countedFile([{ size }]), replaced);
+        this.charge(owner, counted(size), replaced);
         this.all('INSERT INTO pieces (talk, file, i, owner, path, size, time) VALUES (?, ?, ?, ?, ?, ?, ?)', id, file, i, owner, path, size, Date.now());
         kept = true;
         return { n: n + 1 };

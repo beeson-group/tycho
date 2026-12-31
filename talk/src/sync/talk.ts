@@ -425,10 +425,11 @@ export class SyncTalk {
     const file = await this.key.fileId(id, bytes);
     const path = `talks/${this.id}/pieces/${id}?file=${file}${query}`;
     const pieces = Math.max(1, Math.ceil(bytes.length / PIECE_BYTES));
+    const size = bytes.length + pieces * SEAL_BYTES;
     let { n } = pieces > 1 ? await this.account.json<{ n: number }>('GET', path) : { n: 0 };
     while (n < pieces) {
       const box = await this.key.seal(pieceOf(id, file, n), bytes.subarray(n * PIECE_BYTES, (n + 1) * PIECE_BYTES));
-      ({ n } = await this.account.json<{ n: number }>('PUT', `${path}&i=${n}`, box));
+      ({ n } = await this.account.json<{ n: number }>('PUT', `${path}&i=${n}&size=${size}`, box));
     }
     return file;
   }

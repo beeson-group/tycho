@@ -5,6 +5,8 @@ import { ago, Dialog, failure } from './ui.tsx';
 const SLUG = /^[\w.-]+\/[\w.-]+$/;
 const SEARCH_AFTER_MS = 250;
 
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
 const nameFor = (title: string): string => title.normalize('NFKD').replace(/[^\w\s.-]/g, '').trim().replace(/[\s_]+/g, '-').toLowerCase().slice(0, 80);
 
 type Props = {
@@ -52,8 +54,8 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
   const nameOf = ({ repo }: Repository) => (owner && repo.startsWith(`${owner}/`) ? repo.slice(owner.length + 1) : repo);
   const listed = found?.query === typed;
   const repositories = found?.repositories ?? [];
-  const rows = listed && SLUG.test(typed) && !repositories.some((r) => r.repo === typed) ? [{ repo: typed, time: 0, branch: 'main' }, ...repositories] : repositories;
-  const chosen = name === null && listed ? rows.find((r) => (picked ? r.repo === picked : r.repo === typed || nameOf(r) === typed)) : undefined;
+  const rows = listed && SLUG.test(typed) && !repositories.some((r) => same(r.repo, typed)) ? [{ repo: typed, time: 0 }, ...repositories] : repositories;
+  const chosen = name === null && listed ? rows.find((r) => (picked ? r.repo === picked : same(r.repo, typed) || same(nameOf(r), typed))) : undefined;
   const ready = !busy && !!(name === null ? chosen : name.trim());
 
   useEffect(() => {
@@ -67,14 +69,13 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
     try {
       let target = chosen;
       if (name !== null) {
-        const made = { repo: (await api.gitCreateRepository(project.id, name.trim())).repo, time: Date.now(), branch: 'main' };
+        const made = { repo: (await api.gitCreateRepository(project.id, name.trim())).repo, time: Date.now() };
         setFound((was) => was && { ...was, repositories: [made, ...was.repositories] });
         setPicked(made.repo);
         setName(null);
         target = made;
       }
-      const { repo, branch } = target!;
-      await api.gitLink(project.id, { repo, branch: repo === project.githubRepo ? project.githubBranch : branch });
+      await api.gitLink(project.id, { repo: target!.repo });
       await onConnected();
       onClose();
     } catch (err) {

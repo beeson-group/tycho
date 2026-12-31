@@ -460,6 +460,23 @@ test('Connect waits for the list of the typed text, and never takes a repository
   await at.page.close();
 });
 
+test('a typed repository is found without regard to capitals and is connected to its default branch', TIME, async (t) => {
+  const { talk } = await onGithub(t, false);
+  const at = await chooser(talk);
+  await callIn(at.page, TYPE, 'Search', 'Beeson-Group/LPSC-2027');
+  await at.page.waitFor(READY);
+  assert.deepEqual(await at.page.evaluate(ROWS), [['lpsc-2027', '1 week ago', 'true']]);
+  await callIn(at.page, TYPE, 'Search', 'Beeson-Group/unlisted-talk');
+  await at.page.waitFor(`${READY} && ${ROWS}[0][1] === ''`);
+  await callIn(at.page, BUTTON, 'Connect');
+  await at.page.waitFor(`!${CONNECT}`, 15_000);
+  assert.deepEqual(await linkOf(talk), { githubRepo: 'beeson-group/Unlisted-Talk', githubBranch: 'slides', autoBackupMinutes: 0 });
+  assert.equal((await talk.api('git/link', { repo: 'beeson-group/unlisted-talk', branch: 'drafts', autoBackupMinutes: 5 })).status, 200);
+  assert.equal((await talk.api('git/link', { repo: 'Beeson-Group/Unlisted-Talk' })).status, 200);
+  assert.deepEqual(await linkOf(talk), { githubRepo: 'beeson-group/Unlisted-Talk', githubBranch: 'drafts', autoBackupMinutes: 5 }, 'the branch or the interval of the present repository was changed');
+  await at.page.close();
+});
+
 for (const [device, width, height, mobile] of [['a desktop', 1280, 800, false], ['a phone', 390, 844, true]]) {
   test(`on ${device}, an open version has the old slide above the current one, and Restore Slide and Restore All save the deck first`, TIME, async (t) => {
     const talk = await rig(t);

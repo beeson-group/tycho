@@ -692,6 +692,10 @@ test('repository link accepts GitHub custom roles when permission grants write a
       res.end(JSON.stringify({ permission: 'write', role_name: 'Lab Maintainer' }));
       return;
     }
+    if (url === '/repos/beeson-group/custom-role-test') {
+      res.end(JSON.stringify({ full_name: 'beeson-group/custom-role-test', default_branch: 'talks' }));
+      return;
+    }
     res.statusCode = 404;
     res.end('{}');
   });
@@ -708,6 +712,7 @@ test('repository link accepts GitHub custom roles when permission grants write a
   const project = await newProject(srv, bob, 'Custom Role');
   const linked = await post(srv, bob.cookie, `/api/projects/${project.id}/git/link`, { repo: 'beeson-group/custom-role-test' });
   assert.equal(linked.status, 200);
+  assert.equal((await linked.json()).githubBranch, 'talks');
 });
 
 test('auto-backup reloads the schedule inside the lock and pulls clean remote commits before pushing ahead', async (t) => {

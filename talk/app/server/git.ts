@@ -227,7 +227,24 @@ export async function authorizeRepoLink(config: ServerConfig, repo: string, user
   if ((await accessOf(config, repo, user)) !== 'write') throw missingAccess(repo, user, 'write', 'to link it');
 }
 
-export type Repository = { repo: string; time: number; branch: string };
+async function defaultBranchOf(config: ServerConfig, repo: string): Promise<{ repo: string; branch: string }> {
+  const token = await mintInstallationToken(config, repo);
+  if (!token) return { repo, branch: 'main' };
+  const res = await fetch(`${config.githubApiBase}/repos/${repo}`, { headers: apiHeaders(`Bearer ${token}`) });
+  if (!res.ok) throw new GitError(`GitHub did not name the default branch of ${repo} (${res.status})`, 502);
+  const { full_name: name, default_branch: branch } = (await res.json()) as { full_name?: string; default_branch?: string };
+  return { repo: name && sameRepo(name, repo) ? name : repo, branch: branch || 'main' };
+}
+
+const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+export async function linkTarget(config: ServerConfig, { normalized: repo, isLocal }: { normalized: string; isLocal: boolean }, branch: string, link: { repo?: string; branch: string }): Promise<{ repo: string; branch: string }> {
+  const present = link.repo && (isLocal ? repo === link.repo : sameRepo(repo, link.repo)) ? { repo: link.repo, branch: link.branch } : null;
+  if (branch) return { repo: present?.repo ?? repo, branch };
+  return present ?? (isLocal ? { repo, branch: 'main' } : defaultBranchOf(config, repo));
+}
+
+export type Repository = { repo: string; time: number };
 
 const SHOWN_REPOSITORIES = 20;
 const CHECKED_REPOSITORIES = 60;
@@ -247,10 +264,10 @@ export async function listRepositories(config: ServerConfig, user: GitActor, que
     for (let page = 1; page <= 10; page++) {
       const res = await fetch(`${config.githubApiBase}/installation/repositories?per_page=100&page=${page}`, { headers: apiHeaders(`Bearer ${token}`) });
       if (!res.ok) throw new GitError(`GitHub could not list the repositories of ${org} (${res.status})`, 502);
-      const listed = ((await res.json()) as { repositories?: { full_name?: string; pushed_at?: string | null; archived?: boolean; default_branch?: string }[] }).repositories ?? [];
-      for (const { full_name: repo, pushed_at: pushed, archived, default_branch: branch = 'main' } of listed) {
+      const listed = ((await res.json()) as { repositories?: { full_name?: string; pushed_at?: string | null; archived?: boolean }[] }).repositories ?? [];
+      for (const { full_name: repo, pushed_at: pushed, archived } of listed) {
         if (!repo || !REPO_SLUG.test(repo) || archived || !orgs.some((o) => o.toLowerCase() === repo.split('/')[0].toLowerCase())) continue;
-        if (repo.toLowerCase().includes(wanted)) found.set(repo, { repo, time: Date.parse(pushed ?? '') || 0, branch, token });
+        if (repo.toLowerCase().includes(wanted)) found.set(repo, { repo, time: Date.parse(pushed ?? '') || 0, token });
       }
       if (listed.length < 100) break;
     }
@@ -260,7 +277,7 @@ export async function listRepositories(config: ServerConfig, user: GitActor, que
   for (let at = 0; at < Math.min(newest.length, CHECKED_REPOSITORIES) && repositories.length < SHOWN_REPOSITORIES; at += 10) {
     const some = newest.slice(at, at + 10);
     const allowed = await Promise.all(some.map(async (r) => user.role === 'admin' || WRITE_ROLES.has(await githubHooks.permission(config, r.repo, user.login, r.token))));
-    repositories.push(...some.filter((_, i) => allowed[i]).map(({ repo, time, branch }) => ({ repo, time, branch })));
+    repositories.push(...some.filter((_, i) => allowed[i]).map(({ repo, time }) => ({ repo, time })));
   }
   return { owner: orgs[0], repositories: repositories.slice(0, SHOWN_REPOSITORIES) };
 }

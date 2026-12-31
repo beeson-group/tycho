@@ -37,7 +37,7 @@ export type Project = {
   present: { name: string; color: number; avatarUrl?: string }[];
 };
 
-export type Repository = { repo: string; time: number; branch: string };
+export type Repository = { repo: string; time: number };
 
 export type DeletedProject = { id: string; title: string; deletedAt: number };
 

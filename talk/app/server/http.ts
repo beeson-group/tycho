@@ -56,7 +56,7 @@ import {
   statProjectFile,
   writeProjectFile,
 } from './files.ts';
-import { authorizeRepoLink, createRepository, flushSession, GitAutoBackup, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isUnreachable, linkGitRepo, listRepositories, redact, resolveSlide, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback, type GitPullResult } from './git.ts';
+import { authorizeRepoLink, createRepository, flushSession, GitAutoBackup, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isUnreachable, linkGitRepo, linkTarget, listRepositories, redact, resolveSlide, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback, type GitPullResult } from './git.ts';
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
 import { ProjectPool } from './pool.ts';
 import { createStore, type AppStore, type Dashboard, type ProjectAccess, type ProjectRecord } from './store.ts';
@@ -1578,7 +1578,7 @@ export async function startAppServer(
         }
         const body = sub === 'git/link' ? await readJsonBody(req) : {};
         const repo = typeof body.repo === 'string' ? body.repo.trim() : '';
-        const branch = typeof body.branch === 'string' && body.branch.trim() ? body.branch.trim() : 'main';
+        const wanted = typeof body.branch === 'string' ? body.branch.trim() : '';
         const minutes = typeof body.autoBackupMinutes === 'number' && Number.isFinite(body.autoBackupMinutes) && body.autoBackupMinutes >= 0 ? Math.floor(body.autoBackupMinutes) : null;
         await withGit(
           canManage,
@@ -1595,9 +1595,11 @@ export async function startAppServer(
             if (parsed.isLocal && auth.user.role !== 'admin') throw new GitError('admin permission required to link a local repository', 403);
             if (!parsed.isLocal) await authorizeRepoLink(config, parsed.normalized, { login: auth.user.login, role: auth.user.role });
             const autoBackupMinutes = minutes ?? (current.githubRepo ? (current.autoBackupMinutes ?? 0) : 0);
-            const unchanged = parsed.normalized === current.githubRepo && branch === (current.githubBranch || 'main');
+            const link = { repo: current.githubRepo, branch: current.githubBranch || 'main' };
+            const target = await linkTarget(config, parsed, wanted, link);
+            const unchanged = target.repo === link.repo && target.branch === link.branch;
             const linked = await withRemoteRollback(dir, async () => {
-              const done = unchanged ? { repo: parsed.normalized, branch } : await linkGitRepo(dir, config, parsed.normalized, branch);
+              const done = unchanged ? target : await linkGitRepo(dir, config, target.repo, target.branch);
               await store.setGitBinding(current.id, { repo: done.repo, branch: done.branch, minutes: autoBackupMinutes });
               return done;
             });

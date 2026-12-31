@@ -47,6 +47,7 @@ export type CommentsShell = {
   target(): { el: Element | null; slide: Element | null };
   frame(el: Element | null, slide: Element | null): void;
   row(slide: Element): HTMLElement | null;
+  pictures(scroller: HTMLElement, width: number): { setHosts(hosts: Map<Element, HTMLElement>): void };
 };
 
 export type Entry = { start(handover: Handover): Promise<boolean> };

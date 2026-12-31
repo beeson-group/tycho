@@ -47,6 +47,12 @@ html.beeson-editor${PANES} body > .beeson-edit-inspector { display: flex; }
 .beeson-edit-inspector .tabs button[aria-selected="true"] { background: var(--ed-segment); box-shadow: 0 0.5px 2px rgba(0, 0, 0, 0.2); }
 .beeson-edit-inspector .tabs button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
 .beeson-edit-inspector .title { flex: none; display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 40px; margin-top: 2px; padding: 0 8px 0 14px; }
+.beeson-edit-inspector .title button { position: relative; flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ed-muted); cursor: default; }
+.beeson-edit-inspector .title button::after { content: ''; position: absolute; inset: -6px -4px; }
+.beeson-edit-inspector .title button:not(:disabled):hover { background: var(--ed-hover); }
+.beeson-edit-inspector .title button:is([aria-expanded="true"], .on) { background: var(--ed-pressed); color: var(--ed-text); }
+.beeson-edit-inspector .title button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
+.beeson-edit-inspector .title button:disabled { color: var(--ed-faint); }
 .beeson-edit-inspector .title h2 { flex: 1; min-width: 0; margin: 0; font: 600 14px/1.3 var(--ed-font); }
 .beeson-edit-inspector > .panel { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .beeson-edit-inspector > .panel[hidden] { display: none; }

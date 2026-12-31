@@ -26,6 +26,7 @@ export type ClientEvents = {
   settled: [moved: boolean];
   rebased: [before: string];
   dropped: [before: string];
+  apart: [before: string];
   state: [];
   ended: [Ended];
   edited: [];
@@ -106,7 +107,7 @@ export class Client {
   private driving = false;
   private deciding = false;
   private inbox: AppliedOp[] = [];
-  private fresh: { text: string; v: Version } | null = null;
+  private fresh: Whole | null = null;
   private frozen = false;
   private handed: string | null = null;
   private readonly ask = (ev: BeforeUnloadEvent): void => {
@@ -192,8 +193,7 @@ export class Client {
     this.accept(answer);
     this.sync = new Sync(answer.client, text, v);
     this.handed = text;
-    if (answer.text !== undefined) this.fresh = { text: answer.text, v: answer.v };
-    else this.receive(answer.ops);
+    this.catchUp(answer);
     this.since = answer.v;
     this.setConnection('online');
     const send = (): void => {
@@ -371,7 +371,7 @@ export class Client {
         if (this.frozen) {
           if (this.dirty) this.dirty = !this.capture();
           for (const fn of this.rewrites.splice(0)) sync.edit(fn(sync.mine));
-          if (this.fresh) this.resync(this.fresh.text, this.fresh.v);
+          if (this.fresh) this.resync(this.fresh);
           this.fresh = null;
           if (this.inbox.length) this.merge(this.inbox.splice(0));
           break;
@@ -398,17 +398,18 @@ export class Client {
           for (const fn of this.driveWaiters.splice(0)) fn();
           const wins = await Promise.resolve(side).finally(() => (this.deciding = false));
           if (this.ended || wins === null) break;
-          const was = { text: sync.base, v: sync.version };
+          const was = { text: sync.base, v: sync.version, mine: sync.mine };
           const whole = this.fresh;
           const ops = this.inbox.splice(0);
           if (sync.settle(whole, ops, wins) !== null) stale = true;
           this.fresh = null;
+          if (whole) this.tellApart(whole, was.mine);
           if (sync.version !== was.v) this.emit('base', was.text, was.v, whole ? null : ops);
         }
         if (this.fresh) {
-          const { text, v } = this.fresh;
+          const whole = this.fresh;
           this.fresh = null;
-          if (this.resync(text, v) !== null) stale = true;
+          if (this.resync(whole) !== null) stale = true;
         }
         const renamed = this.inbox.findIndex((op) => op.moves);
         const ops = this.inbox.splice(0, renamed < 0 ? this.inbox.length : renamed || 1);
@@ -439,10 +440,25 @@ export class Client {
     return out;
   }
 
-  private resync(text: string, v: Version): string | null {
+  private catchUp(answer: HelloAnswer): void {
+    if (answer.text !== undefined) {
+      this.fresh = { text: answer.text, v: answer.v, past: answer.past, apart: answer.apart };
+      this.inbox = [];
+      return;
+    }
+    this.sync!.follow(answer.past);
+    this.receive(answer.ops);
+  }
+
+  private tellApart(whole: Whole, before: string): void {
+    if (whole.apart && diff(before, this.sync!.mine).some((p) => p.end > p.start)) this.emit('apart', before);
+  }
+
+  private resync(whole: Whole): string | null {
     const sync = this.sync!;
-    const was = { text: sync.base, v: sync.version };
-    const out = sync.resync(text, v);
+    const was = { text: sync.base, v: sync.version, mine: sync.mine };
+    const out = sync.resync(whole);
+    this.tellApart(whole, was.mine);
     this.emit('base', was.text, was.v, null);
     return out;
   }
@@ -606,9 +622,18 @@ export class Client {
       try {
         while (this.sending) await new Promise<void>((done) => this.idleWaiters.push(done));
         const sync = this.sync!;
+        let fork: Whole | null = null, sent: number | undefined;
         while (!this.ended) {
           const whole = sync.needsResync;
-          const request: HelloRequest = { name: '', person: this.person, token: this.token, was: sync.sender, ...(whole ? {} : { v: this.since }) };
+          const request: HelloRequest = {
+            name: '',
+            person: this.person,
+            token: this.token,
+            was: sync.sender,
+            past: sync.lineage,
+            ...(whole ? {} : { v: this.since }),
+            ...(fork ? { newer: sync.newerThan(fork, sent) } : {}),
+          };
           let answer: HelloAnswer | Taken;
           try {
             answer = await this.transport.hello(request).catch((e) => {
@@ -623,13 +648,15 @@ export class Client {
           this.generation++;
           const moved = answer.client !== sync.client;
           this.accept(answer);
+          if (answer.fork !== undefined && answer.text !== undefined) {
+            fork = { text: answer.text, v: answer.fork };
+            sent = answer.applied;
+            continue;
+          }
           sync.move(answer.client, answer.applied);
           this.online();
           this.lostAt = null;
-          if (answer.text !== undefined) {
-            this.fresh = { text: answer.text, v: answer.v };
-            this.inbox = [];
-          } else if (!moved) this.receive(answer.ops);
+          if (answer.text !== undefined || !moved) this.catchUp(answer);
           this.since = answer.v;
           break;
         }

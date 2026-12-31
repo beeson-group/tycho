@@ -6,11 +6,6 @@ import type { GitView } from './history-types.ts';
 
 const CSS = `
 .beeson-session-github svg { stroke: none; }
-.beeson-session-github { position: relative; flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ed-muted); cursor: default; }
-.beeson-session-github::after { content: ''; position: absolute; inset: -6px -4px; }
-.beeson-session-github:hover { background: var(--ed-hover); }
-.beeson-session-github[aria-expanded="true"] { background: var(--ed-pressed); color: var(--ed-text); }
-.beeson-session-github:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
 .beeson-edit-menu.beeson-session-github-menu > .note:first-child { padding: 4px 8px 4px 26px; color: var(--ed-text); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 dialog.beeson-session-connect input { display: block; box-sizing: border-box; width: 100%; height: 34px; margin: 0; padding: 0 10px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); font: 16px/1.3 var(--ed-font); }
 @media (pointer: fine) { dialog.beeson-session-connect input { font-size: 13px; } }

@@ -12,6 +12,7 @@ const slideEl = (slide) => `document.querySelectorAll('.reveal .slides > section
 const COMMENT_KEY = process.platform === 'darwin' ? 'Mod+Alt+M' : 'Shift+F2';
 const TAB_KEY = (n) => (process.platform === 'darwin' ? `Ctrl+Mod+${n}` : `Ctrl+Shift+${n}`);
 const PANE = '.beeson-edit-inspector .panel.comments';
+const ADD = '.beeson-edit-inspector .title .add';
 const OFFLINE = 'Comments can be sent once you are back online';
 const ENDED = 'The session has ended';
 
@@ -33,6 +34,7 @@ const THREADS = `[...document.querySelectorAll('${PANE} article')].map((a) => ({
   texts: [...a.querySelectorAll('.item .text')].map((p) => p.textContent),
 }))`;
 const GROUPS = `[...document.querySelectorAll('${PANE} h3')].map((h) => h.textContent)`;
+const FOLD = `(() => { const f = document.querySelector('${PANE} .fold'); return !f || f.hidden ? null : [f.textContent, f.getAttribute('aria-expanded')]; })()`;
 const EMPTY = `document.querySelector('${PANE} .empty')?.textContent ?? null`;
 const COUNT = `document.querySelector('.beeson-session-comments').getAttribute('aria-label')`;
 const TOASTS = `[...document.querySelectorAll('.beeson-session-toast > span')].map((s) => s.textContent)`;
@@ -304,7 +306,7 @@ test('a thread on the second of two equal elements stays on it, and the page of 
   clean(b);
 });
 
-test('the actions on a thread, the rights of its author, the filters, a mention, a changed name, and a page that joins later or loads again', { timeout: 300_000 }, async (t) => {
+test('the actions on a thread, the rights of its author, the resolved threads, a mention, a changed name, and a page that joins later or loads again', { timeout: 300_000 }, async (t) => {
   const { browser, server, pages: [a, b] } = await pair(t);
   await show(a, 'One');
   await click(a, '.reveal .slides > section:nth-child(1) p');
@@ -317,9 +319,13 @@ test('the actions on a thread, the rights of its author, the filters, a mention,
   await t.test('a reply reaches the author, who alone can edit or delete the comment', async () => {
     await sees(b, THREADS, [first(['The first comment'])]);
     assert.equal(await b.evaluate(`!!document.querySelector('${ARTICLE} > .item:first-child .more')`), false, 'the menu of a comment of another person');
+    assert.equal(await b.evaluate(`!!document.querySelector('${ARTICLE} .reply')`), false, 'the field Reply before a click on the thread');
+    await click(b, `${ARTICLE} .text`);
     await click(b, `${ARTICLE} .reply textarea`);
     await type(b, 'A reply');
     await click(b, `${ARTICLE} .reply .actions .primary`);
+    await sees(a, `document.querySelector('${ARTICLE} .replies')?.textContent ?? null`, '1 reply');
+    await click(a, `${ARTICLE} .text`);
     await sees(a, THREADS, [first(['The first comment', 'A reply'])]);
     const refused = (route) => b.evaluate(`${C}.transport.post('comments/${id}/${route}', { token: ${C}.token, text: 'Taken over', mentions: [] }).then(() => 0, (e) => e.status)`);
     assert.equal(await refused('edit'), 403);
@@ -341,18 +347,19 @@ test('the actions on a thread, the rights of its author, the filters, a mention,
     await sees(a, THREADS, [first(['The first comment, edited'])]);
   });
 
-  await t.test('a resolved thread leaves Open for Resolved, and Reopen brings it back', async () => {
+  await t.test('a resolved thread is folded behind the count of the resolved ones, and Reopen brings it back', async () => {
     await front(a);
     await click(a, `${ARTICLE} .resolve`);
     await sees(b, THREADS, []);
     await sees(b, EMPTY, 'No open comments.');
     await badge(b, 'One', 'p', null);
-    await click(b, `${PANE} .filters [data-filter="resolved"]`);
+    await sees(b, FOLD, ['1 resolved', 'false']);
+    await click(b, `${PANE} .fold`);
     await sees(b, THREADS, [first(['The first comment, edited'])]);
     assert.match(await b.evaluate(`document.querySelector('${ARTICLE} .resolved-by').textContent`), /^Resolved by Ann, /);
+    await click(b, `${ARTICLE} .text`);
     await click(b, `${ARTICLE} .text-button`);
-    await sees(b, EMPTY, 'No resolved comments.');
-    await click(b, `${PANE} .filters [data-filter="open"]`);
+    await sees(b, FOLD, null);
     await sees(b, THREADS, [first(['The first comment, edited'])]);
     await badge(a, 'One', 'p', '1');
   });
@@ -379,12 +386,8 @@ test('the actions on a thread, the rights of its author, the filters, a mention,
     await sees(a, `[...document.querySelectorAll('${PANE} .mention')].map((m) => m.textContent)`, ['@Ann']);
     await badge(a, 'Two', 'p', '1*');
 
-    await click(a, `${PANE} .filters [data-filter="mine"]`);
     await sees(a, THREADS, [first(['The first comment, edited']), look]);
     await front(b);
-    await click(b, `${PANE} .filters [data-filter="mine"]`);
-    await sees(b, THREADS, [look]);
-    await click(b, `${PANE} .filters [data-filter="open"]`);
     await sees(b, THREADS, [first(['The first comment, edited']), look]);
 
     await front(a);
@@ -503,6 +506,7 @@ for (const from of ['online', 'offline']) {
     await press(a, COMMENT_KEY);
     await a.waitFor(`document.activeElement?.matches('${PANE} .draft textarea')`);
     await type(a, 'Not sent');
+    await click(a, `${PANE} article .text`);
     if (from === 'offline') {
       server.edit.child.kill('SIGKILL');
       await server.edit.exited;
@@ -514,6 +518,7 @@ for (const from of ['online', 'offline']) {
     if (from === 'online') await a.waitFor(`window.__answers > window.__before`);
     assert.deepEqual(await a.evaluate(`window.BeesonEditor.state('insert.comment')`), { id: 'insert.comment', label: 'Comment', enabled: false, checked: null, why: ENDED });
     await sees(a, SENDS, [['Comment', true, ENDED], ['Resolve', true, ENDED], ['Thread actions', true, ENDED], ['Reply', true, ENDED]]);
+    assert.deepEqual(await a.evaluate(`(() => { const b = document.querySelector('${ADD}'); return [b.disabled, b.title]; })()`), [true, ENDED]);
     assert.equal(await a.evaluate(`__net.count('/.session/events') - window.__polls`), 0, 'the page polled after it left');
     clean(a, from === 'offline' ? REFUSED : [/status of 404 .*\/\.session\/events\?/]);
   });
@@ -615,6 +620,8 @@ test('the panels of the inspector and the keys of the pane, text that looks like
     await type(c, 'From a phone');
     await sees(c, HITS(`${PANE} :is(button, textarea)`), []);
     await touch(c, `${PANE} article .reply .actions .primary`);
+    await front(a);
+    await click(a, `${PANE} article .text`);
     await sees(a, THREADS, [{ anchor: 'On Paragraph: First slide', texts: [RAW, 'From a phone'] }]);
     await touch(c, '.beeson-session-comments');
     await sees(c, TAB, null);

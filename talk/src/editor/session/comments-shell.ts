@@ -2,6 +2,7 @@ import type { App } from '../app.ts';
 import type { CommentsShell } from '../../session/client/handover.ts';
 import { mathLookup } from '../math.ts';
 import type { Navigator } from '../navigator/navigator.ts';
+import { copies } from '../navigator/thumbs.ts';
 import { sidePanels } from '../shell/shell.ts';
 import { describe } from '../steps.ts';
 
@@ -23,5 +24,6 @@ export function commentsShell(app: App): CommentsShell {
       if (el) app.selection.set('elements', [el]);
     },
     row: (slide) => (app.nav as Navigator).rowOf(slide),
+    pictures: (scroller, width) => copies(app, scroller, width),
   };
 }

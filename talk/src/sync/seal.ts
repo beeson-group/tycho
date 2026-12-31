@@ -21,6 +21,8 @@ export const textOf = (bytes: Uint8Array): string => decoder.decode(bytes);
 
 export const randomBytes = (length: number): Bytes => crypto.getRandomValues(new Uint8Array(length));
 
+export const sumOf = async (bytes: Bytes): Promise<Bytes> => new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+
 export function toBase64Url(bytes: Uint8Array): string {
   let binary = '';
   for (let i = 0; i < bytes.length; i += ENCODE_AT_ONCE) binary += String.fromCharCode(...bytes.subarray(i, i + ENCODE_AT_ONCE));
@@ -105,7 +107,11 @@ export class TalkKey {
   }
 
   async fileId(part: string, bytes: Bytes): Promise<string> {
-    return this.idOf(joined(utf8(`file ${part} `), new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))));
+    return this.fileIdOf(part, await sumOf(bytes));
+  }
+
+  fileIdOf(part: string, sum: Uint8Array): Promise<string> {
+    return this.idOf(joined(utf8(`file ${part} `), sum));
   }
 
   private async idOf(name: Bytes): Promise<string> {

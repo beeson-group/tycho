@@ -4,7 +4,7 @@ import { alignTo, apply, checksum, coreOf, diff, firstOf, mergePatches, moveOffs
 
 export type Side = 'ours' | 'theirs';
 
-type Flight = {
+export type Flight = {
   client: string;
   seq: number;
   patches: Patch[] | null;
@@ -28,15 +28,16 @@ export class Replica {
   private places: number[] = [];
   private others: number[] = [];
 
-  constructor(client: string, text: string, v: Version, seq = 0) {
+  constructor(client: string, text: string, v: Version, seq = 0, flight: Flight | null = null) {
     const parsed = parseVersion(v);
     if (!parsed) throw new Error(`${v} is not a version`);
     this.id = client;
     this.base = text;
-    this.mine = text;
+    this.mine = flight?.patches ? apply(text, flight.patches) : text;
     this.epoch = parsed.epoch;
     this.n = parsed.n;
     this.seq = seq;
+    this.flight = flight;
   }
 
   get version(): Version {
@@ -62,6 +63,10 @@ export class Replica {
 
   rebind(client: string): void {
     this.id = client;
+  }
+
+  get sent(): Flight | null {
+    return this.flight && { ...this.flight };
   }
 
   get inFlight(): boolean {

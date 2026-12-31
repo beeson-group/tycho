@@ -206,6 +206,16 @@ test('each sign-in is kept with its address and time for 30 days, and a session 
   assert.equal(rows(server, 'SELECT * FROM sessions').length, 1);
 });
 
+test('a session is ended by its device, and the other sessions of the account go on', async (t) => {
+  const server = await syncServer(t);
+  const laptop = await server.person('ann');
+  const desktop = new SyncAccount({ url: server.url, session: await SyncAccount.signIn(server.url, server.github.token('ann')), key: laptop.key });
+  await laptop.signOut();
+  await assert.rejects(laptop.talks(), code(401, 'signed-out'));
+  await assert.rejects(laptop.signOut(), code(401, 'signed-out'));
+  assert.deepEqual(await desktop.talks(), []);
+});
+
 test('60 sign-ins in ten minutes are checked at GitHub for one address, and the next is refused', async (t) => {
   const server = await syncServer(t);
   const signIn = async (address) => {

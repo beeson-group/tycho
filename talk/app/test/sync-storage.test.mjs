@@ -104,6 +104,40 @@ test('each talk, person, part, piece, and change is counted, and nothing is stor
   assert.equal(used, countedIn(server));
 });
 
+test('an erased talk leaves only its identifier on the server, and is not sent again', async (t) => {
+  const { server, ann } = await admin(t);
+  const ben = await server.person('ben');
+  const kept = await ann.create(DECK);
+  const { used } = await ann.account();
+  const files = filesOf(server);
+  const [talk, seen] = await together(ann, ben);
+  await talk.write('files/figure.png', figure(BOX_MAX + 10));
+  talk.edit(talk.text.replace('Words of slide 0', 'Words of a deleted talk'));
+  await talk.sync();
+  await seen.receive();
+  await assert.rejects(ben.erase(talk.id), code(403, 'forbidden'));
+
+  const waiting = assert.rejects(talk.receive(30_000), code(410, 'erased'));
+  await ann.erase(talk.id);
+  await waiting;
+  await ann.erase(talk.id);
+  assert.equal((await ann.account()).used, used);
+  assert.equal(used, countedIn(server));
+  assert.deepEqual(
+    (await ann.talks()).map(({ id }) => id),
+    [kept.id],
+  );
+  assert.deepEqual(await ben.talks(), []);
+  await assert.rejects(seen.receive(), code(404, 'not-found'));
+  await assert.rejects(ann.create(DECK, talk.key), code(410, 'erased'));
+  await assert.rejects(ben.create(DECK, talk.key), code(409, 'taken'));
+  for (const table of ['changes', 'parts', 'shares', 'runs', 'pieces'])
+    assert.equal(rows(server, `SELECT count(*) AS n FROM ${table} WHERE talk = ?`, talk.id)[0].n, 0, table);
+  server.purge();
+  server.purge();
+  assert.equal(filesOf(server), files);
+});
+
 test('no new data is taken while less than 5 GB of the disk are free, and reading and deleting still work', async (t) => {
   let free = FREE;
   const { server, ann } = await admin(t, { freeBytes: () => free });

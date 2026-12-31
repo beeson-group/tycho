@@ -63,6 +63,7 @@ const TABLES = `
   CREATE TABLE IF NOT EXISTS parts (talk TEXT NOT NULL REFERENCES talks, id TEXT NOT NULL, n INTEGER NOT NULL, version TEXT NOT NULL, account INTEGER NOT NULL, time INTEGER NOT NULL, head TEXT NOT NULL, file TEXT, PRIMARY KEY (talk, id));
   CREATE INDEX IF NOT EXISTS parts_in_order ON parts (talk, n);
   CREATE TABLE IF NOT EXISTS pieces (talk TEXT NOT NULL, file TEXT NOT NULL, i INTEGER NOT NULL, owner INTEGER NOT NULL REFERENCES accounts, path TEXT NOT NULL, size INTEGER NOT NULL, time INTEGER NOT NULL, PRIMARY KEY (talk, owner, file, i));
+  CREATE TABLE IF NOT EXISTS erased (talk TEXT PRIMARY KEY, owner INTEGER NOT NULL REFERENCES accounts) WITHOUT ROWID;
 `;
 
 type AccountRow = { id: number; login: string; name: string; avatar_url: string; email: string; used: number; max: number; public_key: string | null };
@@ -91,6 +92,7 @@ const invalid = () => new Refusal(400, 'invalid', 'this request is not valid');
 const storageFull = (of: string) => new Refusal(507, 'storage-full', `the ${of} is full`);
 const taken = () => new Refusal(409, 'taken', 'another talk has this identifier');
 const changed = () => new Refusal(409, 'changed', 'this was changed in the meantime');
+const erased = () => new Refusal(410, 'erased', 'this talk was erased by its owner');
 
 function answer(res: ServerResponse, status: number, data: unknown): void {
   const body = Buffer.from(JSON.stringify(data));
@@ -260,6 +262,7 @@ export class SyncServer {
     if (at === 'POST sign-in') return this.answerFlushed(res, { session: await this.signIn(req) });
 
     const account = this.signedIn(req);
+    if (at === 'DELETE sign-in') return this.answerFlushed(res, this.signOut(req));
     if (at === 'GET account') return answer(res, 200, infoOf(account));
     if (at === 'PUT account *' && id === 'key') return this.answerFlushed(res, this.setKey(account, await jsonOf(req)));
     if (at === 'PUT accounts *') return this.answerFlushed(res, this.setLimit(account, numberOf(id), await jsonOf(req)));
@@ -268,11 +271,12 @@ export class SyncServer {
 
     matching(id, ID);
     if (at === 'PUT talks *') return this.answerFlushed(res, this.create(req, account, id, query));
+    if (at === 'DELETE talks *') return this.answerFlushed(res, this.erase(account, id));
     if (at === 'GET talks * changes') return this.feed(req, res, account, id, query);
     if (at === 'POST talks * changes') return this.answerChange(res, await this.change(req, account, id, query));
     if (at === 'GET talks * pieces *') return answer(res, 200, { n: this.piecesOf(account, id, matching(name, ID), query).n });
     if (at === 'PUT talks * pieces *') return this.answerFlushed(res, await this.piece(req, account, id, matching(name, ID), query));
-    if (at === 'GET talks * parts *') return this.read(res, account, id, name);
+    if (at === 'GET talks * parts *') return this.read(res, account, id, name, numberOf(query.get('from') ?? '0'));
     if (at === 'PUT talks * parts *') return this.answerFlushed(res, this.write(req, account, id, matching(name, ID), query));
     if (at === 'PUT talks * people *') return this.answerFlushed(res, this.share(req, account, id, numberOf(name), query.get('role')));
     if (at === 'DELETE talks * people *') return this.answerFlushed(res, this.unshare(account, id, numberOf(name)));
@@ -382,6 +386,11 @@ export class SyncServer {
     return found;
   }
 
+  private signOut(req: IncomingMessage): Record<string, never> {
+    this.all('DELETE FROM sessions WHERE hash = ?', bearerOf(req)!.hash);
+    return {};
+  }
+
   private setKey(account: AccountRow, { publicKey }: Record<string, unknown>): AccountInfo {
     const key = matching(publicKey, PUBLIC_KEY);
     const set = this.one<AccountRow>(
@@ -411,10 +420,19 @@ export class SyncServer {
 
   private access(account: AccountRow, id: string, needs: 'read' | 'edit' | 'own'): TalkRow {
     const talk = this.one<TalkRow>('SELECT t.*, s.role FROM shares s JOIN talks t ON t.id = s.talk WHERE s.talk = ? AND s.account = ?', id, account.id);
-    if (!talk) throw notFound();
+    if (!talk) throw this.erasedBy(id) === account.id ? erased() : notFound();
     if ((needs === 'edit' && !canEdit(talk.role)) || (needs === 'own' && talk.role !== 'owner'))
       throw new Refusal(403, 'forbidden', 'your role in this talk does not allow this');
     return talk;
+  }
+
+  private erasedBy(id: string): number | undefined {
+    return this.one<{ owner: number }>('SELECT owner FROM erased WHERE talk = ?', id)?.owner;
+  }
+
+  private notErased(account: AccountRow, id: string): void {
+    const owner = this.erasedBy(id);
+    if (owner !== undefined) throw owner === account.id ? erased() : taken();
   }
 
   private pastOf(talk: string): Version[] {
@@ -469,11 +487,35 @@ export class SyncServer {
       const first = this.partOf(id, deck);
       if (talk?.owner === account.id && first?.file === file) return partInfo(first);
       if (talk) throw taken();
+      this.notErased(account, id);
       this.all('INSERT INTO talks (id, owner, deck, time) VALUES (?, ?, ?, ?)', id, account.id, deck, Date.now());
       this.all('INSERT INTO shares (talk, account, role, key) VALUES (?, ?, ?, ?)', id, account.id, 'owner', key);
       this.charge(account.id, 2 * ROW_BYTES + key.length);
       return this.putPart(req, account, { id, owner: account.id }, deck, file);
     });
+  }
+
+  private erase(account: AccountRow, id: string): Record<string, never> {
+    if (this.erasedBy(id) !== account.id)
+      this.together(() => {
+        const talk = this.access(account, id, 'own');
+        const files = this.all<{ file: string }>('SELECT DISTINCT file FROM pieces WHERE talk = ? AND owner = ?', id, talk.owner);
+        const removed = (table: string, of: string) =>
+          this.all<{ size: number }>(`DELETE FROM ${table} WHERE talk = ? RETURNING length(${of}) AS size`, id).reduce(
+            (sum, { size }) => sum + size + ROW_BYTES,
+            0,
+          );
+        const freed = files.reduce(
+          (sum, { file }) => sum + this.removeFile(talk, file),
+          removed('changes', 'box') + removed('parts', 'head') + removed('shares', 'key'),
+        );
+        this.all('DELETE FROM runs WHERE talk = ?', id);
+        this.all('DELETE FROM talks WHERE id = ?', id);
+        this.all('INSERT INTO erased (talk, owner) VALUES (?, ?)', id, talk.owner);
+        this.charge(talk.owner, -freed - ROW_BYTES);
+      });
+    this.wake(id);
+    return {};
   }
 
   private pageEnd(id: string, changesFrom: number, partsFrom: number): number | null {
@@ -582,11 +624,11 @@ export class SyncServer {
     return { n };
   }
 
-  private async read(res: ServerResponse, account: AccountRow, id: string, name: string): Promise<void> {
+  private async read(res: ServerResponse, account: AccountRow, id: string, name: string, from: number): Promise<void> {
     const talk = this.access(account, id, 'read');
     const part = this.partOf(id, name);
     if (!part?.file) throw notFound();
-    const pieces = this.filePieces(talk, part.file);
+    const pieces = this.filePieces(talk, part.file).slice(from);
     res.writeHead(200, {
       'Content-Type': 'application/octet-stream',
       'Cache-Control': 'no-store',
@@ -613,6 +655,7 @@ export class SyncServer {
   private piecesOf(account: AccountRow, id: string, name: string, query: URLSearchParams): { owner: number; file: string; n: number; replaced: number } {
     const file = matching(query.get('file'), ID);
     const talk = this.one('SELECT id FROM talks WHERE id = ?', id) ? this.access(account, id, 'edit') : null;
+    if (!talk) this.notErased(account, id);
     const of = talk ?? { id, owner: account.id };
     const before = this.partOf(id, name)?.file;
     if (talk?.deck === name && before !== file && !query.has('upto')) throw taken();

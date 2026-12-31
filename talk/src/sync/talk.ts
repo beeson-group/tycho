@@ -1,7 +1,7 @@
 import { Authority } from '../session/authority.ts';
 import { checksum, diff, mergeTexts, type Patch } from '../session/patch.ts';
 import { canEdit, formatVersion, parseVersion, type AppliedOp, type OpAnswer, type OpRequest, type Version } from '../session/protocol.ts';
-import { Replica } from '../session/replica.ts';
+import { Replica, type Flight } from '../session/replica.ts';
 import {
   BOX_MAX,
   HEAD,
@@ -18,19 +18,26 @@ import {
   type SyncRole,
   type TalkInfo,
 } from './protocol.ts';
-import { fromBase64Url, NewerFormat, randomBytes, SEAL_BYTES, TalkKey, textOf, toBase64Url, utf8, type Bytes, type PersonKey } from './seal.ts';
+import { fromBase64Url, NewerFormat, randomBytes, SEAL_BYTES, sumOf, TalkKey, textOf, toBase64Url, utf8, type Bytes, type PersonKey } from './seal.ts';
 
 const DECK = 'index.html';
 const EPOCH = 'talk';
 const FOLD_AFTER = 500;
 const FOLD_BYTES = BOX_MAX;
 const CLIENTS = 1000;
-const PIECE_BYTES = BOX_MAX - SEAL_BYTES;
+const FIRST_BOX = 64 * 1024;
+export const PIECE_BYTES = BOX_MAX - SEAL_BYTES;
 const CHANGE_LETTERS = BOX_MAX / 8;
 
-type Applied = [client: string, seq: number][];
+export type Applied = [client: string, seq: number][];
 type Content = { sum: string; patches: Patch[]; restores?: Applied };
-type Change = Omit<SealedChange, 'box'> & { size: number; content: Content | null };
+export type Change = Omit<SealedChange, 'box'> & { size: number; content: Content | null };
+type Sending = { request: OpRequest; sum: string; stored: boolean };
+export type Start = { n: number; text: string; applied: Applied };
+export type TalkState = { n: number; upto: number; role: SyncRole; past: Version[]; parts: KnownPart[]; flight: Flight | null; sending: Sending | null };
+export type SavedTalk = { start: Start; changes: Change[]; state: TalkState };
+export type Unsaved = { start: Start | null; again: boolean; changes: Change[]; state: TalkState };
+export type Source = { size: number; sum: Bytes; read: (start: number, end: number) => Promise<Bytes> };
 type Head = { name: string; was: string; file?: string; size?: number; gone?: true };
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 type Stored = { version: Version } & Partial<Head>;
@@ -100,6 +107,14 @@ export class SyncAccount {
     await this.account();
   }
 
+  async signOut(): Promise<void> {
+    await this.request('DELETE', 'sign-in');
+  }
+
+  async erase(id: string): Promise<void> {
+    await this.request('DELETE', `talks/${id}`);
+  }
+
   setLimit(account: number, limit: number): Promise<AccountInfo> {
     return this.json('PUT', `accounts/${account}`, JSON.stringify({ limit }));
   }
@@ -108,18 +123,22 @@ export class SyncAccount {
     return this.json('GET', 'talks');
   }
 
-  async create(deck: string, key?: TalkKey): Promise<SyncTalk> {
+  async create(deck: string, key?: TalkKey, applied: Applied = []): Promise<SyncTalk> {
     const talk = new SyncTalk(this, key ?? (await TalkKey.make()));
-    await talk.begin(deck);
+    await talk.begin(deck, applied);
     return talk;
   }
 
   async open(id: string): Promise<SyncTalk> {
     const info = (await this.talks()).find((talk) => talk.id === id);
     if (!info) throw new SyncError(404, 'not-found', 'this talk was not found');
-    const talk = new SyncTalk(this, await this.key.unwrap(id, fromBase64Url(info.key)));
+    const talk = new SyncTalk(this, await this.keyOf(info));
     await talk.receive();
     return talk;
+  }
+
+  keyOf({ id, key }: Pick<TalkInfo, 'id' | 'key'>): Promise<TalkKey> {
+    return this.key.unwrap(id, fromBase64Url(key));
   }
 }
 
@@ -128,8 +147,9 @@ export class SyncTalk {
   readonly key: TalkKey;
   role: SyncRole = 'owner';
   foldAfter = FOLD_AFTER;
+  onChange: (() => void) | null = null;
   private readonly account: SyncAccount;
-  private readonly client = toBase64Url(randomBytes(12));
+  private readonly client: string;
   private known = new Map<string, KnownPart>();
   private order = new Order('', 0, []);
   private replica: Replica | null = null;
@@ -137,13 +157,34 @@ export class SyncTalk {
   private upto = 0;
   private sizes: { n: number; size: number }[] = [];
   private own = 0;
-  private sending: { request: OpRequest; box: Bytes; stored: boolean } | null = null;
+  private sending: Sending | null = null;
   private turn: Promise<unknown> = Promise.resolve();
 
-  constructor(account: SyncAccount, key: TalkKey) {
+  constructor(account: SyncAccount, key: TalkKey, saved?: SavedTalk) {
     this.account = account;
     this.key = key;
     this.id = key.id;
+    this.client = saved?.state.flight?.client ?? toBase64Url(randomBytes(12));
+    if (saved) this.resume(saved);
+  }
+
+  private resume({ start, changes, state }: SavedTalk): void {
+    this.order = new Order(start.text, start.n, start.applied);
+    this.order.follow(changes, state.n, () => {});
+    this.replica = new Replica(this.client, this.order.text, this.order.version, state.flight?.seq, state.flight);
+    this.sending = state.sending;
+    this.known = new Map(state.parts.map((part) => [part.id, part]));
+    this.role = state.role;
+    this.past = state.past;
+    this.upto = state.upto;
+    this.sizes = changes.filter(({ n }) => n > state.upto).map(({ n, size }) => ({ n, size }));
+    this.order.unsaved(start.n);
+  }
+
+  unsaved(): Unsaved {
+    const { order, upto, role, past, sending } = this;
+    const state = { n: order.n, upto, role, past, parts: [...this.known.values()], flight: this.replica!.sent, sending };
+    return { ...order.unsaved(upto), state };
   }
 
   get text(): string {
@@ -186,14 +227,16 @@ export class SyncTalk {
         const request = this.replica!.outgoing(undefined, CHANGE_LETTERS);
         if (!request) return false;
         const { client, seq, patches } = request;
-        const base = parseVersion(request.base)!.n;
-        this.sending = { request, box: await this.sealedChange({ client, seq, base }, { sum: this.order.sumAt(base)!, patches }), stored: false };
+        this.sending = { request: { client, seq, base: request.base, patches }, sum: this.order.sumAt(parseVersion(request.base)!.n)!, stored: false };
+        this.onChange?.();
       }
-      const sending = this.sending;
+      const { sending } = this;
       if (sending.stored) return false;
-      const { client, seq, base } = sending.request;
+      const { client, seq, patches } = sending.request;
+      const base = parseVersion(sending.request.base)!.n;
       try {
-        await this.post(client, seq, formatVersion(parseVersion(this.version)!.epoch, parseVersion(base)!.n), sending.box);
+        const box = await this.sealedChange({ client, seq, base }, { sum: sending.sum, patches });
+        await this.post(client, seq, formatVersion(parseVersion(this.version)!.epoch, base), box);
         return (sending.stored = true);
       } catch (e) {
         if (!(e instanceof SyncError) || e.status !== 409) throw e;
@@ -232,6 +275,7 @@ export class SyncTalk {
     }
     for (const part of parts) this.take(part);
     this.arrived(feed, changes);
+    if (changes.length || parts.length) this.onChange?.();
     if (feed.more) await this.receive();
   }
 
@@ -250,8 +294,16 @@ export class SyncTalk {
     });
   }
 
-  async write(name: string, bytes: Bytes | null): Promise<void> {
-    await this.put(name, bytes);
+  async readPieces(name: string, take: (piece: Bytes) => Promise<void>, from = 0): Promise<void> {
+    const known = this.parts.get(name);
+    if (!known || known.gone) throw new SyncError(404, 'not-found', 'this file was not found');
+    const part = await this.stored(known.id, from);
+    if (part.version !== known.version || part.file !== known.file) throw new SyncError(0, 'changed', 'this file was changed in the meantime');
+    for await (const piece of part.pieces) await take(piece);
+  }
+
+  async write(name: string, content: Bytes | Source | null): Promise<void> {
+    await this.put(name, content instanceof Uint8Array ? await sourceOf(content) : content);
   }
 
   async share(account: number, role: SyncRole, publicKey: string): Promise<void> {
@@ -262,11 +314,11 @@ export class SyncTalk {
     await this.account.request('DELETE', `talks/${this.id}/people/${account}`);
   }
 
-  async begin(deck: string): Promise<void> {
+  async begin(deck: string, applied: Applied = []): Promise<void> {
     const id = await this.key.partId(DECK);
-    const bytes = deckWith([], deck);
-    const file = await this.upload(id, bytes);
-    const head = await this.sealedHead(id, { name: DECK, was: '', file, size: bytes.length });
+    const source = await sourceOf(deckWith(applied, deck));
+    const file = await this.upload(id, source);
+    const head = await this.sealedHead(id, { name: DECK, was: '', file, size: source.size });
     const wrapped = await this.key.wrapFor(this.account.key.publicKey);
     await this.account.request('PUT', `talks/${this.id}?deck=${id}&file=${file}`, undefined, { [HEAD]: head, [KEY]: toBase64Url(wrapped) });
     await this.receive();
@@ -378,6 +430,7 @@ export class SyncTalk {
     this.arrived(feed, changes);
     const wrong = [...this.known.values()].filter((part) => this.differs(part, parts.get(part.id), feed.past));
     this.known = new Map([...parts, ...wrong.map((part): [string, KnownPart] => [part.id, part])]);
+    this.onChange?.();
     if (wrong.length) throw differs();
   }
 
@@ -411,33 +464,50 @@ export class SyncTalk {
   }
 
   private async contents(id: string): Promise<Stored & { bytes: Bytes }> {
-    const response = await this.account.request('GET', `talks/${this.id}/parts/${id}`);
-    const head = await this.headOf(id, response.headers.get(HEAD)!);
-    const box = new Uint8Array(await response.arrayBuffer());
-    const pieces = Math.ceil(box.length / BOX_MAX);
-    if (box.length - pieces * SEAL_BYTES !== head.size) throw new Error('this part is not complete');
-    const bytes = new Uint8Array(head.size);
-    for (let i = 0; i < pieces; i++) bytes.set(await this.key.open(pieceOf(id, head.file!, i), box.subarray(i * BOX_MAX, (i + 1) * BOX_MAX)), i * PIECE_BYTES);
-    return { version: response.headers.get(VERSION)!, ...head, bytes };
+    const { pieces, size, ...part } = await this.stored(id);
+    const bytes = new Uint8Array(size);
+    let at = 0;
+    for await (const piece of pieces) {
+      bytes.set(piece, at);
+      at += piece.length;
+    }
+    return { ...part, size, bytes };
   }
 
-  private async upload(id: string, bytes: Bytes, query = ''): Promise<string> {
-    const file = await this.key.fileId(id, bytes);
+  private async stored(id: string, from = 0): Promise<Stored & Head & { size: number; pieces: AsyncGenerator<Bytes> }> {
+    const response = await this.account.request('GET', `talks/${this.id}/parts/${id}${from ? `?from=${from}` : ''}`);
+    const head = (await this.headOf(id, response.headers.get(HEAD)!)) as Head & { size: number };
+    return { version: response.headers.get(VERSION)!, ...head, pieces: this.pieces(id, head, response.body!, from) };
+  }
+
+  private async *pieces(id: string, { file, size }: Head & { size: number }, body: ReadableStream<Uint8Array>, from: number): AsyncGenerator<Bytes> {
+    let left = size - from * PIECE_BYTES;
+    let i = from;
+    for await (const box of boxesOf(body)) {
+      const piece = await this.key.open(pieceOf(id, file!, i++), box);
+      left -= piece.length;
+      yield piece;
+    }
+    if (left) throw new Error('this part is not complete');
+  }
+
+  private async upload(id: string, source: Source, query = ''): Promise<string> {
+    const file = await this.key.fileIdOf(id, source.sum);
     const path = `talks/${this.id}/pieces/${id}?file=${file}${query}`;
-    const pieces = Math.max(1, Math.ceil(bytes.length / PIECE_BYTES));
+    const pieces = Math.max(1, Math.ceil(source.size / PIECE_BYTES));
     let { n } = pieces > 1 ? await this.account.json<{ n: number }>('GET', path) : { n: 0 };
     while (n < pieces) {
-      const box = await this.key.seal(pieceOf(id, file, n), bytes.subarray(n * PIECE_BYTES, (n + 1) * PIECE_BYTES));
-      ({ n } = await this.account.json<{ n: number }>('PUT', `${path}&i=${n}`, box));
+      const piece = await source.read(n * PIECE_BYTES, Math.min(source.size, (n + 1) * PIECE_BYTES));
+      ({ n } = await this.account.json<{ n: number }>('PUT', `${path}&i=${n}`, await this.key.seal(pieceOf(id, file, n), piece)));
     }
     return file;
   }
 
-  private async put(name: string, bytes: Bytes | null, query = ''): Promise<void> {
+  private async put(name: string, source: Source | null, query = ''): Promise<void> {
     const id = await this.key.partId(name);
     const was = this.known.get(id)?.version ?? '';
-    const file = bytes && (await this.upload(id, bytes, query));
-    const head: Head = file ? { name, was, file, size: bytes.length } : { name, was, gone: true };
+    const file = source && (await this.upload(id, source, query));
+    const head: Head = file ? { name, was, file, size: source.size } : { name, was, gone: true };
     const path = `talks/${this.id}/parts/${id}?was=${was}${file ? `&file=${file}` : ''}${query}`;
     const part = await this.account.json<Omit<SealedPart, 'head'>>('PUT', path, undefined, { [HEAD]: await this.sealedHead(id, head) });
     this.take({ ...part, ...head });
@@ -449,7 +519,7 @@ export class SyncTalk {
     if (this.own !== n || (n - this.upto < this.foldAfter && size < FOLD_BYTES)) return;
     this.own = 0;
     try {
-      await this.put(DECK, deckWith(this.order.table(), text), `&upto=${this.version}`);
+      await this.put(DECK, await sourceOf(deckWith(this.order.table(), text)), `&upto=${this.version}`);
     } catch (e) {
       if (!(e instanceof SyncError)) throw e;
     }
@@ -458,12 +528,17 @@ export class SyncTalk {
 
 class Order {
   readonly applied: Map<string, number>;
+  private from: number;
+  private start: Start | null;
+  private changes: Change[] = [];
   private readonly authority: Authority;
   private readonly sums: Map<number, string>;
   private steps: { n: number; was: Applied }[] = [];
 
   constructor(text: string, n: number, applied: Applied) {
     this.applied = new Map(applied);
+    this.from = n;
+    this.start = { n, text, applied };
     this.sums = new Map([[n, checksum(text)]]);
     this.authority = new Authority(text, { epoch: EPOCH, maxOps: WINDOW, maxBytes: Infinity });
     this.authority.reset(text, n);
@@ -485,6 +560,28 @@ class Order {
     return [...this.applied];
   }
 
+  unsaved(upto: number): Omit<Unsaved, 'state'> {
+    const again = this.start !== null;
+    const start = this.start ?? (upto > this.from ? this.startAt(upto) : null);
+    this.from = start?.n ?? this.from;
+    this.start = null;
+    const changes = this.changes.filter(({ n }) => n > this.from);
+    this.changes = [];
+    return { start, again, changes };
+  }
+
+  private startAt(n: number): Start | null {
+    const text = this.authority.textAt(n);
+    if (text === null) return null;
+    const applied = new Map(this.applied);
+    for (const { was } of this.steps.filter((step) => step.n > n).reverse())
+      for (const [client, seq] of was) {
+        if (seq) applied.set(client, seq);
+        else applied.delete(client);
+      }
+    return { n, text, applied: [...applied] };
+  }
+
   sumAt(n: number): string | undefined {
     return this.sums.get(n);
   }
@@ -499,6 +596,7 @@ class Order {
       const { n, client, seq, base, content, account } = change;
       this.fill(n - 1, applied);
       if (content && content.sum !== this.sumAt(base)) throw differs();
+      this.changes.push(change);
       const { op, answer } = this.authority.submit({ client, seq, base: formatVersion(EPOCH, base), patches: content?.patches as Patch[] }, String(account));
       if (op) {
         this.reached(content?.restores ?? [[client, seq]]);
@@ -548,6 +646,43 @@ class Order {
     this.sums.delete(this.n - WINDOW - 1);
     applied(op);
   }
+}
+
+const sourceOf = async (bytes: Bytes): Promise<Source> => ({
+  size: bytes.length,
+  sum: await sumOf(bytes),
+  read: async (start, end) => bytes.subarray(start, end),
+});
+
+async function* boxesOf(body: ReadableStream<Uint8Array>): AsyncGenerator<Bytes> {
+  const reader = body.getReader();
+  let box = new Uint8Array(FIRST_BOX);
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      for (let at = 0; at < value.length;) {
+        if (size === box.length) box = larger(box);
+        const taken = value.subarray(at, at + box.length - size);
+        box.set(taken, size);
+        size += taken.length;
+        at += taken.length;
+        if (size < BOX_MAX) continue;
+        yield box;
+        size = 0;
+      }
+    }
+    if (size) yield box.subarray(0, size);
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
+
+function larger(box: Bytes): Bytes {
+  const next = new Uint8Array(Math.min(BOX_MAX, box.length * 4));
+  next.set(box);
+  return next;
 }
 
 const isTable = (table: unknown): table is Applied =>

@@ -3,6 +3,7 @@ import { COPIED_TEX } from '../math.ts';
 import { isRuntimeClass } from '../render.ts';
 import { completeRange, showRange } from '../shown-steps.ts';
 import { whenLoaded } from '../../viewers.ts';
+import { flattenGlyphs } from './flat-glyphs.ts';
 
 const CSS = `
 :host { display: block; position: relative; overflow: hidden; contain: strict; }
@@ -214,6 +215,7 @@ export function cloneSlide(slide: Element, scale: number): HTMLElement {
   clone.querySelectorAll('aside.notes').forEach((n) => n.remove());
   const from = [...slide.querySelectorAll('canvas')];
   const ratio = Math.min(2, window.devicePixelRatio || 1);
+  clone.querySelectorAll('mjx-container svg, .tikz svg').forEach(flattenGlyphs);
   const size = () => from.map((c) => [c.offsetWidth, c.offsetHeight]);
   let sizes = size();
   if (sizes.some(([w]) => !w) && slide instanceof HTMLElement) sizes = laidOut(slide, size);

@@ -864,7 +864,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
         if (turn === mine) show(ev.currentSlide);
       });
     } else show(ev.currentSlide);
-    syncCitations(ev.currentSlide);
+    syncCitations();
   });
   const step = () => {
     for (const s of surfacesOf(deck.getCurrentSlide())) s.sync(!still());

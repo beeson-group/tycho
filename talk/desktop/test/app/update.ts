@@ -1,6 +1,6 @@
 import { app, autoUpdater } from 'electron';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 import { release } from 'node:os';
 import { join } from 'node:path';
@@ -82,13 +82,35 @@ export const checks: [string, () => Promise<void>][] = [
   ],
   [
     'update: a newer version is reported with its number and its titles, and is not downloaded',
-    offering(async ({ check, install, statuses, asked }) => {
+    offering(async ({ check, install, files, statuses, asked }) => {
       assert.deepEqual(await check(), { status: 'newer', version: NEWER, titles: TITLES });
       await install();
       assert.deepEqual(statuses(), ['newer']);
       assert.deepEqual(asked(), throughRedirects(VERSION_FILE, 'latest'));
       assert.deepEqual(kept(), []);
+      files[VERSION_FILE] = versionFile('0.0.1', [], []);
+      assert.deepEqual(await check(), { status: 'none' });
+      assert.deepEqual(statuses(), ['newer', 'none']);
     }),
+  ],
+  [
+    'update: the file of an earlier download is deleted at the first check, which also works when the file cannot be deleted',
+    async () => {
+      for (const locked of process.platform === 'win32' ? [false] : [false, true]) {
+        mkdirSync(folder, { recursive: true });
+        writeFileSync(join(folder, 'earlier'), '');
+        if (locked) chmodSync(folder, 0o500);
+        try {
+          await offering(async ({ check }) => {
+            assert.equal((await check()).status, 'newer');
+            assert.deepEqual(kept(), locked ? ['earlier'] : []);
+          })();
+        } finally {
+          if (locked) chmodSync(folder, 0o700);
+          rmSync(folder, { recursive: true, force: true });
+        }
+      }
+    },
   ],
   [
     'update: a download is written as it arrives, reports its fraction, and is then ready with its number',

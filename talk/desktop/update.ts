@@ -90,7 +90,7 @@ export function createUpdate(changed: (update: Update) => void, { releases = REL
 
   async function check(): Promise<Update> {
     if (isKept()) return update;
-    await (removed ??= remove());
+    await (removed ??= remove().catch(() => {}));
     const parts: Uint8Array[] = [];
     for await (const part of read(`${releases}/latest/download/${VERSION_FILE}`, silentMs)) parts.push(part);
     const { version, titles, files } = JSON.parse(Buffer.concat(parts).toString()) as Version;

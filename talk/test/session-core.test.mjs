@@ -412,7 +412,7 @@ test('the authority keeps the seq of the last operation of each client in the te
   assert.deepEqual(a.table(), [['old', 7]]);
   assert.equal(a.written(1), false, 'the last operation of c is not written at version 1');
   assert.equal(a.written(2), true);
-  assert.deepEqual(a.table(), [['old', 7], ['c', 2]]);
+  assert.deepEqual(a.table(), [['old', 7], ['c', 2, 'E.2']]);
   assert.equal(a.written(2), false);
   const b = new Authority(a.text, { epoch: 'F', applied: a.table() });
   assert.equal(b.applied('c'), 2);

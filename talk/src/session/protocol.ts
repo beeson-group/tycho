@@ -46,7 +46,18 @@ export type AppliedOp = {
   moves?: Move[];
 };
 
-export type HelloRequest = { name: string; person?: string; token?: Token; v?: Version; claim?: boolean; was?: string; retire?: Token[] };
+export type Newer = { fork: Version; sum: string; patches: Patch[]; sent?: Patch[] };
+export type HelloRequest = {
+  name: string;
+  person?: string;
+  token?: Token;
+  v?: Version;
+  claim?: boolean;
+  was?: string;
+  retire?: Token[];
+  past?: Version[];
+  newer?: Newer;
+};
 export type Taken = { taken: { name: string } };
 export type FigureError = { file: string | null; line: number | null; message: string };
 export type FigureState = {
@@ -74,6 +85,9 @@ export type HelloAnswer = {
   figures: FigureState;
   applied?: number;
   media?: Record<string, string>;
+  past?: Version[];
+  fork?: Version;
+  apart?: true;
 } & ({ ops: AppliedOp[]; text?: undefined } | { text: string; ops?: undefined });
 
 export type NameRequest = { token: Token; name: string };
@@ -126,6 +140,7 @@ export type RestoreAnswer = { id: string | null; v: Version };
 export type Restored = { by: string; id: string; time: number };
 
 export const VERSION_NAME_MAX = 80;
+export const PAST_MAX = 100;
 
 export type Anchor = { start: number; end: number; tag: string };
 export type CommentReply = { id: string; author: string; time: number; text: string; edited?: number };

@@ -1,7 +1,7 @@
-import type { AppliedOp, OpAnswer, OpPost, Patch, Token, Version } from '../protocol.ts';
+import type { AppliedOp, Newer, OpAnswer, OpPost, Patch, Token, Version } from '../protocol.ts';
 import { Replica, type Side } from '../replica.ts';
 
-export type Whole = { text: string; v: Version };
+export type Whole = { text: string; v: Version; past?: Version[]; apart?: true };
 
 export class Sync {
   private replica: Replica;
@@ -10,6 +10,18 @@ export class Sync {
 
   constructor(client: string, text: string, v: Version) {
     this.replica = new Replica(client, text, v);
+  }
+
+  get lineage(): Version[] {
+    return this.replica.lineage;
+  }
+
+  newerThan(fork: Whole, applied?: number): Newer {
+    return this.replica.newerThan(fork.v, fork.text, applied);
+  }
+
+  follow(past: Version[] = []): void {
+    this.replica.past = past;
   }
 
   get client(): string {
@@ -65,8 +77,9 @@ export class Sync {
     return this.replica.receiveAll(ops, dropped);
   }
 
-  resync(text: string, v: Version, wins?: Side): string | null {
+  resync({ text, v, past }: Whole, wins?: Side): string | null {
     this.lost = false;
+    this.follow(past);
     const applied = this.applied;
     this.applied = undefined;
     return this.replica.resync(text, v, applied, wins);
@@ -82,7 +95,7 @@ export class Sync {
 
   settle(whole: Whole | null, ops: AppliedOp[], wins: Side): string | null {
     const before = this.replica.mine;
-    if (whole) this.resync(whole.text, whole.v, wins);
+    if (whole) this.resync(whole, wins);
     if (ops.length) this.replica.catchUp(ops, wins);
     return this.replica.mine === before ? null : this.replica.mine;
   }

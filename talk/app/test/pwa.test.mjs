@@ -341,7 +341,7 @@ test('a deck on an origin of its own carries the way back, the title, and the ac
   await page.waitFor(`!document.querySelector('.beeson-file-tree')`, 5000);
 
   await inDeck(`document.querySelector('.beeson-session-share').click()`);
-  await page.waitFor(`${DIALOG_TITLE}.includes('Share')`, 5000);
+  await page.waitFor(`${DIALOG_TITLE}.includes('Share Isolated')`, 5000);
   await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
   await page.waitFor(`${DIALOG_TITLE}.length === 0`, 5000);
 
@@ -589,15 +589,21 @@ test('the Git drawer of the app is gone, the Share dialog follows an accepted in
 
   assert.equal((await call(running.url, `/api/projects/${encodeURIComponent(id)}/shares`, { method: 'POST', cookie: owner, body: { login: 'ada', role: 'editor' } })).status, 200);
   await ask({ type: 'slides:share' });
-  await page.waitFor(`/@ada\\s+Invited/.test(${TEXT})`, 10_000);
+  await page.waitFor(`/@ada\\s+· Invited\\s+Editor/.test(${TEXT})`, 10_000);
   assert.equal((await call(running.url, `/api/projects/${encodeURIComponent(id)}/invite/respond`, { method: 'POST', cookie: ada, body: { action: 'accept' } })).status, 200);
   await page.waitFor(`/@ada\\s+Editor/.test(${TEXT})`, 10_000);
 
-  await page.evaluate(`(() => { window.confirm = (text) => { window.__asked = text; return false; }; return true; })()`);
-  await page.evaluate(`[...document.querySelectorAll('.dialog button')].find((b) => b.textContent.trim() === 'Remove').click()`);
-  assert.match(await page.evaluate('window.__asked ?? ""'), /ada/);
+  const press = (selector, text) => page.evaluate(`[...document.querySelectorAll('${selector}')].find((b) => b.textContent.trim() === '${text}').click()`);
+  await press('.dialog .person button', 'Editor');
+  await page.waitFor(`!!document.querySelector('.menu')`, 5000);
+  await press('.menu [role^=menuitem]', 'Remove access');
+  await page.waitFor(`/@ada\\s+Remove access\\s+Cancel\\s+Confirm/.test(${TEXT})`, 5000);
   await new Promise((done) => setTimeout(done, 500));
-  assert.match(await page.evaluate(TEXT), /@ada\s+Editor/, 'the collaborator was removed without a yes');
+  const people = async () => (await call(running.url, `/api/projects/${encodeURIComponent(id)}/shares`, { cookie: owner })).data.members.map((m) => m.login);
+  assert.deepEqual(await people(), ['claudio', 'ada'], 'the collaborator was removed without a yes');
+  await press('.dialog button', 'Confirm');
+  await page.waitFor(`!/@ada/.test(${TEXT})`, 5000);
+  assert.deepEqual(await people(), ['claudio']);
 });
 
 test('a tab that is still loading is not reloaded when another tab announces its account', { timeout: 120_000 }, async (t) => {

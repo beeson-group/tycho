@@ -146,7 +146,7 @@ test('the repositories come from the installation of the App, and a missing perm
       if (req.url.startsWith('/installation/repositories')) {
         return answer(200, {
           repositories: [
-            { full_name: 'beeson-group/old', pushed_at: '2026-01-01T00:00:00Z' },
+            { full_name: 'beeson-group/old', pushed_at: '2026-01-01T00:00:00Z', default_branch: 'talks' },
             { full_name: 'beeson-group/scitech-2027', pushed_at: '2026-12-01T00:00:00Z' },
             { full_name: 'beeson-group/secret', pushed_at: '2026-12-02T00:00:00Z' },
             { full_name: 'beeson-group/gone', pushed_at: '2026-12-03T00:00:00Z', archived: true },
@@ -169,7 +169,7 @@ test('the repositories come from the installation of the App, and a missing perm
   const ask = (path, body) => call(r.app.url, `/api/projects/${own}/git/repositories${path}`, { method: body ? 'POST' : 'GET', cookie: ben, body });
   const listed = await ask('');
   assert.equal(listed.data.owner, 'beeson-group', JSON.stringify(listed.data));
-  assert.deepEqual(listed.data.repositories.map((x) => x.repo), ['beeson-group/scitech-2027', 'beeson-group/old']);
+  assert.deepEqual(listed.data.repositories.map((x) => [x.repo, x.branch]), [['beeson-group/scitech-2027', 'main'], ['beeson-group/old', 'talks']]);
   assert.deepEqual((await ask('?q=SciTech')).data.repositories.map((x) => x.repo), ['beeson-group/scitech-2027']);
   const refused = await ask('', { name: 'new-talk' });
   assert.deepEqual([refused.status, refused.data.error], [403, 'the GitHub App is not allowed to create a repository in beeson-group (403)']);

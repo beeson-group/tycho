@@ -46,7 +46,7 @@ export function agoOf(t: number, now = Date.now()): string {
 
 export const nameFor = (title: string): string => title.normalize('NFKD').replace(/[^\w\s.-]/g, '').trim().replace(/[\s_]+/g, '-').toLowerCase().slice(0, 80);
 
-type Repository = { repo: string; time: number };
+type Repository = { repo: string; time: number; branch: string };
 type Options = { client: Client; git: GitCalls; title: HTMLElement; view(): GitView | null; reload(): Promise<void>; fail(title: string, e: unknown): void };
 
 export function installGithub({ client, git, title, view, reload, fail }: Options): void {
@@ -172,7 +172,7 @@ export function installGithub({ client, git, title, view, reload, fail }: Option
     d.row.prepend(fresh);
     const shown = (): Repository[] => {
       const typed = search.value.trim();
-      return SLUG.test(typed) && !rows.some((r) => r.repo === typed) ? [{ repo: typed, time: NaN }, ...rows] : rows;
+      return SLUG.test(typed) && !rows.some((r) => r.repo === typed) ? [{ repo: typed, time: NaN, branch: 'main' }, ...rows] : rows;
     };
     const render = () => {
       const all = shown();
@@ -226,9 +226,9 @@ export function installGithub({ client, git, title, view, reload, fail }: Option
         if (created) {
           created = null;
           picked = repo;
-          rows = [{ repo, time: Date.now() }, ...rows];
+          rows = [{ repo, time: Date.now(), branch: 'main' }, ...rows];
         }
-        const done = await git<boolean>('connect', { repo, branch: repo === v.repo ? v.linkedBranch : 'main', autoBackupMinutes: v.linked ? v.autoBackupMinutes : undefined });
+        const done = await git<boolean>('connect', { repo, branch: repo === v.repo ? v.linkedBranch : shown().find((r) => r.repo === repo)!.branch, autoBackupMinutes: v.linked ? v.autoBackupMinutes : undefined });
         if (done) d.close('connect');
       } catch (e) {
         fail(TITLE, e);

@@ -278,7 +278,7 @@ test('when no repository is connected, the logo opens the window Connect to GitH
     const answer = (status, data) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data));
     if (req.url === '/orgs/beeson-group/installation') return answer(200, { id: 7 });
     if (req.url === '/app/installations/7/access_tokens') return answer(201, { token: 'ghs_x' });
-    if (req.url.startsWith('/installation/repositories')) return answer(200, { repositories: [['scitech-2027', 2], ['lpsc-2027', 24 * 8], ['group-meetings', 24 * 22]].map(([name, h]) => ({ full_name: `beeson-group/${name}`, pushed_at: ago(h) })) });
+    if (req.url.startsWith('/installation/repositories')) return answer(200, { repositories: [['scitech-2027', 2], ['lpsc-2027', 24 * 8], ['group-meetings', 24 * 22]].map(([name, h]) => ({ full_name: `beeson-group/${name}`, pushed_at: ago(h), default_branch: name === 'lpsc-2027' ? 'talks' : 'main' })) });
     return answer(403, { message: 'Resource not accessible by integration' });
   });
   await new Promise((done) => github.listen(0, '127.0.0.1', done));
@@ -299,6 +299,11 @@ test('when no repository is connected, the logo opens the window Connect to GitH
   await at.run(`(() => { const i = ${D}.querySelector('input'); i.value = 'LPSC'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await at.until(`${D}.querySelectorAll('[role=option]').length === 1`);
   assert.equal(await at.run(PARTS), parts, 'a part of the window was moved by the search');
+  await at.page.evaluate('answer = false');
+  await at.run(`${D}.querySelector('button.primary').click()`);
+  await at.until(`!${D}.querySelector('button.primary').disabled`);
+  assert.deepEqual(await at.page.evaluate('asked'), ['Back up this talk to beeson-group/lpsc-2027 on GitHub, branch talks?']);
+  await at.page.evaluate('answer = true');
   await at.run(`${D}.querySelector('button.new').click()`);
   assert.equal(await at.run(`${D}.querySelector('.repositories input').value`), 'the-rehearsal-talk');
   assert.equal(await at.run(PARTS), parts, 'a part of the window was moved by a new repository');

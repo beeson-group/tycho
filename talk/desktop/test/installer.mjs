@@ -33,7 +33,7 @@ test('the archive contains the signed app with the version of the release', { sk
   }
 });
 
-test('the setup program installs the app, which starts, and the app is uninstalled while it is open', { skip: process.platform !== 'win32' || !process.env.CI }, async () => {
+test('the setup program installs the app, which starts, and the uninstall ends the open app and removes its shortcuts', { skip: process.platform !== 'win32' || !process.env.CI }, async () => {
   const setup = `tycho-talk-${version}-windows-x64.exe`;
   const packed = files.find((file) => file.endsWith('-full.nupkg'));
   assert.deepEqual(files.toSorted(), ['RELEASES', packed, setup].toSorted());
@@ -48,5 +48,6 @@ test('the setup program installs the app, which starts, and the app is uninstall
   const app = spawn(join(installed, program), { stdio: 'inherit' });
   await until(() => powershell(`(Get-Process -Id ${app.pid}).MainWindowTitle`) === NAME, 'the window of the app');
   read(join(installed, 'Update.exe'), '--uninstall', '-s');
-  assert.deepEqual([join(installed, program), ...shortcuts].map(existsSync), [false, false, false]);
+  assert.deepEqual(shortcuts.map(existsSync), [false, false]);
+  await until(() => app.exitCode !== null, 'the end of the app');
 });

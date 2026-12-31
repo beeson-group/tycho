@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { openProject } from '../../theme/edit.mjs';
 
-export async function managed(t, deck, { before = async () => {}, files = {}, cached = true } = {}) {
+export async function managed(t, deck, { before = async () => {}, files = {}, cached = true, people = {} } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'slides-managed-'));
   const file = join(root, 'index.html');
   writeFileSync(file, deck);
@@ -15,14 +15,15 @@ export async function managed(t, deck, { before = async () => {}, files = {}, ca
     for await (const chunk of req) chunks.push(chunk);
     const at = req.url.indexOf('?');
     const path = at < 0 ? req.url : req.url.slice(0, at);
-    const rest = path.replace(/^\/[ps]\/1\//, '');
+    const [, id] = /^\/[ps]\/([^/]+)\//.exec(path) ?? [];
+    const rest = path.replace(/^\/[ps]\/[^/]+\//, '');
     asked.push(rest);
     await before(rest);
     if (!cached) res.setHeader('Cache-Control', 'no-store');
     if (files[rest]) return res.end(files[rest]);
     const role = path.startsWith('/s/') ? 'show' : 'owner';
     const request = { method: req.method, path, query: at < 0 ? '' : req.url.slice(at + 1), headers: req.headers, body: Buffer.concat(chunks), direct: true };
-    const { status, headers, body } = await session.handle(request, rest, { userId: role, name: 'Ann', role, direct: true });
+    const { status, headers, body } = await session.handle(request, rest, { userId: role, name: 'Ann', ...people[id], role, direct: true });
     res.writeHead(status, cached ? headers : { ...headers, 'Cache-Control': 'no-store' });
     res.end(body === undefined ? undefined : typeof body === 'object' && !Buffer.isBuffer(body) ? readFileSync(body.file).subarray(body.start, body.end + 1) : body);
   });
@@ -34,5 +35,5 @@ export async function managed(t, deck, { before = async () => {}, files = {}, ca
     rmSync(root, { recursive: true, force: true });
   });
   const base = `http://127.0.0.1:${server.address().port}`;
-  return { file, asked, session, edit: `${base}/p/1/index.html?edit&session`, show: `${base}/s/1/index.html` };
+  return { file, asked, session, read: () => readFileSync(file, 'utf8'), editAs: (id) => `${base}/p/${id}/index.html?edit&session`, edit: `${base}/p/1/index.html?edit&session`, show: `${base}/s/1/index.html` };
 }

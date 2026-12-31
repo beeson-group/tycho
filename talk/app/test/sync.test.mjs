@@ -206,16 +206,18 @@ test('each sign-in is kept with its address and time for 30 days, and a session 
   assert.equal(rows(server, 'SELECT * FROM sessions').length, 1);
 });
 
-test('60 sign-ins in ten minutes are checked at GitHub for one address, and the next is refused', async (t) => {
+async function signsIn(t) {
   const server = await syncServer(t);
-  const signIn = async (address) => {
-    const answer = await fetch(`${server.url}/api/sync/sign-in`, {
-      method: 'POST',
-      headers: { 'cf-connecting-ip': address },
-      body: JSON.stringify({ token: 'gho_unknown' }),
-    });
-    return (await answer.json()).code;
+  const signIn = async (address, token = 'gho_unknown') => {
+    const answer = await fetch(`${server.url}/api/sync/sign-in`, { method: 'POST', headers: { 'cf-connecting-ip': address }, body: JSON.stringify({ token }) });
+    const { session, code } = await answer.json();
+    return session ? 'session' : code;
   };
+  return { server, signIn, checks: () => server.github.asked.filter((one) => one.includes('/token')).length };
+}
+
+test('60 failed sign-ins of one address are checked at GitHub in ten minutes, and the next is refused', async (t) => {
+  const { server, signIn, checks } = await signsIn(t);
   for (const [first, last, other] of [
     ['203.0.113.7', '203.0.113.7', '203.0.113.8'],
     ['2001:db8:1:2::1', '2001:db8:1:2:3:4:5:6', '2001:db8:1:3::1'],
@@ -223,11 +225,45 @@ test('60 sign-ins in ten minutes are checked at GitHub for one address, and the 
     server.github.asked.length = 0;
     for (let i = 0; i < 60; i++) assert.equal(await signIn(first), 'token');
     assert.equal(await signIn(last), 'too-many');
-    assert.equal(server.github.asked.length, 60);
+    assert.equal(checks(), 60);
     assert.equal(await signIn(other), 'token');
   }
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 10 * 60 * 1000 });
   assert.equal(await signIn('203.0.113.7'), 'token');
+});
+
+test('a hundred people sign in at once behind one address, on which others have failed before', async (t) => {
+  const { server, signIn } = await signsIn(t);
+  for (let i = 0; i < 59; i++) await signIn('203.0.113.7');
+  const tokens = Array.from({ length: 100 }, (_, i) => server.github.token(`person${i}`));
+  const answers = await Promise.all(tokens.map((token) => signIn('203.0.113.7', token)));
+  assert.deepEqual(new Set(answers), new Set(['session']));
+  assert.equal(await signIn('203.0.113.7'), 'token');
+  assert.equal(await signIn('203.0.113.7', tokens[0]), 'too-many');
+});
+
+test('failed sign-ins that are sent at once are counted before the next ones are checked', async (t) => {
+  const { signIn, checks } = await signsIn(t);
+  const answers = await Promise.all(Array.from({ length: 100 }, () => signIn('203.0.113.7')));
+  assert.ok(answers.includes('too-many'));
+  assert.ok(checks() < 80, `${checks()} sign-ins were checked`);
+});
+
+test('600 failed sign-ins of all addresses together are checked at GitHub in ten minutes', async (t) => {
+  const { server, signIn, checks } = await signsIn(t);
+  for (let i = 0; i < 60; i++) await Promise.all(Array.from({ length: 10 }, (_, k) => signIn(`2001:db8:1:${(10 * i + k).toString(16)}::1`)));
+  assert.equal(checks(), 600);
+  assert.equal(await signIn('2001:db8:2::1'), 'too-many');
+  assert.equal(checks(), 600);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 10 * 60 * 1000 });
+  assert.equal(await signIn('2001:db8:2::1', server.github.token('ann')), 'session');
+});
+
+test('a sign-in is not counted while GitHub does not answer', async (t) => {
+  const { server, signIn } = await signsIn(t);
+  const token = server.github.token('ann', { scopes: undefined, down: true });
+  for (let i = 0; i < 70; i++) assert.equal(await signIn('203.0.113.7', token), 'github');
+  assert.equal(await signIn('203.0.113.7', server.github.token('ann')), 'session');
 });
 
 test('a talk is reached only by the people with whom it is shared, in their role', async (t) => {

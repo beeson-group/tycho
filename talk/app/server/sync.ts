@@ -30,8 +30,11 @@ import { hashToken } from './store.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const SIGN_IN_KEPT = 30 * DAY;
-const SIGN_INS_MAX = 60;
-const SIGN_INS_WITHIN = 10 * 60 * 1000;
+const FAILED_MAX = 60;
+const FAILED_MAX_OF_ALL = 600;
+const FAILED_WITHIN = 10 * 60 * 1000;
+const SIGN_INS_AT_ONCE = 20;
+const ALL = 'all';
 const UPLOAD_KEPT = DAY;
 const FIRST_LIMIT = 1_000_000_000;
 const DISK_LEFT = 5_000_000_000;
@@ -72,6 +75,7 @@ type PieceRow = { path: string; size: number };
 type OwnedTalk = { id: string; owner: number };
 type PartInfo = Omit<SealedPart, 'head'>;
 type Upload = { owner: number; file: string; n: number; stored: number; replaced: number };
+type Failed = { count: number; until: number };
 type GithubUser = { id: number; login: string; name: string | null; email: string | null; avatar_url: string | null };
 
 class Refusal extends Error {
@@ -159,7 +163,9 @@ export class SyncServer {
   private readonly statements = new Map<string, StatementSync>();
   private readonly run = randomBytes(6).toString('base64url');
   private readonly waiting = new Map<string, Set<() => void>>();
-  private readonly attempts = new Map<string, { count: number; until: number }>();
+  private readonly failed = new Map<string, Failed>();
+  private readonly nextSignIns: (() => void)[] = [];
+  private signingIn = 0;
   private flushing: Promise<void> = Promise.resolve();
   private nextFlush: Promise<void> | null = null;
   private unused = new Set<string>();
@@ -188,7 +194,7 @@ export class SyncServer {
     const now = Date.now();
     this.all('DELETE FROM sign_ins WHERE time < ?', now - SIGN_IN_KEPT);
     this.all('DELETE FROM sessions WHERE time < ?', now - SIGN_IN_KEPT);
-    for (const [address, { until }] of this.attempts) if (until <= now) this.attempts.delete(address);
+    for (const [network, { until }] of this.failed) if (until <= now) this.failed.delete(network);
     this.together(() => {
       const left = this.all<OwnedTalk & { file: string }>(
         'SELECT talk AS id, owner, file FROM pieces p WHERE NOT EXISTS (SELECT 1 FROM parts WHERE talk = p.talk AND file = p.file) GROUP BY talk, owner, file HAVING max(time) < ?',
@@ -319,20 +325,56 @@ export class SyncServer {
     }
   }
 
-  private limitSignIns(req: IncomingMessage): void {
-    const network = networkOf(addressOf(req));
-    const now = Date.now();
-    const known = this.attempts.get(network);
-    const attempts = known && known.until > now ? known : { count: 0, until: now + SIGN_INS_WITHIN };
-    this.attempts.set(network, attempts);
-    if (++attempts.count > SIGN_INS_MAX) throw new Refusal(429, 'too-many', 'there were too many sign-ins from this address, try again in a few minutes');
+  private failedOf(network: string): Failed {
+    const known = this.failed.get(network);
+    return known && known.until > Date.now() ? known : { count: 0, until: Date.now() + FAILED_WITHIN };
+  }
+
+  private async inTurn<T>(network: string, check: () => Promise<T>): Promise<T> {
+    if (this.signingIn < SIGN_INS_AT_ONCE) this.signingIn++;
+    else await new Promise<void>((begin) => this.nextSignIns.push(begin));
+    try {
+      if (this.failedOf(network).count >= FAILED_MAX || this.failedOf(ALL).count >= FAILED_MAX_OF_ALL)
+        throw new Refusal(429, 'too-many', 'too many sign-ins have failed, try again in a few minutes');
+      return await check().catch((e) => {
+        if (e instanceof Refusal && e.status === 403)
+          for (const from of [network, ALL]) {
+            const { count, until } = this.failedOf(from);
+            this.failed.set(from, { count: count + 1, until });
+          }
+        throw e;
+      });
+    } finally {
+      const begin = this.nextSignIns.shift();
+      if (begin) begin();
+      else this.signingIn--;
+    }
   }
 
   private async signIn(req: IncomingMessage): Promise<string> {
-    const { githubDesktopClientId: id, githubDesktopClientSecret: secret, githubApiBase: api } = this.config;
+    const { githubDesktopClientId: id, githubDesktopClientSecret: secret } = this.config;
     if (!id || !secret) throw new Refusal(503, 'closed', 'the desktop app is not registered at GitHub yet');
     const token = matching((await jsonOf(req)).token, TOKEN);
-    this.limitSignIns(req);
+    const user = await this.inTurn(networkOf(addressOf(req)), () => this.githubUser(token, id, secret));
+    const session = randomBytes(32).toString('base64url');
+    const now = Date.now();
+    this.together(() => {
+      this.all(
+        'INSERT INTO accounts (id, login, name, avatar_url, email) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET login = excluded.login, name = excluded.name, avatar_url = excluded.avatar_url, email = excluded.email',
+        user.id,
+        user.login,
+        user.name?.trim() || user.login,
+        user.avatar_url ?? '',
+        user.email ?? '',
+      );
+      this.all('INSERT INTO sessions (hash, account, time) VALUES (?, ?, ?)', hashToken(session), user.id, now);
+      this.all('INSERT INTO sign_ins (account, address, time) VALUES (?, ?, ?)', user.id, addressOf(req), now);
+    });
+    return session;
+  }
+
+  private async githubUser(token: string, id: string, secret: string): Promise<GithubUser> {
+    const api = this.config.githubApiBase;
     const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'tycho-talk-web' };
     const signal = AbortSignal.timeout(GITHUB_TIMEOUT);
     const noAnswer = () => new Refusal(502, 'github', 'GitHub could not check the sign-in');
@@ -356,22 +398,7 @@ export class SyncServer {
       return (await response.json()) as T;
     };
     const user = await ask<GithubUser>('/user');
-    const email = user.email ?? (await ask<{ email: string; primary: boolean }[]>('/user/emails')).find(({ primary }) => primary)?.email ?? '';
-    const session = randomBytes(32).toString('base64url');
-    const now = Date.now();
-    this.together(() => {
-      this.all(
-        'INSERT INTO accounts (id, login, name, avatar_url, email) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET login = excluded.login, name = excluded.name, avatar_url = excluded.avatar_url, email = excluded.email',
-        user.id,
-        user.login,
-        user.name?.trim() || user.login,
-        user.avatar_url ?? '',
-        email,
-      );
-      this.all('INSERT INTO sessions (hash, account, time) VALUES (?, ?, ?)', hashToken(session), user.id, now);
-      this.all('INSERT INTO sign_ins (account, address, time) VALUES (?, ?, ?)', user.id, addressOf(req), now);
-    });
-    return session;
+    return { ...user, email: user.email ?? (await ask<{ email: string; primary: boolean }[]>('/user/emails')).find(({ primary }) => primary)?.email ?? null };
   }
 
   private signedIn(req: IncomingMessage): AccountRow {

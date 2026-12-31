@@ -31,6 +31,7 @@ export async function fakeGithub(t) {
       const person = people.get(JSON.parse(body).access_token);
       if (req.headers.authorization !== basic) return answer(401, { message: 'Bad credentials' });
       if (!person || person.app !== APP.id) return answer(404, { message: 'Not Found' });
+      if (person.down) return answer(503, { message: 'Service Unavailable' });
       return answer(200, { scopes: person.scopes, app: { client_id: APP.id }, user: { id: person.id, login: person.login } });
     }
     const person = people.get(req.headers.authorization?.replace('Bearer ', ''));

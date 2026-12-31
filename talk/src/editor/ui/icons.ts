@@ -1,13 +1,13 @@
 import { EDITOR_GLYPHS, GLYPHS, type Glyph, HOUSE, TABLE, glyphSvg } from '../../../../web/src/runtime/icons.ts';
 import { shapePath } from '../../shapes.ts';
-import { GITHUB, TEX } from '../../shared-icons.ts';
+import { TEX } from '../../shared-icons.ts';
 
 const ICONS: Record<string, Glyph> = {
   ...EDITOR_GLYPHS,
   undo: GLYPHS.undo, redo: GLYPHS.redo, trash: GLYPHS.bin, image: GLYPHS.image, play: GLYPHS.play, pause: GLYPHS.pause, contrast: GLYPHS.contrast,
   'chevron-down': GLYPHS.chevronDown, 'chevron-left': GLYPHS.chevronLeft, 'chevron-right': GLYPHS.chevronRight, close: GLYPHS.x, plus: GLYPHS.plus,
   lock: GLYPHS.lock, reset: GLYPHS.rotateCcw, search: GLYPHS.magnifier, settings: GLYPHS.settings, pencil: GLYPHS.pencil,
-  home: HOUSE, table: TABLE, formula: TEX, github: GITHUB,
+  home: HOUSE, table: TABLE, formula: TEX,
 };
 
 const SHAPE_BOXES: Record<string, [number, number]> = {

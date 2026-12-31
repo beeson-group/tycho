@@ -459,6 +459,10 @@ textarea.field {
   background: var(--pressed);
 }
 
+.connect-dialog .repositories > [aria-disabled="true"] {
+  color: var(--muted);
+}
+
 .connect-dialog .repositories .grow {
   flex: 1;
   min-width: 0;

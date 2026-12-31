@@ -86,7 +86,7 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
 
   const move = (ev: KeyboardEvent) => {
     const step = ev.key === 'ArrowDown' ? 1 : ev.key === 'ArrowUp' ? -1 : 0;
-    if (!step || name !== null || !rows.length) return;
+    if (!step || busy || name !== null || !rows.length) return;
     ev.preventDefault();
     setPicked(rows[Math.max(0, Math.min(rows.length - 1, (chosen ? rows.indexOf(chosen) : -1) + step))]!.repo);
   };
@@ -96,6 +96,7 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
       <input
         className="field"
         value={query}
+        readOnly={busy}
         onChange={(e) => {
           setQuery(e.target.value);
           setPicked('');
@@ -113,6 +114,7 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
               className="field"
               autoFocus
               value={name}
+              readOnly={busy}
               onChange={(e) => setName(e.target.value)}
               onFocus={(e) => e.currentTarget.select()}
               onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && void connect()}
@@ -129,7 +131,9 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
             ref={r === chosen ? row : undefined}
             role="option"
             aria-selected={r === chosen}
+            aria-disabled={busy || undefined}
             onClick={() => {
+              if (busy) return;
               setPicked(r.repo);
               setName(null);
             }}

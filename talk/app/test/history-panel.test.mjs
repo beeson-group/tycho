@@ -477,6 +477,30 @@ test('a typed repository is found without regard to capitals and is connected to
   await at.page.close();
 });
 
+test('while a connection is being made, the search field and the rows cannot be used', TIME, async (t) => {
+  const { talk, calls, hold } = await onGithub(t, false);
+  const at = await chooser(talk);
+  await callIn(at.page, PICK, 'lpsc-2027');
+  await at.page.waitFor(READY);
+  const parts = await at.page.evaluate(PARTS);
+  const release = hold('/repos/beeson-group/lpsc-2027');
+  await callIn(at.page, BUTTON, 'Connect');
+  await at.page.waitFor(`!${READY}`);
+  await at.page.evaluate(`${CONNECT}.querySelector('input').focus()`);
+  await at.page.send('Input.insertText', { text: 'group' });
+  await callIn(at.page, PICK, 'group-meetings');
+  await key(at, 'ArrowUp', 38);
+  await key(at, 'Escape', 27);
+  await at.page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))');
+  assert.deepEqual(await at.page.evaluate(`[${CONNECT}.querySelector('input').value, ${CHOSEN}, ${ROWS}.length]`), ['', 'lpsc-2027', 3]);
+  assert.equal(await at.page.evaluate(PARTS), parts, 'a part of the window was moved while the connection was made');
+  assert.ok(calls.some((c) => c.startsWith('GET /repos/beeson-group/lpsc-2027')), 'the connection was not started');
+  release();
+  await at.page.waitFor(`!${CONNECT}`, 15_000);
+  assert.equal((await linkOf(talk)).githubRepo, 'beeson-group/lpsc-2027');
+  await at.page.close();
+});
+
 for (const [device, width, height, mobile] of [['a desktop', 1280, 800, false], ['a phone', 390, 844, true]]) {
   test(`on ${device}, an open version has the old slide above the current one, and Restore Slide and Restore All save the deck first`, TIME, async (t) => {
     const talk = await rig(t);

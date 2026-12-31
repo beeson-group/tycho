@@ -2942,7 +2942,7 @@ function glyphTexture(name: IconName, texels: number): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = c.height = texels;
   const g = c.getContext('2d')!;
-  g.scale(texels / glyph.grid, texels / glyph.grid);
+  g.scale(texels / 24, texels / 24);
   g.strokeStyle = '#fff';
   g.lineWidth = 2;
   g.lineCap = 'round';

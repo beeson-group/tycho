@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { PALETTES } from '../src/runtime/colors';
+import { CONTRAST } from '../src/runtime/icons';
 import type { Scene } from '../src/scene';
 import { Chrome, findChrome } from './chrome-driver';
 import { testScene } from './layout-shift';
@@ -158,6 +159,15 @@ describe.skipIf(chromePath === null)('the theme of a Page', () => {
     expect(
       await chrome.evaluate(`(async () => { v.replaceWith(v.cloneNode(true)); await settle(); return document.querySelectorAll('.theme-toggle').length; })()`),
     ).toBe(1);
+  }, 60000);
+
+  it('shows the same phase of the Moon on the toggle in both modes', async () => {
+    await open('page');
+    const paths = `[...toggle.querySelectorAll('svg path')].map((p) => [p.getAttribute('d'), p.getAttribute('fill')])`;
+    const moon = [...CONTRAST.d.map((d) => [d, null]), ...CONTRAST.filled.map((d) => [d, 'currentColor'])];
+    expect(await chrome.evaluate(paths)).toEqual(moon);
+    expect(await shown('toggle.click()')).toEqual(inTheme('light'));
+    expect(await chrome.evaluate(paths)).toEqual(moon);
   }, 60000);
 
   it.each(['page', 'bare'])(

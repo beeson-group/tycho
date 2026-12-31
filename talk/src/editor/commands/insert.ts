@@ -625,7 +625,7 @@ export function install(app: App): void {
     id: 'insert.qr',
     label: 'QR Code',
     menu: insertMenu(26),
-    toolbar: tool(24.2, 'qr', { split: 'Media' }),
+    toolbar: tool(25, 'qr'),
     enabled: ready,
     run: (a, arg) => a.history.selecting('Insert QR Code', async () => {
       const slot = arg instanceof Element && a.current()!.contains(arg) && isEmptySlot(a, arg) ? arg : null;

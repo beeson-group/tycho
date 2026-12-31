@@ -4,10 +4,9 @@ import { balanced, mathLookup } from '../math.ts';
 import { sheetTarget, texEditor } from '../text/mathpop.ts';
 import { editing } from '../ui/code.ts';
 import { injectStyle, make } from '../ui/dom.ts';
+import { icon } from '../ui/icons.ts';
 import { openMenu, type MenuItem } from '../ui/menu.ts';
-import { GLYPHS, checkbox, glyph, keepFocus, note, row, section, type Control, type Run } from './controls.ts';
-
-GLYPHS.remove ??= ['M6.5 6.5l7 7', 'M13.5 6.5l-7 7'];
+import { checkbox, keepFocus, note, row, section, type Control, type Run } from './controls.ts';
 
 const CSS = `
 .beeson-edit-inspector .ed-tex { display: flex; flex-direction: column; gap: 8px; }
@@ -184,7 +183,7 @@ export function stepButton(open: (keyboard: boolean) => void, label = 'Step of t
   el.setAttribute('aria-haspopup', 'menu');
   el.setAttribute('aria-label', label);
   const text = make('span');
-  el.append(text, glyph('chevron-down', 14));
+  el.append(text, icon('chevron-down', 14));
   keepFocus(el);
   el.addEventListener('pointerdown', () => open(false));
   el.addEventListener('click', (ev) => {
@@ -211,7 +210,7 @@ export function coloredItem(app: App, c: { name: string; body: string; tone: Ton
   b.title = `Remove the color of ${c.name}`;
   b.setAttribute('aria-label', b.title);
   b.dataset.command = command;
-  b.append(glyph('remove', 14));
+  b.append(icon('close', 14));
   keepFocus(b);
   b.addEventListener('click', remove);
   li.append(dot, make('span', 'sym', c.body), make('span', 'at', at), b);

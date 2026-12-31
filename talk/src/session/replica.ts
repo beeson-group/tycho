@@ -1,4 +1,4 @@
-import type { AppliedOp, OpAnswer, OpRequest, Patch, Version } from './protocol.ts';
+import type { AppliedOp, Newer, OpAnswer, OpRequest, Patch, Version } from './protocol.ts';
 import { formatVersion, parseVersion } from './protocol.ts';
 import { alignTo, apply, checksum, coreOf, diff, mergePatches, moveOffsets, placed, shift, valid, wellFormed } from './patch.ts';
 
@@ -18,6 +18,7 @@ export class Replica {
   mine: string;
   epoch: string;
   n: number;
+  past: Version[] = [];
   needsResync = false;
   blocked = false;
   private seq: number;
@@ -40,6 +41,15 @@ export class Replica {
 
   get version(): Version {
     return formatVersion(this.epoch, this.n);
+  }
+
+  get lineage(): Version[] {
+    return [...this.past, this.version];
+  }
+
+  newerThan(fork: Version, text: string, applied = 0): Newer {
+    const f = this.flight;
+    return { fork, sum: checksum(text), patches: diff(text, this.base), ...(f?.patches && f.seq <= applied ? { sent: f.patches } : {}) };
   }
 
   get client(): string {

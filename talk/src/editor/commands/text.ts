@@ -1,3 +1,4 @@
+import { EDITOR_GLYPHS } from '../../../../web/src/runtime/icons.ts';
 import type { App, Region } from '../app.ts';
 import type { Command } from '../commands.ts';
 import * as textElements from '../text/elements.ts';
@@ -45,7 +46,10 @@ const STYLE_LABELS: Record<textElements.ParagraphStyle, string> = { body: 'Body'
 const LIST_LABELS: Record<textElements.ListKind, string> = { none: 'Paragraphs', ul: 'Arrows', dots: 'Dots', dashes: 'Dashes', ol: 'Numbers' };
 const CASE_LABELS: [inline.Case, string][] = [['sentence', 'Sentence case.'], ['lower', 'lowercase'], ['upper', 'UPPERCASE'], ['title', 'Capitalize Each Word'], ['toggle', 'tOGGLE cASE']];
 
-const BRUSH = `<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'><g fill='none' stroke-linejoin='round'><path d='M6 3.5h10v4H6z M16 5.5h1.5v4H11v2.5' stroke='white' stroke-width='3'/><path d='M9.75 12h2.5v5.5h-2.5z' fill='white' stroke='white' stroke-width='2.5'/><path d='M6 3.5h10v4H6z M16 5.5h1.5v4H11v2.5' stroke='black' stroke-width='1.5'/><path d='M9.75 12h2.5v5.5h-2.5z' fill='black' stroke='black' stroke-width='1'/></g><path d='M1.5 1.5v6' stroke='black' stroke-width='1.5'/></svg>`;
+const BRUSH = (() => {
+  const strokes = [...EDITOR_GLYPHS.brush.d.map((d) => `<path d='${d}' transform='translate(4 2) scale(.66)'/>`), "<path d='M1.5 1.5v6'/>"].join('');
+  return `<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none' stroke-linecap='round' stroke-linejoin='round'><g stroke='white' stroke-width='4'>${strokes}</g><g stroke='black' stroke-width='2'>${strokes}</g></svg>`;
+})();
 const CSS = `
 html.beeson-painting .reveal .slides, html.beeson-painting .reveal .slides * { cursor: url("data:image/svg+xml,${encodeURIComponent(BRUSH)}") 2 2, copy !important; }
 `;

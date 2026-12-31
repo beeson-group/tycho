@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { HOUSE } from '../../../../../web/src/runtime/house.ts';
-import { GLYPHS } from '../../../../../web/src/runtime/icons.ts';
+import { CIRCLE_ARROW_UP, EYE, GLYPHS, HOUSE, PEOPLE } from '../../../../../web/src/runtime/icons.ts';
 
 export const NOTE_MS = 4000;
 const UNDO_MS = 8000;
@@ -250,16 +249,14 @@ export function Toast({ text, error, undo, onDone }: ToastProps) {
   );
 }
 
-const ICONS = {
-  people: ['M8 9.25a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M2.5 16.5v-1a3.75 3.75 0 0 1 3.75-3.75h3.5a3.75 3.75 0 0 1 3.75 3.75v1', 'M13 3.4a3 3 0 0 1 0 5.7', 'M15 12a3.75 3.75 0 0 1 2.5 3.5v1'],
-  eye: ['M2 10s2.75-5.25 8-5.25S18 10 18 10s-2.75 5.25-8 5.25S2 10 2 10z', 'M10 12.25a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5z'],
-  update: ['M10 17.25a7.25 7.25 0 1 0 0-14.5 7.25 7.25 0 0 0 0 14.5z', 'M10 13.25v-6.5', 'M7.25 9.25 10 6.5l2.75 2.75'],
-};
+const ICONS = { people: PEOPLE, eye: EYE, update: CIRCLE_ARROW_UP, settings: GLYPHS.settings };
 
 export function Icon({ name, label }: { name: keyof typeof ICONS; label?: string }) {
   return (
-    <svg className="icon" viewBox="0 0 20 20" role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-      <path d={ICONS[name].join('')} />
+    <svg className="icon" viewBox="0 0 24 24" role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      {ICONS[name].d.map((d) => (
+        <path key={d} d={d} />
+      ))}
     </svg>
   );
 }
@@ -308,12 +305,9 @@ export function Picture({ src, at }: { src: string; at: string }) {
 }
 
 export function Cog() {
-  const { grid, d } = GLYPHS.settings;
   return (
     <span className="avatar cog">
-      <svg className="icon" viewBox={`0 0 ${grid} ${grid}`} aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d={d.join(' ')} />
-      </svg>
+      <Icon name="settings" />
     </span>
   );
 }
@@ -323,7 +317,7 @@ export function Home() {
     <>
       <span className="home-logo">
         <img src="/brand/favicon-192x192.png" alt="" />
-        <svg className="home" viewBox={`0 0 ${HOUSE.grid} ${HOUSE.grid}`} aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <svg className="home" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d={HOUSE.d.join(' ')} />
         </svg>
       </span>

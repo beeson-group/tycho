@@ -1,3 +1,5 @@
+import { CONTRAST, glyphSvg } from './icons';
+
 export type ThemeName = 'dark' | 'light';
 
 interface Point {
@@ -14,8 +16,9 @@ export interface Themed {
 }
 
 const CSS = `
-.theme-toggle { padding: 0; border: 2px solid; border-radius: 50%; color: var(--muted, var(--dim)); cursor: pointer; opacity: 0.45;
-  background: linear-gradient(90deg, currentColor 50%, transparent 50%); transition: opacity 200ms ease-out; }
+.theme-toggle { padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted, var(--dim)); cursor: pointer; opacity: 0.45;
+  transition: opacity 200ms ease-out; }
+.theme-toggle svg { display: block; width: 120%; height: 120%; margin: -10%; pointer-events: none; }
 .theme-toggle:hover, .theme-toggle:focus-visible { opacity: 1; }
 @media (pointer: coarse), (hover: none) { .theme-toggle::after { content: ''; position: absolute; inset: calc(50% - 22px); } }
 @media (prefers-reduced-motion: reduce) { .theme-toggle { transition: none; } }
@@ -58,6 +61,7 @@ export class ThemeToggle {
     document.head.append(style);
     this.button.type = 'button';
     this.button.className = 'theme-toggle';
+    this.button.append(glyphSvg(CONTRAST));
     this.button.addEventListener('click', (ev) => this.toggle(ev.detail > 0 ? { x: ev.clientX, y: ev.clientY } : undefined));
     this.label();
     addEventListener('storage', (ev) => {

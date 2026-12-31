@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, constants, getPriority, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -190,7 +190,7 @@ test('outside CI, the test files and the processes that they start are run at th
   writeFileSync(
     join(root, 'priority.test.mjs'),
     `import assert from 'node:assert/strict';
-     import { spawn } from 'node:child_process';
+     import { execFileSync, spawn } from 'node:child_process';
      import { getPriority } from 'node:os';
      import { test } from 'node:test';
      test('the priority', async () => {
@@ -253,10 +253,46 @@ test('the theme bundle is built with read access, and in the job with write acce
   const jobs = release.slice(release.search(/^jobs:$/m)).split(/^  (?=[\w-]+:$)/m).slice(1);
   const names = (pattern) => jobs.filter((job) => pattern.test(job)).map((job) => /^[\w-]+/.exec(job)[0]);
   assert.deepEqual(names(/: write$/m), ['release']);
-  assert.deepEqual(names(/npm|node |actions\/checkout@/), ['build', 'installers']);
+  assert.deepEqual(names(/npm|node |actions\/checkout@/), ['build', 'installers', 'publish']);
+  assert.deepEqual(names(/npm/), ['build', 'installers']);
   const [build, attach] = ['build', 'release'].map((name) => jobs.find((job) => job.startsWith(`${name}:`)));
   assert.ok(build.indexOf('test "$TAG" = "talk-v$version"') < build.indexOf('npm ci'), 'the tag is checked after the install');
   assert.match(attach, /^    needs: build$/m);
   assert.deepEqual([...attach.matchAll(/^      - (?:uses: ([^@\n]+)|name: (\w+))/gm)].map((row) => row[1] ?? row[2]), ['actions/download-artifact', 'Create']);
   assert.match(attach, /^        if: \$\{\{ !inputs\.dry-run \}\}$/m);
+});
+
+const publishing = release.slice(release.search(/^  publish:$/m));
+
+test('the installers are published only for a pushed tag or a run by hand that is not a dry run, never on a pull request', () => {
+  const rule = /^    if: \$\{\{ (.+) \}\}$/m.exec(publishing)[1].replaceAll('inputs.dry-run', "inputs['dry-run']");
+  const isRun = (event_name, inputs = {}) => new Function('github', 'inputs', `return ${rule}`)({ event_name }, inputs);
+  assert.equal(isRun('push'), true);
+  assert.equal(isRun('workflow_dispatch', { 'dry-run': false }), true);
+  assert.equal(isRun('workflow_dispatch', { 'dry-run': true }), false);
+  for (const event of ['pull_request', 'pull_request_target', 'schedule', 'workflow_run']) assert.equal(isRun(event), false, event);
+});
+
+test('without the credential, or for a prerelease, every step after the first one is skipped', { skip: process.platform === 'win32' && 'the job is run on Linux' }, (t) => {
+  const steps = publishing.slice(publishing.search(/^    steps:$/m)).split(/^      - /m).slice(1);
+  const [first, ...rest] = steps;
+  assert.equal(rest.length, 4);
+  for (const step of rest) assert.match(step, /^        if: \$\{\{ steps\.credential\.outputs\.version \}\}$/m);
+  assert.match(first, /^          GIVEN: \$\{\{ secrets\.TYCHO_TALK_TOKEN != '' \}\}$/m);
+  assert.deepEqual(steps.filter((step) => /secrets\.TYCHO_TALK_TOKEN \}\}/.test(step)), [rest.at(-1)]);
+  const script = /^        run: \|\n([\s\S]+)$/m.exec(first)[1];
+  const dir = mkdtempSync(join(tmpdir(), 'slides-publish-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const [tag, given, output, summary] of [
+    ['talk-v1.2.3', 'false', '', /`node talk\/desktop\/publish\.mjs 1\.2\.3 42`/],
+    ['talk-v1.2.3', 'true', 'version=1.2.3\n', /^$/],
+    ['talk-v1.2.3-beta.1', 'false', '', /only artifacts/],
+    ['talk-v1.2.3-beta.1', 'true', '', /only artifacts/],
+  ]) {
+    const files = Object.fromEntries(['GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY'].map((name) => [name, join(dir, name)]));
+    for (const file of Object.values(files)) writeFileSync(file, '');
+    execFileSync('bash', ['-e', '-c', script], { env: { ...process.env, ...files, TAG: tag, GIVEN: given, GITHUB_RUN_ID: '42' } });
+    assert.equal(readFileSync(files.GITHUB_OUTPUT, 'utf8'), output);
+    assert.match(readFileSync(files.GITHUB_STEP_SUMMARY, 'utf8'), summary);
+  }
 });

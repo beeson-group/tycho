@@ -351,7 +351,7 @@ export function install(app: App, tracked: Tracked): Engine {
     if (done.structural) {
       app.report();
       app.invalidate();
-    } else app.invalidate('content');
+    } else app.invalidate('content', ...(done.changed.every((el) => app.current()?.contains(el)) ? [] : ['structure' as const]));
   }
 
   async function typeset(done: Done, mark: Mark | null): Promise<void> {

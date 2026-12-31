@@ -49,6 +49,13 @@ test('an edit in one tab of a stack does not move the elements of another tab', 
   assert.deepEqual(page.errors, []);
 });
 
+test('a tab of a stack that is not a step is not given a stacking context of its own by the editor', { timeout: 120000 }, async (t) => {
+  const page = await open(t);
+  const tabs = await page.evaluate(`[...document.querySelectorAll('.present .r-stack > *')].map((el) => [el.classList.contains('fragment'), getComputedStyle(el).isolation])`);
+  assert.ok(tabs.some(([step]) => !step) && tabs.some(([step]) => step), JSON.stringify(tabs));
+  for (const [step, isolation] of tabs) assert.equal(isolation, step ? 'isolate' : 'auto');
+});
+
 test('the elements of a tab that is not shown cannot be clicked, cycled to, or caught by a marquee', { timeout: 120000 }, async (t) => {
   const page = await open(t);
   await showTab(page, 0);

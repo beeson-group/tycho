@@ -1,9 +1,9 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { publish, publishRun } from '../desktop/publish.mjs';
+import { JOB, publish, publishRun } from '../desktop/publish.mjs';
 import { filesOf, macVersionFile, REPOSITORY } from '../desktop/releases.ts';
 
 const COMMIT = 'c'.repeat(40);
@@ -19,11 +19,12 @@ function writeFiles(folder, version, left = []) {
   return folder;
 }
 
-function standIn({ themeVersion = '1.2.3', tags = '', offered = '1.2.3' } = {}) {
+function standIn({ themeVersion = '1.2.3', tags = '', ended = 'success' } = {}) {
   const calls = [];
   const run = (...args) => {
     calls.push(args);
-    if (args[0] === 'run') writeFiles(args.at(-1), offered);
+    if (args[1] === 'view') return ended;
+    if (args[1] === 'download') writeFiles(args.at(-1), '1.2.3');
     if (args[0] === 'release') return 'the address of the release';
     if (args[1]?.includes('/matching-refs/')) return tags;
     return args[1]?.includes('/contents/') ? JSON.stringify({ themeVersion }) : COMMIT;
@@ -47,9 +48,19 @@ test('the seven files of a version are published as the latest release, with the
 test('the files of a run are downloaded, published, and deleted', () => {
   const { calls, run, written } = standIn();
   publishRun('1.2.3', '42', run);
-  assert.deepEqual(calls[0].slice(0, -1), ['run', 'download', '42', '--repo', 'beeson-group/tycho', '--pattern', 'installer-*', '--dir']);
+  const download = calls.find((call) => call[1] === 'download');
+  assert.deepEqual(download.slice(0, -1), ['run', 'download', '42', '--repo', 'beeson-group/tycho', '--pattern', 'installer-*', '--dir']);
   assert.equal(written().length, 1);
-  assert.equal(existsSync(calls[0].at(-1)), false);
+  assert.equal(existsSync(download.at(-1)), false);
+});
+
+test('nothing is downloaded from a run in which the job that publishes was skipped, as on a pull request, or did not end', () => {
+  assert.match(readFileSync('../.github/workflows/talk-release.yml', 'utf8'), new RegExp(`^    name: ${JOB}\r?$`, 'm'));
+  for (const ended of ['skipped', 'failure', '']) {
+    const { calls, run } = standIn({ ended });
+    assert.throws(() => publishRun('1.2.3', '42', run), /the run 42 is not the finished run of a release/);
+    assert.equal(calls.length, 1);
+  }
 });
 
 test('nothing is published for a prerelease, a template of another version, a tag that exists, or files that are missing or of another version', () => {

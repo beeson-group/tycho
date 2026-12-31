@@ -5,6 +5,7 @@ import { basename, join } from 'node:path';
 import { filesOf, macVersion, macVersionFile, REPOSITORY } from './releases.ts';
 
 const SOURCE = 'beeson-group/tycho';
+export const JOB = `Publish the installers as a release of ${REPOSITORY}`;
 const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
 const refuse = (reason) => {
   throw new Error(`Nothing was published: ${reason}`);
@@ -43,6 +44,8 @@ export function publish(version, folder, run = gh) {
 }
 
 export function publishRun(version, id, run = gh) {
+  const ended = run('run', 'view', id, '--repo', SOURCE, '--json', 'jobs', '--jq', `.jobs[] | select(.name == "${JOB}") | .conclusion`);
+  if (ended !== 'success') refuse(`the run ${id} is not the finished run of a release`);
   const folder = mkdtempSync(join(tmpdir(), 'tycho-publish-'));
   try {
     run('run', 'download', id, '--repo', SOURCE, '--pattern', 'installer-*', '--dir', folder);

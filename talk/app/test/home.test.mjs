@@ -276,14 +276,20 @@ test('the picture of a slide is taken after its steps are shown, with nothing le
   assert.equal(pictures[1], pictures[3]);
 });
 
-const js = JSON.stringify;
-const button = (label) => `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${js(label)})`;
 const ITEMS = `[...document.querySelectorAll('.menu [role=menuitem]')].map((i) => i.textContent)`;
-const item = (label) => `[...document.querySelectorAll('.menu [role=menuitem]')].find((i) => i.textContent === ${js(label)})`;
 const TITLES = `[...document.querySelectorAll('.tile .title')].map((e) => e.textContent)`;
 const DIALOG = `document.querySelector('.dialog')?.getAttribute('aria-label')`;
-const tile = (title) => `[...document.querySelectorAll('.tile')].find((e) => e.querySelector('.title').textContent === ${js(title)})`;
-const places = (selector) => `Object.fromEntries([...document.querySelectorAll(${js(selector)})].map((e, i) => { const r = e.getBoundingClientRect(); return [i + ' ' + e.localName + '.' + (e.getAttribute('class') ?? ''), [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10).join(' ')]; }))`;
+const IN_PAGE = `function (act, selector, text, box, inner) {
+  const named = [...document.querySelectorAll(selector)].find((e) => e.textContent.trim() === text);
+  const part = box ? named?.closest(box)?.querySelector(inner) : named;
+  if (act === 'click') part?.click();
+  return part?.textContent ?? null;
+}`;
+const button = (label) => ['button', label];
+const item = (label) => ['.menu [role=menuitem]', label];
+const tile = (title, inner) => ['.tile .title', title, '.tile', inner];
+const bar = (title, inner) => ['.invite strong', title, '.invite', inner];
+const places = (selector) => `Object.fromEntries([...document.querySelectorAll('${selector}')].map((e, i) => { const r = e.getBoundingClientRect(); return [i + ' ' + e.localName + '.' + (e.getAttribute('class') ?? ''), [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10).join(' ')]; }))`;
 
 async function browse(t) {
   const browser = await launch({ offline: false });
@@ -295,18 +301,30 @@ async function browse(t) {
     await page.send('Network.setCookie', { name, value, url: base });
     await page.goto(`${base}${path}`);
     await page.waitFor(`!!document.querySelector('.me')`);
-    const press = async (target) => {
-      await page.waitFor(`!!(${target})`, 8000);
-      await page.evaluate(`(${target}).click()`);
+    const inPage = async (...values) => {
+      const { result: root } = await page.send('Runtime.evaluate', { expression: 'window' });
+      const { result, exceptionDetails } = await page.send('Runtime.callFunctionOn', { objectId: root.objectId, functionDeclaration: IN_PAGE, arguments: values.map((value) => ({ value })), returnByValue: true });
+      assert.equal(exceptionDetails, undefined);
+      return result.value;
+    };
+    const textOf = (target) => inPage('read', ...target);
+    const until = async (check, what, ms = 8000) => {
+      for (const end = Date.now() + ms; !(await check()); await new Promise((done) => setTimeout(done, 50))) assert.ok(Date.now() < end, `timed out waiting for ${what}`);
+    };
+    const shown = (target) => until(async () => (await textOf(target)) !== null, target.join(' '));
+    const press = (target) => until(async () => (await inPage('click', ...target)) !== null, target.join(' '));
+    const click = async (selector) => {
+      await page.waitFor(`!!document.querySelector('${selector}')`, 8000);
+      await page.evaluate(`document.querySelector('${selector}').click()`);
     };
     const choose = async (title, label) => {
-      await press(`${tile(title)}?.querySelector('.more')`);
+      await press(tile(title, '.more'));
       await press(item(label));
     };
     const key = async (name) => {
       for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: name === 'Enter' ? 13 : 27, text: type === 'keyDown' && name === 'Enter' ? '\r' : undefined });
     };
-    return Object.assign(page, { press, choose, key });
+    return Object.assign(page, { textOf, until, shown, press, click, choose, key });
   };
 }
 
@@ -341,14 +359,14 @@ test('the home page is one list by the last edit, with the marks beside the name
 
       const rest = await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img)'));
       for (const [title, items] of [['Alone', ['Rename', 'Set Cover…', 'Share', 'Duplicate', 'Delete']], ['From Ben', ['Rename', 'Set Cover…', 'Share', 'Duplicate']], ['Only seen', ['Share', 'Duplicate']]]) {
-        await page.press(`${tile(title)}.querySelector('.more')`);
+        await page.press(tile(title, '.more'));
         await page.waitFor(`!!document.querySelector('.menu')`);
         assert.deepEqual(await page.evaluate(ITEMS), items, title);
         assert.deepEqual(await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img)')), rest);
         await page.key('Escape');
         await page.waitFor(`!document.querySelector('.menu')`);
       }
-      await page.press(`document.querySelector('.me')`);
+      await page.click('.me');
       await page.waitFor(`!!document.querySelector('.menu')`);
       assert.deepEqual(await page.evaluate(ITEMS), ['Logos…', 'CLI tokens…', 'Sign Out']);
       assert.match(await page.evaluate(`document.querySelector('.menu').textContent`), /^Alice/);
@@ -357,12 +375,12 @@ test('the home page is one list by the last edit, with the marks beside the name
     }),
   );
   const page = await open(admin, base);
-  await page.press(`document.querySelector('.me')`);
+  await page.click('.me');
   await page.waitFor(`!!document.querySelector('.menu')`);
   assert.deepEqual(await page.evaluate(ITEMS), ['Logos…', 'CLI tokens…', 'Administration', 'Sign Out']);
   await page.press(item('Administration'));
   await page.waitFor(`location.pathname === '/admin' && !!document.querySelector('.admin .table')`);
-  await page.press(`document.querySelector('.brand')`);
+  await page.click('.brand');
   await page.waitFor(`location.pathname === '/' && !document.querySelector('.admin')`);
   await page.goto(`${base}/shared`);
   await page.waitFor(`!!document.querySelector('.content')`);
@@ -380,7 +398,8 @@ test('Rename changes the name in place, and Escape keeps the old one', { timeout
     const [name] = await page.evaluate(TITLES);
     const rest = await page.evaluate(all);
     await page.choose(name, 'Rename');
-    await page.waitFor(`document.activeElement.matches('.tile input') && document.activeElement.value === ${js(name)}`);
+    await page.waitFor(`document.activeElement.matches('.tile input')`);
+    assert.equal(await page.evaluate(`document.activeElement.value`), name);
     assert.deepEqual(await page.evaluate(all), rest);
     await page.send('Input.insertText', { text: 'Never' });
     await page.key('Escape');
@@ -412,10 +431,10 @@ test('Set Cover… shows every slide with its number, and a click on one makes i
   const rest = await page.evaluate(places('.dialog, .dialog :not(img)'));
   await page.waitFor(`[...document.querySelectorAll('.dialog .covers button')].every((b) => b.querySelector('img')?.naturalWidth > 0)`, 30_000);
   assert.deepEqual(await page.evaluate(places('.dialog, .dialog :not(img)')), rest, 'the slides are moved when their pictures arrive');
-  await page.press(`document.querySelectorAll('.dialog .covers button')[1]`);
+  await page.press(['.dialog .covers button', '2']);
   await page.waitFor(`!document.querySelector('.dialog')`);
   assert.ok(await page.evaluate(`!!${PICTURE}`), 'the old cover is shown until the new one is drawn');
-  await page.waitFor(`${PICTURE} !== ${js(before)}`, 30_000);
+  await page.until(async () => (await page.evaluate(PICTURE)) !== before, 'the new cover', 30_000);
   assert.equal((await alice.get(`/api/projects/${talk.id}/slides`)).data.cover, 2);
 });
 
@@ -429,23 +448,24 @@ test('Delete shows Undo, and Recently Deleted restores the talk later', { timeou
     await page.waitFor(`document.querySelectorAll('.tile').length === 2`);
     const rest = await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img)'));
     await page.choose('Generals', 'Delete');
-    await page.waitFor(`document.querySelectorAll('.tile').length === 1 && !!${button('Undo')}`);
+    await page.shown(button('Undo'));
+    await page.waitFor(`document.querySelectorAll('.tile').length === 1`);
     assert.equal(await page.evaluate(`document.querySelector('.toast').textContent`), 'Generals deletedUndo');
     assert.ok(await page.evaluate(`document.querySelector('.toast').offsetHeight < 50`), 'the name of the talk is wrapped');
     await page.press(button('Undo'));
     await page.waitFor(`document.querySelectorAll('.tile').length === 2 && !document.querySelector('.toast')`);
     assert.deepEqual(await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img)')), rest, 'the talk is back in its place');
     await page.choose('Generals', 'Delete');
-    await page.waitFor(`!!${button('Undo')}`);
-    await page.press(`document.querySelector('.me')`);
-    await page.waitFor(`!!${item('Sign Out')}`);
-    assert.ok(await page.evaluate(`(() => { const r = ${item('Sign Out')}.getBoundingClientRect(); return document.elementFromPoint(r.right - 2, r.bottom - 2) === ${item('Sign Out')}; })()`), 'the message covers the menu of the account');
+    await page.shown(button('Undo'));
+    await page.click('.me');
+    await page.shown(item('Sign Out'));
+    assert.ok(await page.evaluate(`(() => { const last = [...document.querySelectorAll('.menu [role=menuitem]')].at(-1); const r = last.getBoundingClientRect(); return document.elementFromPoint(r.right - 2, r.bottom - 2) === last; })()`), 'the message covers the menu of the account');
     await page.press(item('Recently Deleted'));
     await page.waitFor(`${DIALOG} === 'Recently Deleted'`);
     assert.match(await page.evaluate(`document.querySelector('.dialog .list').textContent`), /^Generals.*Restore$/);
     await page.press(button('Restore'));
     await page.waitFor(`!document.querySelector('.dialog') && document.querySelectorAll('.tile').length === 2 && !document.querySelector('.toast')`);
-    await page.press(`document.querySelector('.me')`);
+    await page.click('.me');
     await page.waitFor(`!!document.querySelector('.menu')`);
     assert.equal((await page.evaluate(ITEMS)).includes('Recently Deleted'), false);
   }
@@ -458,12 +478,11 @@ test('an invitation is a bar above the list with Decline and Accept', { timeout:
   const open = await browse(t);
   const page = await open(alice, running.url);
   await page.waitFor(`document.querySelectorAll('.invite').length === 2`);
-  const bar = (title) => `[...document.querySelectorAll('.invite')].find((e) => e.querySelector('strong').textContent === ${js(title)})`;
-  assert.equal(await page.evaluate(`${bar('Group Meeting, Dec 18')}.querySelector('p').textContent`), 'Ben invited you to edit Group Meeting, Dec 18');
-  assert.deepEqual(await page.evaluate(`[...${bar('Declined')}.querySelectorAll('button')].map((b) => b.textContent)`), ['Decline', 'Accept']);
-  await page.press(`${bar('Declined')}.querySelector('button')`);
+  assert.equal(await page.textOf(bar('Group Meeting, Dec 18', 'p')), 'Ben invited you to edit Group Meeting, Dec 18');
+  assert.deepEqual([await page.textOf(bar('Declined', 'button')), await page.textOf(bar('Declined', 'button.primary'))], ['Decline', 'Accept']);
+  await page.press(bar('Declined', 'button'));
   await page.waitFor(`document.querySelectorAll('.invite').length === 1`);
-  await page.press(`${bar('Group Meeting, Dec 18')}.querySelector('.primary')`);
+  await page.press(bar('Group Meeting, Dec 18', '.primary'));
   await page.waitFor(`!document.querySelector('.invite') && ${TITLES}.join() === 'Group Meeting, Dec 18'`);
 });
 
@@ -481,8 +500,8 @@ test('New Talk asks for the name and offers Blank, Template, and Poster in one r
     assert.equal(await page.evaluate(`new Set([...document.querySelectorAll('.dialog [role=radio]')].map((r) => r.getBoundingClientRect().top)).size`), 1);
     const rest = await page.evaluate(places('.dialog, .dialog :not(img)'));
     await page.waitFor(`document.querySelector('.dialog [role=radio] img')?.naturalWidth > 0`, 30_000);
-    await page.press(`[...document.querySelectorAll('.dialog [role=radio]')].find((r) => r.textContent === ${js(choice)})`);
-    await page.waitFor(`document.querySelector('.dialog [aria-checked=true]').textContent === ${js(choice)}`);
+    await page.press(['.dialog [role=radio]', choice]);
+    await page.shown(['.dialog [aria-checked=true]', choice]);
     assert.deepEqual(await page.evaluate(places('.dialog, .dialog :not(img)')), rest);
     await page.evaluate(`document.querySelector('.dialog input').focus()`);
     await page.send('Input.insertText', { text: `My ${choice}` });
@@ -500,14 +519,16 @@ test('the arrow of a theme update opens the talk with the window Update Theme', 
   mkdirSync(join(themesDir, '0.1.0', 'theme'), { recursive: true });
   const { running } = await boot(t, { themesDir });
   const alice = await signIn(running.url, 'alice', 'Alice');
-  const [talk, fresh] = [await create(alice, 'L1 Gateway'), await create(alice, 'Fresh')];
+  const talk = await create(alice, 'L1 Gateway');
+  await create(alice, 'Fresh');
   await running.store.setThemeVersion(talk.id, '0.1.0');
   const open = await browse(t);
   const page = await open(alice, running.url);
   await page.waitFor(`document.querySelectorAll('.tile').length === 2`);
-  assert.equal(await page.evaluate(`${tile('Fresh')}.querySelectorAll('.update').length`), 0, fresh.title);
-  await page.press(`${tile('L1 Gateway')}.querySelector('.update')`);
-  await page.waitFor(`location.pathname === '/project/${talk.id}' && ${DIALOG} === 'Update Theme'`, 20_000);
+  assert.equal(await page.textOf(tile('Fresh', '.update')), null);
+  await page.press(tile('L1 Gateway', '.update'));
+  await page.waitFor(`${DIALOG} === 'Update Theme'`, 20_000);
+  assert.equal(await page.evaluate(`location.pathname`), `/project/${talk.id}`);
   await page.press(button('Cancel'));
   await page.waitFor(`!document.querySelector('.dialog')`);
 });
@@ -528,7 +549,8 @@ test('Share on the home page is the window Share of the editor, with its people 
   await page.waitFor(`/[/]s[/]/.test(document.querySelector('.dialog input[aria-label="Show link"]')?.value)`);
   await ben.post(`/api/projects/${talk.id}/invite/respond`, { action: 'accept' });
   await page.press(button('Done'));
-  await page.waitFor(`!document.querySelector('.dialog') && !!${tile('Together')}.querySelector('[aria-label=Shared]')`);
+  await page.waitFor(`!document.querySelector('.dialog')`);
+  await page.shown(tile('Together', '[aria-label=Shared]'));
 });
 
 test('the colors of the rings are those of the theme', () => {

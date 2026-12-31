@@ -13,7 +13,8 @@ const files = readdirSync(FOLDER);
 const read = (command, ...args) => execFileSync(command, args, { encoding: 'utf8' }).trim();
 const powershell = (command) => read('powershell.exe', '-NoProfile', '-Command', command);
 const until = async (check, what) => {
-  for (const end = Date.now() + START_MS; !check(); await new Promise((done) => setTimeout(done, 500))) assert.ok(Date.now() < end, `timed out waiting for ${what}`);
+  for (const end = Date.now() + START_MS; !check(); await new Promise((done) => setTimeout(done, 500)))
+    assert.ok(Date.now() < end, `timed out waiting for ${what}`);
 };
 
 test('the archive contains the signed app with the version of the release', { skip: process.platform !== 'darwin' }, () => {
@@ -33,21 +34,30 @@ test('the archive contains the signed app with the version of the release', { sk
   }
 });
 
-test('the setup program installs the app, which starts, and the uninstall ends the open app and removes its shortcuts', { skip: process.platform !== 'win32' || !process.env.CI }, async () => {
-  const setup = `tycho-talk-${version}-windows-x64.exe`;
-  const packed = files.find((file) => file.endsWith('-full.nupkg'));
-  assert.deepEqual(files.toSorted(), ['RELEASES', packed, setup].toSorted());
-  const installed = join(process.env.LOCALAPPDATA, name);
-  const shortcuts = [join(homedir(), 'Desktop', `${NAME}.lnk`), join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', author, `${NAME}.lnk`)];
-  read(join(FOLDER, setup), '--silent');
-  const [program] = globSync(`app-*/${NAME}.exe`, { cwd: installed });
-  assert.ok(program, 'the installed app');
-  assert.deepEqual(shortcuts.map(existsSync), [true, true]);
-  const about = JSON.parse(powershell(`(Get-Item '${join(installed, program)}').VersionInfo | Select-Object ProductName, ProductVersion, CompanyName | ConvertTo-Json`));
-  assert.deepEqual(about, { ProductName: NAME, ProductVersion: version, CompanyName: author });
-  const app = spawn(join(installed, program), { stdio: 'inherit' });
-  await until(() => powershell(`(Get-Process -Id ${app.pid}).MainWindowTitle`) === NAME, 'the window of the app');
-  read(join(installed, 'Update.exe'), '--uninstall', '-s');
-  assert.deepEqual(shortcuts.map(existsSync), [false, false]);
-  await until(() => app.exitCode !== null, 'the end of the app');
-});
+test(
+  'the setup program installs the app, which starts, and the uninstall ends the open app and removes its shortcuts',
+  { skip: process.platform !== 'win32' || !process.env.CI },
+  async () => {
+    const setup = `tycho-talk-${version}-windows-x64.exe`;
+    const packed = files.find((file) => file.endsWith('-full.nupkg'));
+    assert.deepEqual(files.toSorted(), ['RELEASES', packed, setup].toSorted());
+    const installed = join(process.env.LOCALAPPDATA, name);
+    const shortcuts = [
+      join(homedir(), 'Desktop', `${NAME}.lnk`),
+      join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', author, `${NAME}.lnk`),
+    ];
+    read(join(FOLDER, setup), '--silent');
+    const [program] = globSync(`app-*/${NAME}.exe`, { cwd: installed });
+    assert.ok(program, 'the installed app');
+    assert.deepEqual(shortcuts.map(existsSync), [true, true]);
+    const about = JSON.parse(
+      powershell(`(Get-Item '${join(installed, program)}').VersionInfo | Select-Object ProductName, ProductVersion, CompanyName | ConvertTo-Json`),
+    );
+    assert.deepEqual(about, { ProductName: NAME, ProductVersion: version, CompanyName: author });
+    const app = spawn(join(installed, program), { stdio: 'inherit' });
+    await until(() => powershell(`(Get-Process -Id ${app.pid}).MainWindowTitle`) === NAME, 'the window of the app');
+    read(join(installed, 'Update.exe'), '--uninstall', '-s');
+    assert.deepEqual(shortcuts.map(existsSync), [false, false]);
+    await until(() => app.exitCode !== null, 'the end of the app');
+  },
+);

@@ -113,30 +113,29 @@ jobs:
           if-no-files-found: error
 
   release:
-    name: Attach the theme bundle and the installers to the release of the tag
-    needs: [build, installers]
+    name: Attach the theme bundle to the release of the tag
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          pattern: "{theme,installer-*}"
-          path: assets
-          merge-multiple: true
-      - name: Create the release of the tag, never the latest release, which is the one of pytycho, or replace its assets
+          name: theme
+      - name: Create the release of the tag, never the latest release, which is the one of pytycho, or replace its asset
         if: ${{ !inputs.dry-run }}
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           version="${TAG#talk-v}"
+          asset="tycho-talk-theme-$version.tar.gz"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" "$asset" --repo "$GITHUB_REPOSITORY" --clobber
           else
             prerelease=false
             if [[ "$version" == *-* ]]; then prerelease=true; fi
-            gh release create "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --prerelease="$prerelease" \
+            gh release create "$TAG" "$asset" --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --prerelease="$prerelease" \
               --title "tycho.talk $version" \
               --notes "tycho.talk $version: the theme bundle that the launchers and the Pages workflow of a talk repository download for its themeVersion."
           fi

@@ -235,7 +235,7 @@ test('the theme bundle is built with read access, and in the job with write acce
   const jobs = release.slice(release.search(/^jobs:$/m)).split(/^  (?=[\w-]+:$)/m).slice(1);
   const names = (pattern) => jobs.filter((job) => pattern.test(job)).map((job) => /^[\w-]+/.exec(job)[0]);
   assert.deepEqual(names(/: write$/m), ['release']);
-  assert.deepEqual(names(/npm|node |actions\/checkout@/), ['build']);
+  assert.deepEqual(names(/npm|node |actions\/checkout@/), ['build', 'installers']);
   const [build, attach] = ['build', 'release'].map((name) => jobs.find((job) => job.startsWith(`${name}:`)));
   assert.ok(build.indexOf('test "$TAG" = "talk-v$version"') < build.indexOf('npm ci'), 'the tag is checked after the install');
   assert.match(attach, /^    needs: build$/m);

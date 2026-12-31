@@ -65,7 +65,7 @@ export const childrenOf = (stack: Element): Element[] => [...stack.children].fil
 
 export function fragmentsOf(slide: Element): Fragment[] {
   const kids = new Set(stacksOf(slide).flatMap(childrenOf));
-  const els = [...slide.querySelectorAll('*')].filter((el) => (el.classList.contains('fragment') || kids.has(el)) && own(slide, el));
+  const els = [...slide.querySelectorAll(kids.size ? '.fragment, .r-stack > *' : '.fragment')].filter((el) => (el.classList.contains('fragment') || kids.has(el)) && own(slide, el));
   const steps = els.filter((el) => el.classList.contains('fragment'));
   const given = steps.map((el) => parseFloat(readIndex(el) ?? ''));
   let next = Math.max(0, ...given.filter((i) => !Number.isNaN(i))) + 1;
@@ -182,7 +182,6 @@ export class ShownSteps {
       return;
     }
     const at = this.at(slide, ranges);
-    showRange(slide, ranges[at]);
     const labels = ranges.map((l, i) => label(l, i === ranges.length - 1));
     this.tabs.hidden = false;
     const stacked = stacksOf(slide).length > 0;
@@ -249,6 +248,7 @@ export class ShownSteps {
       b.classList.toggle('on', i === at);
     });
     this.place();
+    showRange(slide, ranges[at]);
   }
 
   private place(): void {

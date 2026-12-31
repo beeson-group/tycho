@@ -174,8 +174,9 @@ const STYLE = [
   NUMBERS,
 ].join('\n');
 
-function numberLines(app: App): void {
-  for (const pre of app.slides().querySelectorAll('pre')) {
+function numberLines(scope: Element | null): void {
+  if (!scope) return;
+  for (const pre of scope.querySelectorAll('pre')) {
     const code = pre.querySelector(':scope > code');
     const on = !!code && code.hasAttribute(LINES);
     const count = on ? Math.max(1, (code!.textContent ?? '').replace(/\n$/, '').split('\n').length) : 0;
@@ -414,12 +415,12 @@ export function install(app: App): void {
     if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
-      numberLines(app);
+      numberLines(app.current());
       paint(app);
     });
   };
-  const refresh = () => {
-    numberLines(app);
+  const refresh = (flags: ReadonlySet<string>) => {
+    numberLines(flags.has('structure') ? app.slides() : app.current());
     later();
   };
   let pending: { code: Element; before: string; finish: () => void } | null = null;
@@ -458,6 +459,10 @@ export function install(app: App): void {
   app.onRefresh(['content', 'slide', 'structure'], refresh);
   app.listen('slide', later);
   document.addEventListener('input', later, true);
-  document.addEventListener('beeson:ready', later);
+  document.addEventListener('beeson:ready', () => {
+    numberLines(app.slides());
+    later();
+  });
+  numberLines(app.slides());
   later();
 }

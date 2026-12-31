@@ -77,6 +77,8 @@ function grouped(list: Command[], place: 'menu' | 'toolbar'): Group[] {
 export class Commands {
   private readonly app: App;
   private readonly byId = new Map<string, Command>();
+  private readonly bars = new Set<string>();
+  version = 0;
 
   constructor(app: App) {
     this.app = app;
@@ -85,7 +87,13 @@ export class Commands {
   define(command: Command): Command {
     if (this.byId.has(command.id)) throw new Error(`the command ${command.id} is defined twice`);
     this.byId.set(command.id, command);
+    if (command.menu?.bar) this.bars.add(command.menu.bar);
+    this.version++;
     return command;
+  }
+
+  hasBar(bar: string): boolean {
+    return this.bars.has(bar);
   }
 
   extend(command: Command): Command {

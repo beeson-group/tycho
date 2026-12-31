@@ -47,9 +47,16 @@ html.beeson-editor body > .beeson-edit-objects[hidden] { display: none; }
 `;
 
 function wordsOf(el: Element): string {
-  const copy = el.cloneNode(true) as Element;
-  for (const m of copy.querySelectorAll('mjx-container, [data-generated], .beeson-handle')) m.remove();
-  const text = (copy.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const skip = (n: Element) => n.localName === 'mjx-container' || n.hasAttribute('data-generated') || n.classList.contains('beeson-handle');
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n instanceof Element ? (skip(n) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP) : NodeFilter.FILTER_ACCEPT),
+  });
+  let raw = '';
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    raw += n.nodeValue ?? '';
+    if (raw.length > NAME_MAX * 4) break;
+  }
+  const text = raw.replace(/\s+/g, ' ').trim();
   if (text.length <= NAME_MAX) return text;
   const cut = text.slice(0, NAME_MAX + 1);
   const space = cut.lastIndexOf(' ');
@@ -227,9 +234,11 @@ export function install(app: App): void {
   let built = '';
   function refresh(keepFocus = root.contains(document.activeElement) && document.activeElement !== field): void {
     if (root.previousElementSibling !== app.nav.pane) app.nav.pane.after(root);
-    document.documentElement.classList.toggle('beeson-objects', on && app.nav.shown);
-    root.hidden = !shown();
-    if (root.hidden || press?.on) return;
+    const active = on && app.nav.shown;
+    if (document.documentElement.classList.contains('beeson-objects') !== active) document.documentElement.classList.toggle('beeson-objects', active);
+    const hide = !shown();
+    if (root.hidden !== hide) root.hidden = hide;
+    if (hide || press?.on) return;
     const query = field.value.trim().toLowerCase();
     const selected = selectedObjects();
     const plan: { item: Item; level: number }[] = [];

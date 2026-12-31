@@ -101,8 +101,16 @@ export function install(app: App): void {
   });
 
   let open: { title: HTMLButtonElement; menu: OpenMenu } | null = null;
-  const empty = (name: string) => menuItems(app, name).length === 0;
-  const dim = () => titles.forEach((t) => t.setAttribute('aria-disabled', String(empty(t.textContent ?? ''))));
+  let dimmedVersion = -1;
+  const empty = (name: string) => !app.commands.hasBar(name);
+  const dim = () => {
+    if (app.commands.version === dimmedVersion) return;
+    dimmedVersion = app.commands.version;
+    for (const t of titles) {
+      const v = String(empty(t.textContent ?? ''));
+      if (t.getAttribute('aria-disabled') !== v) t.setAttribute('aria-disabled', v);
+    }
+  };
   const rove = (to: HTMLButtonElement) => {
     for (const t of titles) t.tabIndex = t === to ? 0 : -1;
   };

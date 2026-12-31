@@ -114,10 +114,10 @@ const shownSteps = new ShownSteps(() => app.current(), () => {
 app.nav = nav;
 app.steps = steps;
 app.shownSteps = shownSteps;
-app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], () => {
+app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], (flags) => {
   shownSteps.refresh();
   steps.refresh();
-  nav.refresh();
+  nav.refresh(flags);
 });
 
 installTrusted();
@@ -217,12 +217,12 @@ async function init(): Promise<void> {
     }
     d.on('slidechanged', () => {
       app.emit('slide');
-      app.invalidate();
+      app.invalidate('slide');
     });
     d.on('resize', () => {
       if (app.stage?.zooming) return;
       app.emit('resize');
-      app.invalidate();
+      app.invalidate('layout');
     });
     app.relayout();
   }

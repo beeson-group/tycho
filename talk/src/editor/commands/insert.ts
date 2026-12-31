@@ -537,15 +537,16 @@ export function install(app: App): void {
   });
 
   const texOf = new WeakMap<Element, string>();
-  const markEmpty = () => {
-    const formulas = [...app.slides().querySelectorAll('div.math')].map((el) => [el, [...el.querySelectorAll('mjx-container')]] as const);
+  const markEmpty = (scope: Element | null = app.slides()) => {
+    if (!scope) return;
+    const formulas = [...scope.querySelectorAll('div.math')].map((el) => [el, [...el.querySelectorAll('mjx-container')]] as const);
     const lookup = formulas.some(([, ms]) => ms.some((m) => !texOf.has(m))) ? mathLookup() : null;
     for (const [el, ms] of formulas) {
       for (const m of ms) if (lookup && !texOf.has(m)) texOf.set(m, lookup(m)?.tex ?? '');
       el.classList.toggle('beeson-empty', !!ms.length && !ms.map((m) => texOf.get(m)).join('').trim());
     }
   };
-  app.onRefresh(['content', 'structure'], markEmpty);
+  app.onRefresh(['content', 'structure'], (flags) => markEmpty(flags.has('structure') ? app.slides() : app.current()));
 
   const openTex = (node: Element, math: Element, entry: Entry | null) => {
     app.math.open(math, entry ?? undefined, () => {

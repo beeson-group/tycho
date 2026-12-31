@@ -11,11 +11,23 @@ const RUNTIME = /^(fragment|visible|current-fragment|faint|fade-[\w-]+|semi-fade
 export const slidesOf = (app: App): Element[] => [...app.slides().children].filter((s) => s.localName === 'section');
 
 export function nextShown(app: App, slide: Element): Element | null {
+  if (slide.parentElement === app.slides()) {
+    for (let s = slide.nextElementSibling; s; s = s.nextElementSibling) {
+      if (s.localName === 'section' && s.getAttribute('data-visibility') !== 'hidden') return s;
+    }
+    return null;
+  }
   const list = slidesOf(app);
   return list.slice(list.indexOf(slide) + 1).find((s) => s.getAttribute('data-visibility') !== 'hidden') ?? null;
 }
 
 function previousShown(app: App, slide: Element): Element | null {
+  if (slide.parentElement === app.slides()) {
+    for (let s = slide.previousElementSibling; s; s = s.previousElementSibling) {
+      if (s.localName === 'section' && s.getAttribute('data-visibility') !== 'hidden') return s;
+    }
+    return null;
+  }
   const list = slidesOf(app);
   return list.slice(0, Math.max(0, list.indexOf(slide))).reverse().find((s) => s.getAttribute('data-visibility') !== 'hidden') ?? null;
 }

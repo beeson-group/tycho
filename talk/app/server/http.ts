@@ -1884,7 +1884,7 @@ export async function startAppServer(
           : await projectCaller(req, projectId, deck);
         if (!again.access || again.access.role !== role) return { denied: again };
         if (again.access.project.themeVersion !== pin) return { pin: again.access.project.themeVersion };
-        const caller: Caller = { userId: again.access.user.id, name: again.access.user.name, role: again.access.role, direct: true };
+        const caller: Caller = { userId: again.access.user.id, name: again.access.user.name, role: again.access.role, avatarUrl: again.access.user.avatarUrl, direct: true };
         const query = url.search.startsWith('?') ? url.search.slice(1) : '';
         const response = await session!.handle(toProjectRequest(req, url.pathname, query, body), rest, caller);
         const headers = isolated ? framedBy(response.headers, `'self' ${dashboardOrigin}`) : protect(response.headers);

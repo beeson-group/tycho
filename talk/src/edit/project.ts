@@ -67,6 +67,7 @@ export type Caller = {
   userId: string;
   name: string;
   role: Role;
+  avatarUrl?: string;
   direct?: boolean;
 };
 
@@ -1274,7 +1275,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
           if (!managed || clientFor(token, caller) !== null) people.retire(token);
         }
       }
-      const auth: AuthIdentity | undefined = managed && caller ? { userId: caller.userId, name: caller.name, role: caller.role, host: canEdit(caller.role) } : undefined;
+      const auth: AuthIdentity | undefined = managed && caller ? { userId: caller.userId, name: caller.name, role: caller.role, host: canEdit(caller.role), avatarUrl: caller.avatarUrl } : undefined;
       const joined = people.hello(hello.name, hello.person, hello.token, request.direct, hello.claim === true, auth);
       if ('taken' in joined) return json(200, { taken: joined.taken });
       if ('empty' in joined) return error(400, 'the name is empty');
@@ -1395,7 +1396,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
         const places = await fileInside(root, ['theme', 'editor-places.js'], overlays);
         if (places) injectHead += `<script data-slides-places data-role="${caller.role}">${await readFile(places, 'utf8')}</script>\n`;
         injectHead += cold ? '<script type="text/plain" data-slides-editor></script>\n' : editorScripts;
-        const auth: AuthIdentity = { userId: caller.userId, name: caller.name, role: caller.role, host: canEdit(caller.role) };
+        const auth: AuthIdentity = { userId: caller.userId, name: caller.name, role: caller.role, host: canEdit(caller.role), avatarUrl: caller.avatarUrl };
         const joined = people.hello('', undefined, undefined, request.direct, false, auth);
         if (!('taken' in joined) && !('empty' in joined) && !('full' in joined)) {
           const { member, token } = joined;

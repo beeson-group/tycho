@@ -313,7 +313,7 @@ test('a person with two pages is followed on the page that changed last, and two
   clean(ben);
 });
 
-test('the dots of the people on each slide in the navigator and the Slide Sorter, +N, the chips of a shared tone, and the changed dot', { timeout: 180_000 }, async (t) => {
+test('the dots of the people on each slide in the navigator and the Slide Sorter, +N, and the changed dot', { timeout: 180_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -332,7 +332,7 @@ test('the dots of the people on each slide in the navigator and the Slide Sorter
     if (box && owner.getAttribute('aria-describedby') !== box.id) return 'not described';
     return [...(box?.querySelectorAll('i') ?? [])].map((i) => {
       if (i.title !== i.getAttribute('aria-label') || i.getAttribute('role') !== 'img') return 'unnamed';
-      return (i.classList.contains('more') ? '+' : i.classList.contains('chip') ? 'chip ' : '') + i.textContent + '|' + i.getAttribute('aria-label');
+      return (i.classList.contains('more') ? '+' : '') + i.textContent + '|' + i.getAttribute('aria-label');
     });
   })()`);
   const untilDots = async (where, heading, want) => {
@@ -341,13 +341,13 @@ test('the dots of the people on each slide in the navigator and the Slide Sorter
   };
   await show(ann, 'One');
   for (const page of [ben, cleo, dan, eve]) await show(page, 'Two');
-  await untilDots('row', 'Two', ['|Ben Carter', '|Cleo Diaz', '|Dan Evans', '++1|Eve Fox']);
+  await untilDots('row', 'Two', ['BC|Ben Carter', 'CD|Cleo Diaz', 'DE|Dan Evans', '++1|Eve Fox']);
   assert.deepEqual(await dots('row', 'One'), []);
   await show(eve, 'One');
-  await untilDots('row', 'One', ['chip EF|Eve Fox']);
-  await untilDots('row', 'Two', ['|Ben Carter', '|Cleo Diaz', '|Dan Evans']);
+  await untilDots('row', 'One', ['EF|Eve Fox']);
+  await untilDots('row', 'Two', ['BC|Ben Carter', 'CD|Cleo Diaz', 'DE|Dan Evans']);
   const size = await ann.evaluate(`(() => { const r = ${C}.app.nav.rowOf(Reveal.getSlides()[1]).querySelector('.beeson-session-dots i').getBoundingClientRect(); return [r.width, r.height]; })()`);
-  assert.deepEqual(size, [10, 10]);
+  assert.deepEqual(size, [16, 16]);
 
   await t.test('a tile of the Slide Sorter shows circles of 16 px with initials, and +N', async () => {
     await front(ann);

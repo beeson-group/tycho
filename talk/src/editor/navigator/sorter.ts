@@ -1,5 +1,5 @@
 import type { App } from '../app.ts';
-import { injectStyle, make, phone, stored, store } from '../ui/dom.ts';
+import { injectStyle, make, stored, store } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { transitionOf } from '../review/transitions.ts';
 import type { MoveSection, RenameSection } from '../commands/slide.ts';
@@ -13,6 +13,14 @@ const MIN = 120;
 const MAX = DETAIL;
 const DEFAULT = 220;
 const DRAG_START = 4;
+const GROUPS_PAD = 24;
+const TILES_PAD = 4;
+const ROW_GAP = 18;
+const COLUMN_GAP = 22;
+const FONT_SIZE = 12;
+const NUMBER_TOP = 6;
+const NUMBER_PAD = 2;
+const NUMBER_LINE = 1.3;
 
 export const tileSlide = new WeakMap<Element, Element>();
 
@@ -21,9 +29,9 @@ type Tile = { el: HTMLButtonElement; pic: HTMLElement; no: HTMLElement; corner: 
 type Drag = { slides: Element[]; x: number; y: number; on: boolean; gap: number; head?: Element };
 
 const CSS = `
-html.beeson-editor body > .beeson-edit-sorter, .beeson-edit-sorter { grid-area: 2 / 1 / 4 / 3; position: relative; z-index: 55; display: flex; flex-direction: column; min-height: 0; background: var(--ed-canvas); color: var(--ed-text); font: 12px/1.35 var(--ed-font); --tile-w: 220px; }
+html.beeson-editor body > .beeson-edit-sorter, .beeson-edit-sorter { grid-area: 2 / 1 / 4 / 3; position: relative; z-index: 55; display: flex; flex-direction: column; min-height: 0; background: var(--ed-canvas); color: var(--ed-text); font: ${FONT_SIZE}px/1.35 var(--ed-font); --tile-w: 220px; }
 html.beeson-editor body > .beeson-edit-sorter[hidden], .beeson-edit-sorter[hidden] { display: none; }
-.beeson-edit-sorter .groups { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; padding: 8px 24px 24px; outline: none; }
+.beeson-edit-sorter .groups { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; padding: 8px ${GROUPS_PAD}px 24px; outline: none; }
 .beeson-edit-sorter .head { display: flex; align-items: center; gap: 6px; width: 100%; height: 30px; margin: 10px 0 6px; padding: 0 6px 0 2px; border: 0; border-bottom: 1px solid var(--ed-line); border-radius: 0; background: transparent; color: var(--ed-text); font: 600 13px/1 var(--ed-font); text-align: left; cursor: default; }
 .beeson-edit-sorter .head:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
 .beeson-edit-sorter .head.section { touch-action: none; }
@@ -33,13 +41,13 @@ html.beeson-editor body > .beeson-edit-sorter[hidden], .beeson-edit-sorter[hidde
 .beeson-edit-sorter .head svg { flex: none; color: var(--ed-muted); transition: transform 120ms; }
 .beeson-edit-sorter .head[aria-expanded="true"] svg { transform: rotate(90deg); }
 .beeson-edit-sorter .head .n { color: var(--ed-muted); font-weight: 400; }
-.beeson-edit-sorter .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tile-w), var(--tile-w))); gap: 18px 22px; padding: 6px 4px 8px; }
+.beeson-edit-sorter .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tile-w), var(--tile-w))); gap: ${ROW_GAP}px ${COLUMN_GAP}px; padding: 6px ${TILES_PAD}px 8px; }
 .beeson-edit-sorter .tiles[hidden] { display: none; }
 .beeson-edit-sorter .tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: default; touch-action: none; }
 .beeson-edit-sorter .tile:focus-visible { outline: none; }
 .beeson-edit-sorter .tile .frame { position: relative; width: var(--tile-w); border-radius: 4px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); outline: 1px solid var(--ed-line); }
 .beeson-edit-sorter .tile .pic { display: block; aspect-ratio: 16 / 9; border-radius: 4px; overflow: hidden; background: var(--bg, #000); }
-.beeson-edit-sorter .tile .no { margin-top: 6px; min-width: 28px; padding: 2px 8px; border-radius: 9px; color: var(--ed-muted); text-align: center; font-variant-numeric: tabular-nums; line-height: 1.3; }
+.beeson-edit-sorter .tile .no { margin-top: ${NUMBER_TOP}px; min-width: 28px; padding: ${NUMBER_PAD}px 8px; border-radius: 9px; color: var(--ed-muted); text-align: center; font-variant-numeric: tabular-nums; line-height: ${NUMBER_LINE}; }
 .beeson-edit-sorter .tile[aria-selected="true"] .frame { outline: 4px solid var(--ed-select); outline-offset: 2px; }
 .beeson-edit-sorter .tile[aria-selected="true"] .no { background: var(--ed-select); color: var(--ed-on-select); font-weight: 600; }
 .beeson-edit-sorter .tile:focus-visible .frame { box-shadow: 0 0 0 9px var(--ed-focus); }
@@ -193,15 +201,15 @@ export class Sorter {
 
   private drawAhead(): void {
     clearTimeout(this.waiting);
-    this.waiting = window.setTimeout(() => this.thumbs.source.ahead(this.shown && !phone() ? this.slides() : this.slidesInView()), DELAY);
+    this.waiting = window.setTimeout(() => this.thumbs.source.ahead(this.shown ? this.slides() : this.slidesInView()), DELAY);
   }
 
   private slidesInView(): Element[] {
     const slides = this.slides().filter((s) => !(this.hide.checked && isHidden(s)));
     const w = Number(this.slider.value);
-    const columns = Math.max(1, Math.floor((innerWidth - 34) / (w + 22)));
-    const rows = Math.ceil(innerHeight / ((w * 9) / 16 + 42));
-    const end = Math.max(columns * rows, slides.indexOf(this.app.current()!) + 1);
+    const columns = Math.max(1, Math.floor((innerWidth - 2 * (GROUPS_PAD + TILES_PAD) + COLUMN_GAP) / (w + COLUMN_GAP)));
+    const rows = Math.ceil(innerHeight / ((w * 9) / 16 + NUMBER_TOP + 2 * NUMBER_PAD + FONT_SIZE * NUMBER_LINE + ROW_GAP));
+    const end = Math.max(columns * rows, slides.indexOf(this.app.current()!) + columns);
     return slides.slice(end - columns * rows, end);
   }
 

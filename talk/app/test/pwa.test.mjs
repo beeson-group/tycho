@@ -121,6 +121,107 @@ test('the logo and the name are the way home on every section, and the logo beco
   }
 });
 
+const NAME_FONT = "'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', 'URW Palladio L', Georgia, serif";
+const markOf = (button, bar, doc = 'document') => `(() => {
+  const doc = ${doc};
+  const button = doc.querySelector('${button}');
+  const logo = button.querySelector('img');
+  const walk = doc.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+  const text = walk.nextNode();
+  const range = doc.createRange();
+  range.selectNodeContents(text);
+  const [at, name, row] = [logo, range, doc.querySelector('${bar}')].map((part) => part.getBoundingClientRect());
+  const { fontFamily, fontSize, fontWeight, letterSpacing, color } = getComputedStyle(text.parentElement);
+  const probe = doc.createElement('i');
+  probe.style.fontFamily = ${JSON.stringify(NAME_FONT)};
+  return {
+    look: { name: text.data, font: fontFamily === probe.style.fontFamily || fontFamily, fontSize, fontWeight, letterSpacing, logo: [at.width, at.height], gap: Math.round(name.left - at.right), color },
+    text: getComputedStyle(doc.querySelector('${bar}')).color,
+    lines: range.getClientRects().length,
+    left: at.left,
+    inside: at.top >= row.top && name.top >= row.top && at.bottom <= row.top + 28 && name.bottom <= row.top + 28,
+    height: row.height,
+    fits: doc.documentElement.scrollWidth <= doc.documentElement.clientWidth && doc.querySelector('${bar}').scrollWidth <= doc.querySelector('${bar}').clientWidth,
+  };
+})()`;
+
+test('the logo and the name are at the top left of the home page, of the bar while a talk opens, and of the editor, with one look and without a taller title bar', { timeout: 180_000 }, async (t) => {
+  const running = await boot(t);
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const cookie = await signIn(running.url, 'claudio');
+  const { data } = await call(running.url, '/api/projects', { method: 'POST', cookie, body: { title: 'Periodic orbits' } });
+  for (const [width, height, scheme] of [[1280, 28, 'light'], [1280, 28, 'dark'], [800, 28, 'light'], [390, 64, 'light'], [390, 64, 'dark'], [320, 64, 'light']]) {
+    const where = `at ${width} px in the ${scheme} theme`;
+    const page = await browser.newPage({ width, height: 800 });
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+    await page.goto(`${running.url}/`);
+    assert.equal(await pageSignIn(page, 'claudio'), 200);
+    await page.goto(`${running.url}/`);
+    await page.waitFor(`document.querySelector('.brand img')?.naturalWidth > 0`);
+    const home = await page.evaluate(markOf('.brand', '.side'));
+    const look = { name: 'tycho.talk', font: true, fontSize: '15px', fontWeight: '400', letterSpacing: '0.3px', logo: [20, 20], gap: home.look.gap, color: home.text };
+    assert.deepEqual(home.look, look, `the home page ${where}`);
+    assert.deepEqual([home.lines, home.fits], [1, true], `the home page ${where}`);
+
+    await page.goto(`${running.url}/project/gone`);
+    await page.waitFor(`document.querySelector('.titlebar .back img')?.naturalWidth > 0`);
+    const opening = await page.evaluate(markOf('.titlebar .back', '.titlebar'));
+    assert.deepEqual(opening.look, look, `the bar of the app ${where}`);
+
+    await page.goto(`${running.url}/project/${data.project.id}`);
+    const DECK = `document.querySelector('iframe')?.contentDocument`;
+    await page.waitFor(`${DECK}?.querySelector('.beeson-session-back .logo')?.naturalWidth > 0 && !!${DECK}.querySelector('.beeson-session-share:not([hidden])') && !document.querySelector('.titlebar')`, 60_000);
+    const editor = await page.evaluate(markOf('.beeson-session-back', '.beeson-edit-titlebar', DECK));
+    assert.deepEqual(editor.look, look, `the editor ${where}`);
+    assert.deepEqual({ ...editor, look: null }, { look: null, text: home.text, lines: 1, left: opening.left, inside: true, height, fits: true }, `the editor ${where}`);
+
+    const places = () => page.evaluate(`[...${DECK}.querySelectorAll('.beeson-edit-titlebar, .beeson-edit-titlebar .lead, .beeson-session-back, .beeson-session-back .name, .beeson-edit-titlebar :is(.doc, .right, [role=menuitem])')].map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(' '); })`);
+    const rest = await places();
+    await page.evaluate(`${DECK}.querySelector('.beeson-session-back').focus({ focusVisible: true })`);
+    assert.equal(await page.evaluate(`getComputedStyle(${DECK}.querySelector('.beeson-session-back .home')).display`), 'block');
+    assert.deepEqual(await places(), rest, `the house in place of the logo moves a part ${where}`);
+    await page.close();
+  }
+});
+
+test('the title bar of the editor stays one row of 28 px with the name and with several people in the session', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t);
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ width: 1280, height: 800 });
+  await page.goto(`${running.url}/`);
+  assert.equal(await pageSignIn(page, 'claudio'), 200);
+  const { data } = await call(running.url, '/api/projects', { method: 'POST', cookie: await signIn(running.url, 'claudio'), body: { title: 'Periodic orbits' } });
+  await page.goto(`${running.url}/project/${data.project.id}`);
+  const DECK = `document.querySelector('iframe')?.contentDocument`;
+  await page.waitFor(`!!${DECK}?.querySelector('.beeson-session-share:not([hidden])') && !!${DECK}.querySelector('.beeson-session-avatar.me') && !document.querySelector('.titlebar')`, 60_000);
+  const rows = [];
+  for (const [width, others] of [[800, 3], [860, 3], [900, 3], [959, 3], [960, 5], [1030, 5], [1119, 5], [1120, 5]]) {
+    await page.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
+    rows.push(
+      await page.evaluate(`(async () => {
+        const doc = ${DECK};
+        const row = doc.querySelector('.beeson-edit-titlebar');
+        const me = doc.querySelector('.beeson-session-avatar.me');
+        for (const el of doc.querySelectorAll('.other')) el.remove();
+        for (let i = 0; i < ${others}; i++) {
+          const other = me.cloneNode(true);
+          other.classList.replace('me', 'other');
+          me.after(other);
+        }
+        const painted = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        for (const wide of ['calc(100% - 1px)', '']) {
+          row.style.width = wide;
+          await painted();
+        }
+        return [${width}, row.offsetHeight, row.scrollWidth <= row.clientWidth, row.querySelectorAll('.other').length];
+      })()`),
+    );
+  }
+  assert.deepEqual(rows, [[800, 28, true, 3], [860, 28, true, 3], [900, 28, true, 3], [959, 28, true, 3], [960, 28, true, 5], [1030, 28, true, 5], [1119, 28, true, 5], [1120, 28, true, 5]]);
+});
+
 test('the sign-in card fits inside the window down to 305 px', { timeout: 60_000 }, async (t) => {
   const running = await boot(t);
   const browser = await launch({ offline: false });
@@ -146,7 +247,7 @@ test('a project that is gone or not shared says so, and offers only the way back
   await page.goto(`${running.url}/project/${encodeURIComponent(created.data.project.id)}`);
   await page.waitFor(`document.body.textContent.includes('This project does not exist, or it is not shared with you.')`);
   const buttons = await page.evaluate(`[...document.querySelectorAll('button')].map((b) => [b.getAttribute('aria-label'), b.textContent.trim(), b.querySelector('img')?.getAttribute('src')])`);
-  assert.deepEqual(buttons, [['Back to the talks', '', '/brand/favicon-192x192.png']]);
+  assert.deepEqual(buttons, [['Back to the talks', 'tycho.talk', '/brand/favicon-192x192.png']]);
   assert.equal(await page.evaluate(`document.body.textContent.includes('Loading…')`), false);
   assert.equal(await page.evaluate(`!!document.querySelector('iframe')`), false);
 });
@@ -218,7 +319,7 @@ test('a deck on an origin of its own carries the way back, the title, and the ac
   const inDeck = await deckFrame(page, deck);
   await until(() => inDeck(`document.readyState === 'complete' && !!document.querySelector('.beeson-session-share:not([hidden])') && !!document.querySelector('.beeson-edit-titlebar .lead .beeson-session-back:not([hidden])')`), 'the Share and back buttons of the deck to appear');
   await until(() => inDeck(`document.querySelector('.beeson-edit-titlebar .file').textContent === 'Isolated'`), 'the title of the talk in the title bar', 10_000);
-  assert.deepEqual(await inDeck(`(() => { const b = document.querySelector('.beeson-session-back'); const i = b.querySelector('img'); return [b.textContent.trim(), new URL(i.src).pathname.endsWith('/brand/logo.png'), i.complete && i.naturalWidth > 0]; })()`), ['', true, true]);
+  assert.deepEqual(await inDeck(`(() => { const b = document.querySelector('.beeson-session-back'); const i = b.querySelector('img'); return [b.textContent.trim(), new URL(i.src).pathname.endsWith('/brand/logo.png'), i.complete && i.naturalWidth > 0]; })()`), ['tycho.talk', true, true]);
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('button, a')].filter((b) => b.getClientRects().length).map((b) => b.textContent.trim())`), []);
 
   const FILE_MENU = `!!document.querySelector('.beeson-edit-menu[aria-label=File] .item')`;

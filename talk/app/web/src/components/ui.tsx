@@ -242,14 +242,17 @@ export function Toast({ text, error, onDone }: ToastProps) {
   );
 }
 
-export function HomeLogo() {
+export function Home() {
   return (
-    <span className="home-logo">
-      <img src="/brand/favicon-192x192.png" alt="" />
-      <svg className="home" viewBox={`0 0 ${HOUSE.grid} ${HOUSE.grid}`} aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d={HOUSE.d.join(' ')} />
-      </svg>
-    </span>
+    <>
+      <span className="home-logo">
+        <img src="/brand/favicon-192x192.png" alt="" />
+        <svg className="home" viewBox={`0 0 ${HOUSE.grid} ${HOUSE.grid}`} aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d={HOUSE.d.join(' ')} />
+        </svg>
+      </span>
+      <span className="home-name">tycho.talk</span>
+    </>
   );
 }
 

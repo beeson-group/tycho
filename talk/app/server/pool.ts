@@ -5,7 +5,7 @@ import type { Person } from '../../src/session/protocol.ts';
 import type { ServerConfig } from './config.ts';
 import type { Device } from './device.ts';
 import { deleteProjectFolder, projectFolder } from './files.ts';
-import { resolveTheme, themeFingerprint } from './themes.ts';
+import { resolveTheme, themeFingerprint, type ResolvedTheme } from './themes.ts';
 
 type Entry = {
   projectId: string;
@@ -45,6 +45,10 @@ export class ProjectPool {
   projectDir(projectId: string): string {
     if (this.device) return this.device.dirOf(projectId);
     return projectFolder(join(this.config.dataDir, 'projects'), projectId);
+  }
+
+  themeIn(dir: string, themeVersion: string): ResolvedTheme {
+    return resolveTheme(this.config, themeVersion, this.device && dir);
   }
 
   newProjectDir(projectId: string, title: string): string {
@@ -144,7 +148,7 @@ export class ProjectPool {
       if (current && current.themeVersion === themeVersion) return found(current.session);
       const root = this.projectDir(projectId);
       if (!existsSync(join(root, 'index.html'))) throw new Error('project not found');
-      const resolved = resolveTheme(this.config, themeVersion);
+      const resolved = this.themeIn(root, themeVersion);
       const fingerprint = await themeFingerprint(resolved.overlays);
       if (current) {
         await this.drained(projectId);

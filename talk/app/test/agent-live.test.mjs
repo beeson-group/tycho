@@ -32,6 +32,7 @@ import { addMediaBust as bustUrl, mediaPathOf, stripMediaBust as stripBust } fro
 import { loadConfig } from '../server/config.ts';
 import { blankDeckHtml } from '../server/files.ts';
 import { startAppServer } from '../server/http.ts';
+import { resolveTheme } from '../server/themes.ts';
 import { inputsStamp, leafSlides, WarmVerifier } from '../server/verify.ts';
 import { headingProblems } from '../../scripts/slide-problems.mjs';
 
@@ -409,7 +410,7 @@ test('the verifier sends a sheet of the steps of each checked slide in each mode
   const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir: join(root, 'verify-sheet-data'), repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, warmChromeTabs: 1, warmChromeIdleMs: 0 });
   const session = { root: mkdtempSync(join(root, 'verify-sheet-')), authority: { text: deck(`<section><h2>One</h2><p>A</p></section><section><h2>Steps</h2>${fragments}</section>`), version: 'v1' } };
   writeFileSync(join(session.root, 'tex.js'), '');
-  const verifier = new WarmVerifier(config, { lease: (_id, _slug, _theme, work) => work(session) });
+  const verifier = new WarmVerifier(config, { lease: (_id, _slug, _theme, work) => work(session), themeIn: (_dir, version) => resolveTheme(config, version) });
   t.after(() => verifier.close());
   const result = await verifier.check({ projectId: 'verify-sheet', projectSlug: 'verify-sheet', themeVersion: config.currentThemeVersion, changedOnly: true, includeImages: true });
   const size = (image) => {
@@ -1143,7 +1144,7 @@ test('the verifier finds slides as the editor does, follows the slides of Reveal
   const deckRoot = mkdtempSync(join(root, 'verify-deck-'));
   const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir: join(root, 'verify-data'), repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, warmChromeTabs: 1, warmChromeIdleMs: 0 });
   const session = { root: deckRoot, authority: { text: deck(quoted), version: 'v1' } };
-  const verifier = new WarmVerifier(config, { lease: (_id, _slug, _theme, work) => work(session) });
+  const verifier = new WarmVerifier(config, { lease: (_id, _slug, _theme, work) => work(session), themeIn: (_dir, version) => resolveTheme(config, version) });
   t.after(() => verifier.close());
   const changed = () => verifier.check({ projectId: 'verify', projectSlug: 'verify', themeVersion: config.currentThemeVersion, changedOnly: true, includeImages: false });
 
@@ -1176,7 +1177,7 @@ test('the verifier blames a moved heading that ties with a settled slide, and re
   const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir: join(root, 'verify-steps-data'), repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, warmChromeTabs: 1, warmChromeIdleMs: 0 });
   const session = { root: mkdtempSync(join(root, 'verify-steps-')), authority: { text: deck(two('')), version: 'v1' } };
   writeFileSync(join(session.root, 'tex.js'), '');
-  const verifier = new WarmVerifier(config, { lease: (_id, _slug, _theme, work) => work(session) }, () => {}, undefined, 2);
+  const verifier = new WarmVerifier(config, { lease: (_id, _slug, _theme, work) => work(session), themeIn: (_dir, version) => resolveTheme(config, version) }, () => {}, undefined, 2);
   t.after(() => verifier.close());
   const changed = () => verifier.check({ projectId: 'verify-steps', projectSlug: 'verify-steps', themeVersion: config.currentThemeVersion, changedOnly: true, includeImages: false });
 

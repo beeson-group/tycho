@@ -62,7 +62,7 @@ import { APP_KEY_HEADER } from './key.ts';
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
 import { ProjectPool } from './pool.ts';
 import { createStore, type AppStore, type Dashboard, type ProjectAccess, type ProjectRecord } from './store.ts';
-import { keepTheme, listThemeVersions, previewThemeMigration, resolveTheme, themeFiles, themeVersionOf, upgradeProjectTheme } from './themes.ts';
+import { listThemeVersions, previewThemeMigration, themeFiles, themeVersionOf, upgradeProjectTheme } from './themes.ts';
 import { transferSlideAssets } from './transfer.ts';
 import { CHECK_MS, coverOf, deckSlides, Thumbs, WarmVerifier, withCover, type LaunchBrowser } from './verify.ts';
 
@@ -580,8 +580,7 @@ export async function startAppServer(
       }
     }
     const themeVersion = folder.themeVersion ?? config.currentThemeVersion;
-    keepTheme(config, folder.dir, themeVersion);
-    resolveTheme(config, themeVersion);
+    pool.themeIn(folder.dir, themeVersion);
     const slug = `${cleanStem(folder.title, 'talk')}-${randomBytes(3).toString('hex')}`;
     const project = await store.createProject(tokenHash, { slug, title: folder.title.slice(0, MAX_TITLE), kind: folder.kind, themeVersion });
     on.add(project.id, folder.dir);
@@ -1145,7 +1144,7 @@ export async function startAppServer(
       }
 
       if ((sub === 'theme' || sub.startsWith('theme/')) && method === 'GET') {
-        const theme = resolveTheme(config, project.themeVersion);
+        const theme = pool.themeIn(dir, project.themeVersion);
         const files = new Map([...(await themeFiles(theme.overlays)), ['styles/beeson-tikz.sty', STYLE]]);
         if (sub === 'theme') {
           writeJson(res, 200, { version: theme.version, files: [...files.keys()] });
@@ -1416,7 +1415,7 @@ export async function startAppServer(
           }
           let themeCss: string | undefined;
           try {
-            themeCss = join(resolveTheme(config, sourceAccess.project.themeVersion).overlays.theme, 'beeson.css');
+            themeCss = join(pool.themeIn(pool.projectDir(sourceAccess.project.id), sourceAccess.project.themeVersion).overlays.theme, 'beeson.css');
           } catch {
             themeCss = undefined;
           }
@@ -2156,22 +2155,27 @@ export async function startAppServer(
     server.headersTimeout = 20_000;
     server.requestTimeout = 120_000;
     server.timeout = 2 * CHECK_MS;
-    await new Promise<void>((done, fail) => {
-      server.once('error', fail);
-      server.listen(port, config.host, () => {
-        server.removeListener('error', fail);
-        done();
+    const listenOn = (at: number) =>
+      new Promise<void>((done, fail) => {
+        server.once('error', fail);
+        server.listen(at, config.host, () => {
+          server.removeListener('error', fail);
+          done();
+        });
       });
+    await listenOn(port).catch((e: NodeJS.ErrnoException) => {
+      if (!device || port === 0 || e.code !== 'EADDRINUSE') throw e;
+      return listenOn(0);
     });
     return { server, port: (server.address() as { port: number }).port };
   };
 
   const main = await listen(config.port, 'dashboard');
   const url = `http://${config.host}:${main.port}`;
-  if (config.port === 0 && /:0$/.test(publicUrl)) publicUrl = url;
+  publicUrl = publicUrl.replace(/:0$/, `:${main.port}`);
   dashboardOrigin = new URL(publicUrl).origin;
   const deckListener = config.deckPort === null ? null : await listen(config.deckPort, 'deck');
-  if (deckListener) deckOrigin = config.deckOrigin ?? `http://${config.host}:${deckListener.port}`;
+  if (deckListener) deckOrigin = config.deckOrigin?.replace(/:0$/, `:${deckListener.port}`) ?? `http://${config.host}:${deckListener.port}`;
   if (!isWildcardOrigin(deckOrigin)) {
     log(
       `all decks are served from one shared origin, ${deckOrigin ?? `${dashboardOrigin}, the origin of the dashboard`}. To serve each project from an origin of its own, set TYCHO_TALK_DECK_PORT, and set TYCHO_TALK_DECK_ORIGIN to a wildcard such as https://*.decks.example.org or https://*-deck.example.org with DNS records and a certificate for it.`,

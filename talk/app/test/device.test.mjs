@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
+import { createServer, Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -142,20 +143,37 @@ test('Open Folder… takes a folder as it is, once', { timeout: 60_000 }, async 
   assert.equal((await talks()).length, 2);
 });
 
-test('a folder with another theme is opened with the theme that it contains, and is refused without one', { timeout: 60_000 }, async (t) => {
+test('a folder with another theme is served with the theme that it contains, which no other talk gets', { timeout: 60_000 }, async (t) => {
   const { app, dataDir, talks } = await boot(t);
   const place = folder(t);
-  const bare = talkIn(place, 'bare', { kind: 'talk', themeVersion: '0.1.0', title: 'Bare' });
-  const refused = await app.post('/api/device/open', { folder: bare });
+  const pinned = (name, css) => {
+    const dir = talkIn(place, name, { kind: 'talk', themeVersion: '0.1.0', title: name });
+    if (css === undefined) return dir;
+    mkdirSync(join(dir, 'theme'));
+    writeFileSync(join(dir, 'theme', '.version'), '0.1.0\n');
+    writeFileSync(join(dir, 'theme', 'beeson.css'), css);
+    return dir;
+  };
+  const open = (dir) => app.post('/api/device/open', { folder: dir });
+  const cssOf = async (id) => (await app.get(`/api/projects/${id}/theme/theme/beeson.css`)).text;
+  const first = await open(pinned('first', 'first {}'));
+  assert.equal(first.status, 200, first.text);
+  const bare = pinned('bare');
+  const refused = await open(bare);
   assert.equal(refused.status, 400);
   assert.match(refused.data.error, /theme 0\.1\.0/);
-  const own = talkIn(place, 'own', { kind: 'talk', themeVersion: '0.1.0', title: 'Own' });
-  mkdirSync(join(own, 'theme'));
-  writeFileSync(join(own, 'theme', '.version'), '0.1.0\n');
-  writeFileSync(join(own, 'theme', 'beeson.css'), 'body{}\n');
-  assert.equal((await app.post('/api/device/open', { folder: own })).status, 200);
-  assert.ok(existsSync(join(dataDir, 'themes', '0.1.0', 'theme', 'beeson.css')));
-  assert.deepEqual((await talks()).map((p) => p.themeVersion), ['0.1.0']);
+  symlinkSync(join(place, 'first', 'theme'), join(bare, 'theme'));
+  assert.equal((await open(bare)).status, 400);
+  const second = await open(pinned('second', 'second {}'));
+  assert.deepEqual([await cssOf(first.data.id), await cssOf(second.data.id)], ['first {}', 'second {}']);
+  assert.equal(existsSync(join(dataDir, 'themes')), false);
+  assert.ok(!(await app.get('/api/config')).data.availableThemeVersions.includes('0.1.0'));
+  assert.equal((await app.post(`/api/projects/${second.data.id}/move`, { to: folder(t) })).status, 200);
+  assert.equal(await cssOf(second.data.id), 'second {}');
+  const copy = await app.post(`/api/projects/${second.data.id}/duplicate`, { title: 'Copy' });
+  assert.equal(copy.status, 201, copy.text);
+  assert.equal(await cssOf(copy.data.project.id), 'second {}');
+  assert.deepEqual((await talks()).map((p) => p.themeVersion), ['0.1.0', '0.1.0', '0.1.0']);
 });
 
 test('Move To… moves the folder with every file, and the talk is edited from its new place', { timeout: 60_000 }, async (t) => {
@@ -235,6 +253,31 @@ test('the server on the device takes another port when its port is in use', { ti
   const third = await boot(t, second.dataDir);
   assert.notEqual(third.ports.home, first.ports.home);
   assert.deepEqual(await third.talks(), []);
+});
+
+test('the server on the device starts when each port that is closed is taken by another process', { timeout: 60_000 }, async (t) => {
+  const { close } = Server.prototype;
+  const thieves = [];
+  Server.prototype.close = function (done) {
+    const port = this.address()?.port;
+    return close.call(this, () => {
+      const thief = createServer();
+      thieves.push(thief);
+      thief.once('error', () => done?.());
+      thief.listen(port, '127.0.0.1', () => done?.());
+    });
+  };
+  let started;
+  try {
+    started = await boot(t);
+  } finally {
+    Server.prototype.close = close;
+    for (const thief of thieves) thief.close();
+  }
+  assert.deepEqual(await started.talks(), []);
+  assert.deepEqual(JSON.parse(readFileSync(join(started.dataDir, 'ports.json'), 'utf8')), started.ports);
+  await started.close();
+  assert.deepEqual((await boot(t, started.dataDir)).ports, started.ports);
 });
 
 test('a web server has no routes and no fields of the device', { timeout: 60_000 }, async (t) => {

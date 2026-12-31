@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../server/config.ts';
 import { projectTex } from '../server/exports.ts';
 import { blankDeckHtml } from '../server/files.ts';
+import { resolveTheme } from '../server/themes.ts';
 import { CHECK_MS, deckSlides, Thumbs, WarmVerifier } from '../server/verify.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -121,7 +122,7 @@ function verifier(t, checkMs) {
   const session = { root: join(base, 'talk'), authority: { text: '', version: '' } };
   mkdirSync(session.root);
   writeFileSync(join(session.root, 'tex.js'), '');
-  const verify = new WarmVerifier(config, { lease: (_id, _slug, _theme, work) => work(session) }, () => {}, undefined, undefined, checkMs);
+  const verify = new WarmVerifier(config, { lease: (_id, _slug, _theme, work) => work(session), themeIn: (_dir, version) => resolveTheme(config, version) }, () => {}, undefined, undefined, checkMs);
   t.after(() => verify.close());
   const check = (text, version) => {
     session.authority = { text, version };

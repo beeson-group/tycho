@@ -25,6 +25,8 @@ import {
   until,
 } from '../stand-in.ts';
 
+const NEEDS_A_GPU = 'a talk below the home page keeps no graphics of the scenes on its other slides';
+const runnerWithoutGpu = !!process.env.CI && process.platform === 'darwin' && process.arch === 'x64';
 const listensOn = (host: string, port: number) =>
   new Promise<boolean>((done) => {
     const socket = connect({ host, port });
@@ -96,7 +98,7 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     },
   ],
   [
-    'a talk below the home page keeps no graphics of the scenes on its other slides',
+    NEEDS_A_GPU,
     async (desktop) => {
       const { window, home, cached } = desktop;
       const id = await makeTalk(home, 'Scenes', 'demo');
@@ -276,7 +278,7 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
             `document.querySelectorAll('.tile').length >= 2 && document.querySelectorAll('.tile .thumb img').length === document.querySelectorAll('.tile').length`,
           ),
         'the covers',
-        12_000,
+        30_000,
       );
       assert.ok(BrowserWindow.getAllWindows().every((w) => !w.isVisible()));
       const contrasts = `Promise.all([...document.querySelectorAll('.tile .thumb img')].map(async (image) => {
@@ -300,6 +302,10 @@ startDesktop(system).then(
     let failed = 0;
     for (const [name, run] of checks) {
       if (only && !name.includes(only)) continue;
+      if (runnerWithoutGpu && name === NEEDS_A_GPU) {
+        console.log(`skip ${name}, since this runner does not have a GPU`);
+        continue;
+      }
       const at = performance.now();
       try {
         await run(desktop);

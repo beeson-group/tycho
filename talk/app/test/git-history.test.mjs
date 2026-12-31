@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { isUnreachable } from '../server/git.ts';
-import { call, gitAs, rig, signIn } from './helpers/history.mjs';
+import { call, gitAs, rig, signIn, SLIDES } from './helpers/history.mjs';
 
 const ours = (n) => `Current text of slide ${n}`;
 const theirs = (n) => `GitHub text of slide ${n}`;
@@ -73,6 +73,25 @@ test('edits to neighboring lines and files of both sides are merged without a qu
   assert.equal(readFileSync(join(r.dir, 'notes.txt'), 'utf8'), 'one\n2\nthree\n');
   assert.match(r.read(), new RegExp(`${ours(3)}[^]*${theirs(4)}[^]*${theirs(5)}`));
 });
+
+for (const what of ['replaced', 'deleted']) {
+  test(`a slide that was ${what} here and replaced on GitHub leaves the slide of GitHub in the talk`, async (t) => {
+    const r = await rig(t);
+    const session = await opened(r);
+    await r.invite('Ben');
+    const other = '<section>\n  <h1>Budget of Ben</h1>\n  <ul><li>Launch, cruise, and operations</li></ul>\n</section>';
+    const mine = '<section>\n  <blockquote>A quote chosen by Pia</blockquote>\n</section>';
+    r.peerCommit('Ben', 'New slide', (s) => s.replace(SLIDES[4], other));
+    session.history.replace(what === 'replaced' ? session.authority.text.replace(SLIDES[4], mine) : session.authority.text.replace(`${SLIDES[4]}\n\n`, ''), 'file');
+    const done = (await r.api('git/commit', { message: 'Mine', sync: true })).data;
+    assert.deepEqual([done.pushed, done.pull.status], [true, 'merged'], JSON.stringify(done));
+    for (const text of [session.authority.text, gitAs('Ben', r.remote, ['show', 'main:index.html'])]) {
+      assert.ok(text.includes(other), 'the slide of GitHub was lost');
+      assert.equal(text.includes(mine), what === 'replaced');
+      assert.ok(!text.includes(SLIDES[4]));
+    }
+  });
+}
 
 test('the log names the person, the agent, the automatic commits, and the commits that are not pushed', async (t) => {
   const r = await rig(t);

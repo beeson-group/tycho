@@ -80,6 +80,38 @@ test('slides added on both sides at one place are all kept', () => {
   assert.equal(mergeDecks(base, ours, ours).text, ours);
 });
 
+test('of all pairs of one operation on each side, no slide that was added or changed is lost, and no deleted slide comes back', () => {
+  const WORDS = ['orbit', 'thrust', 'moon', 'signal', 'budget'];
+  const was = WORDS.map((word, i) => `<section><h2>${word} ${i}</h2><p>${`${word} `.repeat(6)}</p></section>`);
+  const put = (at, count, ...slides) => was.toSpliced(at, count, ...slides);
+  const operations = (side) => {
+    const made = `<section><h1>${side}</h1><ul><li>${`${side} `.repeat(8)}</li></ul></section>`;
+    const edited = (i) => was[i].replace('</p>', `${side}</p>`);
+    const places = [0, 1, 2, 3, 4];
+    return [
+      ...[...places, 5].map((i) => [`insert at ${i}`, put(i, 0, made)]),
+      ...places.flatMap((i) => [[`delete ${i}`, put(i, 1)], [`replace ${i}`, put(i, 1, made)], [`change ${i}`, put(i, 1, edited(i))]]),
+      ...places.flatMap((i) => places.filter((j) => j !== i).map((j) => [`move ${i} to ${j}`, put(i, 1).toSpliced(j, 0, was[i])])),
+    ];
+  };
+  const wrong = [];
+  let count = 0;
+  for (const [mine, ours] of operations('here')) {
+    for (const [other, theirs] of operations('there')) {
+      const { text, conflicts } = mergeDecks(deck(was), deck(ours), deck(theirs));
+      count++;
+      const inConflict = conflicts.flatMap((c) => [ours[c.ours], theirs[c.theirs]]);
+      const wanted = new Set([...ours, ...theirs].filter((s) => !was.includes(s) || (ours.includes(s) && theirs.includes(s))));
+      const found = text.match(/<section>.*?<\/section>/g) ?? [];
+      const lost = [...wanted].filter((s) => !found.includes(s) && !inConflict.includes(s));
+      const back = found.filter((s) => !wanted.has(s) && !inConflict.includes(s));
+      if (lost.length || back.length || new Set(found).size !== found.length || !/^(<section>.*<\/section>\n\n)*<section>.*<\/section>$/.test(text.slice(text.indexOf('<section>'), text.lastIndexOf('</section>') + 10))) wrong.push(`${mine} | ${other}`);
+    }
+  }
+  assert.equal(count, 41 * 41);
+  assert.deepEqual(wrong, []);
+});
+
 test('only the changed elements of a slide are named, also inside an unchanged wrapper', () => {
   const slide = (title, note, open = '<section>') => `${open}<h2>${title}</h2><div class="cols"><p>One</p><p>${note}</p></div><p>Same</p></section>`;
   assert.deepEqual(changedElements(slide('A', 'x'), slide('A', 'x')), { before: [], after: [] });

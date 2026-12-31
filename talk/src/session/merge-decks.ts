@@ -32,26 +32,17 @@ export function mergeDecks(base: string, ours: string, theirs: string, kept: (sl
     added.set(s, [...(added.get(s) ?? []), codeO[j]]);
   });
   tt.forEach((s, j) => (codeT[j] ??= added.get(s)?.shift() ?? code(b.length + o.length + j)));
+  const gaps = new Map<string, string>();
   const seq = (text: string, slides: Slide[], codes: string[]) => {
     let k = 0;
-    return around(text, slides, '\0').replace(/\0/g, () => codes[k++]);
+    return around(text, slides, '\0').replace(/(\s*)\0/g, (_, gap: string) => {
+      if (!gaps.has(codes[k])) gaps.set(codes[k], gap);
+      return codes[k++];
+    });
   };
-  const keep = (text: string, mine: Int32Array, other: Int32Array, texts: string[]) => {
-    for (let i = 0; i < b.length; i++) {
-      if (mine[i] >= 0 || other[i] < 0 || texts[other[i]] === bt[i]) continue;
-      let at = -1;
-      for (let k = i - 1; k >= 0 && at < 0; k--) at = text.indexOf(code(k));
-      if (at < 0) at = Math.max(0, text.search(new RegExp(`[${code(0)}-${code(total - 1)}]`)) - 1);
-      text = text.slice(0, at + 1) + code(i) + text.slice(at + 1);
-    }
-    return text;
-  };
-  const merged = mergeTexts(
-    seq(base, b, b.map((_, i) => code(i))),
-    keep(seq(theirs, t, codeT), toTheirs, toOurs, ot),
-    keep(seq(ours, o, codeO), toOurs, toTheirs, tt),
-    true,
-  );
+  const [seqO, seqT, seqB] = [seq(ours, o, codeO), seq(theirs, t, codeT), seq(base, b, b.map((_, i) => code(i)))];
+  const changed = (texts: string[], place: number, i: number) => place >= 0 && texts[place] !== bt[i];
+  const gone = new Set(bt.flatMap((_, i) => (toOurs[i] < 0 && !changed(tt, toTheirs[i], i)) || (toTheirs[i] < 0 && !changed(ot, toOurs[i], i)) ? [code(i)] : []));
   const conflicts: SlideConflict[] = [];
   const bodyOf = new Map<string, string>();
   ot.forEach((s, j) => bodyOf.set(codeO[j], s));
@@ -63,11 +54,26 @@ export function mergeDecks(base: string, ours: string, theirs: string, kept: (sl
     if (ot[mine] === bt[was]) return void bodyOf.set(codeT[j], s);
     if (!kept(s)) conflicts.push({ ours: mine, theirs: j, number: o[mine].number });
   });
+  const anySlide = new RegExp(`[${code(0)}-${code(total - 1)}]`, 'g');
   const put = new Set<string>();
-  const text = merged.replace(new RegExp(`[${code(0)}-${code(total - 1)}]`, 'g'), (c) => {
-    if (put.has(c)) return '';
+  let merged = mergeTexts(seqB, seqT, seqO, true).replace(anySlide, (c) => {
+    if (put.has(c) || gone.has(c)) return '';
     put.add(c);
-    return bodyOf.get(c) ?? '';
+    return c;
   });
+  for (const [side, codes] of [[seqO, codeO], [seqT, codeT]] as const) {
+    codes.forEach((c, j) => {
+      if (put.has(c) || gone.has(c)) return;
+      const before = codes.slice(0, j).filter((x) => put.has(x)).at(-1);
+      let at = before ? merged.indexOf(before) + 1 : merged.search(anySlide);
+      if (at < 0) merged = side.replace(anySlide, (x) => (x === c ? c : ''));
+      else {
+        while (before && put.has(merged[at]) && !codes.includes(merged[at])) at++;
+        merged = merged.slice(0, at) + c + merged.slice(at);
+      }
+      put.add(c);
+    });
+  }
+  const text = merged.replace(anySlide, (c) => (gaps.get(c) ?? '') + (bodyOf.get(c) ?? ''));
   return { text, conflicts: conflicts.sort((x, y) => x.ours - y.ours) };
 }

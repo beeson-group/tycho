@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { pattern, spans, splice } from '../src/editor/find-match.ts';
+import { INLINE_TAGS, TEXT_TAGS } from '../src/editor/render.ts';
+import { highlightSelector } from '../src/session/highlight.ts';
 import { click, clickText, press, saveAndReopen, type } from './helpers/editor.mjs';
 
 const PLATFORMS = ['mac', 'other'];
@@ -13,6 +15,12 @@ const KEYS = {
 };
 
 const found = (text, query, options = {}) => spans(text, pattern(query, { matchCase: false, wholeWords: false, ...options })).map((s) => text.slice(s.start, s.end));
+
+test('a highlight is displayed in every element that can contain text', () => {
+  const tags = new Set(highlightSelector('x').split(', ').map((rule) => rule.replace('::highlight(x)', '')));
+  const missing = [...TEXT_TAGS, ...INLINE_TAGS].filter((tag) => !['br', 'img', 'wbr'].includes(tag) && !tags.has(tag));
+  assert.deepEqual(missing, []);
+});
 
 test('a query matches case, whole words, and white space as asked', () => {
   assert.equal(pattern('', {}), null);

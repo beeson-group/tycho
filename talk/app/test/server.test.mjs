@@ -13,7 +13,7 @@ import { loadConfig, projectOrigin } from '../server/config.ts';
 import { blankDeckHtml, duplicateProjectFolder, initProjectFolder, projectFolder, readOnlyNoFollow, writeProjectFile } from '../server/files.ts';
 import { startAppServer } from '../server/http.ts';
 import { transferSlideAssets } from '../server/transfer.ts';
-import { getFunctionName } from 'convex/server';
+import { getFunctionName, makeFunctionReference } from 'convex/server';
 import { convexToJson, jsonToConvex } from 'convex/values';
 import { ConvexStore, FileStore } from '../server/store.ts';
 import * as adminModule from '../convex/admin.ts';
@@ -2312,6 +2312,59 @@ test('the file store and the Convex functions answer one scenario of three membe
   assert.deepEqual(answer('CLI tokens of the enabled viewer'), []);
   assert.equal(answer('whoami by a CLI token of the disabled viewer'), null);
   assert.ok(answer('a CLI token of the enabled viewer under an old name').id);
+});
+
+function oldFunctions(store) {
+  const { query, mutation } = store.client;
+  const nameOf = (ref, args, call) => {
+    const name = getFunctionName(ref);
+    if (/:(restoreProject|listExpiredProjects|forgetProject)$/.test(name)) throw new Error(`Could not find public function for '${name}'`);
+    if (name === 'projects:deleteProject' && Object.keys(args).some((k) => !['tokenHash', 'projectId'].includes(k))) throw new Error('ArgumentValidationError: Object contains an extra field');
+    return call(ref, args);
+  };
+  store.client = {
+    mutation: async (ref, args) => nameOf(ref, args, mutation),
+    query: async (ref, args) => {
+      const answer = await nameOf(ref, args, query);
+      if (getFunctionName(ref) !== 'projects:listDashboard') return answer;
+      return { projects: answer.projects.map(({ people: _, ...p }) => p), pendingInvites: answer.pendingInvites.map(({ inviterAvatarUrl: _, ...i }) => i) };
+    },
+  };
+  return store;
+}
+
+test('the server lists the talks and deletes none for good while the Convex functions are those from before Recently Deleted', async (t) => {
+  process.env.TYCHO_TALK_INTERNAL_SECRET = 'secret';
+  const dataDir = mkdtempSync(join(tmpdir(), 'tycho-talk-test-'));
+  const config = loadConfig({}, { port: 0, host: '127.0.0.1', repoRoot: REPO_ROOT, dataDir, devAuth: true, secureCookies: false, idleEvictMs: 0 });
+  const running = await startAppServer(config, { log: () => {}, store: oldFunctions(convexStoreOver(fakeDb({}))) });
+  t.after(async () => {
+    await running.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+  const owner = await signIn(running.url, 'claudio');
+  const project = (await jsonReq(running.url, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Kept' } })).data.project;
+  const list = () => jsonReq(running.url, '/api/projects', { cookie: owner.cookie });
+  const before = await list();
+  assert.equal(before.status, 200);
+  assert.deepEqual([before.data.projects.map((p) => p.title), before.data.pendingInvites, before.data.deleted], [['Kept'], [], []]);
+  assert.equal((await jsonReq(running.url, `/api/projects/${project.id}`, { method: 'DELETE', cookie: owner.cookie })).status, 400);
+  assert.deepEqual((await list()).data.projects.map((p) => p.title), ['Kept']);
+  assert.ok(existsSync(join(running.pool.projectDir(project.id), 'index.html')));
+  assert.equal((await jsonReq(running.url, `/api/projects/${project.id}`, { cookie: owner.cookie })).status, 200);
+});
+
+test('a talk that a server from before Recently Deleted deletes, with its files, is never offered for a restore', async () => {
+  process.env.TYCHO_TALK_INTERNAL_SECRET = 'secret';
+  const store = convexStoreOver(fakeDb({}));
+  const later = Date.now() + DAY;
+  await store.authenticateOAuth({ provider: 'github', externalId: 'ann', login: 'ann', name: 'Ann', isOrgMember: true, isBootstrapAdmin: false, sessionTokenHash: 'a', sessionExpiresAt: later });
+  const { id } = await store.createProject('a', { slug: 'gone', title: 'Gone', kind: 'talk', themeVersion: '1' });
+  await store.setShowLink('a', id, true, 'show');
+  await store.client.mutation(makeFunctionReference('projects:deleteProject'), { tokenHash: 'a', projectId: id });
+  const { projects, deleted } = await store.listDashboard('a');
+  assert.deepEqual([projects, deleted, await store.getByShowToken('show')], [[], [], null]);
+  await assert.rejects(store.restoreProject('a', id), /project not found/);
 });
 
 test('the CLI token routes propose a free name, refuse a taken name and an eleventh token, and refuse a token unused for 90 days until it is deleted', async (t) => {

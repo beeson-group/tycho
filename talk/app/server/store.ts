@@ -909,8 +909,8 @@ export class ConvexStore implements AppStore {
   }
 
   async listDashboard(tokenHash: string): Promise<Dashboard> {
-    const res = await this.q<Omit<Dashboard, 'projects'> & { projects: unknown[] }>('projects:listDashboard', { tokenHash });
-    return { ...res, projects: cleanAll(res.projects) };
+    const res = await this.q<{ projects: object[]; pendingInvites: PendingInvite[]; deleted?: DeletedProject[] }>('projects:listDashboard', { tokenHash });
+    return { projects: cleanAll(res.projects.map((p) => ({ people: [], ...p }))), pendingInvites: res.pendingInvites, deleted: res.deleted ?? [] };
   }
 
   async getAccess(tokenHash: string, projectId: string): Promise<ProjectAccess | null> {
@@ -961,7 +961,7 @@ export class ConvexStore implements AppStore {
   }
 
   async deleteProject(tokenHash: string, projectId: string): Promise<void> {
-    await this.m('projects:deleteProject', { tokenHash, projectId });
+    await this.m('projects:deleteProject', { tokenHash, projectId, restorable: true });
   }
 
   async restoreProject(tokenHash: string, projectId: string): Promise<void> {

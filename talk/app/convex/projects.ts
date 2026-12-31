@@ -166,12 +166,12 @@ export const updateProject = mutation({
 });
 
 export const deleteProject = mutation({
-  args: { tokenHash: v.string(), projectId: v.id('projects') },
+  args: { tokenHash: v.string(), projectId: v.id('projects'), restorable: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     const user = await requireActiveUser(ctx.db, args.tokenHash);
     const role = await effectiveRole(ctx.db, user, args.projectId);
     if (!canManageProject(role)) throw new Error('owner permission required');
-    await ctx.db.patch(args.projectId, { archived: true, deletedAt: Date.now() });
+    await ctx.db.patch(args.projectId, { archived: true, ...(args.restorable ? { deletedAt: Date.now() } : { showLinkEnabled: false }) });
     return { ok: true };
   },
 });

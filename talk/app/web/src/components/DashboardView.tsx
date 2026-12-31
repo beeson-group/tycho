@@ -189,7 +189,7 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
                 <div className="cap">
                   <div className="name">
                     <span className="title">{p.title}</span>
-                    {p.ownerId !== user.id ? <Avatar name={p.owner.name} url={p.owner.avatarUrl} /> : p.shared && <Icon name="people" label="Shared" />}
+                    {p.ownerId !== user.id ? p.owner.name && <Avatar name={p.owner.name} url={p.owner.avatarUrl} /> : p.shared && <Icon name="people" label="Shared" />}
                     {p.role === 'viewer' && <Icon name="eye" label="View only" />}
                     {currentThemeVersion && p.themeVersion !== currentThemeVersion && p.role !== 'viewer' && (
                       <button type="button" className="update" aria-label="Update Theme" onClick={() => openProject(p, true)}>

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { BAN, CHECK, CIRCLE_ARROW_UP, EYE, GLOBE, GLYPHS, HOUSE, PEOPLE } from '../../../../../web/src/runtime/icons.ts';
+import { BAN, CHECK, CIRCLE_ARROW_UP, EDITOR_GLYPHS, EYE, GLOBE, type Glyph, GLYPHS, HOUSE, PEOPLE, REPOSITORY } from '../../../../../web/src/runtime/icons.ts';
 
 export const NOTE_MS = 4000;
 const UNDO_MS = 8000;
@@ -12,13 +12,14 @@ export function useLatest<T>(value: T) {
 
 type DialogProps = {
   title: string;
+  icon?: IconName;
   onClose: () => void;
   size?: string;
   onSubmit?: (e: FormEvent) => void;
   children: ReactNode;
 };
 
-export function Dialog({ title, onClose, size, onSubmit, children }: DialogProps) {
+export function Dialog({ title, icon, onClose, size, onSubmit, children }: DialogProps) {
   const ref = useRef<HTMLDivElement & HTMLFormElement>(null);
   const close = useLatest(onClose);
   useEffect(() => {
@@ -41,7 +42,10 @@ export function Dialog({ title, onClose, size, onSubmit, children }: DialogProps
   return (
     <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <Box ref={ref} className={`dialog${size ? ` ${size}` : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} onSubmit={onSubmit}>
-        <h3>{title}</h3>
+        <h3>
+          {icon && <Icon name={icon} />}
+          {title}
+        </h3>
         {children}
       </Box>
     </div>
@@ -264,15 +268,22 @@ const ICONS = {
   check: CHECK,
   cross: GLYPHS.x,
   chevron: GLYPHS.chevronDown,
+  magnifier: GLYPHS.magnifier,
+  github: EDITOR_GLYPHS.github,
+  repository: REPOSITORY,
 };
 
 export type IconName = keyof typeof ICONS;
 
 export function Icon({ name, label }: { name: IconName; label?: string }) {
+  const { d, filled = [] }: Glyph = ICONS[name];
   return (
     <svg className="icon" viewBox="0 0 24 24" role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      {ICONS[name].d.map((d) => (
-        <path key={d} d={d} />
+      {d.map((path) => (
+        <path key={path} d={path} />
+      ))}
+      {filled.map((path) => (
+        <path key={path} d={path} fill="currentColor" stroke="none" />
       ))}
     </svg>
   );

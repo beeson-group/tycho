@@ -75,7 +75,7 @@ def observer(tmp_path, monkeypatch):
     runtime = tmp_path / "tycho.js"
     runtime.write_text("var tycho = {};", encoding="utf-8")
     monkeypatch.setattr(module, "RUNTIME", runtime)
-    monkeypatch.setattr(module, "CATALOG_INPUT", tmp_path / "missing.tyd")
+    monkeypatch.setattr(module, "INPUTS", (module.Input(module.CATALOG / "missing.tyd", "", ""),))
     monkeypatch.setattr(module, "SOLAR_SYSTEM_EPHEMERIS_INPUT", tmp_path / "missing.tyd")
     return module
 
@@ -86,7 +86,8 @@ def built(tmp_path_factory):
     runtime = tmp_path_factory.mktemp("runtime") / "tycho.js"
     runtime.write_text("var tycho = {};", encoding="utf-8")
     module.RUNTIME = runtime
-    module.CATALOG_INPUT = module.SOLAR_SYSTEM_EPHEMERIS_INPUT = runtime.with_name("missing.tyd")
+    module.INPUTS = (module.Input(module.CATALOG / "missing.tyd", "", ""),)
+    module.SOLAR_SYSTEM_EPHEMERIS_INPUT = runtime.with_name("missing.tyd")
     out = tmp_path_factory.mktemp("observer")
     return out, module.build(out)
 
@@ -97,9 +98,26 @@ def sampled(tmp_path_factory):
     runtime = tmp_path_factory.mktemp("runtime") / "tycho.js"
     runtime.write_text("var tycho = {};", encoding="utf-8")
     module.RUNTIME = runtime
-    module.CATALOG_INPUT = module.SOLAR_SYSTEM_EPHEMERIS_INPUT = runtime.with_name("missing.tyd")
+    module.INPUTS = (module.Input(module.CATALOG / "missing.tyd", "", ""),)
+    module.SOLAR_SYSTEM_EPHEMERIS_INPUT = runtime.with_name("missing.tyd")
     out = tmp_path_factory.mktemp("sampled")
     return out, module.build(out, sample=True)
+
+
+def test_the_catalog_is_skipped_with_the_path_of_the_kept_map_that_is_missing(tmp_path, monkeypatch):
+    observer = load_observer()
+    table = tuple(entry._replace(path=tmp_path / entry.path.relative_to(ROOT)) for entry in observer.INPUTS)
+    for entry in table:
+        entry.path.parent.mkdir(parents=True, exist_ok=True)
+        entry.path.touch()
+    (kept,) = (entry.path for entry in table if entry.path.parent.name == "maps")
+    kept.unlink()
+    monkeypatch.setattr(observer, "INPUTS", table)
+    monkeypatch.setattr(observer, "CATALOG", tmp_path / observer.CATALOG.relative_to(ROOT))
+    monkeypatch.setattr(observer, "CATALOG_INPUT", tmp_path / observer.CATALOG_INPUT.relative_to(ROOT))
+    monkeypatch.setattr(observer, "load", lambda *_: pytest.fail(f"the catalog is built without {kept}"))
+    with pytest.raises(observer.Skipped, match=re.escape(f"{kept} does not exist. Download it with --fetch")):
+        observer.catalog(tmp_path / "out")
 
 
 def without_hero(observer, monkeypatch, **replaced):
@@ -984,7 +1002,7 @@ def test_fetch_ends_the_build_after_one_attempt_at_a_missing_file_and_after_four
 
 
 def test_the_build_fetches_nothing_without_the_flag(observer, tmp_path, monkeypatch):
-    asked = inputs_of(observer, tmp_path, monkeypatch, {}, {"missing.tyd": b"first"})
+    asked = inputs_of(observer, tmp_path, monkeypatch, {}, {f"{observer.CATALOG}/missing.tyd": b"first"})
     without_hero(observer, monkeypatch)
     observer.main(["--out", str(tmp_path / "out")])
     assert asked == []

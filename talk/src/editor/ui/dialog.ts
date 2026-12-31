@@ -1,5 +1,6 @@
 import type { App } from '../app.ts';
 import { injectStyle, make } from './dom.ts';
+import { icon } from './icons.ts';
 
 export type DialogButton = { label: string; value: string; title?: string; primary?: boolean };
 export type DialogOptions = { title: string; text?: string; body?: HTMLElement; buttons: DialogButton[]; className?: string; dismissable?: boolean; stay?: string[]; onButton?: (value: string) => void };
@@ -193,25 +194,6 @@ export type ModePicker = {
 
 export const currentMode = (): ExportMode => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
 
-const SVG = 'http://www.w3.org/2000/svg';
-const modeGlyph = (mode: ExportMode): SVGSVGElement => {
-  const svg = document.createElementNS(SVG, 'svg');
-  svg.setAttribute('viewBox', '0 0 20 20');
-  svg.setAttribute('width', '14');
-  svg.setAttribute('height', '14');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('focusable', 'false');
-  const path = document.createElementNS(SVG, 'path');
-  path.setAttribute('d', 'M10 3.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z');
-  path.setAttribute('fill', mode === 'dark' ? 'currentColor' : 'none');
-  if (mode === 'light') {
-    path.setAttribute('stroke', 'currentColor');
-    path.setAttribute('stroke-width', '1.6');
-  }
-  svg.append(path);
-  return svg;
-};
-
 export function modePicker(initial: ExportMode = currentMode(), onChange?: (mode: ExportMode) => void): ModePicker {
   let value: ExportMode = initial;
   const el = make('div', 'beeson-export-mode');
@@ -242,7 +224,7 @@ export function modePicker(initial: ExportMode = currentMode(), onChange?: (mode
     o.button.type = 'button';
     o.button.setAttribute('role', 'radio');
     o.button.dataset.mode = o.mode;
-    o.button.append(modeGlyph(o.mode), make('span', '', o.text));
+    o.button.append(icon(`mode-${o.mode}`, 14), make('span', '', o.text));
     o.button.addEventListener('click', () => choose(o.mode));
     seg.append(o.button);
   }

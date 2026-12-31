@@ -70,7 +70,7 @@ const keptNote = (value: () => string | null) =>
 const modes = (app: App, run: Run, what: string): Control =>
   section(`Shown in`, [
     row([segmented(app, run, [
-      { command: 'figure.mode.both', icon: 'mode-both', text: 'Both' },
+      { command: 'figure.mode.both', icon: 'contrast', text: 'Both' },
       { command: 'figure.mode.dark', icon: 'mode-dark', text: 'Dark' },
       { command: 'figure.mode.light', icon: 'mode-light', text: 'Light' },
     ], 'Shown in')]),

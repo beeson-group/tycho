@@ -6,7 +6,7 @@ import { sliderDecimals } from '../src/runtime/readouts';
 import { PART_CSS } from '../src/runtime/tokens';
 import { GeometryCache } from '../src/runtime/geometry';
 import { PanelAreaRenderer } from '../src/runtime/renderer';
-import { GLYPHS, icon } from '../src/runtime/icons';
+import { type Glyph, GLYPHS, icon } from '../src/runtime/icons';
 import {
   colorbarLink,
   controlUsesKey,
@@ -474,7 +474,7 @@ describe('the chrome under a DOM stand-in', () => {
   });
   afterEach(() => uninstall());
 
-  it('makes icons as inline SVG from path strings, the ones of Lucide and Tabler on 24 px with a stroke and the transport ones filled on 16 px', () => {
+  it('makes icons as inline SVG from path strings on 24 px with a stroke of 2, and fills the parts that are filled', () => {
     const house = icon('house') as unknown as FakeElement;
     expect(house.namespaceURI).toBe('http://www.w3.org/2000/svg');
     expect(house.getAttribute('viewBox')).toBe('0 0 24 24');
@@ -482,8 +482,12 @@ describe('the chrome under a DOM stand-in', () => {
     expect(house.getAttribute('aria-hidden')).toBe('true');
     expect(byTag(house, 'path').map((p) => p.getAttribute('d'))).toEqual(GLYPHS.house.d);
     const play = icon('play') as unknown as FakeElement;
-    expect([play.getAttribute('viewBox'), play.getAttribute('fill'), play.getAttribute('stroke')]).toEqual(['0 0 16 16', 'currentColor', 'none']);
-    for (const g of Object.values(GLYPHS)) for (const d of g.d) expect(d).toMatch(/^[Mm][-0-9.,\sMmLlHhVvCcSsQqTtAaZz]+$/);
+    expect([play.getAttribute('viewBox'), play.getAttribute('stroke-width'), play.children[0]!.getAttribute('fill')]).toEqual([
+      '0 0 24 24',
+      '2',
+      'currentColor',
+    ]);
+    for (const g of Object.values<Glyph>(GLYPHS)) for (const d of [...g.d, ...(g.filled ?? [])]) expect(d).toMatch(/^[Mm][-0-9.,\sMmLlHhVvCcSsQqTtAaZz]+$/);
   });
 
   it('builds a handle, a readout as tiles or a line, and names a drop', () => {

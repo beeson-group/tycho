@@ -168,7 +168,7 @@ export function install(app: App): void {
     };
   }
 
-  function place(): void {
+  function place(asked = false): void {
     if (placing) return;
     placing = true;
     try {
@@ -217,7 +217,7 @@ export function install(app: App): void {
       }
       const scrolled = el.scrollLeft !== placed.x || el.scrollTop !== placed.y;
       placed = { x: el.scrollLeft, y: el.scrollTop };
-      if (!resized && !moved && !wrote && !scaled && !scrolled) return;
+      if (!asked && !resized && !moved && !wrote && !scaled && !scrolled) return;
       app.invalidate('layout');
       if (held) owed = true;
       else app.emit('resize');
@@ -279,7 +279,7 @@ export function install(app: App): void {
     place();
   }, now);
 
-  const settleZoom = () => stale !== null && holding(place);
+  const settleZoom = () => stale !== null && holding(() => place());
 
   const zoomTo = (b: { left: number; top: number; width: number; height: number }): void => holding(() => {
     const v = viewport();
@@ -371,7 +371,7 @@ export function install(app: App): void {
     zoomOut: () => step(-1),
     zoomTo,
     fitScale,
-    place,
+    place: () => place(true),
     edgeScroll,
     setReach(next) {
       const over = next ? { left: Math.max(0, -next.left), top: Math.max(0, -next.top), right: Math.max(0, next.right - size.w), bottom: Math.max(0, next.bottom - size.h) } : { left: 0, top: 0, right: 0, bottom: 0 };

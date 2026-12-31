@@ -13,6 +13,7 @@ const CSS = `
 .reveal.beeson-thumb * { transition: none !important; }
 .reveal.beeson-thumb :is(.fragment, .r-stack > *) { visibility: visible !important; opacity: 1 !important; }
 :host([data-away]) .beeson-thumb:not(.beeson-thumb-busy) { content-visibility: hidden; }
+:host([data-away]:not([data-seen])) .slides > section > :not(.backdrop, :has(.backdrop)) { display: none !important; }
 .reveal.beeson-thumb :is(.fragment, .r-stack > *).beeson-off { visibility: hidden !important; }
 .reveal.beeson-thumb .beeson-backdrops-waiting :is(.backdrop, .backdrop *) { visibility: hidden !important; }
 .reveal.beeson-thumb:not([data-theme="light"]) .for-light, .reveal.beeson-thumb[data-theme="light"] .for-dark { display: none !important; }
@@ -483,8 +484,10 @@ export class Thumbs {
       (entries) => {
         for (const e of entries) {
           const host = e.target as HTMLElement;
-          if (e.isIntersecting) this.inView.add(host);
-          else this.inView.delete(host);
+          if (e.isIntersecting) {
+            this.inView.add(host);
+            host.setAttribute('data-seen', '');
+          } else this.inView.delete(host);
           host.toggleAttribute('data-away', !e.isIntersecting);
         }
         this.drawDue();

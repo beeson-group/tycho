@@ -444,15 +444,13 @@ export class Thumbs {
   private readonly copied = new WeakMap<HTMLElement, number>();
   private later: { urgent: boolean; stop: () => void } | null = null;
   private width = 0;
-  private ready = !('__slidesDefer' in window);
+  private ready: boolean;
 
   constructor(app: App, scroller: HTMLElement, source: Thumbs | null = null) {
     this.app = app;
     this.source = source;
-    if (source) {
-      source.copies.add(this);
-      this.ready = source.ready;
-    }
+    source?.copies.add(this);
+    this.ready = navigatorThumbs?.ready ?? !('__slidesDefer' in window);
     document.addEventListener('beeson:ready', () => {
       this.ready = true;
       this.drawDue();

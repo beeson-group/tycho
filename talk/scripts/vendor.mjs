@@ -14,13 +14,52 @@ function copy(from, to) {
 
 for (const dir of ['reveal', 'fonts', 'mathjax', 'three', 'tycho']) rmSync(join(out, dir), { recursive: true, force: true });
 
-copy('reveal.js/dist/reveal.js', 'reveal/reveal.js');
 copy('reveal.js/dist/reveal.css', 'reveal/reveal.css');
 copy('reveal.js/dist/reset.css', 'reveal/reset.css');
 copy('reveal.js/dist/plugin/notes.js', 'reveal/notes.js');
 copy('reveal.js/dist/plugin/highlight.js', 'reveal/highlight.js');
 copy('highlight.js/LICENSE', 'reveal/LICENSE-highlight.js');
 copy('reveal.js/LICENSE', 'reveal/LICENSE');
+
+const place = '[`past`,`present`,`future`]';
+const revealEdits = [
+  [
+    't=(e,t)=>Array.from(e.querySelectorAll(t)),',
+    'slideQuery=(e,t)=>{if(t===`section`)return Array.from(e.getElementsByTagName(t));' +
+      'let n=/^\\.slides( |>)section([^\\s>]*)(>section)?$/.exec(t);if(!n)return Array.from(e.querySelectorAll(t));' +
+      'let r=e=>Array.from(e?.children??[]).filter(e=>e.localName===`section`),i=r(e.querySelector(`.slides`));' +
+      'n[1]===` `&&(i=i.flatMap(e=>[e,...e.getElementsByTagName(`section`)])),n[2]&&(i=i.filter(e=>e.matches(`section`+n[2])));' +
+      'return n[3]?i.flatMap(r):i},' +
+      `setPlace=(e,t)=>{for(let n of${place})e.classList.contains(n)!==(n===t)&&e.classList.toggle(n)},` +
+      'setHidden=e=>{e.getAttribute(`hidden`)===``||e.setAttribute(`hidden`,``),e.getAttribute(`aria-hidden`)===`true`||e.setAttribute(`aria-hidden`,`true`)},' +
+      't=slideQuery,',
+  ],
+  ['v=y;let i=D.wrapper.querySelectorAll(w);', 'v=y;let i=slideQuery(D.wrapper,w);'],
+  ['let t=D.wrapper.querySelectorAll(w),n=D.wrapper.querySelectorAll(te),', 'let t=slideQuery(D.wrapper,w),n=slideQuery(D.wrapper,te),'],
+  [
+    'if(t.classList.remove(`past`),t.classList.remove(`present`),t.classList.remove(`future`),t.setAttribute(`hidden`,``),t.setAttribute(`aria-hidden`,`true`),' +
+      't.querySelector(`section`)&&t.classList.add(`stack`),a){t.classList.add(`present`);continue}' +
+      'e<n?(t.classList.add(i?`future`:`past`),f.fragments&&xt(t)):e>n?(t.classList.add(i?`past`:`future`),f.fragments&&St(t)):',
+    'if(setPlace(t,a?`present`:e===n?``:e<n!==i?`past`:`future`),(a||e!==n)&&setHidden(t),' +
+      't.getElementsByTagName(`section`).length&&!t.classList.contains(`stack`)&&t.classList.add(`stack`),a)continue;' +
+      'e<n?f.fragments&&xt(t):e>n?f.fragments&&St(t):',
+  ],
+  [
+    'n.classList.remove(`past`,`present`,`future`),r<i.h?n.classList.add(o):r>i.h?n.classList.add(s):(n.classList.add(`present`),a=n),',
+    'r<i.h?setPlace(n,o):r>i.h?setPlace(n,s):(setPlace(n,`present`),a=n),',
+  ],
+  [
+    'unload(e){e.style.display=`none`;let n=this.Reveal.getSlideBackground(e);',
+    'unload(e){let n=this.Reveal.getSlideBackground(e);if(e.style.display===`none`&&(!n||n.style.display===`none`))return;e.style.display=`none`;',
+  ],
+  ['function Y(){if(D.wrapper&&!L.isActive()){', 'function Y(){if(D.wrapper&&!L.isActive()&&!f.disableLayout){'],
+];
+let reveal = readFileSync(join(modules, 'reveal.js/dist/reveal.js'), 'utf8');
+for (const [from, to] of revealEdits) {
+  if (reveal.split(from).length !== 2) throw new Error(`reveal.js no longer has the code that is edited: ${from.slice(0, 80)}`);
+  reveal = reveal.replace(from, () => to);
+}
+writeFileSync(join(out, 'reveal/reveal.js'), reveal);
 
 const fontsource = '@fontsource/stix-two-text';
 const ranges = JSON.parse(readFileSync(join(modules, fontsource, 'unicode.json'), 'utf8'));

@@ -209,7 +209,20 @@ async function init(): Promise<void> {
   await revealReady();
   const d = app.deck();
   if (d) {
-    d.configure({ transition: 'none', backgroundTransition: 'none', fragments: false, autoPlayMedia: false, keyboard: false });
+    d.configure({
+      transition: 'none',
+      backgroundTransition: 'none',
+      fragments: false,
+      autoPlayMedia: false,
+      keyboard: false,
+      autoAnimate: false,
+      viewDistance: 1,
+      controls: false,
+      progress: false,
+      slideNumber: false,
+      showNotes: false,
+    });
+    app.current()?.classList.add('beeson-visited');
     for (const v of document.querySelectorAll<HTMLVideoElement>('.reveal .slides video')) {
       if (v.paused) continue;
       v.pause();

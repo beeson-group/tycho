@@ -37,7 +37,7 @@ const LOOK = (mark) => `(() => {
   n.append(probe);
   const tone = getComputedStyle(probe).color;
   probe.remove();
-  return { w: r.width, h: r.height, picture: s.backgroundImage.startsWith('url('), letters: s.color === 'rgba(0, 0, 0, 0)' ? '' : n.textContent, filled: s.backgroundColor === tone, rings: s.boxShadow.replaceAll(tone, 'tone') };
+  return { w: r.width, h: r.height, picture: s.backgroundImage.startsWith('url('), letters: s.color === 'rgba(0, 0, 0, 0)' ? '' : n.textContent, filled: s.backgroundColor === tone, rings: s.boxShadow.replaceAll(tone, 'tone'), outline: s.outlineStyle === 'none' ? 'none' : s.outlineColor.replace(tone, 'tone') };
 })()`;
 
 async function pictures(t) {
@@ -117,11 +117,11 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
       places.push(await ann.evaluate(PLACES));
       return { places, dots, bar, comments: await look(COMMENT, NAMES) };
     };
-    const mark = (size, letters, rings) => ({ w: size, h: size, picture: !letters, letters, filled: !!letters, rings });
+    const mark = (size, letters, rings, outline = 'none') => ({ w: size, h: size, picture: !letters, letters, filled: !!letters, rings, outline });
     const agree = (got, letters, when) => {
       for (const [name, text] of Object.entries(letters)) {
         if (name !== 'Ann') assert.deepEqual(got.dots[name], mark(16, text, 'tone 0px 0px 0px 1.5px'), `${name} on a thumbnail ${when}`);
-        assert.deepEqual(got.comments[name], mark(22, text, text ? 'none' : 'tone 0px 0px 0px 1.5px'), `${name} in the comments ${when}`);
+        assert.deepEqual(got.comments[name], mark(22, text, 'none', 'tone'), `${name} in the comments ${when}`);
         if (!got.bar[name]) continue;
         const { rings, ...circle } = got.bar[name];
         const { rings: _, ...want } = mark(22, text);

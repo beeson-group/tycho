@@ -422,7 +422,7 @@ test('a page shows that tex.js cannot be written on the host machine, until a wr
   rmSync(join(server.talk, 'tex.js'), { recursive: true });
   await until(() => existsSync(join(server.talk, 'tex.js')) && server.read('tex.js').includes('"szebehely1967"'), 'the reference of szebehely1967 in tex.js', 30_000);
   assert.equal(server.read('tex.js'), deckTex(server.file).text, 'tex.js is the one of npm run tex');
-  await ann.waitFor(`${STATE} === 'Saved to index.html'`, 30_000);
+  await ann.waitFor(`${STATE} === 'Saved'`, 30_000);
   clean(ann, MISSING);
 });
 

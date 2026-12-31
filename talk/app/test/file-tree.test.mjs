@@ -465,7 +465,7 @@ test('on a slow computer the slide stays in place from the first layout of the e
     await until(() => inDeck(`!!document.querySelector('.beeson-session-switch:not([hidden])')`), 'the switch of the Navigator to appear');
     await inDeck(`${SWITCH('Files')}.click()`);
     await page.waitFor(`!!${ROW('index.html')}`, 20_000);
-    await until(() => inDeck(`document.querySelector('.beeson-edit-titlebar .state')?.textContent === 'Saved to index.html'`), 'the session to be joined');
+    await until(() => inDeck(`document.querySelector('.beeson-edit-titlebar .state')?.textContent === 'Saved'`), 'the session to be joined');
     const places = await inDeck('document.documentElement.dataset.places');
     assert.equal(places.split(',').length, 1, `the slide moved at a width of ${size.width}: ${places}`);
   }

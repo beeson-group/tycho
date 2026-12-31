@@ -91,7 +91,7 @@ test('the title bar tells the figure being compiled, the count of the figures no
   assert.equal(await page.evaluate(STATE), `Compiled orbit.tex at ${time}`);
   await page.evaluate(`window.BeesonEditor.doc.setTag(document.querySelector('.reveal .slides p'), { style: { left: '20px' } }, 'Move')`);
   await page.waitFor(`!/^(Compiled|Saving)/.test(${STATE})`, 20_000);
-  assert.match(await page.evaluate(STATE), /^(Saved to index\.html|\d figures? (is|are) not compiled)$/);
+  assert.match(await page.evaluate(STATE), /^(Saved|\d figures? (is|are) not compiled)$/);
   clean(page);
 });
 

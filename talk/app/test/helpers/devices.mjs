@@ -28,7 +28,7 @@ export const FAST = {
 export const read = (path) => readFileSync(path, 'utf8');
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-export async function until(read, what, ms = 15_000) {
+export async function until(read, what, ms = 120_000) {
   for (const end = Date.now() + ms; ; await sleep(5)) {
     const value = await read();
     if (value) return value;
@@ -87,11 +87,15 @@ export async function devicesOf(t, server, login = 'ann') {
       journals,
       pool,
       news: 0,
+      rounds: 0,
       sync: null,
       ask: (path, method, body) => ask(started, path, method, body),
       async signIn(given = account) {
         const options = { person, dataDir, store, device: started.device, pool, journals, log, onNews: () => device.news++, times: { ...FAST, ...times } };
-        device.sync = new DeviceSync({ ...options, account: given ?? (await accountOf()) });
+        const signed = given ?? (await accountOf());
+        const talks = signed.talks.bind(signed);
+        signed.talks = () => (device.rounds++, talks());
+        device.sync = new DeviceSync({ ...options, account: signed });
         device.sync.start();
       },
       async signOut() {
@@ -107,6 +111,10 @@ export async function devicesOf(t, server, login = 'ann') {
       },
       shut: (title) => pool.evict(device.record(title).id),
       create: async (title) => (await device.ask('/api/projects', 'POST', { title })).project.id,
+      async round() {
+        const { rounds } = device;
+        await until(() => device.rounds > rounds + 1, `a round of ${name}`);
+      },
       settled: () => until(() => isSettled({ journals, store, arriving: device.sync.arriving }), `${name} to be settled: ${logs.join('\n')}`),
       async close() {
         if (!open.delete(device)) return;

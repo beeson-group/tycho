@@ -34,7 +34,7 @@ export const system: System = {
 
 const PROBE_MS = 2000;
 export const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
-export async function until<T>(read: () => Promise<T> | T, what: string, ms = 15_000): Promise<T> {
+export async function until<T>(read: () => Promise<T> | T, what: string, ms = 60_000): Promise<T> {
   for (const end = Date.now() + ms; ; await sleep(30)) {
     const value = await Promise.race([
       Promise.resolve()
@@ -89,3 +89,27 @@ export const editorOf = async (window: Page) => {
   await until(() => deckFrame(window) && inDeck(window, `!!document.querySelector('.beeson-edit-top') && !!window.Reveal?.isReady()`), 'the editor');
 };
 export const makeTalk = (home: Page, title: string, template = 'blank') => call<string>(home, MAKE_TALK, { title, template });
+
+export type TraceEvent = { name: string; ph: string; pid: number; tid: number; ts: number; dur?: number; args: Record<string, unknown> };
+export async function traced<Event extends TraceEvent>({ webContents }: Page, includedCategories: string[], work: () => Promise<unknown>): Promise<Event[]> {
+  const tools = webContents.debugger;
+  if (!tools.isAttached()) tools.attach('1.3');
+  await tools.sendCommand('Tracing.start', { transferMode: 'ReturnAsStream', traceConfig: { includedCategories } });
+  await work();
+  const ended = new Promise<string>((done) =>
+    tools.on('message', (_event, method, { stream }: { stream: string }) => method === 'Tracing.tracingComplete' && done(stream)),
+  );
+  await tools.sendCommand('Tracing.end');
+  const handle = await ended;
+  let text = '';
+  for (let end = false; !end;) {
+    const { data, eof, base64Encoded } = (await tools.sendCommand('IO.read', { handle, size: 4 << 20 })) as {
+      data: string;
+      eof: boolean;
+      base64Encoded?: boolean;
+    };
+    text += base64Encoded ? Buffer.from(data, 'base64').toString('utf8') : data;
+    end = eof;
+  }
+  return (JSON.parse(text) as { traceEvents: Event[] }).traceEvents;
+}

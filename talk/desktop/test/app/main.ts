@@ -316,8 +316,8 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       const wanted = [...process.env.TYCHO_DESKTOP_TEST_TALKS!.split(','), ...before].sort();
       await until(async () => (await titles()).length === wanted.length, 'the talks of the other device');
       assert.deepEqual((await titles()).sort(), wanted);
-      await until(() => inPage(home, `document.querySelectorAll('.tile .thumb img').length === ${wanted.length}`), 'the covers', 25_000);
-      await sleep(800);
+      await until(() => inPage(home, `document.querySelectorAll('.tile .thumb img').length === ${wanted.length}`), 'the covers');
+      await until(() => inPage(home, `document.getAnimations().length === 0`), 'the covers to be displayed');
       await both('signed-in');
       const pid = server().pid;
       await press(home, '.menu [role=menuitem]', 'Sign Out');

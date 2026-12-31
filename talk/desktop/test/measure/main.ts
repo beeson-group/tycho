@@ -4,7 +4,7 @@ import { cpSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { startDesktop, type Desktop } from '../../app.ts';
-import { call, deckFrame, editorOf, inDeck, inFront, inPage, place, press, sleep, system, until, type Page } from '../stand-in.ts';
+import { call, deckFrame, editorOf, inDeck, inFront, inPage, place, press, sleep, system, traced, until, type Page, type TraceEvent } from '../stand-in.ts';
 
 const REVEALS = 20;
 const SETTLED_MS = 11_500;
@@ -14,7 +14,7 @@ const LETTER_MS = 100;
 const WORD = 'letter ';
 const WRITTEN_MS = 4000;
 const LOGICAL_WRITES = 16 + 27 * 8;
-type Event = { name: string; ph: string; ts: number; dur?: number; id?: unknown; id2?: unknown; args: Record<string, unknown> };
+type Event = TraceEvent & { id?: unknown; id2?: unknown };
 
 const median = (all: number[]) => [...all].sort((a, b) => a - b)[Math.floor(all.length / 2)] ?? NaN;
 const spread = (all: number[]) => `${median(all).toFixed(1)} (${Math.min(...all).toFixed(1)} to ${Math.max(...all).toFixed(1)})`;
@@ -74,38 +74,19 @@ const mouse = (page: Page, type: string, at: { x: number; y: number }) =>
 async function reveals(desktop: Desktop): Promise<Event[]> {
   const { home, cached } = desktop;
   const at = await center(home, '.tile .thumb');
-  const tools = home.webContents.debugger;
-  await tools.sendCommand('Tracing.start', {
-    transferMode: 'ReturnAsStream',
-    traceConfig: { includedCategories: ['blink.user_timing', 'viz', 'gpu', 'graphics.pipeline', 'benchmark'] },
+  return traced<Event>(home, ['blink.user_timing', 'viz', 'gpu', 'graphics.pipeline', 'benchmark'], async () => {
+    for (let n = 0; n < REVEALS; n++) {
+      await mouse(home, 'mouseMoved', at);
+      await sleep(60 + Math.random() * 20);
+      await mouse(home, 'mousePressed', at);
+      await sleep(80);
+      await mouse(home, 'mouseReleased', at);
+      await sleep(300);
+      if (inFront(desktop) !== 'talk') throw new Error('the talk is not in front');
+      cached.home();
+      await sleep(300);
+    }
   });
-  for (let n = 0; n < REVEALS; n++) {
-    await mouse(home, 'mouseMoved', at);
-    await sleep(60 + Math.random() * 20);
-    await mouse(home, 'mousePressed', at);
-    await sleep(80);
-    await mouse(home, 'mouseReleased', at);
-    await sleep(300);
-    if (inFront(desktop) !== 'talk') throw new Error('the talk is not in front');
-    cached.home();
-    await sleep(300);
-  }
-  const ended = new Promise<string>((done) =>
-    tools.on('message', (_event, method, { stream }: { stream: string }) => method === 'Tracing.tracingComplete' && done(stream)),
-  );
-  await tools.sendCommand('Tracing.end');
-  const handle = await ended;
-  let text = '';
-  for (let end = false; !end;) {
-    const { data, eof, base64Encoded } = (await tools.sendCommand('IO.read', { handle, size: 4 << 20 })) as {
-      data: string;
-      eof: boolean;
-      base64Encoded?: boolean;
-    };
-    text += base64Encoded ? Buffer.from(data, 'base64').toString('utf8') : data;
-    end = eof;
-  }
-  return (JSON.parse(text) as { traceEvents: Event[] }).traceEvents;
 }
 
 function shownAfterClicks(events: Event[]) {

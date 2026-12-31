@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { desktopOf, sleep, until } from './helpers/devices.mjs';
+import { desktopOf, until } from './helpers/devices.mjs';
 import { keychain, syncServer } from './helpers/sync.mjs';
 
 const signIn = async (desktop) => {
@@ -34,7 +34,8 @@ test('a person signs in on two devices, has all talks on both, and keeps them af
   assert.equal(existsSync(join(a.dataDir, 'account')), false);
   assert.equal((await a.list()).arriving, false);
   await b.ask('/api/projects', 'POST', { title: 'Alone' });
-  await sleep(1000);
+  await until(() => b.isSettled(), 'the third talk to be sent');
+  assert.equal(a.syncing.sync, null);
   assert.deepEqual(await a.titles(), ['After', 'Before']);
   assert.deepEqual([...a.logs, ...b.logs], []);
 });

@@ -111,7 +111,7 @@ test(
     rmSync(join(server.talk, '.session', 'lineage.jsonl'), { force: true });
     writeFileSync(server.file, TALK);
     await restart(server, pages);
-    await pages[0].waitFor(`${TOASTS}.some((text) => text.includes(${JSON.stringify(ASIDE)}))`);
+    await until(async () => (await pages[0].evaluate(TOASTS)).some((text) => text.includes(ASIDE)), 'the message that the text is set aside');
     assert.equal(await converge(server, pages), TALK);
     clean(pages[0], REFUSED);
   },

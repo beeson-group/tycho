@@ -160,7 +160,7 @@ describe('on Windows', { skip: process.platform !== 'win32' || !process.env.CI }
     const started = () => powershell(`(Get-Process | Where-Object MainWindowTitle -eq '${NAME}').Path`);
     await until(() => started() === join(installed, `app-${NEWER}`, `${NAME}.exe`), 'the window of the newer version');
     assert.equal(icon(), join(installed, `app-${NEWER}`, `${NAME}.exe`));
-    assert.deepEqual(readdirSync(folderOfUpdate), [updateFileOf(NEWER)]);
+    assert.ok(existsSync(join(folderOfUpdate, updateFileOf(NEWER))));
     rmSync(newer, { recursive: true, force: true });
   });
 

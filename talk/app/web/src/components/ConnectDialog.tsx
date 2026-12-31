@@ -17,9 +17,9 @@ type Props = {
 export function ConnectDialog({ project, onConnected, onError, onClose }: Props) {
   const [query, setQuery] = useState('');
   const [owner, setOwner] = useState('');
-  const [found, setFound] = useState<Repository[] | null>(null);
+  const [found, setFound] = useState<{ query: string; repositories: Repository[] } | null>(null);
   const [refused, setRefused] = useState('');
-  const [picked, setPicked] = useState(project.githubRepo ?? '');
+  const [picked, setPicked] = useState('');
   const [name, setName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const row = useRef<HTMLDivElement>(null);
@@ -29,7 +29,7 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
     let current = true;
     const show = (repositories: Repository[], error = '') => {
       if (!current) return;
-      setFound(repositories);
+      setFound({ query: typed, repositories });
       setRefused(error);
     };
     const timer = window.setTimeout(
@@ -49,8 +49,11 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
     };
   }, [project.id, typed]);
 
-  const rows = [...(SLUG.test(typed) && !found?.some((r) => r.repo === typed) ? [{ repo: typed, time: 0, branch: 'main' }] : []), ...(found ?? [])];
-  const chosen = name === null ? (rows.find((r) => r.repo === picked) ?? rows[0]) : undefined;
+  const nameOf = ({ repo }: Repository) => (owner && repo.startsWith(`${owner}/`) ? repo.slice(owner.length + 1) : repo);
+  const listed = found?.query === typed;
+  const repositories = found?.repositories ?? [];
+  const rows = listed && SLUG.test(typed) && !repositories.some((r) => r.repo === typed) ? [{ repo: typed, time: 0, branch: 'main' }, ...repositories] : repositories;
+  const chosen = name === null && listed ? rows.find((r) => (picked ? r.repo === picked : r.repo === typed || nameOf(r) === typed)) : undefined;
   const ready = !busy && !!(name === null ? chosen : name.trim());
 
   useEffect(() => {
@@ -65,7 +68,7 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
       let target = chosen;
       if (name !== null) {
         const made = { repo: (await api.gitCreateRepository(project.id, name.trim())).repo, time: Date.now(), branch: 'main' };
-        setFound((was) => [made, ...(was ?? [])]);
+        setFound((was) => was && { ...was, repositories: [made, ...was.repositories] });
         setPicked(made.repo);
         setName(null);
         target = made;
@@ -82,9 +85,9 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
 
   const move = (ev: KeyboardEvent) => {
     const step = ev.key === 'ArrowDown' ? 1 : ev.key === 'ArrowUp' ? -1 : 0;
-    if (!step || !chosen) return;
+    if (!step || name !== null || !rows.length) return;
     ev.preventDefault();
-    setPicked(rows[Math.max(0, Math.min(rows.length - 1, rows.indexOf(chosen) + step))]!.repo);
+    setPicked(rows[Math.max(0, Math.min(rows.length - 1, (chosen ? rows.indexOf(chosen) : -1) + step))]!.repo);
   };
 
   return (
@@ -94,6 +97,7 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
+          setPicked('');
           setName(null);
         }}
         onKeyDown={move}
@@ -101,7 +105,7 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
         aria-label="Search"
         spellCheck={false}
       />
-      <div className="repositories" role="listbox" aria-label="Repositories" tabIndex={0} onKeyDown={move}>
+      <div className="repositories" role="listbox" aria-label="Repositories" aria-busy={!listed} tabIndex={0} onKeyDown={move}>
         {name !== null && (
           <div role="option" aria-selected="true">
             <input
@@ -129,7 +133,7 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
               setName(null);
             }}
           >
-            <span className="grow">{owner && r.repo.startsWith(`${owner}/`) ? r.repo.slice(owner.length + 1) : r.repo}</span>
+            <span className="grow">{nameOf(r)}</span>
             <span className="muted">{r.time ? ago(r.time) : ''}</span>
           </div>
         ))}

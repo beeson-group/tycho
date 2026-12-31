@@ -283,8 +283,12 @@ test('a script in the deck cannot change the link of the talk without a yes in t
 
 const HOUR = 3_600_000;
 const NAMES = [['scitech-2027', 2], ['lpsc-2027', 24 * 8], ['group-meetings', 24 * 22]];
+const UNLISTED = { full_name: 'beeson-group/Unlisted-Talk', default_branch: 'slides' };
 const CONNECT = `document.querySelector('.connect-dialog')`;
 const ROWS = `[...${CONNECT}.querySelectorAll('[role=option]')].map((e) => [...e.querySelectorAll('span')].map((x) => x.textContent).concat(e.getAttribute('aria-selected')))`;
+const READY = `!${CONNECT}.querySelector('.btn.primary').disabled`;
+const CHOSEN = `${ROWS}.filter((r) => r.at(-1) === 'true').map((r) => r[0]).join()`;
+const PICK = `function (name) { [...document.querySelectorAll('.connect-dialog [role=option]')].find((e) => e.textContent.startsWith(name)).click(); }`;
 const PARTS = `JSON.stringify([${CONNECT}, ...${CONNECT}.querySelectorAll(':scope > *, .end > button')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }))`;
 const BUTTON = `function (label) { [...document.querySelectorAll('.connect-dialog .end button')].find((b) => b.textContent === label).click(); }`;
 const TYPE = `function (label, text) {
@@ -296,19 +300,34 @@ const TYPE = `function (label, text) {
 async function onGithub(t, creates) {
   const pem = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs1', format: 'pem' }).toString();
   const calls = [];
+  const github = { refused: '', held: null };
+  const hold = (path) => {
+    let release;
+    github.held = { path, wait: new Promise((done) => (release = done)) };
+    return () => {
+      github.held = null;
+      release();
+    };
+  };
   const host = mkdtempSync(join(tmpdir(), 'slides-github-'));
   t.after(() => rmSync(host, { recursive: true, force: true }));
   const bare = (name) => gitAs('Pia', host, ['init', '-q', '--bare', '-b', 'main', join(host, 'beeson-group', `${name}.git`)]);
-  for (const [name] of NAMES) bare(name);
+  for (const name of [...NAMES.map(([name]) => name), 'Unlisted-Talk']) bare(name);
   const repositories = NAMES.map(([name, hours]) => ({ full_name: `beeson-group/${name}`, pushed_at: new Date(Date.now() - hours * HOUR - 60_000).toISOString(), default_branch: name === 'lpsc-2027' ? 'talks' : 'main' }));
-  const server = createServer((req, res) => {
+  const server = createServer(async (req, res) => {
     const answer = (status, data) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data));
     calls.push(`${req.method} ${req.url}`);
+    if (github.held && req.url.startsWith(github.held.path)) await github.held.wait;
+    if (req.url === github.refused) return answer(500, {});
     if (req.url === '/orgs/beeson-group/installation' || /^\/repos\/[^/]+\/[^/]+\/installation$/.test(req.url)) return answer(200, { id: 7 });
     if (req.url === '/app/installations/7/access_tokens') return answer(201, { token: 'ghs_x' });
     if (req.url.startsWith('/installation/repositories')) return answer(200, { repositories });
+    const wanted = /^\/repos\/([^/]+\/[^/]+)$/.exec(req.url)?.[1].toLowerCase();
+    const known = wanted && [...repositories, UNLISTED].find((x) => x.full_name.toLowerCase() === wanted);
+    if (known) return answer(200, known);
     if (creates && req.url === '/orgs/beeson-group/repos') {
       bare('the-rehearsal-talk');
+      repositories.push({ full_name: 'beeson-group/the-rehearsal-talk', pushed_at: new Date().toISOString(), default_branch: 'main' });
       return answer(201, {});
     }
     if (creates && req.method === 'PUT' && req.url.includes('/collaborators/')) return answer(201, {});
@@ -318,7 +337,7 @@ async function onGithub(t, creates) {
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   t.after(() => server.close());
   const talk = await rig(t, { title: 'The Rehearsal Talk', connected: false, extra: { githubAllowedOrgs: ['beeson-group'], githubHost: pathToFileURL(host).href, githubApiBase: `http://127.0.0.1:${server.address().port}`, githubAppId: '1', githubAppPrivateKey: pem } });
-  return { talk, calls };
+  return { talk, calls, github, hold };
 }
 
 async function chooser(talk, options) {
@@ -349,12 +368,16 @@ for (const [device, width, height, mobile] of [['a desktop', 1280, 800, false], 
     const at = await chooser(talk, { width, height, mobile });
     const { page } = at;
     assert.equal(await page.evaluate(`${CONNECT}.querySelector('input').placeholder`), 'Search in beeson-group');
-    assert.deepEqual(await page.evaluate(ROWS), [['scitech-2027', '2 hours ago', 'true'], ['lpsc-2027', '1 week ago', 'false'], ['group-meetings', '3 weeks ago', 'false']]);
+    assert.deepEqual(await page.evaluate(ROWS), [['scitech-2027', '2 hours ago', 'false'], ['lpsc-2027', '1 week ago', 'false'], ['group-meetings', '3 weeks ago', 'false']]);
     assert.deepEqual(await page.evaluate(`[...${CONNECT}.querySelectorAll('.end button')].map((b) => b.textContent)`), ['New Repository', 'Cancel', 'Connect']);
     const parts = await page.evaluate(PARTS);
     assert.equal(await page.evaluate(`(() => { const r = ${CONNECT}.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })()`), true, 'the window does not fit');
+    assert.equal(await page.evaluate(READY), false, 'Connect can be used before a row is picked');
     await key(at, 'ArrowDown', 40);
-    await page.waitFor(`${ROWS}[1][2] === 'true'`);
+    await page.waitFor(`${CHOSEN} === 'scitech-2027' && ${READY}`);
+    await key(at, 'ArrowDown', 40);
+    await page.waitFor(`${CHOSEN} === 'lpsc-2027'`);
+    assert.equal(await page.evaluate(PARTS), parts, 'a part of the window was moved by a pick');
     await callIn(page, TYPE, 'Search', 'LPSC');
     await page.waitFor(`${CONNECT}.querySelectorAll('[role=option]').length === 1`);
     assert.equal(await page.evaluate(PARTS), parts, 'a part of the window was moved by the search');
@@ -380,7 +403,8 @@ for (const [device, width, height, mobile] of [['a desktop', 1280, 800, false], 
 test('Connect takes the default branch of the chosen repository, and New Repository creates and connects in one step', TIME, async (t) => {
   const { talk, calls } = await onGithub(t, true);
   const at = await chooser(talk);
-  await callIn(at.page, `function () { document.querySelectorAll('.connect-dialog [role=option]')[1].click(); }`);
+  await callIn(at.page, PICK, 'lpsc-2027');
+  await at.page.waitFor(READY);
   await callIn(at.page, BUTTON, 'Connect');
   await at.page.waitFor(`!${CONNECT}`, 15_000);
   assert.deepEqual(await linkOf(talk), { githubRepo: 'beeson-group/lpsc-2027', githubBranch: 'talks', autoBackupMinutes: 0 });
@@ -391,7 +415,7 @@ test('Connect takes the default branch of the chosen repository, and New Reposit
   await at.until(`!!itemOf('Change Repository…')`);
   await at.run(`itemOf('Change Repository…').click()`);
   await at.page.waitFor(`${CONNECT}?.querySelectorAll('[role=option]').length === 3`, 15_000);
-  assert.equal(await at.page.evaluate(`${ROWS}[1][2]`), 'true', 'the present repository is not selected');
+  assert.deepEqual(await at.page.evaluate(`[${CHOSEN}, ${READY}]`), ['', false], 'a repository is selected without a pick');
   await callIn(at.page, BUTTON, 'New Repository');
   await at.page.waitFor(`!!${CONNECT}.querySelector('[role=option] input')`);
   await callIn(at.page, BUTTON, 'Connect');
@@ -399,6 +423,39 @@ test('Connect takes the default branch of the chosen repository, and New Reposit
   assert.deepEqual(calls.filter((c) => /^(POST \/orgs|PUT)/.test(c)), ['POST /orgs/beeson-group/repos', 'PUT /repos/beeson-group/the-rehearsal-talk/collaborators/pia']);
   assert.deepEqual(await linkOf(talk), { githubRepo: 'beeson-group/the-rehearsal-talk', githubBranch: 'main', autoBackupMinutes: 15 });
   assert.deepEqual(await at.page.evaluate('asked'), []);
+  assert.deepEqual(at.page.errors, []);
+  await at.page.close();
+});
+
+test('Connect waits for the list of the typed text, and never takes a repository that was neither picked nor typed', TIME, async (t) => {
+  const { talk, calls, hold } = await onGithub(t, false);
+  const at = await chooser(talk);
+  const LIST = '/installation/repositories';
+  const lists = () => calls.filter((c) => c.includes(LIST)).length;
+  for (const typed of ['beeson-group/lpsc-2027', 'lpsc-2027']) {
+    await callIn(at.page, TYPE, 'Search', '');
+    await at.page.waitFor(`${CONNECT}.querySelectorAll('[role=option]').length === 3 && !${READY}`);
+    await callIn(at.page, PICK, 'scitech-2027');
+    await at.page.waitFor(`${CHOSEN} === 'scitech-2027' && ${READY}`);
+    const release = hold(LIST);
+    const before = lists();
+    await callIn(at.page, TYPE, 'Search', typed);
+    assert.equal(await at.page.evaluate(READY), false, 'Connect can be used while the list belongs to another text');
+    for (const end = Date.now() + 15_000; lists() === before && Date.now() < end; ) await new Promise((done) => setTimeout(done, 20));
+    await callIn(at.page, BUTTON, 'Connect');
+    assert.equal(await at.page.evaluate(READY), false);
+    assert.equal((await linkOf(talk)).githubRepo, null);
+    release();
+    await at.page.waitFor(`${CHOSEN} === 'lpsc-2027' && ${READY}`);
+  }
+  await callIn(at.page, TYPE, 'Search', '2027');
+  await at.page.waitFor(`${CONNECT}.querySelectorAll('[role=option]').length === 2`);
+  assert.deepEqual(await at.page.evaluate(`[${CHOSEN}, ${READY}]`), ['', false], 'a part of a name selects a repository');
+  await callIn(at.page, TYPE, 'Search', 'beeson-group/lpsc-2027');
+  await at.page.waitFor(READY);
+  await callIn(at.page, BUTTON, 'Connect');
+  await at.page.waitFor(`!${CONNECT}`, 15_000);
+  assert.deepEqual(await linkOf(talk), { githubRepo: 'beeson-group/lpsc-2027', githubBranch: 'talks', autoBackupMinutes: 0 });
   assert.deepEqual(at.page.errors, []);
   await at.page.close();
 });

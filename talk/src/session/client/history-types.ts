@@ -38,7 +38,7 @@ export type Entry = { kind: 'day'; key: string; time: number } | { kind: 'mark';
 const FILE = 'file';
 
 const versionPoint = (v: VersionInfo): Point => ({ kind: 'version', id: v.id, time: v.time, title: v.name ?? '', marked: !!v.name, person: v.authors.find((a) => a !== FILE) ?? null, name: '', agent: v.origin?.harness ?? null, up: false, version: v });
-const commitPoint = (c: GitCommit): Point => ({ kind: 'commit', id: c.hash, time: Date.parse(c.date), title: c.subject, marked: !c.auto, person: c.person ?? null, name: c.authorName, agent: c.agent ?? null, up: c.pushed === false && !c.auto });
+const commitPoint = (c: GitCommit): Point => ({ kind: 'commit', id: c.hash, time: Date.parse(c.date), title: c.subject, marked: !c.auto, person: c.person ?? null, name: c.authorName, agent: c.agent ?? null, up: c.pushed === false });
 const asidePoint = (a: AsideInfo): Point => ({ kind: 'aside', id: a.id, time: a.time, title: 'Set aside', marked: true, person: a.author, name: '', agent: null, up: false });
 
 export const keyOf = (p: { kind: string; id: string }): string => `${p.kind}:${p.id}`;

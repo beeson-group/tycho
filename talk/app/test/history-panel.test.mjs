@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { launch } from '../../scripts/chrome.mjs';
+import { BOT_EMAIL, BOT_NAME } from '../server/git.ts';
 import { recordToasts } from '../../test/helpers/history.mjs';
 import { call, deckWith, gitAs, openTalk, rig, slide, SLIDES } from './helpers/history.mjs';
 
@@ -143,7 +144,7 @@ test('commits and versions are on one rail by day, automatic versions are folded
   await settled(at, 'Text 5');
   gitAs('Pia', talk.dir, ['commit', '-qam', 'Rehearsal with the group'], day(1, 18, 18).toISOString());
   await at.run(`${Q('.beeson-session-clock')}.click(); ${Q('.beeson-session-clock')}.click()`);
-  await at.until(`!!pointOf('Rehearsal')`);
+  await at.until(`!!pointOf('Rehearsal') && !${Q('.beeson-session-history .change')}`);
   const ROWS = `[...document.querySelectorAll('.beeson-session-history .timeline > *')].map((e) => e.matches('h3') ? '# ' + e.textContent : [...e.querySelectorAll('.what, .sub, .right')].map((x) => x.textContent || (x.querySelector('svg') ? '^' : '')).filter(Boolean).join(' | '))`;
   const rows = await at.run(ROWS);
   const from = rows.indexOf('# Yesterday');
@@ -169,6 +170,12 @@ test('commits and versions are on one rail by day, automatic versions are folded
   await at.run(`${Q(GO)}.click()`);
   await at.until(`!!pointOf('Rehearsal') && !pointOf('Rehearsal').querySelector('.right svg')`);
   assert.equal(await at.run(commit), placed, 'the row of a commit was moved when its arrow was removed');
+  gitAs('Pia', talk.dir, ['commit', '-q', '--allow-empty', '-m', 'Automatic backup', `--author=${BOT_NAME} <${BOT_EMAIL}>`], day(1, 18, 30).toISOString());
+  await at.run(`${Q('.beeson-session-clock')}.click(); ${Q('.beeson-session-clock')}.click()`);
+  await at.until(`!!pointOf('6:30 PM')`);
+  await at.run(`pointOf('6:30 PM').click()`);
+  await at.until(`!!${Q('.beeson-session-history .point.version[data-key^="commit:"]')}`);
+  assert.equal(await at.run(`!!${Q('.beeson-session-history .point.version[data-key^="commit:"] .right [aria-label="Not pushed"]')}`), true, 'the automatic commit has no arrow');
   assert.deepEqual(at.page.errors, []);
   await at.page.close();
 });

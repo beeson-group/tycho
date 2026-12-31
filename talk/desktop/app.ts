@@ -176,6 +176,17 @@ export async function startDesktop(system: System): Promise<Desktop> {
   guard(home.webContents);
 
   let next = BLANK;
+  let loads = 0;
+  let loading = false;
+  const loadNext = async () => {
+    const load = ++loads;
+    const url = next;
+    loading = true;
+    await talk.loadURL(url).catch(() => {});
+    if (load !== loads || talk.isDestroyed()) return;
+    loading = false;
+    if (url !== next) void loadNext();
+  };
   let tidying: NodeJS.Timeout | undefined;
   const tidyLater = () => {
     clearTimeout(tidying);
@@ -186,7 +197,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
   const cached = new CachedTalk({
     load: (path) => {
       next = path === null ? BLANK : `${started.origin}${path}`;
-      void talk.loadURL(next).catch(() => {});
+      if (!loading) void loadNext();
       tidyLater();
     },
     reveal: () => {
@@ -200,7 +211,10 @@ export async function startDesktop(system: System): Promise<Desktop> {
       tidyLater();
     },
   });
-  talk.on('render-process-gone', () => cached.reload());
+  talk.on('render-process-gone', () => {
+    loading = false;
+    cached.reload();
+  });
   home.webContents.on('render-process-gone', () => void home.webContents.loadURL(`${started.origin}/`).catch(() => {}));
 
   const show = () => {
@@ -213,7 +227,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
   talk.on('did-navigate', () => (unsaved = 0));
   talk.on('will-prevent-unload', (event) => {
     if (++unsaved > UNSAVED_TRIES) return event.preventDefault();
-    setTimeout(() => (quitting ? app.quit() : void talk.loadURL(next).catch(() => {})), UNSAVED_MS);
+    setTimeout(() => (quitting ? app.quit() : void loadNext()), UNSAVED_MS);
   });
 
   window.on('close', (event) => {

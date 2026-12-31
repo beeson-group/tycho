@@ -111,6 +111,40 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     },
   ],
   [
+    'a talk that is opened while another one is being loaded is displayed',
+    async (desktop) => {
+      const { window, home, cached } = desktop;
+      const talks = [await makeTalk(home, 'One'), await makeTalk(home, 'Two')];
+      for (const wait of [0, 5, 10, 15, 20, 30, 40, 60]) {
+        const [before, id] = talks.reverse();
+        cached.home();
+        const started = new Promise<void>((done) => window.webContents.once('did-start-navigation', () => done()));
+        cached.cache(null);
+        cached.cache(before!);
+        await started;
+        await sleep(wait);
+        cached.open(before!);
+        cached.open(id!);
+        await until(() => inFront(desktop) === 'talk' && window.webContents.getURL().endsWith(id!), `the talk opened ${wait} ms after the other`, 5000);
+      }
+      cached.home();
+    },
+  ],
+  [
+    'the cached talk is loaded again after its process ended',
+    async (desktop) => {
+      const { window, home, cached } = desktop;
+      const id = await makeTalk(home, 'Crash');
+      cached.open(id);
+      await until(() => inFront(desktop) === 'talk' && window.webContents.getURL().endsWith(id), 'the talk in front');
+      await editorOf(window);
+      await inDeck(window, `window.kept = true`);
+      window.webContents.forcefullyCrashRenderer();
+      await until(() => inDeck(window, `window.kept !== true && !!window.Reveal?.isReady()`), 'the talk again');
+      cached.home();
+    },
+  ],
+  [
     'with a second screen, Present displays the show on it and Presenter View in the window, until the screen is removed',
     async (desktop) => {
       const { window, home, cached } = desktop;

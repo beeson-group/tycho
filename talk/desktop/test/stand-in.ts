@@ -24,12 +24,16 @@ export const system: System = {
   secondDisplay: () => answers.second,
 };
 
+const PROBE_MS = 2000;
 export const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 export async function until<T>(read: () => Promise<T> | T, what: string, ms = 15_000): Promise<T> {
   for (const end = Date.now() + ms; ; await sleep(30)) {
-    const value = await Promise.resolve()
-      .then(read)
-      .catch(() => null as T);
+    const value = await Promise.race([
+      Promise.resolve()
+        .then(read)
+        .catch(() => null as T),
+      sleep(PROBE_MS) as Promise<T>,
+    ]);
     if (value) return value;
     assert.ok(Date.now() < end, `timed out waiting for ${what}`);
   }

@@ -74,14 +74,15 @@ export class Journal {
   }
 
   empty(): void {
-    this.applied.clear();
-    if (!this.begun) return;
-    try {
-      unlinkSync(this.file);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return;
+    if (this.begun) {
+      try {
+        unlinkSync(this.file);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return;
+      }
+      this.begun = false;
     }
-    this.begun = false;
+    this.applied.clear();
   }
 
   private begin(text: string): void {

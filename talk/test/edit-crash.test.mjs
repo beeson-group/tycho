@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { Journal } from '../src/edit/journal.ts';
 import { Replica } from '../theme/edit.mjs';
 import { DECK, post, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
@@ -179,4 +181,22 @@ test('an edit whose answer was lost in the kill is not repeated by its page', { 
   assert.equal(hello.text, typedText([ann]));
   assert.equal(replica.mine, typedText([ann]));
   assert.equal(replica.outgoing(), null);
+});
+
+test('a journal that cannot be removed still knows the last edit of each page', { skip: process.platform === 'win32' }, (t) => {
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'edit-journal-')));
+  t.after(() => {
+    chmodSync(folder, 0o755);
+    rmSync(folder, { recursive: true, force: true });
+  });
+  const file = join(folder, 'journal.jsonl');
+  const journal = new Journal(file, 'a', () => {});
+  journal.record({ author: 'Anna', client: 'page-1', seq: 4, patches: [{ start: 1, end: 1, text: 'b' }] }, 'ab');
+  chmodSync(folder, 0o555);
+  journal.written('ab', 'ab');
+  chmodSync(folder, 0o755);
+  assert.equal(existsSync(file), true);
+  journal.taken('abc', 'abc');
+  const read = new Journal(file, 'abc', () => {}).read();
+  assert.deepEqual([read.text, read.applied], ['abc', [['page-1', 4]]]);
 });

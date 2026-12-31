@@ -231,6 +231,24 @@ test('the pass job needs every other job of the talk workflow, and is run after 
   assert.match(pass, /^    if: \$\{\{ always\(\)(?: && [^|]+)? \}\}$/m);
 });
 
+test('the pass job fails for each job that is skipped on a pull request that changes a path of this job', () => {
+  const pass = workflow.slice(workflow.search(/^  pass:$/m)).split(/^  [\w-]+:$/m)[1];
+  const names = /^    needs: \[(.+)\]$/m.exec(pass)[1].split(', ');
+  const rule = /^        if: \$\{\{ (.+) \}\}$/m.exec(pass)[1].replaceAll('needs.*.result', 'results').replace(/needs\.([\w-]+)/g, "needs['$1']");
+  const fails = new Function('github', 'needs', 'results', 'contains', `return ${rule}`);
+  const failed = (talk, desktop, result) => {
+    const needs = Object.fromEntries(names.map((name) => [name, { result: result(name), outputs: { talk, desktop } }]));
+    const results = names.map((name) => needs[name].result);
+    return fails({ event_name: 'pull_request' }, needs, results, (list, item) => list.includes(item));
+  };
+  const jobs = names.filter((name) => name !== 'changes');
+  const skipped = (talk, desktop) => jobs.filter((job) => failed(talk, desktop, (name) => (name === job ? 'skipped' : 'success')));
+  assert.deepEqual(skipped('true', 'true'), jobs, 'a change of talk/desktop/');
+  assert.deepEqual(skipped('true', 'false'), jobs.filter((name) => name !== 'desktop'), 'a change of only talk/test/');
+  assert.equal(failed('false', 'false', (name) => (name === 'changes' ? 'success' : 'skipped')), false, 'a change of nothing in talk/');
+  for (const result of ['failure', 'cancelled']) assert.ok(jobs.every((job) => failed('false', 'false', (name) => (name === job ? result : 'skipped'))));
+});
+
 test('the theme bundle is built with read access, and in the job with write access it is only downloaded and attached', () => {
   const jobs = release.slice(release.search(/^jobs:$/m)).split(/^  (?=[\w-]+:$)/m).slice(1);
   const names = (pattern) => jobs.filter((job) => pattern.test(job)).map((job) => /^[\w-]+/.exec(job)[0]);

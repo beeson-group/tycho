@@ -1,11 +1,16 @@
 import { execFileSync } from 'node:child_process';
 import { userInfo } from 'node:os';
+import { join } from 'node:path';
 import { startDeviceServer, type DeviceServer } from '../app/server/device-server.ts';
+import { DeviceJournals } from './journal.ts';
 import { watchMemory } from './memory.ts';
 import { launchPages } from './page.ts';
 import type { PageCall, ServerMessage, ServerRequest } from './protocol.ts';
 
-type Port = { on: (event: 'message', run: (event: { data: ServerRequest }) => void) => void; postMessage: (message: ServerMessage) => void };
+type Port = {
+  on: (event: 'message', run: (event: { data: ServerRequest }) => void) => void;
+  postMessage: (message: ServerMessage) => void;
+};
 
 const port = (process as unknown as { parentPort: Port }).parentPort;
 
@@ -26,10 +31,18 @@ const callPage = (call: PageCall) =>
   });
 
 let started: Promise<DeviceServer> | null = null;
+let journals: DeviceJournals | null = null;
 
 port.on('message', ({ data }) => {
   if (data.name === 'start') {
-    started = startDeviceServer({ dataDir: data.dataDir, repoRoot: data.repoRoot, userName: userName(), launchBrowser: launchPages(callPage) });
+    journals = new DeviceJournals(join(data.dataDir, 'journal'), (message) => process.stderr.write(`${message}\n`));
+    started = startDeviceServer({
+      dataDir: data.dataDir,
+      repoRoot: data.repoRoot,
+      userName: userName(),
+      journals,
+      launchBrowser: launchPages(callPage),
+    });
     watchMemory((short) => port.postMessage({ name: 'memory', short }));
     started.then(
       ({ origin, key, session, ports }) => port.postMessage({ name: 'started', origin, key, session, ports }),
@@ -43,5 +56,9 @@ port.on('message', ({ data }) => {
     asked.delete(data.id);
     if (data.error === undefined) call?.done(data.value);
     else call?.fail(new Error(data.error));
-  } else void (started ?? Promise.resolve(null)).then((server) => server?.running.close()).finally(() => process.exit(0));
+  } else
+    void (started ?? Promise.resolve(null))
+      .then((server) => server?.running.close())
+      .then(() => journals?.close())
+      .finally(() => process.exit(0));
 });

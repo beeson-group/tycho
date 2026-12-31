@@ -8,6 +8,20 @@ type Entry = { base?: string; applied: [string, number][]; patches: Patch[] };
 
 export type Unwritten = { base: string; ops: Patch[][]; text: string; applied: [string, number][] };
 
+export type EditJournal = {
+  readonly failed: boolean;
+  read(deck: string, fileWith: (text: string) => string | null): Unwritten | null;
+  record(op: AppliedOp, text: string): void;
+  taken(deck: string, text: string): void;
+  written(deck: string, text: string): void;
+  empty(): void;
+};
+
+export type EditJournals = {
+  of(projectId: string): EditJournal;
+  forget(projectId: string): void;
+};
+
 function parsed(line: string): Entry | null {
   try {
     const entry = JSON.parse(line);
@@ -17,12 +31,12 @@ function parsed(line: string): Entry | null {
   }
 }
 
-export class Journal {
+export class Journal implements EditJournal {
   private readonly file: string;
   private readonly log: (message: string) => void;
   private deck: string;
   private begun = false;
-  private failed = false;
+  failed = false;
   private applied = new Map<string, number>();
 
   constructor(file: string, deck: string, log: (message: string) => void) {

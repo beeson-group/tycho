@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream';
 import { promisify } from 'node:util';
 import { brotliCompress, brotliCompressSync, constants as zlibConstants, createBrotliCompress, gzip, gzipSync } from 'node:zlib';
 import { STYLE } from '../../scripts/figures.mjs';
+import type { EditJournals } from '../../src/edit/journal.ts';
 import { error, MIME, rangeOf, type Request, type Response } from '../../src/edit/http.ts';
 import { personIdOf } from '../../src/edit/people.ts';
 import { TooLarge, zipOf } from '../../src/edit/zip.ts';
@@ -463,12 +464,12 @@ function writeThumb(req: IncomingMessage, res: ServerResponse, url: URL, thumb: 
 
 export async function startAppServer(
   config: ServerConfig,
-  options: { store?: AppStore; log?: (message: string) => void; grants?: CopyGrants; device?: Device; key?: string; launchBrowser?: LaunchBrowser } = {},
+  options: { store?: AppStore; log?: (message: string) => void; grants?: CopyGrants; device?: Device; journals?: EditJournals; key?: string; launchBrowser?: LaunchBrowser } = {},
 ): Promise<RunningAppServer> {
   const log = options.log ?? ((m: string) => process.stderr.write(`${m}\n`));
   const store = options.store ?? createStore(config.convexUrl, config.internalSecret, config.dataDir);
   const device = options.device ?? null;
-  const pool = new ProjectPool(config, log, device);
+  const pool = new ProjectPool(config, log, device, options.journals);
   const grants = options.grants ?? new CopyGrants();
   const ticketSecret = config.internalSecret || randomBytes(32).toString('base64url');
   const usedTickets = new Map<string, number>();

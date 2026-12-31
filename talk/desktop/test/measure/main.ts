@@ -1,13 +1,19 @@
 import { app, screen } from 'electron';
-import { execFileSync } from 'node:child_process';
-import { cpSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { cpSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { startDesktop, type Desktop } from '../../app.ts';
 import { call, deckFrame, editorOf, inDeck, inFront, inPage, place, press, sleep, system, until, type Page } from '../stand-in.ts';
 
 const REVEALS = 20;
 const SETTLED_MS = 11_500;
 const WINDOW_US = 400_000;
+const TYPED_MS = 15_000;
+const LETTER_MS = 100;
+const WORD = 'letter ';
+const WRITTEN_MS = 4000;
+const LOGICAL_WRITES = 16 + 27 * 8;
 type Event = { name: string; ph: string; ts: number; dur?: number; id?: unknown; id2?: unknown; args: Record<string, unknown> };
 
 const median = (all: number[]) => [...all].sort((a, b) => a - b)[Math.floor(all.length / 2)] ?? NaN;
@@ -133,6 +139,78 @@ function shownAfterClicks(events: Event[]) {
     });
 }
 
+const USAGE = `ObjC.bindFunction('proc_pid_rusage', ['int', ['int', 'int', 'void *']]);
+function run([pid]) {
+  const info = $.NSMutableData.dataWithLength(1024);
+  if ($.proc_pid_rusage(Number(pid), 4, info.mutableBytes)) throw new Error('no usage of ' + pid);
+  return ObjC.unwrap(info.base64EncodedStringWithOptions(0));
+}`;
+async function writtenBy(pid: number): Promise<number> {
+  const { stdout } = await promisify(execFile)('/usr/bin/osascript', ['-l', 'JavaScript', '-e', USAGE, String(pid)]);
+  return Number(Buffer.from(stdout, 'base64').readBigUInt64LE(LOGICAL_WRITES));
+}
+
+const journalSize = () => statSync(join(app.getPath('userData'), 'journal', 'journal.sqlite-wal'), { throwIfNoEntry: false })?.size ?? 0;
+
+const CARET = `(async () => {
+  const shown = () => new Promise((done) => setTimeout(done, 60));
+  for (let n = 1; n < document.querySelectorAll('.reveal .slides > section').length; n++) {
+    Reveal.slide(n);
+    await shown();
+    const p = [...Reveal.getCurrentSlide().querySelectorAll('p')].find((e) => e.isContentEditable && e.lastChild?.nodeType === 3 && e.getBoundingClientRect().height > 0);
+    if (!p) continue;
+    p.focus();
+    getSelection().collapse(p.lastChild, p.lastChild.length);
+    if (document.activeElement === p) return n + 1;
+  }
+  return 0;
+})()`;
+
+async function typing(desktop: Desktop, index: string, interval: number): Promise<void> {
+  const { window } = desktop;
+  const pid = desktop.server().pid!;
+  let letters = 0;
+  const letter = () => window.webContents.sendInputEvent({ type: 'char', keyCode: WORD[letters++ % WORD.length]! });
+  const bytes = async (run: () => Promise<unknown>) => {
+    let [ino, times] = [statSync(index).ino, 0];
+    const look = setInterval(() => {
+      const now = statSync(index, { throwIfNoEntry: false })?.ino ?? ino;
+      if (now !== ino) [ino, times] = [now, times + 1];
+    }, 20);
+    const journal = journalSize();
+    const before = await writtenBy(pid);
+    await run();
+    await sleep(WRITTEN_MS);
+    clearInterval(look);
+    const whole = (await writtenBy(pid)) - before;
+    const deck = times * statSync(index).size;
+    return `${(whole / 1e6).toFixed(3)} MB written by the server, index.html ${times} times (${(deck / 1e6).toFixed(3)} MB), the journal ${((journalSize() - journal) / 1e3).toFixed(1)} kB, the rest ${((whole - deck) / 1e3).toFixed(1)} kB`;
+  };
+  const slide = await inDeck<number>(window, CARET);
+  if (!slide) throw new Error('no text can be typed in');
+  await sleep(WRITTEN_MS);
+  for (const times of [1, 4]) {
+    await slow(window, times);
+    await sleep(500);
+    console.log(`typing on slide ${slide}, slowed ${times} times`);
+    console.log(`  one letter: ${await bytes(async () => letter())}`);
+    let late = '';
+    const through = async () => {
+      const began = performance.now();
+      for (let n = 0; n * LETTER_MS < TYPED_MS; n++) {
+        letter();
+        await sleep(Math.max(0, began + (n + 1) * LETTER_MS - performance.now()));
+      }
+    };
+    console.log(`  15 s: ${await bytes(async () => (late = await frames(through, (code) => inDeck(window, code), interval)))}`);
+    console.log(`  15 s: ${late}`);
+  }
+  await slow(window, 1);
+}
+
+const parts = process.argv.filter((arg) => arg.startsWith('--only=')).map((arg) => arg.slice('--only='.length));
+const measured = (part: string) => !parts.length || parts.includes(part);
+
 startDesktop(system)
   .then(async (desktop) => {
     const { window, home, cached } = desktop;
@@ -149,8 +227,10 @@ startDesktop(system)
     );
     await home.webContents.loadURL(`${desktop.origin()}/`);
     await until(() => inPage(home, `!!document.querySelector('.tile .thumb img')`), 'the cover', 40_000).catch(() => console.log('no cover'));
+    const asked = performance.now();
     cached.cache(id);
     await editorOf(window);
+    console.log(`editor ready after ${(performance.now() - asked).toFixed(0)} ms`);
     console.log(`slides ${await inDeck(window, `document.querySelectorAll('.reveal .slides > section').length`)}`);
     await sleep(SETTLED_MS);
     const rate = async (page: Page) =>
@@ -164,6 +244,14 @@ startDesktop(system)
     console.log(
       `display ${display.displayFrequency} Hz, a frame of the home page every ${interval.toFixed(2)} ms, of the talk every ${(await rate(window)).toFixed(2)} ms`,
     );
+    if (measured('typing')) {
+      cached.open(id);
+      await until(() => inFront(desktop) === 'talk', 'the talk in front');
+      await typing(desktop, join(folder, 'index.html'), interval);
+      await inDeck(window, `document.querySelector('.beeson-session-back').click()`);
+      await sleep(400);
+    }
+    if (!measured('reveals')) return;
     console.log(`memory [MB] ${JSON.stringify(memory(desktop))}`);
     console.log(`busy with the home page in front: ${await busy()}`);
     await inPage(home, `document.addEventListener('mouseup', (e) => performance.mark('talk-clicked', { startTime: e.timeStamp }), true)`);

@@ -22,7 +22,7 @@ import { MoveWatcher } from './moves.ts';
 import { followMoves, renameInProject } from './rename.ts';
 import { isWritten, ROLE_FOLDERS } from '../layout.mjs';
 import { History, operationOf, type HistoryOptions } from './history.ts';
-import { Journal } from './journal.ts';
+import { Journal, type EditJournal } from './journal.ts';
 import { isEarlier, Lineage, merged, type Fork } from './lineage.ts';
 import { error, fileInside, hiddenSegment, json, paramNames, segmentsOf, servedSegment, serveFile, withParam, type Overlays, type Request, type Response } from './http.ts';
 import { hostPolicy, refusedScripts } from './policy.ts';
@@ -44,6 +44,7 @@ const MEDIA_ROLES: Record<string, keyof typeof ROLE_FOLDERS> = {
   js: 'backdrop',
 };
 const WINDOWS_DEVICES = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
+const WITH_JOURNAL = { quiet: 800, latest: 30_000 };
 const DEVICE_EXPORT = /^(con|prn|aux|nul|clock\$|conin\$|conout\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(?= *\.|$)/i;
 const FIGURE_NAME = /^[\w-]+$/;
 const SOURCES = ['preamble.tex', 'references.bib'];
@@ -97,6 +98,7 @@ export type ProjectOptions = {
   log?: (message: string) => void;
   onShare?: (request: Request) => Promise<Response>;
   liveShow?: string;
+  journal?: EditJournal;
 };
 
 export type CloseOptions = {
@@ -607,12 +609,18 @@ export function openProject(options: ProjectOptions): ProjectSession {
   } catch {}
   const index = join(root, 'index.html');
   const { text: onDisk, bom } = readText(index);
-  const journal = new Journal(join(sessionDir, 'journal.jsonl'), onDisk, log);
+  const journalFile = new Journal(join(sessionDir, 'journal.jsonl'), onDisk, log);
+  const journal: EditJournal = options.journal ?? journalFile;
+  const emptyJournals = () => {
+    journal.empty();
+    if (journal !== journalFile) journalFile.empty();
+  };
   const lineageFile = join(sessionDir, 'lineage.jsonl');
-  let unwrittenEdits = journal.read();
+  let unwrittenEdits = journal.read(onDisk, (text) => disk.fileWith(text));
+  if (journal !== journalFile) unwrittenEdits ??= journalFile.read();
   if (unwrittenEdits && unwrittenEdits.base !== onDisk && isEarlier(lineageFile, onDisk)) {
     const kept = keepUnwritten(root, bom ? `\ufeff${unwrittenEdits.text}` : unwrittenEdits.text);
-    if (kept) journal.empty();
+    if (kept) emptyJournals();
     log(kept ? `the text of the session is kept in ${kept}` : 'the text of the session could not be kept in any file');
     unwrittenEdits = null;
   }
@@ -641,10 +649,12 @@ export function openProject(options: ProjectOptions): ProjectSession {
     if (authority.written(n)) appliedTable.write(authority.table());
     lineage.written(formatVersion(authority.epoch, n), written);
     journal.written(written, authority.text);
+    if (journal !== journalFile) journalFile.written(written, authority.text);
     tex.written(written);
     figures.written(written);
   };
   const disk = new Disk(index, authority, bom, {
+    ...(options.journal && WITH_JOURNAL),
     log,
     onWritten,
     onTaken: (taken) => journal.taken(taken, authority.text),
@@ -742,7 +752,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
   };
   if (unwrittenEdits) {
     appliedTable.write(authority.table());
-    if (text === onDisk) journal.empty();
+    if (text === onDisk) emptyJournals();
     else disk.recover(unwrittenEdits.base, unwrittenEdits.ops);
   }
   disk.start();
@@ -1371,9 +1381,10 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (Array.isArray(body.patches) && body.patches.length > 100_000) return json(200, { ok: false, reason: 'invalid', v: authority.version });
       const { seq, base, patches } = body as Partial<OpPost>;
       const post = { client, seq, base, patches } as OpRequest;
-      if (!split) return json(200, authority.submit(post, person).answer);
-      if (Array.isArray(patches)) recall(patches.flatMap((p) => files.missing(String(p?.text ?? ''))));
-      return json(200, split.submit(post, person));
+      if (split && Array.isArray(patches)) recall(patches.flatMap((p) => files.missing(String(p?.text ?? ''))));
+      const answer = split ? split.submit(post, person) : authority.submit(post, person).answer;
+      if (options.journal?.failed) await disk.flush();
+      return json(200, answer);
     }
     if (!isToken(body.token)) return error(400, 'token is missing');
     if (route === 'bye') {
@@ -1594,7 +1605,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
         await appliedTable.stop();
         if (unwrittenCount) {
           const kept = keepUnwritten(root, disk.bom ? `\ufeff${authority.text}` : authority.text);
-          if (kept) journal.empty();
+          if (kept) emptyJournals();
           log(kept ? `the text of the session is kept in ${kept}` : 'the text of the session could not be kept in any file');
         }
         history.stopSync();

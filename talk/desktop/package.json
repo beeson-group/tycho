@@ -9,7 +9,7 @@
   "scripts": {
     "start": "electron .",
     "typecheck": "tsc --noEmit",
-    "test": "node test/run.mjs && node test/run.mjs --packaged",
+    "test": "node test/run.mjs && node test/run.mjs --packaged && node --test test/kill.mjs",
     "package": "node package.mjs"
   },
   "devDependencies": {

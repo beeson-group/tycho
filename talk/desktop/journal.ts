@@ -1,0 +1,244 @@
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { closeSync, copyFileSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync, type StatementSync } from 'node:sqlite';
+import { AUTHOR, readText } from '../src/edit/disk.ts';
+import { operationOf } from '../src/edit/history.ts';
+import type { EditJournal, EditJournals, Unwritten } from '../src/edit/journal.ts';
+import { applyEach, checksum } from '../src/session/patch.ts';
+import type { AppliedOp, Patch } from '../src/session/protocol.ts';
+
+type Base = { file: string; sum: string };
+type Step = { applied: string; patches: string; sum: string };
+type Applied = [client: string, seq: number][];
+
+const NOT_READABLE = new Set([11, 26]);
+const DATABASE = 'journal.sqlite';
+const BASE = /^[0-9a-f]{12}\.html$/;
+const TABLES = `
+  PRAGMA journal_mode = WAL;
+  PRAGMA synchronous = FULL;
+  PRAGMA fullfsync = ON;
+  CREATE TABLE IF NOT EXISTS bases (project TEXT PRIMARY KEY, file TEXT NOT NULL, sum TEXT NOT NULL) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS steps (project TEXT NOT NULL, n INTEGER NOT NULL, applied TEXT NOT NULL, patches TEXT NOT NULL, sum TEXT NOT NULL, PRIMARY KEY (project, n)) WITHOUT ROWID;
+`;
+
+function sync(path: string): void {
+  const fd = openSync(path, 'r');
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function clone(from: string, to: string): void {
+  if (process.platform === 'darwin') execFileSync('/bin/cp', ['-c', from, to], { stdio: 'pipe' });
+  else copyFileSync(from, to);
+}
+
+export class DeviceJournals implements EditJournals {
+  readonly log: (message: string) => void;
+  private readonly dir: string;
+  private readonly database: DatabaseSync;
+  private readonly statements = new Map<string, StatementSync>();
+
+  constructor(dir: string, log: (message: string) => void) {
+    this.dir = dir;
+    this.log = log;
+    try {
+      this.database = this.open();
+    } catch (e) {
+      if (!NOT_READABLE.has((e as { errcode?: number }).errcode ?? 0)) throw e;
+      const aside = `${dir}-unreadable-${Date.now()}`;
+      renameSync(dir, aside);
+      log(`the journal could not be read, hence it was kept in ${aside} and a new journal begins: ${(e as Error).message}`);
+      this.database = this.open();
+    }
+    const used = new Set((this.run('SELECT file FROM bases') as Base[]).map(({ file }) => file));
+    for (const name of readdirSync(dir)) if (BASE.test(name) && !used.has(name)) rmSync(join(dir, name));
+  }
+
+  private open(): DatabaseSync {
+    mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    const database = new DatabaseSync(join(this.dir, DATABASE));
+    try {
+      database.exec(TABLES);
+      return database;
+    } catch (e) {
+      database.close();
+      throw e;
+    }
+  }
+
+  run(sql: string, ...values: (string | number)[]): unknown[] {
+    let statement = this.statements.get(sql);
+    if (!statement) this.statements.set(sql, (statement = this.database.prepare(sql)));
+    return statement.all(...values);
+  }
+
+  together(work: () => void): void {
+    this.database.exec('BEGIN IMMEDIATE');
+    try {
+      work();
+      this.database.exec('COMMIT');
+    } catch (e) {
+      if (this.database.isTransaction) this.database.exec('ROLLBACK');
+      throw e;
+    }
+  }
+
+  textIn(file: string): string {
+    return readText(join(this.dir, file)).text;
+  }
+
+  keep(text: string, fileWith: (text: string) => string | null): string {
+    const name = `${randomBytes(6).toString('hex')}.html`;
+    const to = join(this.dir, name);
+    const from = fileWith(text);
+    if (from) clone(from, to);
+    if (!from || fileWith(text) !== from) writeFileSync(to, text);
+    sync(to);
+    sync(this.dir);
+    return name;
+  }
+
+  remove(file: string): void {
+    rmSync(join(this.dir, file), { force: true });
+  }
+
+  of(projectId: string): EditJournal {
+    return new DeviceJournal(this, projectId);
+  }
+
+  forget(projectId: string): void {
+    const bases = this.run('SELECT file, sum FROM bases WHERE project = ?', projectId) as Base[];
+    if (!bases.length) return;
+    this.together(() => {
+      this.run('DELETE FROM bases WHERE project = ?', projectId);
+      this.run('DELETE FROM steps WHERE project = ?', projectId);
+    });
+    for (const { file } of bases) this.remove(file);
+  }
+
+  close(): void {
+    this.database.close();
+  }
+}
+
+class DeviceJournal implements EditJournal {
+  failed = false;
+  private readonly journals: DeviceJournals;
+  private readonly project: string;
+  private deck = '';
+  private fileWith: (text: string) => string | null = () => null;
+  private stored = false;
+  private steps = 0;
+  private readonly applied = new Map<string, number>();
+
+  constructor(journals: DeviceJournals, project: string) {
+    this.journals = journals;
+    this.project = project;
+  }
+
+  read(deck: string, fileWith: (text: string) => string | null): Unwritten | null {
+    this.deck = deck;
+    this.fileWith = fileWith;
+    const [base] = this.journals.run('SELECT file, sum FROM bases WHERE project = ?', this.project) as Base[];
+    if (!base) return null;
+    this.stored = true;
+    const steps = this.journals.run('SELECT applied, patches, sum FROM steps WHERE project = ? ORDER BY n', this.project) as Step[];
+    const sum = checksum(deck);
+    const sums = [base.sum, ...steps.map((step) => step.sum)];
+    const at = sums.lastIndexOf(sum);
+    try {
+      const from = at < 0 ? this.journals.textIn(base.file) : deck;
+      if (at < 0 && checksum(from) !== base.sum) throw new Error(`${base.file} was changed`);
+      const ops = steps.slice(Math.max(at, 0)).map((step) => JSON.parse(step.patches) as Patch[]);
+      const text = applyEach(from, ops);
+      if (checksum(text) !== sums.at(-1)) throw new Error('its changes do not lead to the last text');
+      for (const step of steps) for (const [client, seq] of JSON.parse(step.applied) as Applied) this.applied.set(client, seq);
+      this.steps = steps.length;
+      return { base: from, ops: [operationOf(from, text)], text, applied: [...this.applied] };
+    } catch (e) {
+      this.journals.log(`could not read the journal of ${this.project}: ${(e as Error).message}`);
+      return null;
+    }
+  }
+
+  record(op: AppliedOp, text: string): void {
+    if (op.client === AUTHOR) return;
+    this.applied.set(op.client, op.seq);
+    this.attempt(() => {
+      if (this.steps) this.append([[op.client, op.seq]], op.patches, op.sum);
+      else this.begin(text, op.sum);
+    });
+  }
+
+  taken(deck: string, text: string): void {
+    this.deck = deck;
+    this.attempt(() => this.begin(text, checksum(text)));
+  }
+
+  written(deck: string, text: string): void {
+    if (deck === text) {
+      this.deck = deck;
+      this.empty();
+    } else this.taken(deck, text);
+  }
+
+  empty(): void {
+    this.steps = 0;
+    this.applied.clear();
+    if (!this.stored) return;
+    try {
+      this.journals.forget(this.project);
+      this.stored = false;
+    } catch (e) {
+      this.journals.log(`could not empty the journal of ${this.project}: ${(e as Error).message}`);
+    }
+  }
+
+  private begin(text: string, sum: string): void {
+    const before = this.journals.run('SELECT file, sum FROM bases WHERE project = ?', this.project) as Base[];
+    const file = this.journals.keep(this.deck, this.fileWith);
+    try {
+      this.journals.together(() => {
+        this.journals.run('DELETE FROM steps WHERE project = ?', this.project);
+        this.journals.run('INSERT OR REPLACE INTO bases (project, file, sum) VALUES (?, ?, ?)', this.project, file, checksum(this.deck));
+        this.steps = 0;
+        this.append([...this.applied], operationOf(this.deck, text), sum);
+      });
+    } catch (e) {
+      this.journals.remove(file);
+      throw e;
+    }
+    this.stored = true;
+    for (const base of before) this.journals.remove(base.file);
+  }
+
+  private append(applied: Applied, patches: Patch[], sum: string): void {
+    const n = this.steps + 1;
+    this.journals.run(
+      'INSERT INTO steps (project, n, applied, patches, sum) VALUES (?, ?, ?, ?, ?)',
+      this.project,
+      n,
+      JSON.stringify(applied),
+      JSON.stringify(patches),
+      sum,
+    );
+    this.steps = n;
+  }
+
+  private attempt(work: () => void): void {
+    try {
+      work();
+      this.failed = false;
+    } catch (e) {
+      if (!this.failed) this.journals.log(`could not write the journal of ${this.project}: ${(e as Error).message}`);
+      this.steps = 0;
+      this.failed = true;
+    }
+  }
+}

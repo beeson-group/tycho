@@ -200,6 +200,7 @@ export class Disk {
   bom: boolean;
   private authority: Authority;
   private known = '';
+  private same = '';
   private written: string;
   private taken: string | null = null;
   private conflict: string | null = null;
@@ -249,7 +250,7 @@ export class Disk {
     }
     try {
       const info = statSync(this.target);
-      this.known = signature(info);
+      this.known = this.same = signature(info);
       this.mode = modeOf(info);
     } catch {}
     const dir = dirname(this.target), prefix = `.${basename(this.target)}.`;
@@ -265,10 +266,15 @@ export class Disk {
     this.earlier = new EarlierTexts(base);
     this.written = base;
     this.writtenN = -1;
-    this.known = '';
+    this.known = this.same = '';
     let text = base;
     for (const patches of ops) this.earlier.remember((text = apply(text, patches)));
     this.schedule();
+  }
+
+  fileWith(text: string): string | null {
+    const now = statSync(this.target, { throwIfNoEntry: false });
+    return now && signature(now) === this.same && text === this.written ? this.target : null;
   }
 
   start(): void {
@@ -425,16 +431,16 @@ export class Disk {
       if (!renamed) removeQuietly(tmp);
     }
     this.written = text;
+    this.known = this.same = signature(made!);
+    this.earlier.remember(text);
+    yield { syncFolder: dirname(this.target) };
     this.writtenN = n;
     this.onWritten(n, text);
-    this.known = signature(made!);
-    this.earlier.remember(text);
     if (this.failures) {
       this.failures = 0;
       this.retryAt = 0;
       this.onWriteError(null);
     }
-    yield { syncFolder: dirname(this.target) };
   }
 
   private *check(limit: number): Task<boolean> {
@@ -493,11 +499,11 @@ export class Disk {
       if (!this.failures) this.onWriteError(null);
     }
     if (read.text === this.written && read.bom === this.bom) {
-      this.known = sig;
+      this.known = this.same = sig;
       return true;
     }
     yield* this.merge(read.text);
-    this.known = sig;
+    this.known = this.same = sig;
     this.bom = read.bom;
     this.written = this.taken = read.text;
     if (this.authority.text === read.text) this.onWritten((this.writtenN = this.authority.n), read.text);

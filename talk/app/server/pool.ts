@@ -1,6 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { openProject, type ProjectSession } from '../../src/edit/project.ts';
+import type { EditJournals } from '../../src/edit/journal.ts';
 import type { Person } from '../../src/session/protocol.ts';
 import type { ServerConfig } from './config.ts';
 import type { Device } from './device.ts';
@@ -17,6 +18,7 @@ export class ProjectPool {
   private readonly config: ServerConfig;
   private readonly log: (message: string) => void;
   private readonly device: Device | null;
+  private readonly journals: EditJournals | null;
   private readonly active = new Map<string, Entry>();
   private readonly inFlight = new Map<string, Promise<void>>();
   private readonly deleting = new Set<string>();
@@ -29,10 +31,11 @@ export class ProjectPool {
   private readonly evicted = new Set<(projectId: string) => void>();
   private readonly edited = new Set<(projectId: string) => void>();
 
-  constructor(config: ServerConfig, log: (message: string) => void = (m) => process.stderr.write(`${m}\n`), device: Device | null = null) {
+  constructor(config: ServerConfig, log: (message: string) => void = (m) => process.stderr.write(`${m}\n`), device: Device | null = null, journals: EditJournals | null = null) {
     this.config = config;
     this.log = log;
     this.device = device;
+    this.journals = journals;
     if (config.idleEvictMs > 0) {
       const interval = Math.max(1000, Math.min(60_000, Math.floor(config.idleEvictMs / 3)));
       this.sweeper = setInterval(() => void this.sweepIdle(), interval);
@@ -166,6 +169,7 @@ export class ProjectPool {
         comments: { maxThreads: this.config.commentThreadsMax },
         log: (m) => this.log(`[${projectId}] ${m}`),
         liveShow: join(realpathSync.native(this.config.repoRoot), 'theme', 'live-show.js'),
+        journal: this.journals?.of(projectId),
       });
       session.authority.observe(() => {
         for (const fn of this.edited) fn(projectId);
@@ -224,6 +228,7 @@ export class ProjectPool {
       await this.serial(projectId, async () => {
         await this.drained(projectId);
         if (!this.device || this.device.owns(projectId)) deleteProjectFolder(this.projectDir(projectId));
+        this.journals?.forget(projectId);
         this.device?.forget(projectId);
       });
       this.dropped(projectId);

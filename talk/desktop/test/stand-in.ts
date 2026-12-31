@@ -11,7 +11,7 @@ app.setPath('userData', join(dir, 'data'));
 app.setPath('sessionData', join(dir, 'session'));
 
 export const place = join(dir, 'place');
-mkdirSync(place);
+mkdirSync(place, { recursive: true });
 export const calls: unknown[][] = [];
 export const answers: { login: boolean; folder: string | null; second: { id: number; bounds: Electron.Rectangle } | null } = {
   login: false,

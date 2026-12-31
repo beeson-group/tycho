@@ -152,7 +152,7 @@ test('a stop while a write is in flight writes the newest text, and the older wr
   assert.deepEqual(temporary(dir), []);
 });
 
-test('a write of index.html syncs the temporary file before the rename, and the folder after it where the system allows', { timeout: 60_000 }, async (t) => {
+test('a write of index.html syncs the temporary file before the rename and the folder after it where the system allows, and only then counts as written', { timeout: 60_000 }, async (t) => {
   const { open } = fsp, { renameSync: rename } = fs;
   const events = [];
   t.after(() => {
@@ -166,10 +166,10 @@ test('a write of index.html syncs the temporary file before the rename, and the 
   };
   fs.renameSync = (from, to) => (events.push('rename'), rename(from, to));
   syncBuiltinESMExports();
-  const { file, authority } = setup(t, DECK, { quiet: 5, latest: 20 });
+  const { file, authority } = setup(t, DECK, { quiet: 5, latest: 20, onWritten: () => events.push('written') });
   insert(authority, '<h2>One', 'ONE ');
-  await until(() => readFileSync(file, 'utf8').includes('ONE ') && events.length >= (process.platform === 'win32' ? 2 : 3), 'the write', 5000);
-  assert.deepEqual(events, process.platform === 'win32' ? ['sync tmp', 'rename'] : ['sync tmp', 'rename', 'sync folder']);
+  await until(() => readFileSync(file, 'utf8').includes('ONE ') && events.includes('written'), 'the write', 5000);
+  assert.deepEqual(events, process.platform === 'win32' ? ['sync tmp', 'rename', 'written'] : ['sync tmp', 'rename', 'sync folder', 'written']);
 });
 
 test('a stop right after another program wrote the file keeps the change of this program and the last operation', { timeout: 60_000 }, async (t) => {

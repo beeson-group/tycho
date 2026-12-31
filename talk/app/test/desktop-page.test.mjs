@@ -41,8 +41,12 @@ const folder = (t) => {
 };
 
 async function boot(t) {
-  const { running, origin, key, session } = await startDeviceServer({ dataDir: folder(t), repoRoot: REPO_ROOT, userName: 'Ann', log: () => {} });
-  t.after(() => running.close());
+  const dataDir = realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-desktop-page-')));
+  const { running, origin, key, session } = await startDeviceServer({ dataDir, repoRoot: REPO_ROOT, userName: 'Ann', log: () => {} });
+  t.after(async () => {
+    await running.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
   const place = folder(t);
   const open = async ({ desktop = true, width = 1440, height = 844, scheme = 'dark' } = {}) => {
     const page = await browser.newPage({ width, height, mobile: width < 600 });

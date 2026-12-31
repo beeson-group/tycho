@@ -5,6 +5,7 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { click, clickText, frames, press, render, state } from './helpers/editor.mjs';
 import { DRAWN, shapePath } from '../src/shapes.ts';
+import { GLYPHS } from '../../web/src/runtime/icons.ts';
 
 describe('the Preview button of the toolbar', () => {
   const DECK = 'test/pages/editor-r22-2.html';
@@ -36,8 +37,8 @@ describe('the Preview button of the toolbar', () => {
   const b = document.querySelector('${MAIN}');
   return { label: b.querySelector('.label').textContent, d: [...b.querySelectorAll('svg path')].map((p) => p.getAttribute('d')), pressed: b.getAttribute('aria-pressed') === 'true' };
 })()`);
-  const PLAY = ['M6.5 4.25v11.5L15.75 10z'];
-  const PAUSE = ['M5.5 4.5h3v11h-3z', 'M11.5 4.5h3v11h-3z'];
+  const PLAY = GLYPHS.play.filled;
+  const PAUSE = GLYPHS.pause.filled;
 
   async function previewPage(platform, n, { motion = false, step = 1000 } = {}) {
     await last?.close().catch(() => {});
@@ -307,7 +308,7 @@ describe('the Preview button of the toolbar', () => {
       for (const kind of DRAWN) {
         const i = icons.find((x) => x.command === `insert.shape.${kind}`);
         const [x, y] = i.view.split(' ').map(Number);
-        assert.deepEqual(i.d, [shapePath(kind, 20 + 2 * x, 20 + 2 * y, 1.5)], `the icon of ${kind}`);
+        assert.deepEqual(i.d, [shapePath(kind, 24 + 2 * x, 24 + 2 * y, 2)], `the icon of ${kind}`);
       }
       assert.equal(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item .label')][3].textContent`), 'Triangle');
     });

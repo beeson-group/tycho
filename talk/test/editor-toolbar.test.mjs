@@ -100,8 +100,8 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
     });
 
     test(`the labels of the default toolbar are kept at every width at which they fit (${platform})`, async (t) => {
-      const fitted = await load(t, platform, { width: 1100, height: 800 });
-      for (const width of [1100, 1099, 1080]) {
+      const fitted = await load(t, platform, { width: 1160, height: 800 });
+      for (const width of [1160, 1159, 1140]) {
         await resize(fitted, width, 800);
         const bar = await fitted.evaluate(BAR);
         assert.ok(bar.buttons.every((b) => b.label), `${width}: the labels are hidden`);
@@ -566,6 +566,17 @@ describe('the cuts and the View button', () => {
       const page = await load(t, platform, { storage: { [key]: js({ items: ['toolbar.view', 'view.accessibility', 'separator', 'edit.undo', 'file.open'], show: 'both' }) } });
       const ids = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top .tb')].filter((b) => b.getClientRects().length).map((b) => b.dataset.command)`);
       assert.deepEqual(ids, ['toolbar.view', 'edit.undo', 'file.open']);
+      assert.deepEqual(page.errors, []);
+    });
+
+    if (platform === 'other') test(`a toolbar customized with the Comment button is displayed without it, and Customize Toolbar does not offer it (${platform})`, async (t) => {
+      const page = await load(t, platform, { storage: { ['beeson-edit-toolbar:']: js({ items: ['toolbar.view', 'insert.comment', 'separator', 'edit.undo', 'insert.qr'], show: 'both' }) } });
+      await page.evaluate(`window.BeesonEditorShell.define({ id: 'insert.comment', label: 'Comment', run: () => {} })`);
+      const ids = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top .tb')].filter((b) => b.getClientRects().length).map((b) => b.dataset.command)`);
+      assert.deepEqual(ids, ['toolbar.view', 'edit.undo', 'insert.qr']);
+      await exec(page, 'view.customizeToolbar');
+      const offered = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-customize .item')].map((i) => i.dataset.item)`);
+      assert.ok(offered.includes('insert.qr') && !offered.includes('insert.comment'));
       assert.deepEqual(page.errors, []);
     });
 

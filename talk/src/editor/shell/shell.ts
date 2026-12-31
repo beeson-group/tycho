@@ -252,9 +252,6 @@ export function install(app: App): void {
     app.commands.define({
       id: 'insert.comment',
       label: 'Comment',
-      get toolbar() {
-        return app.session || commentsReady ? { group: 'insert', order: 30, icon: 'comment', label: 'Comment' } : undefined;
-      },
       enabled: () => false,
       run: () => {},
     });

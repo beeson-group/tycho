@@ -6,58 +6,8 @@ import { icon } from '../ui/icons.ts';
 import { commandKeys } from '../ui/menu.ts';
 import { numberInput, parseNumber } from '../ui/number.ts';
 
-const SVG = 'http://www.w3.org/2000/svg';
-
 export type Entering = { enter(): unknown; follow(): void };
 export const entering = new WeakMap<Element, Entering>();
-
-export const GLYPHS: Record<string, string[]> = {
-  'align-left': ['M3.5 3v14', 'M6.5 5.5h10v3.5h-10z', 'M6.5 11.5h6v3.5h-6z'],
-  'align-center': ['M10 3v14', 'M4.5 5.5h11v3.5h-11z', 'M6.75 11.5h6.5v3.5h-6.5z'],
-  'align-right': ['M16.5 3v14', 'M3.5 5.5h10v3.5h-10z', 'M7.5 11.5h6v3.5h-6z'],
-  'align-top': ['M3 3.5h14', 'M5.5 6.5h3.5v10h-3.5z', 'M11.5 6.5h3.5v6h-3.5z'],
-  'align-middle': ['M3 10h14', 'M5.5 4.5h3.5v11h-3.5z', 'M11.5 6.75h3.5v6.5h-3.5z'],
-  'align-bottom': ['M3 16.5h14', 'M5.5 3.5h3.5v10h-3.5z', 'M11.5 7.5h3.5v6h-3.5z'],
-  'distribute-h': ['M3 3.5v13', 'M17 3.5v13', 'M8.25 6h3.5v8h-3.5z'],
-  'distribute-v': ['M3.5 3h13', 'M3.5 17h13', 'M6 8.25h8v3.5H6z'],
-  'distribute-e': ['M3 7V3h4', 'M17 13v4h-4', 'M8.25 8.25h3.5v3.5h-3.5z'],
-  'column-narrow': ['M2.5 4.5h15v11h-15z', 'M5 8h5', 'M5 10.5h5', 'M5 13h3.5'],
-  'column-normal': ['M2.5 4.5h15v11h-15z', 'M5 8h7.5', 'M5 10.5h7.5', 'M5 13h5'],
-  'column-wide': ['M2.5 4.5h15v11h-15z', 'M5 8h10', 'M5 10.5h10', 'M5 13h7'],
-  outdent: ['M9 6h8', 'M9 10h8', 'M9 14h8', 'M6.5 7.5 3.5 10l3 2.5'],
-  indent: ['M9 6h8', 'M9 10h8', 'M9 14h8', 'M3.5 7.5l3 2.5-3 2.5'],
-  link: ['M8.5 11.5a3 3 0 0 0 4.25 0l2.5-2.5a3 3 0 0 0-4.25-4.25l-1 1', 'M11.5 8.5a3 3 0 0 0-4.25 0l-2.5 2.5a3 3 0 0 0 4.25 4.25l1-1'],
-  reset: ['M4.75 10a5.25 5.25 0 1 0 1.55-3.7', 'M5.75 3.5v3.25H9'],
-  'mode-both': ['M10 3.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z', 'F10 3.5a6.5 6.5 0 0 0 0 13z'],
-  'mode-dark': ['F10 3.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z'],
-  'mode-light': ['M10 3.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z'],
-};
-
-export function glyph(name: string, size = 18): SVGSVGElement {
-  const paths = GLYPHS[name];
-  if (!paths) return icon(name, size);
-  const svg = document.createElementNS(SVG, 'svg');
-  svg.setAttribute('viewBox', '0 0 20 20');
-  svg.setAttribute('width', String(size));
-  svg.setAttribute('height', String(size));
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('focusable', 'false');
-  svg.classList.add('beeson-icon');
-  for (const d of paths) {
-    const path = document.createElementNS(SVG, 'path');
-    const filled = d.startsWith('F');
-    path.setAttribute('d', filled ? `M${d.slice(1)}` : d);
-    path.setAttribute('fill', filled ? 'currentColor' : 'none');
-    if (!filled) {
-      path.setAttribute('stroke', 'currentColor');
-      path.setAttribute('stroke-width', '1.5');
-      path.setAttribute('stroke-linecap', 'round');
-      path.setAttribute('stroke-linejoin', 'round');
-    }
-    svg.append(path);
-  }
-  return svg;
-}
 
 const CSS = `
 .beeson-edit-inspector .panel.format { padding: 0 0 16px; font: 13px/1.35 var(--ed-font); }
@@ -186,7 +136,7 @@ function itemButton(app: App, run: Run, item: Item, className: string): { el: HT
   const b = make('button', className);
   b.type = 'button';
   b.dataset.command = item.command;
-  if (item.icon) b.append(glyph(item.icon));
+  if (item.icon) b.append(icon(item.icon, 18));
   if (typeof item.text === 'function') b.append(item.text());
   else if (item.text) b.append(make('span', '', item.text));
   if (item.title && typeof item.text !== 'string') b.setAttribute('aria-label', item.title);

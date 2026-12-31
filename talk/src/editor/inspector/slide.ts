@@ -2,7 +2,8 @@ import type { App } from '../app.ts';
 import type { Command } from '../commands.ts';
 import { contentWithTex } from '../math.ts';
 import { showText, untypeset } from '../typeset.ts';
-import { button, chooserButton, checkbox, glyph, note, row, section, segmented, textField, type Control, type Run } from './controls.ts';
+import { icon } from '../ui/icons.ts';
+import { button, chooserButton, checkbox, note, row, section, segmented, textField, type Control, type Run } from './controls.ts';
 import { drawingName, slideBackdrop } from '../commands/backdrop.ts';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -154,7 +155,7 @@ export function slidePane(app: App, run: Run): Control[] {
   chooser.tabIndex = 0;
   chooser.title = 'Change the layout of the slide';
   chooser.style.cursor = 'pointer';
-  const chevron = glyph('chevron-down', 14);
+  const chevron = icon('chevron-down', 14);
   chevron.style.marginLeft = 'auto';
   chooser.append(chevron);
   const choose = () => {

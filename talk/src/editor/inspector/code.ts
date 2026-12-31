@@ -5,9 +5,7 @@ import { COMMON, PLAIN, codeAt, dimLines, hljsOf, languageOf, languages, nameOf,
 import { injectStyle, make } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { closeMenus, menuOpen, openMenu, type MenuItem } from '../ui/menu.ts';
-import { GLYPHS, button, checkbox, glyph, keepFocus, note, section, textField, type Control, type Run } from './controls.ts';
-
-GLYPHS.remove ??= ['M6.5 6.5l7 7', 'M13.5 6.5l-7 7'];
+import { button, checkbox, keepFocus, note, section, textField, type Control, type Run } from './controls.ts';
 
 const STYLE = `
 .beeson-edit-inspector .ed-lang { width: 100%; justify-content: space-between; }
@@ -92,7 +90,7 @@ function groupList(app: App, run: Run, code: () => Element | null): Control {
       x.type = 'button';
       x.title = `Remove the line step ${k + 1}`;
       x.setAttribute('aria-label', x.title);
-      x.append(glyph('remove', 14));
+      x.append(icon('close', 14));
       keepFocus(x);
       x.addEventListener('click', () => void run('code.removeGroup', { el: c, index: k }));
       li.title = k ? `The lines lit at step ${steps[k]} of the slide` : 'The lines lit when the slide is shown';

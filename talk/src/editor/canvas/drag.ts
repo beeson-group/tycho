@@ -711,7 +711,6 @@ export function install(app: App): void {
     const at = c ? xy(c.left + dx, c.top + dy) : '';
     view.readout = { text: `${ghosts.shown() ? 'Copy  ' : ''}${at}`, x: ev.clientX + 14, y: ev.clientY + 18, at: 'pointer' };
     document.documentElement.classList.add('beeson-dragging');
-    frames.draw();
     app.invalidate('content');
   };
 
@@ -730,7 +729,6 @@ export function install(app: App): void {
     view.moving = p.els;
     view.resizing = true;
     view.readout = { text: `${deg}°`, x: ev.clientX + 14, y: ev.clientY + 18, at: 'pointer' };
-    frames.draw();
     app.invalidate('content');
   };
 
@@ -806,7 +804,6 @@ export function install(app: App): void {
     const unturned = p.framed && captionsOf(p.framed).length ? unturnedRect(p.framed) : null;
     const caption = unturned ? (unturned.box.height - unturned.picture.height) / f.scale : 0;
     view.readout = { text: wh(size.width, size.height + caption), x: ev.clientX + 14, y: ev.clientY + 18, at: 'pointer' };
-    frames.draw();
     app.invalidate('content');
   };
 
@@ -858,7 +855,6 @@ export function install(app: App): void {
     view.guides = [];
     view.spacing = [];
     view.readout = { text: wh(whole ? picture().width : box.width, box.height), x: ev.clientX + 14, y: ev.clientY + 18, at: 'pointer' };
-    frames.draw();
     app.invalidate('content');
   };
 
@@ -894,7 +890,6 @@ export function install(app: App): void {
     view.spacing = [];
     const reached = toSlide(f, groupFrame(p.els, deg));
     view.readout = { text: wh(reached.width, reached.height), x: ev.clientX + 14, y: ev.clientY + 18, at: 'pointer' };
-    frames.draw();
     app.invalidate('content');
   };
 
@@ -975,7 +970,6 @@ export function install(app: App): void {
       } else if (ev) p.click?.();
     } else if (!p.moved && ev) p.click?.();
     if (p.kind === 'move' && p.moved) quiet = true;
-    frames.draw();
     app.invalidate('content');
     pickCursor();
   };

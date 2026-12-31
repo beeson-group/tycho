@@ -1,6 +1,7 @@
 import type { App } from '../app.ts';
 import { OUTSIDE_DIALOGS, type Command, type Group } from '../commands.ts';
 import { onSlides } from '../commands/slide.ts';
+import { view } from '../canvas/frames.ts';
 import { entering } from '../inspector/controls.ts';
 import { injectStyle, make, store, stored, wire } from '../ui/dom.ts';
 import { pageKey } from '../../session/client/page-key.ts';
@@ -730,7 +731,7 @@ export function install(app: App): void {
 
   app.listen('history', update);
   app.listen('report', update);
-  app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], update);
+  app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], () => view.moving || update());
   let width = 0;
   new ResizeObserver(() => {
     if (top.clientWidth === width) return;

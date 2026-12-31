@@ -13,8 +13,6 @@ const INSPECTOR_W = 288;
 export const SOLO = `(max-width: ${2 * (NAV_MIN + INSPECTOR_W) - 0.02}px)`;
 export const COMMENTS_KEY = 'beeson-session-comments-pane';
 export const TOOLBAR_KEY = 'beeson-toolbar-hidden';
-export const RULERS_KEY = 'beeson-edit-rulers';
-export const RULER = 18;
 export const TITLE_H = 28;
 export const TOOLBAR_H = 52;
 export const STATUS_H = 28;
@@ -59,7 +57,6 @@ export const commentsShown = (): boolean => {
   }
 };
 export const formatShown = (): boolean => stored(INSPECTOR_KEY) !== '0' && !phone() && !document.documentElement.classList.contains('beeson-viewer');
-export const rulersShown = (): boolean => stored(RULERS_KEY) === '1';
 
 export function navWidth(): number {
   const kept = Number(stored(NAV_WIDTH_KEY));
@@ -93,10 +90,8 @@ function placeSlide(size: Size): void {
   const cell = document.createElement('div');
   cell.style.cssText = `position: fixed; visibility: hidden; inset: var(--ed-top-row) var(--ed-insp-col) calc(${STATUS_H}px + var(--ed-insp-row)) var(--ed-nav-col)`;
   document.body.append(cell);
-  const r = cell.getBoundingClientRect();
+  const v = cell.getBoundingClientRect();
   cell.remove();
-  const ruler = rulersShown() ? RULER : 0;
-  const v = { left: r.left + ruler, top: r.top + ruler, width: r.width - ruler, height: r.height - ruler };
   const s = fitScale(v, size);
   const w = Math.ceil(size.w * s);
   const h = Math.ceil(size.h * s);

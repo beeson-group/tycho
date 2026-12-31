@@ -1140,7 +1140,7 @@ export function install(client: Client): void {
     id: 'view.commentBadges',
     label: 'Comment Badges',
     keys: { mac: ['Shift+C'], other: ['Shift+C'] },
-    menu: { bar: 'View', group: 'guides', order: 55 },
+    menu: { bar: 'View', group: 'badges', order: 55 },
     checked: () => badges.shown,
     run: () => badges.toggle(),
   });

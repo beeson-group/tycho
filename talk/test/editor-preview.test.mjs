@@ -503,7 +503,7 @@ describe('a preview runs until the backdrop is traced', () => {
       }
     });
 
-    test(`the layer of Play Steps follows the slide through a zoom, a pinch, a scroll, the View button, and Rulers (${platform})`, async () => {
+    test(`the layer of Play Steps follows the slide through a zoom, a pinch, a scroll, and the View button (${platform})`, async () => {
       const page = await previewPage(platform, STEPS, { step: 20000 });
       await exec(page, 'preview.steps');
       await frames(page);
@@ -541,8 +541,6 @@ describe('a preview runs until the backdrop is traced', () => {
       await follows('zoom.fit');
       await clickText(page, await centerOf(page, VIEW));
       await follows('a click on the View button');
-      await exec(page, 'view.rulers');
-      await follows('Rulers');
       await press(page, 'Escape');
       await frames(page);
       assert.equal(await layer(page), false);
@@ -628,7 +626,6 @@ describe('no selection frame displayed during a preview', () => {
     const s = await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(page.source)})`);
     assert.deepEqual(s.problems, []);
     await page.evaluate('window.BeesonEditor.preview.step = 3000');
-    if (!(await page.evaluate(`window.BeesonEditor.state('view.rulers').checked`))) await page.evaluate(`window.BeesonEditor.exec('view.rulers')`);
     await page.waitFor(`window.BeesonEditor.state('preview.backdrop').enabled`);
     await frames(page);
     return page;
@@ -655,7 +652,6 @@ describe('no selection frame displayed during a preview', () => {
     snap: '.beeson-overlay .beeson-guide',
     end: '.beeson-line-layer .beeson-line-end',
     cut: '.beeson-backdrop-cuts > *',
-    guide: '.beeson-guides .beeson-hand-guide',
   };
   const drawn = {};
   for (const [name, sel] of Object.entries(parts)) {
@@ -663,14 +659,6 @@ describe('no selection frame displayed during a preview', () => {
     if (n) drawn[name] = n;
   }
   const sel = window.BeesonEditor.selection();
-  const top = document.querySelector('.beeson-ruler[data-axis="x"]');
-  if (top && !top.hidden && sel.length) {
-    const r = sel[0].getBoundingClientRect(), t = top.getBoundingClientRect();
-    const g = top.getContext('2d');
-    const px = g.getImageData(Math.round((r.left + r.width / 2 - t.left) * devicePixelRatio), 0, 1, 1).data;
-    const bg = g.getImageData(1, 0, 1, 1).data;
-    if (px[0] !== bg[0] || px[1] !== bg[1] || px[2] !== bg[2]) drawn.band = 1;
-  }
   const a = document.activeElement;
   const s = getSelection();
   const editing = !!(a && a.isContentEditable && s.rangeCount && s.isCollapsed);
@@ -1062,7 +1050,6 @@ describe('Preview of the Backdrop pane', () => {
     const s = await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(page.source)})`);
     assert.deepEqual(s.problems, []);
     await page.evaluate('window.BeesonEditor.preview.step = 3000');
-    if (!(await page.evaluate(`window.BeesonEditor.state('view.rulers').checked`))) await page.evaluate(`window.BeesonEditor.exec('view.rulers')`);
     await page.waitFor(`window.BeesonEditor.state('preview.backdrop').enabled`);
     await frames(page);
     return page;
@@ -1089,7 +1076,6 @@ describe('Preview of the Backdrop pane', () => {
     snap: '.beeson-overlay .beeson-guide',
     end: '.beeson-line-layer .beeson-line-end',
     cut: '.beeson-backdrop-cuts > *',
-    guide: '.beeson-guides .beeson-hand-guide',
   };
   const drawn = {};
   for (const [name, sel] of Object.entries(parts)) {
@@ -1097,14 +1083,6 @@ describe('Preview of the Backdrop pane', () => {
     if (n) drawn[name] = n;
   }
   const sel = window.BeesonEditor.selection();
-  const top = document.querySelector('.beeson-ruler[data-axis="x"]');
-  if (top && !top.hidden && sel.length) {
-    const r = sel[0].getBoundingClientRect(), t = top.getBoundingClientRect();
-    const g = top.getContext('2d');
-    const px = g.getImageData(Math.round((r.left + r.width / 2 - t.left) * devicePixelRatio), 0, 1, 1).data;
-    const bg = g.getImageData(1, 0, 1, 1).data;
-    if (px[0] !== bg[0] || px[1] !== bg[1] || px[2] !== bg[2]) drawn.band = 1;
-  }
   const a = document.activeElement;
   const s = getSelection();
   const editing = !!(a && a.isContentEditable && s.rangeCount && s.isCollapsed);

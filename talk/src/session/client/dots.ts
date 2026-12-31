@@ -6,22 +6,19 @@ import type { Client } from './client.ts';
 import { make, style } from './dom.ts';
 import { callName } from './follow.ts';
 import { badge, everyone } from './people.ts';
+import { dress } from './pictures.ts';
 
 const MAX = 3;
 
 const CSS = `
-.beeson-session-dots { position: absolute; top: 4px; right: 4px; z-index: 1; display: flex; align-items: center; gap: 2px; }
+.beeson-session-dots { position: absolute; top: 4px; right: 4px; z-index: 1; display: flex; align-items: center; gap: 6px; }
 .beeson-edit-nav .row.skip .beeson-session-dots { top: -6px; }
-.beeson-session-dots i { box-sizing: border-box; flex: none; width: 10px; height: 10px; border-radius: 5px; background: var(--tone); color: var(--ink); box-shadow: 0 0 0 1.5px var(--ed-panel); font: normal 600 8px/10px var(--ed-font, system-ui); font-style: normal; text-align: center; letter-spacing: -0.2px; }
-.beeson-session-dots i.chip { width: auto; min-width: 14px; height: 12px; padding: 0 3px; border-radius: 6px; line-height: 12px; }
-.beeson-session-dots i.agent { width: 16px; height: 16px; border-radius: 50%; background: none; box-shadow: 0 0 0 1.5px var(--tone); }
-.beeson-session-dots i.agent + i, .beeson-session-dots i + i.agent { margin-left: 2px; }
+.beeson-session-dots i { box-sizing: border-box; flex: none; width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--tone); font: normal 600 8px/16px var(--ed-font, system-ui); text-align: center; letter-spacing: -0.2px; }
+.beeson-session-dots i.long { font-size: 6.5px; }
 .beeson-session-dots i.agent .beeson-agent-logo { width: 16px; height: 16px; }
 .beeson-session-dots i.agent .beeson-agent-glyph { width: 11px; height: 11px; }
-.beeson-session-dots i.more { width: auto; height: 12px; padding: 0 3px; border-radius: 6px; background: var(--ed-panel); color: var(--ed-text); line-height: 12px; }
-.beeson-edit-sorter .beeson-session-dots { top: 6px; right: 6px; gap: 3px; }
-.beeson-edit-sorter .beeson-session-dots i { width: 16px; height: 16px; border-radius: 8px; line-height: 16px; }
-.beeson-edit-sorter .beeson-session-dots i.more { width: auto; padding: 0 4px; }
+.beeson-session-dots i.more { width: auto; padding: 0 4px; border-radius: 8px; background: var(--ed-panel); color: var(--ed-text); box-shadow: 0 0 0 1.5px var(--ed-panel); }
+.beeson-edit-sorter .beeson-session-dots { top: 6px; right: 6px; }
 .beeson-session-dots .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 `;
 
@@ -52,10 +49,10 @@ export function install(client: Client): void {
     return author === 'file' ? 'Changed in index.html since you last saw it.' : `Changed by ${callName(client, author)} since you last saw it.`;
   };
 
-  const put = (owner: HTMLElement, on: On[], shared: (color: number) => boolean, big: boolean, changed: string) => {
+  const put = (owner: HTMLElement, on: On[], changed: string) => {
     const frameEl = owner.querySelector<HTMLElement>(':scope > .frame');
     if (!frameEl) return;
-    const key = JSON.stringify([on, on.map((p) => shared(p.color)), changed]);
+    const key = JSON.stringify([on, on.map((p) => badge(client, p.person)), changed]);
     if (drawn.get(frameEl) === key) return;
     let box = frameEl.querySelector<HTMLElement>(':scope > .beeson-session-dots');
     if (!on.length && !changed) {
@@ -80,11 +77,11 @@ export function install(client: Client): void {
     };
     const list = on.slice(0, on.length > MAX ? MAX : on.length).map((p) => {
       const look = badge(client, p.person);
-      const chip = big || shared(p.color);
-      const el = p.harness ? dot('agent', '', p.name) : dot(chip && !big ? 'chip' : '', chip ? look.initials : '', p.name);
-      if (p.harness) el.append(logo(p.harness));
-      el.style.setProperty('--tone', look.tone);
-      el.style.setProperty('--ink', look.ink);
+      const el = dot(p.harness ? 'agent' : look.initials.length > 2 ? 'long' : '', '', p.name);
+      if (p.harness) {
+        el.append(logo(p.harness));
+        el.style.setProperty('--tone', look.tone);
+      } else dress(client, el, p.person, look);
       return el;
     });
     const rest = on.slice(MAX);
@@ -98,9 +95,6 @@ export function install(client: Client): void {
     if (client.connection === 'ended') return;
     const all = everyone(client);
     const order = new Map(all.map((p, i) => [p.person, i]));
-    const tones = new Map<number, number>();
-    for (const p of all) tones.set(((p.color % 4) + 4) % 4, (tones.get(((p.color % 4) + 4) % 4) ?? 0) + 1);
-    const shared = (color: number) => (tones.get(((color % 4) + 4) % 4) ?? 0) > 1;
     const on = new Map<Element, On[]>();
     for (const r of client.resolved()) {
       if (r.person === client.person || !r.person || !r.slide?.isConnected) continue;
@@ -120,7 +114,7 @@ export function install(client: Client): void {
       const row = hooks.row(slide);
       if (!row) continue;
       const changed = sentence(slide);
-      put(row, on.get(slide) ?? [], shared, false, changed);
+      put(row, on.get(slide) ?? [], changed);
       const no = row.querySelector<HTMLElement>(':scope > .no');
       if (no && no.title !== changed) no.title = changed;
       seen.add(row.querySelector<HTMLElement>(':scope > .frame')!);
@@ -128,7 +122,7 @@ export function install(client: Client): void {
     for (const [slide, tile] of hooks.tiles()) {
       const list = on.get(slide) ?? [];
       if (!list.length && !drawn.has(tile.querySelector<HTMLElement>(':scope > .frame')!)) continue;
-      put(tile, list, shared, true, '');
+      put(tile, list, '');
       seen.add(tile.querySelector<HTMLElement>(':scope > .frame')!);
     }
     for (const el of [...drawn.keys()]) {

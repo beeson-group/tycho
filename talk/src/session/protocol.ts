@@ -31,7 +31,7 @@ export type VersionOrigin = {
 
 export type Person = { client: string; person: string; name: string; color: number; host: boolean; role?: Role; agent?: AgentInfo };
 
-export type KnownPerson = { person: string; name: string; color: number };
+export type KnownPerson = { person: string; name: string; color: number; avatarUrl?: string };
 
 export type Presence = { client: string; name: string; color: number; state: unknown; agent?: AgentInfo };
 

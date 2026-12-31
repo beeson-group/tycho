@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -449,4 +451,68 @@ test('the pieces of a text that was refused as a whole are not counted any more'
   assert.equal((await ann.account()).used, countedIn(server));
   await settle(first, second);
   assert.equal(first.text, DECK.replace('Words of slide 0', 'Words of Ann').replace('Words of slide 1', 'Words of Ben'));
+});
+
+test('the server goes on after old files could not be removed, and the reason is in its log', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const said = [];
+  const { server, ann } = await admin(t, { log: (message) => said.push(message) });
+  const talk = await ann.create(DECK);
+  const files = join(server.dir, 'files');
+  fs.renameSync(files, `${files}-away`);
+  t.mock.timers.tick(60 * 60 * 1000);
+  fs.renameSync(`${files}-away`, files);
+  assert.equal(said.filter((message) => /old data.*ENOENT/.test(message)).length, 1);
+  assert.equal((await ann.open(talk.id)).text, DECK);
+});
+
+test('a file that is written during the first look for unused files is kept', async (t) => {
+  const { server, ann } = await admin(t);
+  const talk = await ann.create(DECK);
+  const { fetch } = ann;
+  ann.fetch = async (url, init) => {
+    if (init.method !== 'PUT' || !url.includes('&i=')) return fetch(url, init);
+    const body = new ReadableStream({
+      start: (to) => to.enqueue(init.body.subarray(0, 10)),
+      pull: async (to) => {
+        while (filesOf(server) < 2) await new Promise((done) => setTimeout(done, 5));
+        server.purge();
+        to.enqueue(init.body.subarray(10));
+        to.close();
+      },
+    });
+    return fetch(url, { ...init, body, duplex: 'half', headers: { ...init.headers, 'content-length': String(init.body.length) } });
+  };
+  await talk.write('comments', bytes('written during the purge'));
+  ann.fetch = fetch;
+  for (let i = 0; i < 2; i++) server.purge();
+  assert.equal(textOf(await talk.read('comments')), 'written during the purge');
+});
+
+test('a piece on a slow connection is taken for as long as some of it arrives every two minutes', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { server, ann } = await admin(t);
+  const talk = await ann.create(DECK);
+  const size = 20_000;
+  const slow = async (file, pauses) => {
+    const upload = request(`${server.url}/api/sync/talks/${talk.id}/pieces/${'B'.repeat(22)}?file=${file.repeat(22)}&i=0`, {
+      method: 'PUT',
+      headers: { authorization: `Bearer ${ann.session}`, 'content-length': size },
+    });
+    const answered = once(upload, 'response');
+    const arrived = () => Math.max(0, ...filesIn(join(server.dir, 'files')).map(({ bytes: { length } }) => length % size));
+    const send = async (i) => {
+      upload.write(new Uint8Array(1000));
+      while (arrived() < 1000 * i) await new Promise((done) => setTimeout(done, 5));
+    };
+    await send(1);
+    for (const [i, pause] of pauses.entries()) {
+      await send(i + 2);
+      t.mock.timers.tick(pause);
+    }
+    upload.end(new Uint8Array(size - 1000 * (pauses.length + 1)));
+    return (await answered)[0].statusCode;
+  };
+  assert.equal(await slow('F', Array(14).fill(120_000)), 200);
+  await assert.rejects(slow('G', [120_000, 240_000]), /ECONNRESET|EPIPE|hang up/);
 });

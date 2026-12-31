@@ -93,6 +93,8 @@ const JSON_MAX = 16 * 1024 * 1024;
 const ZIP_PIECE = 1024 * 1024;
 const TICKET_TTL_MS = 60_000;
 const PURGE_MS = 60 * 60_000;
+const STALLED_MS = 120_000;
+const REQUEST_MS = 30 * 60_000;
 type Face = 'dashboard' | 'deck' | 'show';
 const digest = (text: string) => createHash('sha256').update(text).digest();
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -465,6 +467,17 @@ function writeThumb(req: IncomingMessage, res: ServerResponse, url: URL, thumb: 
   res.end(thumb.image);
 }
 
+function endWhenStalled(req: IncomingMessage, res: ServerResponse): void {
+  let { bytesRead } = req.socket;
+  const check = setInterval(() => {
+    if (req.complete) return clearInterval(check);
+    if (req.socket.bytesRead === bytesRead) req.socket.destroy();
+    ({ bytesRead } = req.socket);
+  }, STALLED_MS);
+  check.unref();
+  res.once('close', () => clearInterval(check));
+}
+
 export async function startAppServer(
   config: ServerConfig,
   options: { store?: AppStore; log?: (message: string) => void; grants?: CopyGrants; device?: Device; journals?: EditJournals; key?: string; launchBrowser?: LaunchBrowser; freeBytes?: () => number } = {},
@@ -653,7 +666,11 @@ export async function startAppServer(
   purgeOnTime();
   const purger = setInterval(() => {
     purgeOnTime();
-    sync?.purge();
+    try {
+      sync?.purge();
+    } catch (e) {
+      log(`the old data of the synced talks was not removed: ${(e as Error).message}`);
+    }
   }, PURGE_MS);
   purger.unref();
 
@@ -2224,6 +2241,7 @@ export async function startAppServer(
 
   const listen = async (port: number, face: Face): Promise<{ server: Server; port: number }> => {
     const server = createServer((req, res) => {
+      endWhenStalled(req, res);
       void onRequest(req, res, face).catch((e) => {
         log(`request failed: ${(e as Error).message}`);
         if (!res.headersSent) writeJson(res, 500, { error: 'internal server error' });
@@ -2231,7 +2249,7 @@ export async function startAppServer(
       });
     });
     server.headersTimeout = 20_000;
-    server.requestTimeout = 120_000;
+    server.requestTimeout = REQUEST_MS;
     server.timeout = 2 * CHECK_MS;
     const listenOn = (at: number) =>
       new Promise<void>((done, fail) => {

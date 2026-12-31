@@ -2,6 +2,7 @@ import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { loadConfig } from '../../server/config.ts';
 import { startAppServer } from '../../server/http.ts';
 import { PersonKey } from '../../../src/sync/seal.ts';
@@ -53,7 +54,7 @@ export async function fakeGithub(t) {
   };
 }
 
-export async function syncServer(t, extra = {}) {
+export async function syncServer(t, extra = {}, options = {}) {
   const root = mkdtempSync(join(tmpdir(), 'tycho-talk-sync-'));
   const github = await fakeGithub(t);
   const config = (port) =>
@@ -72,7 +73,7 @@ export async function syncServer(t, extra = {}) {
         ...extra,
       },
     );
-  let app = await startAppServer(config(0), { log: () => {} });
+  let app = await startAppServer(config(0), { log: () => {}, ...options });
   const { port } = app;
   const server = {
     root,
@@ -85,7 +86,7 @@ export async function syncServer(t, extra = {}) {
       app = null;
     },
     start: async () => {
-      app = await startAppServer(config(port), { log: () => {} });
+      app = await startAppServer(config(port), { log: () => {}, ...options });
     },
     copy: async () => {
       await server.stop();
@@ -107,6 +108,34 @@ export async function syncServer(t, extra = {}) {
     rmSync(root, { recursive: true, force: true });
   });
   return server;
+}
+
+export const bytes = (text) => new TextEncoder().encode(text);
+export const textOf = (data) => new TextDecoder().decode(data);
+export const code = (status, name) => (e) => e.status === status && e.code === name;
+export const count = (text, words) => text.split(words).length - 1;
+
+export function rows(server, sql, ...values) {
+  const database = new DatabaseSync(join(server.dir, 'sync.sqlite'));
+  try {
+    return database.prepare(sql).all(...values);
+  } finally {
+    database.close();
+  }
+}
+
+export function connection() {
+  const link = {
+    lost: null,
+    asked: [],
+    fetch: async (url, init) => {
+      link.asked.push(`${init.method} ${new URL(url).pathname.split('/').slice(5).join('/')}`);
+      const answer = await fetch(url, init);
+      if (link.lost?.test(`${init.method} ${url}`)) throw new TypeError('fetch failed');
+      return answer;
+    },
+  };
+  return link;
 }
 
 async function patientFetch(...request) {

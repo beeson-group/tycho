@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { EarlierTexts } from '../../src/edit/earlier.ts';
 import { parseVersion } from '../../src/session/protocol.ts';
@@ -11,22 +11,27 @@ import { PersonKey, randomBytes, TalkKey, toBase64Url } from '../../src/sync/sea
 import { SyncAccount } from '../../src/sync/talk.ts';
 import { random } from '../../test/helpers/devices.mjs';
 import { startDeviceServer } from '../server/device-server.ts';
-import { DECK, env, fakeGithub, filesIn, newWord, REPO_ROOT, settle, signedIn, syncServer, together, writeWord } from './helpers/sync.mjs';
+import {
+  bytes,
+  code,
+  connection,
+  count,
+  DECK,
+  env,
+  fakeGithub,
+  filesIn,
+  newWord,
+  REPO_ROOT,
+  rows,
+  settle,
+  signedIn,
+  syncServer,
+  textOf,
+  together,
+  writeWord,
+} from './helpers/sync.mjs';
 
-const bytes = (text) => new TextEncoder().encode(text);
-const textOf = (data) => new TextDecoder().decode(data);
-const code = (status, name) => (e) => e.status === status && e.code === name;
-const count = (text, words) => text.split(words).length - 1;
 const DAY = 24 * 60 * 60 * 1000;
-
-function rows(server, sql, ...values) {
-  const database = new DatabaseSync(join(server.dir, 'sync.sqlite'));
-  try {
-    return database.prepare(sql).all(...values);
-  } finally {
-    database.close();
-  }
-}
 
 test('a sealed text is opened only with the key, the talk, and the label with which it was sealed', async () => {
   const key = await TalkKey.make('talk-one');
@@ -87,7 +92,23 @@ test('two devices sync a talk, and a word of it is not found on the disk of the 
   assert.equal(await first.read('files/halofigure.svg'), null);
 
   await server.stop();
-  const words = ['Libration', 'Manifoldword', 'Resonanceword', 'Words of', '<section>', 'Zanzibar', 'Coverpicture', 'Remarkable', 'Yesterdaytext', 'halofigure', 'Figurewords', 'index.html', 'comments', 'cover', 'versions/'];
+  const words = [
+    'Libration',
+    'Manifoldword',
+    'Resonanceword',
+    'Words of',
+    '<section>',
+    'Zanzibar',
+    'Coverpicture',
+    'Remarkable',
+    'Yesterdaytext',
+    'halofigure',
+    'Figurewords',
+    'index.html',
+    'comments',
+    'cover',
+    'versions/',
+  ];
   const secrets = [ann.session, 'gho_', Buffer.from(first.key.raw).toString('base64url'), JSON.parse(ann.key.text).d];
   const files = filesIn(server.dir);
   assert.ok(files.length > 5);
@@ -343,17 +364,12 @@ test('a device that was away while changes were removed loses nothing', async (t
 
 test('a change whose answer was lost is sent again, and is in the talk once', async (t) => {
   const server = await syncServer(t);
-  let lose = false;
-  const unreliable = async (...request) => {
-    const answer = await fetch(...request);
-    if (lose) throw new TypeError('fetch failed');
-    return answer;
-  };
-  const [first, second] = await together(await server.person('ann', { fetch: unreliable }), await server.person('ben'));
+  const link = connection();
+  const [first, second] = await together(await server.person('ann', link), await server.person('ben'));
   first.edit(first.text.replace('Words of slide 0', 'Words sent twice'));
-  lose = true;
+  link.lost = /./;
   await assert.rejects(first.send());
-  lose = false;
+  link.lost = null;
   await first.send();
   await settle(first, second);
   assert.equal(count(second.text, 'Words sent twice'), 1);
@@ -401,6 +417,7 @@ test('every confirmed letter is in the talk after the server was killed (#941)',
     });
   };
   const kill = async () => {
+    if (child.exitCode !== null || child.signalCode) return;
     const gone = new Promise((done) => child.once('exit', done));
     child.kill('SIGKILL');
     await gone;
@@ -424,10 +441,10 @@ test('every confirmed letter is in the talk after the server was killed (#941)',
         }
       }
     });
-    await new Promise((done) => setTimeout(done, 250 + 100 * round));
+    do await new Promise((done) => setTimeout(done, 250 + 100 * round));
+    while (Math.min(...confirmed) <= 3);
     await kill();
     await Promise.all(authors);
-    assert.ok(Math.min(...confirmed) > 3, `${confirmed} letters were confirmed`);
     letters += confirmed[0] + confirmed[1];
     assert.equal(await start(new URL(url).port), url);
     const { text } = await people[0].open(talks[0].id);
@@ -438,12 +455,36 @@ test('every confirmed letter is in the talk after the server was killed (#941)',
   t.diagnostic(`${letters} confirmed letters`);
 });
 
+test('the server stops at its start below the release of Node.js that package.json names, with one message', async () => {
+  const { engines } = JSON.parse(readFileSync(join(REPO_ROOT, 'app', 'package.json'), 'utf8'));
+  const [, major, minor] = /^>=(\d+)\.(\d+)\.0$/.exec(engines.node);
+  const release = `${major}.${minor - 1}.9`;
+  const older = `data:text/javascript,Object.defineProperty(process, 'versions', { value: { ...process.versions, node: '${release}' } })`;
+  const child = spawn(
+    process.execPath,
+    ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', '--import', older, join(REPO_ROOT, 'app', 'server', 'main.ts')],
+    { env: { PATH: process.env.PATH } },
+  );
+  let said = '';
+  child.stderr.on('data', (data) => (said += data));
+  const [status] = await once(child, 'close');
+  assert.equal(status, 1);
+  assert.equal(
+    said,
+    `The server of tycho.talk needs Node.js ${major}.${minor}.0 or later, and this is Node.js ${release}. Install a newer one from https://nodejs.org\n`,
+  );
+});
+
 test('a change that cannot be opened is passed over by every device, and the edits after it are kept', async (t) => {
   const server = await syncServer(t);
   const ann = await server.person('ann');
   const [first, second] = await together(ann, await server.person('ben'));
   const { n } = parseVersion(first.version);
-  await ann.request('POST', `talks/${first.id}/changes?client=${toBase64Url(randomBytes(12))}&seq=1&base=${first.version}`, await (await TalkKey.make(first.id)).seal('change', bytes('[]')));
+  await ann.request(
+    'POST',
+    `talks/${first.id}/changes?client=${toBase64Url(randomBytes(12))}&seq=1&base=${first.version}`,
+    await (await TalkKey.make(first.id)).seal('change', bytes('[]')),
+  );
   second.edit(second.text.replace('Words of slide 1', 'Words after it'));
   await settle(first, second);
   assert.equal(first.text, DECK.replace('Words of slide 1', 'Words after it'));

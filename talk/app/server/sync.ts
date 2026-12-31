@@ -207,7 +207,9 @@ export class SyncServer {
       this.database.exec('COMMIT');
       return result;
     } catch (e) {
-      if (this.database.isTransaction) this.database.exec('ROLLBACK');
+      try {
+        this.database.exec('ROLLBACK');
+      } catch {}
       throw e;
     }
   }
@@ -268,7 +270,7 @@ export class SyncServer {
 
   private setKey(account: AccountRow, { publicKey }: Record<string, unknown>): AccountInfo {
     const key = matching(publicKey, PUBLIC_KEY);
-    const set = this.one<AccountRow>('UPDATE accounts SET public_key = ?1 WHERE id = ?2 AND (public_key IS NULL OR public_key = ?1) RETURNING *', key, account.id);
+    const set = this.one<AccountRow>('UPDATE accounts SET public_key = ? WHERE id = ? AND (public_key IS NULL OR public_key = ?) RETURNING *', key, account.id, key);
     if (!set) throw new Refusal(409, 'another-key', 'this account has another key');
     return infoOf(set);
   }
@@ -313,7 +315,8 @@ export class SyncServer {
   }
 
   private charge(owner: number, bytes: number): void {
-    if (!this.one('UPDATE accounts SET used = used + ?1 WHERE id = ?2 AND (?1 <= 0 OR used + ?1 <= max) RETURNING id', bytes, owner)) throw storageFull();
+    this.fits(owner, bytes);
+    this.all('UPDATE accounts SET used = used + ? WHERE id = ?', bytes, owner);
   }
 
   private fits(owner: number, bytes: number): void {

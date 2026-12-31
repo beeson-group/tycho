@@ -1,0 +1,19 @@
+import { app, dialog, shell } from 'electron';
+import { startDesktop } from './app.ts';
+
+if (!app.requestSingleInstanceLock()) app.exit(0);
+else
+  startDesktop({
+    visible: true,
+    chooseFolder: async (window, from) => {
+      const { canceled, filePaths } = await dialog.showOpenDialog(window, { defaultPath: from, properties: ['openDirectory', 'createDirectory'] });
+      return canceled ? null : (filePaths[0] ?? null);
+    },
+    showInFinder: (folder) => shell.showItemInFolder(folder),
+    openExternal: (url) => void shell.openExternal(url),
+    openAtLogin: () => app.getLoginItemSettings().openAtLogin,
+    setOpenAtLogin: (openAtLogin) => app.setLoginItemSettings({ openAtLogin }),
+  }).catch((e: Error) => {
+    process.stderr.write(`${e.stack ?? e.message}\n`);
+    app.exit(1);
+  });

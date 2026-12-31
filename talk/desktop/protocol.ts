@@ -1,0 +1,20 @@
+import type { DevicePorts } from '../app/server/device-server.ts';
+
+export type PageCall =
+  | { op: 'open'; width: number; height: number; proxy: string }
+  | { op: 'send'; page: number; method: string; params?: Record<string, unknown> }
+  | { op: 'close'; page: number };
+
+export type ServerRequest = { name: 'start'; dataDir: string; repoRoot: string } | { name: 'stop' } | { name: 'answer'; id: number; value?: unknown; error?: string };
+export type ServerMessage = ({ name: 'started' } & ServerStarted) | { name: 'page'; id: number; call: PageCall };
+export type ServerStarted = { origin: string; key: string; session: string; ports: DevicePorts };
+
+const HOME_HOST = 'app.tycho.localhost';
+const DECK_HOSTS = '-deck.tycho.localhost';
+
+export function isOwnUrl(url: string, ports: DevicePorts): boolean {
+  if (!URL.canParse(url)) return false;
+  const { protocol, hostname, port } = new URL(url);
+  if (protocol !== 'http:') return false;
+  return (hostname === HOME_HOST && port === String(ports.home)) || (hostname.endsWith(DECK_HOSTS) && port === String(ports.decks));
+}

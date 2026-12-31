@@ -41,6 +41,7 @@ export type VerifyResult = {
 };
 
 type BrowserHandle = Awaited<ReturnType<typeof launch>>;
+export type LaunchBrowser = (options: { proxy: string }) => Promise<Pick<BrowserHandle, 'newPage' | 'close'>>;
 type PageHandle = Awaited<ReturnType<BrowserHandle['newPage']>>;
 
 const DECK_PROBLEMS = `[
@@ -218,6 +219,7 @@ export class WarmVerifier {
   private readonly stepGuard: number;
   private readonly checkMs: number;
   private readonly thumbnailMs: number;
+  private readonly launchBrowser: LaunchBrowser;
 
   constructor(
     config: ServerConfig,
@@ -227,6 +229,7 @@ export class WarmVerifier {
     stepGuard = STEP_GUARD,
     checkMs = CHECK_MS,
     thumbnailMs = THUMBNAIL_MS,
+    launchBrowser: LaunchBrowser = launch as LaunchBrowser,
   ) {
     this.config = config;
     this.pool = pool;
@@ -235,6 +238,7 @@ export class WarmVerifier {
     this.stepGuard = stepGuard;
     this.checkMs = checkMs;
     this.thumbnailMs = thumbnailMs;
+    this.launchBrowser = launchBrowser;
   }
 
   evictProject(projectId: string): void {
@@ -306,16 +310,15 @@ export class WarmVerifier {
     if (this.closed) throw new Error('verifier closing');
     if (this.browser) return this.browser;
     if (!this.launching) {
-      const launchBrowser = launch as (opts?: { proxy?: string }) => ReturnType<typeof launch>;
       this.launching = stageProxy()
-        .then((proxy) => launchBrowser({ proxy }))
+        .then((proxy) => this.launchBrowser({ proxy }))
         .then(async (b) => {
           this.launching = null;
           if (this.closed) {
             await b.close().catch(() => {});
             throw new Error('verifier closing');
           }
-          this.browser = offline(b);
+          this.browser = offline(b as BrowserHandle);
           return this.browser;
         })
         .catch((err) => {

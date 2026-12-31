@@ -422,6 +422,20 @@ export class FileStore implements AppStore {
     });
   }
 
+  signInDevice(tokenHash: string, name: string): UserRecord {
+    const now = Date.now();
+    let user = this.state.users.find((u) => u.provider === 'local' && u.externalId === 'device');
+    if (!user) {
+      user = { id: newId('usr'), provider: 'local', externalId: 'device', login: 'device', name, role: 'member', status: 'active', createdAt: now, lastLoginAt: now, isOrgMember: false };
+      this.state.users.push(user);
+    }
+    user.name = name;
+    user.lastLoginAt = now;
+    this.state.sessions = [{ tokenHash, userId: user.id, expiresAt: Number.MAX_SAFE_INTEGER, createdAt: now }];
+    this.save();
+    return { ...user };
+  }
+
   async listDashboard(tokenHash: string): Promise<Dashboard> {
     const user = this.activeUser(tokenHash);
     const byId = new Map<string, ProjectWithRole>();

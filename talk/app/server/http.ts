@@ -2,7 +2,7 @@ import { createReadStream, existsSync, lstatSync, readFileSync, rmSync, statSync
 import { lstat, open, readFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { extname, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream';
 import { promisify } from 'node:util';
@@ -30,8 +30,9 @@ import {
   verifyProjectTicket,
   type TicketPurpose,
 } from './auth.ts';
-import { freeCliTokenName } from '../convex/lib.ts';
+import { freeCliTokenName, MAX_TITLE } from '../convex/lib.ts';
 import { isWildcardOrigin, projectLabel, projectOrigin, type ServerConfig } from './config.ts';
+import { readTalkFolder, type Device, type OpenedFolder } from './device.ts';
 import { ExportQueue } from './exports.ts';
 import { CopyGrants, serveCopy } from './grants.ts';
 import {
@@ -57,12 +58,13 @@ import {
   writeProjectFile,
 } from './files.ts';
 import { authorizeRepoLink, flushSession, GitAutoBackup, gitCommit, gitCommitAndSync, gitDiff, GitError, gitFetch, gitHead, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, linkGitRepo, redact, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback } from './git.ts';
+import { APP_KEY_HEADER } from './key.ts';
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
 import { ProjectPool } from './pool.ts';
 import { createStore, type AppStore, type Dashboard, type ProjectAccess, type ProjectRecord } from './store.ts';
-import { listThemeVersions, previewThemeMigration, resolveTheme, themeFiles, themeVersionOf, upgradeProjectTheme } from './themes.ts';
+import { keepTheme, listThemeVersions, previewThemeMigration, resolveTheme, themeFiles, themeVersionOf, upgradeProjectTheme } from './themes.ts';
 import { transferSlideAssets } from './transfer.ts';
-import { CHECK_MS, coverOf, deckSlides, Thumbs, WarmVerifier, withCover } from './verify.ts';
+import { CHECK_MS, coverOf, deckSlides, Thumbs, WarmVerifier, withCover, type LaunchBrowser } from './verify.ts';
 
 export type RunningAppServer = {
   server: Server;
@@ -88,6 +90,7 @@ const ZIP_PIECE = 1024 * 1024;
 const TICKET_TTL_MS = 60_000;
 const PURGE_MS = 60 * 60_000;
 type Face = 'dashboard' | 'deck' | 'show';
+const digest = (text: string) => createHash('sha256').update(text).digest();
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const SHARED_ORIGIN_CSP = "object-src 'none'; base-uri 'self'; form-action 'self'";
 const RAW_CSP = "default-src 'none'; sandbox";
@@ -460,11 +463,12 @@ function writeThumb(req: IncomingMessage, res: ServerResponse, url: URL, thumb: 
 
 export async function startAppServer(
   config: ServerConfig,
-  options: { store?: AppStore; log?: (message: string) => void; grants?: CopyGrants } = {},
+  options: { store?: AppStore; log?: (message: string) => void; grants?: CopyGrants; device?: Device; key?: string; launchBrowser?: LaunchBrowser } = {},
 ): Promise<RunningAppServer> {
   const log = options.log ?? ((m: string) => process.stderr.write(`${m}\n`));
   const store = options.store ?? createStore(config.convexUrl, config.internalSecret, config.dataDir);
-  const pool = new ProjectPool(config, log);
+  const device = options.device ?? null;
+  const pool = new ProjectPool(config, log, device);
   const grants = options.grants ?? new CopyGrants();
   const ticketSecret = config.internalSecret || randomBytes(32).toString('base64url');
   const usedTickets = new Map<string, number>();
@@ -552,6 +556,7 @@ export async function startAppServer(
   async function rollbackCreation(projectId: string, dir: string | null): Promise<void> {
     try {
       if (dir) deleteProjectFolder(dir);
+      device?.forget(projectId);
     } catch (e) {
       log(`could not remove the folder of ${projectId}: ${(e as Error).message}`);
     }
@@ -560,6 +565,28 @@ export async function startAppServer(
     } catch (e) {
       log(`could not remove the record of ${projectId}: ${(e as Error).message}`);
     }
+  }
+
+  async function openFolder(on: Device, tokenHash: string, folder: OpenedFolder): Promise<string> {
+    const known = on.idOf(folder.dir);
+    if (known) {
+      if (await store.getAccess(tokenHash, known)) return known;
+      try {
+        await store.restoreProject(tokenHash, known);
+        pool.readmit(known);
+        return known;
+      } catch {
+        on.forget(known);
+      }
+    }
+    const themeVersion = folder.themeVersion ?? config.currentThemeVersion;
+    keepTheme(config, folder.dir, themeVersion);
+    resolveTheme(config, themeVersion);
+    const slug = `${cleanStem(folder.title, 'talk')}-${randomBytes(3).toString('hex')}`;
+    const project = await store.createProject(tokenHash, { slug, title: folder.title.slice(0, MAX_TITLE), kind: folder.kind, themeVersion });
+    on.add(project.id, folder.dir);
+    await sized(tokenHash, project, folder.dir);
+    return project.id;
   }
 
   async function sized(tokenHash: string, project: ProjectRecord, dir: string): Promise<ProjectRecord> {
@@ -572,7 +599,7 @@ export async function startAppServer(
   }
 
   const gitAutoBackup = new GitAutoBackup(config, pool, { list: () => store.listScheduledBackups(), one: (id) => store.scheduledBackup(id) }, log);
-  const verifier = new WarmVerifier(config, pool, log);
+  const verifier = new WarmVerifier(config, pool, log, undefined, undefined, undefined, undefined, options.launchBrowser);
   const logoFiles = new LogoFiles(join(config.dataDir, 'logos'));
   const thumbs = new Thumbs(
     join(config.dataDir, 'thumbs'),
@@ -627,6 +654,7 @@ export async function startAppServer(
     const owner = people.find((p) => p.id === project.ownerId);
     return {
       ...forRole(project),
+      ...(device && { folder: device.dirOf(project.id) }),
       thumbRev: thumbs.revOf(pool.projectDir(project.id), project.themeVersion),
       owner: { name: owner?.name ?? '', avatarUrl: owner?.avatarUrl },
       shared: people.length > 1,
@@ -845,17 +873,35 @@ export async function startAppServer(
         let dir: string | null = null;
         try {
           const logos = await withFileLock(`logos of ${auth.user.id}`, async () => logoFiles.forNewTalk((await store.whoami(auth.tokenHash)) ?? auth.user));
-          dir = pool.projectDir(project.id);
+          dir = pool.newProjectDir(project.id, project.title);
           initProjectFolder(dir, { title: project.title, kind: project.kind, themeVersion: project.themeVersion, template, repoRoot: config.repoRoot, logos });
         } catch (e) {
           log(`could not create the folder of ${project.id}: ${(e as Error).message}`);
           await rollbackCreation(project.id, dir && (e as NodeJS.ErrnoException).code !== 'EEXIST' ? dir : null);
-          writeJson(res, 500, { error: 'the project folder could not be created' });
+          writeJson(res, 500, { error: e instanceof ProjectPathError ? e.message : 'the project folder could not be created' });
           return;
         }
         writeJson(res, 201, { project: { ...(await sized(auth.tokenHash, project, dir)), role: 'owner' } });
         return;
       }
+    }
+
+    if (device && path === '/api/device' && method === 'GET') {
+      writeJson(res, 200, device.settings());
+      return;
+    }
+
+    if (device && path === '/api/device' && method === 'PATCH') {
+      const body = await readJsonBody(req);
+      const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
+      writeJson(res, 200, device.change({ location: text(body.location), name: text(body.name) }));
+      return;
+    }
+
+    if (device && path === '/api/device/open' && method === 'POST') {
+      const folder = readTalkFolder(String((await readJsonBody(req)).folder ?? ''));
+      writeJson(res, 200, { id: await withFileLock('opened folders', () => openFolder(device, auth.tokenHash, folder)) });
+      return;
     }
 
     const projectMatch = /^\/api\/projects\/([^/]+)(?:\/(.*))?$/.exec(path);
@@ -923,6 +969,11 @@ export async function startAppServer(
         }
       }
 
+      if (device && sub === 'move' && method === 'POST') {
+        writeJson(res, 200, { folder: await pool.moveProject(device, project.id, String((await readJsonBody(req)).to ?? '')) });
+        return;
+      }
+
       if (sub === 'ticket' && method === 'POST') {
         const ticket = ticketFor(access, auth.tokenHash, 'ticket', TICKET_TTL_MS);
         writeJson(res, 200, { ticket, launchUrl: `${deckOf(project.id)}/p/${encodeURIComponent(project.id)}/.auth?ticket=${encodeURIComponent(ticket)}` });
@@ -943,7 +994,7 @@ export async function startAppServer(
             const copy = await store.createProject(auth.tokenHash, { slug, title, kind: again.project.kind, themeVersion: again.project.themeVersion });
             let copyDir: string | null = null;
             try {
-              copyDir = pool.projectDir(copy.id);
+              copyDir = pool.newProjectDir(copy.id, copy.title);
               const deck = source ? Buffer.from(`${source.disk.bom ? '\ufeff' : ''}${source.authority.text}`, 'utf8') : undefined;
               duplicateProjectFolder(dir, copyDir, { title: copy.title, kind: copy.kind, themeVersion: copy.themeVersion, deck });
             } catch (e) {
@@ -2042,7 +2093,14 @@ export async function startAppServer(
     }, true, true);
   }
 
+  const keyDigest = options.key ? digest(options.key) : null;
+  const holdsKey = (req: IncomingMessage) => !keyDigest || timingSafeEqual(digest(String(req.headers[APP_KEY_HEADER] ?? '')), keyDigest);
+
   async function onRequest(req: IncomingMessage, res: ServerResponse, face: Face): Promise<void> {
+    if (!holdsKey(req)) {
+      writeJson(res, 403, { error: 'access denied' }, { Connection: 'close' });
+      return;
+    }
     if (closing) {
       writeJson(res, 503, { error: 'the server is shutting down' }, { Connection: 'close' });
       return;

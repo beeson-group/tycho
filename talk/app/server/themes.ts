@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import type { Overlays } from '../../src/edit/http.ts';
@@ -85,6 +85,22 @@ function releaseOf(config: ServerConfig, version: string): { theme: string; bran
 
 function validVersion(config: ServerConfig, version: string): boolean {
   return version === config.currentThemeVersion || releaseOf(config, version) !== null;
+}
+
+export function keepTheme(config: ServerConfig, dir: string, version: string): void {
+  if (!VERSION.test(version) || version.includes('..') || validVersion(config, version)) return;
+  const release = join(dir, 'theme', '.version');
+  if (!lstatSync(release, { throwIfNoEntry: false })?.isFile() || readFileSync(release, 'utf8').trim() !== version) return;
+  const target = join(config.themesDir, version);
+  const fresh = `${target}.new`;
+  rmSync(fresh, { recursive: true, force: true });
+  mkdirSync(fresh, { recursive: true });
+  for (const part of ['theme', 'brand']) {
+    if (lstatSync(join(dir, part), { throwIfNoEntry: false })?.isDirectory())
+      cpSync(join(dir, part), join(fresh, part), { recursive: true, filter: (path) => !lstatSync(path).isSymbolicLink() });
+  }
+  rmSync(target, { recursive: true, force: true });
+  renameSync(fresh, target);
 }
 
 export function listThemeVersions(config: ServerConfig): string[] {

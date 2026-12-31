@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { openProject, type ProjectSession } from '../../src/edit/project.ts';
 import type { Person } from '../../src/session/protocol.ts';
 import type { ServerConfig } from './config.ts';
+import type { Device } from './device.ts';
 import { deleteProjectFolder, projectFolder } from './files.ts';
 import { resolveTheme, themeFingerprint } from './themes.ts';
 
@@ -15,6 +16,7 @@ type Entry = {
 export class ProjectPool {
   private readonly config: ServerConfig;
   private readonly log: (message: string) => void;
+  private readonly device: Device | null;
   private readonly active = new Map<string, Entry>();
   private readonly inFlight = new Map<string, Promise<void>>();
   private readonly deleting = new Set<string>();
@@ -27,9 +29,10 @@ export class ProjectPool {
   private readonly evicted = new Set<(projectId: string) => void>();
   private readonly edited = new Set<(projectId: string) => void>();
 
-  constructor(config: ServerConfig, log: (message: string) => void = (m) => process.stderr.write(`${m}\n`)) {
+  constructor(config: ServerConfig, log: (message: string) => void = (m) => process.stderr.write(`${m}\n`), device: Device | null = null) {
     this.config = config;
     this.log = log;
+    this.device = device;
     if (config.idleEvictMs > 0) {
       const interval = Math.max(1000, Math.min(60_000, Math.floor(config.idleEvictMs / 3)));
       this.sweeper = setInterval(() => void this.sweepIdle(), interval);
@@ -40,7 +43,26 @@ export class ProjectPool {
   }
 
   projectDir(projectId: string): string {
+    if (this.device) return this.device.dirOf(projectId);
     return projectFolder(join(this.config.dataDir, 'projects'), projectId);
+  }
+
+  newProjectDir(projectId: string, title: string): string {
+    return this.device ? this.device.addNew(projectId, title) : this.projectDir(projectId);
+  }
+
+  async moveProject(device: Device, projectId: string, to: string): Promise<string> {
+    if (this.deleting.has(projectId)) throw new Error('project not found');
+    this.deleting.add(projectId);
+    try {
+      await this.evict(projectId);
+      return await this.serial(projectId, async () => {
+        await this.drained(projectId);
+        return device.move(projectId, to);
+      });
+    } finally {
+      this.deleting.delete(projectId);
+    }
   }
 
   leased(projectId: string): number {
@@ -197,7 +219,8 @@ export class ProjectPool {
       await this.evict(projectId);
       await this.serial(projectId, async () => {
         await this.drained(projectId);
-        deleteProjectFolder(this.projectDir(projectId));
+        if (!this.device || this.device.owns(projectId)) deleteProjectFolder(this.projectDir(projectId));
+        this.device?.forget(projectId);
       });
       this.dropped(projectId);
     } finally {

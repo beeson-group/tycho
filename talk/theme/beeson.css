@@ -101,8 +101,8 @@ html, body, .reveal-viewport { background: var(--bg); }
   color: var(--text);
 }
 .reveal .slides { text-align: left; }
-.reveal :is(section, h1, h2, h3, h4, h5, h6, p, li, dt, dd, blockquote, pre, code, td, th, caption, figcaption, a, span, b, i, u, s, kbd, var, em, strong, small, sub, sup, mark, cite, label, div, mjx-container)::selection { background-color: #1b334d; }
-html[data-theme="light"] .reveal :is(section, h1, h2, h3, h4, h5, h6, p, li, dt, dd, blockquote, pre, code, td, th, caption, figcaption, a, span, b, i, u, s, kbd, var, em, strong, small, sub, sup, mark, cite, label, div, mjx-container)::selection { background-color: #d3dced; }
+.reveal ::selection { background-color: #1b334d; }
+html[data-theme="light"] .reveal ::selection { background-color: #d3dced; }
 .reveal .slides section,
 .reveal .slides section > section {
   box-sizing: border-box;
@@ -113,7 +113,7 @@ html[data-theme="light"] .reveal :is(section, h1, h2, h3, h4, h5, h6, p, li, dt,
   font-weight: inherit;
   overflow: hidden;
 }
-.reveal .slides section[data-loading] { visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }
+.reveal .slides section[data-loading], .reveal .slides section[data-loading] * { visibility: hidden !important; }
 body[data-unfinished] { opacity: 0; }
 .reveal .slides.all-laid-out section { display: block !important; }
 .reveal .slides section .backdrop,
@@ -258,9 +258,7 @@ body[data-unfinished] { opacity: 0; }
 .reveal .foot a { text-decoration-thickness: 1px; }
 .reveal cite[data-key]::after { content: attr(data-n); margin-left: 3px; font-size: 0.55em; line-height: 0; vertical-align: super; font-style: normal; font-weight: 400; color: var(--subtle); }
 .reveal cite[data-missing]::after { color: var(--red); }
-@property --refs { syntax: '<length>'; inherits: false; initial-value: 0px; }
-.reveal .foot, .reveal .text-column { --refs: inherit; }
-.reveal .foot { bottom: calc(50px + var(--refs)); }
+.reveal .foot { bottom: calc(50px + var(--refs, 0px)); }
 .reveal .refs { display: flex; flex-wrap: wrap; column-gap: 44px; }
 .reveal .refs .ref { transition: opacity 400ms ease-out; }
 .reveal .refs .ref.off { opacity: 0; visibility: hidden; }

@@ -14,14 +14,18 @@ const LABELS_SHOWN = `[...new Set([...document.querySelectorAll('body, body *')]
 const ITEMS = `[...document.querySelectorAll('.menu [role=menuitem], .menu [role=separator]')].map((i) => i.textContent)`;
 const press = (selector, text) => `[...document.querySelectorAll('${selector}')].find((e) => ${text ? `e.textContent.trim() === ${JSON.stringify(text)}` : 'true'}).click()`;
 const STAND_IN = (place) => `(() => {
-  const at = { calls: [], place: ${JSON.stringify(place)}, login: false, run: null };
+  const at = { calls: [], place: ${JSON.stringify(place)}, login: false, runs: new Set(), run: (command) => at.runs.forEach((run) => run(command)) };
   window.standIn = at;
   window.tychoDesktop = {
     chooseFolder: async (from) => (at.calls.push(['choose', from]), at.place),
     showInFinder: async (folder) => void at.calls.push(['show', folder]),
     openAtLogin: async () => at.login,
     setOpenAtLogin: async (on) => (at.calls.push(['login', on]), (at.login = on)),
-    onCommand: (run) => ((at.run = run), () => {}),
+    cacheTalk: (id) => void at.calls.push(['cache', id]),
+    openTalk: (id, updateTheme) => void at.calls.push(['open', id, updateTheme]),
+    talkDrawn: (id) => void at.calls.push(['drawn', id]),
+    showHome: () => void at.calls.push(['home']),
+    onCommand: (run) => (at.runs.add(run), () => at.runs.delete(run)),
   };
 })()`;
 
@@ -119,12 +123,12 @@ test('the "…" menu ends with the folder of the talk, and Move To… moves it',
   };
   const [{ folder: at }] = (await page.evaluate(`fetch('/api/projects').then((r) => r.json())`)).projects;
   assert.deepEqual(await choose(LABELS.showInFinder), ['Rename', 'Set Cover…', 'Duplicate', 'Delete', '', LABELS.showInFinder, LABELS.copyPath, LABELS.moveTo]);
-  await page.waitFor(`window.standIn.calls.length === 1`);
+  await page.waitFor(`window.standIn.calls.some(([name]) => name === 'show')`);
   await page.evaluate(`Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => void window.standIn.calls.push(['copy', text]) } })`);
   await choose(LABELS.copyPath);
   await choose(LABELS.moveTo);
   await page.waitFor(`fetch('/api/projects').then((r) => r.json()).then((d) => d.projects[0].folder === ${JSON.stringify(join(place, 'talk-low-energy'))})`);
-  assert.deepEqual(await page.evaluate(`window.standIn.calls`), [['show', at], ['copy', at], ['choose', at]]);
+  assert.deepEqual(await page.evaluate(`window.standIn.calls.filter(([name]) => name !== 'cache')`), [['show', at], ['copy', at], ['choose', at]]);
 });
 
 test('Settings are saved, and Open Folder… opens the talk of the folder', { timeout: 60_000 }, async (t) => {
@@ -149,7 +153,26 @@ test('Settings are saved, and Open Folder… opens the talk of the folder', { ti
   await page.waitFor(`/not a talk/.test(document.querySelector('.toast.error')?.textContent)`);
   writeFileSync(join(place, 'empty', 'index.html'), '<!doctype html><title>Opened</title><div class="reveal"><div class="slides"><section><h2>One</h2></section></div></div>');
   await page.evaluate(`window.standIn.run({ name: 'open', folder: ${JSON.stringify(join(place, 'empty'))} })`);
-  await page.waitFor(`location.pathname.startsWith('/project/')`);
+  await page.waitFor(`window.standIn.calls.at(-1)[0] === 'open'`);
+  const { projects } = await page.evaluate(`fetch('/api/projects').then((r) => r.json())`);
+  assert.deepEqual(await page.evaluate(`window.standIn.calls.at(-1)`), ['open', projects.find((p) => p.title === 'Opened').id, false]);
+});
+
+test('the home page names the talk that was opened last, and is brought up to date when it is displayed again', { timeout: 60_000 }, async (t) => {
+  const { open } = await boot(t);
+  const page = await open();
+  await page.waitFor(`window.standIn.calls.some(([name, id]) => name === 'cache' && id === null)`);
+  const first = (await page.ask('/api/projects', { title: 'First' })).project.id;
+  const second = (await page.ask('/api/projects', { title: 'Second' })).project.id;
+  await page.evaluate(`window.standIn.run({ name: 'home' })`);
+  await page.waitFor(`document.querySelectorAll('.tile').length === 2`);
+  assert.deepEqual(await page.evaluate(`window.standIn.calls.at(-1)`), ['cache', second]);
+  await page.evaluate(`document.querySelector('[aria-label="Open First"]').click()`);
+  assert.deepEqual(await page.evaluate(`window.standIn.calls.at(-1)`), ['open', first, false]);
+  assert.equal(await page.evaluate(`location.pathname`), '/');
+  await page.evaluate(`window.standIn.run({ name: 'home' })`);
+  await page.waitFor(`window.standIn.calls.at(-1)[0] === 'cache'`);
+  assert.deepEqual(await page.evaluate(`window.standIn.calls.at(-1)`), ['cache', first]);
 });
 
 for (const width of [1440, 390]) {

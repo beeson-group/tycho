@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { inkOf, toneOf } from '../../../../src/session/protocol.ts';
 import { api, copyText, type DeletedProject, type PendingInvite, type PreloadedProject, type Project, type ProjectLaunch, type User } from '../api.ts';
-import { desktop, type Desktop } from '../desktop.ts';
+import { cacheTalk, desktop, type Desktop } from '../desktop.ts';
 import { LABELS } from '../desktop-labels.ts';
 import { ShareDialog } from './ShareDialog.tsx';
 import { Shell, type Section } from './Shell.tsx';
@@ -51,6 +51,7 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
       setInvites(data.pendingInvites);
       setDeleted(data.deleted);
       setCurrentThemeVersion(data.currentThemeVersion);
+      if (desktop) cacheTalk(desktop, data.projects);
     } catch (err) {
       fail(failure(err, 'The talks could not be loaded'));
     } finally {
@@ -65,7 +66,13 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
       if (document.visibilityState === 'visible') void reload.current();
     };
     document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
+    const quiet = desktop?.onCommand(({ name }) => {
+      if (name === 'home') void reload.current();
+    });
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      quiet?.();
+    };
   }, []);
 
   const attempt = async (run: () => Promise<unknown>, failed: string) => {
@@ -257,7 +264,7 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
 
       {shown?.kind === 'cover' && <CoverDialog project={shown.project} onSet={() => void load()} onError={fail} onClose={() => setShown(null)} />}
 
-      {showNew && <NewTalkDialog onCreated={(id) => onOpenProject(id)} onClose={() => setShowNew(false)} />}
+      {showNew && <NewTalkDialog onCreated={(id) => { setShowNew(false); onOpenProject(id); }} onClose={() => setShowNew(false)} />}
 
       {note && <Toast key={note.id} text={note.text} error={note.error} undo={note.undo ? () => void undo(note.undo!) : undefined} onDone={() => setNote(null)} />}
     </Shell>

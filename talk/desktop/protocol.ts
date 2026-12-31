@@ -6,7 +6,7 @@ export type PageCall =
   | { op: 'close'; page: number };
 
 export type ServerRequest = { name: 'start'; dataDir: string; repoRoot: string } | { name: 'stop' } | { name: 'answer'; id: number; value?: unknown; error?: string };
-export type ServerMessage = ({ name: 'started' } & ServerStarted) | { name: 'page'; id: number; call: PageCall };
+export type ServerMessage = ({ name: 'started' } & ServerStarted) | { name: 'page'; id: number; call: PageCall } | { name: 'memory'; short: boolean };
 export type ServerStarted = { origin: string; key: string; session: string; ports: DevicePorts };
 
 const HOME_HOST = 'app.tycho.localhost';

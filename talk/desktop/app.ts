@@ -1,7 +1,22 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeTheme, session, utilityProcess, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type UtilityProcess, type WebContents } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  Menu,
+  nativeTheme,
+  session,
+  utilityProcess,
+  WebContentsView,
+  type IpcMainEvent,
+  type IpcMainInvokeEvent,
+  type MenuItemConstructorOptions,
+  type UtilityProcess,
+  type WebContents,
+} from 'electron';
 import { join, resolve } from 'node:path';
 import type { DesktopCommand } from '../app/web/src/desktop.ts';
 import { APP_KEY_HEADER } from '../app/server/key.ts';
+import { CachedTalk } from './cached-talk.ts';
 import { menuTemplate } from './menu.ts';
 import { HiddenPages } from './pages.ts';
 import { isOwnUrl, type ServerMessage, type ServerRequest, type ServerStarted } from './protocol.ts';
@@ -15,11 +30,20 @@ export type System = {
   setOpenAtLogin: (on: boolean) => void;
 };
 
-export type Desktop = { window: BrowserWindow; origin: () => string; server: () => UtilityProcess; show: () => void };
+export type Desktop = {
+  window: BrowserWindow;
+  home: WebContentsView;
+  cached: CachedTalk;
+  origin: () => string;
+  server: () => UtilityProcess;
+  show: () => void;
+};
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 const PERMISSIONS = new Set(['fullscreen', 'clipboard-read', 'clipboard-sanitized-write', 'pointerLock']);
 const WEB = /^(https?|mailto):/;
+const BLANK = 'about:blank';
+const DRAWN_WHILE_HIDDEN = { show: true };
 const STOP_MS = 10_000;
 const RESTARTS = 3;
 const RESTARTS_MS = 60_000;
@@ -48,6 +72,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
       from.once('exit', () => pages.closeAll());
       from.on('message', (message: ServerMessage) => {
         if (message.name === 'started') return done(message);
+        if (message.name === 'memory') return cached.shortOfMemory(message.short);
         const { id, call } = message;
         pages.answer(call).then(
           (value) => from.postMessage({ name: 'answer', id, value } satisfies ServerRequest),
@@ -69,9 +94,10 @@ export async function startDesktop(system: System): Promise<Desktop> {
     const now = Date.now();
     crashes.push(now);
     if (crashes.filter((at) => now - at < RESTARTS_MS).length > RESTARTS) return app.exit(1);
-    const path = window.webContents.getURL().replace(started.origin, '') || '/';
     await connect();
-    if (!window.isDestroyed()) await window.loadURL(`${started.origin}${path}`);
+    if (window.isDestroyed()) return;
+    await home.webContents.loadURL(`${started.origin}/`);
+    cached.reload();
   };
 
   await connect();
@@ -79,7 +105,9 @@ export async function startDesktop(system: System): Promise<Desktop> {
   session.defaultSession.webRequest.onBeforeSendHeaders((details, answer) =>
     answer({ requestHeaders: own(details.url) ? { ...details.requestHeaders, [APP_KEY_HEADER]: started.key } : details.requestHeaders }),
   );
-  session.defaultSession.setPermissionRequestHandler((_contents, permission, answer, { requestingUrl }) => answer(PERMISSIONS.has(permission) && own(requestingUrl)));
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, answer, { requestingUrl }) =>
+    answer(PERMISSIONS.has(permission) && own(requestingUrl)),
+  );
   session.defaultSession.setPermissionCheckHandler((_contents, permission, requestingOrigin) => PERMISSIONS.has(permission) && own(requestingOrigin));
 
   const guard = (contents: WebContents) => {
@@ -89,13 +117,16 @@ export async function startDesktop(system: System): Promise<Desktop> {
       if (WEB.test(event.url)) system.openExternal(event.url);
     });
     contents.setWindowOpenHandler(({ url }) => {
-      if (url === '' || url === 'about:blank' || own(url)) return { action: 'allow', overrideBrowserWindowOptions: { show: system.visible, webPreferences: { preload: undefined } } };
+      if (url === '' || url === 'about:blank' || own(url))
+        return { action: 'allow', overrideBrowserWindowOptions: { show: system.visible, webPreferences: { preload: undefined } } };
       if (WEB.test(url)) system.openExternal(url);
       return { action: 'deny' };
     });
     contents.on('did-create-window', (child) => guard(child.webContents));
   };
 
+  const webPreferences = { preload: join(import.meta.dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false };
+  const backgroundColor = nativeTheme.shouldUseDarkColors ? '#2b2b2d' : '#f7f7f8';
   const window = new BrowserWindow({
     show: false,
     title: 'tycho.talk',
@@ -103,10 +134,40 @@ export async function startDesktop(system: System): Promise<Desktop> {
     height: 860,
     minWidth: 480,
     minHeight: 400,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#2b2b2d' : '#f7f7f8',
-    webPreferences: { preload: join(import.meta.dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false },
+    backgroundColor,
+    webPreferences,
   });
-  guard(window.webContents);
+  const talk = window.webContents;
+  const home = new WebContentsView({ webPreferences: system.visible ? webPreferences : { ...webPreferences, ...DRAWN_WHILE_HIDDEN } });
+  home.setBackgroundColor(backgroundColor);
+  window.contentView.addChildView(home);
+  const fit = () => {
+    const [width, height] = window.getContentSize();
+    home.setBounds({ x: 0, y: 0, width: width!, height: height! });
+  };
+  fit();
+  window.on('resize', fit);
+  guard(talk);
+  guard(home.webContents);
+
+  let next = BLANK;
+  const cached = new CachedTalk({
+    load: (path) => {
+      next = path === null ? BLANK : `${started.origin}${path}`;
+      void talk.loadURL(next).catch(() => {});
+    },
+    reveal: () => {
+      home.setVisible(false);
+      talk.focus();
+    },
+    cover: () => {
+      home.setVisible(true);
+      home.webContents.send('command', { name: 'home' } satisfies DesktopCommand);
+      home.webContents.focus();
+    },
+  });
+  talk.on('render-process-gone', () => cached.reload());
+  home.webContents.on('render-process-gone', () => void home.webContents.loadURL(`${started.origin}/`).catch(() => {}));
 
   const show = () => {
     if (!system.visible) return;
@@ -115,9 +176,10 @@ export async function startDesktop(system: System): Promise<Desktop> {
   };
 
   let unsaved = 0;
-  window.webContents.on('will-prevent-unload', (event) => {
-    if (!quitting || ++unsaved > UNSAVED_TRIES) return event.preventDefault();
-    setTimeout(() => app.quit(), UNSAVED_MS);
+  talk.on('did-navigate', () => (unsaved = 0));
+  talk.on('will-prevent-unload', (event) => {
+    if (++unsaved > UNSAVED_TRIES) return event.preventDefault();
+    setTimeout(() => (quitting ? app.quit() : void talk.loadURL(next).catch(() => {})), UNSAVED_MS);
   });
 
   window.on('close', (event) => {
@@ -128,29 +190,39 @@ export async function startDesktop(system: System): Promise<Desktop> {
     window.setFullScreen(false);
   });
 
-  let listening = false;
-  const waiting: DesktopCommand[] = [];
-  window.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
-    if (isMainFrame && !isSameDocument) listening = false;
-  });
-  const command = (next: DesktopCommand) => {
+  const waiting = new Map<WebContents, DesktopCommand[] | null>([talk, home.webContents].map((contents) => [contents, []]));
+  for (const contents of waiting.keys())
+    contents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
+      if (isMainFrame && !isSameDocument) waiting.set(contents, []);
+    });
+  const command = (given: DesktopCommand) => {
     show();
-    if (listening) window.webContents.send('command', next);
-    else waiting.push(next);
+    const contents = cached.inFront ? talk : home.webContents;
+    const before = waiting.get(contents);
+    if (before) before.push(given);
+    else contents.send('command', given);
   };
 
-  const fromHome = (event: { sender: WebContents; senderFrame: IpcMainInvokeEvent['senderFrame'] }) =>
-    event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame && event.senderFrame.origin === started.origin;
+  const fromApp = ({ sender, senderFrame }: { sender: WebContents; senderFrame: IpcMainInvokeEvent['senderFrame'] }) =>
+    waiting.has(sender) && senderFrame === sender.mainFrame && senderFrame.origin === started.origin;
   const handle = <T>(name: string, run: (value: unknown) => T) =>
     ipcMain.handle(name, (event, value: unknown) => {
-      if (!fromHome(event)) throw new Error('access denied');
+      if (!fromApp(event)) throw new Error('access denied');
       return run(value);
     });
-  ipcMain.on('listening', (event) => {
-    if (!fromHome(event)) return;
-    listening = true;
-    for (const next of waiting.splice(0)) window.webContents.send('command', next);
+  const listen = (name: string, run: (event: IpcMainEvent, value: unknown, more: unknown) => void) =>
+    ipcMain.on(name, (event, value: unknown, more: unknown) => {
+      if (fromApp(event)) run(event, value, more);
+    });
+  listen('listening', ({ sender }) => {
+    const before = waiting.get(sender) ?? [];
+    waiting.set(sender, null);
+    for (const given of before) sender.send('command', given);
   });
+  listen('cache-talk', (_event, id) => cached.cache(typeof id === 'string' ? id : null));
+  listen('open-talk', (_event, id, updateTheme) => cached.open(String(id), updateTheme === true));
+  listen('talk-drawn', (_event, id) => cached.drew(String(id)));
+  listen('show-home', () => cached.home());
   handle('choose-folder', (from) => system.chooseFolder(window, String(from)));
   handle('show-in-finder', (folder) => system.showInFinder(String(folder)));
   handle('open-at-login', () => system.openAtLogin());
@@ -164,7 +236,11 @@ export async function startDesktop(system: System): Promise<Desktop> {
     const folder = await system.chooseFolder(window);
     if (folder) command({ name: 'open', folder });
   };
-  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate({ settings: () => command({ name: 'settings' }), openFolder: () => void openFolder() }) as MenuItemConstructorOptions[]));
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate(
+      menuTemplate({ settings: () => command({ name: 'settings' }), openFolder: () => void openFolder() }) as MenuItemConstructorOptions[],
+    ),
+  );
 
   app.on('activate', show);
   app.on('second-instance', show);
@@ -186,7 +262,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
     send({ name: 'stop' });
   });
 
-  await window.loadURL(`${started.origin}/`);
+  await home.webContents.loadURL(`${started.origin}/`);
   show();
-  return { window, origin: () => started.origin, server: () => server, show };
+  return { window, home, cached, origin: () => started.origin, server: () => server, show };
 }

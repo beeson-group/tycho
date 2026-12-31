@@ -8,6 +8,10 @@ if (HOME.test(location.origin))
     showInFinder: (folder) => ipcRenderer.invoke('show-in-finder', folder),
     openAtLogin: () => ipcRenderer.invoke('open-at-login'),
     setOpenAtLogin: (on) => ipcRenderer.invoke('set-open-at-login', on),
+    cacheTalk: (id) => ipcRenderer.send('cache-talk', id),
+    openTalk: (id, updateTheme) => ipcRenderer.send('open-talk', id, updateTheme),
+    talkDrawn: (id) => ipcRenderer.send('talk-drawn', id),
+    showHome: () => ipcRenderer.send('show-home'),
     onCommand: (run) => {
       const listen = (_event, command) => run(command);
       ipcRenderer.on('command', listen);

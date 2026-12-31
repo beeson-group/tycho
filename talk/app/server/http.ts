@@ -658,7 +658,7 @@ export async function startAppServer(
       thumbRev: thumbs.revOf(pool.projectDir(project.id), project.themeVersion),
       owner: { name: owner?.name ?? '', avatarUrl: owner?.avatarUrl },
       shared: people.length > 1,
-      present: pool.peopleIn(project.id).map(({ person, name, color }) => ({ name, color, avatarUrl: pictures.get(person) })),
+      present: (device ? [] : pool.peopleIn(project.id)).map(({ person, name, color }) => ({ name, color, avatarUrl: pictures.get(person) })),
     };
   }
 

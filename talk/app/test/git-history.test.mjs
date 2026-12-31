@@ -175,7 +175,7 @@ test('the repositories come from the installation of the App, and a missing perm
   assert.deepEqual([refused.status, refused.data.error], [403, 'the GitHub App is not allowed to create a repository in beeson-group (403)']);
   may = true;
   const alone = await ask('', { name: 'new-talk' });
-  assert.deepEqual([alone.status, alone.data.error], [502, 'beeson-group/new-talk was created, but GitHub did not give ben access to it (403)']);
+  assert.deepEqual([alone.status, alone.data.error], [502, 'beeson-group/new-talk was created, but it is not connected yet, since GitHub did not give ben access to it (403)']);
   grants = true;
   assert.deepEqual((await ask('', { name: 'new-talk' })).data, { repo: 'beeson-group/new-talk' });
   assert.ok(asked.some(([method, url, body]) => method === 'POST' && url === '/orgs/beeson-group/repos' && body === '{"name":"new-talk","private":true}'));

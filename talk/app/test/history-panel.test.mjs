@@ -501,6 +501,25 @@ test('while a connection is being made, the search field and the rows cannot be 
   await at.page.close();
 });
 
+test('when a new repository was created but not connected, the message says so, and Connect connects it', TIME, async (t) => {
+  const { talk, calls, github } = await onGithub(t, true);
+  github.refused = '/repos/beeson-group/the-rehearsal-talk';
+  const at = await chooser(talk);
+  await callIn(at.page, BUTTON, 'New Repository');
+  await at.page.waitFor(`!!${CONNECT}.querySelector('[role=option] input')`);
+  await callIn(at.page, BUTTON, 'Connect');
+  await at.page.waitFor(`!!document.querySelector('.toast.error')`, 15_000);
+  assert.match(await at.page.evaluate(`document.querySelector('.toast.error').textContent`), /beeson-group\/the-rehearsal-talk was created, but it is not connected yet: .*\(500\)/);
+  assert.equal((await linkOf(talk)).githubRepo, null);
+  assert.deepEqual(await at.page.evaluate(`[${CHOSEN}, ${READY}]`), ['the-rehearsal-talk', true]);
+  github.refused = '';
+  await callIn(at.page, BUTTON, 'Connect');
+  await at.page.waitFor(`!${CONNECT}`, 15_000);
+  assert.deepEqual(await linkOf(talk), { githubRepo: 'beeson-group/the-rehearsal-talk', githubBranch: 'main', autoBackupMinutes: 0 });
+  assert.equal(calls.filter((c) => c === 'POST /orgs/beeson-group/repos').length, 1);
+  await at.page.close();
+});
+
 for (const [device, width, height, mobile] of [['a desktop', 1280, 800, false], ['a phone', 390, 844, true]]) {
   test(`on ${device}, an open version has the old slide above the current one, and Restore Slide and Restore All save the deck first`, TIME, async (t) => {
     const talk = await rig(t);

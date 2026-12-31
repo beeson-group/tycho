@@ -21,6 +21,7 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
   const [owner, setOwner] = useState('');
   const [found, setFound] = useState<{ query: string; repositories: Repository[] } | null>(null);
   const [refused, setRefused] = useState('');
+  const [made, setMade] = useState<Repository | null>(null);
   const [picked, setPicked] = useState('');
   const [name, setName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -54,7 +55,8 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
   const nameOf = ({ repo }: Repository) => (owner && repo.startsWith(`${owner}/`) ? repo.slice(owner.length + 1) : repo);
   const listed = found?.query === typed;
   const repositories = found?.repositories ?? [];
-  const rows = listed && SLUG.test(typed) && !repositories.some((r) => same(r.repo, typed)) ? [{ repo: typed, time: 0 }, ...repositories] : repositories;
+  const extra = made ?? (listed && SLUG.test(typed) ? { repo: typed, time: 0 } : null);
+  const rows = extra && !repositories.some((r) => same(r.repo, extra.repo)) ? [extra, ...repositories] : repositories;
   const chosen = name === null && listed ? rows.find((r) => (picked ? r.repo === picked : same(r.repo, typed) || same(nameOf(r), typed))) : undefined;
   const ready = !busy && !!(name === null ? chosen : name.trim());
 
@@ -66,20 +68,20 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
     if (!ready) return;
     setBusy(true);
     onError('');
+    let repo = chosen?.repo ?? '';
     try {
-      let target = chosen;
       if (name !== null) {
-        const made = { repo: (await api.gitCreateRepository(project.id, name.trim())).repo, time: Date.now() };
-        setFound((was) => was && { ...was, repositories: [made, ...was.repositories] });
-        setPicked(made.repo);
+        repo = (await api.gitCreateRepository(project.id, name.trim())).repo;
+        setMade({ repo, time: Date.now() });
+        setPicked(repo);
         setName(null);
-        target = made;
       }
-      await api.gitLink(project.id, { repo: target!.repo });
+      await api.gitLink(project.id, { repo });
       await onConnected();
       onClose();
     } catch (err) {
-      onError(failure(err, 'The talk could not be connected'));
+      const reason = failure(err, 'the talk could not be connected');
+      onError(name !== null && repo ? `${repo} was created, but it is not connected yet: ${reason}` : reason);
       setBusy(false);
     }
   };
@@ -100,6 +102,7 @@ export function ConnectDialog({ project, onConnected, onError, onClose }: Props)
         onChange={(e) => {
           setQuery(e.target.value);
           setPicked('');
+          setMade(null);
           setName(null);
         }}
         onKeyDown={move}

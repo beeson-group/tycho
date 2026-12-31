@@ -294,7 +294,7 @@ export async function createRepository(config: ServerConfig, user: GitActor, nam
   if (res.status === 422) throw new GitError(`GitHub did not create ${repo}, choose another name`, 409);
   if (!res.ok) throw new GitError(`GitHub did not create ${repo} (${res.status})`, 502);
   const granted = await fetch(`${config.githubApiBase}/repos/${repo}/collaborators/${encodeURIComponent(user.login)}`, { method: 'PUT', headers, body: JSON.stringify({ permission: 'push' }) });
-  if (!granted.ok) throw new GitError(`${repo} was created, but GitHub did not give ${user.login} access to it (${granted.status})`, 502);
+  if (!granted.ok) throw new GitError(`${repo} was created, but it is not connected yet, since GitHub did not give ${user.login} access to it (${granted.status})`, 502);
   return repo;
 }
 

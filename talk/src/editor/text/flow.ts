@@ -1,6 +1,7 @@
 import type { App } from '../app.ts';
 import { atoms, besideTextElement, canIndent, canOutdent, canSplit, endOf, indent, indexOf, offsetIn, outdent, pointAt, rangeOf, rangeTex, rangeWords, selectIn, split, textTarget, type Target } from './elements.ts';
-import { highlightSelector, injectStyle } from '../ui/dom.ts';
+import { highlightSelector } from '../../session/highlight.ts';
+import { injectStyle } from '../ui/dom.ts';
 
 export type Place = [Element, number];
 type Way = 'left' | 'right' | 'up' | 'down';

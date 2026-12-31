@@ -1,4 +1,5 @@
 import type { Shape } from '../../editor/session/presence.ts';
+import { highlightSelector } from '../highlight.ts';
 import { agentText, logo, shortModel } from './agents.ts';
 import type { Client } from './client.ts';
 import { bdi, make, style } from './dom.ts';
@@ -74,10 +75,6 @@ export function install(client: Client): void {
   let chips: { flags: HTMLElement; id: string; x: number; y: number; dx: number; dy: number }[] = [];
   let kept = { els: new Map<Element, Kept>(), groups: new Map<Element, Element[]>(), carets: new Map<string, Kept & { el: Element; offset: number; from: number; deg: number; line: number; range: Range | null }>(), W: 1, H: 1, edge: -Infinity, height: 0 };
   const highlights = typeof Highlight === 'function' ? (window.CSS.highlights ?? null) : null;
-  const TEXT_TAGS = (
-    'h1 h2 h3 h4 h5 h6 p li td th dt dd figcaption caption blockquote pre code span a ' +
-    'strong em b i u s sub sup small cite mark abbr q kbd var dfn time del ins aside div label summary'
-  ).split(' ');
   let tinted = false;
   const tint = (active = tinted): void => {
     tinted = active;
@@ -91,9 +88,8 @@ export function install(client: Client): void {
     const rules: string[] = [];
     const hidden = ['html.beeson-previewing', 'html.beeson-playing', 'html:not(.beeson-editor)'];
     for (let i = 0; i < TONES.length; i++) {
-      const sel = TEXT_TAGS.map((t) => `${t}::highlight(beeson-c${i})`).join(', ');
-      rules.push(`${sel} { background-color: color-mix(in srgb, ${root.getPropertyValue(TONES[i]).trim() || 'transparent'} 30%, transparent); }`);
-      rules.push(`${hidden.flatMap((h) => TEXT_TAGS.map((t) => `${h} ${t}::highlight(beeson-c${i})`)).join(', ')} { background-color: transparent; }`);
+      rules.push(`${highlightSelector(`beeson-c${i}`)} { background-color: color-mix(in srgb, ${root.getPropertyValue(TONES[i]).trim() || 'transparent'} 30%, transparent); }`);
+      rules.push(`${hidden.map((h) => highlightSelector(`beeson-c${i}`, `${h} `)).join(', ')} { background-color: transparent; }`);
     }
     el.textContent = rules.join('\n');
   };

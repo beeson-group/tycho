@@ -1,7 +1,8 @@
 import type { App } from '../app.ts';
 import { describe, isHidden, numbers } from '../navigator/navigator.ts';
 import { popoverBeside, trapTab } from '../ui/dialog.ts';
-import { highlightSelector, injectStyle, make } from '../ui/dom.ts';
+import { highlightSelector } from '../../session/highlight.ts';
+import { injectStyle, make } from '../ui/dom.ts';
 import { textTarget, type Target } from './elements.ts';
 import { canLink, linkAt, removeLink, setLink } from './inline.ts';
 

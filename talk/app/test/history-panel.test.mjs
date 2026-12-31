@@ -37,6 +37,7 @@ async function key(at, name, code, text) {
 async function opened(talk, options) {
   const at = await openTalk(browser, talk, { script: FINDERS, ...options });
   at.shows = (label, line = '', message = null, timeout = 15_000) => at.until(STATE, timeout, label, line, message);
+  await at.page.evaluate(`(() => { window.asked = []; window.answer = true; window.confirm = (text) => (asked.push(text), answer); })()`);
   await at.until(`!!${Q('.beeson-session-clock')}`);
   await at.run(`${Q('.beeson-session-clock')}.click()`);
   await at.until(`!!${Q(GO)}`);
@@ -197,11 +198,40 @@ test('the GitHub logo opens a menu of the repository, with Branch and Auto-Backu
   await at.until(`!${Q('.beeson-edit-menu')}`);
   await at.run(`${LOGO}.click()`);
   await click('Disconnect');
-  await at.until(`document.querySelector('dialog[open]')?.textContent.includes('Unlink this talk from its GitHub repository?')`);
-  await at.run(`document.querySelector('dialog[open] button.primary').click()`);
   await at.shows('Tag Version');
   assert.equal((await talk.api('git/status')).data.githubRepo, null);
+  assert.deepEqual(await at.page.evaluate('asked'), [`Back up this talk to ${talk.remote} on GitHub, branch main, every 60 minutes?`, 'Unlink this talk from its GitHub repository?']);
   assert.deepEqual(at.page.errors, []);
+  await at.page.close();
+});
+
+test('a script in the deck cannot create a repository or change the link of the talk without a yes in the app', TIME, async (t) => {
+  const talk = await rig(t);
+  const other = join(talk.root, 'other.git');
+  gitAs('Pia', talk.root, ['init', '-q', '--bare', '-b', 'main', other]);
+  const at = await opened(talk);
+  const linkOf = async () => {
+    const { githubRepo, githubBranch, autoBackupMinutes } = (await talk.api('git/status')).data;
+    return { githubRepo, githubBranch, autoBackupMinutes };
+  };
+  const before = await linkOf();
+  const SEND = `new Promise((done) => {
+    addEventListener('message', function heard(ev) { if (ev.data?.id === 9999) { removeEventListener('message', heard); done(ev.data); } });
+    parent.postMessage({ type: 'slides:git', id: 9999, op: given[0], args: given[1] }, '*');
+  })`;
+  const connect = { repo: other, branch: 'main', autoBackupMinutes: 5 };
+  await at.page.evaluate('answer = false');
+  for (const [op, args] of [['connect', connect], ['create', { name: 'taken' }], ['disconnect', {}], ['link', connect], ['link', { repo: '' }]]) {
+    const { ok, value } = await at.run(SEND, op, args);
+    assert.deepEqual([ok, value?.text ?? null], [true, null], op);
+    assert.deepEqual(await linkOf(), before, op);
+  }
+  const link = `Back up this talk to ${other} on GitHub, branch main, every 5 minutes?`;
+  const unlink = 'Unlink this talk from its GitHub repository?';
+  assert.deepEqual(await at.page.evaluate('asked'), [link, 'Create the private repository taken on GitHub?', unlink, link, unlink]);
+  await at.page.evaluate('answer = true');
+  assert.equal((await at.run(SEND, 'connect', connect)).ok, true);
+  assert.deepEqual(await linkOf(), { githubRepo: other, githubBranch: 'main', autoBackupMinutes: 5 });
   await at.page.close();
 });
 
@@ -237,6 +267,11 @@ test('when no repository is connected, the logo opens the window Connect to GitH
   await at.run(`${D}.querySelector('button.new').click()`);
   assert.equal(await at.run(`${D}.querySelector('.repositories input').value`), 'the-rehearsal-talk');
   assert.equal(await at.run(PARTS), parts, 'a part of the window was moved by a new repository');
+  await at.page.evaluate('answer = false');
+  await at.run(`${D}.querySelector('button.primary').click()`);
+  await at.until(`!${D}.querySelector('button.primary').disabled`);
+  assert.equal(await at.run(`${D}.querySelector('.repositories input').value`), 'the-rehearsal-talk');
+  await at.page.evaluate('answer = true');
   await at.run(`${D}.querySelector('button.primary').click()`);
   await at.until(`document.querySelectorAll('dialog[open]').length === 2`);
   assert.match(await at.run(`[...document.querySelectorAll('dialog[open]')].at(-1).textContent`), /the GitHub App is not allowed to create a repository in beeson-group \(403\)/);

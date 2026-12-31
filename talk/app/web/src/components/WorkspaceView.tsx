@@ -514,14 +514,20 @@ export function WorkspaceView({ projectId, preloaded, updateTheme, onBack }: Pro
     deck: ({ ref }) => api.gitDeck(projectId, String(ref)),
     resolve: ({ sha, slide, use }) => api.gitResolve(projectId, { sha: String(sha), slide: Number(slide), use: String(use) }),
     repositories: ({ query }) => api.gitRepositories(projectId, String(query ?? '')),
-    create: ({ name }) => api.gitCreateRepository(projectId, String(name)),
+    create: async ({ name }) => (window.confirm(`Create the private repository ${String(name)} on GitHub?`) ? api.gitCreateRepository(projectId, String(name)) : null),
     connect: async ({ repo, branch, autoBackupMinutes }) => {
-      await api.gitLink(projectId, { repo: String(repo), branch: typeof branch === 'string' && branch ? branch : 'main', autoBackupMinutes: typeof autoBackupMinutes === 'number' ? autoBackupMinutes : undefined });
+      const body = { repo: String(repo), branch: typeof branch === 'string' && branch ? branch : 'main', autoBackupMinutes: typeof autoBackupMinutes === 'number' && autoBackupMinutes >= 0 ? autoBackupMinutes : undefined };
+      const every = body.autoBackupMinutes ? `, every ${body.autoBackupMinutes} minutes` : '';
+      if (!window.confirm(`Back up this talk to ${body.repo} on GitHub, branch ${body.branch}${every}?`)) return false;
+      await api.gitLink(projectId, body);
       await loadMeta();
+      return true;
     },
     disconnect: async () => {
+      if (!window.confirm('Unlink this talk from its GitHub repository?')) return false;
       await api.gitUnlink(projectId);
       await loadMeta();
+      return true;
     },
     commit: async ({ message, sync }) => {
       const res = await api.gitCommit(projectId, { message: typeof message === 'string' && message ? message : undefined, sync: sync === true });
@@ -535,13 +541,10 @@ export function WorkspaceView({ projectId, preloaded, updateTheme, onBack }: Pro
       return { text: res.pull.message, conflict: conflictOf(res.pull) };
     },
     push: async () => ({ text: `Pushed ${(await api.gitPush(projectId)).pushed.branch}` }),
-    link: async ({ repo, branch, autoBackupMinutes }) => {
-      const target = typeof repo === 'string' ? repo.trim() : '';
-      if (!window.confirm(target ? `Back up this talk to ${target} on GitHub?` : 'Unlink this talk from its GitHub repository?')) return { text: null };
-      if (target) await api.gitLink(projectId, { repo: target, branch: typeof branch === 'string' && branch ? branch : 'main', autoBackupMinutes: typeof autoBackupMinutes === 'number' && autoBackupMinutes >= 0 ? autoBackupMinutes : undefined });
-      else await api.gitUnlink(projectId);
-      await loadMeta();
-      return { text: target ? `Linked ${target}` : 'Unlinked' };
+    link: async (args) => {
+      const target = typeof args.repo === 'string' ? args.repo.trim() : '';
+      const done = await (target ? GIT.connect!({ ...args, repo: target }) : GIT.disconnect!({}));
+      return { text: !done ? null : target ? `Linked ${target}` : 'Unlinked' };
     },
   };
 

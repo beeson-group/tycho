@@ -70,17 +70,6 @@ export function installGithub({ client, git, title, view, reload, fail }: Option
   };
 
   async function disconnect(): Promise<void> {
-    const d = client.shell.dialog({
-      title: 'Disconnect',
-      text: 'Unlink this talk from its GitHub repository?',
-      buttons: [
-        { label: 'Cancel', value: 'cancel' },
-        { label: 'Disconnect', value: 'disconnect', primary: true },
-      ],
-    });
-    const value = await d.open('disconnect');
-    d.el.remove();
-    if (value !== 'disconnect') return;
     try {
       await git('disconnect');
     } catch (e) {
@@ -232,14 +221,15 @@ export function installGithub({ client, git, title, view, reload, fail }: Option
       busy = true;
       go.disabled = true;
       try {
-        const repo = created ? (await git<{ repo: string }>('create', { name: created.value.trim() })).repo : picked;
+        const repo = created ? (await git<{ repo: string } | null>('create', { name: created.value.trim() }))?.repo : picked;
+        if (!repo) return;
         if (created) {
           created = null;
           picked = repo;
           rows = [{ repo, time: Date.now() }, ...rows];
         }
-        await git('connect', { repo, branch: repo === v.repo ? v.linkedBranch : 'main', autoBackupMinutes: v.linked ? v.autoBackupMinutes : undefined });
-        d.close('connect');
+        const done = await git<boolean>('connect', { repo, branch: repo === v.repo ? v.linkedBranch : 'main', autoBackupMinutes: v.linked ? v.autoBackupMinutes : undefined });
+        if (done) d.close('connect');
       } catch (e) {
         fail(TITLE, e);
       } finally {

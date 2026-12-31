@@ -182,7 +182,9 @@ type DropdownProps = { label: string; items: MenuEntry[]; className?: string; ch
 export function Dropdown({ label, items, className = 'more', children, end, onOpen }: DropdownProps) {
   const { anchor, toggle, close } = useMenu();
   const opened = useLatest(onOpen);
-  useEffect(() => opened.current?.(!!anchor), [!!anchor]);
+  useEffect(() => {
+    opened.current?.(!!anchor);
+  }, [!!anchor]);
   const [busy, setBusy] = useState(false);
   const select = async (run: () => unknown) => {
     anchor?.focus();

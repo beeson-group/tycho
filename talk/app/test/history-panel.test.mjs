@@ -72,8 +72,10 @@ test('one button has the names Commit and Sync, Sync, Resolve, and Tag Version, 
   await at.page.send('Network.enable');
   await at.page.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   await at.shows('Sync', 'Offline', null, 60_000);
+  await at.page.evaluate('performance.clearResourceTimings()');
   await at.run(`${Q('.beeson-session-clock')}.click(); ${Q('.beeson-session-clock')}.click()`);
-  await new Promise((done) => setTimeout(done, 1000));
+  await at.page.waitFor(`performance.getEntriesByType('resource').some((e) => e.name.includes('/git/status'))`);
+  await at.shows('Sync', 'Offline');
   assert.equal(await at.run(PLACES, [...BOX, '.beeson-session-history .timeline h3']), places, 'a part was moved by the line Offline');
   edit(talk, 'The text of slide 11', 'Text 11');
   await at.page.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
@@ -217,7 +219,6 @@ test('the GitHub logo opens a menu of the repository, with Branch and Auto-Backu
   assert.deepEqual(await at.run(ITEMS), [[talk.remote, ''], ['Open on GitHub', ''], ['Branch', 'main'], ['Auto-Backup', 'No backups'], ['Change Repository…', ''], ['Disconnect', '']]);
   assert.equal(await at.run(PLACES, BOX), places, 'a part was moved by the menu');
   const click = (label) => at.run(`(() => { const e = itemOf(given[0]), r = e.getBoundingClientRect(), o = { bubbles: true, cancelable: true, clientX: r.left + 9, clientY: r.top + 9, pointerType: 'mouse', button: 0 }; for (const n of ['pointerover', 'pointermove', 'pointerdown', 'pointerup']) e.dispatchEvent(new PointerEvent(n, o)); e.dispatchEvent(new MouseEvent('click', o)); })()`, label);
-  await new Promise((done) => setTimeout(done, 800));
   await click('Auto-Backup');
   await at.until(`!!itemOf('Every hour')`);
   await click('Every hour');

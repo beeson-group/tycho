@@ -92,8 +92,9 @@ test('the panel of a page offline reads the versions once the page is online aga
   server.edit.child.kill('SIGKILL');
   await server.edit.exited;
   await ann.waitFor(`${C}.connection === 'offline'`);
+  await ann.evaluate(`performance.clearResourceTimings(), true`);
   await openPane(ann);
-  await new Promise((done) => setTimeout(done, 1000));
+  await ann.waitFor(`performance.getEntriesByType('resource').some((e) => e.name.includes('/.session/history?'))`);
   assert.deepEqual(await ann.evaluate(`${LIST}.slice(0, 2)`), ['# Today', 'Kept']);
   await server.start(['--port', String(port)]);
   await until(async () => (await ann.evaluate(ONLINE)) || void (await ann.evaluate(`${C}.tryNow(), true`)), 'the page to be online', 40_000);
@@ -134,6 +135,50 @@ test('a fold stays open, the focus stays on its control, and the rows in view st
   const after = await ann.evaluate(view);
   assert.equal(after.key, before.key);
   assert.ok(Math.abs(after.top - before.top) <= 1, `the first row in view was moved from ${before.top} px to ${after.top} px`);
+  clean(ann);
+});
+
+test('with many versions a new version writes only its own row and its fold, and the rows in view stay in place', { timeout: 300_000 }, async (t) => {
+  const now = Date.now();
+  const server = await crafted(t, craft(Array.from({ length: 150 }, (_, i) => ({ time: now - (150 - i) * 40 * MIN }))), QUICK);
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
+  await converge(server, [ann]);
+  await openPane(ann);
+  await ann.waitFor(`document.querySelectorAll('${PANE} .fold').length > 3`);
+  const ROWS = `document.querySelectorAll('${PANE} .point.version')`;
+  await ann.waitFor(`(() => { document.querySelector('${PANE} .fold[aria-expanded="false"]')?.click(); return ${ROWS}.length === 150; })()`);
+  const view = `(() => {
+    const top = document.querySelector('${PANE} .scroll').getBoundingClientRect().top;
+    const row = [...${ROWS}].find((r) => r.getBoundingClientRect().bottom > top + 1);
+    return { key: row.dataset.key, top: Math.round(row.getBoundingClientRect().top - top) };
+  })()`;
+  await ann.evaluate(`(() => {
+    const pane = document.querySelector('${PANE} .scroll');
+    const row = document.querySelector('${PANE} [data-key="version:v70"]');
+    pane.scrollTop += row.getBoundingClientRect().top - pane.getBoundingClientRect().top + 5;
+    window.__written = new Set();
+    new MutationObserver((records) => {
+      for (const r of records) {
+        for (const n of r.addedNodes) if (n.nodeType === 1) for (const row of [n, ...n.querySelectorAll('[data-key]')]) if (row.dataset.key) window.__written.add(row.dataset.key);
+        const row = (r.target.nodeType === 1 ? r.target : r.target.parentElement)?.closest('[data-key]');
+        if (row) window.__written.add(row.dataset.key);
+      }
+    }).observe(document.querySelector('${PANE} .timeline'), { childList: true, subtree: true, attributes: true, characterData: true });
+    return true;
+  })()`);
+  const before = await ann.evaluate(view);
+  assert.equal(before.key, 'version:v70');
+  const bo = await guest(server.edit);
+  const at = bo.text.indexOf('Second slide') + 'Second slide'.length;
+  await bo.edit({ start: at, end: at, text: ' new' });
+  await ann.waitFor(`${ROWS}.length === 151 || window.__written.size > 0`, 20_000);
+  const written = await ann.evaluate('[...window.__written]');
+  assert.ok(written.length > 0 && written.length <= 3, `rows written: ${written.join()}`);
+  const after = await ann.evaluate(view);
+  assert.equal(after.key, before.key);
+  assert.ok(Math.abs(after.top - before.top) <= 1, `the first row in view moved from ${before.top} px to ${after.top} px`);
   clean(ann);
 });
 

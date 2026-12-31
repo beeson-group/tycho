@@ -185,9 +185,10 @@ test('the repositories come from the installation of the App, and a missing perm
   const outside = await ask('', { name: 'of-a-guest' });
   assert.deepEqual([outside.status, outside.data.error], [403, 'only a member of beeson-group can create a repository in it']);
   assert.equal(asked.length, before);
-  await r.api('shares', { login: 'ben', role: 'editor' });
-  await r.api('invite/respond', { action: 'accept' });
-  assert.equal((await call(r.app.url, `/api/projects/${r.id}/git/repositories`, { cookie: ben })).status >= 403, true);
+  await r.invite('Ben');
+  assert.equal((await r.api('git/status', undefined, ben)).status, 200);
+  const editor = await r.api('git/repositories', undefined, ben);
+  assert.deepEqual([editor.status, editor.data.error], [403, 'owner permission required to link a repository']);
 });
 
 test('the branches come from the repository, and only a network fault is told as offline', async (t) => {

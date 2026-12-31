@@ -1,10 +1,26 @@
 import assert from 'node:assert/strict';
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import {
+  chmodSync,
+  closeSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { DeviceJournals } from '../../desktop/journal.ts';
+import { pathToFileURL } from 'node:url';
+import { DeviceJournals, openJournals } from '../../desktop/journal.ts';
 import { openProject } from '../../src/edit/project.ts';
 import { startDeviceServer } from '../server/device-server.ts';
 
@@ -20,6 +36,7 @@ const DECK = `<!doctype html>
 `;
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 const PROJECT = 'prj_talk';
+const AS_ROOT = process.getuid?.() === 0 && 'root reads and writes every file';
 const running = [];
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -42,10 +59,11 @@ function talkIn(dir) {
   return dir;
 }
 
-function start(dir) {
+function start(dir, spoil = () => {}) {
   const lines = [];
   const log = (line) => lines.push(line);
   const journals = new DeviceJournals(join(dir, 'journal'), log);
+  spoil(journals);
   const session = openProject({ root: join(dir, 'talk'), managed: true, journal: journals.of(PROJECT), log });
   let open = true;
   const close = async () => {
@@ -70,6 +88,18 @@ function killed(t, dir) {
   const copy = folder(t);
   cpSync(dir, copy, { recursive: true });
   return copy;
+}
+
+function damage(dir, table) {
+  const file = join(dir, 'journal', 'journal.sqlite');
+  const database = new DatabaseSync(file);
+  database.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  const { rootpage } = database.prepare('SELECT rootpage FROM sqlite_master WHERE name = ?').get(table);
+  const { page_size: size } = database.prepare('PRAGMA page_size').get();
+  database.close();
+  const fd = openSync(file, 'r+');
+  writeSync(fd, Buffer.alloc(size, 0xff), 0, size, (rootpage - 1) * size);
+  closeSync(fd);
 }
 
 const bases = (dir) => readdirSync(join(dir, 'journal')).filter((name) => name.endsWith('.html'));
@@ -163,17 +193,26 @@ test('the changes of the journal file of the edit command are taken, and are in 
   assert.ok(!readdirSync(join(app.index, '..', '.session')).includes('journal.jsonl'));
 });
 
-test('a journal that cannot be read is kept beside a new one, and a base that is in no journal is removed', (t) => {
-  const dir = folder(t);
-  mkdirSync(join(dir, 'journal'));
-  writeFileSync(join(dir, 'journal', 'journal.sqlite'), 'not a database, and long enough to be read as the header of one'.repeat(20));
-  const lines = [];
-  new DeviceJournals(join(dir, 'journal'), (line) => lines.push(line)).close();
-  assert.equal(lines.length, 1);
-  assert.equal(readdirSync(dir).filter((name) => name.startsWith('journal-unreadable-')).length, 1);
-  writeFileSync(join(dir, 'journal', '0123456789ab.html'), DECK);
-  new DeviceJournals(join(dir, 'journal'), () => {}).close();
-  assert.deepEqual(bases(dir), []);
+test('a journal that cannot be read is kept beside a new one, and a base that is in no journal is removed', async (t) => {
+  for (const [what, spoil] of [
+    [
+      'a file that is not a database',
+      (dir) => writeFileSync(join(dir, 'journal', 'journal.sqlite'), 'not a database, and long enough to be read as the header of one'.repeat(20)),
+    ],
+    ['a database with a damaged table', (dir) => damage(dir, 'bases')],
+  ])
+    await t.test(what, (t) => {
+      const dir = folder(t);
+      const lines = [];
+      new DeviceJournals(join(dir, 'journal'), () => {}).close();
+      spoil(dir);
+      new DeviceJournals(join(dir, 'journal'), (line) => lines.push(line)).close();
+      assert.equal(lines.length, 1);
+      assert.equal(readdirSync(dir).filter((name) => name.startsWith('journal-unreadable-')).length, 1);
+      writeFileSync(join(dir, 'journal', '0123456789ab.html'), DECK);
+      new DeviceJournals(join(dir, 'journal'), () => {}).close();
+      assert.deepEqual(bases(dir), []);
+    });
 });
 
 test('changes that cannot be read from the journal are kept in it after index.html is written again', async (t) => {
@@ -195,10 +234,83 @@ test('changes that cannot be read from the journal are kept in it after index.ht
   assert.deepEqual(bases(copy), [base]);
 });
 
-async function boot(t) {
+test('a talk is opened from index.html when the database fails while its changes are read, and the changes are kept apart', async (t) => {
+  const dir = talkIn(folder(t));
+  start(dir).type('First slide', ' typed');
+  const copy = killed(t, dir);
+  const [base] = bases(copy);
+  const again = start(copy, (journals) => {
+    journals.run = (sql, ...values) => {
+      if (!sql.includes('FROM steps WHERE') || !sql.startsWith('SELECT')) return DeviceJournals.prototype.run.call(journals, sql, ...values);
+      throw new Error('disk I/O error');
+    };
+  });
+  assert.equal(again.session.authority.text, DECK);
+  assert.deepEqual(again.lines, [`could not read the journal of ${PROJECT}: disk I/O error`]);
+  again.type('First slide', ' again');
+  delete again.journals.run;
+  const both = again.journals.run('SELECT project, file FROM bases ORDER BY length(project)');
+  assert.equal(both.length, 2);
+  assert.equal(both[0].project, PROJECT);
+  assert.match(both[1].project, new RegExp(`^${PROJECT}-unreadable-\\d+$`));
+  assert.equal(both[1].file, base);
+  assert.equal(again.journals.run('SELECT n FROM steps WHERE project = ?', both[1].project).length, ' typed'.length);
+  assert.equal(again.lines.at(-1), `the changes that could not be read were kept in the journal as ${both[1].project}`);
+  assert.match(start(killed(t, copy)).session.authority.text, /First slide again</);
+  await again.close();
+  assert.deepEqual(bases(copy), [base]);
+});
+
+test('changes that the database failed to read once are in the talk at the next start', async (t) => {
+  const dir = talkIn(folder(t));
+  start(dir).type('First slide', ' typed');
+  const copy = killed(t, dir);
+  const again = start(copy, (journals) => {
+    journals.run = () => {
+      throw new Error('disk I/O error');
+    };
+  });
+  assert.equal(again.session.authority.text, DECK);
+  await again.close();
+  assert.match(start(copy).session.authority.text, /First slide typed</);
+});
+
+test('the changes of a damaged table stay in the journal, and the talk is still opened and edited', async (t) => {
+  const dir = talkIn(folder(t));
+  start(dir).type('First slide', ' typed');
+  const copy = killed(t, dir);
+  const [base] = bases(copy);
+  damage(copy, 'steps');
+  const again = start(copy);
+  assert.equal(again.session.authority.text, DECK);
+  again.type('First slide', ' again');
+  assert.deepEqual(
+    again.lines.map((line) => line.replace(/: .*/, '')),
+    [`could not read the journal of ${PROJECT}`, `could not write the journal of ${PROJECT}`],
+  );
+  await again.close();
+  assert.match(again.read(), /First slide again</);
+  assert.deepEqual(bases(copy), [base]);
+});
+
+test('the text before the changes is written into the journal when index.html cannot be cloned', { skip: AS_ROOT }, async (t) => {
+  const dir = talkIn(folder(t));
+  const app = start(dir);
+  chmodSync(app.index, 0o000);
+  app.type('First slide', ' typed');
+  chmodSync(app.index, 0o644);
+  assert.deepEqual(app.lines, []);
+  const copy = killed(t, dir);
+  assert.equal(readFileSync(join(copy, 'journal', bases(copy)[0]), 'utf8'), DECK);
+  assert.match(start(copy).session.authority.text, /First slide typed</);
+});
+
+async function boot(t, before = () => {}) {
   const dataDir = folder(t);
-  const log = () => {};
-  const journals = new DeviceJournals(join(dataDir, 'journal'), log);
+  before(dataDir);
+  const lines = [];
+  const log = (line) => lines.push(line);
+  const journals = openJournals(join(dataDir, 'journal'), log);
   const { running: server, origin, key, session } = await startDeviceServer({ dataDir, repoRoot: REPO_ROOT, userName: 'Ann', journals, log });
   running.push(async () => {
     await server.close();
@@ -240,7 +352,7 @@ async function boot(t) {
   const start = text.indexOf('</title>');
   const type = async (letters) =>
     assert.equal((await post('.session/op', { token, client, seq: 1, base: v, patches: [{ start, end: start, text: letters }] })).ok, true);
-  return { dataDir, send, id: project.id, talk, type, read: () => readFileSync(join(talk, 'index.html'), 'utf8') };
+  return { dataDir, lines, send, id: project.id, talk, type, read: () => readFileSync(join(talk, 'index.html'), 'utf8') };
 }
 
 test('the journal is in the data of the app and not in the folder of the talk, and is removed with the talk', async (t) => {
@@ -255,17 +367,46 @@ test('the journal is in the data of the app and not in the folder of the talk, a
   assert.deepEqual(bases(dataDir), []);
 });
 
-test(
-  'a change is confirmed only once it is in index.html when the journal cannot be written',
-  { skip: process.getuid?.() === 0 && 'root writes into every folder' },
-  async (t) => {
-    const { dataDir, type, read } = await boot(t);
-    chmodSync(join(dataDir, 'journal'), 0o500);
-    try {
-      await type(' typed');
-      assert.match(read(), / typed<\/title>/);
-    } finally {
-      chmodSync(join(dataDir, 'journal'), 0o700);
-    }
-  },
-);
+const NO_FOLDER = (dataDir) => writeFileSync(join(dataDir, 'journal'), 'a file in the place of the folder');
+
+test('a change is confirmed only once it is in index.html when the journal cannot be written', { skip: AS_ROOT }, async (t) => {
+  const { dataDir, type, read } = await boot(t);
+  chmodSync(join(dataDir, 'journal'), 0o500);
+  try {
+    await type(' typed');
+    assert.match(read(), / typed<\/title>/);
+  } finally {
+    chmodSync(join(dataDir, 'journal'), 0o700);
+  }
+});
+
+test('a change is confirmed only once it is in index.html when the journal cannot be opened, and a talk can be deleted', async (t) => {
+  const { lines, send, id, type, read } = await boot(t, NO_FOLDER);
+  await type(' typed');
+  assert.match(read(), / typed<\/title>/);
+  assert.equal(lines.filter((line) => /journal/.test(line)).length, 1, lines.join('\n'));
+  assert.ok((await send('DELETE', `/api/projects/${id}`)).status < 300);
+});
+
+test('the server of the desktop app starts when the journal cannot be opened, and logs the reason once', { timeout: 60_000 }, async (t) => {
+  const dataDir = folder(t);
+  NO_FOLDER(dataDir);
+  const code = `
+    process.parentPort = { on: (_event, run) => process.on('message', (data) => run({ data })), postMessage: (message) => process.send(message) };
+    await import('${pathToFileURL(join(REPO_ROOT, 'desktop', 'server.ts'))}');
+    process.send({ name: 'ready' });`;
+  const child = spawn(process.execPath, ['--input-type=module', '--eval', code], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+  t.after(() => child.kill());
+  let errors = '';
+  child.stderr.setEncoding('utf8').on('data', (part) => (errors += part));
+  const ended = new Promise((done) => child.once('close', done));
+  const names = [];
+  child.on('message', ({ name }) => {
+    names.push(name);
+    if (name === 'ready') child.send({ name: 'start', dataDir, repoRoot: REPO_ROOT });
+    if (name === 'started') child.send({ name: 'stop' });
+  });
+  assert.equal(await ended, 0, errors);
+  assert.ok(names.includes('started'), errors);
+  assert.equal(errors.split('\n').filter((line) => /journal/.test(line)).length, 1, errors);
+});

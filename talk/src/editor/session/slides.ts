@@ -2,12 +2,17 @@ import type { App } from '../app.ts';
 import type { Edit } from '../merge.ts';
 import { showPlaces, type Navigator } from '../navigator/navigator.ts';
 import { tileSlide } from '../navigator/sorter.ts';
+import { drawInto } from '../navigator/thumbs.ts';
+
+const DECK_COLORS = ['--bg', '--text', '--subtle', '--muted', '--line', '--violet', '--accent'];
 
 export type SlideHooks = {
   row(slide: Element): HTMLElement | null;
   tiles(): Map<Element, HTMLElement>;
   onRefresh(fn: () => void): void;
   numberOf(slide: Element): number;
+  all(): Element[];
+  picture(host: HTMLElement, slide: Element, width: number): void;
   marked(): number[];
   mark(numbers: number[]): void;
   slidesIn(ranges: Edit[]): Element[];
@@ -34,6 +39,13 @@ export function slideHooks(app: App): SlideHooks {
     numberOf(slide) {
       const all = slides();
       return showPlaces(all)[all.indexOf(slide)] ?? 0;
+    },
+    all: () => [...app.slides().querySelectorAll('section')].filter((s) => !s.querySelector('section') && !s.matches('[data-generated]')),
+    picture(host, slide, width) {
+      const { offsetWidth, offsetHeight } = app.slides() as HTMLElement;
+      const deck = getComputedStyle(app.slides());
+      for (const name of DECK_COLORS) host.style.setProperty(name, deck.getPropertyValue(name));
+      drawInto(host, slide, { width: offsetWidth || 1920, height: offsetHeight || 1080 }, width);
     },
     marked: () => nav().marked,
     mark: (numbers) => nav().mark(numbers),

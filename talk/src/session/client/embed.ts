@@ -1,9 +1,9 @@
 import type { Client } from './client.ts';
 import { Column } from './column.ts';
 import { make, style } from './dom.ts';
-import type { GitEntry } from './git-pane.ts';
+import { connectGit } from './history.ts';
 import { keepRename } from './renames.ts';
-import { loadScript, SCRIPT } from './script.ts';
+import { SCRIPT } from './script.ts';
 
 const CSS = `
 .beeson-edit-titlebar .lead button.beeson-session-back { display: inline-flex; align-items: center; gap: 2px; height: 22px; padding: 0 8px 0 2px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; cursor: default; white-space: nowrap; }
@@ -17,9 +17,6 @@ const CSS = `
 .beeson-edit-titlebar .lead button.beeson-session-back .home { display: none; color: var(--ed-text); }
 .beeson-edit-titlebar .lead button.beeson-session-back:is(:hover, :focus-visible):has(.logo) .logo { display: none; }
 .beeson-edit-titlebar .lead button.beeson-session-back:is(:hover, :focus-visible):has(.logo) .home { display: block; }
-.beeson-edit-inspector .title button.beeson-session-github { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ed-muted); }
-.beeson-edit-inspector .title button.beeson-session-github:hover, .beeson-edit-inspector .title button.beeson-session-github[aria-expanded="true"] { background: var(--ed-hover); color: var(--ed-text); }
-.beeson-edit-inspector .title button.beeson-session-github:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
 .beeson-session-file :is(.beeson-edit-top, .beeson-edit-bottom) { opacity: 0.4; }
 `;
 
@@ -103,25 +100,6 @@ export function install(client: Client): void {
       waiting.set(id, { done: done as (value: unknown) => void, fail });
       post({ type: 'slides:git', id, op, args });
     });
-  let git: Promise<{ open(): void }> | null = null;
-  const loadGit = () =>
-    (git ??= loadScript('session-git.js').then(() => {
-      const entry = (window as { BeesonGit?: GitEntry }).BeesonGit;
-      if (!entry) throw new Error('theme/session-git.js did not start');
-      return entry.install({ call, relayout: () => client.app.relayout(), back: () => document.querySelector('.beeson-session-github') });
-    }).catch((e: unknown) => {
-      git = null;
-      throw e;
-    }));
-  let gitItem = false;
-  const openGit = () =>
-    void loadGit().then(
-      (pane) => pane.open(),
-      (e: unknown) => {
-        const d = client.shell.dialog({ title: 'Git and GitHub could not be loaded', text: e instanceof Error ? e.message : String(e), buttons: [{ label: 'OK', value: 'ok', primary: true }] });
-        void d.open().then(() => d.el.remove());
-      },
-    );
   let renewing: Promise<boolean> | null = null;
   let answer: (ticket: unknown) => void = () => {};
   const cookie = (ticket: unknown): Promise<boolean> => {
@@ -182,16 +160,7 @@ export function install(client: Client): void {
     state.title = typeof title === 'string' ? title : '';
     column.sheet = sheet === true;
     state.shown = strings(shown);
-    if (state.shown.has('git') && !gitItem) {
-      gitItem = true;
-      const logo = make('button', 'beeson-session-github');
-      logo.type = 'button';
-      logo.title = 'GitHub';
-      logo.setAttribute('aria-label', 'GitHub');
-      logo.append(client.shell.icon('github', 16));
-      logo.addEventListener('click', openGit);
-      client.shell.history.tab.title.append(logo);
-    }
+    if (state.shown.has('git')) connectGit(call);
     column.switcher.hidden = !state.shown.has('files');
     named();
     tell();

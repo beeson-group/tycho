@@ -1,12 +1,15 @@
 import type { AsideInfo, Restored } from '../protocol.ts';
+import { logo } from './agents.ts';
 import type { Client } from './client.ts';
 import { bdi, make, style } from './dom.ts';
 import { stopFollowing } from './follow.ts';
 import { personOf, whenOf } from './labels.ts';
+import { disc } from './people.ts';
 import { presenceOf } from './presence.ts';
 import { mountToasts, toast } from './toast.ts';
 
-export type HistoryHost = { toast: typeof toast; stopFollowing: typeof stopFollowing; presenceOf: typeof presenceOf };
+export type GitCalls = <T>(op: string, args?: object) => Promise<T>;
+export type HistoryHost = { toast: typeof toast; stopFollowing: typeof stopFollowing; presenceOf: typeof presenceOf; disc: typeof disc; logo: typeof logo; git(): GitCalls | null; onGit(fn: () => void): void };
 export type HistoryPane = { open(aside?: string): void; close(): void; defer(): Promise<void> | null };
 export type HistoryEntry = { install(client: Client, host: HistoryHost): HistoryPane };
 
@@ -22,6 +25,14 @@ const CSS = `
 
 let current: Client | null = null;
 let opener: ((aside?: string) => void) | null = null;
+let git: GitCalls | null = null;
+let onGit = () => {};
+
+export function connectGit(calls: GitCalls): void {
+  if (git) return;
+  git = calls;
+  onGit();
+}
 
 export async function setAside(text: string, reason: string): Promise<AsideInfo> {
   const client = current;
@@ -41,7 +52,7 @@ export function install(client: Client): void {
     (loading ??= shell.load().then(() => {
       const entry = (window as { BeesonHistory?: HistoryEntry }).BeesonHistory;
       if (!entry) throw new Error('theme/session-history.js did not start');
-      return (pane = entry.install(client, { toast, stopFollowing, presenceOf }));
+      return (pane = entry.install(client, { toast, stopFollowing, presenceOf, disc, logo, git: () => git, onGit: (fn) => void (onGit = fn) }));
     }).catch((e: unknown) => {
       loading = null;
       throw e;

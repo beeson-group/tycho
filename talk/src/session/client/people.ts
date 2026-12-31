@@ -69,11 +69,11 @@ export function badge(client: Client, person: string): Badge {
   return { initials: letters, tone: toneOf(color), ink: inkOf(color) };
 }
 
-export function disc(client: Client, person: string, size = 22): HTMLElement {
-  const b = badge(client, person);
+export function disc(client: Client, person: string, size = 22, name = ''): HTMLElement {
+  const b = person ? badge(client, person) : { initials: initials(name) || '?', tone: 'var(--ed-muted)', ink: 'var(--ed-panel)' };
   const el = make('span', 'beeson-session-disc', b.initials);
   el.setAttribute('aria-hidden', 'true');
-  el.style.cssText = `display: inline-grid; place-items: center; flex: none; width: ${size}px; height: ${size}px; border-radius: 50%; background: ${b.tone}; color: ${b.ink}; font: 600 ${b.initials.length > 2 ? 9 : 11}px/1 var(--ed-font, system-ui); letter-spacing: -0.2px;`;
+  el.style.cssText = `display: inline-grid; place-items: center; flex: none; width: ${size}px; height: ${size}px; border-radius: 50%; background: ${b.tone}; color: ${b.ink}; font: 600 ${Math.round((size * (b.initials.length > 2 ? 9 : 11)) / 22)}px/1 var(--ed-font, system-ui); letter-spacing: -0.2px;`;
   return el;
 }
 

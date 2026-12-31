@@ -1,7 +1,6 @@
 import type { App } from '../app.ts';
 import { OUTSIDE_DIALOGS, type Command, type Group } from '../commands.ts';
 import { onSlides } from '../commands/slide.ts';
-import { view } from '../canvas/frames.ts';
 import { entering } from '../inspector/controls.ts';
 import { injectStyle, make, store, stored, wire } from '../ui/dom.ts';
 import { pageKey } from '../../session/client/page-key.ts';
@@ -118,7 +117,6 @@ export function install(app: App): void {
   top.setAttribute('aria-label', 'Toolbar');
   let shown: Shown[] = [];
   let signature = '';
-  let commandsVersion = -1;
   let late: { commands: Command[] }[] = [];
   let kept: string[] | null = null;
   let show: Show = 'both';
@@ -236,7 +234,6 @@ export function install(app: App): void {
     const groups = app.commands.forToolbar();
     const list = layout(groups);
     signature = signatureOf(groups);
-    commandsVersion = app.commands.version;
     shown = [];
     late = [];
     top.classList.toggle('customizing', customizing);
@@ -337,67 +334,41 @@ export function install(app: App): void {
     if (over()) top.classList.add('tight');
   }
 
-  const keyCache = new Map<string, string>();
-  const keyText = (c: Command): string => {
-    let hit = keyCache.get(c.id);
-    if (hit === undefined) {
-      hit = commandKeys(c, app.platform);
-      keyCache.set(c.id, hit);
-    }
-    return hit;
-  };
-
   function update(): void {
-    if (app.commands.version !== commandsVersion && signatureOf(app.commands.forToolbar()) !== signature) {
+    if (signatureOf(app.commands.forToolbar()) !== signature) {
       render();
       return;
     }
-    commandsVersion = app.commands.version;
     for (const { c, el, variants } of shown) {
       const s = app.commands.state(c.id);
-      const off = !s.enabled && !customizing;
-      if (el.disabled !== off) el.disabled = off;
-      const keys = keyText(c);
-      const title = keys ? `${s.label} (${keys})` : s.label;
+      el.disabled = !s.enabled && !customizing;
+      const keys = commandKeys(c, app.platform);
+      el.title = keys ? `${s.label} (${keys})` : s.label;
       const on = variants.map((v) => app.commands.state(v.id).checked);
-      if (on.some((x) => x !== null) && !customizing) {
-        const pressed = String(on.some((x) => x === true));
-        if (el.getAttribute('aria-pressed') !== pressed) el.setAttribute('aria-pressed', pressed);
-      } else if (el.hasAttribute('aria-pressed')) el.removeAttribute('aria-pressed');
+      if (on.some((x) => x !== null) && !customizing) el.setAttribute('aria-pressed', String(on.some((x) => x === true)));
+      else el.removeAttribute('aria-pressed');
       if (c.id === 'file.save') el.classList.toggle('on', app.dirty);
-      let nextTitle = title;
       if (c.id === 'preview.slide' && !customizing) {
-        const live = playing();
-        const face = live ? 'pause' : faceOf(c);
+        const on = playing();
+        const face = on ? 'pause' : faceOf(c);
         const svg = el.querySelector<SVGSVGElement>(':scope > svg');
         if (svg && svg.dataset.face !== face) {
           const g = icon(face);
           g.dataset.face = face;
           svg.replaceWith(g);
         }
-        const label = live ? 'Stop' : toolbarLabel(app, c);
-        const labelEl = el.querySelector('.label')!;
-        if (labelEl.textContent !== label) labelEl.textContent = label;
-        if (live) {
-          nextTitle = 'Stop';
-          if (el.getAttribute('aria-pressed') !== 'true') el.setAttribute('aria-pressed', 'true');
-        }
+        el.querySelector('.label')!.textContent = on ? 'Stop' : toolbarLabel(app, c);
+        if (on) el.title = 'Stop';
+        if (on) el.setAttribute('aria-pressed', 'true');
       }
-      if (el.title !== nextTitle) el.title = nextTitle;
       if (c.id === 'toolbar.zoom') {
         const r = el.querySelector('.readout');
-        const z = zoomText();
-        if (r && r.textContent !== z) r.textContent = z;
+        if (r) r.textContent = zoomText();
       }
     }
-    const stops = [...top.querySelectorAll<HTMLElement>(customizing ? 'button, .sep, .space' : 'button')].filter((b) => !(b as HTMLButtonElement).disabled);
-    if (!stops.some((b) => b.tabIndex === 0)) stops.forEach((b, i) => {
-      const t = i === 0 ? 0 : -1;
-      if (b.tabIndex !== t) b.tabIndex = t;
-    });
-    else stops.forEach((b) => {
-      if (b.tabIndex !== 0 && b.tabIndex !== -1) b.tabIndex = -1;
-    });
+    const stops = items();
+    if (!stops.some((b) => b.tabIndex === 0)) stops.forEach((b, i) => (b.tabIndex = i === 0 ? 0 : -1));
+    else stops.forEach((b) => b.tabIndex === 0 || (b.tabIndex = -1));
   }
 
   const items = (): HTMLElement[] => [...top.querySelectorAll<HTMLElement>(customizing ? 'button, .sep, .space' : 'button')].filter((b) => !(b as HTMLButtonElement).disabled && b.getClientRects().length > 0);
@@ -731,7 +702,7 @@ export function install(app: App): void {
 
   app.listen('history', update);
   app.listen('report', update);
-  app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], () => view.moving || update());
+  app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], update);
   let width = 0;
   new ResizeObserver(() => {
     if (top.clientWidth === width) return;

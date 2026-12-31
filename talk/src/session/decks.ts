@@ -17,47 +17,19 @@ export function around(text: string, slides: Slide[], between = ''): string {
 
 const bare = (text: string): string => text.replace(/\s+/g, ' ');
 
-function aroundEqual(before: string, x: Slide[], after: string, y: Slide[]): boolean {
-  if (x.length !== y.length) return false;
-  let a = 0;
-  let b = 0;
-  for (let i = 0; i < x.length; i++) {
-    if (before.slice(a, x[i].start) !== after.slice(b, y[i].start)) return false;
-    a = x[i].end;
-    b = y[i].end;
-  }
-  return before.slice(a) === after.slice(b);
-}
-
-function hasNonSpaceAround(text: string, slides: Slide[]): boolean {
-  let at = 0;
-  for (const s of slides) {
-    if (/\S/.test(text.slice(at, s.start))) return true;
-    at = s.end;
-  }
-  return /\S/.test(text.slice(at));
-}
-
-export function deckChanges(before: string, after: string, x?: Slide[], y?: Slide[]): DeckChanges {
+export function deckChanges(before: string, after: string): DeckChanges {
   if (before === after) return { slides: [], outside: false };
-  const bx = x ?? slidesOf(before);
-  const ay = y ?? slidesOf(after);
-  if (!before) {
-    return {
-      slides: ay.map((s, j) => ({ kind: 'A', before: -1, after: j, number: s.number })),
-      outside: hasNonSpaceAround(after, ay),
-    };
-  }
-  const { to, matched, past } = matchSlides(cut(before, bx), cut(after, ay));
+  const [x, y] = [slidesOf(before), slidesOf(after)];
+  const { to, matched, past } = matchSlides(cut(before, x), cut(after, y));
   const from = new Map([...to].flatMap((j, i) => (j < 0 ? [] : [[j, i] as const])));
   const same = new Set(matched.filter((p) => p.same).map((p) => p.j));
   const slides: SlideChange[] = [];
-  ay.forEach((s, j) => {
+  y.forEach((s, j) => {
     const i = from.get(j);
     if (i === undefined) slides.push({ kind: 'A', before: -1, after: j, number: s.number });
     else if (!same.has(j) || past.has(j)) slides.push({ kind: 'M', before: i, after: j, number: s.number });
   });
-  bx.forEach((s, i) => {
+  x.forEach((s, i) => {
     if (to[i] < 0) slides.push({ kind: 'D', before: i, after: -1, number: s.number });
   });
   const place = (c: SlideChange) => {
@@ -67,8 +39,7 @@ export function deckChanges(before: string, after: string, x?: Slide[], y?: Slid
   };
   const at = new Map(slides.map((c) => [c, place(c)]));
   slides.sort((a, b) => at.get(a)! - at.get(b)! || a.before - b.before);
-  const outside = aroundEqual(before, bx, after, ay) ? false : bare(around(before, bx)) !== bare(around(after, ay));
-  return { slides, outside };
+  return { slides, outside: bare(around(before, x)) !== bare(around(after, y)) };
 }
 
 export const placesOf = (before: string, after: string): Int32Array => matchSlides(cut(before, slidesOf(before)), cut(after, slidesOf(after))).to;

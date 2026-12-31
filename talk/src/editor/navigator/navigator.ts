@@ -1,4 +1,4 @@
-import type { App, Flag, Pane } from '../app.ts';
+import type { App, Pane } from '../app.ts';
 import { completeRange, showRange } from '../shown-steps.ts';
 import { draftChip, isDraft } from '../draft-slide.ts';
 import { nextShown, slidesOf, transitionOf } from '../review/transitions.ts';
@@ -73,7 +73,7 @@ const CSS = `
 .beeson-edit-nav { position: fixed; left: 0; top: 44px; bottom: 36px; z-index: 50; width: 240px; box-sizing: border-box; display: none; flex-direction: column; background: var(--nav-bg); border-right: 1px solid var(--nav-line); color: var(--nav-text); font: 12px/1.3 system-ui, sans-serif; }
 html.beeson-nav .beeson-edit-nav { display: flex; }
 html.beeson-in-session .beeson-edit-nav:not(:has(.beeson-session-switch))::before { content: ''; flex: none; height: var(--ed-switch-row); }
-.beeson-edit-nav .rows { position: relative; flex: 1; overflow: auto; padding: 10px 10px 40px 4px; outline: none; contain: layout style; }
+.beeson-edit-nav .rows { position: relative; flex: 1; overflow: auto; padding: 10px 10px 40px 4px; outline: none; }
 .beeson-edit-nav .foot { flex: none; display: flex; align-items: center; height: 32px; padding: 0 6px; border-top: 1px solid var(--nav-line); }
 .beeson-edit-nav .foot button { display: grid; place-items: center; width: 26px; height: 24px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--nav-text); }
 .beeson-edit-nav .foot button:hover { background: var(--nav-current); }
@@ -146,16 +146,6 @@ export class Navigator implements Pane {
   private eatClick = false;
   private changed = new Set<Element>();
   private last: Element | null = null;
-  private paintedCurrent: Element | null = null;
-  private paintedSelected = new Set<Element>();
-  private paintedChanged = new Set<Element>();
-  private paintedFirst: Element | null = null;
-  private slideIndex = new Map<Element, number>();
-  private slideNums: string[] = [];
-  private dirtySlides = new Set<Element>();
-  private watch: MutationObserver | null = null;
-  private pendingScroll: Element | null = null;
-  private scrollRaf = 0;
   table: { shown: boolean; focus(slide: Element | null): void } | null = null;
   refreshed: (() => void) | null = null;
 
@@ -254,7 +244,7 @@ export class Navigator implements Pane {
     const slides = this.slides();
     for (const n of numbers) if (slides[n - 1]) this.changed.add(slides[n - 1]);
     this.last = null;
-    this.refresh(SEL_FLAGS);
+    this.refresh();
   }
 
   selected(): Element[] {
@@ -271,7 +261,7 @@ export class Navigator implements Pane {
     this.app.selection.set('slides', slides);
     this.anchor = anchor;
     if (current) this.app.showSlide(current);
-    this.refresh(SEL_FLAGS);
+    this.refresh();
   }
 
   private selectOnly(slide: Element | null): void {
@@ -361,85 +351,8 @@ export class Navigator implements Pane {
     return { el, no, pic, dots, trans, draft, num, title, kind };
   }
 
-  private noteRecords(records: MutationRecord[]): void {
-    for (const m of records) {
-      const node = m.target instanceof Element ? m.target : m.target.parentElement;
-      const slide = node?.closest('.reveal .slides > section');
-      if (slide) this.dirtySlides.add(slide);
-    }
-  }
-
-  private ensureWatch(): void {
-    if (this.watch) return;
-    const slides = this.app.slides();
-    if (!slides.matches('.slides')) return;
-    this.watch = new MutationObserver((records) => this.noteRecords(records));
-    this.watch.observe(slides, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-      attributes: true,
-      attributeFilter: ['class', 'data-visibility', 'data-transition', 'data-auto-animate', 'data-draft'],
-    });
-  }
-
-  private updateRow(slide: Element, row: Row, i: number, num: string): void {
-    const { title, kind } = describe(slide);
-    const hidden = isHidden(slide);
-    const steps = hasSteps(slide);
-    if (row.no.textContent !== num) row.no.textContent = num;
-    const index = String(i + 1);
-    if (row.num.textContent !== index) row.num.textContent = index;
-    if (row.title.textContent !== title) row.title.textContent = title;
-    if (row.kind.textContent !== kind) row.kind.textContent = kind;
-    row.el.classList.toggle('skip', hidden);
-    row.dots.hidden = !steps;
-    const effect = transitionName(this.app, slide);
-    row.trans.hidden = !effect;
-    const draft = isDraft(slide);
-    row.draft.hidden = !draft;
-    const label = `Slide ${i + 1}: ${title}${hidden ? ', hidden' : ''}${draft ? ', draft' : ''}${steps ? ', with steps' : ''}${effect ? `, with the transition ${effect}` : ''}`;
-    if (row.el.getAttribute('aria-label') !== label) row.el.setAttribute('aria-label', label);
-    const tip = `Slide ${i + 1}: ${title}`;
-    if (row.el.title !== tip) row.el.title = tip;
-  }
-
-  refresh(flags?: ReadonlySet<Flag>): void {
-    this.ensureWatch();
-    if (this.watch) this.noteRecords(this.watch.takeRecords());
+  refresh(): void {
     const focusIn = this.list.contains(document.activeElement);
-    if (flags && !flags.has('structure') && this.rows.size > 0) {
-      if (flags.has('content') && this.dirtySlides.size > 0) {
-        let needsFull = false;
-        const targets = new Set<Element>();
-        for (const slide of this.dirtySlides) {
-          const row = this.rows.get(slide);
-          if (!row || isHidden(slide) !== row.el.classList.contains('skip')) {
-            needsFull = true;
-            break;
-          }
-          targets.add(slide);
-          const prev = slide.previousElementSibling;
-          if (prev && this.rows.has(prev)) targets.add(prev);
-        }
-        if (!needsFull) {
-          this.dirtySlides.clear();
-          for (const slide of targets) {
-            const row = this.rows.get(slide)!;
-            const idx = this.slideIndex.get(slide)!;
-            this.updateRow(slide, row, idx, this.slideNums[idx] ?? '');
-          }
-          this.paint(focusIn);
-          this.refreshed?.();
-          return;
-        }
-      } else if (!flags.has('content') || this.dirtySlides.size === 0) {
-        this.paint(focusIn);
-        this.refreshed?.();
-        return;
-      }
-    }
-    this.dirtySlides.clear();
     const slides = this.slides();
     const nums = places(slides);
     const kept = new Set(slides);
@@ -447,18 +360,11 @@ export class Navigator implements Pane {
       if (kept.has(s)) continue;
       r.el.remove();
       this.rows.delete(s);
-      this.paintedSelected.delete(s);
-      this.paintedChanged.delete(s);
-      if (this.paintedCurrent === s) this.paintedCurrent = null;
-      if (this.paintedFirst === s) this.paintedFirst = null;
       this.hidePeek();
     }
     let changed = false;
     let prev: Element = this.drop;
-    this.slideIndex.clear();
-    this.slideNums = nums;
     slides.forEach((slide, i) => {
-      this.slideIndex.set(slide, i);
       let row = this.rows.get(slide);
       if (!row) {
         row = this.makeRow(slide);
@@ -470,71 +376,47 @@ export class Navigator implements Pane {
         changed = true;
       }
       prev = row.el;
-      this.updateRow(slide, row, i, nums[i]);
+      const { title, kind } = describe(slide);
+      const hidden = isHidden(slide);
+      const steps = hasSteps(slide);
+      if (row.no.textContent !== nums[i]) row.no.textContent = nums[i];
+      if (row.num.textContent !== String(i + 1)) row.num.textContent = String(i + 1);
+      if (row.title.textContent !== title) row.title.textContent = title;
+      if (row.kind.textContent !== kind) row.kind.textContent = kind;
+      row.el.classList.toggle('skip', hidden);
+      row.dots.hidden = !steps;
+      const effect = transitionName(this.app, slide);
+      row.trans.hidden = !effect;
+      const draft = isDraft(slide);
+      row.draft.hidden = !draft;
+      const label = `Slide ${i + 1}: ${title}${hidden ? ', hidden' : ''}${draft ? ', draft' : ''}${steps ? ', with steps' : ''}${effect ? `, with the transition ${effect}` : ''}`;
+      if (row.el.getAttribute('aria-label') !== label) row.el.setAttribute('aria-label', label);
+      row.el.title = `Slide ${i + 1}: ${title}`;
     });
     if (changed && this.thumbs) this.thumbs.setHosts(new Map([...this.rows].map(([s, r]) => [s, r.pic])));
-    this.paint(focusIn || this.list.contains(document.activeElement), changed);
+    this.paint(focusIn || this.list.contains(document.activeElement));
     this.refreshed?.();
   }
 
-  private paint(focusIn = this.list.contains(document.activeElement), full = false): void {
+  private paint(focusIn = this.list.contains(document.activeElement)): void {
     const current = this.app.current();
-    const moved = current !== this.paintedCurrent;
     if (current !== this.last) {
       if (this.last) this.changed.delete(this.last);
       this.last = current;
     }
     const sel = this.app.selection?.kind === 'slides' ? new Set(this.selected()) : new Set(current ? [current] : []);
-    const first = !current && this.rows.size ? (this.rows.keys().next().value as Element) : null;
-    const touch = new Set<Element>();
-    if (full) {
-      for (const s of this.rows.keys()) touch.add(s);
-    } else {
-      if (this.paintedCurrent) touch.add(this.paintedCurrent);
-      if (current) touch.add(current);
-      if (this.paintedFirst) touch.add(this.paintedFirst);
-      if (first) touch.add(first);
-      for (const s of this.paintedSelected) if (!sel.has(s)) touch.add(s);
-      for (const s of sel) if (!this.paintedSelected.has(s)) touch.add(s);
-      for (const s of this.paintedChanged) if (!this.changed.has(s)) touch.add(s);
-      for (const s of this.changed) if (!this.paintedChanged.has(s)) touch.add(s);
-    }
-    for (const slide of touch) {
-      const row = this.rows.get(slide);
-      if (!row) continue;
+    for (const [slide, row] of this.rows) {
       const here = slide === current;
       row.el.classList.toggle('changed', this.changed.has(slide));
       row.el.setAttribute('aria-current', here ? 'true' : 'false');
       row.el.setAttribute('aria-selected', sel.has(slide) ? 'true' : 'false');
-      row.el.tabIndex = here || slide === first ? 0 : -1;
-    }
-    this.paintedCurrent = current;
-    this.paintedSelected = sel;
-    this.paintedChanged = new Set(this.changed);
-    this.paintedFirst = first;
-    if (current && !this.drag && this.on && (moved || full)) {
-      this.pendingScroll = current;
-      if (!this.scrollRaf) {
-        this.scrollRaf = requestAnimationFrame(() => {
-          this.scrollRaf = 0;
-          const target = this.pendingScroll;
-          this.pendingScroll = null;
-          if (!target || this.drag || !this.on) return;
-          const row = this.rows.get(target);
-          if (!row) return;
-          const top = row.el.offsetTop;
-          const bottom = top + row.el.offsetHeight;
-          const viewTop = this.list.scrollTop;
-          const viewBottom = viewTop + this.list.clientHeight;
-          if (top < viewTop) this.list.scrollTop = top;
-          else if (bottom > viewBottom) this.list.scrollTop = bottom - this.list.clientHeight;
-        });
+      row.el.tabIndex = here ? 0 : -1;
+      if (here && !this.drag) {
+        if (this.on) row.el.scrollIntoView({ block: 'nearest' });
+        if (focusIn && document.activeElement !== row.el) row.el.focus({ preventScroll: true });
       }
     }
-    if (current && !this.drag && focusIn) {
-      const row = this.rows.get(current);
-      if (row && document.activeElement !== row.el) row.el.focus({ preventScroll: true });
-    }
+    if (!current && this.rows.size) [...this.rows.values()][0].el.tabIndex = 0;
   }
 
   private measure(): void {
@@ -800,11 +682,9 @@ export class Navigator implements Pane {
   }
 }
 
-const SEL_FLAGS = new Set<Flag>(['selection']);
-
 export function install(app: App): void {
   const nav = app.nav as Navigator;
-  app.selection.listen(() => nav.refresh(SEL_FLAGS));
+  app.selection.listen(() => nav.refresh());
   app.listen('slide', () => {
     const current = app.current();
     if (current && app.selection.kind === 'slides' && !app.selection.items.includes(current)) nav.select([current], current);

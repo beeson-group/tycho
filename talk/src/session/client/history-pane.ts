@@ -422,7 +422,6 @@ function install(client: Client, host: HistoryHost): HistoryPane {
   function show(): void {
     if (on) return;
     on = box.on = true;
-    box.resume();
     arm();
     box.soon(0);
     render();

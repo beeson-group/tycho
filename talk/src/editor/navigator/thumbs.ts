@@ -3,17 +3,15 @@ import { COPIED_TEX } from '../math.ts';
 import { isRuntimeClass } from '../render.ts';
 import { completeRange, showRange } from '../shown-steps.ts';
 import { whenLoaded } from '../../viewers.ts';
-import { flattenGlyphs } from './flat-glyphs.ts';
 
 const CSS = `
 :host { display: block; position: relative; overflow: hidden; contain: strict; }
-.reveal.beeson-thumb { contain: style; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; overflow: hidden; background: var(--bg); pointer-events: none; }
-.reveal.beeson-thumb .slides { position: absolute; inset: 0 auto auto 0; margin: 0; transform-origin: 0 0; perspective: none; pointer-events: none; }
-.reveal.beeson-thumb .slides > section { display: block !important; position: absolute; inset: 0; transform: none !important; perspective: none !important; }
-.reveal.beeson-thumb * { transition: none !important; will-change: auto !important; }
+.reveal.beeson-thumb { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; overflow: hidden; background: var(--bg); pointer-events: none; }
+.reveal.beeson-thumb .slides { position: absolute; inset: 0 auto auto 0; margin: 0; transform-origin: 0 0; pointer-events: none; }
+.reveal.beeson-thumb .slides > section { display: block !important; position: absolute; inset: 0; transform: none !important; }
+.reveal.beeson-thumb * { transition: none !important; }
 .reveal.beeson-thumb :is(.fragment, .r-stack > *) { visibility: visible !important; opacity: 1 !important; }
-:host([data-away]) .beeson-thumb:not(.beeson-thumb-busy) { content-visibility: hidden; }
-:host([data-away]:not([data-seen])) .slides > section > :not(.backdrop, :has(.backdrop)) { display: none !important; }
+:host([data-away]) .slides > section > :not(.backdrop, :has(.backdrop)) { display: none !important; }
 .reveal.beeson-thumb :is(.fragment, .r-stack > *).beeson-off { visibility: hidden !important; }
 .reveal.beeson-thumb .beeson-backdrops-waiting :is(.backdrop, .backdrop *) { visibility: hidden !important; }
 .reveal.beeson-thumb:not([data-theme="light"]) .for-light, .reveal.beeson-thumb[data-theme="light"] .for-dark { display: none !important; }
@@ -167,8 +165,7 @@ export function stillViewers(slide: Element, clone: Element, scale: number): voi
   const viewers = [...slide.querySelectorAll<Viewer>('tycho-viewer')];
   if (!viewers.length) return;
   const ratio = Math.min(2, window.devicePixelRatio || 1);
-  const shown = slide.classList.contains('present');
-  const wasShown = viewers.map((v) => shown && v.offsetWidth > 0);
+  const wasShown = viewers.map((v) => v.offsetWidth > 0);
   const boxes = () => viewers.map((v, i) => stillBox(v, scale, ratio, wasShown[i]));
   const hidden = viewers.some((v, i) => v.renderer && !wasShown[i]) && slide instanceof HTMLElement;
   const made = hidden ? laidOut(slide, boxes) : boxes();
@@ -215,7 +212,6 @@ export function cloneSlide(slide: Element, scale: number): HTMLElement {
   drawUnshown(slide);
   const clone = cloneElementForThumb(slide);
   clone.querySelectorAll('aside.notes').forEach((n) => n.remove());
-  clone.querySelectorAll('mjx-container svg, .tikz svg').forEach(flattenGlyphs);
   const from = [...slide.querySelectorAll('canvas')];
   const ratio = Math.min(2, window.devicePixelRatio || 1);
   const size = () => from.map((c) => [c.offsetWidth, c.offsetHeight]);
@@ -340,18 +336,9 @@ export function drawInto(host: HTMLElement, slide: Element, deck: Size, width: n
   root.append(wrap);
   const loading = [...root.querySelectorAll('link')].filter((l) => !settled.has(l));
   const ended = (l: HTMLLinkElement) => new Promise((done) => ['load', 'error'].forEach((type) => l.addEventListener(type, done, { once: true })));
-  const finish = (promises: Promise<void>[]) => {
-    if (!promises.length) return null;
-    wrap.classList.add('beeson-thumb-busy');
-    return Promise.all(promises).finally(() => wrap.classList.remove('beeson-thumb-busy'));
-  };
-  if (loading.length) {
-    wrap.classList.add('beeson-thumb-busy');
-    return Promise.all(loading.map(ended))
-      .then(() => (clone.isConnected ? Promise.all(drawBackdrops(slide, clone)) : null))
-      .finally(() => wrap.classList.remove('beeson-thumb-busy'));
-  }
-  return finish(drawBackdrops(slide, clone));
+  if (loading.length) return Promise.all(loading.map(ended)).then(() => (clone.isConnected ? Promise.all(drawBackdrops(slide, clone)) : null));
+  const backdrops = drawBackdrops(slide, clone);
+  return backdrops.length ? Promise.all(backdrops) : null;
 }
 
 function copyInto(host: HTMLElement, from: Element, deck: Size, width: number): void {
@@ -372,7 +359,7 @@ function copyInto(host: HTMLElement, from: Element, deck: Size, width: number): 
   root.append(wrap);
 }
 
-const QUIET = new Set(['contenteditable', 'tabindex', 'aria-hidden', 'hidden', 'inert', 'role', 'aria-label', 'data-appendix', 'data-visibility', 'data-draft', COPIED_TEX]);
+const QUIET = new Set(['contenteditable', 'tabindex', 'aria-hidden', 'hidden', 'role', 'aria-label', 'data-appendix', 'data-visibility', 'data-draft', COPIED_TEX]);
 
 function seen(m: MutationRecord): boolean {
   if (m.type !== 'attributes') return true;
@@ -382,7 +369,7 @@ function seen(m: MutationRecord): boolean {
     const kept = (v: string | null) => (v ?? '').split(/\s+/).filter((c) => c && !isRuntimeClass(c)).sort().join(' ');
     return kept(m.oldValue) !== kept(el.getAttribute('class'));
   }
-  if (name === 'style' || name === 'data-shown') return el.localName !== 'section';
+  if (name === 'style') return el.localName !== 'section';
   return !QUIET.has(name);
 }
 
@@ -443,8 +430,6 @@ type CanvasWatch = { timer: number; lastHash: number | null; stable: number };
 
 export class Thumbs {
   private readonly app: App;
-  private readonly scroller: HTMLElement;
-  private readonly inNav: boolean;
   private readonly hosts = new Map<Element, HTMLElement>();
   private readonly dirty = new Set<Element>();
   private readonly themeOnly = new Set<Element>();
@@ -464,8 +449,6 @@ export class Thumbs {
 
   constructor(app: App, scroller: HTMLElement, source: Thumbs | null = null) {
     this.app = app;
-    this.scroller = scroller;
-    this.inNav = scroller.closest('.beeson-edit-nav') !== null;
     this.source = source;
     if (source) {
       source.copies.add(this);
@@ -485,10 +468,8 @@ export class Thumbs {
       (entries) => {
         for (const e of entries) {
           const host = e.target as HTMLElement;
-          if (e.isIntersecting) {
-            this.inView.add(host);
-            host.setAttribute('data-seen', '');
-          } else this.inView.delete(host);
+          if (e.isIntersecting) this.inView.add(host);
+          else this.inView.delete(host);
           host.toggleAttribute('data-away', !e.isIntersecting);
         }
         this.drawDue();
@@ -697,19 +678,9 @@ export class Thumbs {
     }
   }
 
-  private scrollerOpen(): boolean {
-    if (!this.scroller.isConnected || this.scroller.closest('[hidden], .beeson-session-files')) return false;
-    if (this.inNav && !document.documentElement.classList.contains('beeson-nav')) return false;
-    return true;
-  }
-
-  private hostShown(host: HTMLElement): boolean {
-    return host.isConnected && !host.closest('[hidden], .row.skip');
-  }
-
   private original(slide: Element): HTMLElement | null {
     const host = this.source?.hosts.get(slide);
-    return host && this.source!.scrollerOpen() && this.source!.hostShown(host) ? host : null;
+    return host?.checkVisibility() ? host : null;
   }
 
   private copy(slide: Element, host: HTMLElement): boolean {
@@ -721,11 +692,6 @@ export class Thumbs {
     copyInto(host, from, this.deck(), this.width);
     if (slide.classList.contains('present') && hasOwnCanvas(slide)) this.trackOwnCanvases(slide);
     return true;
-  }
-
-  drawnThumb(slide: Element): Element | null {
-    if (this.dirty.has(slide)) return null;
-    return this.hosts.get(slide)?.shadowRoot?.querySelector('.beeson-thumb') ?? null;
   }
 
   private draw(slide: Element): boolean {
@@ -763,16 +729,9 @@ export class Thumbs {
   }
 
   private drawDue(): void {
-    if (!this.width || !this.ready || !this.dirty.size || !this.scrollerOpen()) return;
+    if (!this.width || !this.ready) return;
     const waits = (slide: Element) => !!this.original(slide) && this.source!.dirty.has(slide);
-    const due = (): [Element, HTMLElement][] => {
-      const out: [Element, HTMLElement][] = [];
-      for (const slide of this.dirty) {
-        const host = this.hosts.get(slide);
-        if (host && this.hostShown(host) && !waits(slide)) out.push([slide, host]);
-      }
-      return out;
-    };
+    const due = () => [...this.hosts].filter(([slide, host]) => this.dirty.has(slide) && host.checkVisibility() && !waits(slide));
     const now = due();
     if (!now.length) return;
     for (const [slide, host] of now) {
@@ -796,7 +755,6 @@ export class Thumbs {
     };
     const step = () => {
       this.later = null;
-      if (!this.scrollerOpen()) return;
       const list = due();
       if (!list.length) return;
       const visible = list.find(([, host]) => this.inView.has(host));
@@ -815,13 +773,6 @@ export class Thumbs {
 }
 
 let navigatorThumbs: Thumbs | null = null;
-
-export function copyFromNavigator(host: HTMLElement, slide: Element, deck: Size, width: number): boolean {
-  const from = navigatorThumbs?.drawnThumb(slide);
-  if (!from) return false;
-  copyInto(host, from, deck, width);
-  return true;
-}
 
 export function copies(app: App, scroller: HTMLElement, width: number): Thumbs {
   const thumbs = new Thumbs(app, scroller, navigatorThumbs);

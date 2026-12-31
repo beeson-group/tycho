@@ -114,10 +114,10 @@ const shownSteps = new ShownSteps(() => app.current(), () => {
 app.nav = nav;
 app.steps = steps;
 app.shownSteps = shownSteps;
-app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], (flags) => {
-  nav.refresh(flags);
+app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], () => {
   shownSteps.refresh();
   steps.refresh();
+  nav.refresh();
 });
 
 installTrusted();

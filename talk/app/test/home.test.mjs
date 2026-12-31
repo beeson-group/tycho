@@ -644,6 +644,7 @@ test('the box of the window Share takes several names, by keyboard, by a paste, 
     };
     assert.equal(await page.evaluate(PLACEHOLDER), 'GitHub username');
     assert.equal(await page.evaluate(`document.querySelectorAll('.dialog label').length`), 0);
+    if (width < 600) assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('.dialog input')).fontSize`), '16px', 'Safari on an iPhone zooms into a box with a smaller font');
     await ready(false);
 
     await page.type('n');

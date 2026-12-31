@@ -561,6 +561,12 @@ textarea.field {
   background: transparent;
 }
 
+@media (pointer: coarse) {
+  .share-dialog .chips input {
+    font-size: 16px;
+  }
+}
+
 .share-dialog .chips input::placeholder {
   color: var(--muted);
   opacity: 1;

@@ -536,10 +536,9 @@ for (const platform of PLATFORMS) {
     const m = await rectOf(page, '.beeson-edit-menu');
     assert.ok(m && m.top >= b.bottom - 1 && m.top - b.bottom < 12 && Math.abs(m.left - b.left) < 12, `the View menu is at ${JSON.stringify(m)} under ${JSON.stringify(b)}`);
     const items = await openMenuItems(page);
-    assert.deepEqual(items.map((i) => i.label), ['Slide Sorter', 'Rulers', 'Gridlines']);
-    await pickItem(page, 'Rulers');
+    assert.deepEqual(items.map((i) => i.label), ['Slide Sorter']);
+    await press(page, 'Escape');
     await frames(page);
-    assert.equal((await state(page, 'view.rulers')).checked, true);
     const zoom = '.beeson-edit-top [data-command="toolbar.zoom"]';
     const face = () => page.evaluate(`document.querySelector('${zoom} .readout').textContent`);
     assert.match(await face(), /^\d+%$/);

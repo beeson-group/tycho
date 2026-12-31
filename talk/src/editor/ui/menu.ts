@@ -220,21 +220,8 @@ export function contextItems(app: App, kind: Context, target: Element | null): M
   for (const m of out) {
     if ('items' in m && Array.isArray(m.items)) m.disabled = !canRun(app, m.items.flatMap((i) => ('command' in i ? app.commands.get(i.command) ?? [] : [])));
   }
-  if (kind === 'canvas') addGrid(app, out);
   if (kind === 'text' && out.length) out.push({ rule: true }, { note: browserNote(app) });
   return out;
-}
-
-const GRID: (string | null)[] = ['view.grid', null, 'view.grid.snap', null, 'view.grid.settings'];
-
-function addGrid(app: App, out: MenuItem[]): void {
-  const items: MenuItem[] = GRID.filter((id) => id === null || app.commands.get(id)).map((id) => (id === null ? { rule: true } : { command: id }));
-  const add: MenuItem[] = [];
-  if (items.some((it) => 'command' in it)) add.push({ label: 'Grid and Guides', items });
-  if (app.commands.get('view.rulers')) add.push({ command: 'view.rulers' });
-  if (!add.length) return;
-  const at = out.findIndex((it) => 'command' in it && !['Edit', 'Slide', undefined].includes(app.commands.get(it.command)?.menu?.bar));
-  out.splice(at < 0 ? out.length : at, 0, { rule: true }, ...add, { rule: true });
 }
 
 function browserNote(app: App): string {

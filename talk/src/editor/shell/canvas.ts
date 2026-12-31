@@ -18,7 +18,6 @@ export type Stage = {
   zoomTo(box: { left: number; top: number; width: number; height: number }): void;
   fitScale(): number;
   place(): void;
-  setRoom(room: { top: number; left: number }): void;
   setReach(box: { left: number; top: number; right: number; bottom: number } | null): void;
   edgeScroll(ev: { clientX: number; clientY: number } | null, again?: () => void): void;
 };
@@ -65,21 +64,20 @@ export function install(app: App): void {
   let stale: number | null = null;
   let box = { x: 0, y: 0, w: 0, h: 0 };
   let size = { w: 1920, h: 1080 };
-  let room = { top: 0, left: 0 };
   let reach = { left: 0, top: 0, right: 0, bottom: 0 };
   let added = { x: 0, y: 0 };
   const vars: Record<string, string> = {};
   const sheet = injectStyle('canvas-box', '');
   const write = (next: Record<string, string>) => {
     Object.assign(vars, next);
-    const text = `.reveal:not(.beeson-peek), .beeson-grid, .beeson-presence { ${BOX.filter((p) => vars[p]).map((p) => `${p}: ${vars[p]};`).join(' ')} }\n.beeson-badges, .beeson-guides, .beeson-presence-cell { ${CELL}: ${vars[CELL] ?? 'none'}; }`;
+    const text = `.reveal:not(.beeson-peek), .beeson-presence { ${BOX.filter((p) => vars[p]).map((p) => `${p}: ${vars[p]};`).join(' ')} }\n.beeson-badges, .beeson-presence-cell { ${CELL}: ${vars[CELL] ?? 'none'}; }`;
     if (sheet.textContent !== text) sheet.textContent = text;
   };
 
   const reveal = () => document.querySelector<HTMLElement>('.reveal:not(.beeson-peek)');
   const viewport = (): DOMRect => {
     const r = el.getBoundingClientRect();
-    return new DOMRect(r.left + el.clientLeft + room.left, r.top + el.clientTop + room.top, el.clientWidth - room.left, el.clientHeight - room.top);
+    return new DOMRect(r.left + el.clientLeft, r.top + el.clientTop, el.clientWidth, el.clientHeight);
   };
   const fitScale = (): number => fitOf(viewport(), size);
   const scale = (): number => stale ?? app.deck()?.getScale() ?? (box.w / size.w || 1);
@@ -115,8 +113,8 @@ export function install(app: App): void {
       const contentW = baseW + add.left + add.right;
       const contentH = baseH + add.top + add.bottom;
       const sx = el.scrollLeft, sy = el.scrollTop;
-      spacer.style.width = `${contentW + room.left}px`;
-      spacer.style.height = `${contentH + room.top}px`;
+      spacer.style.width = `${contentW}px`;
+      spacer.style.height = `${contentH}px`;
       el.scrollLeft = sx + add.left - added.x;
       el.scrollTop = sy + add.top - added.y;
       added = { x: add.left, y: add.top };
@@ -288,11 +286,6 @@ export function install(app: App): void {
       const same = (Object.keys(over) as (keyof typeof over)[]).every((k) => Math.abs(over[k] - reach[k]) < 1);
       if (same) return;
       reach = over;
-      place();
-    },
-    setRoom(next) {
-      if (next.top === room.top && next.left === room.left) return;
-      room = next;
       place();
     },
   };

@@ -363,8 +363,6 @@ describe('the lag of a pinch', () => {
   async function loaded(page) {
     await page.evaluate(`(async () => {
     Reveal.slide(2);
-    document.querySelector('.reveal section.present').setAttribute('data-guides', 'x480 y270');
-    if (!window.BeesonEditor.state('view.rulers').checked) await window.BeesonEditor.exec('view.rulers');
   })()`);
     await frames(page);
     const points = await page.evaluate(`[...document.querySelectorAll('.reveal section.present > h2, .reveal section.present > p, .reveal section.present > ul')].map((e) => { const r = e.getBoundingClientRect(); return { x: r.left + 10, y: r.top + Math.min(r.height / 2, 20) }; })`);
@@ -431,8 +429,6 @@ describe('the lag of a pinch', () => {
     scroll: [s.el.scrollLeft, s.el.scrollTop],
     slide: box(document.querySelector('.reveal .slides')),
     frames: shown('.beeson-overlay *'),
-    rulers: [...document.querySelectorAll('canvas.beeson-ruler')].map((c) => c.toDataURL()),
-    guides: shown('.beeson-hand-guide'),
     percent: document.querySelector('.beeson-edit-top [data-command="toolbar.zoom"] .readout').textContent,
   };
 })()`;
@@ -447,8 +443,8 @@ describe('the lag of a pinch', () => {
       await frames(page);
       const got = await page.evaluate(STATE);
       assert.equal(await page.evaluate('Reveal.getScale()'), got.zoom);
-      assert.deepEqual({ zoom: got.zoom, scroll: got.scroll, slide: got.slide, guides: got.guides, percent: got.percent }, {
-        zoom: 1.88, scroll: [1290, 610], slide: '-1039.8 -478.7 3609.6 2030.4', guides: ['-137.39 99 1 873', '218 28.89 1094 1'], percent: '188%',
+      assert.deepEqual({ zoom: got.zoom, scroll: got.scroll, slide: got.slide, percent: got.percent }, {
+        zoom: 1.88, scroll: [1281, 601], slide: '-1048.8 -487.7 3609.6 2030.4', percent: '188%',
       });
       assert.ok(got.frames.length > 0, 'the selection is not framed');
       within(measured);

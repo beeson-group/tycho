@@ -5,12 +5,10 @@ import { presenceOf, type Resolved } from './presence.ts';
 
 const NOTICE = 4000;
 const ROOM = 24;
-const RULER = 18;
 
 const CSS = `
 html.beeson-editor body > .beeson-session-follow { grid-area: canvas; position: relative; z-index: 52; display: flex; justify-content: center; align-items: flex-start; min-width: 0; min-height: 0; pointer-events: none; }
 html.beeson-editor body > .beeson-session-follow[hidden], html.beeson-previewing body > .beeson-session-follow { display: none; }
-.beeson-session-follow.rulers { margin: ${RULER}px 0 0 ${RULER}px; }
 .beeson-session-follow.on { box-shadow: inset 0 0 0 3px var(--tone); }
 .beeson-session-follow .pill { pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; box-sizing: border-box; max-width: calc(100% - 16px); min-height: 36px; margin-top: 8px; padding: 2px 2px 2px 14px; border-radius: 18px; background: var(--tone); color: var(--ink); font: 600 12px/1.2 var(--ed-font, system-ui); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28); }
 .beeson-session-follow .pill.bare { padding-right: 14px; }
@@ -111,7 +109,6 @@ export function install(client: Client): void {
   let ended = false;
 
   const presence = () => presenceOf(client);
-  const rulers = () => app.commands.get('view.rulers')?.checked?.(app) === true;
 
   const render = () => {
     const person = ended ? null : (target ?? note?.person ?? null);
@@ -123,7 +120,6 @@ export function install(client: Client): void {
     box.style.setProperty('--tone', look.tone);
     box.style.setProperty('--ink', look.ink);
     box.classList.toggle('on', !!target);
-    box.classList.toggle('rulers', rulers());
     const who = bdi(callName(client, person));
     let label: (string | Node)[];
     let act: string | null = 'Stop';
@@ -291,7 +287,6 @@ export function install(client: Client): void {
     if (!guard && target && (kind === 'elements' || kind === 'text')) stop();
   });
   client.port.onChange(() => stop());
-  app.listen('report', () => box.classList.toggle('rulers', rulers()));
 
   let playing = false;
   const watched = new WeakSet<Element>();

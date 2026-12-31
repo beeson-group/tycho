@@ -1,63 +1,34 @@
 import { app, BrowserWindow, Menu, webContents } from 'electron';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
-import { startDesktop, type Desktop, type System } from '../../app.ts';
+import { startDesktop, type Desktop } from '../../app.ts';
+import {
+  answers,
+  calls,
+  deckFrame,
+  dir,
+  editorOf,
+  inDeck,
+  inFront,
+  inPage,
+  makeTalk,
+  picture,
+  pictures,
+  place,
+  press,
+  sleep,
+  system,
+  until,
+} from '../stand-in.ts';
 
-app.setActivationPolicy?.('accessory');
-const dir = process.env.TYCHO_DESKTOP_TEST_DIR!;
-const pictures = process.env.TYCHO_DESKTOP_TEST_PICTURES;
-app.setPath('userData', join(dir, 'data'));
-app.setPath('sessionData', join(dir, 'session'));
-
-const place = join(dir, 'place');
-mkdirSync(place);
-const calls: unknown[][] = [];
-let login = false;
-let chosen: string | null = place;
-const system: System = {
-  visible: false,
-  chooseFolder: async (_window, from) => (calls.push(['choose', from]), chosen),
-  showInFinder: (folder) => void calls.push(['show', folder]),
-  openExternal: (url) => void calls.push(['external', url]),
-  openAtLogin: () => login,
-  setOpenAtLogin: (on) => void (login = on),
-};
-
-const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
-async function until<T>(read: () => Promise<T> | T, what: string, ms = 15_000): Promise<T> {
-  for (const end = Date.now() + ms; ; await sleep(30)) {
-    const value = await Promise.resolve().then(read).catch(() => null as T);
-    if (value) return value;
-    assert.ok(Date.now() < end, `timed out waiting for ${what}`);
-  }
-}
-
-type Page = { webContents: Electron.WebContents };
-const inPage = <T>(window: Page, code: string): Promise<T> => window.webContents.executeJavaScript(code, true) as Promise<T>;
-const press = (window: Page, selector: string, text?: string) =>
-  until(() => inPage<boolean>(window, `(() => { const e = [...document.querySelectorAll('${selector}')].find((e) => ${text ? `e.textContent.trim() === ${JSON.stringify(text)}` : 'true'}); e?.click(); return !!e; })()`), `${selector} ${text ?? ''}`);
-const picture = async (window: Page, name: string) => {
-  const image = await window.webContents.capturePage(undefined, { stayHidden: true });
-  assert.ok(!image.isEmpty(), name);
-  if (pictures) writeFileSync(join(pictures, `${name}.png`), image.toPNG());
-};
 const listensOn = (host: string, port: number) =>
   new Promise<boolean>((done) => {
     const socket = connect({ host, port });
     socket.once('connect', () => (socket.destroy(), done(true)));
     socket.once('error', () => done(false));
   });
-const deckFrame = (window: Page) => window.webContents.mainFrame.framesInSubtree.find((f) => f.origin.includes('-deck.'));
-const inDeck = <T>(window: Page, code: string) => deckFrame(window)!.executeJavaScript(code, true) as Promise<T>;
-
-const inFront = ({ home, cached }: Desktop) => (cached.inFront && !home.getVisible() ? 'talk' : !cached.inFront && home.getVisible() ? 'home' : 'mixed');
-const editorOf = async (window: Page) => {
-  await until(() => deckFrame(window) && inDeck(window, `!!document.querySelector('.beeson-edit-top') && !!window.Reveal?.isReady()`), 'the editor');
-};
-const makeTalk = (home: Page, title: string, template = 'blank') =>
-  inPage<string>(home, `fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: '${title}', template: '${template}' }) }).then((r) => r.json()).then((d) => d.project.id)`);
 
 const checks: [string, (desktop: Desktop) => Promise<void>][] = [
   [
@@ -95,7 +66,10 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       await picture(window, 'editor');
       const file = join(folder, 'index.html');
       writeFileSync(file, readFileSync(file, 'utf8').replace('Start editing here.', 'Written by an agent.'));
-      await until(() => inDeck(window, `document.querySelector('.reveal .slides').textContent.includes('Written by an agent.')`), 'the edit of the file in the editor');
+      await until(
+        () => inDeck(window, `document.querySelector('.reveal .slides').textContent.includes('Written by an agent.')`),
+        'the edit of the file in the editor',
+      );
     },
   ],
   [
@@ -120,15 +94,35 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     },
   ],
   [
+    'a talk below the home page keeps no graphics of the scenes on its other slides',
+    async (desktop) => {
+      const { window, home, cached } = desktop;
+      const id = await makeTalk(home, 'Scenes', 'demo');
+      cached.open(id);
+      await until(() => inFront(desktop) === 'talk' && window.webContents.getURL().endsWith(id), 'the talk in front');
+      await editorOf(window);
+      const live = () => inDeck<boolean[]>(window, `[...document.querySelectorAll('.reveal .slides tycho-viewer')].map((v) => !!v.renderer?.live)`);
+      await inDeck(window, `Reveal.slide(Reveal.getSlides().findIndex((s) => s.querySelector('tycho-viewer')))`);
+      await until(async () => (await live()).includes(true), 'the scene');
+      await inDeck(window, `Reveal.slide(0)`);
+      assert.ok((await live()).includes(true));
+      await inDeck(window, `document.querySelector('.beeson-session-back').click()`);
+      await until(async () => inFront(desktop) === 'home' && !(await live()).includes(true), 'the scene given up');
+    },
+  ],
+  [
     'File > Open Folder… opens a folder, and Settings… opens the Settings window',
     async (desktop) => {
       const { window, home } = desktop;
       const other = join(place, 'other');
       cpSync(join(import.meta.dirname, '..', '..', '..', 'index.html'), join(other, 'index.html'));
-      chosen = other;
+      answers.folder = other;
       const items = Menu.getApplicationMenu()!.items;
       const before = window.webContents.getURL();
-      items.find((i) => i.label === 'File')!.submenu!.items.find((i) => i.label === 'Open Folder…')!.click();
+      items
+        .find((i) => i.label === 'File')!
+        .submenu!.items.find((i) => i.label === 'Open Folder…')!
+        .click();
       await until(() => window.webContents.getURL() !== before && window.webContents.getURL().includes('/project/'), 'the opened talk');
       await until(() => inFront(desktop) === 'talk', 'the opened talk in front');
       desktop.cached.home();
@@ -137,7 +131,7 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       assert.equal(await inPage(home, `document.querySelector('.dialog [type=checkbox]').checked`), false);
       await picture(home, 'settings');
       await press(home, '.dialog [type=checkbox]');
-      await until(() => login, 'Open at Login');
+      await until(() => answers.login, 'Open at Login');
       await press(home, '.dialog button', 'Done');
     },
   ],
@@ -166,15 +160,33 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       const pid = server().pid!;
       process.kill(pid, 'SIGKILL');
       await until(() => server().pid && server().pid !== pid, 'another server');
-      await until(() => home.webContents.getURL().startsWith(origin()) && inPage(home, `!!document.querySelector('.me') && fetch('/api/projects').then((r) => r.ok)`), 'the home page');
+      await until(
+        () => home.webContents.getURL().startsWith(origin()) && inPage(home, `!!document.querySelector('.me') && fetch('/api/projects').then((r) => r.ok)`),
+        'the home page',
+      );
     },
   ],
   [
     'the covers of the home page are made by the app',
     async ({ window, home, origin }) => {
-      for (const [title, template] of [['Halo Orbits', 'demo'], ['Reading Group', 'blank']]) await inPage(home, `fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: '${title}', template: '${template}' }) }).then((r) => r.status)`);
+      for (const [title, template] of [
+        ['Halo Orbits', 'demo'],
+        ['Reading Group', 'blank'],
+      ])
+        await inPage(
+          home,
+          `fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: '${title}', template: '${template}' }) }).then((r) => r.status)`,
+        );
       await home.webContents.loadURL(`${origin()}/`);
-      await until(() => inPage(home, `document.querySelectorAll('.tile').length >= 2 && document.querySelectorAll('.tile .thumb img').length === document.querySelectorAll('.tile').length`), 'the covers', 12_000);
+      await until(
+        () =>
+          inPage(
+            home,
+            `document.querySelectorAll('.tile').length >= 2 && document.querySelectorAll('.tile .thumb img').length === document.querySelectorAll('.tile').length`,
+          ),
+        'the covers',
+        12_000,
+      );
       assert.ok(BrowserWindow.getAllWindows().every((w) => !w.isVisible()));
       const contrasts = `Promise.all([...document.querySelectorAll('.tile .thumb img')].map(async (image) => {
         await image.decode();
@@ -192,32 +204,38 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
 ];
 
 const only = process.argv.at(-1)!.startsWith('--only=') ? process.argv.at(-1)!.slice(7) : '';
-startDesktop(system).then(async (desktop) => {
-  let failed = 0;
-  for (const [name, run] of checks) {
-    if (only && !name.includes(only)) continue;
-    const at = performance.now();
-    try {
-      await run(desktop);
-      console.log(`ok   ${name} (${Math.round(performance.now() - at)} ms)`);
-    } catch (e) {
-      failed++;
-      console.log(`FAIL ${name}\n${(e as Error).stack}`);
-      if (pictures) {
-        await picture(desktop.window, `failed-${failed}-talk`).catch(() => {});
-        await picture(desktop.home, `failed-${failed}-home`).catch(() => {});
+startDesktop(system).then(
+  async (desktop) => {
+    let failed = 0;
+    for (const [name, run] of checks) {
+      if (only && !name.includes(only)) continue;
+      const at = performance.now();
+      try {
+        await run(desktop);
+        console.log(`ok   ${name} (${Math.round(performance.now() - at)} ms)`);
+      } catch (e) {
+        failed++;
+        console.log(`FAIL ${name}\n${(e as Error).stack}`);
+        if (pictures) {
+          await picture(desktop.window, `failed-${failed}-talk`).catch(() => {});
+          await picture(desktop.home, `failed-${failed}-home`).catch(() => {});
+        }
       }
     }
-  }
-  assert.equal(webContents.getAllWebContents().some((c) => c.getURL().startsWith('https://example.org')), false);
-  const server = desktop.server();
-  app.on('quit', () => {
-    console.log(server.pid === undefined ? 'ok   the server ends with the app' : 'FAIL the server is still running');
+    assert.equal(
+      webContents.getAllWebContents().some((c) => c.getURL().startsWith('https://example.org')),
+      false,
+    );
+    const server = desktop.server();
+    app.on('quit', () => {
+      console.log(server.pid === undefined ? 'ok   the server ends with the app' : 'FAIL the server is still running');
+      process.exitCode = failed ? 1 : 0;
+    });
     process.exitCode = failed ? 1 : 0;
-  });
-  process.exitCode = failed ? 1 : 0;
-  app.quit();
-}, (e: Error) => {
-  console.log(`FAIL the start\n${e.stack}`);
-  app.exit(1);
-});
+    app.quit();
+  },
+  (e: Error) => {
+    console.log(`FAIL the start\n${e.stack}`);
+    app.exit(1);
+  },
+);

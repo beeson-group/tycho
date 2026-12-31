@@ -88,7 +88,7 @@ export function laidOut<T>(slide: HTMLElement, measure: () => T): T {
 }
 
 type Viewer = HTMLElement & {
-  renderer: object | null;
+  renderer: { release(): void } | null;
   canvas: HTMLCanvasElement | null;
   paintCanvas?: HTMLCanvasElement | null;
   panelAreaSize?: { w: number; h: number };
@@ -139,6 +139,7 @@ function stillBox(viewer: Viewer, scale: number, ratio: number, laidOutNow: bool
       box.append(still);
       viewer[area] = size;
       staleViewers.add(viewer);
+      viewer.renderer.release();
     }
   } catch {}
   return box;

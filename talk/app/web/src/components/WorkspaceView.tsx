@@ -457,7 +457,10 @@ export function WorkspaceView({ projectId, preloaded, updateTheme, onBack }: Pro
     if (data.type === 'slides:ready') {
       setReady(true);
       tellDeck();
-    } else if (data.type === 'slides:back') onBack();
+    } else if (data.type === 'slides:back') {
+      onBack();
+      if (desktop) toDeck({ type: 'slides:covered' });
+    }
     else if (data.type === 'slides:files' && typeof data.shown === 'boolean') {
       const covers = Array.isArray(data.covers) ? data.covers.map(rectOf).filter((r): r is Rect => !!r) : [];
       setTree({ shown: data.shown, rect: rectOf(data.rect), main: rectOf(data.main), covers });

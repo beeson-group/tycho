@@ -112,7 +112,7 @@ test('a still is taken from a viewer whose WebGL context was released, on a deck
   assert.equal(await page.evaluate(`${viewers}.length`), 9, 'the deck does not have nine viewers');
   await page.waitFor(`${viewers}.every((v) => (v.state ?? null) !== null && !!v.renderer)`, 120000);
   await page.waitFor(`(() => { const s = ${STILL}; return !!s && s.drawn > 0.5; })()`, 60000);
-  await page.waitFor(`${viewers}.filter((v) => v.renderer.connected).length > 0 && !${VIEWER}.renderer.connected`, 120000);
+  await page.waitFor(`!${VIEWER}.renderer.connected`, 120000);
   const { hash } = await page.evaluate(STILL);
   await page.evaluate(`(() => { const v = ${VIEWER}; v.seek(1e9); v.seek(v.time * 0.37); return true; })()`);
   await page.waitFor(`(() => { const s = ${STILL}; return !!s && s.hash !== ${hash}; })()`, 60000);

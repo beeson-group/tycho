@@ -15,5 +15,5 @@
     "checkJs": false,
     "types": ["node"]
   },
-  "include": ["*.ts", "test/*.ts"]
+  "include": ["*.ts", "test/**/*.ts"]
 }

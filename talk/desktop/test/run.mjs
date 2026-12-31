@@ -1,16 +1,17 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import electron from 'electron';
 
-const LIMIT_MS = 60_000;
+const LIMIT_MS = 90_000;
 const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-desktop-')));
 const args = process.argv.slice(2);
 const only = args.filter((arg) => arg.startsWith('--only='));
+const talk = args.find((arg) => arg.startsWith('--measure='))?.slice('--measure='.length);
 const pictures = args.find((arg) => !arg.startsWith('--')) ?? '';
 if (pictures) mkdirSync(pictures, { recursive: true });
-const child = spawn(electron, [join(import.meta.dirname, 'app'), ...only], { stdio: 'inherit', env: { ...process.env, TYCHO_DESKTOP_TEST_DIR: dir, TYCHO_DESKTOP_TEST_PICTURES: pictures } });
+const child = spawn(electron, [join(import.meta.dirname, talk ? 'measure' : 'app'), ...only], { stdio: 'inherit', env: { ...process.env, TYCHO_DESKTOP_TEST_DIR: dir, TYCHO_DESKTOP_TEST_PICTURES: pictures, TYCHO_DESKTOP_TEST_TALK: talk && resolve(talk) } });
 const late = setTimeout(() => child.kill('SIGKILL'), LIMIT_MS);
 child.on('exit', (code, signal) => {
   clearTimeout(late);

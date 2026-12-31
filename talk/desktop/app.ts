@@ -43,6 +43,8 @@ const REPO_ROOT = resolve(import.meta.dirname, '..');
 const PERMISSIONS = new Set(['fullscreen', 'clipboard-read', 'clipboard-sanitized-write', 'pointerLock']);
 const WEB = /^(https?|mailto):/;
 const BLANK = 'about:blank';
+const COLLECT_GARBAGE = `gc({ type: 'major', execution: 'async', flavor: 'last-resort' })`;
+const TIDY_MS = 10_000;
 const DRAWN_WHILE_HIDDEN = { show: true };
 const STOP_MS = 10_000;
 const RESTARTS = 3;
@@ -51,6 +53,7 @@ const UNSAVED_MS = 200;
 const UNSAVED_TRIES = 25;
 
 export async function startDesktop(system: System): Promise<Desktop> {
+  app.commandLine.appendSwitch('js-flags', '--expose-gc');
   app.commandLine.appendSwitch('host-resolver-rules', 'MAP *.tycho.localhost 127.0.0.1');
   await app.whenReady();
   nativeTheme.themeSource = 'system';
@@ -151,10 +154,18 @@ export async function startDesktop(system: System): Promise<Desktop> {
   guard(home.webContents);
 
   let next = BLANK;
+  let tidying: NodeJS.Timeout | undefined;
+  const tidyLater = () => {
+    clearTimeout(tidying);
+    tidying = setTimeout(() => {
+      if (!cached.inFront && !talk.isDestroyed()) void talk.executeJavaScript(COLLECT_GARBAGE).catch(() => {});
+    }, TIDY_MS);
+  };
   const cached = new CachedTalk({
     load: (path) => {
       next = path === null ? BLANK : `${started.origin}${path}`;
       void talk.loadURL(next).catch(() => {});
+      tidyLater();
     },
     reveal: () => {
       home.setVisible(false);
@@ -164,6 +175,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
       home.setVisible(true);
       home.webContents.send('command', { name: 'home' } satisfies DesktopCommand);
       home.webContents.focus();
+      tidyLater();
     },
   });
   talk.on('render-process-gone', () => cached.reload());

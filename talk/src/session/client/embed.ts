@@ -41,6 +41,11 @@ const pointOf = (v: unknown): { x: number; y: number } | null => {
   return p && typeof p.x === 'number' && typeof p.y === 'number' && Number.isFinite(p.x) && Number.isFinite(p.y) ? { x: p.x, y: p.y } : null;
 };
 
+type Viewer = HTMLElement & { readonly renderer?: { release(): void } | null };
+function releaseUnshownViewers(): void {
+  for (const v of document.querySelectorAll<Viewer>('.reveal .slides tycho-viewer')) if (!v.offsetWidth) v.renderer?.release();
+}
+
 const strings = (value: unknown): Set<string> => new Set(Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
 
 export function install(client: Client): void {
@@ -147,6 +152,7 @@ export function install(client: Client): void {
   window.addEventListener('message', (ev) => {
     if (ev.source !== window.parent) return;
     if (ev.data?.type === 'slides:ticket') return answer(ev.data.ticket);
+    if (ev.data?.type === 'slides:covered') return releaseUnshownViewers();
     if (ev.data?.type === 'slides:git') {
       const { id, ok, value, error } = ev.data as { id?: unknown; ok?: unknown; value?: unknown; error?: unknown };
       const w = typeof id === 'number' ? waiting.get(id) : undefined;

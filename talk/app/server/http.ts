@@ -598,7 +598,7 @@ export async function startAppServer(
     ({ root, themeVersion, poster }, mode, slides, keep, html, signal) => verifier.thumbnails(root, themeVersion, mode, poster, slides, keep, html, signal),
     talkAt,
     log,
-    { busy: () => exportsQueue.busy || performance.now() - requested < BUSY_MS },
+    { busy: () => !['plain', 'low'].includes(process.env.PICTURES ?? '') && (exportsQueue.busy || performance.now() - requested < (process.env.PICTURES === 'before' ? 1000 : BUSY_MS)) },
   );
   pool.onEvict((projectId) => verifier.evictProject(projectId));
   const touched = new Map<string, number>();

@@ -15,7 +15,8 @@ type Job = { talk: Talk; mode: Mode; rank: number };
 type Deck = Pictured & { stamp: string };
 
 const KEY = /^[\w-]{22}\.[\w-]{22}$/;
-const QUIET_MS = 5000;
+const VARIANT = process.env.PICTURES ?? '';
+const QUIET_MS = VARIANT ? 0 : 5000;
 const RETRY_MS = 30_000;
 const BUSY_MS = 100;
 const PATIENCE_MS = 10_000;
@@ -231,7 +232,7 @@ export class Thumbs {
   }
 
   private ask(job: Job): void {
-    if (this.closed) return;
+    if (this.closed || (VARIANT === 'off' && job.rank === LATER)) return;
     const key = keyOf(job.talk.id, job.mode);
     const waiting = this.queue.get(key);
     if (!waiting || job.rank <= waiting.rank) this.queue.set(key, job);
@@ -297,7 +298,7 @@ export class Thumbs {
         await this.idle(() => !!missing.size && job.rank === LATER && !signal.aborted);
       };
       const starting = setInterval(() => {
-        if (job.rank !== LATER || missing.size < count || signal.aborted || !this.givesWay()) return;
+        if (VARIANT === 'before' || job.rank !== LATER || missing.size < count || signal.aborted || !this.givesWay()) return;
         this.running!.stop.abort();
         this.ask({ ...job });
       }, BUSY_MS);

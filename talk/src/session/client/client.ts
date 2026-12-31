@@ -293,8 +293,9 @@ export class Client {
     if (this.acked()) return Promise.resolve();
     if (this.ended) return Promise.reject(new Error('The session has ended'));
     if (this.blocked) return Promise.reject(new Error(BLOCKED));
+    const sent = new Promise<void>((done, fail) => this.ackWaiters.push({ done, fail }));
     if (this.dirty || this.framed) this.runFrame();
-    return new Promise((done, fail) => this.ackWaiters.push({ done, fail }));
+    return sent;
   }
 
   private accept(a: HelloAnswer): void {

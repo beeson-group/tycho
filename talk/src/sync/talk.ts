@@ -40,6 +40,7 @@ export type Unsaved = { start: Start | null; again: boolean; changes: Change[]; 
 export type Source = { size: number; sum: Bytes; read: (start: number, end: number) => Promise<Bytes> };
 type Head = { name: string; was: string; file?: string; size?: number; gone?: true };
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
+export type AccountOptions = { url: string; session: string; key: PersonKey; fetch?: Fetch; renew?: () => Promise<string> };
 type Stored = { version: Version } & Partial<Head>;
 type KnownPart = Omit<SealedPart, 'head'> & Partial<Head>;
 
@@ -68,16 +69,19 @@ const isDiffers = (e: unknown): boolean => e instanceof SyncError && e.code === 
 
 export class SyncAccount {
   readonly url: string;
-  readonly session: string;
+  session: string;
   readonly key: PersonKey;
   id = 0;
   private readonly fetch: Fetch;
+  private readonly renew?: () => Promise<string>;
+  private renewed: Promise<string> | null = null;
 
-  constructor({ url, session, key, fetch = (to, init) => globalThis.fetch(to, init) }: { url: string; session: string; key: PersonKey; fetch?: Fetch }) {
+  constructor({ url, session, key, fetch = (to, init) => globalThis.fetch(to, init), renew }: AccountOptions) {
     this.url = url;
     this.session = session;
     this.key = key;
     this.fetch = fetch;
+    this.renew = renew;
   }
 
   static async signIn(url: string, token: string): Promise<string> {
@@ -86,10 +90,17 @@ export class SyncAccount {
     return (await response.json()).session;
   }
 
-  async request(method: string, path: string, body?: BodyInit, headers: Record<string, string> = {}): Promise<Response> {
-    const response = await this.fetch(`${this.url}${SYNC_PATH}${path}`, { method, body, headers: { ...headers, authorization: `Bearer ${this.session}` } });
-    if (!response.ok) throw await SyncError.of(response);
-    return response;
+  async request(method: string, path: string, body?: BodyInit, headers: Record<string, string> = {}, again = false): Promise<Response> {
+    const { session } = this;
+    const response = await this.fetch(`${this.url}${SYNC_PATH}${path}`, { method, body, headers: { ...headers, authorization: `Bearer ${session}` } });
+    if (response.ok) return response;
+    const failed = await SyncError.of(response);
+    if (failed.code !== 'signed-out' || !this.renew || again) throw failed;
+    if (this.session === session) {
+      this.renewed ??= this.renew().finally(() => (this.renewed = null));
+      this.session = await this.renewed;
+    }
+    return this.request(method, path, body, headers, true);
   }
 
   async json<T>(method: string, path: string, body?: BodyInit, headers?: Record<string, string>): Promise<T> {

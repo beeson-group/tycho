@@ -225,7 +225,7 @@ export class RelayLink {
         const pushed = await fetch(`${this.relay}/host/${this.key}/push/${item.id}`, {
           method: 'POST',
           headers: { ...this.auth(), 'Content-Type': 'application/octet-stream', 'x-relay-status': String(response.status), 'x-relay-headers': asciiJson(response.headers) },
-          body,
+          body: body as Buffer<ArrayBuffer>,
           signal: AbortSignal.timeout(60_000),
         });
         await pushed.body?.cancel();

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -18,14 +19,47 @@ export const DECK = `<!doctype html>\n<html>\n<head></head>\n<body>\n${Array.fro
 export async function fakeGithub(t) {
   const people = new Map();
   const asked = [];
+  const ids = new Map();
+  let tokens = 0;
+  const codes = new Map();
+  const gists = new Map();
+  const browser = { login: 'ann', denies: false, scopes: (scopes) => scopes };
+  const authorize = (query) => {
+    const to = new URL(query.get('redirect_uri'));
+    to.searchParams.set('state', query.get('state'));
+    if (browser.denies) to.searchParams.set('error', 'access_denied');
+    else {
+      const code = `code-${codes.size}`;
+      codes.set(code, {
+        login: browser.login,
+        scopes: browser.scopes(query.get('scope').split(' ')),
+        challenge: query.get('code_challenge'),
+        to: query.get('redirect_uri'),
+      });
+      to.searchParams.set('code', code);
+    }
+    return to.href;
+  };
+  const exchange = ({ client_id, client_secret, code, redirect_uri, code_verifier }) => {
+    const given = codes.get(code);
+    codes.set(code, null);
+    if (client_id !== APP.id || client_secret !== APP.secret) return { error: 'incorrect_client_credentials' };
+    if (given?.to !== redirect_uri || createHash('sha256').update(code_verifier).digest('base64url') !== given.challenge)
+      return { error: 'bad_verification_code' };
+    return { access_token: github.token(given.login, { scopes: given.scopes }), scope: given.scopes.join(','), token_type: 'bearer' };
+  };
   const server = createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;
-    asked.push(`${req.method} ${req.url}`);
+    const { pathname, searchParams } = new URL(req.url, 'http://github');
+    asked.push(`${req.method} ${pathname}`);
     const answer = (status, data) => {
       res.writeHead(status, { 'content-type': 'application/json' });
-      res.end(JSON.stringify(data));
+      res.end(status === 204 ? '' : JSON.stringify(data));
     };
+    if (pathname === '/login/oauth/authorize') return res.writeHead(302, { location: authorize(searchParams) }).end();
+    if (pathname === '/login/oauth/access_token') return answer(200, exchange(JSON.parse(body)));
+    if (req.method === 'DELETE' && req.url === `/applications/${APP.id}/token`) return answer(people.delete(JSON.parse(body).access_token) ? 204 : 422);
     if (req.method === 'POST' && req.url === `/applications/${APP.id}/token`) {
       const basic = `Basic ${Buffer.from(`${APP.id}:${APP.secret}`).toString('base64')}`;
       const person = people.get(JSON.parse(body).access_token);
@@ -38,21 +72,51 @@ export async function fakeGithub(t) {
     const { id, login, name, email, emails } = person;
     if (req.url === '/user') return answer(200, { id, login, name, email, avatar_url: `https://avatars.example/${id}` });
     if (req.url === '/user/emails') return answer(200, emails);
+    const own = [...gists.values()].filter((gist) => gist.owner === id && person.scopes.includes('gist'));
+    const gist = own.find((one) => pathname === `/gists/${one.id}`);
+    if (req.method === 'POST' && pathname === '/gists' && person.scopes.includes('gist')) {
+      const made = { owner: id, id: `gist${gists.size}`, created_at: new Date(1e12 + 1000 * gists.size).toISOString(), ...JSON.parse(body) };
+      gists.set(made.id, made);
+      return answer(201, made);
+    }
+    if (pathname === '/gists') {
+      const [size, page] = ['per_page', 'page'].map((name) => Number(searchParams.get(name)));
+      const listed = own.reverse().slice(size * (page - 1), size * page);
+      return answer(
+        200,
+        listed.map(({ files, ...one }) => ({ ...one, files: Object.fromEntries(Object.keys(files).map((name) => [name, { filename: name }])) })),
+      );
+    }
+    if (gist && req.method === 'DELETE') return answer(gists.delete(gist.id) && 204);
+    if (gist) return answer(200, gist);
     answer(404, { message: 'Not Found' });
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   t.after(() => server.close());
-  return {
+  const github = {
     url: `http://127.0.0.1:${server.address().port}`,
     asked,
+    gists,
+    people,
+    browser,
     token(login, extra = {}) {
-      const token = `gho_${login}${people.size}`;
-      const id = [...people.values()].find((p) => p.login === login)?.id ?? 1000 + people.size;
+      const token = `gho_${login}${tokens++}`;
+      if (!ids.has(login)) ids.set(login, 1000 + ids.size);
+      const id = ids.get(login);
       people.set(token, { id, login, name: `${login} Example`, email: `${login}@example.org`, emails: [], scopes: SCOPES, app: APP.id, ...extra });
       return token;
     },
   };
+  return github;
 }
+
+export const registrationOf = (server) => ({
+  clientId: APP.id,
+  clientSecret: APP.secret,
+  server: server.url,
+  github: server.github.url,
+  githubApi: server.github.url,
+});
 
 export async function syncServer(t, extra = {}, options = {}) {
   const root = mkdtempSync(join(tmpdir(), 'tycho-talk-sync-'));

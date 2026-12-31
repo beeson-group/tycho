@@ -45,31 +45,43 @@ async function openPane(page) {
   await page.waitFor(`!!document.querySelector('${PANE}:not([hidden])')`);
 }
 
-const post = (page, slide, text) => page.evaluate(`(async () => {
+async function inPage(page, functionDeclaration, ...values) {
+  const { result: root } = await page.send('Runtime.evaluate', { expression: 'window' });
+  const { result, exceptionDetails } = await page.send('Runtime.callFunctionOn', { objectId: root.objectId, functionDeclaration, arguments: values.map((value) => ({ value })), awaitPromise: true, returnByValue: true });
+  assert.equal(exceptionDetails, undefined);
+  return result.value;
+}
+
+const POST = `async (slide, text) => {
   const c = ${C};
   const t = c.base.text;
   let at = -1;
-  for (let k = 0; k <= ${slide}; k++) at = t.indexOf('<section', at + 1);
-  return (await c.transport.post('comments', { token: c.token, anchor: null, slide: { start: at, end: t.indexOf('>', at) + 1 }, base: c.base.v, text: ${JSON.stringify(text)}, mentions: [] })).id;
-})()`);
-const act = (page, id, route, body = {}) => page.evaluate(`${C}.transport.post('comments/${id}/${route}', { token: ${C}.token, mentions: [], ...${JSON.stringify(body)} }).then(() => true)`);
+  for (let k = 0; k <= slide; k++) at = t.indexOf('<section', at + 1);
+  return (await c.transport.post('comments', { token: c.token, anchor: null, slide: { start: at, end: t.indexOf('>', at) + 1 }, base: c.base.v, text, mentions: [] })).id;
+}`;
+const ACT = `async (id, route, body) => {
+  const c = ${C};
+  await c.transport.post('comments/' + id + '/' + route, { token: c.token, mentions: [], ...body });
+}`;
+const post = (page, slide, text) => inPage(page, POST, slide, text);
+const act = (page, id, route, body = {}) => inPage(page, ACT, id, route, body);
 
 const pressAt = async (page, expression, options) => click(page, await page.evaluate(`(() => { ${expression}.scrollIntoView?.({ block: 'nearest' }); const r = ${expression}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`), options);
-const item = (label) => `[...document.querySelectorAll('.beeson-edit-menu [role^="menuitem"]')].find((i) => (i.querySelector('.label') ?? i).textContent === ${JSON.stringify(label)})`;
+const COMMENT_ITEM = `[...document.querySelectorAll('.beeson-edit-menu [role^="menuitem"]')].find((i) => (i.querySelector('.label') ?? i).textContent === 'Comment')`;
 
 const PARAGRAPH = '.reveal .slides > section:nth-child(1) p';
 const WAYS = {
   'the Insert menu': async (page) => {
     await pressAt(page, `[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === 'Insert')`);
-    await page.waitFor(`!!${item('Comment')}`);
-    await pressAt(page, item('Comment'));
+    await page.waitFor(`!!${COMMENT_ITEM}`);
+    await pressAt(page, COMMENT_ITEM);
   },
   'a right click': async (page) => {
     const at = await page.evaluate(`!!${C}.app.selection.elements()[0]`);
     if (at) await click(page, PARAGRAPH, { button: 'right' });
     else await pressAt(page, `({ getBoundingClientRect: () => { const r = document.querySelector('.reveal .slides > section:nth-child(1)').getBoundingClientRect(); return { left: r.left, width: r.width, top: r.top + r.height * 0.8, height: r.height * 0.1 }; } })`, { button: 'right' });
-    await page.waitFor(`!!${item('Comment')}`);
-    await pressAt(page, item('Comment'));
+    await page.waitFor(`!!${COMMENT_ITEM}`);
+    await pressAt(page, COMMENT_ITEM);
   },
   'the shortcut': (page) => press(page, COMMENT_KEY),
   'the "+" of the panel': (page) => click(page, `${PANE} .add`),
@@ -83,7 +95,7 @@ test('a comment is started from the Insert menu, with a right click, with the sh
   for (const [name, start] of Object.entries(WAYS)) {
     await click(a, PARAGRAPH);
     await press(a, 'Escape');
-    await a.evaluate(`${C}.app.selection.set('elements', [document.querySelector(${JSON.stringify(PARAGRAPH)})])`);
+    await a.evaluate(`${C}.app.selection.set('elements', [document.querySelector('${PARAGRAPH}')])`);
     await start(a);
     await sees(a, drafts, [['On Paragraph: First slide', 0, 'Slide 1', true, true]], `the draft from ${name} on the selected element`);
     await press(a, 'Escape');
@@ -95,7 +107,7 @@ test('a comment is started from the Insert menu, with a right click, with the sh
     await sees(a, drafts, []);
   }
 
-  await caretAtEnd(a, `document.querySelector(${JSON.stringify(PARAGRAPH)})`);
+  await caretAtEnd(a, `document.querySelector('${PARAGRAPH}')`);
   await click(a, `${PANE} .add`);
   await sees(a, drafts, [['On Paragraph: First slide', 0, 'Slide 1', true, true]], 'the draft from "+" on the text element of the caret');
   await type(a, 'From the panel');

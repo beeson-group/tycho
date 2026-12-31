@@ -1930,13 +1930,13 @@ test('a letter typed by another person before the anchors of many threads does n
   await converge(server, [a, b]);
   await openPane(a);
   await a.evaluate(`(() => {
-    window.__changes = 0;
-    new MutationObserver((list) => (window.__changes += list.length)).observe(document.querySelector('${PANE}'), { subtree: true, childList: true, attributes: true, characterData: true });
+    window.__changes = new Set();
+    new MutationObserver((list) => list.forEach((m) => window.__changes.add([m.type, m.attributeName, m.target.nodeName, m.target.className].join(' ')))).observe(document.querySelector('${PANE}'), { subtree: true, childList: true, attributes: true, characterData: true });
     return true;
   })()`);
   await show(b, 'Slide 1');
   const changes = async () => {
-    const was = await a.evaluate('window.__changes');
+    await a.evaluate('window.__changes.clear()');
     for (let k = 0; k < 10; k++) {
       await front(b);
       await caretAtEnd(b, el(0, 'p'));
@@ -1946,14 +1946,14 @@ test('a letter typed by another person before the anchors of many threads does n
       await frame(a);
       await frame(a);
     }
-    return (await a.evaluate('window.__changes')) - was;
+    return a.evaluate('[...window.__changes]');
   };
-  const none = await changes();
+  assert.deepEqual(await changes(), [], 'the pane without threads is not changed by the letters');
   for (let k = 0; k < 60; k++) await postOn(a, 1 + (k % 19), 'p', k % 2, `Thread ${k}`);
   await sees(a, `document.querySelectorAll('${PANE} article').length`, 60);
   await sees(a, `document.querySelectorAll('${PANE} [data-due]').length`, 0);
   await frame(a);
-  assert.ok((await changes()) <= none, 'the changes of the pane with 60 threads are not more than with none');
+  assert.deepEqual(await changes(), [], 'the pane with 60 threads is not changed by the letters');
   clean(a);
   clean(b);
 });

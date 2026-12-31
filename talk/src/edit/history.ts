@@ -378,19 +378,18 @@ export class History {
     const i = this.indexOf(id);
     if (i < 0) return null;
     const was = this.versions[i];
-    const v = this.replace(this.textAt(i), person, was.id);
-    if (!v) return { id: null };
-    this.restored = { n: this.authority.n, told: { by: person, id: was.id, time: was.time } };
-    this.restores++;
-    this.changed();
-    return { id: v.id };
+    return { id: this.replace(this.textAt(i), person, { time: was.time }, was.id)?.id ?? null };
   }
 
-  replace(text: string, person: string, restored?: string): VersionInfo | null {
+  replace(text: string, person: string, from: { time: number; slide?: true }, restored?: string): VersionInfo | null {
     this.close();
     if (this.authority.text === text) return null;
     this.authority.enter(operationOf(this.authority.text, text), person);
-    return this.close(false, restored);
+    const v = this.close(false, restored);
+    this.restored = { n: this.authority.n, told: { by: person, ...from } };
+    this.restores++;
+    this.changed();
+    return v;
   }
 
   add(person: string): VersionInfo {

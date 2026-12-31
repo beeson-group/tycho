@@ -276,9 +276,13 @@ test('Keep theirs at a conflict sets the text of the page aside, which Show open
     await tapOn(ann, button('.beeson-session-toast', 'Show'));
     await ann.waitFor(`${SHOWN} && ${ASIDE}?.getAttribute('aria-current') === 'true'`);
     await ann.waitFor(`${FRAMES}[0]?.querySelector('section.present p')?.textContent === 'Opening slide'`, 30_000);
+    const { time } = (await ann.evaluate(`${C}.transport.get('history', { token: ${C}.token })`)).aside[0];
+    await recordToasts(ben);
     await tapOn(ann, button('.beeson-session-compare', 'Restore All'));
     await ann.waitFor(`!${OPEN}`);
     assert.equal(await converge(server, [ann, ben]), theirs.replace('Initial slide', 'Opening slide'));
+    await ben.waitFor('window.__toasts.length > 0');
+    assert.deepEqual(await ben.evaluate('window.__toasts'), [`Ann restored the version of ${await timeIn(ben, time)}|status`]);
     assert.equal(await ann.evaluate(`!!${ASIDE}`), true);
     const [, before] = await versionsOf(ann);
     assert.equal(await (await fetch(`${server.edit.url}index.html?version=${before.id}`)).text(), theirs);

@@ -123,7 +123,7 @@ export type VersionDetail = VersionInfo & { marks: Mark[]; removals: Removal[] }
 export type AsideInfo = { id: string; time: number; author: string };
 export type HistoryAnswer = { rev: number; versions: VersionInfo[]; aside: AsideInfo[] };
 export type RestoreAnswer = { id: string | null; v: Version };
-export type Restored = { by: string; id: string; time: number };
+export type Restored = { by: string; time: number; slide?: true };
 
 export const VERSION_NAME_MAX = 80;
 

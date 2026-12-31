@@ -1,4 +1,4 @@
-import { parseVersion, VERSION_NAME_MAX, type HistoryAnswer, type RestoreAnswer, type Version, type VersionInfo } from '../protocol.ts';
+import { parseVersion, VERSION_NAME_MAX, type HistoryAnswer, type RestoreAnswer, type Restored, type Version, type VersionInfo } from '../protocol.ts';
 import { placesOf, withSlide, type SlideChange } from '../decks.ts';
 import type { Client } from './client.ts';
 import { make, style } from './dom.ts';
@@ -281,7 +281,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
       sub: (changes) => `${plural(changes.length, 'slide')} changed since then`,
       actions: [
         { label: 'Close', run: () => choose(null) },
-        { label: 'Restore Slide', edits: true, slide: true, run: (at) => at ? enterText((text) => withSlide(text, at.old, at.change.before, placesOf(at.old, text)[at.change.before])) : undefined },
+        { label: 'Restore Slide', edits: true, slide: true, run: (at) => at ? enterText((text) => withSlide(text, at.old, at.change.before, placesOf(at.old, text)[at.change.before]), { time: p.time, slide: true }) : undefined },
         { label: 'Restore All', edits: true, primary: true, run: (_, old) => restoreAll(p, old) },
       ],
     };
@@ -327,11 +327,11 @@ function install(client: Client, host: HistoryHost): HistoryPane {
       await client.flush();
       const a = await client.transport.post<RestoreAnswer>(`history/${encodeURIComponent(p.id)}/restore`, { token: client.token });
       await reached(a.v, old);
-    } else await enterText(() => old);
+    } else await enterText(() => old, { time: p.time });
     choose(null);
   }
 
-  async function enterText(change: (text: string) => string | null): Promise<void> {
+  async function enterText(change: (text: string) => string | null, from: Pick<Restored, 'time' | 'slide'>): Promise<void> {
     for (let n = 1; ; n++) {
       await client.flush();
       const now = client.snapshot();
@@ -342,7 +342,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
       const text = change(now.mine);
       if (text === null) throw new Error('The slide could not be restored');
       try {
-        const a = await client.transport.post<RestoreAnswer>('history/replace', { token: client.token, v: now.v, text });
+        const a = await client.transport.post<RestoreAnswer>('history/replace', { token: client.token, v: now.v, text, ...from });
         await reached(a.v, text);
         compare?.refresh();
         return;

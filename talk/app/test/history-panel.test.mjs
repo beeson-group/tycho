@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { launch } from '../../scripts/chrome.mjs';
+import { recordToasts } from '../../test/helpers/history.mjs';
 import { call, deckWith, gitAs, openTalk, rig, slide, SLIDES } from './helpers/history.mjs';
 
 let browser;
@@ -380,6 +381,57 @@ test('a slide deleted since a version is put back, and Escape closes the version
   await key(at, 'Escape', 27);
   await at.until(`!${Q(VIEW)}`);
   await at.page.close();
+});
+
+test('the other people are told of a slide and of a deck that are taken from a commit or from GitHub', TIME, async (t) => {
+  const talk = await rig(t);
+  await talk.invite('Ben');
+  const now = new Date();
+  now.setMilliseconds(0);
+  talk.peerCommit('Ben', 'Edits of Ben', (s) => s.replace('The text of slide 3<', 'GitHub text 3<'), now.toISOString());
+  edit(talk, slide(3), slide(3, undefined, 'Current text 3'));
+  edit(talk, slide(8), slide(8, undefined, 'Current text 8'));
+  const second = await launch({ offline: false });
+  t.after(() => second.close());
+  const ben = await openTalk(second, talk, { name: 'Ben' });
+  const at = await opened(talk);
+  await recordToasts({ evaluate: ben.run });
+  const lines = [];
+  const told = async (line, time) => {
+    lines.push(`${line}${await ben.run(`new Date(given[0]).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })`, time)}|status`);
+    await ben.until('window.__toasts.length === given[0]', 15_000, lines.length);
+    assert.deepEqual(await ben.run('window.__toasts'), lines);
+  };
+  await at.until(`!!pointOf('First outline')`);
+  const first = Date.parse((await talk.api('git/log')).data.commits.find((c) => c.subject === 'First outline').date);
+  await at.run(`pointOf('First outline').click()`);
+  await at.until(`${Q(VIEW)}?.querySelector('iframe')?.contentDocument?.querySelector('section.present p')?.textContent === 'The text of slide 3'`);
+  await at.run(`document.querySelectorAll('.beeson-edit-nav .row')[7].click()`);
+  await at.until(`${Q(VIEW)}?.querySelector('iframe')?.contentDocument?.querySelector('section.present p')?.textContent === 'The text of slide 8'`);
+  await at.run(`actionOf('Restore Slide').click()`);
+  await told('Pia restored a slide of the version of ', first);
+  await at.until(`!${TEXT}.includes('Current text 8')`);
+  await at.run(`actionOf('Close').click()`);
+  await at.until(`!${Q(VIEW)}`);
+  await at.shows('Commit and Sync', '', 'Slide 3');
+  await at.run(`${Q(GO)}.click()`);
+  await at.shows('Resolve', '1 conflict');
+  await at.run(`${Q(GO)}.click()`);
+  await at.until(`!!actionOf('Use GitHub') && ${Q(VIEW)}.querySelector('.info .sub').textContent === '1 of 1 slide' && !!${Q(VIEW)}.querySelector('iframe')?.contentDocument?.querySelector('section.present')`);
+  await at.run(`actionOf('Use GitHub').click()`);
+  await told('Pia restored a slide of the version of ', now.getTime());
+  await settled(at, 'GitHub text 3');
+  await at.until(`!${Q(VIEW)}`);
+  await at.shows('Commit and Sync', '', 'No changes');
+  await at.run(`pointOf('First outline').click()`);
+  await at.until(`${Q(VIEW)}?.querySelector('iframe')?.contentDocument?.querySelector('section.present p')?.textContent === 'The text of slide 3'`);
+  await at.run(`actionOf('Restore All').click()`);
+  await told('Pia restored the version of ', first);
+  await at.until(`${TEXT}.includes('The text of slide 3')`);
+  assert.deepEqual(at.page.errors, []);
+  assert.deepEqual(ben.page.errors, []);
+  await at.page.close();
+  await ben.page.close();
 });
 
 test('each slide changed twice is chosen by itself, and the last choice syncs the talk', TIME, async (t) => {

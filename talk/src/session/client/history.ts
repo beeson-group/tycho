@@ -90,7 +90,7 @@ export function install(client: Client): void {
   client.on('hello', () => void setTimeout(() => void loadPane().catch(() => {}), PRELOAD_AFTER_JOIN));
   client.on('restored', (r: Restored) => {
     if (r.by === client.person) return;
-    toast([bdi(personOf(client, r.by)?.name ?? 'Someone'), ` restored the version of ${whenOf(r.time)}`]);
+    toast([bdi(personOf(client, r.by)?.name ?? 'Someone'), ` restored ${r.slide ? 'a slide of ' : ''}the version of ${whenOf(r.time)}`]);
   });
   client.on('overwritten', () => toast('index.html was changed outside the editor, and text of this session was replaced. This text is kept in History.', { label: 'Show', run: () => open() }));
 }

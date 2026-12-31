@@ -894,11 +894,16 @@ async function meeting(dir: string, linkedBranch: string, current: string | unde
   return sides && slides.length ? { remote, sides, slides } : null;
 }
 
+async function otherCommit(dir: string, remote: string): Promise<{ authorName: string; email: string; date: string }> {
+  const [authorName = '', email = '', date = ''] = (await runGit(dir, ['log', '-1', '--no-merges', '--format=%an%x1f%ae%x1f%aI', remote, '--not', 'HEAD', '--', 'index.html'])).stdout.trim().split('\x1f');
+  return { authorName, email, date };
+}
+
 export async function gitConflicts(dir: string, linkedBranch: string, session: ProjectSession | undefined, members: Member[] = []): Promise<GitConflicts | null> {
   const met = await meeting(dir, linkedBranch, sessionText(dir, session));
   if (!met) return null;
-  const [authorName, email, date] = (await runGit(dir, ['log', '-1', '--no-merges', '--format=%an%x1f%ae%x1f%aI', met.remote, '--not', 'HEAD', '--', 'index.html'])).stdout.trim().split('\x1f');
-  return { sha: met.remote, person: personOf(members, email ?? '', authorName ?? ''), authorName: authorName ?? '', date: date ?? '', slides: met.slides.map((c) => ({ slide: c.theirs, number: c.number })) };
+  const { authorName, email, date } = await otherCommit(dir, met.remote);
+  return { sha: met.remote, person: personOf(members, email, authorName), authorName, date, slides: met.slides.map((c) => ({ slide: c.theirs, number: c.number })) };
 }
 
 export async function resolveSlide(
@@ -909,13 +914,14 @@ export async function resolveSlide(
   if (!session) throw new GitError('the deck is not open', 409);
   await flushSession(session);
   const met = await meeting(dir, options.branch, session.authority.text);
+  const time = met ? Date.parse((await otherCommit(dir, met.remote)).date) || Date.now() : 0;
   const slides = met?.remote === options.sha ? mergeSides(dir, { ...met.sides, ours: unmarked(session.authority.text) }).conflicts : [];
   const conflict = slides.find((c) => c.theirs === options.slide);
   if (!met || !conflict) throw new GitError('the slide has no conflict any more', 409);
   if (options.use === 'github') {
     const text = withSlide(session.authority.text, met.sides.theirs, conflict.theirs, conflict.ours);
     if (text === null) throw new GitError('the slide has no conflict any more', 409);
-    session.history.replace(text, person);
+    session.history.replace(text, person, { time, slide: true });
     return;
   }
   const { start, end } = slidesOf(met.sides.theirs)[conflict.theirs];

@@ -1163,9 +1163,9 @@ export function openProject(options: ProjectOptions): ProjectSession {
       return aside ? json(200, aside) : error(413, 'the text is larger than 8 MB');
     }
     if (route === 'history/replace') {
-      if (typeof body.text !== 'string') return error(400, 'text is missing');
+      if (typeof body.text !== 'string' || typeof body.time !== 'number' || !Number.isFinite(body.time)) return error(400, 'text and time are required');
       if (body.v !== shared.version) return json(409, { error: 'the deck changed since it was read', v: shared.version });
-      const added = history.replace(files.full(body.text), person);
+      const added = history.replace(files.full(body.text), person, { time: body.time, ...(body.slide === true ? { slide: true } : {}) });
       return json(200, { id: added?.id ?? null, v: shared.version });
     }
     if (parts.length !== 3 || parts[0] !== 'history') return error(404, 'not found');

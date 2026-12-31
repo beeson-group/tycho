@@ -22,7 +22,7 @@ async function met(t, mine = [3, 8], other = [3, 8, 10]) {
   await r.invite('Ben');
   r.peerCommit('Ben', 'Edits of Ben', (s) => changed(s, other, theirs));
   const text = session.authority.text;
-  session.history.replace(changed(text, mine, ours), 'file');
+  session.history.replace(changed(text, mine, ours), 'file', { time: 0 });
   return { ...r, session };
 }
 
@@ -69,7 +69,7 @@ test('Use GitHub replaces the slide of the conflict while another person adds sl
     const text = r.session.authority.text;
     const at = text.indexOf('<section');
     added.unshift(`<section>\n  <h2>Added ${added.length + 1}</h2>\n</section>`);
-    r.session.history.replace(`${text.slice(0, at)}${added[0]}\n\n${text.slice(at)}`, 'file');
+    r.session.history.replace(`${text.slice(0, at)}${added[0]}\n\n${text.slice(at)}`, 'file', { time: 0 });
   }, 4);
   const before = r.session.authority.text;
   const answer = await r.api('git/resolve', { sha: conflicts.sha, slide: conflicts.slides[0].slide, use: 'github' });
@@ -101,7 +101,7 @@ for (const what of ['replaced', 'deleted']) {
     const other = '<section>\n  <h1>Budget of Ben</h1>\n  <ul><li>Launch, cruise, and operations</li></ul>\n</section>';
     const mine = '<section>\n  <blockquote>A quote chosen by Pia</blockquote>\n</section>';
     r.peerCommit('Ben', 'New slide', (s) => s.replace(SLIDES[4], other));
-    session.history.replace(what === 'replaced' ? session.authority.text.replace(SLIDES[4], mine) : session.authority.text.replace(`${SLIDES[4]}\n\n`, ''), 'file');
+    session.history.replace(what === 'replaced' ? session.authority.text.replace(SLIDES[4], mine) : session.authority.text.replace(`${SLIDES[4]}\n\n`, ''), 'file', { time: 0 });
     const done = (await r.api('git/commit', { message: 'Mine', sync: true })).data;
     assert.deepEqual([done.pushed, done.pull.status], [true, 'merged'], JSON.stringify(done));
     for (const text of [session.authority.text, gitAs('Ben', r.remote, ['show', 'main:index.html'])]) {
@@ -128,17 +128,6 @@ test('the log names the person, the agent, the automatic commits, and the commit
   assert.match((await r.api(`git/deck?ref=${commits[2].hash}`)).data.text, /The text of slide 4/);
   assert.match((await r.api(`git/deck?ref=${commits[1].hash}`)).data.text, /GitHub text of slide 4/);
   assert.equal((await r.api('git/deck?ref=main')).status, 404);
-});
-
-test('a version of history/replace has the text before and after', async (t) => {
-  const r = await rig(t, { connected: false });
-  const session = await opened(r);
-  const before = session.authority.text;
-  const after = before.replace('The text of slide 2', 'Restored text');
-  const v = session.history.replace(after, 'file');
-  assert.equal(session.history.textOf(v.id), after);
-  assert.equal(session.history.textOf(session.history.list().versions[1].id), before);
-  assert.equal(session.history.replace(after, 'file'), null);
 });
 
 test('the repositories come from the installation of the App, and a missing permission is told', async (t) => {

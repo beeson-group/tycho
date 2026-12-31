@@ -193,6 +193,7 @@ async function startServer({ repo, dataDir, appPort, deckPort }) {
     child.once('exit', (code) => fail(new Error(`the server of ${repo} exited with code ${code}\n${stderr}`)));
   });
   return {
+    stderr: () => stderr,
     async stop() {
       if (child.exitCode !== null) return;
       child.kill('SIGTERM');
@@ -212,7 +213,7 @@ function call(port, path, { method = 'GET', cookie, body } = {}) {
       try {
         data = JSON.parse(text);
       } catch {}
-      done({ status: res.statusCode, data, setCookie: res.headers['set-cookie'] ?? [] });
+      done({ status: res.statusCode, data, text, setCookie: res.headers['set-cookie'] ?? [] });
     });
     req.on('error', fail);
     req.end(body === undefined ? undefined : JSON.stringify(body));
@@ -296,7 +297,28 @@ function folderOf(dataDir, id) {
   return join(dataDir, 'projects', found[0]);
 }
 
-async function prepare(settings) {
+async function coversOf(settings, server, cookie, ids, log) {
+  const began = Date.now();
+  const waiting = new Map(
+    ids.flatMap((id, i) => {
+      const count = readFileSync(join(folderOf(settings.dataDir, id), 'index.html'), 'utf8').match(/<\/section>/g).length;
+      return ['light', 'dark'].map((mode) => [`/api/projects/${encodeURIComponent(id)}/thumb?mode=${mode}&at=0`, `Talk ${i + 1} (${count} slides, ${mode})`]);
+    }),
+  );
+  while (waiting.size) {
+    for (const [address, name] of waiting) {
+      const { status, text } = await call(settings.appPort, address, { cookie });
+      if (status !== 200 && status !== 204) throw new Error(`the cover of ${name} was answered with ${status}: ${text.slice(0, 500)}\n${server.stderr()}`);
+      if (status === 204) continue;
+      waiting.delete(address);
+      log(`the cover of ${name} was there after ${seconds(Date.now() - began)} s`);
+    }
+    if (waiting.size && Date.now() - began > LIMIT) throw new Error(`no cover of ${[...waiting.values()].join(', ')} within ${LIMIT} ms\n${server.stderr()}`);
+    if (waiting.size) await sleep(200);
+  }
+}
+
+async function prepare(settings, log) {
   const { appPort, dataDir } = settings;
   let server = await startServer(settings);
   try {
@@ -314,13 +336,7 @@ async function prepare(settings) {
     server = await startServer(settings);
     const shown = await call(appPort, `/api/projects/${encodeURIComponent(ids[0])}/show-link`, { method: 'POST', cookie, body: { enabled: true } });
     if (!shown.data?.url) throw new Error(`the show link was not made: ${shown.status}`);
-    const end = Date.now() + LIMIT;
-    for (const address of ids.flatMap((id) => ['light', 'dark'].map((mode) => `/api/projects/${encodeURIComponent(id)}/slides?mode=${mode}`))) {
-      while (!(await call(appPort, address, { cookie })).data?.slides?.every((slide) => slide.old === undefined)) {
-        if (Date.now() > end) throw new Error('the thumbnails of the talks were not made');
-        await sleep(500);
-      }
-    }
+    await coversOf(settings, server, cookie, ids, log);
     return { session: cookie.slice(cookie.indexOf('=') + 1), show: shown.data.url };
   } finally {
     await server.stop();
@@ -522,7 +538,7 @@ export async function measure({ repo, runs, conditions, log = () => {} }) {
   const settings = { repo, dataDir: join(dir, 'data'), appPort, deckPort };
   const results = empty(conditions);
   try {
-    const { session, show } = await prepare(settings);
+    const { session, show } = await prepare(settings, log);
     for (let n = 1; n <= runs; n++) {
       for (const name of conditions) {
         const server = await startServer(settings);

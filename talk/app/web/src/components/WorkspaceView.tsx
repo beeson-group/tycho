@@ -683,7 +683,7 @@ export function WorkspaceView({ projectId, preloaded, updateTheme, onBack }: Pro
         </Dialog>
       )}
 
-      {showShare && <ShareDialog projectId={projectId} canManage={canManage} onShowLink={loadMeta} onError={setError} onClose={() => setShowShare(false)} />}
+      {showShare && project && <ShareDialog projectId={projectId} title={project.title} canManage={canManage} onShowLink={loadMeta} onError={setError} onClose={() => setShowShare(false)} />}
 
       {showConnect && project && <ConnectDialog project={project} onConnected={loadMeta} onError={setError} onClose={closeConnect} />}
 

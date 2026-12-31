@@ -13,7 +13,7 @@ import { describeObject } from '../navigator/objects.ts';
 import { backdropAt } from '../commands/backdrop.ts';
 import { PANE_KEYS } from '../commands/view.ts';
 import { tileSlide } from '../navigator/sorter.ts';
-import { COMMENTS_KEY, commentsShown, formatShown, inSession, INSPECTOR_KEY, NAV_DEFAULT, NAV_MAX, NAV_MIN, NAV_WIDTH_KEY, navWidth as keptNavWidth, PANES, SOLO, STATUS_H } from './places.ts';
+import { COMMENTS_KEY, commentsShown, formatShown, inSession, INSPECTOR_KEY, NAV_DEFAULT, NAV_MAX, NAV_MIN, NAV_WIDTH_KEY, navWidth as keptNavWidth, PANES, SOLO, STATUS_H, writeNavWidth } from './places.ts';
 
 const CHROME = 'html.beeson-editor .beeson-edit-header, html.beeson-editor .beeson-edit-inspector, html.beeson-editor .beeson-edit-bottom, html.beeson-editor .beeson-edit-pane, html.beeson-editor dialog.beeson-edit-dialog, html.beeson-editor .beeson-edit-menus';
 
@@ -27,7 +27,7 @@ html.beeson-editor body > .beeson-edit-header { grid-area: top; position: relati
 html.beeson-editor body > .beeson-edit-nav { grid-area: nav; position: relative; inset: auto; width: auto; min-width: 0; min-height: 0; z-index: 50; background: var(--ed-panel); border-right: 1px solid var(--ed-line); color: var(--ed-text); font: 12px/1.4 var(--ed-font); }
 html.beeson-editor body > .beeson-edit-nav-edge { grid-area: nav; justify-self: end; position: relative; z-index: 55; width: 7px; margin-right: -4px; display: none; cursor: ew-resize; touch-action: none; }
 html.beeson-editor.beeson-nav body > .beeson-edit-nav-edge { display: block; }
-html.beeson-resizing, html.beeson-resizing * { cursor: ew-resize !important; user-select: none !important; }
+html.beeson-resizing .beeson-cursor-shield { display: block; cursor: ew-resize; }
 html.beeson-editor body > .beeson-edit-nav-edge:hover, html.beeson-editor body > .beeson-edit-nav-edge:focus-visible { outline: none; background: color-mix(in srgb, var(--ed-select) 45%, transparent); }
 html.beeson-editor .beeson-edit-peek { left: calc(var(--ed-nav-col) + 8px); }
 html.beeson-editor body > .beeson-edit-pane { grid-area: notes; position: relative; inset: auto; height: auto; min-height: 0; z-index: 0; background: var(--ed-panel); border-top: 1px solid var(--ed-line); color: var(--ed-faint); font: 11px/1.4 var(--ed-font); padding: 6px 12px; }
@@ -125,11 +125,11 @@ export function install(app: App): void {
   let navWidth = keptNavWidth();
   const setNavWidth = (w: number, keep = true) => {
     navWidth = Math.round(Math.min(NAV_MAX, Math.max(NAV_MIN, w)));
-    html.style.setProperty('--ed-nav-w', `${navWidth}px`);
+    writeNavWidth(navWidth);
     const drawn = Math.round(document.querySelector('.beeson-edit-nav')?.getBoundingClientRect().width ?? 0);
     if (drawn > 0 && drawn < navWidth - 1) {
       navWidth = Math.max(NAV_MIN, drawn);
-      html.style.setProperty('--ed-nav-w', `${navWidth}px`);
+      writeNavWidth(navWidth);
     }
     edge.setAttribute('aria-valuenow', String(navWidth));
     if (keep) store(NAV_WIDTH_KEY, String(navWidth));

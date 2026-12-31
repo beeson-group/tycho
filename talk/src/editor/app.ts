@@ -270,8 +270,12 @@ export class App {
   }
 
   relayout(): void {
-    this.deck()?.layout();
-    this.emit('resize');
+    const stage = (this as { stage?: { place(): void } }).stage;
+    if (stage) stage.place();
+    else {
+      this.deck()?.layout();
+      this.emit('resize');
+    }
   }
 
   listen(event: Event, fn: () => void): void {

@@ -63,7 +63,8 @@ html.beeson-rotating, html.beeson-rotating * { cursor: grabbing !important; user
 .beeson-offset.frame { transform: translateX(-100%); }
 .beeson-marquee { position: fixed; box-sizing: border-box; border: 1px solid var(--ed-select, #7048e8); background: color-mix(in srgb, var(--ed-select, #7048e8) 12%, transparent); }
 html.beeson-editing .reveal .beeson-movable:focus-visible { outline: 2px solid var(--ed-select, #7048e8); outline-offset: 6px; }
-html.beeson-dragging, html.beeson-dragging * { cursor: move !important; user-select: none !important; }
+.beeson-cursor-shield { position: fixed; inset: 0; z-index: 99999; display: none; background: transparent; user-select: none; -webkit-user-select: none; }
+html.beeson-dragging .beeson-cursor-shield { display: block; cursor: move; }
 html.beeson-band, html.beeson-band .reveal * { cursor: move; }
 html.beeson-editing .reveal .slides section img, html.beeson-editing .reveal .slides section video, html.beeson-editing .reveal .slides section .figure-box, html.beeson-editing .reveal .slides section .plate, html.beeson-editing .reveal .slides section .qr, html.beeson-editing .reveal .slides section .shape { cursor: move; }
 html.beeson-editing .reveal .slides section .shape { pointer-events: auto; }
@@ -607,7 +608,10 @@ export function overlay(): Frames {
 export function install(app: App): void {
   const frames = new Frames(app);
   installed = frames;
-  document.body.append(frames.layer);
+  const shield = document.createElement('div');
+  shield.className = 'beeson-cursor-shield';
+  shield.setAttribute('aria-hidden', 'true');
+  document.body.append(frames.layer, shield);
   app.selection.listen(() => {
     if (!view.moving) view.readout = null;
     frames.draw();

@@ -15,15 +15,18 @@ import { injectStyle } from '../ui/dom.ts';
 import { editItem, outlineItem } from '../text/outline.ts';
 
 const CSS = `
-html.beeson-dragging.beeson-copying, html.beeson-dragging.beeson-copying * { cursor: copy !important; }
-html.beeson-sizing, html.beeson-sizing * { cursor: var(--beeson-grip-cursor) !important; user-select: none !important; }
+@property --beeson-grip-cursor { syntax: '*'; inherits: false; }
+html.beeson-dragging.beeson-copying .beeson-cursor-shield { display: block; cursor: copy; }
+html.beeson-sizing .beeson-cursor-shield { display: block; cursor: var(--beeson-grip-cursor); }
 html.beeson-editing.beeson-pick .reveal .slides * { cursor: move; }
 html.beeson-editing.beeson-pick-locked .reveal .slides * { cursor: default; }
 `;
 
 function holdGrip(grip: HTMLElement): void {
   view.held = grip;
-  document.documentElement.style.setProperty('--beeson-grip-cursor', getComputedStyle(grip).cursor);
+  const shield = document.querySelector<HTMLElement>('.beeson-cursor-shield');
+  const cursor = getComputedStyle(grip).cursor;
+  if (shield) shield.style.setProperty('--beeson-grip-cursor', cursor);
   document.documentElement.classList.add('beeson-sizing');
 }
 

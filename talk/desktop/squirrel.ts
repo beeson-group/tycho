@@ -1,15 +1,22 @@
 import { spawnSync } from 'node:child_process';
-import { basename, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 
+const INSTALLED_APPS = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall';
+const folder = resolve(process.execPath, '..', '..');
+const update = (change: string) => spawnSync(join(folder, 'Update.exe'), [change, basename(process.execPath)]);
+const install = () => {
+  update('--createShortcut');
+  const reg = join(process.env.SystemRoot!, 'System32', 'reg.exe');
+  spawnSync(reg, ['add', `${INSTALLED_APPS}\\${basename(folder)}`, '/v', 'DisplayIcon', '/d', process.execPath, '/f']);
+};
 const EVENTS = new Map([
-  ['--squirrel-install', '--createShortcut'],
-  ['--squirrel-updated', '--createShortcut'],
-  ['--squirrel-uninstall', '--removeShortcut'],
-  ['--squirrel-obsolete', null],
+  ['--squirrel-install', install],
+  ['--squirrel-updated', install],
+  ['--squirrel-uninstall', () => update('--removeShortcut')],
+  ['--squirrel-obsolete', () => {}],
 ]);
 
 export function isSquirrelEvent(argument = ''): boolean {
-  const change = EVENTS.get(argument);
-  if (change) spawnSync(resolve(process.execPath, '..', '..', 'Update.exe'), [change, basename(process.execPath)]);
-  return change !== undefined;
+  EVENTS.get(argument)?.();
+  return EVENTS.has(argument);
 }

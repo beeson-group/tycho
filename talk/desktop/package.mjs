@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import 'electron';
 
 const IDENTIFIER = 'talk.tycho.desktop';
@@ -24,9 +24,13 @@ const WINDOWS_ICONS = { 32: 'favicon-32x32.png', 192: 'favicon-192x192.png', 240
 const ICON_HEADER = 6;
 const ICON_ENTRY = 16;
 
+const IS_MAC = process.platform === 'darwin';
+const OTHER_PROCESSOR = process.arch === 'arm64' ? 'x64' : 'arm64';
+
 const run = (command, ...args) => execFileSync(command, args, { stdio: ['ignore', 'ignore', 'inherit'] });
+export const filesIn = (app) => execFileSync('/usr/bin/find', [app, '-type', 'f'], { encoding: 'utf8' }).trim().split('\n');
 const plist = (file, values, removed = []) => {
-  for (const [key, value] of Object.entries(values)) run('/usr/bin/plutil', '-replace', key, '-string', value, file);
+  for (const [key, value] of Object.entries(values)) run('/usr/bin/plutil', '-replace', key, value === true ? '-bool' : '-string', String(value), file);
   for (const key of removed) run('/usr/bin/plutil', '-remove', key, file);
 };
 
@@ -73,9 +77,10 @@ function finishMacApp(app, version) {
       CFBundleName: NAME,
       CFBundleDisplayName: NAME,
       CFBundleIconFile: 'icon.icns',
-      CFBundleShortVersionString: version,
+      CFBundleShortVersionString: version.split('-')[0],
       CFBundleVersion: version,
       LSApplicationCategoryType: 'public.app-category.productivity',
+      ElectronSquirrelPreventDowngrades: true,
     },
     NOT_USED,
   );
@@ -102,22 +107,41 @@ function finishWindowsApp(app, version) {
   );
 }
 
+function universalElectron() {
+  const download = join(DIST, `electron-${OTHER_PROCESSOR}`);
+  mkdirSync(download, { recursive: true });
+  for (const file of ['install.js', 'package.json', 'checksums.json']) cpSync(join(ELECTRON, '..', file), join(download, file));
+  execFileSync(process.execPath, [join(download, 'install.js')], { env: { ...process.env, ELECTRON_INSTALL_ARCH: OTHER_PROCESSOR }, stdio: 'inherit' });
+  const from = join(download, 'dist', 'Electron.app');
+  const both = join(DIST, 'electron-universal', 'Electron.app');
+  rmSync(both, { recursive: true, force: true });
+  mkdirSync(join(both, '..'), { recursive: true });
+  run('/bin/cp', '-cR', join(ELECTRON, 'Electron.app'), both);
+  for (const file of filesIn(from)) {
+    const to = join(both, relative(from, file));
+    if (!existsSync(to)) cpSync(file, to);
+    else if (!readFileSync(file).equals(readFileSync(to))) run('/usr/bin/lipo', '-create', to, file, '-output', to);
+  }
+  return both;
+}
+
 const SYSTEMS = {
   darwin: { folder: `${NAME}.app`, from: 'Electron.app', resources: 'Contents/Resources', program: 'Contents/MacOS/Electron', finish: finishMacApp },
   win32: { folder: NAME, from: '.', resources: 'resources', program: `${NAME}.exe`, finish: finishWindowsApp },
 };
 const SYSTEM = SYSTEMS[process.platform];
-export const APP = join(DIST, SYSTEM.folder);
+export const APPS = { [process.arch]: join(DIST, SYSTEM.folder) };
+if (IS_MAC && process.arch === 'arm64') APPS.universal = join(DIST, 'universal', SYSTEM.folder);
 export const programOf = (app) => join(app, SYSTEM.program);
 
-export function packageApp(folder, { main = 'desktop/main.ts', more = [] } = {}) {
+export function packageApp(folder, { main = 'desktop/main.ts', more = [], universal = false } = {}) {
   for (const built of ['theme/editor.js', 'theme/vendor/tycho/tycho.js', 'app/web/dist/index.html'])
     if (!existsSync(join(TALK, built))) throw new Error(`${built} is missing, hence run the builds of talk/ and talk/app first`);
   const app = join(folder, SYSTEM.folder);
   const resources = join(app, SYSTEM.resources);
   rmSync(app, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true });
-  if (process.platform === 'darwin') run('/bin/cp', '-cR', join(ELECTRON, SYSTEM.from), app);
+  if (IS_MAC) run('/bin/cp', '-cR', universal ? universalElectron() : join(ELECTRON, SYSTEM.from), app);
   else cpSync(join(ELECTRON, SYSTEM.from), app, { recursive: true });
   rmSync(join(resources, 'default_app.asar'));
   for (const file of [...FILES, ...more]) cpSync(join(TALK, file), join(resources, 'app', file), { recursive: true });
@@ -128,4 +152,5 @@ export function packageApp(folder, { main = 'desktop/main.ts', more = [] } = {})
   return app;
 }
 
-if (import.meta.main) process.stdout.write(`${packageApp(DIST)}\n`);
+if (import.meta.main)
+  for (const [kind, app] of Object.entries(APPS)) process.stdout.write(`${packageApp(dirname(app), { universal: kind === 'universal' })}\n`);

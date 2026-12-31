@@ -2,13 +2,23 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { opens } from '../../../../src/image-file.ts';
 import { DEFAULT_LOGOS, LOGO_LABELS } from '../../../../src/layout.mjs';
 import { api, copyText, type CliToken, type DeletedProject, type LogoName, type Logos, type User } from '../api.ts';
-import { desktop } from '../desktop.ts';
-import { SYSTEM_LABELS } from '../desktop-labels.ts';
+import { desktop, type Desktop } from '../desktop.ts';
+import { LABELS, SYSTEM_LABELS } from '../desktop-labels.ts';
 import { Action, ago, Avatar, Cog, Dialog, failure, Home, Menu, type MenuEntry, useMenu } from './ui.tsx';
+import { UpdateButton } from './UpdateButton.tsx';
 
 export type Section = 'talks' | 'admin';
 
 export const SECTION_PATHS: Record<Section, string> = { talks: '/', admin: '/admin' };
+
+const withoutMenuBar = ({ run }: Desktop): MenuEntry[] => [
+  null,
+  { label: LABELS.openFolder, onSelect: () => run('openFolder') },
+  { label: SYSTEM_LABELS.settings, onSelect: () => run('settings') },
+  { label: SYSTEM_LABELS.checkForUpdates, onSelect: () => run('checkForUpdates') },
+  null,
+  { label: SYSTEM_LABELS.quit, onSelect: () => run('quit') },
+];
 
 type Props = {
   user: User;
@@ -29,7 +39,7 @@ export function Shell({ user, deleted, onRestored, onGo, onLogout, tools, childr
   const logos: MenuEntry = { label: 'Logos…', onSelect: () => setShown('logos') };
   const recent: MenuEntry[] = deleted.length ? [{ label: 'Recently Deleted', onSelect: () => setShown('deleted') }] : [];
   const items: MenuEntry[] = desktop
-    ? [logos, ...recent]
+    ? [logos, ...recent, ...(desktop.platform === 'darwin' ? [] : withoutMenuBar(desktop))]
     : [
         null,
         logos,
@@ -51,6 +61,7 @@ export function Shell({ user, deleted, onRestored, onGo, onLogout, tools, childr
       <button type="button" className="me" aria-label={label} aria-haspopup="menu" aria-expanded="false" onClick={(e) => me.toggle(e.currentTarget)}>
         {desktop ? <Cog /> : <Avatar name={name} url={user.avatarUrl} />}
       </button>
+      {desktop && <UpdateButton desktop={desktop} />}
       {me.anchor && (
         <Menu
           anchor={me.anchor}

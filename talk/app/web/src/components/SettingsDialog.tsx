@@ -50,10 +50,21 @@ export function SettingsDialog({ desktop, onClose }: { desktop: Desktop; onClose
       }}
     >
       <div className="stack">
-        <label htmlFor="device-location">{LABELS.location}</label>
-        <button id="device-location" type="button" className="field path" aria-describedby="device-location-path" disabled={!settings} title={settings?.location} onClick={() => void attempt(choose, 'The setting could not be saved')}>
-          <bdi id="device-location-path">{settings?.location}</bdi>
-        </button>
+        <span id="device-location">{LABELS.location}</span>
+        <div className="row">
+          <span id="device-location-path" className="field path">
+            <bdi>{settings?.location}</bdi>
+          </span>
+          <button
+            type="button"
+            className="btn"
+            aria-describedby="device-location device-location-path"
+            disabled={!settings}
+            onClick={() => void attempt(choose, 'The setting could not be saved')}
+          >
+            {desktop.platform === 'darwin' ? LABELS.choose : LABELS.browse}
+          </button>
+        </div>
       </div>
       <div className="stack">
         <label htmlFor="device-name">{LABELS.name}</label>

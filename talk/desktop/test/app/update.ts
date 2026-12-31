@@ -8,14 +8,16 @@ import type { AddressInfo } from 'node:net';
 import { release } from 'node:os';
 import { dirname, join } from 'node:path';
 import { mock } from 'node:test';
+import type { Update } from '../../../app/web/src/desktop.ts';
 import { versionFile } from '../../publish.mjs';
 import { isNewer, macApp, updateFileOf, VERSION_FILE } from '../../releases.ts';
-import { checkRegularly, createUpdate, updateFolder, type Update } from '../../update.ts';
+import { checkRegularly, createUpdate, updateFolder } from '../../update.ts';
 import { serveRelease, throughRedirects } from '../release-server.mjs';
 import { dir, trustReleaseServer, until } from '../stand-in.ts';
 
 const NEWER = '99.0.0';
 const TITLES = ['feat(talk): a File Tree in the web app', 'fix(talk): talks open faster'];
+const OFFER = { version: NEWER, date: '2026-12-31T09:00:00.000Z', titles: TITLES };
 const LIMIT_MS = 1500;
 const CONTENT = contentOf(NEWER);
 const HALF = CONTENT.length >> 1;
@@ -48,7 +50,7 @@ type Content = Buffer | ((answer: ServerResponse) => void);
 async function offer(version: string, content: Content) {
   const source = join(dir, updateFileOf(version));
   writeFileSync(source, Buffer.isBuffer(content) ? content : CONTENT);
-  const files: Record<string, Content | string> = { [VERSION_FILE]: versionFile(version, TITLES, [source]), [updateFileOf(version)]: content };
+  const files: Record<string, Content | string> = { [VERSION_FILE]: versionFile(version, TITLES, [source], OFFER.date), [updateFileOf(version)]: content };
   const server = await serveRelease(version, files);
   trustReleaseServer();
   const states: Update[] = [];
@@ -129,7 +131,7 @@ export const checks: [string, () => Promise<void>][] = [
   [
     'update: a newer version is reported with its number and its titles, and is not downloaded',
     offering(async ({ check, install, files, statuses, asked }) => {
-      assert.deepEqual(await check(), { status: 'newer', version: NEWER, titles: TITLES });
+      assert.deepEqual(await check(), { status: 'newer', ...OFFER });
       await install();
       assert.deepEqual(statuses(), ['newer']);
       assert.deepEqual(asked(), throughRedirects(VERSION_FILE, 'latest'));
@@ -174,7 +176,7 @@ export const checks: [string, () => Promise<void>][] = [
           await Promise.all([download(), check()]);
           rest.end(CONTENT.subarray(HALF));
           await ended;
-          assert.deepEqual(states.at(-1), { status: 'ready', version: NEWER, titles: TITLES });
+          assert.deepEqual(states.at(-1), { status: 'ready', ...OFFER });
           assert.deepEqual(statuses(), ['newer', 'downloading', 'ready']);
           const fractions = states.flatMap((state) => (state.status === 'downloading' ? [state.fraction] : []));
           assert.deepEqual([fractions[0], fractions.at(-1)], [0, 1]);
@@ -202,7 +204,7 @@ export const checks: [string, () => Promise<void>][] = [
         const from = performance.now();
         await download();
         assert.equal(performance.now() - from < LIMIT_MS, cut);
-        assert.deepEqual(states.at(-1), { status: 'failed', version: NEWER, titles: TITLES });
+        assert.deepEqual(states.at(-1), { status: 'failed', ...OFFER });
         assert.deepEqual(kept(), []);
       }
       files[NAME] = CONTENT;
@@ -219,7 +221,7 @@ export const checks: [string, () => Promise<void>][] = [
       for (const content of [other, CONTENT.subarray(1), Buffer.concat([CONTENT, CONTENT])]) {
         files[NAME] = content;
         await download();
-        assert.deepEqual(states.at(-1), { status: 'failed', version: NEWER, titles: TITLES });
+        assert.deepEqual(states.at(-1), { status: 'failed', ...OFFER });
         assert.deepEqual(kept(), []);
       }
     }),
@@ -357,6 +359,7 @@ export const checks: [string, () => Promise<void>][] = [
           ...valid,
           titles,
         })),
+        ...[undefined, 1, ['2026-12-31T09:00:00Z'], '2026-12-31', '2026-13-31T09:00:00Z', '2026-12-31T09:00:00Z\n'].map((date) => ({ ...valid, date })),
         ...[undefined, null, '1', 0, -1, 1.5, 500_000_001].map((size) => ({ ...valid, files: { [NAME]: { ...file, size } } })),
         ...[undefined, null, '', 'g'.repeat(64), 'a'.repeat(63), ['a'.repeat(64)]].map((sha256) => ({ ...valid, files: { [NAME]: { ...file, sha256 } } })),
         ...[undefined, null, {}, [], { [NAME]: null }].map((given) => ({ ...valid, files: given })),
@@ -438,7 +441,7 @@ export const checks: [string, () => Promise<void>][] = [
       }
       close();
       await assert.rejects(check());
-      assert.deepEqual(states, [{ status: 'newer', version: NEWER, titles: TITLES }]);
+      assert.deepEqual(states, [{ status: 'newer', ...OFFER }]);
     }),
   ],
   [

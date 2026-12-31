@@ -19,6 +19,7 @@ const FILES = [
   ...globSync('desktop/*.ts', { cwd: TALK }),
 ];
 const NOT_USED = ['ElectronAsarIntegrity', 'NSAudioCaptureUsageDescription', 'NSBluetoothAlwaysUsageDescription', 'NSBluetoothPeripheralUsageDescription', 'NSCameraUsageDescription', 'NSMicrophoneUsageDescription'];
+const FOLDERS = [{ CFBundleTypeRole: 'Editor', LSHandlerRank: 'Alternate', LSItemContentTypes: ['public.folder'] }];
 const ICON_SIZES = [16, 32, 128];
 const WINDOWS_ICONS = { 32: 'favicon-32x32.png', 192: 'favicon-192x192.png', 240: 'logo.png' };
 const ICON_HEADER = 6;
@@ -30,7 +31,10 @@ const OTHER_PROCESSOR = process.arch === 'arm64' ? 'x64' : 'arm64';
 const run = (command, ...args) => execFileSync(command, args, { stdio: ['ignore', 'ignore', 'inherit'] });
 export const filesIn = (app) => execFileSync('/usr/bin/find', [app, '-type', 'f'], { encoding: 'utf8' }).trim().split('\n');
 const plist = (file, values, removed = []) => {
-  for (const [key, value] of Object.entries(values)) run('/usr/bin/plutil', '-replace', key, value === true ? '-bool' : '-string', String(value), file);
+  for (const [key, value] of Object.entries(values)) {
+    const kind = typeof value === 'object' ? '-json' : value === true ? '-bool' : '-string';
+    run('/usr/bin/plutil', '-replace', key, kind, kind === '-json' ? JSON.stringify(value) : String(value), file);
+  }
   for (const key of removed) run('/usr/bin/plutil', '-remove', key, file);
 };
 
@@ -79,6 +83,7 @@ function finishMacApp(app, version) {
       CFBundleIconFile: 'icon.icns',
       CFBundleShortVersionString: version.split('-')[0],
       CFBundleVersion: version,
+      CFBundleDocumentTypes: FOLDERS,
       LSApplicationCategoryType: 'public.app-category.productivity',
       ElectronSquirrelPreventDowngrades: true,
     },

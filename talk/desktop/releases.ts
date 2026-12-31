@@ -10,6 +10,7 @@ export const updateFileOf = (version: string, arch: string = process.arch): stri
 
 export type Version = {
   version: string;
+  date: string;
   titles: string[];
   files: Record<string, { size: number; sha256: string }>;
 };
@@ -19,6 +20,7 @@ export const MAX_TITLES = 100;
 export const TITLE_LENGTH = 150;
 export const NOT_PLAIN = /[\p{Cc}\p{Bidi_Control}]/gu;
 const MAX_FILE_BYTES = 500_000_000;
+const DATE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{3})?Z$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 
 const isTitle = (title: unknown) => typeof title === 'string' && title !== '' && [...title].length <= TITLE_LENGTH && title.search(NOT_PLAIN) < 0;
@@ -26,11 +28,12 @@ const isFile = ({ size, sha256 }: { size: unknown; sha256: unknown }) =>
   Number.isInteger(size) && (size as number) > 0 && (size as number) <= MAX_FILE_BYTES && typeof sha256 === 'string' && SHA256.test(sha256);
 
 export function readVersion(text: string): Version {
-  const { version, titles, files } = JSON.parse(text) as Version;
+  const { version, date, titles, files } = JSON.parse(text) as Version;
   const isVersion = typeof version === 'string' && FULL_VERSION.test(version);
-  if (!isVersion || !Array.isArray(titles) || titles.length > MAX_TITLES || !titles.every(isTitle) || !Object.values(files).every(isFile))
+  const isDate = typeof date === 'string' && DATE.test(date) && !Number.isNaN(Date.parse(date));
+  if (!isVersion || !isDate || !Array.isArray(titles) || titles.length > MAX_TITLES || !titles.every(isTitle) || !Object.values(files).every(isFile))
     throw new Error(`${VERSION_FILE} is not valid`);
-  return { version, titles, files };
+  return { version, date, titles, files };
 }
 
 export function isNewer(offered: string, installed: string): boolean {

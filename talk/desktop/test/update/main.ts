@@ -1,8 +1,8 @@
 import { app } from 'electron';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Update } from '../../../app/web/src/desktop.ts';
 import { isSquirrelEvent } from '../../squirrel.ts';
-import type { Update } from '../../update.ts';
 
 const releases = process.env.TYCHO_DESKTOP_TEST_RELEASES;
 app.setActivationPolicy?.('accessory');

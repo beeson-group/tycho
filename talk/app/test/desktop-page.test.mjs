@@ -7,10 +7,11 @@ import { menuTemplate } from '../../desktop/menu.ts';
 import { launch } from '../../scripts/chrome.mjs';
 import { press as pressKeys } from '../../test/helpers/editor.mjs';
 import { startDeviceServer } from '../server/device-server.ts';
-import { LABELS, SHOW_PLACE, SYSTEM_LABELS } from '../web/src/desktop-labels.ts';
+import { LABELS, SHOW_PLACE, SYSTEM_LABELS, UPDATE_LABELS } from '../web/src/desktop-labels.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
-const ALLOWED = new Set([...Object.values(LABELS), ...Object.values(SYSTEM_LABELS)]);
+const TEXTS = Object.values(UPDATE_LABELS).filter((label) => typeof label === 'string');
+const ALLOWED = new Set([...Object.values(LABELS), ...Object.values(SYSTEM_LABELS), ...TEXTS]);
 const LABELS_SHOWN = `[...new Set([...document.querySelectorAll('body, body *')].flatMap((e) => [e.getAttribute('aria-label'), e.getAttribute('placeholder'), ...[...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data.trim())]).filter(Boolean))]`;
 const ITEMS = `[...document.querySelectorAll('.menu [role=menuitem], .menu [role=separator]')].map((i) => i.textContent)`;
 const call = async (page, run, ...values) => {
@@ -29,9 +30,15 @@ const press = (page, selector, text) =>
   call(page, (at, name) => [...document.querySelectorAll(at)].find((e) => name === undefined || e.textContent.trim() === name).click(), selector, text);
 const command = (page, value) => call(page, (sent) => window.standIn.run(sent), value);
 const STAND_IN = `(() => {
-  const at = { calls: [], login: false, runs: new Set(), run: (command) => at.runs.forEach((run) => run(command)) };
+  const both = () => {
+    const runs = new Set();
+    return { runs, run: (value) => runs.forEach((run) => run(value)), on: (run) => (runs.add(run), () => runs.delete(run)) };
+  };
+  const [commands, updates] = [both(), both()];
+  const at = { calls: [], login: false, run: commands.run, update: updates.run };
   window.standIn = at;
   window.tychoDesktop = {
+    platform: sessionStorage.getItem('platform') ?? 'darwin',
     chooseFolder: async (from) => (at.calls.push(['choose', from]), sessionStorage.getItem('place')),
     showInFinder: async (folder) => void at.calls.push(['show', folder]),
     openAtLogin: async () => at.login,
@@ -40,7 +47,11 @@ const STAND_IN = `(() => {
     openTalk: (id, updateTheme) => void at.calls.push(['open', id, updateTheme]),
     talkDrawn: (id) => void at.calls.push(['drawn', id]),
     showHome: () => void at.calls.push(['home']),
-    onCommand: (run) => (at.runs.add(run), () => at.runs.delete(run)),
+    run: (entry) => void at.calls.push(['run', entry]),
+    onCommand: commands.on,
+    onUpdate: (run) => (run({ status: 'none' }), updates.on(run)),
+    downloadUpdate: () => void at.calls.push(['download']),
+    installUpdate: () => void at.calls.push(['install']),
   };
 })()`;
 
@@ -127,6 +138,7 @@ test('the app displays only the labels of the desktop labels file beyond the lab
   );
   for (const label of [LABELS.location, LABELS.name, LABELS.openAtLogin, LABELS.showInFinder, LABELS.copyPath, LABELS.moveTo, SYSTEM_LABELS.settingsWindow])
     assert.ok(shown.has(label), label);
+  for (const label of [LABELS.browse, SYSTEM_LABELS.checkForUpdates, SYSTEM_LABELS.quit, ...TEXTS]) assert.ok(!shown.has(label), label);
   for (const label of ['Share', 'CLI tokens…', 'Sign Out', 'Account']) assert.ok(known.has(label) && !shown.has(label), label);
   for (const label of Object.values(LABELS)) assert.ok(!known.has(label), label);
   assert.equal(basename(place).startsWith('tycho-desktop-page-'), true);
@@ -134,9 +146,11 @@ test('the app displays only the labels of the desktop labels file beyond the lab
 
 test('each entry of the menu bar has a role of the system or a label of the desktop labels file', () => {
   const entries = (items) => items.flatMap((item) => [item, ...entries(item.submenu ?? [])]);
-  const all = entries(menuTemplate({ settings: () => {}, openFolder: () => {} }));
+  const all = entries(menuTemplate({ settings: () => {}, openFolder: () => {}, checkForUpdates: () => {}, reload: () => {} }));
   for (const item of all) assert.ok(item.type === 'separator' || (item.role && !item.label) || ALLOWED.has(item.label), JSON.stringify(item));
   assert.ok(all.some((item) => item.label === LABELS.openFolder));
+  const packaged = entries(menuTemplate({ settings: () => {}, openFolder: () => {}, checkForUpdates: () => {} }));
+  assert.ok(packaged.every((item) => !/reload|^viewMenu$/i.test(`${item.role ?? ''}${item.label ?? ''}`) && !/R$/.test(item.accelerator ?? '')));
 });
 
 test('the "…" menu ends with the folder of the talk, and Move To… moves it', { timeout: 60_000 }, async (t) => {
@@ -179,9 +193,10 @@ test('Settings are saved, and Open Folder… opens the talk of the folder', { ti
   await page.evaluate(`window.standIn.run({ name: 'settings' })`);
   await page.waitFor(`document.querySelector('.dialog input.field')?.value === 'talk-<title>'`);
   assert.equal(await page.evaluate(`document.querySelector('.dialog [type=checkbox]').checked`), false);
-  await press(page, '.dialog button.path');
-  await page.waitFor(`!document.querySelector('.dialog button.path').textContent.endsWith('/talks')`);
-  assert.equal(await page.evaluate(`document.querySelector('.dialog button.path').textContent`), place);
+  await press(page, '.dialog button', LABELS.choose);
+  await page.waitFor(`!document.querySelector('.dialog .path').textContent.endsWith('/talks')`);
+  assert.equal(await page.evaluate(`document.querySelector('.dialog .path').textContent`), place);
+  assert.equal(await page.evaluate(`document.querySelectorAll('.dialog [title]').length`), 0);
   await press(page, '.dialog [type=checkbox]');
   await page.waitFor(`document.querySelector('.dialog [type=checkbox]').checked`);
   await page.evaluate(`document.querySelector('.dialog input.field').select()`);
@@ -229,15 +244,182 @@ for (const width of [1440, 390]) {
     await page.waitFor(`document.querySelector('.dialog input.field')?.value === 'talk-<title>'`);
     const places = `[...document.querySelectorAll('.dialog, .dialog > *, .dialog button, .dialog input')].map((e) => { const r = e.getBoundingClientRect(); return [e.className, r.x, r.y, r.width, r.height].join(' '); })`;
     const before = await page.evaluate(places);
-    await press(page, '.dialog button.path');
+    await press(page, '.dialog button', LABELS.choose);
     await press(page, '.dialog [type=checkbox]');
-    await page.waitFor(
-      `document.querySelector('.dialog [type=checkbox]').checked && !document.querySelector('.dialog button.path').textContent.endsWith('/talks')`,
-    );
+    await page.waitFor(`document.querySelector('.dialog [type=checkbox]').checked && !document.querySelector('.dialog .path').textContent.endsWith('/talks')`);
     assert.deepEqual(await page.evaluate(places), before);
     assert.equal(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth`), true);
   });
 }
+
+const OFFER = {
+  version: '1.2.0',
+  date: new Date(Date.now() - 3.5 * 3_600_000).toISOString(),
+  titles: [...Array.from({ length: 12 }, (_, i) => `fix(talk): change ${i + 1}`), 'feat(talk)!: one list of talks', 'fix(talk, web): <b>covers</b> are kept'],
+};
+const STATES = [
+  ['newer', { status: 'newer', ...OFFER }, UPDATE_LABELS.newer],
+  ['start of the download', { status: 'downloading', ...OFFER, fraction: 0 }, 'Downloading update (0%)'],
+  ['download', { status: 'downloading', ...OFFER, fraction: 0.409 }, 'Downloading update (40%)'],
+  ['end of the download', { status: 'downloading', ...OFFER, fraction: 1 }, 'Downloading update (100%)'],
+  ['failed', { status: 'failed', ...OFFER }, 'Download failed for 1.2.0. Click to retry.'],
+  ['ready', { status: 'ready', ...OFFER }, UPDATE_LABELS.ready],
+];
+const PLACES = (selector) =>
+  `[...document.querySelectorAll('${selector}')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(' '); })`;
+const update = (page, value) => call(page, (sent) => window.standIn.update(sent), value);
+const mouse = (page, x, y) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+const key = async (page, name) => {
+  for (const type of ['rawKeyDown', 'keyUp'])
+    await page.send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: { Tab: 9, Escape: 27 }[name] });
+};
+
+for (const [width, scheme] of [
+  [1440, 'dark'],
+  [1440, 'light'],
+  [560, 'dark'],
+])
+  test(`the update icon has one place and one size in each state, and moves no other part (${width} px, ${scheme})`, { timeout: 60_000 }, async (t) => {
+    const { open } = await boot(t);
+    const page = await open({ width, scheme });
+    await page.ask('/api/projects', { title: 'Low Energy' });
+    await page.goto(await page.evaluate('location.href'));
+    await page.waitFor(`!!document.querySelector('.tile')`);
+    const others = PLACES('.tool, .tool *, .content, .tile, .cap, .cap *, .me, .me *');
+    const before = await page.evaluate(others);
+    assert.equal(await page.evaluate(`document.querySelectorAll('.update').length`), 0);
+    const height = await page.evaluate('innerHeight');
+    for (const [name, state, label] of STATES) {
+      await update(page, state);
+      await page.waitFor(`document.querySelector('.update > button')?.getAttribute('aria-label') === '${label}'`);
+      assert.deepEqual(await page.evaluate(PLACES('.update, .update > button')), Array(2).fill(`58 ${height - 52} 32 32`), name);
+      assert.deepEqual(await page.evaluate(others), before, name);
+      await mouse(page, 74, height - 36);
+      await page.waitFor(`document.querySelector('.notes h3')?.textContent === '${label}'`);
+      assert.deepEqual(await page.evaluate(others), before, name);
+      const [card] = (await page.evaluate(PLACES('.notes'))).map((place) => place.split(' ').map(Number));
+      assert.deepEqual([card[0], card[1] + card[3], card[2]], [20, height - 62, 340], name);
+      assert.equal(await page.evaluate(`document.querySelector('.version').textContent`), '1.2.0 · 3h ago');
+      const listed = await page.evaluate(`[...document.querySelectorAll('.notes li')].map((e) => e.textContent)`);
+      assert.deepEqual(listed, ['<b>covers</b> are kept', 'One list of talks', ...[12, 11, 10, 9, 8, 7].map((n) => `Change ${n}`)]);
+      assert.equal(await page.evaluate(`document.querySelector('.notes a').textContent`), '6 more changes on GitHub');
+      await mouse(page, 40, height - 80);
+      assert.equal(await page.evaluate(`!!document.querySelector('.notes')`), true, 'the card stays while the pointer is on it');
+      await mouse(page, width - 20, 200);
+      await page.waitFor(`!document.querySelector('.notes')`);
+    }
+    await update(page, { status: 'none' });
+    await page.waitFor(`!document.querySelector('.update')`);
+    assert.deepEqual(await page.evaluate(others), before);
+  });
+
+test('a click on the update icon downloads, retries, and asks before the installation, which is started once', { timeout: 60_000 }, async (t) => {
+  const { open } = await boot(t);
+  const page = await open();
+  const done = () => page.evaluate(`window.standIn.calls.filter(([name]) => name === 'download' || name === 'install').map(([name]) => name)`);
+  const click = () => press(page, '.update > button');
+  const show = async (k) => {
+    await update(page, STATES[k][1]);
+    await page.waitFor(`document.querySelector('.update > button')?.getAttribute('aria-label') === '${STATES[k][2]}'`);
+    await click();
+  };
+  await show(0);
+  assert.deepEqual(await done(), ['download']);
+  await show(2);
+  assert.deepEqual(await done(), ['download']);
+  await show(4);
+  assert.deepEqual(await done(), ['download', 'download']);
+  const question = `document.querySelector('.dialog h3')?.textContent === 'Install update 1.2.0 and restart tycho.talk?'`;
+  await show(5);
+  await page.waitFor(question);
+  await press(page, '.dialog button', UPDATE_LABELS.cancel);
+  await page.waitFor(`!document.querySelector('.dialog')`);
+  await click();
+  await page.waitFor(question);
+  await press(page, '.dialog button', UPDATE_LABELS.confirm);
+  await page.waitFor(`!document.querySelector('.dialog')`);
+  await click();
+  await new Promise((done) => setTimeout(done, 200));
+  assert.equal(await page.evaluate(`!!document.querySelector('.dialog')`), false);
+  assert.deepEqual(await done(), ['download', 'download', 'install']);
+  await show(4);
+  await show(5);
+  await page.waitFor(question);
+});
+
+test('the card of an update is opened by the keyboard, and closed by Escape', { timeout: 60_000 }, async (t) => {
+  const { open } = await boot(t);
+  const page = await open();
+  await update(page, STATES[0][1]);
+  await page.waitFor(`!!document.querySelector('.update')`);
+  await page.evaluate(`document.querySelector('.me').focus()`);
+  await key(page, 'Tab');
+  await page.waitFor(`document.activeElement.matches('.update > button') && !!document.querySelector('.notes')`);
+  await key(page, 'Tab');
+  assert.equal(await page.evaluate(`document.activeElement.href`), 'https://github.com/beeson-group/tycho/releases/tag/talk-v1.2.0');
+  assert.equal(await page.evaluate(`!!document.querySelector('.notes')`), true);
+  await key(page, 'Escape');
+  await page.waitFor(`!document.querySelector('.notes')`);
+});
+
+test('the result of Check for Updates… is displayed in a message', { timeout: 60_000 }, async (t) => {
+  const { open } = await boot(t);
+  const page = await open();
+  for (const [found, text] of [
+    [{ status: 'none' }, UPDATE_LABELS.none],
+    [null, UPDATE_LABELS.offline],
+    [STATES[0][1], UPDATE_LABELS.newer],
+  ]) {
+    await command(page, { name: 'checked', update: found });
+    await page.waitFor(`document.querySelector('.toast span')?.textContent === '${text}'`);
+  }
+});
+
+test('without a menu bar, the menu at the cog has its entries, and the folder is chosen with Browse…', { timeout: 60_000 }, async (t) => {
+  const { open } = await boot(t);
+  const page = await open();
+  await page.evaluate(`sessionStorage.setItem('platform', 'win32')`);
+  await page.goto(await page.evaluate('location.href'));
+  await page.waitFor(`!!document.querySelector('.me')`);
+  const entries = {
+    [LABELS.openFolder]: 'openFolder',
+    [SYSTEM_LABELS.settings]: 'settings',
+    [SYSTEM_LABELS.checkForUpdates]: 'checkForUpdates',
+    [SYSTEM_LABELS.quit]: 'quit',
+  };
+  for (const [label, entry] of Object.entries(entries)) {
+    await press(page, '.me');
+    await page.waitFor(`!!document.querySelector('.menu')`);
+    assert.deepEqual(await page.evaluate(ITEMS), [
+      'Logos…',
+      '',
+      LABELS.openFolder,
+      SYSTEM_LABELS.settings,
+      SYSTEM_LABELS.checkForUpdates,
+      '',
+      SYSTEM_LABELS.quit,
+    ]);
+    await press(page, '.menu [role=menuitem]', label);
+    assert.deepEqual(await page.evaluate(`window.standIn.calls.at(-1)`), ['run', entry]);
+  }
+  await command(page, { name: 'settings' });
+  await page.waitFor(`[...document.querySelectorAll('.dialog button')].some((e) => e.textContent === '${LABELS.browse}' && !e.disabled)`);
+  assert.equal(await page.evaluate(`[...document.querySelectorAll('.dialog button')].some((e) => e.textContent === '${LABELS.choose}')`), false);
+});
+
+test('in a browser the page has no part of the desktop app', { timeout: 60_000 }, async (t) => {
+  const { open } = await boot(t);
+  const page = await open({ desktop: false });
+  const parts = `document.querySelectorAll('.update, .notes, .cog').length`;
+  assert.equal(await page.evaluate(parts), 0);
+  assert.equal(await page.evaluate(`document.querySelector('.brand').getBoundingClientRect().left`), 20);
+  assert.deepEqual(await page.evaluate(`['html', 'body', '.tool'].map((at) => getComputedStyle(document.querySelector(at)).getPropertyValue('app-region'))`), [
+    'none',
+    'none',
+    'none',
+  ]);
+  assert.deepEqual(await page.evaluate(`['html', 'body'].map((at) => getComputedStyle(document.querySelector(at), '::before').content)`), ['none', 'none']);
+});
 
 for (const [desktop, screens] of [
   [true, 2],

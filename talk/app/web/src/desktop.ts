@@ -1,6 +1,10 @@
-export type DesktopCommand = { name: 'settings' } | { name: 'open'; folder: string } | { name: 'home' };
+export type Offer = { version: string; date: string; titles: string[] };
+export type Update = { status: 'none' } | ({ status: 'newer' | 'ready' | 'failed' } & Offer) | ({ status: 'downloading'; fraction: number } & Offer);
+export type DesktopCommand = { name: 'settings' } | { name: 'open'; folder: string } | { name: 'home' } | { name: 'checked'; update: Update | null };
+export type DesktopEntry = 'settings' | 'openFolder' | 'checkForUpdates' | 'quit';
 
 export type Desktop = {
+  platform: string;
   chooseFolder: (from: string) => Promise<string | null>;
   showInFinder: (folder: string) => Promise<void>;
   openAtLogin: () => Promise<boolean>;
@@ -9,6 +13,10 @@ export type Desktop = {
   openTalk: (id: string, updateTheme: boolean) => void;
   talkDrawn: (id: string) => void;
   showHome: () => void;
+  run: (entry: DesktopEntry) => void;
+  onUpdate: (run: (update: Update) => void) => () => void;
+  downloadUpdate: () => void;
+  installUpdate: () => void;
   onCommand: (run: (command: DesktopCommand) => void) => () => void;
 };
 

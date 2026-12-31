@@ -10,10 +10,10 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
 import { promisify } from 'node:util';
+import type { Offer, Update } from '../app/web/src/desktop.ts';
 import { isNewer, readVersion, RELEASES, updateFileOf, VERSION_FILE, VERSION_FILE_BYTES } from './releases.ts';
 
-type Offer = { version: string; titles: string[] };
-export type Update = { status: 'none' } | ({ status: 'newer' | 'ready' | 'failed' } & Offer) | ({ status: 'downloading'; fraction: number } & Offer);
+export type Updater = { check: () => Promise<Update>; download: () => Promise<void>; install: () => Promise<void> };
 
 const HEADERS = { 'User-Agent': 'tycho.talk', 'Accept-Language': '*' };
 const FIRST_CHECK_MS = 60_000;
@@ -75,7 +75,7 @@ async function serve(file: string): Promise<{ server: Server; url: string }> {
   return { server, url };
 }
 
-export function createUpdate(changed: (update: Update) => void, { releases = RELEASES, limitMs = LIMIT_MS } = {}) {
+export function createUpdate(changed: (update: Update) => void, { releases = RELEASES, limitMs = LIMIT_MS } = {}): Updater {
   const folder = updateFolder();
   const remove = () => rm(folder, { recursive: true, force: true });
   let update: Update = { status: 'none' };
@@ -95,10 +95,10 @@ export function createUpdate(changed: (update: Update) => void, { releases = REL
   const fail = async (e: Error) => {
     endInstall();
     if (update.status === 'none') return;
-    const { version, titles } = update;
+    const { version, date, titles } = update;
     process.stderr.write(`the update to ${version} failed: ${e.message}\n`);
     await remove().catch(() => {});
-    set({ status: 'failed', version, titles });
+    set({ status: 'failed', version, date, titles });
   };
 
   async function check(): Promise<Update> {
@@ -106,24 +106,25 @@ export function createUpdate(changed: (update: Update) => void, { releases = REL
     await (removed ??= remove().catch(() => {}));
     const parts: Uint8Array[] = [];
     for await (const part of read(`${releases}/latest/download/${VERSION_FILE}`, VERSION_FILE_BYTES, limitMs, 'request')) parts.push(part);
-    const { version, titles, files } = readVersion(Buffer.concat(parts).toString());
+    const { version, date, titles, files } = readVersion(Buffer.concat(parts).toString());
     if (isKept()) return update;
     if (isNewer(version, app.getVersion())) {
       const found = files[fileFor(version)];
       if (!found) throw new Error(`${fileFor(version)} is not in the release`);
       file = found;
-      set({ status: 'newer', version, titles });
+      set({ status: 'newer', version, date, titles });
     } else set({ status: 'none' });
     return update;
   }
 
   async function download(): Promise<void> {
     if (update.status !== 'newer' && update.status !== 'failed') return;
-    const { version, titles } = update;
+    const { version, date, titles } = update;
+    const offer: Offer = { version, date, titles };
     const { size, sha256 } = file;
     const name = fileFor(version);
     const path = join(folder, name);
-    set({ status: 'downloading', version, titles, fraction: 0 });
+    set({ status: 'downloading', ...offer, fraction: 0 });
     try {
       await remove();
       await mkdir(folder, { recursive: true });
@@ -136,14 +137,14 @@ export function createUpdate(changed: (update: Update) => void, { releases = REL
           received += part.length;
           yield part;
           const reached = Math.floor((100 * received) / size);
-          if (reached > percent) set({ status: 'downloading', version, titles, fraction: received / size });
+          if (reached > percent) set({ status: 'downloading', ...offer, fraction: received / size });
           percent = reached;
         }
       }
       await pipeline(counted, createWriteStream(path));
       if (hash.digest('hex') !== sha256) throw new Error(`${name} is not the file of the release`);
       if (process.platform === 'darwin' && (await versionIn(path)) !== version) throw new Error(`the app in ${name} is not of the version ${version}`);
-      set({ status: 'ready', version, titles });
+      set({ status: 'ready', ...offer });
     } catch (e) {
       await fail(e as Error);
     }

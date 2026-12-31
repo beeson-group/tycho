@@ -17,12 +17,13 @@ import {
   type WebContents,
 } from 'electron';
 import { join, resolve } from 'node:path';
-import type { DesktopCommand } from '../app/web/src/desktop.ts';
+import type { DesktopCommand, DesktopEntry, Update } from '../app/web/src/desktop.ts';
 import { APP_KEY_HEADER } from '../app/server/key.ts';
 import { CachedTalk } from './cached-talk.ts';
 import { menuTemplate } from './menu.ts';
 import { HiddenPages } from './pages.ts';
 import { isOwnUrl, isShowUrl, type ServerMessage, type ServerRequest, type ServerStarted } from './protocol.ts';
+import { checkRegularly, type Updater } from './update.ts';
 
 export type System = {
   visible: boolean;
@@ -32,6 +33,7 @@ export type System = {
   openAtLogin: () => boolean;
   setOpenAtLogin: (on: boolean) => void;
   secondDisplay: (window: BrowserWindow) => { id: number; bounds: Rectangle } | null;
+  updates: (changed: (update: Update) => void) => Updater;
 };
 
 export type Desktop = {
@@ -49,6 +51,12 @@ const WEB = /^(https?|mailto):/;
 const BLANK = 'about:blank';
 const COLLECT_GARBAGE = `gc({ type: 'major', execution: 'async', flavor: 'last-resort' })`;
 const FULL_SCREEN = { frame: false, roundedCorners: false, hasShadow: false, enableLargerThanScreen: true, movable: false, resizable: false, fullscreenable: false };
+const IS_MAC = process.platform === 'darwin';
+const MAC_BUTTONS = { width: 60, height: 14 };
+const OTHER_BUTTONS_WIDTH = 140;
+const ROWS = { home: { x: 20, height: 52 }, talk: { x: 10, height: 28 } };
+const EDITOR_WIDTH = 480;
+type Row = (typeof ROWS)[keyof typeof ROWS];
 const TIDY_MS = 10_000;
 const DRAWN_WHILE_HIDDEN = { show: true };
 const STOP_MS = 10_000;
@@ -57,7 +65,17 @@ const RESTARTS_MS = 60_000;
 const UNSAVED_MS = 200;
 const UNSAVED_TRIES = 25;
 
+const buttonsOf = ({ x, height }: Row) => ({ x, y: (height - MAC_BUTTONS.height) / 2 });
+const overlayOf = ({ height }: Row) => ({ color: '#00000000', symbolColor: nativeTheme.shouldUseDarkColors ? '#ececee' : '#1d1d1f', height });
+const insetsOf = ({ x, height }: Row) => ({ start: IS_MAC ? 2 * x + MAC_BUTTONS.width : 0, end: IS_MAC ? 0 : OTHER_BUTTONS_WIDTH, height });
+
 export async function startDesktop(system: System): Promise<Desktop> {
+  const folders: string[] = [];
+  let openFolderAt = (folder: string): void => void folders.push(folder);
+  app.on('open-file', (event, path) => {
+    event.preventDefault();
+    openFolderAt(path);
+  });
   app.commandLine.appendSwitch('js-flags', '--expose-gc');
   app.commandLine.appendSwitch('host-resolver-rules', 'MAP *.tycho.localhost 127.0.0.1');
   await app.whenReady();
@@ -151,20 +169,29 @@ export async function startDesktop(system: System): Promise<Desktop> {
     });
   };
 
-  const webPreferences = { preload: join(import.meta.dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false };
+  const preferencesFor = (row: Row) => ({
+    preload: join(import.meta.dirname, 'preload.cjs'),
+    additionalArguments: [`--tycho-row=${JSON.stringify(insetsOf(row))}`],
+    sandbox: true,
+    contextIsolation: true,
+    nodeIntegration: false,
+  });
   const backgroundColor = nativeTheme.shouldUseDarkColors ? '#2b2b2d' : '#f7f7f8';
+  const { start, end } = insetsOf(ROWS.talk);
   const window = new BrowserWindow({
     show: false,
     title: 'tycho.talk',
     width: 1280,
     height: 860,
-    minWidth: 480,
+    minWidth: EDITOR_WIDTH + start + end,
     minHeight: 400,
     backgroundColor,
-    webPreferences,
+    titleBarStyle: 'hidden',
+    ...(IS_MAC ? { trafficLightPosition: buttonsOf(ROWS.home) } : { titleBarOverlay: overlayOf(ROWS.home) }),
+    webPreferences: { ...preferencesFor(ROWS.talk), nodeIntegrationInSubFrames: true },
   });
   const talk = window.webContents;
-  const home = new WebContentsView({ webPreferences: system.visible ? webPreferences : { ...webPreferences, ...DRAWN_WHILE_HIDDEN } });
+  const home = new WebContentsView({ webPreferences: { ...preferencesFor(ROWS.home), ...(system.visible ? {} : DRAWN_WHILE_HIDDEN) } });
   home.setBackgroundColor(backgroundColor);
   window.contentView.addChildView(home);
   const fit = () => {
@@ -175,6 +202,13 @@ export async function startDesktop(system: System): Promise<Desktop> {
   window.on('resize', fit);
   guard(talk);
   guard(home.webContents);
+
+  const placeButtons = () => {
+    const row = cached.inFront ? ROWS.talk : ROWS.home;
+    if (IS_MAC) window.setWindowButtonPosition(buttonsOf(row));
+    else window.setTitleBarOverlay(overlayOf(row));
+  };
+  if (!IS_MAC) nativeTheme.on('updated', placeButtons);
 
   let next = BLANK;
   let loads = 0;
@@ -203,10 +237,12 @@ export async function startDesktop(system: System): Promise<Desktop> {
     },
     reveal: () => {
       home.setVisible(false);
+      placeButtons();
       talk.focus();
     },
     cover: () => {
       home.setVisible(true);
+      placeButtons();
       home.webContents.send('command', { name: 'home' } satisfies DesktopCommand);
       home.webContents.focus();
       tidyLater();
@@ -280,16 +316,38 @@ export async function startDesktop(system: System): Promise<Desktop> {
     return system.openAtLogin();
   });
 
+  let update: Update = { status: 'none' };
+  const updates = system.updates((changed) => {
+    update = changed;
+    if (!home.webContents.isDestroyed()) home.webContents.send('update', update);
+  });
+  const checkForUpdates = async () => {
+    show();
+    const found = await updates.check().catch(() => null);
+    command({ name: 'checked', update: found });
+  };
+  listen('updates', ({ sender }) => sender.send('update', update));
+  listen('download-update', () => void updates.download());
+  listen('install-update', () => void updates.install());
+
+  openFolderAt = (folder) => command({ name: 'open', folder });
+  listen('open-folder', (_event, folder) => openFolderAt(String(folder)));
   const openFolder = async () => {
     show();
     const folder = await system.chooseFolder(window);
-    if (folder) command({ name: 'open', folder });
+    if (folder) openFolderAt(folder);
   };
-  Menu.setApplicationMenu(
-    Menu.buildFromTemplate(
-      menuTemplate({ settings: () => command({ name: 'settings' }), openFolder: () => void openFolder() }) as MenuItemConstructorOptions[],
-    ),
-  );
+  const entries: Record<DesktopEntry, () => void> = {
+    settings: () => command({ name: 'settings' }),
+    openFolder: () => void openFolder(),
+    checkForUpdates: () => void checkForUpdates(),
+    quit: () => app.quit(),
+  };
+  const reload = () => (cached.inFront ? talk : home.webContents).reload();
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate({ ...entries, reload: app.isPackaged ? undefined : reload }) as MenuItemConstructorOptions[]));
+  listen('run', (_event, entry) => {
+    if (Object.hasOwn(entries, String(entry))) entries[entry as DesktopEntry]();
+  });
 
   app.on('activate', show);
   app.on('second-instance', show);
@@ -314,5 +372,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
 
   await home.webContents.loadURL(`${started.origin}/`);
   show();
+  for (const folder of folders) openFolderAt(folder);
+  if (app.isPackaged) checkRegularly(updates.check);
   return { window, home, cached, origin: () => started.origin, server: () => server, show };
 }

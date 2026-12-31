@@ -25,6 +25,7 @@ import {
   until,
 } from '../stand-in.ts';
 import { checks as updateChecks } from './update.ts';
+import { checks as windowChecks } from './window.ts';
 
 const NEEDS_A_GPU = 'a talk below the home page keeps no graphics of the scenes on its other slides';
 const runnerWithoutGpu = !!process.env.CI && process.platform === 'darwin' && process.arch === 'x64';
@@ -301,7 +302,7 @@ const only = process.argv.at(-1)!.startsWith('--only=') ? process.argv.at(-1)!.s
 startDesktop(system).then(
   async (desktop) => {
     let failed = 0;
-    for (const [name, run] of [...checks, ...updateChecks]) {
+    for (const [name, run] of [...checks, ...windowChecks, ...updateChecks]) {
       if (only && !name.includes(only)) continue;
       if (runnerWithoutGpu && name === NEEDS_A_GPU) {
         console.log(`skip ${name}, since this runner does not have a GPU`);

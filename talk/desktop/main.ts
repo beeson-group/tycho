@@ -1,6 +1,7 @@
 import { app, dialog, screen, shell } from 'electron';
 import { startDesktop } from './app.ts';
 import { isSquirrelEvent } from './squirrel.ts';
+import { createUpdate } from './update.ts';
 
 if (isSquirrelEvent(process.argv[1]) || !app.requestSingleInstanceLock()) app.exit(0);
 else
@@ -18,6 +19,7 @@ else
       const { id } = screen.getDisplayMatching(window.getBounds());
       return screen.getAllDisplays().find((display) => display.id !== id) ?? null;
     },
+    updates: createUpdate,
   }).catch((e: Error) => {
     process.stderr.write(`${e.stack ?? e.message}\n`);
     app.exit(1);

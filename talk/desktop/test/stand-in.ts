@@ -2,6 +2,7 @@ import { app } from 'electron';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Update } from '../../app/web/src/desktop.ts';
 import type { Desktop, System } from '../app.ts';
 import { updateSession } from '../update.ts';
 
@@ -19,6 +20,7 @@ export const answers: { login: boolean; folder: string | null; second: { id: num
   folder: place,
   second: null,
 };
+export const updates: { changed: (update: Update) => void; found: Update | null } = { changed: () => {}, found: { status: 'none' } };
 export const trustReleaseServer = () => updateSession().setCertificateVerifyProc(({ hostname }, answer) => answer(hostname === '127.0.0.1' ? 0 : -3));
 export const system: System = {
   visible: false,
@@ -28,6 +30,18 @@ export const system: System = {
   openAtLogin: () => answers.login,
   setOpenAtLogin: (on) => void (answers.login = on),
   secondDisplay: () => answers.second,
+  updates: (changed) => {
+    updates.changed = changed;
+    return {
+      check: async () => {
+        if (!updates.found) throw new Error('offline');
+        changed(updates.found);
+        return updates.found;
+      },
+      download: async () => void calls.push(['download']),
+      install: async () => void calls.push(['install']),
+    };
+  },
 };
 
 const PROBE_MS = 2000;

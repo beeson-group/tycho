@@ -7,6 +7,7 @@ import { LoginView } from './components/LoginView.tsx';
 import { SettingsDialog } from './components/SettingsDialog.tsx';
 import { SECTION_PATHS, type Section } from './components/Shell.tsx';
 import { failure, Toast, useLatest } from './components/ui.tsx';
+import { updateText } from './components/UpdateButton.tsx';
 import { WorkspaceView } from './components/WorkspaceView.tsx';
 
 const accounts = typeof BroadcastChannel === 'function' ? new BroadcastChannel('tycho-talk-account') : null;
@@ -41,9 +42,11 @@ export function App() {
 function DesktopWindows({ desktop }: { desktop: Desktop }) {
   const [settings, setSettings] = useState(false);
   const [error, setError] = useState('');
+  const [checked, setChecked] = useState('');
   const run = useLatest(async (command: DesktopCommand) => {
     if (command.name === 'home') return;
     if (command.name === 'settings') return setSettings(true);
+    if (command.name === 'checked') return setChecked(updateText(command.update));
     try {
       const { id } = await api.openFolder(command.folder);
       openTalk(desktop, id);
@@ -55,6 +58,7 @@ function DesktopWindows({ desktop }: { desktop: Desktop }) {
   return (
     <>
       {settings && <SettingsDialog desktop={desktop} onClose={() => setSettings(false)} />}
+      {checked && !error && <Toast text={checked} onDone={() => setChecked('')} />}
       {error && <Toast text={error} error onDone={() => setError('')} />}
     </>
   );

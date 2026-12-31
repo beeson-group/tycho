@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { CIRCLE_ARROW_UP, EYE, GLYPHS, HOUSE, PEOPLE } from '../../../../../web/src/runtime/icons.ts';
+import { CIRCLE_ARROW_UP, EDITOR_GLYPHS, EYE, GLYPHS, HOUSE, PEOPLE } from '../../../../../web/src/runtime/icons.ts';
 
 export const NOTE_MS = 4000;
 const UNDO_MS = 8000;
@@ -249,7 +249,17 @@ export function Toast({ text, error, undo, onDone }: ToastProps) {
   );
 }
 
-const ICONS = { people: PEOPLE, eye: EYE, update: CIRCLE_ARROW_UP, settings: GLYPHS.settings };
+const RESTART = { d: ['M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8', 'M21 3v5h-5'] };
+const ICONS = {
+  people: PEOPLE,
+  eye: EYE,
+  update: CIRCLE_ARROW_UP,
+  settings: GLYPHS.settings,
+  download: GLYPHS.download,
+  external: GLYPHS.externalLink,
+  check: EDITOR_GLYPHS.check,
+  restart: RESTART,
+};
 
 export function Icon({ name, label }: { name: keyof typeof ICONS; label?: string }) {
   return (

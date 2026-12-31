@@ -62,12 +62,12 @@ function titlesOf(version, latest, run) {
     .slice(-MAX_TITLES);
 }
 
-export function versionFile(version, titles, paths) {
+export function versionFile(version, titles, paths, date = new Date().toISOString()) {
   const about = paths.map((path) => {
     const content = readFileSync(path);
     return [basename(path), { size: content.length, sha256: createHash('sha256').update(content).digest('hex') }];
   });
-  return JSON.stringify({ version, titles, files: Object.fromEntries(about) });
+  return JSON.stringify({ version, date, titles, files: Object.fromEntries(about) });
 }
 
 export function publish(version, id, run = gh) {

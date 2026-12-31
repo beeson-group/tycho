@@ -10,7 +10,7 @@ function copy(t) {
   const folder = mkdtempSync(join(tmpdir(), 'slides build-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const root = join(folder, 'talk');
-  for (const path of ['web/tsconfig.json', 'web/src/runtime/house.ts', 'web/src/runtime/theme-toggle.ts']) cpSync(resolve('..', path), join(folder, path));
+  for (const path of ['web/tsconfig.json', 'web/src/runtime/icons.ts', 'web/src/runtime/theme-toggle.ts']) cpSync(resolve('..', path), join(folder, path));
   for (const path of ['build.mjs', 'package.json', 'tsconfig.json', 'src', 'scripts/figures.mjs']) {
     cpSync(resolve(path), join(root, path), { recursive: true });
   }

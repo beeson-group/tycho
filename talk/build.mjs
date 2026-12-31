@@ -42,7 +42,8 @@ const editor = await build({
   outfile: fileURLToPath(new URL('theme/editor.js', root)),
   metafile: true,
   minifySyntax: true,
-  banner: { js: `/*! editor.js ${version}, the in-place editor of the beeson theme. AGPL-3.0 license, https://github.com/beeson-group/tycho/tree/main/talk. The table icon is taken from Lucide, https://lucide.dev (ISC), and the house icon from Tabler Icons, https://tabler.io/icons (MIT, Copyright (c) 2020-2026 Paweł Kuna). */` },
+  legalComments: 'eof',
+  banner: { js: `/*! editor.js ${version}, the in-place editor of the beeson theme. AGPL-3.0 license, https://github.com/beeson-group/tycho/tree/main/talk. Most icons are taken from Lucide, https://lucide.dev (ISC), and the house icon from Tabler Icons, https://tabler.io/icons (MIT), whose licenses are at the end of this file. */` },
 });
 
 await build({
@@ -154,6 +155,6 @@ const files = await build({
   write: false,
   banner: { js: `/*! session-files.js ${version}, the File Tree of the synchronous editor of the beeson theme. AGPL-3.0 license, https://github.com/beeson-group/tycho/tree/main/talk. The table icon is taken from Lucide, https://lucide.dev (ISC). */` },
 });
-const PURE = ['src/layout.mjs', 'src/shared-icons.ts'];
+const PURE = ['src/layout.mjs', 'src/shared-icons.ts', '../web/src/runtime/icons.ts'];
 writeApart(files, 'theme/session-files.js', { from: inputsOf(session), shared: [...PURE, 'src/session/client/dom.ts'], allowed: 'may share with theme/session.js only modules without state of their own, and takes the others from src/session/client/files.ts', write: false });
 writeApart(files, 'theme/session-files.js', { ...sessionToEditor, shared: [...sessionToEditor.shared, ...PURE] });

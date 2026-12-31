@@ -10,7 +10,7 @@ import vm from 'node:vm';
 import { launch } from '../../scripts/chrome.mjs';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
-import { HOUSE } from '../../../web/src/runtime/house.ts';
+import { HOUSE } from '../../../web/src/runtime/icons.ts';
 import { balanced } from '../../src/editor/merge.ts';
 import { conflictGroups, decide, install, rebaseChoice, resolvePerConflict, snapshots, wholeTags } from '../../src/session/client/conflicts.ts';
 import { Client } from '../../src/session/client/client.ts';

@@ -4,6 +4,7 @@ import { display } from './keymap.ts';
 import { htmlIn } from './render.ts';
 import { paired } from './review/transitions.ts';
 import { injectStyle, make } from './ui/dom.ts';
+import { icon } from './ui/icons.ts';
 import { closeMenus, openMenu, type MenuItem } from './ui/menu.ts';
 import { type FindOptions, type Span, pattern, spans, splice } from './find-match.ts';
 
@@ -116,28 +117,6 @@ function rangeOf(idx: Indexed, m: Span): Range | null {
 
 const before = (a: Node, b: Node): boolean => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
-const ICONS = {
-  gear: 'M8 5.3a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 0 0 0-5.4Zm6.2 3.6-.1-1.8 1.5-1.2-1.6-2.8-1.8.7a5.8 5.8 0 0 0-1.6-.9L10.3 1H7.1l-.3 1.9c-.6.2-1.1.5-1.6.9l-1.8-.7-1.6 2.8 1.5 1.2a6 6 0 0 0 0 1.8l-1.5 1.2 1.6 2.8 1.8-.7c.5.4 1 .7 1.6.9l.3 1.9h3.2l.3-1.9c.6-.2 1.1-.5 1.6-.9l1.8.7 1.6-2.8-1.5-1.2Z',
-  chevronDown: 'M4 6.5 8 10.5 12 6.5',
-  chevronLeft: 'M10 3.5 5.5 8 10 12.5',
-  chevronRight: 'M6 3.5 10.5 8 6 12.5',
-  search: 'M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9ZM10.3 10.3 14 14',
-  pencil: 'M3 13l.6-2.7L10.8 3a1.2 1.2 0 0 1 1.7 0l.5.5a1.2 1.2 0 0 1 0 1.7L5.7 12.4Z',
-  close: 'M4.5 4.5l7 7m0-7-7 7',
-};
-
-function icon(name: keyof typeof ICONS): SVGSVGElement {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 16 16');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.classList.add('ic', `ic-${name}`);
-  const path = document.createElementNS(ns, 'path');
-  path.setAttribute('d', ICONS[name]);
-  svg.append(path);
-  return svg;
-}
-
 const CSS = `
 .beeson-find { position: fixed; z-index: 80; top: 92px; right: calc(var(--ed-insp-col, 0px) + 16px); width: 480px; max-width: calc(100vw - 32px); box-sizing: border-box; background: var(--ed-panel); color: var(--ed-text); border: 1px solid var(--ed-menu-line); border-radius: 10px; box-shadow: 0 10px 32px rgba(0, 0, 0, 0.22), 0 0 0 0.5px rgba(0, 0, 0, 0.12); font: 13px/1.3 var(--ed-font); user-select: none; -webkit-user-select: none; }
 @media (prefers-color-scheme: dark) { .beeson-find { background: var(--ed-bg); box-shadow: 0 10px 32px rgba(0, 0, 0, 0.55), 0 0 0 0.5px rgba(0, 0, 0, 0.8); } }
@@ -145,7 +124,6 @@ const CSS = `
 .beeson-find .title { position: relative; height: 28px; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid var(--ed-line); color: var(--ed-muted); font-size: 13px; font-weight: 500; cursor: grab; touch-action: none; }
 .beeson-find .title.dragging { cursor: grabbing; }
 .beeson-find .title .close { position: absolute; left: 9px; top: 8px; width: 12px; height: 12px; padding: 0; border: 0; border-radius: 50%; background: var(--ed-control-line); color: transparent; display: grid; place-items: center; }
-.beeson-find .title .close .ic { width: 8px; height: 8px; stroke-width: 2; }
 .beeson-find .title .close:hover, .beeson-find .title .close:focus-visible { background: var(--ed-muted); color: var(--ed-panel); }
 .beeson-find .body { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "gear search nav"; gap: 10px 12px; align-items: center; padding: 14px 16px 16px; }
 .beeson-find.replacing .body { grid-template-areas: "gear search search" ". replace replace" ". actions nav"; }
@@ -172,13 +150,10 @@ const CSS = `
 .beeson-find .count { color: var(--ed-muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .beeson-find .count.none { color: #d1453b; }
 .beeson-find .field .clear { width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: var(--ed-text); color: var(--ed-control); display: grid; place-items: center; }
-.beeson-find .field .clear .ic { width: 8px; height: 8px; stroke-width: 2; }
 .beeson-find .field .clear[hidden] { display: none; }
 .beeson-find .field .clear:hover { background: var(--ed-muted); }
-.beeson-find .ic { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-.beeson-find .ic-gear { width: 15px; height: 15px; stroke: none; fill: currentColor; fill-rule: evenodd; }
-.beeson-find .gear .ic-chevronDown { width: 11px; height: 11px; stroke-width: 1.8; }
-.beeson-find .field > .ic { color: var(--ed-muted); }
+.beeson-find .beeson-icon { flex: none; }
+.beeson-find .field > .beeson-icon { color: var(--ed-muted); }
 ::highlight(beeson-find) { background-color: #ffe14d; color: #000; }
 ::highlight(beeson-find-current) { background-color: #ff9632; color: #000; }
 html.beeson-editor mjx-container.beeson-find-math { outline: 3px solid rgba(255, 221, 0, 0.8); outline-offset: 2px; border-radius: 2px; }
@@ -224,7 +199,7 @@ export function createFinder(app: App, keys: Keys): Finder {
   close.type = 'button';
   close.title = 'Close';
   close.setAttribute('aria-label', 'Close');
-  close.append(icon('close'));
+  close.append(icon('close', 12));
   title.prepend(close);
 
   const gear = make('button', 'gear');
@@ -233,9 +208,9 @@ export function createFinder(app: App, keys: Keys): Finder {
   gear.setAttribute('aria-label', 'Options');
   gear.setAttribute('aria-haspopup', 'menu');
   gear.setAttribute('aria-expanded', 'false');
-  gear.append(icon('gear'), icon('chevronDown'));
+  gear.append(icon('settings', 15), icon('chevron-down', 12));
 
-  const field = (cls: string, glyph: keyof typeof ICONS, label: string, placeholder: string) => {
+  const field = (cls: string, glyph: string, label: string, placeholder: string) => {
     const box = make('label', `field ${cls}`);
     const input = make('input');
     input.type = 'text';
@@ -249,8 +224,8 @@ export function createFinder(app: App, keys: Keys): Finder {
     clear.title = 'Clear';
     clear.setAttribute('aria-label', `Clear ${label.toLowerCase()}`);
     clear.hidden = true;
-    clear.append(icon('close'));
-    box.append(icon(glyph), input);
+    clear.append(icon('close', 12));
+    box.append(icon(glyph, 14), input);
     return { box, input, clear };
   };
   const search = field('search', 'search', 'Find', 'Find');
@@ -275,11 +250,11 @@ export function createFinder(app: App, keys: Keys): Finder {
   const previous = make('button');
   previous.type = 'button';
   previous.setAttribute('aria-label', 'Previous');
-  previous.append(icon('chevronLeft'));
+  previous.append(icon('chevron-left', 14));
   const next = make('button');
   next.type = 'button';
   next.setAttribute('aria-label', 'Next');
-  next.append(icon('chevronRight'));
+  next.append(icon('chevron-right', 14));
   nav.append(previous, next);
   const keyText = (list: string[]) => (list[0] ? ` (${display(list[0], app.platform)})` : '');
   previous.title = `Previous${keyText(keys.previous)}`;

@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { HOUSE } from '../../../web/src/runtime/house.ts';
+import { GLYPHS as RUNTIME, HOUSE, TABLE } from '../../../web/src/runtime/icons.ts';
 import { launch } from '../../scripts/chrome.mjs';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
@@ -13,7 +13,6 @@ import { dropped, iconOf, kindOf, made, moved, renamed, treeOf } from '../../src
 import { uncovered } from '../web/src/tree.ts';
 import { GLYPHS } from '../../src/files/glyphs.ts';
 import { CSS } from '../../src/files/panel.ts';
-import { TABLE } from '../../src/shared-icons.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -314,12 +313,9 @@ test('each tint of an icon is set for the light and the dark theme, with a contr
 });
 
 test('a table has one icon, that of the TyCHO runtime, in the File Tree and in the editor', () => {
-  const runtime = readFileSync(join(REPO_ROOT, '..', 'web/src/runtime/icons.ts'), 'utf8');
-  const glyph = runtime.slice(runtime.indexOf('  table: {'), runtime.indexOf('  zoomIn: {'));
-  assert.match(glyph, new RegExp(`grid: ${TABLE.grid},`));
-  assert.equal(glyph.match(/d: \[(.*)\]/)[1], TABLE.d.map((d) => `'${d}'`).join(', '));
+  assert.equal(RUNTIME.table, TABLE);
   assert.equal(GLYPHS.table.d, TABLE.d);
-  assert.equal(GLYPHS.table.grid, TABLE.grid);
+  assert.equal(GLYPHS.table.grid, 24);
   const editor = readFileSync(join(REPO_ROOT, 'src/editor/ui/icons.ts'), 'utf8');
   assert.match(editor, /table: TABLE,/);
 });
@@ -542,7 +538,7 @@ test(
     assert.notEqual(lightTint, lightBase);
     assert.ok(
       await inDeck(
-        `[...document.querySelectorAll('.beeson-icon')].some((s) => s.getAttribute('viewBox') === '0 0 ${TABLE.grid} ${TABLE.grid}' && s.querySelector('path').getAttribute('d') === '${TABLE.d[0]}')`,
+        `[...document.querySelectorAll('.beeson-icon')].some((s) => s.getAttribute('viewBox') === '0 0 24 24' && s.querySelector('path').getAttribute('d') === '${TABLE.d[0]}')`,
       ),
       'the table icon of the editor',
     );

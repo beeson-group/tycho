@@ -5,6 +5,7 @@ import type { GitCalls } from './history.ts';
 import type { GitView } from './history-types.ts';
 
 const CSS = `
+.beeson-session-github svg { stroke: none; }
 .beeson-session-github { position: relative; flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ed-muted); cursor: default; }
 .beeson-session-github::after { content: ''; position: absolute; inset: -6px -4px; }
 .beeson-session-github:hover { background: var(--ed-hover); }

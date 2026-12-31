@@ -43,6 +43,10 @@
   --data-3: #009e73;
   --data-5: #0072b2;
   --data-7: #cc79a7;
+  --github-link: #0969da;
+  --github-line: #d1d9e0;
+  --github-muted: #59636e;
+  --github-chosen: #ddf4ff;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
   --serif: "Latin Modern Roman", "STIX Two Text", Georgia, serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -75,6 +79,10 @@
     --deck-bg: #050505;
     --deck-text: #f2f2ef;
     --deck-muted: #7c7c76;
+    --github-link: #4493f8;
+    --github-line: #3d444d;
+    --github-muted: #9198a1;
+    --github-chosen: rgba(56, 139, 253, 0.16);
   }
 }
 
@@ -431,63 +439,153 @@ textarea.field {
   width: 820px;
 }
 
-.connect-dialog > .field {
-  height: 34px;
+.dialog.connect-dialog {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  gap: 14px;
+  width: 540px;
 }
 
-.connect-dialog .repositories {
+.connect-dialog > * {
+  grid-column: 1 / -1;
+}
+
+.connect-dialog .icon {
+  display: block;
   flex: none;
-  height: 172px;
-  overflow: auto;
-  overscroll-behavior: contain;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--bg);
+  width: 16px;
+  height: 16px;
 }
 
-.connect-dialog .repositories > div {
+.connect-dialog > h3 {
   display: flex;
+  grid-column: 1;
   align-items: center;
-  gap: 12px;
-  height: 34px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--line);
-  cursor: default;
+  gap: 10px;
+  font-size: 16px;
 }
 
-.connect-dialog .repositories > [aria-selected="true"] {
-  background: var(--pressed);
+.connect-dialog > h3 .icon {
+  width: 22px;
+  height: 22px;
 }
 
-.connect-dialog .repositories > [aria-disabled="true"] {
-  color: var(--muted);
+.connect-dialog .account {
+  display: flex;
+  grid-column: 2;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 600;
 }
 
-.connect-dialog .repositories .grow {
-  flex: 1;
+.connect-dialog .account .avatar {
+  width: 20px;
+  height: 20px;
+}
+
+.connect-dialog .account > :last-child,
+.connect-dialog .name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.connect-dialog .repositories .grow + .muted {
+.connect-dialog .search {
+  position: relative;
+}
+
+.connect-dialog .search .icon {
+  position: absolute;
+  top: 9px;
+  left: 10px;
+  color: var(--github-muted);
+  pointer-events: none;
+}
+
+.connect-dialog .field {
+  height: 34px;
+  padding-left: 34px;
+  border-color: var(--github-line);
+}
+
+.connect-dialog .repositories {
+  height: 231px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--github-line);
+  border-radius: 8px;
+}
+
+.connect-dialog .repositories > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 46px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--github-line);
+  color: var(--github-muted);
+  cursor: default;
+}
+
+.connect-dialog .repositories > :nth-child(n + 5):last-child {
+  height: 45px;
+  border-bottom: 0;
+}
+
+.connect-dialog .repositories > [aria-selected="true"] {
+  background: var(--github-chosen);
+  box-shadow: inset 3px 0 var(--github-link);
+}
+
+@media (prefers-color-scheme: dark) {
+  .connect-dialog .repositories > [aria-selected="true"] {
+    --github-link: #58a6ff;
+    --github-muted: #b7bdc8;
+  }
+}
+
+.connect-dialog .name {
+  color: var(--github-link);
+  font-weight: 600;
+}
+
+.connect-dialog [aria-disabled="true"] .name {
+  color: inherit;
+}
+
+.connect-dialog .visibility {
   flex: none;
+  padding: 0 7px;
+  border: 1px solid var(--github-line);
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.connect-dialog .time {
+  flex: none;
+  margin-left: auto;
   font-variant-numeric: tabular-nums;
 }
 
 .connect-dialog .repositories p {
-  margin: 10px 12px;
+  margin: 13px 12px;
 }
 
 .connect-dialog .new {
   align-self: center;
   margin-right: auto;
+  color: var(--github-link);
   text-decoration: none;
 }
 
 .connect-dialog .new:hover {
-  color: var(--text);
+  text-decoration: underline;
 }
 
 .dialog.share-dialog {
@@ -562,6 +660,7 @@ textarea.field {
 }
 
 @media (pointer: coarse) {
+  .connect-dialog .field,
   .share-dialog .chips input {
     font-size: 16px;
   }

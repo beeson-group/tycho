@@ -244,7 +244,7 @@ export async function linkTarget(config: ServerConfig, { normalized: repo, isLoc
   return present ?? (isLocal ? { repo, branch: 'main' } : defaultBranchOf(config, repo));
 }
 
-export type Repository = { repo: string; time: number };
+export type Repository = { repo: string; time: number; private: boolean };
 
 const SHOWN_REPOSITORIES = 20;
 const CHECKED_REPOSITORIES = 60;
@@ -264,10 +264,10 @@ export async function listRepositories(config: ServerConfig, user: GitActor, que
     for (let page = 1; page <= 10; page++) {
       const res = await fetch(`${config.githubApiBase}/installation/repositories?per_page=100&page=${page}`, { headers: apiHeaders(`Bearer ${token}`) });
       if (!res.ok) throw new GitError(`GitHub could not list the repositories of ${org} (${res.status})`, 502);
-      const listed = ((await res.json()) as { repositories?: { full_name?: string; pushed_at?: string | null; archived?: boolean }[] }).repositories ?? [];
-      for (const { full_name: repo, pushed_at: pushed, archived } of listed) {
+      const listed = ((await res.json()) as { repositories?: { full_name?: string; pushed_at?: string | null; private?: boolean; archived?: boolean }[] }).repositories ?? [];
+      for (const { full_name: repo, pushed_at: pushed, private: hidden, archived } of listed) {
         if (!repo || !REPO_SLUG.test(repo) || archived || !orgs.some((o) => o.toLowerCase() === repo.split('/')[0].toLowerCase())) continue;
-        if (repo.toLowerCase().includes(wanted)) found.set(repo, { repo, time: Date.parse(pushed ?? '') || 0, token });
+        if (repo.toLowerCase().includes(wanted)) found.set(repo, { repo, time: Date.parse(pushed ?? '') || 0, private: !!hidden, token });
       }
       if (listed.length < 100) break;
     }
@@ -277,7 +277,7 @@ export async function listRepositories(config: ServerConfig, user: GitActor, que
   for (let at = 0; at < Math.min(newest.length, CHECKED_REPOSITORIES) && repositories.length < SHOWN_REPOSITORIES; at += 10) {
     const some = newest.slice(at, at + 10);
     const allowed = await Promise.all(some.map(async (r) => user.role === 'admin' || WRITE_ROLES.has(await githubHooks.permission(config, r.repo, user.login, r.token))));
-    repositories.push(...some.filter((_, i) => allowed[i]).map(({ repo, time }) => ({ repo, time })));
+    repositories.push(...some.filter((_, i) => allowed[i]).map(({ token: _, ...r }) => r));
   }
   return { owner: orgs[0], repositories: repositories.slice(0, SHOWN_REPOSITORIES) };
 }

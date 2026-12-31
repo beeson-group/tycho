@@ -24,7 +24,7 @@ test('a page shows that the deck cannot be written on the host machine, until a 
   } finally {
     chmodSync(server.talk, 0o755);
   }
-  await page.waitFor(`${STATE} === 'Saved to index.html'`, 30_000);
+  await page.waitFor(`${STATE} === 'Saved'`, 30_000);
   assert.ok(server.read().includes('Opening slide'));
   clean(page);
 });

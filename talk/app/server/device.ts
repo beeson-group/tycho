@@ -96,6 +96,10 @@ export class Device {
     return Object.hasOwn(this.saved.folders, projectId);
   }
 
+  projects(): string[] | null {
+    return existsSync(this.file) ? Object.keys(this.saved.folders) : null;
+  }
+
   dirOf(projectId: string): string {
     if (!this.knows(projectId)) throw new ProjectPathError(404, 'project not found');
     return this.saved.folders[projectId]!;

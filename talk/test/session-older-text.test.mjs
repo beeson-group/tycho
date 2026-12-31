@@ -68,7 +68,7 @@ test('an older index.html that is put back while the server is ended keeps the n
   assert.equal(text, second(' three four')(first(' one two')(TALK)));
   assert.equal(newer, second(' three')(first(' one two')(TALK)));
   for (const page of pages) {
-    assert.equal(await page.evaluate(STATE), 'Saved to index.html');
+    assert.equal(await page.evaluate(STATE), 'Saved');
     clean(page, REFUSED);
   }
 });

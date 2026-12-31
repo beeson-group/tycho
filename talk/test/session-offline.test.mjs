@@ -165,7 +165,7 @@ test('a page without IndexedDB edits offline, says that its changes cannot be ke
   assert.equal(await page.evaluate(ACTION), 'Try now');
   await goOnline(page);
   assert.equal(await converge(server, [page]), TALK.replace('<p>First slide</p>', '<p>First slide kept in memory</p>'));
-  assert.equal(await page.evaluate(STATE), 'Saved to index.html');
+  assert.equal(await page.evaluate(STATE), 'Saved');
   clean(page);
 });
 
@@ -311,7 +311,7 @@ test('a picture dropped by one page is uploaded into figures/ before the operati
     await click(ann, '.beeson-session-action');
     const text = await converge(server, [ann, ben]);
     assert.equal(text.match(/<img /g)?.length, 3);
-    assert.equal(await ann.evaluate(STATE), 'Saved to index.html');
+    assert.equal(await ann.evaluate(STATE), 'Saved');
   });
 
   await t.test('a picture over the limit is refused at the drop, with the limit in the message', async () => {

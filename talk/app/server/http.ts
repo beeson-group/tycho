@@ -588,6 +588,7 @@ export async function startAppServer(
     pool.themeIn(folder.dir, themeVersion);
     const slug = `${cleanStem(folder.title, 'talk')}-${randomBytes(3).toString('hex')}`;
     const project = await store.createProject(tokenHash, { slug, title: folder.title.slice(0, MAX_TITLE), kind: folder.kind, themeVersion });
+    if (known) pool.renameJournal(known, project.id);
     on.add(project.id, folder.dir);
     await sized(tokenHash, project, folder.dir);
     return project.id;
@@ -641,6 +642,7 @@ export async function startAppServer(
         log(`could not remove the deleted talk ${projectId}: ${(e as Error).message}`);
       }
     }
+    pool.removeOldJournals();
     return purged;
   }
 
@@ -1192,6 +1194,7 @@ export async function startAppServer(
             const result = Array.isArray(body.moves)
               ? await renameAllInProject(dir, body.moves.map(moveOf), session!, by)
               : await renameInProject(dir, moveOf(body), session!, by);
+            await session!.saved();
             if (!result.ok) writeJson(res, result.status, { error: result.error });
             else writeJson(res, 200, result);
           }),
@@ -1209,6 +1212,7 @@ export async function startAppServer(
           withProject(res, auth.tokenHash, access, canEdit, sub === 'folders-rename', async (_again, session) => {
             const result =
               sub === 'folders' ? await makeProjectFolder(dir, String(body.path ?? '')) : await renameInProject(dir, { ...moveOf(body), folder: true }, session!, { person: personIdOf(auth.user.id) });
+            await session?.saved();
             if (!result.ok) writeJson(res, result.status, { error: result.error });
             else writeJson(res, sub === 'folders' ? 201 : 200, result);
           }),
@@ -1391,7 +1395,9 @@ export async function startAppServer(
                 return;
               }
               if (session && mediaFile(result.path)) session.mediaWatcher.refresh();
-              writeJson(res, 200, isDeck && session ? { ...result, version: String(session.authority.version), sha256: sha256(deckBytes(session)) } : result);
+              const answer = isDeck && session ? { ...result, version: String(session.authority.version), sha256: sha256(deckBytes(session)) } : result;
+              if (isDeck) await session?.saved();
+              writeJson(res, 200, answer);
             }),
           );
           return;
@@ -1620,6 +1626,7 @@ export async function startAppServer(
         await withGit(canEdit, async ({ project: current }, session) => {
           const branch = current.githubBranch || 'main';
           await resolveSlide(dir, { branch, sha, slide: slide as number, use, person: personIdOf(auth.user.id), session });
+          await session?.saved();
           writeJson(res, 200, { conflicts: await gitConflicts(dir, branch, session, members) });
         });
         return;

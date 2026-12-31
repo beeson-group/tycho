@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { startDeviceServer, type DeviceServer } from '../app/server/device-server.ts';
-import { DeviceJournals } from './journal.ts';
+import { openJournals } from './journal.ts';
 import { watchMemory } from './memory.ts';
 import { launchPages } from './page.ts';
 import type { PageCall, ServerMessage, ServerRequest } from './protocol.ts';
@@ -31,11 +31,11 @@ const callPage = (call: PageCall) =>
   });
 
 let started: Promise<DeviceServer> | null = null;
-let journals: DeviceJournals | null = null;
+let journals: ReturnType<typeof openJournals> | null = null;
 
 port.on('message', ({ data }) => {
   if (data.name === 'start') {
-    journals = new DeviceJournals(join(data.dataDir, 'journal'), (message) => process.stderr.write(`${message}\n`));
+    journals = openJournals(join(data.dataDir, 'journal'), (message) => process.stderr.write(`${message}\n`));
     started = startDeviceServer({
       dataDir: data.dataDir,
       repoRoot: data.repoRoot,

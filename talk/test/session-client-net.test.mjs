@@ -82,7 +82,7 @@ test('letters typed while a page waits to load again after a change of the head 
   });
   assert.equal(await page.evaluate(`${el(0, 'p')}.textContent`), shown);
   assert.equal(await page.evaluate(COPIES), 0);
-  assert.equal(await page.evaluate(STATE), 'Saved to index.html');
+  assert.equal(await page.evaluate(STATE), 'Saved');
   clean(page);
 });
 
@@ -283,7 +283,7 @@ test('a page is online as soon as a request after an outage succeeds, while the 
   await page.evaluate(OFFLINE);
   await page.waitFor(`/^Offline/.test(${STATE}) && ${C}.retryAt !== null`);
   await page.evaluate(`__net.clear() && (${C}.tryNow(), true)`);
-  await page.waitFor(`${ONLINE} && ${STATE} === 'Saved to index.html'`, 10_000);
+  await page.waitFor(`${ONLINE} && ${STATE} === 'Saved'`, 10_000);
   assert.equal(await page.evaluate(`document.querySelector('.beeson-session-action').hidden`), true);
   await show(page, 'One');
   await caretAtEnd(page, el(0, 'p'));
@@ -1013,7 +1013,7 @@ test('on a phone, the menus and the controls of the session are reached while of
   assert.deepEqual(await page.evaluate(REACHED(controls)), []);
   await page.evaluate(`__net.clear()`);
   await click(page, '.beeson-session-action');
-  await page.waitFor(`${ONLINE} && ${STATE} === 'Saved to index.html'`, 10_000);
+  await page.waitFor(`${ONLINE} && ${STATE} === 'Saved'`, 10_000);
   assert.deepEqual(await page.evaluate(REACHED(controls)), []);
   await page.evaluate('window.__corrupt = true');
   await show(page, 'One');
@@ -1132,7 +1132,7 @@ test('Save and Saving… wait for the answer and the broadcast of every operatio
   await page.waitFor(`__net.count('/.session/presence', 'POST', 200) > 0`);
   assert.equal(await page.evaluate(`window.__saved`), false);
   await page.evaluate(`__net.release('/.session/op')`);
-  await page.waitFor(`window.__saved && ${STATE} === 'Saved to index.html'`);
+  await page.waitFor(`window.__saved && ${STATE} === 'Saved'`);
   const saved = TALK.replace('<p>First slide</p>', '<p>First slide saved</p>');
   assert.equal(await converge(server, [page]), saved);
   await type(page, ' undone');
@@ -1395,7 +1395,7 @@ test('an edit is not displayed as saved before it is confirmed, and is displayed
   await page.waitFor(`__net.held.length === 1 && window.__early.length > 3`);
   assert.deepEqual(await page.evaluate(`((window.__confirmed = true), [...new Set(window.__early)])`), ['Saving…']);
   await page.evaluate(`__net.clear() && __net.release()`);
-  await page.waitFor(`${STATE} === 'Saved to index.html'`, 5000);
+  await page.waitFor(`${STATE} === 'Saved'`, 5000);
   await converge(server, [page]);
   clean(page);
 });

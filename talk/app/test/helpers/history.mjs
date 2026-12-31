@@ -50,10 +50,10 @@ export const deckWith = (text, slides) => {
   return `${text.slice(0, at)}\n\n${slides.join('\n\n')}${text.slice(last)}`;
 };
 
-export async function rig(t, { owner = 'Pia', title = 'scitech-2027', connected = true, slides = SLIDES, versions = [], extra = {} } = {}) {
+export async function rig(t, { owner = 'Pia', title = 'scitech-2027', connected = true, slides = SLIDES, versions = [], extra = {}, journals } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'slides-history-test-'));
   const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir: join(root, 'data'), repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, idleEvictMs: 0, adminLogins: [owner.toLowerCase()], allowLocalGitRemotes: true, ...extra });
-  const app = await startAppServer(config, { log: () => {} });
+  const app = await startAppServer(config, { log: () => {}, journals });
   t.after(async () => {
     await app.close();
     rmSync(root, { recursive: true, force: true });

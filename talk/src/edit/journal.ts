@@ -20,6 +20,7 @@ export type EditJournal = {
 export type EditJournals = {
   of(projectId: string): EditJournal;
   forget(projectId: string): void;
+  keepOnly(projectIds: string[]): void;
 };
 
 function parsed(line: string): Entry | null {

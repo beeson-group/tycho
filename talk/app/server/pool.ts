@@ -36,6 +36,8 @@ export class ProjectPool {
     this.log = log;
     this.device = device;
     this.journals = journals;
+    const known = device?.projects();
+    if (known) journals?.keepOnly(known);
     if (config.idleEvictMs > 0) {
       const interval = Math.max(1000, Math.min(60_000, Math.floor(config.idleEvictMs / 3)));
       this.sweeper = setInterval(() => void this.sweepIdle(), interval);
@@ -228,7 +230,11 @@ export class ProjectPool {
       await this.serial(projectId, async () => {
         await this.drained(projectId);
         if (!this.device || this.device.owns(projectId)) deleteProjectFolder(this.projectDir(projectId));
-        this.journals?.forget(projectId);
+        try {
+          this.journals?.forget(projectId);
+        } catch (e) {
+          this.log(`could not remove the journal of ${projectId}: ${(e as Error).message}`);
+        }
         this.device?.forget(projectId);
       });
       this.dropped(projectId);

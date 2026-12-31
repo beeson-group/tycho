@@ -13,9 +13,12 @@ type Base = { file: string; sum: string };
 type Step = { applied: string; patches: string; sum: string };
 type Applied = [client: string, seq: number][];
 
-const NOT_READABLE = new Set([11, 26]);
+const DAMAGED = 11;
+const NOT_READABLE = new Set([DAMAGED, 26]);
 const DATABASE = 'journal.sqlite';
 const BASE = /^[0-9a-f]{12}\.html$/;
+const ASIDE = /-unreadable-\d+$/;
+const ADD_STEP = 'INSERT INTO steps (project, n, applied, patches, sum) VALUES (?, ?, ?, ?, ?)';
 const TABLES = `
   PRAGMA journal_mode = WAL;
   PRAGMA synchronous = FULL;
@@ -50,7 +53,7 @@ export function openJournals(dir: string, log: (message: string) => void): EditJ
     return new DeviceJournals(dir, log);
   } catch (e) {
     log(`the journal could not be opened, hence each change is written to index.html at once: ${(e as Error).message}`);
-    return { of: () => NO_JOURNAL, forget() {}, close() {} };
+    return { of: () => NO_JOURNAL, forget() {}, keepOnly() {}, close() {} };
   }
 }
 
@@ -71,6 +74,7 @@ export class DeviceJournals implements EditJournals {
       renameSync(dir, aside);
       log(`the journal could not be read, hence it was kept in ${aside} and a new journal begins: ${(e as Error).message}`);
       this.database = this.open();
+      this.takeFrom(aside);
     }
   }
 
@@ -79,12 +83,35 @@ export class DeviceJournals implements EditJournals {
     const database = new DatabaseSync(join(this.dir, DATABASE));
     try {
       database.exec(TABLES);
+      const [{ quick_check: found }] = database.prepare('PRAGMA quick_check(1)').all() as { quick_check: string }[];
+      if (found !== 'ok') throw Object.assign(new Error(found), { errcode: DAMAGED });
       const used = new Set((database.prepare('SELECT file FROM bases').all() as Base[]).map(({ file }) => file));
       for (const name of readdirSync(this.dir)) if (BASE.test(name) && !used.has(name)) rmSync(join(this.dir, name));
       return database;
     } catch (e) {
       database.close();
       throw e;
+    }
+  }
+
+  private takeFrom(aside: string): void {
+    let old: DatabaseSync | null = null;
+    try {
+      old = new DatabaseSync(join(aside, DATABASE), { readOnly: true });
+      for (const { project, file, sum } of old.prepare('SELECT project, file, sum FROM bases').all() as (Base & { project: string })[])
+        try {
+          const steps = old.prepare('SELECT n, applied, patches, sum FROM steps WHERE project = ? ORDER BY n').all(project) as (Step & { n: number })[];
+          this.keep(file, readText(join(aside, file)).text, () => join(aside, file));
+          this.together(() => {
+            this.run('INSERT INTO bases (project, file, sum) VALUES (?, ?, ?)', project, file, sum);
+            for (const step of steps) this.run(ADD_STEP, project, step.n, step.applied, step.patches, step.sum);
+          });
+        } catch (e) {
+          this.log(`could not take the journal of ${project} into the new journal: ${(e as Error).message}`);
+        }
+    } catch {
+    } finally {
+      old?.close();
     }
   }
 
@@ -133,6 +160,15 @@ export class DeviceJournals implements EditJournals {
       this.run('DELETE FROM steps WHERE project = ?', projectId);
     });
     for (const { file } of bases) this.remove(file);
+  }
+
+  keepOnly(projectIds: string[]): void {
+    const kept = new Set(projectIds);
+    try {
+      for (const { project } of this.run('SELECT project FROM bases') as { project: string }[]) if (!kept.has(project.replace(ASIDE, ''))) this.forget(project);
+    } catch (e) {
+      this.log(`could not remove the journals of deleted talks: ${(e as Error).message}`);
+    }
   }
 
   close(): void {
@@ -236,14 +272,7 @@ class DeviceJournal implements EditJournal {
 
   private append(applied: Applied, patches: Patch[], sum: string): void {
     const n = this.steps + 1;
-    this.journals.run(
-      'INSERT INTO steps (project, n, applied, patches, sum) VALUES (?, ?, ?, ?, ?)',
-      this.project,
-      n,
-      JSON.stringify(applied),
-      JSON.stringify(patches),
-      sum,
-    );
+    this.journals.run(ADD_STEP, this.project, n, JSON.stringify(applied), JSON.stringify(patches), sum);
     this.steps = n;
   }
 

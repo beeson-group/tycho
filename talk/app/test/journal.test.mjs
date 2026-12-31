@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   closeSync,
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -22,7 +24,10 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { DeviceJournals, openJournals } from '../../desktop/journal.ts';
 import { openProject } from '../../src/edit/project.ts';
+import { apply, checksum } from '../../src/session/patch.ts';
 import { startDeviceServer } from '../server/device-server.ts';
+import { Device } from '../server/device.ts';
+import { ProjectPool } from '../server/pool.ts';
 
 const DECK = `<!doctype html>
 <html><head><title>A talk</title></head>
@@ -59,12 +64,12 @@ function talkIn(dir) {
   return dir;
 }
 
-function start(dir, spoil = () => {}) {
+function start(dir, spoil = () => {}, inApp = true) {
   const lines = [];
   const log = (line) => lines.push(line);
   const journals = new DeviceJournals(join(dir, 'journal'), log);
   spoil(journals);
-  const session = openProject({ root: join(dir, 'talk'), managed: true, journal: journals.of(PROJECT), log });
+  const session = openProject({ root: join(dir, 'talk'), managed: true, ...(inApp && { journal: journals.of(PROJECT) }), log });
   let open = true;
   const close = async () => {
     if (!open) return;
@@ -90,16 +95,21 @@ function killed(t, dir) {
   return copy;
 }
 
-function damage(dir, table) {
+function damage(dir, table, holds = null, nth = 0) {
   const file = join(dir, 'journal', 'journal.sqlite');
   const database = new DatabaseSync(file);
   database.exec('PRAGMA wal_checkpoint(TRUNCATE)');
   const { rootpage } = database.prepare('SELECT rootpage FROM sqlite_master WHERE name = ?').get(table);
   const { page_size: size } = database.prepare('PRAGMA page_size').get();
   database.close();
+  const bytes = readFileSync(file);
+  const pages = Array.from({ length: bytes.length / size }, (_, n) => n + 1);
+  const found = holds ? pages.filter((page) => page !== rootpage && holds(bytes.subarray((page - 1) * size, page * size))) : [rootpage];
+  if (nth >= found.length) return false;
   const fd = openSync(file, 'r+');
-  writeSync(fd, Buffer.alloc(size, 0xff), 0, size, (rootpage - 1) * size);
+  writeSync(fd, Buffer.alloc(size, 0xff), 0, size, (found[nth] - 1) * size);
   closeSync(fd);
+  return true;
 }
 
 const bases = (dir) => readdirSync(join(dir, 'journal')).filter((name) => name.endsWith('.html'));
@@ -275,23 +285,100 @@ test('changes that the database failed to read once are in the talk at the next 
   assert.match(start(copy).session.authority.text, /First slide typed</);
 });
 
-test('the changes of a damaged table stay in the journal, and the talk is still opened and edited', async (t) => {
+function recorded(journals, project, letter) {
+  const journal = journals.of(project);
+  journal.read(DECK, () => null);
+  let text = DECK;
+  const at = DECK.indexOf('Second slide');
+  for (let seq = 1; seq <= 12; seq++) {
+    const patches = [{ start: at, end: at, text: letter.repeat(1500) }];
+    text = apply(text, patches);
+    journal.record({ client: 'client', seq, patches, sum: checksum(text) }, text);
+  }
+  assert.equal(journal.failed, false);
+  return text;
+}
+
+test('a journal with a damaged table of changes is replaced at the start, and what can be read of it is in the new one', async (t) => {
+  const dir = talkIn(folder(t));
+  const app = start(dir);
+  app.type('First slide', ' typed');
+  const text = app.session.authority.text;
+  recorded(app.journals, 'prj_damaged', 'a');
+  const whole = recorded(app.journals, 'prj_whole', 'z');
+  const ofDamagedOnly = (page) => page.includes('a'.repeat(100)) && !page.includes('z'.repeat(100));
+  let nth = 0;
+  for (; ; nth++) {
+    const copy = killed(t, dir);
+    if (!damage(copy, 'steps', ofDamagedOnly, nth)) break;
+    const again = start(copy);
+    assert.equal(again.session.authority.text, text);
+    assert.equal(again.journals.of('prj_whole').read(DECK, () => null)?.text, whole);
+    assert.equal(
+      again.journals.of('prj_damaged').read(DECK, () => null),
+      null,
+    );
+    const lines = (pattern) => again.lines.filter((line) => pattern.test(line)).length;
+    assert.deepEqual([lines(/a new journal begins/), lines(/could not (take|read) the journal of prj_damaged/)], [1, 1], again.lines.join('\n'));
+    const [aside] = readdirSync(copy).filter((name) => name.startsWith('journal-unreadable-'));
+    const kept = new DatabaseSync(join(copy, aside, 'journal.sqlite'), { readOnly: true });
+    const { file } = kept.prepare('SELECT file FROM bases WHERE project = ?').get('prj_damaged');
+    kept.close();
+    assert.equal(readFileSync(join(copy, aside, file), 'utf8'), DECK);
+    await again.close();
+    assert.deepEqual(start(copy).lines, []);
+  }
+  assert.ok(nth > 1, `${nth} pages were damaged`);
+});
+
+test('changes are written to the journal and not to index.html one by one after a table of changes was damaged', async (t) => {
   const dir = talkIn(folder(t));
   start(dir).type('First slide', ' typed');
   const copy = killed(t, dir);
-  const [base] = bases(copy);
   damage(copy, 'steps');
   const again = start(copy);
   assert.equal(again.session.authority.text, DECK);
   again.type('First slide', ' again');
-  assert.deepEqual(
-    again.lines.map((line) => line.replace(/: .*/, '')),
-    [`could not read the journal of ${PROJECT}`, `could not write the journal of ${PROJECT}`],
-  );
-  await again.close();
-  assert.match(again.read(), /First slide again</);
-  assert.deepEqual(bases(copy), [base]);
+  assert.equal(again.read(), DECK);
+  assert.match(start(killed(t, copy)).session.authority.text, /First slide again</);
 });
+
+for (const inApp of [true, false]) {
+  const which = inApp ? 'the journal of the app' : 'the journal file of the edit command';
+  test(`changes in ${which} are in the talk when index.html is an earlier text and they cannot be kept in any file`, { skip: AS_ROOT }, async (t) => {
+    const dir = talkIn(folder(t));
+    const app = start(dir, undefined, inApp);
+    app.type('First slide', ' one');
+    await until(() => /First slide one</.test(app.read()), 'the first change in index.html');
+    await app.session.disk.idle();
+    const earlier = app.read();
+    app.type('First slide one', ' two');
+    await until(() => /First slide one two</.test(app.read()), 'the second change in index.html');
+    await app.session.disk.idle();
+    app.type('First slide one two', ' three');
+    const copy = killed(t, dir);
+    writeFileSync(join(copy, 'talk', 'index.html'), earlier);
+    const session = join(copy, 'talk', '.session');
+    const { TMPDIR } = process.env;
+    process.env.TMPDIR = join(copy, 'no-folder');
+    chmodSync(session, 0o500);
+    let again;
+    try {
+      again = start(copy, undefined, inApp);
+    } finally {
+      chmodSync(session, 0o700);
+      if (TMPDIR === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = TMPDIR;
+    }
+    assert.match(again.session.authority.text, /First slide one two three</);
+    assert.equal(again.lines.filter((line) => /could not be kept in any file/.test(line)).length, 1, again.lines.join('\n'));
+    again.type('First slide one two three', ' four');
+    const second = killed(t, copy);
+    await until(() => /First slide one two three four</.test(again.read()), 'every change in index.html');
+    writeFileSync(join(second, 'talk', 'index.html'), DECK.replace('First slide', 'First slide one two three'));
+    assert.match(start(second, undefined, inApp).session.authority.text, /First slide one two three four</);
+  });
+}
 
 test('the text before the changes is written into the journal when index.html cannot be cloned', { skip: AS_ROOT }, async (t) => {
   const dir = talkIn(folder(t));
@@ -332,7 +419,7 @@ async function boot(t, before = () => {}) {
         res.on('end', () => done({ status: res.statusCode, text }));
       });
       req.on('error', fail);
-      req.end(body && JSON.stringify(body));
+      req.end(typeof body === 'string' ? body : body && JSON.stringify(body));
     });
   const { project } = JSON.parse((await send('POST', '/api/projects', { title: 'Journal' })).text);
   const talk = join(dataDir, 'talks', 'talk-journal');
@@ -352,7 +439,20 @@ async function boot(t, before = () => {}) {
   const start = text.indexOf('</title>');
   const type = async (letters) =>
     assert.equal((await post('.session/op', { token, client, seq: 1, base: v, patches: [{ start, end: start, text: letters }] })).ok, true);
-  return { dataDir, lines, send, id: project.id, talk, type, read: () => readFileSync(join(talk, 'index.html'), 'utf8') };
+  return {
+    dataDir,
+    lines,
+    send,
+    post,
+    token,
+    open,
+    journals,
+    pool: server.pool,
+    id: project.id,
+    talk,
+    type,
+    read: () => readFileSync(join(talk, 'index.html'), 'utf8'),
+  };
 }
 
 test('the journal is in the data of the app and not in the folder of the talk, and is removed with the talk', async (t) => {
@@ -386,6 +486,113 @@ test('a change is confirmed only once it is in index.html when the journal canno
   assert.match(read(), / typed<\/title>/);
   assert.equal(lines.filter((line) => /journal/.test(line)).length, 1, lines.join('\n'));
   assert.ok((await send('DELETE', `/api/projects/${id}`)).status < 300);
+});
+
+test('each route that changes the text answers only once the change is in index.html when the journal cannot be opened', async (t) => {
+  const { send, post, token, open, id, talk, read } = await boot(t, NO_FOLDER);
+  const files = `/api/projects/${id}`;
+  const put = (html) => send('PUT', `${files}/files/index.html`, html);
+  const deck = read().replace('</title>', '</title>\n<link rel="icon" href="figures/one/a.png">');
+  mkdirSync(join(talk, 'figures', 'one'), { recursive: true });
+  writeFileSync(join(talk, 'figures', 'one', 'a.png'), 'an image');
+  const changed = async (what, change, now) => {
+    const answer = await change();
+    const onDisk = read();
+    assert.ok(answer.status === undefined || answer.status === 200, `${what}: ${answer.text}`);
+    assert.ok(onDisk.includes(now), `${what} was confirmed before it was in index.html`);
+    return answer;
+  };
+  await changed('a save of index.html', () => put(deck), 'figures/one/a.png');
+  await changed('a renamed file', () => send('POST', `${files}/files-rename`, { from: 'figures/one/a.png', to: 'figures/one/b.png' }), 'figures/one/b.png');
+  await changed('a renamed folder', () => send('POST', `${files}/folders-rename`, { from: 'figures/one', to: 'figures/two' }), 'figures/two/b.png');
+  await changed('a cover', () => send('PUT', `${files}/cover`, { slide: 1 }), 'figures/two/b.png');
+  const { id: version } = await post('.session/history/current/name', { token, name: 'Before' });
+  await put(read().replace('figures/two/b.png', 'figures/two/c.png'));
+  await changed('a restored version', () => post(`.session/history/${version}/restore`, { token }), 'figures/two/b.png');
+  const replaced = { token, text: open.shared.text.replace('two/b.png', 'two/d.png'), time: 1, v: open.shared.version };
+  await changed('a replaced slide', () => post('.session/history/replace', replaced), 'figures/two/d.png');
+});
+
+test('a save of index.html is answered with the version that was saved, also when another change comes while it is written', async (t) => {
+  const { send, open, id, read } = await boot(t, NO_FOLDER);
+  const saved = read().replace('</title>', ' saved</title>');
+  const { flush } = open.disk;
+  open.disk.flush = () => {
+    open.authority.enter([{ start: 0, end: 0, text: '<!-- another change -->' }], 'person_ben');
+    return flush.call(open.disk);
+  };
+  const { status, text } = await send('PUT', `/api/projects/${id}/files/index.html`, saved);
+  assert.equal(status, 200);
+  assert.equal(JSON.parse(text).sha256, createHash('sha256').update(saved).digest('hex'));
+  assert.match(read(), /another change/);
+});
+
+test('the newer changes of a page are confirmed only once they are in index.html when the journal cannot be written', async (t) => {
+  const dir = talkIn(folder(t));
+  const first = start(dir);
+  first.type('First slide', ' one');
+  await until(() => /First slide one</.test(first.read()), 'the first change in index.html');
+  await first.session.disk.idle();
+  const earlier = first.read();
+  first.type('First slide one', ' two');
+  const past = [first.session.authority.version];
+  await first.close();
+  writeFileSync(first.index, earlier);
+  const journal = { failed: true, read: () => null, record() {}, taken() {}, written() {}, empty() {} };
+  const session = openProject({ root: join(dir, 'talk'), managed: true, journal, log: () => {} });
+  running.push(() => session.close());
+  const hello = async (more) => {
+    const body = Buffer.from(JSON.stringify({ name: 'Ann', was: 'page', past, ...more }));
+    const caller = { userId: 'ann', name: 'Ann', role: 'owner' };
+    const headers = { 'content-type': 'application/json' };
+    return JSON.parse((await session.handle({ method: 'POST', path: '/', query: '', headers, body, direct: false }, '.session/hello', caller)).body);
+  };
+  const { fork, text } = await hello({});
+  assert.equal(text, earlier);
+  const at = text.indexOf('First slide one') + 'First slide one'.length;
+  const answer = await hello({ newer: { fork, sum: checksum(text), patches: [{ start: at, end: at, text: ' two' }] } });
+  assert.match(readFileSync(first.index, 'utf8'), /First slide one two</);
+  assert.match(answer.text, /First slide one two</);
+});
+
+test('a talk is removed when its journal cannot be emptied, and what is left of it is removed at the next start', async (t) => {
+  const { dataDir, lines, type, id, pool, journals, talk } = await boot(t);
+  await type(' typed');
+  journals.forget = () => {
+    throw new Error('disk I/O error');
+  };
+  await pool.remove(id);
+  assert.ok(!existsSync(talk));
+  assert.deepEqual(JSON.parse(readFileSync(join(dataDir, 'device.json'), 'utf8')).folders, {});
+  assert.equal(lines.filter((line) => line === `could not remove the journal of ${id}: disk I/O error`).length, 1, lines.join('\n'));
+  assert.equal(bases(dataDir).length, 1);
+  for (const close of running.splice(0)) await close();
+  const again = openJournals(join(dataDir, 'journal'), (line) => lines.push(line));
+  const { running: server } = await startDeviceServer({ dataDir, repoRoot: REPO_ROOT, userName: 'Ann', journals: again, log: () => {} });
+  running.push(async () => {
+    await server.close();
+    again.close();
+  });
+  assert.deepEqual(bases(dataDir), []);
+});
+
+test('only the journals of talks that the app does not know are removed at the start', async (t) => {
+  const dir = folder(t);
+  const known = join(dir, 'known');
+  mkdirSync(known);
+  const device = new Device(dir);
+  const journals = new DeviceJournals(join(dir, 'journal'), assert.fail);
+  running.push(() => journals.close());
+  const projects = ['prj_known', 'prj_known-unreadable-1', 'prj_gone', 'prj_gone-unreadable-1'];
+  for (const project of projects) recorded(journals, project, 'a');
+  const left = () => journals.run('SELECT project FROM bases ORDER BY project').map(({ project }) => project);
+  const open = () => new ProjectPool({ idleEvictMs: 0 }, assert.fail, device, journals);
+  open();
+  assert.deepEqual(left(), [...projects].sort(), 'nothing is removed while the list of the talks does not exist');
+  device.add('prj_known', known);
+  open();
+  assert.deepEqual(left(), ['prj_known', 'prj_known-unreadable-1']);
+  assert.equal(bases(dir).length, 2);
 });
 
 test('the server of the desktop app starts when the journal cannot be opened, and logs the reason once', { timeout: 60_000 }, async (t) => {

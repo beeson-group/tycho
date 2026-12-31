@@ -119,6 +119,7 @@ export type ProjectSession = {
   figures: FigureWatcher;
   mediaWatcher: MediaWatcher;
   handle: (request: Request, rest: string, caller?: Caller) => Promise<Response>;
+  saved: () => Promise<void>;
   short: (text: string) => string;
   disconnectUser: (userId: string, by?: string | null) => Promise<void>;
   activeClients: () => number;
@@ -621,8 +622,8 @@ export function openProject(options: ProjectOptions): ProjectSession {
   if (unwrittenEdits && unwrittenEdits.base !== onDisk && isEarlier(lineageFile, onDisk)) {
     const kept = keepUnwritten(root, bom ? `\ufeff${unwrittenEdits.text}` : unwrittenEdits.text);
     if (kept) emptyJournals();
-    log(kept ? `the text of the session is kept in ${kept}` : 'the text of the session could not be kept in any file');
-    unwrittenEdits = null;
+    log(kept ? `the text of the session is kept in ${kept}` : 'the text of the session could not be kept in any file, hence it is written into index.html');
+    unwrittenEdits = kept ? null : { ...unwrittenEdits, base: onDisk, ops: [operationOf(onDisk, unwrittenEdits.text)] };
   }
   const text = unwrittenEdits?.text ?? onDisk;
   const zipName = exportName(options.name ?? basename(root));
@@ -756,6 +757,9 @@ export function openProject(options: ProjectOptions): ProjectSession {
     else disk.recover(unwrittenEdits.base, unwrittenEdits.ops);
   }
   disk.start();
+  const saved = async (): Promise<void> => {
+    if (options.journal?.failed) await disk.flush();
+  };
 
   let closed = false;
   const zips = new Map<string, { id: string; zip: Zip | Single; timer: ReturnType<typeof setTimeout> }>();
@@ -1300,7 +1304,11 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (caller.role === 'show') return error(403, 'this show link is view only');
     }
     if (route.startsWith('media/')) return media(route.slice(6), request, caller);
-    if (route === 'history' || route.startsWith('history/') || route === 'aside') return historyApi(route, request, caller);
+    if (route === 'history' || route.startsWith('history/') || route === 'aside') {
+      const answer = historyApi(route, request, caller);
+      if (request.method === 'POST') await saved();
+      return answer;
+    }
     if (route === 'comments' || route.startsWith('comments/')) return commentsApi(route, request, caller);
     if (route === 'share') return options.onShare ? options.onShare(request) : error(404, 'not found');
     if (/^(zip|single)(\/|$)/.test(route)) return zipApi(route, request, caller);
@@ -1348,6 +1356,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (fork && hello.newer?.fork === fork.v && hello.newer.sum === checksum(fork.text)) {
         apart = !restore(fork, past, hello.newer, member.person, was);
         fork = null;
+        await saved();
       }
       const applied = fork ? lost?.seq : authority.applied(was);
       const answer = {
@@ -1383,7 +1392,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       const post = { client, seq, base, patches } as OpRequest;
       if (split && Array.isArray(patches)) recall(patches.flatMap((p) => files.missing(String(p?.text ?? ''))));
       const answer = split ? split.submit(post, person) : authority.submit(post, person).answer;
-      if (options.journal?.failed) await disk.flush();
+      await saved();
       return json(200, answer);
     }
     if (!isToken(body.token)) return error(400, 'token is missing');
@@ -1587,6 +1596,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     figures,
     mediaWatcher,
     handle,
+    saved,
     short: shortOf,
     disconnectUser: (userId, by = null) => people.disconnectPerson(userId, by),
     activeClients: () => people.activeCount(),

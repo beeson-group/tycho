@@ -16,8 +16,8 @@ async function opened(r) {
   return r.app.pool.lease(r.id, project.slug, project.themeVersion, (session) => session, true);
 }
 
-async function met(t, mine = [3, 8], other = [3, 8, 10]) {
-  const r = await rig(t);
+async function met(t, mine = [3, 8], other = [3, 8, 10], options = {}) {
+  const r = await rig(t, options);
   const session = await opened(r);
   await r.invite('Ben');
   r.peerCommit('Ben', 'Edits of Ben', (s) => changed(s, other, theirs));
@@ -59,6 +59,17 @@ test('a slide changed twice stops the sync, and each choice saves the deck first
   assert.equal(gitAs('Ben', r.remote, ['show', 'main:index.html']), merged.trim());
   assert.equal(gitAs('Ben', r.remote, ['for-each-ref', '--format=%(refname)']), 'refs/heads/main');
   assert.equal((await r.api('git/resolve', { sha: conflicts.sha, slide: 2, use: 'github' })).status, 409);
+});
+
+test('Use GitHub answers only once the slide is in index.html when the journal cannot be written', async (t) => {
+  const journal = { failed: true, read: () => null, record() {}, taken() {}, written() {}, empty() {} };
+  const r = await met(t, [3], [3], { journals: { of: () => journal, forget() {}, keepOnly() {}, close() {} } });
+  await r.api('git/commit', { message: 'Mine', sync: true });
+  const { conflicts } = (await r.api('git/status')).data;
+  const answer = await r.api('git/resolve', { sha: conflicts.sha, slide: conflicts.slides[0].slide, use: 'github' });
+  const onDisk = r.read();
+  assert.equal(answer.status, 200, JSON.stringify(answer.data));
+  assert.ok(onDisk.includes(theirs(3)), 'the slide was confirmed before it was in index.html');
 });
 
 test('Use GitHub replaces the slide of the conflict while another person adds slides before it', async (t) => {

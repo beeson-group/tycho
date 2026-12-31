@@ -717,6 +717,11 @@ export class Thumbs {
     return true;
   }
 
+  drawnThumb(slide: Element): Element | null {
+    if (this.dirty.has(slide)) return null;
+    return this.hosts.get(slide)?.shadowRoot?.querySelector('.beeson-thumb') ?? null;
+  }
+
   private draw(slide: Element): boolean {
     const host = this.hosts.get(slide);
     const themeSwitch = this.themeOnly.delete(slide);
@@ -804,6 +809,13 @@ export class Thumbs {
 }
 
 let navigatorThumbs: Thumbs | null = null;
+
+export function copyFromNavigator(host: HTMLElement, slide: Element, deck: Size, width: number): boolean {
+  const from = navigatorThumbs?.drawnThumb(slide);
+  if (!from) return false;
+  copyInto(host, from, deck, width);
+  return true;
+}
 
 export function copies(app: App, scroller: HTMLElement, width: number): Thumbs {
   const thumbs = new Thumbs(app, scroller, navigatorThumbs);

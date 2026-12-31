@@ -884,10 +884,12 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   deck.on('fragmentshown', stepped);
   deck.on('fragmenthidden', stepped);
   deck.on('resize', () => {
+    const all = window.Reveal.isPrintView() || deck.isOverview();
+    const active = deck.getCurrentSlide();
     const seen = ({ el }: { el: HTMLElement }) => el.checkVisibility?.({ visibilityProperty: true }) ?? true;
-    for (const o of backdrops) if (seen(o)) o.fit();
-    for (const s of surfaces) if (seen(s)) s.fit();
-    stepPlots(deck.getCurrentSlide());
+    for (const o of all ? backdrops : within(active)) if (seen(o)) o.fit();
+    for (const s of all ? surfaces : surfacesOf(active)) if (seen(s)) s.fit();
+    stepPlots(active);
   });
   document.addEventListener('beeson:plot-drawn', (ev) => {
     const slide = (ev.target as Element).closest('.reveal .slides section');

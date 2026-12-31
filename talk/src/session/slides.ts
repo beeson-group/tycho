@@ -23,17 +23,114 @@ const visibility = (t: Token): string => {
 
 type Section = { start: number; open: number; end: number; vis: string; classes: string[]; inner: Section[] };
 
-export function slidesOf(text: string, tokens: Token[] = tokenize(text)): Slide[] {
+const SECTION_SCAN = /<(\/?)(?:section|script|style|xmp|iframe|noembed|noframes|textarea|title)(?=[\s/>]|$)|<!--/gi;
+const isSpaceChar = (c: string) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f';
+
+function findRawClose(html: string, name: string, from: number): number {
+  const n = html.length;
+  const len = name.length;
+  for (let k = html.indexOf('<', from); k >= 0; k = html.indexOf('<', k + 1)) {
+    if (html[k + 1] !== '/') continue;
+    const after = html[k + 2 + len] ?? '>';
+    if (!(isSpaceChar(after) || after === '/' || after === '>')) continue;
+    if (html.slice(k + 2, k + 2 + len).toLowerCase() === name) {
+      const end = html.indexOf('>', k + 2 + len);
+      return end < 0 ? n : end + 1;
+    }
+  }
+  return n;
+}
+
+function scanTagEnd(html: string, from: number): { end: number; selfClosing: boolean } {
+  const n = html.length;
+  let j = from;
+  let quote = 0;
+  let last = 0;
+  while (j < n) {
+    const c = html.charCodeAt(j);
+    if (quote) {
+      if (c === quote) quote = 0;
+    } else if (c === 34 || c === 39) {
+      quote = c;
+    } else if (c === 62) {
+      return { end: j + 1, selfClosing: last === 47 };
+    } else if (c !== 32 && c !== 9 && c !== 10 && c !== 13 && c !== 12) {
+      last = c;
+    }
+    j++;
+  }
+  return { end: n, selfClosing: false };
+}
+
+function scanSections(text: string): Section[] {
   const tops: Section[] = [];
   const stack: Section[] = [];
-  for (const t of tokens) {
-    if (t.type === 'start' && t.name === 'section') {
-      const s: Section = { start: t.start, open: t.end, end: text.length, vis: visibility(t), classes: classesOf(t), inner: [] };
+  const n = text.length;
+  SECTION_SCAN.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = SECTION_SCAN.exec(text)) !== null) {
+    const i = m.index;
+    const prevLt = text.lastIndexOf('<', i - 1);
+    const prevGt = text.lastIndexOf('>', i - 1);
+    if (prevLt > prevGt) continue;
+    if (m[0] === '<!--') {
+      let end: number;
+      if (text.startsWith('>', i + 4)) end = i + 5;
+      else if (text.startsWith('->', i + 4)) end = i + 6;
+      else {
+        const k = text.indexOf('-->', i + 4);
+        end = k < 0 ? n : k + 3;
+      }
+      SECTION_SCAN.lastIndex = end;
+      continue;
+    }
+    const closing = m[1] === '/';
+    const name = m[0].slice(closing ? 2 : 1).toLowerCase();
+    if (closing) {
+      const k = text.indexOf('>', i + m[0].length);
+      const end = k < 0 ? n : k + 1;
+      SECTION_SCAN.lastIndex = end;
+      if (name === 'section' && stack.length) stack.pop()!.end = end;
+      continue;
+    }
+    const { end, selfClosing } = scanTagEnd(text, i + m[0].length);
+    if (name === 'section') {
+      const tok = tokenize(text.slice(i, end))[0];
+      const s: Section = {
+        start: i,
+        open: end,
+        end: n,
+        vis: tok ? visibility(tok) : '',
+        classes: tok ? classesOf(tok) : [],
+        inner: [],
+      };
       if (stack.length) stack[0].inner.push(s);
       else tops.push(s);
-      if (!t.selfClosing) stack.push(s);
-    } else if (t.type === 'end' && t.name === 'section' && stack.length) {
-      stack.pop()!.end = t.end;
+      if (!selfClosing) stack.push(s);
+      SECTION_SCAN.lastIndex = end;
+    } else {
+      SECTION_SCAN.lastIndex = selfClosing ? end : findRawClose(text, name, end);
+    }
+  }
+  return tops;
+}
+
+export function slidesOf(text: string, tokens?: Token[]): Slide[] {
+  let tops: Section[];
+  if (!tokens) {
+    tops = scanSections(text);
+  } else {
+    tops = [];
+    const stack: Section[] = [];
+    for (const t of tokens) {
+      if (t.type === 'start' && t.name === 'section') {
+        const s: Section = { start: t.start, open: t.end, end: text.length, vis: visibility(t), classes: classesOf(t), inner: [] };
+        if (stack.length) stack[0].inner.push(s);
+        else tops.push(s);
+        if (!t.selfClosing) stack.push(s);
+      } else if (t.type === 'end' && t.name === 'section' && stack.length) {
+        stack.pop()!.end = t.end;
+      }
     }
   }
   const out: Slide[] = [];

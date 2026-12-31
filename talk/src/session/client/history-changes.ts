@@ -1,5 +1,5 @@
 import { deckChanges } from '../decks.ts';
-import { slidesOf } from '../slides.ts';
+import { slidesOf, type Slide } from '../slides.ts';
 import type { Client } from './client.ts';
 import { make } from './dom.ts';
 import { messageOf, type GitConflicts } from './history-types.ts';
@@ -8,7 +8,7 @@ export const CHANGES_CSS = `
 .beeson-session-history .changes { flex: none; display: flex; flex-direction: column; padding: 0 14px 10px; border-bottom: 1px solid var(--ed-line); }
 .beeson-session-history .list { display: flex; flex-direction: column; margin: 0 -14px 8px; max-height: 40vh; overflow: auto; overscroll-behavior: contain; }
 .beeson-session-history .list:empty { display: none; }
-.beeson-session-history .change { flex: none; display: grid; grid-template-columns: 73px minmax(0, 1fr) 14px; align-items: center; column-gap: 10px; width: 100%; margin: 0; padding: 4px 14px; border: 0; background: transparent; text-align: left; }
+.beeson-session-history .change { flex: none; display: grid; grid-template-columns: 73px minmax(0, 1fr) 14px; align-items: center; column-gap: 10px; width: 100%; margin: 0; padding: 4px 14px; border: 0; background: transparent; text-align: left; content-visibility: auto; contain-intrinsic-size: auto 49px; }
 .beeson-session-history .change.file { grid-template-columns: minmax(0, 1fr) 14px; min-height: 26px; }
 .beeson-session-history button.change:hover { background: var(--ed-hover); }
 .beeson-session-history .change .pic { display: block; box-sizing: border-box; width: 73px; height: 41px; border-radius: 4px; background: var(--ed-canvas); box-shadow: 0 0 0 1px var(--ed-line); overflow: hidden; }
@@ -64,9 +64,15 @@ export class ChangesBox {
   private readonly open: (c: Change) => void;
   private readonly rows = new Map<string, { el: HTMLElement; text: string; pic: HTMLElement | null }>();
   private readonly due = new Set<string>();
+  private readonly inView = new Set<HTMLElement>();
+  private readonly revealQueue: HTMLElement[] = [];
+  private revealRaf = 0;
+  private readonly seenBy: IntersectionObserver;
   private timer = 0;
   private read = '';
   private base: string | null = null;
+  private baseSlides: Slide[] | null = null;
+  private pendingPic = false;
   private current: Changes = { slides: [], files: [] };
   private state: State = { label: 'Commit and Sync', line: '', run: null, typed: false };
   private busy = false;
@@ -81,6 +87,29 @@ export class ChangesBox {
     this.message.type = 'text';
     this.message.setAttribute('aria-label', 'Commit message');
     this.line.setAttribute('role', 'status');
+    this.seenBy = new IntersectionObserver(
+      (entries) => {
+        let added = false;
+        for (const e of entries) {
+          const pic = e.target as HTMLElement;
+          if (e.isIntersecting) {
+            this.inView.add(pic);
+            if (pic.shadowRoot?.querySelector('.beeson-thumb')) {
+              if (!this.revealQueue.includes(pic)) this.revealQueue.push(pic);
+            } else {
+              pic.removeAttribute('data-away');
+            }
+            added = true;
+          } else {
+            this.inView.delete(pic);
+            pic.setAttribute('data-away', '');
+          }
+        }
+        if (this.revealQueue.length) this.drainReveal();
+        if (added) this.pictures();
+      },
+      { root: this.list, rootMargin: '40px 0px' },
+    );
     this.go.addEventListener('click', () => void this.press(fail));
     this.message.addEventListener('keydown', (ev) => {
       if (ev.key !== 'Enter' || ev.isComposing) return;
@@ -111,6 +140,7 @@ export class ChangesBox {
   setBase(text: string | null): void {
     if (text === this.base) return;
     this.base = text;
+    this.baseSlides = null;
     this.read = '';
     this.soon(0);
   }
@@ -121,8 +151,38 @@ export class ChangesBox {
     if (this.on) this.timer = window.setTimeout(() => idle(() => this.count()), wait);
   }
 
+  resume(): void {
+    for (const row of this.rows.values()) {
+      if (row.pic) this.seenBy.observe(row.pic);
+    }
+  }
+
+  private drainReveal(): void {
+    if (this.revealRaf || !this.on) return;
+    this.revealRaf = requestAnimationFrame(() => {
+      this.revealRaf = 0;
+      if (!this.on) return;
+      while (this.revealQueue.length) {
+        const pic = this.revealQueue.shift()!;
+        if (this.inView.has(pic) && pic.isConnected) {
+          pic.removeAttribute('data-away');
+          break;
+        }
+      }
+      if (this.revealQueue.length) this.drainReveal();
+    });
+  }
+
   stop(): void {
     clearTimeout(this.timer);
+    if (this.revealRaf) {
+      cancelAnimationFrame(this.revealRaf);
+      this.revealRaf = 0;
+    }
+    this.revealQueue.length = 0;
+    this.seenBy.disconnect();
+    this.inView.clear();
+    for (const row of this.rows.values()) row.pic?.setAttribute('data-away', '');
   }
 
   slides: Change[] = [];
@@ -132,8 +192,9 @@ export class ChangesBox {
     const text = this.client.snapshot()?.mine;
     if (!this.on || text === undefined || this.base === null || text === this.read) return;
     this.read = text;
-    const { slides, outside } = deckChanges(this.base, text);
-    const [was, now] = [slidesOf(this.base), slidesOf(text)];
+    const was = (this.baseSlides ??= this.base ? slidesOf(this.base) : []);
+    const now = slidesOf(text);
+    const { slides, outside } = deckChanges(this.base, text, was, now);
     this.outside = outside;
     this.slides = slides.map((c) => {
       const body = c.after >= 0 ? text.slice(now[c.after].start, now[c.after].end) : this.base!.slice(was[c.before].start, was[c.before].end);
@@ -178,7 +239,15 @@ export class ChangesBox {
         return this.fileRow(key, f.path, f.kind);
       }),
     ];
-    for (const key of this.rows.keys()) if (!used.has(key)) this.rows.delete(key);
+    for (const [key, row] of this.rows) {
+      if (used.has(key)) continue;
+      if (row.pic) {
+        this.seenBy.unobserve(row.pic);
+        this.inView.delete(row.pic);
+      }
+      this.due.delete(key);
+      this.rows.delete(key);
+    }
     if (nodes.length !== this.list.children.length || nodes.some((n, i) => this.list.children[i] !== n)) {
       const focused = document.activeElement instanceof HTMLElement && this.list.contains(document.activeElement) ? document.activeElement : null;
       this.list.replaceChildren(...nodes);
@@ -201,6 +270,7 @@ export class ChangesBox {
     const el = make('button', 'change');
     el.type = 'button';
     const [pic, text, kind] = [make('span', 'pic'), make('span', 'text'), make('span', 'kind', c.kind)];
+    pic.setAttribute('data-away', '');
     kind.dataset.kind = c.kind;
     text.append(make('span', 'name', `Slide ${c.number}`), make('span', 'what', c.title));
     el.append(pic, text, kind);
@@ -210,6 +280,7 @@ export class ChangesBox {
     });
     this.rows.set(key, { el, text: c.text, pic });
     this.due.add(key);
+    if (this.on) this.seenBy.observe(pic);
     return el;
   }
 
@@ -226,10 +297,20 @@ export class ChangesBox {
     return el;
   }
 
+  private nextVisibleDue(): string | undefined {
+    for (const key of this.due) {
+      const pic = this.rows.get(key)?.pic;
+      if (pic && this.inView.has(pic)) return key;
+    }
+    return undefined;
+  }
+
   private pictures(): void {
-    if (!this.on || !this.due.size) return;
+    if (!this.on || this.pendingPic || !this.nextVisibleDue()) return;
+    this.pendingPic = true;
     idle(() => {
-      const [key] = this.due;
+      this.pendingPic = false;
+      const key = this.nextVisibleDue();
       if (key === undefined || !this.on) return;
       this.due.delete(key);
       const row = this.rows.get(key);

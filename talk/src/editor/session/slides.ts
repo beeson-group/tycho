@@ -2,7 +2,7 @@ import type { App } from '../app.ts';
 import type { Edit } from '../merge.ts';
 import { showPlaces, type Navigator } from '../navigator/navigator.ts';
 import { tileSlide } from '../navigator/sorter.ts';
-import { drawInto } from '../navigator/thumbs.ts';
+import { copyFromNavigator, drawInto } from '../navigator/thumbs.ts';
 
 const DECK_COLORS = ['--bg', '--text', '--subtle', '--muted', '--line', '--violet', '--accent'];
 
@@ -45,7 +45,8 @@ export function slideHooks(app: App): SlideHooks {
       const { offsetWidth, offsetHeight } = app.slides() as HTMLElement;
       const deck = getComputedStyle(app.slides());
       for (const name of DECK_COLORS) host.style.setProperty(name, deck.getPropertyValue(name));
-      drawInto(host, slide, { width: offsetWidth || 1920, height: offsetHeight || 1080 }, width);
+      const size = { width: offsetWidth || 1920, height: offsetHeight || 1080 };
+      if (!copyFromNavigator(host, slide, size, width)) drawInto(host, slide, size, width);
     },
     marked: () => nav().marked,
     mark: (numbers) => nav().mark(numbers),

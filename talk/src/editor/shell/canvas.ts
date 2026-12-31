@@ -7,6 +7,7 @@ export type Stage = {
   readonly origin: { x: number; y: number };
   readonly zoom: number | null;
   readonly zooming: boolean;
+  readonly placing: boolean;
   readonly live: boolean;
   readonly viewport: DOMRect;
   readonly el: HTMLElement;
@@ -36,6 +37,8 @@ export const MAX_ZOOM = 4;
 
 const BOX = ['--ed-slide-x', '--ed-slide-y', '--ed-slide-w', '--ed-slide-h', '--ed-slide-shown', '--ed-clip'];
 const CELL = '--ed-cell-clip';
+const BOX_SEL = '.reveal:not(.beeson-peek), .beeson-grid, .beeson-presence';
+const CELL_SEL = '.beeson-badges, .beeson-guides, .beeson-presence-cell';
 const REVEAL_VARS = ['--slide-scale', '--viewport-width', '--viewport-height'];
 const CSS = `
 ${[...BOX, CELL, ...REVEAL_VARS].map((p) => `@property ${p} { syntax: '*'; inherits: false; }`).join('\n')}
@@ -65,6 +68,7 @@ export function install(app: App): void {
   let placed = { x: -1, y: -1 };
   let live = false;
   let stale: number | null = null;
+  let laidScale: number | null = null;
   let box = { x: 0, y: 0, w: 0, h: 0 };
   let size = { w: 1920, h: 1080 };
   let room = { top: 0, left: 0 };
@@ -72,19 +76,70 @@ export function install(app: App): void {
   let added = { x: 0, y: 0 };
   const vars: Record<string, string> = {};
   const sheet = injectStyle('canvas-box', '');
-  const write = (next: Record<string, string>) => {
-    Object.assign(vars, next);
-    const text = `.reveal:not(.beeson-peek), .beeson-grid, .beeson-presence { ${BOX.filter((p) => vars[p]).map((p) => `${p}: ${vars[p]};`).join(' ')} }\n.beeson-badges, .beeson-guides, .beeson-presence-cell { ${CELL}: ${vars[CELL] ?? 'none'}; }`;
-    if (sheet.textContent !== text) sheet.textContent = text;
+  sheet.textContent = '';
+  const boxTargets = new Set<HTMLElement>();
+  const cellTargets = new Set<HTMLElement>();
+  const applyKeys = (node: HTMLElement, keys: string[], fallback?: string) => {
+    for (const p of keys) {
+      const val = vars[p] ?? fallback;
+      if (val !== undefined) node.style.setProperty(p, val);
+    }
   };
+  const registerNode = (node: HTMLElement, applyNow: boolean) => {
+    const add = (el: HTMLElement) => {
+      if (el.matches(BOX_SEL)) {
+        boxTargets.add(el);
+        if (applyNow) applyKeys(el, BOX);
+      }
+      if (el.matches(CELL_SEL)) {
+        cellTargets.add(el);
+        if (applyNow) applyKeys(el, [CELL], 'none');
+      }
+    };
+    add(node);
+    if (node.classList.contains('beeson-presence-cell')) {
+      for (const child of node.children) if (child instanceof HTMLElement) add(child);
+    }
+  };
+  const unregisterNode = (node: HTMLElement) => {
+    boxTargets.delete(node);
+    cellTargets.delete(node);
+    if (node.classList.contains('beeson-presence-cell')) {
+      for (const child of node.children) {
+        if (child instanceof HTMLElement) {
+          boxTargets.delete(child);
+          cellTargets.delete(child);
+        }
+      }
+    }
+  };
+  for (const child of document.body.children) if (child instanceof HTMLElement) registerNode(child, false);
+  const write = (next: Record<string, string>): boolean => {
+    const boxChanged: string[] = [];
+    let cellChanged = false;
+    for (const [k, v] of Object.entries(next)) {
+      if (vars[k] === v) continue;
+      vars[k] = v;
+      if (k === CELL) cellChanged = true;
+      else boxChanged.push(k);
+    }
+    if (boxChanged.length) for (const node of boxTargets) applyKeys(node, boxChanged);
+    if (cellChanged) for (const node of cellTargets) applyKeys(node, [CELL], 'none');
+    return boxChanged.length > 0 || cellChanged;
+  };
+  new MutationObserver((records) => {
+    for (const r of records) {
+      for (const node of r.addedNodes) if (node instanceof HTMLElement) registerNode(node, true);
+      for (const node of r.removedNodes) if (node instanceof HTMLElement) unregisterNode(node);
+    }
+  }).observe(document.body, { childList: true });
 
-  const reveal = () => document.querySelector<HTMLElement>('.reveal:not(.beeson-peek)');
   const viewport = (): DOMRect => {
     const r = el.getBoundingClientRect();
     return new DOMRect(r.left + el.clientLeft + room.left, r.top + el.clientTop + room.top, el.clientWidth - room.left, el.clientHeight - room.top);
   };
   const fitScale = (): number => fitOf(viewport(), size);
-  const scale = (): number => stale ?? app.deck()?.getScale() ?? (box.w / size.w || 1);
+  const scale = (): number => stale ?? laidScale ?? app.deck()?.getScale() ?? (box.w / size.w || 1);
   const origin = (): { x: number; y: number } => {
     const r = app.slides().getBoundingClientRect();
     return { x: r.left, y: r.top };
@@ -96,7 +151,21 @@ export function install(app: App): void {
     configured = true;
     const config = (d as unknown as { getConfig?: () => { width?: number; height?: number } }).getConfig?.();
     if (typeof config?.width === 'number' && typeof config.height === 'number') size = { w: config.width, h: config.height };
-    d.configure({ margin: 0, minScale: MIN_ZOOM / 4, maxScale: MAX_ZOOM, scrollActivationWidth: 0 });
+    d.configure({ margin: 0, minScale: MIN_ZOOM / 4, maxScale: MAX_ZOOM, scrollActivationWidth: 0, disableLayout: true });
+    const slidesEl = app.slides() as HTMLElement;
+    slidesEl.style.width = `${size.w}px`;
+    slidesEl.style.height = `${size.h}px`;
+    laidScale = d.getScale();
+    (d as { getScale: () => number }).getScale = () => laidScale ?? 1;
+  }
+
+  function roomVars(v: DOMRect): Record<string, string> {
+    const notes = document.documentElement.classList.contains('beeson-notes') ? document.querySelector('.beeson-edit-pane')?.getBoundingClientRect() : null;
+    const bottom = notes && notes.height ? notes.bottom : v.bottom;
+    return {
+      [CELL]: `inset(${v.top}px ${innerWidth - v.right}px ${innerHeight - v.bottom}px ${v.left}px)`,
+      '--ed-clip': `inset(${v.top - box.y}px ${box.x + box.w - v.right}px ${box.y + box.h - bottom}px ${v.left - box.x}px)`,
+    };
   }
 
   function place(): void {
@@ -104,9 +173,10 @@ export function install(app: App): void {
     placing = true;
     try {
       configure();
-      const s = zoom ?? fitScale();
-      el.classList.toggle('zoomed', zoom !== null && zoom > fitScale());
       const v = viewport();
+      const fit = fitOf(v, size);
+      const s = zoom ?? fit;
+      el.classList.toggle('zoomed', zoom !== null && zoom > fit);
       const w = Math.ceil(size.w * s);
       const h = Math.ceil(size.h * s);
       const p = zoom === null ? Math.min(pad, fitMargin(v, size)) : pad;
@@ -125,18 +195,29 @@ export function install(app: App): void {
       const x = v.left + add.left + (baseW - w) / 2 - el.scrollLeft;
       const y = v.top + add.top + (baseH - h) / 2 - el.scrollTop;
       const resized = w !== box.w || h !== box.h;
+      const moved = x !== box.x || y !== box.y;
       box = { x, y, w, h };
-      write(boxOf(x, y, w, h));
+      const wrote = write({ ...boxOf(x, y, w, h), ...roomVars(v) });
       const d = app.deck();
-      if ((resized || stale !== null) && d?.isReady()) {
-        if (live && s <= 2 * d.getScale()) scaleSlides(s);
+      const scaled = (resized || stale !== null) && !!d?.isReady();
+      if (scaled && d) {
+        if (live && s <= 2 * (laidScale ?? d.getScale())) scaleSlides(s);
         else {
           stale = null;
-          d.layout();
+          applyScale(s, w, h);
+          const oldScale = laidScale ?? s;
+          laidScale = s;
+          if (oldScale !== s) {
+            (d as unknown as { dispatchEvent?(ev: { type: string; data: unknown }): void }).dispatchEvent?.({
+              type: 'resize',
+              data: { oldScale, scale: s, size: { width: size.w, height: size.h, presentationWidth: w, presentationHeight: h } },
+            });
+          }
         }
       }
-      writeRoom(v);
+      const scrolled = el.scrollLeft !== placed.x || el.scrollTop !== placed.y;
       placed = { x: el.scrollLeft, y: el.scrollTop };
+      if (!resized && !moved && !wrote && !scaled && !scrolled) return;
       app.invalidate('layout');
       if (held) owed = true;
       else app.emit('resize');
@@ -145,19 +226,22 @@ export function install(app: App): void {
     }
   }
 
+  let revealEl: HTMLElement | null = null;
+  function applyScale(s: number, w: number, h: number): void {
+    const one = s === 1;
+    Object.assign((app.slides() as HTMLElement).style, { left: one ? '' : '50%', top: one ? '' : '50%', bottom: one ? '' : 'auto', right: one ? '' : 'auto', transform: one ? '' : `translate(-50%, -50%) scale(${s})` });
+    if (!revealEl?.isConnected) revealEl = document.querySelector<HTMLElement>('.reveal:not(.beeson-peek)');
+    if (revealEl) {
+      revealEl.style.setProperty('--slide-scale', String(s));
+      revealEl.style.setProperty('--viewport-width', `${w}px`);
+      revealEl.style.setProperty('--viewport-height', `${h}px`);
+    }
+  }
+
   function scaleSlides(s: number): void {
     stale = s;
     const one = s === 1;
     Object.assign((app.slides() as HTMLElement).style, { left: one ? '' : '50%', top: one ? '' : '50%', bottom: one ? '' : 'auto', right: one ? '' : 'auto', transform: one ? '' : `translate(-50%, -50%) scale(${s})` });
-  }
-
-  function writeRoom(v: DOMRect): void {
-    const notes = document.documentElement.classList.contains('beeson-notes') ? document.querySelector('.beeson-edit-pane')?.getBoundingClientRect() : null;
-    const bottom = notes && notes.height ? notes.bottom : v.bottom;
-    write({
-      [CELL]: `inset(${v.top}px ${innerWidth - v.right}px ${innerHeight - v.bottom}px ${v.left}px)`,
-      '--ed-clip': `inset(${v.top - box.y}px ${box.x + box.w - v.right}px ${box.y + box.h - bottom}px ${v.left - box.x}px)`,
-    });
   }
 
   function holding(fn: () => void, now = false): void {
@@ -269,6 +353,9 @@ export function install(app: App): void {
     get zooming() {
       return held > 0;
     },
+    get placing() {
+      return placing;
+    },
     get live() {
       return live;
     },
@@ -338,14 +425,20 @@ export function install(app: App): void {
       });
       clearTimeout(settling);
       settling = window.setTimeout(settleZoom, 200);
-    } else if (el.classList.contains('zoomed') ? t?.closest('.reveal') : el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight) {
+    } else if (el.classList.contains('zoomed') ? t?.closest('.reveal, .beeson-cursor-shield') : el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight) {
       ev.preventDefault();
       if (ev.shiftKey && !dx) [dx, dy] = [dy, 0];
       el.scrollLeft += dx;
       el.scrollTop += dy;
     }
   };
-  const inCanvas = (ev: Event) => ev.target instanceof Element && !!ev.target.closest('.reveal:not(.beeson-peek), .beeson-edit-canvas') && !ev.target.closest('aside.notes');
+  const onCanvasShield = (t: Element) =>
+    t.classList.contains('beeson-cursor-shield') &&
+    (document.documentElement.classList.contains('beeson-dragging') || document.documentElement.classList.contains('beeson-sizing'));
+  const inCanvas = (ev: Event) =>
+    ev.target instanceof Element &&
+    (!!ev.target.closest('.reveal:not(.beeson-peek), .beeson-edit-canvas') || onCanvasShield(ev.target)) &&
+    !ev.target.closest('aside.notes');
   window.addEventListener('wheel', (ev) => {
     if (inCanvas(ev)) onWheel(ev);
   }, { passive: false });

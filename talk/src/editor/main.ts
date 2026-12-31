@@ -220,7 +220,7 @@ async function init(): Promise<void> {
       app.invalidate('slide');
     });
     d.on('resize', () => {
-      if (app.stage?.zooming) return;
+      if (app.stage?.zooming || app.stage?.placing) return;
       app.emit('resize');
       app.invalidate('layout');
     });

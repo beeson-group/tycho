@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -576,6 +577,30 @@ test('a saved edit keeps every byte of index.html outside the edited text, with 
   assert.equal(JSON.parse(op.body).ok, true);
   await project.close();
   assert.ok(readFileSync(join(projectDir, 'index.html')).equals(Buffer.from(original.replace('Hello\tworld', 'Orbit\tworld'), 'utf8')));
+});
+
+test('an uploaded picture is never answered with a file of other bytes, also when this file has the same size and time', async (t) => {
+  const { base, projectDir, themeDir, brandDir } = makeFixture();
+  const project = openProject({ root: projectDir, managed: true, overlays: { theme: themeDir, brand: brandDir } });
+  t.after(async () => {
+    await project.close();
+    rmSync(base, { recursive: true, force: true });
+  });
+  const editor = { userId: 'gh-editor-3', name: 'Ryne', role: 'editor' };
+  const { token } = await hello(project, editor);
+  const picture = Buffer.from([1, 2, 3, 4]);
+  const upload = async () => {
+    const headers = { 'x-content-sha256': createHash('sha256').update(picture).digest('hex') };
+    const answer = await project.handle(req('PUT', '/p/1/.session/media/shot.png', { query: `token=${encodeURIComponent(token)}`, body: picture, headers }), '.session/media/shot.png', editor);
+    return JSON.parse(answer.body).path;
+  };
+  const time = new Date(1_700_000_000_000);
+  const first = await upload();
+  utimesSync(join(projectDir, first), time, time);
+  assert.equal(await upload(), first);
+  writeFileSync(join(projectDir, first), Buffer.from([5, 6, 7, 8]));
+  utimesSync(join(projectDir, first), time, time);
+  assert.deepEqual(readFileSync(join(projectDir, await upload())), picture);
 });
 
 test('a managed project reads no source through a link out of its folder and refuses a linked deck', async (t) => {

@@ -267,21 +267,6 @@ function boxOf(value: unknown): Box | null {
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
-const fileHashCache = new Map<string, { size: number; mtimeMs: number; hash: string }>();
-const FILE_HASH_CACHE_MAX = 2048;
-
-async function cachedFileHash(file: string, info: { size: number; mtimeMs: number }): Promise<string> {
-  const cached = fileHashCache.get(file);
-  if (cached && cached.size === info.size && cached.mtimeMs === info.mtimeMs) return cached.hash;
-  const hash = sha256(await readFile(file));
-  if (fileHashCache.size >= FILE_HASH_CACHE_MAX) {
-    const oldest = fileHashCache.keys().next().value;
-    if (oldest !== undefined) fileHashCache.delete(oldest);
-  }
-  fileHashCache.set(file, { size: info.size, mtimeMs: info.mtimeMs, hash });
-  return hash;
-}
-
 async function sameFile(dir: string, name: string, size: number, hash: string): Promise<string | null> {
   const dot = name.lastIndexOf('.');
   const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -293,8 +278,7 @@ async function sameFile(dir: string, name: string, size: number, hash: string): 
   for (const f of found.sort((a, b) => a.n - b.n)) {
     const file = join(dir, f.name);
     try {
-      const info = await stat(file);
-      if (info.size === size && (await cachedFileHash(file, info)) === hash) return f.name;
+      if ((await stat(file)).size === size && sha256(await readFile(file)) === hash) return f.name;
     } catch {}
   }
   return null;

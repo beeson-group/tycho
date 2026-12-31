@@ -46,8 +46,9 @@ const again = async (page: Page, load: () => void, ready: string) => {
   await until(() => inPage(page, `window.kept !== true && document.readyState === 'complete' && ${ready}`), 'the page again');
 };
 const resize = async ({ window }: Desktop, page: Page, width: number) => {
+  await inPage(page, `window.resized = innerWidth, addEventListener('resize', () => void (window.resized = innerWidth))`);
   window.setContentSize(width, 860);
-  await until(() => inPage(page, `innerWidth === ${width}`), `a width of ${width}`);
+  await until(() => inPage(page, `window.resized === ${width}`), `a width of ${width}`);
 };
 const openTalk = async (desktop: Desktop, title: string, template?: string) => {
   const id = await makeTalk(desktop.home, title, template);
@@ -214,7 +215,7 @@ export const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     },
   ],
   [
-    'Check for Updates… tells the result on the page in front',
+    'Check for Updates… tells the result on the page in front, also after a link to the web was opened',
     async (desktop) => {
       const { window, home, cached } = desktop;
       cached.home();
@@ -222,9 +223,14 @@ export const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       assert.equal(about[1]!.label, 'Check for Updates…');
       updates.found = { status: 'none' };
       await toastAfter(home, () => click('Check for Updates…'), 'No update');
-      await openTalk(desktop, 'Checked');
+      const links = calls.length;
+      await inPage(home, `location.assign('https://example.org/away')`);
+      await until(() => calls.length > links, 'the link');
       updates.found = null;
-      await toastAfter(window, () => click('Check for Updates…'), 'Offline');
+      await toastAfter(home, () => click('Check for Updates…'), 'Offline');
+      updates.found = { status: 'none' };
+      await openTalk(desktop, 'Checked');
+      await toastAfter(window, () => click('Check for Updates…'), 'No update');
       updates.found = { status: 'newer', ...OFFER };
       await toastAfter(window, () => click('Check for Updates…'), 'Update ready to download');
       updates.changed({ status: 'none' });

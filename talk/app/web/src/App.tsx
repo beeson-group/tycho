@@ -41,25 +41,23 @@ export function App() {
 
 function DesktopWindows({ desktop }: { desktop: Desktop }) {
   const [settings, setSettings] = useState(false);
-  const [error, setError] = useState('');
-  const [checked, setChecked] = useState('');
+  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const run = useLatest(async (command: DesktopCommand) => {
     if (command.name === 'home') return;
     if (command.name === 'settings') return setSettings(true);
-    if (command.name === 'checked') return setChecked(updateText(command.update));
+    if (command.name === 'checked') return setMessage({ text: updateText(command.update) });
     try {
       const { id } = await api.openFolder(command.folder);
       openTalk(desktop, id);
     } catch (err) {
-      setError(failure(err, 'The folder could not be opened'));
+      setMessage({ text: failure(err, 'The folder could not be opened'), error: true });
     }
   });
   useEffect(() => desktop.onCommand((command) => void run.current(command)), []);
   return (
     <>
       {settings && <SettingsDialog desktop={desktop} onClose={() => setSettings(false)} />}
-      {checked && !error && <Toast text={checked} onDone={() => setChecked('')} />}
-      {error && <Toast text={error} error onDone={() => setError('')} />}
+      {message && <Toast {...message} onDone={() => setMessage(null)} />}
     </>
   );
 }

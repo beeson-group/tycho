@@ -82,9 +82,7 @@ async function boot(t) {
     if (desktop) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: STAND_IN });
     await page.goto(`${origin}/`);
     await call(page, (chosen) => sessionStorage.setItem('place', chosen), place);
-    await page.waitFor(`!!document.querySelector('.me')`, 5000);
-    const wait = page.waitFor;
-    page.waitFor = (expression, ms = 5000) => wait(expression, ms);
+    await page.waitFor(`!!document.querySelector('.me')`);
     const ask = (path, body, method = 'POST') =>
       call(
         page,
@@ -362,11 +360,13 @@ test('the card of an update is opened by the keyboard, and closed by Escape', { 
 });
 
 test('the result of Check for Updates… is displayed in a message', { timeout: 60_000 }, async (t) => {
-  const { open } = await boot(t);
+  const { open, place } = await boot(t);
   const page = await open();
   await page.evaluate(
     `(() => { window.toasts = []; new MutationObserver(() => window.toasts.push(document.querySelector('.toast span')?.textContent)).observe(document.body, { childList: true, characterData: true, subtree: true }); })()`,
   );
+  await command(page, { name: 'open', folder: place });
+  await page.waitFor(`!!document.querySelector('.toast.error')`);
   for (const [found, text] of [
     [{ status: 'none' }, UPDATE_LABELS.none],
     [null, UPDATE_LABELS.offline],

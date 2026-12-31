@@ -276,10 +276,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
   });
 
   const waiting = new Map<WebContents, DesktopCommand[] | null>([talk, home.webContents].map((contents) => [contents, []]));
-  for (const contents of waiting.keys())
-    contents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
-      if (isMainFrame && !isSameDocument) waiting.set(contents, []);
-    });
+  for (const contents of waiting.keys()) contents.on('did-navigate', () => waiting.set(contents, waiting.get(contents) ?? []));
   const command = (given: DesktopCommand) => {
     show();
     const contents = cached.inFront ? talk : home.webContents;

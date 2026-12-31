@@ -1098,3 +1098,49 @@ test('the time up to which a person read a thread is kept, told to the other pag
   assert.deepEqual((await second.call(`comments/${z.id}/delete`, bo2)).json(), {});
   assert.deepEqual((await second.get(again)).read, {}, 'the time of a deleted thread is dropped');
 });
+
+test('the comments of two devices are merged by thread and by reply, and the merged comments are the same on both', (t) => {
+  const { authority: ours, comments: here } = open(sessionDir(t), DECK);
+  const { authority: theirs, comments: there } = open(sessionDir(t), DECK);
+  const [one, two, three] = ['one', 'two', 'three'].map((text) => here.add(ANN, onDeck(ours, text)).id);
+  there.merge(null, here.shared());
+  assert.equal(there.words(), here.words());
+  const base = structuredClone(here.shared());
+  here.reply(one, ANN, { text: 'of here' });
+  here.resolve(two, ANN, true);
+  here.remove(three, ANN, {});
+  there.reply(one, ANN, { text: 'of there' });
+  there.edit(two, ANN, { text: 'two again' });
+  const four = there.add(ANN, onDeck(theirs, 'four')).id;
+  const [fromHere, fromThere] = [here, there].map((comments) => structuredClone(comments.shared()));
+  here.merge(base, fromThere);
+  there.merge(base, fromHere);
+  assert.equal(here.words(), there.words());
+  const threads = here.shared().comments;
+  assert.deepEqual(new Set(threads.map(({ id }) => id)), new Set([one, two, four]));
+  assert.deepEqual(threads.find(({ id }) => id === one).replies.map(({ text }) => text).sort(), ['of here', 'of there']);
+  const second = threads.find(({ id }) => id === two);
+  assert.deepEqual([second.text, second.resolved?.by], ['two again', ANN]);
+});
+
+test('a thread that was deleted on one device and got a reply on the other is kept', (t) => {
+  const { authority: ours, comments: here } = open(sessionDir(t), DECK);
+  const { authority: theirs, comments: there } = open(sessionDir(t), DECK);
+  const { id } = here.add(ANN, onDeck(ours, 'one'));
+  there.merge(null, here.shared());
+  const base = structuredClone(here.shared());
+  here.remove(id, ANN, {});
+  there.reply(id, BO, { text: 'wait' });
+  here.merge(base, there.shared());
+  assert.deepEqual(here.shared().comments[0].replies.map(({ text }) => text), ['wait']);
+});
+
+test('merged comments above the limits are refused as a whole', (t) => {
+  const { authority: ours, comments: here } = open(sessionDir(t), DECK, { maxThreads: 1 });
+  const { authority: theirs, comments: there } = open(sessionDir(t), DECK);
+  here.add(ANN, onDeck(ours, 'one'));
+  there.add(ANN, onDeck(theirs, 'two'));
+  const before = here.words();
+  assert.throws(() => here.merge(null, there.shared()));
+  assert.equal(here.words(), before);
+});

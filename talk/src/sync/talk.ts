@@ -202,6 +202,10 @@ export class SyncTalk {
     return this.replica!.mine;
   }
 
+  get confirmed(): { text: string; applied: Applied } {
+    return { text: this.order.text, applied: this.order.table() };
+  }
+
   get version(): Version {
     return this.past.at(-1)!;
   }

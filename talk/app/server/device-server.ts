@@ -9,7 +9,17 @@ import { FileStore, hashToken } from './store.ts';
 import type { LaunchBrowser } from './verify.ts';
 
 export type DevicePorts = { home: number; decks: number };
-export type DeviceServer = { running: RunningAppServer; origin: string; decks: string; key: string; session: string; ports: DevicePorts };
+export type DeviceServer = {
+  running: RunningAppServer;
+  origin: string;
+  decks: string;
+  key: string;
+  session: string;
+  ports: DevicePorts;
+  store: FileStore;
+  device: Device;
+  person: string;
+};
 
 const HOST = '127.0.0.1';
 
@@ -51,9 +61,10 @@ export async function startDeviceServer(options: DeviceServerOptions): Promise<D
     },
   );
   const store = new FileStore(join(options.dataDir, 'store.json'));
-  store.signInDevice(hashToken(session), options.userName);
-  const running = await startAppServer(config, { store, log: options.log, device: new Device(options.dataDir), journals: options.journals, key, launchBrowser: options.launchBrowser });
+  const { id: person } = store.signInDevice(hashToken(session), options.userName);
+  const device = new Device(options.dataDir);
+  const running = await startAppServer(config, { store, log: options.log, device, journals: options.journals, key, launchBrowser: options.launchBrowser });
   const ports = { home: running.port, decks: running.deckPort! };
   writeFileSync(file, `${JSON.stringify(ports)}\n`);
-  return { running, origin: `http://app.tycho.localhost:${ports.home}`, decks: running.deckOrigin!, key, session, ports };
+  return { running, origin: `http://app.tycho.localhost:${ports.home}`, decks: running.deckOrigin!, key, session, ports, store, device, person };
 }

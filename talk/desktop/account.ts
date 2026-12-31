@@ -1,6 +1,7 @@
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { PersonKey } from '../src/sync/seal.ts';
 import { SyncAccount, SyncError } from '../src/sync/talk.ts';
+import { patient } from './patient.ts';
 import type { Registration } from './registration.ts';
 import { KeyGists, removeToken, tokensOf, type Tokens } from './sign-in.ts';
 
@@ -19,29 +20,6 @@ export type AccountOptions = {
 };
 
 const PATIENCE_MS = 10 * 60_000;
-const ANSWER_MS = 60_000;
-const UPLOAD_MS = 10 * 60_000;
-
-export async function patient(url: string, init: RequestInit, answer = ANSWER_MS): Promise<Response> {
-  const stop = new AbortController();
-  let timer: NodeJS.Timeout;
-  const waitAgain = (ms: number) => {
-    clearTimeout(timer);
-    timer = setTimeout(() => stop.abort(new Error('the server did not answer in time')), ms);
-    timer.unref();
-  };
-  waitAgain(init.body ? UPLOAD_MS : answer);
-  const response = await fetch(url, { ...init, signal: stop.signal });
-  waitAgain(answer);
-  const watched = new TransformStream<Uint8Array, Uint8Array>({
-    transform: (chunk, to) => {
-      waitAgain(answer);
-      to.enqueue(chunk);
-    },
-    flush: () => clearTimeout(timer),
-  });
-  return new Response(response.body?.pipeThrough(watched), response);
-}
 
 export class DeviceAccount {
   onChange: (() => void) | null = null;

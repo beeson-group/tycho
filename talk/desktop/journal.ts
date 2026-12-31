@@ -19,6 +19,7 @@ const DATABASE = 'journal.sqlite';
 const BASE = /^[0-9a-f]{12}\.html$/;
 const ASIDE = /-unreadable-\d+$/;
 const ADD_STEP = 'INSERT INTO steps (project, n, at, applied, patches, sum) VALUES (?, ?, ?, ?, ?, ?)';
+export const KEEP_SYNCED = 'INSERT OR REPLACE INTO synced (project, kind, name, value) VALUES (?, ?, ?, ?)';
 const LAST_BEFORE = 'SELECT project FROM bases WHERE ? > (SELECT coalesce(max(at), 0) FROM steps WHERE steps.project = bases.project)';
 const TABLES = `
   PRAGMA journal_mode = WAL;
@@ -26,6 +27,7 @@ const TABLES = `
   PRAGMA fullfsync = ON;
   CREATE TABLE IF NOT EXISTS bases (project TEXT PRIMARY KEY, file TEXT NOT NULL, sum TEXT NOT NULL) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS steps (project TEXT NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, applied TEXT NOT NULL, patches TEXT NOT NULL, sum TEXT NOT NULL, PRIMARY KEY (project, n)) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS synced (project TEXT NOT NULL, kind TEXT NOT NULL, name NOT NULL, value TEXT NOT NULL, PRIMARY KEY (project, kind, name));
 `;
 
 function sync(path: string): void {
@@ -63,6 +65,8 @@ export class DeviceJournals implements EditJournals {
   private readonly dir: string;
   private readonly database: DatabaseSync;
   private readonly statements = new Map<string, StatementSync>();
+  private readonly written = new Set<DeviceJournal>();
+  private broken: Error | null = null;
 
   constructor(dir: string, log: (message: string) => void) {
     this.dir = dir;
@@ -113,6 +117,10 @@ export class DeviceJournals implements EditJournals {
         } catch (e) {
           this.log(`could not take the journal of ${project} into the new journal: ${(e as Error).message}`);
         }
+      const synced = old.prepare('SELECT project, kind, name, value FROM synced').all() as { project: string; kind: string; name: string | number; value: string }[];
+      this.together(() => {
+        for (const { project, kind, name, value } of synced) this.run(KEEP_SYNCED, project, kind, name, value);
+      });
     } catch {
     } finally {
       old?.close();
@@ -126,14 +134,38 @@ export class DeviceJournals implements EditJournals {
   }
 
   together(work: () => void): void {
+    if (this.database.isTransaction) return this.inside(work);
     this.database.exec('BEGIN IMMEDIATE');
     try {
       work();
+      if (this.broken) throw this.broken;
       this.database.exec('COMMIT');
     } catch (e) {
       if (this.database.isTransaction) this.database.exec('ROLLBACK');
+      for (const journal of this.written) journal.undone();
       throw e;
+    } finally {
+      this.written.clear();
+      this.broken = null;
     }
+  }
+
+  private inside(work: () => void): void {
+    this.database.exec('SAVEPOINT inside');
+    try {
+      work();
+    } catch (e) {
+      if (this.database.isTransaction) this.database.exec('ROLLBACK TO inside');
+      throw e;
+    } finally {
+      if (this.database.isTransaction) this.database.exec('RELEASE inside');
+    }
+  }
+
+  wrote(journal: DeviceJournal, failed: Error | null): void {
+    if (!this.database.isTransaction) return;
+    this.written.add(journal);
+    this.broken ??= failed;
   }
 
   textIn(file: string): string {
@@ -284,14 +316,20 @@ class DeviceJournal implements EditJournal {
     this.steps = n;
   }
 
+  undone(): void {
+    this.steps = 0;
+    this.failed = true;
+  }
+
   private attempt(work: () => void): void {
     try {
       work();
       this.failed = false;
+      this.journals.wrote(this, null);
     } catch (e) {
       if (!this.failed) this.journals.log(`could not write the journal of ${this.project}: ${(e as Error).message}`);
-      this.steps = 0;
-      this.failed = true;
+      this.undone();
+      this.journals.wrote(this, e as Error);
     }
   }
 }

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { ProjectKind } from '../../src/edit/project.ts';
+import { cleanStem, type ProjectKind } from '../../src/edit/project.ts';
 import { capped, CLI_TOKEN_EXPIRED, cliTokenExpired, expired, MAX_NAME, MAX_NOTE, MAX_TITLE, newCliTokenName, restorable } from './limits.ts';
 import type { Role } from '../../src/session/protocol.ts';
 
@@ -19,7 +19,10 @@ export type UserRecord = {
   lastLoginAt: number;
   isOrgMember?: boolean;
   logos?: { lockup?: string; logo?: string };
+  account?: number;
 };
+
+export type DeviceProfile = { id: number; login: string; name: string; email: string; avatarUrl: string };
 
 export type ProjectRecord = {
   id: string;
@@ -204,7 +207,7 @@ export interface AppStore {
 
 export const hashToken = (token: string): string => createHash('sha256').update(token).digest('hex');
 
-const newId = (prefix: string) => `${prefix}_${randomBytes(12).toString('base64url')}`;
+export const newId = (prefix: string) => `${prefix}_${randomBytes(12).toString('base64url')}`;
 
 const shown = (p: ProjectRecord): ShownProject => ({ id: p.id, slug: p.slug, title: p.title, kind: p.kind, themeVersion: p.themeVersion, showLinkEnabled: p.showLinkEnabled });
 
@@ -240,6 +243,7 @@ const emptyState = (): PersistedState => ({
 });
 
 export class FileStore implements AppStore {
+  onSave: (() => void) | null = null;
   private file: string | null;
   private state: PersistedState;
 
@@ -255,6 +259,7 @@ export class FileStore implements AppStore {
   }
 
   private save(): void {
+    this.onSave?.();
     if (!this.file) return;
     mkdirSync(dirname(this.file), { recursive: true });
     const tmp = `${this.file}.${randomBytes(4).toString('hex')}.tmp`;
@@ -412,18 +417,47 @@ export class FileStore implements AppStore {
     });
   }
 
+  private deviceUser(): UserRecord | undefined {
+    return this.state.users.find((u) => u.provider === 'local' && u.externalId === 'device');
+  }
+
   signInDevice(tokenHash: string, name: string): UserRecord {
     const now = Date.now();
-    let user = this.state.users.find((u) => u.provider === 'local' && u.externalId === 'device');
+    let user = this.deviceUser();
     if (!user) {
       user = { id: newId('usr'), provider: 'local', externalId: 'device', login: 'device', name, role: 'member', status: 'active', createdAt: now, lastLoginAt: now, isOrgMember: false };
       this.state.users.push(user);
     }
-    user.name = name;
+    if (user.account === undefined) user.name = name;
     user.lastLoginAt = now;
     this.state.sessions = [{ tokenHash, userId: user.id, expiresAt: Number.MAX_SAFE_INTEGER, createdAt: now }];
     this.save();
     return { ...user };
+  }
+
+  setDeviceAccount(name: string, account?: DeviceProfile): UserRecord {
+    const user = this.deviceUser()!;
+    const { id, login = 'device', email, avatarUrl } = account ?? {};
+    Object.assign(user, { account: id, login, name: account?.name ?? name, email, avatarUrl });
+    this.save();
+    return { ...user };
+  }
+
+  records(): ProjectRecord[] {
+    return this.state.projects.map((project) => ({ ...project }));
+  }
+
+  addRecord(record: Omit<ProjectRecord, 'ownerId' | 'slug' | 'showLinkEnabled' | 'archived'>): void {
+    const slug = `${cleanStem(record.title, 'talk')}-${randomBytes(3).toString('hex')}`;
+    this.state.projects.push({ ...record, slug, ownerId: this.deviceUser()!.id, showLinkEnabled: false, archived: record.deletedAt !== undefined });
+    this.save();
+  }
+
+  changeRecord(projectId: string, change: Partial<Pick<ProjectRecord, 'title' | 'themeVersion' | 'deletedAt'>>): void {
+    const project = this.state.projects.find((p) => p.id === projectId)!;
+    Object.assign(project, change);
+    if ('deletedAt' in change) project.archived = change.deletedAt !== undefined;
+    this.save();
   }
 
   async listDashboard(tokenHash: string): Promise<Dashboard> {

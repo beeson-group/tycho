@@ -23,7 +23,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { DeviceJournals, openJournals } from '../../desktop/journal.ts';
+import { DeviceJournals, KEEP_SYNCED, openJournals } from '../../desktop/journal.ts';
 import { openProject } from '../../src/edit/project.ts';
 import { apply, checksum } from '../../src/session/patch.ts';
 import { startDeviceServer } from '../server/device-server.ts';
@@ -703,4 +703,29 @@ test('the server of the desktop app starts when the journal cannot be opened, an
   assert.equal(await ended, 0, errors);
   assert.ok(names.includes('started'), errors);
   assert.equal(errors.split('\n').filter((line) => /journal/.test(line)).length, 1, errors);
+});
+
+test('a journal and the state of the sync are written together or not at all', (t) => {
+  const journals = new DeviceJournals(folder(t), () => {});
+  t.after(() => journals.close());
+  const states = () => journals.run('SELECT name FROM synced ORDER BY name').map(({ name }) => name);
+  const keep = (name) => journals.run(KEEP_SYNCED, PROJECT, 'state', name, '{}');
+  assert.throws(() =>
+    journals.together(() => {
+      keep('one');
+      journals.together(() => keep('two'));
+      throw new Error('the second half failed');
+    }),
+  );
+  assert.deepEqual(states(), []);
+  journals.together(() => {
+    keep('one');
+    assert.throws(() =>
+      journals.together(() => {
+        keep('two');
+        throw new Error('the inner half failed');
+      }),
+    );
+  });
+  assert.deepEqual(states(), ['one']);
 });

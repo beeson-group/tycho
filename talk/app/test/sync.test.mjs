@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { EarlierTexts } from '../../src/edit/earlier.ts';
+import { checksum } from '../../src/session/patch.ts';
 import { parseVersion } from '../../src/session/protocol.ts';
 import { PersonKey, randomBytes, TalkKey, toBase64Url } from '../../src/sync/seal.ts';
 import { SyncAccount } from '../../src/sync/talk.ts';
@@ -585,7 +586,7 @@ test('the edits of more than 1,000 devices are sent again after an older copy wa
   const change = async (i) => {
     const client = toBase64Url(randomBytes(12));
     const { n: base } = parseVersion(talk.version);
-    const content = { patches: [{ start: at, end: at, text: ` c${i}` }] };
+    const content = { sum: checksum(text), patches: [{ start: at, end: at, text: ` c${i}` }] };
     await ann.request(
       'POST',
       `talks/${talk.id}/changes?client=${client}&seq=1&base=${talk.version}`,

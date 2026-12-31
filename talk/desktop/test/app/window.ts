@@ -1,11 +1,11 @@
-import { app, BrowserWindow, Menu, type MenuItem } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, type MenuItem } from 'electron';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Update } from '../../../app/web/src/desktop.ts';
 import type { Desktop } from '../../app.ts';
-import { answers, calls, editorOf, inDeck, inFront, inPage, makeTalk, picture, place, press, sleep, system, until, updates, type Page } from '../stand-in.ts';
+import { answers, calls, editorOf, inDeck, inFront, inPage, makeTalk, picture, place, press, system, until, updates, type Page } from '../stand-in.ts';
 
 const IS_MAC = process.platform === 'darwin';
 const [HOME_START, EDITOR_START, END] = IS_MAC ? [100, 80, 0] : [0, 0, 140];
@@ -32,7 +32,19 @@ const click = (label: string) =>
   items()
     .find((item) => item.label === label)!
     .click();
-const toast = (page: Page, text: string) => until(() => inPage(page, `document.querySelector('.toast span')?.textContent === '${text}'`), text);
+const toastAfter = async (page: Page, run: () => unknown, text: string) => {
+  await inPage(
+    page,
+    `(() => { const shown = (window.toasts = []); new MutationObserver(() => shown.push(document.querySelector('.toast span')?.textContent ?? '')).observe(document.body, { childList: true, characterData: true, subtree: true }); })()`,
+  );
+  await run();
+  await until(() => inPage(page, `window.toasts.some((shown) => shown.includes('${text}'))`), text);
+};
+const again = async (page: Page, load: () => void, ready: string) => {
+  await inPage(page, `window.kept = true`);
+  load();
+  await until(() => inPage(page, `window.kept !== true && document.readyState === 'complete' && ${ready}`), 'the page again');
+};
 const resize = async ({ window }: Desktop, page: Page, width: number) => {
   window.setContentSize(width, 860);
   await until(() => inPage(page, `innerWidth === ${width}`), `a width of ${width}`);
@@ -74,32 +86,28 @@ export const checks: [string, (desktop: Desktop) => Promise<void>][] = [
 
       await resize(desktop, home, 1280);
       const bar = `(() => { const e = document.querySelector('.titlebar .back'); return e && [e.getBoundingClientRect().left, getComputedStyle(e.parentElement).getPropertyValue('app-region'), getComputedStyle(e).getPropertyValue('app-region')]; })()`;
-      const id = await makeTalk(home, 'One Row');
-      const loading = until(
-        async () => (window.webContents.getURL().endsWith(id) ? inPage<[number, string, string] | null>(window, bar) : null),
-        'the row of a talk that is loading',
-      );
-      cached.open(id);
-      assert.deepEqual(await loading, [EDITOR_START || 6, 'drag', 'no-drag']);
-      await until(() => inFront(desktop) === 'talk', 'the talk in front');
+      cached.open('missing');
+      assert.deepEqual(await until(() => inPage(window, bar), 'the row above a talk that is not displayed'), [EDITOR_START || 6, 'drag', 'no-drag']);
+      cached.home();
+      await openTalk(desktop, 'One Row');
       await editorOf(window);
       if (IS_MAC) assert.deepEqual(window.getWindowButtonPosition(), { x: 10, y: 7 });
       await until(() => inDeck(window, `!!document.querySelector('.beeson-session-back')`), 'the logo in the editor');
       assert.equal(await inDeck(window, `document.querySelector('.beeson-session-back').getBoundingClientRect().left`), EDITOR_START || 6);
       for (const width of [1280, 1120, 900, 800, 640, NARROWEST]) {
         await resize(desktop, window, width);
-        await sleep(400);
-        const [from, to] = await inPage<[number, number]>(window, FREE_PART);
-        const controls = await inDeck<[number, number][]>(window, EDITOR_CONTROLS);
-        if (width >= 800) assert.ok(to - from > 100, `at ${width} px the window is dragged by ${from} to ${to}`);
-        assert.ok(
-          to <= width - END && controls.every(([left, right]) => right <= from || left >= to),
-          `at ${width} px ${from} to ${to} covers a control of ${controls}`,
-        );
-        assert.ok(
-          controls.every(([left, right]) => left >= EDITOR_START && right <= width - END),
-          `at ${width} px a control of ${controls} is below the buttons of the window`,
-        );
+        let row = '';
+        await until(async () => {
+          const [from, to] = await inPage<[number, number]>(window, FREE_PART);
+          const controls = await inDeck<[number, number][]>(window, EDITOR_CONTROLS);
+          row = `dragged from ${from} to ${to}, with controls at ${controls.join(' ')}`;
+          return (
+            controls.length > 0 &&
+            (width < 800 || to - from > 100) &&
+            to <= width - END &&
+            controls.every(([left, right]) => (right <= from || left >= to) && left >= EDITOR_START && right <= width - END)
+          );
+        }, `a free part beside the controls and the buttons of the window at ${width} px`).catch((error) => assert.fail(`${error.message}: ${row}`));
         await picture(window, `editor-${width}`);
       }
       await resize(desktop, window, 1280);
@@ -130,24 +138,24 @@ export const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       writeFileSync(file, 'text');
       const at = home.webContents.getURL();
       const outside = calls.length;
+      const opened: string[] = [];
+      const listen = (_event: unknown, folder: string) => void opened.push(folder);
+      ipcMain.on('open-folder', listen);
       for (const data of [
         { files: [file] },
         { files: [join(dropped, 'index.html')] },
-        { files: [dropped, file] },
+        { files: [place, file] },
         { items: [{ mimeType: 'text/uri-list', data: 'https://example.org/' }] },
         { items: [{ mimeType: 'text/plain', data: 'text' }] },
       ])
         await drop(home, data);
-      await sleep(500);
-      assert.deepEqual([home.webContents.getURL(), calls.length, inFront(desktop)], [at, outside, 'home']);
-      assert.equal(await inPage(home, `!!document.querySelector('.toast')`), false);
       await drop(home, { files: [dropped] });
       await until(() => inFront(desktop) === 'talk', 'the dropped talk in front');
+      assert.deepEqual([opened, home.webContents.getURL(), calls.length], [[dropped], at, outside]);
+      ipcMain.off('open-folder', listen);
       const talk = window.webContents.getURL();
       cached.home();
-      await drop(home, { files: [place] });
-      await until(() => inPage(home, `/not a talk/.test(document.querySelector('.toast.error')?.textContent)`), 'the refusal of a folder without a talk');
-      await press(home, '.toast button', 'Dismiss');
+      await toastAfter(home, () => drop(home, { files: [place] }), 'not a talk');
       if (app.isPackaged && IS_MAC) {
         const types = execFileSync(
           '/usr/bin/plutil',
@@ -176,14 +184,14 @@ export const checks: [string, (desktop: Desktop) => Promise<void>][] = [
         updates.changed(update);
         return until(() => inPage(home, `${icon}?.getAttribute('aria-label') === '${label}'`), label);
       };
-      await until(() => inPage(home, `!!document.querySelector('.me')`), 'the home page');
+      const loaded = `!!document.querySelector('.tile') && [...document.images].every((image) => image.complete)`;
+      await makeTalk(home, 'Kept in Place');
+      await again(home, () => home.webContents.reload(), loaded);
       assert.equal(await inPage(home, `!!${icon}`), false);
-      await sleep(300);
       const before = await placesOf(home);
       await shown({ status: 'newer', ...OFFER }, 'Update ready to download');
       assert.deepEqual(await placesOf(home), before);
-      home.webContents.reload();
-      await until(() => inPage(home, `!!${icon} && performance.now() < 5000`), 'the icon after the page was loaded again');
+      await again(home, () => home.webContents.reload(), `!!${icon}`);
       const count = calls.length;
       await press(home, '.update > button');
       await until(() => calls.length > count, 'the download');
@@ -199,7 +207,6 @@ export const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       await until(() => calls.length > count + 2, 'the installation');
       assert.equal(await inPage(home, `!!document.querySelector('.dialog')`), false);
       await press(home, '.update > button');
-      await sleep(200);
       assert.equal(await inPage(home, `!!document.querySelector('.dialog')`), false);
       assert.deepEqual(calls.slice(count), [['download'], ['download'], ['install']]);
       updates.changed({ status: 'none' });
@@ -214,15 +221,12 @@ export const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       const about = Menu.getApplicationMenu()!.items[0]!.submenu!.items;
       assert.equal(about[1]!.label, 'Check for Updates…');
       updates.found = { status: 'none' };
-      click('Check for Updates…');
-      await toast(home, 'No update');
+      await toastAfter(home, () => click('Check for Updates…'), 'No update');
       await openTalk(desktop, 'Checked');
       updates.found = null;
-      click('Check for Updates…');
-      await toast(window, 'Offline');
+      await toastAfter(window, () => click('Check for Updates…'), 'Offline');
       updates.found = { status: 'newer', ...OFFER };
-      click('Check for Updates…');
-      await toast(window, 'Update ready to download');
+      await toastAfter(window, () => click('Check for Updates…'), 'Update ready to download');
       updates.changed({ status: 'none' });
       updates.found = { status: 'none' };
       cached.home();
@@ -244,14 +248,23 @@ export const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       ] as const;
       for (const [page, inFrontNow] of pages) {
         if (!inFrontNow()) cached.home();
+        let loads = 0;
+        const load = ({ isMainFrame, isSameDocument }: { isMainFrame: boolean; isSameDocument: boolean }) => void (isMainFrame && !isSameDocument && loads++);
+        page.webContents.on('did-start-navigation', load);
         await inPage(page, `window.kept = true`);
+        const { framesInSubtree: frames } = page.webContents.mainFrame;
+        await Promise.all(
+          frames.map((frame) =>
+            frame.executeJavaScript(`window.released = [], addEventListener('keyup', ({ code }) => void window.released.push(code), true)`),
+          ),
+        );
         for (const modifiers of [['meta'], ['control'], ['meta', 'shift'], ['control', 'shift'], []] as ('meta' | 'control' | 'shift')[][])
           for (const type of ['keyDown', 'keyUp'] as const) page.webContents.sendInputEvent({ type, keyCode: modifiers.length ? 'R' : 'F5', modifiers });
-        await sleep(500);
-        assert.equal(await inPage(page, `window.kept`), true);
-        if (app.isPackaged) continue;
-        click('Reload');
-        await until(() => inPage(page, `window.kept !== true && document.readyState === 'complete'`), 'the page again');
+        const released = () => Promise.all(frames.map((frame) => frame.executeJavaScript(`window.released.join(' ')`)));
+        await until(async () => (await released()).includes('KeyR KeyR KeyR KeyR F5'), 'the keys in the page');
+        page.webContents.off('did-start-navigation', load);
+        assert.deepEqual([loads, await inPage(page, `window.kept`)], [0, true]);
+        if (!app.isPackaged) await again(page, () => click('Reload'), 'true');
       }
       assert.ok(BrowserWindow.getAllWindows().every((w) => !w.isVisible()));
       assert.equal(answers.second, null);

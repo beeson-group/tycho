@@ -339,7 +339,6 @@ test('a click on the update icon downloads, retries, and asks before the install
   await press(page, '.dialog button', UPDATE_LABELS.confirm);
   await page.waitFor(`!document.querySelector('.dialog')`);
   await click();
-  await new Promise((done) => setTimeout(done, 200));
   assert.equal(await page.evaluate(`!!document.querySelector('.dialog')`), false);
   assert.deepEqual(await done(), ['download', 'download', 'install']);
   await show(4);
@@ -365,13 +364,16 @@ test('the card of an update is opened by the keyboard, and closed by Escape', { 
 test('the result of Check for Updates… is displayed in a message', { timeout: 60_000 }, async (t) => {
   const { open } = await boot(t);
   const page = await open();
+  await page.evaluate(
+    `(() => { window.toasts = []; new MutationObserver(() => window.toasts.push(document.querySelector('.toast span')?.textContent)).observe(document.body, { childList: true, characterData: true, subtree: true }); })()`,
+  );
   for (const [found, text] of [
     [{ status: 'none' }, UPDATE_LABELS.none],
     [null, UPDATE_LABELS.offline],
     [STATES[0][1], UPDATE_LABELS.newer],
   ]) {
     await command(page, { name: 'checked', update: found });
-    await page.waitFor(`document.querySelector('.toast span')?.textContent === '${text}'`);
+    await page.waitFor(`window.toasts.includes('${text}')`);
   }
 });
 

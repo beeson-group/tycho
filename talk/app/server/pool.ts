@@ -1,6 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { openProject, type ProjectSession } from '../../src/edit/project.ts';
+import type { Person } from '../../src/session/protocol.ts';
 import type { ServerConfig } from './config.ts';
 import { deleteProjectFolder, projectFolder } from './files.ts';
 import { resolveTheme, themeFingerprint } from './themes.ts';
@@ -173,6 +174,21 @@ export class ProjectPool {
       if (this.active.get(projectId) === entry) this.active.delete(projectId);
       this.dropped(projectId);
     });
+  }
+
+  async withdraw(projectId: string): Promise<void> {
+    this.deleting.add(projectId);
+    await this.evict(projectId);
+    this.pins.delete(projectId);
+  }
+
+  readmit(projectId: string): void {
+    this.deleting.delete(projectId);
+  }
+
+  peopleIn(projectId: string): Person[] {
+    const people = this.active.get(projectId)?.session.people.list() ?? [];
+    return [...new Map(people.filter((p) => !p.agent && p.role !== 'show').map((p) => [p.person, p])).values()];
   }
 
   async remove(projectId: string): Promise<void> {

@@ -1,73 +1,96 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { opens } from '../../../../src/image-file.ts';
 import { DEFAULT_LOGOS, LOGO_LABELS } from '../../../../src/layout.mjs';
-import { api, copyText, type CliToken, type LogoName, type Logos, type User } from '../api.ts';
-import { Action, ago, Dialog, failure, Home, initials, Menu, useMenu } from './ui.tsx';
+import { api, copyText, type CliToken, type DeletedProject, type LogoName, type Logos, type User } from '../api.ts';
+import { Action, ago, Avatar, Dialog, failure, Home, Menu, useMenu } from './ui.tsx';
 
-export type Section = 'all' | 'yours' | 'shared' | 'admin';
+export type Section = 'talks' | 'admin';
 
-export const SECTION_PATHS: Record<Section, string> = { all: '/', yours: '/yours', shared: '/shared', admin: '/admin' };
-
-const TITLES: Record<Section, string> = { all: 'All talks', yours: 'Yours', shared: 'Shared with you', admin: 'Group administration' };
-
-const LABELS: Record<Section, string> = { ...TITLES, admin: 'Administration' };
+export const SECTION_PATHS: Record<Section, string> = { talks: '/', admin: '/admin' };
 
 type Props = {
   user: User;
-  section: Section;
-  counts?: Partial<Record<Section, number>>;
+  deleted: DeletedProject[];
+  onRestored: () => Promise<void>;
   onGo: (section: Section) => void;
   onLogout: () => void;
   tools?: ReactNode;
   children: ReactNode;
 };
 
-export function Shell({ user, section, counts, onGo, onLogout, tools, children }: Props) {
+export function Shell({ user, deleted, onRestored, onGo, onLogout, tools, children }: Props) {
   const me = useMenu();
-  const [tokens, setTokens] = useState(false);
-  const [logos, setLogos] = useState(false);
-  const item = (key: Section) => (
-    <button key={key} type="button" className="item" aria-current={section === key ? 'page' : undefined} onClick={() => onGo(key)}>
-      {LABELS[key]}
-      {counts?.[key] !== undefined && <span className="count">{counts[key]}</span>}
-    </button>
-  );
+  const [shown, setShown] = useState<'logos' | 'tokens' | 'deleted' | null>(null);
+  const name = user.name || user.login;
+  const close = () => setShown(null);
   return (
-    <div className={`browser${section === 'admin' ? ' admin' : ''}`}>
-      <aside className="side">
-        <button type="button" className="brand" onClick={() => onGo('all')}>
+    <div className="browser">
+      <header className="tool">
+        <button type="button" className="brand" onClick={() => onGo('talks')}>
           <Home />
         </button>
-        <nav aria-label="Talks">
-          {item('all')}
-          {item('yours')}
-          {item('shared')}
-          {user.role === 'admin' && item('admin')}
-        </nav>
-        <div className="grow" />
-        <button type="button" className="me" aria-haspopup="menu" aria-expanded="false" title={user.name} onClick={(e) => me.toggle(e.currentTarget)}>
-          {user.avatarUrl ? <img className="avatar" src={user.avatarUrl} alt="" /> : <span className="avatar">{initials(user.name || user.login)}</span>}
-          <span className="name">{user.name || user.login}</span>
-        </button>
-        {me.anchor && (
-          <Menu
-            anchor={me.anchor}
-            label="Account"
-            onClose={me.close}
-            items={[{ label: 'Logos…', onSelect: () => setLogos(true) }, { label: 'CLI tokens…', onSelect: () => setTokens(true) }, null, { label: 'Sign out', onSelect: onLogout }]}
-          />
-        )}
-      </aside>
-      <main className="main">
-        <header className="tool">
-          <h1>{TITLES[section]}</h1>
-          {tools}
-        </header>
-        <div className="content">{children}</div>
-      </main>
-      {logos && <LogosDialog onClose={() => setLogos(false)} />}
-      {tokens && <CliTokens onClose={() => setTokens(false)} />}
+        {tools}
+      </header>
+      <main className="content">{children}</main>
+      <button type="button" className="me" aria-label="Account" aria-haspopup="menu" aria-expanded="false" onClick={(e) => me.toggle(e.currentTarget)}>
+        <Avatar name={name} url={user.avatarUrl} />
+      </button>
+      {me.anchor && (
+        <Menu
+          anchor={me.anchor}
+          label="Account"
+          gap={12}
+          onClose={me.close}
+          head={
+            <div className="head">
+              <strong>{name}</strong>
+              {user.email && <span>{user.email}</span>}
+            </div>
+          }
+          items={[
+            null,
+            { label: 'Logos…', onSelect: () => setShown('logos') },
+            { label: 'CLI tokens…', onSelect: () => setShown('tokens') },
+            ...(user.role === 'admin' ? [{ label: 'Administration', onSelect: () => onGo('admin') }] : []),
+            ...(deleted.length ? [{ label: 'Recently Deleted', onSelect: () => setShown('deleted') }] : []),
+            null,
+            { label: 'Sign Out', onSelect: onLogout },
+          ]}
+        />
+      )}
+      {shown === 'logos' && <LogosDialog onClose={close} />}
+      {shown === 'tokens' && <CliTokens onClose={close} />}
+      {shown === 'deleted' && deleted.length > 0 && <RecentlyDeleted deleted={deleted} onRestored={onRestored} onClose={close} />}
     </div>
+  );
+}
+
+function RecentlyDeleted({ deleted, onRestored, onClose }: { deleted: DeletedProject[]; onRestored: () => Promise<void>; onClose: () => void }) {
+  const restore = async (id: string) => {
+    await api.restoreProject(id);
+    if (deleted.length === 1) onClose();
+    await onRestored();
+    return null;
+  };
+  return (
+    <Dialog title="Recently Deleted" onClose={onClose}>
+      <div className="list">
+        {deleted.map((p) => (
+          <div key={p.id}>
+            <span className="grow">{p.title}</span>
+            <span className="muted">{ago(p.deletedAt)}</span>
+            <Action className="btn" run={() => restore(p.id)} failed="The talk could not be restored">
+              Restore
+            </Action>
+          </div>
+        ))}
+      </div>
+      <div className="end">
+        <button type="button" className="btn" onClick={onClose}>
+          Done
+        </button>
+      </div>
+    </Dialog>
   );
 }
 

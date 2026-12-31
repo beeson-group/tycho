@@ -14,12 +14,15 @@ export type Submission = { answer: OpAnswer; op?: AppliedOp };
 type Kept = { answer: OpAnswer; base: Version; patches: string };
 export type Observer = (op: AppliedOp, text: string) => void;
 
+export type AppliedSeq = [client: string, seq: number, v?: Version];
+
 export type AuthorityOptions = {
   epoch?: string;
   maxOps?: number;
   maxBytes?: number;
   now?: () => number;
-  applied?: [string, number][];
+  applied?: AppliedSeq[];
+  knows?: (v: Version) => boolean;
 };
 
 const ANSWERS_PER_CLIENT = 32;
@@ -44,7 +47,8 @@ export class Authority {
   private answers = new Map<string, Map<number, Kept>>();
   private observers = new Set<Observer>();
   private seqOf = new Map<string, number>();
-  private kept: Map<string, number>;
+  private kept: Map<string, { seq: number; v?: Version }>;
+  private readonly knows: (v: Version) => boolean;
   private unwritten = new Map<string, { seq: number; n: number }>();
 
   constructor(text: string, options: AuthorityOptions = {}) {
@@ -53,7 +57,8 @@ export class Authority {
     this.maxOps = options.maxOps ?? 1000;
     this.maxBytes = options.maxBytes ?? 32 * 1024 * 1024;
     this.now = options.now ?? Date.now;
-    this.kept = new Map(options.applied ?? []);
+    this.knows = options.knows ?? (() => true);
+    this.kept = new Map((options.applied ?? []).map(([client, seq, v]) => [client, { seq, v }]));
     while (this.kept.size > CLIENTS) this.kept.delete(this.kept.keys().next().value!);
   }
 
@@ -84,7 +89,18 @@ export class Authority {
   }
 
   applied(client: string): number | undefined {
-    return this.unwritten.get(client)?.seq ?? this.kept.get(client);
+    const unwritten = this.unwritten.get(client), kept = this.kept.get(client);
+    return unwritten?.seq ?? (kept?.v === undefined || this.knows(kept.v) ? kept?.seq : undefined);
+  }
+
+  missing(client: string): { seq: number; v: Version } | null {
+    const { seq, v } = this.kept.get(client) ?? {};
+    return seq === undefined || v === undefined || this.knows(v) ? null : { seq, v };
+  }
+
+  restored(client: string): void {
+    const kept = this.kept.get(client);
+    if (kept) kept.v = this.version;
   }
 
   written(n: number): boolean {
@@ -93,15 +109,15 @@ export class Authority {
       if (last.n > n) continue;
       this.unwritten.delete(client);
       this.kept.delete(client);
-      this.kept.set(client, last.seq);
+      this.kept.set(client, { seq: last.seq, v: formatVersion(this.epoch, last.n) });
       changed = true;
     }
     while (this.kept.size > CLIENTS) this.kept.delete(this.kept.keys().next().value!);
     return changed;
   }
 
-  table(): [string, number][] {
-    return [...this.kept];
+  table(): AppliedSeq[] {
+    return [...this.kept].map(([client, { seq, v }]) => (v === undefined ? [client, seq] : [client, seq, v]));
   }
 
   observe(fn: Observer): () => void {

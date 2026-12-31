@@ -202,7 +202,7 @@ const navRows = (page) =>
     height: Math.round(r.getBoundingClientRect().height),
     pic: getComputedStyle(r.querySelector('.pic')).display !== 'none',
   }))`);
-const count = (page) => page.evaluate(`document.querySelector('.beeson-edit-bottom .count').textContent`);
+const count = (page) => page.evaluate(`(() => { const e = document.querySelector('.beeson-edit-bottom .count'); return e.getAttribute('aria-label') ?? e.textContent; })()`);
 
 for (const platform of PLATFORMS) {
   test(`every slide is numbered by its place, as in the status bar, and a hidden slide is a thin bar (${platform})`, async (t) => {

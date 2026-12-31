@@ -37,6 +37,8 @@ export type Project = {
   present: { name: string; color: number; avatarUrl?: string }[];
 };
 
+export type Repository = { repo: string; time: number; branch: string };
+
 export type DeletedProject = { id: string; title: string; deletedAt: number };
 
 export type ListedProject = Pick<Project, 'id' | 'title' | 'kind' | 'ownerId' | 'themeVersion' | 'updatedAt'> & {
@@ -309,7 +311,7 @@ export const api = {
   gitResolve: (projectId: string, body: { sha: string; slide: number; use: string }) =>
     request<{ conflicts: GitConflicts | null }>(`/api/projects/${encodeURIComponent(projectId)}/git/resolve`, { method: 'POST', body: JSON.stringify(body) }),
   gitRepositories: (projectId: string, query: string) =>
-    request<{ owner: string; repositories: { repo: string; time: number }[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/repositories?q=${encodeURIComponent(query)}`),
+    request<{ owner: string; repositories: Repository[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/repositories?q=${encodeURIComponent(query)}`),
   gitCreateRepository: (projectId: string, name: string) =>
     request<{ repo: string }>(`/api/projects/${encodeURIComponent(projectId)}/git/repositories`, { method: 'POST', body: JSON.stringify({ name }) }),
   gitLink: (projectId: string, body: { repo: string; branch?: string; autoBackupMinutes?: number }) =>

@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { launch } from '../../scripts/chrome.mjs';
 import { BOT_EMAIL, BOT_NAME } from '../server/git.ts';
 import { recordToasts } from '../../test/helpers/history.mjs';
+import { callIn } from '../../test/helpers/apply.mjs';
 import { call, deckWith, gitAs, openTalk, rig, slide, SLIDES } from './helpers/history.mjs';
 
 let browser;
@@ -247,82 +250,156 @@ test('the GitHub logo opens a menu of the repository, with Branch and Auto-Backu
   await at.page.close();
 });
 
-test('a script in the deck cannot create a repository or change the link of the talk without a yes in the app', TIME, async (t) => {
+const SEND = `new Promise((done) => {
+  addEventListener('message', function heard(ev) { if (ev.data?.type === 'slides:git' && ev.data.id >= 9000) { removeEventListener('message', heard); done(ev.data); } });
+  given[0].forEach(([op, args], n) => parent.postMessage({ type: 'slides:git', id: 9000 + n, op, args }, '*'));
+})`;
+const linkOf = async (talk) => {
+  const { githubRepo, githubBranch, autoBackupMinutes } = (await talk.api('git/status')).data;
+  return { githubRepo, githubBranch, autoBackupMinutes };
+};
+
+test('a script in the deck cannot change the link of the talk without a yes in the app', TIME, async (t) => {
   const talk = await rig(t);
   const other = join(talk.root, 'other.git');
   gitAs('Pia', talk.root, ['init', '-q', '--bare', '-b', 'main', other]);
   const at = await opened(talk);
-  const linkOf = async () => {
-    const { githubRepo, githubBranch, autoBackupMinutes } = (await talk.api('git/status')).data;
-    return { githubRepo, githubBranch, autoBackupMinutes };
-  };
-  const before = await linkOf();
-  const SEND = `new Promise((done) => {
-    addEventListener('message', function heard(ev) { if (ev.data?.id === 9999) { removeEventListener('message', heard); done(ev.data); } });
-    parent.postMessage({ type: 'slides:git', id: 9999, op: given[0], args: given[1] }, '*');
-  })`;
+  const before = await linkOf(talk);
   const connect = { repo: other, branch: 'main', autoBackupMinutes: 5 };
   await at.page.evaluate('answer = false');
-  for (const [op, args] of [['connect', connect], ['create', { name: 'taken' }], ['disconnect', {}], ['link', connect], ['link', { repo: '' }]]) {
-    const { ok, value } = await at.run(SEND, op, args);
+  for (const [op, args] of [['connect', connect], ['disconnect', {}], ['link', connect], ['link', { repo: '' }]]) {
+    const { ok, value } = await at.run(SEND, [[op, args]]);
     assert.deepEqual([ok, value?.text ?? null], [true, null], op);
-    assert.deepEqual(await linkOf(), before, op);
+    assert.deepEqual(await linkOf(talk), before, op);
   }
   const link = `Back up this talk to ${other} on GitHub, branch main, every 5 minutes?`;
   const unlink = 'Unlink this talk from its GitHub repository?';
-  assert.deepEqual(await at.page.evaluate('asked'), [link, 'Create the private repository taken on GitHub?', unlink, link, unlink]);
+  assert.deepEqual(await at.page.evaluate('asked'), [link, unlink, link, unlink]);
   await at.page.evaluate('answer = true');
-  assert.equal((await at.run(SEND, 'connect', connect)).ok, true);
-  assert.deepEqual(await linkOf(), { githubRepo: other, githubBranch: 'main', autoBackupMinutes: 5 });
+  assert.equal((await at.run(SEND, [['connect', connect]])).ok, true);
+  assert.deepEqual(await linkOf(talk), { githubRepo: other, githubBranch: 'main', autoBackupMinutes: 5 });
   await at.page.close();
 });
 
-test('when no repository is connected, the logo opens the window Connect to GitHub', TIME, async (t) => {
-  const HOUR = 3_600_000;
+const HOUR = 3_600_000;
+const NAMES = [['scitech-2027', 2], ['lpsc-2027', 24 * 8], ['group-meetings', 24 * 22]];
+const CONNECT = `document.querySelector('.connect-dialog')`;
+const ROWS = `[...${CONNECT}.querySelectorAll('[role=option]')].map((e) => [...e.querySelectorAll('span')].map((x) => x.textContent).concat(e.getAttribute('aria-selected')))`;
+const PARTS = `JSON.stringify([${CONNECT}, ...${CONNECT}.querySelectorAll(':scope > *, .end > button')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }))`;
+const BUTTON = `function (label) { [...document.querySelectorAll('.connect-dialog .end button')].find((b) => b.textContent === label).click(); }`;
+const TYPE = `function (label, text) {
+  const input = document.querySelector('.connect-dialog input[aria-label="' + label + '"]');
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, text);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}`;
+
+async function onGithub(t, creates) {
   const pem = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs1', format: 'pem' }).toString();
-  const ago = (hours) => new Date(Date.now() - hours * HOUR - 60_000).toISOString();
-  const github = createServer((req, res) => {
+  const calls = [];
+  const host = mkdtempSync(join(tmpdir(), 'slides-github-'));
+  t.after(() => rmSync(host, { recursive: true, force: true }));
+  const bare = (name) => gitAs('Pia', host, ['init', '-q', '--bare', '-b', 'main', join(host, 'beeson-group', `${name}.git`)]);
+  for (const [name] of NAMES) bare(name);
+  const repositories = NAMES.map(([name, hours]) => ({ full_name: `beeson-group/${name}`, pushed_at: new Date(Date.now() - hours * HOUR - 60_000).toISOString(), default_branch: name === 'lpsc-2027' ? 'talks' : 'main' }));
+  const server = createServer((req, res) => {
     const answer = (status, data) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data));
-    if (req.url === '/orgs/beeson-group/installation') return answer(200, { id: 7 });
+    calls.push(`${req.method} ${req.url}`);
+    if (req.url === '/orgs/beeson-group/installation' || /^\/repos\/[^/]+\/[^/]+\/installation$/.test(req.url)) return answer(200, { id: 7 });
     if (req.url === '/app/installations/7/access_tokens') return answer(201, { token: 'ghs_x' });
-    if (req.url.startsWith('/installation/repositories')) return answer(200, { repositories: [['scitech-2027', 2], ['lpsc-2027', 24 * 8], ['group-meetings', 24 * 22]].map(([name, h]) => ({ full_name: `beeson-group/${name}`, pushed_at: ago(h), default_branch: name === 'lpsc-2027' ? 'talks' : 'main' })) });
+    if (req.url.startsWith('/installation/repositories')) return answer(200, { repositories });
+    if (creates && req.url === '/orgs/beeson-group/repos') {
+      bare('the-rehearsal-talk');
+      return answer(201, {});
+    }
+    if (creates && req.method === 'PUT' && req.url.includes('/collaborators/')) return answer(201, {});
+    if (/\/collaborators\/[^/]+\/permission$/.test(req.url)) return answer(200, { permission: 'write', role_name: 'write' });
     return answer(403, { message: 'Resource not accessible by integration' });
   });
-  await new Promise((done) => github.listen(0, '127.0.0.1', done));
-  t.after(() => github.close());
-  const talk = await rig(t, { title: 'The Rehearsal Talk', connected: false, extra: { githubAllowedOrgs: ['beeson-group'], githubApiBase: `http://127.0.0.1:${github.address().port}`, githubAppId: '1', githubAppPrivateKey: pem } });
-  const at = await opened(talk);
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  t.after(() => server.close());
+  const talk = await rig(t, { title: 'The Rehearsal Talk', connected: false, extra: { githubAllowedOrgs: ['beeson-group'], githubHost: pathToFileURL(host).href, githubApiBase: `http://127.0.0.1:${server.address().port}`, githubAppId: '1', githubAppPrivateKey: pem } });
+  return { talk, calls };
+}
+
+async function chooser(talk, options) {
+  const at = await opened(talk, options);
   await at.shows('Tag Version');
   await at.run(`${Q('.beeson-session-github')}.click()`);
-  const D = `document.querySelector('dialog.beeson-session-connect[open]')`;
-  await at.until(`${D}?.querySelectorAll('[role=option]').length === 3`);
-  const LIST = `[...${D}.querySelectorAll('[role=option]')].map((e) => [e.querySelector('.name')?.textContent, e.querySelector('.time')?.textContent, e.getAttribute('aria-selected')])`;
-  assert.equal(await at.run(`${D}.querySelector('input').placeholder`), 'Search in beeson-group');
-  assert.deepEqual(await at.run(LIST), [['scitech-2027', '2 hours ago', 'true'], ['lpsc-2027', 'last week', 'false'], ['group-meetings', '3 weeks ago', 'false']]);
-  assert.deepEqual(await at.run(`[...${D}.querySelectorAll('.row button')].map((b) => b.textContent)`), ['New Repository', 'Cancel', 'Connect']);
-  const PARTS = `JSON.stringify([${D}, ...${D}.querySelectorAll('h3, .repositories, .row button')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }))`;
-  await at.until(`${D}.getAnimations().length === 0`);
-  const parts = await at.run(PARTS);
-  await at.run(`(() => { const i = ${D}.querySelector('input'); i.value = 'LPSC'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-  await at.until(`${D}.querySelectorAll('[role=option]').length === 1`);
-  assert.equal(await at.run(PARTS), parts, 'a part of the window was moved by the search');
-  await at.page.evaluate('answer = false');
-  await at.run(`${D}.querySelector('button.primary').click()`);
-  await at.until(`!${D}.querySelector('button.primary').disabled`);
-  assert.deepEqual(await at.page.evaluate('asked'), ['Back up this talk to beeson-group/lpsc-2027 on GitHub, branch talks?']);
-  await at.page.evaluate('answer = true');
-  await at.run(`${D}.querySelector('button.new').click()`);
-  assert.equal(await at.run(`${D}.querySelector('.repositories input').value`), 'the-rehearsal-talk');
-  assert.equal(await at.run(PARTS), parts, 'a part of the window was moved by a new repository');
-  await at.page.evaluate('answer = false');
-  await at.run(`${D}.querySelector('button.primary').click()`);
-  await at.until(`!${D}.querySelector('button.primary').disabled`);
-  assert.equal(await at.run(`${D}.querySelector('.repositories input').value`), 'the-rehearsal-talk');
-  await at.page.evaluate('answer = true');
-  await at.run(`${D}.querySelector('button.primary').click()`);
-  await at.until(`document.querySelectorAll('dialog[open]').length === 2`);
-  assert.match(await at.run(`[...document.querySelectorAll('dialog[open]')].at(-1).textContent`), /the GitHub App is not allowed to create a repository in beeson-group \(403\)/);
-  assert.equal((await talk.api('git/status')).data.githubRepo, null);
+  await at.page.waitFor(`${CONNECT}?.querySelectorAll('[role=option]').length === 3`, 15_000);
+  return at;
+}
+
+test('a script in the deck gets neither the repositories of the owner nor a new repository', TIME, async (t) => {
+  const { talk, calls } = await onGithub(t, true);
+  const at = await opened(talk);
+  await at.shows('Tag Version');
+  const { id, ok } = await at.run(SEND, [['repositories', { query: '' }], ['create', { name: 'taken' }], ['choose', {}], ['branches', {}]]);
+  assert.deepEqual([id, ok], [9003, true], 'an operation of the window was answered');
+  await at.page.waitFor(`${CONNECT}?.querySelectorAll('[role=option]').length === 3`, 15_000);
+  assert.equal(await at.run(`document.documentElement.outerHTML.includes('lpsc-2027')`), false);
+  assert.equal(calls.some((c) => c.startsWith('POST /orgs/')), false, 'a repository was created');
+  assert.deepEqual(await at.page.evaluate('asked'), []);
+  assert.equal((await linkOf(talk)).githubRepo, null);
+  await at.page.close();
+});
+
+for (const [device, width, height, mobile] of [['a desktop', 1280, 800, false], ['a phone', 390, 844, true]]) {
+  test(`on ${device}, the logo of a talk without a repository opens the window Connect to GitHub`, TIME, async (t) => {
+    const { talk } = await onGithub(t, false);
+    const at = await chooser(talk, { width, height, mobile });
+    const { page } = at;
+    assert.equal(await page.evaluate(`${CONNECT}.querySelector('input').placeholder`), 'Search in beeson-group');
+    assert.deepEqual(await page.evaluate(ROWS), [['scitech-2027', '2 hours ago', 'true'], ['lpsc-2027', '1 week ago', 'false'], ['group-meetings', '3 weeks ago', 'false']]);
+    assert.deepEqual(await page.evaluate(`[...${CONNECT}.querySelectorAll('.end button')].map((b) => b.textContent)`), ['New Repository', 'Cancel', 'Connect']);
+    const parts = await page.evaluate(PARTS);
+    assert.equal(await page.evaluate(`(() => { const r = ${CONNECT}.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })()`), true, 'the window does not fit');
+    await key(at, 'ArrowDown', 40);
+    await page.waitFor(`${ROWS}[1][2] === 'true'`);
+    await callIn(page, TYPE, 'Search', 'LPSC');
+    await page.waitFor(`${CONNECT}.querySelectorAll('[role=option]').length === 1`);
+    assert.equal(await page.evaluate(PARTS), parts, 'a part of the window was moved by the search');
+    await callIn(page, TYPE, 'Search', 'beeson-group/elsewhere');
+    await page.waitFor(`JSON.stringify(${ROWS}) === '[["elsewhere","","true"]]'`);
+    await callIn(page, BUTTON, 'New Repository');
+    await page.waitFor(`document.activeElement.getAttribute('aria-label') === 'New Repository'`);
+    assert.equal(await page.evaluate('document.activeElement.value'), 'the-rehearsal-talk');
+    assert.equal(await page.evaluate(PARTS), parts, 'a part of the window was moved by a new repository');
+    await callIn(page, BUTTON, 'Connect');
+    await page.waitFor(`!!document.querySelector('.toast.error')`);
+    assert.match(await page.evaluate(`document.querySelector('.toast.error').textContent`), /the GitHub App is not allowed to create a repository in beeson-group \(403\)/);
+    assert.equal(await page.evaluate(PARTS), parts, 'a part of the window was moved by an error');
+    assert.equal(await page.evaluate(`${CONNECT}.querySelector('[role=option] input').value`), 'the-rehearsal-talk');
+    await callIn(page, BUTTON, 'Cancel');
+    await page.waitFor(`!${CONNECT}`);
+    assert.deepEqual(await page.evaluate('asked'), []);
+    assert.equal((await linkOf(talk)).githubRepo, null);
+    await page.close();
+  });
+}
+
+test('Connect takes the default branch of the chosen repository, and New Repository creates and connects in one step', TIME, async (t) => {
+  const { talk, calls } = await onGithub(t, true);
+  const at = await chooser(talk);
+  await callIn(at.page, `function () { document.querySelectorAll('.connect-dialog [role=option]')[1].click(); }`);
+  await callIn(at.page, BUTTON, 'Connect');
+  await at.page.waitFor(`!${CONNECT}`, 15_000);
+  assert.deepEqual(await linkOf(talk), { githubRepo: 'beeson-group/lpsc-2027', githubBranch: 'talks', autoBackupMinutes: 0 });
+  await at.until(`${Q(GO)}.textContent !== 'Tag Version'`);
+  assert.equal((await talk.api('git/link', { repo: 'beeson-group/lpsc-2027', branch: 'talks', autoBackupMinutes: 15 })).status, 200);
+
+  await at.run(`${Q('.beeson-session-github')}.click()`);
+  await at.until(`!!itemOf('Change Repository…')`);
+  await at.run(`itemOf('Change Repository…').click()`);
+  await at.page.waitFor(`${CONNECT}?.querySelectorAll('[role=option]').length === 3`, 15_000);
+  assert.equal(await at.page.evaluate(`${ROWS}[1][2]`), 'true', 'the present repository is not selected');
+  await callIn(at.page, BUTTON, 'New Repository');
+  await at.page.waitFor(`!!${CONNECT}.querySelector('[role=option] input')`);
+  await callIn(at.page, BUTTON, 'Connect');
+  await at.page.waitFor(`!${CONNECT}`, 15_000);
+  assert.deepEqual(calls.filter((c) => /^(POST \/orgs|PUT)/.test(c)), ['POST /orgs/beeson-group/repos', 'PUT /repos/beeson-group/the-rehearsal-talk/collaborators/pia']);
+  assert.deepEqual(await linkOf(talk), { githubRepo: 'beeson-group/the-rehearsal-talk', githubBranch: 'main', autoBackupMinutes: 15 });
+  assert.deepEqual(await at.page.evaluate('asked'), []);
+  assert.deepEqual(at.page.errors, []);
   await at.page.close();
 });
 

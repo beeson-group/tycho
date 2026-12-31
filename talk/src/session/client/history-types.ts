@@ -8,7 +8,6 @@ export type GitView = {
   behind: number;
   fetchError: string | null;
   offline?: boolean;
-  title?: string;
   repo: string;
   url?: string | null;
   linkedBranch: string;

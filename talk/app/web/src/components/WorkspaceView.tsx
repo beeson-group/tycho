@@ -3,6 +3,7 @@ import { api, HttpError, type ExportJob, type FileEntry, type GitPullResult, typ
 import type { Move } from '../../../../src/references.ts';
 import { kindOf } from '../../../../src/files/tree.ts';
 import { uncovered } from '../tree.ts';
+import { ConnectDialog } from './ConnectDialog.tsx';
 import { Files } from './Files.tsx';
 import { FileView, type Draft } from './FileView.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
@@ -162,6 +163,8 @@ export function WorkspaceView({ projectId, preloaded, updateTheme, onBack }: Pro
   const renames = useRef<Move[]>([]);
   const [openFolders] = useState(() => new Set<string>());
   const [showShare, setShowShare] = useState(false);
+  const [showConnect, setShowConnect] = useState(false);
+  const choosing = useRef<(() => void)[]>([]);
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [upgradeHits, setUpgradeHits] = useState<{ rule: string; count: number }[]>([]);
   const [showTransfer, setShowTransfer] = useState(false);
@@ -480,6 +483,11 @@ export function WorkspaceView({ projectId, preloaded, updateTheme, onBack }: Pro
     }
   };
 
+  const closeConnect = () => {
+    setShowConnect(false);
+    for (const done of choosing.current.splice(0)) done();
+  };
+
   const conflictOf = (pull?: GitPullResult) => (pull?.status === 'conflict' ? pull.message : null);
   const GIT: Record<string, (args: Record<string, unknown>) => Promise<unknown>> = {
     load: async ({ fetch }) => {
@@ -492,7 +500,6 @@ export function WorkspaceView({ projectId, preloaded, updateTheme, onBack }: Pro
         behind: st.status.behind,
         fetchError: st.fetchError,
         offline: st.offline,
-        title: project?.title ?? '',
         repo: st.githubRepo ?? '',
         linkedBranch: st.githubBranch || 'main',
         autoBackupMinutes: st.autoBackupMinutes ?? 0,
@@ -513,8 +520,14 @@ export function WorkspaceView({ projectId, preloaded, updateTheme, onBack }: Pro
     branches: () => api.gitBranches(projectId),
     deck: ({ ref }) => api.gitDeck(projectId, String(ref)),
     resolve: ({ sha, slide, use }) => api.gitResolve(projectId, { sha: String(sha), slide: Number(slide), use: String(use) }),
-    repositories: ({ query }) => api.gitRepositories(projectId, String(query ?? '')),
-    create: async ({ name }) => (window.confirm(`Create the private repository ${String(name)} on GitHub?`) ? api.gitCreateRepository(projectId, String(name)) : null),
+    choose: async () => {
+      if (!canManage) throw new Error('owner permission required to link a repository');
+      await loadMeta();
+      await new Promise<void>((done) => {
+        choosing.current.push(done);
+        setShowConnect(true);
+      });
+    },
     connect: async ({ repo, branch, autoBackupMinutes }) => {
       const body = { repo: String(repo), branch: typeof branch === 'string' && branch ? branch : 'main', autoBackupMinutes: typeof autoBackupMinutes === 'number' && autoBackupMinutes >= 0 ? autoBackupMinutes : undefined };
       const every = body.autoBackupMinutes ? `, every ${body.autoBackupMinutes} minutes` : '';
@@ -671,6 +684,8 @@ export function WorkspaceView({ projectId, preloaded, updateTheme, onBack }: Pro
       )}
 
       {showShare && <ShareDialog projectId={projectId} canManage={canManage} onShowLink={loadMeta} onError={setError} onClose={() => setShowShare(false)} />}
+
+      {showConnect && project && <ConnectDialog project={project} onConnected={loadMeta} onError={setError} onClose={closeConnect} />}
 
       {showUpgrade && (
         <Dialog title="Update Theme" onClose={() => setShowUpgrade(false)}>

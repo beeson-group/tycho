@@ -30,6 +30,8 @@ const ITEM_ICONS = new Map<string, string>();
 export const setItemIcon = (command: string, name: string): void => void ITEM_ICONS.set(command, name);
 export const itemIcon = (command: string): string | undefined => ITEM_ICONS.get(command);
 
+export const hasIcon = (name: string): boolean => name in ICONS || (name.startsWith('shape:') && name.slice(6) in SHAPE_BOXES);
+
 export function icon(name: string, size = 20): SVGSVGElement {
   const box = name.startsWith('shape:') ? SHAPE_BOXES[name.slice(6)] : undefined;
   const svg = glyphSvg(box ? { d: [shapeD(name.slice(6), ...box)] } : ICONS[name] ?? EDITOR_GLYPHS.square);

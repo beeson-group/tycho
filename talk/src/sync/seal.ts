@@ -3,9 +3,11 @@ export type Bytes = Uint8Array<ArrayBuffer>;
 const FORMAT = 1;
 const NAME = `tycho.talk ${FORMAT}`;
 const IV_BYTES = 12;
+const TAG_BYTES = 16;
+export const SEAL_BYTES = 1 + IV_BYTES + TAG_BYTES;
 const KEY_BYTES = 32;
 const POINT_BYTES = 65;
-const PART_ID_BYTES = 16;
+const ID_BYTES = 16;
 const ENCODE_AT_ONCE = 0x8000;
 const CURVE = { name: 'ECDH', namedCurve: 'P-256' };
 
@@ -80,7 +82,7 @@ export class TalkKey {
     this.names = names;
   }
 
-  static make(id: string): Promise<TalkKey> {
+  static make(id = toBase64Url(randomBytes(ID_BYTES))): Promise<TalkKey> {
     return TalkKey.from(id, randomBytes(KEY_BYTES));
   }
 
@@ -98,9 +100,16 @@ export class TalkKey {
     return open(this.contents, `${this.id} ${label}`, box);
   }
 
-  async partId(name: string): Promise<string> {
-    const code = await crypto.subtle.sign('HMAC', this.names, utf8(name));
-    return toBase64Url(new Uint8Array(code, 0, PART_ID_BYTES));
+  partId(name: string): Promise<string> {
+    return this.idOf(utf8(name));
+  }
+
+  async fileId(part: string, bytes: Bytes): Promise<string> {
+    return this.idOf(joined(utf8(`file ${part} `), new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))));
+  }
+
+  private async idOf(name: Bytes): Promise<string> {
+    return toBase64Url(new Uint8Array(await crypto.subtle.sign('HMAC', this.names, name), 0, ID_BYTES));
   }
 
   async wrapFor(publicKey: string): Promise<Bytes> {

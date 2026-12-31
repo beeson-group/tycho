@@ -229,44 +229,6 @@ test('60 sign-ins in ten minutes are checked at GitHub for one address, and the 
   assert.equal(await signIn('203.0.113.7'), 'token');
 });
 
-test('a talk that does not fit is refused as storage-full, stays on the device, and is synced after the limit was raised', async (t) => {
-  const server = await syncServer(t, { adminExternalIds: ['github:1001'] });
-  const [ann, admin] = [await server.person('ann'), await server.person('admin')];
-  const talk = await ann.create(DECK);
-  const { used } = await ann.account();
-  assert.ok(used >= DECK.length);
-  await assert.rejects(ann.setLimit(ann.id, 1), code(403, 'forbidden'));
-  await admin.setLimit(ann.id, used + 1000);
-
-  const figure = crypto.getRandomValues(new Uint8Array(65_536));
-  await assert.rejects(talk.write('files/figure.png', figure), code(507, 'storage-full'));
-  await assert.rejects(ann.create(DECK.repeat(4)), code(507, 'storage-full'));
-  talk.edit(talk.text.replace('Words of slide 0', 'long '.repeat(1000)));
-  await assert.rejects(talk.sync(), code(507, 'storage-full'));
-  assert.ok(talk.text.includes('long long'));
-  assert.equal(talk.unsent, true);
-  assert.equal((await ann.account()).used, used);
-  assert.equal(filesIn(join(server.dir, 'files')).length, 1);
-
-  await admin.setLimit(ann.id, 1_000_000_000);
-  await settle(talk);
-  await talk.write('files/figure.png', figure);
-  const second = await ann.open(talk.id);
-  assert.ok(second.text.includes('long long'));
-  assert.deepEqual(await second.read('files/figure.png'), figure);
-  assert.ok((await ann.account()).used > used + 65_536);
-  await talk.write('files/figure.png', null);
-  assert.ok((await ann.account()).used < 65_536);
-});
-
-test('a file above the largest upload is refused as too-large, also when it is long', async (t) => {
-  const server = await syncServer(t, { uploadMaxBytes: 100_000 });
-  const ann = await server.person('ann');
-  const talk = await ann.create(DECK);
-  await assert.rejects(talk.write('files/film.mp4', new Uint8Array(20_000_000)), code(413, 'too-large'));
-  assert.equal(filesIn(join(server.dir, 'files')).length, 1);
-});
-
 test('a talk is reached only by the people with whom it is shared, in their role', async (t) => {
   const server = await syncServer(t);
   const [ann, ben, cy] = [await server.person('ann'), await server.person('ben'), await server.person('cy')];
@@ -295,7 +257,10 @@ test('a talk of another person is not taken over by its identifier', async (t) =
   const server = await syncServer(t);
   const [ann, ben] = [await server.person('ann'), await server.person('ben')];
   const talk = await ann.create(DECK);
-  await assert.rejects(ben.request('PUT', `talks/${talk.id}?deck=${talk.id}`, 'deck', { 'x-key': 'key', 'x-head': 'head' }), code(409, 'taken'));
+  await assert.rejects(
+    ben.request('PUT', `talks/${talk.id}?deck=${talk.id}&file=${talk.id}`, undefined, { 'x-key': 'key', 'x-head': 'head' }),
+    code(409, 'taken'),
+  );
   assert.deepEqual(await ben.talks(), []);
 });
 
@@ -604,19 +569,6 @@ test('a device without a common text with the server changes nothing and is told
   assert.deepEqual([talk.text, talk.version], [text, version]);
   const unchanged = await ann.open(talk.id);
   assert.equal(unchanged.text, other.text);
-});
-
-test('a file that was replaced is kept for one more hour, for a backup that is being made, and is then removed', async (t) => {
-  const server = await syncServer(t);
-  const ann = await server.person('ann');
-  const talk = await ann.create(DECK);
-  for (let i = 0; i < 3; i++) await talk.write('comments', bytes(`comment ${i}`));
-  const files = () => filesIn(join(server.dir, 'files')).length;
-  server.purge();
-  assert.equal(files(), 4);
-  server.purge();
-  assert.equal(files(), 2);
-  assert.equal((await ann.open(talk.id)).text, DECK);
 });
 
 test('the desktop app does not open the store of the server', async (t) => {

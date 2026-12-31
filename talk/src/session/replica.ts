@@ -1,6 +1,6 @@
 import type { AppliedOp, Newer, OpAnswer, OpRequest, Patch, Version } from './protocol.ts';
 import { formatVersion, parseVersion } from './protocol.ts';
-import { alignTo, apply, checksum, coreOf, diff, mergePatches, moveOffsets, placed, shift, valid, wellFormed } from './patch.ts';
+import { alignTo, apply, checksum, coreOf, diff, firstOf, mergePatches, moveOffsets, placed, shift, valid, wellFormed } from './patch.ts';
 
 export type Side = 'ours' | 'theirs';
 
@@ -103,7 +103,7 @@ export class Replica {
     if (!this.flight && this.mine === this.base) this.places = [];
   }
 
-  outgoing(held?: (text: string) => string[]): OpRequest | null {
+  outgoing(held?: (text: string) => string[], most = Infinity): OpRequest | null {
     if (this.flight || this.needsResync || this.blocked || this.n < this.waitFor || this.mine === this.base) return null;
     let patches = this.ours(this.base);
     if (held) {
@@ -111,6 +111,7 @@ export class Replica {
       patches = patches.filter((p) => !paths.some((path) => p.text.includes(path)));
       if (patches.length && held(apply(this.base, patches)).length) return null;
     }
+    patches = firstOf(patches, most);
     if (patches.length === 0) return null;
     this.flight = { client: this.id, seq: ++this.seq, patches, answered: false, accepted: null };
     return { client: this.id, seq: this.seq, base: this.version, patches };

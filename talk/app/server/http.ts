@@ -467,12 +467,12 @@ function writeThumb(req: IncomingMessage, res: ServerResponse, url: URL, thumb: 
 
 export async function startAppServer(
   config: ServerConfig,
-  options: { store?: AppStore; log?: (message: string) => void; grants?: CopyGrants; device?: Device; journals?: EditJournals; key?: string; launchBrowser?: LaunchBrowser } = {},
+  options: { store?: AppStore; log?: (message: string) => void; grants?: CopyGrants; device?: Device; journals?: EditJournals; key?: string; launchBrowser?: LaunchBrowser; freeBytes?: () => number } = {},
 ): Promise<RunningAppServer> {
   const log = options.log ?? ((m: string) => process.stderr.write(`${m}\n`));
   const store = options.store ?? new FileStore(join(config.dataDir, 'store.json'));
   const device = options.device ?? null;
-  const sync = device ? null : new SyncServer(config, log);
+  const sync = device ? null : new SyncServer(config, log, options.freeBytes);
   const pool = new ProjectPool(config, log, device, options.journals);
   const grants = options.grants ?? new CopyGrants();
   const ticketSecret = config.internalSecret || randomBytes(32).toString('base64url');

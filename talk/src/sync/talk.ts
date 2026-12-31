@@ -2,18 +2,35 @@ import { Authority } from '../session/authority.ts';
 import { diff, mergeTexts, type Patch } from '../session/patch.ts';
 import { formatVersion, parseVersion, type AppliedOp, type OpAnswer, type OpRequest, type Version } from '../session/protocol.ts';
 import { Replica } from '../session/replica.ts';
-import { HEAD, KEY, knows, SYNC_PATH, VERSION, WINDOW, type AccountInfo, type Feed, type SealedChange, type SealedPart, type SyncRole, type TalkInfo } from './protocol.ts';
-import { fromBase64Url, NewerFormat, randomBytes, TalkKey, textOf, toBase64Url, utf8, type Bytes, type PersonKey } from './seal.ts';
+import {
+  BOX_MAX,
+  HEAD,
+  KEY,
+  knows,
+  SYNC_PATH,
+  VERSION,
+  WINDOW,
+  type AccountInfo,
+  type Feed,
+  type SealedChange,
+  type SealedPart,
+  type SyncRole,
+  type TalkInfo,
+} from './protocol.ts';
+import { fromBase64Url, NewerFormat, randomBytes, SEAL_BYTES, TalkKey, textOf, toBase64Url, utf8, type Bytes, type PersonKey } from './seal.ts';
 
 const DECK = 'index.html';
 const EPOCH = 'talk';
 const FOLD_AFTER = 500;
+const FOLD_BYTES = BOX_MAX;
 const CLIENTS = 1000;
+const PIECE_BYTES = BOX_MAX - SEAL_BYTES;
+const CHANGE_LETTERS = BOX_MAX / 8;
 
 type Applied = [client: string, seq: number][];
 type Content = { patches: Patch[]; restores?: Applied };
-type Change = Omit<SealedChange, 'box'> & { content: Content | null };
-type Head = { name: string; gone?: true };
+type Change = Omit<SealedChange, 'box'> & { size: number; content: Content | null };
+type Head = { name: string; file?: string; size?: number; gone?: true };
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 type KnownPart = Omit<SealedPart, 'head'> & Partial<Head>;
 
@@ -86,9 +103,8 @@ export class SyncAccount {
     return this.json('GET', 'talks');
   }
 
-  async create(deck: string): Promise<SyncTalk> {
-    const key = await TalkKey.make(toBase64Url(randomBytes(16)));
-    const talk = new SyncTalk(this, key);
+  async create(deck: string, key?: TalkKey): Promise<SyncTalk> {
+    const talk = new SyncTalk(this, key ?? (await TalkKey.make()));
     await talk.begin(deck);
     return talk;
   }
@@ -114,6 +130,7 @@ export class SyncTalk {
   private replica: Replica | null = null;
   private past: Version[] = [];
   private upto = 0;
+  private sizes: { n: number; size: number }[] = [];
   private own = 0;
   private sending: { request: OpRequest; box: Bytes; stored: boolean } | null = null;
   private turn: Promise<unknown> = Promise.resolve();
@@ -161,7 +178,7 @@ export class SyncTalk {
   send(): Promise<void> {
     return this.alone(async () => {
       if (!this.sending) {
-        const request = this.replica!.outgoing();
+        const request = this.replica!.outgoing(undefined, CHANGE_LETTERS);
         if (!request) return;
         const { client, seq, base, patches } = request;
         this.sending = { request, box: await this.sealedChange({ client, seq, base: parseVersion(base)!.n }, { patches }), stored: false };
@@ -180,11 +197,12 @@ export class SyncTalk {
   }
 
   async receive(wait = 0): Promise<void> {
+    const { replica } = this;
+    if (!replica) return this.alone(() => this.load());
     const asked = this.version;
-    const { feed, changes, parts } = await this.feed(wait);
+    const { feed, changes, parts } = await this.feed(`wait=${wait}`);
     if (this.version !== asked) return;
     if (!feed.follows) return this.alone(() => this.load());
-    const replica = this.replica!;
     this.order.follow(
       changes,
       nOf(feed),
@@ -197,16 +215,18 @@ export class SyncTalk {
       },
     );
     if (!replica.inFlight) this.sending = null;
-    this.arrived(feed, parts);
+    for (const part of parts) this.take(part);
+    this.arrived(feed, changes);
+    if (feed.more) await this.receive();
   }
 
   async read(name: string): Promise<Bytes | null> {
-    const part = this.parts.get(name);
-    return !part || part.gone ? null : (await this.contents(part.id)).bytes;
+    const known = this.parts.get(name);
+    return !known || known.gone ? null : (await this.contents(known.id)).bytes;
   }
 
   async write(name: string, bytes: Bytes | null): Promise<void> {
-    await this.put(name, bytes, '');
+    await this.put(name, bytes);
   }
 
   async share(account: number, role: SyncRole, publicKey: string): Promise<void> {
@@ -219,9 +239,11 @@ export class SyncTalk {
 
   async begin(deck: string): Promise<void> {
     const id = await this.key.partId(DECK);
+    const bytes = deckWith([], deck);
+    const file = await this.upload(id, bytes);
+    const head = await this.sealedHead(id, { name: DECK, file, size: bytes.length });
     const wrapped = await this.key.wrapFor(this.account.key.publicKey);
-    const [head, box] = await this.sealed(id, { name: DECK }, deckWith([], deck));
-    await this.account.request('PUT', `talks/${this.id}?deck=${id}`, box, { [HEAD]: head, [KEY]: toBase64Url(wrapped) });
+    await this.account.request('PUT', `talks/${this.id}?deck=${id}&file=${file}`, undefined, { [HEAD]: head, [KEY]: toBase64Url(wrapped) });
     await this.receive();
   }
 
@@ -231,30 +253,49 @@ export class SyncTalk {
     return next;
   }
 
-  private async feed(wait: number): Promise<{ feed: Feed; changes: Change[]; parts: KnownPart[] }> {
-    const feed = await this.account.json<Feed>('GET', `talks/${this.id}/changes?past=${this.past.join()}&wait=${wait}`);
-    const changes = await Promise.all(feed.changes.map(({ box, ...change }) => this.opened(change, box)));
+  private async feed(query: string): Promise<{ feed: Feed; changes: Change[]; parts: KnownPart[] }> {
+    const feed = await this.account.json<Feed>('GET', `talks/${this.id}/changes?past=${this.past.join()}&${query}`);
+    const changes = await Promise.all(feed.changes.map(({ box, ...change }) => this.opened(change, fromBase64Url(box))));
     const parts = await Promise.all(feed.parts.map(async ({ head, ...part }) => ({ ...part, ...(await this.headOf(part.id, head).catch(() => ({}))) })));
     return { feed, changes, parts };
   }
 
-  private async json(label: string, box: string): Promise<unknown> {
-    return JSON.parse(textOf(await this.key.open(label, fromBase64Url(box))));
+  private async whole(): Promise<{ feed: Feed; changes: Change[]; parts: Map<string, KnownPart> }> {
+    const pages = [await this.feed('whole=0')];
+    for (let { feed } = pages[0]; feed.more; feed = pages.at(-1)!.feed) {
+      const page = await this.feed(`whole=${nOf(feed) + 1}`);
+      if (page.feed.upto !== feed.upto || !knows(page.feed.past, feed.past.at(-1)!)) return this.whole();
+      pages.push(page);
+    }
+    return {
+      feed: pages.at(-1)!.feed,
+      changes: pages.flatMap(({ changes }) => changes),
+      parts: new Map(pages.flatMap(({ parts }) => parts).map((part) => [part.id, part])),
+    };
+  }
+
+  private async json(label: string, box: Bytes): Promise<unknown> {
+    return JSON.parse(textOf(await this.key.open(label, box)));
   }
 
   private async headOf(id: string, box: string): Promise<Head> {
-    const head = (await this.json(`head ${id}`, box)) as Head;
+    const head = (await this.json(`head ${id}`, fromBase64Url(box))) as Head;
     if ((await this.key.partId(head.name)) !== id) throw new Error('this head belongs to another part');
     return head;
   }
 
-  private async opened(change: Omit<SealedChange, 'box'>, box: string): Promise<Change> {
+  private async sealedHead(id: string, head: Head): Promise<string> {
+    return toBase64Url(await this.key.seal(`head ${id}`, utf8(JSON.stringify(head))));
+  }
+
+  private async opened(change: Omit<SealedChange, 'box'>, box: Bytes): Promise<Change> {
+    const size = box.length;
     try {
       const content = (await this.json(labelOf(change), box)) as Content;
-      return { ...change, content: isContent(content) ? content : null };
+      return { ...change, size, content: isContent(content) ? content : null };
     } catch (e) {
       if (e instanceof NewerFormat) throw e;
-      return { ...change, content: null };
+      return { ...change, size, content: null };
     }
   }
 
@@ -279,11 +320,11 @@ export class SyncTalk {
 
   private async load(): Promise<void> {
     const asked = this.version;
-    const { feed, changes, parts } = await this.feed(0);
-    const { version, bytes } = await this.contents(feed.deck);
+    const { feed, changes, parts } = await this.whole();
+    const deck = await this.contents(feed.deck);
     if (this.version !== asked) return;
-    if (version !== parts.find((part) => part.id === feed.deck)?.version) return this.load();
-    const { applied, text } = deckOf(bytes);
+    if (deck.version !== parts.get(feed.deck)?.version) return this.load();
+    const { applied, text } = deckOf(deck.bytes);
     const next = new Order(text, feed.upto, applied);
     let common: string | null = null;
     const see = () => {
@@ -303,8 +344,9 @@ export class SyncTalk {
     this.order = next;
     this.sending = null;
     this.own = 0;
-    this.known.clear();
-    this.arrived(feed, parts);
+    this.sizes = [];
+    this.arrived(feed, changes);
+    this.known = parts;
   }
 
   private async restore(text: string, over: Order, base: number, version: Version): Promise<void> {
@@ -317,34 +359,56 @@ export class SyncTalk {
     }
   }
 
-  private arrived(feed: Feed, parts: KnownPart[]): void {
+  private arrived(feed: Feed, changes: Change[]): void {
     this.role = feed.role;
     this.past = feed.past;
     this.upto = feed.upto;
-    for (const part of parts) this.known.set(part.id, part);
+    this.sizes = [...this.sizes, ...changes].filter(({ n }) => n > feed.upto).map(({ n, size }) => ({ n, size }));
   }
 
-  private async contents(id: string): Promise<{ version: Version; bytes: Bytes }> {
+  private take(part: KnownPart): void {
+    const known = this.known.get(part.id);
+    if (!known || numberIn(part.version) > numberIn(known.version)) this.known.set(part.id, part);
+  }
+
+  private async contents(id: string): Promise<Head & { version: Version; bytes: Bytes }> {
     const response = await this.account.request('GET', `talks/${this.id}/parts/${id}`);
-    return { version: response.headers.get(VERSION)!, bytes: await this.key.open(`part ${id}`, new Uint8Array(await response.arrayBuffer())) };
+    const head = await this.headOf(id, response.headers.get(HEAD)!);
+    const box = new Uint8Array(await response.arrayBuffer());
+    const pieces = Math.ceil(box.length / BOX_MAX);
+    if (box.length - pieces * SEAL_BYTES !== head.size) throw new Error('this part is not complete');
+    const bytes = new Uint8Array(head.size);
+    for (let i = 0; i < pieces; i++) bytes.set(await this.key.open(pieceOf(id, head.file!, i), box.subarray(i * BOX_MAX, (i + 1) * BOX_MAX)), i * PIECE_BYTES);
+    return { version: response.headers.get(VERSION)!, ...head, bytes };
   }
 
-  private async sealed(id: string, head: Head, bytes: Bytes): Promise<[head: string, box: Bytes]> {
-    return [toBase64Url(await this.key.seal(`head ${id}`, utf8(JSON.stringify(head)))), await this.key.seal(`part ${id}`, bytes)];
+  private async upload(id: string, bytes: Bytes, query = ''): Promise<string> {
+    const file = await this.key.fileId(id, bytes);
+    const path = `talks/${this.id}/pieces/${id}?file=${file}${query}`;
+    const pieces = Math.max(1, Math.ceil(bytes.length / PIECE_BYTES));
+    let { n } = pieces > 1 ? await this.account.json<{ n: number }>('GET', path) : { n: 0 };
+    while (n < pieces) {
+      const box = await this.key.seal(pieceOf(id, file, n), bytes.subarray(n * PIECE_BYTES, (n + 1) * PIECE_BYTES));
+      ({ n } = await this.account.json<{ n: number }>('PUT', `${path}&i=${n}`, box));
+    }
+    return file;
   }
 
-  private async put(name: string, bytes: Bytes | null, query: string): Promise<void> {
+  private async put(name: string, bytes: Bytes | null, query = ''): Promise<void> {
     const id = await this.key.partId(name);
-    const head: Head = bytes ? { name } : { name, gone: true };
-    const [sealedHead, box] = await this.sealed(id, head, bytes ?? new Uint8Array());
     const was = this.known.get(id)?.version ?? '';
-    const part = await this.account.json<Omit<SealedPart, 'head'>>('PUT', `talks/${this.id}/parts/${id}?was=${was}${query}`, bytes ? box : undefined, { [HEAD]: sealedHead });
-    this.known.set(id, { ...part, ...head });
+    const file = bytes && (await this.upload(id, bytes, query));
+    const head: Head = file ? { name, file, size: bytes.length } : { name, gone: true };
+    const path = `talks/${this.id}/parts/${id}?was=${was}${file ? `&file=${file}` : ''}${query}`;
+    const part = await this.account.json<Omit<SealedPart, 'head'>>('PUT', path, undefined, { [HEAD]: await this.sealedHead(id, head) });
+    this.take({ ...part, ...head });
   }
 
   private async fold(): Promise<void> {
     const { n, text } = this.order;
-    if (this.own !== n || n - this.upto < this.foldAfter) return;
+    const size = this.sizes.reduce((sum, one) => sum + one.size, 0);
+    if (this.own !== n || (n - this.upto < this.foldAfter && size < FOLD_BYTES)) return;
+    this.own = 0;
     try {
       await this.put(DECK, deckWith(this.order.table(), text), `&upto=${this.version}`);
     } catch (e) {
@@ -423,6 +487,7 @@ class Order {
   private fill(to: number, applied: (op: AppliedOp) => void): void {
     while (this.n < to) applied(this.authority.enter([], '').op!);
   }
+
 }
 
 const isTable = (table: unknown): table is Applied =>
@@ -430,7 +495,11 @@ const isTable = (table: unknown): table is Applied =>
 
 const isContent = (content: Content | null): boolean => content?.restores === undefined || isTable(content.restores);
 
-const nOf = (feed: Feed): number => parseVersion(feed.past.at(-1))!.n;
+const numberIn = (version: string): number => parseVersion(version)?.n ?? -1;
+
+const nOf = (feed: Feed): number => numberIn(feed.past.at(-1)!);
+
+const pieceOf = (part: string, file: string, i: number): string => `piece ${part} ${file} ${i}`;
 
 const labelOf = ({ client, seq, base }: { client: string; seq: number; base: number }): string => `change ${client} ${seq} ${base}`;
 
@@ -441,4 +510,3 @@ function deckOf(bytes: Bytes): { applied: Applied; text: string } {
   const end = all.indexOf('\n');
   return { applied: JSON.parse(all.slice(0, end)), text: all.slice(end + 1) };
 }
-

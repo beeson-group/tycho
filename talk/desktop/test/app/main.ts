@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
+import { SHOW_PLACE } from '../../../app/web/src/desktop-labels.ts';
 import { startDesktop, type Desktop } from '../../app.ts';
 import {
   answers,
@@ -173,9 +174,13 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       await until(async () => (await at()) === 0, 'the first slide of the show');
       type('Right');
       await until(async () => (await at()) === 1, 'the next slide in the show');
+      const audience = (text: string) =>
+        until(() => inDeck(window, `document.querySelector('.beeson-edit-presenter .audience').textContent === '${text}'`), text);
+      await audience(`The show is open in a separate ${SHOW_PLACE}`);
       await picture(window, 'presenter');
       (screen as unknown as NodeJS.EventEmitter).emit('display-removed', {}, { id: -7 });
       await until(() => show.isDestroyed(), 'the end of the show');
+      await audience(`The show ${SHOW_PLACE} is closed`);
       assert.equal(await presenter(), true);
       type('Escape');
       await until(async () => !(await presenter()), 'the end of Presenter View');

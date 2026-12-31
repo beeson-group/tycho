@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { desktop } from '../desktop.ts';
+import { SHOW_PLACE } from '../desktop-labels.ts';
 import { api, HttpError, type ExportJob, type FileEntry, type GitPullResult, type PreloadedProject, type Project } from '../api.ts';
 import type { Move } from '../../../../src/references.ts';
 import { kindOf } from '../../../../src/files/tree.ts';
@@ -435,7 +436,7 @@ export function WorkspaceView({ projectId, preloaded, updateTheme, onBack }: Pro
     title: project?.title ?? '',
     shown: [canEdit && 'slides', 'files', !desktop && 'git', upgradeAvailable && canEdit && 'theme', !desktop && 'exports'].filter(Boolean),
     share: !desktop,
-    screens: !!desktop,
+    showPlace: desktop ? SHOW_PLACE : undefined,
     sheet: phone,
   });
   const toDeck = (message: object) => {

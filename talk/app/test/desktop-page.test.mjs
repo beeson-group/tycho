@@ -7,7 +7,7 @@ import { menuTemplate } from '../../desktop/menu.ts';
 import { launch } from '../../scripts/chrome.mjs';
 import { press as pressKeys } from '../../test/helpers/editor.mjs';
 import { startDeviceServer } from '../server/device-server.ts';
-import { LABELS, SYSTEM_LABELS } from '../web/src/desktop-labels.ts';
+import { LABELS, SHOW_PLACE, SYSTEM_LABELS } from '../web/src/desktop-labels.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 const ALLOWED = new Set([...Object.values(LABELS), ...Object.values(SYSTEM_LABELS)]);
@@ -275,6 +275,11 @@ for (const [desktop, screens] of [
       await until(beside ? `!!document.querySelector('dialog.beeson-edit-presenter[open]')` : `!!document.querySelector('.beeson-edit-show iframe')`);
       assert.equal(await inDeck(`!!document.querySelector('.beeson-edit-show')`), !beside);
       assert.equal(await inDeck(`!!document.querySelector('dialog.beeson-edit-presenter[open]')`), beside);
+      if (beside) {
+        assert.equal(await inDeck(`document.querySelector('.beeson-edit-presenter .open-show').title`), `Open the show in a ${SHOW_PLACE} of its own`);
+        const texts = `[...document.querySelectorAll('.beeson-edit-presenter, .beeson-edit-presenter *')].map((e) => [e.title, e.getAttribute('aria-label'), e.textContent].join(' ')).join(' ')`;
+        assert.doesNotMatch(await inDeck(texts), /\btab\b/);
+      }
       await page.close();
     },
   );

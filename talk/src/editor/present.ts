@@ -314,8 +314,9 @@ export class Presenter {
   private press: { id: string; resize: boolean; x: number; y: number; from: Spot; box: { width: number; height: number }; layout: Layout } | null = null;
   private done: ((kept: boolean | null) => void) | null = null;
   private reopen: (() => Promise<Window | null>) | null = null;
-  private readonly openShow = tool('Open Show', 'Open the show in a tab of its own');
+  private readonly openShow = tool('Open Show', '');
   private readonly blocked = make('div', 'blocked');
+  private readonly blockedText = make('span');
 
   constructor(app: App) {
     this.app = app;
@@ -416,7 +417,7 @@ export class Presenter {
     this.openShow.addEventListener('click', () => void this.tryShow().catch((e) => this.app.fail(e)));
     this.blocked.setAttribute('role', 'alert');
     this.blocked.hidden = true;
-    this.blocked.append(make('span', '', 'The browser blocked the show tab. Allow pop-ups for this page, then press Open Show.'), this.openShow);
+    this.blocked.append(this.blockedText, this.openShow);
     const info = make('div', 'group');
     info.append(audience, hint);
     const foot = make('div', 'bar foot');
@@ -514,6 +515,8 @@ export class Presenter {
     this.sent = null;
     this.reopen = audience ? null : reopen;
     this.parts.audience.textContent = '';
+    this.openShow.title = `Open the show in a ${this.app.showPlace} of its own`;
+    this.blockedText.textContent = `The browser blocked the show ${this.app.showPlace}. Allow pop-ups for this page, then press Open Show.`;
     this.blocked.hidden = !this.reopen;
     this.times.clear();
     this.elapsed = 0;
@@ -770,7 +773,7 @@ export class Presenter {
     try {
       if (w.closed) {
         this.audience = null;
-        this.parts.audience.textContent = 'The show tab is closed';
+        this.parts.audience.textContent = `The show ${this.app.showPlace} is closed`;
         return;
       }
       reveal = (w as unknown as { Reveal?: RevealLike }).Reveal;
@@ -782,7 +785,7 @@ export class Presenter {
       this.parts.audience.textContent = 'Opening the show…';
       return;
     }
-    this.parts.audience.textContent = 'The show is open in a separate tab';
+    this.parts.audience.textContent = `The show is open in a separate ${this.app.showPlace}`;
     const { h, f } = reveal.getIndices();
     const there = `${h}/${f ?? -1}`;
     if (this.sent !== null && there !== this.sent && h < this.list.length) {

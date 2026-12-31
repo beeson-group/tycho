@@ -8,4 +8,6 @@ export const LABELS = {
   openFolder: 'Open Folder…',
 } as const;
 
+export const SHOW_PLACE = 'window';
+
 export const SYSTEM_LABELS = { settings: 'Settings…', settingsWindow: 'Settings', file: 'File' } as const;

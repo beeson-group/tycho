@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test, { after, before } from 'node:test';
@@ -357,6 +357,159 @@ test('a deck changed offline and in the app is merged three ways and uploaded wi
   assert.match(session.authority.text, /Edited offline\./);
   assert.equal(readFileSync(deck, 'utf8'), session.authority.text);
   assert.equal(readFileSync(join(dir, '.slides-sync', 'base', 'index.html'), 'utf8'), session.authority.text);
+});
+
+const command = (dir, ...args) =>
+  new Promise((done) => {
+    const child = execFile(process.execPath, [CLI, 'sync', dir, ...args], { env, encoding: 'utf8' }, (e, stdout, stderr) => done({ status: e ? e.code : 0, stdout, stderr }));
+    child.stdin.end();
+  });
+
+const NUMBERS = ['One', 'Two', 'Three', 'Four', 'Five', 'Six'];
+const EARLIER = 'index.html was written with an earlier text of the session, and sync keeps the newer edits and writes them back\n';
+const slidesOf = (numbers) => numbers.map((n) => `<section>\n  <h2>Heading ${n}</h2>\n  <p>Text ${n}</p>\n</section>\n`).join('');
+
+async function makeSixHeadings(linked = false) {
+  const made = await makeProject(linked);
+  const { session, dir } = made;
+  const deck = join(dir, 'index.html');
+  const at = session.authority.text.lastIndexOf('</section>') + '</section>'.length;
+  session.authority.enter([{ start: at, end: at, text: `\n${slidesOf(NUMBERS)}` }], 'test');
+  assert.equal((await command(dir)).status, 0);
+  return { ...made, deck, read: readFileSync(deck, 'utf8'), heading: (n) => session.authority.text.match(new RegExp(`<h2>(Heading ${n}\\b.*?)</h2>`))?.[1] };
+}
+
+const inTheApp = (session, numbers) => numbers.forEach((n) => edit(session, `<h2>Heading ${n}</h2>`, `<h2>Heading ${n} in the app</h2>`));
+
+for (const between of [false, true]) {
+  test(`an agent that saves a text read before five edits of the app keeps these edits, ${between ? 'with' : 'without'} a sync between its read and its save`, async () => {
+    const { session, dir, deck, read, heading } = await makeSixHeadings();
+    for (const n of NUMBERS.slice(0, 5)) {
+      inTheApp(session, [n]);
+      if (between) assert.equal((await command(dir)).status, 0);
+    }
+    writeFileSync(deck, read.replace('Heading Six', 'Heading Six of the agent'));
+    const synced = await command(dir);
+    assert.deepEqual([synced.status, synced.stderr], [0, '']);
+    const kept = NUMBERS.slice(0, 5).filter((n) => heading(n) === `Heading ${n} in the app`);
+    assert.equal(kept.length, 5, `${kept.length} of 5 edits of the app are kept`);
+    assert.equal(heading('Six'), 'Heading Six of the agent');
+    assert.equal(readFileSync(deck, 'utf8'), session.authority.text);
+  });
+}
+
+test('an agent that saves again from the text it saved before keeps the edits that the app made in between', async () => {
+  const { session, dir, deck, read, heading } = await makeSixHeadings();
+  const first = read.replace('Heading Six', 'Heading Six of the agent');
+  for (const [mine, numbers] of [[first, NUMBERS.slice(0, 5)], [first.replace('Text Six', 'Text Six of the agent'), ['Six of the agent']]]) {
+    inTheApp(session, numbers);
+    assert.equal((await command(dir)).status, 0);
+    writeFileSync(deck, mine);
+    assert.equal((await command(dir)).status, 0);
+  }
+  assert.deepEqual(NUMBERS.map(heading), [...NUMBERS.slice(0, 5), 'Six of the agent'].map((n) => `Heading ${n} in the app`));
+  assert.match(session.authority.text, /Text Six of the agent/);
+});
+
+test('an agent that saves a text read before an edit of the app in the same heading gets a conflict, and the branch of its edits keeps the other edits of the app', async () => {
+  for (const linked of [false, true]) {
+    const { session, dir, deck, read, remote } = await makeSixHeadings(linked);
+    inTheApp(session, NUMBERS.slice(0, 5));
+    assert.equal((await command(dir)).status, 0);
+    const { text } = session.authority;
+    const mine = read.replace('Heading One', 'Heading One of the agent').replace('Heading Six', 'Heading Six of the agent');
+    writeFileSync(deck, mine);
+    const synced = await command(dir, '--branch', 'vestini/offline');
+    assert.equal(synced.status, 2, synced.stderr);
+    assert.equal(session.authority.text, text);
+    assert.equal(readFileSync(deck, 'utf8'), text);
+    const [kept] = readdirSync(join(dir, '.slides-sync', 'conflicts'));
+    assert.equal(readFileSync(join(dir, '.slides-sync', 'conflicts', kept, 'index.html'), 'utf8'), mine);
+    if (linked) assert.equal(git(remote, 'show', 'vestini/offline:index.html'), text.replace('Heading One in the app', 'Heading One in the app of the agent').replace('Heading Six', 'Heading Six of the agent').trim());
+  }
+});
+
+test('an agent that rewrites a heading and a slide which it read after the app changed them is uploaded without a conflict', async () => {
+  const { session, dir, deck } = await makeSixHeadings();
+  const added = (words) => `<section>\n${words.map((w) => `  <p>${w}</p>\n`).join('')}</section>\n`;
+  const first = added(['a', 'b', 'c', 'd']);
+  inTheApp(session, ['One']);
+  edit(session, slidesOf(['Two']), `${first}${slidesOf(['Two'])}`);
+  assert.equal((await command(dir)).status, 0);
+  const mine = readFileSync(deck, 'utf8').replace('Heading One in the app', 'Heading 1').replace(first, added(['e', 'f', 'g', 'h']));
+  writeFileSync(deck, mine);
+  const synced = await command(dir);
+  assert.deepEqual([synced.status, synced.stderr], [0, '']);
+  assert.equal(session.authority.text, mine);
+});
+
+test('a deck changed back to an earlier text keeps the newer edits of the app with a line, and an edit that the folder itself takes back is uploaded', async () => {
+  const { session, dir, deck, read } = await makeSixHeadings();
+  inTheApp(session, NUMBERS.slice(0, 5));
+  assert.equal((await command(dir)).stderr, '');
+  const newer = session.authority.text;
+  writeFileSync(deck, read);
+  const back = await command(dir);
+  assert.deepEqual([back.status, back.stderr], [0, EARLIER]);
+  assert.equal(session.authority.text, newer);
+  assert.equal(readFileSync(deck, 'utf8'), newer);
+
+  writeFileSync(deck, newer.replace('Heading Six', 'Heading Six of the agent'));
+  assert.equal((await command(dir)).stderr, '');
+  assert.notEqual(session.authority.text, newer);
+  writeFileSync(deck, newer);
+  assert.equal((await command(dir)).stderr, '');
+  assert.equal(session.authority.text, newer);
+});
+
+test('a sync without a changed file does not open the earlier texts, and their count is bounded', async () => {
+  const { session, dir, deck, read } = await makeSixHeadings();
+  const earlier = join(dir, '.slides-sync', 'earlier', 'index.html');
+  assert.ok(readdirSync(earlier).length > 0);
+  for (let n = 1; n <= 1200; n++) writeFileSync(join(earlier, String(n)), `${n}\n`);
+  inTheApp(session, ['One']);
+  assert.deepEqual((await syncProjectCommand(dir, env)).downloaded, ['index.html']);
+  assert.deepEqual(readdirSync(earlier).map(Number).sort((a, b) => a - b), Array.from({ length: 1000 }, (_, i) => i + 202));
+  assert.equal(readFileSync(join(earlier, '1201'), 'utf8'), read);
+
+  renameSync(earlier, join(root, `earlier-${count}`));
+  symlinkSync(join(root, `earlier-${count}`), earlier, 'junction');
+  const quiet = await syncProjectCommand(dir, env);
+  assert.deepEqual([quiet.uploaded, quiet.downloaded, quiet.conflicts], [[], [], []]);
+  writeFileSync(deck, read);
+  await assert.rejects(syncProjectCommand(dir, env), /symlink/);
+});
+
+test('a style sheet renamed in the folder keeps its earlier texts, hence an old copy saved under the new name keeps the edits of the app', async () => {
+  const { dir, project } = await makeProject(false);
+  const served = (rel) => join(srv.pool.projectDir(project.id), rel);
+  const read = 'h1 { color: red }\n\nh2 { color: red }\n\nh3 { color: red }\n';
+  writeFileSync(join(dir, 'src', 'look.css'), read);
+  await syncProjectCommand(dir, env);
+  writeFileSync(served('src/look.css'), read.replace('h1 { color: red }', 'h1 { color: blue }'));
+  await syncProjectCommand(dir, env);
+  renameSync(join(dir, 'src', 'look.css'), join(dir, 'src', 'style.css'));
+  assert.deepEqual((await syncProjectCommand(dir, env)).renamed.map(({ from, to }) => [from, to]), [['src/look.css', 'src/style.css']]);
+  writeFileSync(join(dir, 'src', 'style.css'), read.replace('h3 { color: red }', 'h3 { color: green }'));
+  assert.deepEqual((await syncProjectCommand(dir, env)).conflicts, []);
+  const both = 'h1 { color: blue }\n\nh2 { color: red }\n\nh3 { color: green }\n';
+  assert.deepEqual([readFileSync(served('src/style.css'), 'utf8'), readFileSync(join(dir, 'src', 'style.css'), 'utf8')], [both, both]);
+});
+
+test('a file that is not UTF-8 is uploaded as it is, without a search of its earlier texts', async () => {
+  const { dir, project } = await makeProject(false);
+  const served = join(srv.pool.projectDir(project.id), 'data', 'names.csv');
+  const local = join(dir, 'data', 'names.csv');
+  const latin = (...lines) => Buffer.from(`${lines.join('\n')}\n`, 'latin1');
+  writeFileSync(local, latin('é', 'b', 'c', 'd'));
+  await syncProjectCommand(dir, env);
+  writeFileSync(served, latin('é', 'app', 'c', 'd'));
+  await syncProjectCommand(dir, env);
+  assert.equal(existsSync(join(dir, '.slides-sync', 'earlier', 'data', 'names.csv')), false);
+  const stale = latin('é', 'b', 'c', 'agent');
+  writeFileSync(local, stale);
+  assert.deepEqual((await syncProjectCommand(dir, env)).uploaded, ['data/names.csv']);
+  assert.ok(readFileSync(served).equals(stale));
 });
 
 test('conflicting offline edits of a linked project go onto a branch made from the commit the copy started from', async () => {

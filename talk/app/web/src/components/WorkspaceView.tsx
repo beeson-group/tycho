@@ -6,7 +6,7 @@ import { uncovered } from '../tree.ts';
 import { Files } from './Files.tsx';
 import { FileView, type Draft } from './FileView.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
-import { Action, Dialog, failure, HomeLogo, Segmented, Toast } from './ui.tsx';
+import { Action, Dialog, failure, Home, Segmented, Toast } from './ui.tsx';
 
 const listed = (n: string[]) => (n.length < 3 ? n.join(' and ') : `${n.slice(0, -1).join(', ')}, and ${n.at(-1)}`);
 
@@ -533,7 +533,7 @@ export function WorkspaceView({ projectId, preloaded, updateTheme, onBack }: Pro
   const titlebar = (
     <header className={over ? 'titlebar over' : 'titlebar'}>
       <button type="button" className="back" onClick={onBack} title="Back to the talks" aria-label="Back to the talks">
-        <HomeLogo />
+        <Home />
       </button>
       {titled && project && <strong>{project.title}</strong>}
       {titled && upgradeAvailable && canEdit && (

@@ -515,7 +515,7 @@ async function longestStall(act) {
 async function stallsOnChain(t, texts) {
   const deck = readFileSync('index.html', 'utf8'), at = deck.indexOf('\n</tycho-viewer>');
   const { file, authority, disk } = setup(t, deck, { quiet: 5, latest: 20, poll: 20 });
-  for (let k = 1; k <= texts; k++) disk.remember(`${deck.slice(0, at)}${'x'.repeat(k)}${deck.slice(at)}`);
+  for (let k = 1; k <= texts; k++) disk.earlier.remember(`${deck.slice(0, at)}${'x'.repeat(k)}${deck.slice(at)}`);
   authority.enter([{ start: at, end: at, text: 'x'.repeat(texts) }], 'Ann');
   await until(() => readFileSync(file, 'utf8') === authority.text, 'the write of the last text of the chain');
   disk.start();

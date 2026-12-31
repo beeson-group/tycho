@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { opens } from '../../../../src/image-file.ts';
 import { DEFAULT_LOGOS, LOGO_LABELS } from '../../../../src/layout.mjs';
 import { api, copyText, type CliToken, type DeletedProject, type LogoName, type Logos, type User } from '../api.ts';
-import { Action, ago, Avatar, Dialog, failure, HomeLogo, Menu, useMenu } from './ui.tsx';
+import { Action, ago, Avatar, Dialog, failure, Home, Menu, useMenu } from './ui.tsx';
 
 export type Section = 'talks' | 'admin';
 
@@ -27,8 +27,7 @@ export function Shell({ user, deleted, onRestored, onGo, onLogout, tools, childr
     <div className="browser">
       <header className="tool">
         <button type="button" className="brand" onClick={() => onGo('talks')}>
-          <HomeLogo />
-          tycho.talk
+          <Home />
         </button>
         {tools}
       </header>

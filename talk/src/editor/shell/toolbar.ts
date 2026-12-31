@@ -702,7 +702,7 @@ export function install(app: App): void {
 
   app.listen('history', update);
   app.listen('report', update);
-  app.onPanelRefresh(['content', 'selection', 'slide', 'structure', 'layout'], update);
+  app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], update);
   let width = 0;
   new ResizeObserver(() => {
     if (top.clientWidth === width) return;

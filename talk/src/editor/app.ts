@@ -24,12 +24,6 @@ export type Deck = {
 };
 
 export type Flag = 'content' | 'selection' | 'slide' | 'structure' | 'layout';
-type Refresher = { flags: Flag[]; refresh(flags: ReadonlySet<Flag>): void; panel: boolean };
-const SLIDE: ReadonlySet<Flag> = new Set<Flag>(['slide']);
-const whenIdle = (run: () => void): void => {
-  if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 100 });
-  else setTimeout(run);
-};
 export const ALL: Flag[] = ['content', 'selection', 'slide', 'structure', 'layout'];
 
 export type Region = 'canvas' | 'text' | 'field' | 'navigator' | 'notes' | 'inspector' | 'dialog';
@@ -181,8 +175,7 @@ export class App {
   steps!: Pane;
 
   private readonly listeners = new Map<Event, (() => void)[]>();
-  private readonly refreshers: Refresher[] = [];
-  private readonly waiting = new Set<Refresher>();
+  private readonly refreshers: { flags: Flag[]; refresh(flags: ReadonlySet<Flag>): void }[] = [];
   private pending = new Set<Flag>();
   private scheduled = false;
   private noted: Note | null = null;
@@ -326,11 +319,7 @@ export class App {
   }
 
   onRefresh(flags: Flag[], refresh: (flags: ReadonlySet<Flag>) => void): void {
-    this.refreshers.push({ flags, refresh, panel: false });
-  }
-
-  onPanelRefresh(flags: Flag[], refresh: (flags: ReadonlySet<Flag>) => void): void {
-    this.refreshers.push({ flags, refresh, panel: true });
+    this.refreshers.push({ flags, refresh });
   }
 
   invalidate(...flags: Flag[]): void {
@@ -345,25 +334,7 @@ export class App {
     const flags = this.pending;
     if (!flags.size) return;
     this.pending = new Set();
-    const shown = flags.has('slide') && [...flags].every((f) => f === 'slide' || f === 'selection');
-    for (const r of this.refreshers) {
-      if (!r.flags.some((f) => flags.has(f))) continue;
-      if (shown && r.panel) {
-        if (!this.waiting.size) requestAnimationFrame(() => whenIdle(() => this.refreshPanels()));
-        this.waiting.add(r);
-        continue;
-      }
-      this.waiting.delete(r);
-      r.refresh(flags);
-    }
-  }
-
-  private refreshPanels(): void {
-    const [next] = this.waiting;
-    if (!next) return;
-    this.waiting.delete(next);
-    if (this.waiting.size) whenIdle(() => this.refreshPanels());
-    next.refresh(SLIDE);
+    for (const r of this.refreshers) if (r.flags.some((f) => flags.has(f))) r.refresh(flags);
   }
 
   region(): Region {

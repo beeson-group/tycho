@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { BAN, CHECK, CIRCLE_ARROW_UP, EDITOR_GLYPHS, EYE, GLOBE, type Glyph, GLYPHS, HOUSE, PEOPLE, REPOSITORY } from '../../../../../web/src/runtime/icons.ts';
+import { BAN, CHECK, CIRCLE_ARROW_UP, EDITOR_GLYPHS, EYE, GLOBE, type Glyph, GLYPHS, HOUSE, ICON_LINE_WIDTH, PEOPLE, REPOSITORY } from '../../../../../web/src/runtime/icons.ts';
 
 export const NOTE_MS = 4000;
 const UNDO_MS = 8000;
@@ -278,7 +278,7 @@ export type IconName = keyof typeof ICONS;
 export function Icon({ name, label }: { name: IconName; label?: string }) {
   const { d, filled = [] }: Glyph = ICONS[name];
   return (
-    <svg className="icon" viewBox="0 0 24 24" role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <svg className="icon" viewBox="0 0 24 24" role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} fill="none" stroke="currentColor" strokeWidth={ICON_LINE_WIDTH} strokeLinecap="round" strokeLinejoin="round">
       {d.map((path) => (
         <path key={path} d={path} />
       ))}
@@ -337,7 +337,7 @@ export function Home() {
     <>
       <span className="home-logo">
         <img src="/brand/favicon-192x192.png" alt="" />
-        <svg className="home" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <svg className="home" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={ICON_LINE_WIDTH} strokeLinecap="round" strokeLinejoin="round">
           <path d={HOUSE.d.join(' ')} />
         </svg>
       </span>

@@ -128,12 +128,13 @@ export function install(app: App): void {
     if (cellChanged) for (const node of cellTargets) applyKeys(node, [CELL], 'none');
     return boxChanged.length > 0 || cellChanged;
   };
-  new MutationObserver((records) => {
+  const parts = new MutationObserver((records) => {
     for (const r of records) {
       for (const node of r.addedNodes) if (node instanceof HTMLElement) registerNode(node, true);
       for (const node of r.removedNodes) if (node instanceof HTMLElement) unregisterNode(node);
     }
-  }).observe(document.body, { childList: true });
+  });
+  for (const parent of [document.body, el]) parts.observe(parent, { childList: true });
 
   const viewport = (): DOMRect => {
     const r = el.getBoundingClientRect();

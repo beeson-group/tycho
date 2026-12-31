@@ -20,6 +20,14 @@ function parseRoute(pathname: string): Route {
   return { name: 'dashboard', section: 'all' };
 }
 
+let asked = parseRoute(window.location.pathname).name === 'dashboard' ? api.dashboard() : null;
+asked?.catch(() => (asked = null));
+const askedDashboard = () => {
+  const first = asked ?? api.dashboard();
+  asked = null;
+  return first;
+};
+
 export function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.pathname));
   const [config, setConfig] = useState<AppConfig | null>(null);
@@ -126,6 +134,7 @@ export function App() {
     <DashboardView
       user={user}
       section={route.name === 'dashboard' ? route.section : 'all'}
+      first={askedDashboard}
       onGo={go}
       onOpenProject={(id, next) => {
         setPreloaded(next ?? null);

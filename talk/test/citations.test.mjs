@@ -141,6 +141,27 @@ test('the citations are numbered again after one is added to a slide or taken of
   assert.deepEqual(page.errors, []);
 });
 
+test('the reference of a citation is shown as long as the citation is, also in a fragment that is shown from the start', { timeout: 60000 }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(deckUrl(PAGE, 'still'));
+  await page.waitFor(deckSettled);
+  await page.evaluate(`Reveal.slide(Reveal.getIndices(${slide('Under a footnote')}).h)`);
+  const shown = await page.evaluate(`(() => {
+    const root = Reveal.getCurrentSlide(), out = {};
+    const cites = [...root.querySelectorAll('cite[data-key]')];
+    for (const kind of ['semi-fade-out', 'fade-out', 'highlight-red', 'strike', 'play', '']) {
+      for (const cite of cites) cite.className = 'fragment ' + kind;
+      Beeson.mount(root);
+      out[kind] = !root.querySelector('.refs > .ref').classList.contains('off');
+    }
+    return out;
+  })()`);
+  assert.deepEqual(shown, { 'semi-fade-out': true, 'fade-out': true, 'highlight-red': true, strike: true, play: true, '': false });
+  assert.deepEqual(page.errors, []);
+});
+
 test('the print view shows the references of each step on its page', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());

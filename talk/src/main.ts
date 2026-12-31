@@ -63,6 +63,12 @@ function markUncounted(scope: ParentNode): void {
   }
 }
 
+const allSlides = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('.reveal .slides section')].filter((s) => !s.querySelector('section'));
+const nearFirst = (slide: HTMLElement): HTMLElement[] => {
+  const slides = allSlides(), at = Math.max(0, slides.indexOf(slide));
+  return [...slides.slice(at), ...slides.slice(0, at).reverse()];
+};
+
 const DEFAULTS: RevealOptions = {
   width: 1920,
   height: 1080,
@@ -260,34 +266,201 @@ function ensureTycho(): Promise<void> {
   }));
 }
 
+function* texIn(root: Element): Generator<Element> {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const el = n.parentElement;
+    if (el && /\\\(|\\\[/.test(n.nodeValue ?? '') && !el.closest('code, pre, .mathjax_ignore, script, style, textarea')) yield el;
+  }
+}
+
+const hasTexIn = (root: Element): boolean => !texIn(root).next().done;
+
+const needsMathIn = (root: Element): boolean => !!root.querySelector('.label, .plot') || hasTexIn(root);
+
+const typesetDone = new WeakSet<Element>();
+const typesetInFlight = new WeakMap<Element, Promise<void>>();
+const staleSlides = new Set<HTMLElement>();
+let themeTransitioning = false;
+let themeTimer = 0;
+let themeDrainToken = 0;
+let mathStartup: Promise<unknown> | null = null;
+let mathDrainQueue: HTMLElement[] = [];
+let mathDrainRunning = false;
+let mathDrainWaiters: (() => void)[] = [];
+let prepareQueue: HTMLElement[] = [];
+let prepareRunning = false;
+let prepareWaiters: (() => void)[] = [];
+const pendingSurfaces: HTMLElement[] = [];
+
+const inViewTransition = (): boolean =>
+  themeTransitioning || !!(document as Document & { activeViewTransition?: unknown }).activeViewTransition;
+
+let showOpen = false;
+document.addEventListener('beeson:show', (ev) => {
+  showOpen = !!(ev as CustomEvent<{ open?: boolean }>).detail?.open;
+});
+const hiddenByShow = (): boolean => showOpen;
+const pauseBackground = (): boolean => inViewTransition() || hiddenByShow();
+
+const sliceQueue: (() => void)[] = [];
+const sliceChannel = new MessageChannel();
+let sliceDue = false;
+let frameAt = 0;
+let frameTime = 16;
+const sliceBudget = (): number => (EDITING ? 8 : Math.max(3, Math.min(8, frameTime / 2)));
+function nextSlice(): void {
+  if (sliceDue || !sliceQueue.length) return;
+  sliceDue = true;
+  const send = () => sliceChannel.port2.postMessage(null);
+  if (EDITING) return send();
+  const raf = requestAnimationFrame((t) => {
+    clearTimeout(timer);
+    if (t > frameAt) frameTime = Math.min(frameTime, t - frameAt);
+    frameAt = t;
+    send();
+  });
+  const timer = window.setTimeout(() => {
+    cancelAnimationFrame(raf);
+    send();
+  }, 200);
+}
+sliceChannel.port1.onmessage = () => {
+  sliceDue = false;
+  sliceQueue.shift()?.();
+  nextSlice();
+};
+const scheduleSlice = (fn: () => void): void => {
+  if (pauseBackground()) {
+    window.setTimeout(fn, 150);
+    return;
+  }
+  sliceQueue.push(fn);
+  nextSlice();
+};
+
+function typesetSlide(slide: HTMLElement | null | undefined): Promise<void> {
+  if (!slide?.isConnected || typesetDone.has(slide) || !window.MathJax?.startup?.promise) return Promise.resolve();
+  const existing = typesetInFlight.get(slide);
+  if (existing) return existing;
+  if (!hasTexIn(slide)) {
+    typesetDone.add(slide);
+    return Promise.resolve();
+  }
+  const run = (async () => {
+    try {
+      await mathStartup?.catch(() => undefined);
+      await window.MathJax?.typesetPromise?.([slide]);
+    } catch (e) {
+      console.warn(e);
+    } finally {
+      typesetDone.add(slide);
+      typesetInFlight.delete(slide);
+      if (slide.isConnected) applySteps(slide);
+    }
+  })();
+  typesetInFlight.set(slide, run);
+  return run;
+}
+
+function enqueueMathDrain(slides: HTMLElement[], current: HTMLElement | null): Promise<void> {
+  for (const s of slides) {
+    if (s !== current && !typesetDone.has(s) && hasTexIn(s) && !mathDrainQueue.includes(s)) mathDrainQueue.push(s);
+  }
+  if (!mathDrainQueue.length && !mathDrainRunning) return Promise.resolve();
+  let blocks: Element[] = [];
+  return new Promise((done) => {
+    mathDrainWaiters.push(done);
+    if (mathDrainRunning) return;
+    mathDrainRunning = true;
+    const step = () => {
+      if (pauseBackground()) {
+        window.setTimeout(step, 150);
+        return;
+      }
+      const start = performance.now();
+      const runBatch = async () => {
+        while (mathDrainQueue.length) {
+          if (pauseBackground()) {
+            window.setTimeout(step, 150);
+            return;
+          }
+          if (!EDITING && !blocks.length) blocks = [...new Set(texIn(mathDrainQueue[0]))];
+          const block = blocks.shift();
+          if (block && hasTexIn(block)) await window.MathJax!.typesetPromise!([block]).catch(console.warn);
+          if (!blocks.length) await typesetSlide(mathDrainQueue.shift());
+          if (performance.now() - start >= sliceBudget()) {
+            scheduleSlice(step);
+            return;
+          }
+        }
+        mathDrainRunning = false;
+        const waiters = mathDrainWaiters;
+        mathDrainWaiters = [];
+        for (const w of waiters) w();
+      };
+      void runBatch();
+    };
+    scheduleSlice(step);
+  });
+}
+
+function prioritizeSlide(slide: HTMLElement | null | undefined): void {
+  if (!slide) return;
+  const pi = prepareQueue.indexOf(slide);
+  if (pi > 0) {
+    prepareQueue.splice(pi, 1);
+    prepareQueue.unshift(slide);
+  }
+  const mi = mathDrainQueue.indexOf(slide);
+  if (mi > 0) {
+    mathDrainQueue.splice(mi, 1);
+    mathDrainQueue.unshift(slide);
+  }
+}
+
+let mathStarted: Promise<void> | null = null;
+function startMath(): Promise<void> {
+  const startup = window.MathJax?.startup;
+  if (!startup?.promise) return Promise.resolve();
+  if (!mathStarted) {
+    mathStartup = startup.promise;
+    const slide = window.Reveal.getCurrentSlide();
+    const first = mathStartup.then(() => typesetSlide(slide));
+    const all = first.then(() => enqueueMathDrain(nearFirst(slide), slide));
+    mathStarted = EDITING ? all : first;
+    startup.promise = mathStarted;
+    void mathStarted.then(() => document.dispatchEvent(new Event('beeson:math-ready')));
+  }
+  return mathStarted;
+}
+
 let mathjaxLoad: Promise<void> | null = null;
-function ensureMathJax(): Promise<void> {
+function loadMathJax(): Promise<void> {
   const d = deferred();
-  if (!d?.mathjax || (!mathjaxLoad && window.MathJax?.startup?.document)) return Promise.resolve();
+  if (!d?.mathjax || (!mathjaxLoad && window.MathJax?.startup?.promise)) return Promise.resolve();
   return (mathjaxLoad ??= (async () => {
     for (const href of [d.mathjaxConfig, d.mathjax!, d.mathjax!.replace(/tex-svg\.js$/, 'mathjax-tex-font/svg.js')]) {
       if (href) document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'script', href }));
     }
     if (d.mathjaxConfig) await loadScript(d.mathjaxConfig);
     await loadScript(d.mathjax!);
-    await window.MathJax?.startup?.promise;
-    const slide = window.Reveal.getCurrentSlide();
-    if (slide) applySteps(slide);
-    document.dispatchEvent(new Event('beeson:math-ready'));
   })().catch((e) => {
     mathjaxLoad = null;
     console.warn(e);
   }));
 }
 
-const needsMathIn = (root: Element): boolean => {
-  if (root.querySelector('.label, .plot')) return true;
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    if (/\\\(|\\\[/.test(n.nodeValue ?? '') && !n.parentElement?.closest('code, pre, aside.notes, .mathjax_ignore')) return true;
-  }
-  return false;
-};
+async function ensureMathJax(): Promise<void> {
+  await loadMathJax();
+  await startMath();
+}
+
+async function typesetCurrent(slide: HTMLElement): Promise<void> {
+  await loadMathJax();
+  void startMath();
+  await typesetSlide(slide);
+}
 
 let warmFn: ((gate?: () => Promise<unknown>) => void) | null = null;
 function warm(gate?: () => Promise<unknown>): void {
@@ -435,16 +608,89 @@ async function fitWindow(el: HTMLElement, box?: { left: number; top: number; wid
 
 function completeAll(scope: ParentNode = document): void {
   remount(scope);
-  for (const o of backdrops) { o.fit(); restOrComplete(o); }
-  for (const s of surfaces) { s.fit(); s.sync(false); s.draw(); }
-  for (const p of plots) { p.fit(); p.syncSteps(); p.still(); }
-  applyAll(document);
+  const all = scope === document;
+  for (const o of all ? backdrops : within(scope as Element)) { o.fit(); restOrComplete(o); }
+  for (const s of all ? surfaces : surfacesOf(scope as Element)) { s.fit(); s.sync(false); s.draw(); }
+  for (const p of all ? plots : plotsIn(scope as Element)) { p.fit(); p.syncSteps(); p.still(); }
+  if (all) applyAll(document);
+  else if (scope instanceof Element && scope.matches('section')) applySteps(scope);
+  else applyAll(scope);
 }
 
-async function uncover(deck: Deck): Promise<void> {
+function enqueuePrepare(slides: HTMLElement[], current: HTMLElement | null): Promise<void> {
+  const ordered = current ? [current, ...slides.filter((s) => s !== current)] : slides;
+  for (const s of ordered) if (!prepareQueue.includes(s)) prepareQueue.push(s);
+  if (!prepareQueue.length && !prepareRunning) return Promise.resolve();
+  return new Promise((done) => {
+    prepareWaiters.push(done);
+    if (prepareRunning) return;
+    prepareRunning = true;
+    const step = () => {
+      if (pauseBackground()) {
+        window.setTimeout(step, 150);
+        return;
+      }
+      const start = performance.now();
+      for (;;) {
+        const next = prepareQueue.shift();
+        if (!next) {
+          prepareRunning = false;
+          const waiters = prepareWaiters;
+          prepareWaiters = [];
+          for (const w of waiters) w();
+          return;
+        }
+        if (!next.isConnected) continue;
+        const hadWork = !!next.querySelector('img[data-defer-src], video[data-defer-poster], video[data-defer-preload], .tikz, .backdrop, .surface, .plot, tycho-viewer');
+        hydrateMedia(next);
+        void mountFigures(next, get());
+        if (next.querySelector('.surface') && deferred()?.tycho && !three() && !pendingSurfaces.includes(next)) pendingSurfaces.push(next);
+        if (still()) completeAll(next);
+        else remount(next);
+        syncViewers(get(), next);
+        if (hadWork || performance.now() - start > sliceBudget()) {
+          scheduleSlice(step);
+          return;
+        }
+      }
+    };
+    scheduleSlice(step);
+  });
+}
+
+function drainPendingSurfaces(): Promise<void> {
+  if (!pendingSurfaces.length) return Promise.resolve();
+  return new Promise((done) => {
+    const step = () => {
+      if (pauseBackground()) {
+        window.setTimeout(step, 150);
+        return;
+      }
+      const next = pendingSurfaces.shift();
+      if (!next) return done();
+      if (next.isConnected) {
+        if (still()) completeAll(next);
+        else remount(next);
+      }
+      scheduleSlice(step);
+    };
+    scheduleSlice(step);
+  });
+}
+
+function updateSlideTheme(slide: HTMLElement | null | undefined, theme: 'dark' | 'light'): void {
+  if (!slide) return;
+  staleSlides.delete(slide);
+  for (const o of within(slide)) o.redraw();
+  for (const s of surfacesOf(slide)) { s.recolor(); s.draw(); }
+  redrawFigures(theme, slide);
+  syncViewers(theme, slide);
+}
+
+async function uncover(deck: Deck, mathFor: (slide: HTMLElement) => Promise<unknown>): Promise<void> {
   const finished = async () => {
     let slide: HTMLElement;
-    do await slideFinished((slide = deck.getCurrentSlide()), within(slide));
+    do await slideFinished((slide = deck.getCurrentSlide()), within(slide), () => mathFor(slide));
     while (deck.getCurrentSlide() !== slide);
   };
   await Promise.race([finished(), limit]);
@@ -518,6 +764,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   let waits = lazy && !EDITING;
   let turn = 0;
   const load = async (slide: HTMLElement): Promise<void> => {
+    prioritizeSlide(slide);
     hydrateMedia(slide);
     void mountFigures(slide, get());
     mountBackdrops(slide);
@@ -525,29 +772,34 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
     const loose = [...slide.querySelectorAll('img')].filter((img) => !img.complete && img.getClientRects().length && !img.closest('.figure-box'));
     if (!EDITING && (loose.length || needsMathIn(slide))) slide.dataset.loading = '';
     const placed = loose.map((img) => new Promise((done) => (img.addEventListener('load', done, { once: true }), img.addEventListener('error', done, { once: true }))));
-    await Promise.race([limit, Promise.all([slide.querySelector('tycho-viewer, .surface') && ensureTycho(), needsMathIn(slide) && ensureMathJax(), ...(EDITING ? [] : placed)])]);
+    await Promise.race([limit, Promise.all([slide.querySelector('tycho-viewer, .surface') && ensureTycho(), needsMathIn(slide) && typesetCurrent(slide), ...(EDITING ? [] : placed)])]);
     delete slide.dataset.loading;
+  };
+  const mathForUncover = (slide: HTMLElement): Promise<unknown> => {
+    if (!needsMathIn(slide)) return Promise.resolve();
+    const first = lazy ? typesetCurrent(slide) : typesetSlide(slide);
+    return slide.querySelector('.label, .plot') ? Promise.all([first, window.MathJax?.startup?.promise]) : first;
   };
   if (lazy) {
     warmFn = (gate) => {
       const mountRest = async () => {
+        await Promise.all([ensureTycho(), ensureMathJax(), ...deferred()!.rest.map((src) => loadScript(src).catch(console.warn))]);
         await gate?.();
-        hydrateMedia(document);
-        void mountFigures(document, get());
-        if (still()) completeAll();
-        else {
-          remount();
-          if (deck.getCurrentSlide() !== current) show(deck.getCurrentSlide());
+        await enqueuePrepare(nearFirst(deck.getCurrentSlide()), deck.getCurrentSlide());
+        await drainPendingSurfaces();
+        if (deck.getCurrentSlide() !== current) {
+          remount(deck.getCurrentSlide());
+          if (!still()) show(deck.getCurrentSlide());
         }
         syncViewers(get());
         waits = false;
         document.dispatchEvent(new Event('beeson:ready'));
       };
-      void Promise.all([ensureTycho(), ensureMathJax(), ...deferred()!.rest.map((src) => loadScript(src).catch(console.warn))]).then(mountRest);
+      void mountRest();
     };
     do await load((current = deck.getCurrentSlide()));
     while (deck.getCurrentSlide() !== current);
-  }
+  } else if (!/print-pdf/.test(location.search)) void startMath();
   remount(lazy ? current : document);
   initCursor(() => backdrops, () => deck.getCurrentSlide(), !EDITING);
   deck.addKeyBinding({ keyCode: 68, key: 'D', description: 'Switch dark and light' }, (ev) => { if (forDeck(ev)) toggle(); });
@@ -593,10 +845,12 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
 
   if (still()) completeAll(lazy ? current : document);
   else show(current);
-  if (COVERED) void uncover(deck).then(() => time(autoSlide));
+  if (COVERED) void uncover(deck, mathForUncover).then(() => time(autoSlide));
   if (lazy && !EDITING) void Promise.all([document.fonts.ready, ...within(current).map((o) => o.ready)]).then(() => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(warm, 80))));
   deck.on('slidechanged', (event) => {
     const ev = event as SlideEvent;
+    prioritizeSlide(ev.currentSlide);
+    if (staleSlides.has(ev.currentSlide)) updateSlideTheme(ev.currentSlide, get());
     if (!still()) for (const o of within(ev.previousSlide)) if (!ev.currentSlide.contains(o.el)) o.reset();
     const before = surfacesOf(ev.previousSlide);
     for (const s of before) s.stop();
@@ -607,7 +861,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
     }
     for (const p of plotsIn(ev.previousSlide)) if (!ev.currentSlide.contains(p.el)) p.leave();
     const mine = ++turn;
-    if (waits) {
+    if (waits || (!EDITING && !/print-pdf/.test(location.search) && !typesetDone.has(ev.currentSlide) && hasTexIn(ev.currentSlide))) {
       current = ev.currentSlide;
       void load(current).then(() => {
         remount(ev.currentSlide);
@@ -634,8 +888,9 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   deck.on('fragmentshown', stepped);
   deck.on('fragmenthidden', stepped);
   deck.on('resize', () => {
-    for (const o of backdrops) o.fit();
-    for (const s of surfaces) s.fit();
+    const seen = ({ el }: { el: HTMLElement }) => el.checkVisibility?.({ visibilityProperty: true }) ?? true;
+    for (const o of backdrops) if (seen(o)) o.fit();
+    for (const s of surfaces) if (seen(s)) s.fit();
     stepPlots(deck.getCurrentSlide());
   });
   document.addEventListener('beeson:plot-drawn', (ev) => {
@@ -645,21 +900,59 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   syncViewers(get());
   if (document.readyState !== 'complete') window.addEventListener('load', serveNext, { once: true });
   document.addEventListener('beeson:theme', () => {
-    const now = window.Reveal.isPrintView() ? backdrops : within(deck.getCurrentSlide());
-    for (const o of now) o.redraw();
-    const later = backdrops.filter((o) => !now.includes(o));
-    setTimeout(() => {
-      for (const o of later) o.redraw();
+    const theme = get();
+    if (window.Reveal.isPrintView()) {
+      staleSlides.clear();
+      for (const o of backdrops) o.redraw();
+      for (const s of surfaces) { s.recolor(); s.draw(); }
+      redrawFigures(theme);
+      syncViewers(theme);
       document.dispatchEvent(new Event('beeson:redrawn'));
+      return;
+    }
+    const active = deck.getCurrentSlide();
+    updateSlideTheme(active, theme);
+    for (const slide of allSlides()) if (slide !== active) staleSlides.add(slide);
+    for (const o of backdrops) {
+      const s = o.el.closest('section');
+      if (s && s !== active) staleSlides.add(s);
+    }
+    for (const s of surfaces) {
+      const sec = s.el.closest('section');
+      if (sec && sec !== active) staleSlides.add(sec);
+    }
+    clearTimeout(themeTimer);
+    const token = ++themeDrainToken;
+    themeTransitioning = true;
+    themeTimer = window.setTimeout(() => {
+      themeTransitioning = false;
+      const drain = () => {
+        if (token !== themeDrainToken) return;
+        if (hiddenByShow()) {
+          window.setTimeout(drain, 150);
+          return;
+        }
+        const next = staleSlides.values().next().value as HTMLElement | undefined;
+        if (!next) {
+          document.dispatchEvent(new Event('beeson:redrawn'));
+          return;
+        }
+        staleSlides.delete(next);
+        if (next.isConnected) updateSlideTheme(next, get());
+        if (staleSlides.size) {
+          if (typeof requestIdleCallback === 'function') requestIdleCallback(drain, { timeout: 200 });
+          else window.setTimeout(drain, 0);
+        } else {
+          document.dispatchEvent(new Event('beeson:redrawn'));
+        }
+      };
+      drain();
     }, 600);
-    for (const s of surfaces) { s.recolor(); s.draw(); }
-    redrawFigures(get());
-    syncViewers(get());
   });
 }
 
-function syncViewers(theme: string): void {
-  for (const viewer of document.querySelectorAll('tycho-viewer')) {
+function syncViewers(theme: string, scope: ParentNode = document): void {
+  for (const viewer of scope.querySelectorAll('tycho-viewer')) {
     if (!viewer.hasAttribute('data-keep-theme')) viewer.setAttribute('theme', theme);
     viewer.setAttribute('data-prevent-swipe', '');
   }

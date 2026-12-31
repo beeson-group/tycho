@@ -14,37 +14,60 @@ export const LOGO_ATTRS = ['data-logo', 'data-lockup'];
 export const RAW_TEXT = new Set(['script', 'style', 'xmp', 'iframe', 'noembed', 'noframes']);
 const RCDATA = new Set(['textarea', 'title']);
 
-const isLetter = (c: string) => /^[A-Za-z]$/.test(c);
+export type TextEdit = { start: number; end: number; text: string };
+
+export function applyTextEdits(html: string, edits: TextEdit[]): string {
+  if (!edits.length) return html;
+  const sorted = edits.slice().sort((a, b) => a.start - b.start);
+  const parts: string[] = [];
+  let at = 0;
+  for (const e of sorted) {
+    if (e.start < at) continue;
+    parts.push(html.slice(at, e.start), e.text);
+    at = e.end;
+  }
+  parts.push(html.slice(at));
+  return parts.join('');
+}
+
+const isLetterCode = (c: number) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
 const isSpace = (c: string) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f';
-const opensMarkup = (c: string) => /^[A-Za-z!/?]$/.test(c);
+const opensMarkupCode = (c: number) => isLetterCode(c) || c === 33 || c === 47 || c === 63;
+
+function findRawEnd(html: string, name: string, from: number): number {
+  const n = html.length;
+  const len = name.length;
+  for (let k = html.indexOf('<', from); k >= 0; k = html.indexOf('<', k + 1)) {
+    if (html[k + 1] !== '/') continue;
+    const after = html[k + 2 + len] ?? '>';
+    if (!(isSpace(after) || after === '/' || after === '>')) continue;
+    if (html.slice(k + 2, k + 2 + len).toLowerCase() === name) return k;
+  }
+  return n;
+}
 
 export function tokenize(html: string): Token[] {
   const out: Token[] = [];
-  const lower = html.toLowerCase();
   const n = html.length;
   let i = 0;
   let rawFor: { name: string; raw: boolean } | null = null;
 
   const textUntilMarkup = (from: number): number => {
-    let j = from;
-    while (j < n && !(html[j] === '<' && j + 1 < n && opensMarkup(html[j + 1]))) j++;
-    return j;
+    let j = html.indexOf('<', from);
+    while (j >= 0 && j + 1 < n && !opensMarkupCode(html.charCodeAt(j + 1))) j = html.indexOf('<', j + 1);
+    return j < 0 ? n : j;
   };
 
   while (i < n) {
     if (rawFor) {
-      let end = n;
-      for (let k = lower.indexOf(`</${rawFor.name}`, i); k >= 0; k = lower.indexOf(`</${rawFor.name}`, k + 1)) {
-        const after = html[k + 2 + rawFor.name.length] ?? '>';
-        if (isSpace(after) || after === '/' || after === '>') { end = k; break; }
-      }
+      const end = findRawEnd(html, rawFor.name, i);
       if (end > i) out.push({ type: 'text', raw: rawFor.raw, start: i, end });
       rawFor = null;
       i = end;
       continue;
     }
-    const next = html[i + 1] ?? '';
-    if (html[i] !== '<' || !opensMarkup(next)) {
+    const next = i + 1 < n ? html.charCodeAt(i + 1) : 0;
+    if (html.charCodeAt(i) !== 60 || !opensMarkupCode(next)) {
       const end = textUntilMarkup(i + 1);
       out.push({ type: 'text', raw: false, start: i, end });
       i = end;
@@ -60,15 +83,15 @@ export function tokenize(html: string): Token[] {
       }
       out.push({ type: 'comment', start: i, end });
       i = end;
-    } else if (next === '!' || next === '?' || (next === '/' && !isLetter(html[i + 2] ?? ''))) {
+    } else if (next === 33 || next === 63 || (next === 47 && !(i + 2 < n && isLetterCode(html.charCodeAt(i + 2))))) {
       const k = html.indexOf('>', i);
       const end = k < 0 ? n : k + 1;
       out.push({ type: 'other', start: i, end });
       i = end;
-    } else if (next === '/') {
+    } else if (next === 47) {
       let j = i + 2;
       while (j < n && !isSpace(html[j]) && html[j] !== '>' && html[j] !== '/') j++;
-      const name = lower.slice(i + 2, j);
+      const name = html.slice(i + 2, j).toLowerCase();
       const k = html.indexOf('>', j);
       const end = k < 0 ? n : k + 1;
       out.push({ type: 'end', name, start: i, end });
@@ -76,7 +99,7 @@ export function tokenize(html: string): Token[] {
     } else {
       let j = i + 1;
       while (j < n && !isSpace(html[j]) && html[j] !== '>' && html[j] !== '/') j++;
-      const name = lower.slice(i + 1, j);
+      const name = html.slice(i + 1, j).toLowerCase();
       const attrs: Attr[] = [];
       let selfClosing = false;
       for (;;) {
@@ -88,7 +111,7 @@ export function tokenize(html: string): Token[] {
         const nameStart = j;
         while (j < n && !isSpace(html[j]) && html[j] !== '>' && html[j] !== '/' && html[j] !== '=') j++;
         if (j === nameStart) { j++; continue; }
-        const attrName = lower.slice(nameStart, j);
+        const attrName = html.slice(nameStart, j).toLowerCase();
         let k = j;
         while (k < n && isSpace(html[k])) k++;
         if (html[k] !== '=') {
@@ -184,43 +207,33 @@ const VERSIONED_TAGS = new Map([
   ['script', 'src'],
 ]);
 
-export function rewriteThemeUrls(html: string, fp: string): string {
-  const edits: { start: number; end: number; text: string }[] = [];
-  for (const token of tokenize(html)) {
-    if (token.type !== 'start') continue;
-    const attr = VERSIONED_TAGS.get(token.name);
-    if (!attr) continue;
-    for (const a of token.attrs) {
-      if (a.name !== attr || a.value === null) continue;
-      const m = /^(\.\/)?(theme|brand)\/(?!@)/.exec(a.value);
-      if (!m) continue;
-      const quoted = html[a.end - 1] === '"' || html[a.end - 1] === "'";
-      const valueStart = a.end - (quoted ? 1 : 0) - a.value.length;
-      const next = `@${fp}/${m[2]}/${a.value.slice(m[0].length)}`;
-      edits.push({ start: valueStart, end: valueStart + a.value.length, text: next });
-    }
-  }
-  let out = html;
-  for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
-  return out;
+export function versionedUrl(value: string, fp: string): string | null {
+  const m = /^(\.\/)?(theme|brand)\/(?!@)/.exec(value);
+  return m ? `@${fp}/${m[2]}/${value.slice(m[0].length)}` : null;
 }
 
-export function deferMedia(html: string): string {
-  const edits: { start: number; end: number; text: string }[] = [];
-  let inSlides = false;
-  let depth = 0;
-  let index = -1;
-  for (const t of tokenize(html)) {
-    if (t.type === 'end' && t.name === 'section' && depth) depth--;
-    if (t.type !== 'start') continue;
-    if (t.name === 'div' && classesOf(t).includes('slides')) inSlides = true;
-    if (inSlides && t.name === 'section' && !depth++) index++;
-    if (index <= 0 || (t.name !== 'img' && t.name !== 'video')) continue;
-    if (t.name === 'img') {
-      const src = t.attrs.find((a) => a.name === 'src' && a.value !== null);
-      if (src) edits.push({ start: src.start, end: src.start + 3, text: 'data-defer-src' });
-      continue;
-    }
+export function themeUrlEdit(html: string, attr: Attr, fp: string): TextEdit | null {
+  const text = attr.value === null ? null : versionedUrl(attr.value, fp);
+  if (text === null) return null;
+  const quoted = html[attr.end - 1] === '"' || html[attr.end - 1] === "'";
+  const end = attr.end - (quoted ? 1 : 0);
+  return { start: end - attr.value!.length, end, text };
+}
+
+export function themeUrlEdits(html: string, token: Token, fp: string, edits: TextEdit[]): void {
+  if (token.type !== 'start') return;
+  const name = VERSIONED_TAGS.get(token.name);
+  for (const attr of token.attrs) {
+    const edit = attr.name === name ? themeUrlEdit(html, attr, fp) : null;
+    if (edit) edits.push(edit);
+  }
+}
+
+export function deferMediaEdits(html: string, t: Extract<Token, { type: 'start' }>, edits: TextEdit[]): void {
+  if (t.name === 'img') {
+    const src = t.attrs.find((a) => a.name === 'src' && a.value !== null);
+    if (src) edits.push({ start: src.start, end: src.start + 3, text: 'data-defer-src' });
+  } else if (t.name === 'video') {
     const poster = t.attrs.find((a) => a.name === 'poster' && a.value !== null);
     if (poster) edits.push({ start: poster.start, end: poster.start + 6, text: 'data-defer-poster' });
     if (!t.attrs.some((a) => a.name === 'preload')) {
@@ -228,7 +241,17 @@ export function deferMedia(html: string): string {
       edits.push({ start: at, end: at, text: ' preload="none" data-defer-preload' });
     }
   }
-  let out = html;
-  for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
-  return out;
+}
+
+export function makeMediaDeferrer(): (html: string, t: Token, edits: TextEdit[]) => void {
+  let inSlides = false;
+  let depth = 0;
+  let index = -1;
+  return (html, t, edits) => {
+    if (t.type === 'end' && t.name === 'section' && depth) depth--;
+    if (t.type !== 'start') return;
+    if (t.name === 'div' && classesOf(t).includes('slides')) inSlides = true;
+    if (inSlides && t.name === 'section' && !depth++) index++;
+    if (index > 0) deferMediaEdits(html, t, edits);
+  };
 }

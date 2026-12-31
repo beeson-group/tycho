@@ -40,11 +40,29 @@ test('a thumbnail is rendered again once a file of its talk changes, not only it
   const thumbs = new Thumbs(cache, async () => Buffer.from(`image ${++drawn}`));
   assert.equal(thumbs.get('p1', root, '1.0.0', 'dark'), null);
   await settle();
-  assert.equal(String(thumbs.get('p1', root, '1.0.0', 'dark')), 'image 1');
+  assert.equal(String(thumbs.get('p1', root, '1.0.0', 'dark').image), 'image 1');
   writeFileSync(join(root, 'media', 'orbit.png'), 'a new picture');
   assert.equal(thumbs.get('p1', root, '1.0.0', 'dark'), null);
   await settle();
-  assert.equal(String(thumbs.get('p1', root, '1.0.0', 'dark')), 'image 2');
+  assert.equal(String(thumbs.get('p1', root, '1.0.0', 'dark').image), 'image 2');
+});
+
+test('the revision of a thumbnail is that of the files on disk, also after a request that came before an edit was written', async (t) => {
+  const { root, cache } = folder(t);
+  const thumbs = new Thumbs(cache, async () => Buffer.from('image'));
+  thumbs.get('p1', root, '1.0.0', 'dark');
+  await settle();
+  const { rev } = thumbs.get('p1', root, '1.0.0', 'dark');
+  assert.equal(thumbs.revOf(root, '1.0.0'), rev);
+  assert.notEqual(thumbs.revOf(root, '1.1.0'), rev);
+  writeFileSync(join(root, 'index.html'), HTML.replace('inside', 'edited'));
+  const written = thumbs.revOf(root, '1.0.0');
+  assert.notEqual(written, rev);
+  thumbs.get('p1', root, '1.0.0', 'dark');
+  await settle();
+  assert.equal(thumbs.get('p1', root, '1.0.0', 'dark').rev, written);
+  rmSync(join(root, 'index.html'));
+  assert.equal(thumbs.revOf(root, '1.0.0'), null);
 });
 
 test('a thumbnail that failed is tried again after the retry delay, not refused for the life of the server', async (t) => {
@@ -61,7 +79,7 @@ test('a thumbnail that failed is tried again after the retry delay, not refused 
   await new Promise((done) => setTimeout(done, 60));
   assert.equal(thumbs.get('p1', root, '1.0.0', 'light'), null);
   await settle();
-  assert.equal(String(thumbs.get('p1', root, '1.0.0', 'light')), 'image');
+  assert.equal(String(thumbs.get('p1', root, '1.0.0', 'light').image), 'image');
 });
 
 test('the slides of a deck are found in linear time, however many tags are left open or closed without an opening', () => {

@@ -69,6 +69,7 @@ test('no backdrop is cut at an edge of its box inside the slide', { timeout: 600
 
 const headPixels = `(() => {
   const b = Beeson.backdrops.find((o) => Reveal.getCurrentSlide().contains(o.el));
+  if (typeof b.readHeadPixels === 'function') return [b.raf > 0, b.readHeadPixels()];
   const { width, height } = b.head;
   const data = b.head.getContext('2d').getImageData(0, 0, width, height).data;
   let n = 0;
@@ -100,12 +101,13 @@ test('a head is displayed on the path of a spacecraft alone', { timeout: 60000 }
 
 const alphas = (from, to) => `(() => {
   const b = Beeson.backdrops.find((o) => Reveal.getCurrentSlide().contains(o.el));
+  b.flushFrame?.();
   const c = document.createElement('canvas');
   c.width = b.base.width;
   c.height = b.base.height;
   const ctx = c.getContext('2d');
   ctx.drawImage(b.base, 0, 0);
-  ctx.drawImage(b.head, 0, 0);
+  if (b.head.width && b.head.height) ctx.drawImage(b.head, 0, 0);
   const { data } = ctx.getImageData(0, ${from}, c.width, ${to - from});
   return Array.from({ length: ${to - from} }, (_, r) => Array.from({ length: c.width }, (_, x) => data[4 * (r * c.width + x) + 3]));
 })()`;
@@ -317,6 +319,8 @@ test('a frame of a trace of the manifolds strokes the new pieces of their trajec
     await page.waitFor(`${find}.W > 0`);
     out[name] = await page.evaluate(`(() => {
       const b = ${find};
+      b.exitGL?.(false);
+      b.enterGL = () => false;
       const base = b.base.getContext('2d'), proto = CanvasRenderingContext2D.prototype, kept = {};
       let pieces = 0;
       for (const key of ['lineTo', 'bezierCurveTo']) {

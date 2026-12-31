@@ -25,13 +25,15 @@ const clipAtEnd = `(async () => {
 const clipAtReady = `(async () => {
   const start = document.startViewTransition.bind(document);
   let clip;
+  let early;
   document.startViewTransition = (update) => {
+    early = document.documentElement.style.cssText.includes('--flip');
     const flip = start(update);
     clip = flip.ready.then(() => getComputedStyle(document.documentElement, '::view-transition-new(root)').clipPath);
     return flip;
   };
   Beeson.theme.set('light');
-  return clip;
+  return { clip: await clip, early };
 })()`;
 
 const motion = `{
@@ -58,7 +60,9 @@ test('the old light view stays clipped at the end of a flip to dark', { timeout:
 test('the new light view is clipped from the start of a flip to light', { timeout: 60000 }, async (t) => {
   const page = await openDeck(t, 'dark');
 
-  assert.match(await page.evaluate(clipAtReady), /^circle\(0px/);
+  const { clip, early } = await page.evaluate(clipAtReady);
+  assert.match(clip, /^circle\(0px/);
+  assert.equal(early, false, 'the whole page is restyled once more when a variable is set on the root before the flip');
 });
 
 test('a light deck keeps its colors where the browser darkens web pages, and names dark in its color-scheme meta, without which an extension such as Dark Mode for Edge darkens it', { timeout: 60000 }, async (t) => {

@@ -31,7 +31,8 @@ const POWERS = 7;
 
 type Kinds = 'orbit' | 'stable' | 'unstable' | 'grid';
 type Group = { kind: Kinds; level: number; lines: Float32Array[][] };
-export type State = { groups: Group[] };
+type Mask = { canvas: HTMLCanvasElement; key: string };
+export type State = { groups: Group[]; mask: Mask | null };
 
 const xs = new Float64Array(POWERS), ys = new Float64Array(POWERS), flow = new Float64Array(2);
 
@@ -116,7 +117,7 @@ function prepare(): State {
     }
   }
   groups.unshift({ kind: 'grid', level: 0, lines: grid });
-  return { groups };
+  return { groups, mask: null };
 }
 
 const viridisEnds = new WeakMap<Colors, [number, number]>();
@@ -172,17 +173,36 @@ function draw(frame: Frame<State>, seconds: number): void {
     g.stroke();
   }
   const sharpness = g.getTransform().a;
-  const width = g.canvas.width / sharpness, height = g.canvas.height / sharpness;
+  const W = g.canvas.width, H = g.canvas.height;
+  const width = W / sharpness, height = H / sharpness;
+  const rx = Math.min(width / 2, scale), ry = Math.min(height / 2, scale);
+  const key = `${W},${H},${sharpness},${rx},${ry},${x0},${y0}`;
+  if (!state.mask || state.mask.key !== key) {
+    const canvas = state.mask?.canvas ?? document.createElement('canvas');
+    if (canvas.width !== W || canvas.height !== H) {
+      canvas.width = W;
+      canvas.height = H;
+    }
+    const m = canvas.getContext('2d');
+    if (m) {
+      m.setTransform(1, 0, 0, 1, 0, 0);
+      m.clearRect(0, 0, W, H);
+      m.setTransform(sharpness, 0, 0, sharpness, 0, 0);
+      m.translate(x0, y0);
+      m.scale(rx, ry);
+      const fade = m.createRadialGradient(0, 0, FADE_FROM, 0, 0, 1);
+      fade.addColorStop(0, 'rgba(0, 0, 0, 1)');
+      fade.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      m.fillStyle = fade;
+      m.fillRect(-x0 / rx - 2, -y0 / ry - 2, width / rx + 4, height / ry + 4);
+    }
+    state.mask = { canvas, key };
+  }
   g.globalAlpha = 1;
   g.save();
+  g.setTransform(1, 0, 0, 1, 0, 0);
   g.globalCompositeOperation = 'destination-in';
-  g.translate(x0, y0);
-  g.scale(Math.min(width / 2, scale), Math.min(height / 2, scale));
-  const fade = g.createRadialGradient(0, 0, FADE_FROM, 0, 0, 1);
-  fade.addColorStop(0, 'rgba(0, 0, 0, 1)');
-  fade.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  g.fillStyle = fade;
-  g.fillRect(-1e4, -1e4, 2e4, 2e4);
+  g.drawImage(state.mask.canvas, 0, 0);
   g.restore();
 }
 

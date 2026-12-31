@@ -589,14 +589,22 @@ export class Thumbs {
     this.retryMs = retryMs;
   }
 
-  get(projectId: string, root: string, themeVersion: string, mode: 'dark' | 'light', poster = false): Buffer | null {
+  private stampOf(root: string, themeVersion: string): string | null {
     const deck = statSync(join(root, 'index.html'), { throwIfNoEntry: false });
-    if (!deck) return null;
-    const stamp = `${themeVersion}:${deck.mtimeMs}:${deck.size}:${inputsStamp(root, null)}`;
+    return deck ? `${themeVersion}:${deck.mtimeMs}:${deck.size}:${inputsStamp(root, null)}` : null;
+  }
+
+  revOf(root: string, themeVersion: string, stamp = this.stampOf(root, themeVersion)): string | null {
+    return stamp && createHash('sha256').update(stamp).digest('base64url').slice(0, 16);
+  }
+
+  get(projectId: string, root: string, themeVersion: string, mode: 'dark' | 'light', poster = false): { image: Buffer; rev: string | null } | null {
+    const stamp = this.stampOf(root, themeVersion);
+    if (!stamp) return null;
     const name = `${basename(projectId)}-${mode}`;
     const file = join(this.dir, `${name}.jpg`);
     try {
-      if (readFileSync(`${file}.stamp`, 'utf8') === stamp) return readFileSync(file);
+      if (readFileSync(`${file}.stamp`, 'utf8') === stamp) return { image: readFileSync(file), rev: this.revOf(root, themeVersion, stamp) };
     } catch {}
     const failed = this.failed.get(name);
     if (!this.busy.has(name) && (failed?.stamp !== stamp || Date.now() - failed.at >= this.retryMs)) {

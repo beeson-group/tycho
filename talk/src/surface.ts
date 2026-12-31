@@ -212,10 +212,39 @@ void main() {
 }`;
 
 let shared: Three.WebGLRenderer | null | undefined;
+type LiveOwner = { detachLive(): void };
+let mountedOwner: LiveOwner | null = null;
 const restored: (() => void)[] = [];
 
 export function onRestore(redraw: () => void): void {
   restored.push(redraw);
+}
+
+export function claimLive(owner: LiveOwner, el: HTMLElement, before: Node | null): Three.WebGLRenderer | null {
+  const r = renderer();
+  if (!r) return null;
+  if (mountedOwner && mountedOwner !== owner) mountedOwner.detachLive();
+  if (r.domElement.parentNode !== el || r.domElement.nextSibling !== before) {
+    r.domElement.className = 'surface-webgl';
+    r.domElement.setAttribute('aria-hidden', 'true');
+    el.insertBefore(r.domElement, before);
+  }
+  mountedOwner = owner;
+  return r;
+}
+
+export function releaseLive(owner: LiveOwner): Three.WebGLRenderer | null {
+  const r = renderer();
+  if (mountedOwner === owner) {
+    mountedOwner = null;
+    if (r) r.domElement.remove();
+  }
+  return r;
+}
+
+export function renderOffscreen(owner: LiveOwner): Three.WebGLRenderer | null {
+  if (mountedOwner && mountedOwner !== owner) mountedOwner.detachLive();
+  return renderer();
 }
 
 export function renderer(): Three.WebGLRenderer | null {
@@ -232,6 +261,8 @@ export function renderer(): Three.WebGLRenderer | null {
     r.setClearColor(0x000000, 0);
     r.outputColorSpace = THREE.LinearSRGBColorSpace;
     r.domElement.addEventListener('webglcontextrestored', () => {
+      mountedOwner = null;
+      r.domElement.remove();
       r.dispose();
       shared = undefined;
       for (const redraw of restored) redraw();
@@ -293,6 +324,11 @@ export class Surface {
   private zoom: number;
   private canvas: HTMLCanvasElement;
   private labels: HTMLElement[];
+  private labelPointIdx: number[];
+  private labelBase: ([number, number] | null)[];
+  private labelPos: ([number, number] | null)[];
+  private labelOp: string[];
+  private tmpVec: Three.Vector3;
   private grids = new Map<Height, Float64Array>();
   private normals = new WeakMap<Float64Array, Float32Array>();
   private ranges = new Map<Height, [number, number]>();
@@ -359,6 +395,11 @@ export class Surface {
     el.prepend(this.canvas);
     el.setAttribute('data-prevent-swipe', '');
     this.labels = [...el.querySelectorAll<HTMLElement>('.label')];
+    this.labelPointIdx = this.labels.map((lab) => fn.points.findIndex((m) => m.name === lab.dataset.at));
+    this.labelBase = this.labels.map(() => null);
+    this.labelPos = this.labels.map(() => null);
+    this.labelOp = this.labels.map(() => '');
+    this.tmpVec = new THREE.Vector3();
     typesetLabels(this.labels);
 
     for (const f of new Set(Object.values(fn.states).flatMap((state) => state({ ...el.dataset }).graphs.map((graph) => graph.height)))) {
@@ -766,6 +807,7 @@ export class Surface {
   }
 
   probe(): { state: string; settled: boolean; points: { name: string; z: number; surface: number; fade: number; label: number | null; lit: number; tone: PointTone }[] } {
+    this.flushLabels();
     const position = this.points.geometry.getAttribute('position') as Three.BufferAttribute, lead = this.graph(0), g = this.current(lead);
     const fade = this.points.visible ? this.shown.points : 0;
     const camera = this.camera.clone(), p = new this.THREE.Vector3();
@@ -859,10 +901,50 @@ export class Surface {
     geometry.setDrawRange(0, 6 * count);
   }
 
+  private flushLabels(): void {
+    this.labels.forEach((lab, k) => {
+      const pos = this.labelPos[k];
+      if (!pos) return;
+      const base = this.labelBase[k];
+      if (!base || base[0] !== pos[0] || base[1] !== pos[1]) {
+        lab.style.left = `${pos[0]}px`;
+        lab.style.top = `${pos[1]}px`;
+        lab.style.transform = '';
+        this.labelBase[k] = [pos[0], pos[1]];
+      }
+    });
+  }
+
+  detachLive(): void {
+    if (mountedOwner !== this) return;
+    const r = releaseLive(this);
+    this.canvas.style.visibility = '';
+    this.flushLabels();
+    if (r && this.W) {
+      if (r.domElement.width !== this.W || r.domElement.height !== this.H) r.setSize(this.W, this.H, false);
+      r.render(this.scene, this.camera);
+      const ctx = this.canvas.getContext('2d');
+      if (ctx) {
+        ctx.clearRect(0, 0, this.W, this.H);
+        ctx.drawImage(r.domElement, 0, 0);
+      }
+    }
+  }
+
+  private isLive(): boolean {
+    return this.active && (this.moving || this.rate > 0 || !this.pointsSettled());
+  }
+
   draw(): void {
     if (!this.W) return;
-    const r = renderer();
+    const live = this.isLive();
+    const r = live ? claimLive(this, this.el, this.canvas.nextSibling) : renderOffscreen(this);
     if (!r) return;
+    if (live) this.canvas.style.visibility = 'hidden';
+    else if (mountedOwner === this) {
+      releaseLive(this);
+      this.canvas.style.visibility = '';
+    }
     const shown = this.shown;
     for (const s of this.graphs) {
       const u = s.mesh.material.uniforms;
@@ -887,44 +969,70 @@ export class Surface {
     this.points.visible = shown.points > 0;
     this.trace();
     this.aim();
-    this.place();
+    this.place(live);
     if (r.domElement.width !== this.W || r.domElement.height !== this.H) r.setSize(this.W, this.H, false);
     r.render(this.scene, this.camera);
-    const ctx = this.canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.clearRect(0, 0, this.W, this.H);
-    ctx.drawImage(r.domElement, 0, 0);
+    if (!live) {
+      this.canvas.style.visibility = '';
+      const ctx = this.canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.clearRect(0, 0, this.W, this.H);
+      ctx.drawImage(r.domElement, 0, 0);
+    }
   }
 
-  private place(): void {
-    const THREE = this.THREE, p = new THREE.Vector3();
-    const position = this.points.geometry.getAttribute('position') as Three.BufferAttribute;
-    const seen = this.points.geometry.getAttribute('seen') as Three.BufferAttribute;
+  private place(live: boolean): void {
+    const p = this.tmpVec;
     const now = performance.now(), dt = (now - this.seenAt) / 1000;
     this.seenAt = now;
-    const lit = this.points.geometry.getAttribute('lit') as Three.BufferAttribute;
-    const fill = this.points.geometry.getAttribute('fill') as Three.BufferAttribute;
-    const k = dt > 0.25 ? 1 : 1 - Math.exp(-dt / DIMMING);
-    const f = !this.active || dt > 0.25 ? 1 : 1 - Math.exp(-dt / POINT_FADE);
-    this.fn.points.forEach((m, i) => {
-      this.pointAt(i, p);
-      position.setXYZ(i, p.x, p.y, p.z);
-      this.seen[i] += ((this.behind(p) ? BEHIND : 1) - this.seen[i]) * k;
-      seen.setX(i, this.seen[i]);
-      this.lit[i] += (this.litTo[i] - this.lit[i]) * f;
-      lit.setX(i, this.lit[i]);
-      for (let c = 0; c < 3; c++) this.fill[3 * i + c] += (this.fillTo[3 * i + c] - this.fill[3 * i + c]) * f;
-      fill.setXYZ(i, this.fill[3 * i], this.fill[3 * i + 1], this.fill[3 * i + 2]);
-    });
-    position.needsUpdate = seen.needsUpdate = lit.needsUpdate = fill.needsUpdate = true;
-    for (const lab of this.labels) {
-      const i = this.fn.points.findIndex((m) => m.name === lab.dataset.at);
-      if (i < 0) continue;
-      this.pointAt(i, p).project(this.camera);
-      lab.style.left = `${((p.x + 1) / 2) * this.w + num(lab.dataset.dx, 0)}px`;
-      lab.style.top = `${((1 - p.y) / 2) * this.h + num(lab.dataset.dy, -34)}px`;
-      lab.style.opacity = String(this.shown.points ** 2 * this.seen[i] * this.lit[i]);
+    if (this.points.visible) {
+      const position = this.points.geometry.getAttribute('position') as Three.BufferAttribute;
+      const seen = this.points.geometry.getAttribute('seen') as Three.BufferAttribute;
+      const lit = this.points.geometry.getAttribute('lit') as Three.BufferAttribute;
+      const fill = this.points.geometry.getAttribute('fill') as Three.BufferAttribute;
+      const k = dt > 0.25 ? 1 : 1 - Math.exp(-dt / DIMMING);
+      const f = !this.active || dt > 0.25 ? 1 : 1 - Math.exp(-dt / POINT_FADE);
+      this.fn.points.forEach((_m, i) => {
+        this.pointAt(i, p);
+        position.setXYZ(i, p.x, p.y, p.z);
+        this.seen[i] += ((this.behind(p) ? BEHIND : 1) - this.seen[i]) * k;
+        seen.setX(i, this.seen[i]);
+        this.lit[i] += (this.litTo[i] - this.lit[i]) * f;
+        lit.setX(i, this.lit[i]);
+        for (let c = 0; c < 3; c++) this.fill[3 * i + c] += (this.fillTo[3 * i + c] - this.fill[3 * i + c]) * f;
+        fill.setXYZ(i, this.fill[3 * i], this.fill[3 * i + 1], this.fill[3 * i + 2]);
+      });
+      position.needsUpdate = seen.needsUpdate = lit.needsUpdate = fill.needsUpdate = true;
     }
+    this.labels.forEach((lab, k) => {
+      const i = this.labelPointIdx[k];
+      if (i < 0) return;
+      const op = String(this.shown.points ** 2 * this.seen[i] * this.lit[i]);
+      if (op !== this.labelOp[k]) {
+        lab.style.opacity = op;
+        this.labelOp[k] = op;
+      }
+      if (!this.points.visible && this.labelPos[k]) return;
+      this.pointAt(i, p).project(this.camera);
+      const x = ((p.x + 1) / 2) * this.w + num(lab.dataset.dx, 0);
+      const y = ((1 - p.y) / 2) * this.h + num(lab.dataset.dy, -34);
+      this.labelPos[k] = [x, y];
+      if (live) {
+        let base = this.labelBase[k];
+        if (!base) {
+          base = [x, y];
+          this.labelBase[k] = base;
+          lab.style.left = `${x}px`;
+          lab.style.top = `${y}px`;
+        }
+        lab.style.transform = `translate3d(${x - base[0]}px, ${y - base[1]}px, 0) translate(-50%, -50%)`;
+      } else {
+        lab.style.left = `${x}px`;
+        lab.style.top = `${y}px`;
+        lab.style.transform = '';
+        this.labelBase[k] = [x, y];
+      }
+    });
   }
 
   private behind(p: Three.Vector3): boolean {
@@ -1025,9 +1133,12 @@ export class Surface {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
     this.settle();
+    this.detachLive();
+    this.flushLabels();
   }
 
   dispose(): void {
+    releaseLive(this);
     disposeScene(this.scene);
     for (const t of this.textures.values()) t.dispose();
     this.canvas.remove();

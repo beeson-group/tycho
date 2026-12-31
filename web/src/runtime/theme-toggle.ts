@@ -85,14 +85,13 @@ export class ThemeToggle {
     const x = at?.x ?? (b.width > 0 ? b.left + b.width / 2 : innerWidth);
     const y = at?.y ?? b.top + b.height / 2;
     const { style, classList } = document.documentElement;
-    style.setProperty('--flip-x', `${x}px`);
-    style.setProperty('--flip-y', `${y}px`);
-    style.setProperty('--flip-r', `${Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))}px`);
+    const r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
     classList.toggle('to-dark', theme === 'dark');
     classList.toggle('to-light', theme === 'light');
     const layers = this.page.layers?.({ x, y });
     this.undo = layers?.undo;
     const flip = document.startViewTransition(() => {
+      for (const [name, value] of Object.entries({ x, y, r })) style.setProperty(`--flip-${name}`, `${value}px`);
       layers?.lift();
       this.show(this.wanted ?? theme);
     });

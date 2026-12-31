@@ -30,6 +30,8 @@ const slides = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('
 const cited = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('.reveal .slides section > div.refs[data-generated]')].map((refs) => refs.parentElement as HTMLElement);
 
 const made = new WeakMap<Element, string>();
+const shownKeys = new WeakMap<Element, string>();
+const refHeights = new WeakMap<Element, { key: string; height: number }>();
 
 function referenceEl(number: number, key: string, reference: Reference): HTMLElement {
   const ref = document.createElement('span');
@@ -82,18 +84,34 @@ function mount(slide: HTMLElement, references: Record<string, Reference>): void 
 }
 
 function sync(slides: HTMLElement[]): void {
-  const listed = slides.flatMap((slide) => {
+  const fontStatus = typeof document.fonts?.status === 'string' ? document.fonts.status : '';
+  const pending: { slide: HTMLElement; refs: HTMLElement; heightKey: string }[] = [];
+  for (const slide of slides) {
     const refs = refsOf(slide);
-    return refs ? [{ slide, refs }] : [];
-  });
-  const shown = listed.map(({ slide }) => new Set(citesOf(slide).filter((cite) => getComputedStyle(cite).visibility !== 'hidden').flatMap(keysOf)));
-  listed.forEach(({ refs }, i) => {
-    for (const ref of refs.children) ref.classList.toggle('off', !shown[i].has((ref as HTMLElement).dataset.key ?? ''));
-  });
-  const heights = listed.map(({ refs }) => refs.offsetHeight);
-  listed.forEach(({ slide }, i) => {
-    const height = `${heights[i]}px`;
-    if (heights[i] && slide.style.getPropertyValue('--refs') !== height) slide.style.setProperty('--refs', height);
+    if (!refs) continue;
+    const shown = new Set(citesOf(slide).filter((cite) => getComputedStyle(cite).visibility !== 'hidden').flatMap(keysOf));
+    const shownKey = [...shown].sort().join('\0');
+    if (shownKeys.get(refs) !== shownKey) {
+      shownKeys.set(refs, shownKey);
+      for (const ref of refs.children) ref.classList.toggle('off', !shown.has((ref as HTMLElement).dataset.key ?? ''));
+    }
+    const heightKey = `${made.get(refs) ?? ''}|${fontStatus}`;
+    const cached = refHeights.get(refs);
+    if (cached && cached.key === heightKey && cached.height > 0) {
+      const value = `${cached.height}px`;
+      if (slide.style.getPropertyValue('--refs') !== value) slide.style.setProperty('--refs', value);
+    } else {
+      pending.push({ slide, refs, heightKey });
+    }
+  }
+  const heights = pending.map(({ refs }) => refs.offsetHeight);
+  pending.forEach(({ slide, refs, heightKey }, i) => {
+    const h = heights[i];
+    if (h) {
+      refHeights.set(refs, { key: heightKey, height: h });
+      const value = `${h}px`;
+      if (slide.style.getPropertyValue('--refs') !== value) slide.style.setProperty('--refs', value);
+    }
   });
 }
 

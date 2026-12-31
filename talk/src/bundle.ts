@@ -1,6 +1,6 @@
 import type * as Three from 'three';
 import { typesetLabels } from './drawn-text.ts';
-import { LINE_FRAGMENT, LINE_VERTEX, clamp, disposeScene, dragToTurn, ease, lerp, mix3, num, releaseDrag, renderer, rgb, three } from './surface.ts';
+import { LINE_FRAGMENT, LINE_VERTEX, claimLive, clamp, disposeScene, dragToTurn, ease, lerp, mix3, num, releaseDrag, releaseLive, renderOffscreen, renderer, rgb, three } from './surface.ts';
 import type { RGB, Surface } from './surface.ts';
 
 type Vec = [number, number, number];
@@ -197,6 +197,12 @@ export class Bundle {
   private subtle = '';
   private canvas: HTMLCanvasElement;
   private labels: HTMLElement[];
+  private labelSizes = new Map<HTMLElement, [number, number]>();
+  private labelBase = new Map<HTMLElement, [number, number]>();
+  private labelPos = new Map<HTMLElement, [number, number]>();
+  private labelOp = new Map<HTMLElement, string>();
+  private tmpVec: Three.Vector3;
+  private tmpQuat: Three.Quaternion;
   private scene: Three.Scene;
   private camera: Three.PerspectiveCamera;
   private line: Three.Mesh<Three.BufferGeometry, Three.ShaderMaterial>;
@@ -245,6 +251,8 @@ export class Bundle {
     el.prepend(this.canvas);
     el.setAttribute('data-prevent-swipe', '');
     this.labels = [...el.querySelectorAll<HTMLElement>('.label')];
+    this.tmpVec = new THREE.Vector3();
+    this.tmpQuat = new THREE.Quaternion();
     typesetLabels(this.labels);
     this.laps = [...(el.closest('section')?.querySelectorAll<HTMLElement>('[data-surface-lap]') ?? [])];
 
@@ -442,6 +450,7 @@ export class Bundle {
       set(r.sheet.material.uniforms.uEdge.value, mix3(tone, bg, 0.35));
       set(r.segments.material.uniforms.uColor.value, mix3(tone, text, 0.4));
     }
+    this.labelSizes.clear();
   }
 
   private target(): string[] {
@@ -503,6 +512,7 @@ export class Bundle {
     arrows: { id: string; needle: [number, number][]; scene: [number, number][] }[];
     families: { id: string; passed: number; member: boolean }[];
   } {
+    this.flushLabels();
     return {
       state: this.stateName ?? '',
       settled: !this.moving,
@@ -532,6 +542,7 @@ export class Bundle {
     }
     this.dot.material.uniforms.uSize.value = DOT_SIZE * px;
     this.camera.aspect = this.W / this.H;
+    this.measureLabels();
     this.draw();
   }
 
@@ -572,7 +583,7 @@ export class Bundle {
   }
 
   private screen(v: Vec): [number, number] {
-    const p = new this.THREE.Vector3(...v).project(this.camera);
+    const p = this.tmpVec.set(v[0], v[1], v[2]).project(this.camera);
     return [((p.x + 1) / 2) * this.w, ((1 - p.y) / 2) * this.h];
   }
 
@@ -637,9 +648,9 @@ export class Bundle {
 
   private compass(): { middle: [number, number]; tips: [number, number][] } {
     const middle: [number, number] = [COMPASS_LEFT, COMPASS_TOP];
-    const q = this.camera.quaternion.clone().invert(), v = new this.THREE.Vector3();
+    const q = this.tmpQuat.copy(this.camera.quaternion).invert(), v = this.tmpVec;
     const at = (d: Vec): [number, number] => {
-      v.set(...d).applyQuaternion(q);
+      v.set(d[0], d[1], d[2]).applyQuaternion(q);
       return [middle[0] + COMPASS_RADIUS * v.x, middle[1] - COMPASS_RADIUS * v.y];
     };
     return { middle, tips: this.arrows.map((a) => at(a.u)) };
@@ -648,7 +659,7 @@ export class Bundle {
   private drawCompass(ctx: CanvasRenderingContext2D): void {
     if (!this.arrows.length) return;
     const { middle, tips } = this.compass();
-    const q = this.camera.quaternion.clone().invert(), v = new this.THREE.Vector3();
+    const q = this.tmpQuat.copy(this.camera.quaternion).invert(), v = this.tmpVec;
     ctx.save();
     ctx.scale(this.W / this.w, this.H / this.h);
     ctx.strokeStyle = ctx.fillStyle = this.subtle;
@@ -681,27 +692,80 @@ export class Bundle {
     ctx.restore();
   }
 
-  private label(): void {
+  private measureLabels(): void {
+    this.labelSizes.clear();
+    for (const lab of this.labels) {
+      const w = lab.offsetWidth, h = lab.offsetHeight;
+      if (w || h) this.labelSizes.set(lab, [w, h]);
+    }
+  }
+
+  private labelSize(lab: HTMLElement): [number, number] {
+    let size = this.labelSizes.get(lab);
+    if (!size) {
+      const w = lab.offsetWidth, h = lab.offsetHeight;
+      if (w || h) {
+        size = [w, h];
+        this.labelSizes.set(lab, size);
+      } else size = [0, 0];
+    }
+    return size;
+  }
+
+  private setLabel(lab: HTMLElement, x: number, y: number, alpha: string, live: boolean): void {
+    this.labelPos.set(lab, [x, y]);
+    if (live) {
+      let base = this.labelBase.get(lab);
+      if (!base) {
+        base = [x, y];
+        this.labelBase.set(lab, base);
+        lab.style.left = `${x}px`;
+        lab.style.top = `${y}px`;
+      }
+      lab.style.transform = `translate3d(${x - base[0]}px, ${y - base[1]}px, 0) translate(-50%, -50%)`;
+    } else {
+      lab.style.left = `${x}px`;
+      lab.style.top = `${y}px`;
+      lab.style.transform = '';
+      this.labelBase.set(lab, [x, y]);
+    }
+    if (this.labelOp.get(lab) !== alpha) {
+      lab.style.opacity = alpha;
+      this.labelOp.set(lab, alpha);
+    }
+  }
+
+  private flushLabels(): void {
+    for (const [lab, pos] of this.labelPos) {
+      const base = this.labelBase.get(lab);
+      if (!base || base[0] !== pos[0] || base[1] !== pos[1]) {
+        lab.style.left = `${pos[0]}px`;
+        lab.style.top = `${pos[1]}px`;
+        lab.style.transform = '';
+        this.labelBase.set(lab, [pos[0], pos[1]]);
+      }
+    }
+  }
+
+  private label(live: boolean): void {
     const { middle, tips } = this.compass();
     if (this.times) for (const el of this.laps) el.style.opacity = String(this.fill);
     for (const lab of this.labels) {
       const at = lab.dataset.at ?? '';
       if (at === NUDGE && this.times) {
-        const { e, tip } = this.nudge(), reach = LABEL_GAP + 0.5 * (Math.abs(e[0]) * lab.offsetWidth + Math.abs(e[1]) * lab.offsetHeight);
-        lab.style.left = `${tip[0] + e[0] * reach + num(lab.dataset.dx, 0)}px`;
-        lab.style.top = `${tip[1] + e[1] * reach + num(lab.dataset.dy, 0)}px`;
-        lab.style.opacity = String(this.arrow);
+        const [lw, lh] = this.labelSize(lab);
+        const { e, tip } = this.nudge(), reach = LABEL_GAP + 0.5 * (Math.abs(e[0]) * lw + Math.abs(e[1]) * lh);
+        this.setLabel(lab, tip[0] + e[0] * reach + num(lab.dataset.dx, 0), tip[1] + e[1] * reach + num(lab.dataset.dy, 0), String(this.arrow), live);
         continue;
       }
       const i = this.arrows.findIndex((a) => a.id === at);
       if (i >= 0) {
-        if (!lab.offsetWidth && !lab.offsetHeight) continue;
+        const [lw, lh] = this.labelSize(lab);
+        if (!lw && !lh) continue;
         const t = tips[i], l = Math.hypot(t[0] - middle[0], t[1] - middle[1]);
         const e = l < 1 ? [0, -1] : [(t[0] - middle[0]) / l, (t[1] - middle[1]) / l];
-        const reach = LABEL_GAP + 0.5 * (Math.abs(e[0]) * lab.offsetWidth + Math.abs(e[1]) * lab.offsetHeight);
-        lab.style.left = `${t[0] + e[0] * reach + num(lab.dataset.dx, 0)}px`;
-        lab.style.top = `${t[1] + e[1] * reach + num(lab.dataset.dy, 0)}px`;
-        lab.style.opacity = '1';
+        const reach = LABEL_GAP + 0.5 * (Math.abs(e[0]) * lw + Math.abs(e[1]) * lh);
+        this.setLabel(lab, t[0] + e[0] * reach + num(lab.dataset.dx, 0), t[1] + e[1] * reach + num(lab.dataset.dy, 0), '1', live);
         continue;
       }
       let anchor: Vec | null = null, alpha = 1;
@@ -716,26 +780,45 @@ export class Bundle {
       } else if (this.point && /^L\d$/.test(at)) anchor = this.point;
       if (!anchor) continue;
       const [x, y] = this.screen(anchor);
-      lab.style.left = `${x + num(lab.dataset.dx, 0)}px`;
-      lab.style.top = `${y + num(lab.dataset.dy, -30)}px`;
-      lab.style.opacity = String(alpha);
+      this.setLabel(lab, x + num(lab.dataset.dx, 0), y + num(lab.dataset.dy, -30), String(alpha), live);
+    }
+  }
+
+  detachLive(): void {
+    const r = releaseLive(this);
+    this.flushLabels();
+    if (r && this.W) {
+      this.place();
+      this.placeFamilies();
+      this.aim();
+      if (r.domElement.width !== this.W || r.domElement.height !== this.H) r.setSize(this.W, this.H, false);
+      r.render(this.scene, this.camera);
+      const ctx = this.canvas.getContext('2d');
+      if (ctx) {
+        ctx.clearRect(0, 0, this.W, this.H);
+        ctx.drawImage(r.domElement, 0, 0);
+        this.drawCompass(ctx);
+        this.drawPoint(ctx);
+      }
     }
   }
 
   draw(): void {
     if (!this.W) return;
-    const r = renderer();
+    const live = this.active && this.busy();
+    const r = live ? claimLive(this, this.el, this.canvas) : renderOffscreen(this);
     if (!r) return;
+    if (!live) releaseLive(this);
     this.place();
     this.placeFamilies();
     this.aim();
-    this.label();
+    this.label(live);
     if (r.domElement.width !== this.W || r.domElement.height !== this.H) r.setSize(this.W, this.H, false);
     r.render(this.scene, this.camera);
     const ctx = this.canvas.getContext('2d');
     if (!ctx) return;
     ctx.clearRect(0, 0, this.W, this.H);
-    ctx.drawImage(r.domElement, 0, 0);
+    if (!live) ctx.drawImage(r.domElement, 0, 0);
     this.drawCompass(ctx);
     this.drawPoint(ctx);
   }
@@ -821,9 +904,12 @@ export class Bundle {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
     if (this.moving) this.settle();
+    this.detachLive();
+    this.flushLabels();
   }
 
   dispose(): void {
+    releaseLive(this);
     if (this.onClock) document.removeEventListener('beeson:plot-frame', this.onClock);
     disposeScene(this.scene);
     this.canvas.remove();

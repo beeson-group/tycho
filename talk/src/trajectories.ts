@@ -176,64 +176,145 @@ export function bodiesOf(file: TrajectoryFile, chosen: TrajectoryData[]): Dot[] 
   return first ? [...first.values()] : [];
 }
 
+type CachedView = { len: number; firstX: number; firstY: number; lastX: number; lastY: number; view: View };
+const viewCache = new WeakMap<Trajectory[], Map<string, CachedView>>();
+
+function medianOf3(a: number, b: number, c: number): number {
+  return a < b ? (b < c ? b : a < c ? c : a) : a < c ? a : b < c ? c : b;
+}
+
+function weightedQuantile(v: Float64Array, order: Int32Array, ws: Float64Array, target: number): number {
+  let lo = 0;
+  let hi = order.length - 1;
+  let prefix = 0;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    const pv = medianOf3(v[order[lo]], v[order[mid]], v[order[hi]]);
+    let lt = lo;
+    let i = lo;
+    let gt = hi;
+    let wLt = 0;
+    let wEq = 0;
+    while (i <= gt) {
+      const idx = order[i];
+      const val = v[idx];
+      if (val < pv) {
+        wLt += ws[idx];
+        order[i] = order[lt];
+        order[lt] = idx;
+        lt++;
+        i++;
+      } else if (val > pv) {
+        order[i] = order[gt];
+        order[gt] = idx;
+        gt--;
+      } else {
+        wEq += ws[idx];
+        i++;
+      }
+    }
+    if (prefix + wLt >= target) {
+      hi = lt - 1;
+    } else if (prefix + wLt + wEq >= target) {
+      return pv;
+    } else {
+      prefix += wLt + wEq;
+      lo = gt + 1;
+    }
+  }
+  return v[order[lo >= order.length ? order.length - 1 : lo < 0 ? 0 : lo]];
+}
+
 export function fitView(trajectories: Trajectory[], box: Box, slide: { width: number; height: number }): View | null {
-  const xs: number[] = [],
-    ys: number[] = [],
-    ws: number[] = [];
-  let x0 = Infinity,
-    x1 = -Infinity,
-    y0 = Infinity,
-    y1 = -Infinity;
+  if (!(box.width > 0) || !(box.height > 0)) return null;
+  let segCount = 0;
   for (const s of trajectories) {
-    const p = s.pts,
-      n = p.length / 2;
+    const n = s.pts.length / 2;
+    if (n > 1) segCount += n - 1;
+  }
+  if (!segCount) return null;
+  const firstPts = trajectories[0].pts;
+  const lastPts = trajectories[trajectories.length - 1].pts;
+  const firstX = firstPts[0];
+  const firstY = firstPts[1];
+  const lastX = lastPts[lastPts.length - 2];
+  const lastY = lastPts[lastPts.length - 1];
+  const cacheKey = `${box.left},${box.top},${box.width},${box.height},${slide.width},${slide.height}`;
+  let byKey = viewCache.get(trajectories);
+  const hit = byKey?.get(cacheKey);
+  if (hit && hit.len === trajectories.length && hit.firstX === firstX && hit.firstY === firstY && hit.lastX === lastX && hit.lastY === lastY) {
+    return { cx: hit.view.cx, cy: hit.view.cy, half: hit.view.half };
+  }
+  const xs = new Float64Array(segCount);
+  const ys = new Float64Array(segCount);
+  const ws = new Float64Array(segCount);
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let y0 = Infinity;
+  let y1 = -Infinity;
+  let k = 0;
+  let total = 0;
+  for (const s of trajectories) {
+    const p = s.pts;
+    const n = p.length / 2;
+    if (n < 1) continue;
+    const start = k;
     let length = 0;
-    for (let i = 1; i < n; i++) length += Math.hypot(p[2 * i] - p[2 * i - 2], p[2 * i + 1] - p[2 * i - 1]);
-    for (let i = 0; i < n; i++) {
-      x0 = Math.min(x0, p[2 * i]);
-      x1 = Math.max(x1, p[2 * i]);
-      y0 = Math.min(y0, p[2 * i + 1]);
-      y1 = Math.max(y1, p[2 * i + 1]);
-    }
+    let px = p[0];
+    let py = p[1];
+    if (px < x0) x0 = px;
+    if (px > x1) x1 = px;
+    if (py < y0) y0 = py;
+    if (py > y1) y1 = py;
     for (let i = 1; i < n; i++) {
-      const d = Math.hypot(p[2 * i] - p[2 * i - 2], p[2 * i + 1] - p[2 * i - 1]);
-      xs.push((p[2 * i] + p[2 * i - 2]) / 2);
-      ys.push((p[2 * i + 1] + p[2 * i - 1]) / 2);
-      ws.push(length > 0 ? d / length : 1 / (n - 1));
+      const nx = p[2 * i];
+      const ny = p[2 * i + 1];
+      if (nx < x0) x0 = nx;
+      if (nx > x1) x1 = nx;
+      if (ny < y0) y0 = ny;
+      if (ny > y1) y1 = ny;
+      const d = Math.hypot(nx - px, ny - py);
+      length += d;
+      xs[k] = (nx + px) / 2;
+      ys[k] = (ny + py) / 2;
+      ws[k] = d;
+      k++;
+      px = nx;
+      py = ny;
+    }
+    if (length > 0) {
+      for (let i = start; i < k; i++) {
+        const w = ws[i] / length;
+        ws[i] = w;
+        total += w;
+      }
+    } else if (k > start) {
+      const w = 1 / (n - 1);
+      for (let i = start; i < k; i++) {
+        ws[i] = w;
+        total += w;
+      }
     }
   }
-  if (!ws.length || !(box.width > 0) || !(box.height > 0)) return null;
-  const total = ws.reduce((a, b) => a + b, 0);
-  const quantile = (v: number[], q: number) => {
-    const order = v.map((_, i) => i).sort((a, b) => v[a] - v[b]);
-    let held = 0;
-    for (const i of order) {
-      held += ws[i];
-      if (held >= q * total) return v[i];
-    }
-    return v[order[order.length - 1]];
-  };
-  const lo = (1 - FILL) / 2,
-    hi = 1 - lo;
-  const qx = [quantile(xs, lo), quantile(xs, hi)],
-    qy = [quantile(ys, lo), quantile(ys, hi)];
-  let cx = (qx[0] + qx[1]) / 2,
-    cy = (qy[0] + qy[1]) / 2;
+  const order = new Int32Array(segCount);
+  for (let i = 0; i < segCount; i++) order[i] = i;
+  const lo = (1 - FILL) / 2;
+  const hi = 1 - lo;
+  const qx0 = weightedQuantile(xs, order, ws, lo * total);
+  const qx1 = weightedQuantile(xs, order, ws, hi * total);
+  const qy0 = weightedQuantile(ys, order, ws, lo * total);
+  const qy1 = weightedQuantile(ys, order, ws, hi * total);
+  let cx = (qx0 + qx1) / 2;
+  let cy = (qy0 + qy1) / 2;
   const aspect = box.width / box.height;
-  const held = (half: number) => {
-    let k = 0;
-    for (let i = 0; i < ws.length; i++)
-      if (Math.abs(xs[i] - cx) <= half * aspect && Math.abs(ys[i] - cy) <= half) k += ws[i];
-    return k / total;
-  };
-  let a = 0,
-    b = Math.max(Math.max(cx - x0, x1 - cx) / aspect, Math.max(cy - y0, y1 - cy), 1e-9);
-  for (let i = 0; i < 50; i++) {
-    const m = (a + b) / 2;
-    if (held(m) >= FILL) b = m;
-    else a = m;
+  const dists = new Float64Array(segCount);
+  for (let i = 0; i < segCount; i++) {
+    const dx = Math.abs(xs[i] - cx) / aspect;
+    const dy = Math.abs(ys[i] - cy);
+    dists[i] = dx > dy ? dx : dy;
+    order[i] = i;
   }
-  let half = b;
+  let half = Math.max(weightedQuantile(dists, order, ws, FILL * total), 1e-9);
   const inner = {
     left: box.left > 0.5,
     right: box.left + box.width < slide.width - 0.5,
@@ -244,14 +325,20 @@ export function fitView(trajectories: Trajectory[], box: Box, slide: { width: nu
   const need = (span: number, sides: number, width: number) => span / Math.max(width - sides * g, 1e-9);
   half = Math.max(
     half,
-    need((inner.right ? x1 : qx[1]) - (inner.left ? x0 : qx[0]), +inner.left + +inner.right, 2 * aspect),
-    need((inner.top ? y1 : qy[1]) - (inner.bottom ? y0 : qy[0]), +inner.top + +inner.bottom, 2),
+    need((inner.right ? x1 : qx1) - (inner.left ? x0 : qx0), +inner.left + +inner.right, 2 * aspect),
+    need((inner.top ? y1 : qy1) - (inner.bottom ? y0 : qy0), +inner.top + +inner.bottom, 2),
   );
-  const m = half * g,
-    w = half * aspect;
+  const m = half * g;
+  const w = half * aspect;
   const clamp = (v: number, low: number, high: number) => Math.min(Math.max(v, low), high);
   cx = clamp(cx, inner.right ? x1 + m - w : -Infinity, inner.left ? x0 - m + w : Infinity);
   cy = clamp(cy, inner.top ? y1 + m - half : -Infinity, inner.bottom ? y0 - m + half : Infinity);
+  const view = { cx, cy, half };
+  if (!byKey) {
+    byKey = new Map();
+    viewCache.set(trajectories, byKey);
+  }
+  byKey.set(cacheKey, { len: trajectories.length, firstX, firstY, lastX, lastY, view });
   return { cx, cy, half };
 }
 

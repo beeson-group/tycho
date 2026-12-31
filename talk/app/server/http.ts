@@ -748,7 +748,7 @@ export async function startAppServer(
         }
         writeJson(res, 200, {
           ...dashboard,
-          projects: dashboard.projects.map(forRole),
+          projects: dashboard.projects.map((p) => ({ ...forRole(p), thumbRev: thumbs.revOf(pool.projectDir(p.id), p.themeVersion) })),
           launches,
           currentThemeVersion: config.currentThemeVersion,
           projectWarnBytes: config.projectWarnBytes,
@@ -966,14 +966,21 @@ export async function startAppServer(
       }
 
       if (sub === 'thumb' && method === 'GET') {
-        const image = closing ? null : thumbs.get(project.id, dir, project.themeVersion, url.searchParams.get('mode') === 'light' ? 'light' : 'dark', project.kind === 'poster');
-        if (!image) {
+        const thumb = closing ? null : thumbs.get(project.id, dir, project.themeVersion, url.searchParams.get('mode') === 'light' ? 'light' : 'dark', project.kind === 'poster');
+        if (!thumb) {
           res.writeHead(204, { 'Cache-Control': 'no-store' });
           res.end();
           return;
         }
-        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': String(image.length), 'Cache-Control': 'no-store' });
-        res.end(image);
+        const etag = `"${thumb.rev}"`;
+        const kept = { ETag: etag, 'Cache-Control': url.searchParams.get('at') === thumb.rev ? 'private, max-age=31536000, immutable' : 'private, no-cache' };
+        if (req.headers['if-none-match']?.includes(etag)) {
+          res.writeHead(304, kept);
+          res.end();
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': String(thumb.image.length), ...kept });
+        res.end(thumb.image);
         return;
       }
 

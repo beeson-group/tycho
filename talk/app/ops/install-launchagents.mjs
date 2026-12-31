@@ -9,7 +9,7 @@ function xmlEscape(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-function plistXml({ label, programArgs, workingDirectory, logPath, errPath, envVars = {}, keepAlive = false, startCalendarInterval = null }) {
+function plistXml({ label, programArgs, workingDirectory, logPath, errPath, envVars = {}, keepAlive = false, processType = null, startCalendarInterval = null }) {
   const argsXml = programArgs.map((a) => `    <string>${xmlEscape(a)}</string>`).join('\n');
   const envEntries = Object.entries(envVars)
     .map(([k, v]) => `    <key>${xmlEscape(k)}</key>\n    <string>${xmlEscape(v)}</string>`)
@@ -18,6 +18,7 @@ function plistXml({ label, programArgs, workingDirectory, logPath, errPath, envV
   const scheduleXml = startCalendarInterval
     ? `  <key>StartCalendarInterval</key>\n  <dict>\n    <key>Hour</key>\n    <integer>${startCalendarInterval.hour}</integer>\n    <key>Minute</key>\n    <integer>${startCalendarInterval.minute}</integer>\n  </dict>\n`
     : '';
+  const processTypeXml = processType ? `  <key>ProcessType</key>\n  <string>${xmlEscape(processType)}</string>\n` : '';
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -34,7 +35,7 @@ ${argsXml}
   <${keepAlive ? 'true' : 'false'}/>
   <key>KeepAlive</key>
   <${keepAlive ? 'true' : 'false'}/>
-${scheduleXml}${envXml}  <key>StandardOutPath</key>
+${processTypeXml}${scheduleXml}${envXml}  <key>StandardOutPath</key>
   <string>${xmlEscape(logPath)}</string>
   <key>StandardErrorPath</key>
   <string>${xmlEscape(errPath)}</string>
@@ -68,6 +69,7 @@ export function renderLaunchAgents({
       errPath: join(logDir, 'tycho-talk-convex.log'),
       envVars,
       keepAlive: true,
+      processType: 'Interactive',
     }),
   };
 
@@ -81,6 +83,7 @@ export function renderLaunchAgents({
       errPath: join(logDir, 'tycho-talk-server.log'),
       envVars,
       keepAlive: true,
+      processType: 'Interactive',
     }),
     'org.beeson.tycho-talk-backup.plist': plistXml({
       label: 'org.beeson.tycho-talk-backup',

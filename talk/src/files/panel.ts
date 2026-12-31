@@ -358,7 +358,21 @@ export function filesPanel(host: FilesHost, open: Set<string>): FilesPanel {
     const what = placed.length === 1 ? placed[0].path : `${placed.length} files`;
     say(`Uploading ${what}…`);
     void act(async () => {
-      for (const { file, path } of placed) await host.write(path, file, false);
+      let next = 0;
+      let failed = false;
+      const worker = async () => {
+        for (;;) {
+          const i = next++;
+          if (failed || i >= placed.length) return;
+          try {
+            await host.write(placed[i].path, placed[i].file, false);
+          } catch (e) {
+            failed = true;
+            throw e;
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(4, placed.length) }, worker));
       for (const { path } of placed) expand(parentOf(path));
       return `Uploaded ${what}`;
     });

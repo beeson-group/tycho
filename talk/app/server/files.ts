@@ -252,20 +252,19 @@ export async function listProjectFiles(root: string): Promise<ProjectFileEntry[]
 }
 
 export async function projectSizeBytes(root: string): Promise<number> {
-  let total = 0;
-  const walk = async (dir: string) => {
+  const walk = async (dir: string): Promise<number> => {
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-    for (const entry of entries) {
-      if (entry.name === '.git' || entry.name === 'node_modules' || entry.isSymbolicLink()) continue;
-      const full = join(dir, entry.name);
-      const info = await lstat(full).catch(() => null);
-      if (!info) continue;
-      if (info.isDirectory()) await walk(full);
-      else if (info.isFile()) total += info.size;
-    }
+    const sizes = await Promise.all(
+      entries.map(async (entry) => {
+        if (entry.name === '.git' || entry.name === 'node_modules' || entry.isSymbolicLink()) return 0;
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) return walk(full);
+        return entry.isFile() ? ((await lstat(full).catch(() => null))?.size ?? 0) : 0;
+      }),
+    );
+    return sizes.reduce((sum, size) => sum + size, 0);
   };
-  await walk(root);
-  return total;
+  return walk(root);
 }
 
 export async function statProjectFile(root: string, relPath: string): Promise<{ full: string; rel: string; size: number; isText: boolean } | null> {

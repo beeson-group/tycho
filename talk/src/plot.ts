@@ -433,6 +433,48 @@ let serial = 0;
 const reduced = () => typeof window === 'undefined' || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const CACHE = new WeakMap<HTMLElement, PlotView>();
+const activePlots = new Set<PlotView>();
+let sharedRaf = 0;
+
+function tickAll(now: number): void {
+  sharedRaf = 0;
+  for (const plot of [...activePlots]) plot.tick(now);
+  if (activePlots.size) sharedRaf = requestAnimationFrame(tickAll);
+}
+
+function schedulePlot(plot: PlotView): void {
+  activePlots.add(plot);
+  if (!sharedRaf) sharedRaf = requestAnimationFrame(tickAll);
+}
+
+function unschedulePlot(plot: PlotView): void {
+  activePlots.delete(plot);
+  if (!activePlots.size && sharedRaf) {
+    cancelAnimationFrame(sharedRaf);
+    sharedRaf = 0;
+  }
+}
+
+function cloneVisible(node: Element): Element | null {
+  const styled = node as HTMLElement | SVGElement;
+  if (styled.style?.display === 'none' || styled.style?.opacity === '0.00' || styled.style?.opacity === '0') return null;
+  const copy = node.cloneNode(false) as Element;
+  for (const child of node.childNodes) {
+    const kept = child instanceof Element ? cloneVisible(child) : child.cloneNode();
+    if (kept) copy.append(kept);
+  }
+  return copy;
+}
+
+const INITIALLY_SHOWN = ['play', 'fade-out', 'semi-fade-out', 'grow', 'shrink', 'strike', 'highlight-red', 'highlight-green', 'highlight-blue', 'highlight-current-red', 'highlight-current-green', 'highlight-current-blue'];
+
+function fragmentHidden(frag: Element): boolean {
+  const cl = frag.classList;
+  if (cl.contains('fade-out')) return cl.contains('visible');
+  if (cl.contains('fade-in-then-out') || cl.contains('current-visible')) return !cl.contains('current-fragment');
+  if (INITIALLY_SHOWN.some((name) => cl.contains(name))) return false;
+  return !cl.contains('visible');
+}
 
 export class PlotView {
   readonly el: HTMLElement;
@@ -440,7 +482,6 @@ export class PlotView {
   private panels: Panel[] = [];
   private tab = 0;
   private u = 0;
-  private raf = 0;
   private t0 = 0;
   private W = 0;
   private H = 0;
@@ -475,6 +516,16 @@ export class PlotView {
   private cue: 'none' | 'held' | 'shown' = 'none';
   private live = false;
   private once = false;
+  private waitingReveal = false;
+  private resumeOnMultiFrame = false;
+  private lastU = -1;
+  private lastFade = -1;
+  private lastValueText = '';
+  private lastAt = '';
+  private lastActiveIdx = -1;
+  private lastFaderOpacity = '';
+  private lastLabelFade = '';
+  private lastHeldFade = '';
   private resized = new ResizeObserver(() => this.fit());
 
   constructor(el: HTMLElement) {
@@ -584,7 +635,7 @@ export class PlotView {
     this.playButton.className = 'plot-play';
     this.playButton.addEventListener('click', () => {
       this.playButton.blur();
-      if (this.raf) this.pause();
+      if (this.playing || this.resumeOnMultiFrame) this.pause();
       else this.play();
     });
     this.scrub = document.createElement('div');
@@ -625,6 +676,20 @@ export class PlotView {
     this.el.append(this.body);
     this.setPlaying(false);
     this.markTabs();
+  }
+
+  private hiddenByFragment(): boolean {
+    let node: HTMLElement | null = this.el;
+    while (node && node.tagName !== 'SECTION') {
+      if (node.classList.contains('fragment') && fragmentHidden(node)) return true;
+      node = node.parentElement;
+    }
+    return false;
+  }
+
+  private visible(): boolean {
+    if (this.hiddenByFragment()) return false;
+    return this.W > 0 || this.el.getClientRects().length > 0;
   }
 
   private setPlaying(on: boolean): void {
@@ -840,6 +905,14 @@ export class PlotView {
     this.faders = [];
     this.fadeLabels = [];
     this.held = [];
+    this.lastU = -1;
+    this.lastFade = -1;
+    this.lastValueText = '';
+    this.lastAt = '';
+    this.lastActiveIdx = -1;
+    this.lastFaderOpacity = '';
+    this.lastLabelFade = '';
+    this.lastHeldFade = '';
     const tab = this.plot.tabs[this.tab];
     for (const m of this.plot.marks) {
       const b = this.boxes.get(m.panel), data = tab.data[m.id];
@@ -866,54 +939,130 @@ export class PlotView {
           });
         });
       } else if (m.kind === 'trace') {
-        const { points, ghost, tones } = data as TraceData, pts = points.map((q) => this.toAxes(b, q));
-        if (m.ghost && ghost > 0) svg('path', { class: 'plot-ghost', d: this.pathS(b, pts.slice(0, ghost + 1)), 'stroke-width': m.width }, group);
+        const { points, ghost, tones } = data as TraceData, nPts = points.length;
+        const px = new Float32Array(nPts), py = new Float32Array(nPts), cumLen = new Float32Array(nPts);
+        for (let i = 0; i < nPts; i++) {
+          px[i] = this.X(b, points[i][0]);
+          py[i] = this.Y(b, points[i][1]);
+          if (i > 0) cumLen[i] = cumLen[i - 1] + Math.hypot(px[i] - px[i - 1], py[i] - py[i - 1]);
+        }
+        const totalLen = nPts ? cumLen[nPts - 1] : 0;
+        if (m.ghost && ghost > 0) {
+          let gd = '';
+          for (let i = 0; i <= ghost && i < nPts; i++) gd += `${i ? 'L' : 'M'}${px[i].toFixed(1)} ${py[i].toFixed(1)}`;
+          svg('path', { class: 'plot-ghost', d: gd, 'stroke-width': m.width }, group);
+        }
         if (fader !== group) group.append(fader);
         const head = svg('circle', { class: 'plot-dot', r: m.size / 2 }, fader);
+        let lastHeadX = '', lastHeadY = '';
+        const setHead = (x: number, y: number) => {
+          const sx = x.toFixed(1), sy = y.toFixed(1);
+          if (sx !== lastHeadX) { head.setAttribute('cx', sx); lastHeadX = sx; }
+          if (sy !== lastHeadY) { head.setAttribute('cy', sy); lastHeadY = sy; }
+        };
         if (!tones && !(m.fade > 0)) {
-          const done = svg('path', { class: 'plot-trace', 'stroke-width': m.width }, fader);
+          let d = '';
+          for (let i = 0; i < nPts; i++) d += `${i ? 'L' : 'M'}${px[i].toFixed(1)} ${py[i].toFixed(1)}`;
+          const done = svg('path', { class: 'plot-trace', d, 'stroke-width': m.width }, fader);
+          if (nPts > 1) done.setAttribute('stroke-dasharray', `${totalLen.toFixed(1)} ${totalLen.toFixed(1)}`);
           fader.insertBefore(done, head);
+          let lastDash = '', lastDisplay = '';
           this.drawers.push((u) => {
-            const p = traceTo(pts, u), [x, y] = p[p.length - 1];
-            done.setAttribute('d', this.pathS(b, p));
-            head.setAttribute('cx', this.XS(b, x).toFixed(1));
-            head.setAttribute('cy', this.YS(b, y).toFixed(1));
+            if (!nPts) return;
+            const v = clamp(u, 0, nPts - 1), idx = Math.floor(v), frac = v - idx;
+            const tipX = frac > 0 && idx < nPts - 1 ? px[idx] + frac * (px[idx + 1] - px[idx]) : px[idx];
+            const tipY = frac > 0 && idx < nPts - 1 ? py[idx] + frac * (py[idx + 1] - py[idx]) : py[idx];
+            const drawnLen = idx < nPts - 1 ? cumLen[idx] + frac * (cumLen[idx + 1] - cumLen[idx]) : totalLen;
+            const display = drawnLen > 0 ? '' : 'none';
+            if (display !== lastDisplay) { done.style.display = display; lastDisplay = display; }
+            if (nPts > 1) {
+              const dash = (totalLen - drawnLen).toFixed(1);
+              if (dash !== lastDash) { done.style.strokeDashoffset = dash; lastDash = dash; }
+            }
+            setHead(tipX, tipY);
           });
         } else {
-          const parts: SVGLineElement[] = [], opacities: string[] = [];
+          const parts: SVGLineElement[] = [], opacities: string[] = [], displays: string[] = [];
           const tone = (i: number) => toneColor(tones ? tones[clamp(i, 0, tones.length - 1)] : m.tone);
-          let full = 0, shown = 0, gone = 0, last = -1;
+          const pxStr = Array.from(px, (x) => x.toFixed(1));
+          const pyStr = Array.from(py, (y) => y.toFixed(1));
+          const segMidTime = new Float32Array(Math.max(0, nPts - 1));
+          const opacityTable = Array.from({ length: 21 }, (_, k) => (k * 0.03).toFixed(2));
+          const times = tab.times, dur = this.plot.duration, fadeSpan = m.fade;
+          const timeAtIdx = (k: number) => {
+            if (nPts < 2) return 0;
+            if (!times) return (k / (nPts - 1)) * dur;
+            const lo = Math.min(nPts - 2, Math.floor(k));
+            return times[lo] + (k - lo) * (times[lo + 1] - times[lo]);
+          };
+          for (let i = 0; i < segMidTime.length; i++) segMidTime[i] = timeAtIdx(i + 0.5);
+          const invFade = fadeSpan > 0 ? 20 / fadeSpan : 0;
+          let placed = 0, shown = 0, gone = 0, tipIdx = -1, last = -1, lastHeadColor = '';
           this.drawers.push((u) => {
-            const p = traceTo(pts, u), now = this.timeOf(u), n = p.length - 1;
-            if (u < last) { full = Math.min(full, Math.max(0, n - 1)); gone = 0; }
+            if (!nPts) return;
+            const v = clamp(u, 0, nPts - 1), idx = Math.floor(v), frac = v - idx;
+            const partial = frac > 0 && idx < nPts - 1;
+            const n = Math.min(nPts - 1, idx + (partial ? 1 : 0));
+            const fullCount = partial ? idx : n;
+            const now = fadeSpan > 0 ? timeAtIdx(v) : 0;
+            if (u < last) {
+              gone = 0;
+              if (tipIdx >= n) { placed = Math.min(placed, tipIdx); tipIdx = -1; }
+            }
             last = u;
             while (parts.length < n) {
               parts.push(fader.insertBefore(svg('line', { class: 'plot-trace', 'stroke-width': m.width }), head));
               opacities.push('');
+              displays.push('');
             }
-            for (let i = n; i < shown; i++) parts[i].style.display = 'none';
-            for (let i = Math.min(full, shown); i < n; i++) {
+            for (let i = n; i < shown; i++) {
+              if (displays[i] !== 'none') { parts[i].style.display = 'none'; displays[i] = 'none'; }
+            }
+            if (tipIdx >= 0 && tipIdx < fullCount) {
+              parts[tipIdx].setAttribute('x2', pxStr[tipIdx + 1]);
+              parts[tipIdx].setAttribute('y2', pyStr[tipIdx + 1]);
+              placed = Math.max(placed, tipIdx + 1);
+              tipIdx = -1;
+            }
+            for (let i = placed; i < fullCount; i++) {
               const line = parts[i];
-              if (i >= shown) line.style.display = '';
-              line.setAttribute('x1', this.XS(b, p[i][0]).toFixed(1));
-              line.setAttribute('y1', this.YS(b, p[i][1]).toFixed(1));
-              line.setAttribute('x2', this.XS(b, p[i + 1][0]).toFixed(1));
-              line.setAttribute('y2', this.YS(b, p[i + 1][1]).toFixed(1));
+              line.setAttribute('x1', pxStr[i]);
+              line.setAttribute('y1', pyStr[i]);
+              line.setAttribute('x2', pxStr[i + 1]);
+              line.setAttribute('y2', pyStr[i + 1]);
               line.style.color = tone(i);
             }
+            placed = Math.max(placed, fullCount);
+            for (let i = Math.min(shown, n); i < n; i++) {
+              if (displays[i] !== '') { parts[i].style.display = ''; displays[i] = ''; }
+            }
+            const tipX = partial ? px[idx] + frac * (px[idx + 1] - px[idx]) : px[idx];
+            const tipY = partial ? py[idx] + frac * (py[idx + 1] - py[idx]) : py[idx];
+            if (partial) {
+              const line = parts[idx];
+              if (idx >= placed && tipIdx !== idx) {
+                line.setAttribute('x1', pxStr[idx]);
+                line.setAttribute('y1', pyStr[idx]);
+                line.style.color = tone(idx);
+              }
+              line.setAttribute('x2', tipX.toFixed(1));
+              line.setAttribute('y2', tipY.toFixed(1));
+              tipIdx = idx;
+            }
             shown = n;
-            full = Math.max(0, n - 1);
-            if (m.fade > 0) {
+            if (fadeSpan > 0) {
               for (let i = gone; i < n; i++) {
-                const o = (Math.round(20 * Math.max(0, 1 - (now - this.timeOf(Math.min(i + 0.5, u))) / m.fade)) * 0.03).toFixed(2);
+                const segT = i + 0.5 > v ? timeAtIdx(v) : segMidTime[i];
+                const raw = (fadeSpan - (now - segT)) * invFade;
+                const bucket = raw <= 0 ? 0 : raw >= 20 ? 20 : Math.round(raw);
+                const o = opacityTable[bucket];
                 if (o !== opacities[i]) { parts[i].style.opacity = o; opacities[i] = o; }
-                if (o === '0.00' && i === gone) gone++;
+                if (bucket === 0 && i === gone) gone++;
               }
             }
-            const [x, y] = p[p.length - 1];
-            head.setAttribute('cx', this.XS(b, x).toFixed(1));
-            head.setAttribute('cy', this.YS(b, y).toFixed(1));
-            head.style.color = tone(Math.round(u));
+            setHead(tipX, tipY);
+            const hc = tone(Math.round(u));
+            if (hc !== lastHeadColor) { head.style.color = hc; lastHeadColor = hc; }
           });
         }
       } else if (m.kind === 'label') {
@@ -922,10 +1071,15 @@ export class PlotView {
         const el = this.label(d.text[0], fromFrame(0), 0, 0, m.anchor, 'plot-mark', [m.panel, m.id], m.tone);
         el.classList.add(...m.cls);
         if (moving) this.fadeLabels.push(el);
-        let shown = 0;
+        let shown = 0, lastX = NaN, lastY = NaN;
         this.drawers.push((u) => {
           const [x, y] = at.length === 1 ? at[0] : (framesAt(at, u) as Pair);
-          this.place(el, this.XS(b, x) + m.dx, this.YS(b, y) + m.dy, m.anchor);
+          const lx = this.XS(b, x) + m.dx, ly = this.YS(b, y) + m.dy;
+          if (lx !== lastX || ly !== lastY) {
+            this.place(el, lx, ly, m.anchor);
+            lastX = lx;
+            lastY = ly;
+          }
           const k = clamp(Math.round(u), 0, d.text.length - 1);
           if (k === shown) return;
           if (d.text[k] !== d.text[shown]) setPlotText(el, d.text[k]);
@@ -954,46 +1108,79 @@ export class PlotView {
 
   private draw(): void {
     if (!this.spec || !this.W) return;
-    const tab = this.plot.tabs[this.tab], u = this.u, n = this.frames;
+    const tab = this.plot.tabs[this.tab], u = this.u;
+    this.lastU = u;
+    this.lastFade = this.fade;
     for (const d of this.drawers) d(u);
-    for (const f of this.faders) f.style.opacity = this.fade < 1 ? String(this.fade) : '';
-    for (const el of this.fadeLabels) el.style.filter = this.fade < 1 ? `opacity(${Math.max(0, 2 * this.fade - 1)})` : '';
-    for (const node of this.held) {
-      if (node instanceof HTMLElement) node.style.filter = `opacity(${Math.max(0, 1 - 2 * this.fade)})`;
-      else node.style.opacity = String(1 - this.fade);
+    const faderOp = this.fade < 1 ? String(this.fade) : '';
+    if (faderOp !== this.lastFaderOpacity) {
+      this.lastFaderOpacity = faderOp;
+      for (const f of this.faders) f.style.opacity = faderOp;
+    }
+    const labelFade = this.fade < 1 ? `opacity(${Math.max(0, 2 * this.fade - 1)})` : '';
+    if (labelFade !== this.lastLabelFade) {
+      this.lastLabelFade = labelFade;
+      for (const el of this.fadeLabels) el.style.filter = labelFade;
+    }
+    if (this.held.length) {
+      const heldKey = `${this.fade}`;
+      if (heldKey !== this.lastHeldFade) {
+        this.lastHeldFade = heldKey;
+        for (const node of this.held) {
+          if (node instanceof HTMLElement) node.style.filter = `opacity(${Math.max(0, 1 - 2 * this.fade)})`;
+          else node.style.opacity = String(1 - this.fade);
+        }
+      }
     }
     const value = valueAt(tab.values, u);
-    this.value.textContent = formatNumber(value, this.plot.parameter.digits);
     this.el.dispatchEvent(new CustomEvent('beeson:plot-frame', { bubbles: true, detail: { value } }));
+    const text = formatNumber(value, this.plot.parameter.digits);
+    if (text !== this.lastValueText) {
+      this.lastValueText = text;
+      this.value.textContent = text;
+    }
     const length = this.length;
     const at = `${(length > 0 ? this.timeOf(u) / length : 0) * 100}%`;
-    this.fill.style.width = at;
-    this.knob.style.left = at;
+    if (at !== this.lastAt) {
+      this.lastAt = at;
+      this.fill.style.width = at;
+      this.knob.style.left = at;
+    }
     if (tab.active) {
-      const on = nearest(tab.active, u);
-      for (const { node, id } of this.emphasized) {
-        node.classList.toggle('plot-on', on.includes(id));
-        node.classList.toggle('plot-off', this.emphasis.has(id) && !on.includes(id));
+      const idx = clamp(Math.round(u), 0, tab.active.length - 1);
+      if (idx !== this.lastActiveIdx) {
+        this.lastActiveIdx = idx;
+        const on = tab.active[idx];
+        for (const { node, id } of this.emphasized) {
+          node.classList.toggle('plot-on', on.includes(id));
+          node.classList.toggle('plot-off', this.emphasis.has(id) && !on.includes(id));
+        }
       }
-    } else for (const { node } of this.emphasized) node.classList.remove('plot-on', 'plot-off');
+    } else if (this.lastActiveIdx !== -2) {
+      this.lastActiveIdx = -2;
+      for (const { node } of this.emphasized) node.classList.remove('plot-on', 'plot-off');
+    }
   }
 
   private holdLast(): void {
     this.release();
     for (const d of this.drawers) d(this.frames - 1);
     for (const node of [...this.faders, ...this.fadeLabels]) {
-      const copy = node.cloneNode(true) as SVGElement | HTMLElement;
+      const copy = cloneVisible(node) as SVGElement | HTMLElement | null;
+      if (!copy || (copy.localName === 'g' && !copy.children.length)) continue;
       node.before(copy);
       this.held.push(copy);
       const gate = this.gated.find((g) => g.node === node);
       if (gate) this.gated.push({ node: copy, names: gate.names });
     }
+    this.lastHeldFade = '';
   }
 
   private release(): void {
     if (!this.held.length) return;
     for (const node of this.held) node.remove();
     this.held = [];
+    this.lastHeldFade = '';
     this.gated = this.gated.filter((g) => g.node.isConnected);
   }
 
@@ -1051,22 +1238,38 @@ export class PlotView {
     if (cued && this.live) {
       if (cue === 'shown' && this.moves()) { this.pause(); this.u = 0; this.play(); }
       else this.still();
+    } else if (this.waitingReveal && this.live && this.cue !== 'held' && this.moves() && this.visible()) {
+      this.waitingReveal = false;
+      this.play();
     }
   }
 
   setTab(i: number, first = false): void {
     if (!this.spec || i === this.tab) return;
+    const shouldPlay = this.playing || this.resumeOnMultiFrame;
     this.tab = i;
     this.markTabs();
-    this.u = this.raf || first ? 0 : this.stillFrame();
+    this.u = shouldPlay || first ? 0 : this.stillFrame();
     this.t0 = performance.now();
     this.fade = 1;
     this.pass = 0;
+    this.lastU = -1;
+    this.lastFade = -1;
     this.release();
+    if (shouldPlay && this.frames <= 1) {
+      this.resumeOnMultiFrame = true;
+      unschedulePlot(this);
+      this.once = false;
+      this.waitingReveal = false;
+      this.setPlaying(true);
+    } else if (shouldPlay && this.frames > 1) {
+      this.resumeOnMultiFrame = false;
+    }
     if (!this.W) return;
     this.layout();
     this.drawStatic();
     this.buildMarks();
+    if (shouldPlay && this.frames > 1 && !first && !this.playing) this.play();
     this.el.dispatchEvent(new CustomEvent('beeson:plot-drawn', { bubbles: true }));
   }
 
@@ -1083,7 +1286,7 @@ export class PlotView {
   }
 
   private moves(): boolean {
-    return !this.el.hasAttribute('data-plot-paused') && !reduced();
+    return this.frames > 1 && !this.el.hasAttribute('data-plot-paused') && !reduced();
   }
 
   start(): void {
@@ -1091,50 +1294,78 @@ export class PlotView {
     this.live = true;
     if (!this.moves() || this.cue === 'held') { this.still(); return; }
     this.u = 0;
+    if (!this.visible()) {
+      this.waitingReveal = true;
+      this.draw();
+      return;
+    }
+    this.waitingReveal = false;
     this.play();
   }
 
   leave(): void {
     this.live = false;
+    this.waitingReveal = false;
     this.pause();
   }
 
+  tick(now: number): void {
+    if (!this.spec) { this.pause(); return; }
+    if (this.hiddenByFragment()) {
+      this.waitingReveal = true;
+      unschedulePlot(this);
+      this.setPlaying(false);
+      return;
+    }
+    if (!this.W || !this.el.isConnected) return;
+    const t = (now - this.t0) / 1000, { duration, hold, fade } = this.plot, length = this.length;
+    if (this.once && t >= length) {
+      this.u = this.frames - 1;
+      this.draw();
+      this.pause();
+      return;
+    }
+    const pass = length + hold > 0 ? Math.floor(t / (length + hold)) : 0;
+    if (pass !== this.pass) {
+      this.pass = pass;
+      if (fade > 0) this.holdLast();
+    }
+    this.u = loopFrame(t, this.frames, duration, hold, this.plot.tabs[this.tab].times);
+    this.fade = loopFade(t, length, hold, fade);
+    if (this.fade >= 1) this.release();
+    if (this.u === this.lastU && this.fade === this.lastFade) return;
+    this.draw();
+  }
+
   play(): void {
-    if (!this.spec || this.raf) return;
+    if (!this.spec || this.playing) return;
+    if (this.frames <= 1) {
+      this.resumeOnMultiFrame = true;
+      this.setPlaying(true);
+      return;
+    }
+    if (!this.visible()) {
+      this.waitingReveal = true;
+      return;
+    }
+    this.waitingReveal = false;
     if (this.u >= this.frames - 1) this.u = 0;
     this.t0 = performance.now() - this.timeOf(this.u) * 1000;
     this.pass = 0;
-    const tick = (now: number) => {
-      const t = (now - this.t0) / 1000, { duration, hold, fade } = this.plot, length = this.length;
-      if (this.once && t >= length) {
-        this.u = this.frames - 1;
-        this.draw();
-        this.pause();
-        return;
-      }
-      const pass = length + hold > 0 ? Math.floor(t / (length + hold)) : 0;
-      if (pass !== this.pass) {
-        this.pass = pass;
-        if (fade > 0) this.holdLast();
-      }
-      this.u = loopFrame(t, this.frames, duration, hold, this.plot.tabs[this.tab].times);
-      this.fade = loopFade(t, length, hold, fade);
-      if (this.fade >= 1) this.release();
-      this.draw();
-      this.raf = requestAnimationFrame(tick);
-    };
-    this.raf = requestAnimationFrame(tick);
+    schedulePlot(this);
     this.setPlaying(true);
   }
 
   dispose(): void {
     this.resized.disconnect();
+    unschedulePlot(this);
   }
 
   pause(): void {
-    if (this.raf) cancelAnimationFrame(this.raf);
-    this.raf = 0;
+    unschedulePlot(this);
     this.once = false;
+    this.waitingReveal = false;
+    this.resumeOnMultiFrame = false;
     this.setPlaying(false);
     if (this.fade < 1 || this.held.length) {
       this.fade = 1;
@@ -1144,7 +1375,7 @@ export class PlotView {
   }
 
   get playing(): boolean {
-    return this.raf !== 0;
+    return activePlots.has(this);
   }
 
   get timing(): { pass: number; hold: number; fade: number } | null {

@@ -1,6 +1,6 @@
 import { COVER_LIMIT } from '../cover-limit.ts';
 import type { App } from './app.ts';
-import { deferMedia, rewriteThemeUrls, tokenize } from './tokens.ts';
+import { applyTextEdits, makeMediaDeferrer, themeUrlEdits, tokenize, versionedUrl, type TextEdit } from './tokens.ts';
 import { injectStyle, make } from './ui/dom.ts';
 
 const CSS = `
@@ -55,22 +55,36 @@ const LATER: [string, RegExp][] = [
 const inline = (code: string) => `<script>${code.replace(/<\/script/gi, '<\\/script')}</script>`;
 
 export function shownDeck(source: string, fingerprint: string, version: string, tex: string | null): string {
-  const text = deferMedia(rewriteThemeUrls(source, fingerprint));
-  const tokens = tokenize(text);
+  const tokens = tokenize(source);
   const later: Record<string, string> = {};
-  let out = '';
-  let at = 0;
-  tokens.forEach((t, i) => {
-    const src = t.type === 'start' && t.name === 'script' ? t.attrs.find((a) => a.name === 'src')?.value : null;
-    if (!src) return;
-    const key = LATER.find(([, file]) => file.test(src))?.[0];
-    const own = tex !== null && /^(\.\/)?tex\.js$/.test(src);
-    if (!key && !own) return;
-    if (key) later[key] = src;
-    out += text.slice(at, t.start) + (own ? inline(tex!) : '');
-    at = tokens.slice(i + 1).find((e) => e.type === 'end' && e.name === 'script')?.end ?? t.end;
-  });
-  out += text.slice(at);
+  const edits: TextEdit[] = [];
+  const deferStep = makeMediaDeferrer();
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    deferStep(source, t, edits);
+    if (t.type === 'start' && t.name === 'script') {
+      const rawSrc = t.attrs.find((a) => a.name === 'src')?.value ?? null;
+      const src = rawSrc === null ? null : (versionedUrl(rawSrc, fingerprint) ?? rawSrc);
+      const key = src ? LATER.find(([, file]) => file.test(src))?.[0] : undefined;
+      const own = tex !== null && !!src && /^(\.\/)?tex\.js$/.test(src);
+      if (key || own) {
+        let end = t.end;
+        for (let j = i + 1; j < tokens.length; j++) {
+          const next = tokens[j];
+          if (next.type === 'end' && next.name === 'script') {
+            end = next.end;
+            i = j;
+            break;
+          }
+        }
+        if (key && src) later[key] = src;
+        edits.push({ start: t.start, end, text: own ? inline(tex!) : '' });
+        continue;
+      }
+    }
+    themeUrlEdits(source, t, fingerprint, edits);
+  }
+  let out = applyTextEdits(source, edits);
   const live = `<script async src=".session/live-show.js" data-slides-version="${version.replace(/[^A-Za-z0-9._-]/g, '')}"></script>\n`;
   const body = out.lastIndexOf('</body>');
   out = body < 0 ? `${out}\n${live}` : out.slice(0, body) + live + out.slice(body);
@@ -91,6 +105,7 @@ export function startShow(app: App, ended?: () => void): Stage {
   frame.setAttribute('allow', 'autoplay; fullscreen');
   el.append(frame);
   document.body.append(el);
+  document.dispatchEvent(new CustomEvent('beeson:show', { detail: { open: true } }));
   let at: At | null = null;
   let loads = 0;
   let full = false;
@@ -119,6 +134,7 @@ export function startShow(app: App, ended?: () => void): Stage {
     for (const type of ['fullscreenchange', 'webkitfullscreenchange']) document.removeEventListener(type, onChange);
     if (ours()) leave();
     el.remove();
+    document.dispatchEvent(new CustomEvent('beeson:show', { detail: { open: false } }));
     follow?.();
     const slide = at && slideAt(app, at);
     if (slide) app.showSlide(slide);

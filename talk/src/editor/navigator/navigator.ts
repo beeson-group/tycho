@@ -1,11 +1,11 @@
 import type { App, Pane } from '../app.ts';
 import { completeRange, showRange } from '../shown-steps.ts';
 import { draftChip, isDraft } from '../draft-slide.ts';
-import { nextShown, transitionOf } from '../review/transitions.ts';
+import { nextShown, slidesOf, transitionOf } from '../review/transitions.ts';
 import { NAV_KEY, navShown } from '../shell/places.ts';
 import { injectStyle, store } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
-import { drawBackdrops, drawInto, stillViewers, type Thumbs } from './thumbs.ts';
+import { cloneElementForThumb, drawBackdrops, drawInto, stillViewers, type Thumbs } from './thumbs.ts';
 import { insertFiles } from '../media/actions.ts';
 import { kindOf } from '../media/store.ts';
 
@@ -232,7 +232,7 @@ export class Navigator implements Pane {
   }
 
   slides(): Element[] {
-    return [...this.app.slides().querySelectorAll(':scope > section')];
+    return slidesOf(this.app);
   }
 
   get marked(): number[] {
@@ -643,7 +643,7 @@ export class Navigator implements Pane {
     const stage = slide.parentElement as HTMLElement;
     const width = stage.offsetWidth || 1920;
     const height = stage.offsetHeight || 1080;
-    const clone = slide.cloneNode(true) as HTMLElement;
+    const clone = cloneElementForThumb(slide);
     const from = slide.querySelectorAll('canvas');
     clone.querySelectorAll('canvas').forEach((canvas, i) => {
       try {

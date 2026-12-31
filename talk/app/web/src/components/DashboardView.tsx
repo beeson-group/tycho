@@ -6,6 +6,7 @@ import { Action, ago, Dialog, failure, Menu, Segmented, Toast, useMenu } from '.
 type Props = {
   user: User;
   section: Exclude<Section, 'admin'>;
+  first: typeof api.dashboard;
   onGo: (section: Section) => void;
   onOpenProject: (id: string, preloaded?: PreloadedProject) => void;
   onLogout: () => void;
@@ -18,7 +19,7 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
-export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: Props) {
+export function DashboardView({ user, section, first, onGo, onOpenProject, onLogout }: Props) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [launches, setLaunches] = useState<Record<string, { launch: ProjectLaunch; issuedAt: number }>>({});
   const [invites, setInvites] = useState<PendingInvite[]>([]);
@@ -34,9 +35,9 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
   const [menuFor, setMenuFor] = useState<Project | null>(null);
   const tileMenu = useMenu();
 
-  const load = async () => {
+  const load = async (ask = api.dashboard) => {
     try {
-      const data = await api.dashboard();
+      const data = await ask();
       const issuedAt = Date.now();
       setProjects(data.projects);
       setLaunches(Object.fromEntries(Object.entries(data.launches ?? {}).map(([id, launch]) => [id, { launch, issuedAt }])));
@@ -51,7 +52,7 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
   };
 
   useEffect(() => {
-    void load();
+    void load(first);
   }, []);
 
   const create = async () => {
@@ -266,14 +267,15 @@ function Thumb({ project: p, onOpen }: { project: Project; onOpen: () => void })
     const timer = window.setTimeout(() => {
       setWaiting(false);
       setAttempt((n) => n + 1);
-    }, attempt < 20 ? 3000 : 30000);
+    }, attempt < 20 ? Math.min(3000, 250 * 2 ** attempt) : 30000);
     return () => window.clearTimeout(timer);
   }, [waiting, attempt]);
+  const at = attempt === 0 && p.thumbRev ? p.thumbRev : `${p.updatedAt}.${attempt}`;
   const mode = useSyncExternalStore(onScheme, () => LIGHT.matches) ? 'light' : 'dark';
   return (
     <button type="button" className={`thumb${p.kind === 'poster' ? ' poster' : ''}${shown ? ' drawn' : ''}`} onClick={onOpen} aria-label={`Open ${p.title}`}>
       <img
-        src={`/api/projects/${encodeURIComponent(p.id)}/thumb?mode=${mode}&at=${p.updatedAt}.${attempt}`}
+        src={`/api/projects/${encodeURIComponent(p.id)}/thumb?mode=${mode}&at=${at}`}
         alt=""
         hidden={!shown}
         onLoad={() => setShown(true)}

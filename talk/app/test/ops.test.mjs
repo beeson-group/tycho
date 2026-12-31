@@ -82,6 +82,9 @@ test('renderLaunchAgents runs node with argv and an env file, and gives all thre
     assert.doesNotMatch(xml, /lab-host\.example\.ts\.net/);
   }
   assert.match(plists['org.beeson.tycho-talk-backup.plist'], /<key>PATH<\/key>\s*<string>\/opt\/homebrew\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin<\/string>/);
+  assert.match(plists['org.beeson.tycho-talk-server.plist'], /<key>ProcessType<\/key>\s*<string>Interactive<\/string>/);
+  assert.match(plists['org.beeson.tycho-talk-convex.plist'], /<key>ProcessType<\/key>\s*<string>Interactive<\/string>/);
+  assert.doesNotMatch(plists['org.beeson.tycho-talk-backup.plist'], /<key>ProcessType<\/key>/);
 });
 
 test('the LaunchAgent of Convex is written only for a settings file that sets TYCHO_TALK_CONVEX_URL', (t) => {

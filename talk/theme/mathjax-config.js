@@ -34,5 +34,8 @@ window.MathJax = {
   svg: {
     fontCache: 'global',
   },
+  startup: {
+    typeset: /print-pdf/.test(location.search),
+  },
 };
 }

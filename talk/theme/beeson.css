@@ -734,36 +734,36 @@ html[data-theme="dark"] .reveal .invert { filter: invert(1) hue-rotate(180deg); 
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
-@property --flip-p { syntax: '<number>'; inherits: false; initial-value: 0; }
 .flip-ghost { position: fixed; display: none; overflow: hidden; pointer-events: none; view-transition-name: flip-ghost; }
 html:active-view-transition .flip-ghost { display: block; }
 ::view-transition-group(*.flip-art) { display: none; }
-::view-transition-group(flip-ghost) { z-index: 1; animation: none; }
-::view-transition-group(flip-deck) { z-index: 2; animation: none; }
-::view-transition-old(flip-deck), ::view-transition-new(flip-deck), ::view-transition-new(flip-ghost) {
-  --flip-at: calc(var(--flip-p) * var(--flip-r));
-  mix-blend-mode: normal;
+::view-transition-group(flip-ghost), ::view-transition-group(flip-deck), ::view-transition-group(flip-new) { animation: none; }
+::view-transition-old(flip-deck), ::view-transition-new(flip-new), ::view-transition-new(flip-ghost) { animation: none; mix-blend-mode: normal; }
+html.to-light::view-transition-group(flip-ghost) { z-index: 1; }
+html.to-light::view-transition-group(flip-deck) { z-index: 2; }
+html.to-light::view-transition-group(flip-new) {
+  z-index: 3;
+  background: var(--bg);
+  animation: flip-deck-open 400ms ease-out 50ms both;
 }
-html.to-light::view-transition-new(flip-deck) {
-  animation: flip-grow 400ms ease-out 50ms both;
-  mask-image: radial-gradient(circle at var(--flip-deck-x) var(--flip-deck-y), #000 var(--flip-at), transparent var(--flip-at));
+html.to-dark::view-transition-group(flip-new) { z-index: 1; }
+html.to-dark::view-transition-group(flip-ghost) {
+  z-index: 2;
+  background: var(--flip-old-bg);
+  animation: flip-deck-close 400ms ease-out 50ms both;
 }
-html.to-light::view-transition-old(flip-deck), html.to-light::view-transition-new(flip-ghost) {
-  animation: flip-grow 400ms ease-out 50ms both;
-  mask-image: radial-gradient(circle at var(--flip-deck-x) var(--flip-deck-y), transparent var(--flip-at), #000 var(--flip-at));
+html.to-dark::view-transition-group(flip-deck) {
+  z-index: 3;
+  animation: flip-deck-close 400ms ease-out 50ms both;
 }
-html.to-dark::view-transition-new(flip-deck) {
-  --flip-p: 1;
-  animation: flip-shrink 400ms ease-out 50ms both;
-  mask-image: radial-gradient(circle at var(--flip-deck-x) var(--flip-deck-y), transparent var(--flip-at), #000 var(--flip-at));
+@keyframes flip-deck-open {
+  from { clip-path: circle(0px at var(--flip-deck-x) var(--flip-deck-y)); }
+  to { clip-path: circle(var(--flip-r) at var(--flip-deck-x) var(--flip-deck-y)); }
 }
-html.to-dark::view-transition-old(flip-deck), html.to-dark::view-transition-new(flip-ghost) {
-  --flip-p: 1;
-  animation: flip-shrink 400ms ease-out 50ms both;
-  mask-image: radial-gradient(circle at var(--flip-deck-x) var(--flip-deck-y), #000 var(--flip-at), transparent var(--flip-at));
+@keyframes flip-deck-close {
+  from { clip-path: circle(var(--flip-r) at var(--flip-deck-x) var(--flip-deck-y)); }
+  to { clip-path: circle(0px at var(--flip-deck-x) var(--flip-deck-y)); }
 }
-@keyframes flip-grow { from { --flip-p: 0; } to { --flip-p: 1; } }
-@keyframes flip-shrink { from { --flip-p: 1; } to { --flip-p: 0; } }
 
 html.reveal-print .theme-switch, html.reveal-print .pointer-dot { display: none; }
 html.reveal-print .reveal .pdf-page { overflow: hidden; contain: size; }

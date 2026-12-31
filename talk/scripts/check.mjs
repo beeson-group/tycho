@@ -186,8 +186,7 @@ async function checkHeads() {
       blank = await page.evaluate(`(() => {
         const live = Beeson.backdrops.find((backdrop) => backdrop.raf && backdrop.headed);
         if (!live) return true;
-        const { width, height } = live.head;
-        return !live.head.getContext('2d').getImageData(0, 0, width, height).data.some(Boolean);
+        return !live.liveHeadPainted();
       })()`);
     }
     if (blank) failures.push('backdrop: the heads are not painted during a trace');

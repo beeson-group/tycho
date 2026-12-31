@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { inflateRawSync } from 'node:zlib';
 import { canConfine, compileFigure, findTools, sandboxProfile } from '../scripts/figures.mjs';
 import { externalUrlsOf, openProject, readProjectMeta } from '../theme/edit.mjs';
+import { coldRun, coldTail } from '../src/edit/cold.ts';
 import { cleanStem } from '../src/edit/project.ts';
 import { cssExternalUrls, singleOf } from '../src/edit/single.ts';
 import { install as installEnd } from '../src/session/client/end.ts';
@@ -214,6 +216,25 @@ test('managed project enforces auth, show link, viewer commenting without editin
     editor,
   );
   assert.equal(badPreamble.status, 403);
+});
+
+test('the first page over a far link contains the trajectories of the project as they are on disk', async (t) => {
+  const { base, projectDir, themeDir, brandDir } = makeFixture();
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  mkdirSync(join(projectDir, 'data'));
+  writeFileSync(join(projectDir, 'data', 'halo.js'), 'window.halo = "first";\n');
+  writeFileSync(join(projectDir, 'index.html'), DECK.replace('<h2>First', '<div class="backdrop" data-trajectories="data/halo.js"></div><h2>First'));
+  const project = openProject({ root: projectDir, managed: true, themeFingerprint: 'abcdef012345', overlays: { theme: themeDir, brand: brandDir } });
+  t.after(() => project.close());
+  const owner = { userId: 'u1', name: 'Owner', role: 'owner' };
+  const page = async () => {
+    const res = await project.handle(req('GET', '/index.html', { query: `edit&session&far&v=${project.shared.version}`, headers: { 'sec-fetch-mode': 'navigate', accept: 'text/html' } }), 'index.html', owner);
+    assert.equal(res.status, 200);
+    return /window\.halo = "(\w+)"/.exec(res.body.toString('utf8'))?.[1];
+  };
+  assert.equal(await page(), 'first');
+  writeFileSync(join(projectDir, 'data', 'halo.js'), 'window.halo = "second";\n');
+  assert.equal(await page(), 'second');
 });
 
 test('disconnectUser immediately ends active polls and revokes tokens', async (t) => {
@@ -558,6 +579,30 @@ test('a saved edit keeps every byte of index.html outside the edited text, with 
   assert.ok(readFileSync(join(projectDir, 'index.html')).equals(Buffer.from(original.replace('Hello\tworld', 'Orbit\tworld'), 'utf8')));
 });
 
+test('an uploaded picture is never answered with a file of other bytes, also when this file has the same size and time', async (t) => {
+  const { base, projectDir, themeDir, brandDir } = makeFixture();
+  const project = openProject({ root: projectDir, managed: true, overlays: { theme: themeDir, brand: brandDir } });
+  t.after(async () => {
+    await project.close();
+    rmSync(base, { recursive: true, force: true });
+  });
+  const editor = { userId: 'gh-editor-3', name: 'Ryne', role: 'editor' };
+  const { token } = await hello(project, editor);
+  const picture = Buffer.from([1, 2, 3, 4]);
+  const upload = async () => {
+    const headers = { 'x-content-sha256': createHash('sha256').update(picture).digest('hex') };
+    const answer = await project.handle(req('PUT', '/p/1/.session/media/shot.png', { query: `token=${encodeURIComponent(token)}`, body: picture, headers }), '.session/media/shot.png', editor);
+    return JSON.parse(answer.body).path;
+  };
+  const time = new Date(1_700_000_000_000);
+  const first = await upload();
+  utimesSync(join(projectDir, first), time, time);
+  assert.equal(await upload(), first);
+  writeFileSync(join(projectDir, first), Buffer.from([5, 6, 7, 8]));
+  utimesSync(join(projectDir, first), time, time);
+  assert.deepEqual(readFileSync(join(projectDir, await upload())), picture);
+});
+
 test('a managed project reads no source through a link out of its folder and refuses a linked deck', async (t) => {
   const { base, projectDir, themeDir, brandDir } = makeFixture();
   writeFileSync(join(base, 'secret.tex'), '\\newcommand{\\leaked}{TOPSECRET}\n');
@@ -891,4 +936,13 @@ test('the URLs of a style are read in linear time when a url( is not closed', ()
     assert.ok(performance.now() - start < 5000, `${tail.slice(0, 8)} took ${performance.now() - start} ms`);
   }
   assert.deepEqual(cssExternalUrls(`a{b:url(https://b.test/y.woff)} c{d:URL('//c.test/z')} e{f:url()} g{h:url("data:x")} i{j:url(https://d.test/a b)}`), ['https://b.test/y.woff', '//c.test/z']);
+});
+
+test('a file name of a deck cannot end the inline scripts of the first visit', () => {
+  const name = 'a</script><script>alert(1)</script>.js';
+  for (const html of [coldRun([name]), coldTail('abc', [name])]) {
+    assert.equal(html.match(/<\/script/g).length, 1);
+    const [list] = JSON.parse(/\["a.*?\.js"\]/.exec(html)[0]);
+    assert.equal(list, name);
+  }
 });

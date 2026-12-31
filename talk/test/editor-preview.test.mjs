@@ -170,13 +170,15 @@ describe('the Preview button of the toolbar', () => {
       await page.evaluate(SAMPLE);
       await exec(page, 'preview.steps');
       await page.waitFor(`window.__samples.includes('on on')`, 4000);
-      const ink = `(() => {
+      const ink = `new Promise((done) => requestAnimationFrame(() => {
       const c = document.querySelector('${LAYER} .shot').shadowRoot.querySelector('.backdrop canvas.orbits-base');
-      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      const pen = Object.assign(document.createElement('canvas'), { width: c.width, height: c.height }).getContext('2d');
+      pen.drawImage(c, 0, 0);
+      const d = pen.getImageData(0, 0, c.width, c.height).data;
       let n = 0;
       for (let i = 3; i < d.length; i += 16) if (d[i]) n++;
-      return n;
-    })()`;
+      done(n);
+    }))`;
       await wait(page, 80);
       const early = await page.evaluate(ink);
       await wait(page, 400);

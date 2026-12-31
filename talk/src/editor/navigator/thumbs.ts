@@ -9,7 +9,9 @@ const CSS = `
 .reveal.beeson-thumb { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; overflow: hidden; background: var(--bg); pointer-events: none; }
 .reveal.beeson-thumb .slides { position: absolute; inset: 0 auto auto 0; margin: 0; transform-origin: 0 0; pointer-events: none; }
 .reveal.beeson-thumb .slides > section { display: block !important; position: absolute; inset: 0; transform: none !important; }
-.reveal.beeson-thumb :is(.fragment, .r-stack > *) { visibility: visible !important; opacity: 1 !important; transition: none !important; }
+.reveal.beeson-thumb * { transition: none !important; }
+.reveal.beeson-thumb :is(.fragment, .r-stack > *) { visibility: visible !important; opacity: 1 !important; }
+:host([data-away]) .slides > section > :not(.backdrop, :has(.backdrop)) { display: none !important; }
 .reveal.beeson-thumb :is(.fragment, .r-stack > *).beeson-off { visibility: hidden !important; }
 .reveal.beeson-thumb:not([data-theme="light"]) .for-light, .reveal.beeson-thumb[data-theme="light"] .for-dark { display: none !important; }
 .reveal.beeson-thumb[data-theme="dark"] .invert { filter: invert(1) hue-rotate(180deg); }
@@ -94,7 +96,9 @@ type Viewer = HTMLElement & {
   store?: { readonly playing?: boolean; subscribe?(listener: (change: string) => void): unknown } | null;
 };
 
-function stillBox(viewer: Viewer, scale: number, ratio: number): HTMLElement {
+const staleViewers = new WeakSet<Viewer>();
+
+function stillBox(viewer: Viewer, scale: number, ratio: number, laidOutNow: boolean): HTMLElement {
   const box = document.createElement('div');
   box.className = viewer.className;
   box.classList.add('viewer-still');
@@ -114,15 +118,27 @@ function stillBox(viewer: Viewer, scale: number, ratio: number): HTMLElement {
   still.width = Math.max(1, Math.round(w * scale * ratio));
   still.height = Math.max(1, Math.round(h * scale * ratio));
   still.style.cssText = `position: absolute; left: ${(r.left - host.left) / k}px; top: ${(r.top - host.top) / k}px; width: ${w}px; height: ${h}px`;
+  const mode = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+  if (!viewer.hasAttribute('data-keep-theme') && viewer.getAttribute('theme') !== mode) viewer.setAttribute('theme', mode);
   const area = 'stageSize' in viewer ? 'stageSize' : 'panelAreaSize';
   const size = viewer[area];
   try {
-    viewer[area] = { w: viewer.canvas.clientWidth, h: viewer.canvas.clientHeight };
-    viewer.draw(Math.min(ratio, (2 * still.width) / viewer.canvas.clientWidth));
-    shrinkByHalves(still, [viewer.canvas, viewer.paintCanvas].filter((c): c is HTMLCanvasElement => !!c?.width && !!c.height));
-    box.append(still);
-    viewer[area] = size;
-    viewer.draw();
+    if (laidOutNow) {
+      if (!size?.w || !size?.h) viewer[area] = { w: viewer.canvas.clientWidth, h: viewer.canvas.clientHeight };
+      viewer.draw(Math.min(ratio, (2 * still.width) / viewer.canvas.clientWidth));
+      shrinkByHalves(still, [viewer.canvas, viewer.paintCanvas].filter((c): c is HTMLCanvasElement => !!c?.width && !!c.height));
+      box.append(still);
+      viewer[area] = size;
+      viewer.draw();
+      staleViewers.delete(viewer);
+    } else {
+      viewer[area] = { w: viewer.canvas.clientWidth, h: viewer.canvas.clientHeight };
+      viewer.draw(Math.min(ratio, (2 * still.width) / viewer.canvas.clientWidth));
+      shrinkByHalves(still, [viewer.canvas, viewer.paintCanvas].filter((c): c is HTMLCanvasElement => !!c?.width && !!c.height));
+      box.append(still);
+      viewer[area] = size;
+      staleViewers.add(viewer);
+    }
   } catch {}
   return box;
 }
@@ -147,10 +163,22 @@ export function stillViewers(slide: Element, clone: Element, scale: number): voi
   const viewers = [...slide.querySelectorAll<Viewer>('tycho-viewer')];
   if (!viewers.length) return;
   const ratio = Math.min(2, window.devicePixelRatio || 1);
-  const boxes = () => viewers.map((v) => stillBox(v, scale, ratio));
-  const hidden = viewers.some((v) => v.renderer && !v.offsetWidth) && slide instanceof HTMLElement;
+  const wasShown = viewers.map((v) => v.offsetWidth > 0);
+  const boxes = () => viewers.map((v, i) => stillBox(v, scale, ratio, wasShown[i]));
+  const hidden = viewers.some((v, i) => v.renderer && !wasShown[i]) && slide instanceof HTMLElement;
   const made = hidden ? laidOut(slide, boxes) : boxes();
   clone.querySelectorAll('tycho-viewer').forEach((v, i) => v.replaceWith(made[i]));
+}
+
+export function cloneElementForThumb(slide: Element): HTMLElement {
+  if (!slide.querySelector('tycho-viewer')) return slide.cloneNode(true) as HTMLElement;
+  const copy = (node: Node): Node => {
+    if (node instanceof Element && node.localName === 'tycho-viewer') return node.cloneNode(false);
+    const out = node.cloneNode(false);
+    for (const child of node.childNodes) out.appendChild(copy(child));
+    return out;
+  };
+  return copy(slide) as HTMLElement;
 }
 
 export function drawBackdrops(slide: Element, clone: Element): void {
@@ -178,7 +206,7 @@ function drawUnshown(slide: Element): void {
 
 export function cloneSlide(slide: Element, scale: number): HTMLElement {
   drawUnshown(slide);
-  const clone = slide.cloneNode(true) as HTMLElement;
+  const clone = cloneElementForThumb(slide);
   clone.querySelectorAll('aside.notes').forEach((n) => n.remove());
   const from = [...slide.querySelectorAll('canvas')];
   const ratio = Math.min(2, window.devicePixelRatio || 1);
@@ -318,10 +346,43 @@ function seen(m: MutationRecord): boolean {
 }
 
 export const DELAY = 300;
-const FOLLOW = 2000;
-const hasOwnCanvas = (slide: Element): boolean => [...slide.querySelectorAll('canvas')].some((c) => !c.closest('.backdrop, .surface, .plot'));
+const THEME_DELAY = 500;
+const CANVAS_POLL = 300;
+const VISUAL = '.backdrop, tycho-viewer, .tikz, .plot, .surface, .bundle, video, img.for-dark, img.for-light, img.invert';
+const ownCanvases = (root: Element): HTMLCanvasElement[] => [...root.querySelectorAll('canvas')].filter((c) => !c.closest('.backdrop, .surface, .plot, .viewer-still'));
+const hasOwnCanvas = (slide: Element): boolean => ownCanvases(slide).length > 0;
+const isCssOnly = (slide: Element): boolean => !slide.querySelector(VISUAL) && !hasOwnCanvas(slide);
 const redrawnLater = (slide: Element): boolean => !!slide.querySelector('.backdrop') && !slide.classList.contains('present');
 const WAITS = 20;
+
+let hashCanvas: HTMLCanvasElement | null = null;
+function canvasHash(sources: HTMLCanvasElement[]): number {
+  if (!hashCanvas) {
+    hashCanvas = document.createElement('canvas');
+    hashCanvas.width = 8;
+    hashCanvas.height = 8;
+  }
+  const pen = hashCanvas.getContext('2d', { willReadFrequently: true });
+  if (!pen) return 0;
+  let h = 2166136261;
+  for (const src of sources) {
+    h = Math.imul(h ^ src.width, 16777619);
+    h = Math.imul(h ^ src.height, 16777619);
+    if (!src.width || !src.height) continue;
+    pen.clearRect(0, 0, 8, 8);
+    try {
+      pen.drawImage(src, 0, 0, 8, 8);
+      const { data } = pen.getImageData(0, 0, 8, 8);
+      for (let i = 0; i < data.length; i += 4) {
+        h = Math.imul(h ^ data[i], 16777619);
+        h = Math.imul(h ^ data[i + 1], 16777619);
+        h = Math.imul(h ^ data[i + 2], 16777619);
+        h = Math.imul(h ^ data[i + 3], 16777619);
+      }
+    } catch {}
+  }
+  return h >>> 0;
+}
 
 function rawTex(slide: Element): boolean {
   if (!window.MathJax) return false;
@@ -337,16 +398,20 @@ function rawTex(slide: Element): boolean {
   return false;
 }
 
+type CanvasWatch = { timer: number; lastHash: number | null; stable: number };
+
 export class Thumbs {
   private readonly app: App;
   private readonly hosts = new Map<Element, HTMLElement>();
   private readonly dirty = new Set<Element>();
+  private readonly themeOnly = new Set<Element>();
   private readonly timers = new Map<Element, number>();
+  private readonly canvasWatch = new Map<Element, CanvasWatch>();
   private readonly inView = new Set<HTMLElement>();
   private readonly waits = new Map<Element, number>();
   private readonly scenes = new WeakSet<Element>();
   private readonly seenBy: IntersectionObserver;
-  private idle = 0;
+  private later: { urgent: boolean; stop: () => void } | null = null;
   private width = 0;
   private ready = !('__slidesDefer' in window);
 
@@ -356,12 +421,19 @@ export class Thumbs {
       this.ready = true;
       this.drawDue();
     }, { once: true });
+    app.listen('slide', () => {
+      const current = app.current();
+      if (!current) return;
+      this.restoreViewers(current);
+      if (this.hosts.has(current) && hasOwnCanvas(current)) this.trackOwnCanvases(current);
+    });
     this.seenBy = new IntersectionObserver(
       (entries) => {
         for (const e of entries) {
           const host = e.target as HTMLElement;
           if (e.isIntersecting) this.inView.add(host);
           else this.inView.delete(host);
+          host.toggleAttribute('data-away', !e.isIntersecting);
         }
         this.drawDue();
       },
@@ -383,6 +455,86 @@ export class Thumbs {
       if (slide) this.soon(slide);
     };
     for (const type of ['pointerup', 'wheel', 'keyup']) app.slides().addEventListener(type, moved, { capture: true, passive: true });
+  }
+
+  private restoreViewers(slide: Element, retry = true): void {
+    let pending = false;
+    for (const v of slide.querySelectorAll<Viewer>('tycho-viewer')) {
+      if (!staleViewers.has(v)) continue;
+      if (!v.renderer) {
+        staleViewers.delete(v);
+        continue;
+      }
+      const panel = v.shadowRoot?.querySelector<HTMLElement>('.panel-area');
+      if (!panel || !panel.clientWidth || !panel.clientHeight) {
+        pending = true;
+        continue;
+      }
+      staleViewers.delete(v);
+      const area = 'stageSize' in v ? 'stageSize' : 'panelAreaSize';
+      v[area] = { w: panel.clientWidth, h: panel.clientHeight };
+      try {
+        v.draw();
+      } catch {}
+    }
+    if (pending && retry) requestAnimationFrame(() => this.restoreViewers(slide, false));
+  }
+
+  private stopCanvasWatch(slide: Element): void {
+    const state = this.canvasWatch.get(slide);
+    if (!state) return;
+    clearTimeout(state.timer);
+    this.canvasWatch.delete(slide);
+  }
+
+  private trackOwnCanvases(slide: Element): void {
+    this.stopCanvasWatch(slide);
+    const state: CanvasWatch = { timer: 0, lastHash: null, stable: 0 };
+    this.canvasWatch.set(slide, state);
+    const check = () => {
+      if (this.canvasWatch.get(slide) !== state) return;
+      const host = this.hosts.get(slide);
+      if (!host || !slide.isConnected || !slide.classList.contains('present') || !hasOwnCanvas(slide)) {
+        this.canvasWatch.delete(slide);
+        return;
+      }
+      const thumb = host.shadowRoot?.querySelector('.beeson-thumb');
+      const sources = ownCanvases(slide);
+      if (!thumb) {
+        state.timer = window.setTimeout(check, CANVAS_POLL);
+        return;
+      }
+      const hash = canvasHash(sources);
+      if (hash !== state.lastHash) {
+        const dests = ownCanvases(thumb);
+        const ratio = Math.min(2, window.devicePixelRatio || 1);
+        const scale = this.width / (this.deck().width || 1920);
+        sources.forEach((src, i) => {
+          const dest = dests[i];
+          if (!dest) return;
+          if (!dest.width || !dest.height) {
+            const w = src.offsetWidth || parseFloat(src.style.width) || src.width;
+            const h = src.offsetHeight || parseFloat(src.style.height) || src.height;
+            dest.width = Math.max(1, Math.round(w * scale * ratio));
+            dest.height = Math.max(1, Math.round(h * scale * ratio));
+            dest.style.width = `${w}px`;
+            dest.style.height = `${h}px`;
+          }
+          dest.getContext('2d')?.clearRect(0, 0, dest.width, dest.height);
+          if (src.width && src.height) shrinkByHalves(dest, [src]);
+        });
+        state.lastHash = hash;
+        state.stable = 0;
+      } else {
+        state.stable += 1;
+      }
+      if (state.stable >= 2) {
+        this.canvasWatch.delete(slide);
+        return;
+      }
+      state.timer = window.setTimeout(check, CANVAS_POLL);
+    };
+    state.timer = window.setTimeout(check, CANVAS_POLL);
   }
 
   private watch(viewer: Viewer): void {
@@ -410,10 +562,13 @@ export class Thumbs {
       this.seenBy.unobserve(host);
       this.inView.delete(host);
       this.hosts.delete(slide);
+      this.themeOnly.delete(slide);
+      this.stopCanvasWatch(slide);
     }
     for (const [slide, host] of next) {
       if (this.hosts.get(slide) === host) continue;
       this.hosts.set(slide, host);
+      this.themeOnly.delete(slide);
       this.markDue(slide);
       this.seenBy.observe(host);
     }
@@ -423,11 +578,15 @@ export class Thumbs {
   setWidth(width: number): void {
     if (Math.abs(width - this.width) < 0.5) return;
     this.width = width;
-    for (const s of this.hosts.keys()) this.markDue(s);
+    for (const s of this.hosts.keys()) {
+      this.themeOnly.delete(s);
+      this.markDue(s);
+    }
     this.drawDue();
   }
 
   soon(slide: Element, delay = DELAY): void {
+    this.themeOnly.delete(slide);
     clearTimeout(this.timers.get(slide));
     this.timers.set(
       slide,
@@ -437,6 +596,22 @@ export class Thumbs {
         this.drawDue();
       }, delay),
     );
+  }
+
+  flipTheme(): void {
+    for (const s of this.hosts.keys()) {
+      if (redrawnLater(s)) continue;
+      if (!this.timers.has(s) && !this.dirty.has(s)) this.themeOnly.add(s);
+      clearTimeout(this.timers.get(s));
+      this.timers.set(
+        s,
+        window.setTimeout(() => {
+          this.timers.delete(s);
+          this.markDue(s);
+          this.drawDue();
+        }, THEME_DELAY),
+      );
+    }
   }
 
   all(): void {
@@ -457,38 +632,75 @@ export class Thumbs {
     return { width: s.offsetWidth || 1920, height: s.offsetHeight || 1080 };
   }
 
-  private draw(slide: Element): void {
+  private draw(slide: Element): boolean {
     const host = this.hosts.get(slide);
+    const themeSwitch = this.themeOnly.delete(slide);
     this.dirty.delete(slide);
     host?.removeAttribute('data-due');
-    if (!host || !this.width || !slide.isConnected) return;
+    if (!host || !this.width || !slide.isConnected) return false;
+    if (themeSwitch && isCssOnly(slide)) {
+      const wrap = host.shadowRoot?.querySelector<HTMLElement>('.beeson-thumb');
+      if (wrap) {
+        const mode = document.documentElement.dataset.theme;
+        if (mode) wrap.dataset.theme = mode;
+        else delete wrap.dataset.theme;
+        host.dataset.drawn = String(Number(host.dataset.drawn ?? 0) + 1);
+        return false;
+      }
+    }
     const waited = this.waits.get(slide) ?? 0;
     if (waited < WAITS && rawTex(slide)) {
       this.waits.set(slide, waited + 1);
       this.soon(slide);
-      if (host.shadowRoot?.querySelector('.beeson-thumb')) return;
+      if (host.shadowRoot?.querySelector('.beeson-thumb')) return false;
     } else this.waits.delete(slide);
     drawInto(host, slide, this.deck(), this.width);
     host.dataset.drawn = String(Number(host.dataset.drawn ?? 0) + 1);
     for (const v of slide.querySelectorAll<Viewer>('tycho-viewer')) this.watch(v);
-    if (slide.classList.contains('present') && hasOwnCanvas(slide)) this.soon(slide, FOLLOW);
+    if (slide.classList.contains('present') && hasOwnCanvas(slide)) this.trackOwnCanvases(slide);
+    return true;
   }
 
   private drawDue(): void {
     if (!this.width || !this.ready) return;
     const due = () => [...this.hosts].filter(([slide, host]) => this.dirty.has(slide) && host.checkVisibility());
     const now = due();
-    for (const [slide, host] of now) if (this.inView.has(host)) this.draw(slide);
-    if (this.idle || !now.some(([slide]) => this.dirty.has(slide))) return;
-    const later = (fn: () => void): number => (typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: 200 }) : setTimeout(fn, 16));
-    const step = () => {
-      this.idle = 0;
-      const next = due()[0]?.[0];
-      if (!next) return;
-      this.draw(next);
-      this.idle = later(step);
+    if (!now.length) return;
+    for (const [slide, host] of now) {
+      if (this.inView.has(host) && this.themeOnly.has(slide) && isCssOnly(slide)) this.draw(slide);
+    }
+    const remaining = due();
+    if (!remaining.length) return;
+    const hasVisible = remaining.some(([, host]) => this.inView.has(host));
+    if (this.later) {
+      if (!hasVisible || this.later.urgent) return;
+      this.later.stop();
+    }
+    const schedule = (fn: () => void, urgent: boolean): void => {
+      if (urgent || typeof requestIdleCallback !== 'function') {
+        const timer = window.setTimeout(fn, urgent ? 0 : 16);
+        this.later = { urgent, stop: () => clearTimeout(timer) };
+      } else {
+        const idle = requestIdleCallback(fn, { timeout: 200 });
+        this.later = { urgent, stop: () => cancelIdleCallback(idle) };
+      }
     };
-    this.idle = later(step);
+    const step = () => {
+      this.later = null;
+      const list = due();
+      if (!list.length) return;
+      const visible = list.find(([, host]) => this.inView.has(host));
+      const [next] = visible ?? list[0];
+      const didHeavy = this.draw(next);
+      const more = due();
+      if (!more.length) return;
+      if (!didHeavy) {
+        step();
+        return;
+      }
+      schedule(step, more.some(([, host]) => this.inView.has(host)));
+    };
+    schedule(step, hasVisible);
   }
 }
 
@@ -505,5 +717,5 @@ export function followTheme(thumbs: Thumbs): void {
     thumbs.all();
     thumbs.redrawn();
   });
-  new MutationObserver(() => thumbs.all()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  new MutationObserver(() => thumbs.flipTheme()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 }

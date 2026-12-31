@@ -14,8 +14,7 @@ function ghosts({ x, y }: { x: number; y: number }): { lift: () => void; undo: (
   const live = [...document.querySelectorAll<HTMLElement>('.backdrop')].map((el) => Orbits.of(el)).filter((o) => o?.tracing) as Orbits[];
   if (!deck || !live.length || !CSS.supports('view-transition-class', 'a') || !CSS.supports('selector(:active-view-transition)')) return null;
   const box = deck.getBoundingClientRect();
-  root.style.setProperty('--flip-deck-x', `${x - box.left}px`);
-  root.style.setProperty('--flip-deck-y', `${y - box.top}px`);
+  const oldBg = getComputedStyle(root).getPropertyValue('--bg').trim();
   deck.style.setProperty('view-transition-name', 'flip-deck');
   const canvases = live.flatMap((o) => o.canvases);
   canvases.forEach((c, k) => {
@@ -32,6 +31,10 @@ function ghosts({ x, y }: { x: number; y: number }): { lift: () => void; undo: (
   return {
     lift() {
       if (undone) return;
+      root.style.setProperty('--flip-deck-x', `${x - box.left}px`);
+      root.style.setProperty('--flip-deck-y', `${y - box.top}px`);
+      root.style.setProperty('--flip-old-bg', oldBg);
+      deck.style.setProperty('view-transition-name', 'flip-new');
       for (const o of live) o.ghost(layer, box);
       document.body.append(layer);
       unname();

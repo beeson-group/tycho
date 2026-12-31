@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
+import { applyOn, sessionPage } from './helpers/apply.mjs';
 import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 
 let browser;
@@ -139,6 +140,18 @@ for (const platform of ['other']) {
     await noRawTex(page);
   });
 }
+
+test('the navigator shows the title that a co-author types on a slide that is not shown', async (t) => {
+  const page = await sessionPage(browser);
+  t.after(() => page.close().catch(() => {}));
+  const titles = () => page.evaluate(`[...document.querySelectorAll('.beeson-edit-nav .row')].map((row) => row.getAttribute('aria-label')).filter((label) => /first class/.test(label))`);
+  const before = await titles();
+  assert.equal(before.length, 2);
+  await applyOn(page, readFileSync('test-deck.html', 'utf8').replace('Figures are first class citizens', 'Figures are first class members'));
+  await frames(page);
+  assert.deepEqual(await titles(), before.map((label) => label.replace(/(Figures.*)citizens/, '$1members')));
+  assert.deepEqual(page.errors, []);
+});
 
 const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
 const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;

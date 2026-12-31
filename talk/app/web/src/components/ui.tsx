@@ -1,8 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { BAN, CHECK, CIRCLE_ARROW_UP, EDITOR_GLYPHS, EYE, GLOBE, type Glyph, GLYPHS, HOUSE, ICON_LINE_WIDTH, PEOPLE, REPOSITORY } from '../../../../../web/src/runtime/icons.ts';
 
 export const NOTE_MS = 4000;
 const UNDO_MS = 8000;
+const DOUBLE_CLICK_MS = 500;
 
 export function useLatest<T>(value: T) {
   const ref = useRef(value);
@@ -59,17 +61,23 @@ type MenuProps = { anchor: HTMLElement; items: MenuEntry[]; onClose: () => void;
 export function Menu({ anchor, items, onClose, label, head, gap = 4, end }: MenuProps) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useLatest(onClose);
-  const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
+  const [place, setPlace] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [asked, setAsked] = useState(0);
+  const asking = useLatest(asked);
+  const ask = (time: number) => {
+    flushSync(() => setAsked(time));
+    ref.current?.querySelector<HTMLElement>('.cancel, .danger')?.focus();
+  };
+  const rest = () => (ref.current?.querySelector<HTMLElement>('.cancel') ?? ref.current)?.focus();
   useLayoutEffect(() => {
     const box = ref.current;
     if (!box) return;
     const a = anchor.getBoundingClientRect();
-    const w = box.offsetWidth;
-    const h = box.offsetHeight;
+    const { width: w, height: h } = box.getBoundingClientRect();
     const left = Math.max(8, Math.min(end ? a.right - w : a.left, innerWidth - w - 8));
     const below = a.bottom + gap;
     const top = below + h > innerHeight - 8 && a.top - h - gap > 8 ? a.top - h - gap : below;
-    setPlace({ top, left });
+    setPlace({ top, left, width: w });
     const first = anchor.matches(':focus-visible') ? box.querySelector<HTMLElement>('[role^=menuitem]:not([aria-disabled=true])') : null;
     (first ?? box).focus();
   }, [anchor]);
@@ -83,6 +91,7 @@ export function Menu({ anchor, items, onClose, label, head, gap = 4, end }: Menu
       if (ev.key !== 'Escape' && ev.key !== 'Tab') return;
       ev.preventDefault();
       ev.stopImmediatePropagation();
+      if (ev.key === 'Escape' && asking.current) return ask(0);
       close.current();
       anchor.focus();
     };
@@ -98,25 +107,28 @@ export function Menu({ anchor, items, onClose, label, head, gap = 4, end }: Menu
     };
   }, [anchor]);
   const move = (ev: ReactKeyboardEvent) => {
-    if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp' && ev.key !== 'Home' && ev.key !== 'End') return;
+    const step = ev.key === 'ArrowDown' || (asked && ev.key === 'ArrowRight') ? 1 : ev.key === 'ArrowUp' || (asked && ev.key === 'ArrowLeft') ? -1 : 0;
+    if (!step && ev.key !== 'Home' && ev.key !== 'End') return;
     ev.preventDefault();
     const all = [...(ref.current?.querySelectorAll<HTMLElement>('[role^=menuitem]:not([aria-disabled=true])') ?? [])];
     const at = all.indexOf(document.activeElement as HTMLElement);
-    const step = ev.key === 'ArrowDown' ? 1 : -1;
     const next = ev.key === 'Home' ? 0 : ev.key === 'End' ? all.length - 1 : at < 0 ? (step > 0 ? 0 : all.length - 1) : (at + step + all.length) % all.length;
     all[next]?.focus();
   };
   return (
-    <div ref={ref} className="menu" role="menu" aria-label={label} tabIndex={-1} style={place ?? { top: -9999, left: -9999 }} onKeyDown={move} onPointerLeave={() => ref.current?.focus()}>
+    <div ref={ref} className="menu" role="menu" aria-label={label} tabIndex={-1} style={place ?? { top: -9999, left: -9999 }} onKeyDown={move} onPointerLeave={rest}>
       {head}
-      {items.map((item, i) =>
-        item === null ? (
-          <div key={i} role="separator" />
-        ) : (
+      {items.map((item, i) => {
+        if (item === null) return <div key={i} role="separator" />;
+        const run = () => {
+          close.current();
+          item.onSelect();
+        };
+        const row = (
           <button
             key={i}
             type="button"
-            className={item.icon && `choice${item.danger ? ' danger' : ''}`}
+            className={[item.icon && 'choice', item.danger && 'danger'].filter(Boolean).join(' ')}
             role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
             aria-checked={item.checked}
             aria-disabled={item.disabled || undefined}
@@ -125,18 +137,36 @@ export function Menu({ anchor, items, onClose, label, head, gap = 4, end }: Menu
               const to = item.disabled ? ref.current : ev.currentTarget;
               if (to && to !== document.activeElement) to.focus();
             }}
-            onClick={() => {
+            onClick={(ev) => {
               if (item.disabled) return;
-              close.current();
-              item.onSelect();
+              if (item.danger) ask(ev.timeStamp);
+              else run();
             }}
           >
             {item.icon && <Icon name={item.icon} />}
             {item.label}
             {item.icon && item.checked && <Icon name="check" />}
           </button>
-        ),
-      )}
+        );
+        if (!item.danger) return row;
+        return (
+          <Fragment key={i}>
+            {i > 0 && <div role="separator" />}
+            {asked ? (
+              <div className="twice" role="group" onPointerMove={(ev) => !ev.currentTarget.contains(document.activeElement) && rest()}>
+                <button type="button" className="cancel" role="menuitem" tabIndex={-1} onClick={() => ask(0)}>
+                  Cancel
+                </button>
+                <button type="button" className="danger" role="menuitem" tabIndex={-1} onClick={(ev) => (ev.detail && ev.timeStamp - asked < DOUBLE_CLICK_MS ? ask(0) : run())}>
+                  {item.label.split(' ')[0]}
+                </button>
+              </div>
+            ) : (
+              row
+            )}
+          </Fragment>
+        );
+      })}
     </div>
   );
 }
@@ -145,6 +175,39 @@ export function useMenu() {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const toggle = (el: HTMLElement) => setAnchor((open) => (open === el ? null : el));
   return { anchor, toggle, close: () => setAnchor(null) };
+}
+
+type DropdownProps = { label: string; items: MenuEntry[]; className?: string; children?: ReactNode; end?: boolean };
+
+export function Dropdown({ label, items, className = 'more', children, end }: DropdownProps) {
+  const { anchor, toggle, close } = useMenu();
+  const [busy, setBusy] = useState(false);
+  const select = async (run: () => unknown) => {
+    anchor?.focus();
+    setBusy(true);
+    try {
+      await run();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button
+        type="button"
+        className={`pick ${className}`}
+        aria-label={children ? undefined : label}
+        aria-haspopup="menu"
+        aria-expanded={!!anchor}
+        aria-busy={busy || undefined}
+        onClick={(e) => !busy && toggle(e.currentTarget)}
+      >
+        {children ?? '⋯'}
+        {children && <Icon name="chevron" />}
+      </button>
+      {anchor && <Menu anchor={anchor} items={items.map((item) => item && { ...item, onSelect: () => void select(item.onSelect) })} onClose={close} label={label} end={end} />}
+    </>
+  );
 }
 
 type SegmentedProps<T extends string> = { label: string; value: T; options: [T, ReactNode][]; onChange: (value: T) => void; className?: string };

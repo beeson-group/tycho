@@ -1,16 +1,15 @@
-import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type Ref } from 'react';
+import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { api, copyText, type Member, type Person } from '../api.ts';
 import { suggest } from '../suggest.ts';
-import { Avatar, Dialog, failure, Icon, Menu, useMenu, type IconName } from './ui.tsx';
+import { Avatar, Dialog, Dropdown, failure, Icon, type IconName, type MenuEntry } from './ui.tsx';
 
 type Role = 'editor' | 'viewer';
-type Choice<T> = { value: T; label: string; icon: IconName; danger?: boolean };
+type Choice<T> = { value: T; label: string; icon: IconName };
 
 const ROLES: Choice<Role>[] = [
   { value: 'editor', label: 'Editor', icon: 'pencil' },
   { value: 'viewer', label: 'Viewer', icon: 'eye' },
 ];
-const ACCESS: Choice<Role | 'none'>[] = [...ROLES, { value: 'none', label: 'Remove access', icon: 'ban', danger: true }];
 const LINK: Choice<'off' | 'on'>[] = [
   { value: 'off', label: 'Only invited people', icon: 'lock' },
   { value: 'on', label: 'Anyone with the link', icon: 'globe' },
@@ -20,46 +19,25 @@ const BETWEEN = /[\s,]+/;
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-type DropdownProps<T> = {
+type ChooserProps<T> = {
   label: string;
   className: string;
   value: T;
   choices: Choice<T>[];
   onChange: (value: T) => void;
+  more?: MenuEntry[];
   lead?: boolean;
   end?: boolean;
-  ref?: Ref<HTMLButtonElement>;
 };
 
-function Dropdown<T extends string>({ label, className, value, choices, onChange, lead, end, ref }: DropdownProps<T>) {
-  const { anchor, toggle, close } = useMenu();
+function Chooser<T extends string>({ label, className, value, choices, onChange, more = [], lead, end }: ChooserProps<T>) {
   const current = choices.find((c) => c.value === value)!;
-  const items = choices.map((c) => ({
-    label: c.label,
-    icon: c.icon,
-    danger: c.danger,
-    checked: c.danger ? undefined : c === current,
-    onSelect: () => {
-      anchor?.focus();
-      if (c !== current) onChange(c.value);
-    },
-  }));
+  const items = choices.map((c) => ({ label: c.label, icon: c.icon, checked: c === current, onSelect: () => c !== current && onChange(c.value) }));
   return (
-    <>
-      <button
-        ref={ref}
-        type="button"
-        className={`pick ${className}${current.danger ? ' danger' : ''}`}
-        aria-haspopup="menu"
-        aria-expanded={!!anchor}
-        onClick={(e) => toggle(e.currentTarget)}
-      >
-        {lead && <Icon name={current.icon} />}
-        <span>{current.label}</span>
-        <Icon name="chevron" />
-      </button>
-      {anchor && <Menu anchor={anchor} items={items} onClose={close} label={label} end={end} />}
-    </>
+    <Dropdown label={label} className={className} items={[...items, ...more]} end={end}>
+      {lead && <Icon name={current.icon} />}
+      <span>{current.label}</span>
+    </Dropdown>
   );
 }
 
@@ -200,55 +178,33 @@ function Names({ names, known, onChange }: NamesProps) {
 type PersonRowProps = { member: Member; canManage: boolean; onRole: (role: Role) => void; onRemove: () => Promise<void> };
 
 function PersonRow({ member, canManage, onRole, onRemove }: PersonRowProps) {
-  const [leaving, setLeaving] = useState(false);
-  const [sent, setSent] = useState(false);
-  const pick = useRef<HTMLButtonElement>(null);
   const { name, login, avatarUrl, role, status } = member;
-
-  const change = (value: Role | 'none') => {
-    setLeaving(value === 'none');
-    if (value !== 'none' && value !== role) onRole(value);
-  };
-  const cancel = () => {
-    setLeaving(false);
-    pick.current?.focus();
-  };
-  const confirm = async () => {
-    setSent(true);
-    await onRemove();
-    setSent(false);
-  };
-
   return (
-    <>
-      <div className="person">
-        <Avatar name={name || login} url={avatarUrl} />
-        <span className="who">
-          <span>{name || login}</span>
-          <span className="muted handle">
-            <span>@{login}</span>
-            {status === 'pending' && <span> · Invited</span>}
-          </span>
+    <div className="person">
+      <Avatar name={name || login} url={avatarUrl} />
+      <span className="who">
+        <span>{name || login}</span>
+        <span className="muted handle">
+          <span>@{login}</span>
+          {status === 'pending' && <span> · Invited</span>}
         </span>
-        <span className="role">
-          {role === 'owner' || !canManage ? (
-            WORDS[role]
-          ) : (
-            <Dropdown ref={pick} label={name || login} className="access" value={leaving ? 'none' : role} choices={ACCESS} onChange={change} end />
-          )}
-        </span>
-      </div>
-      {leaving && (
-        <div className="confirm">
-          <button type="button" className="btn" disabled={sent} onClick={cancel}>
-            Cancel
-          </button>
-          <button type="button" className="btn primary" disabled={sent} onClick={() => void confirm()}>
-            Confirm
-          </button>
-        </div>
-      )}
-    </>
+      </span>
+      <span className="role">
+        {role === 'owner' || !canManage ? (
+          WORDS[role]
+        ) : (
+          <Chooser
+            label={name || login}
+            className="access"
+            value={role}
+            choices={ROLES}
+            onChange={onRole}
+            more={[{ label: 'Remove access', icon: 'ban', danger: true, onSelect: onRemove }]}
+            end
+          />
+        )}
+      </span>
+    </div>
   );
 }
 
@@ -351,7 +307,7 @@ export function ShareDialog({ projectId, title, canManage, onShowLink, onError, 
       {canManage && (
         <div className="ask">
           <Names names={names} known={known.filter((p) => !members.some((m) => m.login === p.login))} onChange={setNames} />
-          {names.length > 0 && <Dropdown label="Role" className="boxed" value={role} choices={ROLES} onChange={setRole} end />}
+          {names.length > 0 && <Chooser label="Role" className="boxed" value={role} choices={ROLES} onChange={setRole} end />}
           <button type="button" className="btn primary" disabled={!names.length || sending} onClick={() => void invite()}>
             Invite
           </button>
@@ -371,7 +327,7 @@ export function ShareDialog({ projectId, title, canManage, onShowLink, onError, 
         {showLinkUrl !== undefined && (
           <>
             <h4>Sharing link</h4>
-            <Dropdown label="Sharing link" className="where" value={showLinkUrl ? 'on' : 'off'} choices={LINK} onChange={(to) => void changeLink(to)} lead />
+            <Chooser label="Sharing link" className="where" value={showLinkUrl ? 'on' : 'off'} choices={LINK} onChange={(to) => void changeLink(to)} lead />
             <div className="link">
               {showLinkUrl && (
                 <div className="url">

@@ -3,7 +3,7 @@ import { inkOf, toneOf } from '../../../../src/session/protocol.ts';
 import { api, type DeletedProject, type PendingInvite, type PreloadedProject, type Project, type ProjectLaunch, type User } from '../api.ts';
 import { ShareDialog } from './ShareDialog.tsx';
 import { Shell, type Section } from './Shell.tsx';
-import { Action, ago, Avatar, Dialog, failure, Icon, Menu, type MenuEntry, Picture, Segmented, Toast, useLatest, useMenu } from './ui.tsx';
+import { Action, ago, Avatar, Dialog, Dropdown, failure, Icon, type MenuEntry, Picture, Segmented, Toast, useLatest } from './ui.tsx';
 
 export type OpenTalk = { preloaded?: PreloadedProject; updateTheme?: boolean };
 
@@ -30,8 +30,6 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
   const [duplicating, setDuplicating] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(false);
   const [shown, setShown] = useState<Shown | null>(null);
-  const [menuFor, setMenuFor] = useState<Project | null>(null);
-  const tileMenu = useMenu();
   const notes = useRef(0);
   const asks = useRef(0);
 
@@ -127,7 +125,7 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
         ]),
     { label: 'Share', onSelect: () => setShown({ kind: 'share', project: p }) },
     { label: 'Duplicate', onSelect: () => void duplicate(p) },
-    ...(p.role === 'owner' ? [{ label: 'Delete', onSelect: () => void remove(p) }] : []),
+    ...(p.role === 'owner' ? [{ label: 'Delete', danger: true, onSelect: () => void remove(p) }] : []),
   ];
 
   const newTalk = (
@@ -206,25 +204,11 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
                     <span className="meta">{ago(p.updatedAt)}</span>
                   )}
                 </div>
-                <button
-                  type="button"
-                  className="more"
-                  aria-label={`Actions on ${p.title}`}
-                  aria-haspopup="menu"
-                  aria-expanded="false"
-                  onClick={(e) => {
-                    setMenuFor(p);
-                    tileMenu.toggle(e.currentTarget);
-                  }}
-                >
-                  ⋯
-                </button>
+                <Dropdown label={`Actions on ${p.title}`} items={menuItems(p)} />
               </article>
             ))}
         </div>
       )}
-
-      {tileMenu.anchor && menuFor && <Menu anchor={tileMenu.anchor} label={`Actions on ${menuFor.title}`} onClose={tileMenu.close} items={menuItems(menuFor)} />}
 
       {shown?.kind === 'share' && (
         <ShareDialog

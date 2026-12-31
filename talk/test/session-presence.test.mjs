@@ -601,6 +601,7 @@ test('a flag that is displayed inside its frame in a zoomed slide is displayed a
   await ben.evaluate(`(() => { const el = ${C}.app.stage.el; el.scrollTop += ${el(1, 'h2')}.getBoundingClientRect().top - el.getBoundingClientRect().top; })()`);
   await frame(ben);
   await select(ana, el(1, 'h2'));
+  await front(ben);
   await until(() => ben.evaluate(`!!document.querySelector('.flags.inside')`), 'the flag of Ana inside her frame');
   await ben.evaluate(`${C}.app.stage.setZoom(null)`);
   for (let i = 0; i < 3; i++) await frame(ben);

@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { createReadStream, mkdirSync, openSync, readdirSync, rmSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { isIPv6 } from 'node:net';
 import { join } from 'node:path';
 import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite';
 import { pipeline } from 'node:stream/promises';
@@ -13,7 +14,8 @@ import { hashToken } from './store.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const SIGN_IN_KEPT = 30 * DAY;
-const SESSION_KEPT = 90 * DAY;
+const SIGN_INS_MAX = 60;
+const SIGN_INS_WITHIN = 10 * 60 * 1000;
 const FIRST_LIMIT = 1_000_000_000;
 const SCOPES = new Set(['read:user', 'user:email', 'read:org']);
 const JSON_MAX = 16 * 1024;
@@ -30,7 +32,7 @@ const TABLES = `
   PRAGMA synchronous = FULL;
   PRAGMA checkpoint_fullfsync = ON;
   CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, login TEXT NOT NULL, name TEXT NOT NULL, avatar_url TEXT NOT NULL, email TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0, max INTEGER NOT NULL DEFAULT ${FIRST_LIMIT}, public_key TEXT);
-  CREATE TABLE IF NOT EXISTS sessions (hash TEXT NOT NULL UNIQUE, account INTEGER NOT NULL REFERENCES accounts, used_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS sessions (hash TEXT NOT NULL UNIQUE, account INTEGER NOT NULL REFERENCES accounts, time INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS sign_ins (account INTEGER NOT NULL REFERENCES accounts, address TEXT NOT NULL, time INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS talks (id TEXT PRIMARY KEY, owner INTEGER NOT NULL REFERENCES accounts, deck TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, upto INTEGER NOT NULL DEFAULT 0, oldest INTEGER NOT NULL DEFAULT 0, lowest INTEGER NOT NULL DEFAULT 0, time INTEGER NOT NULL) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS runs (talk TEXT NOT NULL REFERENCES talks, run TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (talk, run)) WITHOUT ROWID;
@@ -108,6 +110,12 @@ function addressOf(req: IncomingMessage): string {
   return typeof visitor === 'string' && /^(::ffff:)?127\.|^::1$/.test(address) ? visitor.slice(0, 64) : address;
 }
 
+function networkOf(address: string): string {
+  if (!isIPv6(address) || address.startsWith('::ffff:')) return address;
+  const [first, last] = address.split('::').map((side) => side.split(':').filter(Boolean));
+  return [...first, ...Array<string>(last ? 8 - first.length - last.length : 0).fill('0'), ...(last ?? [])].slice(0, 4).join(':');
+}
+
 export class SyncServer {
   private readonly config: ServerConfig;
   private readonly log: (message: string) => void;
@@ -116,6 +124,7 @@ export class SyncServer {
   private readonly statements = new Map<string, StatementSync>();
   private readonly run = randomBytes(6).toString('base64url');
   private readonly waiting = new Map<string, Set<() => void>>();
+  private readonly attempts = new Map<string, { count: number; until: number }>();
   private unused = new Set<string>();
   private stopping = false;
 
@@ -131,8 +140,10 @@ export class SyncServer {
   }
 
   purge(): void {
-    this.all('DELETE FROM sign_ins WHERE time < ?', Date.now() - SIGN_IN_KEPT);
-    this.all('DELETE FROM sessions WHERE used_at < ?', Date.now() - SESSION_KEPT);
+    const now = Date.now();
+    this.all('DELETE FROM sign_ins WHERE time < ?', now - SIGN_IN_KEPT);
+    this.all('DELETE FROM sessions WHERE time < ?', now - SIGN_IN_KEPT);
+    for (const [address, { until }] of this.attempts) if (until <= now) this.attempts.delete(address);
     const used = new Set(this.all<{ file: string }>('SELECT file FROM parts WHERE file IS NOT NULL').map(({ file }) => file));
     const unused = readdirSync(this.files).filter((file) => !used.has(file));
     for (const file of unused) if (this.unused.has(file)) rmSync(join(this.files, file), { force: true });
@@ -214,10 +225,20 @@ export class SyncServer {
     }
   }
 
+  private limitSignIns(req: IncomingMessage): void {
+    const network = networkOf(addressOf(req));
+    const now = Date.now();
+    const known = this.attempts.get(network);
+    const attempts = known && known.until > now ? known : { count: 0, until: now + SIGN_INS_WITHIN };
+    this.attempts.set(network, attempts);
+    if (++attempts.count > SIGN_INS_MAX) throw new Refusal(429, 'too-many', 'there were too many sign-ins from this address, try again in a few minutes');
+  }
+
   private async signIn(req: IncomingMessage): Promise<string> {
     const { githubDesktopClientId: id, githubDesktopClientSecret: secret, githubApiBase: api } = this.config;
     if (!id || !secret) throw new Refusal(503, 'closed', 'the desktop app is not registered at GitHub yet');
     const token = matching((await jsonOf(req)).token, TOKEN);
+    this.limitSignIns(req);
     const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'tycho-talk-web' };
     const signal = AbortSignal.timeout(GITHUB_TIMEOUT);
     const noAnswer = () => new Refusal(502, 'github', 'GitHub could not check the sign-in');
@@ -253,18 +274,19 @@ export class SyncServer {
         user.avatar_url ?? '',
         email,
       );
-      this.all('INSERT INTO sessions (hash, account, used_at) VALUES (?, ?, ?)', hashToken(session), user.id, now);
+      this.all('INSERT INTO sessions (hash, account, time) VALUES (?, ?, ?)', hashToken(session), user.id, now);
       this.all('INSERT INTO sign_ins (account, address, time) VALUES (?, ?, ?)', user.id, addressOf(req), now);
     });
     return session;
   }
 
   private signedIn(req: IncomingMessage): AccountRow {
-    const hash = bearerOf(req)?.hash ?? '';
-    const now = Date.now();
-    const found = this.one<AccountRow & { used_at: number }>('SELECT a.*, s.used_at FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.hash = ? AND s.used_at >= ?', hash, now - SESSION_KEPT);
+    const found = this.one<AccountRow>(
+      'SELECT a.* FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.hash = ? AND s.time >= ?',
+      bearerOf(req)?.hash ?? '',
+      Date.now() - SIGN_IN_KEPT,
+    );
     if (!found) throw new Refusal(401, 'signed-out', 'sign in first');
-    if (found.used_at < now - DAY) this.all('UPDATE sessions SET used_at = ? WHERE hash = ?', now, hash);
     return found;
   }
 

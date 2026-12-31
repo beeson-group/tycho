@@ -171,10 +171,14 @@ test('a sign-in is refused while the desktop app is not registered at GitHub', a
   assert.deepEqual(server.github.asked, []);
 });
 
-test('each sign-in is kept with its address and time for 30 days, and a session ends after 90 days without use', async (t) => {
+test('each sign-in is kept with its address and time for 30 days, and a session ends 30 days after the sign-in, also while it is used', async (t) => {
   const server = await syncServer(t);
   const ann = await server.person('ann');
-  await fetch(`${server.url}/api/sync/sign-in`, { method: 'POST', headers: { 'cf-connecting-ip': '203.0.113.7' }, body: JSON.stringify({ token: server.github.token('ann') }) });
+  await fetch(`${server.url}/api/sync/sign-in`, {
+    method: 'POST',
+    headers: { 'cf-connecting-ip': '203.0.113.7' },
+    body: JSON.stringify({ token: server.github.token('ann') }),
+  });
   const kept = rows(server, 'SELECT account, address, time FROM sign_ins ORDER BY rowid');
   assert.deepEqual(
     kept.map(({ account, address }) => [account, address]),
@@ -186,14 +190,41 @@ test('each sign-in is kept with its address and time for 30 days, and a session 
   assert.ok(Math.abs(kept[0].time - Date.now()) < 60_000);
   await server.stop();
   rows(server, 'UPDATE sign_ins SET time = ? WHERE address = ?', Date.now() - 30 * DAY - 1000, '203.0.113.7');
-  rows(server, 'UPDATE sessions SET used_at = ? WHERE rowid = 1', Date.now() - 90 * DAY - 1000);
+  rows(server, 'UPDATE sessions SET time = ? WHERE rowid = 1', Date.now() - 30 * DAY + 60_000);
   await server.start();
+  await ann.account();
+  rows(server, 'UPDATE sessions SET time = time - 60000 WHERE rowid = 1');
   assert.deepEqual(
     rows(server, 'SELECT address FROM sign_ins').map((row) => row.address),
     ['127.0.0.1'],
   );
   await assert.rejects(ann.account(), code(401, 'signed-out'));
+  server.purge();
   assert.equal(rows(server, 'SELECT * FROM sessions').length, 1);
+});
+
+test('60 sign-ins in ten minutes are checked at GitHub for one address, and the next is refused', async (t) => {
+  const server = await syncServer(t);
+  const signIn = async (address) => {
+    const answer = await fetch(`${server.url}/api/sync/sign-in`, {
+      method: 'POST',
+      headers: { 'cf-connecting-ip': address },
+      body: JSON.stringify({ token: 'gho_unknown' }),
+    });
+    return (await answer.json()).code;
+  };
+  for (const [first, last, other] of [
+    ['203.0.113.7', '203.0.113.7', '203.0.113.8'],
+    ['2001:db8:1:2::1', '2001:db8:1:2:3:4:5:6', '2001:db8:1:3::1'],
+  ]) {
+    server.github.asked.length = 0;
+    for (let i = 0; i < 60; i++) assert.equal(await signIn(first), 'token');
+    assert.equal(await signIn(last), 'too-many');
+    assert.equal(server.github.asked.length, 60);
+    assert.equal(await signIn(other), 'token');
+  }
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 10 * 60 * 1000 });
+  assert.equal(await signIn('203.0.113.7'), 'token');
 });
 
 test('a talk that does not fit is refused as storage-full, stays on the device, and is synced after the limit was raised', async (t) => {

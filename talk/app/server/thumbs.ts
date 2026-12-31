@@ -41,6 +41,7 @@ export class Thumbs {
   private readonly failed = new Map<string, number>();
   private running: { job: Job; stop: AbortController; keys: string } | null = null;
   private working = false;
+  private since = 0;
   private closed = false;
 
   constructor(dir: string, render: Render, talkAt: Thumbs['talkAt'], log: (message: string) => void = () => {}, { busy = (): boolean => false, quietMs = QUIET_MS, retryMs = RETRY_MS, patienceMs = PATIENCE_MS } = {}) {
@@ -245,12 +246,17 @@ export class Thumbs {
     }
   }
 
+  private givesWay(): boolean {
+    return this.busy() && Date.now() - this.since < this.patienceMs;
+  }
+
   private async idle(waits: () => boolean): Promise<void> {
-    for (const end = Date.now() + this.patienceMs; waits() && this.busy() && Date.now() < end; ) await wait(BUSY_MS);
+    while (waits() && this.givesWay()) await wait(BUSY_MS);
   }
 
   private async work(): Promise<void> {
     this.working = true;
+    this.since = Date.now();
     while (this.queue.size) {
       await new Promise((done) => setImmediate(done));
       await this.idle(() => !!this.queue.size && [...this.queue.values()].every(({ rank }) => rank === LATER));
@@ -287,12 +293,21 @@ export class Thumbs {
       const keep = async (slide: number, image: Buffer) => {
         this.write(missing.get(slide)!, image);
         missing.delete(slide);
+        this.since = Date.now();
         await this.idle(() => !!missing.size && job.rank === LATER && !signal.aborted);
       };
+      const starting = setInterval(() => {
+        if (job.rank !== LATER || missing.size < count || signal.aborted || !this.givesWay()) return;
+        this.running!.stop.abort();
+        this.ask({ ...job });
+      }, BUSY_MS);
+      starting.unref();
       try {
         await this.render(talk, mode, [...missing.keys()], keep, found.html, signal);
       } catch (e) {
         if (!signal.aborted) this.fail(talk, [...missing.values()].slice(0, missing.size === count ? count : 1), e as Error);
+      } finally {
+        clearInterval(starting);
       }
       if (signal.aborted) return;
       if (missing.size && missing.size < count) this.ask({ ...job });

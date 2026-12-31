@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { getPriority, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -69,7 +69,7 @@ function store(t, slides, options = {}) {
   const until = async (done, what) => {
     for (const end = Date.now() + 5000; !done(); await new Promise((next) => setTimeout(next, 5))) assert.ok(Date.now() < end, what);
   };
-  const files = () => readdirSync(cache).filter((name) => name.endsWith('.jpg')).length;
+  const files = () => (existsSync(cache) ? readdirSync(cache) : []).filter((name) => name.endsWith('.jpg')).length;
   const saved = async (thumbs) => {
     thumbs.edited(talk.id, talk.themeVersion);
     const ready = () => ['dark', 'light'].every((mode) => thumbs.slides(talk, mode).slides.every((slide) => !('old' in slide)));
@@ -359,11 +359,38 @@ test('pictures after a save wait while the server is busy, and a picture that a 
   await until(() => !thumbs.working, 'the rest was not rendered');
 });
 
+test('pictures after a save that are not displayed yet are stopped by a request, and they are rendered once the server is idle', async (t) => {
+  const { talk, boot, until, runs, state, drawn, files } = store(t, ['a', 'b'], { busy: () => loading, patienceMs: 60_000 });
+  const thumbs = boot();
+  let loading = false;
+  state.act = async (run) => {
+    if (runs.length > 1 || run.slides.length) return;
+    loading = true;
+    await until(() => thumbs.running.stop.signal.aborted, 'the loading pictures are not stopped');
+    setTimeout(() => (loading = false));
+  };
+  thumbs.edited(talk.id, talk.themeVersion);
+  await until(() => !thumbs.working && files() === 4, 'the pictures were not rendered once the server was idle');
+  assert.deepEqual(drawn().sort(), ['dark ', 'dark a b', 'light a b']);
+});
+
 test('on a server that is always busy the pictures after a save are rendered one by one', async (t) => {
-  const { talk, cache, boot, until, files } = store(t, ['a', 'b'], { busy: () => true, patienceMs: 1 });
-  mkdirSync(cache);
+  const { talk, boot, until, files } = store(t, ['a', 'b'], { busy: () => true, patienceMs: 1 });
   boot().edited(talk.id, talk.themeVersion);
   await until(() => files() === 4, 'the pictures wait without an end');
+});
+
+test('no picture is rendered for a request that arrives after the pictures are closed', async (t) => {
+  const { talk, boot, runs, state, until } = store(t, ['a', 'b']);
+  const thumbs = boot();
+  state.act = (run, slide) => slide === 2 && thumbs.close();
+  thumbs.slides(talk, 'dark');
+  await until(() => !thumbs.working, 'the running pictures are not stopped');
+  assert.deepEqual(runs.map(({ slides, stopped }) => [slides, stopped]), [[['a'], true]]);
+  assert.equal(thumbs.coverPicture(talk, 'light', ''), null);
+  thumbs.slides(talk, 'light');
+  thumbs.edited(talk.id, talk.themeVersion);
+  assert.deepEqual([thumbs.queue.size, thumbs.quiet.size, thumbs.working, runs.length], [0, 0, false, 1]);
 });
 
 test('a talk without a deck is not asked for its pictures again', async (t) => {

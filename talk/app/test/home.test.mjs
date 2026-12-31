@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -671,6 +671,21 @@ test('the address of a picture keeps its picture, and a changed cover has anothe
   assert.deepEqual(await thumb('unknown'), { cache: 'private, no-cache', picture: after.picture });
 });
 
+test('a home page that was left open while the cover changed shows the new cover once it is seen again', { timeout: 120_000 }, async (t) => {
+  const { running, alice, talk, ready, slides } = await covered(t, 3);
+  await ready();
+  const open = await browse(t);
+  const page = await open(alice, running.url);
+  const COVER = `document.querySelector('.tile .thumb img')`;
+  const shown = () => page.evaluate(`${COVER}?.naturalWidth > 0 && new URL(${COVER}.src).searchParams.get('at')`);
+  const all = await slides();
+  for (const { slide, at } of [all[0], all[1], all[2], all[0]]) {
+    assert.equal((await alice.put(`/api/projects/${talk.id}/cover`, { slide })).status, 200);
+    await page.evaluate(`document.dispatchEvent(new Event('visibilitychange'))`);
+    await page.until(async () => (await shown()) === at, 'the new cover');
+  }
+});
+
 test('a cover has another address with a theme of other content under the same version', { timeout: 60_000 }, async (t) => {
   let talk;
   const covers = [];
@@ -681,8 +696,9 @@ test('a cover has another address with a theme of other content under the same v
     const alice = await signIn(running.url, 'alice', 'Alice');
     const { id } = await create(alice, 'Themed');
     const dir = running.pool.projectDir(id);
-    if (talk) cpSync(talk, dir, { recursive: true, preserveTimestamps: true });
+    if (talk) cpSync(talk, dir, { recursive: true });
     talk ??= dir;
+    for (const name of readdirSync(dir, { recursive: true })) utimesSync(join(dir, name), 1, 1);
     running.store.state.projects.find((p) => p.id === id).themeVersion = '0.0.1';
     covers.push((await alice.get('/api/projects')).data.projects[0].thumbRev);
   }

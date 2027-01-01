@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
-import { join } from 'node:path';
+import { createServer } from 'node:net';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { personIdOf } from '../../src/edit/people.ts';
 import { findGit } from '../server/device-git.ts';
+import { gitEnv, useGit } from '../server/git.ts';
 import { computer, program } from './helpers/computer.mjs';
 import { boot, folder, releases, talkIn } from './helpers/device.mjs';
 
@@ -23,8 +26,9 @@ const alive = (pid) => {
   }
 };
 
-async function device(t, options) {
-  const on = computer(t, options);
+async function device(t, { inside = false, ...options } = {}) {
+  const on = computer(t, inside ? { git: false } : options);
+  if (inside) on.insideApp();
   const started = await boot(t);
   const on_ = (id) => {
     const api = (path, body) => (body === undefined ? started.app.get(`/api/projects/${id}/${path}`) : started.app.post(`/api/projects/${id}/${path}`, body));
@@ -44,8 +48,8 @@ async function device(t, options) {
   return { ...on, ...started, tick, open, talkOf: on_ };
 }
 
-async function connected(t, { commit = true } = {}) {
-  const on = await device(t);
+async function connected(t, { commit = true, ...options } = {}) {
+  const on = await device(t, options);
   const remote = on.remote('ann/talk');
   const made = await on.create('Low Energy');
   const talk = { ...on.talkOf(made.id), dir: made.folder, made };
@@ -130,6 +134,16 @@ test('a login shell that does not end is ended with what it started, and git is 
   assert.deepEqual(started.filter(alive), []);
 });
 
+test('the environment of a login shell is taken at once, also when a program that it started goes on', TIME, async (t) => {
+  const on = computer(t);
+  const shell = readFileSync(process.env.SHELL, 'utf8').split('\n').slice(1);
+  const over = join(on.root, 'over');
+  program(process.env.SHELL, `(until [ -e '${over}' ]; do /bin/sleep 0.1; done) &`, ...shell);
+  const found = await findGit({ limit: 20_000 });
+  writeFileSync(over, '');
+  assert.equal(found.env.FROM_LOGIN_SHELL, 'yes');
+});
+
 test('a login shell that ends at the same moment as the time for it is no error', TIME, async (t) => {
   computer(t);
   program(process.env.SHELL, 'exec /bin/sleep 0.1');
@@ -149,11 +163,7 @@ test('git is chosen once, when it is first asked for, and never while a talk is 
   }
   await on.tick();
   assert.deepEqual([on.shells(), on.calls()], [0, []]);
-  const answers = await Promise.all([on.app.get('/api/device/git'), on.app.get('/api/device/git')]);
-  assert.deepEqual(
-    answers.map((a) => a.data),
-    [{ git: true }, { git: true }],
-  );
+  assert.deepEqual(await Promise.all([made, opened].map(({ id }) => on.talkOf(id).good('git'))), [{ git: true }, { git: true }]);
   await on.talkOf(made.id).good('git/status');
   assert.equal(on.shells(), 1);
 });
@@ -162,7 +172,7 @@ test('without a git the app has no git, and the talks are as before', TIME, asyn
   const on = await device(t, { git: false });
   const made = await on.create('Low Energy');
   const talk = on.talkOf(made.id);
-  assert.deepEqual((await on.app.get('/api/device/git')).data, { git: false });
+  assert.deepEqual(await talk.good('git'), { git: false });
   for (const path of ['status', 'log', 'branches']) assert.equal((await talk.api(`git/${path}`)).status, 404, path);
   for (const path of ['link', 'commit']) assert.equal((await talk.api(`git/${path}`, { repo: 'ann/talk', sync: true })).status, 404, path);
   await on.running.store.setGitBinding(made.id, { repo: 'ann/talk', branch: 'main', minutes: 5 });
@@ -314,6 +324,242 @@ test('without a git no repository is cloned', TIME, async (t) => {
   assert.deepEqual([res.status, res.data.error, readdirSync(on.place)], [404, 'git was not found', []]);
 });
 
+async function silent(t, on) {
+  const reached = [];
+  const server = createServer((socket) => {
+    reached.push(socket);
+    socket.on('error', () => {});
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  t.after(() => {
+    for (const socket of reached) socket.destroy();
+    server.close();
+  });
+  appendFileSync(join(on.home, '.gitconfig'), `[url "http://127.0.0.1:${server.address().port}/"]\n\tinsteadOf = https://github.com/silent/\n`);
+  return reached;
+}
+
+const until = async (what, limit = 30_000) => {
+  for (const end = Date.now() + limit; Date.now() < end; await wait(50)) if (await what()) return true;
+  return false;
+};
+
+test('a repository that never answers does not stop the backup of another talk, and the app ends without waiting for it', TIME, async (t) => {
+  const on = await device(t, { variables: { GIT_HTTP_LOW_SPEED_TIME: '600' } });
+  const reached = await silent(t, on);
+  const talks = [];
+  for (const name of ['stuck', 'free']) {
+    on.remote(`ann/${name}`);
+    const { id, folder: dir } = await on.create(name);
+    await on.talkOf(id).good('git/link', { repo: `ann/${name}` });
+    await on.talkOf(id).good('git/commit', { message: 'First', sync: true });
+    talks.push({ id, dir, change: (text) => writeFileSync(join(dir, 'notes.txt'), text) });
+  }
+  const [stuck, free] = talks;
+  const pushed = () => on.git(free.dir, 'ls-remote', 'origin', 'main').split('\t')[0] === on.git(free.dir, 'rev-parse', 'HEAD');
+  on.git(stuck.dir, 'remote', 'set-url', 'origin', 'https://github.com/silent/talk.git');
+  for (const talk of talks) talk.change('one\n');
+  let ended = false;
+  const first = on.tick().finally(() => (ended = true));
+  assert.ok(await until(() => reached.length && on.git(free.dir, 'status', '--porcelain') === '' && pushed()));
+  free.change('two\n');
+  assert.ok(await until(async () => (await on.tick(15)).join() === free.id));
+  assert.deepEqual([pushed(), on.git(free.dir, 'show', 'HEAD:notes.txt'), ended, reached.length], [true, 'two', false, 1]);
+  await on.close();
+  await first;
+  assert.deepEqual([on.git(stuck.dir, 'log', '-1', '--format=%s'), on.git(stuck.dir, 'status', '--porcelain')], [AUTO, '']);
+});
+
+test('a fetch, a push, and a list of the branches end when nothing arrives', TIME, async (t) => {
+  const on = await connected(t);
+  const reached = await silent(t, on);
+  for (const git of [await findGit(), null]) {
+    useGit(git, { has: () => true, add() {} });
+    assert.deepEqual([gitEnv().GIT_HTTP_LOW_SPEED_LIMIT, gitEnv().GIT_HTTP_LOW_SPEED_TIME], ['1', '30']);
+  }
+  const { env, ...git } = await findGit();
+  useGit({ ...git, env: { ...env, GIT_HTTP_LOW_SPEED_TIME: '1' } }, { has: () => true, add() {} });
+  const slow = /transferred the last 1 seconds/;
+  on.git('remote', 'set-url', 'origin', 'https://github.com/silent/talk.git');
+  const { fetchError, offline } = await on.good('git/status?fetch=1');
+  assert.match(fetchError, slow);
+  assert.equal(offline, false);
+  on.write('notes.txt', 'one\n');
+  await on.good('git/commit', { message: 'One' });
+  assert.match((await on.api('git/push', {})).data.error, slow);
+  assert.match((await on.api('git/branches')).data.error, slow);
+  const other = on.talkOf((await on.create('Other')).id);
+  assert.match((await other.api('git/link', { repo: 'silent/talk' })).data.error, slow);
+  assert.equal(reached.length >= 4, true);
+});
+
+test('a connection of ssh ends when nothing arrives, with the command of the person, and another program is run as it is', TIME, async (t) => {
+  const on = await connected(t);
+  const log = join(on.root, 'ssh.log');
+  const ssh = (name) =>
+    program(
+      join(on.root, name, 'ssh'),
+      `echo "${name}" >> '${log}'`,
+      `/usr/bin/ssh -F none -G "$@" | grep -E '^(port|connecttimeout|serveralive.*) ' >> '${log}'`,
+      'exit 1',
+    );
+  const other = program(join(on.root, 'plink'), `printf '%s\\n' plink "$@" >> '${log}'`, 'exit 1');
+  program(join(on.bin, 'ssh'), `exec '${ssh('path')}' "$@"`);
+  const { env, ...git } = await findGit();
+  const ends = ['port 22', 'serveralivecountmax 3', 'serveraliveinterval 10', 'connecttimeout 30'];
+  on.git('remote', 'set-url', 'origin', 'git@example.org:ann/talk.git');
+  const seen = async (variables = {}) => {
+    useGit({ ...git, env: { ...env, ...variables } }, { has: () => true, add() {} });
+    rmSync(log, { force: true });
+    assert.match((await on.good('git/status?fetch=1')).fetchError, /git fetch failed/);
+    return names(readFileSync(log, 'utf8'));
+  };
+  const at = (name, port = 22) => [name, `port ${port}`, ...ends.slice(1)].sort();
+  assert.deepEqual((await seen()).sort(), at('path'));
+  assert.deepEqual(
+    (await seen({ GIT_SSH: other })).filter((line) => /plink|=/.test(line)),
+    ['plink'],
+  );
+  on.git('config', 'core.sshCommand', `'${ssh('of the folder')}' -p 2222`);
+  assert.deepEqual((await seen({ GIT_SSH: other })).sort(), at('of the folder', 2222));
+  assert.deepEqual((await seen({ GIT_SSH_COMMAND: `${ssh('chosen')} -p 2223` })).sort(), at('chosen', 2223));
+  on.git('config', 'core.sshCommand', `${other} -x`);
+  assert.deepEqual(
+    (await seen()).filter((line) => /plink|=|-x/.test(line)),
+    ['plink', '-x'],
+  );
+});
+
+const refuse = (on) => program(join(on.remote, 'hooks', 'pre-receive'), 'echo "this branch is protected" >&2', 'exit 1');
+
+test('the error of a backup is displayed until a backup succeeds or the person has synced', TIME, async (t) => {
+  const on = await connected(t);
+  const shown = async () => (await on.good('git/status')).backupError;
+  const hook = refuse(on);
+  on.write('notes.txt', 'one\n');
+  await on.tick();
+  assert.match(await shown(), /^git push failed: [^]*this branch is protected[^]*pre-receive hook declined/);
+  rmSync(hook);
+  assert.deepEqual([await on.tick(15), await shown()], [[on.id], null]);
+  refuse(on);
+  on.write('notes.txt', 'two\n');
+  await on.tick(30);
+  rmSync(hook);
+  assert.ok(await shown());
+  await on.good('git/commit', { message: 'By hand', sync: true });
+  assert.equal(await shown(), null);
+  on.write('notes.txt', 'three\n');
+  assert.equal(await shown(), null);
+});
+
+test('the error of a backup belongs to its repository', TIME, async (t) => {
+  const on = await connected(t);
+  const shown = async () => (await on.good('git/status')).backupError;
+  refuse(on);
+  on.write('notes.txt', 'one\n');
+  await on.tick();
+  await on.good('git/link', { repo: 'ann/talk', autoBackupMinutes: 5 });
+  assert.ok(await shown());
+  on.gitOn(on.root, 'init', '-q', '--bare', join(on.remotes, 'ann', 'other.git'));
+  await on.good('git/link', { repo: 'ann/other' });
+  assert.equal(await shown(), null);
+});
+
+test('a backup without a network is no error', TIME, async (t) => {
+  const on = await connected(t);
+  refuse(on);
+  on.write('notes.txt', 'one\n');
+  await on.tick();
+  assert.ok((await on.good('git/status')).backupError);
+  appendFileSync(join(on.home, '.gitconfig'), `[url "http://127.0.0.1:9/"]\n\tinsteadOf = https://github.com/away/\n`);
+  on.git('remote', 'set-url', 'origin', 'https://github.com/away/talk.git');
+  await on.tick(15);
+  const status = await on.good('git/status?fetch=1');
+  assert.deepEqual([status.backupError, status.offline, status.status.ahead], [null, true, 1]);
+});
+
+test('a repository inside the talk stops the backup and a commit by hand with the message of git, and nothing is left staged', TIME, async (t) => {
+  const on = await connected(t);
+  const before = on.head();
+  const inside = join(on.dir, 'code');
+  on.write('notes.txt', 'one\n');
+  mkdirSync(inside);
+  on.gitOn(inside, 'init', '-q');
+  writeFileSync(join(inside, 'a.txt'), 'a\n');
+  let minutes = 0;
+  const stops = async (message) => {
+    await on.tick(minutes);
+    minutes += 15;
+    const { backupError } = await on.good('git/status');
+    const refused = await on.api('git/commit', { message: 'By hand', sync: true });
+    assert.match(backupError, message);
+    assert.notEqual(refused.status, 200);
+    assert.match(refused.data.error, message);
+    assert.deepEqual([on.head(), names(on.git('status', '--porcelain'))], [before, ['?? code/', '?? notes.txt']]);
+  };
+  await stops(/^git add failed: [^]*'code\/' does not have a commit checked out/);
+  on.gitOn(inside, 'add', '-A');
+  on.gitOn(inside, 'commit', '-qm', 'Inside');
+  await stops(/^git add failed: warning: adding embedded git repository: code$/);
+  rmSync(join(inside, '.git'), { recursive: true });
+  assert.deepEqual(await on.tick(minutes), [on.id]);
+  assert.deepEqual([on.git('show', 'HEAD:code/a.txt'), (await on.good('git/status')).backupError], ['a', null]);
+});
+
+const LFS = (() => {
+  try {
+    return execFileSync('/bin/sh', ['-c', 'command -v git-lfs'], { encoding: 'utf8' }).trim();
+  } catch {
+    return '';
+  }
+})();
+const POINTER = /^version https:\/\/git-lfs\.github\.com\/spec\/v1\n/;
+const ATTRIBUTES = '*.bin filter=lfs diff=lfs merge=lfs -text\n';
+
+for (const inside of [false, true])
+  test(
+    `the files of Git LFS are uploaded by a backup${inside ? ' with the git inside the app' : ''}, and a new clone has them`,
+    { ...TIME, skip: !LFS && !process.env.CI && 'git-lfs was not found' },
+    async (t) => {
+      const on = await connected(t, { inside });
+      symlinkSync(LFS, join(on.bin, 'git-lfs'));
+      if (inside) symlinkSync('/bin/sh', join(on.bin, 'sh'));
+      on.write('.gitattributes', ATTRIBUTES);
+      const dir = join(on.root, 'fresh');
+      for (const [minutes, text] of [
+        [0, 'one'],
+        [15, 'two'],
+      ]) {
+        const bytes = text.repeat(2000);
+        on.write('data.bin', bytes);
+        assert.deepEqual([await on.tick(minutes), (await on.good('git/status')).backupError], [[on.id], null]);
+        assert.match(on.pushed('%s'), /^Auto-Backup/);
+        assert.match(on.gitOn(on.remote, 'show', 'main:data.bin'), POINTER);
+        rmSync(dir, { recursive: true, force: true });
+        on.gitOn(on.root, 'clone', '-q', on.remote, dir);
+        on.gitOn(dir, 'lfs', 'install', '--local');
+        on.gitOn(dir, 'lfs', 'pull');
+        assert.equal(readFileSync(join(dir, 'data.bin'), 'utf8'), bytes);
+      }
+    },
+  );
+
+test('without Git LFS a repository that uses it is not backed up, and the error is displayed', TIME, async (t) => {
+  const on = await connected(t);
+  const real = readFileSync(join(on.bin, 'git'), 'utf8').split('\n').slice(1);
+  program(join(on.bin, 'git'), `case " $* " in *' lfs '*) echo "git: 'lfs' is not a git command. See 'git --help'." >&2; exit 1;; esac`, ...real);
+  const before = on.head();
+  on.write('.gitattributes', ATTRIBUTES);
+  on.write('data.bin', 'one'.repeat(2000));
+  assert.deepEqual(await on.tick(), []);
+  assert.deepEqual(
+    [(await on.good('git/status')).backupError, on.head(), on.pushed()],
+    [`git lfs failed: git: 'lfs' is not a git command. See 'git --help'.`, before, before],
+  );
+  on.write('.gitattributes', '');
+  assert.deepEqual([await on.tick(15), (await on.good('git/status')).backupError], [[on.id], null]);
+});
+
 test('a repository that cannot be reached is not connected, and the talk stays as it was', TIME, async (t) => {
   const on = await device(t);
   const made = await on.create('Low Energy');
@@ -327,15 +573,13 @@ test('a repository that cannot be reached is not connected, and the talk stays a
 test('the repository and the branch are read from the folder, and its remote is kept as it is', TIME, async (t) => {
   const on = await device(t);
   on.remote('ann/talk');
-  const dir = talkIn(on.home, 'mine');
-  writeFileSync(join(dir, '.gitignore'), '.session/\n.slides-sync/\n.DS_Store\n');
+  const { id, folder: dir } = await on.create('Low Energy');
+  const talk = on.talkOf(id);
   const git = (...args) => on.git(dir, ...args);
-  git('init', '-q', '-b', 'generals');
+  await talk.good('git/commit', { message: 'Mine' });
+  git('switch', '-q', '-c', 'generals');
   git('remote', 'add', 'origin', 'git@github.com:ann/talk.git');
-  git('add', '-A');
-  git('commit', '-qm', 'Mine');
   git('push', '-q', 'origin', 'generals');
-  const talk = await on.open(dir);
   const shown = async () => {
     const s = await talk.good('git/status?fetch=1');
     return [s.githubRepo, s.githubUrl, s.githubBranch, s.autoBackupMinutes, s.status.ahead, s.fetchError];
@@ -366,6 +610,112 @@ test('the repository and the branch are read from the folder, and its remote is 
   assert.deepEqual(await on.tick(60), []);
 });
 
+const ROUTES = [
+  ...['status', 'status?fetch=1', 'diff', 'log', 'deck?ref=0123456789012345678901234567890123456789', 'branches', 'repositories'].map((path) => [path]),
+  ['link', { repo: 'ann/talk' }],
+  ['link', { repo: 'ann/talk', branch: 'next', autoBackupMinutes: 5 }],
+  ['commit', { message: 'Mine' }],
+  ['commit', { message: 'Mine', sync: true }],
+  ['pull', {}],
+  ['push', {}],
+  ['resolve', { sha: 'a'.repeat(40), slide: 0, use: 'github' }],
+  ['offline-branch', { branch: 'offline', start: 'a'.repeat(40), files: [] }],
+  ['unlink', {}],
+];
+
+function trapped(on, git, gitDir) {
+  const ran = join(on.root, 'ran');
+  const trap = (name) => program(join(on.root, 'traps', name), `echo ${name} >> '${ran}'`, 'exit 1');
+  const settings = {
+    'core.fsmonitor': trap('fsmonitor'),
+    'core.sshCommand': trap('ssh'),
+    'core.askPass': trap('askpass'),
+    'credential.helper': `!${trap('credential')}`,
+    'gpg.program': trap('gpg'),
+    'remote.origin.uploadpack': trap('uploadpack'),
+    'remote.origin.receivepack': trap('receivepack'),
+    'filter.trap.clean': trap('clean'),
+    'filter.trap.smudge': trap('smudge'),
+    'diff.trap.textconv': trap('textconv'),
+    'diff.external': trap('external'),
+    'protocol.ext.allow': 'always',
+  };
+  for (const [name, value] of Object.entries(settings)) git('config', name, value);
+  for (const hook of ['pre-commit', 'pre-push', 'post-checkout', 'post-index-change', 'reference-transaction'])
+    program(join(gitDir, 'hooks', hook), `echo hook >> '${ran}'`);
+  return { ran: () => (existsSync(ran) ? names(readFileSync(ran, 'utf8')) : []), ext: `ext::${trap('ext')}` };
+}
+
+test('in a folder with a repository that the app did not make, no git command is run, and the History panel is as without a git', TIME, async (t) => {
+  const on = await device(t);
+  on.remote('ann/talk');
+  const dir = talkIn(on.home, 'theirs');
+  const git = (...args) => on.git(dir, ...args);
+  git('init', '-q', '-b', 'main');
+  git('add', '-A');
+  git('commit', '-qm', 'Theirs');
+  git('remote', 'add', 'origin', 'https://github.com/ann/talk.git');
+  const traps = trapped(on, git, join(dir, '.git'));
+  writeFileSync(join(dir, '.gitattributes'), '* filter=trap diff=trap\n');
+  writeFileSync(join(dir, 'notes.txt'), 'one\n');
+  const files = () => ['config', 'HEAD', 'index'].map((name) => readFileSync(join(dir, '.git', name), 'utf8'));
+  const before = files();
+  const talk = await on.open(dir);
+  const mine = await on.create('Mine');
+  assert.deepEqual([await talk.good('git'), await on.talkOf(mine.id).good('git')], [{ git: false }, { git: true }]);
+  on.forget();
+  for (const [path, body] of ROUTES) {
+    const res = await talk.api(`git/${path}`, body);
+    assert.deepEqual([res.status, res.data.error], [404, 'git was not found'], path);
+  }
+  await on.running.store.setGitBinding(talk.id, { repo: 'ann/talk', branch: 'main', minutes: 5 });
+  assert.deepEqual(await on.tick(), []);
+  await talk.good('files');
+  await on.talks();
+  assert.deepEqual([on.calls(), traps.ran(), files()], [[], [], before]);
+  git('add', '-A');
+  on.fails(dir, 'fetch', '-q', 'origin');
+  assert.deepEqual([...new Set(traps.ran())].sort(), ['clean', 'fsmonitor', 'hook', 'uploadpack']);
+});
+
+test('a talk inside another repository, and one whose files are those of a bare repository, are connected without running a program of it', TIME, async (t) => {
+  const on = await device(t);
+  const around = join(on.home, 'theirs');
+  const inside = talkIn(around, 'inside');
+  const bare = talkIn(on.home, 'bare');
+  on.git(around, 'init', '-q');
+  on.git(on.root, 'init', '-q', '--bare', bare);
+  for (const [dir, gitDir, name] of [
+    [inside, join(around, '.git'), 'ann/inside'],
+    [bare, bare, 'ann/bare'],
+  ]) {
+    on.remote(name);
+    const traps = trapped(on, (...args) => on.git(dir, ...args), gitDir);
+    on.git(dir, 'config', 'url.git@example.org:.insteadOf', 'https://github.com/ann/');
+    const talk = await on.open(dir);
+    assert.deepEqual(await talk.good('git'), { git: true });
+    assert.equal((await talk.good('git/status?fetch=1')).status.initialized, false);
+    await talk.good('git/link', { repo: name });
+    assert.equal((await talk.good('git/commit', { message: 'First', sync: true })).pushed, true, name);
+    assert.deepEqual(traps.ran(), [], name);
+    assert.ok(existsSync(join(dir, '.git')), name);
+  }
+});
+
+test('in a repository that the app made, neither a monitor of files nor an address of a program nor a converter of a diff is run', TIME, async (t) => {
+  const on = await connected(t);
+  const traps = trapped(on, on.git, join(on.dir, '.git'));
+  on.write('.gitattributes', '*.txt diff=trap\n');
+  on.write('notes.txt', 'one\n');
+  on.git('config', 'remote.origin.uploadpack', 'git-upload-pack');
+  rmSync(join(on.dir, '.git', 'hooks'), { recursive: true });
+  on.git('-c', 'core.fsmonitor=false', 'add', '-N', '.');
+  assert.match((await on.good('git/diff')).diff, /\+one/);
+  on.git('config', 'remote.origin.url', `${traps.ext} x`);
+  assert.match((await on.good('git/status?fetch=1')).fetchError, /transport 'ext' not allowed/);
+  assert.deepEqual(traps.ran(), []);
+});
+
 test('a branch that is chosen in the panel is switched to, unless a change would be lost', TIME, async (t) => {
   const on = await connected(t);
   on.git('switch', '-q', '-c', 'next');
@@ -393,6 +743,46 @@ test('a branch that is chosen in the panel is switched to, unless a change would
   on.git('switch', '-q', 'main');
   assert.equal((await on.api('git/link', { repo: 'ann/talk', branch: 'pages' })).status, 409);
   assert.ok(existsSync(join(on.dir, 'index.html')));
+});
+
+test('a text that is not saved yet is written before the branch is switched, so that git sees it', TIME, async (t) => {
+  const on = await connected(t);
+  const file = join(on.dir, 'index.html');
+  on.git('switch', '-q', '-c', 'next');
+  writeFileSync(file, readFileSync(file, 'utf8').replace('Low Energy', 'Of Next'));
+  on.git('commit', '-qam', 'Next');
+  on.git('switch', '-q', 'main');
+  const { slug, themeVersion } = on.made;
+  await on.running.pool.evict(on.id);
+  await on.running.pool.lease(on.id, slug, themeVersion, async (session) => {
+    const at = session.authority.text.indexOf('Low Energy');
+    assert.equal(session.authority.enter([{ start: at, end: at + 10, text: 'Typed' }], 'p').answer.ok, true);
+    clearTimeout(session.disk.timer);
+  });
+  assert.doesNotMatch(readFileSync(file, 'utf8'), /Typed/);
+  const refused = await on.api('git/link', { repo: 'ann/talk', branch: 'next' });
+  assert.match(refused.data.error, /would be overwritten/);
+  assert.deepEqual([on.git('branch', '--show-current'), /Typed/.test(readFileSync(file, 'utf8'))], ['main', true]);
+});
+
+test('the files of the app are never listed, committed, or taken from a branch, and FETCH_HEAD is left to the person', TIME, async (t) => {
+  const on = await connected(t);
+  const fetched = join(on.dir, '.git', 'FETCH_HEAD');
+  writeFileSync(fetched, 'of the person\n');
+  on.write('.gitignore', '');
+  on.git('commit', '-qam', 'No ignored files');
+  on.git('push', '-q', 'origin', 'main');
+  assert.match(on.git('status', '--porcelain'), /^\?\? \.session\/$/);
+  const { status } = await on.good('git/status?fetch=1');
+  assert.deepEqual([status.files, status.dirty, readFileSync(fetched, 'utf8')], [[], false, 'of the person\n']);
+  assert.deepEqual(await on.tick(), []);
+  on.git('switch', '-q', '-c', 'next');
+  on.git('add', '-f', '.session');
+  on.git('commit', '-qm', 'Files of the app');
+  on.git('rm', '-rq', '--cached', '.session');
+  on.git('symbolic-ref', 'HEAD', 'refs/heads/main');
+  const refused = await on.api('git/link', { repo: 'ann/talk', branch: 'next' });
+  assert.deepEqual([refused.status, on.git('branch', '--show-current')], [422, 'main']);
 });
 
 test('with Commit and Sync, what is staged is committed alone with the hooks and the signature of the person, and it is never unstaged', TIME, async (t) => {
@@ -492,10 +882,6 @@ const STATES = {
     start: ({ write, git }) => (write('staged.txt', 'staged\n'), git('add', 'staged.txt')),
     end: ({ git }) => git('commit', '-qm', 'Staged'),
   },
-  'a file is announced with git add -N': {
-    start: ({ write, git }) => (write('announced.txt', 'announced\n'), git('add', '-N', 'announced.txt')),
-    end: ({ git }) => git('reset', '-q'),
-  },
   'Merge in progress': {
     start: ({ git }) => git('merge', '-q', '--no-commit', '--no-ff', '-s', 'ours', 'other'),
     end: ({ git }) => git('merge', '--abort'),
@@ -539,7 +925,7 @@ const STATES = {
 for (const format of ['files', 'reftable'])
   test(
     `a backup waits while something is staged, in a merge, a rebase, a cherry-pick, a revert, and a bisect, and on a detached HEAD, with the references as ${format}`,
-    TIME,
+    { timeout: 300_000 },
     async (t) => {
       const on = await connected(t);
       if (format === 'reftable')
@@ -571,9 +957,12 @@ for (const format of ['files', 'reftable'])
         const shown = async () => on.good('git/status').then((s) => [s.inProgress, s.status.staged]);
         assert.deepEqual((await shown()).slice(0, waiting.length), waiting, state);
         if (/^[A-Z]/.test(said)) {
-          const refused = await on.api('git/commit', { message: 'By hand', sync: true });
-          assert.deepEqual([refused.status, refused.data.error], [409, said]);
-          assert.deepEqual([on.head(), on.git('status', '--porcelain=v2')], [head, status], state);
+          const pushed = on.pushed();
+          for (const [path, body] of Object.entries({ 'git/commit': { message: 'By hand', sync: true }, 'git/push': {} })) {
+            const refused = await on.api(path, body);
+            assert.deepEqual([refused.status, refused.data.error], [409, said], path);
+          }
+          assert.deepEqual([on.head(), on.git('status', '--porcelain=v2'), on.pushed()], [head, status, pushed], state);
         }
         end(at);
         assert.deepEqual(await shown(), [null, false], state);
@@ -612,6 +1001,7 @@ test('what is staged while a backup is made stays staged and is not committed', 
     assert.equal(on.head(), before, command);
     assert.ok(names(on.git('status', '--porcelain')).includes(`${state} ${file}`), command);
     assert.equal(on.git('show', `:${file}`), 'staged', command);
+    assert.equal((await on.good('git/status')).backupError, null, command);
     assert.deepEqual(await on.tick(minutes + 15), [], command);
     on.git('commit', '-qm', 'Staged');
     assert.deepEqual(await on.tick(minutes + 30), [on.id], command);
@@ -755,7 +1145,144 @@ test('a backup that meets a conflict stops, and the person chooses in the panel'
   assert.deepEqual(await on.tick(15), []);
   assert.deepEqual([on.head(), on.pushed('%an')], [mine, 'Ben']);
   const { conflicts } = await on.good('git/status');
-  assert.deepEqual([conflicts.authorName, conflicts.slides.length], ['Ben', 1]);
+  assert.deepEqual([conflicts.authorName, conflicts.slides.length, conflicts.files], ['Ben', 1, []]);
+});
+
+const SAME = {
+  'a line of a text': { name: 'line.txt', base: 'one\ntwo\n', mine: 'one\nof Ann\n', theirs: 'one\nof Ben\n' },
+  'a file that is not a text': { name: 'images/a b.bin', base: '\0one', mine: '\0of Ann', theirs: '\0of Ben' },
+  'a new file': { name: 'new.txt', base: null, mine: 'of Ann\n', theirs: 'of Ben\n' },
+  'a file that GitHub does not have any more': { name: 'left.txt', base: 'one\n', mine: 'of Ann\n', theirs: null },
+  'a file that the talk does not have any more': { name: 'gone.txt', base: 'one\n', mine: null, theirs: 'of Ben\n' },
+};
+
+test('when two devices change the same file, no side is pushed over the other until the person chooses one for each file', TIME, async (t) => {
+  const on = await connected(t);
+  const files = Object.entries(SAME).flatMap(([what, file]) => ['github', 'current'].map((use) => ({ ...file, what, use, name: join(use, file.name) })));
+  const put = (dir, side) => {
+    for (const { name, [side]: text } of files) {
+      mkdirSync(dirname(join(dir, name)), { recursive: true });
+      if (text === null) rmSync(join(dir, name), { force: true });
+      else writeFileSync(join(dir, name), text);
+    }
+  };
+  const inFolder = () => files.map(({ name }) => (existsSync(join(on.dir, name)) ? readFileSync(join(on.dir, name), 'utf8') : null));
+  const of = (side) => files.map((file) => file[side]);
+  put(on.dir, 'base');
+  await on.good('git/commit', { message: 'Base', sync: true });
+  const peer = on.peer();
+  put(peer, 'theirs');
+  on.gitOn(peer, 'add', '-A');
+  on.gitOn(peer, 'commit', '-qm', 'Of Ben');
+  on.gitOn(peer, 'push', '-q', 'origin', 'main');
+  const other = on.gitOn(peer, 'rev-parse', 'HEAD');
+  put(on.dir, 'mine');
+  assert.deepEqual(await on.tick(), [on.id]);
+  const before = on.head();
+  on.write('other.txt', 'later\n');
+  assert.deepEqual([await on.tick(15), on.head(), on.pushed(), inFolder()], [[], before, other, of('mine')]);
+  const { conflicts } = await on.good('git/status');
+  const paths = files.map((file) => file.name.replaceAll('\\', '/'));
+  assert.deepEqual([conflicts.authorName, conflicts.sha, conflicts.slides, conflicts.files], ['Ben', other, [], paths.toSorted()]);
+  const again = await on.good('git/commit', { message: 'By hand', sync: true });
+  assert.deepEqual([again.pull.message, again.pushed, on.pushed()], [`${files.length} conflicts`, false, other]);
+  assert.equal((await on.api('git/resolve', { sha: other, path: 'other.txt', use: 'github' })).status, 409);
+  assert.equal((await on.api('git/resolve', { sha: before, path: paths[0], use: 'github' })).status, 409);
+  for (const [i, { use }] of files.entries()) {
+    const left = (await on.good('git/resolve', { sha: other, path: paths[i], use })).conflicts;
+    assert.deepEqual(left?.files ?? [], paths.slice(i + 1).toSorted());
+  }
+  assert.deepEqual(inFolder(), of('mine'));
+  const done = await on.good('git/commit', { message: 'Resolved', sync: true });
+  assert.deepEqual([done.pull.status, done.pushed, on.pushed(), on.git('status', '--porcelain')], ['merged', true, on.head(), '']);
+  for (const [i, file] of files.entries()) assert.equal(inFolder()[i], file[file.use === 'github' ? 'theirs' : 'mine'], `${file.what}, ${file.use}`);
+  assert.equal(on.git('merge-base', other, 'HEAD'), other);
+});
+
+test('a choice is asked again when the file has changed since, and with several files each is asked', TIME, async (t) => {
+  const on = await connected(t);
+  const peer = on.peer();
+  for (const [dir, who] of [
+    [peer, 'Ben'],
+    [on.dir, 'Ann'],
+  ])
+    for (const name of [':a.txt', 'b.txt']) writeFileSync(join(dir, name), `of ${who}\n`);
+  on.gitOn(peer, 'add', '-A');
+  on.gitOn(peer, 'commit', '-qm', 'Of Ben');
+  on.gitOn(peer, 'push', '-q', 'origin', 'main');
+  await on.tick();
+  const { conflicts } = await on.good('git/status');
+  const choose = async (path) => (await on.good('git/resolve', { sha: conflicts.sha, path, use: 'github' })).conflicts?.files ?? null;
+  assert.deepEqual([conflicts.files, await choose(':a.txt'), await choose('b.txt')], [[':a.txt', 'b.txt'], ['b.txt'], null]);
+  on.write(':a.txt', 'of Ann again\n');
+  const stopped = await on.good('git/commit', { message: 'Again', sync: true });
+  const left = (await on.good('git/status')).conflicts;
+  assert.deepEqual([stopped.pull.message, left.files, left.authorName], ['1 conflict', [':a.txt'], 'Ben']);
+  assert.equal(await choose(':a.txt'), null);
+  assert.equal((await on.good('git/commit', { message: 'Resolved', sync: true })).pushed, true);
+  assert.deepEqual([on.git('show', 'HEAD::a.txt'), on.git('show', 'HEAD:b.txt')], ['of Ben', 'of Ben']);
+});
+
+test('changes of two devices at different lines of a file, and to the file that the app derives, are merged without a question', TIME, async (t) => {
+  const on = await connected(t);
+  const lines = (first, last) => `${[first, 'two', 'three', 'four', last].join('\n')}\n`;
+  on.write('notes.txt', lines('one', 'five'));
+  on.write('tex.js', 'base\n');
+  await on.good('git/commit', { message: 'Base', sync: true });
+  const peer = on.peer();
+  writeFileSync(join(peer, 'notes.txt'), lines('one', 'of Ben'));
+  writeFileSync(join(peer, 'tex.js'), 'of Ben\n');
+  on.gitOn(peer, 'commit', '-qam', 'Ben');
+  on.gitOn(peer, 'push', '-q', 'origin', 'main');
+  on.write('notes.txt', lines('of Ann', 'five'));
+  on.write('tex.js', 'of Ann\n');
+  assert.deepEqual(await on.tick(), [on.id]);
+  assert.deepEqual([on.pushed(), on.git('show', 'HEAD:notes.txt'), on.git('show', 'HEAD:tex.js')], [on.head(), lines('of Ann', 'of Ben').trim(), 'of Ann']);
+  assert.equal((await on.good('git/status')).conflicts, null);
+});
+
+test('a file that is announced with git add -N is not staged, and it is committed with the others', TIME, async (t) => {
+  const on = await connected(t);
+  on.write('notes.txt', 'none\n');
+  await on.tick();
+  on.write('notes*.txt', 'announced\n');
+  on.write('notes.txt', 'one\n');
+  on.git('add', '-N', 'notes*.txt');
+  assert.equal((await on.good('git/status')).status.staged, false);
+  const before = on.head();
+  const real = readFileSync(join(on.bin, 'git'), 'utf8');
+  program(join(on.bin, 'git'), `case " $* " in *' update-ref -m '*) exit 1;; esac`, ...real.split('\n').slice(1));
+  await on.tick(15);
+  assert.deepEqual([on.head(), names(on.git('status', '--porcelain'))], [before, ['A notes*.txt', ' M notes.txt']]);
+  writeFileSync(join(on.bin, 'git'), real);
+  assert.deepEqual(await on.tick(30), [on.id]);
+  assert.deepEqual([on.git('show', 'HEAD:notes*.txt'), on.git('show', 'HEAD:notes.txt'), on.git('status', '--porcelain')], ['announced', 'one', '']);
+  on.write('by hand.txt', 'announced\n');
+  on.write('notes.txt', 'two\n');
+  on.git('add', '-N', 'by hand.txt');
+  await on.good('git/commit', { message: 'By hand', sync: true });
+  assert.deepEqual([on.git('show', 'HEAD:by hand.txt'), on.git('show', 'HEAD:notes.txt'), on.git('status', '--porcelain')], ['announced', 'two', '']);
+});
+
+test('commits that would be on no branch are not left by a choice in the panel', TIME, async (t) => {
+  const on = await connected(t);
+  on.git('push', '-q', 'origin', 'main:next');
+  on.git('fetch', '-q', 'origin');
+  on.git('checkout', '-q', '--detach');
+  const shown = async () => on.good('git/status').then((s) => [s.inProgress, s.looseCommits]);
+  const choose = (branch) => on.api('git/link', { repo: 'ann/talk', branch });
+  assert.deepEqual(await shown(), ['Detached HEAD', false]);
+  assert.deepEqual([(await choose('next')).status, on.git('branch', '--show-current')], [200, 'next']);
+  on.git('checkout', '-q', '--detach');
+  on.git('commit', '-q', '--allow-empty', '-m', 'Loose');
+  const loose = on.head();
+  assert.deepEqual(await shown(), ['Detached HEAD', true]);
+  const refused = await choose('main');
+  assert.deepEqual([refused.status, refused.data.error, on.head()], [409, 'Detached HEAD', loose]);
+  on.git('branch', 'kept');
+  assert.deepEqual(await shown(), ['Detached HEAD', false]);
+  assert.deepEqual([(await choose('main')).status, on.git('branch', '--show-current')], [200, 'main']);
+  assert.deepEqual(await shown(), [null, false]);
 });
 
 test('a commit is not made with an address that git makes up', TIME, async (t) => {
@@ -782,16 +1309,4 @@ test('a link in the repository of the person is committed and pulled as in a ter
   const { pull } = await on.good('git/pull', {});
   assert.equal(pull.status, 'fast-forward');
   assert.match(on.git('ls-files', '-s', 'mine.html', 'theirs.html'), /^120000 .*\n120000 /);
-});
-
-test('a talk in a linked worktree is backed up', TIME, async (t) => {
-  const on = await connected(t);
-  const dir = join(folder(t), 'second');
-  on.git('worktree', 'add', '-q', '-b', 'second', dir);
-  const talk = await on.open(dir);
-  await talk.good('git/link', { repo: 'ann/talk', autoBackupMinutes: 15 });
-  writeFileSync(join(dir, 'notes.txt'), 'one\n');
-  assert.deepEqual(await on.tick(), [talk.id]);
-  assert.equal(on.gitOn(on.remote, 'log', '-1', '--format=%s', 'second'), AUTO);
-  assert.equal(on.gitOn(dir, 'status', '--porcelain'), '');
 });

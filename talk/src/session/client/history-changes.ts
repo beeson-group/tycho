@@ -8,7 +8,7 @@ export const CHANGES_CSS = `
 .beeson-session-history .changes { flex: none; display: flex; flex-direction: column; padding: 0 14px 10px; border-bottom: 1px solid var(--ed-line); }
 .beeson-session-history .list { display: flex; flex-direction: column; margin: 0 -14px 8px; max-height: 40vh; overflow: auto; overscroll-behavior: contain; }
 .beeson-session-history .list:empty { display: none; }
-.beeson-session-history .change { flex: none; display: grid; grid-template-columns: 73px minmax(0, 1fr) 14px; align-items: center; column-gap: 10px; width: 100%; margin: 0; padding: 4px 14px; border: 0; background: transparent; text-align: left; }
+.beeson-session-history .change { flex: none; display: grid; grid-template-columns: 73px minmax(0, 1fr) 14px; align-items: center; column-gap: 10px; box-sizing: border-box; width: 100%; margin: 0; padding: 4px 14px; border: 0; background: transparent; text-align: left; }
 .beeson-session-history .change.file { grid-template-columns: minmax(0, 1fr) 14px; min-height: 26px; }
 .beeson-session-history button.change:hover { background: var(--ed-hover); }
 .beeson-session-history .change .pic { display: block; box-sizing: border-box; width: 73px; height: 41px; border-radius: 4px; background: var(--ed-canvas); box-shadow: 0 0 0 1px var(--ed-line); overflow: hidden; }

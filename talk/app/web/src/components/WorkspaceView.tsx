@@ -454,7 +454,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
     if (ready) tellDeck();
   }, [ready, project, upgradeAvailable, phone, hasGit]);
   useEffect(() => {
-    if (ready && desktop) void api.deviceGit().then((found) => setHasGit(found.git), () => {});
+    if (ready && desktop) void api.hasGit(projectId).then((found) => setHasGit(found.git), () => {});
   }, [ready]);
 
   const COMMANDS: Record<string, () => unknown> = {
@@ -519,6 +519,8 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
         url: st.githubUrl,
         conflicts: st.conflicts,
         inProgress: st.inProgress,
+        looseCommits: st.looseCommits,
+        backupError: st.backupError,
         staged: st.status.staged,
         commits: lg.commits,
         canEdit,
@@ -533,7 +535,8 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
     diff: () => api.gitDiff(projectId),
     branches: () => api.gitBranches(projectId),
     deck: ({ ref }) => api.gitDeck(projectId, String(ref)),
-    resolve: ({ sha, slide, use }) => api.gitResolve(projectId, { sha: String(sha), slide: Number(slide), use: String(use) }),
+    resolve: ({ sha, slide, path, use }) =>
+      api.gitResolve(projectId, { sha: String(sha), use: String(use), ...(typeof path === 'string' ? { path } : { slide: Number(slide) }) }),
     choose: async () => {
       if (!canManage) throw new Error('owner permission required to link a repository');
       await loadMeta();

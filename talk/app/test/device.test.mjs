@@ -291,7 +291,7 @@ test('a web server has no routes and no fields of the device', { timeout: 60_000
   const login = await ask(running.port, '/api/auth/dev-login', { method: 'POST', headers: own, body: { login: 'ann', isOrgMember: true } });
   const cookie = login.headers['set-cookie'].find((c) => c.startsWith('slides_session=')).split(';')[0];
   const { id } = (await ask(running.port, '/api/projects', { method: 'POST', headers: { ...own, cookie }, body: { title: 'Web' } })).data.project;
-  for (const [method, path] of [['GET', '/api/device'], ['PATCH', '/api/device'], ['POST', '/api/device/open'], ['POST', `/api/projects/${id}/move`]])
+  for (const [method, path] of [['GET', '/api/device'], ['GET', `/api/projects/${id}/git`], ['PATCH', '/api/device'], ['POST', '/api/device/open'], ['POST', `/api/projects/${id}/move`]])
     assert.equal((await ask(running.port, path, { method, headers: { ...own, cookie }, body: method === 'GET' ? undefined : { folder: dirname(dataDir), to: dataDir } })).status, 404, path);
   assert.equal('folder' in (await ask(running.port, '/api/projects', { headers: { cookie } })).data.projects[0], false);
 });

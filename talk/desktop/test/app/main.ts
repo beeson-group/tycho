@@ -167,6 +167,25 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     },
   ],
   [
+    'a talk is displayed when no frames are drawn, as in a hidden window or while the screen is off',
+    async (desktop) => {
+      const { window, home, cached } = desktop;
+      const { debugger: page } = window.webContents;
+      const [before, id] = [await makeTalk(home, 'Before'), await makeTalk(home, 'No Frames')];
+      const isInFront = (talk: string) => inFront(desktop) === 'talk' && window.webContents.getURL().endsWith(talk);
+      cached.open(before);
+      await until(() => isInFront(before), 'the talk before');
+      if (!page.isAttached()) page.attach('1.3');
+      await page.sendCommand('Page.enable');
+      const { identifier } = await page.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: 'window.requestAnimationFrame = () => 0' });
+      cached.home();
+      cached.open(id);
+      await until(() => isInFront(id), 'the talk in front');
+      await page.sendCommand('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+      cached.home();
+    },
+  ],
+  [
     'with a second screen, Present displays the show on it and Presenter View in the window, until the screen is removed',
     async (desktop) => {
       const { window, home, cached } = desktop;

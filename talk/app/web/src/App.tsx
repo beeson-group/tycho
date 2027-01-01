@@ -66,8 +66,17 @@ function DesktopWindows({ desktop }: { desktop: Desktop }) {
 
 function DesktopTalk({ desktop, user, id }: { desktop: Desktop; user: User; id: string }) {
   useEffect(() => {
-    let frame = requestAnimationFrame(() => (frame = requestAnimationFrame(() => desktop.talkDrawn(id))));
-    return () => cancelAnimationFrame(frame);
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(withoutFrames);
+    };
+    const drawn = () => {
+      stop();
+      desktop.talkDrawn(id);
+    };
+    let frame = requestAnimationFrame(() => (frame = requestAnimationFrame(drawn)));
+    const withoutFrames = setTimeout(drawn, 1000);
+    return stop;
   }, [id]);
   return <WorkspaceView user={user} projectId={id} updateTheme={new URLSearchParams(window.location.search).has('update-theme')} onBack={() => desktop.showHome()} />;
 }

@@ -180,7 +180,17 @@ test('the "…" menu has the folder of the talk before Delete, Move To… moves 
     return items;
   };
   const [{ folder: at }] = (await page.evaluate(`fetch('/api/projects').then((r) => r.json())`)).projects;
-  assert.deepEqual(await choose(LABELS.showInFinder), ['Rename', 'Set Cover…', 'Duplicate', '', LABELS.showInFinder, LABELS.copyPath, LABELS.moveTo, '', 'Delete']);
+  assert.deepEqual(await choose(LABELS.showInFinder), [
+    'Rename',
+    'Set Cover…',
+    'Duplicate',
+    '',
+    LABELS.showInFinder,
+    LABELS.copyPath,
+    LABELS.moveTo,
+    '',
+    'Delete',
+  ]);
   await page.waitFor(`window.standIn.calls.some(([name]) => name === 'show')`);
   await page.evaluate(
     `Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => void window.standIn.calls.push(['copy', text]) } })`,
@@ -621,10 +631,10 @@ for (const [desktop, screens] of [
   );
 
 const PARTS = `JSON.stringify(['.beeson-edit-titlebar', '.beeson-edit-top', '.beeson-edit-canvas', '.beeson-edit-nav', '.panel.history', '.beeson-session-history', '.beeson-session-clock', '.beeson-edit-bottom'].map((at) => { const r = document.querySelector(at).getBoundingClientRect(); return [at, r.left, r.top, r.width, r.height]; }))`;
-const HOLD = `{ const send = window.fetch; window.fetch = async (...args) => { const answer = await send(...args); if (String(args[0]).endsWith('/api/device/git')) await Promise.all([new Promise((done) => (window.letGo = done)), answer.clone().json().then((a) => (window.found = a))]); return answer; }; }`;
+const HOLD = `{ const send = window.fetch; window.fetch = async (...args) => { const answer = await send(...args); if (String(args[0]).endsWith('/git')) await Promise.all([new Promise((done) => (window.letGo = done)), answer.clone().json().then((a) => (window.found = a))]); return answer; }; }`;
 
 async function historyOf(t, options) {
-  const { open, machine } = await boot(t, options);
+  const { open, machine, running } = await boot(t, options);
   const page = await open(options);
   const { project } = await page.ask('/api/projects', { title: 'Low Energy' });
   await options?.prepare?.(machine, (path, body) => page.ask(`/api/projects/${project.id}/${path}`, body));
@@ -641,7 +651,7 @@ async function historyOf(t, options) {
   const places = await inDeck(PARTS);
   assert.equal(await inDeck(`document.querySelector('.beeson-session-github')`), null);
   await page.evaluate('window.letGo()');
-  return { page, inDeck, until, places, machine, id: project.id, folder: (await page.ask('/api/projects', undefined, 'GET')).projects[0].folder };
+  return { page, inDeck, until, places, machine, running, id: project.id, folder: (await page.ask('/api/projects', undefined, 'GET')).projects[0].folder };
 }
 
 test('the History panel of the desktop app connects a talk, commits as the person, and moves no other part', { timeout: 90_000 }, async (t) => {
@@ -677,32 +687,34 @@ test('the History panel of the desktop app connects a talk, commits as the perso
   assert.equal(machine.git(dir, 'status', '--porcelain'), '');
 });
 
+const PANEL_PARTS = PARTS.replace(
+  "'.beeson-edit-bottom'",
+  `'.beeson-edit-bottom', ...['.change', 'input.message', 'button.go', '.line', '.scroll'].map((at) => '.beeson-session-history ' + at)`,
+);
+const SHOWN = `(() => { const at = (q) => document.querySelector('.beeson-session-history ' + q); const line = at('.line'); return [at('button.go').textContent, at('button.go').disabled, at('input.message').disabled, line.textContent, line.classList.contains('error'), line.scrollWidth > line.clientWidth]; })()`;
+const BACK = `window.dispatchEvent(new Event('focus'))`;
+const prepare = async (machine, ask) => {
+  machine.remote('ann/low-energy');
+  await ask('git/link', { repo: 'ann/low-energy' });
+  assert.equal((await ask('git/commit', { message: 'First', sync: true })).pushed, true);
+};
+
 test(
   'while Auto-Backup waits, the History panel says why, Commit and Sync is off except with staged changes, and no other part is moved',
   { timeout: 90_000 },
   async (t) => {
-    const prepare = async (machine, ask) => {
-      machine.remote('ann/low-energy');
-      await ask('git/link', { repo: 'ann/low-energy' });
-      assert.equal((await ask('git/commit', { message: 'First', sync: true })).pushed, true);
-    };
     const { inDeck, until, machine, folder: dir } = await historyOf(t, { prepare });
     const git = (...args) => machine.git(dir, ...args);
-    const shown = `(() => { const at = (q) => document.querySelector('.beeson-session-history ' + q); const line = at('.line'); return [at('button.go').textContent, at('button.go').disabled, at('input.message').disabled, line.textContent, line.classList.contains('error'), line.scrollWidth > line.clientWidth]; })()`;
     const shows = (label, off, line) =>
-      until(`JSON.stringify(${shown}) === ${JSON.stringify(JSON.stringify([label, off, off, line, false, false]))}`, `${label}, ${line}`);
-    const back = () => inDeck(`window.dispatchEvent(new Event('focus'))`);
+      until(`JSON.stringify(${SHOWN}) === ${JSON.stringify(JSON.stringify([label, off, off, line, false, false]))}`, `${label}, ${line}`);
+    const back = () => inDeck(BACK);
     await shows('Commit and Sync', true, '');
     git('commit', '-q', '--allow-empty', '-m', 'Second');
     git('push', '-q', 'origin', 'main');
     writeFileSync(join(dir, 'notes.txt'), 'one\n');
     await back();
     await shows('Commit and Sync', false, '');
-    const parts = PARTS.replace(
-      "'.beeson-edit-bottom'",
-      `'.beeson-edit-bottom', ...['.change', 'input.message', 'button.go', '.line', '.scroll'].map((at) => '.beeson-session-history ' + at)`,
-    );
-    const places = await inDeck(parts);
+    const places = await inDeck(PANEL_PARTS);
     const tip = git('rev-parse', 'HEAD');
     const head = (name) => [() => writeFileSync(join(dir, '.git', name), `${tip}\n`), () => rmSync(join(dir, '.git', name))];
     const states = {
@@ -718,14 +730,131 @@ test(
       start();
       await back();
       await shows('Commit and Sync', line !== 'Staged changes', line);
-      assert.equal(await inDeck(parts), places, line);
+      assert.equal(await inDeck(PANEL_PARTS), places, line);
       end();
       await back();
       await shows('Commit and Sync', false, '');
-      assert.equal(await inDeck(parts), places, line);
+      assert.equal(await inDeck(PANEL_PARTS), places, line);
     }
   },
 );
+
+test('the error of a backup is displayed in one line, Commit and Sync stays on, and no other part is moved', { timeout: 90_000 }, async (t) => {
+  const { inDeck, until, machine, running, id, folder: dir } = await historyOf(t, { prepare });
+  const inside = join(dir, 'a folder with a long name');
+  mkdirSync(inside);
+  writeFileSync(join(inside, 'a.txt'), 'a\n');
+  for (const args of [
+    ['init', '-q'],
+    ['add', '-A'],
+    ['commit', '-qm', 'Inside'],
+  ])
+    machine.git(inside, ...args);
+  await inDeck(BACK);
+  const rows = `document.querySelectorAll('.beeson-session-history .change').length`;
+  await until(`${rows} === 1 && !document.querySelector('.beeson-session-history button.go').disabled`, 'the change');
+  const places = await inDeck(PANEL_PARTS);
+  await running.gitAutoBackup.tick(Date.now() + 60 * 60_000);
+  await inDeck(BACK);
+  const error = 'git add failed: warning: adding embedded git repository: a folder with a long name';
+  await until(`JSON.stringify(${SHOWN}) === ${JSON.stringify(JSON.stringify(['Commit and Sync', false, false, error, true, true]))}`, 'the error');
+  assert.equal(await inDeck(`document.querySelector('.beeson-session-history .line').title`), error);
+  assert.equal(await inDeck(PANEL_PARTS), places);
+  rmSync(join(inside, '.git'), { recursive: true });
+  assert.deepEqual(await running.gitAutoBackup.tick(Date.now() + 120 * 60_000), [id]);
+  await inDeck(BACK);
+  await until(`${rows} === 0 && document.querySelector('.beeson-session-history .line').textContent === ''`, 'no error');
+});
+
+test('the branches are off while a choice would leave commits on no branch', { timeout: 90_000 }, async (t) => {
+  const { inDeck, until, machine, folder: dir } = await historyOf(t, { prepare });
+  const git = (...args) => machine.git(dir, ...args);
+  git('push', '-q', 'origin', 'main:next');
+  git('checkout', '-q', '--detach');
+  const item = (label) => `[...document.querySelectorAll('.beeson-edit-menu > .item')].find((e) => e.querySelector('.label').textContent === '${label}')`;
+  const line = `document.querySelector('.beeson-session-history .line').textContent`;
+  const off = async () => {
+    await inDeck(BACK);
+    await until(`${line} === 'Detached HEAD'`, 'the line');
+    await inDeck(`document.querySelector('.beeson-session-github').click()`);
+    await until(`!!${item('Branch')}`, 'the menu');
+    await new Promise((done) => setTimeout(done, 300));
+    await inDeck(`${item('Branch')}.click()`);
+    await until(`!!${item('next')}`, 'the branches');
+    const found = await inDeck(
+      `['main', 'next'].map((name) => [...document.querySelectorAll('.beeson-edit-menu > .item')].find((e) => e.querySelector('.label').textContent === name).getAttribute('aria-disabled') === 'true')`,
+    );
+    await inDeck(`document.querySelector('.beeson-session-github').click()`);
+    await until(`!document.querySelector('.beeson-edit-menu')`, 'no menu');
+    return found;
+  };
+  assert.deepEqual(await off(), [false, false]);
+  git('commit', '-q', '--allow-empty', '-m', 'Loose');
+  await inDeck(BACK);
+  await new Promise((done) => setTimeout(done, 500));
+  assert.deepEqual(await off(), [true, true]);
+});
+
+for (const [width, scheme] of [
+  [1440, 'dark'],
+  [390, 'light'],
+])
+  test(
+    `a file that two devices changed is asked for in the History panel, and no other part is moved (${width} px, ${scheme})`,
+    { timeout: 90_000 },
+    async (t) => {
+      const { inDeck, until, machine, running, folder: dir } = await historyOf(t, { prepare, width, scheme });
+      const peer = join(machine.root, 'peer');
+      machine.git(machine.root, 'clone', '-q', join(machine.remotes, 'ann', 'low-energy.git'), peer);
+      for (const [at, who] of [
+        [peer, 'Ben'],
+        [dir, 'Ann'],
+      ])
+        for (const name of ['a.txt', 'b.txt']) writeFileSync(join(at, name), `of ${who}\n`);
+      machine.git(peer, 'add', '-A');
+      machine.git(peer, '-c', 'user.name=Ben', '-c', 'user.email=ben@example.com', 'commit', '-qm', 'Of Ben');
+      machine.git(peer, 'push', '-q', 'origin', 'main');
+      await inDeck(BACK);
+      const rows = `[...document.querySelectorAll('.beeson-session-history .change')].map((e) => [e.querySelector('.name').textContent, e.querySelector('.kind').textContent].join(' ')).join()`;
+      await until(`${rows} === 'a.txt A,b.txt A'`, 'the changes');
+      const places = await inDeck(PANEL_PARTS);
+      await running.gitAutoBackup.tick(Date.now() + 60 * 60_000);
+      await inDeck(BACK);
+      const resolve = (n) =>
+        until(`JSON.stringify(${SHOWN}) === ${JSON.stringify(JSON.stringify(['Resolve', false, false, n, false, false]))}`, `Resolve, ${n}`);
+      await resolve('2 conflicts');
+      assert.deepEqual([await inDeck(rows), await inDeck(PANEL_PARTS)], ['a.txt C,b.txt C', places]);
+      const ends = `['.list', '.kind'].map((at) => document.querySelector('.beeson-session-history ' + at).getBoundingClientRect().right)`;
+      const [list, kind] = await inDeck(ends);
+      assert.ok(kind <= list, 'the letter of a file is inside the panel');
+      const dialog = `document.querySelector('dialog.beeson-edit-dialog[open]')`;
+      const go = `document.querySelector('.beeson-session-history button.go').click()`;
+      const answer = (label) => inDeck(`[...${dialog}.querySelectorAll('button')].find((b) => b.textContent === '${label}').click()`);
+      const asks = async (path) => {
+        await until(`${dialog}?.querySelector('h3').textContent === '${path} was changed twice'`, path);
+        assert.match(await inDeck(`${dialog}.querySelector('p').textContent`), /^GitHub: Ben, \d+:\d\d [AP]M$/);
+        assert.deepEqual(await inDeck(`[...${dialog}.querySelectorAll('button')].map((b) => b.textContent)`), ['Later', 'Use GitHub', 'Use Current']);
+      };
+      await inDeck(go);
+      await asks('a.txt');
+      assert.equal(await inDeck(PANEL_PARTS), places);
+      await answer('Later');
+      await until(`!${dialog}`, 'no question');
+      await resolve('2 conflicts');
+      assert.equal(await inDeck(PANEL_PARTS), places);
+      await inDeck(go);
+      await asks('a.txt');
+      await answer('Use GitHub');
+      await asks('b.txt');
+      await answer('Use Current');
+      await until(
+        `${rows} === '' && JSON.stringify(${SHOWN}) === ${JSON.stringify(JSON.stringify(['Commit and Sync', true, true, '', false, false]))}`,
+        'the end',
+      );
+      const pushed = (name) => machine.git(join(machine.remotes, 'ann', 'low-energy.git'), 'show', `main:${name}`);
+      assert.deepEqual([pushed('a.txt'), pushed('b.txt')], ['of Ben', 'of Ann']);
+    },
+  );
 
 test('without a git the History panel of the desktop app has the versions only', { timeout: 60_000 }, async (t) => {
   const { page, inDeck, places } = await historyOf(t, { git: false });

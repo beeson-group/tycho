@@ -7,7 +7,7 @@ import { Compare, type Opened } from './history-compare.ts';
 import { installGithub } from './history-github.ts';
 import type { HistoryEntry, HistoryHost, HistoryPane } from './history.ts';
 import { Timeline, TIMELINE_CSS } from './history-timeline.ts';
-import { keyOf, plural, pointsOf, type GitView, type Point } from './history-types.ts';
+import { keyOf, plural, pointsOf, type GitConflicts, type GitView, type Point } from './history-types.ts';
 import { dayLabel, timeOf, whenOf } from './labels.ts';
 
 const RESTORE_WAIT = 5000;
@@ -27,6 +27,7 @@ ${TIMELINE_CSS}
 @media (max-width: 599.98px) { html.beeson-editor.beeson-history-panel body > .beeson-edit-inspector { grid-area: 2 / 1 / 5 / -1; } }
 `;
 
+type Side = 'github' | 'current';
 type Selected = { kind: 'point'; key: string } | { kind: 'conflicts' };
 
 const kindOf = (status: string): ChangeKind => (/[?A]/.test(status) ? 'A' : /D/.test(status) ? 'D' : 'M');
@@ -172,7 +173,9 @@ function install(client: Client, host: HistoryHost): HistoryPane {
   }
 
   function changesOf(): Changes {
-    const files = (view?.linked ? view.changes : []).filter((f) => f.path !== 'index.html' || box.outside).map((f) => ({ path: f.path, kind: kindOf(f.status) }));
+    const twice = view?.conflicts?.files ?? [];
+    const changed = (view?.linked ? view.changes : []).filter((f) => !twice.includes(f.path) && (f.path !== 'index.html' || box.outside));
+    const files = [...twice.map((path) => ({ path, kind: 'C' as const })), ...changed.map((f) => ({ path: f.path, kind: kindOf(f.status) }))];
     const conflicts = view?.conflicts ? box.conflicts(view.conflicts) : [];
     const met = new Set(conflicts.map((c) => c.slide));
     return { slides: [...conflicts, ...box.slides.filter((c) => !met.has(c.slide))].sort((a, b) => a.number - b.number), files };
@@ -183,16 +186,17 @@ function install(client: Client, host: HistoryHost): HistoryPane {
     if (host.git() && !view) return { label: 'Commit and Sync', line: gitError, error: true, run: null, typed: true };
     if (!view?.linked) return { label: 'Tag Version', line: '', run: some ? tag : null, typed: true };
     if (view.inProgress) return { label: 'Commit and Sync', line: view.inProgress, run: null, typed: some };
-    const n = view.conflicts?.slides.length ?? 0;
+    const n = (view.conflicts?.slides.length ?? 0) + (view.conflicts?.files?.length ?? 0);
     if (n) return { label: 'Resolve', line: plural(n, 'conflict'), run: async () => resolve(), typed: false };
     const commit = (message: string) => act('commit', { message, sync: true });
     const pull = () => act('pull');
     const dirty = some || view.changes.length > 0 || view.ahead > 0;
     if (client.connection !== 'online' || view.offline) return { label: 'Sync', line: 'Offline', run: dirty ? commit : pull, typed: some };
-    const error = !!view.fetchError;
-    const line = error ? `GitHub could not be reached: ${view.fetchError}` : view.staged ? 'Staged changes' : '';
+    const wrong = view.fetchError ? `GitHub could not be reached: ${view.fetchError}` : view.backupError;
+    const error = !!wrong;
+    const line = wrong || (view.staged ? 'Staged changes' : '');
     if (dirty) return { label: 'Commit and Sync', line, error, run: commit, typed: some };
-    if (view.behind || error) return { label: 'Sync', line, error, run: pull, typed: false };
+    if (view.behind || view.fetchError) return { label: 'Sync', line, error, run: pull, typed: false };
     return { label: 'Commit and Sync', line, run: null, typed: false };
   }
 
@@ -227,6 +231,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
   function resolve(slide?: number): void {
     const met = view?.conflicts;
     if (!met) return;
+    if (!met.slides.length) return void resolveFile().catch((e) => fail('Resolve', e));
     if (selected?.kind !== 'conflicts') meeting = met.slides.length;
     start = slide ?? met.slides[0].slide;
     choose({ kind: 'conflicts' });
@@ -241,7 +246,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
       if (selected.key.startsWith('version:')) merged = shownTime;
       selected = null;
     }
-    if (selected?.kind === 'conflicts' && !view?.conflicts) selected = null;
+    if (selected?.kind === 'conflicts' && !view?.conflicts?.slides.length) selected = null;
     const changes = changesOf();
     box.render(changes, stateOf(changes));
     let note: string | null = null;
@@ -289,29 +294,54 @@ function install(client: Client, host: HistoryHost): HistoryPane {
     };
   }
 
+  function byOf(met: GitConflicts): string {
+    const name = (met.person && client.known.find((k) => k.person === met.person)?.name) || met.authorName;
+    return `${name}, ${timeOf(Date.parse(met.date))}`;
+  }
+
+  async function settle(met: GitConflicts, choice: { slide?: number; path?: string; use: Side }): Promise<void> {
+    await client.flush();
+    const { conflicts } = await host.git()!<{ conflicts: GitView['conflicts'] }>('resolve', { sha: met.sha, ...choice });
+    if (view) view.conflicts = conflicts;
+    if (conflicts?.slides.length) {
+      start = conflicts.slides[0].slide;
+      render();
+      return void load(false);
+    }
+    const message = box.message.value.trim() || box.message.placeholder;
+    choose(null);
+    if (conflicts) return resolveFile();
+    await act('commit', { message, sync: true });
+  }
+
+  async function resolveFile(): Promise<void> {
+    const met = view?.conflicts;
+    const path = met?.files?.[0];
+    if (!path) return;
+    const d = client.shell.dialog({
+      title: `${path} was changed twice`,
+      text: `GitHub: ${byOf(met)}`,
+      buttons: [
+        { label: 'Later', value: 'later' },
+        { label: 'Use GitHub', value: 'github' },
+        { label: 'Use Current', value: 'current', primary: true },
+      ],
+    });
+    const use = await d.open('later');
+    d.el.remove();
+    if (use === 'github' || use === 'current') await settle(met, { path, use });
+  }
+
   function conflictsOpened(): Opened {
     const met = view!.conflicts!;
-    const time = Date.parse(met.date);
-    const by = (met.person && client.known.find((k) => k.person === met.person)?.name) || met.authorName;
-    const use = (side: 'github' | 'current') => async (at: { change: SlideChange } | null) => {
-      if (!at) return;
-      await client.flush();
-      const { conflicts } = await host.git()!<{ conflicts: GitView['conflicts'] }>('resolve', { sha: met.sha, slide: at.change.before, use: side });
-      if (view) view.conflicts = conflicts;
-      if (conflicts?.slides.length) {
-        start = conflicts.slides[0].slide;
-        render();
-        return void load(false);
-      }
-      const message = box.message.value.trim() || box.message.placeholder;
-      choose(null);
-      await act('commit', { message, sync: true });
+    const use = (side: Side) => async (at: { change: SlideChange } | null) => {
+      if (at) await settle(met, { slide: at.change.before, use: side });
     };
     return {
       key: `conflicts:${met.sha}:${met.slides.map((s) => s.slide).join()}`,
       read: () => textOf('commit', met.sha),
       label: 'GitHub',
-      by: `${by}, ${timeOf(time)}`,
+      by: byOf(met),
       only: met.slides,
       start,
       title: (change) => `Slide ${change?.number ?? met.slides[0].number} was changed twice`,

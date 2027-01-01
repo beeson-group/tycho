@@ -13,11 +13,11 @@ export function program(file, ...lines) {
   return file;
 }
 
-export function computer(t, { git = true } = {}) {
+export function computer(t, { git = true, variables = {} } = {}) {
   const root = folder(t, 'tycho-computer-');
   const [home, bin, remotes, log, shells, before] = ['home', 'bin', 'remotes', 'git.log', 'shell.log', 'before'].map((name) => join(root, name));
   for (const dir of [home, bin, remotes]) mkdirSync(dir);
-  const env = { HOME: home, PATH: git ? `${bin}:/usr/bin:/bin` : bin, TMPDIR: tmpdir(), GIT_CONFIG_NOSYSTEM: '1', FROM_LOGIN_SHELL: 'yes' };
+  const env = { HOME: home, PATH: git ? `${bin}:/usr/bin:/bin` : bin, TMPDIR: tmpdir(), GIT_CONFIG_NOSYSTEM: '1', FROM_LOGIN_SHELL: 'yes', ...variables };
   writeFileSync(
     join(home, '.gitconfig'),
     `[user]\n\tname = Ann Lee\n\temail = ann@example.com\n[url "${remotes}/"]\n\tinsteadOf = https://github.com/\n\tinsteadOf = git@github.com:\n`,

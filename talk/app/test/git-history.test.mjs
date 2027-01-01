@@ -234,5 +234,5 @@ test('the branches come from the repository, and only a network fault is told as
   assert.deepEqual((await r.api('git/branches')).data, { branches: ['main', 'rehearsal'] });
   assert.equal((await r.api('git/status?fetch=1')).data.offline, false);
   for (const text of ["fatal: unable to access 'https://github.com/a/b.git/': Could not resolve host: github.com", 'fetch failed', 'Failed to connect to github.com port 443']) assert.equal(isUnreachable(new Error(text)), true, text);
-  for (const text of ["fatal: unable to access 'https://github.com/a/b.git/': The requested URL returned error: 403", 'the GitHub App has no access to a/b']) assert.equal(isUnreachable(new Error(text)), false, text);
+  for (const text of ["fatal: unable to access 'https://github.com/a/b.git/': The requested URL returned error: 403", "git fetch failed: fatal: could not read Username for 'https://github.com': terminal prompts disabled", 'the GitHub App has no access to a/b']) assert.equal(isUnreachable(new Error(text)), false, text);
 });

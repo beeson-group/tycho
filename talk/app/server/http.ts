@@ -58,7 +58,7 @@ import {
   writeProjectFile,
 } from './files.ts';
 import { findGit } from './device-git.ts';
-import { authorizeRepoLink, cloneRepo, flushSession, GitAutoBackup, gitBinding, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitInProgress, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isRepoSlug, isUnreachable, linkGitRepo, linkTarget, listRepositories, ownRepositories, redact, resolveSlide, unlinkGitRepo, useGit, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback, type BackupSchedules, type GitPullResult, type SignedIn } from './git.ts';
+import { authorizeRepoLink, cloneRepo, flushSession, GitAutoBackup, gitBinding, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitInProgress, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isRepoSlug, isUnreachable, leavesCommits, linkGitRepo, linkTarget, listRepositories, mayRunGit, ownRepositories, redact, resolveFile, resolveSlide, unlinkGitRepo, useGit, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback, type BackupSchedules, type GitPullResult, type SignedIn } from './git.ts';
 import { APP_KEY_HEADER } from './key.ts';
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
 import { pictured } from './picture.ts';
@@ -602,7 +602,11 @@ export async function startAppServer(
       const folder = readTalkFolder(dir);
       await Promise.race([pool.themeIn(dir, folder.themeVersion ?? config.currentThemeVersion), once(signal, 'abort')]);
       signal.throwIfAborted();
-      return await withFileLock('opened folders', () => openFolder(on, tokenHash, folder));
+      return await withFileLock('opened folders', async () => {
+        const id = await openFolder(on, tokenHash, folder);
+        on.repositories.add(on.dirOf(id));
+        return id;
+      });
     } catch (e) {
       await rm(dir, { recursive: true, force: true, maxRetries: 10 });
       throw e;
@@ -626,7 +630,7 @@ export async function startAppServer(
   }
 
   let gitFound: Promise<boolean> | null = null;
-  const hasGit = async () => !device || (gitFound ??= findGit().then((git) => (useGit(git, options.github), !!git)));
+  const hasGit = async () => !device || (gitFound ??= findGit().then((git) => (useGit(git, device.repositories, options.github), !!git)));
   const bound = async <T extends { githubRepo?: string; githubBranch?: string }>(project: T, dir: string): Promise<T> =>
     device ? { ...project, ...(await gitBinding(dir, project.githubBranch)) } : project;
   const schedules: BackupSchedules = {
@@ -954,11 +958,6 @@ export async function startAppServer(
 
     if (device && path === '/api/device' && method === 'GET') {
       writeJson(res, 200, device.settings());
-      return;
-    }
-
-    if (device && path === '/api/device/git' && method === 'GET') {
-      writeJson(res, 200, { git: await hasGit() });
       return;
     }
 
@@ -1623,7 +1622,14 @@ export async function startAppServer(
         (await store.listMembers(auth.tokenHash, project.id)).filter((m) => m.status === 'accepted').map((m) => ({ userId: m.userId, login: m.login, name: m.name }));
       const canManage = (r: ProjectAccess['role']) => r === 'owner';
 
-      if (sub.startsWith('git/') && !(await hasGit())) {
+      const git = (sub === 'git' || sub.startsWith('git/')) && (await hasGit()) && mayRunGit(dir);
+
+      if (device && sub === 'git' && method === 'GET') {
+        writeJson(res, 200, { git });
+        return;
+      }
+
+      if (sub.startsWith('git/') && !git) {
         writeJson(res, 404, { error: 'git was not found' });
         return;
       }
@@ -1645,9 +1651,12 @@ export async function startAppServer(
             }
           }
           const status = await gitStatus(dir, branch);
+          const inProgress = await gitInProgress(dir);
           writeJson(res, 200, {
             status,
-            inProgress: await gitInProgress(dir),
+            inProgress,
+            looseCommits: !!inProgress && (await leavesCommits(dir)),
+            backupError: gitAutoBackup.errorOf(project.id, status),
             conflicts: current.githubRepo ? await gitConflicts(dir, branch, session, members) : null,
             fetchError,
             offline,
@@ -1706,15 +1715,16 @@ export async function startAppServer(
           writeJson(res, 403, { error: 'editor permission required' });
           return;
         }
-        const { sha, slide, use } = await readJsonBody(req);
-        if (typeof sha !== 'string' || !Number.isInteger(slide) || (use !== 'github' && use !== 'current')) {
-          writeJson(res, 400, { error: 'sha, slide, and use are required' });
+        const { sha, slide, path, use } = await readJsonBody(req);
+        if (typeof sha !== 'string' || (!Number.isInteger(slide) && typeof path !== 'string') || (use !== 'github' && use !== 'current')) {
+          writeJson(res, 400, { error: 'sha, slide or path, and use are required' });
           return;
         }
         const members = await membersOf();
         await withGit(canEdit, async ({ project: current }, session) => {
           const branch = current.githubBranch || 'main';
-          await resolveSlide(dir, { branch, sha, slide: slide as number, use, person: personIdOf(auth.user.id), session });
+          if (typeof path === 'string') await resolveFile(dir, { branch, sha, path, use, session });
+          else await resolveSlide(dir, { branch, sha, slide: slide as number, use, person: personIdOf(auth.user.id), session });
           writeJson(res, 200, { conflicts: await gitConflicts(dir, branch, session, members) });
         });
         return;
@@ -1753,6 +1763,7 @@ export async function startAppServer(
               await store.setGitBinding(current.id, { repo: done.repo, branch: done.branch, minutes: autoBackupMinutes });
               return done;
             });
+            if (!unchanged) gitAutoBackup.forget(project.id);
             await session?.disk.nudge();
             writeJson(res, 200, { githubRepo: linked.repo, githubBranch: linked.branch, autoBackupMinutes, status: await gitStatus(dir, linked.branch) });
           },

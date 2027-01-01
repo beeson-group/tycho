@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { compileFigure, cutPreamble, deckFigures, figureHash, figureProblems, figureScript, figureStatus, findTools, finishSvg, LOCK_LINE, wrapperOf } from '../scripts/figures.mjs';
 import { deckTex } from '../scripts/tex.mjs';
+import { FigureWatcher } from '../theme/edit.mjs';
 import { assertLinear, UNCLOSED } from './helpers/growth.mjs';
 
 const STY = readFileSync('styles/beeson-tikz.sty', 'utf8');
@@ -610,11 +611,21 @@ const fakeLatex = (t, script) => {
 };
 const NO_SHELL = process.platform === 'win32' ? 'the fake latex is a shell script' : false;
 
-test('a figure in which something is not supported by the SVG driver of pgf is not compiled, and the warning of pgf is its error', { skip: NO_SHELL }, async (t) => {
-  const warning = 'Your graphic driver pgfsys-dvisvgm.def does not support blend mode';
-  const fake = fakeLatex(t, `for a do case "$a" in -output-directory=*) echo 'Package pgf Warning: ${warning}. This warning is given only once on input line 2.' > "\${a#*=}/beeson-figure.log";; esac; done`);
-  const out = await compileFigure({ dir: folder(t, {}), name: 'x', source: ORBIT, tools: fake });
-  assert.deepEqual(out.errors, [{ file: 'tikz/x.tex', line: null, message: warning }]);
+test('a figure with a blend mode that was compiled before is compiled again and displayed without the blend mode', { skip: NO_SHELL }, async (t) => {
+  const warning = 'Package pgf Warning: Your graphic driver pgfsys-dvisvgm.def does not support blend mode. This warning is given only once on input line 2.';
+  const write = (text, kind) => `for a do case "$a" in ${kind === 'log' ? '-output-directory=*' : '--output=*'}) echo '${text}' > "\${a#*=}${kind === 'log' ? '/beeson-figure.log' : ''}";; esac; done`;
+  const fake = fakeLatex(t, write(warning, 'log'));
+  fake.dvisvgm = join(folder(t, { dvisvgm: `#!/bin/sh\n${write('<svg width="20pt" height="10pt" viewBox="0 0 20 10"><path d="M0 0h20v10z"/></svg>', 'svg')}\n` }), 'dvisvgm');
+  chmodSync(fake.dvisvgm, 0o755);
+  const before = figureScript('x', { hash: 'before', width: 20, height: 10, scale: 1, parts: 0, inputs: [], dark: '<svg/>', light: '<svg/>' });
+  const dir = folder(t, { 'tikz/x.tex': '\\begin{tikzpicture}\\fill[blend mode=multiply] (0,0) circle (1);\\end{tikzpicture}\n', 'tikz/x.js': before });
+  const watcher = new FigureWatcher(dir, '<div class="tikz" data-figure="x" style="width: 200px; height: 100px"></div>', { tools: fake, stable: 0 });
+  await watcher.idle();
+  const { errors, outputs, uncompiled } = watcher.state();
+  const { hash, light } = run(readFileSync(join(dir, 'tikz/x.js'), 'utf8')).x;
+  assert.deepEqual({ errors, outputs, uncompiled }, { errors: {}, outputs: { x: hash }, uncompiled: 0 });
+  assert.notEqual(hash, 'before');
+  assert.match(light, /<path/);
 });
 
 test('a TeX that ignores the lock compiles nothing of a locked talk', { skip: WITHOUT_TEX || NO_SHELL }, async (t) => {

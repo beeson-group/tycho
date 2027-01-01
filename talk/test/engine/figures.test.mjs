@@ -78,7 +78,7 @@ test('the engine reads the files of the talk, and it reports an error of a figur
   const compile = (name) => compiledBy(page, { dir, name }, (seen) => (answer = seen));
   assert.deepEqual((await compile('data')).figure?.inputs, ['data/a b.csv']);
   assert.deepEqual((await compile('input')).figure?.inputs, ['tikz/part.tex']);
-  for (const name of ['accents', 'turned', 'shape', 'ball']) {
+  for (const name of ['accents', 'turned', 'shape', 'ball', 'blended', 'wheel']) {
     assert.ok((await compile(name)).figure, name);
     assert.equal(answer.incomplete, undefined, name);
   }
@@ -88,9 +88,6 @@ test('the engine reads the files of the talk, and it reports an error of a figur
   }
   assert.deepEqual((await compile('error')).errors, [{ file: 'tikz/error.tex', line: 3, message: 'Undefined control sequence' }]);
   assert.equal(answer.incomplete, undefined, 'an error of the figure is not compiled a second time by the tools of the computer');
-  for (const [name, what] of [['blended', 'blend mode'], ['wheel', 'functional shadings']]) {
-    assert.deepEqual((await compile(name)).errors, [{ file: `tikz/${name}.tex`, line: null, message: `Your graphic driver pgfsys-dvisvgm.def does not support ${what}` }]);
-  }
   const { errors } = await compile('missing');
   assert.match(errors[0].message, /none\.tex' not found/);
   assert.equal(answer.incomplete, true, 'a file that the engine does not have may be on the computer');

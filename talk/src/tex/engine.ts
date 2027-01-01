@@ -1,4 +1,4 @@
-import { AFTER_PACKAGES, applyBoxTransforms, blankSpecials, DVISVGM_ARGS, errorsOf, fitFigure, LATEX_ARGS, LONG_LINES, needsGhostscript, PREAMBLE, refusedSpecial, SOURCE, STYLE_FILE, sizeOfSvg, UNREAD, unsupportedIn, WRAPPER, wrapperOf } from '../figure-passes.mjs';
+import { AFTER_PACKAGES, applyBoxTransforms, blankSpecials, DVISVGM_ARGS, errorsOf, fitFigure, LATEX_ARGS, LONG_LINES, needsGhostscript, PREAMBLE, refusedSpecial, SOURCE, STYLE_FILE, sizeOfSvg, UNREAD, WRAPPER, wrapperOf } from '../figure-passes.mjs';
 import type { FigureAnswer, FigureError, FigureJob } from '../session/protocol.ts';
 
 export type Packs = { names: string[]; files: Record<string, [pack: number, at: number, size: number]> };
@@ -163,7 +163,7 @@ export class Engine {
       const { status, files, left } = await latexOf(['-ini', '&latex'], written, ['fls', 'log', 'fmt']);
       const log = decode(files.log);
       const expected = ['.', '..', FORMAT, `${WRAPPER}.fls`, `${WRAPPER}.log`, ...Object.keys({ ...texts, ...written })];
-      const whole = status === 0 && !SUBSTITUTED.test(log) && !unsupportedIn(log) && left.every((name) => expected.includes(name));
+      const whole = status === 0 && !SUBSTITUTED.test(log) && left.every((name) => expected.includes(name));
       const read: Saved['read'] = new Map();
       for (const path of inputsOf(files.fls)) read.set(path, await load(path));
       this.saved.set(mode, { key: keyOf(head), read, format: whole ? files.fmt : null });
@@ -196,8 +196,6 @@ export class Engine {
         incomplete ||= errors.some(({ message }) => UNREAD.test(message));
         return { errors, inputs };
       }
-      const unsupported = unsupportedIn(log);
-      if (unsupported) return failed(unsupported);
       const { dvi } = latex.files;
       const refused = dvi && job.lock !== null ? blankSpecials(dvi) : null;
       if (refused !== null) return failed(refusedSpecial(new TextDecoder().decode(Uint8Array.from(refused, (c) => c.charCodeAt(0)))));

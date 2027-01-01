@@ -36,6 +36,17 @@ for (const [name, skip] of BROWSERS) {
   });
 }
 
+test('a figure with a blend mode that was compiled before is compiled again and displayed without the blend mode', { timeout: 120_000 }, async (t) => {
+  const { talk, edit, output } = await local(t, { install: withEngine, compiled: true });
+  const before = written(output).hash;
+  writeFileSync(join(talk, 'tikz', 'cr3bp.tex'), '\\begin{tikzpicture}\\fill[blend mode=multiply] (0,0) circle (1);\\end{tikzpicture}\n');
+  const page = await open(browser, sessionUrl(edit));
+  t.after(() => page.close());
+  await until(() => written(output).hash !== before, 'the figure to be compiled again', 60_000);
+  await page.waitFor(`!${C}.figures.compiling && ${C}.figures.outputs.cr3bp === ${JSON.stringify(written(output).hash)} && document.querySelectorAll('.reveal .slides .tikz > svg path').length === 1`);
+  assert.deepEqual(await page.evaluate(`${C}.figures.errors`), {});
+});
+
 test('nothing of the engine is requested by a shown deck or by an editor until a figure has to be compiled', { timeout: 120_000 }, async (t) => {
   const server = await managed(t, DECK, { engine: ENGINE });
   const root = resolve(server.file, '..');

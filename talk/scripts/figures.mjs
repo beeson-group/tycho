@@ -4,7 +4,7 @@ import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync,
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { blankSpecials, cutPreamble, DVISVGM_ARGS, errorsOf, finishSvg, fitFigure, LATEX_ARGS, LONG_LINES, PREAMBLE, PX_PER_PT, refusedSpecial, SOURCE, sizeOfSvg, STYLE_FILE, unsupportedIn, WRAPPER, wrapperOf } from '../src/figure-passes.mjs';
+import { blankSpecials, cutPreamble, DVISVGM_ARGS, errorsOf, finishSvg, fitFigure, LATEX_ARGS, LONG_LINES, PREAMBLE, PX_PER_PT, refusedSpecial, SOURCE, sizeOfSvg, STYLE_FILE, WRAPPER, wrapperOf } from '../src/figure-passes.mjs';
 import { ROLE_FOLDERS } from '../src/layout.mjs';
 
 export { cutPreamble, finishSvg, PX_PER_PT, wrapperOf };
@@ -460,8 +460,6 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
       if (local && (!copied || copied.has(local))) inputs.add(local);
     }
     if (latex.status !== 0) return { errors: errorsOf(told(join(out, `${WRAPPER}.log`)) || latex.stdout || '', { name, localOf, lock: lock ? reads : null, texts: { [WRAPPER]: wrapper, [SOURCE]: source, [PREAMBLE]: preamble === null ? null : cutPreamble(preamble) } }), inputs: [...inputs].sort() };
-    const unsupported = unsupportedIn(told(join(out, `${WRAPPER}.log`)) || '');
-    if (unsupported) return { errors: [{ file: `${TIKZ}/${name}.tex`, line: null, message: unsupported }], inputs: [...inputs].sort() };
     const dvi = lock && bounded(join(out, `${WRAPPER}.dvi`), null);
     if (lock && dvi === false) return tooLarge(`${WRAPPER}.dvi`);
     const refused = dvi ? blankSpecials(dvi) : null;

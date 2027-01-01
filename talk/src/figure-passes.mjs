@@ -62,7 +62,6 @@ export function applyBoxTransforms(dvi) {
   });
 }
 export const needsGhostscript = (dvi) => [...specialsOf(dvi)].some(({ text }) => POSTSCRIPT_SPECIAL.test(text) && !LINK_SPECIAL.test(text));
-export const unsupportedIn = (log) => /^Package pgf Warning: (Your graphic driver .+? does not support .+?)\. This/m.exec(log)?.[1] ?? null;
 export const refusedSpecial = (text) => `\\special{${text.trim().slice(0, 80)}} is not allowed while tikz/locked.txt is in the talk`;
 
 export function cutPreamble(text) {

@@ -511,7 +511,7 @@ textarea.field {
   position: absolute;
   top: 9px;
   left: 10px;
-  color: var(--github-muted);
+  color: var(--muted);
   pointer-events: none;
 }
 

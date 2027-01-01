@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { constants, setPriority, tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -153,12 +153,13 @@ export async function launch({ probe = 10000, ...options } = {}) {
 
 const WITHOUT_CORE_DUMP = 'ulimit -c 0; exec "$0" "$@"';
 
-async function start({ offline = true, timeout = 120000, setup = 15000, wholeFrames = false, proxy = null, trust = null, sandbox = true } = {}) {
+async function start({ offline = true, timeout = 120000, setup = 15000, wholeFrames = false, proxy = null, trust = null, sandbox = true, low = false } = {}) {
   const chrome = findChrome();
   const profile = mkdtempSync(join(tmpdir(), 'beeson-chrome-'));
   const args = chromeArgs({ profile, offline, wholeFrames, proxy, trust, sandbox });
   const [command, ...rest] = process.platform === 'linux' ? ['/bin/sh', '-c', WITHOUT_CORE_DUMP, chrome, ...args] : [chrome, ...args];
   const child = spawn(command, rest, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
+  if (low && child.pid) setPriority(child.pid, constants.priority.PRIORITY_LOW);
   let stderr = '';
   child.stderr.setEncoding('utf8');
   let networkCrashes = 0;

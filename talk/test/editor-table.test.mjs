@@ -1203,7 +1203,7 @@ describe('the Table pane, merged cells, and locked controls', () => {
   .map((e) => ({ text: e.textContent.trim(), on: e.getAttribute('aria-disabled') !== 'true' }))`);
 
   const CHANGES = [
-    'media.replace', 'figure.alt', 'figure.decorative', 'figure.whiteFigure', 'figure.invert', 'figure.mode.dark', 'image.editMask', 'image.crop',
+    'media.replace', 'figure.alt', 'figure.decorative', 'figure.invert', 'figure.mode.dark', 'image.editMask', 'image.crop',
     'edit.cut', 'element.delete', 'selection.editText', 'arrange.align.left', 'arrange.order.back', 'arrange.flipHorizontal', 'arrange.nudge.left',
     'arrange.group', 'steps.add',
   ];
@@ -1244,7 +1244,7 @@ describe('the Table pane, merged cells, and locked controls', () => {
       await press(page, platform === 'mac' ? 'Mod+Alt+L' : 'Mod+Shift+L');
       await settle(page);
       assert.equal(await page.evaluate(`document.querySelector('.reveal section.present figure.figure-box').hasAttribute('data-locked')`), false);
-      for (const id of ['media.replace', 'figure.whiteFigure', 'arrange.align.left', 'edit.cut']) assert.equal((await state(page, id)).enabled, true, `${id} is off after Unlock`);
+      for (const id of ['media.replace', 'figure.invert', 'arrange.align.left', 'edit.cut']) assert.equal((await state(page, id)).enabled, true, `${id} is off after Unlock`);
       assert.ok((await controls(page)).filter((c) => c.on).length > 10, 'the Arrange pane is still off after Unlock');
     });
   }

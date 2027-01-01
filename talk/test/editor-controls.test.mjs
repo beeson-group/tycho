@@ -71,7 +71,7 @@ async function compareRows(page, about, names) {
     assert.deepEqual(await places(page, VALUE), before, `a part is moved by "${text}" for ${about}`);
     const out = await page.evaluate(`[...document.querySelectorAll('${PANEL} :is(.ed-line, .ed-btn)')].filter((el) => {
       const right = (e) => e.getBoundingClientRect().right;
-      return el.scrollWidth > el.clientWidth || el.getClientRects().length > 1 || right(el) > right(el.closest('.ed-sec, .ed-arrange')) - 8;
+      return el.scrollWidth > el.clientWidth || el.getClientRects().length > 1 || right(el) > right(el.closest('.ed-rows, .ed-arrange')) - 8;
     }).map((el) => el.textContent)`);
     assert.deepEqual(out, [], `a value is displayed outside its row for ${about}`);
   }
@@ -93,7 +93,7 @@ for (const [name, font] of [['the font of the system', null], ['a wider font', '
   await setFont(deck);
   await deck.evaluate(`window.BeesonEditor.exec('backdrop.select').then(() => true)`);
   await frames(deck);
-  await compareRows(deck, 'the backdrop', ['Backdrop', 'System', 'Plane', 'Family', 'Frame', 'Branch', 'Colormap', 'Start']);
+  await compareRows(deck, 'the backdrop', ['Backdrop', 'Start', 'System', 'Plane', 'Colormap', 'Family', 'Frame', 'Branch']);
   assert.deepEqual(deck.errors, []);
 });
 

@@ -7,7 +7,7 @@ import { findTools } from '../scripts/figures.mjs';
 import { fromHeader, writeFigure } from '../src/editor/tex/from-data.ts';
 import { front } from './helpers/apply.mjs';
 import { open, sessionUrl, TALK } from './helpers/client.mjs';
-import { center, click, contrast, GROUND } from './helpers/editor.mjs';
+import { center, click, panes, places, press as keys, type, VALUE } from './helpers/editor.mjs';
 import { startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
 const tools = findTools();
@@ -20,6 +20,7 @@ const LOST = DECAY.replace('\\end{axis}', '\\draw (0,0) -- (1,1);\n\\end{axis}')
 const tag = (name, i) => `<div class="tikz" data-figure="${name}" style="width: 500px; height: 300px; translate: ${600 * i}px ${-300 * i}px"></div>`;
 const DECK = TALK.replace('<p>First slide</p>', `<p>First slide</p>\n  ${tag('decay', 0)}\n  ${tag('orbit', 1)}\n  ${tag('lost', 2)}`);
 const PANEL = '#beeson-edit-panel-format';
+const GROUPS = `[...document.querySelectorAll('${PANEL} [role="group"]:not([aria-label=""])')].map((g) => g.getAttribute('aria-label')).filter((name) => /^(Curve|[XY] Axis)/.test(name)).join()`;
 
 let browser;
 before(async () => {
@@ -29,27 +30,42 @@ after(() => browser?.close());
 
 const wait = (page) => page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), 50))');
 const pane = (page) => page.evaluate(`(() => {
-  const p = document.querySelector('${PANEL}');
-  const field = p.querySelector('fieldset');
+  const p = document.querySelector('${PANEL} [data-pane="tikz"]');
+  const line = (label) => [...p.querySelectorAll('.ed-line')].find((el) => el.querySelector('.label').textContent === label)?.querySelector('.value').textContent ?? null;
   return {
-    panes: [...p.querySelectorAll('[data-pane]')].map((el) => el.dataset.pane),
-    headings: [...p.querySelectorAll('h5')].map((h) => h.textContent),
-    text: p.textContent,
-    off: field ? field.disabled : null,
-    data: p.querySelector('.ed-tikz .path')?.textContent ?? null,
-    curves: p.querySelectorAll('.ed-tikz .curve').length,
-    deletable: [...p.querySelectorAll('.ed-tikz .curve button')].map((b) => !b.disabled),
+    name: line('Name'),
+    data: line('Data'),
+    compiled: p.querySelector('.ed-compiled').textContent,
+    error: p.querySelector('.ed-compiled').classList.contains('error'),
+    warnings: [...p.querySelectorAll('.ed-warn')].map((b) => (b.checkVisibility({ visibilityProperty: true }) ? b.title : '')),
+    groups: [...p.querySelectorAll('[role="group"]')].map((g) => g.getAttribute('aria-label')),
+    off: [...p.querySelectorAll('input:not([type="file"]), button:not(.ed-warn)')].map((b) => b.disabled),
   };
 })()`);
-const set = (page, label, value) => page.evaluate(`(() => {
-  const el = document.querySelector('${PANEL} [aria-label=${JSON.stringify(label)}]');
-  if (!el) throw new Error('the pane does not have a field ${label}');
-  if (el.type === 'checkbox') el.checked = ${JSON.stringify(value)};
-  else el.value = ${JSON.stringify(value)};
-  el.dispatchEvent(new Event('change', { bubbles: true }));
-})()`);
+const deletable = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-btn')].filter((b) => b.textContent === 'Delete Curve').map((b) => !b.disabled)`);
+const field = (group, label) => `${PANEL} [role="group"][aria-label="${group}"] [aria-label="${label}"]`;
+const spots = async (page) => {
+  await page.evaluate(`document.querySelectorAll('.beeson-edit-inspector, .beeson-edit-inspector *').forEach((el) => { el.scrollTop = 0; })`);
+  return (await places(page, `${VALUE}, .ed-line .value`)).map((part) => part.replace('ed-compiled error', 'ed-compiled'));
+};
+async function set(page, group, label, value) {
+  const selector = typeof value === 'boolean' ? `${PANEL} [role="group"][aria-label="${group}"] .ed-check` : field(group, label);
+  await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: 'center' })`);
+  await click(page, selector);
+  if (typeof value === 'boolean') return;
+  await keys(page, 'Mod+A', { command: 'selectAll' });
+  await type(page, value);
+  await keys(page, 'Enter');
+}
+async function pick(page, group, label, value) {
+  const selector = group ? field(group, label) : `${PANEL} .ed-drop [aria-label="${label}"]`;
+  await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: 'center' })`);
+  await click(page, selector);
+  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label').textContent === ${JSON.stringify(value)}).click()`);
+  await wait(page);
+}
 async function press(page, text) {
-  const at = await page.evaluate(`(() => { const b = [...document.querySelectorAll('${PANEL} button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent) === ${JSON.stringify(text)}); if (!b) return null; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  const at = await page.evaluate(`(() => { const b = [...document.querySelectorAll('${PANEL} button')].find((b) => b.textContent === ${JSON.stringify(text.split(' of ')[0])} && (b.closest('[role="group"]')?.getAttribute('aria-label') ?? '') === ${JSON.stringify(text.split(' of ')[1] ?? '')}); if (!b) return null; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   assert.ok(at, `the pane does not have a button ${text}`);
   await click(page, at);
   await wait(page);
@@ -77,55 +93,58 @@ test('the TikZ Figure pane shows the file and the state of a figure, and writes 
   };
 
   await select('decay');
-  await page.waitFor(`document.querySelectorAll('${PANEL} .ed-tikz .curve').length === 2`);
+  await page.waitFor(`${GROUPS} === 'Curve 1,Curve 2,X Axis,Y Axis'`);
+  assert.deepEqual(await panes(page), ['tikz', 'arrange']);
   let shown = await pane(page);
-  assert.deepEqual(shown.panes, ['tikz', 'arrange']);
-  assert.deepEqual(shown.headings, ['File', 'Data', 'Curves', 'X Axis', 'Y Axis', 'Labels']);
-  assert.ok(shown.text.includes('decay.tex') && shown.text.includes('Edit Source…'), shown.text);
-  assert.match(shown.text, /Compiled/);
-  assert.equal(shown.data, 'data/decay.csv');
-  assert.equal(shown.off, false);
+  assert.match(shown.compiled, /^Compiled/);
+  assert.deepEqual({ name: shown.name, data: shown.data, error: shown.error, warnings: shown.warnings, off: shown.off.includes(true) }, { name: 'decay.tex', data: 'data/decay.csv', error: false, warnings: ['', ''], off: false });
 
   const figure = fromHeader('data/decay.csv', ['t', 'x', 'y pos']);
   const written = (what) => until(() => read('tikz/decay.tex') === writeFigure(figure), what);
-  await set(page, 'Label of curve 1', 'decay of x');
+  await set(page, 'Curve 1', 'Curve 1', 'decay of x');
   figure.curves[0].label = 'decay of x';
   await written('the label of curve 1 to be written');
-  await set(page, 'Kind of curve 2', 'points');
+  await pick(page, 'Curve 2', 'Kind', 'Points');
   figure.curves[1].kind = 'points';
   await written('the kind of curve 2 to be written');
-  await set(page, 'Color of curve 2', 'violet');
+  await pick(page, 'Curve 2', 'Color', 'Violet');
   figure.curves[1].color = 'violet';
   await written('the color of curve 2 to be written');
-  await press(page, 'Legend');
+  await pick(page, null, 'Labels', 'Legend');
   figure.labels = 'legend';
   await written('the legend to be written');
-  for (const theme of ['light', 'dark']) {
-    await page.evaluate(`document.documentElement.dataset.theme = '${theme}'`);
-    await wait(page);
-    const [pressed, others] = await page.evaluate(`(() => { const b = document.querySelector('${PANEL} .ed-seg button[aria-pressed="true"]'); return [b, b.parentElement].map(${GROUND}); })()`);
-    assert.ok(contrast(pressed, others) > 1.25, `${pressed} on ${others} in the ${theme} theme`);
-  }
-  await set(page, 'Logarithmic y axis', true);
-  await set(page, 'Min of the y axis', '0.01');
+  await set(page, 'Y Axis', 'Logarithmic', true);
+  await set(page, 'Y Axis', 'Min', '0.01');
   figure.axes.y = { ...figure.axes.y, log: true, min: '0.01' };
   await written('the y axis to be written');
-  await set(page, 'Label of the x axis', 'time in s');
+  await set(page, 'X Axis', 'X Axis', 'time in s');
   figure.axes.x.label = 'time in s';
   await written('the label of the x axis to be written');
+
+  await page.waitFor(`document.querySelector('${PANEL} .ed-compiled').textContent.startsWith('Compiled at')`, 90_000);
+  const calm = await spots(page);
+  await set(page, 'X Axis', 'X Axis', '\\nosuchcommand');
+  await page.waitFor(`document.querySelector('${PANEL} .ed-compiled').classList.contains('error')`, 90_000);
+  shown = await pane(page);
+  assert.match(shown.compiled, /nosuchcommand|Undefined control sequence/);
+  assert.deepEqual(await spots(page), calm, 'a part is moved by an error of TeX');
+  await set(page, 'X Axis', 'X Axis', 'time in s');
+  await written('the label of the x axis to be repaired');
+  await page.waitFor(`document.querySelector('${PANEL} .ed-compiled').textContent.startsWith('Compiled at')`, 90_000);
+  assert.deepEqual(await spots(page), calm, 'a part is moved by the next output');
 
   await press(page, 'Add Curve');
   figure.curves.push({ part: 'x-2', column: 1, kind: 'line', color: 'data3', label: 'x' });
   await written('the new curve to be written');
-  await set(page, 'Column of curve 3', '2');
+  await pick(page, 'Curve 3', 'Column', 'y pos');
   figure.curves[2].column = 2;
   await written('the column of curve 3 to be written');
-  await press(page, 'Delete curve 3');
-  await press(page, 'Delete curve 2');
+  await press(page, 'Delete Curve of Curve 3');
+  await press(page, 'Delete Curve of Curve 2');
   figure.curves.splice(1, 2);
   await written('the curves to be deleted');
-  await page.waitFor(`document.querySelectorAll('${PANEL} .ed-tikz .curve').length === 1`);
-  assert.deepEqual((await pane(page)).deletable, [false]);
+  await page.waitFor(`${GROUPS} === 'Curve 1,X Axis,Y Axis'`);
+  assert.deepEqual(await deletable(page), [false]);
 
   await page.evaluate(`(() => {
     const input = document.querySelector('${PANEL} input[type=file]');
@@ -137,17 +156,17 @@ test('the TikZ Figure pane shows the file and the state of a figure, and writes 
   const replaced = { ...fromHeader('data/other.csv', ['time', 'a', 'b']), axes: figure.axes, labels: figure.labels };
   await until(() => read('tikz/decay.tex') === writeFigure(replaced), 'the new data to be written');
   assert.equal(read('data/other.csv'), 'time,a,b\n0,1,2\n1,2,3\n');
-  await page.waitFor(`document.querySelector('${PANEL} .ed-tikz .path')?.textContent === 'data/other.csv'`);
+  await page.waitFor(`[...document.querySelectorAll('${PANEL} .ed-line .value')].some((el) => el.textContent === 'data/other.csv')`);
 
   await select('orbit');
-  await page.waitFor(`[...document.querySelectorAll('${PANEL} h5')].map((h) => h.textContent).join() === 'File'`);
+  await page.waitFor(`document.querySelector('${PANEL} .ed-line .value')?.textContent === 'orbit.tex'`);
   shown = await pane(page);
-  assert.ok(shown.text.includes('orbit.tex'), shown.text);
-  assert.equal(shown.off, null);
+  assert.deepEqual([shown.data, shown.groups, shown.off], [null, [], []]);
 
   await select('lost');
-  await page.waitFor(`document.querySelector('${PANEL} fieldset')?.disabled === true`);
+  await page.waitFor(`${GROUPS} === 'X Axis,Y Axis'`);
   shown = await pane(page);
-  assert.ok(shown.text.includes('The source is no longer in the shape written with From Data, hence these fields are off. Edit it with Edit Source…'), shown.text);
+  assert.deepEqual(shown.warnings, ['', 'The source is no longer in the shape written with From Data, hence these fields are off. Edit it with Edit Source…']);
+  assert.ok(!shown.off.includes(false), 'a field of a changed source can be used');
   assert.deepEqual(page.errors.filter((e) => !/tikz\/[\w-]+\.js/.test(e)), []);
 });

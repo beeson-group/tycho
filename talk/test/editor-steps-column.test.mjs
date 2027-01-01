@@ -94,6 +94,12 @@ const retag = (line, index) => {
   return tag.replace(/(class="[^"]*")/, index === 'last' ? '$1 data-final' : `$1 data-fragment-index="${index}"`);
 };
 
+const LOCKED = (text, source = SOURCE) => {
+  const lines = source.split('\n').map((l) => (l.includes(text) ? l.replace(/^(\s*<[^>]*)>/, '$1 data-locked>') : l));
+  assert.equal(lines.join('\n').length, source.length + ' data-locked'.length, `${text} is on one line of the deck`);
+  return lines.join('\n');
+};
+
 const SHAPE = 'shape rounded';
 function stepped(steps, source = SOURCE) {
   const lines = source.split('\n');
@@ -144,6 +150,16 @@ for (const name of Object.keys(SKIP)) {
       const first = await page.evaluate(`document.querySelectorAll('.reveal .slides > section')[${slide}].querySelector('h2').textContent`);
       await page.waitFor(`${ROW(first)} !== undefined`);
       await frames(page);
+    }
+
+    async function openLocked(t, row, slide = 0) {
+      const page = await open(t, slide);
+      await page.input.click(await at(page, ROW(row), { x: 0.3 }));
+      await page.evaluate(`window.BeesonEditor.exec('arrange.lock')`);
+      page.source = await render(page);
+      await page.evaluate(`window.BeesonEditor.open(${js(page.source)})`);
+      await to(page, slide);
+      return page;
     }
 
     const at = (page, expression, { x = 0.5, y = 0.5 } = {}) => page.evaluate(`(() => {
@@ -397,6 +413,136 @@ for (const name of Object.keys(SKIP)) {
       assert.equal(await render(page), SOURCE);
       await menu(page, 'First item', 'List All at Once');
       assert.equal(await render(page), before);
+      assert.deepEqual(page.errors, []);
+    });
+
+    const moved = (from, onto, y) => async (page) => {
+      const a = await at(page, from());
+      const b = await at(page, onto(), { y });
+      await page.input.drag(a, { x: a.x, y: b.y });
+    };
+    const entry = (row, ...labels) => (page) => menu(page, row, ...labels);
+    const keys = (row, id) => async (page) => {
+      await page.input.click(await at(page, ROW(row), { x: 0.3 }));
+      await page.evaluate(`window.BeesonEditor.exec(${js(id)})`);
+    };
+    const together = (rows, then) => async (page) => {
+      await page.input.click(await at(page, ROW(rows[0]), { x: 0.3 }));
+      for (const row of rows.slice(1)) await page.input.click(await at(page, ROW(row), { x: 0.3 }), { modifiers: 'Shift' });
+      await settle(page);
+      await then(page);
+    };
+    const AROUND = [
+      ['Second item', 0, [
+        ['With the Slide of the row before it', entry('First item', 'Step', 'With the Slide'), { 'First item': null }],
+        ['New Step of a row before it', entry('Alpha words', 'Step', 'New Step'), { 'Alpha words': 6, 'First item': 1 }],
+        ['its step chosen for another row', entry('First item', 'Step', 'Step 3'), { 'First item': 3 }],
+        ['a later row chosen for the first step', entry('Third item', 'Step', 'Step 1'), { 'Third item': 1, 'Omega words': 4, [SHAPE]: 4 }],
+        ['Show Last of the row before it', entry('First item', 'Show Last'), { 'First item': 'last' }],
+        ['List All at Once', entry('First item', 'List All at Once'), () => stepped({ 'First item': null, 'Third item': null, 'Omega words': 4, [SHAPE]: 4 }, LOCKED('Second item')).replace('<ul>\n    <li>First', '<ul class="fragment" data-fragment-index="2">\n    <li>First')],
+        ['a drag of a later step to the front', moved(() => HANDLE(5), () => STEP(1), -0.1), { 'Omega words': 1, [SHAPE]: 1, 'Alpha words': 2, 'First item': 4, 'Third item': 5 }],
+        ['a drag of a row onto it', moved(() => ROW('Third item'), () => STEP(3), 0.5), { 'Third item': 3, 'Omega words': 4, [SHAPE]: 4 }],
+        ['a drag of a row to the place before it, where there is no number left', moved(() => ROW('Third item'), () => STEP(3), -0.15), {}],
+        ['a drag of its own row', moved(() => ROW('Second item'), () => STEP(1), 0.5), {}],
+        ['a drag of its own number', moved(() => HANDLE(3), () => STEP(1), 0.5), {}],
+        ['Move Step Earlier of the row after it', keys('Third item', 'steps.earlier'), { 'First item': 4, 'Third item': 2 }],
+        ['Move Step Later of the row before it', keys('First item', 'steps.later'), { 'First item': 4, 'Third item': 2 }],
+        ['Move Step Earlier of its own row', keys('Second item', 'steps.earlier'), {}],
+        ['Delete on its own row', async (page) => {
+          await page.input.click(await at(page, ROW('Second item'), { x: 0.3 }));
+          await page.input.press('Delete');
+        }, {}],
+        ['Delete on it and another row', together(['Second item', 'Third item'], (page) => page.input.press('Delete')), { 'Third item': null, 'Omega words': 4, [SHAPE]: 4 }],
+        ['Fade Out on it and two other rows', together(['Alpha words', 'Second item', 'Third item'], async (page) => {
+          await page.input.click(await at(page, MORE('Third item')));
+          await pick(page, 'Fade Out');
+        }), () => LOCKED('Second item').replace('class="fragment" data-fragment-index="1">Alpha', 'class="fragment fade-out" data-fragment-index="1">Alpha').replace('class="fragment" data-fragment-index="4">Third', 'class="fragment fade-out" data-fragment-index="4">Third')],
+      ]],
+      ['Omega words', 0, [
+        ['a drag of the number of its step to the front, which moves the other row', moved(() => HANDLE(5), () => STEP(1), -0.1), { [SHAPE]: 1, 'Alpha words': 2, 'First item': 3, 'Second item': 4, 'Third item': 6 }],
+        ['a drag of the number of its step onto another step', moved(() => HANDLE(5), () => STEP(2), 0.5), { [SHAPE]: 2 }],
+        ['a drag of the number of its step onto 0', moved(() => HANDLE(5), () => STEP(0), 0.5), { [SHAPE]: null }],
+      ]],
+      ['Two item', 1, [
+        ['List Item by Item', entry('One item', 'List Item by Item'), { 'Three item': 3, 'After the list': 4 }],
+        ['List All at Once', entry('One item', 'List All at Once'), {}],
+      ]],
+      ['Plain one', 2, [
+        ['List Item by Item of an item without a step', entry('Plain two', 'List Item by Item'), { 'Plain two': 1 }],
+        ['the plus of all items', together(['Plain one', 'Plain two'], async (page) => page.input.click(await at(page, MORE('Plain two')))), { 'Plain two': 1 }],
+      ]],
+      ['Video', 3, [
+        ['With the Slide of the row before it', entry('Point', 'Step', 'With the Slide'), () => LOCKED('<video').replace('<table class="fragment fade-out" data-fragment-index="1">', '<table>')],
+      ]],
+      ['a = 1', 3, [
+        ['With the Slide of a row before its line', entry('Point', 'Step', 'With the Slide'), () => LOCKED('<pre>').replace('data-fragment-index="2" src=', 'data-fragment-index="1" src=').replace('<table class="fragment fade-out" data-fragment-index="1">', '<table>')],
+        ['a drag of a row behind its line, which does not have a number', moved(() => ROW('Video'), () => STEP(4), -0.15), {}],
+      ]],
+    ];
+    for (const [locked, slide, cases] of AROUND) {
+      test(`a locked row keeps its number and its markup, and the others go around it (${locked} on slide ${slide + 1})`, { timeout: 120_000 }, async (t) => {
+        const text = LOCKED({ Video: '<video', 'a = 1': '<pre>' }[locked] ?? locked);
+        const page = await openLocked(t, locked, slide);
+        assert.equal(page.source, text);
+        for (const [what, act, want] of cases) {
+          await act(page);
+          await settle(page);
+          const to = typeof want === 'function' ? want() : stepped(want, text);
+          if (to === text) {
+            assert.equal(await render(page), text, what);
+            assert.equal((await page.evaluate('window.BeesonEditor.status()')).undo, false, what);
+          } else await done(page, to, what);
+          assert.equal(await page.evaluate(`!!${MENU}`), false, `the menu is closed after ${what}`);
+        }
+        assert.deepEqual(page.errors, []);
+      });
+    }
+
+    test('a locked row has no button and no menu, and Unlock gives them back', { timeout: 60_000 }, async (t) => {
+      const page = await openLocked(t, 'Second item');
+      const buttons = () => page.evaluate(`[...document.querySelectorAll('${COLUMN} .row')].filter((r) => !r.querySelector('.more')).map((r) => r.querySelector('.text').textContent.trim())`);
+      assert.deepEqual(await list(page), LIST);
+      assert.deepEqual(await buttons(), ['Second item']);
+      await page.input.click(await at(page, ROW('Second item'), { x: 0.3 }), { button: 'right' });
+      await settle(page);
+      assert.equal(await page.evaluate(`!!${MENU}`), false, 'a right-click');
+      await page.input.click(await at(page, ROW('Second item'), { x: 0.3 }));
+      await page.input.press('Enter');
+      await settle(page);
+      assert.equal(await page.evaluate(`!!${MENU}`), false, 'Enter');
+      assert.deepEqual(await page.evaluate(`['steps.earlier', 'steps.later', 'steps.add', 'steps.remove'].map((id) => window.BeesonEditor.state(id).enabled)`), [false, false, false, false]);
+      await page.evaluate(`window.BeesonEditor.exec('arrange.unlock')`);
+      await settle(page);
+      assert.deepEqual(await buttons(), []);
+      assert.equal(await render(page), SOURCE);
+      await page.evaluate(`window.BeesonEditor.exec('arrange.lock')`);
+      await settle(page);
+      assert.deepEqual(await buttons(), ['Second item']);
+      assert.deepEqual(page.errors, []);
+    });
+
+    test('a delay on a locked row stays as it is when another row is moved', { timeout: 60_000 }, async (t) => {
+      const page = await open(t);
+      await page.evaluate(`window.BeesonEditor.exec('steps.start', { el: document.querySelector('.reveal section.present li'), start: 'after' })`);
+      await page.input.click(await at(page, ROW('Alpha words'), { x: 0.3 }));
+      await page.evaluate(`window.BeesonEditor.exec('arrange.lock')`);
+      const delayed = (steps) => stepped(steps).replace('"1">Alpha', '"1" data-autoslide="500" data-locked>Alpha');
+      assert.equal(await render(page), delayed({}));
+      await menu(page, 'First item', 'Step', 'New Step');
+      assert.equal(await render(page), delayed({ 'First item': 5, 'Second item': 2, 'Third item': 3, 'Omega words': 4, [SHAPE]: 4 }));
+      assert.deepEqual(page.errors, []);
+    });
+
+    test('the step of a locked line of code without a number cannot be chosen for another row', { timeout: 60_000 }, async (t) => {
+      const page = await openLocked(t, 'a = 1', 3);
+      await page.input.click(await at(page, ROW('Video'), { x: 0.3 }));
+      await page.input.click(await at(page, MORE('Video')));
+      await page.waitFor(`!!${MENU}`);
+      const step = `[...${MENU}.querySelectorAll('.item')].find((i) => i.querySelector('.label').textContent === 'Step')`;
+      if (name === 'chrome') await page.input.click(await at(page, step));
+      else await page.evaluate(`(${step}.click(), true)`);
+      await page.waitFor(`${MENUS}.length === 2`);
+      assert.deepEqual(await page.evaluate(`[...${MENUS}[1].querySelectorAll('.item')].filter((i) => i.getAttribute('aria-disabled') === 'true').map((i) => i.querySelector('.label').textContent)`), ['Step 3']);
       assert.deepEqual(page.errors, []);
     });
 

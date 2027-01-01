@@ -71,7 +71,9 @@ export const classesOf = (app: App, el: Element): string[] => (app.pairing?.elem
 
 export type LineStep = { code: Element; group: number; lines: string };
 
-export type Model = { slide: Element; els: Element[]; items: Item[]; locked: boolean[]; lines: (LineStep | null)[]; plan: Plan; twins?: Map<Element, Element> };
+export type Model = { slide: Element; els: Element[]; items: Item[]; locked: boolean[]; kept: boolean[]; lines: (LineStep | null)[]; plan: Plan; twins?: Map<Element, Element> };
+
+export const isKept = (el: Element): boolean => !!el.closest('[data-locked]');
 
 const intOf = (v: string | undefined): number | null => (v !== undefined && /^\s*-?\d+\s*$/.test(v) ? Number(v) : null);
 
@@ -108,7 +110,7 @@ export function modelOf(app: App, slide: Element | null = app.current(), extra: 
     lines.splice(at, 0, ...steps);
     items.splice(at, 0, ...steps.map((_, k): Item => ({ fragment: true, index: r === null ? null : r + k, final: false })));
   }
-  return { slide, els, items, locked, lines, plan: planOf(items), twins };
+  return { slide, els, items, locked, kept: els.map(isKept), lines, plan: planOf(items), twins };
 }
 
 export const indexIn = (m: Model, el: Element): number => {
@@ -130,12 +132,12 @@ function lineRuns(m: Model): Map<Element, number[]> {
   return out;
 }
 
-function codeIndex(app: App, m: Model, plan: Plan, after: Item[], code: Element, run: number[]): number | null {
+function codeIndex(app: App, m: Model, groups: number[][], after: Item[], code: Element, run: number[]): number | null {
+  if (run.every((i) => after[i].fragment && !after[i].final && after[i].index === null)) return null;
   const at = run.map((i) => after[i].index);
   if (at.some((x) => x === null)) throw new Error('The line steps of a code box are set in its Code pane, and each of them stays a step of the slide');
   if (at.some((x, k) => x !== (at[0] as number) + k)) throw new Error('The line steps of a code box are shown at steps one after another, and another step cannot be put between them');
-  const G = plan.groups.length;
-  const last = run.every((i, k) => plan.groups[G - run.length + k]?.length === 1 && plan.groups[G - run.length + k][0] === i);
+  const last = run.every((i, k) => groups[groups.length - run.length + k]?.length === 1 && groups[groups.length - run.length + k][0] === i);
   if (intOf(app.doc.tagState(code).attrs['data-fragment-index']) === null && last) return null;
   return at[0] as number;
 }
@@ -166,7 +168,7 @@ export function deliveryOf(app: App, list: Element): Delivery | null {
   if (classesOf(app, list).includes('fragment')) return 'all';
   const items = listItems(list);
   const m = modelOf(app, list.closest('section'), [list, ...items]);
-  const at = m ? items.map((li) => stepAt(m.plan, m.els.indexOf(li))) : [];
+  const at = m ? items.map((li) => stepAt(m.plan, m.els.indexOf(li))).filter((k, i) => k >= 0 || !isKept(items[i])) : [];
   if (!at.length || at.some((k) => k < 0)) return null;
   const steps = new Set(at).size;
   return steps === 1 ? 'all' : steps === at.length ? 'item' : null;
@@ -213,7 +215,7 @@ export const MIN_DELAY = 100;
 export const AFTER_DEFAULT = 500;
 
 function autoslideOf(app: App, m: Model, i: number): number | null {
-  if (m.lines[i]) return null;
+  if (m.lines[i] || m.kept[i]) return null;
   const raw = m.locked[i] ? m.els[i].getAttribute(AUTOSLIDE) : app.doc.tagState(m.els[i]).attrs[AUTOSLIDE];
   return raw != null && /^\s*\d+\s*$/.test(raw) ? Number(raw) : null;
 }
@@ -237,13 +239,15 @@ export function startAt(app: App, m: Model, i: number, delays: Map<number, numbe
 }
 
 export function writePlan(app: App, m: Model, plan: Plan, extra: Map<Element, TagEdit> = new Map(), delays: Map<number, number> = delaysOf(app, m)): boolean {
-  const after = itemsOf(m.items, plan);
+  const after = itemsOf(m.items, plan, m.kept);
+  const { groups } = planOf(after);
+  const closed = (i: number) => m.locked[i] || m.kept[i];
   const moved = m.els.find((_, i) => m.locked[i] && !m.lines[i] && (after[i].index !== m.items[i].index || after[i].fragment !== m.items[i].fragment || after[i].final !== m.items[i].final));
   if (moved) throw new Error(`The step of the ${describe(moved, () => null).kind.toLowerCase()} in a text element cannot be changed here, and it would be renumbered by this change`);
   const edits = new Map<Element, TagEdit>(extra);
   const add = (el: Element, e: TagEdit) => edits.set(el, { ...edits.get(el), ...e, attrs: { ...edits.get(el)?.attrs, ...e.attrs } });
   m.els.forEach((el, i) => {
-    if (m.locked[i]) return;
+    if (closed(i)) return;
     const b = m.items[i];
     const a = after[i];
     const e: TagEdit = {};
@@ -258,31 +262,32 @@ export function writePlan(app: App, m: Model, plan: Plan, extra: Map<Element, Ta
   });
   const pairing = app.pairing;
   for (const el of m.slide.querySelectorAll('[data-keep]')) {
-    if (!pairing?.elements.get(el)?.open) continue;
+    if (!pairing?.elements.get(el)?.open || isKept(el)) continue;
     const value = app.doc.tagState(el).attrs['data-keep'];
     if (!value || !/^\s*\d+\s*$/.test(value)) continue;
     const n = remapKeep(Number(value), m.items, after);
     if (n !== Number(value)) add(el, { attrs: { 'data-keep': String(n) } });
   }
   const want = new Map<number, number>();
-  const firstTagged = (g: number[]) => [...g].sort((a, b) => a - b).find((i) => !m.locked[i]);
-  plan.groups.forEach((g, k) => {
+  const firstTagged = (g: number[]) => [...g].sort((a, b) => a - b).find((i) => !closed(i));
+  groups.forEach((g, k) => {
     const d = k ? delays.get(Math.min(...g)) : undefined;
-    const at = d === undefined ? undefined : firstTagged(plan.groups[k - 1]);
+    const at = d === undefined ? undefined : firstTagged(groups[k - 1]);
     if (d !== undefined && at !== undefined) want.set(at, d);
   });
   const end = delays.get(-1);
-  const lastAt = plan.groups.length ? firstTagged(plan.groups[plan.groups.length - 1]) : undefined;
+  const lastAt = groups.length ? firstTagged(groups[groups.length - 1]) : undefined;
   if (end !== undefined && lastAt !== undefined) want.set(lastAt, end);
-  const touched = new Set([...m.plan.groups.flat(), ...plan.groups.flat()]);
+  const touched = new Set([...m.plan.groups.flat(), ...groups.flat()]);
   m.els.forEach((el, i) => {
-    if (m.locked[i] || !touched.has(i)) return;
+    if (closed(i) || !touched.has(i)) return;
     const now = app.doc.tagState(el).attrs[AUTOSLIDE] ?? null;
     const w = want.has(i) ? String(want.get(i)) : null;
     if (now !== w) add(el, { attrs: { [AUTOSLIDE]: w } });
   });
   for (const [code, run] of lineRuns(m)) {
-    const want = codeIndex(app, m, plan, after, code, run);
+    if (isKept(code)) continue;
+    const want = codeIndex(app, m, groups, after, code, run);
     if (want !== intOf(app.doc.tagState(code).attrs['data-fragment-index'])) add(code, { index: want });
   }
   for (const [el, e] of edits) if (e.attrs && !Object.keys(e.attrs).length) delete e.attrs;
@@ -420,7 +425,7 @@ html.beeson-editing.beeson-previewing .reveal .slides section .fragment.beeson-p
 
 function freeParts(app: App, slide: Element): { figure: Element; parts: string[] } | null {
   const figure = app.selection.only()?.closest('.tikz');
-  if (!figure || figure.closest('section') !== slide) return null;
+  if (!figure || figure.closest('section') !== slide || isKept(figure)) return null;
   const had = new Set([...figure.querySelectorAll(':scope > [data-part]')].map((s) => s.getAttribute('data-part')));
   const parts = (window.beesonFigures?.[(figure as HTMLElement).dataset.figure ?? '']?.parts ?? []).filter((p) => !had.has(p));
   return parts.length ? { figure, parts } : null;
@@ -471,6 +476,12 @@ const samePlan = (a: Plan, b: Plan): boolean => {
   const key = (p: Plan) => JSON.stringify([p.groups.map((g) => [...g].sort((x, y) => x - y)), p.finals]);
   return key(a) === key(b);
 };
+
+const placed = (m: Model, plan: Plan): Plan => planOf(itemsOf(m.items, plan, m.kept));
+
+const stepOf = (plan: Plan, i: number): string => JSON.stringify([stepAt(plan, i), [...(plan.groups.find((g) => g.includes(i)) ?? [])].sort((a, b) => a - b)]);
+
+const fits = (m: Model, plan: Plan, i: number): boolean => stepOf(placed(m, plan), i) === stepOf(plan, i);
 
 const imageOf = (el: Element): HTMLImageElement | undefined => {
   const all = el instanceof HTMLImageElement ? [el] : el.matches('figure, .figure-box, .plate') ? [...el.querySelectorAll('img')] : [];
@@ -626,7 +637,7 @@ export class Steps {
     const effects = els.map((el) => effectOf(classesOf(app, el)).label);
     const free = freeParts(app, m.slide);
     const drawn = (el: Element) => `${imageOf(el)?.currentSrc ?? ''}|${el.querySelectorAll('mjx-container').length}`;
-    const key = [app.pairing?.sections.findIndex((s) => s.live === m.slide), free && `${this.idOf(free.figure)}:${free.parts}`, JSON.stringify(plan), ...els.map((el, i) => `${this.idOf(el)}|${described[i].kind}|${described[i].text}|${effects[i]}|${items[i].final}|${drawn(el)}`)].join('\n');
+    const key = [app.pairing?.sections.findIndex((s) => s.live === m.slide), free && `${this.idOf(free.figure)}:${free.parts}`, JSON.stringify(plan), ...els.map((el, i) => `${this.idOf(el)}|${described[i].kind}|${described[i].text}|${effects[i]}|${items[i].final}|${m.kept[i]}|${drawn(el)}`)].join('\n');
     if (key !== this.key) {
       this.key = key;
       this.build(m, described, effects, free);
@@ -692,7 +703,7 @@ export class Steps {
   }
 
   private movable(m: Model, i: number): boolean {
-    return !m.locked[i] && !m.els[i].matches(CHILD);
+    return !m.locked[i] && !m.kept[i] && !m.els[i].matches(CHILD);
   }
 
   private row(m: Model, i: number, k: number, described: { kind: string; text: string }, effect: string): HTMLElement {
@@ -762,7 +773,7 @@ export class Steps {
   private addStep(r: Row): void {
     const els = this.chosen(r).map((x) => x.el);
     const list = listOf(r.el);
-    const items = list && this.app?.pairing?.elements.get(list)?.open ? listItems(list) : [];
+    const items = list && this.app?.pairing?.elements.get(list)?.open ? listItems(list).filter((li) => !isKept(li)) : [];
     const whole = items.length === els.length && items.every((li) => els.includes(li));
     if (whole) this.run('steps.deliver', { el: list, by: 'item' });
     else this.run('steps.set', { els, to: 'last' });
@@ -835,7 +846,7 @@ export class Steps {
         value: at < 0 ? '' : String(at + 1),
         items: [
           entry('With the Slide', at < 0, 'steps.set', { els, to: null }),
-          ...m.plan.groups.map((_, k) => entry(`Step ${k + 1}`, at === k, 'steps.set', { els, to: k })),
+          ...m.plan.groups.map((_, k) => ({ ...entry(`Step ${k + 1}`, at === k, 'steps.set', { els, to: k }), disabled: !fits(m, setStep(m.plan, r.i, k), r.i) })),
           { label: 'New Step', run: () => this.run('steps.set', { els, to: 'last' }) },
         ],
       },
@@ -951,7 +962,8 @@ export class Steps {
       else if (e.clientY > lr.bottom - 24) list.scrollTop += 8;
       (ghost as unknown as HTMLElement).style.top = `${top + e.clientY}px`;
       const { t, at } = find(e.clientY - lr.top + list.scrollTop);
-      target = t && !samePlan(this.planWith(m, rows, t), m.plan) ? t : null;
+      const plan = t && this.planWith(m, rows, t);
+      target = plan && fits(m, plan, rows[0].i) && !samePlan(placed(m, plan), m.plan) ? t : null;
       line.hidden = target?.to !== 'gap';
       line.style.top = `${at}px`;
       for (const b of boxes) b.el.classList.toggle('join', !!target && (target.to === 'step' ? b.k === target.k : target.to === 'slide' && b.k < 0));

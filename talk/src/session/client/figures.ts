@@ -18,7 +18,7 @@ export function install(client: Client): void {
   const wait = (what: typeof phase) => {
     clearTimeout(timer);
     phase = what;
-    timer = window.setTimeout({ load: unable, pass: late, cut: again, next: stop }[what], WAITS[what]);
+    timer = window.setTimeout({ load: lost, pass: late, cut: again, next: stop }[what], WAITS[what]);
   };
   const stop = () => {
     clearTimeout(timer);
@@ -38,20 +38,17 @@ export function install(client: Client): void {
     const sent = large ? { errors: [{ file: `tikz/${job?.name}.tex`, line: null, message: `tikz/${job?.name}.js would be larger than ${MOST / 1024 / 1024} MB` }], inputs: [], incomplete: true } : out;
     if (id) post(sent).catch(() => out && post({})).catch(() => {});
   };
-  const unable = () => {
-    client.compiles = false;
+  const failed = (message: string) => {
     stop();
-    answer(null);
+    answer({ errors: [{ file: null, line: null, message }], inputs: [], incomplete: true });
   };
-  const late = () => {
-    stop();
-    answer({ errors: [{ file: null, line: null, message: `latex does not run: it did not end within ${WAITS.pass / 1000} s` }], inputs: [], incomplete: true });
-  };
+  const late = () => failed(`latex does not run: it did not end within ${WAITS.pass / 1000} s`);
+  const lost = () => failed('latex is not found');
   const hear = ({ data }: MessageEvent<Told>) => {
     const pass = 'wait' in data && data.wait === 'pass';
     if (!current || data.id !== current) {
       if (pass && phase !== 'cut') wait('cut');
-    } else if ('unable' in data) unable();
+    } else if ('unable' in data) lost();
     else if ('wait' in data) {
       loaded ||= pass;
       wait(data.wait);
@@ -63,14 +60,15 @@ export function install(client: Client): void {
   const start = (): Worker => {
     const made = new Worker(new URL('tex-worker.mjs', SCRIPT || new URL('theme/', document.baseURI)), { type: 'module' });
     made.onmessage = hear;
-    made.onerror = unable;
+    made.onerror = lost;
     return made;
   };
   const ask = (job: OfferedJob) => {
     try {
       worker ??= start();
     } catch {
-      return unable();
+      client.compiles = false;
+      return answer(null);
     }
     if (phase !== 'cut') wait(loaded ? 'pass' : 'load');
     worker.postMessage({ id: current, job, page: location.href } satisfies Asked);

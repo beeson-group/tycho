@@ -58,6 +58,7 @@ async function compile(id: string, job: OfferedJob): Promise<void> {
     if (from !== loaded) engine = load((loaded = from));
     ready = await engine!;
   } catch (e) {
+    loaded = '';
     return scope.postMessage({ id, unable: (e as Error).message });
   }
   try {

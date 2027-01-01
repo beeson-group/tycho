@@ -111,6 +111,7 @@ export class FigureWatcher {
   offered(): void {
     if (this.known === this.compiler) return this.update(() => {});
     this.known = this.compiler;
+    this.tried.clear();
     this.evaluate();
   }
 

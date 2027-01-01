@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
+import { gunzipSync } from 'node:zlib';
 import { launch } from '../../scripts/chrome.mjs';
+import { ENGINE_FOLDER } from '../../src/layout.mjs';
 import { C, clean, ONLINE, open, sessionUrl } from '../helpers/client.mjs';
 import { BROWSERS, pageIn } from '../helpers/engines.mjs';
 import { ask, DECK, local, ofEngine, PREVIEWS, SMALL, SOURCE } from '../helpers/figure-session.mjs';
@@ -76,6 +78,22 @@ test('nothing of the engine is requested by a shown deck or by an editor until a
   t.after(() => again.close());
   assert.deepEqual(asked(), loaded, 'a show of the changed deck');
   clean(page);
+});
+
+test('after one file of the engine is not downloaded, the figure is compiled by the engine at its next change', { timeout: 120_000 }, async (t) => {
+  const { names } = JSON.parse(gunzipSync(readFileSync(join(ENGINE_FOLDER, ENGINE))));
+  const files = { [`/engine/${names.find((name) => name.startsWith('fonts/lmr10.'))}`]: 'x' };
+  const server = await managed(t, DECK, { engine: ENGINE, files });
+  const root = resolve(server.file, '..');
+  mkdirSync(join(root, 'tikz'));
+  writeFileSync(join(root, 'tikz', 'cr3bp.tex'), SMALL.replace('\\draw', '\\node {a};\\draw'));
+  const page = await open(browser, server.edit);
+  t.after(() => page.close());
+  await page.waitFor(`!!${C}.figures?.errors.cr3bp`, 60_000);
+  for (const path of Object.keys(files)) delete files[path];
+  writeFileSync(join(root, 'tikz', 'cr3bp.tex'), SMALL.replace('\\draw', '\\node {b};\\draw'));
+  await until(() => existsSync(join(root, 'tikz', 'cr3bp.js')), 'the changed figure to be compiled', 60_000);
+  await page.waitFor(`!${C}.figures.errors.cr3bp`);
 });
 
 const ENDLESS = '\\begin{tikzpicture}\\def\\a{\\a}\\a\\end{tikzpicture}\n';

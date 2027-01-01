@@ -222,17 +222,13 @@ const HANDHELD = {
 };
 const BROKEN = {
   ...HANDHELD,
-  'on which the engine is not downloaded in 120 s': { script: limitOf(120_000, 300), before: (path) => path.startsWith('/engine/') && new Promise(() => {}) },
   'without WebAssembly': { script: 'delete window.WebAssembly;' },
   'without DecompressionStream': { script: 'delete window.DecompressionStream;' },
   'without a worker': { script: `window.Worker = class { constructor() { throw new DOMException('no', 'SecurityError'); } };` },
-  'with a worker that says nothing in 120 s': { script: SILENT, files: workerFiles('onmessage = () => {};') },
-  'with a worker that does not start': { files: workerFiles('throw new Error();') },
-  'with an engine that is not downloaded whole': { files: { [`/engine/${INDEX}`]: 'x' } },
 };
-for (const [what, { files = {}, before, ...options }] of Object.entries(BROKEN)) {
+for (const [what, options] of Object.entries(BROKEN)) {
   test(`on a page ${what}, the state of the figures is the same as without the engine, and nothing is said`, { timeout: 60_000 }, async (t) => {
-    const server = await managed(t, DECK, { engine: INDEX, files, before });
+    const server = await managed(t, DECK, { engine: INDEX });
     const root = resolve(server.file, '..');
     mkdirSync(join(root, 'tikz'));
     writeFileSync(join(root, 'tikz', 'cr3bp.tex'), SOURCE);
@@ -242,6 +238,35 @@ for (const [what, { files = {}, before, ...options }] of Object.entries(BROKEN))
     assert.deepEqual(await page.evaluate(`({ errors: ${C}.figures.errors, job: ${C}.figures.job ?? null, said: ${SAID} })`), { errors: {}, job: null, said: '' });
     assert.ok(!existsSync(join(root, 'tikz', 'cr3bp.js')));
     if (HANDHELD[what]) assert.deepEqual(server.asked.filter(ofEngine), []);
+  });
+}
+
+const UNLOADED = `onmessage = ({ data }) => 'job' in data && postMessage({ id: data.id, unable: 'not downloaded' });`;
+const LOST = {
+  'is not downloaded in 120 s': { script: limitOf(120_000, 300), files: FAKE.files, wait: true },
+  'is not downloaded': { files: workerFiles(UNLOADED) },
+  'has a worker that says nothing in 120 s': { script: SILENT, files: workerFiles('onmessage = () => {};') },
+  'has a worker that is not downloaded': { files: workerFiles('throw new Error();') },
+};
+for (const [what, { script = '', files, wait = false }] of Object.entries(LOST)) {
+  test(`a figure whose engine ${what} is given once and ends with a message, and it is compiled by the engine at its next change`, { timeout: 60_000 }, async (t) => {
+    const served = { ...files };
+    let lost = wait;
+    const server = await managed(t, DECK, { engine: INDEX, files: served, before: (path) => lost && path.startsWith('/engine/') && new Promise(() => {}) });
+    const root = resolve(server.file, '..');
+    mkdirSync(join(root, 'tikz'));
+    writeFileSync(join(root, 'tikz', 'cr3bp.tex'), SOURCE);
+    const page = await open(browser, server.edit, { script: `window.__later = window.setTimeout;${script}` });
+    t.after(() => page.close());
+    await page.waitFor(`!!${C}.figures?.errors.cr3bp`, 30_000);
+    await new Promise((done) => setTimeout(done, 1500));
+    assert.deepEqual(await page.evaluate(`({ errors: ${C}.figures.errors.cr3bp, compiling: ${C}.figures.compiling, compiles: ${C}.compiles, said: ${SAID} })`), { errors: [{ file: null, line: null, message: 'latex is not found' }], compiling: null, compiles: true, said: '' });
+    assert.equal(server.asked.filter((path) => path.endsWith('/figures/job')).length, 1);
+    lost = false;
+    Object.assign(served, FAKE.files);
+    await page.evaluate('(window.setTimeout = window.__later, true)');
+    writeFileSync(join(root, 'tikz', 'cr3bp.tex'), SMALL);
+    await until(() => existsSync(join(root, 'tikz', 'cr3bp.js')), 'the changed figure to be compiled', 30_000);
   });
 }
 
@@ -276,10 +301,10 @@ for (const [what, [answer, message]] of Object.entries(REFUSED)) {
 }
 
 const NO_SHELL = process.platform === 'win32' ? 'the fake latex is a shell script' : false;
-for (const [what, options] of Object.entries({ 'where the engine cannot run': { script: 'delete window.WebAssembly;' }, 'on a phone': HANDHELD['of a phone'] })) {
+for (const [what, { worker, ...options }] of Object.entries({ 'where the engine cannot run': { script: 'delete window.WebAssembly;' }, 'where the engine is not downloaded': { worker: UNLOADED }, 'on a phone': HANDHELD['of a phone'] })) {
   test(`${what}, the figure is compiled with the LaTeX of the computer`, { timeout: 60_000, skip: NO_SHELL }, async (t) => {
     const tool = `#!/bin/sh\necho 'beeson-figure-source.tex:1: compiled on the computer' > "$(echo "$*" | sed 's/.*-output-directory=\\([^ ]*\\).*/\\1/')/beeson-figure.log"\nexit 1\n`;
-    const { talk, edit, output } = await local(t, { install: withFake, bin: { latex: tool, dvisvgm: tool } });
+    const { talk, edit, output } = await local(t, { install: (talk) => withFake(talk, worker), bin: { latex: tool, dvisvgm: tool } });
     const page = await open(browser, sessionUrl(edit), options);
     t.after(() => page.close());
     await page.waitFor(`!!${C}.figures?.errors.cr3bp`, 30_000);

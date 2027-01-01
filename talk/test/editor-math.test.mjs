@@ -202,6 +202,20 @@ for (const platform of ['mac', 'other']) {
     await roundTrip(page);
   });
 
+  if (platform === 'other') test(`the symbols of a slide are colored again when the person returns to it (${platform})`, async (t) => {
+    const page = await open(platform);
+    t.after(() => page.close?.());
+    const colored = `[...Reveal.getSlides()[${EQUATIONS}].querySelectorAll('.hl-target')].map((e) => e.getAttribute('class') + ' ' + getComputedStyle(e).color)`;
+    const before = await page.evaluate(colored);
+    assert.ok(before.some((c) => c.includes('hl-violet')), before.join());
+    await page.evaluate(`Reveal.slide(${EQUATIONS + 1})`);
+    await settle(page);
+    await page.evaluate(`for (const e of Reveal.getSlides()[${EQUATIONS}].querySelectorAll('.hl-target')) e.classList.remove('hl-target', 'hl-accent', 'hl-violet')`);
+    await page.evaluate(`Reveal.slide(${EQUATIONS})`);
+    await settle(page);
+    assert.deepEqual(await page.evaluate(colored), before);
+  });
+
   if (platform === 'other') test(`a symbol colored violet at step 4 writes \\class and data-highlight with data-tone="violet" (${platform})`, async (t) => {
     const page = await open(platform);
     t.after(() => page.close?.());

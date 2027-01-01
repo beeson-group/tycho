@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { COLORS, controlsTokens, chosenColormap, cssColorHex, DEFAULT_THEME, hostTheme, INTERACTION, PALETTES, themed } from '../src/runtime/colors';
+import { COLORS, controlsTokens, chosenColormap, cssColor, cssColorHex, DEFAULT_THEME, hostTheme, INTERACTION, PALETTES, themed } from '../src/runtime/colors';
 import { buildHandle, buildReadout, dropText, fillReadout, oncePerFrame, TychoViewerElement } from '../src/runtime/element';
 import { sliderDecimals } from '../src/runtime/readouts';
 import { PART_CSS } from '../src/runtime/tokens';
@@ -869,6 +869,19 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(themed('#405060', hostTheme(scene, 'dark', none))).toBe('#f2f2ef');
       expect(themed('#102030', hostTheme(scene, 'dark', none))).toBe('#050505');
       expect(themed('#123456', hostTheme(scene, 'dark', none))).toBe('#123456');
+    });
+
+    it('takes the violet and the orange for the background, also when a scene has its own background', () => {
+      const pair = (background: string) => ['stable', 'unstable'].map((name) => themed(name, { ...DEFAULT_THEME, background }));
+      for (const background of [PALETTES.dark.background, '#102030']) expect(pair(background)).toEqual(['#a970ff', '#ff7a3d']);
+      for (const background of [PALETTES.light.background, '#ffffff']) expect(pair(background)).toEqual(['#7433dd', '#dc4c12']);
+      expect(['stable', 'unstable', 'gray', 'text', '#123456'].map(cssColor)).toEqual([
+        'light-dark(#7433dd, #a970ff)',
+        'light-dark(#dc4c12, #ff7a3d)',
+        '#999999',
+        'var(--fg)',
+        '#123456',
+      ]);
     });
     it('takes the color of sketches and pulls from the custom property --tycho-sketch of the host, and does not have one without it', () => {
       const scene = { background: '#102030', foreground: '#405060', grid: '#708090' };

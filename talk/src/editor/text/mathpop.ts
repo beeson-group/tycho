@@ -13,15 +13,15 @@ const CSS = `
 .beeson-math { position: fixed; z-index: 70; display: flex; flex-direction: column; gap: 10px; width: min(440px, calc(100vw - 32px)); box-sizing: border-box; padding: 16px 18px 14px; border: 1px solid var(--ed-menu-line, #555); border-radius: 14px; background: var(--ed-panel, #222); color: var(--ed-text, #eee); font: 13px/1.4 var(--ed-font, system-ui, sans-serif); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.3), 0 2px 8px rgba(0, 0, 0, 0.14); }
 .beeson-math .title { color: var(--ed-muted, #999); font: 500 12px/1.2 var(--ed-font, system-ui, sans-serif); }
 .beeson-math textarea { font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; min-height: 7.5em; padding: 8px 10px; border: 0; border-radius: 7px; background: var(--ed-control, #333); box-shadow: inset 0 0 0 1px var(--ed-control-line, #555); color: inherit; resize: vertical; outline: none; }
-.beeson-math textarea:focus, .beeson-math .cm-editor.cm-focused { box-shadow: inset 0 0 0 1px var(--ed-select, #96f), 0 0 0 2px var(--ed-focus, rgba(150, 100, 255, 0.5)); }
+.beeson-math textarea:focus, .beeson-math .cm-editor.cm-focused { box-shadow: inset 0 0 0 1px var(--ed-select), 0 0 0 2px var(--ed-focus); }
 .beeson-math .cm-editor { overflow: hidden; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--ed-control-line, #555); font-size: 13px; }
 .beeson-math .cm-scroller { min-height: 7.5em; max-height: 40vh; overflow: auto; }
 .beeson-math .cm-content { padding: 8px 6px; }
 .beeson-math textarea::placeholder, .beeson-tex textarea::placeholder { color: var(--ed-faint, #777); }
 .beeson-math .row { display: flex; gap: 8px; align-items: center; }
 .beeson-math button { font: inherit; min-width: 72px; padding: 4px 14px; border: 1px solid var(--ed-control-line, #555); border-radius: 6px; background: var(--ed-control, #333); color: var(--ed-text, #eee); cursor: default; white-space: nowrap; box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.12); }
-.beeson-math button.primary { border-color: transparent; background: var(--ed-select, #96f); color: var(--ed-on-select, #fff); }
-.beeson-math button:focus-visible { outline: 3px solid var(--ed-focus, rgba(150, 100, 255, 0.5)); outline-offset: 1px; }
+.beeson-math button.primary { border-color: transparent; background: var(--ed-select); color: var(--ed-on-select); }
+.beeson-math button:focus-visible { outline: 3px solid var(--ed-focus); outline-offset: 1px; }
 .beeson-math button:disabled { opacity: 0.45; }
 .beeson-math .hint { margin-right: auto; color: var(--ed-muted, #636368); font-size: 11px; }
 .beeson-tex .preview { display: flex; align-items: center; justify-content: center; min-height: 56px; max-height: 200px; overflow: auto; padding: 8px 12px; border-radius: 9px; background: var(--ed-hover, rgba(127, 127, 127, 0.1)); color: var(--ed-text, #eee); font-size: 26px; }
@@ -33,7 +33,7 @@ const CSS = `
 .beeson-tex .error:empty { display: none; }
 .beeson-complete { position: fixed; z-index: 90; min-width: 220px; max-width: 360px; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--ed-menu-line, #555); border-radius: 8px; background: var(--ed-menu, #2c2c2e); color: var(--ed-text, #eee); font: 12px/1.3 var(--ed-font, system-ui, sans-serif); box-shadow: 0 10px 32px rgba(0, 0, 0, 0.28); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
 .beeson-complete li { display: flex; align-items: baseline; gap: 10px; padding: 4px 8px; border-radius: 5px; cursor: default; white-space: nowrap; }
-.beeson-complete li[aria-selected="true"] { background: var(--ed-select, #96f); color: var(--ed-on-select, #fff); }
+.beeson-complete li[aria-selected="true"] { background: var(--ed-select); color: var(--ed-on-select); }
 .beeson-complete .glyph { flex: 0 0 30px; align-self: center; display: flex; align-items: center; justify-content: center; height: 22px; overflow: hidden; font-size: 13px; }
 .beeson-complete .glyph svg { max-width: 30px; max-height: 22px; }
 .beeson-complete .name { font: 12px/1.3 ui-monospace, Menlo, Consolas, monospace; }

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { COLORS } from '../src/runtime/colors';
+import { colorCode, PALETTES } from '../src/runtime/colors';
 import { Chrome, findChrome } from './chrome-driver';
 
 const chromePath = findChrome();
@@ -13,11 +13,11 @@ const CASE = fileURLToPath(new URL('../../spec/conformance/colors/', import.meta
 const named = JSON.parse(readFileSync(join(CASE, 'scene.tys'), 'utf8')) as object;
 const COLOR_KEYS = ['color', 'edge', 'fill', 'colors', 'colormap', 'divergent_color'];
 
-function coded(node: unknown, key: string, text: string): unknown {
-  if (typeof node === 'string') return !COLOR_KEYS.includes(key) ? node : node === 'text' ? text : ((COLORS as Record<string, string>)[node] ?? node);
-  if (Array.isArray(node)) return node.map((entry) => coded(entry, key, text));
+function coded(node: unknown, key: string, theme: 'dark' | 'light'): unknown {
+  if (typeof node === 'string') return COLOR_KEYS.includes(key) ? colorCode(node, PALETTES[theme]) : node;
+  if (Array.isArray(node)) return node.map((entry) => coded(entry, key, theme));
   if (node === null || typeof node !== 'object') return node;
-  return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, coded(v, k, text)]));
+  return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, coded(v, k, theme)]));
 }
 
 function mapped(): object {
@@ -100,12 +100,12 @@ describe.skipIf(chromePath === null)('the named colors of a scene', () => {
     expect(await chrome.evaluate<number>(`differing('${a.png}', '${b.png}')`)).toBe(0);
   };
 
-  for (const [theme, other, text] of [
-    ['dark', 'light', '#f2f2ef'],
-    ['light', 'dark', '#141413'],
+  for (const [theme, other] of [
+    ['dark', 'light'],
+    ['light', 'dark'],
   ] as const) {
     it(`are displayed as their codes wherever a color is taken, in the ${theme} theme`, async () => {
-      const codes = coded(named, '', text) as object;
+      const codes = coded(named, '', theme) as object;
       expect(codes).not.toEqual(named);
       await same(await opened(named, theme), await opened(codes, theme));
     }, 60000);

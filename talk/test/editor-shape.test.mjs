@@ -5,7 +5,7 @@ import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { declarationProblem, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { ELEMENT_KINDS, elementText } from '../src/editor/model/templates.ts';
-import { byteExact, click, clickText, drag, frames, panes, places, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, frames, panes, places, press, render, saveAndReopen, showPane, state, type, VALUE } from './helpers/editor.mjs';
 import { shapePath } from '../src/shapes.ts';
 
 describe('shapes made by Insert > Shape', () => {
@@ -665,14 +665,14 @@ describe('the Text pane on the words of shapes', () => {
       const page = await shapePage(platform, WORDS);
       await clickShape(page);
       await disabledInText(page);
-      const before = await places(page, '[aria-label="Paragraph Style"] .value');
+      const before = await places(page, `${VALUE}, [aria-label="List"]`);
       assert.ok(before.length > 30, `only ${before.length} parts are compared`);
       for (const [style, words] of [['subheading', '<h3>Goal</h3>'], ['small', '<p class="small">Goal</p>'], ['caption', '<p class="caption">Goal</p>'], ['footnote', '<div class="foot">Goal</div>'], ['body', '<p>Goal</p>']]) {
         await chooseStyle(page, style);
         await byteExact(page, [[SHAPE_P, SHAPE_P.replace('<p>Goal</p>', words)]]);
         assert.deepEqual(await selected(page), ['div.shape.rounded.tone-accent'], `the selection after ${style}`);
         assert.deepEqual(await panes(page), ['shape', 'text', 'arrange'], `the panes after ${style}`);
-        assert.deepEqual(await places(page, '[aria-label="Paragraph Style"] .value'), before, `a part is moved by ${style}`);
+        assert.deepEqual(await places(page, `${VALUE}, [aria-label="List"]`), before, `a part is moved by ${style}`);
       }
       await exec(page, 'text.style.subheading');
       await undo(page);

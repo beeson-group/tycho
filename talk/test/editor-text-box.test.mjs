@@ -451,7 +451,7 @@ describe('an emptied new text box clicked away', () => {
         if (leaveBy === 'Escape') {
           await press(page, 'Escape');
           await press(page, 'Escape');
-        } else await click(page, '#beeson-edit-panel-format .ed-sec:has([data-command="text.bold"]) h5');
+        } else await click(page, '#beeson-edit-panel-format .ed-step');
         await settle(page);
         assert.equal(await pendings(page), 0, `the box is held outside the file after ${leaveBy}`);
         const left = await render(page);

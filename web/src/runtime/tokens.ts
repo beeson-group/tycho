@@ -1,8 +1,6 @@
-import { COLORS, PALETTES, TOWARD_BACKGROUND } from './colors.js';
+import { bySchemeOfPage, COLORS, PALETTES, TOWARD_BACKGROUND } from './colors.js';
 
 const towardBackground = (t: number) => `color-mix(in srgb, var(--fg) ${Number((100 * (1 - t)).toFixed(1))}%, var(--bg))`;
-
-const bySchemeOfPage = (light: string, dark: string) => `light-dark(${light}, ${dark})`;
 
 export const PART_CSS = [
   ':host {',

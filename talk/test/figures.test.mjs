@@ -25,7 +25,8 @@ const properties = (mode) => {
 };
 const colors = (mode) => {
   const [, dark, light] = /\\ifbeeson@dark([\s\S]*?)\\else([\s\S]*?)\\fi/.exec(STY);
-  return Object.fromEntries([...(mode === 'dark' ? dark : light).matchAll(/\\definecolor\{(\w+)\}\{HTML\}\{([0-9A-Fa-f]{6})\}/g)].map(([, name, hex]) => [name, `#${hex.toLowerCase()}`]));
+  const shared = STY.slice(0, STY.lastIndexOf('\\ifbeeson@dark'));
+  return Object.fromEntries([...(shared + (mode === 'dark' ? dark : light)).matchAll(/\\definecolor\{(\w+)\}\{HTML\}\{([0-9A-Fa-f]{6})\}/g)].map(([, name, hex]) => [name, `#${hex.toLowerCase()}`]));
 };
 const TOKENS = { bg: 'bg', ink: 'text', subtle: 'subtle', muted: 'muted', line: 'line', accent: 'accent', violet: 'violet', blue: 'blue', red: 'red', ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((n) => [`data${n}`, `data-${n}`])) };
 
@@ -51,6 +52,27 @@ test('the colors of the PowerPoint theme and of the scene in the demo decks are 
     assert.ok(scene.includes(`"color":"${dark.accent}"`), deck);
   }
   assert.ok(readFileSync('src/tycho/tycho-scene.py', 'utf8').includes(`ACCENT_OF_BOTH_MODES = "${dark.accent}"`));
+});
+
+test('the violet, the orange, and the weaker gray are those of the Pages, and the two grays differ', () => {
+  const list = readFileSync('../web/src/runtime/colors.ts', 'utf8');
+  const pair = (name) => new RegExp(`^  ${name}: \\{ dark: '(#[0-9a-f]{6})', light: '(#[0-9a-f]{6})' \\},$`, 'm').exec(list).slice(1);
+  const gray = /^  gray: '(#[0-9a-f]{6})',$/m.exec(list)[1];
+  const themes = ['dark', 'light'].map(properties);
+  assert.deepEqual(themes.map((css) => css.violet), pair('stable'));
+  assert.deepEqual(themes.map((css) => css.accent), pair('unstable'));
+  assert.deepEqual(themes.map((css) => [css.muted, css.subtle]), [[gray, '#c8c8c8'], [gray, '#555555']]);
+  const [dark, light] = themes;
+  assert.deepEqual([dark['qr-eye'], dark['text-column-subtle']], [light.violet, dark.subtle]);
+  for (const css of themes) assert.deepEqual([css['trajectory-1'], css['trajectory-2']], ['var(--violet)', 'var(--accent)']);
+  const editor = { select: 'violet', guide: 'accent' };
+  const places = readFileSync('src/editor/shell/places.ts', 'utf8');
+  const app = readFileSync('app/web/src/styles.css', 'utf8').split('@media (prefers-color-scheme: dark)');
+  for (const [part, name] of Object.entries(editor)) {
+    for (const [mode, css] of [['DARK', dark], ['LIGHT', light]]) assert.ok(new RegExp(`TOKENS_${mode} = .*--ed-${part}: ${css[name]};`).test(places), `--ed-${part} ${mode}`);
+    assert.ok(readFileSync('src/editor/present.ts', 'utf8').includes(`--ed-${part}: ${dark[name]};`), `--ed-${part} of the presenter`);
+    assert.ok(app[0].includes(`  --${part}: ${light[name]};`) && app[1].includes(`    --${part}: ${dark[name]};`), `--${part} of the web app`);
+  }
 });
 
 const tools = findTools();
@@ -195,9 +217,9 @@ test('a pgfplots figure from a CSV file is fitted to its box, with its curves as
     assert.match(x, /<use [^>]*xlink:href='#tikz-decay-/);
     assert.ok(!/ id='(?!tikz-decay-)/.test(svg));
   }
-  assert.match(figure.dark, /#f08050/i);
-  assert.match(figure.light, /#c8571e/i);
-  assert.doesNotMatch(figure.dark, /#c8571e/i);
+  assert.match(figure.dark, /#ff7a3d/i);
+  assert.match(figure.light, /#dc4c12/i);
+  assert.doesNotMatch(figure.dark, /#dc4c12/i);
   assert.deepEqual(run(text).decay, figure);
   assert.throws(() => readFileSync(join(dir, 'tikz', 'decay.js')));
 });

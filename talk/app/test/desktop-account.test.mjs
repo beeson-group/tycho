@@ -276,6 +276,51 @@ test('a sign-in that GitHub took back ends on the device', async (t) => {
   assert.deepEqual([device.account.current, ended, existsSync(device.file)], [null, 1, false]);
 });
 
+const loseAnswer = (t) =>
+  onFirst(t, 'POST', '/sign-in', async (send) => {
+    await send();
+    throw new TypeError('fetch failed');
+  });
+
+for (const isRestarted of [false, true])
+  test(`a person whose renewed session did not arrive is signed in again without the browser${isRestarted ? ', also after a restart' : ''}`, async (t) => {
+    const server = await syncServer(t);
+    const device = deviceOf(t, server);
+    await device.account.signIn();
+    const { session } = device.account.current;
+    const [{ hash }] = rows(server, 'SELECT hash FROM sessions');
+    loseAnswer(t);
+    await assert.rejects(device.account.current.renewSession(), { message: 'fetch failed' });
+    const [lost] = rows(server, 'SELECT hash FROM sessions');
+    assert.notEqual(lost.hash, hash);
+    assert.equal(device.account.current.session, session);
+    if (isRestarted) {
+      await device.account.close();
+      await device.start().start();
+    }
+    assert.deepEqual(await device.account.current.talks(), []);
+    assert.notEqual(device.account.current.session, session);
+    assert.equal(device.opened.length, 1);
+    const renewed = device.account.current.session;
+    await device.start().start();
+    assert.equal(device.account.current.session, renewed);
+  });
+
+test('a person whose renewed session did not arrive is signed out on the device when GitHub took the sign-in back', async (t) => {
+  const server = await syncServer(t);
+  const device = deviceOf(t, server);
+  await device.account.signIn();
+  let ended = 0;
+  device.account.onChange = () => ended++;
+  loseAnswer(t);
+  await assert.rejects(device.account.current.renewSession(), { message: 'fetch failed' });
+  assert.deepEqual([ended, existsSync(device.file)], [0, true]);
+  server.github.people.clear();
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 11 * 60_000 });
+  await assert.rejects(device.account.current.talks(), { status: 403 });
+  assert.deepEqual([device.account.current, ended, existsSync(device.file)], [null, 1, false]);
+});
+
 test('Sign Out ends the session, removes both tokens at GitHub, and leaves the gist', async (t) => {
   const server = await syncServer(t);
   const device = deviceOf(t, server);
@@ -296,14 +341,13 @@ test('Sign Out ends the session, removes both tokens at GitHub, and leaves the g
 });
 
 for (const when of ['the server answers', 'the renewed session is written'])
-  test(`Sign Out while a session is renewed, before ${when}, leaves no sign-in on the device and no renewed session on the server`, async (t) => {
+  test(`Sign Out while a session is renewed, before ${when}, leaves no sign-in on the device and no session on the server`, async (t) => {
     const server = await syncServer(t);
     const hold = held();
     let isWrite = false;
     const seal = async (text) => (isWrite && (await hold.pass()), keychain.seal(text));
     const device = deviceOf(t, server, { keychain: { ...keychain, seal } });
     await device.account.signIn();
-    const [{ hash }] = rows(server, 'SELECT hash FROM sessions');
     if (when === 'the server answers')
       onFirst(t, 'POST', '/sign-in', async (send) => {
         const answer = await send();
@@ -317,8 +361,8 @@ for (const when of ['the server answers', 'the renewed session is written'])
     hold.release();
     await Promise.all([signedOut, renewed]);
     await device.account.close();
-    const renewals = rows(server, 'SELECT * FROM sessions WHERE hash <> ?', hash).length;
-    assert.deepEqual([existsSync(device.file), renewals, server.github.people.size], [false, 0, 0]);
+    const sessions = rows(server, 'SELECT * FROM sessions').length;
+    assert.deepEqual([existsSync(device.file), sessions, server.github.people.size], [false, 0, 0]);
     await device.start().start();
     assert.equal(device.account.current, null);
   });

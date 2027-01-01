@@ -26,7 +26,6 @@ const FOLD_AFTER = 500;
 const FOLD_BYTES = BOX_MAX;
 const RELOAD_AFTER = 60_000;
 export const PIECE_BYTES = BOX_MAX - SEAL_BYTES;
-const CHANGE_LETTERS = BOX_MAX / 8;
 
 export type Arrived = Change & { account: number; time: number; size: number };
 type Sent = { seq: number; base: Version; box: Bytes | null };
@@ -235,10 +234,6 @@ export class SyncTalk {
     return knows(this.past, version);
   }
 
-  edit(text: string, from?: string): void {
-    this.device!.edit(text, from);
-  }
-
   change(patches: Patch[]): void {
     this.device!.change(patches);
   }
@@ -256,7 +251,7 @@ export class SyncTalk {
   send(): Promise<boolean> {
     return this.alone(async () => {
       const { device } = this;
-      const flight = device!.takeOff(CHANGE_LETTERS);
+      const flight = device!.takeOff();
       if (!flight || flight.answer) return false;
       if (this.sent?.seq !== flight.seq) {
         this.sent = { seq: flight.seq, base: this.version, box: null };
@@ -265,14 +260,15 @@ export class SyncTalk {
       const { sent } = this;
       sent.box ??= await this.sealed(flight);
       try {
-        await this.account.request('POST', `talks/${this.id}/changes?client=${device!.client}&seq=${flight.seq}&base=${sent.base}`, sent.box);
+        const path = `talks/${this.id}/changes?client=${device!.client}&seq=${flight.seq}&base=${sent.base}`;
+        flight.answer = (await this.account.json<{ n: number }>('POST', path, sent.box)).n;
+        return true;
       } catch (e) {
+        if (e instanceof SyncError && e.status === 413) flight.answer = 'refused';
         if (!(e instanceof SyncError) || e.status !== 409) throw e;
         flight.answer = 'late';
         return false;
       }
-      flight.answer = 'stored';
-      return true;
     });
   }
 
@@ -284,7 +280,7 @@ export class SyncTalk {
     const { feed, changes, parts } = await this.feed(`wait=${wait}`);
     if (this.version !== asked) return;
     if (!feed.follows || parts.some((part) => this.differs(this.known.get(part.id), part, feed.past))) return this.alone(() => this.load());
-    if (changes.length) this.beforePatches();
+    if (changes.length || device.flight?.answer) this.beforePatches();
     const patches = device.follow(changes, nOf(feed));
     if (answered && answered === device.flight) device.sendAgain();
     this.own = changes.filter(({ client }) => client === device.client).at(-1)?.n ?? this.own;
@@ -292,7 +288,7 @@ export class SyncTalk {
     if (sum !== undefined) device.order.isDoubted ||= (device.order.sumAt(upto!) ?? sum) !== sum;
     for (const part of parts) this.take(part);
     this.arrived(feed, changes, patches);
-    if (this.version !== asked || changes.length || parts.length) this.onSave(changes);
+    if (this.version !== asked || changes.length || parts.length || patches.length) this.onSave(changes);
     if (device.order.isDoubted && Date.now() - this.reloaded >= RELOAD_AFTER) {
       this.reloaded = Date.now();
       return this.alone(() => this.load());
@@ -419,12 +415,14 @@ export class SyncTalk {
     const known = changes.filter((change) => change.n <= n);
     next.follow(known, Math.max(next.n, Math.min(n, nOf(feed))));
     const isLost = feed.common !== n || (n >= feed.upto && next.text !== device?.order.text);
-    const isOpen = (feed.common ?? -1) >= (device?.flight?.base ?? 0);
+    const isOpen = !isLost && (device?.flight?.base ?? 0) >= feed.upto;
+    const rest = changes.slice(known.length);
+    if (isLost) next.follow(rest.splice(0), nOf(feed));
     this.own = 0;
     this.sizes = [];
     this.device ??= new Device(newClient(), next);
     const patches = device?.moveTo(next, isLost, isOpen) ?? [];
-    const later = this.device.follow(changes.slice(known.length), nOf(feed));
+    const later = this.device.follow(rest, nOf(feed));
     next.isDoubted = false;
     this.arrived(feed, changes, compose(patches, later));
     const wrong = [...this.known.values()].filter((part) => this.differs(part, parts.get(part.id), feed.past));

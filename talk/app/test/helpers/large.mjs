@@ -1,6 +1,6 @@
 import { createServer, connect } from 'node:net';
 import { SyncAccount } from '../../../src/sync/talk.ts';
-import { registrationOf } from './sync.mjs';
+import { edit, registrationOf } from './sync.mjs';
 
 export const CHANGES = 300;
 const SLIDES = 100;
@@ -36,7 +36,7 @@ export async function changing({ url, session, key }) {
     for (let i = 0; i < count; i++) {
       const { text } = talk;
       const at = text.indexOf('.</p>', text.indexOf(`<h2>Slide ${1 + (word % (SLIDES - 1))}</h2>`));
-      talk.edit(`${text.slice(0, at)} word${word++}${text.slice(at)}`);
+      edit(talk, `${text.slice(0, at)} word${word++}${text.slice(at)}`);
       while (talk.unsent) await talk.sync();
     }
     return word;

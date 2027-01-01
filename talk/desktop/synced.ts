@@ -2,8 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Mark } from '../app/web/src/desktop-labels.ts';
 import type { AppliedOp, Patch } from '../src/session/protocol.ts';
-import type { Aside } from '../src/sync/device.ts';
-import { composed } from '../src/sync/patches.ts';
+import { joined, type Aside } from '../src/sync/device.ts';
 import { FORMAT } from '../src/sync/protocol.ts';
 import { KEEP_SYNCED, type DeviceJournals } from './journal.ts';
 import type { Batch, KeptAside, Kind, SavedRows } from './sync-calls.ts';
@@ -102,12 +101,12 @@ export class SyncedTalks {
     return (this.journals.run(UNSENT) as { project: string }[]).map(({ project }) => project);
   }
 
-  edits(project: string): Patch[] {
-    return composed(this.list(project, 'edit').map(({ value }) => JSON.parse(value) as Patch[]));
+  edits(project: string): Patch[][] {
+    return joined(this.list(project, 'edit').flatMap(({ value }) => JSON.parse(value) as Patch[][]));
   }
 
   private addEdit(project: string, patches: Patch[]): void {
-    const [row] = this.journals.run(ADD_EDIT, project, JSON.stringify(patches)) as { name: number }[];
+    const [row] = this.journals.run(ADD_EDIT, project, JSON.stringify([patches])) as { name: number }[];
     if (!row || row.name % EDITS) return;
     const all = this.edits(project);
     this.together(() => {

@@ -1,5 +1,5 @@
-import { apply, checksum, valid, type Patch } from '../session/patch.ts';
-import { composed, PatchedText, shiftWhole } from './patches.ts';
+import { apply, checksum, type Patch } from '../session/patch.ts';
+import { areValid, composed, PatchedText, shiftWhole } from './patches.ts';
 import { WINDOW } from './protocol.ts';
 
 const CHECK_EVERY = 64;
@@ -48,7 +48,7 @@ export class Order {
     return checksum(apply(text, composed(this.placed.filter((one) => one.n > from && one.n <= n).map(({ patches }) => patches))));
   }
 
-  place({ base, client, content }: Pick<Change, 'base' | 'client' | 'content'>): Patch[] | null {
+  private place({ base, client, content }: Pick<Change, 'base' | 'client' | 'content'>): Patch[] | null {
     if (!content || base < this.oldest) return null;
     const sum = this.sumFor(base);
     if (content.sum && sum && content.sum !== sum) {
@@ -58,7 +58,7 @@ export class Order {
     let first = this.placed.length;
     while (first > 0 && this.placed[first - 1].n > base) first--;
     const over = this.placed.slice(first);
-    if (!valid(content.patches, over[0]?.lengthBefore ?? this.all.length)) return null;
+    if (!areValid(content.patches, over[0]?.lengthBefore ?? this.all.length)) return null;
     let patches: Patch[] | null = content.patches;
     for (const one of over) if (!(patches = shiftWhole(patches, one.patches, one.client < client))) return null;
     return patches;

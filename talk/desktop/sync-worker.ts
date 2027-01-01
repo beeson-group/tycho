@@ -4,9 +4,9 @@ import { open, rm, type FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { parentPort, receiveMessageOnPort, workerData, type MessagePort } from 'node:worker_threads';
 import { operationOf } from '../src/edit/history.ts';
-import { shift, valid, type Patch } from '../src/session/patch.ts';
+import { shift, type Patch } from '../src/session/patch.ts';
 import type { Version } from '../src/session/protocol.ts';
-import { compose, composed, shiftWhole } from '../src/sync/patches.ts';
+import { areValid, compose, shiftWhole } from '../src/sync/patches.ts';
 import { PersonKey, TalkKey, toBase64Url, utf8, type Bytes } from '../src/sync/seal.ts';
 import { PIECE_BYTES, startAt, SyncAccount, SyncError, SyncTalk, type Arrived, type Source, type Start, type TalkState } from '../src/sync/talk.ts';
 import { patient } from './patient.ts';
@@ -149,8 +149,10 @@ class OpenTalk {
       this.save();
     };
     const { text, ops } = this.ask(null);
-    const typed = composed(ops);
-    if (valid(typed, talk.text.length)) this.take(typed);
+    for (const step of ops) {
+      if (!areValid(step, talk.text.length)) break;
+      this.take(step);
+    }
     if (talk.text !== text) this.take(operationOf(talk.text, text!));
     return this;
   }
@@ -161,7 +163,7 @@ class OpenTalk {
   }
 
   look(): void {
-    this.take(composed(this.ask(null).ops));
+    for (const step of this.ask(null).ops) this.take(step);
   }
 
   settle(): void {
@@ -236,11 +238,12 @@ class OpenTalk {
           this.parts = (batch.rows.find(([kind]) => kind === 'parts')?.[2] as string | undefined) ?? this.parts;
           break;
         }
-        const typed = composed(ops);
-        const mine = shiftWhole(typed, this.pending, true);
-        if (!mine) throw closed();
-        this.pending = shift(this.pending, typed, false)!;
-        this.talk.change(mine);
+        for (const step of ops) {
+          const mine = shiftWhole(step, this.pending, true);
+          if (!mine) throw closed();
+          this.pending = shift(this.pending, step, false)!;
+          this.talk.change(mine);
+        }
       }
     } catch (e) {
       for (const file of files) rmSync(join(dir, file), { force: true });

@@ -1,40 +1,57 @@
-import { apply, diff, invert, shift, unsliced, type Patch } from '../session/patch.ts';
+import { apply, shift, unsliced, wellFormed, type Patch } from '../session/patch.ts';
 import { CLIENTS, type Change, type Order } from './order.ts';
-import { compose, composed, isConflict, parted, PatchedText, shiftWhole, wordDiff } from './patches.ts';
+import { compose, composed, moveSteps, PatchedText, shiftWhole, wordDiff } from './patches.ts';
 
 export type Aside = { base: string; mine: string };
-export type Flight = { seq: number; base: number; patches: Patch[]; now: Patch[]; answer: 'stored' | 'late' | null };
-export type Unsent = { seq: number; flight: Flight | null; buffer: Patch[] };
+export type Flight = { seq: number; base: number; steps: Patch[][]; patches: Patch[]; now: Patch[]; answer: number | 'late' | 'refused' | null };
+export type Unsent = { flight: Flight | null; buffer: Patch[][] };
 
-const isInside = (a: Patch, b: Patch): boolean => b.start <= a.start && a.end <= b.end;
-const isDone = (edit: Patch, by: Patch): boolean => isInside(edit, by) && edit.text === by.text && (!edit.text || isInside(by, edit));
+const SEQS = 1e15;
 
-const linesOf = (text: string): string[] =>
-  text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line && !/^<\/?\w+>$/.test(line));
-const isMostlyIn = (lines: string[], others: Set<string>): boolean => lines.length > 0 && 2 * lines.filter((line) => others.has(line)).length >= lines.length;
+const isCut = (text: string, i: number) => text.codePointAt(i - 1)! > 0xffff;
+function withWholeCharacters({ start, end, text }: Patch, page: string): Patch {
+  const [from, to] = [isCut(page, start) ? start - 1 : start, isCut(page, end) ? end + 1 : end];
+  return { start: from, end: to, text: unsliced(wellFormed(page.slice(from, start) + text + page.slice(end, to))) };
+}
+
+const editsIn = (patches: Patch[], base: () => string): Patch[] =>
+  patches.filter(({ start, end, text }) => end - start !== text.length || base().slice(start, end) !== text);
+
+function isGoingOn(step: Patch[], last: Patch[]): boolean {
+  let moved = 0;
+  return (
+    step.length === 1 &&
+    last.some(({ start, end, text }) => {
+      const from = start + moved;
+      moved += text.length - (end - start);
+      return step[0].start <= from + text.length && from <= step[0].end;
+    })
+  );
+}
+
+export function joined(steps: Patch[][]): Patch[][] {
+  const all: Patch[][] = [];
+  for (const step of steps) all.push(all.length && isGoingOn(step, all.at(-1)!) ? compose(all.pop()!, step) : step);
+  return all;
+}
 
 export class Device {
   readonly client: string;
   order: Order;
   flight: Flight | null;
   asides: Aside[] = [];
-  private buffer: Patch[];
-  private seq: number;
+  private buffer: Patch[][];
   private readonly page: PatchedText;
   private received: Patch[][] = [];
   private isAside = false;
 
-  constructor(client: string, order: Order, { seq, flight, buffer }: Unsent = { seq: 0, flight: null, buffer: [] }) {
+  constructor(client: string, order: Order, { flight, buffer }: Unsent = { flight: null, buffer: [] }) {
     this.client = client;
     this.order = order;
-    this.seq = seq;
     this.flight = flight;
     this.buffer = buffer;
     this.page = new PatchedText(order.text);
-    for (const patches of [flight?.now ?? [], buffer]) this.page.change(patches);
+    for (const patches of [flight?.now ?? [], ...buffer]) this.page.change(patches);
   }
 
   get text(): string {
@@ -46,37 +63,29 @@ export class Device {
   }
 
   get unsent(): Unsent {
-    return { seq: this.seq, flight: this.flight, buffer: this.buffer };
-  }
-
-  edit(text: string, from = this.text): void {
-    const edits = diff(from, text);
-    if (from === this.text) return this.change(edits);
-    const later = wordDiff(from, this.text);
-    const free = this.freeOf(
-      edits,
-      later,
-      () => from,
-      () => ({ base: from, mine: text }),
-    );
-    this.isAside = false;
-    this.change(shift(free, later)!);
+    return { flight: this.flight, buffer: this.buffer };
   }
 
   change(patches: Patch[]): void {
-    this.buffer = compose(
-      this.buffer,
-      patches.map((patch) => ({ ...patch, text: unsliced(patch.text) })),
+    const { text } = this;
+    const step = editsIn(
+      patches.map((patch) => withWholeCharacters(patch, text)),
+      () => text,
     );
-    this.page.change(patches);
+    const last = this.buffer.at(-1);
+    if (last && isGoingOn(step, last)) {
+      this.buffer.pop();
+      const before = () => apply(this.order.text, composed([this.flight?.now ?? [], ...this.buffer]));
+      this.keep(editsIn(compose(last, step), before));
+    } else this.keep(step);
+    this.page.change(step);
   }
 
-  takeOff(letters?: number): Flight | null {
+  takeOff(): Flight | null {
     if (this.flight) return this.flight;
-    const isEdit = ({ start, end, text }: Patch) => end - start !== text.length || this.order.text.slice(start, end) !== text;
-    const [patches, rest] = parted(this.buffer.filter(isEdit), letters);
-    this.buffer = rest;
-    if (patches.length) this.flight = { seq: ++this.seq, base: this.order.n, patches, now: patches, answer: null };
+    const patches = editsIn(composed(this.buffer), () => this.order.text);
+    if (patches.length) this.flight = { seq: Math.floor(Math.random() * SEQS), base: this.order.n, steps: this.buffer, patches, now: patches, answer: null };
+    this.buffer = [];
     return this.flight;
   }
 
@@ -86,7 +95,7 @@ export class Device {
   }
 
   recall(): void {
-    if (this.flight) this.buffer = compose(this.flight.now, this.buffer);
+    if (this.flight) this.buffer = [...this.flight.steps, ...this.buffer];
     this.flight = null;
   }
 
@@ -94,66 +103,70 @@ export class Device {
     this.order.follow(changes, to, ({ client, seq }, patches) => {
       if (client === this.client && seq === this.flight?.seq) {
         if (patches) this.flight = null;
-        else this.recall();
+        else if (this.order.isDoubted) this.recall();
+        else this.giveUp();
       } else if (patches?.length) this.receive(patches, client < this.client);
     });
+    const answer = this.flight?.answer;
+    if (answer === 'refused' || (typeof answer === 'number' && answer <= this.order.n)) this.giveUp();
     return this.takeReceived();
   }
 
   moveTo(order: Order, isLost: boolean, isOpen: boolean): Patch[] {
     let base = this.order.text;
-    let text = order.text;
     const { flight } = this;
     if (flight) {
-      const known = order.applied.get(this.client);
+      const [last, known] = [this.order, order].map(({ applied }) => applied.get(this.client));
       const isApplied = known?.seq === flight.seq;
-      const isUnknown = !known && order.applied.size >= CLIENTS;
-      const now = !isApplied && isOpen ? order.place({ base: flight.base, client: this.client, content: flight }) : null;
-      if (now || isUnknown || (isApplied && !known.isVoid)) {
+      const isUnknown = !isApplied && !isOpen && !isLost && (known ? known.seq !== last?.seq : order.applied.size >= CLIENTS);
+      if (isUnknown || (isApplied && !known.isVoid)) {
         base = apply(base, flight.now);
-        text = now ? apply(text, now) : text;
         isLost ||= isUnknown;
-        this.flight = now && { ...flight, now, answer: null };
-      } else this.recall();
+        this.flight = null;
+      } else if (!isOpen) this.recall();
     }
-    const over = wordDiff(base, text);
-    if (isLost && over.length) this.setAside({ base: this.order.text, mine: this.text });
+    const over = wordDiff(base, order.text);
+    if (isLost && over.length) this.setAside();
     this.rebase(over, true, () => base);
     this.order = order;
     return this.takeReceived();
   }
 
+  private keep(step: Patch[]): void {
+    if (step.length) this.buffer.push(step);
+  }
+
   private receive(patches: Patch[], isFirst: boolean): void {
-    const { flight } = this;
+    const { flight, order } = this;
     const now = flight && shiftWhole(flight.now, patches, isFirst);
-    if (!now) this.recall();
-    const before = now ? flight.now : [];
-    this.rebase(shift(patches, before, !isFirst)!, isFirst, () => apply(this.order.text, before));
-    if (now) flight.now = now;
+    if (!now) {
+      this.recall();
+      return this.rebase(patches, isFirst, () => order.text);
+    }
+    const over = shift(patches, flight.now, !isFirst)!;
+    const sent = moveSteps(flight.steps, patches, isFirst, () => order.text);
+    const isSame = !sent.undo.length && sent.over.every(({ start }, i) => start === over[i].start);
+    const before = flight.now;
+    this.rebase(over, isFirst, () => apply(order.text, before));
+    Object.assign(flight, { now, steps: isSame ? sent.steps : [now] });
   }
 
-  private rebase(over: Patch[], isFirst: boolean, base: () => string): void {
-    const free = this.freeOf(this.buffer, over, base, () => ({ base: this.order.text, mine: this.text }));
-    if (free !== this.buffer) this.show(invert(base(), this.buffer).filter((_, i) => !free.includes(this.buffer[i])));
-    this.show(shift(over, free, !isFirst)!);
-    this.buffer = shift(free, over, isFirst)!;
+  private giveUp(): void {
+    const { length } = this.flight!.steps;
+    this.recall();
+    this.rebase([], true, () => this.order.text, length);
   }
 
-  private freeOf(edits: Patch[], over: Patch[], base: () => string, aside: () => Aside): Patch[] {
-    let read: string | undefined;
-    const hit = edits.filter((edit) => over.some((patch) => isConflict(edit, patch) && isConflict(edit, patch, (read ??= base()))));
-    if (!hit.length) return edits;
-    const text = read!;
-    const removed = ({ start, end }: Patch) => linesOf(text.slice(start, end));
-    const added = (edit: Patch) => linesOf(edit.text);
-    const [gone, come] = [removed, added].map((of) => new Set(hit.flatMap(of)));
-    const out = new Set([...hit, ...edits.filter((edit) => isMostlyIn(added(edit), gone) || isMostlyIn(removed(edit), come))]);
-    if (out.size > hit.length || hit.some((edit) => !over.some((patch) => isDone(edit, patch)))) this.setAside(aside());
-    return edits.filter((edit) => !out.has(edit));
+  private rebase(patches: Patch[], isFirst: boolean, base: () => string, out?: number): void {
+    const { steps, undo, over, isLost } = moveSteps(this.buffer, patches, isFirst, base, out);
+    if (isLost) this.setAside();
+    this.show(undo);
+    this.show(over);
+    this.buffer = steps;
   }
 
-  private setAside(aside: Aside): void {
-    if (!this.isAside) this.asides.push(aside);
+  private setAside(): void {
+    if (!this.isAside) this.asides.push({ base: this.order.text, mine: this.text });
     this.isAside = true;
   }
 

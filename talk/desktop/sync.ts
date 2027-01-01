@@ -11,8 +11,7 @@ import { Comments, type SharedComments } from '../src/edit/comments.ts';
 import { personIdOf } from '../src/edit/people.ts';
 import type { ProjectSession } from '../src/edit/project.ts';
 import { deriveTex } from '../src/edit/tex.ts';
-import { invert, type Patch } from '../src/session/patch.ts';
-import { parted } from '../src/sync/patches.ts';
+import { invert, MAX_PATCHES, type Patch } from '../src/session/patch.ts';
 import { FORMAT, type TalkInfo } from '../src/sync/protocol.ts';
 import { NewerFormat } from '../src/sync/seal.ts';
 import { SyncError, type SyncAccount } from '../src/sync/talk.ts';
@@ -268,7 +267,7 @@ export class DeviceSync {
     const session = this.ended ? null : this.options.pool.current(project);
     if (!session) throw closed();
     const { authority } = session;
-    if (v === null) return { v: authority.version, ops: [this.synced.edits(project)], text: authority.text, stored: false };
+    if (v === null) return { v: authority.version, ops: this.synced.edits(project), text: authority.text, stored: false };
     const since = authority.since(v);
     if (!since) throw closed();
     if (!batch || since.length) return { v: authority.version, ops: since.map((op) => op.patches), stored: false };
@@ -283,7 +282,7 @@ export class DeviceSync {
     try {
       this.synced.together(() => {
         this.synced.store(project, batch);
-        for (let [part, rest] = parted(patches); part.length; [part, rest] = parted(rest)) enter(part);
+        for (let end = patches.length; end > 0; end -= MAX_PATCHES) enter(patches.slice(Math.max(0, end - MAX_PATCHES), end));
       });
     } catch (e) {
       for (const change of [...undo]) enter(change);

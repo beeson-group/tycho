@@ -3,11 +3,13 @@ import test from 'node:test';
 import { apply, checksum, diff, shiftOffset, valid } from '../src/session/patch.ts';
 import { Device } from '../src/sync/device.ts';
 import { Order } from '../src/sync/order.ts';
-import { compose, composed, parted, wordDiff } from '../src/sync/patches.ts';
+import { compose, composed, PatchedText, wordDiff } from '../src/sync/patches.ts';
 import { random } from './helpers/devices.mjs';
 
 const DECK = `<body>\n${Array.from({ length: 4 }, (_, i) => `<section>\n  <h2>Slide ${i}</h2>\n  <p>Words of slide ${i}.</p>\n</section>\n`).join('')}</body>\n`;
 const SLIDE = DECK.slice(DECK.indexOf('<section>'), DECK.indexOf('</section>') + '</section>\n'.length);
+
+const edit = (device, text) => device.change(diff(device.text, text));
 
 const randomPatches = (r, length, most = 3) => {
   const at = Array.from({ length: 2 * (1 + r.int(most)) }, () => r.int(length + 1)).sort((a, b) => a - b);
@@ -29,18 +31,14 @@ class Talk {
     order.follow(this.stored, this.stored.length);
     return order;
   }
-  send(device, letters) {
-    const flight = device.takeOff(letters);
+  send(device) {
+    const flight = device.takeOff();
     if (!flight || flight.answer) return;
-    flight.answer = 'stored';
     const { client } = device;
-    this.stored.push({
-      n: this.stored.length + 1,
-      base: flight.base,
-      client,
-      seq: flight.seq,
-      content: { patches: flight.patches, sum: device.order.sumFor(flight.base) },
-    });
+    const { base, seq, patches } = flight;
+    const earlier = this.stored.find((one) => one.client === client && one.seq === seq);
+    flight.answer = earlier?.n ?? this.stored.length + 1;
+    if (!earlier) this.stored.push({ n: flight.answer, base, client, seq, content: { patches, sum: device.order.sumFor(base) } });
   }
   receive(device, to = this.stored.length) {
     const { text } = device;
@@ -73,8 +71,6 @@ test('two lists of patches are composed to one that gives the same text', () => 
       now = apply(now, lists.at(-1));
     }
     assert.equal(apply(text, composed(lists)), now, JSON.stringify(lists));
-    const [first, rest] = parted(composed(lists), r.int(6));
-    assert.equal(apply(apply(text, first), rest), now, JSON.stringify(lists));
   }
 });
 
@@ -109,18 +105,14 @@ test('the letters of a word are composed to one patch, and a letter that was typ
   assert.deepEqual(compose([{ start: 5, end: 8, text: '' }], [{ start: 5, end: 5, text: 'new' }]), [{ start: 5, end: 8, text: 'new' }]);
 });
 
-test('the first part of a large edit does not cut a character in two', () => {
-  assert.deepEqual(parted([{ start: 2, end: 4, text: 'a😀b' }], 2), [[{ start: 2, end: 4, text: 'a' }], [{ start: 3, end: 3, text: '😀b' }]]);
-});
-
 test('close unsent edits stay apart, so that the word of another person lands between them', () => {
   const talk = new Talk('<p>The halo is near the orb.</p>', 'ann', 'ben');
   const [ann, ben] = talk.devices;
-  ben.edit(ben.text.replace('orb', 'orb today'));
+  edit(ben, ben.text.replace('orb', 'orb today'));
   talk.send(ben);
-  for (const letter of ['s']) ann.edit(ann.text.replace('halo ', `halo${letter} `));
-  ann.edit(ann.text.replace('orb', 'orbi'));
-  ann.edit(ann.text.replace('orbi', 'orbit'));
+  for (const letter of ['s']) edit(ann, ann.text.replace('halo ', `halo${letter} `));
+  edit(ann, ann.text.replace('orb', 'orbi'));
+  edit(ann, ann.text.replace('orbi', 'orbit'));
   assert.equal(talk.settle(), '<p>The halos is near the orbit today.</p>');
 });
 
@@ -158,9 +150,10 @@ for (const [who, other] of [
 test('an unsent edit that conflicts with a stored one is set aside, and the other edits of the person are sent', () => {
   const talk = new Talk(DECK, 'ann', 'ben');
   const [ann, ben] = talk.devices;
-  ben.edit(DECK.replace(SLIDE, ''));
+  edit(ben, DECK.replace(SLIDE, ''));
   talk.send(ben);
-  ann.edit(DECK.replace('Words of slide 0', 'Words of Ann').replace('Slide 2', 'Slide of Ann'));
+  edit(ann, DECK.replace('Words of slide 0', 'Words of Ann'));
+  edit(ann, ann.text.replace('Slide 2', 'Slide of Ann'));
   const mine = ann.text;
   talk.send(ann);
   const text = DECK.replace(SLIDE, '').replace('Slide 2', 'Slide of Ann');
@@ -174,8 +167,8 @@ test('an unsent edit that conflicts with a stored one is set aside, and the othe
 test('a change that conflicts with an earlier one is void on every device, and its edits are not sent again', () => {
   const talk = new Talk(DECK, 'ann', 'ben', 'cy');
   const [ann, ben] = talk.devices;
-  ann.edit(DECK.replace('Words of slide 0', 'Words of Ann'));
-  ben.edit(DECK.replace('Words of slide 0', 'Words of Ben'));
+  edit(ann, DECK.replace('Words of slide 0', 'Words of Ann'));
+  edit(ben, DECK.replace('Words of slide 0', 'Words of Ben'));
   talk.send(ann);
   talk.send(ben);
   assert.equal(talk.settle(), DECK.replace('Words of slide 0', 'Words of Ann'));
@@ -242,6 +235,26 @@ const ORBITS = [
   '<h2>Ships</h2>\n<p>The fuel of the probe is used in a few days.</p>\n',
 ];
 
+test('a word that a device wrote while it was far behind is not put into a word that another person has finished', () => {
+  const base = '<p>The long table near this point has a cap and a dax.</p>';
+  for (const [at, word, server] of [
+    [' and a', ' hadron', base.replace('cap and', 'capital band')],
+    ['dax', 'hadron ', base.replace('a dax', 'an orbitdax')],
+  ]) {
+    const ann = new Device('ann', new Order(base, 0));
+    typed(ann, at, word);
+    const mine = ann.text;
+    ann.moveTo(new Order(server, 2000), false, false);
+    const words = ann.text.match(/[a-z]+/gi);
+    const isHeld = ann.asides.some((aside) => aside.mine === mine);
+    assert.ok(words.includes('hadron') || isHeld, ann.text);
+    assert.deepEqual(
+      words.filter((one) => one !== 'hadron'),
+      server.match(/[a-z]+/gi),
+    );
+  }
+});
+
 test('an edit of a device that was far behind is set aside when its line has become a line of another slide', () => {
   const ann = new Device('ann', new Order(`<body>\n${ORBITS[0]}</body>\n`, 0));
   const { text } = ann;
@@ -282,8 +295,8 @@ test('a text is set aside once when several of its edits conflict with what was 
   const talk = new Talk(DECK, 'ann', 'ben');
   const [ann, ben] = talk.devices;
   for (const i of [0, 1, 2]) {
-    ann.edit(ann.text.replace(`Words of slide ${i}`, `Words of Ann ${i}`));
-    ben.edit(ben.text.replace(`Words of slide ${i}`, `Words of Ben ${i}`));
+    edit(ann, ann.text.replace(`Words of slide ${i}`, `Words of Ann ${i}`));
+    edit(ben, ben.text.replace(`Words of slide ${i}`, `Words of Ben ${i}`));
     talk.send(ben);
     talk.receive(ben);
   }
@@ -296,10 +309,10 @@ test('a text is set aside once when several of its edits conflict with what was 
 test('nothing is set aside when two people make the same edit, or remove words of a slide that is gone', () => {
   const talk = new Talk(DECK, 'ann', 'ben');
   const [ann, ben] = talk.devices;
-  for (const device of talk.devices) device.edit(device.text.replace('Words of slide 1', 'The same words'));
-  ben.edit(ben.text.replace(SLIDE, ''));
+  for (const device of talk.devices) edit(device, device.text.replace('Words of slide 1', 'The same words'));
+  edit(ben, ben.text.replace(SLIDE, ''));
   talk.send(ben);
-  ann.edit(ann.text.replace('Words of slide 0', ''));
+  edit(ann, ann.text.replace('Words of slide 0', ''));
   assert.equal(talk.settle(), DECK.replace(SLIDE, '').replace('Words of slide 1', 'The same words'));
   for (const { asides } of talk.devices) assert.deepEqual(asides, []);
 });
@@ -336,34 +349,227 @@ for (const [what, theirs, mine, text] of [
   test(`a slide or a word that was moved is in the talk once when ${what}`, () => {
     const talk = new Talk(DECK, 'ann', 'ben');
     const [ann, ben] = talk.devices;
-    ben.edit(theirs(DECK));
+    edit(ben, theirs(DECK));
     talk.send(ben);
-    ann.edit(mine(DECK));
+    edit(ann, mine(DECK));
     talk.send(ann);
     assert.equal(talk.settle(), text(DECK));
     assert.deepEqual(ann.asides, [{ base: DECK, mine: mine(DECK) }]);
   });
 
+const typed = (device, before, text) => {
+  const at = device.text.indexOf(before);
+  device.change([{ start: at, end: at, text }]);
+};
+const slideOf = (text, i) => {
+  const start = text.lastIndexOf('<section>', text.indexOf(`<h2>Slide ${i}</h2>`));
+  return { start, end: text.indexOf('</section>\n', start) + '</section>\n'.length };
+};
+const toEnd = (device, i) => {
+  const { text } = device;
+  const { start, end } = slideOf(text, i);
+  const at = text.indexOf('</body>');
+  device.change([
+    { start, end, text: '' },
+    { start: at, end: at, text: text.slice(start, end) },
+  ]);
+};
+const titles = (text) => [...text.matchAll(/<h2>Slide (\d)/g)].map(([, i]) => i).join('');
+
+for (const way of ['received', 'loaded'])
+  for (const isSent of [false, true])
+    for (const [what, lines] of [
+      ['as long as', ''],
+      ['longer than', '  <p>Far more words than the other one.</p>\n  <p>And one more line of them.</p>\n'],
+    ])
+      test(`two slides that were moved before they were sent are in the talk once, the second ${what} the first, ${way}, ${isSent ? 'sent' : 'unsent'}`, () => {
+        const deck = DECK.replace('  <p>Words of slide 2.</p>\n', `$&${lines}`);
+        const talk = new Talk(deck, 'ann', 'ben');
+        const [ann, ben] = talk.devices;
+        toEnd(ann, 0);
+        toEnd(ann, 2);
+        const mine = ann.text;
+        edit(ben, deck.replace('Words of slide 0', 'Words of Ben'));
+        talk.send(ben);
+        if (isSent) talk.send(ann);
+        if (way === 'loaded') ann.moveTo(talk.order(), false, false);
+        const expected = new Device('cy', new Order(deck.replace('Words of slide 0', 'Words of Ben'), 0));
+        toEnd(expected, 2);
+        assert.equal(titles(expected.text), '0132');
+        assert.equal(talk.settle(), expected.text);
+        assert.deepEqual(ann.asides, [{ base: deck, mine }]);
+      });
+
+for (const isSent of [false, true])
+  test(`a change is set aside whole, with what was written in it later, and the changes around it are in the talk, ${isSent ? 'sent' : 'unsent'}`, () => {
+    const talk = new Talk(DECK, 'ann', 'ben');
+    const [ann, ben] = talk.devices;
+    typed(ann, '0</h2>', 'first ');
+    edit(ann, ann.text.replaceAll('Words of', 'Lines of'));
+    typed(ann, '3</h2>', 'last ');
+    typed(ann, 's of slide 2', 'z');
+    const mine = ann.text;
+    edit(ben, DECK.replace('Words of slide 1', 'Nothing in slide 1'));
+    talk.send(ben);
+    if (isSent) talk.send(ann);
+    assert.equal(talk.settle(), DECK.replace('Words of slide 1', 'Nothing in slide 1').replace('0</h2>', 'first 0</h2>').replace('3</h2>', 'last 3</h2>'));
+    assert.deepEqual(ann.asides, [{ base: DECK, mine }]);
+  });
+
+test('the steps of a sent change are kept while other changes arrive, and nothing is missing when it is taken back', () => {
+  for (const isConflict of [false, true]) {
+    const talk = new Talk(DECK, 'ann', 'ben');
+    const [ann, ben] = talk.devices;
+    const at = DECK.indexOf('Words of slide 1');
+    const insert = (start, text) => ({ start, end: start, text });
+    ann.change([{ start: at, end: at + 5, text: 'Letters' }, insert(DECK.indexOf('Slide 2'), 'second ')]);
+    ann.change([{ start: at, end: at + 7, text: 'Words' }, insert(ann.text.indexOf('Slide 3'), 'third ')]);
+    typed(ann, 'Slide 0', 'first ');
+    const { steps } = ann.takeOff();
+    assert.equal(steps.length, 3);
+    edit(ben, isConflict ? DECK.replace('Words of slide 1', 'Lines of slide 1') : `<!doctype html>\n${DECK}`);
+    talk.send(ben);
+    talk.receive(ann);
+    assert.equal(ann.flight.steps.length, isConflict ? 1 : 3);
+    ann.recall();
+    const expected = ben.text.replace('Slide 2', 'second Slide 2').replace('Slide 3', 'third Slide 3').replace('Slide 0', 'first Slide 0');
+    assert.equal(talk.settle(), expected);
+    assert.deepEqual(ann.asides, []);
+  }
+});
+
+test('letters that are typed after each other are one unsent change, and other changes stay apart', () => {
+  const ann = new Device('ann', new Order(DECK, 0));
+  for (const at of ['.</p>\n</section>\n</body>', '</h2>']) for (const letter of ' and some more') typed(ann, at, letter);
+  assert.equal(ann.takeOff().steps.length, 2);
+  const { start, end } = slideOf(ann.text, 2);
+  for (let i = end; i > start; i--) ann.change([{ start: i - 1, end: i, text: '' }]);
+  toEnd(ann, 1);
+  ann.recall();
+  assert.equal(ann.takeOff().steps.length, 4);
+  ann.recall();
+  const [first, last] = [ann.text.indexOf('Slide'), ann.text.lastIndexOf('Slide')];
+  ann.change([first, last].map((start) => ({ start, end: start, text: 'The ' })));
+  for (const letter of 'new ') typed(ann, ann.text.slice(ann.text.lastIndexOf('Slide')), letter);
+  assert.equal(ann.takeOff().steps.length, 5);
+});
+
+test('a word that is typed again as it was is no change', () => {
+  const talk = new Talk(DECK, 'ann', 'ben');
+  const [ann, ben] = talk.devices;
+  const start = DECK.indexOf('Words of slide 1');
+  ann.change([{ start, end: start + 6, text: 'Words ' }]);
+  assert.equal(ann.isUnsent, false);
+  ann.change([{ start, end: start + 6, text: '' }]);
+  for (const letter of 'Words ') typed(ann, 'of slide 1', letter);
+  assert.equal(ann.isUnsent, false);
+  typed(ann, 'Slide 0', 'The first ');
+  talk.send(ann);
+  const at = ann.text.indexOf('Words of slide 1');
+  ann.change([{ start: at, end: at + 6, text: '' }]);
+  for (const letter of 'Words ') typed(ann, 'of slide 1', letter);
+  talk.receive(ann);
+  assert.equal(ann.isUnsent, false);
+  const before = ann.text;
+  toEnd(ann, 1);
+  edit(ann, before);
+  talk.send(ann);
+  assert.equal(talk.stored.length, 1);
+  edit(ben, DECK.replace('Words of slide 1', 'Nothing in slide 1'));
+  assert.equal(talk.settle(), DECK.replace('Words of slide 1', 'Nothing in slide 1').replace('Slide 0', 'The first Slide 0'));
+  assert.deepEqual(ann.asides, []);
+});
+
+test('half a character is not sent, and the edits after it are in the talk', () => {
+  const talk = new Talk('<p>The surface 😀.</p>', 'ann', 'ben');
+  const [ann] = talk.devices;
+  const at = ann.text.indexOf('😀');
+  ann.change([{ start: at, end: at, text: 'of it \uD83D' }]);
+  talk.settle();
+  const low = ann.text.indexOf('😀') + 1;
+  ann.change([{ start: low, end: low + 1, text: '\uDE01' }]);
+  typed(ann, '.</p>', ' today');
+  assert.equal(talk.settle(), '<p>The surface of it �😁 today.</p>');
+  ann.change([{ start: low - 1, end: low, text: '' }]);
+  assert.equal(talk.settle(), '<p>The surface of it �� today.</p>');
+  for (const { asides } of talk.devices) assert.deepEqual(asides, []);
+});
+
+test('an own change that no device can apply is set aside, is not sent again, and the later edits are in the talk', () => {
+  const talk = new Talk(DECK, 'ann', 'ben');
+  const [ann] = talk.devices;
+  edit(ann, DECK.replace('Words of slide 0', 'Words of Ann'));
+  talk.send(ann);
+  typed(ann, '3</h2>', 'last ');
+  const mine = ann.text;
+  talk.stored[0].content = null;
+  assert.equal(talk.settle(), DECK.replace('3</h2>', 'last 3</h2>'));
+  assert.equal(talk.stored.length, 2);
+  assert.deepEqual(ann.asides, [{ base: DECK, mine }]);
+});
+
+const restored = ({ client, order, flight, buffer }, change = () => {}) => {
+  const copy = new Device(client, new Order(order.text, order.n, order.table()));
+  Object.assign(copy, structuredClone({ flight, buffer }));
+  for (const patches of [flight?.now ?? [], ...buffer]) copy.page.change(patches);
+  change(copy);
+  return copy;
+};
+
+for (const isReceivedFirst of [false, true])
+  test(`two changes that were sent from one saved state are both in the talk, ${isReceivedFirst ? 'received' : 'typed'} first`, () => {
+    const talk = new Talk(DECK, 'ann', 'ben');
+    const [ann] = talk.devices;
+    typed(ann, '0</h2>', 'early ');
+    talk.settle();
+    const later = restored(ann);
+    typed(ann, '1</h2>', 'alpha ');
+    talk.settle();
+    talk.devices[0] = later;
+    if (isReceivedFirst) talk.receive(later);
+    typed(later, '2</h2>', 'beta ');
+    talk.send(later);
+    const text = talk.settle();
+    for (const word of ['early 0', 'alpha 1', 'beta 2']) assert.equal(text.split(word).length, 2, word);
+    for (const { asides, order } of talk.devices) assert.deepEqual([asides, order.isDoubted], [[], false]);
+  });
+
+for (const isSent of [false, true])
+  for (const way of ['received', 'loaded', 'loaded from a fold'])
+    test(`a change of a saved state that was stored before a later one of this device is in the talk once, ${way}, ${isSent ? 'sent' : 'unsent'}`, () => {
+      const talk = new Talk(DECK, 'ann', 'ben');
+      const [ann] = talk.devices;
+      typed(ann, '1</h2>', 'alpha ');
+      ann.takeOff();
+      const later = restored(ann);
+      talk.settle();
+      typed(ann, '2</h2>', 'beta ');
+      const text = talk.settle();
+      if (isSent) talk.send(later);
+      if (way === 'loaded') later.moveTo(new Order(DECK, 0), false, true);
+      if (way === 'loaded from a fold') later.moveTo(new Order(text, 2, talk.order().table()), false, false);
+      talk.devices[0] = later;
+      assert.equal(talk.settle(), text);
+      assert.equal(talk.stored.length, 2);
+    });
+
+test('a change that was never stored is sent after the device was far behind, also when the one before it was void', () => {
+  const ann = new Device('ann', new Order(DECK, 5, [['ann', 7, false]]));
+  typed(ann, '1</h2>', 'alpha ');
+  ann.takeOff();
+  ann.moveTo(new Order(DECK.replace('Slide 3', 'The last slide'), 2000, [['ann', 7, false]]), false, false);
+  assert.equal(ann.text, DECK.replace('1</h2>', 'alpha 1</h2>').replace('Slide 3', 'The last slide'));
+  assert.equal(ann.isUnsent, true);
+  assert.deepEqual(ann.asides, []);
+});
+
 test('an edit that was undone before it was sent is not sent', () => {
   const talk = new Talk(DECK, 'ann');
   const [ann] = talk.devices;
-  ann.edit(DECK.replace(SLIDE, ''));
-  ann.edit(DECK);
+  edit(ann, DECK.replace(SLIDE, ''));
+  edit(ann, DECK);
   talk.settle();
   assert.equal(talk.stored.length, 0);
-});
-
-test('a text that was read earlier is saved without the removal of later edits, and a conflict is set aside', () => {
-  const talk = new Talk(DECK, 'ann');
-  const [ann] = talk.devices;
-  ann.edit(DECK.replace('Words of slide 1', 'New words'));
-  const now = ann.text;
-  ann.edit(DECK.replace('Words of slide 2', 'Words of the agent'), DECK);
-  assert.equal(ann.text, now.replace('Words of slide 2', 'Words of the agent'));
-  const mine = DECK.replace('Words of slide 1', 'Other words').replace('Slide 3', 'The last slide');
-  ann.edit(mine, DECK);
-  assert.equal(ann.text, now.replace('Words of slide 2', 'Words of the agent').replace('Slide 3', 'The last slide'));
-  assert.deepEqual(ann.asides, [{ base: DECK, mine }]);
 });
 
 test('a change from a device with another text is void on every device that knows it, and is noticed', () => {
@@ -375,6 +581,20 @@ test('a change from a device with another text is void on every device that know
   order.follow([change(2, '0-00000000')], 2);
   assert.equal(order.isDoubted, true);
   assert.equal(order.text, DECK.replace('.</p>', ' w1.</p>'));
+});
+
+test('a change with places outside of the text, or with patches that overlap, is void', () => {
+  const text = 'ab '.repeat(5000);
+  const patches = Array.from({ length: 2100 }, (_, i) => ({ start: 3 * i, end: 3 * i + 1, text: 'c' }));
+  for (const [change, isVoid] of [
+    [patches, false],
+    [patches.map((patch, i) => (i === 2000 ? { ...patch, start: patch.start - 3 } : patch)), true],
+    [[{ start: text.length, end: text.length + 1, text: '' }], true],
+  ]) {
+    const order = new Order(text, 0);
+    order.follow([{ n: 1, base: 0, client: 'ann', seq: 1, content: { patches: change } }], 1);
+    assert.deepEqual(order.table(), [['ann', 1, isVoid]]);
+  }
 });
 
 test('the text of a fold that was written at an earlier number is checked', () => {
@@ -392,7 +612,8 @@ test('the text of a fold that was written at an earlier number is checked', () =
 
 test('a device that was far behind takes the text of the server over, and its unsent edits are kept where they do not conflict', () => {
   const ann = new Device('ann', new Order(DECK, 0));
-  ann.edit(ann.text.replace('Words of slide 0', 'Words of Ann').replace('Slide 1', 'Slide of Ann'));
+  edit(ann, ann.text.replace('Words of slide 0', 'Words of Ann'));
+  edit(ann, ann.text.replace('Slide 1', 'Slide of Ann'));
   const mine = ann.text;
   const server = DECK.replace(SLIDE, '').replace('Slide 3', 'The last slide');
   const before = ann.text;
@@ -403,32 +624,60 @@ test('a device that was far behind takes the text of the server over, and its un
 });
 
 for (const [fate, applied, open, text] of [
-  ['stored', [['ann', 1, false]], false, 'Words of Ann'],
+  ['stored', [['ann', 1, false]], false, 'Words of Ann by slide 0'],
+  ['stored and is still known', [['ann', 1, false]], true, 'Words of Ann by slide 0'],
   ['void', [['ann', 1, true]], false, 'Words of slide 0'],
   ['never stored', [], false, 'Words of slide 0'],
   ['perhaps still stored', [], true, 'Words of slide 0'],
   ['perhaps still stored after an earlier one', [['ann', 0, false]], true, 'Words of slide 0'],
+  ['perhaps still stored after one that the device does not know', [['ann', 3, false]], true, 'Words of slide 0'],
 ])
   test(`a flight that was ${fate} is in the text once after the talk was loaded again`, () => {
-    const ann = new Device('ann', new Order(DECK, 5));
-    ann.edit(ann.text.replace('Words of slide 0', 'Words of Ann'));
+    const ann = new Device('ann', new Order(DECK, 5, fate.endsWith('earlier one') ? applied : []));
+    typed(ann, 'slide 0', 'Ann by ');
     const flight = ann.takeOff();
-    ann.edit(ann.text.replace('Slide 1', 'Slide of Ann'));
-    const server = new Order(DECK.replace('Words of slide 0', text).replace('Slide 3', 'The last slide'), 5, applied);
+    for (const one of applied) if (one[1] === 1) one[1] = flight.seq;
+    edit(ann, ann.text.replace('Slide 1', 'Slide of Ann'));
+    const isOpen = fate.startsWith('perhaps');
+    const title = isOpen ? 'Slide 3' : 'The last slide';
+    const server = new Order(DECK.replace('Words of slide 0', text).replace('Slide 3', title), 5, applied);
     ann.moveTo(server, false, open);
-    assert.equal(ann.text, DECK.replace('Words of slide 0', 'Words of Ann').replace('Slide 1', 'Slide of Ann').replace('Slide 3', 'The last slide'));
-    assert.equal(ann.flight?.seq, open ? flight.seq : undefined);
+    assert.equal(ann.text, DECK.replace('slide 0', 'Ann by slide 0').replace('Slide 1', 'Slide of Ann').replace('Slide 3', title));
+    assert.equal(ann.flight?.seq, isOpen ? flight.seq : undefined);
     const next = ann.takeOff();
-    assert.equal(next.seq, open ? 1 : 2);
+    assert.deepEqual([next.seq === flight.seq, next.answer], [isOpen, null]);
     assert.equal(
       next.patches.some((patch) => patch.text.includes('Ann') && patch.start < DECK.indexOf('Slide 1')),
-      fate !== 'stored',
+      !fate.startsWith('stored'),
     );
   });
 
+test('a flight is taken back with its steps when an older copy of the server was put back', () => {
+  const ann = new Device('ann', new Order(DECK, 5));
+  typed(ann, 'Slide 0', 'The first ');
+  typed(ann, 'Slide 3', 'The last ');
+  ann.takeOff().answer = 7;
+  ann.follow([{ n: 6, client: 'ben', seq: 1, base: 5, content: { patches: [{ start: 0, end: 0, text: '<!doctype html>' }] } }], 6);
+  ann.moveTo(new Order(DECK, 5), true, false);
+  assert.equal(ann.text, DECK.replace('Slide 0', 'The first Slide 0').replace('Slide 3', 'The last Slide 3'));
+  const { answer, steps, patches } = ann.takeOff();
+  assert.deepEqual([answer, steps.length], [null, 2]);
+  assert.equal(apply(DECK, patches), ann.text);
+});
+
+test('a flight is sent again after an older copy of the server was put back, when its table has an earlier change of this device', () => {
+  const ann = new Device('ann', new Order(DECK, 9, [['ann', 8, false]]));
+  typed(ann, 'slide 0', 'Ann by ');
+  ann.takeOff();
+  ann.moveTo(new Order(DECK, 5, [['ann', 3, false]]), true, false);
+  assert.equal(ann.text, DECK.replace('slide 0', 'Ann by slide 0'));
+  assert.equal(ann.takeOff().patches.length, 1);
+  assert.deepEqual(ann.asides, []);
+});
+
 test('a flight whose fate is not known any more is not sent again, and its text is set aside', () => {
   const ann = new Device('ann', new Order(DECK, 5));
-  ann.edit(ann.text.replace('Words of slide 0', 'Words of Ann'));
+  edit(ann, ann.text.replace('Words of slide 0', 'Words of Ann'));
   ann.takeOff();
   const others = Array.from({ length: 1000 }, (_, i) => [`c${i}`, 1, false]);
   const mine = ann.text;
@@ -447,7 +696,7 @@ test('nothing is set aside when a copy of the server with the same text was put 
 test('an edit is sent again when its change is void without a conflict', () => {
   const talk = new Talk(DECK, 'ann', 'ben');
   const [ann] = talk.devices;
-  ann.edit(DECK.replace('Words of slide 0', 'Words of Ann'));
+  edit(ann, DECK.replace('Words of slide 0', 'Words of Ann'));
   talk.send(ann);
   talk.stored[0].content.sum = '0-00000000';
   talk.receive(ann);
@@ -457,14 +706,19 @@ test('an edit is sent again when its change is void without a conflict', () => {
   for (const { asides } of talk.devices) assert.deepEqual(asides, []);
 });
 
-test('a change has at most 2000 patches, and the others are sent after it', () => {
-  const text = 'ab '.repeat(2500);
+test('a change with more than 2000 patches or a million letters is sent whole', () => {
+  const text = 'ab '.repeat(5000);
   const talk = new Talk(text, 'ann', 'ben');
   const [ann] = talk.devices;
-  ann.change(Array.from({ length: 2500 }, (_, i) => ({ start: 3 * i, end: 3 * i + 1, text: 'c' })));
+  ann.change(Array.from({ length: 5000 }, (_, i) => ({ start: 3 * i, end: 3 * i + 1, text: 'c' })));
   talk.send(ann);
-  assert.equal(talk.stored[0].content.patches.length, 2000);
-  assert.equal(talk.settle(), 'cb '.repeat(2500));
+  typed(ann, 'cb', 'long '.repeat(300_000));
+  talk.settle();
+  assert.deepEqual(
+    talk.stored.map(({ content: { patches } }) => patches.length),
+    [5000, 1],
+  );
+  assert.equal(ann.text, 'long '.repeat(300_000) + 'cb '.repeat(5000));
 });
 
 test('an order keeps the last 1000 changes and the last change of 1000 devices', () => {
@@ -476,45 +730,43 @@ test('an order keeps the last 1000 changes and the last change of 1000 devices',
   assert.equal(order.place(change(1501, 499)), null);
 });
 
-test('random edits of three devices give one text, in which each edit is there once or is set aside', () => {
+test('random edits and moves of three devices give one text, in which each edit and each slide is there once or is set aside', () => {
   for (let seed = 0; seed < 300; seed++) {
     const r = random(seed);
     const talk = new Talk(DECK, 'ann', 'ben', 'cy');
     const words = [];
     const removed = [];
     for (let i = 0; i < 40; i++) {
-      const device = talk.devices[r.int(3)];
+      const who = r.int(3);
+      const device = talk.devices[who];
       const { text } = device;
-      const places = [...text.matchAll(/\.<\/p>/g)].map(({ index }) => index);
-      if (!places.length) break;
-      if (r.chance(0.1) && places.length > 1) {
-        const start = text.indexOf('<section>', r.int(text.lastIndexOf('<section>')));
-        const end = text.indexOf('</section>\n', start) + '</section>\n'.length;
-        removed.push(text.slice(start, end));
-        device.edit(text.slice(0, start) + text.slice(end));
-      } else {
-        words.push(`w${i}x`);
-        const at = places[r.int(places.length)];
-        device.change([{ start: at, end: at, text: ` ${words.at(-1)}` }]);
+      const slides = [...titles(text)];
+      if (!slides.length) break;
+      const slide = slides[r.int(slides.length)];
+      const { start, end } = slideOf(text, slide);
+      if (r.chance(0.07) && slides.length > 1) {
+        removed.push({ slide, text: text.slice(start, end) });
+        device.change([{ start, end, text: '' }]);
+      } else if (r.chance(0.2)) toEnd(device, slide);
+      else {
+        words.push({ who, word: `w${i}x` });
+        const at = text.indexOf('.</p>', start);
+        device.change([{ start: at, end: at, text: ` w${i}x` }]);
       }
       for (const one of talk.devices) {
-        if (r.chance(0.4)) talk.send(one, r.chance(0.2) ? 4 : undefined);
+        if (r.chance(0.4)) talk.send(one);
         if (r.chance(0.4)) talk.receive(one, one.order.n + r.int(talk.stored.length - one.order.n + 1));
       }
     }
     const text = talk.settle();
-    assert.equal(
-      text
-        .replace(/<(h2|p)>[^<]*<\/\1>/g, '')
-        .replace(/<[^>]*>/g, '')
-        .trim(),
-      '',
-      `talk ${seed}`,
-    );
-    const asides = talk.devices.flatMap(({ asides }) => asides.map(({ mine }) => mine));
-    for (const word of words) {
+    assert.match(text, /^<body>\n(<section>\n  <h2>Slide \d<\/h2>\n  <p>Words[^<]*<\/p>\n<\/section>\n)*<\/body>\n$/, `talk ${seed}`);
+    const last = titles(text);
+    assert.equal(new Set(last).size, last.length, `talk ${seed}: ${last}`);
+    for (const slide of '0123') assert.ok(last.includes(slide) || removed.some((one) => one.slide === slide), `talk ${seed}: slide ${slide} of ${last}`);
+    for (const { who, word } of words) {
       const times = text.split(word).length - 1;
-      assert.ok(times === 1 || (!times && [...removed, ...asides].some((one) => one.includes(word))), `talk ${seed}: ${word} is there ${times} times`);
+      const kept = [...removed.map(({ text }) => text), ...talk.devices[who].asides.map(({ mine }) => mine)];
+      assert.ok(times === 1 || (!times && kept.some((one) => one.includes(word))), `talk ${seed}: ${word} is there ${times} times`);
     }
   }
 });

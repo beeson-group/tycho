@@ -7,7 +7,7 @@ import { LARGE } from '../../desktop/sync-files.ts';
 import { SyncThread } from '../../desktop/sync-thread.ts';
 import { SyncAccount, SyncError } from '../../src/sync/talk.ts';
 import { copied, desktopOf, FAST, retitle, type, until } from './helpers/devices.mjs';
-import { appWith, count, keychain, rows, signedIn, statusOf, syncServer } from './helpers/sync.mjs';
+import { appWith, count, edit, keychain, rows, signedIn, statusOf, syncServer } from './helpers/sync.mjs';
 
 const signIn = async (desktop) => {
   await desktop.ask('/api/device/sign-in', 'POST');
@@ -248,6 +248,49 @@ test('after a conflict the text of the device is kept over a Sign Out and a rest
   assert.equal(existsSync(join(third.dataDir, 'synced', kept[0].id)), false);
 });
 
+for (const isOpen of [true, false])
+  test(`of two edits without the server, only the one with a conflict is set aside, in ${isOpen ? 'an open' : 'a closed'} talk after a restart`, async (t) => {
+    const { server, a, b, startAgain } = await twoDesktops(t, ['Both']);
+    const { id } = recordOf(b, 'Both');
+    await b.ask('/api/device/sign-out', 'POST');
+    const sent = () => rows(server, 'SELECT n FROM talks')[0].n;
+    const before = sent();
+    retitle(await openIn(a, 'Both'), 'One title');
+    await until(() => sent() > before, 'the title on the server');
+    const session = await openIn(b, 'Both');
+    retitle(session, 'Another title');
+    for (const letter of ' typed') type(session, letter, '</p>');
+    const again = await startAgain(b, true);
+    if (isOpen) await openIn(again, 'Both');
+    await signIn(again);
+    await until(() => again.syncing.asides(id).length, 'the kept text');
+    await until(() => fileIn(a, 'Both').includes(' typed</p>'), 'the letters on the other device');
+    const asides = again.syncing.asides(id);
+    assert.deepEqual([asides.length, asides[0].mine.includes('Another title')], [1, true]);
+    for (const desktop of [a, again]) assert.ok(fileIn(desktop, 'Both').includes('<h1>One title</h1>'));
+  });
+
+test('an edit is sent without the browser after the answer to a renewal was lost', async (t) => {
+  const server = await syncServer(t);
+  let [opened, renewals] = [0, 0];
+  const { fetch } = globalThis;
+  const a = await desktopOf(t, server, { openBrowser: (url) => (opened++, void fetch(url).then((page) => page.text())) });
+  await a.ask('/api/projects', 'POST', { title: 'Edited' });
+  await signIn(a);
+  await until(() => a.isSettled(), 'the talk to be sent');
+  t.mock.method(globalThis, 'fetch', async (...request) => {
+    const answer = await fetch(...request);
+    if (`${request[0]}`.endsWith('/sign-in') && !renewals++) throw new TypeError('fetch failed');
+    return answer;
+  });
+  const sent = () => rows(server, 'SELECT n FROM talks')[0].n;
+  const before = sent();
+  rows(server, 'DELETE FROM sessions');
+  type(await openIn(a, 'Edited'), ' typed');
+  await until(() => sent() > before, 'the edit on the server');
+  assert.deepEqual([opened, renewals, (await a.me()).signedIn], [1, 2, true]);
+});
+
 test('a talk with edits that were not sent has the mark of the device while the server is not reached, also after a restart', async (t) => {
   const { server, a, startAgain } = await twoDesktops(t, ['Edited', 'Other']);
   const session = await openIn(a, 'Edited');
@@ -393,7 +436,7 @@ test('a talk that a newer version of the app wrote has the mark of an update unt
   const { id } = a.syncing.sync.synced.row(recordOf(a, 'Newer').id);
   const talk = await ann.open(id);
   const { news } = a;
-  talk.edit(talk.text.replace('</h1>', ' newer</h1>'));
+  edit(talk, talk.text.replace('</h1>', ' newer</h1>'));
   await talk.sync();
   await until(async () => (await a.marks()).Newer === 'update', 'the mark of the newer talk');
   await until(() => a.news > news, 'the home page to be told');

@@ -1,4 +1,4 @@
-import { apply, byWords, conflict, diff, MAX_PATCHES, shift, type Patch } from '../session/patch.ts';
+import { apply, byWords, conflict, diff, invert, MAX_PATCHES, shift, valid, type Patch } from '../session/patch.ts';
 
 export function compose(first: Patch[], second: Patch[]): Patch[] {
   const out: Patch[] = [];
@@ -48,42 +48,59 @@ export function composed(lists: Patch[][]): Patch[] {
   return compose(composed(lists.slice(0, half)), composed(lists.slice(half)));
 }
 
-const isPair = (text: string, i: number) => text.codePointAt(i - 1)! > 0xffff;
-
-export function parted(patches: Patch[], letters = Infinity): [first: Patch[], rest: Patch[]] {
-  const first: Patch[] = [];
-  const rest: Patch[] = [];
-  let moved = 0;
-  for (const { start, end, text } of patches) {
-    const fits = rest.length || first.length === MAX_PATCHES ? -1 : Math.min(text.length, letters);
-    const most = fits > 0 && fits < text.length && isPair(text, fits) ? fits - 1 : fits;
-    if (most < 0 || (most === 0 && text)) rest.push({ start: start + moved, end: end + moved, text });
-    else {
-      first.push({ start, end, text: text.slice(0, most) });
-      moved += most - (end - start);
-      letters -= most;
-      if (most < text.length) rest.push({ start: end + moved, end: end + moved, text: text.slice(most) });
-    }
-  }
-  return [first, rest];
+export function areValid(patches: unknown, length: number): patches is Patch[] {
+  if (!Array.isArray(patches)) return false;
+  for (let i = 0; i < patches.length; i += MAX_PATCHES - 1) if (!valid(patches.slice(i, i + MAX_PATCHES), length)) return false;
+  return true;
 }
 
 const isLetter = (letter: string | undefined) => letter !== undefined && /[\p{L}\p{M}\p{N}_]/u.test(letter);
 
 const isJoined = (left: Patch, right: Patch, base?: string): boolean =>
   left.end === right.start &&
-  ((left.start < left.end && isLetter(right.text[0]) && (base === undefined || isLetter(base[left.end - 1]))) ||
-    (right.start < right.end && isLetter(left.text.at(-1)) && (base === undefined || isLetter(base[right.start]))));
+  ((left.start < left.end && isLetter(right.text[0]) && (base === undefined || isLetter(base[left.end - 1]) || isLetter(left.text.at(-1)))) ||
+    (right.start < right.end && isLetter(left.text.at(-1)) && (base === undefined || isLetter(base[right.start]) || isLetter(right.text[0]))));
 
-export const isConflict = (a: Patch, b: Patch, base?: string): boolean => conflict(a, b) || isJoined(a, b, base) || isJoined(b, a, base);
+const isConflict = (a: Patch, b: Patch, base?: string): boolean => conflict(a, b) || isJoined(a, b, base) || isJoined(b, a, base);
 
-export function shiftWhole(patches: Patch[], over: Patch[], overFirst: boolean): Patch[] | null {
+export function shiftWhole(patches: Patch[], over: Patch[], overFirst: boolean, base?: () => string): Patch[] | null {
   let k = 0;
   for (const patch of patches) {
     while (k < over.length && over[k].end < patch.start) k++;
-    for (let i = k; i < over.length && over[i].start <= patch.end; i++) if (isConflict(patch, over[i])) return null;
+    for (let i = k; i < over.length && over[i].start <= patch.end; i++)
+      if (isConflict(patch, over[i]) && (!base || isConflict(patch, over[i], base()))) return null;
   }
   return shift(patches, over, overFirst);
+}
+
+const isInside = (a: Patch, b: Patch): boolean => b.start <= a.start && a.end <= b.end;
+const isDone = (edit: Patch, by: Patch): boolean => isInside(edit, by) && edit.text === by.text;
+
+export type Moved = { steps: Patch[][]; undo: Patch[]; over: Patch[]; isLost: boolean };
+
+export function moveSteps(steps: Patch[][], over: Patch[], overFirst: boolean, base: () => string, out = 0): Moved {
+  const moved: Moved = { steps: [], undo: [], over, isLost: false };
+  let read: PatchedText | undefined;
+  let at = 0;
+  for (const [i, step] of steps.entries()) {
+    const before = () => {
+      read ??= new PatchedText(base());
+      while (at < i) read.change(steps[at++]);
+      return read.now;
+    };
+    const { undo, over } = moved;
+    const back = undo.length ? shiftWhole(step, undo, false) : step;
+    const next = i < out ? null : back && shiftWhole(back, over, overFirst, () => apply(before(), undo));
+    if (next) {
+      moved.steps.push(next);
+      moved.over = shift(over, back!, !overFirst)!;
+      moved.undo = undo.length ? shift(undo, step, true)! : undo;
+    } else {
+      moved.isLost ||= !back?.every((patch) => over.some((by) => isDone(patch, by)));
+      moved.undo = compose(invert(before(), step), undo);
+    }
+  }
+  return moved;
 }
 
 type Line = { start: number; end: number; text: string; words: Map<string, number>; size: number };

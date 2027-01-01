@@ -10,9 +10,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { loadConfig } from '../../server/config.ts';
 import { startAppServer } from '../../server/http.ts';
 import { DELETED_KEPT_DAYS } from '../../server/limits.ts';
-import { apply } from '../../../src/session/patch.ts';
+import { apply, diff } from '../../../src/session/patch.ts';
 import { parseVersion } from '../../../src/session/protocol.ts';
-import { compose } from '../../../src/sync/patches.ts';
 import { PersonKey, randomBytes, toBase64Url } from '../../../src/sync/seal.ts';
 import { startAt, SyncAccount, SyncTalk } from '../../../src/sync/talk.ts';
 
@@ -361,8 +360,10 @@ export function writeWord(talk, r, word, slide = r.int(PARAGRAPHS)) {
   const spaces = [at];
   for (let i = text.lastIndexOf(' ', at); i > text.lastIndexOf('<p>', at); i = text.lastIndexOf(' ', i - 1)) spaces.push(i);
   const place = r.chance(0.6) ? at : spaces[r.int(spaces.length)];
-  talk.edit(`${text.slice(0, place)} ${word}${text.slice(place)}`);
+  edit(talk, `${text.slice(0, place)} ${word}${text.slice(place)}`);
 }
+
+export const edit = (talk, text) => talk.change(diff(talk.text, text));
 
 export const through = ({ url, session, key }, link) => new SyncAccount({ url, session, key, fetch: link.fetch });
 
@@ -410,7 +411,7 @@ export class Kept {
   }
 
   change(patches) {
-    this.typed = compose(this.typed, patches);
+    this.typed.push(patches);
     this.page = apply(this.page, patches);
     this.talk.change(patches);
   }
@@ -421,7 +422,7 @@ export class Kept {
     Object.assign(this, { kill: null, arrived: [] });
     this.use(new SyncTalk(account, key, JSON.parse(JSON.stringify(this.saved))));
     this.talk.foldAfter = foldAfter;
-    this.talk.change(this.typed);
+    for (const step of this.typed) this.talk.change(step);
     if (this.talk.text !== this.page) throw new Error('the talk has another text after the restart');
   }
 }
@@ -437,7 +438,7 @@ export async function shared(t, options = {}) {
   return { server, ann, ben, first, second };
 }
 
-export const replaceWords = (talk, slide, words) => talk.edit(talk.text.replace(`Words of slide ${slide}`, words));
+export const replaceWords = (talk, slide, words) => edit(talk, talk.text.replace(`Words of slide ${slide}`, words));
 
 export const postChange = async (account, talk, content, client = toBase64Url(randomBytes(12))) => {
   const { n } = parseVersion(talk.version);

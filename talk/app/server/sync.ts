@@ -9,6 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { canEdit, formatVersion, parseVersion, type Version } from '../../src/session/protocol.ts';
 import {
   BOX_MAX,
+  CHANGE_MAX,
   commonOf,
   FORMAT,
   HEAD,
@@ -38,6 +39,8 @@ const CHECKS_OF_KNOWN = 200;
 const CHECKS_OF_OTHERS = 100;
 const FAILED_MAX = 10;
 const CHECKS_AT_ONCE = 20;
+const CHECKS_WAITING = 100;
+const SIGN_INS_OF_TOKEN = 20;
 const UPLOAD_KEPT = DAY;
 const FIRST_LIMIT = 1_000_000_000;
 const DISK_LEFT = 5_000_000_000;
@@ -96,6 +99,7 @@ class Refusal extends Error {
 
 const notFound = () => new Refusal(404, 'not-found', 'this was not found');
 const invalid = () => new Refusal(400, 'invalid', 'this request is not valid');
+const tooMany = () => new Refusal(429, 'too-many', 'too many sign-ins were checked, try again in a few minutes');
 const storageFull = (of: string) => new Refusal(507, 'storage-full', `the ${of} is full`);
 const taken = () => new Refusal(409, 'taken', 'another talk has this identifier');
 const isRefused = (e: unknown) => e instanceof Refusal && e.status === 403;
@@ -201,6 +205,7 @@ export class SyncServer {
     const now = Date.now();
     this.all('DELETE FROM sign_ins WHERE time < ?', now - SIGN_IN_KEPT);
     this.all('DELETE FROM sessions WHERE time < ?', now - SIGN_IN_KEPT);
+    this.all('DELETE FROM runs WHERE (SELECT count(*) FROM runs AS later WHERE later.talk = runs.talk AND later.n > runs.n) >= ?', PAST_KEPT);
     this.together(() => {
       const left = this.all<OwnedTalk & { file: string }>(
         'SELECT talk AS id, owner, file FROM pieces p WHERE NOT EXISTS (SELECT 1 FROM parts WHERE talk = p.talk AND file = p.file) GROUP BY talk, owner, file HAVING max(time) < ?',
@@ -363,12 +368,13 @@ export class SyncServer {
     const own = `account ${account?.id}`;
     if (account && !this.countOf(own)) return own;
     const [all, max]: [string, number] = this.isKnown(network) ? ['known', CHECKS_OF_KNOWN] : ['others', CHECKS_OF_OTHERS];
-    if (this.countOf(network) >= FAILED_MAX || this.countOf(all) >= max)
-      throw new Refusal(429, 'too-many', 'too many sign-ins were checked, try again in a few minutes');
+    if (this.countOf(network) >= FAILED_MAX || this.countOf(all) >= max) throw tooMany();
     return all;
   }
 
   private async inTurn<T>(network: string, account: AccountRow | undefined, check: () => Promise<T>): Promise<T> {
+    this.budgetOf(network, account);
+    if (this.nextChecks.length >= CHECKS_WAITING) throw tooMany();
     if (this.checking < CHECKS_AT_ONCE) this.checking++;
     else await new Promise<void>((begin) => this.nextChecks.push(begin));
     try {
@@ -384,12 +390,16 @@ export class SyncServer {
     }
   }
 
-  private userOf(req: IncomingMessage, token: string, check: () => Promise<GithubUser>): Promise<GithubUser> {
+  private async userOf(req: IncomingMessage, token: string, check: () => Promise<GithubUser>): Promise<GithubUser> {
     const now = Date.now();
     for (const kept of [this.checked, this.counts]) for (const [what, { until }] of kept) if (until <= now) kept.delete(what);
     const hash = hashToken(token);
     const known = this.checked.get(hash);
-    if (known) return known.user;
+    if (known) {
+      if (this.countOf(hash) >= SIGN_INS_OF_TOKEN) throw tooMany();
+      this.add(hash);
+      return known.user;
+    }
     const user = this.inTurn(networkOf(addressOf(req)), this.accountOf(req), check);
     this.checked.set(hash, { user, until: now + CHECKED_KEPT });
     user.catch((e) => isRefused(e) || this.checked.delete(hash));
@@ -412,6 +422,7 @@ export class SyncServer {
         user.avatar_url ?? '',
         user.email ?? '',
       );
+      this.all('DELETE FROM sessions WHERE hash = ? AND account = ?', bearerOf(req)?.hash ?? '', user.id);
       this.all('INSERT INTO sessions (hash, account, time) VALUES (?, ?, ?)', hashToken(session), user.id, now);
       this.all('INSERT INTO sign_ins (account, address, time) VALUES (?, ?, ?)', user.id, addressOf(req), now);
     });
@@ -674,8 +685,8 @@ export class SyncServer {
     const { owner } = this.access(account, id, 'edit');
     const earlier = stored();
     if (earlier) return earlier;
-    this.fits(owner, lengthOf(req, BOX_MAX) + ROW_BYTES);
-    const box = await bodyOf(req, BOX_MAX);
+    this.fits(owner, lengthOf(req, CHANGE_MAX) + ROW_BYTES);
+    const box = await bodyOf(req, CHANGE_MAX);
     return this.together(() => {
       const talk = this.access(account, id, 'edit');
       const earlier = stored();

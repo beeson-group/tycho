@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { closeSync, constants, copyFileSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, copyFileSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { AUTHOR, readText } from '../src/edit/disk.ts';
@@ -28,8 +28,11 @@ const TABLES = `
   CREATE TABLE IF NOT EXISTS steps (project TEXT NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, applied TEXT NOT NULL, patches TEXT NOT NULL, sum TEXT NOT NULL, PRIMARY KEY (project, n)) WITHOUT ROWID;
 `;
 
-function sync(path: string): void {
-  const fd = openSync(path, 'r');
+const IS_WINDOWS = process.platform === 'win32';
+
+export function syncToDisk(path: string): void {
+  if (IS_WINDOWS && statSync(path).isDirectory()) return;
+  const fd = openSync(path, IS_WINDOWS ? 'r+' : 'r');
   try {
     fsyncSync(fd);
   } finally {
@@ -144,8 +147,8 @@ export class DeviceJournals implements EditJournals {
     const to = join(this.dir, file);
     const from = fileWith(text);
     if (!from || !cloned(from, to) || fileWith(text) !== from) writeFileSync(to, text);
-    sync(to);
-    sync(this.dir);
+    syncToDisk(to);
+    syncToDisk(this.dir);
   }
 
   remove(file: string): void {

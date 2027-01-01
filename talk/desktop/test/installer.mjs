@@ -20,9 +20,9 @@ const ONE_PROCESSOR = Buffer.from('cffaedfe', 'hex');
 const files = readdirSync(FOLDER);
 const read = (command, ...args) => execFileSync(command, args, { encoding: 'utf8' }).trim();
 const powershell = (command) => read('powershell.exe', '-NoProfile', '-Command', command);
-const until = async (check, what) => {
+const until = async (check, what, found = () => '') => {
   for (const end = Date.now() + START_MS; !(await check()); await new Promise((done) => setTimeout(done, 500)))
-    assert.ok(Date.now() < end, `timed out waiting for ${what}`);
+    if (Date.now() >= end) assert.fail(`timed out waiting for ${what}\n${found()}`);
 };
 const inHome = async (call) => {
   const pages = await (await fetch(`http://127.0.0.1:${DEBUGGING_PORT}/json`)).json();
@@ -248,8 +248,13 @@ describe('on Windows', { skip: process.platform !== 'win32' || !process.env.CI }
     assert.deepEqual(await updateItself(program, NEWER, join(newer, 'installer', updateFileOf(NEWER))), updatedFrom(updateFileOf(NEWER)));
     const newerProgram = join(installed, `app-${NEWER}`, `${NAME}.exe`);
     const withWindow = `Get-Process | Where-Object MainWindowTitle -eq '${NAME}'`;
+    const found = () =>
+      [
+        powershell(`Get-Process | Where-Object Path -like '${installed}\\*' | Format-List Id, StartTime, MainWindowTitle, Path | Out-String`),
+        ...globSync('*.log', { cwd: installed }).map((log) => readFileSync(join(installed, log), 'utf8').slice(-4000)),
+      ].join('\n');
     const isNewerOpen = () => powershell(`(${withWindow}).Path`) === newerProgram;
-    await until(isNewerOpen, 'the window of the newer version');
+    await until(isNewerOpen, 'the window of the newer version', found);
     assert.equal(icon(), newerProgram);
     assert.ok(existsSync(join(folderOfUpdate, updateFileOf(NEWER))));
     rmSync(newer, { recursive: true, force: true });

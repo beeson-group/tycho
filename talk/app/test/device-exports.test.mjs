@@ -44,7 +44,7 @@ async function boot(t, { html, ...options } = {}) {
     }
   };
   const left = () => (existsSync(join(dataDir, 'exports')) ? readdirSync(join(dataDir, 'exports')) : []);
-  return { start, until, close, left, place, dataDir, store: running.store };
+  return { start, until, close, left, place, dataDir, store: running.store, verifier: running.verifier };
 }
 
 const DONE = ['done', 'expired', 'failed'];
@@ -100,6 +100,28 @@ test('an export whose chosen folder is removed while it is made fails, and leave
   assert.match(error, /ENOENT/);
   assert.deepEqual(readdirSync(place), []);
   assert.deepEqual(left(), []);
+});
+
+test('an export is stopped before the end of the app waits for anything else', { timeout: 60_000 }, async (t) => {
+  const launched = Promise.withResolvers();
+  const stopped = Promise.withResolvers();
+  let isStopped = false;
+  const launchExport = async (options) => {
+    const browser = await launch(options);
+    const close = browser.close.bind(browser);
+    browser.close = () => ((isStopped = true), stopped.resolve(), close());
+    browser.newPage = () => (launched.resolve(), stopped.promise.then(() => Promise.reject(new Error('the browser was closed'))));
+    return browser;
+  };
+  const { start, close, left, place, verifier } = await boot(t, { launchExport });
+  const closeVerifier = verifier.close.bind(verifier);
+  let isStoppedFirst;
+  verifier.close = () => ((isStoppedFirst = isStopped), closeVerifier());
+  await start({ format: 'pdf', to: join(place, 'Low Energy.pdf') });
+  await launched.promise;
+  await close();
+  assert.ok(isStoppedFirst);
+  assert.deepEqual([readdirSync(place), left()], [[], []]);
 });
 
 test('a PowerPoint export without an H.264 encoder is made without recordings, and its message says so', { timeout: 240_000 }, async (t) => {

@@ -2,7 +2,6 @@ import type { App } from '../app.ts';
 import { HOST } from '../app.ts';
 import type { Box } from './snap.ts';
 import { gripOf, parseStroke, pointsOf, reach, type Point } from './stroke.ts';
-import { stored } from '../ui/dom.ts';
 import { LABEL } from '../text/labels.ts';
 
 export const MOVABLE = 'h1, h2, h3, p, ul, ol, dl, table, pre, blockquote, div.math, .caption, .foot, img, video, figure, .figure-box, .plate, .qr, .tikz, tycho-viewer, .shape';
@@ -173,12 +172,7 @@ export function aspectOf(el: Element): number | null {
 
 export const isTextSized = (el: Element): boolean => el.matches(TEXT_SIZED) && !el.matches(RESIZABLE);
 
-export const kindOf = (el: Element): string => (el.matches('img') ? 'image' : el.matches('video') ? 'video' : el.matches('.qr') ? 'qr' : el.matches('.shape') ? 'shape' : el.matches('.tikz') ? 'tikz' : 'viewer');
-
-export function constrained(el: Element): boolean {
-  if (!el.matches(STRETCHED)) return aspectOf(el) !== null;
-  return (stored(`beeson-edit-constrain-${kindOf(el)}`) ?? (el.matches('.shape, .tikz') ? 'off' : 'on')) === 'on';
-}
+export const constrained = (el: Element): boolean => (el.matches(STRETCHED) ? !el.matches('.shape, .tikz') : aspectOf(el) !== null);
 
 export function cssWidth(el: Element, w: number): number {
   const s = getComputedStyle(el);

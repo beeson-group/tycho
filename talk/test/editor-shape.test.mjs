@@ -567,14 +567,14 @@ describe('the Text pane on the words of shapes', () => {
   for (const platform of PLATFORMS) {
     if (platform === 'other') test(`V1: the Text pane formats every word of a selected shape, as of a paragraph selected as a block, on ${platform}`, async () => {
       const page = await shapePage(platform, WORDS);
-      const ids = ['text.bigger', 'text.bold'];
+      const ids = ['text.style.subheading', 'text.bold'];
       const edits = {};
       for (const id of ids) edits[id] = await blockEdit(page, id);
       const paragraphDisabled = await disabledInText(page);
       await clickShape(page);
       assert.deepEqual(await selected(page), ['div.shape.rounded.tone-accent']);
       assert.equal(await caretInShape(page), false);
-      for (const id of [...ids, 'text.italic', 'text.smaller', 'text.tone.violet', 'text.align.left']) assert.equal((await state(page, id)).enabled, true, id);
+      for (const id of [...ids, 'text.italic', 'text.style.small', 'text.tone.violet', 'text.align.left']) assert.equal((await state(page, id)).enabled, true, id);
       assert.deepEqual((await disabledInText(page)).filter((b) => !paragraphDisabled.includes(b)), ['text.tone.subtle'], 'the buttons of the Text tab disabled for a selected shape and not for a paragraph');
       for (const id of ids) {
         await selectShape(page);
@@ -885,7 +885,7 @@ describe('braces, double clicks, and lists in shapes', () => {
       await clickText(page, await wordAt(page, '.reveal section.present .shape li', 'Goal'));
       await frames(page);
       assert.equal(await page.evaluate('window.BeesonEditor.selection()[0].matches("div.shape")'), true, 'the shape is not selected');
-      for (const id of ['text.smaller', 'text.tone.accent', 'text.bold']) assert.equal((await state(page, id)).enabled, true, `${id} is disabled: ${js(await state(page, id))}`);
+      for (const id of ['text.style.small', 'text.tone.accent', 'text.bold']) assert.equal((await state(page, id)).enabled, true, `${id} is disabled: ${js(await state(page, id))}`);
       await exec(page, 'text.bold');
       const after = await render(page);
       assert.notEqual(after, page.source, 'Bold does not change the words of the shape');
@@ -913,14 +913,14 @@ describe('braces, double clicks, and lists in shapes', () => {
       assert.match(indented, /<li>Goal\s*<ul>\s*<li>Path<\/li>\s*<\/ul>\s*<\/li>/, 'Tab does not indent Path');
       assert.equal(await page.evaluate('window.BeesonEditor.selection()[0].matches("div.shape")'), true, 'the shape is not selected');
       const look = (word) => page.evaluate(`(() => { const li = [...document.querySelectorAll('.reveal section.present .shape li')].find((e) => e.firstChild.data.trim() === ${js(word)}); const s = getComputedStyle(li); return s.fontSize + ' ' + s.color; })()`);
-      const formats = { 'text.smaller': [/<li class="small">Goal/, '<li>Path</li>'], 'text.bold': [/<li><strong>Goal\s*<\/strong>/, '<li><strong>Path</strong></li>'] };
+      const formats = { 'text.style.small': [/<li class="small">Goal/, '<li>Path</li>'], 'text.bold': [/<li><strong>Goal\s*<\/strong>/, '<li><strong>Path</strong></li>'] };
       for (const [id, [outer, inner]] of Object.entries(formats)) {
         await exec(page, id);
         const after = await render(page);
         const shape = after.slice(after.indexOf('<h2>List</h2>'), after.indexOf('<h2>Objects</h2>'));
         assert.match(after, outer, `${id} does not format Goal`);
         assert.ok(shape.includes(inner), `${id} does not format the nested Path: ${js(shape)}`);
-        if (id === 'text.smaller') assert.equal(await look('Path'), await look('Goal'), 'Path does not take the look of Small');
+        if (id === 'text.style.small') assert.equal(await look('Path'), await look('Goal'), 'Path does not take the look of Small');
         await undo(page);
         assert.equal(await render(page), indented);
         await redo(page);
@@ -942,7 +942,7 @@ describe('braces, double clicks, and lists in shapes', () => {
       await frames(page);
       assert.match(await render(page), /<ul>\s*<li>Build the bridge<\/li>\s*<\/ul>/);
       assert.equal(await page.evaluate('window.BeesonEditor.selection()[0].matches("div.shape")'), true, 'the shape is not selected');
-      for (const id of ['text.smaller', 'text.tone.accent', 'text.bold']) assert.equal((await state(page, id)).enabled, true, `${id} is disabled: ${js(await state(page, id))}`);
+      for (const id of ['text.style.small', 'text.tone.accent', 'text.bold']) assert.equal((await state(page, id)).enabled, true, `${id} is disabled: ${js(await state(page, id))}`);
       const before = await render(page);
       await exec(page, 'text.bold');
       const after = await render(page);

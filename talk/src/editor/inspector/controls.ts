@@ -36,10 +36,6 @@ const CSS = `
 .beeson-edit-inspector .ed-seg .b { font: 700 14px/1 Georgia, "Times New Roman", serif; }
 .beeson-edit-inspector .ed-seg .i { font: italic 14px/1 Georgia, "Times New Roman", serif; }
 .beeson-edit-inspector .ed-seg .mono { font: 11px/1 ui-monospace, Menlo, Consolas, monospace; }
-.beeson-edit-inspector .ed-seg .script { font: 13px/1 Georgia, "Times New Roman", serif; }
-.beeson-edit-inspector .ed-seg .script sup, .beeson-edit-inspector .ed-seg .script sub { position: relative; font-size: 9px; line-height: 0; vertical-align: baseline; }
-.beeson-edit-inspector .ed-seg .script sup { top: -0.5em; }
-.beeson-edit-inspector .ed-seg .script sub { top: 0.3em; }
 .beeson-edit-inspector .ed-btn { flex: 1; height: 26px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--ed-pressed); color: var(--ed-text); display: flex; align-items: center; justify-content: center; gap: 5px; font: 12px/1 var(--ed-font); white-space: nowrap; cursor: default; }
 .beeson-edit-inspector .ed-btn:not(:disabled):hover { background: color-mix(in srgb, var(--ed-pressed), var(--ed-text) 6%); }
 .beeson-edit-inspector .ed-btn:disabled { color: var(--ed-faint); }

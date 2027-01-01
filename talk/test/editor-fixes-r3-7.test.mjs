@@ -266,8 +266,8 @@ const survey = (page) => page.evaluate(`(() => {
   return { subs, commands, wrong };
 })()`);
 
-const TEXT_SUBMENUS = ['Format > Font', 'Format > Text', 'Format > Font > Baseline', 'Format > Font > Text Color', 'Format > Font > Change Case'];
-const TEXT_COMMANDS = ['text.bold', 'text.italic', 'text.superscript', 'text.tone.accent', 'text.style.body', 'text.list.ul', 'text.case.upper', 'text.clear', 'text.link'];
+const TEXT_SUBMENUS = ['Format > Font', 'Format > Text', 'Format > Font > Text Color', 'Format > Font > Change Case'];
+const TEXT_COMMANDS = ['text.bold', 'text.italic', 'text.tone.accent', 'text.style.body', 'text.list.ul', 'text.case.upper', 'text.clear', 'text.link'];
 
 for (const platform of PLATFORMS) {
   if (platform === 'other') test(`${platform}: a menu item is enabled only where its command can run, with nothing, a caret, a figure, or two elements selected`, async () => {
@@ -429,7 +429,7 @@ for (const platform of PLATFORMS) {
     const format = menus.Format;
     assert.deepEqual(format.slice(0, 2).map((i) => i.label), ['Font', 'Text'], 'the Format menu does not open with Font and Text');
     const font = format[0].items.filter((i) => i !== '|').map((i) => i.label ?? i);
-    for (const want of ['Bold', 'Italic', 'Bigger', 'Smaller', 'Baseline', 'Text Color']) assert.ok(font.includes(want), `${want} is not in Font`);
+    for (const want of ['Bold', 'Italic', 'Text Color', 'Change Case']) assert.ok(font.includes(want), `${want} is not in Font`);
     const text = format[1].items.filter((i) => i !== '|').map((i) => i.label ?? i);
     for (const want of ['Body', 'Subheading', 'Dashes', 'Numbers']) assert.ok(text.includes(want), `${want} is not in Text`);
     const top = format.map((i) => i.label ?? i);
@@ -443,8 +443,8 @@ for (const platform of PLATFORMS) {
       await sleep(350);
     };
     await hover('Font', 0);
-    await hover('Baseline', 1);
-    assert.deepEqual(await page.evaluate(`[...[...document.querySelectorAll('.beeson-edit-menu')][2]?.querySelectorAll('.item .label') ?? []].map((l) => l.textContent)`), ['Superscript', 'Subscript']);
+    await hover('Change Case', 1);
+    assert.deepEqual(await page.evaluate(`[...[...document.querySelectorAll('.beeson-edit-menu')][2]?.querySelectorAll('.item .label') ?? []].map((l) => l.textContent)`), ['Change Case', 'Sentence case.', 'lowercase', 'UPPERCASE', 'Capitalize Each Word', 'tOGGLE cASE']);
     await page.evaluate('window.BeesonEditorShell.closeMenus()');
     assert.deepEqual(page.errors, []);
   });

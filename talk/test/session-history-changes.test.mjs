@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { clean, converge, HISTORY_KEY, open, sessionUrl, TALK, talk } from './helpers/client.mjs';
 import { frames, press } from './helpers/editor.mjs';
-import { crafted, HELD, MIN, nameNow, openPane, PANE, SHOWN, tapOn } from './helpers/history.mjs';
+import { crafted, HELD, MIN, named, nameNow, openPane, openPoint, PANE, SHOWN, tapOn } from './helpers/history.mjs';
 
 const COUNT = 40;
 const ITEMS = 30;
@@ -48,7 +48,7 @@ async function scrolledThrough(page) {
 
 const slide = (heading, attributes = '') => `<section${attributes}>\n  <h2>${heading}</h2>\n</section>`;
 
-async function named(t, more, size = {}) {
+async function started(t, more, size = {}) {
   const server = await talk(t, { deck: TALK.replace('</div>\n</div>', `${more}\n\n</div>\n</div>`), env: HELD });
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
@@ -127,7 +127,7 @@ test('the pictures out of view of the list of changed slides are not drawn until
 for (const [where, size] of [['at desktop width', { width: 1280, height: 800 }], ['on a phone', { width: 390, height: 844, mobile: true }]]) {
   test(`${where}, the pictures show a changed slide, a vertical slide, a deleted slide, and a slide that is changed while History is open`, { timeout: 180_000 }, async (t) => {
     const stack = `<section>\n${['Down one', 'Down two'].map((h) => slide(h)).join('\n')}\n</section>`;
-    const { server, ann, write, shown } = await named(t, [slide('Gone'), slide('Three'), stack].join('\n\n'), size);
+    const { server, ann, write, shown } = await started(t, [slide('Gone'), slide('Three'), stack].join('\n\n'), size);
     write(slide('Gone'), '');
     write('Down two', 'Down two now');
     write('<h2>One', '<h2>One now');
@@ -143,7 +143,7 @@ for (const [where, size] of [['at desktop width', { width: 1280, height: 800 }],
 }
 
 test('a hidden slide and the slide after it, which have the same number, each have a row, and the rows stay in the list when History is opened again', { timeout: 180_000 }, async (t) => {
-  const { server, ann, write, shown } = await named(t, [slide('Aside', ' data-visibility="hidden"'), slide('Three')].join('\n\n'));
+  const { server, ann, write, shown } = await started(t, [slide('Aside', ' data-visibility="hidden"'), slide('Three')].join('\n\n'));
   write('Aside', 'Aside now');
   write('Three', 'Three now');
   await converge(server, [ann]);
@@ -156,5 +156,21 @@ test('a hidden slide and the slide after it, which have the same number, each ha
   await ann.waitFor(SHOWN);
   await frames(ann);
   assert.equal(await ann.evaluate('window.__moved'), 0, 'the rows are put in again');
+  clean(ann);
+});
+
+test('only the rows of the Navigator that are marked in a comparison take the colors of History', { timeout: 180_000 }, async (t) => {
+  const { server, ann, write, shown } = await started(t, slide('Three'));
+  write('Three', 'Three now');
+  await converge(server, [ann]);
+  await openPane(ann);
+  await shown([['M', 3, 'Three now']]);
+  const colored = `[...document.querySelectorAll('.beeson-edit-nav .row')].map((row) => !!getComputedStyle(row).getPropertyValue('--ed-changed'))`;
+  assert.deepEqual(await ann.evaluate(colored), [false, false, false]);
+  await openPoint(ann, named('Start'));
+  await ann.waitFor(`document.querySelectorAll('.beeson-edit-nav .row')[2].hasAttribute('data-history')`);
+  assert.deepEqual(await ann.evaluate(colored), [false, false, true]);
+  const mark = `getComputedStyle(document.querySelector('.beeson-edit-nav .row[data-history] .frame'), '::after').color`;
+  assert.equal(await ann.evaluate(mark), await ann.evaluate(`getComputedStyle(document.querySelector('${PANE} .kind')).color`));
   clean(ann);
 });

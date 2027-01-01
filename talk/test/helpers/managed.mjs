@@ -1,14 +1,17 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { extname, join, resolve } from 'node:path';
+import { engineIn } from '../../src/edit/figure-offers.ts';
+import { ENGINE_FOLDER } from '../../src/layout.mjs';
+import { MIME } from '../../src/mime.mjs';
 import { openProject } from '../../theme/edit.mjs';
 
 export async function managed(t, deck, { before = async () => {}, files = {}, cached = true, people = {} } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'slides-managed-'));
   const file = join(root, 'index.html');
   writeFileSync(file, deck);
-  const session = openProject({ root, managed: true, overlays: { theme: resolve('theme'), brand: resolve('brand') }, liveShow: resolve('theme/live-show.js'), themeFingerprint: 'a1b2c3d4e5f6' });
+  const session = openProject({ root, managed: true, overlays: { theme: resolve('theme'), brand: resolve('brand') }, liveShow: resolve('theme/live-show.js'), themeFingerprint: 'a1b2c3d4e5f6', engine: `/engine/${engineIn(resolve('.'))}` });
   const asked = [];
   const server = createServer(async (req, res) => {
     const chunks = [];
@@ -21,6 +24,7 @@ export async function managed(t, deck, { before = async () => {}, files = {}, ca
     await before(rest);
     if (!cached) res.setHeader('Cache-Control', 'no-store');
     if (files[rest]) return res.end(files[rest]);
+    if (rest.startsWith('/engine/')) return res.writeHead(200, { 'Content-Type': MIME[extname(rest)] ?? 'application/octet-stream' }).end(readFileSync(join(resolve(ENGINE_FOLDER), rest.slice('/engine/'.length))));
     const role = path.startsWith('/s/') ? 'show' : 'owner';
     const request = { method: req.method, path, query: at < 0 ? '' : req.url.slice(at + 1), headers: req.headers, body: Buffer.concat(chunks), direct: true };
     const { status, headers, body } = await session.handle(request, rest, { userId: role, name: 'Ann', ...people[id], role, direct: true });

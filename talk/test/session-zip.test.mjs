@@ -7,7 +7,6 @@ import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { startRelay } from '../scripts/relay.mjs';
 import { deckTex } from '../scripts/tex.mjs';
 import { launch as launchWebDriver, serve } from '../scripts/webdriver.mjs';
-import { ENGINE_FOLDER } from '../src/layout.mjs';
 import { caretAtEnd, front } from './helpers/apply.mjs';
 import { C, clean, converge, ONLINE, open, sessionUrl, show, SIGTERM_TELLS_THE_PAGES } from './helpers/client.mjs';
 import { click, press as key, type } from './helpers/editor.mjs';
@@ -78,7 +77,7 @@ function build(folder) {
 function files(folder, dir = '') {
   return readdirSync(join(folder, dir), { withFileTypes: true }).flatMap((e) => {
     const path = dir ? `${dir}/${e.name}` : e.name;
-    if (path === '.session' || path === ENGINE_FOLDER) return [];
+    if (path === '.session') return [];
     return e.isDirectory() ? files(folder, path) : [path];
   });
 }

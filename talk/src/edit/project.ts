@@ -25,10 +25,10 @@ import { History, operationOf, type HistoryOptions } from './history.ts';
 import { Journal } from './journal.ts';
 import { isEarlier, Lineage, merged, type Fork } from './lineage.ts';
 import { error, fileInside, hiddenSegment, json, paramNames, segmentsOf, servedSegment, serveFile, withParam, type Overlays, type Request, type Response } from './http.ts';
-import { hostPolicy, refusedScripts, WORKER_POLICY } from './policy.ts';
+import { hostPolicy, refusedScripts, workerPolicy } from './policy.ts';
 import { MediaWatcher } from './media.ts';
 import { MAX_STATE, People, personIdOf, type AuthIdentity } from './people.ts';
-import { FigureOffers } from './figure-offers.ts';
+import { engineIn, FigureOffers } from './figure-offers.ts';
 import { RELAY_BODY } from './relay.ts';
 import { externalOf, Single, singleOf, SingleTooLarge } from './single.ts';
 import { deriveTex, TexWriter } from './tex.ts';
@@ -91,6 +91,7 @@ export type ProjectOptions = {
   name?: string;
   overlays?: Overlays;
   themeFingerprint?: string;
+  engine?: string | null;
   managed?: boolean;
   limits?: ProjectLimits;
   history?: Omit<HistoryOptions, 'now' | 'clock' | 'log'>;
@@ -657,7 +658,8 @@ export function openProject(options: ProjectOptions): ProjectSession {
     onWriteError: (e) => people.writeFailed(e),
   });
   const people = new People(shared, join(sessionDir, 'people.json'), log);
-  const hasEngine = existsSync(join(overlays?.theme ?? join(root, 'theme'), ...ENGINE_FOLDER.split('/').slice(1), 'index.gz'));
+  const ownEngine = managed ? null : engineIn(root);
+  const engine = options.engine ?? (ownEngine && `${ENGINE_FOLDER}/${ownEngine}`);
   const offers = new FigureOffers({ present: (client) => people.present(client), trusted: (client) => people.isHost(client), changed: () => figures.offered() });
   const figures = new FigureWatcher(root, onDisk, { log, isolated: managed, offers, onChange: () => people.news() });
   const mediaWatcher = new MediaWatcher(root, () => people.news());
@@ -974,7 +976,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const guest = !managed && !request.direct;
     if (route === 'job') {
       const job = offers.take(client, body.id);
-      return job ? json(200, job) : error(404, 'the figure is not offered any more');
+      return job ? json(200, { ...job, engine }) : error(404, 'the figure is not offered any more');
     }
     if (route === 'answer') return offers.answer(client, body.id, body.answer ?? null) ? json(200, {}) : error(409, 'the answer is not taken');
     if (route === 'preview') {
@@ -1311,7 +1313,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       const hold = Number(query.get('hold') ?? NaN);
       const client = clientFor(query.get('token'), caller) ?? '';
       const waiting = people.events(client, query.get('since') ?? '', hold >= 0 ? hold : undefined);
-      if (waiting) offers.polled(client, hasEngine && query.get('tex') === '1' && !requireEditor(caller));
+      if (waiting) offers.polled(client, engine !== null && query.get('tex') === '1' && !requireEditor(caller));
       return waiting ? json(200, await waiting) : error(404, 'say hello first');
     }
     if (!['hello', 'name', 'op', 'presence', 'bye'].includes(route)) return error(404, 'not found');
@@ -1566,7 +1568,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const immutable = Boolean(versioned && mountDir && file.startsWith(mountDir + sep));
     const served = await serveFile(file, request, managed || request.direct ? Infinity : RELAY_BODY, immutable);
     if (relative(root, file).split(sep).join('/').toLowerCase().startsWith(`${ROLE_FOLDERS.logo}/`)) return { ...served, headers: { ...served.headers, 'Content-Security-Policy': LOGO_CSP } };
-    if (effective.join('/') === ENGINE_WORKER) return { ...served, headers: { ...served.headers, 'Content-Security-Policy': WORKER_POLICY } };
+    if (effective.join('/') === ENGINE_WORKER) return { ...served, headers: { ...served.headers, 'Content-Security-Policy': workerPolicy(engine) } };
     if (managed || !/\.html?$/i.test(file)) return served;
     return { ...served, headers: { ...served.headers, 'Content-Security-Policy': hostPolicy(await readFile(file, 'utf8'), true) } };
   }

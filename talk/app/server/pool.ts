@@ -15,6 +15,7 @@ type Entry = {
 export class ProjectPool {
   private readonly config: ServerConfig;
   private readonly log: (message: string) => void;
+  private readonly engine: () => string | null;
   private readonly active = new Map<string, Entry>();
   private readonly inFlight = new Map<string, Promise<void>>();
   private readonly deleting = new Set<string>();
@@ -27,9 +28,10 @@ export class ProjectPool {
   private readonly evicted = new Set<(projectId: string) => void>();
   private readonly edited = new Set<(projectId: string) => void>();
 
-  constructor(config: ServerConfig, log: (message: string) => void = (m) => process.stderr.write(`${m}\n`)) {
+  constructor(config: ServerConfig, log: (message: string) => void = (m) => process.stderr.write(`${m}\n`), engine: () => string | null = () => null) {
     this.config = config;
     this.log = log;
+    this.engine = engine;
     if (config.idleEvictMs > 0) {
       const interval = Math.max(1000, Math.min(60_000, Math.floor(config.idleEvictMs / 3)));
       this.sweeper = setInterval(() => void this.sweepIdle(), interval);
@@ -134,6 +136,7 @@ export class ProjectPool {
         name,
         overlays: resolved.overlays,
         themeFingerprint: fingerprint,
+        engine: this.engine(),
         managed: true,
         limits: { mediaMax: this.config.uploadMaxBytes },
         history: { maxBytes: this.config.historyMaxBytes },

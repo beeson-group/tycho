@@ -1,11 +1,16 @@
-import { readFileSync } from 'node:fs';
+import { cpSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { compileFigure } from '../../scripts/figures.mjs';
+import { engineIn } from '../../src/edit/figure-offers.ts';
+import { ENGINE_FOLDER } from '../../src/layout.mjs';
 import { decodePng } from './png.mjs';
 
 export const PACKAGES = ['cancel', 'fontawesome5', 'libertine', 'physics', 'siunitx', 'tcolorbox', 'xfrac'];
 export const FIGURES = [{ dir: resolve('.'), name: 'cr3bp', box: { width: 604, height: 396 } }, ...PACKAGES.map((name) => ({ dir: resolve('test/tex', name), name }))];
+
+export const INDEX = `${ENGINE_FOLDER}/${engineIn(resolve('.'))}`;
+export const withEngine = (talk) => cpSync(resolve(ENGINE_FOLDER), join(talk, ENGINE_FOLDER), { recursive: true });
 
 export const START = `window.__tex ??= (() => {
   const worker = new Worker('theme/tex-worker.mjs', { type: 'module' });
@@ -24,7 +29,7 @@ export const START = `window.__tex ??= (() => {
 })()`;
 
 export const engineOf = (page, seen = () => {}) => async (job) => {
-  const answer = await page.evaluate(`(${START}, window.__tex(${JSON.stringify(job)}))`);
+  const answer = await page.evaluate(`(${START}, window.__tex(${JSON.stringify({ ...job, engine: INDEX })}))`);
   seen(answer);
   return answer;
 };

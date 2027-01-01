@@ -78,6 +78,7 @@ export type FigureJob = {
   lock: string | null;
   files: Record<string, number>;
 };
+export type OfferedJob = FigureJob & { engine: string };
 export type FigureAnswer = ({ light: string; dark: string; factor: number; errors?: undefined } | { errors: FigureError[] }) & { inputs: string[]; incomplete?: true };
 
 export type HelloAnswer = {

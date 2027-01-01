@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
 
-const ENGINE = 'theme/vendor/mp-tikz-wasm';
+const ENGINE = 'vendor/mp-tikz-wasm';
 function linkEngine(root) {
-  mkdirSync(join(root, 'theme/vendor'), { recursive: true });
+  mkdirSync(join(root, 'vendor'));
   symlinkSync(resolve(ENGINE), join(root, ENGINE), 'junction');
 }
 

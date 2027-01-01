@@ -4,11 +4,11 @@ import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { fromHeader, writeFigure } from '../src/editor/tex/from-data.ts';
-import { ENGINE_FOLDER } from '../src/layout.mjs';
 import { front } from './helpers/apply.mjs';
 import { open, sessionUrl, TALK } from './helpers/client.mjs';
 import { center, click, editorPage, press } from './helpers/editor.mjs';
 import { startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
+import { withEngine } from './helpers/tex.mjs';
 
 const E = 'window.BeesonEditor';
 
@@ -78,7 +78,7 @@ test('Insert > TikZ Figure is a submenu after Video… and in the list of the Me
 async function session(t, { engine = true } = {}) {
   const folder = talkFolder(t, TALK);
   for (const dir of ['theme', 'brand', 'styles']) if (existsSync(dir)) cpSync(resolve(dir), join(folder.talk, dir), { recursive: true });
-  if (!engine) rmSync(join(folder.talk, ENGINE_FOLDER), { recursive: true });
+  if (engine) withEngine(folder.talk);
   const edit = await startEdit(folder.talk, { env: { XDG_CONFIG_HOME: folder.config, APPDATA: folder.config, TYCHO_TALK_TEXBIN: folder.config } });
   t.after(async () => {
     await stopEdit(edit);

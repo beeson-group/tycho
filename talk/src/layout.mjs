@@ -22,7 +22,7 @@ export const ROLE_FOLDERS = Object.freeze({
   font: 'src/vendor',
 });
 
-export const ENGINE_FOLDER = 'theme/vendor/mp-tikz-wasm';
+export const ENGINE_FOLDER = 'vendor/mp-tikz-wasm';
 export const ENGINE_WORKER = 'theme/tex-worker.mjs';
 
 const EXTENSIONS = {

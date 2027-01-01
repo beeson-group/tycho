@@ -181,7 +181,7 @@ function filesBelow(dir, rel = '') {
 }
 
 async function vendorEngine() {
-  const to = join(out, 'mp-tikz-wasm');
+  const to = join(root, 'vendor', 'mp-tikz-wasm');
   const stamp = createHash('sha256').update(JSON.stringify([ENGINE, TEX_PACKAGES, BUNDLES, String(UNUSED), MAPS, String(RARE), String(vendorEngine)])).digest('hex');
   const stamped = join(to, 'stamp.txt');
   if (existsSync(stamped) && readFileSync(stamped, 'utf8') === stamp) return;
@@ -207,21 +207,24 @@ async function vendorEngine() {
     const write = (name, bytes) => {
       mkdirSync(dirname(join(to, name)), { recursive: true });
       writeFileSync(join(to, name), bytes);
+      return name;
     };
-    const pressed = (bytes) => gzipSync(bytes, { level: 9 });
+    const writeHashed = (name, extension, bytes) => write(`${name}.${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}${extension}`, bytes);
+    const pressed = (name, bytes) => writeHashed(name, '.gz', gzipSync(bytes, { level: 9 }));
+    const packed = [];
     for (const [pack, name] of names.entries()) {
       let at = 0;
       for (const path of packs.get(name)) {
         files[path] = [pack, at, tree.get(path).length];
         at += tree.get(path).length;
       }
-      write(`${name}.gz`, pressed(Buffer.concat(packs.get(name).map((path) => tree.get(path)))));
+      packed.push(pressed(name, Buffer.concat(packs.get(name).map((path) => tree.get(path)))));
     }
-    write('index.gz', pressed(JSON.stringify({ names, files })));
-    for (const name of ['tex', 'dvisvgm']) {
-      cpSync(join(from, 'dist', `${name}.mjs`), join(to, `${name}.mjs`));
-      write(`${name}.wasm.gz`, pressed(readFileSync(join(from, 'dist', `${name}.wasm`))));
-    }
+    const [tex, dvisvgm] = ['tex', 'dvisvgm'].map((name) => ({
+      start: writeHashed(name, '.mjs', readFileSync(join(from, 'dist', `${name}.mjs`))),
+      wasm: pressed(`${name}.wasm`, readFileSync(join(from, 'dist', `${name}.wasm`))),
+    }));
+    pressed('index', JSON.stringify({ names: packed, files, tex, dvisvgm }));
     for (const name of ['GPL-3.0.txt', 'LGPL-3.0.txt', 'OFL-1.1.txt']) write(`licenses/${name}`, readFileSync(join(from, 'licenses', name)));
     write('licenses/LPPL-1.3c.txt', tree.get('tex/latex/base/lppl.tex'));
     cpSync(join(out, 'latin-modern/LICENSE'), join(to, 'licenses/GUST-FONT-LICENSE.txt'));
@@ -237,4 +240,4 @@ function size(path) {
   if (!stat.isDirectory()) return stat.size;
   return readdirSync(path).reduce((total, name) => total + size(join(path, name)), 0);
 }
-console.log(`theme/vendor: ${(size(out) / 2 ** 20).toFixed(2)} MiB`);
+for (const dir of ['theme/vendor', 'vendor']) console.log(`${dir}: ${(size(join(root, dir)) / 2 ** 20).toFixed(2)} MiB`);

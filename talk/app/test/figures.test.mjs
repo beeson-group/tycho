@@ -1,56 +1,91 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { launch } from '../../scripts/chrome.mjs';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
-import { ENGINE_FOLDER, ENGINE_WORKER } from '../../src/layout.mjs';
 import { C, open } from '../../test/helpers/client.mjs';
 import { until } from '../../test/helpers/session.mjs';
 import { written } from '../../test/helpers/tex.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
+const HOME = 'http://app.decks.test';
 const SMALL = '\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}\n';
+const HASHED = /^\/engine\/(?:fonts\/)?[\w.-]+\.[0-9a-f]{16}\.(?:gz|mjs)$/;
 
-test('in the web app a figure is compiled on the page of an editor, and the home page requests nothing of the engine', { timeout: 120_000 }, async (t) => {
+test('the engine is loaded by the first editor in which a figure is compiled, from one address, and the editor of a second talk reads it from the cache of the browser', { timeout: 120_000 }, async (t) => {
+  const undo = [];
+  t.after(async () => {
+    for (const step of undo.reverse()) await step();
+  });
   const dataDir = mkdtempSync(join(tmpdir(), 'slides-figures-test-'));
+  undo.push(() => rmSync(dataDir, { recursive: true, force: true }));
   const texbin = process.env.TYCHO_TALK_TEXBIN;
   process.env.TYCHO_TALK_TEXBIN = dataDir;
-  t.after(() => (texbin === undefined ? delete process.env.TYCHO_TALK_TEXBIN : (process.env.TYCHO_TALK_TEXBIN = texbin)));
-  const config = loadConfig({}, { port: 0, host: '127.0.0.1', repoRoot: REPO_ROOT, dataDir, devAuth: true, secureCookies: false, idleEvictMs: 0 });
+  undo.push(() => (texbin === undefined ? delete process.env.TYCHO_TALK_TEXBIN : (process.env.TYCHO_TALK_TEXBIN = texbin)));
+  const config = loadConfig({}, { port: 0, host: '127.0.0.1', repoRoot: REPO_ROOT, dataDir, devAuth: true, secureCookies: false, idleEvictMs: 0, publicUrl: HOME, deckPort: 0, deckOrigin: 'http://*-deck.decks.test' });
   const running = await startAppServer(config, { log: () => {} });
-  const browser = await launch({ offline: false });
-  t.after(async () => {
-    await browser.close();
-    await running.close();
-    rmSync(dataDir, { recursive: true, force: true });
-  });
+  undo.push(() => running.close());
+
   const asked = [];
-  running.server.on('request', (request) => (request.url.includes(ENGINE_FOLDER) || request.url.includes(ENGINE_WORKER)) && asked.push(request.url.split(/[?]/)[0].split('/').slice(-1)[0]));
-  const call = async (path, body, cookie = '') => fetch(running.url + path, { method: 'POST', headers: { origin: running.url, 'x-slides-app': '1', 'content-type': 'application/json', cookie }, body: JSON.stringify(body) });
-  const signed = await call('/api/auth/dev-login', { login: 'alice', name: 'Alice', isOrgMember: true });
+  const proxy = createServer((req, res) => {
+    const url = new URL(req.url);
+    if (url.pathname.startsWith('/engine/') || url.pathname.endsWith('/tex-worker.mjs')) asked.push(url);
+    const up = request({ host: '127.0.0.1', port: url.origin === HOME ? running.port : running.deckPort, path: url.pathname + url.search, method: req.method, headers: req.headers }, (answer) => {
+      res.writeHead(answer.statusCode, answer.headers);
+      answer.pipe(res);
+    });
+    up.on('error', () => res.destroy());
+    req.pipe(up);
+  });
+  await new Promise((done) => proxy.listen(0, '127.0.0.1', done));
+  undo.push(() => new Promise((done) => (proxy.closeAllConnections(), proxy.close(done))));
+  const browser = await launch({ offline: false, proxy: `http://127.0.0.1:${proxy.address().port}` });
+  undo.push(() => browser.close());
+
+  const call = async (path, { body, cookie = '' } = {}) => fetch(running.url + path, { method: body ? 'POST' : 'GET', headers: { origin: HOME, 'x-slides-app': '1', 'content-type': 'application/json', cookie }, body: body && JSON.stringify(body) });
+  const signed = await call('/api/auth/dev-login', { body: { login: 'alice', name: 'Alice', isOrgMember: true } });
   const cookie = signed.headers.getSetCookie().find((c) => c.startsWith('slides_session=')).split(';')[0];
-  const { project } = await (await call('/api/projects', { title: 'Talk', template: 'demo' }, cookie)).json();
-  const signIn = async (page) => {
-    const [name, value] = cookie.split('=');
-    await page.send('Network.setCookie', { name, value, url: running.url });
-  };
+  const talks = [];
+  for (const title of ['One', 'Two']) talks.push((await (await call('/api/projects', { cookie, body: { title, template: 'demo' } })).json()).project);
+
   const home = await browser.newPage({ width: 1280, height: 800 });
-  await signIn(home);
-  await home.goto(running.url);
-  await home.waitFor(`document.querySelectorAll('.tile').length === 1`);
-  const page = await open(browser, `${running.url}/p/${project.id}/index.html?edit&session`, { name: '', before: signIn });
-  await page.waitFor(`${C}.figures?.compiler === 'found' && ${C}.figures.uncompiled === 0`, 30_000);
-  assert.deepEqual(asked, []);
-  const dir = running.pool.projectDir(project.id);
-  const { hash } = written(join(dir, 'tikz', 'cr3bp.js'));
-  writeFileSync(join(dir, 'tikz', 'cr3bp.tex'), SMALL);
-  await until(() => written(join(dir, 'tikz', 'cr3bp.js')).hash !== hash, 'the figure to be compiled', 60_000);
-  assert.deepEqual(await page.evaluate(`({ errors: ${C}.figures.errors, compiles: ${C}.compiles })`), { errors: {}, compiles: true });
-  for (const file of ['tex-worker.mjs', 'tex.wasm.gz', 'dvisvgm.wasm.gz', 'tex.gz']) assert.ok(asked.includes(file), `${file} in ${asked.join(', ')}`);
-  const { version, files } = await (await fetch(`${running.url}/api/projects/${project.id}/theme`, { headers: { cookie } })).json();
-  assert.ok(version && files.includes('theme/beeson.js'));
-  assert.deepEqual(files.filter((path) => path.startsWith(ENGINE_FOLDER)), [], 'the theme that is downloaded into a talk folder');
+  await home.send('Network.setCookie', { name: 'slides_session', value: cookie.split('=')[1], url: HOME });
+  await home.goto(HOME);
+  await home.waitFor(`document.querySelectorAll('.tile').length === 2`);
+  const edited = async ({ id }) => {
+    const { launchUrl } = await (await call(`/api/projects/${id}/ticket`, { cookie, body: {} })).json();
+    const page = await open(browser, `${launchUrl}&edit&session`);
+    await page.waitFor(`${C}.figures?.compiler === 'found' && ${C}.figures.uncompiled === 0`, 30_000);
+    return page;
+  };
+  const compiled = async (page, { id }) => {
+    const folder = join(running.pool.projectDir(id), 'tikz');
+    const { hash } = written(join(folder, 'cr3bp.js'));
+    writeFileSync(join(folder, 'cr3bp.tex'), SMALL);
+    await until(() => written(join(folder, 'cr3bp.js')).hash !== hash, 'the figure to be compiled', 60_000);
+    assert.deepEqual(await page.evaluate(`({ errors: ${C}.figures.errors, compiles: ${C}.compiles })`), { errors: {}, compiles: true });
+  };
+
+  const pages = [await edited(talks[0]), await edited(talks[1])];
+  assert.notEqual(...(await Promise.all(pages.map((page) => page.evaluate('location.origin')))));
+  assert.deepEqual(asked, [], 'on the home page and in editors without a figure to compile');
+  await compiled(pages[0], talks[0]);
+  const loaded = asked.filter((url) => url.pathname.startsWith('/engine/')).map(({ origin, pathname }) => origin + pathname);
+  assert.ok(loaded.length > 5);
+  assert.equal(new Set(loaded).size, loaded.length, 'each file is requested once');
+  assert.deepEqual(loaded.filter((url) => !url.startsWith(HOME) || !HASHED.test(url.slice(HOME.length))), []);
+  asked.length = 0;
+  await compiled(pages[1], talks[1]);
+  assert.deepEqual(asked.map(({ pathname }) => pathname.split('/').at(-1)), ['tex-worker.mjs'], 'the requests of the second talk');
+
+  const answer = await call(new URL(loaded[0]).pathname);
+  assert.deepEqual([answer.headers.get('cache-control'), answer.headers.get('access-control-allow-origin')], ['public, max-age=31536000, immutable, no-transform', '*']);
+  for (const path of ['../LICENSE', '..%2f..%2fpackage.json', '.%2e/package.json', 'none.gz', '']) assert.equal((await call(`/engine/${path}`)).headers.get('access-control-allow-origin'), null, path);
+  const { files } = await (await call(`/api/projects/${talks[0].id}/theme`, { cookie })).json();
+  assert.ok(files.includes('theme/tex-worker.mjs'));
+  assert.deepEqual(files.filter((path) => /tikz-wasm|\.(?:gz|wasm)$/.test(path)), [], 'the theme that is downloaded into a talk folder');
 });

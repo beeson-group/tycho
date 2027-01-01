@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { figureHash, figureScript } from '../scripts/figures.mjs';
-import { ENGINE_FOLDER } from '../src/layout.mjs';
 import { FigureWatcher } from '../theme/edit.mjs';
 import { front } from './helpers/apply.mjs';
 import { C, clean, converge, open, sessionUrl, STATE, TALK } from './helpers/client.mjs';
@@ -16,7 +15,6 @@ before(async () => {
 });
 after(() => browser?.close());
 
-const WITHOUT_ENGINE = { recursive: true, filter: (path) => !path.endsWith(basename(ENGINE_FOLDER)) };
 const FIGURE = '<div class="tikz" data-figure="orbit" style="width: 300px; height: 200px"></div>';
 const DECK = TALK.replace('<p>First slide</p>', `<p>First slide</p>\n  ${FIGURE}\n  ${FIGURE}`);
 const output = (hash, mark) => {
@@ -27,7 +25,7 @@ const MARKS = `[...document.querySelectorAll('.reveal .slides .tikz[data-figure=
 
 test('a new output of a figure on disk is displayed on every page, in each instance of the figure', { timeout: 120_000 }, async (t) => {
   const folder = talkFolder(t, DECK);
-  for (const dir of ['theme', 'brand']) cpSync(resolve(dir), join(folder.talk, dir), WITHOUT_ENGINE);
+  for (const dir of ['theme', 'brand']) cpSync(resolve(dir), join(folder.talk, dir), { recursive: true });
   mkdirSync(join(folder.talk, 'tikz'));
   mkdirSync(join(folder.root, 'no-tex'));
   writeFileSync(join(folder.talk, 'tikz', 'orbit.tex'), '\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}\n');
@@ -65,7 +63,7 @@ test('a new output of a figure on disk is displayed on every page, in each insta
 
 test('the title bar tells the figure being compiled, the count of the figures not compiled, and the last compile until the next edit', { timeout: 120_000 }, async (t) => {
   const folder = talkFolder(t, DECK);
-  for (const dir of ['theme', 'brand']) cpSync(resolve(dir), join(folder.talk, dir), WITHOUT_ENGINE);
+  for (const dir of ['theme', 'brand']) cpSync(resolve(dir), join(folder.talk, dir), { recursive: true });
   mkdirSync(join(folder.talk, 'tikz'));
   mkdirSync(join(folder.root, 'no-tex'));
   writeFileSync(join(folder.talk, 'tikz', 'orbit.tex'), '\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}\n');
@@ -133,7 +131,7 @@ async function statesOfOneSave(t) {
 test('from the save of a figure to the end of its compile the title bar tells only the compile, tells a figure that failed, and keeps its parts in place', { timeout: 120_000 }, async (t) => {
   const states = await statesOfOneSave(t);
   const folder = talkFolder(t, DECK);
-  for (const dir of ['theme', 'brand']) cpSync(resolve(dir), join(folder.talk, dir), WITHOUT_ENGINE);
+  for (const dir of ['theme', 'brand']) cpSync(resolve(dir), join(folder.talk, dir), { recursive: true });
   mkdirSync(join(folder.root, 'no-tex'));
   mkdirSync(join(folder.talk, 'tikz'));
   writeFileSync(join(folder.talk, 'tikz', 'orbit.js'), output('1111111111111111', 'one'));

@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { ENGINE_FOLDER } from '../src/layout.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const out = resolve(process.argv[2] ?? join(root, 'dist'));
@@ -28,7 +27,6 @@ function add(dir, rel) {
   for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
     if (entry.name.startsWith('.')) continue;
     const path = `${rel}/${entry.name}`;
-    if (path === ENGINE_FOLDER) continue;
     if (entry.isDirectory()) add(`${dir}/${entry.name}`, path);
     else if (entry.isFile()) files.set(path, `${dir}/${entry.name}`);
     else fail(`${dir}/${entry.name} is neither a regular file nor a directory`);

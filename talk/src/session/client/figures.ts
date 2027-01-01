@@ -1,4 +1,4 @@
-import type { FigureAnswer, FigureJob } from '../protocol.ts';
+import type { FigureAnswer, OfferedJob } from '../protocol.ts';
 import type { Asked, Told } from '../../tex/worker.ts';
 import type { Client } from './client.ts';
 import { SCRIPT } from './script.ts';
@@ -31,8 +31,8 @@ export function install(client: Client): void {
     answer(current, { errors: [{ file: null, line: null, message: `latex does not run: it did not end within ${WAITS.pass / 1000} s` }], inputs: [], incomplete: true });
   };
   const hear = ({ data }: MessageEvent<Told>) => {
-    if ('unable' in data) return unable();
     if (data.id !== current) return;
+    if ('unable' in data) return unable();
     clearTimeout(timer);
     if ('wait' in data) timer = window.setTimeout(data.wait === 'load' ? unable : late, WAITS[data.wait]);
     else {
@@ -47,7 +47,7 @@ export function install(client: Client): void {
     return made;
   };
   const compile = async (id: string) => {
-    const job = await client.transport.post<FigureJob>('figures/job', { token: client.token, id }).catch(() => null);
+    const job = await client.transport.post<OfferedJob>('figures/job', { token: client.token, id }).catch(() => null);
     if (!job || id !== current) return;
     try {
       worker ??= start();

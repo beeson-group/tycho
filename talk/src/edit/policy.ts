@@ -109,7 +109,10 @@ export function hostPolicy(html = '', ofHost = false): string {
   return `script-src 'self' ${[...hashes].join(' ')}; ${REST}`;
 }
 
-export const WORKER_POLICY = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'";
+export function workerPolicy(engine: string | null): string {
+  const from = engine && URL.canParse(engine) ? `'self' ${new URL(engine).origin}` : "'self'";
+  return `default-src 'none'; script-src ${from} 'wasm-unsafe-eval'; connect-src ${from}`;
+}
 
 export function refusedScripts(html: string): string[] {
   return runs(html)

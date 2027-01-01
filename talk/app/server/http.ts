@@ -8,7 +8,8 @@ import { pipeline } from 'node:stream';
 import { promisify } from 'node:util';
 import { brotliCompress, brotliCompressSync, constants as zlibConstants, createBrotliCompress, gzip, gzipSync } from 'node:zlib';
 import { STYLE } from '../../scripts/figures.mjs';
-import { error, MIME, rangeOf, type Request, type Response } from '../../src/edit/http.ts';
+import { engineIn } from '../../src/edit/figure-offers.ts';
+import { error, fileInside, MIME, rangeOf, segmentsOf, serveFile, type Request, type Response } from '../../src/edit/http.ts';
 import { personIdOf } from '../../src/edit/people.ts';
 import { TooLarge, zipOf } from '../../src/edit/zip.ts';
 import { cleanStem, LOGO_CSP, type Caller, type ProjectKind, type ProjectSession } from '../../src/edit/project.ts';
@@ -465,7 +466,8 @@ export async function startAppServer(
 ): Promise<RunningAppServer> {
   const log = options.log ?? ((m: string) => process.stderr.write(`${m}\n`));
   const store = options.store ?? createStore(config.convexUrl, config.internalSecret, config.dataDir);
-  const pool = new ProjectPool(config, log);
+  const engine = engineIn(config.repoRoot);
+  const pool = new ProjectPool(config, log, () => engine && `${dashboardOrigin}/engine/${engine}`);
   const grants = options.grants ?? new CopyGrants();
   const ticketSecret = config.internalSecret || randomBytes(32).toString('base64url');
   const usedTickets = new Map<string, number>();
@@ -1111,7 +1113,7 @@ export async function startAppServer(
 
       if ((sub === 'theme' || sub.startsWith('theme/')) && method === 'GET') {
         const theme = resolveTheme(config, project.themeVersion);
-        const files = new Map([...[...(await themeFiles(theme.overlays))].filter(([path]) => !path.startsWith(`${ENGINE_FOLDER}/`)), ['styles/beeson-tikz.sty', STYLE]]);
+        const files = new Map([...(await themeFiles(theme.overlays)), ['styles/beeson-tikz.sty', STYLE]]);
         if (sub === 'theme') {
           writeJson(res, 200, { version: theme.version, files: [...files.keys()] });
           return;
@@ -2148,6 +2150,16 @@ export async function startAppServer(
         const message = (e as Error).message || 'request failed';
         await sendResponse(req, res, error(statusFromError(message), message));
       }
+      return;
+    }
+
+    const engineRoute = face === 'dashboard' && SAFE_METHODS.has(req.method ?? 'GET') ? /^\/engine\/(.+)$/.exec(pathname) : null;
+    if (engineRoute) {
+      const segments = segmentsOf(engineRoute[1]);
+      const file = segments && (await fileInside(join(config.repoRoot, ENGINE_FOLDER), segments));
+      if (!file) return sendResponse(req, res, error(404, 'not found'));
+      const served = await serveFile(file, toProjectRequest(req, pathname, '', Buffer.alloc(0)), Infinity, /\.[0-9a-f]{16}\.(?:gz|mjs)$/.test(file));
+      await sendResponse(req, res, { ...served, headers: { ...served.headers, 'Access-Control-Allow-Origin': '*', 'Cache-Control': served.headers['Cache-Control'].replace('private', 'public') } });
       return;
     }
 

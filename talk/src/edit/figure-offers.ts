@@ -1,5 +1,8 @@
 import { randomBytes } from 'node:crypto';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { sizeOfSvg } from '../figure-passes.mjs';
+import { ENGINE_FOLDER } from '../layout.mjs';
 import type { FigureAnswer, FigureError, FigureJob } from '../session/protocol.ts';
 
 const UNTAKEN = 10_000;
@@ -18,6 +21,11 @@ function errorOf(value: unknown): FigureError | null {
   const { file, line, message } = (value ?? {}) as Record<string, unknown>;
   if (!isText(message) || !(file === null || isText(file, LONGEST_MESSAGE)) || !(line === null || (Number.isSafeInteger(line) && (line as number) > 0))) return null;
   return { file: file === null ? null : plain(file), line: line as number | null, message: plain(message).slice(0, LONGEST_MESSAGE) };
+}
+
+export function engineIn(root: string): string | null {
+  const folder = join(root, ENGINE_FOLDER);
+  return (existsSync(folder) && readdirSync(folder).find((name) => /^index\.[0-9a-f]{16}\.gz$/.test(name))) || null;
 }
 
 export function answerOf(value: unknown, job: FigureJob): FigureAnswer | null {

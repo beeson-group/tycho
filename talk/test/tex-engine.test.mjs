@@ -13,7 +13,7 @@ async function serveEngine(t, folder) {
   const server = createServer((request, response) => {
     const path = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
     if (path === '/') return response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end('<!doctype html><title>TeX</title><body></body>');
-    sendFile(request, response, join(path.startsWith('/theme/') ? resolve('.') : folder, path)).catch(() => response.writeHead(404).end());
+    sendFile(request, response, join(/^\/(?:theme|vendor)\//.test(path) ? resolve('.') : folder, path)).catch(() => response.writeHead(404).end());
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   t.after(() => {

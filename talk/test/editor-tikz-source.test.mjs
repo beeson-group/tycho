@@ -7,6 +7,7 @@ import { front } from './helpers/apply.mjs';
 import { C, open, sessionUrl, TALK } from './helpers/client.mjs';
 import { center, click, press, type } from './helpers/editor.mjs';
 import { startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
+import { withEngine } from './helpers/tex.mjs';
 
 const E = 'window.BeesonEditor';
 const ORBIT = '\\begin{tikzpicture}\n\\draw[accent] (0,0) circle (1);\n\\end{tikzpicture}\n';
@@ -45,6 +46,7 @@ async function button(page, label) {
 async function session(t, deck = DECK) {
   const folder = talkFolder(t, deck);
   for (const dir of ['theme', 'brand']) cpSync(resolve(dir), join(folder.talk, dir), { recursive: true });
+  withEngine(folder.talk);
   mkdirSync(join(folder.talk, 'tikz'));
   writeFileSync(join(folder.talk, 'tikz', 'orbit.tex'), ORBIT);
   const edit = await startEdit(folder.talk, { env: { XDG_CONFIG_HOME: folder.config, APPDATA: folder.config, TYCHO_TALK_TEXBIN: folder.config } });

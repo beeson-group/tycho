@@ -5,12 +5,14 @@ import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { compileFigure } from '../scripts/figures.mjs';
 import { startRelay } from '../scripts/relay.mjs';
-import { ENGINE_FOLDER, ENGINE_WORKER } from '../src/layout.mjs';
+import { workerPolicy } from '../src/edit/policy.ts';
+import { ENGINE_WORKER } from '../src/layout.mjs';
+import { caretAtEnd, showSlide } from './helpers/apply.mjs';
 import { C, clean, ONLINE, open, sessionUrl } from './helpers/client.mjs';
 import { BROWSERS, pageIn } from './helpers/engines.mjs';
 import { managed } from './helpers/managed.mjs';
 import { guestKey, post, raw, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
-import { written } from './helpers/tex.mjs';
+import { INDEX, withEngine, written } from './helpers/tex.mjs';
 
 let browser;
 before(async () => {
@@ -45,7 +47,7 @@ const DECK = `<!doctype html>
 `;
 const SOURCE = readFileSync('tikz/cr3bp.tex', 'utf8');
 const SMALL = '\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}\n';
-const ofEngine = (path) => path === ENGINE_WORKER || path.startsWith(`${ENGINE_FOLDER}/`) || /@[^/]+\/theme\/(?:tex-worker|vendor\/mp-tikz-wasm)/.test(path);
+const ofEngine = (path) => path.endsWith(ENGINE_WORKER) || path.startsWith('/engine/');
 const withoutTex = process.env.TYCHO_TALK_TEXBIN;
 before(() => (process.env.TYCHO_TALK_TEXBIN = resolve('test/tex')));
 after(() => (withoutTex === undefined ? delete process.env.TYCHO_TALK_TEXBIN : (process.env.TYCHO_TALK_TEXBIN = withoutTex)));
@@ -54,6 +56,7 @@ async function local(t, { bin = {} } = {}) {
   const { root, talk, config } = talkFolder(t, DECK);
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const dir of ['theme', 'brand']) cpSync(resolve(dir), join(talk, dir), { recursive: true });
+  withEngine(talk);
   for (const dir of [join(talk, 'tikz'), join(root, 'bin')]) mkdirSync(dir);
   for (const [name, text] of Object.entries(bin)) {
     writeFileSync(join(root, 'bin', name), text);
@@ -104,8 +107,9 @@ test('nothing of the engine is requested by a shown deck or by an editor until a
   writeFileSync(join(root, 'tikz', 'cr3bp.tex'), SMALL);
   await until(() => written(join(root, 'tikz', 'cr3bp.js')).hash !== written('tikz/cr3bp.js').hash, 'the changed figure to be compiled', 60_000);
   const loaded = asked();
-  for (const file of ['tex-worker.mjs', 'mp-tikz-wasm/tex.wasm.gz', 'mp-tikz-wasm/dvisvgm.wasm.gz', 'mp-tikz-wasm/index.gz', 'mp-tikz-wasm/tex.gz']) assert.equal(loaded.filter((path) => path.endsWith(file)).length, 1, `${file} is requested once`);
-  for (const file of ['rare.gz', 'libertine.gz']) assert.ok(!loaded.some((path) => path.endsWith(file)), `${file} is not needed by the figure`);
+  const names = loaded.map((path) => path.split('/').at(-1).replace(/\.[0-9a-f]{16}/, ''));
+  for (const file of ['tex-worker.mjs', 'index.gz', 'tex.mjs', 'tex.wasm.gz', 'dvisvgm.mjs', 'dvisvgm.wasm.gz', 'tex.gz']) assert.equal(names.filter((name) => name === file).length, 1, `${file} is requested once`);
+  for (const file of ['rare.gz', 'libertine.gz']) assert.ok(!names.includes(file), `${file} is not needed by the figure`);
   const again = await show();
   t.after(() => again.close());
   assert.deepEqual(asked(), loaded, 'a show of the changed deck');
@@ -115,9 +119,55 @@ test('nothing of the engine is requested by a shown deck or by an editor until a
 test('WebAssembly is allowed in the worker of the engine and not on a page', async (t) => {
   const { edit } = await local(t);
   const policy = async (path) => (await raw(edit.port, 'GET', `${edit.base}${path}`)).headers['content-security-policy'] ?? '';
-  assert.match(await policy(ENGINE_WORKER), /^default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'$/);
+  const own = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'";
+  assert.equal(await policy(ENGINE_WORKER), own);
+  assert.equal(workerPolicy(null), own);
+  assert.equal(workerPolicy('https://app.example.org/engine/index.gz'), own.replaceAll("'self'", "'self' https://app.example.org"));
   for (const path of ['index.html', 'index.html?edit&session', 'theme/beeson.js']) assert.doesNotMatch(await policy(path), /wasm/, path);
 });
+
+const PLACES = `[...document.querySelectorAll('.beeson-edit-titlebar, .beeson-edit-titlebar :is(.lead, .doc, .file, .right, button), .beeson-edit-menubar [role=menuitem], .beeson-edit-top, .beeson-edit-top button, .beeson-edit-nav, .beeson-edit-nav .row, .reveal:not(.beeson-peek), .beeson-edit-bottom, .beeson-edit-bottom button')].map((el) => {
+  const { left, top, width, height } = el.getBoundingClientRect();
+  return [[left, top, width, height].join(' '), [el.className, el.title, el.disabled === true].join(' ')];
+})`;
+const STATE = `document.querySelector('.beeson-edit-titlebar .doc .state').textContent`;
+for (const [width, height] of [[1280, 800], [880, 700], [390, 844]]) {
+  test(`at ${width} px, while the engine is downloaded, no part of the editor is moved or disabled, and a slide can be changed and edited`, { timeout: 120_000 }, async (t) => {
+    let release;
+    const held = new Promise((done) => (release = done));
+    const server = await managed(t, DECK, { before: (path) => path.startsWith('/engine/') && held });
+    t.after(release);
+    const root = resolve(server.file, '..');
+    mkdirSync(join(root, 'tikz'));
+    writeFileSync(join(root, 'tikz', 'cr3bp.tex'), SOURCE);
+    cpSync(resolve('preamble.tex'), join(root, 'preamble.tex'));
+    cpSync(resolve('tikz/cr3bp.js'), join(root, 'tikz', 'cr3bp.js'));
+    const page = await open(browser, server.edit, { width, height, mobile: width < 600 });
+    t.after(() => page.close());
+    await page.waitFor(`${C}.figures?.compiler === 'found' && ${C}.figures.uncompiled === 0 && !!document.querySelector('.reveal .slides .tikz > svg')`);
+    await showSlide(page, 'Two');
+    await showSlide(page, 'One');
+    const places = await page.evaluate(PLACES);
+    assert.ok(places.length > 10, `${places.length} parts`);
+    writeFileSync(join(root, 'tikz', 'cr3bp.tex'), SMALL);
+    await until(() => server.asked.some((path) => path.startsWith('/engine/')), 'the engine to be requested');
+    await page.waitFor(`${STATE} === 'Compiling cr3bp.tex'`);
+    assert.deepEqual(await page.evaluate(PLACES), places, 'while the engine is downloaded');
+    await showSlide(page, 'Two');
+    await showSlide(page, 'One');
+    if (width > 600) {
+      await caretAtEnd(page, `Reveal.getCurrentSlide().querySelector('p')`);
+      await page.evaluate(`document.execCommand('insertText', false, ' Go.')`);
+      await until(() => server.read().includes('<p>First slide Go.</p>'), 'the typed words in index.html');
+    }
+    assert.equal(await page.evaluate(`${C}.figures.compiling`), 'cr3bp');
+    release();
+    await until(() => written(join(root, 'tikz', 'cr3bp.js')).hash !== written('tikz/cr3bp.js').hash, 'the figure to be compiled', 60_000);
+    await page.waitFor(`/^Compiled cr3bp.tex/.test(${STATE})`);
+    assert.deepEqual((await page.evaluate(PLACES)).map(([place]) => place), places.map(([place]) => place), 'after the compile');
+    clean(page);
+  });
+}
 
 const SAID = `[...document.querySelectorAll('.beeson-edit-note:not([hidden])')].map((note) => note.textContent).join()`;
 const BROKEN = {
@@ -125,7 +175,7 @@ const BROKEN = {
   'without DecompressionStream': { script: 'delete window.DecompressionStream;' },
   'without a worker': { script: `window.Worker = class { constructor() { throw new DOMException('no', 'SecurityError'); } };` },
   'with a worker that does not start': { files: { [ENGINE_WORKER]: 'throw new Error();' } },
-  'with an engine that is not downloaded whole': { files: { [`${ENGINE_FOLDER}/tex.wasm.gz`]: 'x' } },
+  'with an engine that is not downloaded whole': { files: { [INDEX.replace('vendor/mp-tikz-wasm', '/engine')]: 'x' } },
 };
 for (const [what, { script = '', files = {} }] of Object.entries(BROKEN)) {
   test(`on a page ${what}, the state of the figures is the same as without the engine, and nothing is said`, { timeout: 60_000 }, async (t) => {

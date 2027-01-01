@@ -8,6 +8,7 @@ import { front } from './helpers/apply.mjs';
 import { open, sessionUrl, TALK } from './helpers/client.mjs';
 import { center, click } from './helpers/editor.mjs';
 import { startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
+import { withEngine } from './helpers/tex.mjs';
 
 const E = 'window.BeesonEditor';
 const CSV = 't,x,y pos\n0,1,0\n1,0.5,0.2\n2,0.25,0.3\n3,0.12,0.35\n';
@@ -55,6 +56,7 @@ async function press(page, text) {
 test('the TikZ Figure pane shows the file and the state of a figure, and writes the source of From Data again from its fields', { timeout: 300000 }, async (t) => {
   const folder = talkFolder(t, DECK);
   for (const dir of ['theme', 'brand']) cpSync(resolve(dir), join(folder.talk, dir), { recursive: true });
+  withEngine(folder.talk);
   for (const name of ['tikz', 'data']) mkdirSync(join(folder.talk, name));
   for (const [name, text] of [['data/decay.csv', CSV], ['tikz/decay.tex', DECAY], ['tikz/orbit.tex', ORBIT], ['tikz/lost.tex', LOST]]) writeFileSync(join(folder.talk, name), text);
   const edit = await startEdit(folder.talk, { env: { XDG_CONFIG_HOME: folder.config, APPDATA: folder.config, TYCHO_TALK_TEXBIN: folder.config } });

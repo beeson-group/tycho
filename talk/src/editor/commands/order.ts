@@ -1,13 +1,10 @@
 import type { App } from '../app.ts';
 import type { Command } from '../commands.ts';
 import { locked } from '../canvas/drag.ts';
-import { LINE, MOVABLE, OUTSIDE, objectsOf, twinOf } from '../canvas/hit.ts';
+import { LINE, MOVABLE, OUTSIDE, objectsOf } from '../canvas/hit.ts';
 import { stateOf } from '../tags.ts';
-import { groupOf, groupUsed, groupValue, groupsOf, scopeOf, setScope, within } from '../model/groups.ts';
 
 export type Order = 'front' | 'forward' | 'backward' | 'back';
-
-export { groupOf };
 
 const flowKept = new WeakMap<Element, { sig: string; value: boolean }>();
 function inFlow(el: Element): boolean {
@@ -375,17 +372,6 @@ async function reorder(app: App, o: Order): Promise<void> {
   app.invalidate('content');
 }
 
-export const membersOf = (app: App, id: string): Element[] => [...(app.current() ?? document).querySelectorAll(`[data-group~="${CSS.escape(id)}"]`)]
-  .filter((el) => !!app.pairing?.elements.get(el)?.open && !(twinOf(app, el) && !el.getClientRects().length));
-
-export function freshGroup(app: App, taken: Set<string> = new Set()): string {
-  const text = app.source?.text ?? '';
-  for (let i = 1; ; i++) {
-    const id = `g${i}`;
-    if (!taken.has(id) && !groupUsed(id, text)) return id;
-  }
-}
-
 function freshDataIds(app: App, copies: Element[]): void {
   const slide = app.current();
   if (!slide) return;
@@ -409,63 +395,6 @@ export function settleCopies(app: App, copies: Element[]): void {
   plateToFigureBox(app, copies);
 }
 
-const canGroup = (app: App): boolean => {
-  const els = objectEls(app);
-  const first = groupOf(els[0] ?? document.body);
-  return els.length > 1 && !(first && els.every((el) => groupOf(el) === first));
-};
-function ungroupIds(app: App): Set<string> {
-  const els = objectEls(app);
-  const ids = new Set(els.map(groupOf).filter((g): g is string => !!g));
-  const inner = scopeOf().at(-1);
-  if (!ids.size && inner && els.length && els.every((el) => within(el))) ids.add(inner);
-  return ids;
-}
-
-const canUngroup = (app: App): boolean => ungroupIds(app).size > 0;
-
-const depthOf = (el: Element): number => (within(el) ? scopeOf().length : 0);
-
-function group(app: App): void {
-  const els = objectEls(app);
-  const id = freshGroup(app);
-  for (const el of els) {
-    const list = groupsOf(el), d = depthOf(el);
-    app.doc.setTag(el, { attrs: { 'data-group': groupValue([...list.slice(0, d), id, ...list.slice(d)]) } }, 'group');
-  }
-  app.selection.set('elements', els);
-}
-
-let ungrouped: { els: Element[]; from: string[]; to: string[] } | null = null;
-
-function ungroup(app: App): void {
-  const ids = ungroupIds(app);
-  if (ids.has(scopeOf().at(-1) as string)) setScope(scopeOf().slice(0, -1));
-  const all = [...new Set([...ids].flatMap((id) => membersOf(app, id)))];
-  const from = all.map((el) => groupValue(groupsOf(el)) ?? '');
-  for (const el of all) app.doc.setTag(el, { attrs: { 'data-group': groupValue(groupsOf(el).filter((n) => !ids.has(n))) } }, 'ungroup');
-  ungrouped = { els: all, from, to: all.map((el) => groupValue(groupsOf(el)) ?? '') };
-  app.selection.set('elements', all);
-}
-
-const canRegroup = (app: App): boolean => {
-  const u = ungrouped, slide = app.current();
-  return !!u && !!slide && u.els.every((el, i) => el.isConnected && slide.contains(el) && (groupValue(groupsOf(el)) ?? '') === u.to[i]);
-};
-
-function regroup(app: App): void {
-  const u = ungrouped;
-  if (!u || !canRegroup(app)) return;
-  const names = new Map<string, string>();
-  const taken = (n: string) => [...document.querySelectorAll(`[data-group~="${CSS.escape(n)}"]`)].some((el) => !u.els.includes(el));
-  const left = new Set(u.to.flatMap((l) => l.split(' ')));
-  for (const list of u.from) for (const n of list.split(' ').filter(Boolean)) {
-    if (!names.has(n)) names.set(n, !left.has(n) && taken(n) ? freshGroup(app, new Set(names.values())) : n);
-  }
-  u.els.forEach((el, i) => app.doc.setTag(el, { attrs: { 'data-group': groupValue(u.from[i].split(' ').filter(Boolean).map((n) => names.get(n) as string)) } }, 'group'));
-  app.selection.set('elements', u.els);
-}
-
 function lockTargets(app: App, on: boolean): Element[] {
   const els = objectEls(app);
   if (on || app.selection.kind !== 'text') return els;
@@ -479,110 +408,9 @@ function setLock(app: App, on: boolean, targets: Element[] = lockTargets(app, on
   app.invalidate('selection');
 }
 
-export function dissolve(app: App, ids: Iterable<string>): void {
-  for (const id of new Set(ids)) {
-    if (membersOf(app, id).length > 1) continue;
-    for (const el of (app.current() ?? document).querySelectorAll(`[data-group~="${CSS.escape(id)}"]`)) {
-      app.doc.setTag(el, { attrs: { 'data-group': groupValue(groupsOf(el).filter((n) => n !== id)) } }, 'ungroup');
-    }
-    const at = scopeOf().indexOf(id);
-    if (at >= 0) setScope(scopeOf().slice(0, at));
-  }
-}
-
-export type GroupAction = 'ungroup' | 'takeOut' | 'add' | 'group';
-export const GROUP_ACTIONS: Record<GroupAction, string> = { ungroup: 'Ungroup', takeOut: 'Take out of Group', add: 'Add to Group', group: 'Group' };
-export function groupAction(app: App): GroupAction | null {
-  const els = objectEls(app);
-  if (!els.length || lockedSelection(app)) return null;
-  const ids = new Set(els.map(groupOf).filter((g): g is string => !!g));
-  const loose = els.filter((el) => !groupOf(el)).length;
-  if (ids.size === 1 && !loose) return 'ungroup';
-  if (scopeOf().length && els.every((el) => within(el))) return 'takeOut';
-  if (ids.size === 1) return 'add';
-  return ids.size + loose > 1 ? 'group' : null;
-}
-
-export async function runGroupAction(app: App, action: GroupAction): Promise<void> {
-  if (action === 'group' || action === 'ungroup') return app.commands.run(`arrange.${action}`);
-  if (app.commands.refused('arrange.group')) return;
-  await app.history.selecting(GROUP_ACTIONS[action], () => (action === 'add' ? addToGroup(app) : takeOutOfGroup(app)));
-}
-
-function addToGroup(app: App): void {
-  const els = objectEls(app);
-  const id = els.map(groupOf).find((g): g is string => !!g);
-  const member = els.find((el) => groupOf(el) === id);
-  if (!id || !member) return;
-  const list = groupsOf(member);
-  const value = groupValue(list.slice(0, list.indexOf(id) + 1));
-  for (const el of els) if (!groupOf(el)) app.doc.setTag(el, { attrs: { 'data-group': value } }, 'group');
-  app.selection.set('elements', membersOf(app, id));
-}
-
-function takeOutOfGroup(app: App): void {
-  const els = objectEls(app);
-  const id = scopeOf().at(-1);
-  if (!id) return;
-  for (const el of els) app.doc.setTag(el, { attrs: { 'data-group': groupValue(groupsOf(el).filter((n) => n !== id)) } }, 'ungroup');
-  setScope(scopeOf().slice(0, -1));
-  dissolve(app, [id]);
-  app.selection.set('elements', els);
-  app.invalidate('selection');
-}
-
 export async function lockEls(app: App, els: Element[], on: boolean): Promise<void> {
   if (app.commands.refused(on ? 'arrange.lock' : 'arrange.unlock')) return;
   await app.history.transact(on ? 'Lock' : 'Unlock', () => setLock(app, on, els));
-}
-
-export function enterGroup(app: App, el: Element): void {
-  const g = el.closest('[data-group]') ?? el;
-  const list = groupsOf(g), d = within(g) ? scopeOf().length : 0;
-  if (d < list.length) setScope(list.slice(0, d + 1));
-  const inner = list[d + 1];
-  app.selection.set('elements', inner ? membersOf(app, inner) : [el]);
-  app.invalidate('selection');
-}
-
-export function selectIn(app: App, list: string[], els: Element[]): void {
-  setScope(list);
-  app.selection.set('elements', els);
-  app.invalidate('selection');
-}
-
-export function leaveGroup(app: App): boolean {
-  const list = scopeOf();
-  if (!list.length || app.selection.kind !== 'elements') return false;
-  selectIn(app, list.slice(0, -1), membersOf(app, list[list.length - 1]));
-  return true;
-}
-
-function keepGroups(app: App): void {
-  let before = new Set<Element>();
-  let busy = false;
-  app.selection.listen(() => {
-    if (busy) return;
-    const sel = app.selection;
-    const els = sel.elements();
-    const held = sel.kind === 'text' ? sel.items : els;
-    if (scopeOf().length && (!held.length || held.some((el) => !within(el)))) setScope([]);
-    const ids = new Set([...els, ...before].map(groupOf).filter((g): g is string => !!g));
-    let next = [...els];
-    for (const id of ids) {
-      const members = membersOf(app, id);
-      const held = members.filter((m) => els.includes(m));
-      if (!held.length || held.length === members.length) continue;
-      if (members.every((m) => before.has(m)) && next.some((e) => !members.includes(e))) next = next.filter((e) => !members.includes(e));
-      else next.push(...members.filter((m) => !next.includes(m)));
-    }
-    if (next.length !== els.length || next.some((e, i) => e !== els[i])) {
-      busy = true;
-      sel.set(next.length ? 'elements' : 'none', next);
-      busy = false;
-    }
-    before = new Set(sel.elements());
-  });
 }
 
 const ORDERS: { order: Order; label: string; mac: string; other: string[] }[] = [
@@ -606,39 +434,6 @@ export function commands(app: App): Command[] {
     run: (app) => reorder(app, order),
   }));
   list.push(
-    {
-      id: 'arrange.group',
-      label: 'Group',
-      keys: { mac: ['Mod+Alt+G'], other: ['Mod+G'] },
-      in: ['canvas'],
-      menu: arrange(60, 'group'),
-      context: ['element'],
-      enabled: canGroup,
-      undoable: true,
-      run: group,
-    },
-    {
-      id: 'arrange.ungroup',
-      label: 'Ungroup',
-      keys: { mac: ['Mod+Alt+Shift+G'], other: ['Mod+Shift+G'] },
-      in: ['canvas'],
-      menu: arrange(61, 'group'),
-      context: ['element'],
-      enabled: canUngroup,
-      undoable: true,
-      run: ungroup,
-    },
-    {
-      id: 'arrange.regroup',
-      label: 'Regroup',
-      keys: { mac: ['Mod+Alt+J'], other: ['Mod+Shift+J'] },
-      in: ['canvas'],
-      menu: arrange(62, 'group'),
-      context: ['element'],
-      enabled: canRegroup,
-      undoable: true,
-      run: regroup,
-    },
     {
       id: 'arrange.lock',
       label: 'Lock',
@@ -694,7 +489,6 @@ export function lockedSelection(app: App): boolean {
 
 export function install(app: App): void {
   for (const c of commands(app)) app.commands.define(c);
-  keepGroups(app);
   const inField = (a: App, id: string) => /^(edit\.(cut|paste)|element\.delete)$/.test(id) && !!fieldOf(a);
   app.commands.veto((a, c) => !inField(a, c.id) && (CHANGES.test(c.id) || (c.id === 'edit.paste' && a.selection.kind === 'text')) && lockedSelection(a));
   app.commands.veto((a, c) => c.id === 'element.delete' && !inField(a, c.id) && a.selection.kind !== 'text' && a.selection.elements().length > 0 && a.selection.elements().every((el) => !!el.closest('[data-locked]')));

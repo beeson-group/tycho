@@ -1,4 +1,3 @@
-import { EDITOR_GLYPHS, ICON_LINE_WIDTH } from '../../../../web/src/runtime/icons.ts';
 import type { App, Region } from '../app.ts';
 import type { Command } from '../commands.ts';
 import * as textElements from '../text/elements.ts';
@@ -9,9 +8,6 @@ import { renameSection } from '../text/outline.ts';
 import { formatTargets } from '../text/targets.ts';
 import { openLink, applyLink, type LinkKind } from '../text/link.ts';
 import { isSmart, setSmart, type Smart } from '../text/substitute.ts';
-import { injectStyle } from '../ui/dom.ts';
-import { CONTAINER } from '../canvas/hit.ts';
-import { modeOf, type Mode } from './figure.ts';
 import { isShape, isShapeTone, setShapeTone, toneOfShape } from './shape.ts';
 import * as notes from '../notes.ts';
 import { kindsOf, type Kind } from '../../kinds.ts';
@@ -27,14 +23,6 @@ export function theoremOf(app: App): HTMLElement | null {
 const TEXT: Region[] = ['text'];
 const FORMAT: Region[] = ['text', 'canvas'];
 
-function inCode(app: App): boolean {
-  if (app.selection.kind === 'text') {
-    const n = window.getSelection()?.anchorNode;
-    return !!(n instanceof Element ? n : n?.parentElement)?.closest('pre');
-  }
-  return app.selection.elements().some((el) => !!el.closest('pre'));
-}
-
 const TONE_LABELS: Record<inline.Tone, string> = { accent: 'Accent', violet: 'Violet', blue: 'Blue', red: 'Red', subtle: 'Subtle', muted: 'Muted', text: 'Text' };
 async function marked(app: App, fn: () => void | Promise<void>): Promise<void> {
   const kept = app.history.keep(() => flow.mark(app));
@@ -43,16 +31,7 @@ async function marked(app: App, fn: () => void | Promise<void>): Promise<void> {
 }
 
 const STYLE_LABELS: Record<textElements.ParagraphStyle, string> = { body: 'Body', small: 'Small', subheading: 'Subheading', caption: 'Caption', footnote: 'Footnote' };
-const LIST_LABELS = { none: 'Paragraphs', ul: 'Arrows', dashes: 'Dashes', ol: 'Numbers' };
-const CASE_LABELS: [inline.Case, string][] = [['sentence', 'Sentence case.'], ['lower', 'lowercase'], ['upper', 'UPPERCASE'], ['title', 'Capitalize Each Word'], ['toggle', 'tOGGLE cASE']];
-
-const BRUSH = (() => {
-  const strokes = [...EDITOR_GLYPHS.brush.d.map((d) => `<path d='${d}' transform='translate(4 2) scale(.66)'/>`), "<path d='M1.5 1.5v6'/>"].join('');
-  return `<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none' stroke-linecap='round' stroke-linejoin='round'><g stroke='white' stroke-width='${ICON_LINE_WIDTH + 2}'>${strokes}</g><g stroke='black' stroke-width='${ICON_LINE_WIDTH}'>${strokes}</g></svg>`;
-})();
-const CSS = `
-html.beeson-painting .reveal .slides, html.beeson-painting .reveal .slides * { cursor: url("data:image/svg+xml,${encodeURIComponent(BRUSH)}") 2 2, copy !important; }
-`;
+const LIST_LABELS = { none: 'Paragraphs', ul: 'Arrows', ol: 'Numbers' };
 
 function tabIn(app: App, back: boolean): void {
   const active = document.activeElement;
@@ -152,17 +131,6 @@ export function install(app: App): void {
   format('italic', 'Italic', 11, { mac: ['Mod+I'], other: ['Mod+I'] }, [...FORMAT, 'notes']);
   format('underline', 'Underline', 11.5, { mac: ['Mod+U'], other: ['Mod+U'] });
   format('code', 'Code', 12, {});
-  format('strike', 'Strikethrough', 13, { mac: ['Mod+Shift+X'], other: ['Alt+Shift+5'] });
-  define({
-    id: 'text.boxed',
-    label: 'Boxed',
-    in: FORMAT,
-    menu: menu('font', 13.5),
-    undoable: true,
-    enabled: (a) => !onMath(a) && inline.inlineTargets(a).length > 0,
-    checked: (a) => inline.boxedOn(a),
-    run: (a) => inline.toggleBoxed(a),
-  });
   const boxes = (a: App) => a.selection.elements().filter(isShape);
   const words = (a: App, shapes: Element[]) => inline.inlineTargets(a).filter((t) => !shapes.some((el) => el.contains(t.host)));
   inline.TONES.forEach((tone, i) =>
@@ -201,7 +169,7 @@ export function install(app: App): void {
       run: (a) => (carry.canStyle(a) ? carry.chooseStyle(a, style) : textElements.setStyle(a, style)),
     }));
 
-  (['none', 'ul', 'dashes', 'ol'] as const).forEach((kind, i) =>
+  (['none', 'ul', 'ol'] as const).forEach((kind, i) =>
     define({
       id: `text.list.${kind}`,
       label: LIST_LABELS[kind],
@@ -266,34 +234,26 @@ export function install(app: App): void {
     run: inline.removeLink,
   });
 
-  CASE_LABELS.forEach(([kind, label], i) =>
+  const smart = (kind: Smart, label: string, order: number) =>
     define({
-      id: `text.case.${kind}`,
+      id: `text.smart.${kind}`,
       label,
-      in: FORMAT,
-      menu: menu('case', 84 + i / 10, 'Change Case'),
-      enabled: inline.canPaint,
-      run: (a) => a.history.transact('change case', () => inline.changeCase(a, kind)),
-    }));
-  define({
-    id: 'text.case.cycle',
-    label: 'Change Case',
-    keys: { mac: ['Shift+F3'], other: ['Shift+F3'] },
-    in: TEXT,
-    menu: menu('case-cycle', 83.9, 'Change Case'),
-    undoable: true,
-    enabled: inline.canPaint,
-    run: (a) => inline.changeCase(a, 'cycle'),
-  });
-
-  installStyles(app, define, menu);
+      menu: { bar: 'Edit', group: 'substitutions', order, submenu: 'Substitutions' },
+      checked: () => isSmart(kind),
+      run: () => setSmart(kind, !isSmart(kind)),
+    });
+  smart('quotes', 'Smart Quotes', 90);
+  smart('dashes', 'Smart Dashes', 91);
+  smart('links', 'Smart Web and Email Links', 92);
+  smart('markdown', 'Markdown Formatting', 93);
+  smart('tex', 'TeX Formulas', 94);
 
   define({
     id: 'text.clear',
     label: 'Clear Formatting',
     keys: { mac: ['Mod+\\'], other: ['Mod+Space', 'Mod+\\'] },
     in: [...FORMAT, 'notes'],
-    menu: menu('clear', 90),
+    menu: menu('link', 90),
     context: ['text'],
     undoable: true,
     enabled: (a) => inline.inlineTargets(a, true).length > 0,
@@ -321,126 +281,4 @@ export function install(app: App): void {
     });
   theoremAttr('theorem.kind', 'Theorem Kind', 'data-kind', (el) => el.getAttribute('data-kind') || 'theorem');
   theoremAttr('theorem.name', 'Theorem Name', 'data-name', (el) => el.getAttribute('data-name') ?? '');
-}
-
-type Define = (command: Command) => Command;
-type MenuOf = (group: string, order: number, submenu?: string) => Command['menu'];
-
-type FigureStyle = { whiteFigure: boolean | null; invert: boolean | null; mode: Mode };
-type Copied = { text: inline.TextStyle; center: boolean | null } | { figure: FigureStyle };
-
-function figuresOf(app: App): Element[] {
-  if (app.selection.kind !== 'elements') return [];
-  const open = (m: Element) => !!app.pairing?.elements.get(m)?.open;
-  return app.selection.elements().flatMap((el) => {
-    if (el.matches('img, video')) return open(el) ? [el] : [];
-    if (!el.matches(CONTAINER)) return [];
-    const found = [...el.querySelectorAll('img, video')].filter((m) => m.getBoundingClientRect().width > 0 && open(m));
-    return found.length === 1 ? found : [];
-  });
-}
-
-function readFigure(el: Element): FigureStyle {
-  const image = el.localName === 'img';
-  return { whiteFigure: image ? el.classList.contains('white-figure') : null, invert: image ? el.classList.contains('invert') : null, mode: modeOf(el) };
-}
-
-function readCopied(app: App): Copied | null {
-  const [figure] = figuresOf(app);
-  if (figure) return { figure: readFigure(figure) };
-  const text = inline.readStyle(app);
-  const [textEl] = alignTargets(app);
-  return text ? { text, center: textEl ? centered(textEl) : null } : null;
-}
-
-function pasteFigure(app: App, style: FigureStyle): void {
-  for (const el of figuresOf(app)) {
-    const classes: Record<string, boolean> = { 'for-dark': style.mode === 'dark', 'for-light': style.mode === 'light' };
-    if (el.localName === 'img') {
-      if (style.whiteFigure !== null) classes['white-figure'] = style.whiteFigure;
-      if (style.invert !== null) classes.invert = style.invert;
-    }
-    const changed = Object.fromEntries(Object.entries(classes).filter(([name, on]) => el.classList.contains(name) !== on));
-    if (Object.keys(changed).length) app.doc.setTag(el, { classes: changed }, 'paste style');
-  }
-}
-
-function installStyles(app: App, define: Define, menu: MenuOf): void {
-  injectStyle('text-styles', CSS);
-  let copied: Copied | null = null;
-  const canPaste = (a: App) => (copied && 'figure' in copied ? figuresOf(a).length > 0 : !!copied && !inCode(a) && inline.canPaint(a));
-  const painter = { armed: false, sticky: false };
-  const arm = (on: boolean, sticky = false) => {
-    painter.armed = on;
-    painter.sticky = on && sticky;
-    document.documentElement.classList.toggle('beeson-painting', on);
-    app.invalidate('selection');
-  };
-
-  define({
-    id: 'text.copyStyle',
-    label: 'Copy Style',
-    keys: { mac: ['Mod+Alt+C'], other: ['Mod+Shift+C'] },
-    in: FORMAT,
-    menu: menu('copy-style', 86),
-    enabled: (a) => readCopied(a) !== null,
-    run: (a) => {
-      copied = readCopied(a);
-    },
-  });
-  define({
-    id: 'text.pasteStyle',
-    label: 'Paste Style',
-    keys: { mac: ['Mod+Alt+V'], other: ['Mod+Shift+V'] },
-    in: FORMAT,
-    menu: menu('copy-style', 87),
-    undoable: true,
-    enabled: canPaste,
-    run: (a) => {
-      if (!copied) return;
-      if ('figure' in copied) return pasteFigure(a, copied.figure);
-      if (copied.center !== null) setCenter(a, copied.center);
-      return inline.pasteStyle(a, copied.text);
-    },
-  });
-  define({
-    id: 'text.formatPainter',
-    label: 'Format Painter',
-    in: FORMAT,
-    enabled: (a) => painter.armed || figuresOf(a).length > 0 || (!inCode(a) && inline.readStyle(a) !== null),
-    checked: () => painter.armed,
-    run: (a, arg) => {
-      const sticky = (arg as { sticky?: unknown } | undefined)?.sticky === true;
-      if (painter.armed && !sticky) return arm(false);
-      if (!painter.armed) copied = readCopied(a);
-      if (copied) arm(true, sticky);
-    },
-  });
-
-  document.addEventListener('pointerup', (ev) => {
-    if (!painter.armed || !(ev.target instanceof Element) || !ev.target.closest('.reveal .slides')) return;
-    setTimeout(() => {
-      if (!painter.armed) return;
-      const paint = canPaste(app);
-      if (!painter.sticky) arm(false);
-      if (paint) void app.commands.run('text.pasteStyle').catch((e) => app.fail(e));
-    }, 0);
-  }, true);
-  window.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape' && painter.armed) arm(false);
-  }, true);
-
-  const smart = (kind: Smart, label: string, order: number) =>
-    define({
-      id: `text.smart.${kind}`,
-      label,
-      menu: { bar: 'Edit', group: 'substitutions', order, submenu: 'Substitutions' },
-      checked: () => isSmart(kind),
-      run: () => setSmart(kind, !isSmart(kind)),
-    });
-  smart('quotes', 'Smart Quotes', 90);
-  smart('dashes', 'Smart Dashes', 91);
-  smart('links', 'Smart Web and Email Links', 92);
-  smart('markdown', 'Markdown Formatting', 93);
-  smart('tex', 'TeX Formulas', 94);
 }

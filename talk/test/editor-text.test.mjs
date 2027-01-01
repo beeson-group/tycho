@@ -610,13 +610,11 @@ describe('Magic Move glide, formula key, and list marks', () => {
   }
 });
 
-describe('list levels, Change Case, and notes dash lists', () => {
+describe('list levels and notes dash lists', () => {
   const LAYOUTS = 'test/pages/editor-layouts.html';
   const PLATFORMS = ['mac', 'other'];
   const TEXT = 2;
   const FIGURE_BOX = 3;
-  const WHITE_FIGURE = 6;
-  const SPLIT = 10;
   const P = '.reveal section.present > p:not(.small)';
   const NOTES = '.reveal section.present > aside.notes';
   const PARAGRAPH = '<p>A paragraph with <strong>bold</strong>, <em>italic</em>, <code>code</code>, and \\(x^2\\) inline.</p>';
@@ -786,65 +784,6 @@ describe('list levels, Change Case, and notes dash lists', () => {
       await settle(page);
       await byteExact(page);
       assert.equal((await state(page, 'edit.undo')).enabled, false, 'the empty formula is still in the history');
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`Copy Style and Paste Style carry white-figure, invert, and the mode of a figure to an image and a video (${platform})`, async (t) => {
-      const page = await load(t, platform, WHITE_FIGURE);
-      const copy = platform === 'mac' ? 'Mod+Alt+C' : 'Mod+Shift+C';
-      const paste = platform === 'mac' ? 'Mod+Alt+V' : 'Mod+Shift+V';
-      await page.evaluate(`Reveal.slide(${FIGURE_BOX})`);
-      await frames(page);
-      await click(page, '.reveal section.present .figure-box > img');
-      await frames(page);
-      assert.equal((await state(page, 'text.copyStyle')).enabled, true, 'Copy Style is dimmed on an image');
-      assert.deepEqual(await page.evaluate(`window.BeesonEditor.selection().map((e) => e.localName)`), ['figure']);
-      const mode = await page.evaluate(`[...document.querySelectorAll('.reveal section.present .figure-box > img')].find((e) => e.getBoundingClientRect().width).className`);
-      assert.match(mode, /^for-(dark|light)$/);
-      await press(page, copy);
-      await page.evaluate(`Reveal.slide(${WHITE_FIGURE})`);
-      await frames(page);
-      await click(page, '.reveal section.present .plate > img');
-      await frames(page);
-      assert.equal((await state(page, 'text.pasteStyle')).enabled, true, 'Paste Style is dimmed on an image');
-      await press(page, paste);
-      await frames(page);
-      assert.equal(await undoLabel(page), 'Undo Paste Style');
-      const img = '<img class="white-figure" src="../../figures/figure-light.png" alt="A white raster figure">';
-      const styled = page.source.replace(img, `<img class="${mode}" src="../../figures/figure-light.png" alt="A white raster figure">`);
-      await roundTrip(page, styled);
-      await page.evaluate(`Reveal.slide(${SPLIT})`);
-      await frames(page);
-      await click(page, '.reveal section.present .figure-box > video');
-      await frames(page);
-      await press(page, paste);
-      await frames(page);
-      const video = '<video src="../../videos/clip-dark.mp4" poster="../../videos/clip-dark.png" muted loop></video>';
-      await roundTrip(page, page.source.replace(video, `<video src="../../videos/clip-dark.mp4" poster="../../videos/clip-dark.png" muted loop class="${mode}"></video>`));
-      await caretIn(page, '.reveal section.present .text-column > p', 'Words');
-      assert.equal((await state(page, 'text.pasteStyle')).enabled, false, 'the style of a figure is pasted on a text');
-      await press(page, copy);
-      await click(page, '.reveal section.present .figure-box > video');
-      await frames(page);
-      assert.equal((await state(page, 'text.pasteStyle')).enabled, false, 'the style of a text is pasted on a figure');
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`the Format Painter carries the style of a figure to the next figure clicked (${platform})`, async (t) => {
-      const page = await load(t, platform, WHITE_FIGURE);
-      await click(page, '.reveal section.present .plate > img');
-      await frames(page);
-      assert.equal((await state(page, 'text.formatPainter')).enabled, true, 'the Format Painter is dimmed on an image');
-      await exec(page, 'text.formatPainter');
-      await page.evaluate(`Reveal.slide(${FIGURE_BOX})`);
-      await frames(page);
-      await click(page, '.reveal section.present .figure-box > img');
-      await settle(page);
-      assert.equal((await state(page, 'text.formatPainter')).checked, false, 'the painter is still armed');
-      const shown = await page.evaluate(`[...document.querySelectorAll('.reveal section.present .figure-box > img')].find((e) => e.getBoundingClientRect().width).getAttribute('src')`);
-      const name = shown.includes('dark') ? 'dark' : 'light';
-      const before = `<img class="for-${name}" src="../../figures/figure-${name}.png"`;
-      await roundTrip(page, page.source.replace(before, `<img class="white-figure" src="../../figures/figure-${name}.png"`));
       assert.deepEqual(page.errors, []);
     });
 

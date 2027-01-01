@@ -415,8 +415,8 @@ for (const platform of PLATFORMS) {
 }
 
 const PANE_KEYS = {
-  mac: { bold: 'Bold (⌘B)', italic: 'Italic (⌘I)', strike: 'Strikethrough (⇧⌘X)', outdent: 'Decrease Indent Level (⌘[)', indent: 'Increase Indent Level (⌘])' },
-  other: { bold: 'Bold (Ctrl+B)', italic: 'Italic (Ctrl+I)', strike: 'Strikethrough (Alt+Shift+5)', outdent: 'Decrease Indent Level (Shift+Tab)', indent: 'Increase Indent Level (Tab)' },
+  mac: { bold: 'Bold (⌘B)', italic: 'Italic (⌘I)', outdent: 'Decrease Indent Level (⌘[)', indent: 'Increase Indent Level (⌘])' },
+  other: { bold: 'Bold (Ctrl+B)', italic: 'Italic (Ctrl+I)', outdent: 'Decrease Indent Level (Shift+Tab)', indent: 'Increase Indent Level (Tab)' },
 };
 for (const platform of PLATFORMS) {
   test(`the format buttons of the Text pane give their keys in their tooltips (${platform})`, async (t) => {
@@ -478,9 +478,7 @@ const acrossSpan = (page) => page.evaluate(`(() => {
 const ACTIONS = [
   ['Bold', (page) => press(page, 'Mod+B')],
   ['Italic', (page) => press(page, 'Mod+I')],
-  ['Strikethrough', (page) => exec(page, 'text.strike')],
   ['a text color', (page) => exec(page, 'text.tone.violet')],
-  ['Change Case', (page) => exec(page, 'text.case.upper')],
   ['a link', (page) => exec(page, 'text.link', { href: 'https://example.com' })],
   ['Paste and Match Style', (page) => exec(page, 'edit.pasteAndMatchStyle', 'Pasted')],
 ];

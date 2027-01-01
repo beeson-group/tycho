@@ -169,51 +169,6 @@ describe('keys typed right after an insert', () => {
     });
   }
 
-  const caretIn = (page, selector, whole = false) =>
-    page.evaluate(`(() => {
-    const el = document.querySelector(${JSON.stringify(selector)});
-    el.closest('[contenteditable="true"]').focus();
-    const r = document.createRange();
-    r.selectNodeContents(el);
-    if (!${whole}) r.collapse(false);
-    getSelection().removeAllRanges();
-    getSelection().addRange(r);
-    return true;
-  })()`);
-  const painterIs = (page, on) => until(page, `window.BeesonEditor.state('text.formatPainter').enabled === ${on}`);
-
-  for (const platform of ['other']) {
-    test(`the Format Painter is dimmed in a code box and live again in a text on ${platform}`, async () => {
-      const page = await editor(platform, 5);
-      const source = page.source;
-      await caretIn(page, '.reveal section.present h2');
-      await frames(page);
-      assert.ok(await painterIs(page, true), 'the painter is dimmed in a heading');
-      await caretIn(page, '.reveal section.present pre code');
-      await frames(page);
-      assert.ok(await painterIs(page, false), 'the painter is live with the caret in a code box');
-      await caretIn(page, '.reveal section.present pre code', true);
-      await frames(page);
-      assert.ok(await painterIs(page, false), 'the painter is live with the code of a box selected');
-      await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-      await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-      await frames(page);
-      assert.equal(await page.evaluate(`document.activeElement?.closest?.('pre') ? 'text' : 'element'`), 'element');
-      assert.ok(await painterIs(page, false), 'the painter is live with a code box selected');
-      await caretIn(page, '.reveal section.present td');
-      await frames(page);
-      assert.ok(await painterIs(page, true), 'the painter is dimmed in a cell after a code box');
-      await caretIn(page, '.reveal section.present h2', true);
-      await exec(page, 'text.formatPainter');
-      assert.equal((await state(page, 'text.formatPainter')).checked, true);
-      await caretIn(page, '.reveal section.present pre code', true);
-      await page.evaluate(`document.querySelector('.reveal section.present pre code').dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))`);
-      await wait(page, 100);
-      assert.equal(await render(page), source, 'the painter wrote a style into a code box');
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
   const mathItems = (page) =>
     page.evaluate(`(() => { const items = Array.from(MathJax.startup.document.math); return { all: items.length, gone: items.filter((m) => !m.typesetRoot?.isConnected).length }; })()`);
 
@@ -474,7 +429,7 @@ describe('a new formula as one history entry', () => {
   const selected = (page) => page.evaluate(`window.BeesonEditor.selection().map((e) => [e.localName, ...[...e.classList].filter((c) => ['small', 'caption', 'foot'].includes(c))].join('.') + ' ' + e.textContent.trim().slice(0, 18))`);
 
   const CONVERSIONS = [
-    ['Dashes of the Text pane', 'List Style', { pane: 'text.list.ul' }, 'ul'],
+    ['Bullets of the Text pane', 'List Style', { pane: 'text.list.ul' }, 'ul'],
     ['Numbers of the Text pane', 'List Style', { pane: 'text.list.ol' }, 'ol'],
     ['Small of the Format menu', 'Paragraph Style', { exec: 'text.style.small' }, 'p.small'],
     ['Subheading of the Format menu', 'Paragraph Style', { exec: 'text.style.subheading' }, 'h3'],

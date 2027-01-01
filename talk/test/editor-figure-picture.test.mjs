@@ -13,7 +13,6 @@ describe('the first click selects the figure', () => {
   const FIGURES = [{ n: 0, name: 'a pair' }, { n: 1, name: 'one image' }];
   const IMG = '.reveal section.present figure.figure-box > img';
   const CAPTION = '.reveal section.present figure.figure-box > figcaption';
-  const OVER = '.reveal section.present > p:nth-of-type(2)';
   const PANEL = '#beeson-edit-panel-format';
   const BAR = 'dialog.beeson-mask-bar';
   const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
@@ -53,7 +52,7 @@ describe('the first click selects the figure', () => {
 })()`);
   const underPicture = (now) => near(now.dx, 0) && near(now.dy, 16 * now.k);
   const underBox = (now) => near(now.bx, 0) && near(now.by, 16 * now.k);
-  const shownFrames = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-frame.selected, .beeson-frame.union')].filter((f) => !f.hidden && f.getBoundingClientRect().width).map((f) => { const r = f.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; })`);
+  const shownFrames = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-frame.selected')].filter((f) => !f.hidden && f.getBoundingClientRect().width).map((f) => { const r = f.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; })`);
   const shownGrips = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-grip')].filter((g) => !g.hidden && g.getBoundingClientRect().width).length`);
   const tabs = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].map((b) => b.textContent)`);
   const showTab = async (page, name) => {
@@ -233,8 +232,8 @@ describe('the first click selects the figure', () => {
   }
 
   const KEYS = {
-    mac: { front: 'Mod+Shift+F', forward: 'Mod+Alt+Shift+F', backward: 'Mod+Alt+Shift+B', back: 'Mod+Shift+B', group: 'Mod+Alt+G', ungroup: 'Mod+Alt+Shift+G', lock: 'Mod+L', unlock: 'Mod+Alt+L', remove: 'Backspace', duplicate: 'Mod+D', free: 'Meta' },
-    other: { front: 'Mod+Shift+ArrowUp', forward: 'Mod+ArrowUp', backward: 'Mod+ArrowDown', back: 'Mod+Shift+ArrowDown', group: 'Mod+G', ungroup: 'Mod+Shift+G', lock: 'Mod+L', unlock: 'Mod+Shift+L', remove: 'Delete', duplicate: 'Mod+D', free: 'Alt' },
+    mac: { front: 'Mod+Shift+F', forward: 'Mod+Alt+Shift+F', backward: 'Mod+Alt+Shift+B', back: 'Mod+Shift+B', lock: 'Mod+L', unlock: 'Mod+Alt+L', remove: 'Backspace', duplicate: 'Mod+D', free: 'Meta' },
+    other: { front: 'Mod+Shift+ArrowUp', forward: 'Mod+ArrowUp', backward: 'Mod+ArrowDown', back: 'Mod+Shift+ArrowDown', lock: 'Mod+L', unlock: 'Mod+Shift+L', remove: 'Delete', duplicate: 'Mod+D', free: 'Alt' },
   };
 
   const [PAIR, ONE] = FIGURES;
@@ -355,9 +354,9 @@ describe('the first click selects the figure', () => {
       await saved(page, last);
     });
 
-    if (mode === 'dark') test(`Group, Ungroup, Lock, and Unlock act on the figure from the figure and from its picture (${named(combo)})`, async (t) => {
+    if (mode === 'dark') test(`Lock and Unlock act on the figure from the figure and from its picture (${named(combo)})`, async (t) => {
       const page = await load(t, platform, mode, n);
-      const { fig, over } = page.parts;
+      const { fig } = page.parts;
       for (const from of ['figure', 'picture']) {
         await pick(page, from);
         const was = await selected(page);
@@ -386,21 +385,6 @@ describe('the first click selects the figure', () => {
         assert.equal(await render(page), locked, 'a redo of Lock does not lock the figure again');
         await undo(page);
       }
-      const grouped = await check(page, 'Group', async () => {
-        await click(page, OVER, { modifiers: 'Shift' });
-        await press(page, keys.group);
-        await frames(page);
-        assert.deepEqual(await selected(page), ['figure.figure-box', 'p'], 'Group does not select the figure and the paragraph');
-        return false;
-      }, (edited) => assert.deepEqual(changedTags(page.source, edited), { [fig]: '<figure class="figure-box" data-group="g1">', [over]: '<p style="translate: 0px 80px" data-group="g1">' }));
-      await saved(page, grouped);
-      const last = await check(page, 'Ungroup', async () => {
-        await press(page, keys.ungroup);
-        await frames(page);
-        assert.deepEqual(await selected(page), ['figure.figure-box', 'p'], 'Ungroup does not select the figure and the paragraph');
-        return false;
-      }, (edited) => assert.equal(edited, SOURCE), { first: 2 });
-      await saved(page, last);
     });
 
     if (mode === 'dark') test(`Cut, Copy and Paste, Duplicate, and Delete act on the figure from the figure and from its picture (${named(combo)})`, async (t) => {

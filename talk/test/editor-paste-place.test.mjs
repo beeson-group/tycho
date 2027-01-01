@@ -34,8 +34,8 @@ describe('a paste on a slide without its sources', () => {
   const undoLabel = (page) => page.evaluate('window.BeesonEditor.state("edit.undo").label');
 
   const KINDS = {
-    shape: { all: ':scope > .shape:not([data-group])', pick: ':scope > .shape:not([data-group]) p', of: (d, e = 0) => [`${1200 + d}px ${300 + d + e}px`] },
-    group: { all: ':scope > .shape[data-group]', pick: ':scope > .shape[data-group]', of: (d, e = 0) => [`${200 + d}px ${650 + d + e}px`, `${400 + d}px ${650 + d + e}px`] },
+    shape: { all: ':scope > .shape.tone-blue', pick: ':scope > .shape.tone-blue p', of: (d, e = 0) => [`${1200 + d}px ${300 + d + e}px`] },
+    pair: { all: ':scope > .shape.tone-red', pick: ':scope > .shape.tone-red', also: ':scope > .shape.ellipse', of: (d, e = 0) => [`${200 + d}px ${650 + d + e}px`, `${400 + d}px ${650 + d + e}px`] },
     line: { all: ':scope > svg.line', pick: ':scope > svg.line > line', of: (d, e = 0) => [`${1200 + d}px ${700 + d + e}px`] },
   };
 
@@ -61,10 +61,11 @@ describe('a paste on a slide without its sources', () => {
     return {
       page,
       copy: async () => {
-        const at = await page.evaluate(`(() => { const r = Reveal.getCurrentSlide().querySelector(${js(kind.pick)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-        await click(page, at);
+        const at = (sel) => page.evaluate(`(() => { const r = Reveal.getCurrentSlide().querySelector(${js(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+        await click(page, await at(kind.pick));
+        if (kind.also) await click(page, await at(kind.also), { modifiers: 'Shift' });
         await frames(page);
-        assert.equal((await page.evaluate('window.BeesonEditor.selection()')).length, what === 'group' ? 2 : 1);
+        assert.equal((await page.evaluate('window.BeesonEditor.selection()')).length, kind.also ? 2 : 1);
         await key('Mod+C', 'copy');
       },
       paste: async () => {
@@ -89,13 +90,13 @@ describe('a paste on a slide without its sources', () => {
     };
   }
 
-  const corner = (what) => ({ shape: [1205, 305], group: [205, 655], line: [1205, 700] })[what];
+  const corners = (what) => ({ shape: [[1205, 305]], pair: [[205, 655], [426, 667]], line: [[1205, 700]] })[what];
 
   const twice = (list) => list.filter((x, i) => list.indexOf(x) !== i);
   const sorted = (list) => [...list].sort();
 
   for (const platform of ['other']) {
-    for (const what of ['shape', 'group', 'line']) {
+    for (const what of ['shape', 'pair', 'line']) {
       test(`1: a ${what} pasted after a paste on a third slide and back is put after the older copies (${platform})`, async (t) => {
         const { page, copy, paste, go, places, of } = await load(t, platform, what);
         await copy();
@@ -162,8 +163,10 @@ describe('a paste on a slide without its sources', () => {
         await copy();
         await paste();
         assert.deepEqual(sorted(await places()), sorted(of(0, 20)));
-        const at = await page.evaluate(`(() => { const s = document.querySelector('.reveal .slides'); const r = s.getBoundingClientRect(); const k = r.width / s.offsetWidth; const [x, y] = ${js(corner(what))}; return { x: r.left + x * k, y: r.top + y * k }; })()`);
-        await click(page, at);
+        for (const [i, corner] of corners(what).entries()) {
+          const at = await page.evaluate(`(() => { const s = document.querySelector('.reveal .slides'); const r = s.getBoundingClientRect(); const k = r.width / s.offsetWidth; const [x, y] = ${js(corner)}; return { x: r.left + x * k, y: r.top + y * k }; })()`);
+          await click(page, at, i ? { modifiers: 'Shift' } : {});
+        }
         await frames(page);
         assert.deepEqual(await page.evaluate('window.BeesonEditor.selection().map((e) => e.style.translate)'), of(0));
         await press(page, 'Delete');
@@ -242,8 +245,8 @@ describe('a paste on the slide of its sources', () => {
   const undoLabel = (page) => page.evaluate('window.BeesonEditor.state("edit.undo").label');
 
   const KINDS = {
-    shape: { all: ':scope > .shape:not([data-group])', pick: ':scope > .shape:not([data-group]) p', at: [1205, 305], of: (d, e = 0) => [`${1200 + d}px ${300 + d + e}px`] },
-    group: { all: ':scope > .shape[data-group]', pick: ':scope > .shape[data-group]', at: [205, 655], of: (d, e = 0) => [`${200 + d}px ${650 + d + e}px`, `${400 + d}px ${650 + d + e}px`] },
+    shape: { all: ':scope > .shape.tone-blue', pick: ':scope > .shape.tone-blue p', at: [1205, 305], of: (d, e = 0) => [`${1200 + d}px ${300 + d + e}px`] },
+    pair: { all: ':scope > .shape.tone-red', at: [205, 655], also: [426, 667], of: (d, e = 0) => [`${200 + d}px ${650 + d + e}px`, `${400 + d}px ${650 + d + e}px`] },
     line: { all: ':scope > svg.line', pick: ':scope > svg.line > line', at: [1205, 700], of: (d, e = 0) => [`${1200 + d}px ${700 + d + e}px`] },
     qr: { deck: FLOW, all: ':scope > .qr', at: [1425, 640], of: (d, e = 0) => [`${1300 + d}px ${160 + d + e}px`] },
   };
@@ -269,8 +272,9 @@ describe('a paste on the slide of its sources', () => {
       await frames(page);
     };
     const pick = async (d = 0) => {
-      const at = await page.evaluate(`(() => { const s = document.querySelector('.reveal .slides'); const r = s.getBoundingClientRect(); const k = r.width / s.offsetWidth; const [x, y] = ${js(kind.at)}; return { x: r.left + (x + ${d}) * k, y: r.top + (y + ${d}) * k }; })()`);
-      await click(page, at);
+      const at = (to) => page.evaluate(`(() => { const s = document.querySelector('.reveal .slides'); const r = s.getBoundingClientRect(); const k = r.width / s.offsetWidth; const [x, y] = ${js(to)}; return { x: r.left + (x + ${d}) * k, y: r.top + (y + ${d}) * k }; })()`);
+      await click(page, await at(kind.at));
+      if (kind.also) await click(page, await at(kind.also), { modifiers: 'Shift' });
       await frames(page);
       assert.deepEqual(await page.evaluate('window.BeesonEditor.selection().map((e) => e.style.translate)'), kind.of(d), `the click at ${d} px does not select the element there`);
     };
@@ -326,7 +330,7 @@ describe('a paste on the slide of its sources', () => {
   }
 
   for (const platform of ['other']) {
-    for (const what of ['shape', 'group']) {
+    for (const what of ['shape', 'pair']) {
       test(`1: a ${what} pasted twice on its own slide after the source was moved is put on two places (${platform})`, async (t) => {
         const { page, copy, paste, places, down, of } = await load(t, platform, what);
         await copy();

@@ -76,53 +76,6 @@ for (const platform of ['other']) {
   });
 }
 
-const selectAll = (page, selector, has) =>
-  page.evaluate(`(() => {
-    const el = [...document.querySelectorAll('.reveal section.present ' + ${JSON.stringify(selector)})].find((e) => e.textContent.includes(${JSON.stringify(has)}));
-    el.closest('[contenteditable="true"]')?.focus();
-    const r = document.createRange();
-    r.selectNodeContents(el);
-    getSelection().removeAllRanges();
-    getSelection().addRange(r);
-    return true;
-  })()`);
-
-const slideOf = (page, heading) => page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('h2')?.textContent.includes(${JSON.stringify(heading)}))`);
-
-for (const platform of ['other']) {
-  test(`Paste Style reads the style of a paragraph that is a step and sets a style on it (${platform})`, async (t) => {
-    const page = await load(t, platform);
-    await page.evaluate(`Reveal.slide(${await slideOf(page, 'Math, an ordered list')})`);
-    await frames(page);
-    await selectAll(page, 'p.fragment', 'Coriolis');
-    await exec(page, 'text.copyStyle');
-    await selectAll(page, 'li', 'A first step');
-    await exec(page, 'text.pasteStyle');
-    await frames(page);
-    const item = await render(page);
-    assert.ok(!item.includes('<li class="fragment" data-fragment-index="3">A first step</li>'), 'the list item is not made a paragraph');
-    assert.match(item, /<p[^>]*>A first step<\/p>/);
-    assert.ok(!/class="[^"]*\b(visible|current-fragment)\b/.test(item), 'a class of reveal.js is written');
-    await undoRedo(page, page.source, item);
-    await undo(page);
-    await sleep(100);
-    await selectAll(page, 'p', 'The lead-in');
-    await exec(page, 'text.style.small');
-    await frames(page);
-    const small = await render(page);
-    await exec(page, 'text.copyStyle');
-    await selectAll(page, 'p.fragment', 'Coriolis');
-    await exec(page, 'text.pasteStyle');
-    await frames(page);
-    const edited = await render(page);
-    assert.match(edited, /<p class="(fragment small|small fragment)" data-fragment-index="2" data-highlight="coriolis">where the/);
-    assert.ok(!/class="[^"]*\b(visible|current-fragment)\b/.test(edited), 'a class of reveal.js is written');
-    await undoRedo(page, small, edited);
-    await savedAs(page, edited);
-    assert.deepEqual(page.errors, []);
-  });
-}
-
 test('discard takes the last entry out of the history without an undo, and keeps the redos empty', () => {
   const log = [];
   let changes = 0;

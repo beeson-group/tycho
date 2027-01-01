@@ -388,12 +388,6 @@ describe('shapes made by Insert > Shape', () => {
       assert.ok((await render(page)).includes('<div class="shape ellipse tone-red fill-none" style="width: 300px; height: 160px; translate: 600px 260px"></div>'));
       await undo(page);
       await byteExact(page);
-      await exec(page, 'arrange.group');
-      await frames(page);
-      assert.equal((await render(page)).match(/data-group=/g)?.length, 2);
-      await inScope(page);
-      await undo(page);
-      await byteExact(page);
       await clickText(page, await screen(page, 1460, 400));
       await exec(page, 'arrange.lock');
       await frames(page);
@@ -1011,14 +1005,12 @@ describe('braces, double clicks, and lists in shapes', () => {
         assert.equal(await render(page), after);
         await undo(page);
       }
-      await exec(page, 'text.case.sentence');
-      assert.equal(await render(page), indented, 'Sentence case changes the nested Path');
       await exec(page, 'text.bold');
       await saveAndReopen(page);
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`after Dashes on a selected shape, its words are formatted by the Text pane (${platform})`, async (t) => {
+    if (platform === 'other') test(`after Bullets on a selected shape, its words are formatted by the Text pane (${platform})`, async (t) => {
       const page = await load(t, platform, 0);
       await clickText(page, await wordAt(page, '.reveal section.present .shape:not([data-locked]) p', 'Build'));
       await frames(page);
@@ -1113,7 +1105,7 @@ describe('braces, double clicks, and lists in shapes', () => {
     return rows;
   }
 
-  const ORDER = [['Objects'], ['A paragraph.'], ['Back'], ['Locked'], ['One', 'Two'], ['line']];
+  const ORDER = [['Objects'], ['A paragraph.'], ['Back'], ['Locked'], ['One'], ['Two'], ['line']];
 
   for (const platform of PLATFORMS) {
     test(`Tab and Shift+Tab select the next and the previous object in the order of the Object List, from back to front, around both ends (${platform})`, async (t) => {
@@ -1121,7 +1113,7 @@ describe('braces, double clicks, and lists in shapes', () => {
       await exec(page, 'view.objects');
       await frames(page);
       const rows = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-objects .row')].map((r) => r.textContent.trim())`);
-      assert.deepEqual(rows.filter((r) => !/: (One|Two)$/.test(r)), ['Line', 'Group', 'Ellipse: Locked', 'Rectangle: Back', 'Text: A paragraph.', 'Text: Objects']);
+      assert.deepEqual(rows, ['Line', 'Rounded Rectangle: Two', 'Rounded Rectangle: One', 'Ellipse: Locked', 'Rectangle: Back', 'Text: A paragraph.', 'Text: Objects']);
       await clickText(page, await wordAt(page, '.reveal section.present .shape p', 'Back'));
       await frames(page);
       assert.deepEqual(await selected(page), ['Back']);
@@ -1338,22 +1330,23 @@ describe('copies of groups and lines, drags on shapes', () => {
 
   for (const platform of PLATFORMS) {
     for (const route of ['a drag with the copy key', 'Edit > Duplicate', 'Copy and Paste']) {
-      if (platform === 'other' || route === 'a drag with the copy key') test(`H3: ${route} of a group does not move the elements of the slide (${platform})`, async (t) => {
+      if (platform === 'other' || route === 'a drag with the copy key') test(`H3: ${route} of three elements does not move the elements of the slide (${platform})`, async (t) => {
         const page = await load(t, platform, CARDS);
         await page.evaluate(`window.kept = [...document.querySelector(${js(SLIDE)}).querySelectorAll(':scope > .shape, :scope > .math, :scope > p')]`);
         const was = await keptBoxes(page);
         assert.equal(was.length, 3);
         const at = await page.evaluate(`(() => { const r = document.querySelector(${js(`${SLIDE} > .shape`)}).getBoundingClientRect(); return { x: r.left + 24, y: r.bottom - 24 }; })()`);
         await click(page, at);
+        for (const sel of ['.math', 'p']) await click(page, `${SLIDE} > ${sel}`, { modifiers: 'Shift' });
         await frames(page);
-        assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 3, 'the group is not selected');
+        assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 3, 'the three elements are not selected');
         if (route === 'Edit > Duplicate') await exec(page, 'edit.duplicate');
         else if (route === 'Copy and Paste') {
           await exec(page, 'edit.copy');
           await exec(page, 'edit.paste');
         } else await drag(page, at, { dx: 700, dy: 0, modifiers: copyKey(platform) });
         await sleep(300);
-        assert.equal(await page.evaluate(`document.querySelectorAll(${js(`${SLIDE} > :is(.shape, .math, p)`)}).length`), 6, 'the group is not copied');
+        assert.equal(await page.evaluate(`document.querySelectorAll(${js(`${SLIDE} > :is(.shape, .math, p)`)}).length`), 6, 'the three elements are not copied');
         assert.deepEqual(await keptBoxes(page), was, 'an element of the slide is moved by the copy');
         assert.equal(await undoLabel(page), route === 'Copy and Paste' ? 'Undo Paste' : 'Undo Duplicate');
         await undo(page);

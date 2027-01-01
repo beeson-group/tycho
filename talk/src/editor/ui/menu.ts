@@ -97,10 +97,8 @@ const LAYOUT: Record<string, Record<string, Place>> = {
     Text: { group: 'text', order: -1000 },
     font: { parent: 'Font', group: 'font' },
     'Text Color': { parent: 'Font', group: 'more' },
-    'Change Case': { parent: 'Font', group: 'more' },
     'Paragraph Style': { parent: 'Text', group: 'style', flat: true },
     List: { parent: 'Text', group: 'list', flat: true },
-    clear: { group: 'copy-style' },
     '*': { group: 'objects', order: 1000 },
   },
 };
@@ -206,7 +204,7 @@ export function contextItems(app: App, kind: Context, target: Element | null): M
     if (last !== null && group !== last) out.push({ rule: true });
     last = group;
     const arranged = kind === 'element' && sectionOf(c) === 'arrange';
-    const sub = kind === 'text' ? c.menu?.submenu : arranged ? (c.menu?.submenu ?? (c.menu?.group === 'group' ? 'Group' : undefined)) : undefined;
+    const sub = kind === 'text' || arranged ? c.menu?.submenu : undefined;
     const prev = out.at(-1);
     const item: MenuItem = { command: c.id, arg: { kind, target } };
     if (sub && prev && 'items' in prev && prev.label === sub && Array.isArray(prev.items)) {

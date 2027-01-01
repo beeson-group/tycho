@@ -902,7 +902,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the Text pane shows Left and Center, and the Format Painter carries the alignment (${platform})`, async (t) => {
+    test(`the Text pane shows Left and Center (${platform})`, async (t) => {
       const page = await load(t, platform);
       await caretIn(page, 'p');
       await showPane(page, 'Text');
@@ -911,12 +911,6 @@ describe('center, ghost, Dim, and lines as steps', () => {
       await frames(page);
       assert.equal(await render(page), edited([['<p>Alpha', '<p class="center">Alpha']]));
       assert.equal(await page.evaluate(`document.querySelector('${PANEL} [data-command="text.align.center"]').getAttribute('aria-pressed')`), 'true');
-      await caretIn(page, 'p');
-      await exec(page, 'text.copyStyle');
-      await caretIn(page, 'p.small');
-      await exec(page, 'text.pasteStyle');
-      await frames(page);
-      assert.equal(await render(page), edited([['<p>Alpha', '<p class="center">Alpha'], ['<p class="small">Beta', '<p class="small center">Beta']]));
       assert.deepEqual(page.errors, []);
     });
 

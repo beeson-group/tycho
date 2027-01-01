@@ -266,8 +266,8 @@ const survey = (page) => page.evaluate(`(() => {
   return { subs, commands, wrong };
 })()`);
 
-const TEXT_SUBMENUS = ['Format > Font', 'Format > Text', 'Format > Font > Text Color', 'Format > Font > Change Case'];
-const TEXT_COMMANDS = ['text.bold', 'text.italic', 'text.tone.accent', 'text.style.body', 'text.list.ul', 'text.case.upper', 'text.clear', 'text.link'];
+const TEXT_SUBMENUS = ['Format > Font', 'Format > Text', 'Format > Font > Text Color'];
+const TEXT_COMMANDS = ['text.bold', 'text.italic', 'text.tone.accent', 'text.style.body', 'text.list.ul', 'text.clear', 'text.link'];
 
 for (const platform of PLATFORMS) {
   if (platform === 'other') test(`${platform}: a menu item is enabled only where its command can run, with nothing, a caret, a figure, or two elements selected`, async () => {
@@ -313,7 +313,6 @@ test('a label of the history is set in the title case of Apple, with short words
   assert.equal(titled('paste in place'), 'Paste in Place');
   assert.equal(titled('a move with Alt'), 'A Move with Alt');
   assert.equal(titled('set up'), 'Set Up');
-  assert.equal(titled('take out of group'), 'Take Out of Group');
   assert.equal(titled('turn off spelling'), 'Turn Off Spelling');
   assert.equal(titled('insert QR code'), 'Insert QR Code');
   assert.equal(titled('zoom in'), 'Zoom In');
@@ -429,9 +428,9 @@ for (const platform of PLATFORMS) {
     const format = menus.Format;
     assert.deepEqual(format.slice(0, 2).map((i) => i.label), ['Font', 'Text'], 'the Format menu does not open with Font and Text');
     const font = format[0].items.filter((i) => i !== '|').map((i) => i.label ?? i);
-    for (const want of ['Bold', 'Italic', 'Text Color', 'Change Case']) assert.ok(font.includes(want), `${want} is not in Font`);
+    for (const want of ['Bold', 'Italic', 'Text Color']) assert.ok(font.includes(want), `${want} is not in Font`);
     const text = format[1].items.filter((i) => i !== '|').map((i) => i.label ?? i);
-    for (const want of ['Body', 'Subheading', 'Dashes', 'Numbers']) assert.ok(text.includes(want), `${want} is not in Text`);
+    for (const want of ['Body', 'Subheading', 'Arrows', 'Numbers']) assert.ok(text.includes(want), `${want} is not in Text`);
     const top = format.map((i) => i.label ?? i);
     assert.ok(top.indexOf('Image') > top.indexOf('Clear Formatting') && top.indexOf('Table') > top.indexOf('Clear Formatting'), `the object items do not follow the text items: ${top.join(', ')}`);
     assert.deepEqual(sparse(format, 'Format').filter((p) => p.split(' > ').length === 2), [], 'the Format menu has a group of one item');
@@ -443,8 +442,8 @@ for (const platform of PLATFORMS) {
       await sleep(350);
     };
     await hover('Font', 0);
-    await hover('Change Case', 1);
-    assert.deepEqual(await page.evaluate(`[...[...document.querySelectorAll('.beeson-edit-menu')][2]?.querySelectorAll('.item .label') ?? []].map((l) => l.textContent)`), ['Change Case', 'Sentence case.', 'lowercase', 'UPPERCASE', 'Capitalize Each Word', 'tOGGLE cASE']);
+    await hover('Text Color', 1);
+    assert.deepEqual(await page.evaluate(`[...[...document.querySelectorAll('.beeson-edit-menu')][2]?.querySelectorAll('.item .label') ?? []].map((l) => l.textContent)`), ['Text', 'Accent', 'Violet', 'Blue', 'Red', 'Subtle', 'Muted', 'Color at a Step…', 'Remove Color at Step']);
     await page.evaluate('window.BeesonEditorShell.closeMenus()');
     assert.deepEqual(page.errors, []);
   });

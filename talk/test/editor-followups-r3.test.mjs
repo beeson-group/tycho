@@ -308,11 +308,7 @@ for (const platform of ['other']) {
 
 const DELETE = { mac: 'Backspace', other: 'Delete' };
 const TITLE_QR = '<div class="qr" data-qr="https://github.com/beeson-group/slides"></div>';
-const shownFrames = (page) => page.evaluate(`(() => {
-  const frames = [...document.querySelectorAll('.beeson-frame.selected')].filter((f) => !f.hidden && f.getBoundingClientRect().width).length;
-  const group = [...document.querySelectorAll('.beeson-frame.union.group')].some((f) => !f.hidden);
-  return group ? window.BeesonEditor.selection().filter((e) => e.getBoundingClientRect().width).length : frames;
-})()`);
+const shownFrames = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-frame.selected')].filter((f) => !f.hidden && f.getBoundingClientRect().width).length`);
 
 for (const platform of PLATFORMS) {
   if (platform === 'other') test(`Delete skips a locked element, and deletes nothing when every selected element is locked (${platform})`, async (t) => {
@@ -336,40 +332,6 @@ for (const platform of PLATFORMS) {
     assert.ok(!edited.includes('<h1>Every layout</h1>'), 'the heading was not deleted');
     assert.equal(await shownFrames(page), 1);
     await undoRedo(page, locked, edited);
-    assert.deepEqual(page.errors, []);
-  });
-}
-
-const GROUP_KEY = { mac: 'Mod+Alt+G', other: 'Mod+G' };
-
-for (const platform of PLATFORMS) {
-  test(`a copy of a group made with Duplicate or a paste is a new group (${platform})`, async (t) => {
-    const page = await load(t, platform);
-    await click(page, '.reveal section.present h1', { modifiers: 'Shift' });
-    await click(page, '.reveal section.present > .qr', { modifiers: 'Shift' });
-    await press(page, GROUP_KEY[platform]);
-    await frames(page);
-    const grouped = await render(page);
-    assert.equal(grouped.split('data-group="g1"').length - 1, 2);
-    await press(page, 'Mod+D');
-    await frames(page);
-    const duplicated = await render(page);
-    assert.equal(duplicated.split('data-group="g1"').length - 1, 2, 'the copies joined the group of their sources');
-    assert.equal(duplicated.split('data-group="g2"').length - 1, 2, 'the copies are not one new group');
-    await undoRedo(page, grouped, duplicated);
-    await undo(page);
-    await frames(page);
-    await exec(page, 'selection.clear');
-    await clickText(page, '.reveal section.present > .qr');
-    assert.equal(await shownFrames(page), 2);
-    await exec(page, 'edit.copy');
-    await exec(page, 'edit.paste');
-    await frames(page);
-    const pasted = await render(page);
-    assert.equal(pasted.split('data-group="g1"').length - 1, 2, 'the pasted copies joined the group of their sources');
-    assert.equal(pasted.split('data-group="g2"').length - 1, 2, 'the pasted copies are not one new group');
-    await undoRedo(page, grouped, pasted);
-    await savedAs(page, pasted);
     assert.deepEqual(page.errors, []);
   });
 }

@@ -511,7 +511,6 @@ describe('turns, Align, and fields leave a backdrop', () => {
         assert.deepEqual(await selected(page), ['p']);
         await clickText(page, await rowAt(B), { modifiers });
         assert.deepEqual(await selected(page), ['backdrop'], `a ${modifiers}-click on the backdrop row`);
-        assert.equal((await state(page, 'arrange.group')).enabled, false);
         await clickText(page, await rowAt(P), { modifiers });
         assert.deepEqual(await selected(page), ['p'], `a ${modifiers}-click on a row with the backdrop selected`);
       }

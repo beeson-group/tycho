@@ -1,7 +1,7 @@
 import type { App } from '../app.ts';
 import { cutOut, emptyCopy } from '../shown-steps.ts';
 import * as flow from './flow.ts';
-import { canSetList, listKind, offsetIn, paragraphStyle, selectedTextElements, selectIn, setList, setStyle, styleOf, textTarget, type ListKind, type ParagraphStyle, type Target } from './elements.ts';
+import { offsetIn, selectedTextElements, selectIn, textTarget, type Target } from './elements.ts';
 
 export type Match = (el: Element) => boolean;
 
@@ -16,7 +16,6 @@ export const FORMATS = {
   bold: { tag: 'strong', match: tagIs('strong', 'b') },
   italic: { tag: 'em', match: tagIs('em', 'i') },
   underline: { tag: 'u', match: tagIs('u') },
-  strike: { tag: 's', match: tagIs('s', 'strike') },
   superscript: { tag: 'sup', match: tagIs('sup') },
   subscript: { tag: 'sub', match: tagIs('sub') },
   code: { tag: 'code', match: tagIs('code') },
@@ -27,7 +26,7 @@ export const isLink: Match = tagIs('a');
 
 export const isSmall: Match = (el) => el.localName === 'span' && el.classList.length === 1 && el.classList[0] === 'small';
 
-export const isBoxed: Match = (el) => el.localName === 'span' && el.classList.length === 1 && el.classList[0] === 'boxed';
+const isBoxed: Match = (el) => el.localName === 'span' && el.classList.length === 1 && el.classList[0] === 'boxed';
 
 export const CLEARED: Match = (el) => tagIs('strong', 'b', 'em', 'i', 'sup', 'sub', 'code', 'u', 's', 'strike', 'mark')(el) || isTone(el) || isSmall(el) || isBoxed(el);
 
@@ -282,31 +281,6 @@ export function toggle(app: App, name: FormatName): void {
   edit(app, targets, (host, range) => setFormat(host, range, f.match, on ? null : () => document.createElement(f.tag)));
 }
 
-export function boxedOn(app: App): boolean {
-  const targets = inlineTargets(app);
-  return targets.length > 0 && targets.every((t) => formatted(t.host, t.range, isBoxed));
-}
-
-export function toggleBoxed(app: App): void {
-  const on = boxedOn(app);
-  edit(app, inlineTargets(app), (host, range) => {
-    const nodes = setFormat(host, range, isBoxed, on ? null : () => {
-      const span = document.createElement('span');
-      span.className = 'boxed';
-      return span;
-    });
-    return nodes.map((n) => {
-      if (!(n instanceof Element) || !isBoxed(n) || n.childNodes.length !== 1) return n;
-      const tone = n.firstElementChild;
-      if (!tone || !isTone(tone)) return n;
-      n.replaceWith(tone);
-      n.append(...tone.childNodes);
-      tone.append(n);
-      return tone;
-    });
-  });
-}
-
 export function isOn(app: App, name: FormatName): boolean {
   const targets = inlineTargets(app, true);
   return targets.length > 0 && targets.every((t) => formatted(t.host, t.range, FORMATS[name].match));
@@ -398,161 +372,4 @@ export function setLink(app: App, href: string): void {
 
 export function removeLink(app: App): void {
   edit(app, linkTargets(app), (host, range) => setFormat(host, range, isLink, null));
-}
-
-export type Case = 'sentence' | 'lower' | 'upper' | 'title' | 'toggle';
-
-const isWordChar = (c: string) => /[\p{L}\p{N}]/u.test(c);
-
-export function recase(text: string, kind: Case, before = ''): string {
-  let prev = before.at(-1) ?? '';
-  let sentence = !before.trim() || /[.!?]["'”’)\]]*\s*$/.test(before);
-  let out = '';
-  for (const c of text) {
-    const upper = c.toUpperCase();
-    const lower = c.toLowerCase();
-    if (kind === 'upper') out += upper;
-    else if (kind === 'lower') out += lower;
-    else if (kind === 'toggle') out += c === upper ? lower : upper;
-    else if (kind === 'title') out += isWordChar(prev) || (/['’]/.test(prev) && isWordChar(out.at(-2) ?? before.at(-2) ?? '')) ? lower : upper;
-    else out += sentence && upper !== lower ? upper : lower;
-    if (/[.!?]/.test(c)) sentence = true;
-    else if (isWordChar(c)) sentence = false;
-    prev = c;
-  }
-  return out;
-}
-
-export function nextCase(text: string): Case {
-  if (text === text.toLowerCase() && text !== text.toUpperCase()) return 'upper';
-  if (text === text.toUpperCase() && text !== text.toLowerCase()) return 'title';
-  return 'lower';
-}
-
-function splitTexts(range: Range): Text[] {
-  const { endContainer: ec, endOffset: eo } = range;
-  if (ec instanceof Text && eo > 0 && eo < ec.length) ec.splitText(eo);
-  const { startContainer: sc, startOffset: so } = range;
-  if (sc instanceof Text && so > 0 && so < sc.length) sc.splitText(so);
-  const root = range.commonAncestorContainer;
-  if (root instanceof Text) return range.collapsed ? [] : [root];
-  const out: Text[] = [];
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
-    const edge = (n === range.startContainer && range.startOffset === n.length) || (n === range.endContainer && range.endOffset === 0);
-    if (range.intersectsNode(n) && !edge && n.length && !n.parentElement?.closest('mjx-container')) out.push(n);
-  }
-  return out;
-}
-
-function textBefore(host: Element, node: Node): string {
-  let out = '';
-  const item = elementOf(node)?.closest(INNER);
-  const walker = document.createTreeWalker(item && host.contains(item) ? item : host, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode() as Text | null; n && n !== node; n = walker.nextNode() as Text | null) {
-    if (!n.parentElement?.closest('mjx-container')) out += n.data;
-  }
-  return out;
-}
-
-const caseTexts = (range: Range): string => {
-  const copy = range.cloneContents();
-  for (const m of copy.querySelectorAll('mjx-container')) m.remove();
-  return copy.textContent ?? '';
-};
-
-export function changeCase(app: App, kind: Case | 'cycle'): void {
-  const targets = inlineTargets(app);
-  if (!targets.length) return;
-  const to = kind === 'cycle' ? nextCase(caseTexts(targets[0].range)) : kind;
-  edit(app, targets, (host, range) => {
-    const texts = splitTexts(range);
-    for (const t of texts) {
-      const next = recase(t.data, to, textBefore(host, t));
-      if (next !== t.data) t.data = next;
-    }
-    return texts;
-  });
-}
-
-export type TextStyle = {
-  formats: Record<FormatName, boolean>;
-  tone: Tone | null;
-  paragraph: ParagraphStyle | null;
-  list: ListKind | null;
-};
-
-const NAMES = Object.keys(FORMATS) as FormatName[];
-
-function covers(host: Element, range: Range): boolean {
-  const all = document.createRange();
-  all.selectNodeContents(host);
-  return range.toString().trim() === all.toString().trim();
-}
-
-export function readStyle(app: App): TextStyle | null {
-  const t = textTarget(app);
-  if (t && t.host.matches('aside.notes')) return null;
-  const target = t ? (inlineTargets(app)[0] ?? t) : inlineTargets(app)[0];
-  if (!target) return null;
-  const { host, range } = target;
-  const texts = t ? [textsIn(range)[0]] : textsIn(range);
-  const has = (match: Match) => texts.every((n) => around(host, n, match));
-  const formats = Object.fromEntries(NAMES.map((name) => [name, has(FORMATS[name].match)])) as Record<FormatName, boolean>;
-  const tones = new Set(texts.map((n) => around(host, n, isTone)?.classList[0] ?? null));
-  const tone = tones.size === 1 ? ([...tones][0]?.slice(5) as Tone | undefined) ?? null : null;
-  if (t) return { formats, tone, paragraph: paragraphStyle(app), list: listKind(app) };
-  const list = host.localName === 'li' && host.parentElement?.matches('ul, ol') ? (host.parentElement.localName as ListKind) : null;
-  return { formats, tone, paragraph: styleOf(app, host), list };
-}
-
-function joinSame(made: Set<Element>): void {
-  const same = (a: Node | null, b: Element): a is Element => a instanceof Element && a.localName === b.localName && a.className === b.className && a.attributes.length === b.attributes.length;
-  for (const el of made) {
-    if (!el.isConnected) continue;
-    for (const [a, b] of [[el.previousSibling, el], [el, el.nextSibling]] as [Node | null, Node | null][]) {
-      if (b instanceof Element && same(a, b)) {
-        a.append(...b.childNodes);
-        b.remove();
-      }
-    }
-  }
-}
-
-function paint(host: Element, range: Range, style: TextStyle): Node[] {
-  let nodes = setFormat(host, range, CLEARED, null);
-  const made = new Set<Element>();
-  const wrap = (create: () => Element) => {
-    if (!nodes.length) return;
-    const r = document.createRange();
-    r.setStartBefore(nodes[0]);
-    r.setEndAfter(nodes[nodes.length - 1]);
-    nodes = setFormat(host, r, () => false, () => {
-      const el = create();
-      made.add(el);
-      return el;
-    });
-  };
-  if (style.tone) {
-    const tone = style.tone;
-    wrap(() => Object.assign(document.createElement('span'), { className: `tone-${tone}` }));
-  }
-  for (const name of ['code', 'subscript', 'superscript', 'strike', 'underline', 'italic', 'bold'] as const) {
-    if (style.formats[name]) wrap(() => document.createElement(FORMATS[name].tag));
-  }
-  joinSame(made);
-  return nodes.filter((n) => n.isConnected);
-}
-
-export const canPaint = (app: App): boolean => inlineTargets(app, false, true).length > 0;
-
-export async function pasteStyle(app: App, style: TextStyle): Promise<void> {
-  const targets = inlineTargets(app, false, true);
-  if (!targets.length) return;
-  const t = textTarget(app);
-  const whole = !t || covers(t.host, t.range);
-  edit(app, targets, (host, range) => paint(host, range, style));
-  if (!whole) return;
-  if (t && style.list && listKind(app) !== style.list && canSetList(app, style.list)) await setList(app, style.list);
-  if (style.paragraph && paragraphStyle(app) !== null) await setStyle(app, style.paragraph);
 }

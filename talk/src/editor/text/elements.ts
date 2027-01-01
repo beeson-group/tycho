@@ -211,7 +211,7 @@ function placeOf(app: App, el: Element): [string, string][] {
 
 function placedList(app: App, el: Element, kind: ListKind): { open: string; li: string } {
   const style = placeOf(app, el).map(([n, v]) => `${n}: ${v}`).join('; ').replace(/"/g, '&quot;');
-  return { open: style ? openList(kind).replace(/>$/, ` style="${style}">`) : openList(kind), li: startTag(app, el, 'li', { classes: { small: false }, style: { width: null, translate: null } }) };
+  return { open: style ? `<${kind} style="${style}">` : `<${kind}>`, li: startTag(app, el, 'li', { classes: { small: false }, style: { width: null, translate: null } }) };
 }
 
 function partsOf(li: Element): Element[] {
@@ -361,23 +361,23 @@ export async function removeJoining(app: App, els: Element[], label: string): Pr
   }
 }
 
-const listEdit = (kind: ListKind): TagEdit => ({ ...(kind === 'ol' ? {} : { attrs: { start: null } }), classes: { dots: kind === 'dots', dashes: kind === 'dashes' } });
+const listEdit = (kind: ListKind): TagEdit => ({ ...(kind === 'ol' ? {} : { attrs: { start: null } }), classes: { dots: false, dashes: false } });
 
 async function relist(app: App, el: Element, kind: ListKind): Promise<Element> {
-  if (el.localName !== tagOf(kind)) return app.doc.retag(el, tagOf(kind), listEdit(kind), 'list');
+  if (el.localName !== kind) return app.doc.retag(el, kind, listEdit(kind), 'list');
   app.doc.setTag(el, listEdit(kind), 'list');
   return el;
 }
 
 function markList(list: Element, kind: ListKind): void {
   let out = list;
-  if (list.localName !== tagOf(kind)) {
-    out = document.createElement(tagOf(kind));
+  if (list.localName !== kind) {
+    out = document.createElement(kind);
     for (const a of list.attributes) out.setAttribute(a.name, a.value);
     out.append(...list.childNodes);
     list.replaceWith(out);
   }
-  for (const m of MARKS) out.classList.toggle(m, m === kind);
+  out.classList.remove(...MARKS);
   if (!out.classList.length) out.removeAttribute('class');
   if (kind !== 'ol') out.removeAttribute('start');
 }
@@ -731,7 +731,7 @@ function childList(item: Element, from: Element, indent: Indent | null): Element
   trimEnd(item);
   const list = document.createElement(from.localName);
   const mark = kindOf(from);
-  if (tagOf(mark) !== mark) list.className = mark;
+  if (mark !== from.localName) list.className = mark;
   if (indent) item.append(`${indent.eol}${indent.base}${indent.step}`, list, `${indent.eol}${indent.base}`);
   else item.append(list);
   return list;
@@ -824,8 +824,6 @@ export async function outdent(app: App): Promise<void> {
 
 export type ListKind = 'none' | 'ul' | 'dots' | 'dashes' | 'ol';
 const MARKS = ['dots', 'dashes'] as const;
-const tagOf = (kind: ListKind): string => (kind === 'dots' || kind === 'dashes' ? 'ul' : kind);
-export const openList = (kind: ListKind): string => (tagOf(kind) === kind ? `<${kind}>` : `<ul class="${kind}">`);
 
 export function kindOf(list: Element): ListKind {
   if (list.localName === 'ol') return 'ol';
@@ -903,7 +901,7 @@ export async function setList(app: App, kind: ListKind): Promise<void> {
   if (now === 'none') {
     const content = rangeTex(item, rangeOf(item, null, null));
     const { open, li } = placedList(app, item, kind);
-    const [list] = await app.doc.insert(`${open}${eol}${base}${step}${li}${content}</li>${eol}${base}</${tagOf(kind)}>`, parent, item, 'list');
+    const [list] = await app.doc.insert(`${open}${eol}${base}${step}${li}${content}</li>${eol}${base}</${kind}>`, parent, item, 'list');
     await app.doc.remove(item, 'list');
     const first = list.querySelector('li');
     if (first) selectIn(first, offset, stop);
@@ -969,7 +967,7 @@ async function spanParagraphs(app: App, run: Element[], p: [flow.Place, flow.Pla
   if (kind === 'none') return true;
   const { base, step, eol } = indentOf(app, run[0]);
   const items = run.map((el) => `${eol}${base}${step}${placedList(app, el, kind).li}${rangeTex(el, rangeOf(el, null, null))}</li>`).join('');
-  const [list] = await app.doc.insert(`${placedList(app, run[0], kind).open}${items}${eol}${base}</${tagOf(kind)}>`, run[0].parentElement!, run[0], 'list');
+  const [list] = await app.doc.insert(`${placedList(app, run[0], kind).open}${items}${eol}${base}</${kind}>`, run[0].parentElement!, run[0], 'list');
   for (const el of run) await app.doc.remove(el, 'list');
   const made = [...list.children].filter((c) => c.localName === 'li');
   const [a, f] = p.map(([el, at]) => [made[run.indexOf(el)], at] as const);
@@ -993,7 +991,7 @@ async function listAsWhole(app: App, textEls: Element[], kind: ListKind): Promis
       const { base, step, eol } = indentOf(app, el);
       const { open, li } = placedList(app, el, kind);
       const content = rangeTex(el, rangeOf(el, null, null));
-      made.push(...(await app.doc.insert(`${open}${eol}${base}${step}${li}${content}</li>${eol}${base}</${tagOf(kind)}>`, el.parentElement!, el, 'list')));
+      made.push(...(await app.doc.insert(`${open}${eol}${base}${step}${li}${content}</li>${eol}${base}</${kind}>`, el.parentElement!, el, 'list')));
       await app.doc.remove(el, 'list');
     } else if (kind !== 'none') made.push(await relist(app, el, kind));
     else {
@@ -1001,17 +999,17 @@ async function listAsWhole(app: App, textEls: Element[], kind: ListKind): Promis
       made.push(...(await app.doc.insert(texts, el.parentElement!, nextOf(app, el), 'list')));
       await app.doc.remove(el, 'list');
     }
-    if (tagOf(kind) === 'ul') await markNested(app, made.at(-1)!, kind);
+    if (kind === 'ul') await markNested(app, made.at(-1)!);
   }
   const slide = app.current();
   app.selection.set('elements', [...shapes, ...made.filter((el) => !shapes.some((s) => s.contains(el)) && !!slide?.contains(el))]);
 }
 
-async function markNested(app: App, textEl: Element, kind: ListKind): Promise<void> {
+async function markNested(app: App, textEl: Element): Promise<void> {
   for (const li of textEl.querySelectorAll(':scope > li')) {
-    if ([...li.querySelectorAll('ul')].every((ul) => kindOf(ul) === kind)) continue;
+    if ([...li.querySelectorAll('ul')].every((ul) => kindOf(ul) === 'ul')) continue;
     const copy = texCopy(li);
-    for (const ul of copy.querySelectorAll('ul')) markList(ul, kind);
+    for (const ul of copy.querySelectorAll('ul')) markList(ul, 'ul');
     await app.doc.setContent(li, htmlIn(copy), 'list');
   }
 }

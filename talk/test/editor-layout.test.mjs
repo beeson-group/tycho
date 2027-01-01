@@ -12,8 +12,8 @@ const PLATFORMS = ['mac', 'other'];
 const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
 const PANEL = '#beeson-edit-panel-format';
 const KEYS = {
-  mac: { front: 'Mod+Shift+F', back: 'Mod+Shift+B', group: 'Mod+Alt+G', ungroup: 'Mod+Alt+Shift+G', lock: 'Mod+L', unlock: 'Mod+Alt+L' },
-  other: { front: 'Mod+Shift+ArrowUp', back: 'Mod+Shift+ArrowDown', group: 'Mod+G', ungroup: 'Mod+Shift+G', lock: 'Mod+L', unlock: 'Mod+Shift+L' },
+  mac: { front: 'Mod+Shift+F', back: 'Mod+Shift+B', lock: 'Mod+L', unlock: 'Mod+Alt+L' },
+  other: { front: 'Mod+Shift+ArrowUp', back: 'Mod+Shift+ArrowDown', lock: 'Mod+L', unlock: 'Mod+Shift+L' },
 };
 
 const SECTIONS = [...readFileSync(LAYOUTS, 'utf8').matchAll(/<section[\s\S]*?<\/section>/g)].map((m) => m[0]);
@@ -54,11 +54,7 @@ const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.s
 const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
 const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
 const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-const shownFrames = (page) => page.evaluate(`(() => {
-  const frames = [...document.querySelectorAll('.beeson-frame.selected')].filter((f) => !f.hidden && f.getBoundingClientRect().width).length;
-  const group = [...document.querySelectorAll('.beeson-frame.union.group')].some((f) => !f.hidden);
-  return group ? window.BeesonEditor.selection().filter((e) => e.getBoundingClientRect().width).length : frames;
-})()`);
+const shownFrames = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-frame.selected')].filter((f) => !f.hidden && f.getBoundingClientRect().width).length`);
 
 const drawnOver = (page) => page.evaluate(`(() => {
   const s = Reveal.getCurrentSlide(), q = s.querySelector(':scope > .qr'), style = q.getAttribute('style');
@@ -192,26 +188,19 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`a grouped pair is selected, moved, and deleted together, and a locked element is not dragged on ${platform}`, async () => {
+  if (platform === 'other') test(`two selected elements are moved and deleted together, and a locked element is not dragged on ${platform}`, async () => {
     const page = await layoutPage(platform, TITLE);
     await click(page, '.reveal section.present h1', { modifiers: 'Shift' });
     await click(page, '.reveal section.present > .qr', { modifiers: 'Shift' });
     assert.equal(await shownFrames(page), 2);
-    await press(page, KEYS[platform].group);
-    await frames(page);
-    const grouped = [['<h1>Every layout</h1>', '<h1 data-group="g1">Every layout</h1>'], [QR, '<div class="qr" data-qr="https://github.com/beeson-group/slides" data-group="g1"></div>']];
-    await roundTrip(page, grouped);
-    await exec(page, 'selection.clear');
-    await click(page, '.reveal section.present > .qr');
-    assert.equal(await shownFrames(page), 2, 'a click on a member does not select its group');
     const scale = await page.evaluate(`(() => { const s = document.querySelector('.reveal .slides'); return s.getBoundingClientRect().width / s.offsetWidth; })()`);
     await drag(page, '.reveal section.present > .qr', { dx: -100 * scale, dy: -50 * scale, modifiers: platform === 'mac' ? 'Meta' : 'Alt' });
     await frames(page);
     const moved = [
-      ['<h1>Every layout</h1>', '<h1 style="translate: -100px -50px" data-group="g1">Every layout</h1>'],
-      [QR, '<div class="qr" data-qr="https://github.com/beeson-group/slides" style="translate: -100px -50px" data-group="g1"></div>'],
+      ['<h1>Every layout</h1>', '<h1 style="translate: -100px -50px">Every layout</h1>'],
+      [QR, '<div class="qr" data-qr="https://github.com/beeson-group/slides" style="translate: -100px -50px"></div>'],
     ];
-    await roundTrip(page, moved, grouped);
+    await roundTrip(page, moved);
     await press(page, 'Delete');
     await frames(page);
     await byteExact(page, [['    <h1>Every layout</h1>\n', ''], [`  ${QR}\n`, '']]);
@@ -219,13 +208,9 @@ for (const platform of PLATFORMS) {
     await byteExact(page, moved);
     await saved(page, moved);
     await click(page, '.reveal section.present > .qr');
-    await press(page, KEYS[platform].ungroup);
-    await exec(page, 'selection.clear');
-    await click(page, '.reveal section.present > .qr');
     assert.equal(await shownFrames(page), 1);
     await press(page, KEYS[platform].lock);
-    const qr = '<div class="qr" data-qr="https://github.com/beeson-group/slides" style="translate: -100px -50px" data-locked></div>';
-    const locked = [['<h1 style="translate: -100px -50px" data-group="g1">', '<h1 style="translate: -100px -50px">'], ['<div class="qr" data-qr="https://github.com/beeson-group/slides" style="translate: -100px -50px" data-group="g1"></div>', qr]];
+    const locked = [[moved[1][1], moved[1][1].replace('></div>', ' data-locked></div>')]];
     await byteExact(page, locked);
     assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-grip:not([hidden])').length`), 0, 'a locked element shows grips');
     assert.equal(await page.evaluate(`document.querySelector('.beeson-lock:not([hidden])')?.getAttribute('aria-label')`), 'Unlock', 'the padlock of a locked element is not closed');
@@ -233,7 +218,7 @@ for (const platform of PLATFORMS) {
     await press(page, 'ArrowLeft');
     await byteExact(page, locked);
     await press(page, KEYS[platform].unlock);
-    await byteExact(page, [locked[0], [locked[1][0], locked[1][0].replace(' data-group="g1"', '')]]);
+    await byteExact(page);
     assert.deepEqual(page.errors, []);
   });
 

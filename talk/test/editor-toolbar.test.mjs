@@ -79,7 +79,7 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
     test(`a customized toolbar wider than the window folds its last groups into » and keeps every button in view (${platform})`, async (t) => {
       const page = await load(t, platform, { width: 1280, height: 900 });
       await run(page, 'view.customizeToolbar');
-      for (const id of ['file.open', 'find.open', 'view.notes', 'arrange.ungroup', 'play.rehearse', 'arrange.group']) {
+      for (const id of ['file.open', 'find.open', 'view.notes', 'arrange.unlock', 'play.rehearse', 'arrange.lock']) {
         await page.evaluate(`document.querySelector('.beeson-edit-customize .item[data-item="${id}"]').focus()`);
         await press(page, 'Enter');
       }

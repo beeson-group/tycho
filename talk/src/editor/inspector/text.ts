@@ -12,57 +12,12 @@ import { button, entering, keepFocus, note, numberField, row, section, segmented
 import { COLOR_CSS, coloredItem, openSteps, stepButton, toneName } from './formula.ts';
 
 const STYLES = ['body', 'small', 'subheading', 'caption', 'footnote'];
-const CASES = ['sentence', 'lower', 'upper', 'title', 'toggle'];
 
 const CSS = `
 .beeson-edit-inspector .ed-seg .u { font: 14px/1 Georgia, "Times New Roman", serif; text-decoration: underline; }
-.beeson-edit-inspector .ed-seg .s { font: 14px/1 Georgia, "Times New Roman", serif; text-decoration: line-through; }
-.beeson-edit-inspector .ed-btn.painter[aria-pressed="true"] { background: var(--ed-highlight); color: var(--ed-text); }
-.beeson-edit-inspector .ed-btn.case .aa { font: 14px/1 Georgia, "Times New Roman", serif; }
-.beeson-edit-inspector .ed-seg.bullets button { height: 32px; }
-.beeson-edit-inspector .ed-seg.bullets span { display: inline-flex; align-items: center; gap: 6px; }
 .beeson-edit-inspector .ed-colored.words .sym { font: 12px/1.3 var(--ed-font); }
 `;
 
-function painter(app: App, run: Run): Control {
-  const b = make('button', 'ed-btn painter');
-  b.type = 'button';
-  b.dataset.command = 'text.formatPainter';
-  b.title = 'Format Painter';
-  b.append(icon('brush', 18), make('span', '', 'Format Painter'));
-  keepFocus(b);
-  b.addEventListener('click', (ev) => void run('text.formatPainter', ev.detail === 2 ? { sticky: true } : undefined));
-  const sync = () => {
-    const s = app.commands.get('text.formatPainter') ? app.commands.state('text.formatPainter') : null;
-    b.disabled = !s?.enabled;
-    b.setAttribute('aria-pressed', String(!!s?.checked));
-  };
-  sync();
-  return { el: b, sync };
-}
-
-function changeCase(app: App): Control {
-  const b = make('button', 'ed-btn case');
-  b.type = 'button';
-  b.title = 'Change Case';
-  b.setAttribute('aria-haspopup', 'menu');
-  b.append(make('span', 'aa', 'Aa'), make('span', '', 'Change Case'), icon('chevron-down', 14));
-  const ids = CASES.map((c) => `text.case.${c}`).filter((id) => app.commands.get(id));
-  const open = (keyboard: boolean) => {
-    const items: MenuItem[] = ids.map((command) => ({ command }));
-    openMenu(app, items, { anchor: b.getBoundingClientRect(), placement: 'below', owner: b, keyboard, label: 'Change Case', onClose: () => sync() });
-  };
-  keepFocus(b);
-  b.addEventListener('pointerdown', () => open(false));
-  b.addEventListener('click', (ev) => {
-    if (ev.detail === 0) open(true);
-  });
-  const sync = () => {
-    b.disabled = !ids.some((id) => app.commands.enabled(id));
-  };
-  sync();
-  return { el: b, sync };
-}
 const TONES: [string, string, string][] = [
   ['text', 'Text', '--text'],
   ['subtle', 'Subtle', '--subtle'],
@@ -99,17 +54,12 @@ const tonesOf = (app: App): Set<string> | null => {
   return tones && new Set([...tones.filter((t) => t !== null), ...shapes.map(toneOfShape)]);
 };
 
-const BULLETS: ListKind[] = ['ul', 'dots', 'dashes'];
-
-function listState(app: App, ...kinds: ListKind[]): () => boolean | 'mixed' | null {
+function listState(app: App, kind: ListKind): () => boolean | 'mixed' | null {
   return () => {
     const els = app.selection.kind === 'elements' ? app.selection.elements() : [];
-    if (els.length < 2 || listKind(app) !== null) {
-      const ids = kinds.map((k) => `text.list.${k}`).filter((id) => app.commands.get(id));
-      return ids.length ? ids.some((id) => app.commands.state(id).checked) || kinds.includes(listKind(app)!) : null;
-    }
+    if (els.length < 2 || listKind(app) !== null) return app.commands.state(`text.list.${kind}`).checked;
     const found = els.map((el) => (el.matches('ul, ol') ? kindOf(el) : el.localName === 'p' ? 'none' : null));
-    return found.includes(null) ? null : found.every((k) => kinds.includes(k!)) ? true : found.some((k) => kinds.includes(k!)) ? 'mixed' : false;
+    return found.includes(null) ? null : found.every((k) => k === kind) ? true : found.includes(kind) ? 'mixed' : false;
   };
 }
 
@@ -318,25 +268,16 @@ export function textPane(app: App, run: Run): Control[] {
   let tones: Control | null = null;
   const color = colorStep(app, run, () => tones?.sync());
   tones = swatches(app, run, color.step, color.fresh);
-  const bulleted = listState(app, ...BULLETS);
-  const bullet = (kind: ListKind, title: string, glyph: string) => ({ command: `text.list.${kind}`, title, text: () => {
-    const s = make('span', '', title);
-    s.prepend(icon(glyph));
-    return s;
-  }, pressed: listState(app, kind), off: () => (bulleted() === true ? null : 'A bullet is chosen only for a bulleted list') });
   return [
     stylePopup(app),
     ...(theorem ? [theoremSection(app, run, theorem)] : []),
-    section(null, [row([painter(app, run)])]),
     section('Font', [
       row([segmented(app, run, [
         { command: 'text.bold', text: () => make('span', 'b', 'B'), title: 'Bold', pressed: formatState(app, 'bold') },
         { command: 'text.italic', text: () => make('span', 'i', 'I'), title: 'Italic', pressed: formatState(app, 'italic') },
         { command: 'text.underline', text: () => make('span', 'u', 'U'), title: 'Underline', pressed: formatState(app, 'underline') },
-        { command: 'text.strike', text: () => make('span', 's', 'S'), title: 'Strikethrough', pressed: formatState(app, 'strike') },
         { command: 'text.code', text: () => make('span', 'mono', '{ }'), title: 'Code', pressed: formatState(app, 'code') },
       ], 'Font')]),
-      row([changeCase(app)], 'Case'),
     ]),
     section('Text Color', [row([tones]), ...color.parts]),
     section('Alignment', [row([segmented(app, run, [
@@ -346,10 +287,9 @@ export function textPane(app: App, run: Run): Control[] {
     section('Bullets & Lists', [
       row([segmented(app, run, [
         { command: 'text.list.none', text: 'Paragraphs', title: 'Paragraphs', pressed: listState(app, 'none') },
-        { command: 'text.list.ul', text: 'Bullets', title: 'Bullets', pressed: bulleted, click: () => (bulleted() === true ? undefined : run('text.list.ul')) },
+        { command: 'text.list.ul', text: 'Bullets', title: 'Bullets', pressed: listState(app, 'ul') },
         { command: 'text.list.ol', text: 'Numbers', title: 'Numbers', pressed: listState(app, 'ol') },
       ], 'List')]),
-      row([segmented(app, run, [bullet('ul', 'Arrows', 'chevron-right'), bullet('dashes', 'Dashes', 'minus')], 'Bullet', 'bullets')]),
       row([segmented(app, run, [
         { command: 'text.outdent', icon: 'outdent', title: 'Decrease Indent Level' },
         { command: 'text.indent', icon: 'indent', title: 'Increase Indent Level' },

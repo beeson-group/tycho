@@ -24,12 +24,8 @@ const EXTRA: Record<string, { label: string; icon: string }> = {
   'find.open': { label: 'Find', icon: 'search' },
   'view.notes': { label: 'Notes', icon: 'notes' },
   'play.rehearse': { label: 'Rehearse', icon: 'rehearse' },
-  'arrange.group': { label: 'Group', icon: 'group' },
-  'arrange.ungroup': { label: 'Ungroup', icon: 'ungroup' },
   'arrange.lock': { label: 'Lock', icon: 'lock' },
   'arrange.unlock': { label: 'Unlock', icon: 'unlock' },
-  'text.copyStyle': { label: 'Copy Style', icon: 'copy-style' },
-  'text.pasteStyle': { label: 'Paste Style', icon: 'paste-style' },
   'text.link': { label: 'Link', icon: 'link' },
 };
 const MARKS: Record<string, { label: string; icon: string }> = {

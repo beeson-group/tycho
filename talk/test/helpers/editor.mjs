@@ -119,7 +119,7 @@ export async function clickText(page, at, options = {}) {
     const host = document.elementFromPoint(${point.x}, ${point.y})?.closest('[contenteditable="true"]');
     if (!host || host.contains(document.activeElement)) return false;
     const sel = window.BeesonEditor.selection();
-    return sel.length === 1 && sel[0].contains(host) && !sel[0].matches('.shape, div.math') && !sel[0].hasAttribute('data-group');
+    return sel.length === 1 && sel[0].contains(host) && !sel[0].matches('.shape, div.math');
   })()`;
   if (await page.evaluate(boxed)) await click(page, point, options);
 }

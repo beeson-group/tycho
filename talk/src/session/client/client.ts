@@ -1,6 +1,6 @@
 import type { App } from '../../editor/app.ts';
 import type { Applied, Port } from '../../editor/session/port.ts';
-import { apply, checksumAsync, diff, mergePatches } from '../patch.ts';
+import { apply, diff, mergePatches, SlicedChecksum } from '../patch.ts';
 import { dropped, early, keeps } from './copy.ts';
 import { NAME, store } from './join.ts';
 import { canEdit, FULL, type AppliedOp, type CommentsEvent, type Ended, type EventsAnswer, type FigureState, type HelloAnswer, type HelloRequest, type KnownPerson, type OpPost, type Patch, type Person, type Presence, type Restored, type Role, type Taken, type Token, type Version } from '../protocol.ts';
@@ -50,6 +50,7 @@ export const RETRY = [1, 2, 4, 8, 16, 30];
 const SAVING = 500;
 const LATE_CHANGE = 2000;
 const BOUNCE = 5000;
+const SUM_SLICE = 2;
 export const BLOCKED = 'Your changes cannot be sent. Load the page again.';
 
 export class Client {
@@ -104,9 +105,7 @@ export class Client {
   private changes = 0;
   private changeWaiters: (() => void)[] = [];
   private framed = false;
-  private frameTimer = 0;
-  private frameStarted = 0;
-  private sumGen = 0;
+  private uncompared: { sum: SlicedChecksum; expected: string } | null = null;
   private driving = false;
   private deciding = false;
   private inbox: AppliedOp[] = [];
@@ -293,9 +292,8 @@ export class Client {
     if (this.acked()) return Promise.resolve();
     if (this.ended) return Promise.reject(new Error('The session has ended'));
     if (this.blocked) return Promise.reject(new Error(BLOCKED));
-    const sent = new Promise<void>((done, fail) => this.ackWaiters.push({ done, fail }));
-    if (this.dirty || this.framed) this.runFrame();
-    return sent;
+    if (this.dirty) this.frame();
+    return new Promise((done, fail) => this.ackWaiters.push({ done, fail }));
   }
 
   private accept(a: HelloAnswer): void {
@@ -343,24 +341,18 @@ export class Client {
     this.emit('edited');
   }
 
-  private runFrame(): void {
-    this.framed = false;
-    clearTimeout(this.frameTimer);
-    this.frameTimer = 0;
-    this.frameStarted = 0;
-    void this.drive();
-  }
-
   private frame(): void {
-    const now = performance.now();
-    if (!this.framed) {
-      this.framed = true;
-      this.frameStarted = now;
-    } else if (now - this.frameStarted >= 600) {
-      return;
-    }
-    clearTimeout(this.frameTimer);
-    this.frameTimer = window.setTimeout(() => this.runFrame(), 180);
+    if (this.framed) return;
+    this.framed = true;
+    const run = () => {
+      if (!this.framed) return;
+      this.framed = false;
+      cancelAnimationFrame(raf);
+      clearTimeout(whileOccluded);
+      void this.drive();
+    };
+    const raf = requestAnimationFrame(run);
+    const whileOccluded = window.setTimeout(run, 100);
   }
 
   private read(): string | null {
@@ -412,6 +404,7 @@ export class Client {
           const whole = this.fresh;
           const ops = this.inbox.splice(0);
           if (sync.settle(whole, ops, wins) !== null) stale = true;
+          if (whole || sync.version !== was.v) this.uncompared = null;
           this.fresh = null;
           if (whole) this.tellApart(whole, was.mine);
           if (sync.version !== was.v) this.emit('base', was.text, was.v, whole ? null : ops);
@@ -425,7 +418,13 @@ export class Client {
         const ops = this.inbox.splice(0, renamed < 0 ? this.inbox.length : renamed || 1);
         if (ops.length && this.merge(ops) !== null) stale = true;
         const moves = ops[0]?.moves;
-        if (!stale && !moves && !this.rewrites.length && !this.inbox.length) break;
+        if (!stale && !moves && !this.rewrites.length && !this.inbox.length) {
+          if (!this.uncompared) break;
+          await this.compareInSlices();
+          if (this.ended) break;
+          this.pump(true);
+          continue;
+        }
         read = sync.version;
         if (!(await this.applyMine(moves))) break;
       }
@@ -443,25 +442,8 @@ export class Client {
     const was = { text: sync.base, v: sync.version };
     const before = sync.mine;
     const dropped: Patch[] = [];
-    const deferSum = sync.base.length > 200_000 && ops.length > 0;
-    const out = sync.receive(ops, dropped, !deferSum);
-    if (deferSum && !sync.needsResync) {
-      const gen = ++this.sumGen;
-      const version = sync.version;
-      const text = sync.base;
-      const expected = ops[ops.length - 1].sum;
-      const pieces =
-        ops.length === 1 && ops[0].patches.length === 1
-          ? [was.text.slice(0, ops[0].patches[0].start), ops[0].patches[0].text, was.text.slice(ops[0].patches[0].end)]
-          : text;
-      void checksumAsync(pieces, () => !!this.ended || this.sumGen !== gen || this.sync !== sync || sync.version !== version).then((sum) => {
-        if (sum === null || this.ended || this.sync !== sync || sync.version !== version) return;
-        if (sum !== expected) {
-          sync.flagResync();
-          void this.drive();
-        }
-      });
-    }
+    const out = sync.receive(ops, dropped, false);
+    if (sync.version !== was.v) this.uncompared = sync.needsResync ? null : { sum: new SlicedChecksum(sync.base), expected: sync.sum };
     this.emit('rebased', before);
     if (dropped.length) this.emit('dropped', before);
     if (sync.version !== was.v) this.emit('base', was.text, was.v, ops);
@@ -486,6 +468,7 @@ export class Client {
     const sync = this.sync!;
     const was = { text: sync.base, v: sync.version, mine: sync.mine };
     const out = sync.resync(whole);
+    this.uncompared = null;
     this.tellApart(whole, was.mine);
     this.emit('base', was.text, was.v, null);
     return out;
@@ -595,10 +578,24 @@ export class Client {
     location.reload();
   }
 
-  private pump(): void {
+  private compare(ms: number): boolean {
+    const { uncompared } = this, sum = uncompared?.sum.run(ms);
+    if (!uncompared) return true;
+    if (sum === null) return false;
+    this.uncompared = null;
+    if (sum !== uncompared.expected) this.sync!.distrust();
+    return true;
+  }
+
+  private async compareInSlices(): Promise<void> {
+    while (!this.compare(document.hidden ? Infinity : SUM_SLICE)) await new Promise((done) => window.setTimeout(done));
+  }
+
+  private pump(before = false): void {
     const sync = this.sync;
+    if (sync) this.compare(Infinity);
     if (!sync || this.readOnly || this.sending || this.joining || this.ended || this.blocked || this.gone) return;
-    if (this.fresh || this.inbox.length) return;
+    if (this.fresh || (this.inbox.length && !before)) return;
     if (sync.blocked) {
       this.blocked = true;
       this.emit('state');

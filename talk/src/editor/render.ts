@@ -1,5 +1,4 @@
 import { RAW_TEXT, type Range } from './tokens.ts';
-import { noteShared } from './merge.ts';
 import { PRE_LIKE, VOID, contentRange, elementRange, isFragmentRoot, lastEnd, rawRange, type Piece, type Source, type SrcComment, type SrcEl, type SrcNode, type SrcText } from './source.ts';
 import type { MathInfo, MathLookup } from './math.ts';
 import { mergeEdit, renderTag, stateOf, type TagEdit } from './tags.ts';
@@ -83,7 +82,7 @@ const rootObservers = new WeakMap<Element, MutationObserver>();
 
 const WATCH_QUIET = new Set(['contenteditable', 'tabindex', 'aria-hidden', 'hidden', 'inert', 'role', 'aria-label']);
 
-function watchPairing(pairing: Pairing, liveSlides: Element): void {
+export function watchPairing(pairing: Pairing, liveSlides: Element): void {
   if (typeof MutationObserver !== 'function' || typeof Node === 'undefined' || !(liveSlides instanceof Node)) return;
   rootObservers.get(liveSlides)?.disconnect();
   const tracker: Tracker = {
@@ -830,42 +829,20 @@ function fastDeck(source: Source, pairing: Pairing, math: MathLookup, tags: Map<
       delta += html.length - (range.end - range.start);
     } else if (r.warnings.length === beforeWarnings) tracker.dirty.delete(c);
   }
-  let text = source.text;
-  let sharedStart = -1;
-  let sharedEndA = -1;
-  let sharedEndB = -1;
-  if (slices.length === 1) {
-    const s = slices[0];
-    text = source.text.slice(0, s.start) + s.html + source.text.slice(s.end);
-    sharedStart = s.start;
-    sharedEndA = s.end;
-    sharedEndB = s.start + s.html.length;
-  } else if (slices.length > 1) {
-    const parts: string[] = [];
-    let pos = 0;
-    for (const s of slices) {
-      parts.push(source.text.slice(pos, s.start), s.html);
-      pos = s.end;
-    }
-    parts.push(source.text.slice(pos));
-    text = parts.join('');
-    sharedStart = slices[0].start;
-    sharedEndA = slices[slices.length - 1].end;
-    sharedEndB = sharedEndA + delta;
+  const parts: string[] = [];
+  let at = 0;
+  for (const s of slices) {
+    parts.push(source.text.slice(at, s.start), s.html);
+    at = s.end;
   }
+  const text = parts.join('') + source.text.slice(at);
   const body = source.body;
   const edit = body && tags.get(document.body);
   const tag = edit ? renderTag(source.text, body.open!, body.attrs, edit) : null;
-  if (tag === null) {
-    if (sharedStart >= 0) noteShared(source.text, text, sharedStart, sharedEndA, sharedEndB);
-    return { text, edits: r.edits, changed: r.changed, warnings: r.warnings, places: r.places };
-  }
+  if (tag === null) return { text, edits: r.edits, changed: r.changed, warnings: r.warnings, places: r.places };
   const { start, end } = body!.open!;
   const grown = tag.length - (end - start);
-  const out = text.slice(0, start) + tag + text.slice(end);
-  if (sharedStart >= 0) noteShared(source.text, out, Math.min(start, sharedStart), Math.max(end, sharedEndA), Math.max(end, sharedEndA) + delta + grown);
-  else noteShared(source.text, out, start, end, start + tag.length);
-  return { text: out, edits: [...r.edits, { start, end, text: tag }], changed: r.changed, warnings: r.warnings, places: r.places.map((p) => p + grown) };
+  return { text: text.slice(0, start) + tag + text.slice(end), edits: [...r.edits, { start, end, text: tag }], changed: r.changed, warnings: r.warnings, places: r.places.map((p) => p + grown) };
 }
 
 function watchFrom(source: Source, pairing: Pairing, r: Renderer): void {

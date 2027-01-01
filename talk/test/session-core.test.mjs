@@ -5,8 +5,8 @@ import { test } from 'node:test';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { Authority, Replica, apply, changes, checksum, conflict, diff, invert, mergePatches, shift, shiftOffset, tokenize, valid } from '../theme/edit.mjs';
-import { edits } from '../src/editor/merge.ts';
-import { diff as patchesOf, mergeTexts, widen } from '../src/session/patch.ts';
+import { edits, shared } from '../src/editor/merge.ts';
+import { diff as patchesOf, mergeTexts, SlicedChecksum, wellFormed, wellFormedEdit, widen } from '../src/session/patch.ts';
 import { moveAnchors } from '../src/session/anchor.ts';
 
 const deck = readFileSync(new URL('../test-deck.html', import.meta.url), 'utf8').replace(/^﻿/, '');
@@ -1647,4 +1647,66 @@ test('after an edit of another length, a change of one attribute value is a patc
     patches.map((p) => typed.slice(p.start, p.end)),
     ['left: 40px; top: 10px'],
   );
+});
+
+test('the equal start and end of two long texts are found to the character, also when two texts are compared again after others', () => {
+  const r = generator(949);
+  const unit = Array.from({ length: 70_000 }, () => 'ab<>\n'[r.int(5)]).join('');
+  const long = unit.repeat(3);
+  const texts = [long];
+  for (let i = 0; i < 24; i++) {
+    const was = r.pick(texts), at = r.chance(0.2) ? r.pick([0, 65_536, 131_072, was.length]) : r.int(was.length);
+    texts.push(was.slice(0, at) + r.pick(['', 'a', 'ab<', unit.slice(0, 2049)]) + was.slice(at + r.pick([0, 0, 1, 3, 70_000])));
+  }
+  for (let i = 0; i < 300; i++) {
+    const a = r.pick(texts), b = r.pick(texts), n = Math.min(a.length, b.length);
+    for (let again = 0; again < 1 + r.int(2); again++) {
+      const [s, e] = shared(a, b);
+      assert.ok(a.slice(0, s) === b.slice(0, s) && (s === n || a[s] !== b[s]), `the equal start of ${s} characters`);
+      assert.ok(a.slice(a.length - e) === b.slice(b.length - e) && (e === n - s || a[a.length - 1 - e] !== b[b.length - 1 - e]), `the equal end of ${e} characters after a start of ${s}`);
+    }
+  }
+});
+
+test('an edit of a well-formed text is made well-formed as the whole text is, also where it splits a surrogate pair or joins two halves', () => {
+  const r = generator(950);
+  const parts = ['a', '😀', '\ud83d', '\ude00', '<p>', 'é'];
+  let was = wellFormed('😀a😀😀b'.repeat(20)), lone = 0;
+  for (let i = 0; i < 4000; i++) {
+    const at = r.int(was.length + 1);
+    const text = was.slice(0, at) + Array.from({ length: r.int(3) }, () => r.pick(parts)).join('') + was.slice(at + r.int(3));
+    const whole = wellFormed(text);
+    if (whole !== text) lone++;
+    assert.equal(wellFormedEdit(was, text), whole, `${JSON.stringify(was.slice(at - 3, at + 4))} to ${JSON.stringify(text.slice(at - 3, at + 7))}`);
+    was = whole;
+  }
+  assert.ok(lone > 500, `${lone} edits with half of a pair`);
+});
+
+test('a sum taken in slices is the sum of the whole text, and a slice without time still goes on by one part', () => {
+  assert.equal(checksum('howdy'), '5-d07ace36');
+  const r = generator(951);
+  for (const n of [0, 1, 65_535, 65_536, 65_537, 200_000]) {
+    const text = Array.from({ length: n }, () => String.fromCharCode(32 + r.int(9000))).join('');
+    const sum = new SlicedChecksum(text);
+    let slices = 1, found = sum.run(0);
+    for (; found === null; slices++) found = sum.run(0);
+    assert.equal(found, checksum(text), `${n} characters`);
+    assert.equal(slices, Math.max(1, Math.ceil(n / 65_536)), `the slices of ${n} characters`);
+    assert.equal(new SlicedChecksum(text).run(Infinity), checksum(text), `${n} characters at once`);
+  }
+});
+
+test('the operation of a replica that comes back changed is taken as it came back, and one that comes back as it was sent gives the text that was sent', () => {
+  for (const changed of [false, true]) {
+    const a = new Authority('one two three', { epoch: 'E' });
+    const r = new Replica('me', 'one two three', 'E.0');
+    r.edit('one two three four');
+    const request = r.outgoing();
+    if (changed) request.patches = request.patches.map((p) => ({ ...p, text: p.text.replace('four', 'FOUR') }));
+    const { op } = a.submit(request, 'me');
+    r.receive(JSON.parse(JSON.stringify(op)));
+    assert.equal(r.base, a.text);
+    assert.equal(r.needsResync, false);
+  }
 });

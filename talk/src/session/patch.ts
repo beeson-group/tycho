@@ -1,4 +1,4 @@
-import { balanced, carry, changes, noteShared, shared, stay } from '../editor/merge.ts';
+import { balanced, carry, changes, shared, stay } from '../editor/merge.ts';
 import { goesOn, mergeRun, spaced } from './run.ts';
 import { tokenize, type Token } from '../editor/tokens.ts';
 import type { Patch } from './protocol.ts';
@@ -56,9 +56,7 @@ export function apply(text: string, patches: Patch[]): string {
   if (patches.length === 0) return text;
   if (patches.length === 1) {
     const p = patches[0];
-    const out = text.slice(0, p.start) + p.text + text.slice(p.end);
-    noteShared(text, out, p.start, p.end, p.start + p.text.length);
-    return out;
+    return text.slice(0, p.start) + p.text + text.slice(p.end);
   }
   const parts: string[] = [];
   let at = 0;
@@ -564,35 +562,40 @@ export function diff(base: string, text: string): Patch[] {
 
 export const size = (patches: Patch[]) => patches.reduce((n, p) => n + p.end - p.start + p.text.length, 0);
 
-export function checksum(text: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) {
+const SUM_START = 0x811c9dc5;
+const SUM_CHUNK = 65536;
+
+function sumOn(h: number, text: string, from: number, to: number): number {
+  for (let i = from; i < to; i++) {
     h ^= text.charCodeAt(i);
     h = Math.imul(h, 0x01000193);
   }
-  return `${text.length.toString(16)}-${(h >>> 0).toString(16).padStart(8, '0')}`;
+  return h;
 }
 
-export async function checksumAsync(pieces: string | string[], stop?: () => boolean): Promise<string | null> {
-  const list = Array.isArray(pieces) ? pieces : [pieces];
-  let h = 0x811c9dc5;
-  let total = 0;
-  for (const p of list) total += p.length;
-  const chunk = 65536;
-  await new Promise((r) => setTimeout(r, 0));
-  for (const piece of list) {
-    const n = piece.length;
-    for (let at = 0; at < n; at += chunk) {
-      if (stop?.()) return null;
-      const end = Math.min(n, at + chunk);
-      for (let i = at; i < end; i++) {
-        h ^= piece.charCodeAt(i);
-        h = Math.imul(h, 0x01000193);
-      }
-      await new Promise((r) => setTimeout(r, 0));
+const sumText = (h: number, n: number) => `${n.toString(16)}-${(h >>> 0).toString(16).padStart(8, '0')}`;
+
+export const checksum = (text: string): string => sumText(sumOn(SUM_START, text, 0, text.length), text.length);
+
+export class SlicedChecksum {
+  private h = SUM_START;
+  private at = 0;
+  private text: string;
+
+  constructor(text: string) {
+    this.text = text;
+  }
+
+  run(ms: number): string | null {
+    const { text } = this, until = performance.now() + ms;
+    for (;;) {
+      const end = Math.min(text.length, this.at + SUM_CHUNK);
+      this.h = sumOn(this.h, text, this.at, end);
+      this.at = end;
+      if (end === text.length) return sumText(this.h, end);
+      if (performance.now() >= until) return null;
     }
   }
-  return `${total.toString(16)}-${(h >>> 0).toString(16).padStart(8, '0')}`;
 }
 
 function lineStart(text: string, i: number): number {

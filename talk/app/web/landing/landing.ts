@@ -26,7 +26,6 @@ type DeckWindow = Window & { Reveal: Deck; Beeson: { theme: { set(theme: string)
 
 const KEY = 'beeson-theme';
 const TEMPLATE = '/landing/template/';
-const RELEASE = 'https://github.com/beeson-group/tycho-talk/releases/latest/download/tycho-talk-';
 const root = document.documentElement;
 const query = new URLSearchParams(location.search);
 const $ = <T extends Element = HTMLElement>(q: string): T => document.querySelector<T>(q)!;
@@ -679,14 +678,13 @@ addEventListener('resize', () => {
   move(true);
   centerLens();
 });
-const windows = root.dataset.os === 'win';
-const download = $<HTMLAnchorElement>('#download');
-$('#download span').textContent = windows ? 'Download for Windows' : 'Download for macOS';
-download.href = RELEASE + (windows ? 'windows-x64.exe' : 'mac-universal.zip');
-if (!windows)
-  navigator.userAgentData?.getHighEntropyValues(['architecture']).then(({ architecture }) => {
-    if (architecture) download.href = `${RELEASE}mac-${architecture === 'arm' ? 'arm64' : 'x64'}.zip`;
-  });
+navigator.userAgentData?.getHighEntropyValues(['architecture']).then(
+  ({ architecture }) => {
+    const mac = $<HTMLAnchorElement>('#mac');
+    if (architecture) mac.href = mac.href.replace('universal', architecture === 'arm' ? 'arm64' : 'x64');
+  },
+  () => {},
+);
 const message = $<HTMLOutputElement>('#message');
 const invite = query.get('invite')?.trim();
 if (invite) {

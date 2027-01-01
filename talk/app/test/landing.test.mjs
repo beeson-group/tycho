@@ -27,6 +27,20 @@ async function boot(t, extra = GITHUB) {
   return { ...running, session };
 }
 
+async function delayed(t, running, kind, edit = (html) => html) {
+  const slow = createServer(async (req, res) => {
+    const file = await fetch(`${running.url}${req.url}`);
+    const type = file.headers.get('content-type');
+    if (type.startsWith(kind)) await new Promise((done) => setTimeout(done, 300));
+    res.writeHead(file.status, { 'Content-Type': type });
+    const body = Buffer.from(await file.arrayBuffer());
+    res.end(type.startsWith('text/html') ? edit(body.toString()) : body);
+  });
+  await new Promise((done) => slow.listen(0, '127.0.0.1', done));
+  t.after(() => slow.close());
+  return `http://127.0.0.1:${slow.address().port}/`;
+}
+
 async function open(t, options) {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
@@ -138,19 +152,12 @@ test('the address of the template deck cannot change its options, and its speake
 
 test('the landing page starts on its first slide when its stylesheet arrives after its script', { timeout: 120_000 }, async (t) => {
   const running = await boot(t);
-  const slow = createServer(async (req, res) => {
-    const file = await fetch(`${running.url}${req.url}`);
-    const type = file.headers.get('content-type');
-    if (type.startsWith('text/css')) await new Promise((done) => setTimeout(done, 300));
-    res.writeHead(file.status, { 'Content-Type': type });
-    const body = Buffer.from(await file.arrayBuffer());
+  const address = await delayed(t, running, 'text/css', (html) => {
     const late = (link) => `<script>document.head.append(document.createRange().createContextualFragment('${link}'))</script>`;
-    res.end(type.startsWith('text/html') ? body.toString().replace(/<link rel="stylesheet"[^>]*>/, late) : body);
+    return html.replace(/<link rel="stylesheet"[^>]*>/, late);
   });
-  await new Promise((done) => slow.listen(0, '127.0.0.1', done));
-  t.after(() => slow.close());
   const page = await open(t);
-  await page.goto(`http://127.0.0.1:${slow.address().port}/`);
+  await page.goto(address);
   await page.waitFor(`document.querySelector('#scroll i').getBoundingClientRect().height > 0`);
   const start = `[document.querySelector('main').dataset.slide, document.querySelector('#number').value, document.querySelector('#engraving').width]`;
   await page.waitFor(`${start}[0] !== undefined`);
@@ -235,6 +242,25 @@ test('the download is the file for the computer of the person, and phones and ta
   await page.goto(`${running.url}/`);
   await page.waitFor(`!!document.querySelector('.theme-switch')`);
   assert.deepEqual(await page.evaluate(shown), [signIn], 'an iPad');
+});
+
+test('the download works and stays in place while the script of the landing page is still loading', { timeout: 120_000 }, async (t) => {
+  const state = `[!!document.querySelector('.theme-switch'), [...document.querySelectorAll('.actions a')].filter((a) => a.getClientRects().length).map((a) => [a.textContent.trim(), a.href, a.getBoundingClientRect().x, a.getBoundingClientRect().width])]`;
+  const look = `<script>(function look() { if (document.querySelector('#login')?.getBoundingClientRect().height > 30) window.early = ${state}; else requestAnimationFrame(look); })()</script></head>`;
+  const address = await delayed(t, await boot(t), 'text/javascript', (html) => html.replace('</head>', () => look));
+  const page = await open(t);
+  for (const [platform, file] of [
+    ['MacIntel', 'mac-universal.zip'],
+    ['Win32', 'windows-x64.exe'],
+  ]) {
+    await page.send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0', platform });
+    await page.goto(address);
+    await page.waitFor(`!!document.querySelector('.theme-switch')`);
+    const [early, late] = await page.evaluate(`[window.early, ${state}]`);
+    assert.equal(early[0], false, 'the page was displayed before its script had loaded');
+    assert.ok(early[1][0][1].endsWith(`/tycho-talk-${file}`), `${platform}: ${early[1][0]}`);
+    assert.deepEqual(early[1], late[1], platform);
+  }
 });
 
 test('every slide of the landing page works, and nothing moves when its values change', { timeout: 180_000 }, async (t) => {

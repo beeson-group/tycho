@@ -347,13 +347,14 @@ h1 {
 #login {
   background: var(--paper);
 }
-#download,
+.download,
 [data-os='other'] #login {
   background: var(--ink);
   color: var(--paper);
   border-color: var(--ink);
 }
-[data-os='other'] #download {
+html:not([data-os='mac']) #mac,
+html:not([data-os='win']) #windows {
   display: none;
 }
 #message {

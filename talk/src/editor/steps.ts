@@ -365,7 +365,6 @@ const CSS = `
 .beeson-edit-side { display: none; flex-direction: column; }
 html.beeson-steps .beeson-edit-side { display: flex; }
 ${ANY} { color: var(--ed-text); font: 13px/18px var(--ed-font, system-ui, sans-serif); user-select: none; -webkit-user-select: none; }
-${ANY} .beeson-icon { stroke-width: 1.5; }
 ${P} .play { position: absolute; top: 5px; right: 12px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ed-text); cursor: default; }
 ${P} .play::after { content: ''; position: absolute; inset: -6px; }
 ${P} .play:hover { background: var(--ed-hover); }

@@ -193,7 +193,7 @@ test('the editor has no command, no menu entry, no key, and no button for a grou
     const walk = (items) => items.flatMap((i) => i.command ? [window.BeesonEditor.state(i.command).label] : i.items ? [i.label, ...walk(typeof i.items === 'function' ? i.items() : i.items)] : i.label ? [i.label] : []);
     return { menu: walk(window.BeesonEditorShell.menuItems('Arrange')), panel: [...document.querySelectorAll('.beeson-edit-inspector button')].map((b) => b.title || b.textContent), titles: [...document.querySelectorAll('.beeson-overlay [title]')].map((e) => e.title) };
   })()`);
-  assert.ok(words.menu.includes('Lock') && words.panel.includes('Lock') && words.titles.includes('Lock'), js(words));
+  assert.ok(words.menu.includes('Lock') && words.panel.includes('Lock (Ctrl+L)') && words.titles.includes('Lock'), js(words));
   await exec(page, 'help.keys');
   await page.waitFor(`document.querySelectorAll('.beeson-edit-keys .row').length > 20`);
   const keys = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-keys .row')].map((r) => r.textContent)`);

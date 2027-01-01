@@ -38,11 +38,11 @@ function sameText(actual, expected, message = 'the text differs') {
 const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
 const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})).then(() => true)`);
 
-async function startPreview(page, { id = 'steps.preview', before = '' } = {}) {
+async function startPreview(page, { step = 0, before = '' } = {}) {
   const state = await page.evaluate(`(() => {
     ${before}
-    const command = window.BeesonEditor.state(${js(id)});
-    window.BeesonEditor.exec(${js(id)});
+    const command = window.BeesonEditor.state('preview.steps');
+    window.BeesonEditor.exec('preview.steps', { step: ${step} });
     return { started: document.documentElement.classList.contains('beeson-previewing'), command, fragments: document.querySelectorAll('.reveal section.present .fragment').length };
   })()`);
   assert.ok(state.started, `the command did not start the preview: ${JSON.stringify(state)}`);
@@ -233,6 +233,13 @@ for (const platform of PLATFORMS) {
     sameText(await rendered(page), source);
     await undoRedo(page, platform, faded, source);
     await saved(page, `r37-1-${++saves}.html`);
+  });
+
+  if (platform === 'other') test(`${platform}: Play Steps of the menu bar stops a preview that the Steps column started`, async (t) => {
+    const page = await open(t, platform, { deck: 'test-deck.html', slide: CLICK_SLIDE });
+    await startPreview(page);
+    await exec(page, 'preview.steps');
+    assert.deepEqual(await page.evaluate(`[document.documentElement.classList.contains('beeson-previewing'), document.querySelectorAll('.beeson-edit-play').length]`), [false, 0]);
   });
 
   if (platform === 'other') test(`${platform}: a preview of the steps of slide 12 plays its video at its step and rewinds it at its end`, async (t) => {
@@ -466,16 +473,28 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
+  if (platform === 'other') test(`${platform}: the play button of the Steps pane is not shown beside the Slide Sorter`, async (t) => {
+    const page = await open(t, platform, { deck: VIEWERS });
+    const shown = () => page.evaluate(`document.querySelector('.beeson-edit-side .play').checkVisibility({ visibilityProperty: true })`);
+    assert.equal(await shown(), true);
+    for (const want of [false, true]) {
+      await exec(page, 'view.lightTable');
+      await frames(page);
+      assert.equal(await shown(), want);
+    }
+    assert.deepEqual(page.errors, []);
+  });
+
   if (platform === 'other') test(`${platform}: a preview from a step at which a viewer is shown, after another preview, plays the scene from its start`, async (t) => {
     const page = await open(t, platform, { deck: VIEWERS, motion: true });
     await page.waitFor(`!!document.getElementById('play').state`);
-    await exec(page, 'steps.preview');
+    await exec(page, 'preview.steps', { step: 0 });
     await page.waitFor(`!document.documentElement.classList.contains('beeson-previewing')`, 20000);
     await page.waitFor(`document.getElementById('play').playing && document.getElementById('play').time > 1.5`, 20000);
     await clickRow(page, 'A later step');
     await frames(page);
     await startPreview(page, {
-      id: 'steps.playFrom',
+      step: 2,
       before: `
       const html = document.documentElement;
       const v = document.getElementById('play');

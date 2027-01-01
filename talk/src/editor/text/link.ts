@@ -6,9 +6,9 @@ import { textTarget, type Target } from './elements.ts';
 import { canLink, linkAt, removeLink, setLink } from './inline.ts';
 
 const CSS = `
-.beeson-edit-link { --l-bg: var(--ed-panel, #fbfbfd); --l-text: var(--ed-text, #1d1d1f); --l-muted: var(--ed-muted, #6e6e73); --l-line: var(--ed-line, #d2d2d7); --l-select: var(--ed-select, #7a5af8); --l-field: #fff; }
+.beeson-edit-link { --l-bg: var(--ed-panel, #fbfbfd); --l-text: var(--ed-text, #1d1d1f); --l-muted: var(--ed-muted, #6e6e73); --l-line: var(--ed-line, #d2d2d7); --l-select: var(--ed-select); --l-field: #fff; }
 @media (prefers-color-scheme: dark) {
-  .beeson-edit-link { --l-bg: var(--ed-panel, #2c2c2e); --l-text: var(--ed-text, #f2f2f7); --l-muted: var(--ed-muted, #a1a1a6); --l-line: var(--ed-line, #48484a); --l-select: var(--ed-select, #9b82ff); --l-field: #1c1c1e; }
+  .beeson-edit-link { --l-bg: var(--ed-panel, #2c2c2e); --l-text: var(--ed-text, #f2f2f7); --l-muted: var(--ed-muted, #a1a1a6); --l-line: var(--ed-line, #48484a); --l-select: var(--ed-select); --l-field: #1c1c1e; }
 }
 .beeson-edit-link { position: fixed; z-index: 80; margin: 0; padding: 14px 16px 12px; width: 372px; box-sizing: border-box; border: 1px solid var(--l-line); border-radius: 12px; background: var(--l-bg); color: var(--l-text); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28); font: 13px/1.35 system-ui, sans-serif; }
 .beeson-edit-link .row { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 8px; margin-bottom: 10px; }
@@ -25,7 +25,7 @@ const CSS = `
 .beeson-edit-link .buttons button { padding: 4px 12px; border: 1px solid var(--l-line); border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .beeson-edit-link .buttons button:disabled { opacity: 0.45; cursor: default; }
 .beeson-edit-link .buttons .done { margin-left: auto; border-color: var(--l-select); background: var(--l-select); color: #fff; }
-html.has-beeson-link ::highlight(beeson-link) { background-color: color-mix(in srgb, #7a5af8 30%, transparent); }
+html.has-beeson-link ::highlight(beeson-link) { background-color: color-mix(in srgb, var(--ed-select) 30%, transparent); }
 `;
 
 export type LinkKind = 'slide' | 'webpage' | 'email' | 'phone';

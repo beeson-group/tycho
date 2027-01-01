@@ -135,7 +135,7 @@ export function install(app: App): void {
         const kind = (h ?? videoOf(a))?.localName === 'video' ? 'Video' : 'Image';
         return h ? `Choose ${kind} for ${modeOf(h) === 'dark' ? 'Light' : 'Dark'} Mode…` : `Replace ${kind}…`;
       },
-      menu: { bar: 'Format', group: 'file', order: 5, submenu: 'Image' },
+      menu: { bar: 'Format', group: 'file', order: 9, submenu: 'Image' },
       context: ['element'],
       enabled: (a) => !!mediaOf(a, undefined),
       run: async (a, arg) => {
@@ -172,7 +172,6 @@ export function install(app: App): void {
     {
       id: 'media.matchMode',
       label: 'Match the Mode',
-      menu: { bar: 'Format', group: 'file', order: 7, submenu: 'Image' },
       context: ['element'],
       enabled: (a) => !!pdfFigureOf(a),
       checked: (a) => {
@@ -187,7 +186,7 @@ export function install(app: App): void {
     {
       id: 'media.poster',
       label: 'Capture Poster',
-      menu: { bar: 'Format', group: 'file', order: 6, submenu: 'Image' },
+      menu: { bar: 'Format', group: 'file', order: 9.1, submenu: 'Image' },
       enabled: (a) => !!videoOf(a),
       run: async (a, arg) => {
         const el = mediaOf(a, arg);

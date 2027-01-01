@@ -53,7 +53,7 @@ const withoutTex = process.env.TYCHO_TALK_TEXBIN;
 before(() => (process.env.TYCHO_TALK_TEXBIN = resolve('test/tex')));
 after(() => (withoutTex === undefined ? delete process.env.TYCHO_TALK_TEXBIN : (process.env.TYCHO_TALK_TEXBIN = withoutTex)));
 
-async function local(t, { bin = {}, worker = null } = {}) {
+async function local(t, { bin = {}, worker = null, compiled = false } = {}) {
   const { root, talk, config } = talkFolder(t, DECK);
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const dir of ['theme', 'brand']) cpSync(resolve(dir), join(talk, dir), { recursive: true });
@@ -66,6 +66,7 @@ async function local(t, { bin = {}, worker = null } = {}) {
   }
   cpSync(resolve('preamble.tex'), join(talk, 'preamble.tex'));
   writeFileSync(join(talk, 'tikz', 'cr3bp.tex'), SOURCE);
+  if (compiled) cpSync(resolve('tikz/cr3bp.js'), join(talk, 'tikz', 'cr3bp.js'));
   const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config, TYCHO_TALK_TEXBIN: join(root, 'bin') } });
   t.after(() => stopEdit(edit));
   return { talk, edit, output: join(talk, 'tikz', 'cr3bp.js') };
@@ -74,7 +75,7 @@ async function local(t, { bin = {}, worker = null } = {}) {
 for (const [name, skip] of BROWSERS) {
   test(`in ${name}, a figure is compiled in the editor and written to the talk on a computer without LaTeX`, { timeout: 180_000, skip }, async (t) => {
     const { edit, output } = await local(t);
-    const { page } = await pageIn(t, name);
+    const page = await pageIn(t, name);
     await page.goto(`${edit.url}theme/beeson.css`);
     await page.evaluate(`(localStorage.setItem('beeson-session-name', 'Ann'), true)`);
     await page.goto(sessionUrl(edit));
@@ -133,7 +134,7 @@ const WORKERS = `{
   };
 }`;
 
-test('the worker is started for the first figure and ended after the last one that waits', { timeout: 120_000 }, async (t) => {
+test('the worker is started for the first figure, kept for the next one, and ended 10 s after the last one', { timeout: 120_000 }, async (t) => {
   const server = await managed(t, DECK.replace('<h2>Two</h2>', '<h2>Two</h2>\n  <div class="figure-box tikz" data-figure="line"></div>'));
   const root = resolve(server.file, '..');
   mkdirSync(join(root, 'tikz'));
@@ -141,14 +142,18 @@ test('the worker is started for the first figure and ended after the last one th
   const page = await open(browser, server.edit, { script: WORKERS });
   t.after(() => page.close());
   const compiled = (name) => until(() => existsSync(join(root, 'tikz', `${name}.js`)), `${name}.js to be written`, 60_000);
-  const ended = (times) => page.waitFor(`!${C}.figures.compiling && window.__workers.filter((what) => what === 'ended').length === ${times}`, 5000);
   for (const name of ['cr3bp', 'line']) await compiled(name);
-  await ended(1);
-  assert.deepEqual(await page.evaluate('window.__workers'), ['started', 'ended'], 'two figures are compiled by one worker');
+  await page.waitFor(`!${C}.figures.compiling`);
+  await new Promise((done) => setTimeout(done, 2000));
   rmSync(join(root, 'tikz', 'line.js'));
   await compiled('line');
-  await ended(2);
-  assert.deepEqual(await page.evaluate('window.__workers'), ['started', 'ended', 'started', 'ended']);
+  const last = Date.now();
+  assert.deepEqual(await page.evaluate('window.__workers'), ['started'], 'three figures are compiled by one worker');
+  await page.waitFor(`window.__workers.at(-1) === 'ended'`, 20_000);
+  assert.ok(Date.now() - last > 8000, `the worker was ended after ${Date.now() - last} ms`);
+  rmSync(join(root, 'tikz', 'line.js'));
+  await compiled('line');
+  assert.deepEqual(await page.evaluate('window.__workers'), ['started', 'ended', 'started']);
   assert.equal(await page.evaluate(`${C}.compiles`), true);
 });
 
@@ -173,10 +178,75 @@ test('a newer source typed while the engine is downloaded does not start the dow
   await page.waitFor(`!!${C}.figures.job`);
   release();
   assert.ok((await page.evaluate('window.__previews[1]')).figure.hash);
-  await page.waitFor(`window.__workers.at(-1) === 'ended'`, 5000);
-  assert.deepEqual(await page.evaluate('window.__workers'), ['started', 'ended']);
+  assert.deepEqual(await page.evaluate('window.__workers'), ['started']);
   assert.equal(server.asked.filter((path) => path === INDEX.replace('vendor/mp-tikz-wasm', '/engine')).length, 1);
   clean(page);
+});
+
+const ENDLESS = '\\begin{tikzpicture}\\def\\a{\\a}\\a\\end{tikzpicture}\n';
+const PREVIEWS = `window.__told = [];
+window.__answers = [];
+window.__workers = 0;
+{
+  const Own = window.Worker;
+  window.Worker = class extends Own {
+    constructor(...of) {
+      super(...of);
+      window.__workers++;
+      this.addEventListener('message', ({ data }) => window.__told.push(data.wait ?? 'answer'));
+    }
+  };
+}`;
+const ask = (source, at) => `(${C}.transport.post('figures/preview', { token: ${C}.token, name: 'cr3bp', source: ${JSON.stringify(source)}, box: ${JSON.stringify(BOX)} }).then((answer) => (window.__answers[${at}] = answer), (e) => (window.__answers[${at}] = e.message)), true)`;
+async function afterEndless(page) {
+  await page.evaluate(ask(ENDLESS, 0));
+  await page.waitFor(`window.__told.at(-1) === 'pass'`, 30_000);
+  await new Promise((done) => setTimeout(done, 1000));
+  await page.evaluate(ask(SMALL, 1));
+  await page.waitFor('!!window.__answers[1]', 25_000);
+  const { hash, superseded, ...rest } = await page.evaluate(`({ hash: window.__answers[1].figure?.hash, superseded: window.__answers[0]?.superseded, compiles: ${C}.compiles, workers: window.__workers })`);
+  assert.ok(hash, 'the newer preview is compiled');
+  assert.deepEqual({ superseded, ...rest }, { superseded: true, compiles: true, workers: 2 });
+}
+
+for (const [name, skip] of BROWSERS) {
+  test(`in ${name}, a preview that follows one with an endless loop is compiled at once by a new worker`, { timeout: 120_000, skip }, async (t) => {
+    const { edit, output } = await local(t, { compiled: true });
+    const page = await pageIn(t, name);
+    await page.goto(`${edit.url}theme/beeson.css`);
+    await page.evaluate(`(localStorage.setItem('beeson-session-name', 'Ann'), true)`);
+    await page.goto(sessionUrl(edit));
+    await page.waitFor(`${ONLINE} && ${C}.figures?.compiler === 'found' && ${C}.figures.uncompiled === 0`, 60_000);
+    await page.evaluate(`(() => { ${PREVIEWS} return true; })()`);
+    await afterEndless(page);
+    assert.ok(existsSync(output));
+  });
+}
+
+test('a worker that starts a canceled pass after the newer preview was sent to it is ended as well', { timeout: 60_000 }, async (t) => {
+  const answer = { errors: [{ file: null, line: null, message: 'compiled by the new worker' }], inputs: [] };
+  const late = `let stuck = false;
+onmessage = ({ data }) => {
+  if (stuck || !data.job) return;
+  if (!data.job.source.includes('\\\\def')) return postMessage({ id: data.id, answer: ${JSON.stringify(answer)} });
+  stuck = true;
+  postMessage({ id: data.id, wait: 'load' });
+  setTimeout(() => postMessage({ id: data.id, wait: 'pass' }), 2000);
+};`;
+  const server = await managed(t, DECK, { files: Object.fromEntries([ENGINE_WORKER, `@a1b2c3d4e5f6/${ENGINE_WORKER}`].map((path) => [path, late])) });
+  const root = resolve(server.file, '..');
+  mkdirSync(join(root, 'tikz'));
+  writeFileSync(join(root, 'tikz', 'cr3bp.tex'), SOURCE);
+  cpSync(resolve('preamble.tex'), join(root, 'preamble.tex'));
+  cpSync(resolve('tikz/cr3bp.js'), join(root, 'tikz', 'cr3bp.js'));
+  const page = await open(browser, server.edit, { script: PREVIEWS });
+  t.after(() => page.close());
+  await page.waitFor(`${C}.figures?.compiler === 'found' && ${C}.figures.uncompiled === 0`);
+  await page.evaluate(ask(ENDLESS, 0));
+  await page.waitFor(`window.__told.at(-1) === 'load'`, 10_000);
+  await page.evaluate(ask(SMALL, 1));
+  await page.waitFor('!!window.__answers[1]', 20_000);
+  assert.deepEqual(await page.evaluate(`({ errors: window.__answers[1].errors, compiles: ${C}.compiles, workers: window.__workers })`), { errors: answer.errors, compiles: true, workers: 2 });
 });
 
 test('WebAssembly is allowed in the worker of the engine and not on a page', async (t) => {
@@ -248,6 +318,7 @@ const limitOf = (limit, short) => `{
     }
   };
 }`;
+const SILENT = '{ const later = window.setTimeout; window.setTimeout = (run, ms, ...rest) => later(run, ms === 120_000 ? 300 : ms, ...rest); }';
 const HANDHELD = {
   'of a phone': { width: 390, height: 844, mobile: true, script: PHONE },
   'of a tablet with a trackpad': { script: IPAD },
@@ -258,6 +329,7 @@ const BROKEN = {
   'without WebAssembly': { script: 'delete window.WebAssembly;' },
   'without DecompressionStream': { script: 'delete window.DecompressionStream;' },
   'without a worker': { script: `window.Worker = class { constructor() { throw new DOMException('no', 'SecurityError'); } };` },
+  'with a worker that says nothing in 120 s': { script: SILENT, files: { [ENGINE_WORKER]: 'onmessage = () => {};' } },
   'with a worker that does not start': { files: { [ENGINE_WORKER]: 'throw new Error();' } },
   'with an engine that is not downloaded whole': { files: { [INDEX.replace('vendor/mp-tikz-wasm', '/engine')]: 'x' } },
 };
@@ -281,7 +353,7 @@ test('a figure that does not end is stopped after 30 s with a message, and it is
   const server = await managed(t, DECK);
   const root = resolve(server.file, '..');
   mkdirSync(join(root, 'tikz'));
-  writeFileSync(join(root, 'tikz', 'cr3bp.tex'), '\\begin{tikzpicture}\\def\\a{\\a}\\a\\end{tikzpicture}\n');
+  writeFileSync(join(root, 'tikz', 'cr3bp.tex'), ENDLESS);
   const page = await open(browser, server.edit, { script: limitOf(30_000, 3000) });
   t.after(() => page.close());
   await page.waitFor(`!!${C}.figures?.errors.cr3bp`, 30_000);

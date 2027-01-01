@@ -11,14 +11,7 @@ export const BROWSERS = [
 ];
 
 export async function pageIn(t, name, size = { width: 1280, height: 800 }) {
-  if (name === 'chrome') {
-    const browser = await launchChrome({ offline: false, wholeFrames: true });
-    t.after(() => browser.close());
-    const page = await browser.newPage(size);
-    return { page, grab: (clip) => page.screenshot({ ...clip, scale: 2 }) };
-  }
-  const driver = await launchDriver(name);
-  t.after(() => driver.close());
-  const page = driver.newPage();
-  return { page, grab: () => page.screenshot() };
+  const browser = await (name === 'chrome' ? launchChrome({ offline: false }) : launchDriver(name));
+  t.after(() => browser.close());
+  return browser.newPage(size);
 }

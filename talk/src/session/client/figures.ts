@@ -4,31 +4,34 @@ import type { Client } from './client.ts';
 import { handheld } from './dom.ts';
 import { SCRIPT } from './script.ts';
 
-const WAITS = { load: 120_000, pass: 30_000 };
+const WAITS = { load: 120_000, pass: 30_000, next: 10_000 };
 const MOST = 16 * 1024 * 1024;
 
 export function install(client: Client): void {
   let worker: Worker | null = null;
-  let busy = false;
+  let loaded = false;
+  let phase: keyof typeof WAITS = 'next';
   let current = '';
-  let name = '';
+  let job: OfferedJob | null = null;
   let timer = 0;
 
-  const wait = (then: () => void, ms: number) => {
+  const wait = (what: typeof phase) => {
     clearTimeout(timer);
-    timer = window.setTimeout(then, ms);
+    phase = what;
+    timer = window.setTimeout({ load: unable, pass: late, next: stop }[what], WAITS[what]);
   };
   const stop = () => {
     clearTimeout(timer);
     worker?.terminate();
     worker = null;
-    busy = false;
+    loaded = false;
+    phase = 'next';
   };
   const answer = (out: FigureAnswer | null) => {
     const id = current;
     const post = (answer: FigureAnswer | object | null) => client.transport.post('figures/answer', { token: client.token, id, answer });
     const large = out && JSON.stringify(out).length > MOST;
-    const sent = large ? { errors: [{ file: `tikz/${name}.tex`, line: null, message: `tikz/${name}.js would be larger than ${MOST / 1024 / 1024} MB` }], inputs: [], incomplete: true } : out;
+    const sent = large ? { errors: [{ file: `tikz/${job?.name}.tex`, line: null, message: `tikz/${job?.name}.js would be larger than ${MOST / 1024 / 1024} MB` }], inputs: [], incomplete: true } : out;
     if (id) post(sent).catch(() => out && post({})).catch(() => {});
   };
   const unable = () => {
@@ -41,12 +44,17 @@ export function install(client: Client): void {
     answer({ errors: [{ file: null, line: null, message: `latex does not run: it did not end within ${WAITS.pass / 1000} s` }], inputs: [], incomplete: true });
   };
   const hear = ({ data }: MessageEvent<Told>) => {
-    if (data.id !== current) return;
-    if ('unable' in data) unable();
-    else if ('wait' in data) wait(data.wait === 'load' ? unable : late, WAITS[data.wait]);
-    else {
-      clearTimeout(timer);
-      busy = false;
+    const pass = 'wait' in data && data.wait === 'pass';
+    if (!current || data.id !== current) {
+      if (!pass) return;
+      stop();
+      if (job) ask(job);
+    } else if ('unable' in data) unable();
+    else if ('wait' in data) {
+      loaded ||= pass;
+      wait(data.wait);
+    } else {
+      wait('next');
       answer(data.answer);
     }
   };
@@ -56,31 +64,33 @@ export function install(client: Client): void {
     made.onerror = unable;
     return made;
   };
-  const compile = async (id: string) => {
-    const job = await client.transport.post<OfferedJob>('figures/job', { token: client.token, id }).catch(() => null);
-    if (!job || id !== current) return;
-    name = job.name;
+  const ask = (job: OfferedJob) => {
     try {
       worker ??= start();
     } catch {
       return unable();
     }
-    busy = true;
-    wait(unable, WAITS.load);
-    worker.postMessage({ id, job, page: location.href } satisfies Asked);
+    wait(loaded ? 'pass' : 'load');
+    worker.postMessage({ id: current, job, page: location.href } satisfies Asked);
+  };
+  const compile = async (id: string) => {
+    const taken = await client.transport.post<OfferedJob>('figures/job', { token: client.token, id }).catch(() => null);
+    if (!taken || id !== current) return;
+    job = taken;
+    ask(taken);
   };
 
   client.compiles = !client.readOnly && !handheld() && typeof WebAssembly === 'object' && typeof Worker === 'function' && typeof DecompressionStream === 'function';
-  client.on('figures', ({ job, compiling }) => {
-    const id = job?.client === client.client ? job.id : '';
-    if (id !== current) {
-      if (busy) {
-        worker?.postMessage({ cancel: current } satisfies Asked);
-        wait(stop, WAITS.pass);
-      }
-      current = id;
-      if (id) void compile(id);
+  client.on('figures', ({ job: offered }) => {
+    const id = offered?.client === client.client ? offered.id : '';
+    if (id === current) return;
+    if (phase === 'pass') stop();
+    else if (phase === 'load') {
+      worker?.postMessage({ cancel: current } satisfies Asked);
+      wait('next');
     }
-    if (!id && !compiling && !busy) stop();
+    current = id;
+    job = null;
+    if (id) void compile(id);
   });
 }

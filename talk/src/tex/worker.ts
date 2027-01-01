@@ -43,9 +43,9 @@ async function load(from: string): Promise<Engine> {
 
 async function compile(id: string, job: OfferedJob): Promise<void> {
   const step = async () => {
-    scope.postMessage({ id, wait: 'pass' });
     await new Promise((done) => setTimeout(done));
     if (current !== id) throw new Canceled();
+    scope.postMessage({ id, wait: 'pass' });
   };
   let ready: Engine;
   try {

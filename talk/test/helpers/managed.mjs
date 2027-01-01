@@ -23,7 +23,7 @@ export async function managed(t, deck, { before = async () => {}, files = {}, ca
     asked.push(rest);
     await before(rest);
     if (!cached) res.setHeader('Cache-Control', 'no-store');
-    if (files[rest]) return res.end(files[rest]);
+    if (files[rest]) return res.writeHead(200, { 'Content-Type': MIME[extname(rest)] ?? 'application/octet-stream' }).end(files[rest]);
     if (rest.startsWith('/engine/')) return res.writeHead(200, { 'Content-Type': MIME[extname(rest)] ?? 'application/octet-stream' }).end(readFileSync(join(resolve(ENGINE_FOLDER), rest.slice('/engine/'.length))));
     const role = path.startsWith('/s/') ? 'show' : 'owner';
     const request = { method: req.method, path, query: at < 0 ? '' : req.url.slice(at + 1), headers: req.headers, body: Buffer.concat(chunks), direct: true };

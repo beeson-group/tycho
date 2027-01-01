@@ -410,24 +410,23 @@ type Planner = { liveOf: Map<SrcEl, Element>; drops: { node: Element; bytes: str
 
 const strayText = (s: SrcEl): string => s.children.flatMap((c) => (c.kind === 'text' && /\S/.test(c.decoded) ? [c.decoded.trim()] : [])).join('\n');
 
-function longestRun(values: number[]): Set<number> {
-  const tails: number[] = [];
-  const prev = new Array<number>(values.length).fill(-1);
-  values.forEach((v, i) => {
-    if (v < 0) return;
-    let lo = 0;
-    let hi = tails.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (values[tails[mid]] < v) lo = mid + 1;
-      else hi = mid;
-    }
-    if (lo > 0) prev[i] = tails[lo - 1];
-    tails[lo] = i;
-  });
-  const out = new Set<number>();
-  for (let i = tails.length ? tails[tails.length - 1] : -1; i >= 0; i = prev[i]) out.add(i);
-  return out;
+function align(a: string[], b: string[], like: (i: number, j: number) => boolean): number[] {
+  const most = Math.min(a.length, b.length) + 1;
+  const worth = (i: number, j: number) => (a[i] === b[j] ? most : like(i, j) ? 1 : 0);
+  const best = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], best[i + 1][j + 1] + worth(i, j));
+  }
+  const match = b.map(() => -1);
+  for (let i = 0, j = 0; i < a.length && j < b.length; ) {
+    if (best[i][j] === best[i + 1][j + 1] + worth(i, j)) {
+      if (a[i] === b[j]) match[j] = i;
+      i++;
+      j++;
+    } else if (best[i][j] === best[i][j + 1]) j++;
+    else i++;
+  }
+  return match;
 }
 
 function reconcile(ctx: Ctx, pl: Planner, from: SrcEl, to: SrcEl, live: Element): Plan | null {
@@ -437,7 +436,7 @@ function reconcile(ctx: Ctx, pl: Planner, from: SrcEl, to: SrcEl, live: Element)
   const ot = from.source.text;
   const nt = to.source.text;
   const body = (t: string, u: { range: { start: number; end: number } }) => t.slice(u.range.start, u.range.end);
-  const w = from.source === ctx.source ? ctx.window : null;
+  const w = from.source === ctx.source && ou.length !== nu.length ? ctx.window : null;
   let p = 0;
   while (p < ou.length && p < nu.length && (!w || ou[p].range.end <= w.start) && body(ot, ou[p]) === body(nt, nu[p])) p++;
   let q = 0;
@@ -445,14 +444,14 @@ function reconcile(ctx: Ctx, pl: Planner, from: SrcEl, to: SrcEl, live: Element)
   const om = ou.slice(p, ou.length - q);
   const nm = nu.slice(p, nu.length - q);
   const nodeOf = (s: SrcEl) => pl.liveOf.get(s) ?? null;
-  const pool = new Map<string, number[]>();
-  om.forEach((u, i) => {
-    const b = body(ot, u);
-    pool.set(b, [...(pool.get(b) ?? []), i]);
+  const was = om.map((u) => body(ot, u));
+  const now = nm.map((u) => body(nt, u));
+  const match = align(was, now, (i, j) => om[i].el.tag === nm[j].el.tag);
+  const stable = new Set(match.flatMap((i, j) => (i < 0 ? [] : [j])));
+  const used = new Set(match);
+  now.forEach((b, j) => {
+    if (match[j] < 0) used.add((match[j] = was.findIndex((a, i) => a === b && !used.has(i))));
   });
-  const match = nm.map((u) => pool.get(body(nt, u))?.shift() ?? -1);
-  const stable = longestRun(match);
-  const used = new Set(match.filter((i) => i >= 0));
   const ops: Op[] = [];
   let lo = -1;
   nm.forEach((u, j) => {

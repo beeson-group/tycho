@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, get } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -111,6 +111,12 @@ export async function fakeGithub(t) {
   };
   return github;
 }
+
+export const statusOf = (base, path) =>
+  new Promise((done, fail) => {
+    const { hostname, port } = new URL(base);
+    get({ hostname, port, path }, (res) => done((res.resume(), res.statusCode))).on('error', fail);
+  });
 
 export const registrationOf = (server) => ({
   clientId: APP.id,

@@ -38,8 +38,8 @@ export async function tokensOf(registration: Registration, openBrowser: (url: st
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Connection', 'close');
-    const url = new URL(req.url ?? '/', to);
-    if (req.method !== 'GET' || url.pathname !== '/' || url.searchParams.get('state') !== state) return void res.writeHead(400).end();
+    const url = URL.canParse(req.url ?? '/', to) ? new URL(req.url ?? '/', to) : null;
+    if (req.method !== 'GET' || state === null || url?.pathname !== '/' || url.searchParams.get('state') !== state) return void res.writeHead(400).end();
     state = null;
     visits.push({ url, res });
     listener.emit('visit');

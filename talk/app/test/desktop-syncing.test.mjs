@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { desktopOf, until } from './helpers/devices.mjs';
-import { keychain, syncServer } from './helpers/sync.mjs';
+import { keychain, statusOf, syncServer } from './helpers/sync.mjs';
 
 const signIn = async (desktop) => {
   await desktop.ask('/api/device/sign-in', 'POST');
@@ -74,6 +74,18 @@ test('a sign-in that is refused in the browser changes nothing, and the next one
   assert.deepEqual([(await desktop.me()).signedIn, desktop.shown], [false, 0]);
   server.github.browser.denies = false;
   await signIn(desktop);
+});
+
+test('the device server goes on after a visit with a broken address', async (t) => {
+  const server = await syncServer(t);
+  const opened = [];
+  const desktop = await desktopOf(t, server, { openBrowser: (url) => opened.push(url) });
+  await desktop.ask('/api/device/sign-in', 'POST');
+  await until(() => opened.length, 'the page of GitHub');
+  assert.equal(await statusOf(new URL(opened[0]).searchParams.get('redirect_uri'), '//['), 400);
+  assert.equal((await desktop.me()).signedIn, false);
+  await fetch(opened[0]);
+  await until(async () => (await desktop.me()).signedIn, 'the sign-in');
 });
 
 test('the sync begins again when its thread ends', async (t) => {

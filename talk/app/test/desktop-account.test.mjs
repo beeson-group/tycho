@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { Server } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import test from 'node:test';
 import { DeviceAccount } from '../../desktop/account.ts';
 import { patient } from '../../desktop/patient.ts';
 import { readRegistration, REGISTRATION, registrationIn } from '../../desktop/registration.ts';
 import { PersonKey } from '../../src/sync/seal.ts';
-import { DECK, keychain, registrationOf, rows, syncServer } from './helpers/sync.mjs';
+import { until } from './helpers/devices.mjs';
+import { DECK, keychain, registrationOf, rows, statusOf, syncServer } from './helpers/sync.mjs';
 
 const FILE = 'tycho.talk.key.json';
 
@@ -78,6 +80,81 @@ test('two devices that sign in for the first time at once have one key and one g
   await Promise.all(devices.map(({ account }) => account.signIn()));
   assert.equal(server.github.gists.size, 1);
   assert.equal(devices[0].account.current.key.publicKey, devices[1].account.current.key.publicKey);
+});
+
+const isSent = (path, method, [url, init]) => init?.method === method && String(url).endsWith(path);
+
+function onPublish(t, answer, onGist = () => {}) {
+  const { fetch } = globalThis;
+  let left = 1;
+  t.mock.method(globalThis, 'fetch', (...request) => {
+    if (isSent('/gists', 'POST', request)) onGist();
+    return isSent('/account/key', 'PUT', request) && left-- > 0 ? answer(() => fetch(...request)) : fetch(...request);
+  });
+}
+
+const keptKeys = ({ file }) => readdirSync(dirname(file)).filter((name) => name !== basename(file));
+
+for (const [what, isStored] of [
+  ['the answer to its key is lost', true],
+  ['the request with its key does not reach the server', false],
+])
+  test(`a first sign-in is done again with the same key after ${what}, also without the gist`, async (t) => {
+    const server = await syncServer(t);
+    const device = deviceOf(t, server);
+    const kept = [];
+    const look = () => kept.push(keptKeys(device).length);
+    const answer = async (send) => {
+      look();
+      if (isStored) await send();
+      throw new TypeError('fetch failed');
+    };
+    onPublish(t, answer, look);
+    await assert.rejects(device.account.signIn(), /fetch failed/);
+    assert.deepEqual(kept, [1, 1], 'the key was not in the keychain before it was sent');
+    assert.equal(device.account.current, null);
+    const [key] = keysIn(server);
+    assert.equal(server.github.gists.size, 1);
+    const [sealed] = keptKeys(device).map((name) => join(dirname(device.file), name));
+    assert.equal(statSync(sealed).mode & 0o777, 0o600);
+    assert.ok(!readFileSync(sealed, 'utf8').includes(key.d));
+
+    server.github.gists.clear();
+    device.start();
+    await device.account.signIn();
+    assert.deepEqual(keysIn(server), [key]);
+    assert.equal(rows(server, 'SELECT public_key FROM accounts')[0].public_key, device.account.current.key.publicKey);
+    assert.equal(JSON.parse(device.account.current.key.text).d, key.d);
+    assert.deepEqual(keptKeys(device), []);
+  });
+
+test('a device whose key comes second takes the key of the first device, and removes its own gist', async (t) => {
+  const server = await syncServer(t);
+  const [first, second] = [deviceOf(t, server), deviceOf(t, server)];
+  onPublish(t, async (send) => {
+    await first.account.signIn();
+    return send();
+  });
+  await second.account.signIn();
+  assert.equal(second.account.current.key.publicKey, first.account.current.key.publicKey);
+  assert.deepEqual(keysIn(server), [JSON.parse(first.account.current.key.text)]);
+  assert.deepEqual(keptKeys(second), []);
+});
+
+test('the key that one person did not finish with is not given to another person', async (t) => {
+  const server = await syncServer(t);
+  const device = deviceOf(t, server);
+  onPublish(t, async () => Promise.reject(new TypeError('fetch failed')));
+  await assert.rejects(device.account.signIn(), /fetch failed/);
+  const [key] = keysIn(server);
+  server.github.browser.login = 'bob';
+  await device.account.signIn();
+  assert.notEqual(JSON.parse(device.account.current.key.text).d, key.d);
+  await device.account.signOut();
+  server.github.gists.clear();
+  server.github.browser.login = 'ann';
+  await device.account.signIn();
+  assert.equal(JSON.parse(device.account.current.key.text).d, key.d);
 });
 
 test('a new device without the gist of the key ends the sign-in without effect, and the gist is put back by a signed-in device', async (t) => {
@@ -197,6 +274,37 @@ test('a sign-in ends without effect when it is refused, when the second token ha
   await fetch(waiting.opened[1]);
   await second;
   assert.equal(waiting.account.current.id, 1000);
+});
+
+test('the address of the sign-in is only on this device, and refuses every visit that is not the answer of GitHub', async (t) => {
+  const server = await syncServer(t);
+  const listeners = [];
+  const { listen } = Server.prototype;
+  t.mock.method(Server.prototype, 'listen', function (...given) {
+    listeners.push(this);
+    return listen.apply(this, given);
+  });
+  const during = [];
+  const { fetch } = globalThis;
+  t.mock.method(globalThis, 'fetch', async (...request) => {
+    if (isSent('/login/oauth/access_token', 'POST', request)) {
+      const to = JSON.parse(request[1].body).redirect_uri;
+      for (const path of ['/', '/?code=made-up', '/?code=made-up&state=', '/?code=made-up&state=null']) during.push(await statusOf(to, path));
+    }
+    return fetch(...request);
+  });
+  const device = deviceOf(t, server, { openBrowser: (url) => device.opened.push(url) });
+  const signedIn = device.account.signIn();
+  await until(() => device.opened.length, 'the page of GitHub');
+  const to = new URL(device.opened[0]).searchParams.get('redirect_uri');
+  assert.deepEqual(
+    listeners.map((listener) => listener.address().address),
+    ['127.0.0.1'],
+  );
+  for (const path of ['//[', 'http://[', '/?code=made-up', '/?code=made-up&state=made-up', '/other']) assert.equal(await statusOf(to, path), 400, path);
+  await (await fetch(device.opened[0])).text();
+  await signedIn;
+  assert.deepEqual(during, Array(8).fill(400));
 });
 
 test('a sign-in that nobody finishes ends by itself', async (t) => {

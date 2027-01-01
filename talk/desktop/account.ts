@@ -43,10 +43,10 @@ export class DeviceAccount {
   }
 
   async start(): Promise<void> {
-    const { file, keychain, log } = this.options;
-    const sealed = await readFile(file, 'utf8').catch(() => null);
+    const { file, log } = this.options;
     try {
-      if (sealed !== null) await this.use(JSON.parse(await keychain.open(sealed)) as Kept);
+      const kept = await this.read<Kept>(file);
+      if (kept) await this.use(kept);
     } catch (e) {
       log(`the account of this device could not be read, hence nobody is signed in: ${(e as Error).message}`);
     }
@@ -67,6 +67,7 @@ export class DeviceAccount {
       if (waiting.signal.aborted) throw waiting.signal.reason;
       const account = await this.use({ profile, key: key.text, tokens, session });
       await this.keep();
+      await rm(this.keyFile(profile.id), { force: true });
       this.onChange?.();
       return { profile, account };
     } catch (e) {
@@ -97,20 +98,31 @@ export class DeviceAccount {
       const candidate = await PersonKey.make();
       const account = new SyncAccount({ url, session, key: candidate, fetch: patient });
       const { publicKey, id, login, name, email, avatarUrl } = await account.account();
-      const found = await gists.find(publicKey);
-      if (!found && publicKey) throw new Error('the gist with the key of this account was not found');
-      const key = found ?? candidate;
       const profile = { id, login, name, email, avatarUrl };
-      if (publicKey) return { key, profile };
+      const found = await gists.find(publicKey);
+      const key = found ?? (await this.unfinished(id, publicKey)) ?? candidate;
+      if (publicKey && key === candidate) throw new Error('the gist with the key of this account was not found');
+      await this.write(this.keyFile(id), key.text);
       const made = found ? null : await gists.add(key);
+      if (publicKey) return { key, profile };
       try {
         await new SyncAccount({ url, session, key, fetch: patient }).publish();
         return { key, profile };
       } catch (e) {
-        if (made) await gists.remove(made);
         if (!(e instanceof SyncError) || e.status !== 409) throw e;
+        if (made) await gists.remove(made);
       }
     }
+  }
+
+  private async unfinished(id: number, publicKey: string | null): Promise<PersonKey | null> {
+    const text = await this.read<string>(this.keyFile(id)).catch(() => null);
+    const key = text && (await PersonKey.from(text));
+    return key && (publicKey === null || key.publicKey === publicKey) ? key : null;
+  }
+
+  private keyFile(id: number): string {
+    return `${this.options.file}.${id}.key`;
   }
 
   private async keepGist(): Promise<void> {
@@ -143,11 +155,19 @@ export class DeviceAccount {
     return kept.session;
   }
 
-  private async keep(): Promise<void> {
-    const { file, keychain } = this.options;
-    const next = `${file}.tmp`;
-    await writeFile(next, await keychain.seal(JSON.stringify(this.kept)), { mode: 0o600 });
-    await rename(next, file);
+  private keep(): Promise<void> {
+    return this.write(this.options.file, this.kept);
+  }
+
+  private async read<T>(path: string): Promise<T | null> {
+    const sealed = await readFile(path, 'utf8').catch(() => null);
+    return sealed === null ? null : (JSON.parse(await this.options.keychain.open(sealed)) as T);
+  }
+
+  private async write(path: string, value: unknown): Promise<void> {
+    const next = `${path}.tmp`;
+    await writeFile(next, await this.options.keychain.seal(JSON.stringify(value)), { mode: 0o600 });
+    await rename(next, path);
   }
 
   private leave(): void {

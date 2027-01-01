@@ -1130,6 +1130,32 @@ test('a thread that was deleted on one device and got a reply on the other is ke
   assert.deepEqual(here.shared().comments[0].replies.map(({ text }) => text), ['wait']);
 });
 
+test('a thread to which two devices added more replies than one thread may get is displayed with all of them, and takes no other reply', (t) => {
+  const dir = sessionDir(t);
+  const here = open(dir, DECK);
+  const there = open(sessionDir(t), DECK);
+  const thread = here.comments.add(ANN, onDeck(here.authority, 'Which figure?'));
+  there.comments.merge(null, here.comments.shared());
+  const base = structuredClone(here.comments.shared());
+  for (let n = 0; n < 150; n++) {
+    here.comments.reply(thread.id, ANN, { text: `here ${n}` });
+    there.comments.reply(thread.id, BO, { text: `there ${n}` });
+  }
+  const [fromHere, fromThere] = [here, there].map(({ comments }) => structuredClone(comments.shared()));
+  here.comments.merge(base, fromThere);
+  there.comments.merge(base, fromHere);
+  assert.equal(here.comments.words(), there.comments.words());
+  here.comments.stopSync();
+  const { comments } = open(dir, DECK);
+  const [read, ...more] = comments.list(ANN).comments;
+  assert.deepEqual(more, []);
+  const texts = Array.from({ length: 150 }, (_, n) => [`here ${n}`, `there ${n}`]).flat();
+  assert.deepEqual(read.replies.map((r) => r.text).sort(), texts.sort());
+  const refused = comments.reply(thread.id, ANN, { text: 'One more' });
+  assert.deepEqual([refused.status, refused.error], [409, 'a thread has at most 200 replies']);
+  assert.equal(comments.list(ANN).comments[0].replies.length, 300);
+});
+
 test('merged comments above the limits are refused as a whole', (t) => {
   const { authority: ours, comments: here } = open(sessionDir(t), DECK, { maxThreads: 1 });
   const { authority: theirs, comments: there } = open(sessionDir(t), DECK);

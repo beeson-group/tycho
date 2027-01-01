@@ -83,7 +83,7 @@ function textElementsIn(app: App, els: Element[]): Element[] {
   if (!pairing) return [];
   return els.flatMap((el) => {
     if (pairing.byLive.has(el)) return el.matches('aside.notes') ? [] : [el];
-    if (el.matches('div.shape')) return [...el.querySelectorAll(':scope > p, :scope > ul > li, :scope > ol > li')].filter((p) => pairing.byLive.has(p));
+    if (el.matches('div.shape')) return [...el.querySelectorAll(':scope > :is(p, h3, .foot), :scope > :is(ul, ol) > li')].filter((p) => pairing.byLive.has(p));
     return el.matches(LIST) && pairing.elements.has(el) ? [...el.querySelectorAll('li')].filter((li) => pairing.byLive.has(li)) : [];
   });
 }
@@ -1038,7 +1038,7 @@ export function styleOf(app: App, el: Element): ParagraphStyle | null {
   if (!pairing?.byLive.has(el) || el.matches('aside.notes')) return null;
   const parent = el.parentElement;
   if (!parent || !pairing.elements.has(parent) || pairing.byLive.has(parent)) return null;
-  const own = [...el.classList].filter((c) => !plainClass(c) || c === 'small');
+  const own = [...el.classList].filter((c) => c !== 'left' && (!plainClass(c) || c === 'small'));
   const one = (tag: string, cls: string | null) => el.localName === tag && (cls ? own.length === 1 && own[0] === cls : own.length === 0);
   if (one('h3', null)) return 'subheading';
   if (one('div', 'foot')) return 'footnote';
@@ -1092,8 +1092,9 @@ export async function setStyle(app: App, style: ParagraphStyle): Promise<void> {
   }
   if (t) return void (await each());
   await app.history.selecting('Paragraph Style', async () => {
+    const els = app.selection.elements();
     const made = await each();
-    if (made.length) app.selection.set('elements', made);
+    app.selection.set('elements', els.map((el) => made[textEls.indexOf(el)] ?? el));
   });
 }
 

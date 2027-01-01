@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { figureHash, figureScript, figureStates } from '../scripts/figures.mjs';
+import { MoveWatcher } from '../src/edit/moves.ts';
 import { followMoves, renameInProject } from '../src/edit/rename.ts';
 import { Authority } from '../src/session/authority.ts';
 
@@ -136,4 +137,60 @@ test('a TikZ figure does not take the name of a compiled figure that is there', 
   assert.deepEqual(await renameInProject(s.root, { from: 'tikz/ring.tex', to: 'tikz/halo.tex' }, s.told), { ok: false, status: 409, error: 'tikz/halo.js exists' });
   assert.deepEqual(s.files(), files);
   assert.equal(s.authority.text, DECK);
+});
+
+function watched(t, files, follow = () => []) {
+  const root = mkdtempSync(join(tmpdir(), 'moves-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const put = (path, text) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  };
+  for (const [path, text] of Object.entries(files)) put(path, text);
+  const move = (from, to) => renameSync(join(root, from), join(root, to));
+  const followed = [];
+  const watcher = new MoveWatcher(root, async (moves) => {
+    followed.push(...moves.map(({ from, to }) => `${from} -> ${to}`));
+    return [...moves, ...follow({ move, put, first: followed.length === moves.length })];
+  });
+  const settle = async () => {
+    while (await watcher.changed()) await watcher.look();
+  };
+  return { followed, move, settle, watcher };
+}
+
+test('a file renamed on the disk while the references of another rename are changed is followed too', async (t) => {
+  const { followed, move, settle } = watched(t, { 'figures/a.png': 'first', 'figures/c.png': 'the second' }, ({ move, first }) => {
+    if (first) move('figures/c.png', 'figures/d.png');
+    return [];
+  });
+  await settle();
+  move('figures/a.png', 'figures/b.png');
+  await settle();
+  assert.deepEqual(followed, ['figures/a.png -> figures/b.png', 'figures/c.png -> figures/d.png']);
+});
+
+test('a file whose references were changed by a rename is followed when it is renamed right after', async (t) => {
+  const { followed, move, settle, watcher } = watched(t, { 'figures/a.png': 'first', 'src/look.css': 'a.png' }, ({ put, first }) => {
+    if (first) put('src/look.css', 'the name b.png');
+    return [];
+  });
+  await settle();
+  move('figures/a.png', 'figures/b.png');
+  while (!followed.length) await watcher.look();
+  move('src/look.css', 'src/style.css');
+  await settle();
+  assert.deepEqual(followed, ['figures/a.png -> figures/b.png', 'src/look.css -> src/style.css']);
+});
+
+test('the renders that are renamed with their PDF are not followed as renames of their own', async (t) => {
+  const { followed, move, settle } = watched(t, { 'figures/plot.pdf': 'pdf', 'figures/plot-dark.png': 'render' }, ({ move, first }) => {
+    if (!first) return [];
+    move('figures/plot-dark.png', 'figures/orbit-dark.png');
+    return [{ from: 'figures/plot-dark.png', to: 'figures/orbit-dark.png' }];
+  });
+  await settle();
+  move('figures/plot.pdf', 'figures/orbit.pdf');
+  await settle();
+  assert.deepEqual(followed, ['figures/plot.pdf -> figures/orbit.pdf']);
 });

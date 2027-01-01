@@ -1665,12 +1665,21 @@ test('selected words on a slide are displayed on a tint of the mode of the deck,
   t.after(() => browser.close());
   const page = await editorPage(browser);
   const tones = ['text', 'accent', 'violet', 'blue', 'red', 'subtle'];
+  await page.evaluate(`(() => {
+    const p = document.querySelector('.reveal .slides section li[contenteditable] + li').previousElementSibling;
+    Reveal.slide(Reveal.getIndices(p.closest('section')).h);
+    p.focus();
+    getSelection().selectAllChildren(p);
+    getSelection().collapseToEnd();
+  })()`);
+  for (let i = 0; i < 2; i++) await press(page, 'Shift+ArrowRight');
+  await page.waitFor(`CSS.highlights.get('beeson-span')?.size > 0`);
   for (const scheme of ['dark', 'light']) {
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
     for (const mode of ['light', 'dark']) {
       const read = await page.evaluate(`(() => {
         document.documentElement.dataset.theme = ${JSON.stringify(mode)};
-        const p = document.querySelector('.reveal .slides section p');
+        const p = [...CSS.highlights.get('beeson-span')][0].startContainer.parentElement.closest('li');
         const probe = document.createElement('span');
         p.append(probe);
         probe.style.backgroundColor = 'var(--bg)';

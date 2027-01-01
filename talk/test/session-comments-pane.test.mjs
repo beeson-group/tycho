@@ -54,7 +54,13 @@ async function openPane(page) {
   await page.waitFor(`!!document.querySelector('${PANE}:not([hidden])')`);
 }
 
+async function pressFold(page) {
+  await page.waitFor(`!!document.querySelector('${PANE} .fold:not([hidden])')`);
+  await page.evaluate(`document.querySelector('${PANE} .fold').click()`);
+}
+
 async function openThread(page, id) {
+  await page.waitFor(`!!document.querySelector('${ARTICLE(id)} .text')?.getClientRects().length`);
   await click(page, `${ARTICLE(id)} .text`);
   await page.waitFor(`!!document.querySelector('${ARTICLE(id)} :is(.reply textarea, .text-button)')`);
 }
@@ -500,10 +506,10 @@ test('offline, Resolve, Reopen, Edit, Delete, and the send buttons are disabled,
   await a.waitFor(`/^Offline/.test(${STATE})`);
   const CONTROLS = (thread) => `[...document.querySelectorAll('${ARTICLE(thread)} :is(.resolve, .text-button, .more, .reply .actions .primary)')].map((b) => [b.getAttribute('aria-label') || b.textContent, b.disabled, b.title])`;
   await sees(a, CONTROLS(id), [['Resolve', true, OFFLINE], ['Thread actions', true, OFFLINE], ['Reply', true, OFFLINE]]);
-  await a.evaluate(`document.querySelector('${PANE} .fold').click()`);
+  await pressFold(a);
   await openThread(a, one);
   await sees(a, CONTROLS(one), [['Thread actions', true, OFFLINE], ['Reopen', true, OFFLINE]]);
-  await a.evaluate(`document.querySelector('${PANE} .fold').click()`);
+  await pressFold(a);
   await openThread(a, id);
   await a.evaluate(`document.querySelector('${ARTICLE(id)}').focus()`);
   await recordToasts(a);
@@ -513,7 +519,7 @@ test('offline, Resolve, Reopen, Edit, Delete, and the send buttons are disabled,
   await server.start(['--port', String(port)]);
   assert.deepEqual(await a.evaluate('window.__toasts'), [], 'the toasts after the key E');
   await front(a);
-  await click(a, '.beeson-session-action');
+  await a.evaluate(`document.querySelector('.beeson-session-action:not([hidden])')?.click()`);
   await a.waitFor(ONLINE);
   await sees(a, CONTROLS(id), [['Resolve', false, 'Resolve'], ['Thread actions', false, 'Thread actions'], ['Reply', false, '']]);
   await a.evaluate(`(() => {
@@ -1354,7 +1360,7 @@ test('the text of a comment takes the direction of its words, and a name in runn
   await act(b, id, 'resolve');
   await openPane(a);
   await sees(a, `document.querySelector('${PANE} .fold').textContent`, '1 resolved');
-  await a.evaluate(`document.querySelector('${PANE} .fold').click()`);
+  await pressFold(a);
   await sees(a, `!!document.querySelector('${ARTICLE(id)} .resolved-by')`, true);
   assert.deepEqual(await a.evaluate(`(() => {
     const t = document.querySelector('${ARTICLE(id)}');
@@ -1467,7 +1473,7 @@ for (const scheme of ['dark', 'light']) {
     await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
     await openPane(a);
     await sees(a, `!!document.querySelector('${ARTICLE(open)}')`, true);
-    await a.evaluate(`document.querySelector('${PANE} .fold').click()`);
+    await pressFold(a);
     const look = async () => {
       const out = [];
       for (const id of [open, done]) {

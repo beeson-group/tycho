@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { deckUrl, launch, printView } from './chrome.mjs';
+import { deckUrl, launch, printView, showStep } from './chrome.mjs';
 import { serveTalk } from './folder.mjs';
 import { pptx, stepsOf } from './pptx.mjs';
 import { FULL_SIZE, recorder } from './record.mjs';
@@ -130,7 +130,7 @@ const traced = `[...document.querySelectorAll('.pdf-page .backdrop')].some((el) 
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
 
 const talk = await serveTalk(deck);
-const browser = await launch({ wholeFrames: true, proxy: talk.proxy });
+const browser = await launch({ proxy: talk.proxy });
 let failed = false;
 try {
   const page = await browser.newPage({ scale: size.scale, motion: true });
@@ -171,10 +171,6 @@ try {
   if (animations.size) console.log(`recorded surfaces and plots: ${animations.size} in ${seconds(Date.now() - start)}`);
   await page.send('Page.bringToFront');
   let backdrops = 0, recording = 0;
-  const scrollTo = async (top) => {
-    await page.evaluate(`window.scrollTo(0, ${top})`);
-    await page.waitFor(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
-  };
   for (const slide of slides) {
     if (slide.recorded) {
       start = Date.now();
@@ -182,11 +178,11 @@ try {
       Object.assign(slide, { images: [image], recording: { data, poster, duration, loop }, tops });
       backdrops++;
       recording += Date.now() - start;
-      await scrollTo(slide.offsets.at(-1));
+      await showStep(page, slide.offsets.at(-1));
     } else {
       slide.images = [];
       for (const top of slide.offsets) {
-        await scrollTo(top);
+        await showStep(page, top);
         slide.images.push(await page.screenshot());
       }
     }

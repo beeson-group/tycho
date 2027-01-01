@@ -111,10 +111,11 @@ const shownSteps = new ShownSteps(() => app.current(), () => {
 app.nav = nav;
 app.steps = steps;
 app.shownSteps = shownSteps;
-app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], () => {
+app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], (flags) => {
   shownSteps.refresh();
   steps.refresh();
-  nav.refresh();
+  if (flags.has('content') || flags.has('structure')) nav.refresh();
+  else nav.follow();
 });
 
 installTrusted();
@@ -203,7 +204,7 @@ async function init(): Promise<void> {
   await revealReady();
   const d = app.deck();
   if (d) {
-    d.configure({ transition: 'none', backgroundTransition: 'none', fragments: false, autoPlayMedia: false, keyboard: false });
+    d.configure({ transition: 'none', backgroundTransition: 'none', fragments: false, autoPlayMedia: false, keyboard: false, progress: false });
     for (const v of document.querySelectorAll<HTMLVideoElement>('.reveal .slides video')) {
       if (v.paused) continue;
       v.pause();
@@ -211,7 +212,7 @@ async function init(): Promise<void> {
     }
     d.on('slidechanged', () => {
       app.emit('slide');
-      app.invalidate();
+      app.invalidate('slide');
     });
     d.on('resize', () => {
       if (app.stage?.zooming) return;

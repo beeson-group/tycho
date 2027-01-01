@@ -594,7 +594,10 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
     <div className="workspace">
       {!ready && titlebar}
       {frameSrc ? (
-        <iframe key={frameKey} ref={iframeRef} src={frameSrc} title={project?.title ?? 'Slides editor'} allow={`fullscreen; clipboard-read; clipboard-write${desktop ? '; window-management' : ''}`} onLoad={({ currentTarget: frame }) => void setTimeout(() => frame.isConnected && setWaited(true), 5000)} />
+        <iframe key={frameKey} ref={iframeRef} src={frameSrc} title={project?.title ?? 'Slides editor'} allow={`fullscreen; clipboard-read; clipboard-write${desktop ? '; window-management' : ''}`} onLoad={({ currentTarget: frame }) => {
+          if (desktop && document.activeElement === document.body) frame.focus();
+          setTimeout(() => frame.isConnected && setWaited(true), 5000);
+        }} />
       ) : (
         <div className="frame" />
       )}

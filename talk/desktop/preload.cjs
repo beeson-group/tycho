@@ -8,6 +8,7 @@ const EDITOR_PADDING = { start: 6, end: 8, presenter: 14 };
 const SHOWN = { attributeFilter: ['aria-expanded', 'class', 'hidden', 'style'], childList: true, subtree: true };
 const FREE_PART = 'tycho:free-part';
 const SETTLED_MS = 50;
+const MENU_BAR_MS = 100;
 
 const argument = process.argv.find((given) => given.startsWith('--tycho-row='));
 const { start, end, height } = JSON.parse(argument?.slice('--tycho-row='.length) ?? '{}');
@@ -132,8 +133,22 @@ function placeEditorRow() {
   addEventListener('toggle', watch, true);
 }
 
+function passMenuBar() {
+  contextBridge.exposeInMainWorld('BeesonEditorHost', { menuBar: true });
+  let last = -Infinity;
+  document.addEventListener('beeson:menu-bar', ({ detail }) => {
+    const now = performance.now();
+    if (now - last < MENU_BAR_MS) return;
+    last = now;
+    ipcRenderer.send('menu-bar', JSON.stringify(detail));
+  });
+}
+
 if (process.isMainFrame && HOME.test(location.origin)) {
   exposeApp();
   placeRow();
   if (location.pathname === '/') openDroppedFolders();
-} else if (!process.isMainFrame && parent === top && DECK.test(location.origin)) placeEditorRow();
+} else if (!process.isMainFrame && parent === top && DECK.test(location.origin)) {
+  placeEditorRow();
+  if (process.platform === 'darwin') passMenuBar();
+}

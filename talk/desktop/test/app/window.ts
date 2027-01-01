@@ -114,16 +114,18 @@ export const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       await resize(desktop, window, 1280);
       const free = () => inPage<[number, number]>(window, FREE_PART).then(([from, to]) => to - from);
       await until(async () => (await free()) > 100, 'the free part');
-      await inDeck(
-        window,
-        `document.querySelector('.beeson-edit-menubar button').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })), true`,
-      );
-      await until(async () => (await free()) === 0, 'no free part while a menu is open');
-      await inDeck(
-        window,
-        `document.querySelector('.beeson-edit-menubar button').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })), true`,
-      );
-      await until(async () => (await free()) > 100, 'the free part after the menu was closed');
+      if (!IS_MAC) {
+        await inDeck(
+          window,
+          `document.querySelector('.beeson-edit-menubar button').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })), true`,
+        );
+        await until(async () => (await free()) === 0, 'no free part while a menu is open');
+        await inDeck(
+          window,
+          `document.querySelector('.beeson-edit-menubar button').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })), true`,
+        );
+        await until(async () => (await free()) > 100, 'the free part after the menu was closed');
+      }
       cached.home();
     },
   ],

@@ -31,7 +31,8 @@ export const SYSTEM_LABELS = {
   settingsWindow: 'Settings',
   checkForUpdates: 'Check for Updates…',
   file: 'File',
-  view: 'View',
+  edit: 'Edit',
+  help: 'Help',
   reload: 'Reload',
   quit: 'Quit tycho.talk',
 } as const;

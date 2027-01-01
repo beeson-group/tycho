@@ -121,14 +121,21 @@ test('nothing of the engine is requested by a shown deck or by an editor until a
 
 const WORKERS = `{
   window.__workers = [];
+  window.__sent = [];
   const Own = window.Worker;
   window.Worker = class extends Own {
     constructor(...of) {
       super(...of);
       window.__workers.push('started');
+      this.addEventListener('message', () => (window.__heard = performance.now()));
+    }
+    postMessage(message) {
+      window.__sent.push(message);
+      super.postMessage(message);
     }
     terminate() {
       window.__workers.push('ended');
+      window.__kept = performance.now() - window.__heard;
       super.terminate();
     }
   };
@@ -147,10 +154,10 @@ test('the worker is started for the first figure, kept for the next one, and end
   await new Promise((done) => setTimeout(done, 2000));
   rmSync(join(root, 'tikz', 'line.js'));
   await compiled('line');
-  const last = Date.now();
   assert.deepEqual(await page.evaluate('window.__workers'), ['started'], 'three figures are compiled by one worker');
   await page.waitFor(`window.__workers.at(-1) === 'ended'`, 20_000);
-  assert.ok(Date.now() - last > 8000, `the worker was ended after ${Date.now() - last} ms`);
+  const kept = await page.evaluate('window.__kept');
+  assert.ok(kept > 9900 && kept < 15_000, `the worker was ended ${kept} ms after its last message`);
   rmSync(join(root, 'tikz', 'line.js'));
   await compiled('line');
   assert.deepEqual(await page.evaluate('window.__workers'), ['started', 'ended', 'started']);
@@ -175,7 +182,7 @@ test('a newer source typed while the engine is downloaded does not start the dow
   await until(() => server.asked.some((path) => path.startsWith('/engine/')), 'the engine to be requested');
   await preview(SMALL.replace('(1,1)', '(2,1)'));
   assert.deepEqual(await page.evaluate('window.__previews[0]'), { superseded: true });
-  await page.waitFor(`!!${C}.figures.job`);
+  await page.waitFor(`window.__sent.filter((message) => 'job' in message).length === 2`);
   release();
   assert.ok((await page.evaluate('window.__previews[1]')).figure.hash);
   assert.deepEqual(await page.evaluate('window.__workers'), ['started']);
@@ -193,15 +200,17 @@ window.__workers = 0;
     constructor(...of) {
       super(...of);
       window.__workers++;
-      this.addEventListener('message', ({ data }) => window.__told.push(data.wait ?? 'answer'));
+      this.addEventListener('message', ({ data }) => {
+        window.__told.push(data.wait ?? 'answer');
+        window.__heard = performance.now();
+      });
     }
   };
 }`;
 const ask = (source, at) => `(${C}.transport.post('figures/preview', { token: ${C}.token, name: 'cr3bp', source: ${JSON.stringify(source)}, box: ${JSON.stringify(BOX)} }).then((answer) => (window.__answers[${at}] = answer), (e) => (window.__answers[${at}] = e.message)), true)`;
 async function afterEndless(page) {
   await page.evaluate(ask(ENDLESS, 0));
-  await page.waitFor(`window.__told.at(-1) === 'pass'`, 30_000);
-  await new Promise((done) => setTimeout(done, 1000));
+  await page.waitFor(`window.__told.at(-1) === 'pass' && performance.now() - window.__heard > 2000`, 30_000);
   await page.evaluate(ask(SMALL, 1));
   await page.waitFor('!!window.__answers[1]', 25_000);
   const { hash, superseded, ...rest } = await page.evaluate(`({ hash: window.__answers[1].figure?.hash, superseded: window.__answers[0]?.superseded, compiles: ${C}.compiles, workers: window.__workers })`);

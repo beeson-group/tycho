@@ -702,11 +702,27 @@ const STATUS = ['status', '--porcelain=v2', '-z', '--ignore-submodules=dirty'];
 const STAGED = /^(?:u|[12] [^.])/;
 const PATH_FIELD: Record<string, number> = { 1: 8, 2: 9, u: 10 };
 
+function comparedWith(branch: string): Record<string, string> {
+  const count = Number(own?.env.GIT_CONFIG_COUNT ?? 0);
+  return {
+    GIT_CONFIG_COUNT: String(count + 2),
+    [`GIT_CONFIG_KEY_${count}`]: `branch.${branch}.remote`,
+    [`GIT_CONFIG_VALUE_${count}`]: 'origin',
+    [`GIT_CONFIG_KEY_${count + 1}`]: `branch.${branch}.merge`,
+    [`GIT_CONFIG_VALUE_${count + 1}`]: `refs/heads/${branch}`,
+  };
+}
+
 export async function gitStatus(dir: string, linkedBranch?: string): Promise<GitStatusInfo> {
   if (!hasRepository(dir)) {
     return { initialized: false, branch: linkedBranch ?? 'main', remote: null, dirty: false, ahead: 0, behind: 0, staged: false, files: [] };
   }
-  const [remote, porcelain] = await Promise.all([originUrl(dir), runGit(dir, [...STATUS, '--branch', '-uall']).then((r) => r.stdout)]);
+  const [remote, status] = await Promise.all([originUrl(dir), readStatus(dir, linkedBranch)]);
+  return { initialized: true, remote, ...status };
+}
+
+async function readStatus(dir: string, linkedBranch?: string): Promise<Omit<GitStatusInfo, 'initialized' | 'remote'>> {
+  const porcelain = (await runGit(dir, [...STATUS, '--branch', '-uall'], linkedBranch ? comparedWith(linkedBranch) : {})).stdout;
   let branch = linkedBranch ?? 'main';
   let born = true;
   let upstream = '';
@@ -732,7 +748,7 @@ export async function gitStatus(dir: string, linkedBranch?: string): Promise<Git
   const shown = files.filter((f) => !reserved(f.path));
   const compared = linkedBranch ?? branch;
   const { ahead, behind } = !born ? { ahead: 0, behind: 0 } : counts && upstream === `origin/${compared}` ? counts : await aheadBehind(dir, compared);
-  return { initialized: true, branch, remote, dirty: shown.length > 0, ahead, behind, staged, files: shown };
+  return { branch, dirty: shown.length > 0, ahead, behind, staged, files: shown };
 }
 
 async function aheadBehind(dir: string, linkedBranch: string): Promise<{ ahead: number; behind: number }> {
@@ -1604,6 +1620,29 @@ export type BackupSchedules = { list: () => Promise<ScheduledBackup[]>; one: (pr
 export type PinTheme = (projectId: string, pull: GitPullResult) => Promise<boolean>;
 
 const LANES = 4;
+const KEPT_MS = 30_000;
+
+export async function inLanes<T>(items: T[], work: (item: T) => Promise<unknown>): Promise<void> {
+  const left = [...items];
+  const lane = async () => {
+    for (let item = left.shift(); item !== undefined; item = left.shift()) await work(item);
+  };
+  await Promise.all(Array.from({ length: LANES }, lane));
+}
+
+export type Saved = 'saved' | 'waiting' | 'unsaved' | 'failed';
+type Copied = { dirty: boolean; ahead: number; idle: boolean; conflict: boolean };
+type Kept = { at: number; now: Copied | null; reading: Promise<void> };
+
+const isSaved = ({ dirty, ahead }: { dirty: boolean; ahead: number }): boolean => !dirty && !ahead;
+
+async function copiedFrom(dir: string): Promise<Copied> {
+  const head = await readFile(join(dir, '.git', 'HEAD'), 'utf8');
+  const named = /^ref: refs\/heads\/(?!\.invalid$)(.+)$/m.exec(head)?.[1];
+  const { branch, dirty, ahead, behind, staged } = await readStatus(dir, named);
+  const idle = head.startsWith('ref:') && !staged && !Object.keys(IN_PROGRESS).some((name) => existsSync(join(dir, '.git', name)));
+  return { dirty, ahead, idle, conflict: idle && ahead > 0 && behind > 0 && !!(await gitConflicts(dir, branch, undefined)) };
+}
 
 export class GitAutoBackup {
   private readonly config: ServerConfig;
@@ -1614,6 +1653,9 @@ export class GitAutoBackup {
   private readonly lastRun = new Map<string, number>();
   private readonly errors = new Map<string, string>();
   private readonly busy = new Set<string>();
+  private readonly scheduled = new Set<string>();
+  private readonly pushes = new Set<string>();
+  private readonly kept = new Map<string, Kept>();
   private readonly running = new Set<Promise<string[]>>();
   private readonly leaving = new AbortController();
   readonly signal = this.leaving.signal;
@@ -1646,9 +1688,45 @@ export class GitAutoBackup {
     return run;
   }
 
-  errorOf(projectId: string, { dirty, ahead }: GitStatusInfo): string | null {
-    if (!dirty && !ahead) this.forget(projectId);
+  errorOf(projectId: string, status: { dirty: boolean; ahead: number }): string | null {
+    if (isSaved(status)) this.forget(projectId);
     return this.errors.get(projectId) ?? null;
+  }
+
+  changed(projectId: string): void {
+    const kept = this.kept.get(projectId);
+    if (kept) kept.at = 0;
+  }
+
+  savedOf(projectId: string, minutes = 0): Saved | null {
+    const now = this.kept.get(projectId)?.now;
+    if (!now) return null;
+    if (isSaved(now)) return 'saved';
+    if (now.conflict || this.errors.has(projectId)) return 'failed';
+    return this.pushes.has(projectId) || (minutes > 0 && now.idle && this.scheduled.has(projectId)) ? 'waiting' : 'unsaved';
+  }
+
+  read({ id, slug, themeVersion }: { id: string; slug: string; themeVersion: string }, again: boolean): Promise<void> {
+    const kept = this.kept.get(id) ?? { at: 0, now: null, reading: Promise.resolve() };
+    this.kept.set(id, kept);
+    const enough = Date.now() - kept.at < KEPT_MS || (again && !!kept.now && isSaved(kept.now));
+    if (kept.at && enough) return kept.reading;
+    kept.at = Date.now();
+    const look = async () => {
+      await flushSession(await this.pool.loaded(id, slug, themeVersion));
+      kept.now = await copiedFrom(this.pool.projectDir(id));
+      this.errorOf(id, kept.now);
+    };
+    return (kept.reading = kept.reading.then(look).catch(() => void (kept.now = null)));
+  }
+
+  async pushing<T>(projectId: string, work: () => Promise<T>): Promise<T> {
+    this.pushes.add(projectId);
+    try {
+      return await work();
+    } finally {
+      this.pushes.delete(projectId);
+    }
   }
 
   forget(projectId: string): void {
@@ -1658,6 +1736,7 @@ export class GitAutoBackup {
   private failed(projectId: string, e: Error | string): void {
     const message = redact(e instanceof Error ? e.message : e);
     this.log(`auto-backup failed for ${projectId}: ${message}`);
+    this.scheduled.delete(projectId);
     if (LOCKED.test(message)) return void this.lastRun.delete(projectId);
     if (!(e instanceof Waiting) && !isUnreachable(e)) this.errors.set(projectId, message);
   }
@@ -1677,13 +1756,11 @@ export class GitAutoBackup {
     }
     const due = schedules.filter((schedule) => !this.busy.has(schedule.projectId) && this.isDue(schedule, now)).map((schedule) => schedule.projectId);
     for (const projectId of due) this.busy.add(projectId);
-    const lane = async () => {
-      for (let projectId = due.shift(); projectId; projectId = due.shift()) {
-        if (!this.signal.aborted && (await this.runOne(projectId, now))) ran.push(projectId);
-        this.busy.delete(projectId);
-      }
-    };
-    await Promise.all(Array.from({ length: LANES }, lane));
+    await inLanes(due, async (projectId) => {
+      if (!this.signal.aborted && (await this.runOne(projectId, now))) ran.push(projectId);
+      this.busy.delete(projectId);
+      this.changed(projectId);
+    });
     return ran;
   }
 
@@ -1716,8 +1793,12 @@ export class GitAutoBackup {
   ): Promise<{ ran: boolean; pull?: GitPullResult }> {
     const dir = this.pool.projectDir(projectId);
     const there = hasRepository(dir);
-    if (own && there && ((await inProgress(dir)) || (await indexInUse(dir)))) return { ran: false };
+    if (own && there && ((await inProgress(dir)) || (await indexInUse(dir)))) {
+      this.scheduled.delete(projectId);
+      return { ran: false };
+    }
     this.lastRun.set(projectId, now);
+    this.scheduled.add(projectId);
     this.forget(projectId);
     if (!there) return { ran: false };
     const message = `Auto-Backup (${minuteOf(now)})`;

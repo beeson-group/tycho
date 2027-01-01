@@ -58,7 +58,12 @@ async function device(t, { inside = false, ...options } = {}) {
     assert.equal(res.status, 200, res.text);
     return on_(res.data.id);
   };
-  return { ...on, ...started, tick, open, talkOf: on_ };
+  const marks = async (again = false) => (await started.app.get(`/api/device/saved${again ? '?again' : ''}`)).data;
+  const mark = async (id) => {
+    started.running.gitAutoBackup.changed(id);
+    return (await marks())[id];
+  };
+  return { ...on, ...started, tick, open, marks, mark, talkOf: on_ };
 }
 
 async function connected(t, { commit = true, ...options } = {}) {
@@ -310,7 +315,10 @@ for (const [what, track] of [
     on.git(made, 'commit', '-qm', 'Session');
     on.git(made, 'push', '-q', 'origin', 'HEAD:main');
     const res = await on.clone();
-    assert.deepEqual([res.status, res.data.error], [422, `the remote branch was not taken, since it contains .session${what === 'files' ? '/history.jsonl' : ''} (reserved for the server)`]);
+    assert.deepEqual(
+      [res.status, res.data.error],
+      [422, `the remote branch was not taken, since it contains .session${what === 'files' ? '/history.jsonl' : ''} (reserved for the server)`],
+    );
     assert.deepEqual([readdirSync(on.place), await on.talks(), readdirSync(outside)], [[], [], []]);
   });
 
@@ -536,49 +544,133 @@ test('the error of a backup is displayed until a backup succeeds or the person h
   assert.equal(await shown(), null);
 });
 
-test('the listing says which talks are on GitHub without running git, and each talk says whether its changes are saved there', TIME, async (t) => {
+test('the listing says which talks are on GitHub without running git, with the last known state of each one', TIME, async (t) => {
   const on = await connected(t);
   const other = await on.create('Other');
   const theirs = folder(t);
   cpSync(on.dir, theirs, { recursive: true });
   const opened = await on.open(theirs);
-  const listed = async () => Object.fromEntries((await on.app.get('/api/projects')).data.projects.map((p) => [p.id, p.githubRepo ?? null]));
-  const saved = async () => (await on.good('git/saved')).saved;
+  const listed = async () => Object.fromEntries((await on.app.get('/api/projects')).data.projects.map((p) => [p.id, [p.githubRepo ?? null, p.saved ?? null]]));
   on.forget();
-  assert.deepEqual([await listed(), on.calls()], [{ [on.id]: 'ann/talk', [other.id]: null, [opened.id]: null }, []]);
-  assert.equal((await opened.api('git/saved')).status, 404);
-  assert.equal(await saved(), 'saved');
-  on.write('notes.txt', 'one\n');
-  assert.equal(await saved(), 'waiting');
-  on.git('switch', '-qc', 'topic');
-  on.git('add', '-A');
-  on.git('commit', '-qm', 'By hand');
-  assert.equal(await saved(), 'waiting');
-  on.git('push', '-q', '-u', 'origin', 'topic');
-  assert.equal(await saved(), 'saved');
-  const hook = refuse(on);
-  on.write('notes.txt', 'two\n');
+  assert.deepEqual([await listed(), on.calls()], [{ [on.id]: ['ann/talk', null], [other.id]: [null, null], [opened.id]: [null, null] }, []]);
+  assert.deepEqual(await on.marks(), { [on.id]: 'saved' });
+  on.forget();
+  assert.deepEqual([(await listed())[on.id], on.calls()], [['ann/talk', 'saved'], []]);
+  for (const [change, repo] of [
+    [['set-url', 'origin', 'https://example.com/ann/talk.git'], null],
+    [['set-url', 'origin', 'git@github.com:ann/talk.git'], 'ann/talk'],
+    [['rename', 'origin', 'upstream'], null],
+    [['add', 'origin', 'https://github.com/ann/fork.git'], 'ann/fork'],
+  ]) {
+    on.git('remote', ...change);
+    assert.equal((await listed())[on.id][0], repo, change.join(' '));
+  }
+});
+
+test('the states of the talks are read with one process of git for each one, and again only after 30 s or a change by the app', TIME, async (t) => {
+  const on = await device(t);
+  const ids = [];
+  for (const name of ['halo', 'lunar', 'solar']) {
+    const { id } = await on.create(name);
+    on.remote(`ann/${name}`);
+    await on.talkOf(id).good('git/link', { repo: `ann/${name}` });
+    await on.talkOf(id).good('git/commit', { message: 'First', sync: true });
+    ids.push(id);
+  }
+  const folders = Object.fromEntries((await on.talks()).map((talk) => [talk.id, talk.folder]));
+  const clock = Date.now.bind(Date);
+  let later = 0;
+  t.mock.method(Date, 'now', () => clock() + later);
+  const read = async (again) => {
+    on.forget();
+    const marks = await on.marks(again);
+    const calls = on.calls();
+    assert.deepEqual(
+      calls.filter(({ args }) => !args.includes('status')),
+      [],
+    );
+    return [ids.map((id) => marks[id]), calls.length];
+  };
+  assert.deepEqual(await read(), [['saved', 'saved', 'saved'], 3]);
+  assert.deepEqual(await read(), [['saved', 'saved', 'saved'], 0]);
+  writeFileSync(join(folders[ids[0]], 'notes.txt'), 'one\n');
+  assert.deepEqual(await read(), [['saved', 'saved', 'saved'], 0]);
+  assert.equal((await on.app.patch(`/api/projects/${ids[0]}`, { title: 'Halo Orbits' })).status, 200);
+  assert.deepEqual(await read(), [['unsaved', 'saved', 'saved'], 1]);
+  later += 31_000;
+  assert.deepEqual(await read(true), [['unsaved', 'saved', 'saved'], 1]);
+  assert.deepEqual(await read(), [['unsaved', 'saved', 'saved'], 2]);
+  on.git(folders[ids[0]], 'config', 'branch.main.remote', 'elsewhere');
+  on.git(folders[ids[0]], 'config', 'branch.main.merge', 'refs/heads/main');
+  later += 31_000;
+  assert.deepEqual(await read(), [['unsaved', 'saved', 'saved'], 3]);
   await on.tick();
-  assert.equal(await saved(), 'failed');
-  rmSync(hook);
+  assert.deepEqual(await read(), [['saved', 'saved', 'saved'], 3]);
+  await Promise.all([on.marks(), on.marks()]);
+  later += 31_000;
+  on.forget();
+  await Promise.all([on.marks(), on.marks()]);
+  assert.equal(on.calls().length, 3);
+});
+
+test('what was typed a moment before is in the state of the talk', TIME, async (t) => {
+  const on = await connected(t);
+  assert.equal(await on.mark(on.id), 'saved');
+  await on.running.pool.lease(on.id, 'talk', on.made.themeVersion, async (session) => {
+    const at = session.authority.text.indexOf('Low Energy');
+    assert.equal(session.authority.enter([{ start: at, end: at + 10, text: 'Typed' }], 'p').answer.ok, true);
+    assert.deepEqual(await on.marks(), { [on.id]: 'unsaved' });
+  });
+});
+
+test('a talk is being saved only while a backup or a push runs or is scheduled', TIME, async (t) => {
+  const on = await connected(t);
+  const mark = () => on.mark(on.id);
+  on.write('notes.txt', 'one\n');
+  assert.equal(await mark(), 'unsaved', 'before the first backup after a start');
+  const during = async (command, run) => {
+    const [reached, go] = ['reached', 'go'].map((name) => join(on.root, name));
+    for (const file of [reached, go]) rmSync(file, { force: true });
+    on.justBefore(command, `touch '${reached}'`, `while [ -d '${on.root}' ] && [ ! -e '${go}' ]; do /bin/sleep 0.05; done`);
+    const running = run();
+    assert.ok(await until(() => existsSync(reached)), command);
+    const now = await mark();
+    writeFileSync(go, '');
+    await running;
+    return now;
+  };
+  assert.equal(await during('push', () => on.tick()), 'waiting');
+  assert.equal(await mark(), 'saved');
+  on.write('notes.txt', 'two\n');
+  assert.equal(await mark(), 'waiting', 'scheduled');
+  const hook = refuse(on);
   await on.tick(15);
-  assert.equal(await saved(), 'saved');
+  assert.equal(await mark(), 'failed');
+  rmSync(hook);
+  await on.tick(30);
+  assert.equal(await mark(), 'saved');
+  await on.good('git/link', { repo: 'ann/talk', autoBackupMinutes: 0 });
+  on.write('notes.txt', 'three\n');
+  assert.equal(await mark(), 'unsaved', 'No Backups');
+  assert.equal(await during('push', () => on.good('git/commit', { message: 'By hand', sync: true })), 'waiting');
+  assert.equal(await mark(), 'saved');
+  on.git('commit', '-q', '--allow-empty', '-m', 'In a terminal');
+  assert.equal(await mark(), 'unsaved');
+  assert.equal(await during('push', () => on.good('git/push', {})), 'waiting');
+  assert.equal(await mark(), 'saved');
+  await on.good('git/link', { repo: 'ann/talk', autoBackupMinutes: 15 });
+  on.git('switch', '-qc', 'topic');
+  on.git('commit', '-q', '--allow-empty', '-m', 'In a terminal');
+  on.git('push', '-q', '-u', 'origin', 'topic');
+  assert.equal(await mark(), 'saved');
   const peer = on.peer();
   on.gitOn(peer, 'switch', '-q', 'topic');
   writeFileSync(join(peer, 'notes.txt'), 'of Ben\n');
   on.gitOn(peer, 'commit', '-qam', 'Of Ben');
   on.gitOn(peer, 'push', '-q');
   on.write('notes.txt', 'of Ann\n');
-  await on.tick(30);
-  assert.equal(await saved(), 'failed');
-  on.git('remote', 'set-url', 'origin', 'https://example.com/ann/talk.git');
-  assert.equal((await listed())[on.id], null);
-  on.git('remote', 'set-url', 'origin', 'git@github.com:ann/talk.git');
-  assert.equal((await listed())[on.id], 'ann/talk');
-  on.git('remote', 'rename', 'origin', 'upstream');
-  assert.equal((await listed())[on.id], null);
-  on.git('remote', 'add', 'origin', 'https://github.com/ann/fork.git');
-  assert.equal((await listed())[on.id], 'ann/fork');
+  await on.tick(45);
+  assert.equal(await mark(), 'failed', 'a conflict');
 });
 
 test('the error of a backup belongs to its repository', TIME, async (t) => {
@@ -605,6 +697,7 @@ test('a backup without a network is no error', TIME, async (t) => {
   await on.tick(15);
   const status = await on.good('git/status?fetch=1');
   assert.deepEqual([status.backupError, status.offline, status.status.ahead], [null, true, 1]);
+  assert.equal(await on.mark(on.id), 'unsaved');
 });
 
 test('a repository inside the talk stops the backup and a commit by hand with the message of git, and nothing is left staged', TIME, async (t) => {
@@ -1132,7 +1225,9 @@ for (const format of ['files', 'reftable'])
         start(at);
         on.write('notes.txt', `${state}\n`);
         const [head, status] = [on.head(), on.git('status', '--porcelain=v2')];
+        if (minutes && format === 'files') assert.equal(await on.mark(on.id), 'unsaved', state);
         assert.deepEqual(await on.tick(minutes), [], state);
+        assert.equal(await on.mark(on.id), 'unsaved', state);
         assert.deepEqual([on.head(), on.git('status', '--porcelain=v2')], [head, status], state);
         const waiting = /^[A-Z]/.test(said) ? [said] : [null, true];
         const shown = async () => on.good('git/status').then((s) => [s.inProgress, s.status.staged]);
@@ -1151,6 +1246,7 @@ for (const format of ['files', 'reftable'])
         const before = on.head();
         assert.deepEqual(await on.tick(minutes + 1), [on.id], state);
         assert.notEqual(on.head(), before, state);
+        assert.equal(await on.mark(on.id), 'saved', state);
         assert.deepEqual([on.git('status', '--porcelain'), on.pushed('%s').slice(0, 11)], ['', 'Auto-Backup'], state);
         minutes += 60;
       }

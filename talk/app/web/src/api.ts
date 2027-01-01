@@ -33,6 +33,7 @@ export type Project = {
   role: ProjectRole;
   thumbRev?: string | null;
   folder?: string;
+  saved?: Saved | null;
   thumbOld?: string | null;
   owner: { name: string; avatarUrl?: string };
   shared: boolean;
@@ -132,7 +133,7 @@ export type GitConflicts = {
   files: string[];
 };
 
-export type Saved = 'saved' | 'waiting' | 'failed';
+export type Saved = 'saved' | 'waiting' | 'unsaved' | 'failed';
 
 export type FileVersion = { size: number; text: string | null };
 
@@ -225,6 +226,7 @@ export const api = {
   deviceSettings: () => request<DeviceSettings>('/api/device'),
   hasGit: (id: string) => request<{ git: boolean }>(`/api/projects/${encodeURIComponent(id)}/git`),
   changeDeviceSettings: (change: Partial<DeviceSettings>) => request<DeviceSettings>('/api/device', { method: 'PATCH', body: JSON.stringify(change) }),
+  saved: (again: boolean) => request<Record<string, Saved | null>>(`/api/device/saved${again ? '?again' : ''}`),
   openFolder: (folder: string) => request<{ id: string }>('/api/device/open', { method: 'POST', body: JSON.stringify({ folder }) }),
   cloneRepository: (repo: string, folder: string, signal: AbortSignal) =>
     request<{ id: string }>('/api/device/clone', { method: 'POST', body: JSON.stringify({ repo, folder }), signal }),
@@ -346,7 +348,6 @@ export const api = {
       autoBackupMinutes: number;
       githubAppEnabled: boolean;
     }>(`/api/projects/${encodeURIComponent(projectId)}/git/status${fetch ? '?fetch=1' : ''}`),
-  gitSaved: (projectId: string) => request<{ saved: Saved }>(`/api/projects/${encodeURIComponent(projectId)}/git/saved`),
   gitDiff: (projectId: string) => request<{ diff: string; truncated: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/git/diff`),
   gitLog: (projectId: string) => request<{ commits: GitCommitEntry[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/log?limit=100`),
   gitBranches: (projectId: string) => request<{ branches: string[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/branches`),

@@ -58,7 +58,7 @@ import {
   writeProjectFile,
 } from './files.ts';
 import { findGit } from './device-git.ts';
-import { authorizeRepoLink, cloneRepo, flushSession, GitAutoBackup, gitBinding, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitInProgress, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isRepoSlug, isUnreachable, leavesCommits, linkGitRepo, linkTarget, listRepositories, mayRunGit, ownRepositories, redact, repositoryIn, resolveFile, resolveSlide, unlinkGitRepo, useGit, userGitEmail, validateRepoInput, versionsOfFile, withGitLock, withRemoteRollback, type BackupSchedules, type GitPullResult, type SignedIn } from './git.ts';
+import { authorizeRepoLink, cloneRepo, flushSession, GitAutoBackup, gitBinding, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitInProgress, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, inLanes, isRepoSlug, isUnreachable, leavesCommits, linkGitRepo, linkTarget, listRepositories, mayRunGit, ownRepositories, redact, repositoryIn, resolveFile, resolveSlide, unlinkGitRepo, useGit, userGitEmail, validateRepoInput, versionsOfFile, withGitLock, withRemoteRollback, type BackupSchedules, type GitPullResult, type Saved, type SignedIn } from './git.ts';
 import { APP_KEY_HEADER } from './key.ts';
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
 import { pictured } from './picture.ts';
@@ -669,6 +669,7 @@ export async function startAppServer(
   pool.onReturn((projectId, themeVersion) => thumbs.returned(projectId, themeVersion));
   pool.onEdit((projectId, themeVersion) => {
     thumbs.edited(projectId, themeVersion);
+    gitAutoBackup.changed(projectId);
     const now = Date.now();
     if (now - (touched.get(projectId) ?? 0) < 60_000) return;
     touched.set(projectId, now);
@@ -707,9 +708,10 @@ export async function startAppServer(
     return (template = dir);
   }
 
-  async function onDevice(on: Device, id: string): Promise<{ folder: string; githubRepo?: string }> {
+  async function onDevice(on: Device, { id, autoBackupMinutes }: ProjectRecord): Promise<{ folder: string; githubRepo?: string; saved?: Saved | null }> {
     const folder = on.dirOf(id);
-    return { folder, githubRepo: on.repositories.has(folder) ? await repositoryIn(folder) : undefined };
+    const githubRepo = on.repositories.has(folder) ? await repositoryIn(folder) : undefined;
+    return { folder, githubRepo, saved: githubRepo ? gitAutoBackup.savedOf(id, autoBackupMinutes) : undefined };
   }
 
   async function cardOf({ people, ...project }: Dashboard['projects'][number]) {
@@ -718,7 +720,7 @@ export async function startAppServer(
     const cover = thumbs.cover(await talkAt(project.id, project.themeVersion));
     return {
       ...forRole(project),
-      ...(device && (await onDevice(device, project.id))),
+      ...(device && (await onDevice(device, project))),
       thumbRev: cover?.at ?? null,
       thumbOld: cover?.old,
       owner: { name: owner?.name ?? '', avatarUrl: owner?.avatarUrl },
@@ -985,6 +987,15 @@ export async function startAppServer(
       return;
     }
 
+    if (device && path === '/api/device/saved' && method === 'GET') {
+      const { projects } = await store.listDashboard(auth.tokenHash);
+      const connected = await Promise.all(projects.map(async (project) => ((await onDevice(device, project)).githubRepo ? [project] : [])));
+      const talks = connected.flat();
+      if (await hasGit()) await inLanes(talks, (project) => gitAutoBackup.read(project, url.searchParams.has('again')));
+      writeJson(res, 200, Object.fromEntries(talks.map(({ id, autoBackupMinutes }) => [id, gitAutoBackup.savedOf(id, autoBackupMinutes)])));
+      return;
+    }
+
     if (device && path === '/api/device/clone' && method === 'POST') {
       if (!(await hasGit())) {
         writeJson(res, 404, { error: 'git was not found' });
@@ -1008,6 +1019,7 @@ export async function startAppServer(
     if (projectMatch) {
       const projectId = decodeURIComponent(projectMatch[1]);
       const sub = projectMatch[2] ?? '';
+      if (!SAFE_METHODS.has(method)) res.once('close', () => gitAutoBackup.changed(projectId));
 
       if (sub === 'invite/respond' && method === 'POST') {
         const body = await readJsonBody(req);
@@ -1676,14 +1688,6 @@ export async function startAppServer(
         return;
       }
 
-      if (device && sub === 'git/saved' && method === 'GET') {
-        const status = await gitStatus(dir);
-        const { branch, dirty, ahead, behind } = status;
-        const failed = gitAutoBackup.errorOf(project.id, status) || (ahead && behind && (await gitConflicts(dir, branch, undefined)));
-        writeJson(res, 200, { saved: failed ? 'failed' : dirty || ahead ? 'waiting' : 'saved' });
-        return;
-      }
-
       if (sub === 'git/diff' && method === 'GET') {
         await withGit(anyRole, async (_again, session) => {
           await flushSession(session);
@@ -1806,19 +1810,21 @@ export async function startAppServer(
         const harness = agent?.origin.harness ?? null;
         const members = await membersOf();
         let done: { repinned: boolean; answer: object } | undefined;
-        await withGit(canEdit, async ({ project: current }, session) => {
-          const branch = current.githubBranch || 'main';
-          const authorName = auth.user.name || auth.user.login;
-          const authorEmail = userGitEmail(auth.user);
-          if (sync) {
-            if (!current.githubRepo) throw new GitError('link a GitHub repository before syncing', 400);
-            const result = await gitCommitAndSync(dir, config, { repo: current.githubRepo, branch, message, authorName, authorEmail, primaryUserId: auth.user.id, members, session, actor: auth.user, agent: harness });
-            done = { repinned: await pinTheme(project.id, result.pull), answer: { ...result, coAuthors: result.commit.coAuthors, status: await gitStatus(dir, branch) } };
-            return;
-          }
-          const commit = await gitCommit(dir, { message, authorName, authorEmail, primaryUserId: auth.user.id, members, session, agent: harness });
-          done = { repinned: false, answer: { commit, coAuthors: commit.coAuthors, status: await gitStatus(dir, branch) } };
-        });
+        const commit = () =>
+          withGit(canEdit, async ({ project: current }, session) => {
+            const branch = current.githubBranch || 'main';
+            const authorName = auth.user.name || auth.user.login;
+            const authorEmail = userGitEmail(auth.user);
+            if (sync) {
+              if (!current.githubRepo) throw new GitError('link a GitHub repository before syncing', 400);
+              const result = await gitCommitAndSync(dir, config, { repo: current.githubRepo, branch, message, authorName, authorEmail, primaryUserId: auth.user.id, members, session, actor: auth.user, agent: harness });
+              done = { repinned: await pinTheme(project.id, result.pull), answer: { ...result, coAuthors: result.commit.coAuthors, status: await gitStatus(dir, branch) } };
+              return;
+            }
+            const made = await gitCommit(dir, { message, authorName, authorEmail, primaryUserId: auth.user.id, members, session, agent: harness });
+            done = { repinned: false, answer: { commit: made, coAuthors: made.coAuthors, status: await gitStatus(dir, branch) } };
+          });
+        await (sync ? gitAutoBackup.pushing(project.id, commit) : commit());
         if (done?.repinned) await pool.evict(project.id);
         if (done) writeJson(res, 200, done.answer);
         return;
@@ -1858,12 +1864,14 @@ export async function startAppServer(
           writeJson(res, 403, { error: 'editor permission required' });
           return;
         }
-        await withGit(canEdit, async ({ project: current }) => {
-          if (!current.githubRepo) throw new GitError('link a GitHub repository before pushing', 400);
-          const branch = current.githubBranch || 'main';
-          const pushed = await gitPush(dir, config, current.githubRepo, branch, auth.user);
-          writeJson(res, 200, { pushed, status: await gitStatus(dir, branch) });
-        });
+        const push = () =>
+          withGit(canEdit, async ({ project: current }) => {
+            if (!current.githubRepo) throw new GitError('link a GitHub repository before pushing', 400);
+            const branch = current.githubBranch || 'main';
+            const pushed = await gitPush(dir, config, current.githubRepo, branch, auth.user);
+            writeJson(res, 200, { pushed, status: await gitStatus(dir, branch) });
+          });
+        await gitAutoBackup.pushing(project.id, push);
         return;
       }
 

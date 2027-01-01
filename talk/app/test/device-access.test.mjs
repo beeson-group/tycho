@@ -168,7 +168,7 @@ for (const [where, options] of [
   ['the git inside the app', { git: false }],
   ['the git of the computer', {}],
 ])
-  test(`with ${where} and without Git LFS, a repository with files of Git LFS is cloned, and neither Auto-Backup nor Commit and Sync commits anything in it`, TIME, async (t) => {
+  test(`with ${where} and without Git LFS, a repository with files of Git LFS is cloned, and nothing is committed in it`, TIME, async (t) => {
     const on = computer(t, options);
     if (options.git === false) on.insideApp();
     else on.withoutLfs();

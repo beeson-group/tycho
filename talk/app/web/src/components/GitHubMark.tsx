@@ -1,37 +1,32 @@
-import { useEffect, useState } from 'react';
-import { api, type Saved } from '../api.ts';
+import { useEffect, type Dispatch, type SetStateAction } from 'react';
+import { api, type Project, type Saved } from '../api.ts';
 import { LABELS } from '../desktop-labels.ts';
 import { Icon } from './ui.tsx';
 
 const AGAIN_MS = 60_000;
-const TEXT: Record<Saved, string> = { saved: LABELS.saved, waiting: LABELS.saving, failed: LABELS.notSaved };
-const lanes: Promise<unknown>[] = [Promise.resolve(), Promise.resolve()];
-let asked = 0;
+const TEXT: Record<Saved, string> = { saved: LABELS.saved, waiting: LABELS.saving, unsaved: LABELS.gitHub, failed: LABELS.notSaved };
 
-function inTurn<T>(run: () => Promise<T>): Promise<T> {
-  const lane = ++asked % lanes.length;
-  const done = lanes[lane].then(run);
-  lanes[lane] = done.catch(() => {});
-  return done;
-}
-
-export function GitHubMark({ id, listed, onOpen }: { id: string; listed: unknown; onOpen: () => void }) {
-  const [saved, setSaved] = useState<Saved | null>(null);
+export function useMarks(listed: object | null, setProjects: Dispatch<SetStateAction<Project[]>>): void {
   useEffect(() => {
+    if (!listed) return;
     let live = true;
-    let again: ReturnType<typeof setTimeout>;
-    const ask = async () => {
-      const now = await inTurn(async () => (live && document.visibilityState === 'visible' ? (await api.gitSaved(id)).saved : null)).catch(() => null);
+    let timer: ReturnType<typeof setTimeout>;
+    const ask = async (again: boolean) => {
+      const now = document.visibilityState === 'visible' ? await api.saved(again).catch(() => null) : null;
       if (!live) return;
-      if (now) setSaved(now);
-      if (now !== 'saved') again = setTimeout(ask, AGAIN_MS);
+      const isNew = ({ id, saved }: Project) => !!now && id in now && now[id] !== saved;
+      setProjects((all) => (all.some(isNew) ? all.map((p) => (isNew(p) ? { ...p, saved: now![p.id] } : p)) : all));
+      if (!now || Object.values(now).some((saved) => saved !== 'saved')) timer = setTimeout(() => void ask(true), AGAIN_MS);
     };
-    void ask();
+    void ask(false);
     return () => {
       live = false;
-      clearTimeout(again);
+      clearTimeout(timer);
     };
-  }, [id, listed]);
+  }, [listed]);
+}
+
+export function GitHubMark({ saved, onOpen }: { saved?: Saved | null; onOpen: () => void }) {
   const text = saved ? TEXT[saved] : LABELS.gitHub;
   return (
     <button type="button" className={saved ? `mark ${saved}` : 'mark'} title={text} aria-label={text} onClick={onOpen}>

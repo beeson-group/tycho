@@ -1807,7 +1807,7 @@ button:focus-visible > .home-logo .home {
   color: var(--guide);
 }
 
-.cap .mark.waiting::after {
+.cap .mark:is(.waiting, .unsaved)::after {
   position: absolute;
   top: 2px;
   right: 2px;

@@ -4,7 +4,7 @@ import { api, copyText, type DeletedProject, type PendingInvite, type PreloadedP
 import { cacheTalk, desktop, type Desktop, type TalkPart } from '../desktop.ts';
 import { LABELS } from '../desktop-labels.ts';
 import { CoverDialog, useCovers } from './CoverDialog.tsx';
-import { GitHubMark } from './GitHubMark.tsx';
+import { GitHubMark, useMarks } from './GitHubMark.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
 import { Shell, type Section } from './Shell.tsx';
 import { Action, ago, Avatar, Dialog, Dropdown, failure, Icon, type MenuEntry, Picture, Segmented, Toast, useLatest } from './ui.tsx';
@@ -30,6 +30,7 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
   const [deleted, setDeleted] = useState<DeletedProject[]>([]);
   const [currentThemeVersion, setCurrentThemeVersion] = useState('');
   const [loading, setLoading] = useState(true);
+  const [listed, setListed] = useState<object | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const [duplicating, setDuplicating] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(false);
@@ -55,7 +56,9 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
       setInvites(data.pendingInvites);
       setDeleted(data.deleted);
       setCurrentThemeVersion(data.currentThemeVersion);
-      if (desktop) cacheTalk(desktop, data.projects);
+      if (!desktop) return;
+      setListed(data);
+      cacheTalk(desktop, data.projects);
     } catch (err) {
       fail(failure(err, 'The talks could not be loaded'));
     } finally {
@@ -63,6 +66,7 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
     }
   };
 
+  useMarks(listed, setProjects);
   const reload = useLatest(load);
   useEffect(() => {
     void load(first);
@@ -232,7 +236,7 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
                     </span>
                   ) : (
                     <span className="meta">
-                      {desktop && p.githubRepo && <GitHubMark id={p.id} listed={projects} onOpen={() => openProject(p, 'history')} />}
+                      {desktop && p.githubRepo && <GitHubMark saved={p.saved} onOpen={() => openProject(p, 'history')} />}
                       {ago(p.updatedAt)}
                     </span>
                   )}

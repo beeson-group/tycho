@@ -535,6 +535,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
     diff: () => api.gitDiff(projectId),
     branches: () => api.gitBranches(projectId),
     deck: ({ ref }) => api.gitDeck(projectId, String(ref)),
+    file: ({ sha, path }) => api.gitFile(projectId, String(sha), String(path)),
     resolve: ({ sha, slide, path, use }) =>
       api.gitResolve(projectId, { sha: String(sha), use: String(use), ...(typeof path === 'string' ? { path } : { slide: Number(slide) }) }),
     choose: async () => {

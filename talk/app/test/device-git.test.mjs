@@ -1149,6 +1149,8 @@ test('a backup that meets a conflict stops, and the person chooses in the panel'
   assert.deepEqual([conflicts.authorName, conflicts.slides.length, conflicts.files], ['Ben', 1, []]);
 });
 
+const fileOf = (sha, path) => `git/file?${new URLSearchParams({ sha, path })}`;
+
 const SAME = {
   'a line of a text': { name: 'line.txt', base: 'one\ntwo\n', mine: 'one\nof Ann\n', theirs: 'one\nof Ben\n' },
   'a file that is not a text': { name: 'images/a b.bin', base: '\0one', mine: '\0of Ann', theirs: '\0of Ben' },
@@ -1185,6 +1187,10 @@ test('when two devices change the same file, no side is pushed over the other un
   const { conflicts } = await on.good('git/status');
   const paths = files.map((file) => file.name.replaceAll('\\', '/'));
   assert.deepEqual([conflicts.authorName, conflicts.sha, conflicts.slides, conflicts.files], ['Ben', other, [], paths.toSorted()]);
+  const shown = (text) => text && { size: text.length, text: text.includes('\0') ? null : text };
+  for (const [i, { what, mine, theirs }] of files.entries())
+    assert.deepEqual(await on.good(fileOf(other, paths[i])), { current: shown(mine), github: shown(theirs) }, what);
+  assert.deepEqual([(await on.api(fileOf(other, 'other.txt'))).status, (await on.api(fileOf(before, paths[0]))).status], [409, 409]);
   const again = await on.good('git/commit', { message: 'By hand', sync: true });
   assert.deepEqual([again.pull.message, again.pushed, on.pushed()], [`${files.length} conflicts`, false, other]);
   assert.equal((await on.api('git/resolve', { sha: other, path: 'other.txt', use: 'github' })).status, 409);
@@ -1198,6 +1204,31 @@ test('when two devices change the same file, no side is pushed over the other un
   assert.deepEqual([done.pull.status, done.pushed, on.pushed(), on.git('status', '--porcelain')], ['merged', true, on.head(), '']);
   for (const [i, file] of files.entries()) assert.equal(inFolder()[i], file[file.use === 'github' ? 'theirs' : 'mine'], `${file.what}, ${file.use}`);
   assert.equal(on.git('merge-base', other, 'HEAD'), other);
+});
+
+test('of a file that two devices changed, a long text, a picture, and a file of Git LFS are read by their size alone', TIME, async (t) => {
+  const on = await connected(t);
+  const peer = on.peer();
+  const long = (who) => `${who}\n`.repeat(400_000);
+  const pointer = (size) => `version https://git-lfs.github.com/spec/v1\noid sha256:${'0'.repeat(64)}\nsize ${size}\n`;
+  for (const [dir, who, size] of [
+    [peer, 'Ben', 52_000_000],
+    [on.dir, 'Anna', 7],
+  ]) {
+    writeFileSync(join(dir, 'long.txt'), long(who));
+    writeFileSync(join(dir, 'clip.mp4'), pointer(size));
+    writeFileSync(join(dir, 'photo.jpg'), Buffer.from([0xff, 0xd8, who.length]));
+  }
+  on.gitOn(peer, 'add', '-A');
+  on.gitOn(peer, 'commit', '-qm', 'Of Ben');
+  on.gitOn(peer, 'push', '-q', 'origin', 'main');
+  await on.tick();
+  const { conflicts } = await on.good('git/status');
+  const read = (path) => on.good(fileOf(conflicts.sha, path));
+  assert.deepEqual(conflicts.files, ['clip.mp4', 'long.txt', 'photo.jpg']);
+  assert.deepEqual(await read('long.txt'), { current: { size: 2_000_000, text: null }, github: { size: 1_600_000, text: null } });
+  assert.deepEqual(await read('photo.jpg'), { current: { size: 3, text: null }, github: { size: 3, text: null } });
+  assert.deepEqual(await read('clip.mp4'), { current: { size: 7, text: null }, github: { size: 52_000_000, text: null } });
 });
 
 test('a choice is asked again when the file has changed since, and with several files each is asked', TIME, async (t) => {

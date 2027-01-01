@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { isUtf8 } from 'node:buffer';
 import { execFile } from 'node:child_process';
 import { createHash, createSign, randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
@@ -1275,14 +1276,38 @@ export async function resolveSlide(
   keep(dir, slideKey(sides.theirs.slice(start, end)));
 }
 
-export async function resolveFile(
-  dir: string,
-  { branch, sha, path, use, session }: { branch: string; sha: string; path: string; use: Side; session: ProjectSession | undefined },
-): Promise<void> {
+type FileConflict = { branch: string; sha: string; path: string; session: ProjectSession | undefined };
+
+async function stagesOf(dir: string, { branch, sha, path, session }: FileConflict): Promise<Map<string, Stage>> {
   const met = await meeting(dir, branch, sessionText(dir, session));
   const stages = met?.remote === sha ? met.files.get(path) : undefined;
   if (!stages) throw new GitError('the file has no conflict any more', 409);
-  keep(dir, fileKey(path, stages, use));
+  return stages;
+}
+
+export async function resolveFile(dir: string, { use, ...conflict }: FileConflict & { use: Side }): Promise<void> {
+  keep(dir, fileKey(conflict.path, await stagesOf(dir, conflict), use));
+}
+
+const SHOWN_TEXT_MAX = 1024 * 1024;
+const LFS_POINTER = /^version https:\/\/git-lfs\.github\.com\/spec\/v1\n(?:.+\n)*size (\d+)\n$/;
+
+type FileVersion = { size: number; text: string | null };
+
+async function versionAt(dir: string, stage: Stage | undefined): Promise<FileVersion | null> {
+  if (!stage) return null;
+  const size = Number((await runGit(dir, ['cat-file', '-s', stage.name])).stdout);
+  const bytes = size > SHOWN_TEXT_MAX ? null : await blobOf(dir, stage.name);
+  if (!bytes || !isUtf8(bytes) || bytes.includes(0)) return { size, text: null };
+  const text = bytes.toString('utf8');
+  const stored = LFS_POINTER.exec(text);
+  return stored ? { size: Number(stored[1]), text: null } : { size, text };
+}
+
+export async function versionsOfFile(dir: string, conflict: FileConflict): Promise<Record<Side, FileVersion | null>> {
+  const stages = await stagesOf(dir, conflict);
+  const [current, github] = await Promise.all(['2', '3'].map((n) => versionAt(dir, stages.get(n))));
+  return { current, github };
 }
 
 async function mergeFile(dir: string, scratch: string, stages: Map<string, Stage>): Promise<Stage> {

@@ -132,6 +132,8 @@ export type GitConflicts = {
   files: string[];
 };
 
+export type FileVersion = { size: number; text: string | null };
+
 export type GitPullResult = {
   status: 'up-to-date' | 'fast-forward' | 'merged' | 'conflict' | 'no-remote';
   branch: string;
@@ -346,6 +348,8 @@ export const api = {
   gitLog: (projectId: string) => request<{ commits: GitCommitEntry[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/log?limit=100`),
   gitBranches: (projectId: string) => request<{ branches: string[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/branches`),
   gitDeck: (projectId: string, ref: string) => request<{ text: string }>(`/api/projects/${encodeURIComponent(projectId)}/git/deck?ref=${encodeURIComponent(ref)}`),
+  gitFile: (projectId: string, sha: string, path: string) =>
+    request<Record<'current' | 'github', FileVersion | null>>(`/api/projects/${encodeURIComponent(projectId)}/git/file?${new URLSearchParams({ sha, path })}`),
   gitResolve: (projectId: string, body: { sha: string; slide?: number; path?: string; use: string }) =>
     request<{ conflicts: GitConflicts | null }>(`/api/projects/${encodeURIComponent(projectId)}/git/resolve`, { method: 'POST', body: JSON.stringify(body) }),
   gitRepositories: (projectId: string, query: string) =>

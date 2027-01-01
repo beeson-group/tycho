@@ -827,6 +827,11 @@ for (const [width, scheme] of [
       const ends = `['.list', '.kind'].map((at) => document.querySelector('.beeson-session-history ' + at).getBoundingClientRect().right)`;
       const [list, kind] = await inDeck(ends);
       assert.ok(kind <= list, 'the letter of a file is inside the panel');
+      const args = { sha: machine.git(peer, 'rev-parse', 'HEAD').trim(), path: 'a.txt' };
+      await inDeck(`addEventListener('message', ({ data }) => data?.id === -1 && (window.versions = JSON.stringify(data.value)))`);
+      await inDeck(`parent.postMessage({ type: 'slides:git', id: -1, op: 'file', args: ${JSON.stringify(args)} }, '*')`);
+      const versions = { current: { size: 7, text: 'of Ann\n' }, github: { size: 7, text: 'of Ben\n' } };
+      await until(`window.versions === ${JSON.stringify(JSON.stringify(versions))}`, 'the two versions of the file');
       const dialog = `document.querySelector('dialog.beeson-edit-dialog[open]')`;
       const go = `document.querySelector('.beeson-session-history button.go').click()`;
       const answer = (label) => inDeck(`[...${dialog}.querySelectorAll('button')].find((b) => b.textContent === '${label}').click()`);

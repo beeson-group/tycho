@@ -67,6 +67,25 @@ async function dropOn(page, at, paths) {
   for (const type of ['dragEnter', 'dragOver', 'drop']) await page.send('Input.dispatchDragEvent', { type, x: at.x, y: at.y, data });
 }
 
+test('while the File Tree is displayed, the Navigator keeps its size and its place, and its controls are hidden', { timeout: 180_000 }, async (t) => {
+  const server = await served(t);
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await open(browser, sessionUrl(server.edit));
+  const list = `document.querySelector('.beeson-edit-nav .rows')`;
+  const place = `(() => { const r = ${list}; return [r.scrollTop, r.scrollHeight, r.clientHeight]; })()`;
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 400, deviceScaleFactor: 1, mobile: false });
+  await page.waitFor(`(${list}.scrollTop = 1e6, ${list}.scrollTop > 0)`, 5000);
+  const before = await page.evaluate(place);
+  await showFiles(page);
+  assert.deepEqual(await page.evaluate(place), before);
+  const styles = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-nav > :not(.beeson-session-switch)')].map((e) => getComputedStyle(e).visibility)`);
+  assert.ok(styles.length > 0 && styles.every((v) => v === 'hidden'), styles.join());
+  await page.evaluate(`${SWITCH('Slides')}.click()`);
+  await page.waitFor(`document.querySelector('.beeson-file-tree')?.checkVisibility() !== true`, 5000);
+  assert.deepEqual(await page.evaluate(place), before);
+});
+
 test('the host manages the files of the talk in the editor, and the deck and the other parts stay in place', { timeout: 180_000 }, async (t) => {
   const server = await served(t);
   const browser = await launch({ offline: false });

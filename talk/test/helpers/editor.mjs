@@ -15,6 +15,8 @@ export const places = (page, changed = '.ed-num') => page.evaluate(`[...document
 
 export const VALUE = '.ed-drop .value, .ed-drop:not(:has(> .label))';
 
+export const withoutHover = (page) => page.evaluate(`matchMedia('(hover: none)').matches`);
+
 export async function choose(page, name, label) {
   await click(page, `.beeson-edit-inspector .ed-drop [aria-label="${name}"]`);
   await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => (i.getAttribute('aria-label') ?? i.querySelector('.label').textContent) === ${JSON.stringify(label)}).click()`);

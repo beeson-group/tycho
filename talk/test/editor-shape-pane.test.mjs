@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { choose, click, editorPage, frames, panes, places, press, render, showPane, state, undo, VALUE } from './helpers/editor.mjs';
+import { choose, click, editorPage, frames, panes, places, press, render, showPane, state, undo, VALUE, withoutHover } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-locks.html';
 const PANEL = '#beeson-edit-panel-format';
@@ -200,7 +200,7 @@ test('Subtle is the color of the theme for a shape and a line in both themes, an
 test('the rows of a shape and of a line are at the offsets of the design', async (t) => {
   for (const [, size] of SIZES) {
     const page = await open(t, size);
-    const line = size.mobile ? 44 : 34;
+    const line = (await withoutHover(page)) ? 44 : 34;
     for (const [kind, selector, rows] of [['shape', SHAPE, ['Shape', null, 'Fill', 'Outline', 'Corners']], ['line', LINE, ['Line', 'Arrowheads', null, 'Weight', 'Dashed']]]) {
       await select(page, selector);
       await showPane(page, kind);

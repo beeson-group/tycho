@@ -439,7 +439,7 @@ export function install(app: App): void {
   }, true);
   app.listen('resize', draw);
   app.selection.listen(draw);
-  app.onRefresh(['content', 'selection', 'slide', 'layout'], draw);
+  app.onRefresh(['content', 'selection', 'slide', 'layout', 'live'], draw);
 
   const startDrawing = (heads: Heads, kind: Kind = 'straight') => async (a: App, arg?: unknown) => {
     const at = arg as { from?: Point; to?: Point } | undefined;

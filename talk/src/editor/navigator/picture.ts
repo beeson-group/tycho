@@ -183,16 +183,18 @@ async function selfContained(page: Document, wrap: HTMLElement, boxes: Map<Eleme
 }
 
 async function released(url: string, use: (image: HTMLImageElement) => void): Promise<void> {
+  const host = document.createElement('div');
   const frame = document.createElement('iframe');
-  frame.hidden = true;
-  document.body.append(frame);
+  host.hidden = true;
+  host.attachShadow({ mode: 'open' }).append(frame);
+  document.body.append(host);
   try {
     const image = frame.contentDocument!.createElement('img');
     image.src = url;
     await image.decode();
     use(image);
   } finally {
-    frame.remove();
+    host.remove();
   }
 }
 

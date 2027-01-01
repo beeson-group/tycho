@@ -254,6 +254,23 @@ test('a switch of the theme and a new name of a chapter are in the picture of ev
   assert.deepEqual(page.errors, []);
 });
 
+test('a script of the page finds no frame of its own while the pictures are made', async (t) => {
+  const page = await load(t, { script: `${COUNTED}{
+    window.found = 0;
+    const write = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (...given) {
+      window.found += document.querySelectorAll('iframe').length;
+      return write.apply(this, given);
+    };
+    if (window === top) addEventListener('DOMContentLoaded', () => new MutationObserver((records) => {
+      window.found += records.flatMap((r) => [...r.addedNodes]).filter((node) => node.localName === 'iframe').length;
+    }).observe(document, { childList: true, subtree: true }), { once: true });
+  }` });
+  await settled(page);
+  assert.ok(await page.evaluate('window.written') > 0);
+  assert.equal(await page.evaluate('window.found'), 0);
+});
+
 test('a slide that waits for its picture is drawn again after a change of the styles, and no picture shows the styles of before', async (t) => {
   const page = await load(t);
   await settled(page);

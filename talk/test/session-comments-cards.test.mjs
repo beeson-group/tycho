@@ -289,6 +289,21 @@ test('the picture of a card is the picture of the Navigator, with its backdrop, 
   clean(a);
 });
 
+test('a card is never blank when it comes into view after the Navigator has its pictures', { timeout: 300_000 }, async (t) => {
+  const { pages: [a] } = await session(t, ['Ann'], BACKDROP);
+  for (const k of [0, 1]) await post(a, k, `On ${k}`);
+  await front(a);
+  const pics = `[...document.querySelectorAll('.beeson-edit-nav .row .pic')]`;
+  await a.waitFor(`${pics}.length > 0 && ${pics}.every((pic) => pic.shadowRoot?.querySelector('.beeson-picture')) && !document.querySelector('.beeson-edit-nav [data-due]')`, 30_000);
+  await a.evaluate(`(window.held = [], scheduler.postTask = (step) => new Promise((done) => window.held.push(() => done(step()))), true)`);
+  await openPane(a);
+  const filled = (inside) => `[0, 1].map((k) => !!document.querySelectorAll('${PANE} .picture')[k]?.shadowRoot?.querySelector('${inside}'))`;
+  await sees(a, filled('.beeson-thumb, .beeson-picture'), [true, true], 'the cards with a picture before their slides are drawn again');
+  await a.evaluate(`(delete scheduler.postTask, window.held.splice(0).forEach((step) => step()), true)`);
+  await sees(a, filled('img.beeson-picture'), [true, true], 'the cards with a picture of their own');
+  clean(a);
+});
+
 test('on a phone, where the Navigator is not displayed, the picture of a card is drawn', { timeout: 300_000 }, async (t) => {
   const { pages: [a] } = await session(t, ['Ann'], BACKDROP, { width: 390, height: 844, mobile: true, script: LIVE_THUMBS });
   await post(a, 0, 'On one');

@@ -56,8 +56,24 @@ function penOf(width: number, height: number): CanvasRenderingContext2D {
   return canvas.getContext('2d')!;
 }
 
+type Box = { width: number; height: number };
+function boxesOf(wrap: HTMLElement, root: ShadowRoot): Map<Element, Box> {
+  const shown = [...wrap.querySelectorAll<HTMLElement>('img, video')];
+  if (!shown.length) return new Map();
+  const host = document.createElement('div');
+  host.style.cssText = 'position: fixed; visibility: hidden';
+  const inside = host.attachShadow({ mode: 'open' });
+  inside.adoptedStyleSheets = root.adoptedStyleSheets;
+  document.body.append(host);
+  inside.append(wrap);
+  const boxes = new Map(shown.map((el) => [el, { width: el.offsetWidth, height: el.offsetHeight }]));
+  root.append(wrap);
+  host.remove();
+  return boxes;
+}
+
 type Loaded = { data: string; width: number; height: number; density: number };
-async function loaded(url: string, most: number): Promise<Loaded> {
+async function loaded(url: string, box: Box, scale: number): Promise<Loaded> {
   const answer = await fetch(url);
   if (!answer.ok) throw new Error(`${url} is missing`);
   const blob = await answer.blob();
@@ -65,6 +81,7 @@ async function loaded(url: string, most: number): Promise<Loaded> {
   image.src = url;
   await image.decode();
   const { naturalWidth: width, naturalHeight: height } = image;
+  const most = Math.max(1, scale * Math.max(box.width, (box.height * width) / height));
   if (width <= most || blob.type === 'image/svg+xml') return { data: await dataOf(blob), width, height, density: 1 };
   const small = await createImageBitmap(blob, { resizeWidth: Math.round(most), resizeHeight: Math.max(1, Math.round((most * height) / width)), resizeQuality: 'high' });
   const pen = penOf(small.width, small.height);
@@ -86,7 +103,7 @@ function bitmap(page: Document, data: string, style: string): HTMLImageElement {
   return image;
 }
 
-async function selfContained(page: Document, wrap: HTMLElement, most: number): Promise<{ copy: HTMLElement; images: Set<string> }> {
+async function selfContained(page: Document, wrap: HTMLElement, boxes: Map<Element, Box>, scale: number): Promise<{ copy: HTMLElement; images: Set<string> }> {
   const copy = page.importNode(wrap, true);
   const images = new Set<string>();
   const other = wrap.dataset.theme === 'light' ? '.for-dark' : '.for-light';
@@ -101,7 +118,7 @@ async function selfContained(page: Document, wrap: HTMLElement, most: number): P
     const src = from.currentSrc || from.src;
     if (!src || !own(img)) img.removeAttribute('src');
     else if (!src.startsWith('data:')) {
-      const { data, density } = await loaded(src, most);
+      const { data, density } = await loaded(src, boxes.get(from)!, scale);
       img.removeAttribute('src');
       img.setAttribute('srcset', `${data} ${density}x`);
     }
@@ -111,7 +128,7 @@ async function selfContained(page: Document, wrap: HTMLElement, most: number): P
     for (const name of ['src', 'poster']) video.removeAttribute(name);
     if (!poster || !own(video)) return;
     const { objectFit, objectPosition } = getComputedStyle(videos[i]);
-    jobs.push(loaded(poster, most).then(({ data, width, height }) => {
+    jobs.push(loaded(poster, boxes.get(videos[i])!, scale).then(({ data, width, height }) => {
       video.style.background = `url("${data}") ${objectPosition} / ${FITS[objectFit] ?? `${width}px ${height}px`} no-repeat`;
       video.style.aspectRatio = `${width} / ${height}`;
       images.add(data);
@@ -154,7 +171,7 @@ export async function picturesOf(wrap: HTMLElement, widths: number[]): Promise<H
   const sheets = await Promise.all(root.adoptedStyleSheets.map(rulesOf));
   const rules = sheets.map(({ text }) => text).join('%0A');
   const page = document.implementation.createHTMLDocument();
-  const { copy, images } = await selfContained(page, wrap, OVER * ratio * Math.max(...widths));
+  const { copy, images } = await selfContained(page, wrap, boxesOf(wrap, root), (OVER * ratio * Math.max(...widths)) / deck.width);
   const drawn = [...wrap.querySelectorAll('canvas')];
   const canvases = [...copy.querySelectorAll('canvas')];
   const stage = copy.querySelector<HTMLElement>('.slides')!;

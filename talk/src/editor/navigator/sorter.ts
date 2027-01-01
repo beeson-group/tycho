@@ -162,7 +162,7 @@ export class Sorter {
     bar.append(hideLabel, this.count, size, done);
     this.scroller.append(this.drop);
     this.el.append(this.scroller, bar);
-    this.thumbs = copies(app, this.scroller, Number(this.slider.value), MAX);
+    this.thumbs = copies(app, this.scroller, Number(this.slider.value), MAX, true);
     this.measure();
     this.scroller.addEventListener('keydown', (ev) => this.onKey(ev));
     this.scroller.addEventListener('pointerdown', (ev) => this.onDown(ev));
@@ -201,7 +201,7 @@ export class Sorter {
 
   private drawAhead(): void {
     clearTimeout(this.waiting);
-    this.waiting = window.setTimeout(() => this.thumbs.ahead(this.shown ? this.slides() : this.slidesInView()), DELAY);
+    this.waiting = window.setTimeout(() => this.thumbs.source.ahead(this.shown ? this.slides() : this.slidesInView()), DELAY);
   }
 
   private slidesInView(): Element[] {

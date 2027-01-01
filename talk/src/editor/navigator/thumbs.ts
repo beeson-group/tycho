@@ -376,7 +376,18 @@ function showIn(root: ShadowRoot, shown: HTMLElement): void {
   root.append(shown);
 }
 
-function showPicture(host: HTMLElement, picture: HTMLImageElement): void {
+function smallCopy(picture: HTMLImageElement, pixels: number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.className = picture.className;
+  canvas.width = pixels;
+  canvas.height = Math.max(1, Math.round((pixels * picture.naturalHeight) / picture.naturalWidth));
+  const pen = canvas.getContext('2d');
+  if (pen) pen.imageSmoothingQuality = 'high';
+  pen?.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+function showPicture(host: HTMLElement, picture: HTMLElement): void {
   if (host.shadowRoot && picture.parentNode === host.shadowRoot) return;
   showIn(styledRoot(host, { links: [], adopted: [sheetOf(HOST_CSS)] }), picture);
 }
@@ -569,23 +580,19 @@ abstract class Pictures {
 export class Copies extends Pictures {
   readonly source: Thumbs;
   private readonly detail: number;
-  private early = false;
+  private readonly every: boolean;
   private readonly copied = new WeakMap<HTMLElement, number>();
 
-  constructor(app: App, source: Thumbs, scroller: HTMLElement, width: number, detail: number) {
+  constructor(app: App, source: Thumbs, scroller: HTMLElement, width: number, detail: number, every: boolean) {
     super(app, scroller, width);
     this.source = source;
     this.detail = detail;
+    this.every = every;
     source.copies.add(this);
   }
 
-  ahead(slides: Element[]): void {
-    this.early = true;
-    this.source.ahead(slides);
-  }
-
   protected needs(slide: Element): boolean {
-    return this.early || super.needs(slide);
+    return this.every || super.needs(slide);
   }
 
   show(): void {
@@ -621,15 +628,12 @@ export class Copies extends Pictures {
       if (!drawing || !this.inView.has(host) || this.copied.get(host) === drawing) continue;
       const picture = this.taken.get(slide)?.picture;
       const from = this.source.live(slide);
-      if (!picture && !from) continue;
+      const other = this.source.pictured(slide);
+      if (picture) showPicture(host, picture);
+      else if (from) copyInto(host, from, (deck ??= this.deck()), this.width, this.detail);
+      else if (other) showPicture(host, smallCopy(other, this.pixels));
+      else continue;
       this.copied.set(host, drawing);
-      if (picture) {
-        showPicture(host, picture);
-        continue;
-      }
-      if (!from) continue;
-      deck ??= this.deck();
-      copyInto(host, from, deck, this.width, this.detail);
     }
   }
 
@@ -693,8 +697,12 @@ export class Thumbs extends Pictures {
     return this.hosts.get(slide)?.shadowRoot?.querySelector<HTMLElement>('.beeson-thumb') ?? null;
   }
 
+  pictured(slide: Element): HTMLImageElement | null {
+    return this.hosts.get(slide)?.shadowRoot?.querySelector<HTMLImageElement>('.beeson-picture') ?? null;
+  }
+
   private filled(slide: Element): boolean {
-    return !!this.hosts.get(slide)?.shadowRoot?.querySelector('.beeson-thumb, .beeson-picture');
+    return !!(this.live(slide) ?? this.pictured(slide));
   }
 
   private places(): Pictures[] {
@@ -1025,7 +1033,7 @@ export class Thumbs extends Pictures {
 
 let navigatorThumbs: Thumbs | null = null;
 
-export const copies = (app: App, scroller: HTMLElement, width: number, detail = width): Copies => new Copies(app, navigatorThumbs!, scroller, width, detail);
+export const copies = (app: App, scroller: HTMLElement, width: number, detail = width, every = false): Copies => new Copies(app, navigatorThumbs!, scroller, width, detail, every);
 
 export function install(app: App): void {
   const nav = app.nav as unknown as { list: HTMLElement; useThumbs(t: Thumbs): void };

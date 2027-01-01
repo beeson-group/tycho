@@ -35,7 +35,7 @@ const COUNTED = `(() => {
 
 const slidesWith = (pics, inside) => `[...document.querySelectorAll('${pics}')].flatMap((pic, i) => (pic.shadowRoot?.querySelector('${inside}') ? [i + 1] : []))`;
 const live = (pics = NAV) => slidesWith(pics, '.beeson-thumb');
-const pictured = (pics = NAV) => slidesWith(pics, '.beeson-picture');
+const pictured = (pics = NAV) => slidesWith(pics, 'img.beeson-picture');
 const made = (pics = NAV) => slidesWith(pics, '.beeson-picture:not([data-old])');
 const SETTLED = (alive) => `${js(alive)} === JSON.stringify(${live()}) && ${pictured()}.length + ${alive}.length === document.querySelectorAll('${NAV}').length && !document.querySelector('.beeson-edit-nav [data-due]')`;
 
@@ -126,6 +126,58 @@ test('no live copy is left in the Navigator and the Slide Sorter once the thumbn
   await frames(page);
   assert.deepEqual(await page.evaluate(live(TILES)), []);
   assert.equal(await page.evaluate(`${pictured(TILES)}.length`), slides);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a figure is drawn into a picture from twice the pixels at which it is displayed, and not from those of the whole slide', async (t) => {
+  const page = await load(t, {
+    script: `${COUNTED}(() => {
+      window.reduced = [];
+      const reduce = window.createImageBitmap;
+      window.createImageBitmap = (image, { resizeWidth, resizeHeight }) => (window.reduced.push([resizeWidth, resizeHeight]), reduce(image, { resizeWidth, resizeHeight, resizeQuality: 'high' }));
+    })();`,
+  });
+  await settled(page);
+  await page.evaluate(`(window.Reveal.slide(${SLIDES}.findIndex((slide) => slide.querySelector('img.for-dark'))), true)`);
+  await frames(page);
+  const figure = await page.evaluate(`(() => { const img = document.querySelector('.reveal section.present img.for-dark'); return [img.offsetWidth, img.offsetHeight]; })()`);
+  await sorter(page);
+  await frames(page);
+  const scale = await page.evaluate(`(2 * devicePixelRatio * Math.max(...['${NAV}', '${TILES}'].map((pics) => document.querySelector(pics).clientWidth))) / parseFloat(document.querySelector('.reveal .slides').style.width)`);
+  const want = figure.map((length) => length * scale);
+  const reduced = await page.evaluate('window.reduced');
+  assert.ok(want[0] > 20 && reduced.some((size) => size.every((length, i) => Math.abs(length - want[i]) <= 2)), `a figure displayed at ${want.map((v) => v / 2)} pixels is reduced to none of ${JSON.stringify(reduced)}`);
+  assert.deepEqual(page.errors, []);
+});
+
+test('the Slide Sorter has no blank tile when it is opened right after the first picture is made, and no slide is drawn a second time for it', async (t) => {
+  const page = await load(t, {
+    deck: 'test-deck-3d.html',
+    script: `${COUNTED}(() => {
+      const look = () => {
+        if (!window.BeesonEditor || !${pictured()}.length) return setTimeout(look, 2);
+        window.early = ${pictured()};
+        window.opened = window.BeesonEditor.exec('view.lightTable').then(() => ${slidesWith(TILES, '.beeson-thumb, .beeson-picture')});
+      };
+      look();
+    })();`,
+  });
+  await page.waitFor('window.opened');
+  const early = await page.evaluate('window.early');
+  assert.ok(early.length < 8, 'all pictures were made before the Slide Sorter was opened, and the case is not checked');
+  assert.deepEqual(await page.evaluate('window.opened'), await numbers(page));
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${NAV}')].flatMap((pic, i) => (${js(early)}.includes(i + 1) ? [pic.hasAttribute('data-due')] : []))`), early.map(() => false));
+  assert.deepEqual(page.errors, []);
+});
+
+test('the Slide Sorter has no blank tile when it is first opened right after a switch of the theme', async (t) => {
+  const page = await load(t);
+  await settled(page);
+  const filled = await page.evaluate(`new Promise((done) => {
+    new MutationObserver(() => window.BeesonEditor.exec('view.lightTable').then(() => done(${slidesWith(TILES, '.beeson-thumb, .beeson-picture')}))).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    ${SWITCH};
+  })`);
+  assert.deepEqual(filled, await numbers(page));
   assert.deepEqual(page.errors, []);
 });
 
@@ -306,7 +358,7 @@ for (const [deck, more] of [['test-deck.html', MORE], ['test-deck-3d.html', 'tru
         await sorter(page);
         await page.waitFor(`document.querySelectorAll('${TILES}').length === ${slides.length}`);
         await sleep(script === COUNTED ? 200 : 1500);
-        assert.deepEqual(await page.evaluate(script === COUNTED ? pictured(TILES) : live(TILES)), slides);
+        await page.waitFor(`${js(js(slides))} === JSON.stringify(${script === COUNTED ? pictured(TILES) : live(TILES)})`, 30_000);
         rects = await page.evaluate(`[...document.querySelectorAll('${TILES}')].map((pic) => pic.getBoundingClientRect()).filter((r) => r.bottom < innerHeight).map((r) => [r.left, r.top, r.width, r.height])`);
         assert.equal(rects.length, slides.length, 'a tile is out of view, and its slide is not checked');
         shots.push((await page.screenshot()).toString('base64'));

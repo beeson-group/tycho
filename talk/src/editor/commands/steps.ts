@@ -1,5 +1,5 @@
 import type { App } from '../app.ts';
-import { CHILD, moveTo, oneByOne, placedIndex, setFinal, setIndexReader, setStart, setStep, shift, stepAt, type Plan, type Start } from '../shown-steps.ts';
+import { CHILD, moveTo, numbersOf, oneByOne, placedIndex, planOf, setFinal, setIndexReader, setStart, setStep, shift, stepAt, type Plan, type Start } from '../shown-steps.ts';
 import { stateOf, type TagEdit } from '../tags.ts';
 import { docOf } from './slide.ts';
 import { selectedRows } from './table.ts';
@@ -126,6 +126,15 @@ export function startOnClick(app: App, video: Element, on: boolean): void {
   writePlan(app, m, plan, Object.keys(edit).length ? new Map([[m.els[i], edit]]) : new Map());
 }
 
+function openOf(app: App): (Model & { taken: number[] }) | null {
+  const m = modelOf(app);
+  if (!m) return null;
+  const kept = m.els.map((el) => !!el.closest('[data-locked]'));
+  const open = <T>(list: T[]) => list.filter((_, i) => !kept[i]);
+  const items = open(m.items);
+  return { ...m, els: open(m.els), items, locked: open(m.locked), lines: open(m.lines), plan: planOf(items), taken: numbersOf(m.items.filter((_, i) => kept[i])) };
+}
+
 export function install(app: App): void {
   const steps = app.steps as Steps;
   steps.attach(app);
@@ -168,8 +177,8 @@ export function install(app: App): void {
     enabled: (a) => !!modelOf(a)?.els.length,
     undoable: true,
     run: (a) => {
-      const m = modelOf(a);
-      if (m) writePlan(a, m, oneByOne(m.plan, m.els.map((el) => !el.matches(WITH_SLIDE))));
+      const m = openOf(a);
+      if (m) writePlan(a, m, oneByOne(m.items, m.els.map((el) => !el.matches(WITH_SLIDE)), m.taken));
     },
   });
   c.define({
@@ -177,12 +186,12 @@ export function install(app: App): void {
     label: 'All Steps with the Slide',
     menu: menu(62),
     enabled: (a) => {
-      const m = modelOf(a);
+      const m = openOf(a);
       return !!m?.items.some((it, k) => it.fragment && !m.lines[k]);
     },
     undoable: true,
     run: (a) => {
-      const m = modelOf(a);
+      const m = openOf(a);
       if (m) writePlan(a, m, { groups: m.lines.flatMap((l, i) => (l ? [[i]] : [])), finals: [] });
     },
   });

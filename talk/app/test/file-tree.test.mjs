@@ -616,6 +616,7 @@ test(
     await scheme(page);
     await dropFiles(['halo.png'], blank);
     await until(() => existsSync(join(running.pool.projectDir(id), 'figures', 'halo.png')), 'a file dropped on the tree to go to the folder of its type');
+    await page.waitFor(`!!${ROW('figures/halo.png')}`, 10_000);
     await dropFiles(['halo.png', 'run.py'], await centerOf(page, ROW('src')));
     await until(() => ['halo.png', 'run.py'].every((n) => existsSync(join(running.pool.projectDir(id), 'src', n))), 'two files dropped on src to go into src');
     await page.waitFor(`!!${ROW('src/run.py')}`, 5000);

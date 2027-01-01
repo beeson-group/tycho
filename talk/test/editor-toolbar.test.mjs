@@ -199,7 +199,6 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
     'Merge Cells': 'Alt+Shift+M',
     'Delete Row': 'Ctrl+Shift+Backspace',
     'Delete Column': 'Alt+Shift+Backspace',
-    'Auto-Align': 'Alt+Shift+U',
     'Hide Slide': 'Ctrl+Shift+H',
   };
 

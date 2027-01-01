@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
-import { deckSettled, launch } from '../scripts/chrome.mjs';
+import { pathToFileURL } from 'node:url';
+import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 
 const DECK = 'test/pages/speaker-steps.html';
@@ -190,4 +194,45 @@ test('a page of another origin neither moves a deck in a frame through the API o
   await new Promise((done) => setTimeout(done, 1500));
   const heard = await page.evaluate(`window.__heard.slice(${before})`);
   assert.deepEqual(heard.filter((m) => m.namespace === 'reveal-notes' || m.eventName !== 'callback'), [], 'the deck answers a page of another origin');
+});
+
+async function downloadedWith(t, guest, query) {
+  const folder = mkdtempSync(join(tmpdir(), 'slides-guest-'));
+  const file = join(folder, 'talk.html');
+  const frame = `<iframe sandbox="allow-scripts" src="data:text/html,${encodeURIComponent(`<script>${guest}</${'script'}>`)}"></iframe>`;
+  writeFileSync(file, readFileSync(DECK, 'utf8')
+    .replaceAll('../../theme/', `${pathToFileURL(resolve('theme')).href}/`)
+    .replace('<section>', `<section data-notes="mine">${frame}`));
+  const page = await browser.newPage({ width: 1280, height: 800 });
+  t.after(async () => {
+    await page.evaluate('(window.__speaker?.close(), true)').catch(() => {});
+    await page.close();
+    rmSync(folder, { recursive: true, force: true });
+  });
+  await page.goto(deckUrl(file, query));
+  await page.waitFor(deckSettled);
+  await page.evaluate(`(window.__said = 0, window.addEventListener('message', (ev) => { if (ev.data?.said) window.__said += 1; }), true)`);
+  return page;
+}
+
+test('a page of another origin on a slide of a downloaded talk writes nothing into the notes of the speaker view', { timeout: 60000 }, async (t) => {
+  const state = JSON.stringify(JSON.stringify({ namespace: 'reveal-notes', type: 'state', notes: 'guest', whitespace: 'normal', state: {} }));
+  const page = await downloadedWith(t, `setInterval(() => { top.postMessage(${state}, '*'); top.opener?.postMessage({ said: true }, '*'); }, 400)`, 'still');
+  await page.evaluate(`(() => { const open = window.open; window.open = (...args) => (window.__speaker = open.apply(window, args)); return true; })()`);
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, text: 's', unmodifiedText: 's' });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 's', code: 'KeyS', windowsVirtualKeyCode: 83 });
+  const notes = `window.__speaker.document.querySelector('.speaker-controls-notes .value').innerHTML`;
+  await page.waitFor('window.__said >= 6', 30000);
+  assert.equal(await page.evaluate(notes), 'mine', 'the page on the slide writes into the notes');
+  await page.evaluate(`(Reveal.getSlide(1).setAttribute('data-notes', 'second'), Reveal.slide(1), true)`);
+  await page.waitFor(`${notes} === 'second'`);
+});
+
+test('a page of another origin on a slide of a downloaded talk does not move the deck through the API of Reveal', { timeout: 60000 }, async (t) => {
+  const call = JSON.stringify(JSON.stringify({ method: 'slide', args: [2] }));
+  for (const query of ['still', 'edit']) {
+    const page = await downloadedWith(t, `setInterval(() => { parent.postMessage(${call}, '*'); parent.postMessage({ said: true }, '*'); }, 100)`, query);
+    await page.waitFor('window.__said >= 5', 30000);
+    assert.equal(await page.evaluate('Reveal.getIndices().h'), 0, `the page on the slide moves the deck opened with ?${query}`);
+  }
 });

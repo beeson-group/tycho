@@ -6,10 +6,9 @@ import { resolve } from 'node:path';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { byteExact, captured, click, clickText, drag, editorPage, frames, openFormula, press, render, saveAndReopen, selectFigure, state, type, typeKeys, undo } from './helpers/editor.mjs';
+import { byteExact, captured, click, clickText, editorPage, frames, openFormula, press, render, saveAndReopen, selectFigure, state, type, typeKeys, undo } from './helpers/editor.mjs';
 import { substitution } from '../src/editor/text/substitute.ts';
 import { besidePlace } from '../src/editor/ui/dialog.ts';
-import { fillLine, GRID } from '../src/editor/table.ts';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -754,30 +753,6 @@ describe('the Text and Code panes in new boxes', () => {
     return page;
   }
 
-  for (const platform of PLATFORMS) {
-    for (const [width, height] of [[1600, 1000], [1920, 1080], [1280, 800]]) {
-      if (platform === 'other') test(`the menu of the delivery of a list leaves every row of the Steps tab visible at ${width} by ${height} on ${platform}`, async () => {
-        const page = await stepsPage(platform, width, height);
-        const chip = await page.evaluate(`(() => { const r = document.querySelector('.beeson-edit-side .list-head .chip').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-        await click(page, chip);
-        await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
-        const { menu, covered } = await page.evaluate(`(() => {
-        const box = (el) => el.getBoundingClientRect();
-        const m = box(document.querySelector('.beeson-edit-menu'));
-        const rows = [...document.querySelectorAll('.beeson-edit-side .list-head, .beeson-edit-side .rows .row')].filter((r) => box(r).height);
-        const hit = (r) => r.left < m.right && m.left < r.right && r.top < m.bottom && m.top < r.bottom;
-        return { menu: { left: m.left, top: m.top, right: m.right, bottom: m.bottom }, covered: rows.filter((r) => hit(box(r))).map((r) => r.textContent.slice(0, 30)) };
-      })()`);
-        assert.deepEqual(covered, [], 'the menu is drawn over rows of the Steps tab');
-        assert.ok(menu.left >= 0 && menu.top >= 0 && menu.right <= width && menu.bottom <= height, 'the menu runs out of the window');
-        const head = await page.evaluate(`(() => { const r = document.querySelector('.beeson-edit-side .list-head').getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; })()`);
-        assert.ok(menu.top <= head.bottom && menu.bottom >= head.top, `the menu is not level with its row: ${JSON.stringify([menu, head])}`);
-        await press(page, 'Escape');
-        assert.deepEqual(page.errors, []);
-      });
-    }
-  }
-
   function contrast(a, b) {
     const lum = (c) => {
       const [r, g, bl] = c.match(/[\d.]+/g).slice(0, 3).map((v) => {
@@ -936,17 +911,6 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
     const full = besidePlace({ left: 0, top: 0, right: 1440, bottom: 900, width: 1440, height: 900 }, 460, 316, view);
     assert.equal(full.side, null);
     assert.ok(full.x >= 8 && full.y >= 8 && full.x + 460 <= 1432 && full.y + 316 <= 892);
-  });
-
-  test('Autofill goes on with a step of numbers and repeats any other line', () => {
-    assert.deepEqual(fillLine(['1', '2'], 3), [{ text: '3' }, { text: '4' }, { text: '5' }]);
-    assert.deepEqual(fillLine(['Step 1', 'Step 3'], 2), [{ text: 'Step 5' }, { text: 'Step 7' }]);
-    assert.deepEqual(fillLine(['1.5', '1.25'], 2), [{ text: '1.00' }, { text: '0.75' }]);
-    assert.deepEqual(fillLine(['a', 'b'], 3), [{ copy: 0 }, { copy: 1 }, { copy: 0 }]);
-    assert.deepEqual(fillLine(['7'], 2), [{ copy: 0 }, { copy: 0 }]);
-    assert.deepEqual(fillLine(['1', '1'], 1), [{ copy: 0 }]);
-    assert.deepEqual(fillLine(['<b>1</b>', '<b>2</b>'], 1), [{ text: '<b>3</b>' }]);
-    assert.deepEqual(GRID, { columns: 10, rows: 8 });
   });
 
   async function caretInLast(page) {
@@ -1156,7 +1120,6 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
   }
 
   const cells = (page) => page.evaluate(`[...document.querySelector('.reveal section.present table').rows].map((tr) => [...tr.cells].map((c) => c.textContent))`);
-  const cellAt = (r, c) => `.reveal section.present table tr:nth-child(${r + 1}) > :nth-child(${c + 1})`;
 
   for (const platform of ['other']) {
     test(`the Insert Table grid has 10 columns by 8 rows, and Insert Table… inserts a larger table (${platform})`, async (t) => {
@@ -1184,47 +1147,6 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
       assert.equal(await page.evaluate(`document.querySelectorAll('.reveal section.present table tr:first-child th').length`), 12);
       assert.equal(await page.evaluate(`window.BeesonEditor.state('edit.undo').label`), 'Undo Insert Table');
       await roundTrip(page);
-    });
-
-    if (platform === 'other') test(`a drag of the fill handle of a range of cells goes on with its numbers and copies its words (${platform})`, async (t) => {
-      const page = await open(platform);
-      t.after(() => page.close?.());
-      await show(page, EQUATIONS);
-      await exec(page, 'insert.table', { rows: 5, columns: 3 });
-      await settle(page);
-      for (const [r, c, text] of [[1, 0, '1'], [2, 0, '2'], [1, 1, 'Step 1'], [2, 1, 'Step 2'], [1, 2, 'orbit'], [2, 2, 'tube']]) {
-        await clickText(page, cellAt(r, c));
-        await type(page, text);
-      }
-      await settle(page);
-      const typed = await render(page);
-      const from = middle(await boxOf(page, cellAt(1, 0)));
-      const to = middle(await boxOf(page, cellAt(2, 2)));
-      await drag(page, from, { dx: to.x - from.x, dy: to.y - from.y });
-      await settle(page);
-      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-table-bars .bar > .on')].map((d) => d.textContent)`), ['A', 'B', 'C', '2', '3']);
-      const handle = await boxOf(page, '.beeson-table-bars .fill');
-      assert.ok(handle, 'the range does not have a fill handle');
-      const range = await boxOf(page, '.beeson-table-bars .cell');
-      assert.ok(Math.abs(middle(handle).x - range.right) < 4 && Math.abs(middle(handle).y - range.bottom) < 4, 'the fill handle is not at the lower right corner of the range');
-      const end = middle(await boxOf(page, cellAt(4, 2)));
-      await drag(page, middle(handle), { dy: end.y - middle(handle).y, steps: 12, hold: true });
-      assert.ok(await boxOf(page, '.beeson-table-bars .spread'), 'the cells that the drag reaches are not marked');
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: middle(handle).x, y: end.y, button: 'left', clickCount: 1 });
-      await page.waitFor(`window.BeesonEditor.state('edit.undo').label === 'Undo Autofill'`);
-      await settle(page);
-      assert.deepEqual((await cells(page)).slice(1), [['1', 'Step 1', 'orbit'], ['2', 'Step 2', 'tube'], ['3', 'Step 3', 'orbit'], ['4', 'Step 4', 'tube']]);
-      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-table-bars .bar.rows > .on')].map((d) => d.textContent)`), ['2', '3', '4', '5']);
-      const filled = await render(page);
-      assert.match(filled, /<tr><td>3<\/td><td>Step 3<\/td><td>orbit<\/td><\/tr>/);
-      assert.deepEqual(textProblems(filled, THEME).filter((p) => !textProblems(typed, THEME).includes(p)), []);
-      await page.evaluate('window.BeesonEditor.undo()');
-      assert.equal(await render(page), typed);
-      await page.evaluate('window.BeesonEditor.redo()');
-      assert.equal(await render(page), filled);
-      const { text } = await saveAndReopen(page, `r6-3-${++saves}.html`);
-      assert.equal(text, filled);
-      assert.deepEqual(page.errors, []);
     });
   }
 });

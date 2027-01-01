@@ -109,9 +109,10 @@ function refused(app: App, presence: Presence, spanned: () => Element[], c: Comm
       if (by) return by;
     }
   }
-  const els = (arg as { els?: unknown } | null | undefined)?.els;
-  if (c.id.startsWith('arrange.') && Array.isArray(els)) {
-    for (const el of els) {
+  const { el: at, els } = (arg ?? {}) as { el?: unknown; els?: unknown };
+  const named = Array.isArray(els) ? els : c.id.startsWith('steps.') && at instanceof Element ? [at] : null;
+  if (named && /^(arrange|steps)\./.test(c.id)) {
+    for (const el of named) {
       const by = el instanceof Element && presence.holderOf(el);
       if (by) return by;
     }

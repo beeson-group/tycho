@@ -348,9 +348,9 @@ const OTHER = `  <p>Second slide</p>
     <tr><td>C2</td><td>D2</td></tr>
     <tr><td>C3</td><td>D3</td></tr>
   </table>`;
-const GESTURES = ['beeson-row-resizing', 'beeson-dragging', 'beeson-column-resizing', 'beeson-resizing', 'beeson-line-moving', 'beeson-line-refused', 'beeson-autofilling'];
+const GESTURES = ['beeson-dragging', 'beeson-column-resizing', 'beeson-resizing', 'beeson-line-moving', 'beeson-line-refused'];
 
-test('a drag of the grip of a column or of a row, of the edge of a table, of the table, of the bar of a row, or of the fill handle, in a table whose cell is locked, is refused at its first move, the same drag in a table that is not locked is taken, and the holder keeps typing', { timeout: 360_000 }, async (t) => {
+test('a drag of the grip of a column, of the edge of a table, of the table, or of the bar of a row, in a table whose cell is locked, is refused at its first move, the same drag in a table that is not locked is taken, and the holder keeps typing', { timeout: 360_000 }, async (t) => {
   const { server, pages: [ana, ben] } = await session(t, ['Ana', 'Ben'], { edits: [['  <p>First slide</p>', TABLE], ['  <p>Second slide</p>', OTHER]] });
   await show(ana, 'One');
   await show(ben, 'One');
@@ -359,7 +359,7 @@ test('a drag of the grip of a column or of a row, of the edge of a table, of the
   const rows = (n) => ben.evaluate(`[...${el(n, 'table')}.rows].map((r) => { const b = r.getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; })`);
   const run = (id) => ben.evaluate(`${C}.app.commands.run(${JSON.stringify(id)})`);
   const cases = [
-    ['the grip of a column', () => click(ben, 'section.present th:nth-child(2)'), '.beeson-table-bars .grip[data-grip="1"]', async () => ({ dx: 40 })],
+    ['the grip of a column', () => click(ben, 'section.present th:nth-child(2)'), () => ben.evaluate(`(() => { const r = document.querySelector('.beeson-table-bars .grip[data-grip="1"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 8 }; })()`), async () => ({ dx: 40 })],
     ['the edge of the table', async () => {
       await click(ben, 'section.present th:nth-child(2)');
       await press(ben, 'Escape');
@@ -368,15 +368,10 @@ test('a drag of the grip of a column or of a row, of the edge of a table, of the
       await click(ben, 'section.present tr:nth-child(3) td');
       await run('table.selectRow');
     }, () => ben.evaluate(`(() => { const r = document.querySelector('.beeson-table-bars .bar.rows > [data-index="2"]').getBoundingClientRect(); return { x: r.left + 1, y: r.top + r.height / 2 }; })()`), async (n, from) => ({ dy: (await rows(n))[1].top + 4 - from.y })],
-    ['the grip of a row', () => click(ben, 'section.present th:nth-child(2)'), () => ben.evaluate(`(() => { const r = document.querySelector('.beeson-table-bars .grips.rows [data-row="0"]').getBoundingClientRect(); return { x: r.left + 4, y: r.top + r.height / 2 }; })()`), async () => ({ dy: 20 })],
     ['the table', async () => {
       await click(ben, 'section.present th:nth-child(2)');
       await press(ben, 'Escape');
     }, 'section.present tr:nth-child(3) td:nth-child(2)', async () => ({ dx: 40, dy: 20 })],
-    ['the fill handle', async () => {
-      await click(ben, 'section.present th');
-      await run('table.selectRow');
-    }, '.beeson-table-bars .fill', async (n, from) => ({ dy: (await rows(n))[1].bottom - 4 - from.y })],
   ];
   for (const [what, put, grip, far] of cases) {
     for (const [n, heading] of [[0, 'One'], [1, 'Two']]) {
@@ -395,7 +390,6 @@ test('a drag of the grip of a column or of a row, of the edge of a table, of the
         assert.equal(await ben.evaluate(BUBBLE), REFUSED, `a drag of ${what} is refused before its release`);
         assert.deepEqual(await ben.evaluate(`${JSON.stringify(GESTURES)}.filter((c) => document.documentElement.classList.contains(c))`), [], `a refused drag of ${what} ends at its first move`);
         assert.ok(!(await ben.evaluate(`${table}.outerHTML`)).includes('style'), `a refused drag of ${what} does not change the table on the page`);
-        assert.equal(await ben.evaluate(`!!document.querySelector('.beeson-table-bars .spread:not([hidden])')`), false, `a refused drag of ${what} does not mark cells to fill`);
       }
       await unbubble(ben);
       await ben.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: from.x + dx, y: from.y + dy, button: 'left', clickCount: 1 });

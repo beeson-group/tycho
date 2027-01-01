@@ -185,25 +185,24 @@ test('a row of a tab in the Steps pane shows its tab', { timeout: 120000 }, asyn
   await run(page, 'view.steps');
   const row = `[...document.querySelectorAll('.beeson-edit-side .rows .row.tab')].find((r) => r.textContent.includes('second form'))`;
   await page.waitFor(`!!${row}?.getBoundingClientRect().width`);
-  await click(page, await boxOf(page, `${row}.querySelector('.body')`));
+  await click(page, await boxOf(page, row));
   await page.waitFor(`${tab(1)}.getAttribute('aria-pressed') === 'true'`);
   assert.equal(await page.evaluate(`getComputedStyle(document.getElementById('two-text')).visibility`), 'visible');
   assert.deepEqual(page.errors, []);
 });
 
-test('a row of a tab in the Steps pane cannot be given a step, a start, or an effect', { timeout: 120000 }, async (t) => {
+test('a row of a tab in the Steps pane has no menu, and cannot be given a step or an effect', { timeout: 120000 }, async (t) => {
   const page = await open(t);
   await run(page, 'view.steps');
   const row = `[...document.querySelectorAll('.beeson-edit-side .rows .row.tab')].find((r) => r.textContent.includes('second form'))`;
   await page.waitFor(`!!${row}?.getBoundingClientRect().width`);
-  await click(page, await boxOf(page, `${row}.querySelector('.chip')`));
-  await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
-  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => i.querySelector('.label').textContent)`), ['Play From Step 2']);
-  await press(page, 'Escape');
-  await page.waitFor(`!document.querySelector('.beeson-edit-menu')`);
-  await click(page, await boxOf(page, `${row}.querySelector('.body')`));
+  await click(page, await boxOf(page, row));
   await page.waitFor(`${row}.classList.contains('selected')`);
-  assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-side .detail').classList.contains('off')`), true);
+  assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-side .play').title`), 'Play From Step 2');
+  await click(page, await boxOf(page, row), { button: 'right' });
+  await page.evaluate(`${row}.focus()`);
+  await press(page, 'Enter');
+  assert.equal(await page.evaluate(`${row}.querySelector('button') ?? document.querySelector('.beeson-edit-menu')`), null);
   assert.equal(await page.evaluate(`window.BeesonEditor.state('steps.earlier').enabled`), false);
   assert.equal(await page.evaluate(`window.BeesonEditor.state('steps.later').enabled`), false);
   const child = `document.querySelector('.present .r-stack').children[1]`;

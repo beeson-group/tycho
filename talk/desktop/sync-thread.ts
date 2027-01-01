@@ -1,6 +1,6 @@
 import { MessageChannel, Worker, type MessagePort } from 'node:worker_threads';
 import { SyncError } from '../src/sync/talk.ts';
-import type { Failed, FromWorker, Meeting, Met, SyncCalls, ToWorker } from './sync-calls.ts';
+import { errorOf, failedOf, type FromWorker, type Meeting, type Met, type SyncCalls, type ToWorker } from './sync-calls.ts';
 import type { SyncWorkerData } from './sync-worker.ts';
 
 type Given<Name extends keyof SyncCalls> = Parameters<SyncCalls[Name]>[0];
@@ -10,12 +10,6 @@ export type SyncThreadOptions = { dir: string; meet: (meeting: Meeting) => Met; 
 
 export const closed = () => new SyncError(0, 'closed', 'the sync was ended');
 export const isClosed = (e: unknown) => e instanceof SyncError && e.code === 'closed';
-
-const errorOf = ({ message, status, code }: Failed): Error => (code === undefined ? new Error(message) : new SyncError(status ?? 0, code, message));
-const failedOf = (e: unknown): Failed => {
-  const { message, status, code } = e as SyncError;
-  return e instanceof SyncError ? { message, status, code } : { message };
-};
 
 export class SyncThread {
   onEnd: (() => void) | null = null;

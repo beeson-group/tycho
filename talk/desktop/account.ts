@@ -1,14 +1,14 @@
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
+import type { DeviceProfile } from '../app/server/store.ts';
 import { PersonKey } from '../src/sync/seal.ts';
 import { SyncAccount, SyncError } from '../src/sync/talk.ts';
 import { patient } from './patient.ts';
 import type { Registration } from './registration.ts';
 import { KeyGists, removeToken, tokensOf, type Tokens } from './sign-in.ts';
 
-export type Profile = { id: number; login: string; name: string; email: string; avatarUrl: string };
 export type Keychain = { seal: (text: string) => Promise<string>; open: (sealed: string) => Promise<string> };
-type Kept = { profile: Profile; key: string; tokens: Tokens; session: string };
-export type SignedIn = { profile: Profile; account: SyncAccount };
+type Kept = { profile: DeviceProfile; key: string; tokens: Tokens; session: string };
+export type SignedIn = { profile: DeviceProfile; account: SyncAccount };
 
 export type AccountOptions = {
   file: string;
@@ -38,7 +38,7 @@ export class DeviceAccount {
     return this.signedIn;
   }
 
-  get profile(): Profile | null {
+  get profile(): DeviceProfile | null {
     return this.kept?.profile ?? null;
   }
 
@@ -92,7 +92,7 @@ export class DeviceAccount {
     await Promise.race([this.leaving, new Promise((done) => setTimeout(done, LEAVE_MS).unref())]);
   }
 
-  private async keyOf(session: string, gists: KeyGists): Promise<{ key: PersonKey; profile: Profile }> {
+  private async keyOf(session: string, gists: KeyGists): Promise<{ key: PersonKey; profile: DeviceProfile }> {
     const { server: url } = this.options.registration;
     for (;;) {
       const candidate = await PersonKey.make();

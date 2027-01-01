@@ -1,4 +1,5 @@
 import type { Patch, Version } from '../src/session/protocol.ts';
+import { SyncError } from '../src/sync/talk.ts';
 
 export type Kind = 'talk' | 'start' | 'state' | 'parts' | 'change' | 'base' | 'file';
 export type Row = [kind: Kind, name: string | number, value: string];
@@ -29,6 +30,12 @@ export type SyncCalls = {
 export type Meeting = { project: string; v: Version | null; batch: Batch | null; patches: Patch[] | null };
 export type Met = { v: Version; ops: Patch[][] | null; text: string | null; stored: boolean } | { error: string };
 export type Failed = { message: string; status?: number; code?: string };
+
+export const errorOf = ({ message, status, code }: Failed): Error => (code === undefined ? new Error(message) : new SyncError(status ?? 0, code, message));
+export const failedOf = (e: unknown): Failed => {
+  const { message, status, code } = e as SyncError;
+  return e instanceof SyncError ? { message, status, code } : { message: String(message ?? e) };
+};
 
 export type ToWorker = { id: number; name: keyof SyncCalls; given: unknown } | { session: string } | { sessionFailed: Failed };
 export type FromWorker = { id: number; value: unknown } | { id: number; failed: Failed } | { meet: Meeting } | { renew: true };

@@ -9,7 +9,20 @@ import type { Version } from '../src/session/protocol.ts';
 import { PersonKey, TalkKey, toBase64Url, utf8, type Bytes } from '../src/sync/seal.ts';
 import { Order, PIECE_BYTES, SyncAccount, SyncError, SyncTalk, type Change, type Source, type Start, type TalkState } from '../src/sync/talk.ts';
 import { patient } from './patient.ts';
-import type { Batch, Content, Failed, FromWorker, Met, PartInfo, Row, SavedRows, SyncCalls, SyncResult, ToWorker } from './sync-calls.ts';
+import {
+  errorOf,
+  failedOf,
+  type Batch,
+  type Content,
+  type FromWorker,
+  type Met,
+  type PartInfo,
+  type Row,
+  type SavedRows,
+  type SyncCalls,
+  type SyncResult,
+  type ToWorker,
+} from './sync-calls.ts';
 import { swapped } from './swapped.ts';
 
 type KeptStart = Omit<Start, 'text'> & { file: string };
@@ -338,11 +351,6 @@ async function writePart(talk: SyncTalk, name: string, content: Content): Promis
   }
 }
 
-const failedOf = (e: unknown): Failed => {
-  const { message, status, code } = e as SyncError;
-  return e instanceof SyncError ? { message, status, code } : { message: String(message ?? e) };
-};
-
 port.on('message', (message: ToWorker) => {
   if ('session' in message) for (const { done } of renewals.splice(0)) done((account.session = message.session));
   else if ('sessionFailed' in message) for (const { fail } of renewals.splice(0)) fail(errorOf(message.sessionFailed));
@@ -357,5 +365,3 @@ port.on('message', (message: ToWorker) => {
       );
   }
 });
-
-const errorOf = ({ message, status, code }: Failed): Error => (code === undefined ? new Error(message) : new SyncError(status ?? 0, code, message));

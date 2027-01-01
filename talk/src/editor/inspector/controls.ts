@@ -13,8 +13,7 @@ const CSS = `
 .beeson-edit-inspector .panel.format { padding: 0 0 16px; font: 13px/1.35 var(--ed-font); }
 .beeson-edit-inspector .ed-sec { padding: 12px 16px; border-top: 1px solid var(--ed-line); }
 .beeson-edit-inspector .ed-panes > :first-child .ed-sec:first-child { border-top: 0; padding-top: 4px; }
-.beeson-edit-inspector .ed-sec > h5, .beeson-edit-inspector .ed-field > h5 { margin: 0 0 8px; font: 600 13px/1.3 var(--ed-font); color: var(--ed-text); }
-.beeson-edit-inspector .ed-field > h5 { margin: 0 0 2px; }
+.beeson-edit-inspector .ed-sec > h5 { margin: 0 0 8px; font: 600 13px/1.3 var(--ed-font); color: var(--ed-text); }
 .beeson-edit-inspector .ed-row { display: flex; align-items: flex-start; gap: 8px; }
 .beeson-edit-inspector .ed-sec > * + * { margin-top: 8px; }
 .beeson-edit-inspector .ed-sec > h5 + * { margin-top: 0; }
@@ -28,14 +27,12 @@ const CSS = `
 .beeson-edit-inspector .ed-seg button:not(:disabled):not([aria-pressed="true"]):hover { background: var(--ed-hover); }
 .beeson-edit-inspector .ed-seg button:not(:disabled):active { background: var(--ed-pressed); }
 .beeson-edit-inspector .ed-seg button:disabled { color: var(--ed-faint); }
-.beeson-edit-inspector .ed-seg .b { font: 700 14px/1 Georgia, "Times New Roman", serif; }
-.beeson-edit-inspector .ed-seg .i { font: italic 14px/1 Georgia, "Times New Roman", serif; }
-.beeson-edit-inspector .ed-seg .mono { font: 11px/1 ui-monospace, Menlo, Consolas, monospace; }
 .beeson-edit-inspector .ed-row:has(> .ed-icons) { align-items: center; justify-content: space-between; min-height: 36px; margin: 0 -8px; }
 .beeson-edit-inspector .ed-icons { display: flex; }
 .beeson-edit-inspector .ed-icon { flex: none; display: grid; place-items: center; width: 34px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ed-text); cursor: default; }
 .beeson-edit-inspector .ed-icon:not(:disabled):hover { background: var(--ed-hover); }
 .beeson-edit-inspector .ed-icon[aria-pressed="true"] { background: var(--ed-pressed); }
+.beeson-edit-inspector .ed-icon[aria-pressed="mixed"] { background: color-mix(in srgb, var(--ed-pressed) 50%, transparent); }
 .beeson-edit-inspector .ed-icon:disabled { color: var(--ed-faint); }
 .beeson-edit-inspector .ed-btn { flex: 1; height: 26px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--ed-pressed); color: var(--ed-text); display: flex; align-items: center; justify-content: center; gap: 5px; font: 12px/1 var(--ed-font); white-space: nowrap; cursor: default; }
 .beeson-edit-inspector .ed-btn:not(:disabled):hover { background: color-mix(in srgb, var(--ed-pressed), var(--ed-text) 6%); }
@@ -73,21 +70,23 @@ const CSS = `
 .beeson-edit-inspector :is(.ed-check, .ed-drop):not(.off):hover, .beeson-edit-inspector .ed-drop:has([aria-expanded="true"]) { background: var(--ed-hover); }
 .beeson-edit-inspector .ed-warn { position: relative; z-index: 1; flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ed-guide); cursor: default; }
 .beeson-edit-inspector .ed-warn:hover { background: var(--ed-pressed); }
-@media (hover: none) { .beeson-edit-inspector :is(.ed-line, .ed-row:has(> .ed-icons)) { min-height: 44px; } .beeson-edit-inspector .ed-icon { height: 40px; } .beeson-edit-inspector .ed-warn { width: 40px; height: 40px; } }
-.beeson-edit-inspector .ed-field { display: flex; flex-direction: column; gap: 4px; }
-.beeson-edit-inspector .ed-field textarea, .beeson-edit-inspector .ed-field input { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 0; border-radius: 6px; background: var(--ed-control); box-shadow: inset 0 0 0 1px var(--ed-control-line); color: var(--ed-text); font: 12px/1.4 var(--ed-font); resize: vertical; }
-.beeson-edit-inspector .ed-field input { height: 26px; padding: 0 8px; }
-.beeson-edit-inspector .ed-field textarea:disabled, .beeson-edit-inspector .ed-field input:disabled { color: var(--ed-faint); background: transparent; }
+.beeson-edit-inspector .ed-field { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; }
+.beeson-edit-inspector .ed-field > h5 { margin: 0; color: var(--ed-muted); font: 13px/18px var(--ed-font); }
+.beeson-edit-inspector .ed-field :is(input, textarea) { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--ed-line); border-radius: 10px; background: transparent; color: var(--ed-text); font: 13px/18px var(--ed-font); resize: none; }
+.beeson-edit-inspector .ed-field input { height: 36px; }
+.beeson-edit-inspector .ed-field :is(input, textarea):disabled { color: var(--ed-faint); }
+@media (hover: none) { .beeson-edit-inspector :is(.ed-line, .ed-row:has(> .ed-icons)) { min-height: 44px; } .beeson-edit-inspector .ed-icon { height: 40px; } .beeson-edit-inspector .ed-field input { height: 44px; } .beeson-edit-inspector .ed-warn { width: 40px; height: 40px; } }
 .beeson-edit-inspector .ed-note { color: var(--ed-muted); font: 11px/1.35 var(--ed-font); }
 .beeson-edit-inspector .ed-note.warn { color: var(--ed-guide); }
-.beeson-edit-inspector .ed-note[hidden] { display: none; }
+.beeson-edit-inspector .ed-panes [hidden] { display: none; }
 .beeson-edit-inspector .ed-chooser { display: flex; align-items: center; gap: 12px; margin: 6px 16px 12px; padding: 10px; border-radius: 9px; background: var(--ed-control); box-shadow: 0 0 0 1px var(--ed-line), 0 1px 2px rgba(0, 0, 0, 0.06); }
 .beeson-edit-inspector .ed-chooser .thumb { flex: 0 0 auto; display: flex; }
 .beeson-edit-inspector .ed-chooser .what { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .beeson-edit-inspector .ed-chooser .what span:first-child { color: var(--ed-muted); font-size: 11px; }
 .beeson-edit-inspector .ed-chooser .what span:last-child { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.beeson-edit-inspector .ed-swatches { display: flex; flex: 1; justify-content: space-between; }
-.beeson-edit-inspector .ed-swatches button { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 0 0 1px var(--ed-edge); cursor: default; }
+.beeson-edit-inspector .ed-swatches { display: flex; flex: 1; align-items: center; justify-content: space-between; height: 44px; }
+.beeson-edit-inspector .ed-swatches button { position: relative; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 0 0 1px var(--ed-edge); cursor: default; }
+.beeson-edit-inspector .ed-swatches button::after { content: ""; position: absolute; inset: -10px -6px; }
 .beeson-edit-inspector .ed-swatches button[aria-pressed="true"] { outline: 2px solid var(--ed-select); outline-offset: 2px; }
 .beeson-edit-inspector .ed-swatches button[aria-pressed="mixed"] { outline: 2px dashed var(--ed-select); outline-offset: 2px; }
 .beeson-edit-inspector .ed-swatches button:disabled { opacity: 0.35; }
@@ -137,6 +136,15 @@ export function kept(c: Control, on: () => boolean): Control {
   return { ...c, sync };
 }
 
+export function shownWhen(c: Control, on: () => boolean): Control {
+  const sync = () => {
+    c.el.hidden = !on();
+    if (!c.el.hidden) c.sync();
+  };
+  sync();
+  return { ...c, sync };
+}
+
 export function keepFocus(el: HTMLElement): void {
   el.addEventListener('pointerdown', (ev) => ev.preventDefault());
   el.addEventListener('mousedown', (ev) => ev.preventDefault());
@@ -154,7 +162,7 @@ export type Run = ReturnType<typeof runner>;
 
 const stateOf = (app: App, id: string) => (app.commands.get(id) ? app.commands.state(id) : null);
 
-export type Item = { command: string; arg?: unknown; icon?: string; text?: string | (() => Node); title?: string; pressed?: () => boolean | 'mixed' | null };
+export type Item = { command: string; off?: string; arg?: unknown; icon?: string; text?: string | (() => Node); title?: string; pressed?: () => boolean | 'mixed' | null };
 
 function itemButton(app: App, run: Run, item: Item, className: string): { el: HTMLButtonElement; sync(): void } {
   const b = make('button', className);
@@ -165,7 +173,7 @@ function itemButton(app: App, run: Run, item: Item, className: string): { el: HT
   else if (item.text) b.append(make('span', '', item.text));
   if (item.title && typeof item.text !== 'string') b.setAttribute('aria-label', item.title);
   keepFocus(b);
-  b.addEventListener('click', () => void run(item.command, item.arg));
+  b.addEventListener('click', () => void run((b.getAttribute('aria-pressed') === 'true' && item.off) || item.command, item.arg));
   const sync = () => {
     const s = stateOf(app, item.command);
     b.disabled = !s?.enabled;
@@ -194,6 +202,44 @@ export const iconButton = (app: App, run: Run, item: Item): Control => itemButto
 
 export function button(app: App, run: Run, item: Item): Control {
   return itemButton(app, run, item, 'ed-btn');
+}
+
+type SwatchOptions = {
+  label: string;
+  tones: readonly [string, string, string][];
+  command(tone: string): string;
+  choose?(tone: string): unknown;
+  pressed?(): (tone: string) => boolean | 'mixed';
+};
+
+export function swatches(app: App, run: Run, o: SwatchOptions): Control {
+  const el = make('div', 'ed-swatches');
+  el.setAttribute('role', 'group');
+  el.setAttribute('aria-label', o.label);
+  const buttons = o.tones.map(([tone, label, token]) => {
+    const b = make('button');
+    b.type = 'button';
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.dataset.command = o.command(tone);
+    keepFocus(b);
+    b.addEventListener('click', () => void (o.choose ? o.choose(tone) : run(o.command(tone))));
+    el.append(b);
+    return { b, tone, token };
+  });
+  const sync = () => {
+    const slide = app.current() ?? document.querySelector('.reveal');
+    const style = slide ? getComputedStyle(slide) : null;
+    const pressed = o.pressed?.();
+    for (const { b, tone, token } of buttons) {
+      const s = stateOf(app, o.command(tone));
+      b.style.setProperty('--swatch', style?.getPropertyValue(token).trim() || 'transparent');
+      b.disabled = !s?.enabled;
+      b.setAttribute('aria-pressed', b.disabled ? 'false' : String(pressed ? pressed(tone) : !!s?.checked));
+    }
+  };
+  sync();
+  return { el, sync };
 }
 
 export function toggle(text: string): { el: HTMLLabelElement; input: HTMLInputElement } {

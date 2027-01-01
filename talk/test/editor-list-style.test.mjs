@@ -542,31 +542,33 @@ describe('the chevron, ring, and dash of lists', () => {
       await roundTrip(page);
     });
 
-    if (platform === 'other') test(`the Text pane chooses the kind of a list in one selector (${platform})`, async (t) => {
+    if (platform === 'other') test(`the Text pane chooses the kind of a list by two icons, and a second press gives paragraphs (${platform})`, async (t) => {
       const page = await load(t, platform, KINDS);
       await caretIn(page, 'Bravo');
       await showPane(page, 'text');
       const kinds = () => page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector [role="group"][aria-label="List"] button')].map((b) => {
       const r = b.getBoundingClientRect();
-      return { id: b.dataset.command, text: b.textContent.trim(), pressed: b.getAttribute('aria-pressed'), height: r.height, x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      return { id: b.dataset.command, name: b.getAttribute('aria-label'), pressed: b.getAttribute('aria-pressed'), height: r.height, x: r.left + r.width / 2, y: r.top + r.height / 2 };
     })`);
       const pressed = async () => (await kinds()).map((k) => k.pressed);
       const choose = async (n) => {
         await click(page, (await kinds())[n]);
         await settle(page);
       };
-      assert.deepEqual((await kinds()).map((k) => [k.id, k.text]), [['text.list.none', 'Paragraphs'], ['text.list.ul', 'Bullets'], ['text.list.ol', 'Numbers']]);
+      assert.deepEqual((await kinds()).map((k) => [k.id, k.name]), [['text.list.ul', 'Bullets'], ['text.list.ol', 'Numbers']]);
       assert.ok((await kinds()).every((k) => k.height >= 24), `a target is less than 24 px high: ${js(await kinds())}`);
-      assert.deepEqual(await pressed(), ['false', 'true', 'false']);
-      await choose(2);
+      assert.deepEqual(await pressed(), ['true', 'false']);
+      await choose(1);
       assert.equal(await render(page), page.source.replace('<ul>\n    <li>Alpha', '<ol>\n    <li>Alpha').replace('<li>Bravo</li>\n  </ul>', '<li>Bravo</li>\n  </ol>'));
       assert.equal(await undoLabel(page), 'Undo List Style');
-      assert.deepEqual(await pressed(), ['false', 'false', 'true']);
+      assert.deepEqual(await pressed(), ['false', 'true']);
       assert.ok(await page.evaluate(`!!getSelection().anchorNode?.parentElement?.closest('li')`), 'the caret left the text');
-      await choose(1);
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(await pressed(), ['false', 'true', 'false']);
       await choose(0);
+      assert.equal(await render(page), page.source);
+      assert.deepEqual(await pressed(), ['true', 'false']);
+      await choose(0);
+      assert.equal((await state(page, 'text.list.none')).checked, true);
+      assert.deepEqual(await pressed(), ['false', 'false']);
       await roundTrip(page);
       assert.deepEqual(page.errors, []);
     });
@@ -579,7 +581,7 @@ describe('the chevron, ring, and dash of lists', () => {
       await settle(page);
       assert.deepEqual(await page.evaluate('window.BeesonEditor.selection().map((el) => el.className)'), ['dots', 'dashes']);
       if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-      const bullets = `[...document.querySelectorAll('.beeson-edit-inspector [role="group"][aria-label="List"] button')].find((b) => b.textContent.trim() === 'Bullets')`;
+      const bullets = `[...document.querySelectorAll('.beeson-edit-inspector [role="group"][aria-label="List"] button')].find((b) => b.getAttribute('aria-label') === 'Bullets')`;
       await page.waitFor(`${bullets}?.getAttribute('aria-pressed') === 'false'`);
       await click(page, await page.evaluate(`(() => { const r = ${bullets}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
       await settle(page);

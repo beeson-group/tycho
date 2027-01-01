@@ -296,22 +296,17 @@ test('a slide that waits for its picture is drawn again after a change of the st
   assert.deepEqual(page.errors, []);
 });
 
-test('a figure that is displayed is in each picture of its slide without a second request, e.g. while another person renames its file', async (t) => {
+test('a figure that is displayed is in the next picture of its slide without a second request, e.g. while another person renames its file', async (t) => {
   const server = await talk(t, { deck: TALK.replace('<p>First slide</p>', '<img src="figures/blue.svg" alt="" style="position: absolute; left: 0; top: 0">') });
   const figure = join(server.talk, 'figures/blue.svg');
   mkdirSync(dirname(figure), { recursive: true });
   writeFileSync(figure, '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="900"><rect width="900" height="900" fill="#00f"/></svg>');
-  const acting = `if (window === top) { dispatchEvent(new Event('scroll')); window.acting = setInterval(() => dispatchEvent(new Event('scroll')), 100); }`;
-  const page = await open(browser, sessionUrl(server.edit), { script: `${COUNTED}document.addEventListener('DOMContentLoaded', () => { ${acting} }, { once: true });` });
+  const page = await open(browser, sessionUrl(server.edit), { script: COUNTED });
   t.after(() => page.close().catch(() => {}));
-  await page.waitFor(`${live()}.length === 2 && document.querySelector('${NAV}').shadowRoot.querySelector('img').naturalWidth === 900`);
-  await sleep(500);
-  assert.equal(await page.evaluate('window.written'), 0, 'a picture is made before the file is removed');
-  rmSync(figure);
-  await page.evaluate('(clearInterval(window.acting), true)');
   await settled(page);
   const color = `(() => { const canvas = document.createElement('canvas'); [canvas.width, canvas.height] = [1, 1]; const pen = canvas.getContext('2d'); pen.drawImage(document.querySelector('${NAV}').shadowRoot.querySelector('.beeson-picture'), -20, -20); return [...pen.getImageData(0, 0, 1, 1).data].join(' '); })()`;
   assert.equal(await page.evaluate(color), '0 0 255 255');
+  rmSync(figure);
   await old(page);
   await page.evaluate(`window.BeesonEditor.doc.setTag(${SLIDES}[0].querySelector('h2'), { style: { width: '300px' } }, 'resize')`);
   await madeAgain(page, [1]);

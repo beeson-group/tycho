@@ -1394,7 +1394,7 @@ function installBars(app: App): void {
     cancelAnimationFrame(frame);
     draw();
   };
-  app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], refresh);
+  app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout', 'live'], refresh);
   document.addEventListener('selectionchange', () => {
     if (shown || cellAt(app)) refresh();
   });

@@ -15,9 +15,8 @@ const boxes = `(() => {
   return { viewer: b(v.getBoundingClientRect()), canvas: c ? b(c.getBoundingClientRect()) : null };
 })()`;
 
-async function viewerSelected(browser, { constrain = null } = {}) {
+async function viewerSelected(browser) {
   const page = await editorPage(browser, { deck: 'test-deck-3d.html', clear: true });
-  if (constrain) await page.evaluate(`(() => { localStorage.setItem('beeson-edit-constrain-viewer', '${constrain}'); return true; })()`);
   const n = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('tycho-viewer'))`);
   assert.ok(n >= 0, 'the slide with a tycho viewer is not found');
   await page.evaluate(`(() => { Reveal.slide(${n}, 0); return true; })()`);
@@ -54,15 +53,15 @@ test('a corner of a tycho viewer resizes its box at its aspect, with its width a
   assert.deepEqual(page.errors, []);
 });
 
-test('a grip at a side of a tycho viewer changes one dimension while Constrain Proportions is off, and one undo takes it back', { timeout: 180000 }, async (t) => {
+test('a corner of a tycho viewer dragged with Shift changes its width and its height by themselves, and one undo takes it back', { timeout: 180000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
-  const page = await viewerSelected(browser, { constrain: 'off' });
+  const page = await viewerSelected(browser);
   const before = await page.evaluate(boxes);
-  await drag(page, '.beeson-grip[data-handle="s"]', { dy: 60 });
+  await drag(page, '.beeson-grip[data-handle="se"]', { dx: -60, dy: 60, modifiers: 'Shift' });
   await page.waitFor(`/height: \\d+px/.test(document.querySelector(${JSON.stringify(VIEWER)}).getAttribute('style') ?? '')`);
   const style = await styleOf(page);
-  assert.ok(Math.abs(px(style, 'width') - before.viewer.w) < 1, `the width is changed: ${style}`);
+  assert.ok(px(style, 'width') < before.viewer.w - 20, `the width is not smaller: ${style}`);
   assert.ok(px(style, 'height') > before.viewer.h + 20, `the height is not larger: ${style}`);
   await page.evaluate('window.BeesonEditor.undo()');
   assert.doesNotMatch(await styleOf(page), /(^|;\s*)(width|height):/, 'one undo does not take the size off');
@@ -75,7 +74,6 @@ test('the Height field of the Arrange pane resizes a tycho viewer at its aspect,
   t.after(() => browser.close());
   const page = await viewerSelected(browser);
   const before = await page.evaluate(boxes);
-  assert.equal(await page.evaluate(`window.BeesonEditor.state('arrange.constrainProportions').enabled`), true, 'Constrain Proportions is not offered for a viewer');
   await page.evaluate(`(() => { window.BeesonEditor.exec('arrange.setSize', { h: 900 }); return true; })()`);
   const style = await styleOf(page);
   assert.equal(px(style, 'height'), 900, `the height is not written as typed: ${style}`);

@@ -16,10 +16,23 @@ const pngOf = (canvas: HTMLCanvasElement): Promise<Uint8Array> =>
     canvas.toBlob((blob) => (blob ? blob.arrayBuffer().then((b) => done(new Uint8Array(b)), fail) : fail(new Error('the page could not be written as a PNG'))), 'image/png'),
   );
 
-export async function render(pdf: Uint8Array, page: number, modes: Mode[], tones: Record<'dark' | 'light', Tones>): Promise<Rendered> {
+function opened(pdf: Uint8Array): ReturnType<PdfLib['getDocument']> {
   const lib = (globalThis as { pdfjsLib?: PdfLib }).pdfjsLib;
   if (!lib) throw new Error('theme/vendor/pdfjs/pdf.js is not loaded');
-  const task = lib.getDocument({ data: pdf.slice(), isEvalSupported: false });
+  return lib.getDocument({ data: pdf.slice(), isEvalSupported: false });
+}
+
+export async function pages(pdf: Uint8Array): Promise<number> {
+  const task = opened(pdf);
+  try {
+    return (await task.promise).numPages;
+  } finally {
+    void task.destroy();
+  }
+}
+
+export async function render(pdf: Uint8Array, page: number, modes: Mode[], tones: Record<'dark' | 'light', Tones>): Promise<Rendered> {
+  const task = opened(pdf);
   const canvas = document.createElement('canvas');
   try {
     const doc = await task.promise;
@@ -49,7 +62,7 @@ export async function render(pdf: Uint8Array, page: number, modes: Mode[], tones
 
 declare global {
   interface Window {
-    BeesonPdf?: { render: typeof render };
+    BeesonPdf?: { render: typeof render; pages: typeof pages };
   }
 }
-window.BeesonPdf = { render };
+window.BeesonPdf = { render, pages };

@@ -327,25 +327,6 @@ export function install(app: App): void {
     },
   });
   c.define({
-    id: 'math.hold',
-    label: 'Keep Through the Next Step',
-    enabled: (a) => {
-      const d = displayOf(formulaOf(a));
-      return !!d && !!a.pairing?.elements.get(d)?.open;
-    },
-    checked: (a) => {
-      const d = displayOf(formulaOf(a));
-      return !!d && !!a.pairing?.elements.get(d)?.open && 'data-keep' in a.doc.tagState(d).attrs;
-    },
-    undoable: true,
-    run: (a) => {
-      const d = displayOf(formulaOf(a));
-      if (!d) return;
-      const on = 'data-keep' in a.doc.tagState(d).attrs;
-      a.doc.setTag(d, { attrs: { 'data-keep': on ? null : '' } }, 'hold');
-    },
-  });
-  c.define({
     id: 'math.color',
     label: 'Color Symbol at Step',
     enabled: (a) => !!formulaOf(a),

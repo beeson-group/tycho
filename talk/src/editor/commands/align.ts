@@ -1,12 +1,11 @@
 import type { App } from '../app.ts';
 import type { Command } from '../commands.ts';
-import { BOXED, CONTAINER, LINE, RESIZABLE, STRETCHED, aspectOf, captionEls, captionsOf, pictureReach, constrained, cssWidth, frameOf, frameRect, isTextSized, kindOf, movableOf, objectsOf, orientedBox, pictureOf, pictureSize, sizedOf, snapBoxOf, toSlide, unturnedRect } from '../canvas/hit.ts';
+import { BOXED, CONTAINER, LINE, RESIZABLE, STRETCHED, aspectOf, captionEls, captionsOf, pictureReach, constrained, cssWidth, frameOf, frameRect, isTextSized, movableOf, objectsOf, orientedBox, pictureOf, pictureSize, sizedOf, snapBoxOf, toSlide, unturnedRect } from '../canvas/hit.ts';
 import type { Box } from '../canvas/snap.ts';
 import { angleOf, locked, placeOf, record, withCorners, writePlace, type Change, type Place } from '../canvas/drag.ts';
 import { groupFrame, groupReach, turned } from '../canvas/frames.ts';
 import { groupAngle, groupOf } from './order.ts';
 import { declarationProblem } from '../model/scope.ts';
-import { store } from '../ui/dom.ts';
 import { formatTargets } from '../text/targets.ts';
 
 export type Side = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
@@ -471,26 +470,11 @@ export function commands(): Command[] {
       app.invalidate('content');
     },
   });
-  list.push({
-    id: 'arrange.constrainProportions',
-    label: 'Constrain Proportions',
-    enabled: (app) => picturesOf(app).some(heightWritten),
-    checked: (app) => {
-      const pics = picturesOf(app);
-      return pics.length > 0 && pics.every(constrained);
-    },
-    run: (app) => {
-      const pics = picturesOf(app).filter(heightWritten);
-      const on = !pics.every(constrained);
-      for (const m of pics) store(`beeson-edit-constrain-${kindOf(m)}`, on ? 'on' : 'off');
-      app.invalidate('selection');
-    },
-  });
   return list;
 }
 
-const picturesOf = (app: App): Element[] => [...new Set(targetsOf(app).flatMap(sizedOf))].filter((m) => m.matches(RESIZABLE) && m.getBoundingClientRect().width > 0);
-const heightWritten = (el: Element): boolean => declarationProblem(el.localName, [...el.classList], 'height', '1px') === null;
+export const heightWritten = (app: App): boolean =>
+  targetsOf(app).flatMap(sizedOf).some((m) => m.matches(RESIZABLE) && m.getBoundingClientRect().width > 0 && declarationProblem(m.localName, [...m.classList], 'height', '1px') === null);
 
 export function install(app: App): void {
   for (const c of commands()) app.commands.define(c);

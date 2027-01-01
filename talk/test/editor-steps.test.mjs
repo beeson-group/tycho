@@ -4,7 +4,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { center, click, clickText, drag, frames, press, previewFrames, readAtPlay, recordPreview, render, saveAndReopen, selectFigure, selectPicture, type } from './helpers/editor.mjs';
+import { center, click, clickText, drag, frames, press, previewFrames, readAtPlay, recordPreview, render, saveAndReopen, selectPicture, type } from './helpers/editor.mjs';
 import { editProblems, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { tokenize } from '../src/editor/tokens.ts';
 
@@ -753,7 +753,6 @@ describe('center, ghost, Dim, and lines as steps', () => {
   const PLATFORMS = ['mac', 'other'];
   const DECK = 'test/pages/editor-r20-8.html';
   const SOURCE = readFileSync(DECK, 'utf8');
-  const FIGURE = '<figure class="figure-box">\n    <img src="../../figures/figure-light.png" alt="A figure">';
   const PANEL = '#beeson-edit-panel-format';
   const GHOST = '0.25';
 
@@ -921,40 +920,12 @@ describe('center, ghost, Dim, and lines as steps', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Faint writes the class ghost on a figure, a block, and a line, and each is displayed at the ghost opacity (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await selectFigure(page, '.reveal section.present figure img');
-      await selectTextElement(page, 'p', 'Shift');
-      await showPane(page, 'Arrange');
-      assert.equal(await page.evaluate(`document.querySelector('${PANEL} [data-command="arrange.faint"]')?.checked`), false);
-      await click(page, `${PANEL} label:has(> [data-command="arrange.faint"])`);
-      await frames(page);
-      const expected = edited([['<p>Alpha', '<p class="faint">Alpha'], [FIGURE, FIGURE.replace('figure-box', 'figure-box faint')]]);
-      assert.equal(await render(page), expected);
-      assert.equal(await style(page, 'figure', 'opacity'), GHOST);
-      assert.equal(await style(page, 'p', 'opacity'), GHOST);
-      assert.equal(await page.evaluate(`document.querySelector('${PANEL} [data-command="arrange.faint"]')?.checked`), true);
-      await roundTrip(page, expected, 'Undo Faint');
-      await exec(page, 'selection.clear');
-      await selectLine(page, 'svg.line');
-      await exec(page, 'arrange.faint');
-      const line = edited([['<p>Alpha', '<p class="faint">Alpha'], [FIGURE, FIGURE.replace('figure-box', 'figure-box faint')], ['<svg class="line tone-accent" width="200" height="1" style="translate: 200px 900px"><defs><marker id="line-1"', '<svg class="line tone-accent faint" width="200" height="1" style="translate: 200px 900px"><defs><marker id="line-1"']]);
-      assert.equal(await render(page), line);
-      assert.equal(await style(page, 'svg.line', 'opacity'), GHOST);
-      await exec(page, 'arrange.faint');
-      assert.equal(await render(page), expected);
-      assert.deepEqual(page.errors, []);
-    });
-
     test(`Reset Slide keeps the class ghost, and a ghosted step is displayed ghosted in the editor (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await selectTextElement(page, 'p');
-      await exec(page, 'arrange.faint');
+      const page = await load(t, platform, 3);
+      assert.equal(await style(page, 'p.faint', 'opacity'), GHOST);
       await exec(page, 'slide.reset');
       await frames(page);
-      assert.ok((await render(page)).includes('<p class="faint">Alpha'), 'Reset Slide took ghost off');
-      await page.evaluate('Reveal.slide(3)');
-      await frames(page);
+      assert.match(await render(page), /<p class="faint\b[^>]*>Iota/, 'Reset Slide took ghost off');
       assert.equal(await style(page, 'p.faint', 'opacity'), GHOST);
       assert.deepEqual(page.errors, []);
     });
@@ -1037,52 +1008,6 @@ describe('center, ghost, Dim, and lines as steps', () => {
   }
 
   for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`Oval clips a picture to an ellipse from the Image pane, and Edit Mask keeps the ellipse (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      const img = '.reveal section.present figure img';
-      await selectPicture(page, img);
-      await showPane(page, 'Image');
-      assert.equal((await state(page, 'figure.oval')).checked, false);
-      await click(page, `${PANEL} label:has(> [data-command="figure.oval"])`);
-      await frames(page);
-      const expected = edited([[FIGURE, '<figure class="figure-box" style="translate: 0px 40px">\n    <img src="../../figures/figure-light.png" alt="A figure" style="width: 600px" class="oval">']]);
-      assert.equal(await render(page), expected);
-      assert.equal(await style(page, 'figure img', 'clipPath'), 'inset(0px round 50%)');
-      assert.equal((await state(page, 'figure.oval')).checked, true);
-      await roundTrip(page, expected, 'Undo Oval');
-      await click(page, img, { count: 2 });
-      await page.waitFor(`!!document.querySelector('dialog.beeson-mask-bar[open]')`);
-      await page.evaluate(`(() => {
-      const s = document.querySelector('dialog.beeson-mask-bar input[type=range]');
-      const [lo, hi] = [Number(s.dataset.lo), Number(s.dataset.hi)];
-      s.value = String(Math.round(Math.log(1.5 / lo) / Math.log(hi / lo) * 1000));
-      s.dispatchEvent(new Event('input', { bubbles: true }));
-      return true;
-    })()`);
-      await frames(page);
-      await press(page, 'Enter');
-      await frames(page);
-      assert.match(await render(page), /<img src="\.\.\/\.\.\/figures\/figure-light\.png" alt="A figure" style="width: 600px; scale: 1\.5; clip-path: inset\(16\.667% round 50%\)" class="oval">/);
-      assert.equal(await style(page, 'figure img', 'clipPath'), 'inset(16.667% round 50%)');
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`Oval on a cropped picture keeps its crop inside the ellipse, and taking it off gives the crop back (${platform})`, async (t) => {
-      const page = await load(t, platform, 4);
-      await selectPicture(page, '.reveal section.present figure img');
-      await exec(page, 'figure.oval');
-      await frames(page);
-      const expected = edited([['<img src="../../figures/figure-light.png" alt="A cropped figure" style="scale: 2; clip-path: inset(25%)">', '<img src="../../figures/figure-light.png" alt="A cropped figure" style="scale: 2; clip-path: inset(25% round 50%)" class="oval">']]);
-      assert.equal(await render(page), expected);
-      assert.equal(await style(page, 'figure img', 'clipPath'), 'inset(25% round 50%)');
-      assert.equal(await style(page, 'figure img', 'scale'), '2');
-      await roundTrip(page, expected, 'Undo Oval');
-      await selectPicture(page, '.reveal section.present figure img');
-      await exec(page, 'figure.oval');
-      assert.equal(await render(page), SOURCE);
-      assert.deepEqual(page.errors, []);
-    });
-
     if (platform === 'other') test(`a ghosted picture replaced by a video stays ghosted (${platform})`, async (t) => {
       const page = await load(t, platform, 5);
       await page.send('Page.setInterceptFileChooserDialog', { enabled: true });

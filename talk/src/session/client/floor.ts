@@ -127,7 +127,7 @@ function refused(app: App, presence: Presence, spanned: () => Element[], c: Comm
   }
   const given = (arg as { el?: unknown } | null | undefined)?.el;
   const backdrop = given instanceof Element ? given : app.current()?.querySelector(':scope > .backdrop');
-  const off = c.id === 'figure.caption' ? sel.items[0]?.closest('figure, .figure-box') : c.id === 'slide.footnote' ? app.current()?.querySelector('.foot:not([data-generated])') : c.id === 'insert.backdrop' || c.id === 'backdrop.builtIn' ? backdrop : null;
+  const off = c.id === 'figure.caption' ? sel.items[0]?.closest('figure, .figure-box') : c.id === 'insert.backdrop' || c.id === 'backdrop.builtIn' ? backdrop : null;
   const by = off && presence.holderOf(off);
   if (by) return by;
   if (PASS.test(c.id) || (sel.kind !== 'elements' && (sel.kind !== 'text' || !(OF_TEXT.has(c.id) || retags || c.id.startsWith('arrange.'))))) return null;

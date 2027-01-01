@@ -9,7 +9,7 @@ import { launch } from '../../scripts/chrome.mjs';
 import { press as pressKeys } from '../../test/helpers/editor.mjs';
 import { every, MINUTES } from '../../src/session/client/history-types.ts';
 import { startDeviceServer } from '../server/device-server.ts';
-import { LABELS, SHOW_PLACE, SYSTEM_LABELS, UPDATE_LABELS } from '../web/src/desktop-labels.ts';
+import { LABELS, SHOW_PLACE, SYSTEM_LABELS, TRUST_LABELS, UPDATE_LABELS } from '../web/src/desktop-labels.ts';
 import { computer, program } from './helpers/computer.mjs';
 import { deckFrame } from './helpers/deck-frame.mjs';
 
@@ -681,13 +681,14 @@ for (const [desktop, screens] of [
   );
 
 const PARTS = `JSON.stringify(['.beeson-edit-titlebar', '.beeson-edit-top', '.beeson-edit-canvas', '.beeson-edit-nav', '.panel.history', '.beeson-session-history', '.beeson-session-clock', '.beeson-edit-bottom'].map((at) => { const r = document.querySelector(at).getBoundingClientRect(); return [at, r.left, r.top, r.width, r.height]; }))`;
-const HOLD = `{ const send = window.fetch; window.fetch = async (...args) => { const answer = await send(...args); if (String(args[0]).endsWith('/git')) await Promise.all([new Promise((done) => (window.letGo = done)), answer.clone().json().then((a) => (window.found = a))]); return answer; }; }`;
+const HOLD = `{ const send = window.fetch; window.fetch = async (...args) => { const answer = await send(...args); if (String(args[0]).endsWith('/git') && !window.found) await Promise.all([new Promise((done) => (window.letGo = done)), answer.clone().json().then((a) => (window.found = a))]); return answer; }; }`;
 
 async function historyOf(t, options) {
   const { open, machine, running } = await boot(t, options);
   const page = await open(options);
   const { project } = await page.ask('/api/projects', { title: 'Low Energy' });
-  await options?.prepare?.(machine, (path, body) => page.ask(`/api/projects/${project.id}/${path}`, body));
+  const { folder } = (await page.ask('/api/projects', undefined, 'GET')).projects[0];
+  await options?.prepare?.(machine, (path, body) => page.ask(`/api/projects/${project.id}/${path}`, body), folder);
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: HOLD });
   await page.goto(new URL(`/project/${project.id}`, await page.evaluate('location.href')).href);
   const inDeck = deckFrame(page, (await page.ask(`/api/projects/${project.id}`, undefined, 'GET')).deckOrigin);
@@ -701,7 +702,7 @@ async function historyOf(t, options) {
   const places = await inDeck(PARTS);
   assert.equal(await inDeck(`document.querySelector('.beeson-session-github')`), null);
   await page.evaluate('window.letGo()');
-  return { page, inDeck, until, places, machine, running, id: project.id, folder: (await page.ask('/api/projects', undefined, 'GET')).projects[0].folder };
+  return { page, inDeck, until, places, machine, running, id: project.id, folder };
 }
 
 test('the History panel of the desktop app connects a talk, commits as the person, and moves no other part', { timeout: 90_000 }, async (t) => {
@@ -736,6 +737,47 @@ test('the History panel of the desktop app connects a talk, commits as the perso
   assert.equal(machine.git(remote, 'log', '--format=%an <%ae>', 'main'), 'Ann Lee <ann@example.com>');
   assert.equal(machine.git(dir, 'status', '--porcelain'), '');
 });
+
+for (const [width, scheme] of [
+  [1440, 'light'],
+  [1440, 'dark'],
+  [390, 'light'],
+])
+  test(`at ${width} px in the ${scheme} theme, GitHub asks for trust in a folder whose repository the app did not make, and moves no other part`, { timeout: 90_000 }, async (t) => {
+    const theirs = async (machine, _ask, dir) => {
+      machine.git(dir, 'init', '-q', '-b', 'main');
+      machine.git(dir, 'add', '-A');
+      machine.git(dir, 'commit', '-qm', 'Theirs');
+      machine.git(dir, 'remote', 'add', 'origin', 'https://github.com/ann/low-energy.git');
+      machine.git(machine.remote('ann/low-energy'), 'fetch', '-q', dir, 'main:main');
+      machine.forget();
+    };
+    const { page, inDeck, until, places, machine, folder: dir } = await historyOf(t, { width, scheme, prepare: theirs });
+    const go = `document.querySelector('.beeson-session-history button.go')`;
+    const logo = `document.querySelector('.beeson-session-github')`;
+    const dialog = `document.querySelector('.dialog')`;
+    const ask = async () => {
+      await inDeck(`${logo}.click()`);
+      await page.waitFor(`!!${dialog}`);
+    };
+    await until(`!!${logo}`, 'the button GitHub');
+    await ask();
+    const parts = await page.evaluate(`[...${dialog}.querySelectorAll('h3, p, button')].map((e) => e.textContent)`);
+    assert.deepEqual(parts, [TRUST_LABELS.title, dir, TRUST_LABELS.cancel, TRUST_LABELS.trust]);
+    assert.equal(await page.evaluate(`${dialog}.getAttribute('aria-label')`), TRUST_LABELS.title);
+    assert.equal(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth && ${dialog}.scrollWidth <= ${dialog}.clientWidth`), true);
+    await press(page, '.dialog button', TRUST_LABELS.cancel);
+    await page.waitFor(`!${dialog}`);
+    await inDeck(BACK);
+    assert.equal(await inDeck(`${go}.textContent`), 'Tag Version');
+    assert.deepEqual(machine.calls().filter(({ args }) => args[0] !== '--version'), []);
+    assert.equal(await inDeck(PARTS), places);
+    await ask();
+    await press(page, '.dialog button', TRUST_LABELS.trust);
+    await until(`${go}.textContent.endsWith('Sync')`, 'the repository of the folder');
+    assert.equal(await page.evaluate(`!!${dialog}`), false);
+    assert.equal(await inDeck(PARTS), places);
+  });
 
 const PANEL_PARTS = PARTS.replace(
   "'.beeson-edit-bottom'",

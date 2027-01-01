@@ -6,6 +6,7 @@ import type { Move } from '../../../../src/references.ts';
 import { kindOf } from '../../../../src/files/tree.ts';
 import { uncovered } from '../tree.ts';
 import { ConnectDialog } from './ConnectDialog.tsx';
+import { TrustDialog } from './TrustDialog.tsx';
 import { Files } from './Files.tsx';
 import { FileView, type Draft } from './FileView.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
@@ -182,6 +183,7 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
   const [missing, setMissing] = useState(false);
   const [ready, setReady] = useState(false);
   const [hasGit, setHasGit] = useState(!desktop);
+  const [untrusted, setUntrusted] = useState('');
   const [waited, setWaited] = useState(false);
   const [historyAsked, askHistory] = useState(part === 'history');
   const fromDeck = useRef<(data: FromDeck) => void>(() => {});
@@ -502,14 +504,23 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
     }
   };
 
+  const untrustedFolder = async () => (desktop && (await api.hasGit(projectId)).untrusted) || '';
+  const untilClosed = (show: () => void) =>
+    new Promise<void>((done) => {
+      choosing.current.push(done);
+      show();
+    });
   const closeConnect = () => {
     setShowConnect(false);
+    setUntrusted('');
     for (const done of choosing.current.splice(0)) done();
   };
 
   const conflictOf = (pull?: GitPullResult) => (pull?.status === 'conflict' ? pull.message : null);
   const GIT: Record<string, (args: Record<string, unknown>) => Promise<unknown>> = {
     load: async ({ fetch }) => {
+      if (await untrustedFolder())
+        return { changes: [], ahead: 0, behind: 0, fetchError: null, repo: '', linkedBranch: 'main', autoBackupMinutes: 0, linked: false, commits: [], canEdit, canManage };
       const [st, lg] = await Promise.all([api.gitStatus(projectId, fetch === true), api.gitLog(projectId)]);
       return {
         branch: st.status.branch || st.githubBranch || 'main',
@@ -547,11 +558,13 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
       api.gitResolve(projectId, { sha: String(sha), use: String(use), ...(typeof path === 'string' ? { path } : { slide: Number(slide) }) }),
     choose: async () => {
       if (!canManage) throw new Error('owner permission required to link a repository');
+      const folder = await untrustedFolder();
+      if (folder) {
+        await untilClosed(() => setUntrusted(folder));
+        if ((await untrustedFolder()) || (await api.gitStatus(projectId)).githubRepo) return;
+      }
       await loadMeta();
-      await new Promise<void>((done) => {
-        choosing.current.push(done);
-        setShowConnect(true);
-      });
+      await untilClosed(() => setShowConnect(true));
     },
     connect: async ({ repo, branch, autoBackupMinutes }) => {
       const body = { repo: String(repo), branch: typeof branch === 'string' && branch ? branch : 'main', autoBackupMinutes: typeof autoBackupMinutes === 'number' && autoBackupMinutes >= 0 ? autoBackupMinutes : undefined };
@@ -709,6 +722,8 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
       )}
 
       {showShare && project && <ShareDialog projectId={projectId} title={project.title} canManage={canManage} onShowLink={loadMeta} onError={setError} onClose={() => setShowShare(false)} />}
+
+      {untrusted && <TrustDialog projectId={projectId} folder={untrusted} onError={setError} onClose={closeConnect} />}
 
       {showConnect && project && <ConnectDialog user={user} project={project} onConnected={loadMeta} onError={setError} onClose={closeConnect} />}
 

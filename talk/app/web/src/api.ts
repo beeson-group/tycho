@@ -224,7 +224,8 @@ export const api = {
   revokeCliToken: (id: string) => request<{ ok: true }>(`/api/auth/cli-tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   deviceSettings: () => request<DeviceSettings>('/api/device'),
-  hasGit: (id: string) => request<{ git: boolean }>(`/api/projects/${encodeURIComponent(id)}/git`),
+  hasGit: (id: string) => request<{ git: boolean; untrusted?: string }>(`/api/projects/${encodeURIComponent(id)}/git`),
+  trustFolder: (id: string) => request<{ git: boolean }>(`/api/projects/${encodeURIComponent(id)}/git/trust`, { method: 'POST', body: '{}' }),
   changeDeviceSettings: (change: Partial<DeviceSettings>) => request<DeviceSettings>('/api/device', { method: 'PATCH', body: JSON.stringify(change) }),
   saved: (again: boolean) => request<Record<string, Saved | null>>(`/api/device/saved${again ? '?again' : ''}`),
   openFolder: (folder: string) => request<{ id: string }>('/api/device/open', { method: 'POST', body: JSON.stringify({ folder }) }),

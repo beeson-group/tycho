@@ -32,7 +32,7 @@ import {
 } from './auth.ts';
 import { freeCliTokenName, MAX_TITLE } from '../convex/lib.ts';
 import { isWildcardOrigin, projectLabel, projectOrigin, type ServerConfig } from './config.ts';
-import { newFolderIn, readTalkFolder, type Device, type OpenedFolder } from './device.ts';
+import { newFolderIn, readTalkFolder, type Device, type OpenedFolder, shownPath } from './device.ts';
 import { ExportQueue } from './exports.ts';
 import { CopyGrants, serveCopy } from './grants.ts';
 import {
@@ -1653,10 +1653,17 @@ export async function startAppServer(
         (await store.listMembers(auth.tokenHash, project.id)).filter((m) => m.status === 'accepted').map((m) => ({ userId: m.userId, login: m.login, name: m.name }));
       const canManage = (r: ProjectAccess['role']) => r === 'owner';
 
-      const git = (sub === 'git' || sub.startsWith('git/')) && (await hasGit()) && mayRunGit(dir);
+      const found = (sub === 'git' || sub.startsWith('git/')) && (await hasGit());
+      const git = found && mayRunGit(dir);
 
       if (device && sub === 'git' && method === 'GET') {
-        writeJson(res, 200, { git });
+        writeJson(res, 200, { git: found, ...(found && !git && { untrusted: shownPath(dir) }) });
+        return;
+      }
+
+      if (device && sub === 'git/trust' && method === 'POST') {
+        device.repositories.add(dir);
+        writeJson(res, 200, { git: found });
         return;
       }
 

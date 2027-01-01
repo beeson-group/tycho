@@ -30,6 +30,12 @@ export const SYSTEM_LABELS = {
   quit: 'Quit tycho.talk',
 } as const;
 
+export const TRUST_LABELS = {
+  title: 'Do you trust the authors of the files in this folder?',
+  cancel: 'Cancel',
+  trust: 'Trust Folder',
+} as const;
+
 export const UPDATE_LABELS = {
   none: 'No update',
   offline: 'Offline',

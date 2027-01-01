@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import {
+import fs, {
   appendFileSync,
   cpSync,
   existsSync,
@@ -8,18 +8,21 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  renameSync,
   rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { request } from 'node:http';
+import { syncBuiltinESMExports } from 'node:module';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { personIdOf } from '../../src/edit/people.ts';
+import { Device } from '../server/device.ts';
 import { findGit } from '../server/device-git.ts';
 import { gitEnv, useGit } from '../server/git.ts';
 import { computer, program } from './helpers/computer.mjs';
@@ -27,6 +30,7 @@ import { boot, folder, releases, talkIn } from './helpers/device.mjs';
 
 const TIME = { timeout: 120_000 };
 const MINUTE = 60_000;
+const rename = fs.renameSync;
 process.env.TZ = 'America/New_York';
 const START = new Date(2027, 0, 4, 14).getTime();
 const AUTO = 'Auto-Backup (2027-01-04 14:00)';
@@ -920,9 +924,9 @@ function trapped(on, git, gitDir) {
   return { ran: () => (existsSync(ran) ? names(readFileSync(ran, 'utf8')) : []), ext: `ext::${trap('ext')}` };
 }
 
-test('in a folder with a repository that the app did not make, no git command is run, and the History panel is as without a git', TIME, async (t) => {
+test('in a folder with a repository that the app did not make, no git command is run until the person trusts the folder', TIME, async (t) => {
   const on = await device(t);
-  on.remote('ann/talk');
+  const remote = on.remote('ann/talk');
   const dir = talkIn(on.home, 'theirs');
   const git = (...args) => on.git(dir, ...args);
   git('init', '-q', '-b', 'main');
@@ -936,7 +940,7 @@ test('in a folder with a repository that the app did not make, no git command is
   const before = files();
   const talk = await on.open(dir);
   const mine = await on.create('Mine');
-  assert.deepEqual([await talk.good('git'), await on.talkOf(mine.id).good('git')], [{ git: false }, { git: true }]);
+  assert.deepEqual([await talk.good('git'), await on.talkOf(mine.id).good('git')], [{ git: true, untrusted: dir }, { git: true }]);
   on.forget();
   for (const [path, body] of ROUTES) {
     const res = await talk.api(`git/${path}`, body);
@@ -950,6 +954,44 @@ test('in a folder with a repository that the app did not make, no git command is
   git('add', '-A');
   on.fails(dir, 'fetch', '-q', 'origin');
   assert.deepEqual([...new Set(traps.ran())].sort(), ['clean', 'fsmonitor', 'hook', 'uploadpack']);
+  assert.deepEqual(await talk.good('git/trust', {}), { git: true });
+  assert.deepEqual(await talk.good('git'), { git: true });
+  const { githubRepo, status } = await talk.good('git/status');
+  assert.deepEqual([githubRepo, status.initialized, existsSync(remote)], ['ann/talk', true, true]);
+});
+
+test('a folder that was trusted is asked about again when its repository was replaced, and not after it was moved', TIME, async (t) => {
+  const on = await device(t);
+  const made = await on.create('Low Energy');
+  on.remote('ann/talk');
+  const talk = on.talkOf(made.id);
+  await talk.good('git/link', { repo: 'ann/talk' });
+  assert.deepEqual(await talk.good('git'), { git: true });
+  const places = ['first', 'second'].map((name) => join(on.home, name));
+  for (const place of places) mkdirSync(place);
+  const { folder: dir } = await talk.good('move', { to: places[0] });
+  assert.deepEqual(await talk.good('git'), { git: true });
+  const other = talkIn(on.home, 'other');
+  on.git(other, 'init', '-q');
+  renameSync(join(dir, '.git'), join(on.home, 'before.git'));
+  renameSync(join(other, '.git'), join(dir, '.git'));
+  const traps = trapped(on, (...args) => on.git(dir, ...args), join(dir, '.git'));
+  on.forget();
+  assert.deepEqual(await talk.good('git'), { git: true, untrusted: dir });
+  assert.equal((await talk.api('git/status')).status, 404);
+  assert.deepEqual(await on.tick(60), []);
+  await on.talks();
+  assert.deepEqual([on.calls(), traps.ran()], [[], []]);
+  const again = new Device(on.dataDir);
+  assert.equal(again.repositories.has(dir), false);
+  again.repositories.add(dir);
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (from === dir) throw Object.assign(new Error('another disk'), { code: 'EXDEV' });
+    return rename(from, to);
+  });
+  syncBuiltinESMExports();
+  t.after(() => (t.mock.restoreAll(), syncBuiltinESMExports()));
+  assert.equal(again.repositories.has(again.move(made.id, places[1])), true);
 });
 
 test('a talk inside another repository, and one whose files are those of a bare repository, are connected without running a program of it', TIME, async (t) => {

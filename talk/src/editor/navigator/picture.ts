@@ -35,7 +35,7 @@ async function inlined(text: string): Promise<Inlined> {
   return { text: text.replace(URLS, (_, u: string) => `url("${data.get(u)}")`), images: [...data.values()].filter((file) => file.startsWith('data:image/')) };
 }
 
-const PSEUDO = /::?[\w-]+(\([^()]*\))?/g;
+const PSEUDO = /::[\w-]+(\([^()]*\))?/g;
 function isUsed(page: Document, selector: string): boolean {
   try {
     return !!page.querySelector(selector.replace(PSEUDO, ''));
@@ -44,48 +44,39 @@ function isUsed(page: Document, selector: string): boolean {
   }
 }
 
-const escaped = (text: string): string => encodeURIComponent(text.replace(/&/g, '&amp;').replace(/</g, '&lt;'));
-
-type Rules = { text: string; selector?: string; inlined?: Promise<Inlined> };
+type Rules = { text: string; selector: string | null; inlined?: Promise<Inlined> };
 type Read = { asked: Map<string, boolean>; parts: Rules[] };
 const read = new WeakMap<CSSStyleSheet, Read>();
 function partsOf(sheet: CSSStyleSheet): Rules[] {
   const had = read.get(sheet);
   if (had && [...had.asked].every(([query, was]) => matchMedia(query).matches === was)) return had.parts;
   const asked = new Map<string, boolean>();
+  const parts: Rules[] = [];
   const holds = (query: string): boolean => {
     const is = !query || matchMedia(query).matches;
     asked.set(query, is);
     return is;
   };
-  const textsOf = (rules: CSSRuleList): { text: string; selector?: string }[] => [...rules].flatMap((rule) => {
-    if (rule instanceof CSSMediaRule) return holds(rule.conditionText) ? textsOf(rule.cssRules) : [];
-    const text = rule.cssText;
-    return [text.search(URLS) < 0 ? { text } : { text, selector: rule instanceof CSSStyleRule ? rule.selectorText : '*' }];
-  });
-  const parts: Rules[] = [];
-  let plain: string[] = [];
-  const close = () => {
-    parts.push({ text: escaped(plain.join('\n')) });
-    plain = [];
-  };
-  for (const rule of holds(sheet.media.mediaText) ? textsOf(sheet.cssRules) : []) {
-    if (!rule.selector) plain.push(rule.text);
-    else {
-      close();
-      parts.push(rule);
+  const add = (rule: CSSRule): void => {
+    if (rule instanceof CSSMediaRule) {
+      if (holds(rule.conditionText)) [...rule.cssRules].forEach(add);
+      return;
     }
-  }
-  close();
+    const text = rule.cssText;
+    const selector = rule instanceof CSSStyleRule && text.search(URLS) >= 0 ? rule.selectorText : null;
+    const last = parts.at(-1);
+    if (last && last.selector === null && selector === null) last.text += `\n${text}`;
+    else parts.push({ text, selector });
+  };
+  if (holds(sheet.media.mediaText)) [...sheet.cssRules].forEach(add);
   read.set(sheet, { asked, parts });
   return parts;
 }
 
 async function rulesOf(sheet: CSSStyleSheet, page: Document): Promise<Inlined> {
-  const used = partsOf(sheet).filter(({ selector }) => !selector || isUsed(page, selector));
+  const used = partsOf(sheet).filter(({ selector }) => selector === null || isUsed(page, selector));
   const made = await Promise.all(used.map((part) => {
-    if (!part.selector) return { text: part.text, images: [] };
-    part.inlined ??= inlined(part.text).then(({ text, images }) => ({ text: escaped(text), images }));
+    part.inlined ??= inlined(part.text).then(({ text, images }) => ({ text: encodeURIComponent(text.replace(/&/g, '&amp;').replace(/</g, '&lt;')), images }));
     part.inlined.catch(() => delete part.inlined);
     return part.inlined;
   }));

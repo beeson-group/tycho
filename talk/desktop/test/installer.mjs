@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, globSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { after, before, describe, test } from 'node:test';
 import { DIST, NAME, TALK_PACKAGE } from '../package.mjs';
 
 const FOLDER = join(DIST, 'installer');
@@ -28,21 +28,41 @@ const setOpenAtLogin = async (on) => {
   return JSON.parse(data).result.result.value;
 };
 
-test('the archive contains the signed app with the version of the release', { skip: process.platform !== 'darwin' }, () => {
-  assert.deepEqual(files, [`tycho-talk-${version}-mac-${process.arch}.zip`]);
-  const dir = mkdtempSync(join(tmpdir(), 'tycho-installer-'));
-  try {
-    read('/usr/bin/ditto', '-x', '-k', join(FOLDER, files[0]), dir);
-    const app = join(dir, `${NAME}.app`);
+describe('on macOS', { skip: process.platform !== 'darwin' }, () => {
+  const [image, archive] = ['dmg', 'zip'].map((ending) => `tycho-talk-${version}-mac-${process.arch}.${ending}`);
+  let dir;
+  before(() => (dir = mkdtempSync(join(tmpdir(), 'tycho-installer-'))));
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  const checkApp = (app) => {
     read('/usr/bin/codesign', '--verify', '--deep', '--strict', app);
     const plist = JSON.parse(read('/usr/bin/plutil', '-convert', 'json', '-o', '-', join(app, 'Contents', 'Info.plist')));
     assert.equal(plist.CFBundleIdentifier, 'talk.tycho.desktop');
     assert.equal(plist.CFBundleShortVersionString, version);
     assert.equal(plist.CFBundleVersion, version);
     assert.equal(read('/usr/bin/lipo', '-archs', join(app, 'Contents', 'MacOS', 'Electron')), process.arch === 'x64' ? 'x86_64' : process.arch);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  };
+
+  test('the archive contains the signed app with the version of the release', () => {
+    assert.deepEqual(files.toSorted(), [image, archive]);
+    read('/usr/bin/ditto', '-x', '-k', join(FOLDER, archive), dir);
+    checkApp(join(dir, `${NAME}.app`));
+  });
+
+  test('the disk image is mounted with the signed app, a link to Applications, and the places of both', () => {
+    const volume = join(dir, 'volume');
+    mkdirSync(volume);
+    read('/usr/bin/hdiutil', 'attach', join(FOLDER, image), '-readonly', '-nobrowse', '-mountpoint', volume);
+    try {
+      const shown = readdirSync(volume).filter((file) => !/^\.(fseventsd|Trashes)$/.test(file));
+      assert.deepEqual(shown.toSorted(), ['.DS_Store', 'Applications', `${NAME}.app`]);
+      assert.equal(readlinkSync(join(volume, 'Applications')), '/Applications');
+      const layout = readFileSync(join(volume, '.DS_Store'));
+      for (const file of ['Applications', `${NAME}.app`]) assert.ok(layout.includes(Buffer.concat([Buffer.from(file, 'utf16le').swap16(), Buffer.from('Iloc')])), file);
+      checkApp(join(volume, `${NAME}.app`));
+    } finally {
+      read('/usr/bin/hdiutil', 'detach', volume, '-force');
+    }
+  });
 });
 
 test(

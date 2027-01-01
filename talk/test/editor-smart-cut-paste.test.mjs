@@ -83,9 +83,8 @@ describe('a word formatted or cut with its space', () => {
   const CUTS = { 'Mod+X': async (page) => { await press(page, 'Mod+X', { command: 'cut' }); await frames(page); }, 'Cut of the Edit menu': menuCut };
 
   const FORMATS = {
-    Italic: [() => 'Mod+I', 'em'],
-    Bold: [() => 'Mod+B', 'strong'],
-    Strikethrough: [(platform) => (platform === 'mac' ? 'Mod+Shift+X' : 'Alt+Shift+5'), 's'],
+    Italic: ['Mod+I', 'em'],
+    Bold: ['Mod+B', 'strong'],
   };
 
   for (const platform of PLATFORMS) {
@@ -93,7 +92,7 @@ describe('a word formatted or cut with its space', () => {
       if (platform === 'other') test(`${name} on a word selected with the space after it leaves the space out of the format (${platform})`, async (t) => {
         const page = await load(t, platform);
         assert.equal(await select(page, 'p', 'styles of', 0, 7), 'styles ');
-        await press(page, keys(platform));
+        await press(page, keys);
         await frames(page);
         const edited = page.source.replace('the styles of', `the <${tag}>styles</${tag}> of`);
         const text = await render(page);

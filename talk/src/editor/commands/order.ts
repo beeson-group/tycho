@@ -1,14 +1,11 @@
 import type { App } from '../app.ts';
 import type { Command } from '../commands.ts';
-import { angleOf, apartOf, locked, pivotOf, placeOf, record, seenCenter, spinOf, spunEls, turn, turnMember, turnedEls, turnersOf, withTwins } from '../canvas/drag.ts';
-import { LINE, MOVABLE, OUTSIDE, objectOf, objectsOf, turnable, twinOf } from '../canvas/hit.ts';
+import { locked } from '../canvas/drag.ts';
+import { LINE, MOVABLE, OUTSIDE, objectsOf } from '../canvas/hit.ts';
+import { selectedRange } from './table.ts';
 import { stateOf } from '../tags.ts';
-import { groupOf, groupUsed, groupValue, groupsOf, scopeOf, setScope, within } from '../model/groups.ts';
-import { attachedTo } from '../model/attach.ts';
 
 export type Order = 'front' | 'forward' | 'backward' | 'back';
-
-export { groupOf };
 
 const flowKept = new WeakMap<Element, { sig: string; value: boolean }>();
 function inFlow(el: Element): boolean {
@@ -310,25 +307,24 @@ async function applyPlan(app: App, plan: Plan): Promise<void> {
   });
 }
 
-function changes(app: App, slide: Element | null, els: Set<Element>, o: Order, solved = true): boolean {
-  const known = asked?.find((a) => a.slide === slide && a.o === o && a.solved === solved && same(a.els, [...els]));
+function changes(app: App, slide: Element | null, els: Set<Element>, o: Order): boolean {
+  const known = asked?.find((a) => a.slide === slide && a.o === o && same(a.els, [...els]));
   if (known) return known.value;
   if (!asked) queueMicrotask(() => (asked = null));
   asked ??= [];
   const list = slide ? (asked.find((a) => a.slide === slide)?.list ?? layersOf(app, slide)) : [];
   const target = targetOf(list, els, o);
-  const value = !same(seen(target), seen(list)) && (!solved || !!planOf(app, target, [...els], true));
-  asked.push({ slide, els: [...els], o, solved, list, value });
+  const value = !same(seen(target), seen(list)) && !!planOf(app, target, [...els], true);
+  asked.push({ slide, els: [...els], o, list, value });
   return value;
 }
-let asked: { slide: Element | null; els: Element[]; o: Order; solved: boolean; list: Element[]; value: boolean }[] | null = null;
+let asked: { slide: Element | null; els: Element[]; o: Order; list: Element[]; value: boolean }[] | null = null;
 
-async function arrange(app: App, slide: Element, els: Element[], o: Order): Promise<boolean> {
+async function arrange(app: App, slide: Element, els: Element[], o: Order): Promise<void> {
   const list = layersOf(app, slide);
   const target = targetOf(list, new Set(els), o);
   const plan = same(seen(target), seen(list)) ? null : planOf(app, target, els);
   if (plan) await applyPlan(app, plan);
-  return !!plan;
 }
 
 export async function overShapes(app: App, el: Element): Promise<void> {
@@ -339,22 +335,6 @@ export async function overShapes(app: App, el: Element): Promise<void> {
 export async function toFront(app: App, el: Element): Promise<void> {
   const slide = el.closest('section');
   if (slide) await arrange(app, slide, [el], 'front');
-}
-
-export const canStep = (app: App, el: Element, up: boolean): boolean => changes(app, el.closest('section'), new Set([el]), up ? 'forward' : 'backward', false);
-
-export function layerLimit(app: App, el: Element, up: boolean, selected: Set<Element>): Element | null {
-  const slide = el.closest('section');
-  const list = slide ? layersOf(app, slide) : [];
-  const target = targetOf(list, selected, up ? 'front' : 'back');
-  const k = list.indexOf(el);
-  const passed = list.filter((s, i) => !selected.has(s) && !hidden(s) && (up ? i > k : i < k && target.indexOf(s) > target.indexOf(el)));
-  return (up ? passed.at(-1) : passed[0]) ?? null;
-}
-
-export async function stepLayer(app: App, el: Element, up: boolean): Promise<boolean> {
-  const slide = el.closest('section');
-  return !!slide && arrange(app, slide, [el], up ? 'forward' : 'backward');
 }
 
 const selectedEls = (app: App): Element[] => {
@@ -374,17 +354,6 @@ async function reorder(app: App, o: Order): Promise<void> {
   app.selection.set('elements', before.filter((el) => el.isConnected));
   held();
   app.invalidate('content');
-}
-
-export const membersOf = (app: App, id: string): Element[] => [...(app.current() ?? document).querySelectorAll(`[data-group~="${CSS.escape(id)}"]`)]
-  .filter((el) => !!app.pairing?.elements.get(el)?.open && !(twinOf(app, el) && !el.getClientRects().length));
-
-export function freshGroup(app: App, taken: Set<string> = new Set()): string {
-  const text = app.source?.text ?? '';
-  for (let i = 1; ; i++) {
-    const id = `g${i}`;
-    if (!taken.has(id) && !groupUsed(id, text)) return id;
-  }
 }
 
 function freshDataIds(app: App, copies: Element[]): void {
@@ -410,63 +379,6 @@ export function settleCopies(app: App, copies: Element[]): void {
   plateToFigureBox(app, copies);
 }
 
-const canGroup = (app: App): boolean => {
-  const els = objectEls(app);
-  const first = groupOf(els[0] ?? document.body);
-  return els.length > 1 && !(first && els.every((el) => groupOf(el) === first));
-};
-function ungroupIds(app: App): Set<string> {
-  const els = objectEls(app);
-  const ids = new Set(els.map(groupOf).filter((g): g is string => !!g));
-  const inner = scopeOf().at(-1);
-  if (!ids.size && inner && els.length && els.every((el) => within(el))) ids.add(inner);
-  return ids;
-}
-
-const canUngroup = (app: App): boolean => ungroupIds(app).size > 0;
-
-const depthOf = (el: Element): number => (within(el) ? scopeOf().length : 0);
-
-function group(app: App): void {
-  const els = objectEls(app);
-  const id = freshGroup(app);
-  for (const el of els) {
-    const list = groupsOf(el), d = depthOf(el);
-    app.doc.setTag(el, { attrs: { 'data-group': groupValue([...list.slice(0, d), id, ...list.slice(d)]) } }, 'group');
-  }
-  app.selection.set('elements', els);
-}
-
-let ungrouped: { els: Element[]; from: string[]; to: string[] } | null = null;
-
-function ungroup(app: App): void {
-  const ids = ungroupIds(app);
-  if (ids.has(scopeOf().at(-1) as string)) setScope(scopeOf().slice(0, -1));
-  const all = [...new Set([...ids].flatMap((id) => membersOf(app, id)))];
-  const from = all.map((el) => groupValue(groupsOf(el)) ?? '');
-  for (const el of all) app.doc.setTag(el, { attrs: { 'data-group': groupValue(groupsOf(el).filter((n) => !ids.has(n))) } }, 'ungroup');
-  ungrouped = { els: all, from, to: all.map((el) => groupValue(groupsOf(el)) ?? '') };
-  app.selection.set('elements', all);
-}
-
-const canRegroup = (app: App): boolean => {
-  const u = ungrouped, slide = app.current();
-  return !!u && !!slide && u.els.every((el, i) => el.isConnected && slide.contains(el) && (groupValue(groupsOf(el)) ?? '') === u.to[i]);
-};
-
-function regroup(app: App): void {
-  const u = ungrouped;
-  if (!u || !canRegroup(app)) return;
-  const names = new Map<string, string>();
-  const taken = (n: string) => [...document.querySelectorAll(`[data-group~="${CSS.escape(n)}"]`)].some((el) => !u.els.includes(el));
-  const left = new Set(u.to.flatMap((l) => l.split(' ')));
-  for (const list of u.from) for (const n of list.split(' ').filter(Boolean)) {
-    if (!names.has(n)) names.set(n, !left.has(n) && taken(n) ? freshGroup(app, new Set(names.values())) : n);
-  }
-  u.els.forEach((el, i) => app.doc.setTag(el, { attrs: { 'data-group': groupValue(u.from[i].split(' ').filter(Boolean).map((n) => names.get(n) as string)) } }, 'group'));
-  app.selection.set('elements', u.els);
-}
-
 function lockTargets(app: App, on: boolean): Element[] {
   const els = objectEls(app);
   if (on || app.selection.kind !== 'text') return els;
@@ -480,119 +392,9 @@ function setLock(app: App, on: boolean, targets: Element[] = lockTargets(app, on
   app.invalidate('selection');
 }
 
-export function dissolve(app: App, ids: Iterable<string>): void {
-  for (const id of new Set(ids)) {
-    if (membersOf(app, id).length > 1) continue;
-    for (const el of (app.current() ?? document).querySelectorAll(`[data-group~="${CSS.escape(id)}"]`)) {
-      app.doc.setTag(el, { attrs: { 'data-group': groupValue(groupsOf(el).filter((n) => n !== id)) } }, 'ungroup');
-    }
-    const at = scopeOf().indexOf(id);
-    if (at >= 0) setScope(scopeOf().slice(0, at));
-  }
-}
-
-export type GroupAction = 'ungroup' | 'takeOut' | 'add' | 'group';
-export const GROUP_ACTIONS: Record<GroupAction, string> = { ungroup: 'Ungroup', takeOut: 'Take out of Group', add: 'Add to Group', group: 'Group' };
-export function groupAction(app: App): GroupAction | null {
-  const els = objectEls(app);
-  if (!els.length || lockedSelection(app)) return null;
-  const ids = new Set(els.map(groupOf).filter((g): g is string => !!g));
-  const loose = els.filter((el) => !groupOf(el)).length;
-  if (ids.size === 1 && !loose) return 'ungroup';
-  if (scopeOf().length && els.every((el) => within(el))) return 'takeOut';
-  if (ids.size === 1) return 'add';
-  return ids.size + loose > 1 ? 'group' : null;
-}
-
-export async function runGroupAction(app: App, action: GroupAction): Promise<void> {
-  if (action === 'group' || action === 'ungroup') return app.commands.run(`arrange.${action}`);
-  if (app.commands.refused('arrange.group')) return;
-  await app.history.selecting(GROUP_ACTIONS[action], () => (action === 'add' ? addToGroup(app) : takeOutOfGroup(app)));
-}
-
-function addToGroup(app: App): void {
-  const els = objectEls(app);
-  const id = els.map(groupOf).find((g): g is string => !!g);
-  const member = els.find((el) => groupOf(el) === id);
-  if (!id || !member) return;
-  const list = groupsOf(member);
-  const value = groupValue(list.slice(0, list.indexOf(id) + 1));
-  for (const el of els) if (!groupOf(el)) app.doc.setTag(el, { attrs: { 'data-group': value } }, 'group');
-  app.selection.set('elements', membersOf(app, id));
-}
-
-function takeOutOfGroup(app: App): void {
-  const els = objectEls(app);
-  const id = scopeOf().at(-1);
-  if (!id) return;
-  for (const el of els) app.doc.setTag(el, { attrs: { 'data-group': groupValue(groupsOf(el).filter((n) => n !== id)) } }, 'ungroup');
-  setScope(scopeOf().slice(0, -1));
-  dissolve(app, [id]);
-  app.selection.set('elements', els);
-  app.invalidate('selection');
-}
-
 export async function lockEls(app: App, els: Element[], on: boolean): Promise<void> {
   if (app.commands.refused(on ? 'arrange.lock' : 'arrange.unlock')) return;
   await app.history.transact(on ? 'Lock' : 'Unlock', () => setLock(app, on, els));
-}
-
-export { angleOf };
-
-export const attachedLines = (els: Element[]): boolean => els.length > 0 && els.every((el) => el.matches(LINE) && (attachedTo(el, 'from').length > 0 || attachedTo(el, 'to').length > 0));
-
-export function groupAngle(app: App, els: Element[]): number | null {
-  const turners = turnersOf(app, els);
-  return turners ? turners[0].angle : null;
-}
-
-export function enterGroup(app: App, el: Element): void {
-  const g = el.closest('[data-group]') ?? el;
-  const list = groupsOf(g), d = within(g) ? scopeOf().length : 0;
-  if (d < list.length) setScope(list.slice(0, d + 1));
-  const inner = list[d + 1];
-  app.selection.set('elements', inner ? membersOf(app, inner) : [el]);
-  app.invalidate('selection');
-}
-
-export function selectIn(app: App, list: string[], els: Element[]): void {
-  setScope(list);
-  app.selection.set('elements', els);
-  app.invalidate('selection');
-}
-
-export function leaveGroup(app: App): boolean {
-  const list = scopeOf();
-  if (!list.length || app.selection.kind !== 'elements') return false;
-  selectIn(app, list.slice(0, -1), membersOf(app, list[list.length - 1]));
-  return true;
-}
-
-function keepGroups(app: App): void {
-  let before = new Set<Element>();
-  let busy = false;
-  app.selection.listen(() => {
-    if (busy) return;
-    const sel = app.selection;
-    const els = sel.elements();
-    const held = sel.kind === 'text' ? sel.items : els;
-    if (scopeOf().length && (!held.length || held.some((el) => !within(el)))) setScope([]);
-    const ids = new Set([...els, ...before].map(groupOf).filter((g): g is string => !!g));
-    let next = [...els];
-    for (const id of ids) {
-      const members = membersOf(app, id);
-      const held = members.filter((m) => els.includes(m));
-      if (!held.length || held.length === members.length) continue;
-      if (members.every((m) => before.has(m)) && next.some((e) => !members.includes(e))) next = next.filter((e) => !members.includes(e));
-      else next.push(...members.filter((m) => !next.includes(m)));
-    }
-    if (next.length !== els.length || next.some((e, i) => e !== els[i])) {
-      busy = true;
-      sel.set(next.length ? 'elements' : 'none', next);
-      busy = false;
-    }
-    before = new Set(sel.elements());
-  });
 }
 
 const ORDERS: { order: Order; label: string; mac: string; other: string[] }[] = [
@@ -616,39 +418,6 @@ export function commands(app: App): Command[] {
     run: (app) => reorder(app, order),
   }));
   list.push(
-    {
-      id: 'arrange.group',
-      label: 'Group',
-      keys: { mac: ['Mod+Alt+G'], other: ['Mod+G'] },
-      in: ['canvas'],
-      menu: arrange(60, 'group'),
-      context: ['element'],
-      enabled: canGroup,
-      undoable: true,
-      run: group,
-    },
-    {
-      id: 'arrange.ungroup',
-      label: 'Ungroup',
-      keys: { mac: ['Mod+Alt+Shift+G'], other: ['Mod+Shift+G'] },
-      in: ['canvas'],
-      menu: arrange(61, 'group'),
-      context: ['element'],
-      enabled: canUngroup,
-      undoable: true,
-      run: ungroup,
-    },
-    {
-      id: 'arrange.regroup',
-      label: 'Regroup',
-      keys: { mac: ['Mod+Alt+J'], other: ['Mod+Shift+J'] },
-      in: ['canvas'],
-      menu: arrange(62, 'group'),
-      context: ['element'],
-      enabled: canRegroup,
-      undoable: true,
-      run: regroup,
-    },
     {
       id: 'arrange.lock',
       label: 'Lock',
@@ -678,69 +447,18 @@ export function commands(app: App): Command[] {
       undoable: true,
       run: (app) => setLock(app, !objectEls(app).every(locked)),
     },
-    {
-      id: 'arrange.setRotation',
-      label: 'Rotate',
-      enabled: (app) => selectedEls(app).some(turnable) && !attachedLines(selectedEls(app)),
-      run: (app, arg) => {
-        const a = (arg ?? {}) as { deg?: number; els?: Element[] };
-        if (typeof a.deg !== 'number' || !Number.isFinite(a.deg)) return;
-        const deg = ((Math.round(a.deg) % 360) + 360) % 360;
-        const els = (a.els ?? selectedEls(app)).filter((el) => el.isConnected);
-        const turned = (els: Element[], run: () => void) => {
-          const moved = withTwins(app, els);
-          const from = new Map(moved.map((el) => [el, placeOf(el)]));
-          run();
-          record(app, 'rotate', moved.map((el) => ({ el, from: from.get(el) as ReturnType<typeof placeOf>, to: placeOf(el) })));
-          app.invalidate('content');
-        };
-        const turners = turnersOf(app, els);
-        if (turners) {
-          const pivot = pivotOf(turners.map((t) => t.el), turners[0].angle);
-          turned(turnedEls(turners), () => {
-            for (const t of turners) turnMember(app, t, pivot, deg - turners[0].angle);
-          });
-          return;
-        }
-        const apart = apartOf(app, els);
-        if (apart?.some((t) => t.group)) {
-          turned(turnedEls(apart), () => {
-            for (const t of apart) turnMember(app, t, t.group?.pivot ?? t.center, deg - (t.group?.angle ?? t.angle));
-          });
-          return;
-        }
-        const pairs = els.filter((el) => turnable(el)).map((el) => {
-          const spin = spinOf(el);
-          return { spin, carrier: objectOf(app, spin) };
-        }).filter((t) => !locked(t.spin) && !locked(t.carrier));
-        turned([...new Set(pairs.flatMap((t) => [...spunEls(t.spin), t.carrier]))], () => {
-          for (const t of pairs) turn(app, t.spin, t.carrier, deg, seenCenter(app, t.spin));
-        });
-      },
-    },
-    {
-      id: 'arrange.resetRotation',
-      label: 'Reset Rotation',
-      menu: { bar: 'Arrange', group: 'reset', order: 12 },
-      enabled: (app) => {
-        const els = selectedEls(app);
-        if (attachedLines(els)) return false;
-        const group = groupAngle(app, els);
-        return group !== null ? group !== 0 : els.some((el) => turnable(el) && angleOf(el) !== 0);
-      },
-      run: (app) => app.commands.run('arrange.setRotation', { deg: 0 }),
-    },
   );
   return list;
 }
 
 const CHANGES = new RegExp([
-  '^(figure|image|media|code|surface|line|backdrop|math|text)\\.',
+  '^(figure|image|media|code|surface|line|shape|backdrop|math|text|theorem)\\.',
   '^arrange\\.(?!(lock|unlock|toggleLock)$)',
   '^table\\.(?!(select|extend|cell\\.))',
-  '^steps\\.(set|add|remove|start|delay|deliver|listDelivery|final|move|earlier|later|effect)$',
-  '^(edit\\.cut|selection\\.editText)$',
+  '^(edit\\.cut|selection\\.editText|insert\\.stack)$',
 ].join('|'));
+const INSIDE = /^(edit\.paste(AndMatchStyle)?|element\.delete)$/;
+const AT_CARET = /^(text\.|edit\.(cut|paste))/;
 
 export const fieldOf = (app: App): HTMLElement | null => {
   const f = document.activeElement;
@@ -756,10 +474,10 @@ export function lockedSelection(app: App): boolean {
 
 export function install(app: App): void {
   for (const c of commands(app)) app.commands.define(c);
-  keepGroups(app);
-  const inField = (a: App, id: string) => /^(edit\.(cut|paste)|element\.delete)$/.test(id) && !!fieldOf(a);
-  app.commands.veto((a, c) => !inField(a, c.id) && (CHANGES.test(c.id) || (c.id === 'edit.paste' && a.selection.kind === 'text')) && lockedSelection(a));
+  const inField = (a: App, id: string) => (id === 'edit.cut' || INSIDE.test(id)) && !!fieldOf(a);
+  app.commands.veto((a, c) => !inField(a, c.id) && (CHANGES.test(c.id) || (INSIDE.test(c.id) && (a.selection.kind === 'text' || !!selectedRange(a)))) && lockedSelection(a));
   app.commands.veto((a, c) => c.id === 'element.delete' && !inField(a, c.id) && a.selection.kind !== 'text' && a.selection.elements().length > 0 && a.selection.elements().every((el) => !!el.closest('[data-locked]')));
+  app.commands.veto((a, c) => (AT_CARET.test(c.id) || (c.id === 'element.delete' && a.selection.kind !== 'slides')) && !!a.hostOf(document.activeElement)?.closest('[data-locked]'));
   document.addEventListener('beforeinput', (ev) => {
     if (ev.target instanceof Element && ev.target.closest('.reveal .slides [data-locked]')) ev.preventDefault();
   }, true);

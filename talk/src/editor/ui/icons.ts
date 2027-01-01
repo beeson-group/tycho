@@ -8,6 +8,10 @@ const ICONS: Record<string, Glyph> = {
   'chevron-down': GLYPHS.chevronDown, 'chevron-left': GLYPHS.chevronLeft, 'chevron-right': GLYPHS.chevronRight, close: GLYPHS.x, plus: GLYPHS.plus,
   lock: GLYPHS.lock, reset: GLYPHS.rotateCcw, search: GLYPHS.magnifier, settings: GLYPHS.settings, pencil: GLYPHS.pencil,
   home: HOUSE, table: TABLE, formula: TEX,
+  'eye-off': GLYPHS.eyeOff, stop: GLYPHS.stop,
+  dots: { d: [], filled: ['M4 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0', 'M10.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0', 'M17 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0'] },
+  grip: { d: [], filled: ['M8 6a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0M8 12a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0M8 18a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0', 'M13.4 6a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0M13.4 12a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0M13.4 18a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0'] },
+  last: { d: ['M12 4v11', 'm7 10.5 5 5 5-5', 'M5 20h14'] },
 };
 
 const SHAPE_BOXES: Record<string, [number, number]> = {

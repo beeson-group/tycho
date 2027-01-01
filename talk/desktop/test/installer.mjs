@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { FOLDER, makeInstaller } from '../installer.mjs';
 import { APPS, filesIn, NAME, packageApp, programOf, TALK_PACKAGE } from '../package.mjs';
 import { versionFile } from '../publish.mjs';
-import { macApp, updateFileOf, VERSION_FILE, WINDOWS_SETUP } from '../releases.ts';
+import { diskImage, macApp, updateFileOf, VERSION_FILE, WINDOWS_SETUP } from '../releases.ts';
 import { serveRelease, throughRedirects } from './release-server.mjs';
 
 const { version, author, name } = TALK_PACKAGE;
@@ -68,27 +68,45 @@ describe('on macOS', { skip: process.platform !== 'darwin' }, () => {
   before(() => (dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-installer-')))));
   after(() => rmSync(dir, { recursive: true, force: true }));
 
-  test('each archive contains the signed app with the version of the release, and the universal one is for both processors', () => {
-    assert.deepEqual(files.toSorted(), Object.keys(APPS).map(macApp).toSorted());
-    for (const kind of Object.keys(APPS)) {
-      read('/usr/bin/ditto', '-x', '-k', join(FOLDER, macApp(kind)), join(dir, kind));
-      const app = join(dir, kind, `${NAME}.app`);
-      read('/usr/bin/codesign', '--verify', '--deep', '--strict', app);
-      const plist = JSON.parse(read('/usr/bin/plutil', '-convert', 'json', '-o', '-', plistOf(app)));
-      assert.equal(plist.CFBundleIdentifier, 'talk.tycho.desktop');
-      assert.equal(plist.CFBundleShortVersionString, version.split('-')[0], 'macOS compares only versions of three numbers');
-      assert.equal(plist.CFBundleVersion, version);
-      assert.equal(plist.ElectronSquirrelPreventDowngrades, true);
-      const names = kind === 'universal' ? ['arm64', 'x86_64'] : [process.arch === 'x64' ? 'x86_64' : process.arch];
-      const inApp = filesIn(app);
-      assert.deepEqual(read('/usr/bin/lipo', '-archs', programOf(app)).split(' ').toSorted(), names);
-      assert.deepEqual(inApp.flatMap((file) => /v8_context_snapshot\.(.+)\.bin$/.exec(file)?.[1] ?? []).toSorted(), names);
-      const forOne = inApp.filter((file) => readFileSync(file).subarray(0, 4).equals(ONE_PROCESSOR));
-      assert.equal(forOne.length === 0, kind === 'universal', forOne.join());
-    }
+  const checkApp = (app, kind) => {
+    read('/usr/bin/codesign', '--verify', '--deep', '--strict', app);
+    const plist = JSON.parse(read('/usr/bin/plutil', '-convert', 'json', '-o', '-', plistOf(app)));
+    assert.equal(plist.CFBundleIdentifier, 'talk.tycho.desktop');
+    assert.equal(plist.CFBundleShortVersionString, version.split('-')[0], 'macOS compares only versions of three numbers');
+    assert.equal(plist.CFBundleVersion, version);
+    assert.equal(plist.ElectronSquirrelPreventDowngrades, true);
+    const names = kind === 'universal' ? ['arm64', 'x86_64'] : [process.arch === 'x64' ? 'x86_64' : process.arch];
+    const inApp = filesIn(app);
+    assert.deepEqual(read('/usr/bin/lipo', '-archs', programOf(app)).split(' ').toSorted(), names);
+    assert.deepEqual(inApp.flatMap((file) => /v8_context_snapshot\.(.+)\.bin$/.exec(file)?.[1] ?? []).toSorted(), names);
+    const forOne = inApp.filter((file) => readFileSync(file).subarray(0, 4).equals(ONE_PROCESSOR));
+    assert.equal(forOne.length === 0, kind === 'universal', forOne.join());
+  };
+
+  test('the archive, with which the app updates itself, contains the signed app with the version of the release', () => {
+    assert.deepEqual(files.toSorted(), [macApp(process.arch), ...Object.keys(APPS).map(diskImage)].toSorted());
+    read('/usr/bin/ditto', '-x', '-k', join(FOLDER, macApp(process.arch)), join(dir, 'archive'));
+    checkApp(join(dir, 'archive', `${NAME}.app`), process.arch);
   });
 
-  test('in the run of a tag, the archive of a full version is made only from an app that is signed by the team of tycho.talk', async () => {
+  for (const kind of Object.keys(APPS))
+    test(`the disk image (${kind}) is mounted with the signed app, a link to Applications, and the places of both`, () => {
+      const volume = join(dir, `volume-${kind}`);
+      mkdirSync(volume);
+      read('/usr/bin/hdiutil', 'attach', join(FOLDER, diskImage(kind)), '-readonly', '-nobrowse', '-mountpoint', volume);
+      try {
+        const shown = readdirSync(volume).filter((file) => !/^\.(fseventsd|Trashes)$/.test(file));
+        assert.deepEqual(shown.toSorted(), ['.DS_Store', 'Applications', `${NAME}.app`]);
+        assert.equal(readlinkSync(join(volume, 'Applications')), '/Applications');
+        const layout = readFileSync(join(volume, '.DS_Store'));
+        for (const file of ['Applications', `${NAME}.app`]) assert.ok(layout.includes(Buffer.concat([Buffer.from(file, 'utf16le').swap16(), Buffer.from('Iloc')])), file);
+        checkApp(join(volume, `${NAME}.app`), kind);
+      } finally {
+        read('/usr/bin/hdiutil', 'detach', volume, '-force');
+      }
+    });
+
+  test('in the run of a tag, the files of a full version are made only from an app that is signed by the team of tycho.talk', async () => {
     const folder = join(dir, 'unsigned');
     const signed = { version: '1.2.3', isTagged: true };
     for (const [kind, app] of Object.entries(APPS)) {
@@ -100,7 +118,7 @@ describe('on macOS', { skip: process.platform !== 'darwin' }, () => {
     mkdirSync(apps.arm64, { recursive: true });
     await assert.rejects(makeInstaller(folder, { ...signed, apps, team: '' }), /TEAM_ID in releases\.ts is empty/);
     await makeInstaller(folder, { ...signed, apps, team: '', isTagged: false });
-    assert.deepEqual(readdirSync(folder), [macApp('arm64')]);
+    assert.deepEqual(readdirSync(folder).toSorted(), [diskImage('arm64'), macApp('arm64')]);
   });
 
   describe('the update of the app', { skip: !process.env.CI }, () => {

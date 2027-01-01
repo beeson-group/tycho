@@ -201,7 +201,6 @@ test('in the offline editor, the File Tree shows figures/logos/, and a logo repl
   }
   await page.waitFor(has('figures/logos/mark.svg'), 10_000);
 
-  await page.evaluate('window.confirm = () => true');
   const desk = join(server.root, 'mark.svg');
   writeFileSync(desk, svg(80));
   const at = await center(page, row('figures/logos'));
@@ -210,7 +209,7 @@ test('in the offline editor, the File Tree shows figures/logos/, and a logo repl
   await page.waitFor(`${lockup}.includes('figures/logos/mark.svg') && ${lockup} !== ${js(first)}`, 10_000);
 
   await page.evaluate(`document.querySelector(${js(row('figures/logos/mark.svg'))}).focus()`);
-  await press(page, 'Delete');
+  for (const key of ['Delete', 'ArrowRight', 'Enter']) await press(page, key);
   await page.waitFor(`${lockup} === 'none'`, 10_000);
   assert.equal(existsSync(file), false);
   assert.equal(server.read(), deck);

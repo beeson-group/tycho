@@ -56,10 +56,11 @@ export function Dialog({ title, icon, onClose, size, onSubmit, children }: Dialo
 
 export type MenuEntry = { label: string; onSelect: () => void; checked?: boolean; disabled?: boolean; icon?: IconName; danger?: boolean } | null;
 
-type MenuProps = { anchor: HTMLElement; items: MenuEntry[]; onClose: () => void; label: string; head?: ReactNode; gap?: number; end?: boolean };
+type MenuProps = { anchor: HTMLElement; items: MenuEntry[]; onClose: () => void; label: string; head?: ReactNode; gap?: number; end?: boolean; byKey?: boolean };
 
-export function Menu({ anchor, items, onClose, label, head, gap = 4, end }: MenuProps) {
+export function Menu({ anchor, items, onClose, label, head, gap = 4, end, byKey }: MenuProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const back = useRef(byKey ? (document.activeElement as HTMLElement) : anchor);
   const close = useLatest(onClose);
   const [place, setPlace] = useState<{ top: number; left: number; width: number } | null>(null);
   const [asked, setAsked] = useState(0);
@@ -80,7 +81,11 @@ export function Menu({ anchor, items, onClose, label, head, gap = 4, end }: Menu
     setPlace({ top, left, width: w });
     const first = anchor.matches(':focus-visible') ? box.querySelector<HTMLElement>('[role^=menuitem]:not([aria-disabled=true])') : null;
     (first ?? box).focus();
+    if (byKey) setAsked(performance.now());
   }, [anchor]);
+  useLayoutEffect(() => {
+    if (asked) rest();
+  }, [asked]);
   useEffect(() => {
     anchor.setAttribute('aria-expanded', 'true');
     const away = (ev: PointerEvent) => {
@@ -93,7 +98,7 @@ export function Menu({ anchor, items, onClose, label, head, gap = 4, end }: Menu
       ev.stopImmediatePropagation();
       if (ev.key === 'Escape' && asking.current) return ask(0);
       close.current();
-      anchor.focus();
+      back.current.focus();
     };
     const gone = () => close.current();
     window.addEventListener('pointerdown', away, true);

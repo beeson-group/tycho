@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, drag, frames, openFormula, press, render, saveAndReopen, state, type, typeKeys } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, frames, openFormula, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 import { PAGE_KEY } from './helpers/page-key.mjs';
 
 describe('a formula as an object with its menu', () => {
@@ -238,7 +238,7 @@ describe('a formula as an object with its menu', () => {
   }
 
   for (const platform of ['other']) {
-    test(`a right-click on a selected block, several blocks, a group, or the handle opens the element menu (${platform})`, async (t) => {
+    test(`a right-click on a selected block, several blocks, or the handle opens the element menu (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 4 });
       const para = '.reveal section.present > p';
       const head = '.reveal section.present > h2';
@@ -256,14 +256,9 @@ describe('a formula as an object with its menu', () => {
       await click(page, para, { modifiers: 'Shift' });
       await frames(page);
       assert.deepEqual(await selected(page), ['h2', 'p']);
-      let m = await objectMenu(page, para, ['h2', 'p'], 'one of two selected blocks');
-      assert.equal(item(m, 'Group')?.off, false);
-      assert.equal(item(await submenu(page, 'Group'), 'Group')?.off, false);
-      await page.evaluate(`window.BeesonEditor.exec('arrange.group')`);
-      await frames(page);
-      m = await objectMenu(page, para, ['h2', 'p'], 'a member of a selected group');
-      assert.equal(item(await submenu(page, 'Group'), 'Ungroup')?.off, false);
-      await roundTrip(page);
+      await objectMenu(page, para, ['h2', 'p'], 'one of two selected blocks');
+      assert.equal(item(await submenu(page, 'Align'), 'Align Left')?.off, false);
+      await closeMenu(page);
       await clickText(page, '.reveal section.present > ul');
       await press(page, 'Escape');
       await frames(page);
@@ -405,68 +400,6 @@ describe('a formula as an object with its menu', () => {
       await page.waitFor(`!document.querySelector('.beeson-math .error').textContent`);
       assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-math .preview svg').length`), 1);
       assert.deepEqual(page.errors, []);
-    });
-  }
-
-  const STUB = (off) => `(() => {
-  window.spoken = [];
-  const stub = { speaking: false, current: null,
-    speak(u) { this.current = u; this.speaking = true; window.spoken.push(u.text); },
-    cancel() { const u = this.current; this.current = null; if (this.speaking) { this.speaking = false; u?.onend?.(new Event('end')); } } };
-  Object.defineProperty(window, 'speechSynthesis', { value: ${off ? 'undefined' : 'stub'}, configurable: true });
-  return true;
-})()`;
-  const cmd = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-  const labels = (items) => items.map((i) => (i.rule ? '-' : i.command ?? i.label));
-
-  for (const platform of PLATFORMS) {
-    test(`Edit > Speech reads the selection or the slide aloud (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: 3 });
-      await page.evaluate(STUB(false));
-      const edit = labels(await page.evaluate(`window.BeesonEditorShell.menuItems('Edit')`));
-      assert.ok(edit.includes('Speech'), `the Edit menu does not have Speech: ${edit.join(', ')}`);
-      assert.equal(edit.indexOf('Speech'), edit.indexOf('Substitutions') + 1, 'Speech does not follow Substitutions');
-      assert.deepEqual(labels(await page.evaluate(`window.BeesonEditorShell.menuItems('Edit', 'Speech')`)), ['edit.startSpeaking', 'edit.stopSpeaking']);
-      assert.equal((await cmd(page, 'edit.startSpeaking')).enabled, true);
-      assert.equal((await cmd(page, 'edit.stopSpeaking')).enabled, false);
-      await page.evaluate(`window.BeesonEditor.exec('edit.startSpeaking')`);
-      let spoken = await page.evaluate('window.spoken');
-      assert.equal(spoken.length, 1);
-      assert.match(spoken[0], /^Equations are first class citizens\s+You can type LaTeX/);
-      assert.doesNotMatch(spoken[0], /\\\\/, 'the TeX of a formula is spoken');
-      assert.equal((await cmd(page, 'edit.stopSpeaking')).enabled, true, 'Stop Speaking is not enabled while a text is spoken');
-      await page.evaluate(`window.BeesonEditor.exec('edit.stopSpeaking')`);
-      assert.equal(await page.evaluate('window.speechSynthesis.speaking'), false);
-      assert.equal((await cmd(page, 'edit.stopSpeaking')).enabled, false);
-      const para = '.reveal section.present > p:first-of-type';
-      await clickText(page, para);
-      await page.evaluate(`(() => { const t = document.querySelector(${js(para)}).firstChild; getSelection().setBaseAndExtent(t, 8, t, 16); })()`);
-      if (platform === 'mac') await press(page, 'Mod+Alt+Shift+S');
-      else await page.evaluate(`window.BeesonEditor.exec('edit.startSpeaking')`);
-      spoken = await page.evaluate('window.spoken');
-      assert.equal(spoken.at(-1), 'type LaT');
-      await click(page, para, { button: 'right' });
-      await sleep(250);
-      const m = await menu(page);
-      assert.match(m.cls, /\btext\b/);
-      assert.ok(item(m, 'Speech'), 'the text menu does not have Speech');
-      await closeMenu(page);
-      await press(page, 'Escape');
-      await frames(page);
-      assert.deepEqual(await selected(page), ['p']);
-      await page.evaluate(`window.BeesonEditor.exec('edit.startSpeaking')`);
-      spoken = await page.evaluate('window.spoken');
-      assert.match(spoken.at(-1), /^You can type LaTeX in equation boxes\..*expressed as$/s);
-      await byteExact(page);
-      assert.equal((await cmd(page, 'edit.undo')).enabled, false);
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`Start Speaking and Stop Speaking are dimmed without speechSynthesis (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: 3 });
-      await page.evaluate(STUB(true));
-      assert.equal((await cmd(page, 'edit.startSpeaking')).enabled, false);
-      assert.equal((await cmd(page, 'edit.stopSpeaking')).enabled, false);
     });
   }
 
@@ -896,7 +829,7 @@ describe('a formula sheet replaced by another', () => {
   const SLIDE = '.reveal .slides > section.present';
   const DECK = 'test/pages/editor-r29-1.html';
   const SOURCE = readFileSync(DECK, 'utf8');
-  const [FORMULA, BREAKS, FLOW] = [0, 1, 2];
+  const [FORMULA, BREAKS] = [0, 1];
 
   let browser;
   let server;
@@ -913,9 +846,7 @@ describe('a formula sheet replaced by another', () => {
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
-  const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}, ${js(arg ?? null)} ?? undefined)).then(() => true)`);
   const status = (page) => page.evaluate('window.BeesonEditor.status()');
-  const call = (page, fn, ...args) => page.evaluate(`(${fn})(${args.map(js).join(', ')})`);
 
   async function load(t, platform, n) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
@@ -1080,69 +1011,6 @@ describe('a formula sheet replaced by another', () => {
       const pages = await print.evaluate(`[...document.querySelectorAll('.pdf-page section')].filter((s) => s.querySelector('h2')?.textContent === 'Breaks').map((s) => ${marks('s')})`);
       assert.ok(pages.length >= 1, 'the print view does not have the slide Breaks');
       for (const p of pages) assert.deepEqual(p, expected, 'the print view draws the emptied item with its dash');
-    });
-  }
-
-  function screenOf(p) {
-    const s = document.querySelector('.reveal .slides');
-    const r = s.getBoundingClientRect();
-    const k = r.width / s.offsetWidth;
-    return { x: r.left + p.x * k, y: r.top + p.y * k, k };
-  }
-
-  function boxIn(sel) {
-    const s = document.querySelector('.reveal .slides');
-    const r = s.getBoundingClientRect();
-    const k = r.width / s.offsetWidth;
-    const b = document.querySelector(sel).getBoundingClientRect();
-    return { left: (b.left - r.left) / k, top: (b.top - r.top) / k, width: b.width / k, height: b.height / k };
-  }
-
-  function endsOf(sel) {
-    const svg = document.querySelector(sel);
-    const [tx, ty] = (svg.style.translate || '0px 0px').split(/\s+/).map((v) => parseFloat(v) || 0);
-    const c = svg.querySelector(':scope > line');
-    return [+c.getAttribute('x1') + tx, +c.getAttribute('y1') + (ty || 0), +c.getAttribute('x2') + tx, +c.getAttribute('y2') + (ty || 0)].map(Math.round);
-  }
-
-  for (const platform of ['other']) {
-    test(`3: a line glued to a table pushed down by typing follows it in the entry of the typing (${platform})`, async (t) => {
-      const page = await load(t, platform, FLOW);
-      const table = await call(page, boxIn, `${SLIDE} table`);
-      await exec(page, 'insert.line');
-      const a = await call(page, screenOf, { x: 1400, y: 760 });
-      await drag(page, a, { dx: (table.left + table.width - 1400) * a.k, dy: (table.top + table.height / 2 - 760) * a.k, steps: 12 });
-      await sleep(150);
-      const drawn = await render(page);
-      const tag = /<svg class="line"[^>]*>/.exec(drawn)?.[0] ?? '';
-      assert.ok(/data-from="a1 0\.5 0\.5"/.test(tag) && /data-to="a2 1 0\.5"/.test(tag), `the line is not glued to the shape and the table: ${tag}`);
-      const line = `${SLIDE} > svg.line`;
-      const end = (box) => [Math.round(box.left + box.width), Math.round(box.top + box.height / 2)];
-      assert.deepEqual((await call(page, endsOf, line)).slice(2), end(table), 'the line is not drawn to the table');
-      const p = await call(page, boxIn, `${SLIDE} > p`);
-      await clickText(page, await call(page, screenOf, { x: p.left + p.width - 4, y: p.top + p.height / 2 }));
-      await frames(page);
-      await press(page, 'End');
-      await typeKeys(page, ' and many more words that wrap the paragraph onto a second line and onto a third line of the column');
-      await sleep(150);
-      await press(page, 'Escape');
-      await frames(page);
-      const pushed = await call(page, boxIn, `${SLIDE} table`);
-      assert.ok(pushed.top - table.top > 60, `the typing does not push the table down: ${table.top} to ${pushed.top}`);
-      assert.deepEqual((await call(page, endsOf, line)).slice(2), end(pushed), 'the line is left behind by the table');
-      const typed = await render(page);
-      const saved = /<svg class="line"[^>]*>/.exec(typed)?.[0] ?? '';
-      assert.notEqual(saved, tag, 'the save writes the line off its glue');
-      assert.equal((await state(page, 'edit.undo')).label, 'Undo Typing', 'the glue is not in the entry of the typing');
-      await undo(page);
-      await frames(page);
-      assert.equal(await render(page), drawn, 'one undo of the typing does not put the line back');
-      await redo(page);
-      await frames(page);
-      assert.equal(await render(page), typed, 'a redo of the typing does not move the line again');
-      const { text } = await saveAndReopen(page, 'r29-1-flow.html');
-      assert.equal(text, typed);
-      assert.deepEqual(page.errors, []);
     });
   }
 });

@@ -15,7 +15,6 @@ export type Stage = {
   setZoom(zoom: number | null, about?: { x: number; y: number }): void;
   zoomIn(): void;
   zoomOut(): void;
-  zoomTo(box: { left: number; top: number; width: number; height: number }): void;
   fitScale(): number;
   place(): void;
   setReach(box: { left: number; top: number; right: number; bottom: number } | null): void;
@@ -30,16 +29,19 @@ declare module '../app.ts' {
 
 export const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 const GRIP = 16;
-export const MAX_ZOOM = 4;
+const MAX_ZOOM = 4;
 
 const BOX = ['--ed-slide-x', '--ed-slide-y', '--ed-slide-w', '--ed-slide-h', '--ed-slide-shown', '--ed-clip'];
 const CELL = '--ed-cell-clip';
+const SCALE = '--slide-scale';
+const PLACED: [string, string[]][] = [['.reveal:not(.beeson-peek), .beeson-presence', [...BOX, SCALE]], ['.beeson-badges, .beeson-presence-cell', [CELL]]];
 const CSS = `
 ${[...BOX, CELL].map((p) => `@property ${p} { syntax: '*'; inherits: false; }`).join('\n')}
 html.beeson-editor .beeson-edit-canvas { grid-area: canvas; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--ed-canvas); color-scheme: inherit; }
 html.beeson-editor .beeson-edit-canvas.zoomed { overflow: scroll; }
 html.beeson-editor .beeson-edit-canvas > .spacer { width: 1px; height: 1px; pointer-events: none; }
 html.beeson-editor .beeson-badges { clip-path: var(--ed-cell-clip, none) !important; }
+html.beeson-editor body { ${SCALE}: 1 !important; }
 html.beeson-editing .reveal .slides section :is(.fragment, .r-stack > *) { visibility: visible !important; opacity: 1 !important; transition: none !important; }
 html.beeson-editing .reveal .slides section :is(.fragment, .r-stack > *).beeson-off { visibility: hidden !important; }
 html.beeson-editing .reveal .slides section > .refs[data-generated] { pointer-events: none; }
@@ -54,7 +56,6 @@ export function install(app: App): void {
   document.body.append(el);
 
   let zoom: number | null = null;
-  let pad = MARGIN;
   let configured = false;
   let placing = false;
   let held = 0;
@@ -67,12 +68,22 @@ export function install(app: App): void {
   let reach = { left: 0, top: 0, right: 0, bottom: 0 };
   let added = { x: 0, y: 0 };
   const vars: Record<string, string> = {};
-  const sheet = injectStyle('canvas-box', '');
+  let parts: [HTMLElement, string[]][] = [];
+  const put = () => {
+    for (const [part, names] of parts) {
+      for (const name of names) if (vars[name] && part.style.getPropertyValue(name) !== vars[name]) part.style.setProperty(name, vars[name]);
+    }
+  };
+  const find = () => {
+    parts = PLACED.flatMap(([at, names]) => [...document.querySelectorAll<HTMLElement>(at)].map((part): [HTMLElement, string[]] => [part, names]));
+    put();
+  };
   const write = (next: Record<string, string>) => {
     Object.assign(vars, next);
-    const text = `.reveal:not(.beeson-peek), .beeson-presence { ${BOX.filter((p) => vars[p]).map((p) => `${p}: ${vars[p]};`).join(' ')} }\n.beeson-badges, .beeson-presence-cell { ${CELL}: ${vars[CELL] ?? 'none'}; }`;
-    if (sheet.textContent !== text) sheet.textContent = text;
+    put();
   };
+  new MutationObserver(find).observe(document.body, { childList: true });
+  find();
 
   const reveal = () => document.querySelector<HTMLElement>('.reveal:not(.beeson-peek)');
   const viewport = (): DOMRect => {
@@ -105,7 +116,7 @@ export function install(app: App): void {
       const v = viewport();
       const w = Math.ceil(size.w * s);
       const h = Math.ceil(size.h * s);
-      const p = zoom === null ? Math.min(pad, fitMargin(v, size)) : pad;
+      const p = zoom === null ? fitMargin(v, size) : MARGIN;
       const baseW = Math.max(v.width, w + 2 * p);
       const baseH = Math.max(v.height, h + 2 * p);
       const more = (over: number, has: number) => (over > 0 && zoom === null ? Math.max(0, Math.ceil(over * s + GRIP - has)) : 0);
@@ -151,6 +162,7 @@ export function install(app: App): void {
     const notes = document.documentElement.classList.contains('beeson-notes') ? document.querySelector('.beeson-edit-pane')?.getBoundingClientRect() : null;
     const bottom = notes && notes.height ? notes.bottom : v.bottom;
     write({
+      [SCALE]: `${app.deck()?.getScale() ?? 1}`,
       [CELL]: `inset(${v.top}px ${innerWidth - v.right}px ${innerHeight - v.bottom}px ${v.left}px)`,
       '--ed-clip': `inset(${v.top - box.y}px ${box.x + box.w - v.right}px ${box.y + box.h - bottom}px ${v.left - box.x}px)`,
     });
@@ -181,7 +193,6 @@ export function install(app: App): void {
     const v = viewport();
     const at = about ?? { x: v.left + v.width / 2, y: v.top + v.height / 2 };
     const before = held ?? toSlide(at);
-    pad = MARGIN;
     zoom = next === null ? null : clamp(hundredth(next), MIN_ZOOM, MAX_ZOOM);
     if (zoom !== null && Math.abs(zoom - fitScale()) < 0.005) zoom = null;
     place();
@@ -192,27 +203,6 @@ export function install(app: App): void {
   }, now);
 
   const settleZoom = () => stale !== null && holding(place);
-
-  const zoomTo = (b: { left: number; top: number; width: number; height: number }): void => holding(() => {
-    const v = viewport();
-    const z = hundredth(Math.min((v.width - 2 * MARGIN) / Math.max(b.width, 1), (v.height - 2 * MARGIN) / Math.max(b.height, 1)));
-    zoom = z <= fitScale() + 0.005 ? null : clamp(z, MIN_ZOOM, MAX_ZOOM);
-    pad = MARGIN;
-    place();
-    if (zoom !== null) {
-      const u = viewport();
-      const cx = (b.left + b.width / 2) * zoom;
-      const cy = (b.top + b.height / 2) * zoom;
-      const need = Math.max(u.width / 2 - cx, u.width / 2 - (size.w * zoom - cx), u.height / 2 - cy, u.height / 2 - (size.h * zoom - cy));
-      pad = Math.max(MARGIN, Math.ceil(need) + 1);
-      place();
-    }
-    const c = toScreen({ x: b.left + b.width / 2, y: b.top + b.height / 2 });
-    const w = viewport();
-    el.scrollLeft += c.x - (w.left + w.width / 2);
-    el.scrollTop += c.y - (w.top + w.height / 2);
-    place();
-  });
 
   const step = (way: 1 | -1) => {
     const now = zoom ?? fitScale();
@@ -277,7 +267,6 @@ export function install(app: App): void {
     setZoom,
     zoomIn: () => step(1),
     zoomOut: () => step(-1),
-    zoomTo,
     fitScale,
     place,
     edgeScroll,
@@ -328,20 +317,24 @@ export function install(app: App): void {
       });
       clearTimeout(settling);
       settling = window.setTimeout(settleZoom, 200);
-    } else if (el.classList.contains('zoomed') ? t?.closest('.reveal') : el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight) {
+    } else if (el.classList.contains('zoomed') ? t?.closest('.reveal, .beeson-cursor-shield') : el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight) {
       ev.preventDefault();
       if (ev.shiftKey && !dx) [dx, dy] = [dy, 0];
       el.scrollLeft += dx;
       el.scrollTop += dy;
     }
   };
-  const inCanvas = (ev: Event) => ev.target instanceof Element && !!ev.target.closest('.reveal:not(.beeson-peek), .beeson-edit-canvas') && !ev.target.closest('aside.notes');
+  type Gesture = Event & { scale: number; clientX: number; clientY: number };
+  const overCanvas = (ev: { clientX: number; clientY: number }) => {
+    const v = viewport();
+    return ev.clientX >= v.left && ev.clientX < v.right && ev.clientY >= v.top && ev.clientY < v.bottom;
+  };
+  const inCanvas = (ev: WheelEvent | Gesture) => ev.target instanceof Element && (ev.target.matches('.beeson-cursor-shield') ? overCanvas(ev) : !!ev.target.closest('.reveal:not(.beeson-peek), .beeson-edit-canvas') && !ev.target.closest('aside.notes'));
   window.addEventListener('wheel', (ev) => {
     if (inCanvas(ev)) onWheel(ev);
   }, { passive: false });
-  type Gesture = Event & { scale: number; clientX: number; clientY: number };
   window.addEventListener('gesturestart', (ev) => {
-    if (!inCanvas(ev)) return;
+    if (!inCanvas(ev as Gesture)) return;
     ev.preventDefault();
     pinch = zoom ?? fitScale();
   }, { passive: false });

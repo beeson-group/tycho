@@ -136,7 +136,6 @@ const TEX_LIVE = [
 ].map((mirror) => `${mirror}/systems/texlive/2025/tlnet-final/archive`);
 const TEX_PACKAGES = {
   cancel: 'cafcfd7cd2474146d44c56d14bf075acf59c5745d0cafe09e873c0bb36f79c64',
-  ec: 'bb85425c214b1056b5f0b8f3bf1478b81e89bd7d290d61c7c73289b534786897',
   fontawesome5: '1af05661507967ed1eb952187fa1bcd59f1d7e23d9aa8e4362bfde27570c1143',
   libertine: 'ac0e5f04203a61a8c119cd3c7268cc4c2d3eb7d6d5f78d16588497bd245ecbc1',
   listingsutf8: '8b87e920a918c7e4a43cf599dea5ca8523154a5f4ac20ed4dbe2d50d6b4f4a2f',
@@ -147,7 +146,7 @@ const TEX_PACKAGES = {
   xfrac: '03948d82d5080ec9af1c9745e344d82d344242b8ade37cf730f5686938003efe',
 };
 const BUNDLES = ['core', 'latex-core', 'latex-extra', 'latex-doc', 'tex-plain', 'lm-fonts', 'cm-tfm', 'cm-type1', 'ps-fonts'];
-const UNUSED = /^(?:bibtex|makeindex|metapost)|^web2c\/(?:etex|plain)\.fmt$|^fonts\/(?:opentype|source)\/|^tex\/(?:context|generic\/hyph-utf8)\/|\/ec\/(?!ecrm1000\.)/;
+const UNUSED = /^(?:bibtex|makeindex|metapost)|^web2c\/(?:etex|plain)\.fmt$|^fonts\/(?:opentype|source)\/|^tex\/(?:context|generic\/hyph-utf8)\/|pgfmanual/;
 const MAPS = ['pdftex', 'psfonts', 'ps2pk'].map((name) => `fonts/map/${name}.map`);
 const RARE = /^tex\/(?:generic\/(?:babel|circuitikz|chemfig|hyphen|pdftex|soul)|latex\/(?:adjustbox|attachfile|babel|caption|carlisle|chemfig|cleveref|csquotes|enumitem|fancy|fp|fvextra|greek|hyperref|lineno|mathtools|microtype|natbib|spath3|thmtools|titlesec|titling))/;
 

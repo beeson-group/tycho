@@ -566,8 +566,8 @@ export class DeviceSync {
   private async meta(id: string): Promise<void> {
     const part = this.parts.get(id)!.get('project');
     let base = part ? this.synced.base<KnownMeta>(id, 'project') : null;
-    let there = base ? metaOf(base.value.there) : undefined;
-    if (part && part.version !== base?.version) there = metaOf(JSON.parse(await this.thread.call('read', { project: id, name: 'project' })));
+    let there = base?.value.there;
+    if (part && part.version !== base?.version) there = JSON.parse(await this.thread.call('read', { project: id, name: 'project' })) as Meta;
     const record = this.record(id);
     if (!record) return;
     const own = metaOf(record);
@@ -584,17 +584,11 @@ export class DeviceSync {
   private async apply(record: ProjectRecord, { title, themeVersion }: Meta): Promise<Meta> {
     const { store, pool, onNews } = this.options;
     const { id, kind } = record;
-    const root = pool.projectDir(id);
-    const theme = themeVersion === record.themeVersion || pool.themeFor(root, themeVersion) !== themeVersion ? record.themeVersion : themeVersion;
-    if (title === record.title && theme === record.themeVersion) return metaOf(record);
-    store.changeRecord(id, { title, themeVersion: theme });
-    if (theme !== record.themeVersion) {
-      writeProjectMeta(root, { kind, themeVersion: theme, title });
-      pool.repin(id, theme);
-      this.track(pool.evict(id));
-    }
+    if (title === record.title && themeVersion === record.themeVersion) return metaOf(record);
+    store.changeRecord(id, { title, themeVersion });
+    if (themeVersion !== record.themeVersion) writeProjectMeta(pool.projectDir(id), { kind, themeVersion, title });
     onNews();
-    return metaOf({ ...record, title, themeVersion: theme });
+    return metaOf({ ...record, title, themeVersion });
   }
 
   private follow(id: string): void {
@@ -729,8 +723,8 @@ export class DeviceSync {
         await this.thread.call('download', { project: info.id, name, file, to: join(root, path), swap: [there, here] });
         files.set(path, { ...(await statOf(join(root, path)))!, file });
       }
-      const themeVersion = pool.themeFor(root, meta.themeVersion);
-      writeProjectMeta(root, { kind: meta.kind, themeVersion, title: meta.title });
+      const own = metaOf(meta);
+      writeProjectMeta(root, { kind: meta.kind, themeVersion: meta.themeVersion, title: meta.title });
       const batch = await this.thread.call('arrived', { project: info.id, deck: join(root, DECK) });
       const { sources, text } = deriveTex(root, await readFile(join(root, DECK), 'utf8'));
       if (sources) await writeFile(join(root, 'tex.js'), text);
@@ -740,7 +734,6 @@ export class DeviceSync {
       const at = pool.newProjectDir(id, meta.title);
       await moved(root, at);
       files.set(DECK, { ...(await statOf(join(at, DECK)))!, file: '' });
-      const own = { ...meta, themeVersion };
       this.synced.together(() => {
         this.synced.begin(id, { id: info.id, key: info.key, account: account.id, settled: !large, sent: true, refused: null, deletedAt: info.deletedAt }, '');
         this.synced.store(id, batch);

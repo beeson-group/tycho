@@ -22,7 +22,7 @@ export type HistoryOptions = {
   log?: (message: string) => void;
 };
 
-type Version = VersionInfo & { patches: Patch[]; marks: Mark[] };
+type Version = VersionInfo & { patches: Patch[]; marks: Mark[]; rest?: object };
 
 type Open = { first: number; last: number; since: number; time: number; authors: Set<string>; marks: Mark[]; author: string; ops: Patch[]; origin?: VersionOrigin; turn?: string };
 
@@ -236,6 +236,15 @@ export function cleanVersionName(raw: unknown): string | null {
 
 class Unreadable extends Error {}
 
+type Line =
+  | { kind: 'base'; base: { time: number; text: string; rest: object } }
+  | { kind: 'version'; v: Version }
+  | { kind: 'name'; id: string; line: { name: string } }
+  | { kind: 'open'; author: string }
+  | { kind: 'other'; line: string };
+const KINDS = new Set(['base', 'version', 'name', 'open']);
+const lineOf = ({ name: _, rest, ...v }: Version): object => ({ kind: 'version', ...rest, ...v });
+
 export class History {
   rev = 0;
   restores = 0;
@@ -257,7 +266,9 @@ export class History {
   private readonly clock: () => number;
   private readonly log: (message: string) => void;
   private held: string;
-  private base = { time: 0, text: '' };
+  private base: { time: number; text: string; rest?: object } = { time: 0, text: '' };
+  private nameLines = new Map<string, { name: string }>();
+  private others: string[] = [];
   private versions: Version[] = [];
   private checkpoints = new Map<number, string>();
   private step = STEP;
@@ -308,6 +319,8 @@ export class History {
         this.log(`the version history could not be read nor kept in ${aside}, hence ${this.file} is left as it is and the history of this run is not written`);
       }
       this.versions = [];
+      this.others = [];
+      this.nameLines.clear();
       this.checkpoints.clear();
       this.step = STEP;
     }
@@ -367,7 +380,9 @@ export class History {
     if ((v.name ?? '') !== name) {
       if (name) v.name = name;
       else delete v.name;
-      this.append({ kind: 'name', id: v.id, name });
+      const line = { kind: 'name', id: v.id, name };
+      this.nameLines.set(v.id, line);
+      this.append(line);
       if (++this.names > this.versions.length + 1000) this.writeAll();
       this.changed();
     }
@@ -546,12 +561,7 @@ export class History {
     this.versions.push(v);
     this.lastText = text;
     this.checkpoint(this.versions.length - 1, text);
-    const { name, ...line } = v;
-    this.append({ kind: 'version', ...line });
-    if (name) {
-      this.append({ kind: 'name', id: v.id, name });
-      this.names++;
-    }
+    this.append(lineOf(v));
     if (this.bytes > this.maxBytes) this.compact();
     this.changed();
   }
@@ -617,13 +627,12 @@ export class History {
 
   private writeAll(): void {
     if (this.frozen) return;
-    const lines = [JSON.stringify({ kind: 'base', ...this.base })];
-    for (const v of this.versions) {
-      const { name, ...line } = v;
-      lines.push(JSON.stringify({ kind: 'version', ...line }));
-    }
+    const { rest, ...base } = this.base;
+    const lines = [JSON.stringify({ kind: 'base', ...rest, ...base })];
+    for (const v of this.versions) lines.push(JSON.stringify(lineOf(v)));
     const named = this.versions.filter((v) => v.name);
-    for (const v of named) lines.push(JSON.stringify({ kind: 'name', id: v.id, name: v.name }));
+    for (const v of named) lines.push(JSON.stringify(this.nameLines.get(v.id)));
+    lines.push(...this.others);
     for (const author of this.open?.authors ?? []) lines.push(JSON.stringify({ kind: 'open', author }));
     const data = `${lines.join('\n')}\n`;
     const tmp = join(this.dir, `.history.jsonl.${randomBytes(6).toString('hex')}.tmp`);
@@ -650,7 +659,7 @@ export class History {
     if (keep[0] === 0 && keep.length === this.versions.length) return;
     const first = keep[0];
     const versions = keep.map((i, j) => (j === 0 || keep[j - 1] === i - 1 ? this.versions[i] : { ...this.versions[i], patches: copied(diff(this.textAt(keep[j - 1]), this.textAt(i))) }));
-    if (first > 0) this.base = { time: this.versions[first - 1].time, text: this.textAt(first - 1) };
+    if (first > 0) this.base = { ...this.base, time: this.versions[first - 1].time, text: this.textAt(first - 1) };
     const kept = new Map<number, string>();
     for (const [i, text] of this.checkpoints) if (keep.includes(i)) kept.set(keep.indexOf(i), text);
     this.versions = versions;
@@ -674,7 +683,6 @@ export class History {
     if (lines[last] === '') last--;
     let good = 0;
     let text = '';
-    const names = new Map<string, string>();
     let open: string[] = [];
     for (let i = 0; i <= last; i++) {
       const record = this.parse(lines[i], i, text);
@@ -688,8 +696,8 @@ export class History {
         break;
       }
       if (record.kind === 'base') {
-        this.base = { time: record.time, text: record.text };
-        text = record.text;
+        this.base = record.base;
+        text = record.base.text;
       } else if (record.kind === 'version') {
         text = apply(text, record.v.patches);
         this.versions.push(record.v);
@@ -697,9 +705,11 @@ export class History {
         open = [];
       } else if (record.kind === 'open') {
         if (!open.includes(record.author)) open.push(record.author);
-      } else {
-        names.set(record.id, record.name);
+      } else if (record.kind === 'name') {
+        this.nameLines.set(record.id, record.line);
         this.names++;
+      } else {
+        this.others.push(record.line);
       }
       good += lines[i].length + 1;
     }
@@ -711,7 +721,7 @@ export class History {
       }
     }
     for (const v of this.versions) {
-      const name = names.get(v.id);
+      const name = this.nameLines.get(v.id)?.name;
       if (name) v.name = name;
     }
     this.lastText = text;
@@ -719,7 +729,7 @@ export class History {
     return open;
   }
 
-  private parse(line: string, i: number, text: string): { kind: 'base'; time: number; text: string } | { kind: 'version'; v: Version } | { kind: 'name'; id: string; name: string } | { kind: 'open'; author: string } | null {
+  private parse(line: string, i: number, text: string): Line | null {
     let r: Record<string, unknown>;
     try {
       r = JSON.parse(line);
@@ -727,21 +737,24 @@ export class History {
       return null;
     }
     if (!r || typeof r !== 'object') return null;
-    if (i === 0) return r.kind === 'base' && Number.isFinite(r.time) && typeof r.text === 'string' ? { kind: 'base', time: r.time as number, text: r.text } : null;
-    if (r.kind === 'name') return isVersionId(r.id) && typeof r.name === 'string' ? { kind: 'name', id: r.id, name: r.name } : null;
+    if (i === 0) {
+      const { kind, time, text: words, ...rest } = r;
+      return kind === 'base' && Number.isFinite(time) && typeof words === 'string' ? { kind, base: { time: time as number, text: words, rest } } : null;
+    }
+    if (typeof r.kind === 'string' && !KINDS.has(r.kind)) return { kind: 'other', line };
+    if (r.kind === 'name') return isVersionId(r.id) && typeof r.name === 'string' ? { kind: 'name', id: r.id, line: { ...r, name: r.name } } : null;
     if (r.kind === 'open') return typeof r.author === 'string' ? { kind: 'open', author: r.author } : null;
     if (r.kind !== 'version' || !isVersionId(r.id) || !Number.isFinite(r.time) || !Array.isArray(r.authors) || !r.authors.every((a) => typeof a === 'string')) return null;
     if (!validPatches(r.patches, text.length) || !numbers(r.slides)) return null;
+    const { kind: _, patches: __, marks: ___, name: ____, ...rest } = r;
     const after = text.length + (r.patches as Patch[]).reduce((s, p) => s + p.text.length - (p.end - p.start), 0);
-    const v: Version = { id: r.id, time: r.time as number, authors: r.authors as string[], slides: r.slides, patches: r.patches as Patch[], marks: validMarks(r.marks, after) ? r.marks : [] };
+    const v: Version = { id: r.id, time: r.time as number, authors: r.authors as string[], slides: r.slides, patches: r.patches as Patch[], marks: validMarks(r.marks, after) ? r.marks : [], rest };
     const removed = r.removed as Version['removed'];
-    if (removed && numbers(removed.slides) && Number.isInteger(removed.elements)) v.removed = { slides: removed.slides, elements: removed.elements };
+    if (removed && numbers(removed.slides) && Number.isInteger(removed.elements)) v.removed = removed;
     if (isVersionId(r.restored)) v.restored = r.restored;
     if (r.start === true) v.start = true;
     const origin = r.origin as VersionOrigin | undefined;
-    if (origin && origin.kind === 'agent' && typeof origin.model === 'string' && typeof origin.harness === 'string' && typeof origin.vendor === 'string') {
-      v.origin = { kind: 'agent', vendor: origin.vendor, model: origin.model, harness: origin.harness };
-    }
+    if (origin && origin.kind === 'agent' && typeof origin.model === 'string' && typeof origin.harness === 'string' && typeof origin.vendor === 'string') v.origin = origin;
     return { kind: 'version', v };
   }
 

@@ -320,7 +320,7 @@ const calls: { [Name in keyof SyncCalls]: (given: Given<Name>) => ReturnType<Syn
 
   begin: async ({ text }) => {
     const key = await TalkKey.make();
-    return { id: key.id, key: toBase64Url(await key.wrapFor(person.publicKey)), start: JSON.stringify(keptStart({ n: 0, text, applied: [] })) };
+    return { id: key.id, key: toBase64Url(await key.wrapFor(person.publicKey)), start: JSON.stringify(keptStart({ n: 0, text, folded: { applied: [] } })) };
   },
 
   open: openTalk,

@@ -5,7 +5,9 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { LABELS, MARKS, SHOW_PLACE } from '../../../app/web/src/desktop-labels.ts';
+import { checksum } from '../../../src/session/patch.ts';
 import { startDesktop, type Desktop } from '../../app.ts';
+import { openJournals } from '../../journal.ts';
 import {
   answers,
   calls,
@@ -84,6 +86,21 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
         () => inDeck(window, `document.querySelector('.reveal .slides').textContent.includes('Written by an agent.')`),
         'the edit of the file in the editor',
       );
+    },
+  ],
+  [
+    'a change is written through to the disk in the journal, on each system',
+    async () => {
+      const [before, after] = ['<p>Before</p>', '<p>After</p>'];
+      const folder = join(dir, 'journal-of-the-check');
+      const messages: string[] = [];
+      const journals = openJournals(folder, (message) => messages.push(message));
+      const journal = journals.of('talk');
+      journal.read(before, () => null);
+      journal.record({ v: '1:0', client: 'ann', author: 'Ann', seq: 1, time: 0, patches: [{ start: 3, end: 9, text: 'After' }], sum: checksum(after) }, after);
+      assert.deepEqual([messages, journal.failed], [[], false]);
+      assert.equal(journals.of('talk').read(before, () => null)?.text, after);
+      journals.close();
     },
   ],
   [

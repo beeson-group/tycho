@@ -16,11 +16,17 @@ const disk = join(dir, 'disk');
 const [image, cut] = ['killed', 'cut'].map((name) => join(dir, `${name}.sparseimage`));
 const hdiutil = (verb, ...args) => execFileSync('/usr/bin/hdiutil', [verb, '-quiet', ...args]);
 const attach = (file) => hdiutil('attach', '-nobrowse', '-noverify', '-mountpoint', disk, file);
-const detach = () => hdiutil('detach', '-force', disk);
-after(() => {
-  try {
-    detach();
-  } catch {}
+async function detach() {
+  for (let triesLeft = 10; ; triesLeft--)
+    try {
+      return hdiutil('detach', '-force', disk);
+    } catch (e) {
+      if (!triesLeft) throw e;
+      await new Promise((done) => setTimeout(done, 500));
+    }
+}
+after(async () => {
+  await detach().catch(() => {});
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -64,7 +70,7 @@ test(
     };
     await t.test('the app was killed', async () => holds(await textAtNextStart()));
     await t.test('the power was cut, hence only what was written through to the disk is left', async () => {
-      detach();
+      await detach();
       attach(cut);
       holds(await textAtNextStart());
     });

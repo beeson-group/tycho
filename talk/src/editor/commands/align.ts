@@ -1,6 +1,6 @@
 import type { App } from '../app.ts';
 import type { Command } from '../commands.ts';
-import { BOXED, CONTAINER, LINE, RESIZABLE, STRETCHED, aspectOf, captionEls, captionsOf, pictureReach, constrained, cssWidth, frameOf, frameRect, isTextSized, movableOf, objectsOf, orientedBox, pictureOf, pictureSize, sizedOf, snapBoxOf, toSlide, unturnedRect } from '../canvas/hit.ts';
+import { BOXED, CONTAINER, LINE, RESIZABLE, STRETCHED, aspectOf, captionEls, captionsOf, constrained, cssWidth, frameOf, frameRect, isTextSized, movableOf, objectsOf, orientedBox, pictureOf, pictureSize, sizedOf, snapBoxOf, toSlide, unturnedRect } from '../canvas/hit.ts';
 import type { Box } from '../canvas/snap.ts';
 import { angleOf, locked, placeOf, record, withCorners, writePlace, type Change, type Place } from '../canvas/drag.ts';
 import { groupFrame, groupReach, turned } from '../canvas/frames.ts';

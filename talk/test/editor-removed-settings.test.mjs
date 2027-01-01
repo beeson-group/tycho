@@ -52,7 +52,8 @@ const DISPLAYED = [
 
 for (const [name, slide, selector, names, expected] of DISPLAYED) {
   test(`a deck written with ${name} is displayed as before in the show and in the editor, and is written back byte for byte`, async (t) => {
-    for (const page of [await show(t), await editor(t)]) {
+    for (const open of [show, editor]) {
+      const page = await open(t);
       await slideTo(page, slide);
       assert.deepEqual(await looks(page, selector, names), expected);
       assert.deepEqual(page.errors, []);

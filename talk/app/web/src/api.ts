@@ -268,10 +268,10 @@ export const api = {
       `/api/projects/${encodeURIComponent(projectId)}/files/${path.split('/').map(encodeURIComponent).join('/')}`,
       { method: 'PUT', body: content, headers: expectedVersion ? { 'If-Match': expectedVersion } : {} },
     ),
-  createFile: (projectId: string, path: string) =>
+  createFile: (projectId: string, path: string, content: Blob) =>
     request<{ ok: true; path: string; size: number }>(`/api/projects/${encodeURIComponent(projectId)}/files/${path.split('/').map(encodeURIComponent).join('/')}`, {
       method: 'PUT',
-      body: '',
+      body: content,
       headers: { 'x-slides-expected-sha256': 'absent' },
     }),
   makeFolder: (projectId: string, path: string) =>

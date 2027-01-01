@@ -4,6 +4,8 @@ import { deckSettled, deckUrl } from '../../scripts/chrome.mjs';
 
 const ready = 'window.BeesonEditor && window.BeesonEditor.ready.then(() => true)';
 
+export const LIVE_THUMBS = 'HTMLCanvasElement.prototype.toBlob = (done) => done(null);';
+
 export const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 export const render = (page) => page.evaluate('window.BeesonEditor.render()');
 export const undo = (page) => page.evaluate('window.BeesonEditor.undo()');

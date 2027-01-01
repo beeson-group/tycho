@@ -101,7 +101,7 @@ export async function open(browser, url, { name = 'Ann', width = 1280, height = 
       };
       try {
         if (${JSON.stringify(name)} && get.call(localStorage, prefix + 'beeson-session-name') === null) set.call(localStorage, prefix + 'beeson-session-name', ${JSON.stringify(name)});
-        sessionStorage.setItem('__loads', String(Number(sessionStorage.getItem('__loads') || 0) + 1));
+        if (window === top) sessionStorage.setItem('__loads', String(Number(sessionStorage.getItem('__loads') || 0) + 1));
       } catch {}
       const visibility = Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState').get;
       Object.defineProperty(Document.prototype, 'visibilityState', {

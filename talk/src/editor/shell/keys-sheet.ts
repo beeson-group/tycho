@@ -5,7 +5,7 @@ import { display } from '../keymap.ts';
 import { button, injectStyle, make } from '../ui/dom.ts';
 import { trapTab } from '../ui/dialog.ts';
 import { menuItems, type MenuItem } from '../ui/menu.ts';
-import { MENUS } from './menubar.ts';
+import { MENUS } from './menu-data.ts';
 
 const CSS = `
 .beeson-edit-keys { width: min(980px, calc(100vw - 32px)); max-height: calc(100vh - 32px); box-sizing: border-box; padding: 0; border: 1px solid var(--ed-line, #555); border-radius: 10px; background: var(--ed-panel, #f6f6f6); color: var(--ed-text, #1d1d1f); font: 12px/1.4 var(--ed-font, system-ui, sans-serif); box-shadow: 0 16px 48px rgba(0, 0, 0, 0.35); }

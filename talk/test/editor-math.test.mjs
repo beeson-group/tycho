@@ -216,6 +216,20 @@ for (const platform of ['mac', 'other']) {
     assert.deepEqual(await page.evaluate(colored), before);
   });
 
+  if (platform === 'other') test(`the mark of an empty formula is set again when the person returns to a slide (${platform})`, async (t) => {
+    const page = await open(platform);
+    t.after(() => page.close?.());
+    const marks = `[...Reveal.getSlides()[${EQUATIONS}].querySelectorAll('div.math')].map((e) => e.classList.contains('beeson-empty'))`;
+    const before = await page.evaluate(marks);
+    assert.ok(before.length && !before.includes(true), before.join());
+    await page.evaluate(`Reveal.slide(${EQUATIONS + 1})`);
+    await settle(page);
+    await page.evaluate(`for (const e of Reveal.getSlides()[${EQUATIONS}].querySelectorAll('div.math')) e.classList.add('beeson-empty')`);
+    await page.evaluate(`Reveal.slide(${EQUATIONS})`);
+    await settle(page);
+    assert.deepEqual(await page.evaluate(marks), before);
+  });
+
   if (platform === 'other') test(`a symbol colored violet at step 4 writes \\class and data-highlight with data-tone="violet" (${platform})`, async (t) => {
     const page = await open(platform);
     t.after(() => page.close?.());

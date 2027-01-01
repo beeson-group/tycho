@@ -543,8 +543,9 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
       await loadMeta();
       return true;
     },
-    commit: async ({ message, sync }) => {
-      const res = await api.gitCommit(projectId, { message: typeof message === 'string' && message ? message : undefined, sync: sync === true });
+    commit: async ({ message, mergeMessage, sync }) => {
+      const given = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
+      const res = await api.gitCommit(projectId, { message: given(message), mergeMessage: given(mergeMessage), sync: sync === true });
       if (res.pushError) throw new Error(`${res.commit.committed ? 'Committed' : 'Nothing to commit'}, but not pushed: ${res.pushError}`);
       const conflict = conflictOf(res.pull);
       const text = conflict ? conflict : !res.commit.committed ? (sync && res.pushed ? 'Nothing to commit, synced' : 'Nothing to commit') : sync && res.pushed ? `Committed and synced ${res.commit.message}` : `Committed ${res.commit.message}`;

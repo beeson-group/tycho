@@ -28,6 +28,7 @@ import { openProject } from '../../src/edit/project.ts';
 import { apply, checksum } from '../../src/session/patch.ts';
 import { startDeviceServer } from '../server/device-server.ts';
 import { Device } from '../server/device.ts';
+import { pictured } from '../server/picture.ts';
 import { ProjectPool } from '../server/pool.ts';
 
 const DECK = `<!doctype html>
@@ -517,7 +518,7 @@ test('each route that changes the text answers only once the change is in index.
   await changed('a save of index.html', () => put(deck), 'figures/one/a.png');
   await changed('a renamed file', () => send('POST', `${files}/files-rename`, { from: 'figures/one/a.png', to: 'figures/one/b.png' }), 'figures/one/b.png');
   await changed('a renamed folder', () => send('POST', `${files}/folders-rename`, { from: 'figures/one', to: 'figures/two' }), 'figures/two/b.png');
-  await changed('a cover', () => send('PUT', `${files}/cover`, { slide: 1 }), 'figures/two/b.png');
+  await changed('a cover', () => send('PUT', `${files}/cover`, { slide: pictured(read()).slides[0].own }), 'figures/two/b.png');
   const { id: version } = await post('.session/history/current/name', { token, name: 'Before' });
   await put(read().replace('figures/two/b.png', 'figures/two/c.png'));
   await changed('a restored version', () => post(`.session/history/${version}/restore`, { token }), 'figures/two/b.png');

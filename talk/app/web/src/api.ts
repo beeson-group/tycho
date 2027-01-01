@@ -36,6 +36,7 @@ export type Project = {
   thumbRev?: string | null;
   folder?: string;
   mark?: Mark;
+  thumbOld?: string | null;
   owner: { name: string; avatarUrl?: string };
   shared: boolean;
   present: { name: string; color: number; avatarUrl?: string }[];
@@ -43,6 +44,8 @@ export type Project = {
 
 export type DeviceSettings = { location: string; name: string };
 export type Repository = { repo: string; time: number; private?: boolean };
+
+export type Covers = { cover: number; slides: { slide: string; at: string; old?: string | null }[] };
 
 export type DeletedProject = { id: string; title: string; deletedAt: number };
 
@@ -237,8 +240,8 @@ export const api = {
     request<{ project: Project }>(`/api/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteProject: (id: string) => request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   restoreProject: (id: string) => request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
-  slides: (id: string) => request<{ count: number; cover: number; thumbRev: string | null }>(`/api/projects/${encodeURIComponent(id)}/slides`),
-  setCover: (id: string, slide: number) =>
+  slides: (id: string, mode: 'dark' | 'light') => request<Covers>(`/api/projects/${encodeURIComponent(id)}/slides?mode=${mode}`),
+  setCover: (id: string, slide: string) =>
     request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}/cover`, { method: 'PUT', body: JSON.stringify({ slide }) }),
   duplicateProject: (id: string, title?: string) =>
     request<{ project: Project }>(`/api/projects/${encodeURIComponent(id)}/duplicate`, { method: 'POST', body: JSON.stringify({ title }) }),

@@ -886,6 +886,9 @@ const svg = (fill) =>
   Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="240"><rect width="400" height="240" fill="${fill}"/></svg>`).toString('base64');
 const MOD = process.platform === 'darwin' ? 4 : 2;
 const ON_SLIDE = (sel) => `document.querySelectorAll('.reveal .slides > section.present ${sel}').length`;
+const FROM = (name, path) => `:is([${name}="${path}"], [${name}^="${path}?slides-v="])`;
+const BOX_IMG = `img${FROM('src', 'figures/box.svg')}`;
+const OTHER_IMG = `img${FROM('src', 'figures/other.svg')}`;
 const MENU = `[...document.querySelectorAll('.menu [role=menuitem]')].map((b) => b.textContent)`;
 const PICK = (label) => `[...document.querySelectorAll('.menu [role=menuitem]')].find((b) => b.textContent === '${label}').click()`;
 
@@ -972,9 +975,9 @@ test('a file of the tree goes onto the slide from its menu or by a drag, as one 
   await page.waitFor(`!document.querySelector('.menu')`, 5000);
 
   for (const [path, sel, count] of [
-    ['figures/box.svg', 'img[src="figures/box.svg"]', 1],
-    ['figures/orbit-dark.svg', ':is(img.for-dark[src="figures/orbit-dark.svg"] + img.for-light[src="figures/orbit-light.svg"])', 1],
-    ['videos/clip.mp4', 'video[src="videos/clip.mp4"][poster="videos/clip.png"]', 1],
+    ['figures/box.svg', BOX_IMG, 1],
+    ['figures/orbit-dark.svg', `:is(img.for-dark${FROM('src', 'figures/orbit-dark.svg')} + img.for-light${FROM('src', 'figures/orbit-light.svg')})`, 1],
+    ['videos/clip.mp4', `video${FROM('src', 'videos/clip.mp4')}${FROM('poster', 'videos/clip.png')}`, 1],
     ['tikz/ring.tex', '.tikz[data-figure="ring"]', 1],
     ['src/backdrops/trace.js', '.backdrop[data-trajectories="src/backdrops/trace.js"]', 1],
     ['src/tycho/halo.html', 'tycho-viewer.figure-box', 1],
@@ -1004,7 +1007,7 @@ test('a file of the tree goes onto the slide from its menu or by a drag, as one 
   await page.waitFor(`!!${VIEW('img')}`, 10_000);
   await place('figures/box.svg');
   await page.waitFor(`!${VIEW()}`, 10_000);
-  await until(async () => (await inDeck(ON_SLIDE('img[src="figures/box.svg"]'))) === 1, 'Insert on Slide with a file open');
+  await until(async () => (await inDeck(ON_SLIDE(BOX_IMG))) === 1, 'Insert on Slide with a file open');
   assert.equal(await inDeck(`document.querySelector('.beeson-edit-bottom').inert`), false);
   assert.equal(await inDeck(SLIDE), before);
   await undo();
@@ -1027,19 +1030,19 @@ test('a file of the tree goes onto the slide from its menu or by a drag, as one 
     await until(() => inDeck(`!document.querySelector('.beeson-drop:not([hidden])')`), 'the hint to go', 5000);
   };
   await drag('figures/box.svg', { x: frameAt.x + spot.x, y: frameAt.y + spot.y }, 'Add Image');
-  await until(async () => (await inDeck(ON_SLIDE('img[src="figures/box.svg"]'))) === 1, 'a drag onto the slide');
+  await until(async () => (await inDeck(ON_SLIDE(BOX_IMG))) === 1, 'a drag onto the slide');
   const center = await inDeck(
-    `(() => { const r = document.querySelector('.reveal .slides > section.present img[src="figures/box.svg"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`,
+    `(() => { const r = document.querySelector('.reveal .slides > section.present ${BOX_IMG}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`,
   );
   assert.ok(Math.abs(center.x - spot.x) < 3 && Math.abs(center.y - spot.y) < 3, `${JSON.stringify(center)} at ${JSON.stringify(spot)}`);
   assert.equal(await inDeck(SLIDE), before);
   await drag('figures/other.svg', { x: frameAt.x + center.x, y: frameAt.y + center.y }, 'Replace Image');
   await until(
-    async () => (await inDeck(ON_SLIDE('img[src="figures/other.svg"]'))) === 1 && (await inDeck(ON_SLIDE('img[src="figures/box.svg"]'))) === 0,
+    async () => (await inDeck(ON_SLIDE(OTHER_IMG))) === 1 && (await inDeck(ON_SLIDE(BOX_IMG))) === 0,
     'a drag onto an image',
   );
   await undo();
-  await until(async () => (await inDeck(ON_SLIDE('img[src="figures/box.svg"]'))) === 1, 'one undo of the replace');
+  await until(async () => (await inDeck(ON_SLIDE(BOX_IMG))) === 1, 'one undo of the replace');
   const outside = await page.evaluate(
     `(() => { const r = document.querySelector('iframe').getBoundingClientRect(); return { x: r.right - 4, y: r.bottom - 4 }; })()`,
   );
@@ -1059,7 +1062,7 @@ test('a file of the tree goes onto the slide from its menu or by a drag, as one 
     'the editor on a phone',
   );
   const small = await onPhone(SLIDE);
-  const shown = await onPhone(ON_SLIDE('img[src="figures/other.svg"]'));
+  const shown = await onPhone(ON_SLIDE(OTHER_IMG));
   await onPhone(`${SWITCH('Files')}.click()`);
   await phone.waitFor(`!!${ROW('figures')}`, 10_000);
   await phone.evaluate(`${ROW('figures')}.click()`);
@@ -1070,7 +1073,7 @@ test('a file of the tree goes onto the slide from its menu or by a drag, as one 
   if (shots) await phone.screenshot().then((png) => writeFileSync(join(SHOT, `wp4-menu-phone-${MODE}.png`), png));
   await phone.evaluate(PICK('Insert on Slide'));
   await phone.waitFor(`!document.querySelector('.beeson-file-tree')`, 10_000);
-  await until(async () => (await onPhone(ON_SLIDE('img[src="figures/other.svg"]'))) === shown + 1, 'Insert on Slide on a phone');
+  await until(async () => (await onPhone(ON_SLIDE(OTHER_IMG))) === shown + 1, 'Insert on Slide on a phone');
   assert.equal(await onPhone(SLIDE), small);
   await phone.close?.();
 

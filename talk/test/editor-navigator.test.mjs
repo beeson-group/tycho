@@ -99,14 +99,35 @@ const thumb = (page, n) =>
 
 const noRawTex = async (page) => assert.deepEqual(await page.evaluate('window.rawThumbs'), [], 'a thumbnail is drawn with raw TeX');
 
+const LATE_OBSERVERS = `(() => {
+  const late = [];
+  const tellAll = () => { for (const tell of late.splice(0)) tell(); };
+  window.IntersectionObserver = class extends IntersectionObserver {
+    constructor(told, options) {
+      super((...args) => {
+        if (!late.length) setTimeout(tellAll, 500);
+        late.push(() => told(...args));
+      }, options);
+    }
+  };
+})()`;
+
 const DRAWN_BEFORE_BLANK = `(() => {
   window.drawnBeforeBlank = [];
   window.firstDrawn = [];
+  window.boxesRead = 0;
+  const read = Element.prototype.getBoundingClientRect;
+  const boxOf = (el) => read.call(el);
+  Element.prototype.getBoundingClientRect = function () {
+    if (this.matches('.beeson-edit-nav .row ~ .row .pic')) window.boxesRead++;
+    return boxOf(this);
+  };
   new MutationObserver((records) => {
-    const list = document.querySelector('.beeson-edit-nav .rows')?.getBoundingClientRect();
-    if (!list) return;
+    const rows = document.querySelector('.beeson-edit-nav .rows');
+    if (!rows) return;
+    const list = boxOf(rows);
     const pics = [...document.querySelectorAll('.beeson-edit-nav .row .pic')];
-    const inView = (pic) => { const r = pic.getBoundingClientRect(); return r.height > 0 && r.bottom > list.top && r.top < list.bottom; };
+    const inView = (pic) => { const r = boxOf(pic); return r.height > 0 && r.bottom > list.top && r.top < list.bottom; };
     const blank = pics.filter((pic) => inView(pic) && !pic.shadowRoot?.querySelector('.beeson-thumb')).map((pic) => pics.indexOf(pic) + 1);
     for (const { target } of records) {
       const slide = pics.indexOf(target) + 1;
@@ -121,10 +142,12 @@ const DRAWN_BEFORE_BLANK = `(() => {
 test('at the load of the deck on a late slide, the blank thumbnails in view are drawn before any thumbnail out of view and before any second drawing', async (t) => {
   const page = await browser.newPage({ width: 1600, height: 1000 });
   t.after(() => page.close().catch(() => {}));
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: LATE_OBSERVERS });
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: DRAWN_BEFORE_BLANK });
   await page.goto(`${server.origin}/test-deck.html?edit&still&theme=light&edit-platform=other#/14`);
   const count = `document.querySelectorAll('.beeson-edit-nav .row .pic').length`;
   await page.waitFor(`${count} > 0 && window.firstDrawn.length === ${count}`);
+  assert.equal(await page.evaluate('window.boxesRead'), 0, 'the box of a thumbnail after the first is read, which can force a layout');
   assert.ok((await page.evaluate(PICTURES)).every((p) => p.slide > 1), 'the first slide is in view, and the case is not checked');
   assert.deepEqual(await page.evaluate('window.drawnBeforeBlank'), []);
   assert.deepEqual(page.errors, []);

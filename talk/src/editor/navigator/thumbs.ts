@@ -442,25 +442,27 @@ abstract class Pictures {
   protected readonly scroller: HTMLElement;
   protected readonly hosts = new Map<Element, HTMLElement>();
   protected readonly inView = new Set<HTMLElement>();
+  protected readonly shown = new Set<HTMLElement>();
   protected width: number;
-  protected readonly seenBy: IntersectionObserver;
+  protected readonly seenBy: IntersectionObserver[];
 
   constructor(app: App, scroller: HTMLElement, width: number) {
     this.app = app;
     this.scroller = scroller;
     this.width = width;
-    this.seenBy = new IntersectionObserver(
+    const watch = (hosts: Set<HTMLElement>, rootMargin: string) => new IntersectionObserver(
       (entries) => {
         for (const e of entries) {
           const host = e.target as HTMLElement;
-          if (e.isIntersecting) this.inView.add(host);
-          else this.inView.delete(host);
-          host.toggleAttribute('data-away', !e.isIntersecting);
+          if (e.isIntersecting) hosts.add(host);
+          else hosts.delete(host);
+          host.toggleAttribute('data-away', !this.inView.has(host));
         }
         this.fill();
       },
-      { root: scroller, rootMargin: '200px 0px' },
+      { root: scroller, rootMargin },
     );
+    this.seenBy = [watch(this.inView, '200px 0px'), watch(this.shown, '0px')];
   }
 
   protected abstract fill(): void;
@@ -480,17 +482,16 @@ abstract class Pictures {
   }
 
   shows(slide: Element): boolean {
-    const r = this.hosts.get(slide)?.getBoundingClientRect();
-    if (!r?.height) return false;
-    const box = this.scroller.getBoundingClientRect();
-    return r.bottom > box.top && r.top < box.bottom;
+    const host = this.hosts.get(slide);
+    return !!host && this.shown.has(host);
   }
 
   setHosts(next: Map<Element, HTMLElement>): void {
     for (const [slide, host] of this.hosts) {
       if (next.get(slide) === host) continue;
-      this.seenBy.unobserve(host);
+      for (const seen of this.seenBy) seen.unobserve(host);
       this.inView.delete(host);
+      this.shown.delete(host);
       this.hosts.delete(slide);
       this.dropped(slide, host);
     }
@@ -498,7 +499,7 @@ abstract class Pictures {
       if (this.hosts.get(slide) === host) continue;
       this.hosts.set(slide, host);
       this.added(slide);
-      this.seenBy.observe(host);
+      for (const seen of this.seenBy) seen.observe(host);
     }
     this.fill();
   }
@@ -528,17 +529,23 @@ export class Copies extends Pictures {
   }
 
   show(): void {
-    const seen = [...this.hosts].filter(([slide]) => this.shows(slide));
-    for (const [, host] of seen) {
+    const box = this.scroller.getBoundingClientRect();
+    const seen = [...this.hosts.values()].filter((host) => {
+      const r = host.getBoundingClientRect();
+      return r.height > 0 && r.bottom > box.top && r.top < box.bottom;
+    });
+    for (const host of seen) {
       this.inView.add(host);
+      this.shown.add(host);
       host.removeAttribute('data-away');
     }
     this.fill();
   }
 
   hide(): void {
-    this.seenBy.disconnect();
+    for (const seen of this.seenBy) seen.disconnect();
     this.inView.clear();
+    this.shown.clear();
     for (const host of this.hosts.values()) host.setAttribute('data-away', '');
     this.hosts.clear();
   }
@@ -824,7 +831,8 @@ export class Thumbs extends Pictures {
   private due(): [Element, HTMLElement][] {
     const current = this.app.current();
     const early = (slide: Element) => this.wanted.has(slide) && !(slide === current && this.drawings.has(slide)) && this.app.slides().checkVisibility();
-    return [...this.hosts].filter(([slide, host]) => this.dirty.has(slide) && (this.urgent(slide) || early(slide) || host.checkVisibility()));
+    const placed = (host: HTMLElement) => this.inView.has(host) || host.hasAttribute('data-away');
+    return [...this.hosts].filter(([slide, host]) => this.dirty.has(slide) && placed(host) && (this.urgent(slide) || early(slide) || host.checkVisibility()));
   }
 
   protected fill(): void {

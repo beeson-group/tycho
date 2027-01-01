@@ -11,7 +11,7 @@ export const CHANGES_CSS = `
 .beeson-session-history .change { flex: none; display: grid; grid-template-columns: 73px minmax(0, 1fr) 14px; align-items: center; column-gap: 10px; width: 100%; margin: 0; padding: 4px 14px; border: 0; background: transparent; text-align: left; }
 .beeson-session-history .change.file { grid-template-columns: minmax(0, 1fr) 14px; min-height: 26px; }
 .beeson-session-history button.change:hover { background: var(--ed-hover); }
-.beeson-session-history .change .pic { display: block; box-sizing: border-box; width: 73px; height: 41px; border-radius: 4px; background: var(--ed-canvas); box-shadow: 0 0 0 1px var(--ed-line); overflow: hidden; }
+.beeson-session-history .change .pic { display: block; box-sizing: border-box; width: 73px; height: 41px; border-radius: 4px; background: var(--ed-canvas); box-shadow: 0 0 0 1px var(--ed-line); overflow: hidden; content-visibility: auto; }
 .beeson-session-history .change .text { display: flex; flex-direction: column; min-width: 0; line-height: 17px; }
 .beeson-session-history .change .name, .beeson-session-history .change .what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .beeson-session-history .change .what { color: var(--ed-muted); }

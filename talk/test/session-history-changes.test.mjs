@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { clean, converge, HISTORY_KEY, open, sessionUrl, TALK } from './helpers/client.mjs';
+import { clean, converge, HISTORY_KEY, open, sessionUrl, TALK, talk } from './helpers/client.mjs';
 import { frames, press } from './helpers/editor.mjs';
-import { crafted, HELD, MIN, openPane, PANE, SHOWN } from './helpers/history.mjs';
+import { crafted, HELD, MIN, nameNow, openPane, PANE, SHOWN, tapOn } from './helpers/history.mjs';
 
 const COUNT = 40;
 const ITEMS = 30;
 const ROWS = `[...document.querySelectorAll('${PANE} .list .change')]`;
-const DRAWN = `[...document.querySelectorAll('${PANE} .list .change .pic')].filter((p) => p.shadowRoot?.querySelectorAll('li').length === ${ITEMS}).length`;
+const LISTED = `document.querySelector('${PANE} .list')`;
+const DRAWN = `[...document.querySelectorAll('${PANE} .list .change .pic')].filter((p) => p.shadowRoot?.querySelectorAll('li').length === ${ITEMS})`;
+const DRAWN_IN_VIEW = `((box) => ${ROWS}.every((r) => { const b = r.getBoundingClientRect(); return b.bottom <= box.top || b.top >= box.bottom || ${DRAWN}.includes(r.querySelector('.pic')); }))(${LISTED}.getBoundingClientRect())`;
 
 function changedTalk() {
   const slide = (n) => `<section>\n  <h2>Slide ${n}</h2>\n  <ul>${Array.from({ length: ITEMS }, (_, i) => `<li>Item ${i}</li>`).join('')}</ul>\n</section>\n\n`;
@@ -23,6 +26,24 @@ function changedTalk() {
     { kind: 'version', id: 'v1', time: time + 30 * MIN, authors: ['pa'], slides: patches.map((_, n) => n + 3), patches, marks: patches.map((p, n) => ({ start: p.start + n, end: p.start + n + 1, author: 'pa' })) },
   ];
   return { jsonl: `${lines.map((l) => JSON.stringify(l)).join('\n')}\n`, text };
+}
+
+async function listed(t) {
+  const server = await crafted(t, changedTalk(), HELD);
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
+  await converge(server, [ann]);
+  await openPane(ann);
+  await ann.waitFor(`${ROWS}.length === ${COUNT} && ${DRAWN_IN_VIEW}`, 60_000);
+  return ann;
+}
+
+async function scrolledThrough(page) {
+  for (let k = 1; k <= COUNT; k++) {
+    await page.evaluate(`(${ROWS}[${k} % ${COUNT}].scrollIntoView({ block: 'nearest' }), true)`);
+    await page.waitFor(DRAWN_IN_VIEW, 60_000);
+  }
 }
 
 async function styledIn(page, run) {
@@ -41,13 +62,9 @@ async function styledIn(page, run) {
 }
 
 test('only the pictures in view of the list of changed slides are styled when History opens, and no row moves when the list is scrolled', { timeout: 300_000 }, async (t) => {
-  const server = await crafted(t, changedTalk(), HELD);
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
-  await converge(server, [ann]);
-  await openPane(ann);
-  await ann.waitFor(`${ROWS}.length === ${COUNT} && ${DRAWN} === ${COUNT}`, 60_000);
+  const ann = await listed(t);
+  await scrolledThrough(ann);
+  await ann.waitFor(`${DRAWN}.length === ${COUNT}`, 60_000);
   const opened = async () => {
     await press(ann, HISTORY_KEY);
     await ann.waitFor(`!(${SHOWN})`);
@@ -75,3 +92,47 @@ test('only the pictures in view of the list of changed slides are styled when Hi
   assert.ok(whole - styled > (out * ITEMS) / 2, `the style of ${styled} elements is computed, and of ${whole} with every picture`);
   clean(ann);
 });
+
+test('the pictures out of view of the list of changed slides are not drawn until they are scrolled into view', { timeout: 300_000 }, async (t) => {
+  const ann = await listed(t);
+  await ann.evaluate(`new Promise((done) => {
+    let left = ${2 * COUNT};
+    const next = () => (left-- ? requestIdleCallback(next) : done(true));
+    next();
+  })`);
+  const last = `${DRAWN}.includes(${ROWS}[${COUNT - 1}].querySelector('.pic'))`;
+  assert.equal(await ann.evaluate(last), false, 'the picture of the last row is drawn out of view');
+  await ann.evaluate(`(${ROWS}[${COUNT - 1}].scrollIntoView({ block: 'nearest' }), true)`);
+  await ann.waitFor(last, 60_000);
+  clean(ann);
+});
+
+for (const [where, size] of [['at desktop width', { width: 1280, height: 800 }], ['on a phone', { width: 390, height: 844, mobile: true }]]) {
+  test(`${where}, the pictures show a changed slide, a vertical slide, a deleted slide, and a slide that is changed while History is open`, { timeout: 180_000 }, async (t) => {
+    const slide = (heading) => `<section>\n  <h2>${heading}</h2>\n</section>`;
+    const more = ['Gone', 'Three'].map(slide).join('\n\n');
+    const deck = TALK.replace('</div>\n</div>', `${more}\n\n<section>\n${['Down one', 'Down two'].map(slide).join('\n')}\n</section>\n\n</div>\n</div>`);
+    const server = await talk(t, { deck, env: HELD });
+    const browser = await launch({ offline: false });
+    t.after(() => browser.close());
+    const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann', ...size });
+    await converge(server, [ann]);
+    await nameNow(ann, 'Start');
+    const write = async (from, to) => {
+      assert.ok(server.read().includes(from));
+      writeFileSync(server.file, server.read().replace(from, to));
+    };
+    const shown = (rows) => ann.waitFor(`JSON.stringify(${ROWS}.map((r) => [r.querySelector('.kind').textContent, r.querySelector('.what').textContent, r.querySelector('.pic').shadowRoot?.querySelector('h2')?.textContent])) === ${JSON.stringify(JSON.stringify(rows.map(([kind, title]) => [kind, title, title])))}`, 60_000);
+    await write(slide('Gone'), '');
+    await write('Down two', 'Down two now');
+    await write('<h2>One', '<h2>One now');
+    await converge(server, [ann]);
+    await tapOn(ann, `document.querySelector('.beeson-session-clock')`);
+    await shown([['M', 'One now'], ['D', 'Gone'], ['M', 'Down two now']]);
+    await write('Three', 'Three now');
+    await shown([['M', 'One now'], ['D', 'Gone'], ['M', 'Three now'], ['M', 'Down two now']]);
+    await write('Three now', 'Three again');
+    await shown([['M', 'One now'], ['D', 'Gone'], ['M', 'Three again'], ['M', 'Down two now']]);
+    clean(ann);
+  });
+}

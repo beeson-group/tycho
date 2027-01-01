@@ -47,6 +47,8 @@ export function titleOf(slide: string): string {
   return (parser.content.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
 
+const keyOf = (c: Change) => `${c.kind}:${c.number}:${c.slide < 0 ? c.title : ''}`;
+
 const idle = (fn: () => void): void => {
   if ('requestIdleCallback' in window) requestIdleCallback(fn, { timeout: 2000 });
   else setTimeout(fn, 50);
@@ -64,6 +66,7 @@ export class ChangesBox {
   private readonly open: (c: Change) => void;
   private readonly rows = new Map<string, { el: HTMLElement; text: string; pic: HTMLElement | null }>();
   private readonly due = new Set<string>();
+  private copies: ReturnType<Client['shell']['comments']['pictures']> | null = null;
   private timer = 0;
   private read = '';
   private base: string | null = null;
@@ -172,7 +175,7 @@ export class ChangesBox {
     const used = new Set<string>();
     const nodes = [
       ...changes.slides.map((c) => {
-        const key = `${c.kind}:${c.number}:${c.slide < 0 ? c.title : ''}`;
+        const key = keyOf(c);
         used.add(key);
         return this.slideRow(key, c);
       }),
@@ -231,13 +234,30 @@ export class ChangesBox {
   }
 
   private pictures(): void {
+    if (!this.on) return;
+    const { slides, comments } = this.client.shell;
+    const all = slides.all();
+    const hosts = new Map<Element, HTMLElement>();
+    for (const c of this.current.slides) {
+      const [key, slide] = [keyOf(c), all[c.slide]];
+      const pic = this.rows.get(key)?.pic;
+      if (!pic || !slide || !slides.row(slide)) continue;
+      hosts.set(slide, pic);
+      this.due.delete(key);
+    }
+    this.copies ??= comments.pictures(this.list, PICTURE);
+    this.copies.setHosts(hosts);
+    this.drawRest();
+  }
+
+  private drawRest(): void {
     if (!this.on || !this.due.size) return;
     idle(() => {
       const [key] = this.due;
       if (key === undefined || !this.on) return;
       this.due.delete(key);
       const row = this.rows.get(key);
-      const change = this.current.slides.find((c) => key.startsWith(`${c.kind}:${c.number}:`));
+      const change = this.current.slides.find((c) => keyOf(c) === key);
       if (row?.pic?.isConnected && change) {
         const { slides } = this.client.shell;
         let el: Element | null = change.slide >= 0 ? (slides.all()[change.slide] ?? null) : null;
@@ -247,7 +267,7 @@ export class ChangesBox {
         }
         if (el) slides.picture(row.pic, el, PICTURE);
       }
-      this.pictures();
+      this.drawRest();
     });
   }
 }

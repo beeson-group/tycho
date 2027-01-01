@@ -71,7 +71,7 @@ export class GitError extends Error {
   }
 }
 
-const UNREACHABLE = /could not resolve|couldn't resolve|failed to connect|couldn't connect|could not connect|connection (?:refused|reset|timed out)|operation timed out|timed out|network is unreachable|fetch failed/i;
+const UNREACHABLE = /could not resolve|couldn't resolve|failed to connect|couldn't connect|could not connect|connection (?:refused|reset|timed out)|operation timed out|timed out|network is unreachable|^fetch failed/i;
 
 export const isUnreachable = (e: unknown): boolean => UNREACHABLE.test(e instanceof Error ? e.message : String(e));
 

@@ -1,7 +1,7 @@
 import type { App } from '../app.ts';
+import { LINE_TONES } from '../commands/line.ts';
 import { CORNERS, FILLS, SHAPE_KINDS, WEIGHTS, kindOf, selectedShapes } from '../commands/shape.ts';
-import { dropdown, row, section, segmented, type Control, type Run } from './controls.ts';
-import { swatches } from './line.ts';
+import { dropdown, row, section, segmented, swatches, type Control, type Run } from './controls.ts';
 
 function kindRow(app: App, run: Run): Control {
   const now = () => {
@@ -21,7 +21,7 @@ const items = (prefix: string, list: [string, string, string | null][]) => list.
 export function shapePane(app: App, run: Run): Control[] {
   return [
     section(null, [kindRow(app, run)]),
-    section('Color', [row([swatches(app, run, 'shape.tone', 'Shape color')])]),
+    section('Color', [row([swatches(app, run, { label: 'Shape color', tones: LINE_TONES, command: (tone) => `shape.tone.${tone}` })])]),
     section('Fill', [segmented(app, run, items('fill', FILLS), 'Fill')]),
     section('Outline', [segmented(app, run, items('weight', WEIGHTS), 'Outline')]),
     section('Corners', [segmented(app, run, items('corner', CORNERS), 'Corners')]),

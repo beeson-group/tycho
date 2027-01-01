@@ -85,6 +85,82 @@ test('a folder dropped on the File Tree is uploaded with its subfolders into the
   clean(page, [/tikz\/[\w-]+\.js/, /status of 404/]);
 });
 
+const QUESTION = 'dialog.beeson-edit-dialog[open]';
+const ASKED = `document.querySelector('${QUESTION} h3')?.textContent`;
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+test('a dropped folder is replaced after one question if the File Tree has one of its files, Cancel leaves out only this folder, and a folder without such a file is uploaded without a question', { timeout: 180_000 }, async (t) => {
+  const on = deskOf(t, { 'runs/a.csv': 'new', 'runs/b.csv': 'new', 'runs/deep/c.csv': 'new', 'runs/late.csv': 'new', 'plots/d.csv': 'new', 'plots/empty/.keep': '', 'mixed/e.csv': 'new', 'loose.csv': 'new', 'other.csv': 'new' });
+  const server = await talk(t);
+  const at = (path) => join(server.talk, 'data', ...path.split('/'));
+  const put = (path, text) => {
+    mkdirSync(dirname(at(path)), { recursive: true });
+    writeFileSync(at(path), text);
+  };
+  const text = (path) => (existsSync(at(path)) ? readFileSync(at(path), 'utf8') : null);
+  for (const path of ['runs/a.csv', 'runs/deep/c.csv', 'runs/kept.csv', 'runs/deep/kept.csv', 'plots/kept.csv', 'mixed/e.csv', 'loose.csv']) put(path, 'old');
+  const page = await open(browser, sessionUrl(server.edit));
+  await front(page);
+  await page.evaluate(`[...document.querySelectorAll('.beeson-session-switch button')].find((b) => b.textContent === 'Files').click()`);
+  await page.waitFor(`!!document.querySelector('${row('data')}')`, 10_000);
+  await click(page, row('data'));
+  await page.waitFor(`!!document.querySelector('${row('data/runs')}')`, 5000);
+  const send = async (...names) => drop(page, await center(page, row('data')), names.map(on));
+  const asked = (name) => page.waitFor(`${ASKED} === ${JSON.stringify(`Replace "${name}"?`)}`, 5000).catch(async () => assert.equal(await page.evaluate(ASKED), `Replace "${name}"?`));
+  const answer = async (label) => {
+    await pause(600);
+    await page.evaluate(`[...document.querySelectorAll('${QUESTION} .row button')].find((b) => b.textContent === '${label}').click()`);
+  };
+  const closed = () => page.waitFor(`!document.querySelector('${QUESTION}')`, 5000);
+  const places = await page.evaluate(PLACES);
+
+  await send('plots');
+  await says(page, 'Uploaded data/plots/d.csv');
+  assert.equal(await page.evaluate(ASKED), undefined, 'a folder of which no file exists is asked for');
+  assert.deepEqual(['plots/d.csv', 'plots/kept.csv'].map(text), ['new', 'old']);
+  assert.ok(existsSync(at('plots/empty')));
+
+  await send('runs');
+  await asked('runs');
+  assert.deepEqual(await page.evaluate(PLACES), places, 'the other parts while the question is asked');
+  await answer('Cancel');
+  await closed();
+  await pause(300);
+  assert.deepEqual(['runs/a.csv', 'runs/b.csv', 'runs/deep/c.csv', 'runs/late.csv'].map(text), ['old', null, 'old', null]);
+
+  await send('runs', 'mixed', 'plots', 'loose.csv', 'other.csv');
+  await asked('runs');
+  await answer('Cancel');
+  await asked('mixed');
+  await answer('Replace');
+  await asked('plots');
+  await answer('Cancel');
+  await asked('loose.csv');
+  await answer('Replace');
+  await closed();
+  await says(page, 'Uploaded 3 files');
+  assert.deepEqual(['runs/a.csv', 'runs/b.csv', 'mixed/e.csv', 'loose.csv', 'other.csv'].map(text), ['old', null, 'new', 'new', 'new']);
+
+  await send('runs');
+  await asked('runs');
+  put('runs/late.csv', 'theirs');
+  await answer('Replace');
+  await closed();
+  await says(page, 'data/runs/late.csv exists');
+  assert.deepEqual(['runs/a.csv', 'runs/b.csv', 'runs/deep/c.csv', 'runs/late.csv'].map(text), ['new', 'new', 'new', 'theirs'], 'a file that another person added while the question was asked is replaced');
+
+  await send('runs');
+  await asked('runs');
+  await answer('Replace');
+  await closed();
+  await says(page, 'Uploaded 4 files');
+  assert.deepEqual(['runs/a.csv', 'runs/b.csv', 'runs/deep/c.csv', 'runs/late.csv'].map(text), ['new', 'new', 'new', 'new']);
+  assert.deepEqual(['runs/kept.csv', 'runs/deep/kept.csv', 'plots/kept.csv'].map(text), ['old', 'old', 'old'], 'a file that is only in the old folder is not kept');
+  assert.deepEqual(await page.evaluate(PLACES), places);
+
+  clean(page, [/status of 409/]);
+});
+
 test('a TeX and a CSV file dropped on the slide make a TikZ figure at the pointer, and in an empty placeholder they fill it', { skip: WITHOUT_TEX, timeout: 240_000 }, async (t) => {
   const circle = '\\begin{tikzpicture}\n\\draw[accent] (0,0) circle (1);\n\\end{tikzpicture}\n';
   const on = deskOf(t, { 'circle.tex': circle, 'decay.csv': 't,x\n0,1\n1,0.5\n2,0.25\n', 'orbit.xyz': 'words' });

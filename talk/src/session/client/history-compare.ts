@@ -14,35 +14,45 @@ const LEAST = 280;
 const LABEL = 26;
 
 const CSS = `
-.beeson-session-compare { position: fixed; z-index: 55; display: grid; grid-template: "info actions" 40px "stage stage" minmax(0, 1fr) / minmax(0, 1fr) auto; box-sizing: border-box; background: var(--ed-canvas); color: var(--ed-text); font: 12px/18px var(--ed-font); }
-.beeson-session-compare[hidden] { display: none; }
-.beeson-session-compare :is(.info, .actions) { display: flex; align-items: center; background: var(--ed-bg); border-bottom: 1px solid var(--ed-line); }
+.beeson-session-compare { position: fixed; z-index: 55; display: grid; grid-template: "info actions close" 40px "stage stage stage" minmax(0, 1fr) / minmax(0, 1fr) auto auto; box-sizing: border-box; background: var(--ed-canvas); color: var(--ed-text); font: 12px/18px var(--ed-font); }
+.beeson-session-compare[hidden], .beeson-session-compare .actions[hidden] { display: none; }
+.beeson-session-compare :is(.info, .actions, .close) { display: flex; align-items: center; background: var(--ed-bg); border-bottom: 1px solid var(--ed-line); }
 .beeson-session-compare .info { grid-area: info; gap: 8px; min-width: 0; padding-left: 14px; }
-.beeson-session-compare .info strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.beeson-session-compare .info strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
+.beeson-session-compare .info strong::after { content: attr(data-longest); display: block; height: 0; overflow: hidden; visibility: hidden; }
 .beeson-session-compare .info .sub { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ed-muted); font-variant-numeric: tabular-nums; }
-.beeson-session-compare .info button { flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin: 0 4px 0 auto; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ed-text); }
-.beeson-session-compare .info button:hover { background: var(--ed-hover); }
+.beeson-session-compare :is(.info, .close) button { flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin: 0 4px 0 auto; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ed-text); }
+.beeson-session-compare :is(.info, .close) button:hover { background: var(--ed-hover); }
 .beeson-session-compare .info button[hidden] { display: none; }
-.beeson-session-compare .actions { grid-area: actions; gap: 8px; padding: 0 12px; }
-.beeson-session-compare .actions button { box-sizing: border-box; height: 28px; padding: 0 11px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); font: 500 12px/1 var(--ed-font); white-space: nowrap; }
-@media (pointer: coarse) { .beeson-session-compare .actions button { height: 32px; } }
-.beeson-session-compare .actions button.primary { border-color: transparent; background: var(--ed-ink); color: var(--ed-on-ink); }
-.beeson-session-compare .actions button:not(:disabled):hover { filter: brightness(0.95); }
+.beeson-session-compare .close { grid-area: close; }
+.beeson-session-compare .actions { grid-area: actions; gap: 1px; padding: 0 12px; }
+.beeson-session-compare .actions button { box-sizing: border-box; height: 28px; padding: 0 11px; border: 0; border-radius: 6px 0 0 6px; background: var(--ed-ink); color: var(--ed-on-ink); font: 500 12px/1 var(--ed-font); white-space: nowrap; }
+.beeson-session-compare .actions .all { display: grid; place-items: center; width: 28px; padding: 0; border-radius: 0 6px 6px 0; }
+@media (pointer: coarse) { .beeson-session-compare .actions button { height: 32px; } .beeson-session-compare .actions .all { width: 40px; } }
+.beeson-session-compare .actions button:not(:disabled):hover { opacity: 0.9; }
 .beeson-session-compare .actions button:disabled { opacity: 0.45; }
 .beeson-session-compare button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
 .beeson-session-compare .stage { grid-area: stage; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: ${GAP}px; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-.beeson-session-compare .side { flex: none; width: var(--w); }
+.beeson-session-compare .side { position: relative; flex: none; width: var(--w); }
+.beeson-session-compare .side > button { position: absolute; inset: 0; padding: 0; border: 0; border-radius: 4px; background: none; }
+.beeson-session-compare .side:not([data-pick]) > button { display: none; }
 .beeson-session-compare .side .label { display: flex; gap: 8px; height: ${LABEL}px; line-height: ${LABEL - 6}px; white-space: nowrap; }
 .beeson-session-compare .side .label strong { font-weight: 600; }
 .beeson-session-compare .side .label span { overflow: hidden; text-overflow: ellipsis; color: var(--ed-muted); }
 .beeson-session-compare .side .box { width: var(--w); height: var(--h); box-shadow: 0 0 0 1px var(--ed-line); overflow: hidden; }
 .beeson-session-compare .side iframe { display: block; width: 100%; height: 100%; border: 0; }
-.beeson-session-compare .side.none iframe { visibility: hidden; }
-.beeson-session-compare.narrow { z-index: 58; grid-template: "info" 44px "stage" minmax(0, 1fr) "actions" auto / minmax(0, 1fr); }
+.beeson-session-compare .side .box.none iframe { visibility: hidden; }
+.beeson-session-compare .side[data-pick] .label::before { content: ''; flex: none; box-sizing: border-box; width: 16px; height: 16px; margin-top: 2px; border: 1.5px solid var(--ed-muted); border-radius: 50%; }
+.beeson-session-compare .side[data-pick="picked"] .label::before { border-color: var(--ed-select); background: radial-gradient(var(--ed-select) 0 4.5px, transparent 5px); }
+.beeson-session-compare .side[data-pick="picked"] .box { outline: 2px solid var(--ed-select); }
+.beeson-session-compare .side[data-pick="dimmed"] { opacity: 0.5; }
+.beeson-session-compare.narrow { z-index: 58; grid-template: "info close" 44px "stage stage" minmax(0, 1fr) "actions actions" auto / minmax(0, 1fr) auto; }
 .beeson-session-compare.narrow .info .sub { display: none; }
 .beeson-session-compare.narrow .stage { justify-content: flex-start; padding: 12px 0; box-sizing: border-box; }
 .beeson-session-compare.narrow .actions { padding: 10px 16px; border-bottom: 0; background: transparent; }
-.beeson-session-compare.narrow .actions button { flex: 1 1 0; height: 40px; padding: 0 4px; font-size: 13px; }
+.beeson-session-compare.narrow .actions button { height: 40px; font-size: 13px; }
+.beeson-session-compare.narrow .actions .one { flex: 1; }
+.beeson-session-compare.narrow .actions .all { width: 44px; }
 html.beeson-history .beeson-edit-nav .row { opacity: 0.35; }
 html.beeson-history .beeson-edit-nav .row[data-history] { opacity: 1; }
 .beeson-edit-nav .row[data-history] .frame::after { content: attr(data-history); position: absolute; right: 0; top: 0; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 0 5px 0 5px; background: var(--ed-panel); color: var(--ed-changed); font: 600 12px/1 var(--ed-font); }
@@ -59,21 +69,24 @@ const FIT = /^(h[1-6]|p|ul|ol|blockquote|pre)$/;
 const NAVIGATION = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 const MEASURE = [0, 150, 600, 1500];
 const EDITS_STOPPED = 1000;
+const ALL = 'Restore All Slides';
 
 type RevealLike = { isReady?(): boolean; on?(type: string, fn: () => void): void; configure?(o: object): void; getIndices(el: Element): { h: number; v?: number }; slide(h: number, v?: number): void };
 
 export type At = { old: string; change: SlideChange };
-export type Action = { label: string; primary?: boolean; edits?: boolean; slide?: boolean; run(at: At | null, old: string): Promise<void> | void };
+export type Choice = 'other' | 'mine';
 export type Opened = {
   key: string;
   read(): Promise<string>;
   label: string;
   by: string;
+  now: string;
   only?: { slide: number; number: number }[];
-  start?: number;
+  start?: { slide: number };
   title(change: SlideChange | null): string;
   sub(changes: SlideChange[], change: SlideChange | null): string;
-  actions: Action[];
+  restore?: { slide(at: At): Promise<void>; all(old: string): Promise<void> };
+  picks?: { of(slide: number): Choice | undefined; set(slide: number, choice: Choice): void };
 };
 
 function withBase(text: string, href: string): string {
@@ -123,9 +136,35 @@ const deckOf = (text: string, slides: Slide[]): Deck => ({
 
 class Side {
   readonly el = make('div', 'side');
-  readonly name = make('strong');
-  readonly by = make('span');
-  private readonly box = make('div', 'box');
+  private readonly name = make('strong');
+  private readonly by = make('span');
+  private readonly button = make('button');
+
+  constructor(content: HTMLElement, pick: () => void) {
+    const label = make('div', 'label');
+    label.append(this.name, this.by);
+    this.button.type = 'button';
+    this.button.addEventListener('click', pick);
+    this.el.append(label, content, this.button);
+  }
+
+  head(name: string, by = ''): void {
+    this.name.textContent = name;
+    this.by.textContent = by;
+    this.button.setAttribute('aria-label', by ? `${name}, ${by}` : name);
+  }
+
+  mark(pick: 'free' | 'picked' | 'dimmed' | null, off: string | null): void {
+    if (pick) this.el.dataset.pick = pick;
+    else delete this.el.dataset.pick;
+    this.button.setAttribute('aria-pressed', String(pick === 'picked'));
+    this.button.disabled = off !== null;
+    this.button.title = off ?? '';
+  }
+}
+
+class DeckFrame {
+  readonly el = make('div', 'box');
   private readonly title: string;
   private readonly keys: (w: Window) => void;
   private frame: HTMLIFrameElement | null = null;
@@ -141,9 +180,6 @@ class Side {
   constructor(title: string, keys: (w: Window) => void) {
     this.title = title;
     this.keys = keys;
-    const label = make('div', 'label');
-    label.append(this.name, this.by);
-    this.el.append(label, this.box);
   }
 
   clear(): void {
@@ -196,7 +232,7 @@ class Side {
       w.addEventListener('resize', () => this.measure());
     }, { once: true });
     frame.srcdoc = withBase(text, href);
-    this.box.append(frame);
+    this.el.append(frame);
   }
 
   show(at: number, paths: Path[]): void {
@@ -248,9 +284,12 @@ export class Compare {
   private readonly sub = make('span', 'sub');
   private readonly more = make('button');
   private readonly actions = make('div', 'actions');
+  private readonly one = make('button', 'one', 'Restore Slide');
+  private readonly all = make('button', 'all');
   private readonly stage = make('div', 'stage');
-  private readonly then: Side;
-  private readonly now: Side;
+  private readonly then: DeckFrame;
+  private readonly now: DeckFrame;
+  private readonly sides: Record<Choice, Side>;
   private opened: Opened | null = null;
   private changes: SlideChange[] = [];
   private to: Int32Array = new Int32Array();
@@ -260,14 +299,14 @@ export class Compare {
   private busy = false;
   deferred = false;
 
-  constructor(client: Client, panel: HTMLElement, fail: (title: string, e: unknown) => void) {
+  constructor(client: Client, panel: HTMLElement, fail: (title: string, e: unknown) => void, close: () => void) {
     style('compare', CSS);
     this.client = client;
     this.panel = panel;
     this.fail = fail;
-    this.then = new Side('The deck at this version', (w) => this.keys(w));
-    this.now = new Side('The current deck', (w) => this.keys(w));
-    this.now.name.textContent = 'Current';
+    this.then = new DeckFrame('The deck at this version', (w) => this.keys(w));
+    this.now = new DeckFrame('The current deck', (w) => this.keys(w));
+    this.sides = { other: new Side(this.then.el, () => this.mark('other')), mine: new Side(this.now.el, () => this.mark('mine')) };
     this.el.setAttribute('aria-label', 'Preview');
     this.el.hidden = true;
     const info = make('div', 'info');
@@ -277,8 +316,22 @@ export class Compare {
     this.more.append(client.shell.icon('chevron-down', 16));
     this.more.addEventListener('click', (ev) => this.list(ev.detail === 0));
     info.append(this.title, this.sub, this.more);
-    this.stage.append(this.then.el, this.now.el);
-    this.el.append(info, this.stage, this.actions);
+    this.stage.append(this.sides.other.el, this.sides.mine.el);
+    this.one.type = this.all.type = 'button';
+    this.one.addEventListener('click', () => void this.restore());
+    this.all.setAttribute('aria-label', ALL);
+    this.all.setAttribute('aria-haspopup', 'menu');
+    this.all.append(client.shell.icon('chevron-down', 14));
+    this.all.addEventListener('click', (ev) => this.drop(this.all, ALL, [{ label: ALL, run: () => void this.restoreAll() }], ev.detail === 0, this.one));
+    this.actions.append(this.one, this.all);
+    const cross = make('button');
+    cross.type = 'button';
+    cross.setAttribute('aria-label', 'Close');
+    cross.append(client.shell.icon('close', 16));
+    cross.addEventListener('click', close);
+    const end = make('div', 'close');
+    end.append(cross);
+    this.el.append(info, this.stage, this.actions, end);
     document.body.append(this.el);
     const layout = () => this.layout();
     window.addEventListener('resize', layout);
@@ -364,7 +417,7 @@ export class Compare {
     const was = this.opened;
     if (was?.key === o.key) {
       this.opened = o;
-      if (o.start !== undefined && o.start !== was.start) this.pick(this.changes.find((c) => c.before === o.start) ?? this.changes[0] ?? null);
+      if (o.start && o.start !== was.start) this.pick(this.changes.find((c) => c.before === o.start!.slide) ?? this.changes[0] ?? null);
       this.head();
       return;
     }
@@ -373,10 +426,10 @@ export class Compare {
     this.changes = [];
     this.at = { before: -1, after: -1 };
     this.then.clear();
-    this.then.name.textContent = o.label;
-    this.then.by.textContent = o.by;
+    this.sides.other.head(o.label, o.by);
+    this.sides.mine.head(o.now);
+    this.actions.hidden = !o.restore;
     this.el.hidden = false;
-    this.buttons();
     this.layout();
     this.rows();
     let text: string;
@@ -386,11 +439,12 @@ export class Compare {
       if (this.opened === o) this.fail(o.title(null), e);
       return;
     }
-    if (this.opened !== o && this.opened?.key !== o.key) return;
+    const at = this.opened?.start;
+    if (this.opened?.key !== o.key) return;
     this.then.write(text, this.href());
     this.compute();
     const here = this.client.shell.slides.all().indexOf(this.client.app.current()!);
-    const start = o.start === undefined ? this.changes.find((c) => c.after === here) : this.changes.find((c) => c.before === o.start);
+    const start = this.changes.find((c) => (at ? c.before === at.slide : c.after === here));
     const first = start ?? this.changes[0];
     if (first) this.pick(first);
     else this.choose(Math.max(0, here));
@@ -444,7 +498,7 @@ export class Compare {
 
   private show(before: number, after: number): void {
     this.at = { before, after };
-    const cutOf = (s: Side, k: number) => (s.slides[k] ? s.text!.slice(s.slides[k].start, s.slides[k].end) : null);
+    const cutOf = (s: DeckFrame, k: number) => (s.slides[k] ? s.text!.slice(s.slides[k].start, s.slides[k].end) : null);
     const [x, y] = [cutOf(this.then, before), cutOf(this.now, after)];
     const paths = x !== null && y !== null ? changedElements(x, y) : { before: x === null ? [] : [[]], after: y === null ? [] : [[]] };
     this.then.show(before, paths.before);
@@ -461,53 +515,62 @@ export class Compare {
     const put = (el: HTMLElement, text: string) => {
       if (el.textContent !== text) el.textContent = el.title = text;
     };
-    put(this.title, o.title(change));
+    const title = o.title(change);
+    put(this.title, title);
+    this.title.dataset.longest = this.changes.map((c) => o.title(c)).reduce((a, b) => (b.length > a.length ? b : a), title);
     put(this.sub, this.deferred ? 'The deck was changed. It is loaded again when this version is closed.' : this.then.text === null ? '' : o.sub(this.changes, change));
     this.more.hidden = !this.changes.length || !(innerWidth < NARROW || this.changes.some((c) => c.after < 0));
-    o.actions.forEach((a, k) => {
-      const b = this.actions.children[k] as HTMLButtonElement | undefined;
-      if (!b) return;
-      const view = !!a.edits && this.client.readOnly;
-      b.disabled = view || (!!a.edits && this.then.text === null) || (!!a.slide && !(change && change.before >= 0));
-      b.title = view ? 'View only' : '';
-    });
+    const off = this.client.readOnly ? 'View only' : this.then.text === null ? '' : null;
+    this.one.disabled = off !== null || !(change && change.before >= 0);
+    this.all.disabled = off !== null;
+    this.one.title = this.all.title = off ?? '';
+    const picked = change && o.picks?.of(change.before);
+    for (const choice of ['other', 'mine'] as const) {
+      const pick = picked ? (picked === choice ? 'picked' : 'dimmed') : 'free';
+      this.sides[choice].mark(o.picks && (change || this.then.text === null) ? pick : null, off);
+    }
   }
 
-  private buttons(): void {
-    this.actions.replaceChildren(
-      ...this.opened!.actions.map((a, k) => {
-        const b = make('button', a.primary ? 'primary' : '', a.label);
-        b.type = 'button';
-        b.addEventListener('click', () => void this.run(k));
-        return b;
-      }),
-    );
+  private mark(choice: Choice): void {
+    const change = this.changeOf();
+    if (change) this.opened?.picks?.set(change.before, choice);
   }
 
-  private async run(k: number): Promise<void> {
-    const a = this.opened?.actions[k];
-    if (!a || this.busy) return;
+  private restore(): Promise<void> {
+    const change = this.changeOf();
+    return this.run('Restore Slide', async (r) => change && r.slide({ old: this.then.text!, change }));
+  }
+
+  private restoreAll(): Promise<void> {
+    return this.run(ALL, (r) => r.all(this.then.text!));
+  }
+
+  private async run(label: string, act: (restore: NonNullable<Opened['restore']>) => Promise<unknown>): Promise<void> {
+    const restore = this.opened?.restore;
+    if (!restore || this.busy) return;
     this.busy = true;
     try {
-      const change = this.changeOf();
-      await a.run(change && { old: this.then.text!, change }, this.then.text ?? '');
+      await act(restore);
     } catch (e) {
-      this.fail(a.label, e);
+      this.fail(label, e);
     } finally {
       this.busy = false;
     }
   }
 
   private list(keyboard: boolean): void {
-    if (this.menu) return this.menu.close();
     const shown = this.changeOf();
-    const items: MenuItem[] = this.changes.map((c) => ({ label: `Slide ${c.number}`, keys: c.kind, checked: c === shown, run: () => this.pick(c) }));
+    this.drop(this.more, 'Changed slides', this.changes.map((c) => ({ label: `Slide ${c.number}`, keys: c.kind, checked: c === shown, run: () => this.pick(c) })), keyboard);
+  }
+
+  private drop(owner: HTMLElement, label: string, items: MenuItem[], keyboard: boolean, anchor = owner): void {
+    if (this.menu) return this.menu.close();
     const m = this.client.shell.menu(items, {
-      anchor: this.more.getBoundingClientRect(),
+      anchor: anchor.getBoundingClientRect(),
       placement: 'below',
-      owner: this.more,
+      owner,
       keyboard,
-      label: 'Changed slides',
+      label,
       onClose: () => {
         if (this.menu === m) this.menu = null;
       },

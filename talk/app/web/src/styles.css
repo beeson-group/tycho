@@ -952,6 +952,7 @@ textarea.field {
 
 .dialog h3 {
   margin: 0;
+  overflow-wrap: break-word;
   font-size: 14px;
   font-weight: 600;
 }

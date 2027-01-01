@@ -22,6 +22,7 @@ export const LIST = `[...document.querySelectorAll('${PANE} .timeline > *')].map
 export const row = (id) => `document.querySelector('${PANE} [data-key="version:${id}"]')`;
 export const named = (text) => [`${PANE} .point.marked .what`, text];
 export const action = (label) => [`${VIEW} .actions button`, label];
+export const CLOSE = `document.querySelector('${VIEW} [aria-label="Close"]')`;
 export const timeIn = (page, t) => page.evaluate(`new Date(${t}).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })`);
 export const versionsOf = (page) => page.evaluate(`${C}.transport.get('history', { token: ${C}.token }).then((a) => a.versions)`);
 export const nameNow = (page, name) => callIn(page, `function (name) { return ${C}.transport.post('history/current/name', { token: ${C}.token, name }); }`, name);
@@ -38,6 +39,11 @@ const MIDDLE = (element) => `function (selector, text) {
 export async function tapOn(page, target) {
   const [element, texts] = Array.isArray(target) ? [WITH_TEXT, target] : [target, []];
   await click(page, await waitIn(page, MIDDLE(element), texts));
+}
+
+export async function restoreAll(page) {
+  await tapOn(page, `document.querySelector('${VIEW} .actions [aria-label="Restore All Slides"]:not(:disabled)')`);
+  await tapOn(page, ['.beeson-edit-menu .item .label', 'Restore All Slides']);
 }
 
 export async function openPane(page) {
@@ -104,18 +110,21 @@ export const SLOW_PAGE = `{
   window.holdAnswer = (part) => {
     let release;
     const wait = new Promise((done) => (release = done));
-    held.set(part, { wait, release });
+    held.set(part, { wait, release, answers: 0 });
     return true;
   };
   window.releaseAnswer = (part) => {
     held.get(part).release();
     return held.delete(part);
   };
+  window.answersHeld = (part) => held.get(part)?.answers ?? 0;
   const fetched = window.fetch;
   window.fetch = async function (input, init) {
     const answer = await fetched.call(this, input, init);
     const url = input instanceof Request ? input.url : String(input);
-    await Promise.all([...held].filter(([part]) => url.includes(part)).map(([, { wait }]) => wait));
+    const kept = [...held].filter(([part]) => url.includes(part)).map(([, hold]) => hold);
+    for (const hold of kept) hold.answers++;
+    await Promise.all(kept.map(({ wait }) => wait));
     return answer;
   };
   window.requestIdleCallback = (fn) => setTimeout(fn, 300);

@@ -4,7 +4,7 @@ import { DEFAULT_LOGOS, LOGO_LABELS } from '../../../../src/layout.mjs';
 import { api, copyText, type CliToken, type DeletedProject, type LogoName, type Logos, type User } from '../api.ts';
 import { desktop } from '../desktop.ts';
 import { LABELS, SYSTEM_LABELS } from '../desktop-labels.ts';
-import { Action, ago, Avatar, Cog, Dialog, failure, Home, Menu, type MenuEntry, useMenu } from './ui.tsx';
+import { Action, ago, Avatar, Cog, Dialog, Dropdown, failure, Home, Menu, type MenuEntry, useMenu } from './ui.tsx';
 
 export type Section = 'talks' | 'admin';
 
@@ -119,7 +119,7 @@ function LogosDialog({ onClose }: { onClose: () => void }) {
         <LogoRow key={name} name={name} choice={logos?.logos[name]} member={!!logos?.member} save={save} />
       ))}
       <div className="end">
-        <p className="error logo-error" role="alert">
+        <p className="error" role="alert">
           {error}
         </p>
         <button type="button" className="btn" onClick={onClose}>
@@ -202,6 +202,16 @@ function CliTokens({ onClose }: { onClose: () => void }) {
     return 'Created, copy it below';
   };
 
+  const remove = async (id: string) => {
+    setError('');
+    try {
+      await api.revokeCliToken(id);
+      await load();
+    } catch (err) {
+      setError(failure(err, 'The token could not be deleted'));
+    }
+  };
+
   return (
     <Dialog title="CLI tokens" onClose={onClose} onSubmit={(e) => e.preventDefault()}>
       <p className="muted">
@@ -224,21 +234,21 @@ function CliTokens({ onClose }: { onClose: () => void }) {
           </div>
         </div>
       )}
-      {error && <p className="error">{error}</p>}
       {list.length > 0 && (
         <div className="list">
           {list.map((t) => (
             <div key={t.id}>
               <span className="grow">{t.name}</span>
               <span className="muted">{t.expired ? 'Expired' : t.lastUsedAt ? `Used ${ago(t.lastUsedAt)}` : 'Never used'}</span>
-              <Action className="btn plain danger" run={() => api.revokeCliToken(t.id).then(load)} failed="The token could not be deleted">
-                Delete
-              </Action>
+              <Dropdown label={`Actions on ${t.name}`} items={[{ label: 'Delete', danger: true, onSelect: () => remove(t.id) }]} end />
             </div>
           ))}
         </div>
       )}
       <div className="end">
+        <p className="error" role="alert">
+          {error}
+        </p>
         <button type="button" className="btn" onClick={onClose}>
           Done
         </button>

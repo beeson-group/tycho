@@ -39,7 +39,7 @@ export const CLIPBOARD_REGIONS: Region[] = ['canvas', 'inspector'];
 
 const VIEWS = new RegExp([
   '^(zoom|toolbar|navigate|help)\\.',
-  '^view\\.(?!steps$|guides\\.)',
+  '^view\\.(?!steps$)',
   '^selection\\.(?!editText$)',
   '^find\\.(?!replace)',
   '^play\\.(?!rehearse$|clearTimings$)',

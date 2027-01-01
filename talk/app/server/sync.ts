@@ -342,7 +342,8 @@ export class SyncServer {
     if (this.signingIn < SIGN_INS_AT_ONCE) this.signingIn++;
     else await new Promise<void>((begin) => this.nextSignIns.push(begin));
     try {
-      if (this.failedOf(network).count >= FAILED_MAX || this.failedOf(ALL).count >= FAILED_MAX_OF_ALL)
+      const { count } = this.failedOf(network);
+      if (count >= FAILED_MAX || (count > 0 && this.failedOf(ALL).count >= FAILED_MAX_OF_ALL))
         throw new Refusal(429, 'too-many', 'too many sign-ins have failed, try again in a few minutes');
       return await check().catch((e) => {
         if (e instanceof Refusal && e.status === 403)

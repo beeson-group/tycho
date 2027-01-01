@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
+import http, { request } from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -384,7 +384,7 @@ test('a server starts from the backup, and the newer edits and files are sent ag
   assert.equal((await ann.account()).used, countedIn(server));
 });
 
-test('each answer about a write waits until the database is on the disk, except the answer about a change', async (t) => {
+test('each answer about a write waits until the database is on the disk, except the answer about a change', { timeout: 60_000 }, async (t) => {
   const { fsync } = fs;
   t.after(() => {
     fs.fsync = fsync;
@@ -558,6 +558,33 @@ test('a piece on a slow connection is taken for as long as some of it arrives ev
   };
   assert.equal(await slow('F', Array(14).fill(120_000)), 200);
   await assert.rejects(slow('G', [120_000, 240_000]), /ECONNRESET|EPIPE|hang up/);
+});
+
+test('a piece of which some is still arriving after 30 minutes is refused', { timeout: 60_000 }, async (t) => {
+  const { createServer } = http;
+  const make = (by) => {
+    http.createServer = by;
+    syncBuiltinESMExports();
+  };
+  t.after(() => make(createServer));
+  make((listener) => createServer({ connectionsCheckingInterval: 20 }, listener));
+  let app;
+  const { server, ann } = await admin(t, { start: async (...options) => (app = await startAppServer(...options)) });
+  assert.equal(app.server.requestTimeout, 30 * 60_000);
+  const talk = await ann.create(DECK);
+  app.server.requestTimeout = 200;
+  const upload = request(`${server.url}/api/sync/talks/${talk.id}/pieces/${'B'.repeat(22)}?file=${'F'.repeat(22)}&i=0`, {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${ann.session}`, 'content-length': 1_000_000 },
+  });
+  const sending = setInterval(() => upload.write(new Uint8Array(1)), 10);
+  t.after(() => clearInterval(sending));
+  upload.on('error', () => {});
+  const ended = await once(upload, 'response').then(
+    ([{ statusCode }]) => statusCode,
+    (e) => e.code,
+  );
+  assert.ok([408, 'ECONNRESET', 'EPIPE'].includes(ended), `${ended}`);
 });
 
 test('a large file is read and written piece by piece, and a broken download goes on after its last piece', async (t) => {

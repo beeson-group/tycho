@@ -259,7 +259,7 @@ describe('clipboard commands and keys in the menus', () => {
   };
 
   for (const platform of PLATFORMS) {
-    test(`no menu shows a key that a browser takes before the page, and Rulers and Lock run on their new keys (${platform})`, async (t) => {
+    test(`no menu shows a key that a browser takes before the page, and Lock runs on its new keys (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: LAYOUTS });
       const mac = platform === 'mac';
       await grabApp(page);
@@ -269,10 +269,7 @@ describe('clipboard commands and keys in the menus', () => {
         for (const k of shown) assert.ok(!TAKEN[platform].includes(k), `${c.id} shows ${k}, which a browser takes before the page`);
       }
       const pinned = Object.fromEntries(keys.map((c) => [c.id, c.keys]));
-      assert.deepEqual(pinned['view.rulers'], mac ? ['Mod+R', 'Ctrl+Mod+R'] : ['Alt+Shift+R']);
       assert.deepEqual(pinned['arrange.lock'], mac ? ['Mod+L', 'Ctrl+Mod+L'] : ['Mod+L']);
-      const view = Object.fromEntries((await barMenu(page, 'View')).map((r) => [r.label, r.keys]));
-      assert.equal(view.Rulers, mac ? '⌘R' : 'Alt+Shift+R');
       const arrange = Object.fromEntries((await barMenu(page, 'Arrange')).map((r) => [r.label, r.keys]));
       assert.equal(arrange.Lock, mac ? '⌘L' : 'Ctrl+L');
       await page.evaluate('window.BeesonEditorShell.closeMenus()');
@@ -280,18 +277,8 @@ describe('clipboard commands and keys in the menus', () => {
       await sleep(100);
       const rows = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-keys .row')].map((r) => ({ label: r.firstElementChild.textContent, keys: r.querySelector('kbd').textContent.split(', ') }))`);
       assert.deepEqual(rows.find((r) => r.label === 'Lock')?.keys, mac ? ['⌘L', '⌃⌘L'] : ['Ctrl+L']);
-      if (mac) assert.deepEqual(rows.find((r) => r.label === 'Rulers')?.keys, ['⌘R', '⌃⌘R']);
       await press(page, 'Escape');
       await sleep(50);
-      if (mac) {
-        const rulers = (await state(page, 'view.rulers')).checked;
-        await press(page, 'Ctrl+Mod+R');
-        await frames(page);
-        assert.equal((await state(page, 'view.rulers')).checked, !rulers, 'Ctrl+Cmd+R does not toggle the rulers');
-        await press(page, 'Ctrl+Mod+R');
-        await frames(page);
-        assert.equal((await state(page, 'view.rulers')).checked, rulers);
-      }
       await page.evaluate('Reveal.slide(0)');
       await sleep(200);
       await clickText(page, await center(page, '.reveal section.present > .qr'));
@@ -1130,7 +1117,7 @@ describe('Paste and Match Style and Open Recent', () => {
   }
 });
 
-describe('Save as Picture…, Grid and Guides, Spelling', () => {
+describe('Save as Picture… and Spelling', () => {
   const LAYOUTS = 'test/pages/editor-layouts.html';
   const PLATFORMS = ['mac', 'other'];
   const TEXT = 2;
@@ -1301,36 +1288,6 @@ describe('Save as Picture…, Grid and Guides, Spelling', () => {
       assert.equal(id, width ? 'beeson-edit-num-width' : 'beeson-edit-num-x');
       await byteExact(figureBox);
       assert.deepEqual([...page.errors, ...figureBox.errors], []);
-    });
-
-    if (platform === 'other') test(`the menu of a slide has Grid and Guides with Gridlines, Snap to Grid, and Grid Settings…, then Rulers (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await rightClick(page, await empty(page));
-      const slide = (await rows(page))[0];
-      const at = labels(slide).indexOf('Grid and Guides');
-      assert.ok(at > 0, 'Grid and Guides is not in the menu of the slide');
-      assert.ok(slide[at].submenu);
-      assert.equal(slide[at + 1].label, 'Rulers');
-      assert.ok(labels(slide).indexOf('Reset Slide') < at);
-      await pick(page, 'Grid and Guides', 'Gridlines');
-      assert.equal(await menus(page), 0);
-      assert.equal((await state(page, 'view.grid')).checked, true);
-
-      await rightClick(page, await empty(page));
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...(await itemAt(page, 'Grid and Guides')) });
-      await page.waitFor(`document.querySelectorAll('.beeson-edit-menu').length > 1`);
-      const grid = (await rows(page))[1];
-      assert.deepEqual(labels(grid), ['Gridlines', 'Snap to Grid', 'Grid Settings…']);
-      assert.equal(grid[0].keys, mac ? "⌘'" : "Ctrl+'");
-      await pick(page, 'Gridlines');
-      assert.equal((await state(page, 'view.grid')).checked, false);
-
-      const rulers = (await state(page, 'view.rulers')).checked;
-      await rightClick(page, await empty(page));
-      await pick(page, 'Rulers');
-      assert.equal((await state(page, 'view.rulers')).checked, !rulers);
-      await byteExact(page);
-      assert.deepEqual(page.errors, []);
     });
 
     if (platform === 'other') test(`Check Spelling While Typing is kept in the browser, set only in the page, and a save leaves the file as it was (${platform})`, async (t) => {

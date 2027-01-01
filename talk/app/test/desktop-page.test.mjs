@@ -8,6 +8,7 @@ import { launch } from '../../scripts/chrome.mjs';
 import { press as pressKeys } from '../../test/helpers/editor.mjs';
 import { startDeviceServer } from '../server/device-server.ts';
 import { LABELS, SHOW_PLACE, SYSTEM_LABELS } from '../web/src/desktop-labels.ts';
+import { deckFrame } from './helpers/deck-frame.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 const ALLOWED = new Set([...Object.values(LABELS), ...Object.values(SYSTEM_LABELS)]);
@@ -139,7 +140,7 @@ test('each entry of the menu bar has a role of the system or a label of the desk
   assert.ok(all.some((item) => item.label === LABELS.openFolder));
 });
 
-test('the "…" menu ends with the folder of the talk, and Move To… moves it', { timeout: 60_000 }, async (t) => {
+test('the "…" menu has the folder of the talk before Delete, Move To… moves it, and Delete asks a second time', { timeout: 60_000 }, async (t) => {
   const { open, place } = await boot(t);
   const page = await open();
   await page.ask('/api/projects', { title: 'Low Energy' });
@@ -153,7 +154,7 @@ test('the "…" menu ends with the folder of the talk, and Move To… moves it',
     return items;
   };
   const [{ folder: at }] = (await page.evaluate(`fetch('/api/projects').then((r) => r.json())`)).projects;
-  assert.deepEqual(await choose(LABELS.showInFinder), ['Rename', 'Set Cover…', 'Duplicate', 'Delete', '', LABELS.showInFinder, LABELS.copyPath, LABELS.moveTo]);
+  assert.deepEqual(await choose(LABELS.showInFinder), ['Rename', 'Set Cover…', 'Duplicate', '', LABELS.showInFinder, LABELS.copyPath, LABELS.moveTo, '', 'Delete']);
   await page.waitFor(`window.standIn.calls.some(([name]) => name === 'show')`);
   await page.evaluate(
     `Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => void window.standIn.calls.push(['copy', text]) } })`,
@@ -171,6 +172,12 @@ test('the "…" menu ends with the folder of the talk, and Move To… moves it',
     ['copy', at],
     ['choose', at],
   ]);
+  await choose('Delete');
+  assert.equal(await page.evaluate(`document.activeElement.textContent`), 'Cancel');
+  assert.deepEqual(await page.evaluate(`fetch('/api/projects').then((r) => r.json()).then((d) => d.projects.map((p) => p.title))`), ['Low Energy']);
+  assert.equal(await page.evaluate(`document.querySelectorAll('.tile').length`), 1);
+  await press(page, '.menu [role=menuitem]', 'Cancel');
+  assert.equal(await page.evaluate(`document.activeElement.textContent`), 'Delete');
 });
 
 test('Settings are saved, and Open Folder… opens the talk of the folder', { timeout: 60_000 }, async (t) => {
@@ -303,13 +310,8 @@ for (const [desktop, screens] of [
       });
       const { id } = (await page.ask('/api/projects', { title: 'Two Screens' })).project;
       await page.goto(new URL(`/project/${id}`, await page.evaluate('location.href')).href);
-      const inDeck = async (expression) => {
-        const { frameTree } = await page.send('Page.getFrameTree', {});
-        const frame = frameTree.childFrames?.[0]?.frame;
-        if (!frame) return undefined;
-        const { executionContextId } = await page.send('Page.createIsolatedWorld', { frameId: frame.id, worldName: 'show-test' });
-        return (await page.send('Runtime.evaluate', { contextId: executionContextId, expression, returnByValue: true })).result.value;
-      };
+      const { deckOrigin } = await page.ask(`/api/projects/${id}`, undefined, 'GET');
+      const inDeck = deckFrame(page, deckOrigin);
       const until = async (expression) => {
         for (const end = Date.now() + 15_000; !(await inDeck(expression)); await new Promise((done) => setTimeout(done, 50)))
           assert.ok(Date.now() < end, expression);

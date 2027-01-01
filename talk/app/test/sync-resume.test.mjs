@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { nearOf } from '../../src/sync/place.ts';
 import { TalkKey } from '../../src/sync/seal.ts';
-import { SyncAccount, SyncTalk } from '../../src/sync/talk.ts';
+import { Order, SyncAccount, SyncTalk } from '../../src/sync/talk.ts';
 import { random } from '../../test/helpers/devices.mjs';
 import { connection, count, DECK, newWord, postChange, rows, settle, syncServer, writeWord } from './helpers/sync.mjs';
+
+const MINUTE = 60_000;
 
 function running({ url, session, key }, request) {
   const run = { on: true };
@@ -20,6 +22,8 @@ function running({ url, session, key }, request) {
   return run;
 }
 
+const stateOf = (order) => JSON.stringify([order.n, order.text, order.applied.list(), order.waiting]);
+
 async function devicesOf(people, request = fetch) {
   const talk = await people[0].create(DECK);
   for (const person of people.slice(1)) await talk.share(person.id, 'editor', person.key.publicKey);
@@ -34,6 +38,7 @@ async function kept(person, id, request) {
     const before = again ? [] : (device.saved?.changes ?? []).filter(({ n }) => !start || n > start.n);
     device.saved = { start: start ?? device.saved.start, changes: [...before, ...changes], state };
     device.lengths.push(device.saved.changes.length);
+    device.order = stateOf(device.talk.order);
   };
   device.restart = async (to = request) => {
     const { text, foldAfter, key } = device.talk;
@@ -42,6 +47,7 @@ async function kept(person, id, request) {
     device.run = running(person, to);
     const saved = JSON.parse(JSON.stringify(device.saved));
     device.talk = new SyncTalk(device.run.account, await TalkKey.from(id, key.raw), saved);
+    assert.ok(stateOf(device.talk.order) === device.order, 'the order of the talk is another one after the start');
     device.talk.edit(text);
     Object.assign(device.talk, { foldAfter, onChange: save });
   };
@@ -107,11 +113,52 @@ test('a device that was turned off while its text was in doubt loads the talk ag
   for (const words of ['Words by nobody', 'More by nobody']) assert.equal(count(first.talk.text, words), 1);
 });
 
+test('the start of a saved talk goes on to the rewritten deck with the changes that have no place and those that were refused', () => {
+  const order = new Order(DECK, 0, []);
+  const change = (n, client, seq, words, { sum = order.sumAt(n - 1), ...content } = {}) => {
+    const at = DECK.indexOf('.</p>');
+    return { n, base: n - 1, client, seq, account: 1, time: n, size: 1, content: { sum, patches: [{ start: at, end: at, text: words }], ...content } };
+  };
+  const saved = { start: null, changes: [] };
+  const save = (upto) => {
+    const { start, changes } = JSON.parse(JSON.stringify(order.unsaved(upto)));
+    saved.start = start ?? saved.start;
+    saved.changes = [...saved.changes, ...changes].filter(({ n }) => n > saved.start.n);
+    const again = new Order(saved.start.text, saved.start.n, saved.start.applied, saved.start.waiting);
+    again.follow(saved.changes, order.n, () => {});
+    assert.equal(stateOf(again), stateOf(order));
+  };
+  save(0);
+  for (const next of [
+    () => change(1, 'one', 2, ' after a refused change', { after: 0 }),
+    () => change(2, 'two', 1, ' without a place', { sum: 'unknown', near: ['words that are not there'] }),
+    () => change(3, 'three', 1, ' last'),
+  ])
+    order.follow([next()], order.n + 1, () => {});
+  assert.deepEqual(
+    [order.applied.list(), order.waiting.map(({ n }) => n)],
+    [
+      [
+        ['one', 2],
+        ['three', 1],
+      ],
+      [2],
+    ],
+  );
+  save(0);
+  save(2);
+  assert.deepEqual([saved.start.n, saved.start.waiting.length, saved.changes.length], [2, 1, 1]);
+  order.follow([change(4, 'four', 1, ' more')], 4, () => {});
+  save(4);
+  assert.deepEqual([saved.start.n, saved.start.waiting.length, saved.changes.length], [4, 1, 0]);
+});
+
 for (const seed of [1, 2, 3, 4, 5, 6])
   test(
     `each word is in the talk once while devices are started again at any time and answers are lost${seed > 3 ? ', also with changes that fit no text' : ''} (${seed})`,
     { timeout: 120_000 },
     async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
       const server = await syncServer(t);
       const r = random(seed);
       const lossy = async (...request) => {
@@ -140,9 +187,13 @@ for (const seed of [1, 2, 3, 4, 5, 6])
         const syncing = r.chance(0.7) ? device.talk.sync().catch((e) => assert.match(e.message, /fetch failed/)) : null;
         if (r.chance(0.15)) await device.restart();
         await syncing;
+        t.mock.timers.tick(MINUTE / 6);
       }
-      for (const device of devices) await device.restart(fetch);
-      await settle(...devices.map(({ talk }) => talk));
+      for (let i = 0; i < 4; i++) {
+        for (const device of devices) await device.restart(fetch);
+        await settle(...devices.map(({ talk }) => talk));
+        t.mock.timers.tick(MINUTE);
+      }
       const { text } = devices[0].talk;
       for (const { talk } of devices) assert.equal(talk.text, text);
       for (const word of words) assert.equal(count(text, word), 1, word);

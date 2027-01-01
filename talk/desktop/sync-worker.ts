@@ -7,12 +7,12 @@ import { operationOf } from '../src/edit/history.ts';
 import { applyEach } from '../src/session/patch.ts';
 import type { Version } from '../src/session/protocol.ts';
 import { PersonKey, TalkKey, toBase64Url, utf8, type Bytes } from '../src/sync/seal.ts';
-import { PIECE_BYTES, SyncAccount, SyncError, SyncTalk, type Applied, type Change, type Source, type TalkState } from '../src/sync/talk.ts';
+import { Order, PIECE_BYTES, SyncAccount, SyncError, SyncTalk, type Change, type Source, type Start, type TalkState } from '../src/sync/talk.ts';
 import { patient } from './patient.ts';
 import type { Batch, Content, Failed, FromWorker, Met, PartInfo, Row, SavedRows, SyncCalls, SyncResult, ToWorker } from './sync-calls.ts';
 import { swapped } from './swapped.ts';
 
-type KeptStart = { n: number; file: string; applied: Applied };
+type KeptStart = Omit<Start, 'text'> & { file: string };
 type KeptState = Omit<TalkState, 'parts'> & { time: number };
 type Given<Name extends keyof SyncCalls> = Parameters<SyncCalls[Name]>[0];
 
@@ -39,10 +39,10 @@ function writeDurably(path: string, text: string): void {
   }
 }
 
-function keptStart(n: number, text: string, applied: Applied): KeptStart {
+function keptStart({ text, ...start }: Start): KeptStart {
   const file = `${randomBytes(6).toString('hex')}.html`;
   writeDurably(join(dir, file), text);
-  return { n, file, applied };
+  return { ...start, file };
 }
 
 async function read(handle: FileHandle, bytes: Uint8Array, start: number): Promise<number> {
@@ -128,7 +128,7 @@ class OpenTalk {
     const { parts, ...rest } = state;
     this.time = Math.max(this.time, ...changes.map(({ time }) => time), ...parts.map(({ time }) => time));
     const rows: Row[] = changes.map((change) => ['change', change.n, JSON.stringify(change)]);
-    if (start) rows.push(['start', '', JSON.stringify(keptStart(start.n, start.text, start.applied))]);
+    if (start) rows.push(['start', '', JSON.stringify(keptStart(start))]);
     rows.push(['state', '', JSON.stringify({ ...rest, time: this.time } satisfies KeptState)]);
     const text = JSON.stringify(parts);
     if (text !== this.parts) rows.push(['parts', '', (this.parts = text)]);
@@ -217,17 +217,23 @@ async function openTalk({ project, id, key, saved }: Given<'open'>): Promise<Par
   const stop = starting(project);
   const on = accountFor(stop.signal);
   const talkKey = await on.keyOf({ id, key });
-  const { n, file, applied } = JSON.parse(saved.start) as KeptStart;
+  const { file, ...kept } = JSON.parse(saved.start) as KeptStart;
   const text = readFileSync(join(dir, file), 'utf8');
-  const known = savedTalk({ n, text, applied }, saved);
-  const talk = known ? new SyncTalk(on, talkKey, known.talk) : await on.create(text, talkKey, applied);
+  const start = { ...kept, text };
+  const known = savedTalk(start, saved);
+  const talk = known ? new SyncTalk(on, talkKey, known.talk) : await createdFrom(on, talkKey, start);
   const open = new OpenTalk(project, talk, stop, { common: known ? talk.text : text, start: file, time: known?.time }).follow();
   if (!known) open.meet();
   talks.set(project, open);
   return open.infos();
 }
 
-function savedTalk(start: { n: number; text: string; applied: Applied }, { state, parts, changes }: SavedRows) {
+function createdFrom(on: SyncAccount, key: TalkKey, { n, text, applied, waiting }: Start): Promise<SyncTalk> {
+  const whole = new Order(text, n, applied, waiting).whole();
+  return on.create(whole.text, key, whole.applied);
+}
+
+function savedTalk(start: Start, { state, parts, changes }: SavedRows) {
   if (state === null) return null;
   const { time, ...rest } = JSON.parse(state) as KeptState;
   return { time, talk: { start, changes: changes.map((change) => JSON.parse(change) as Change), state: { ...rest, parts: JSON.parse(parts ?? '[]') } } };
@@ -241,7 +247,7 @@ const calls: { [Name in keyof SyncCalls]: (given: Given<Name>) => ReturnType<Syn
 
   begin: async ({ text }) => {
     const key = await TalkKey.make();
-    return { id: key.id, key: toBase64Url(await key.wrapFor(person.publicKey)), start: JSON.stringify(keptStart(0, text, [])) };
+    return { id: key.id, key: toBase64Url(await key.wrapFor(person.publicKey)), start: JSON.stringify(keptStart({ n: 0, text, applied: [], waiting: [] })) };
   },
 
   open: openTalk,
@@ -264,7 +270,7 @@ const calls: { [Name in keyof SyncCalls]: (given: Given<Name>) => ReturnType<Syn
 
   again: ({ project }) => {
     const { confirmed, unsent } = of(project).talk;
-    return { start: JSON.stringify(keptStart(0, confirmed.text, confirmed.applied)), unsent };
+    return { start: JSON.stringify(keptStart(confirmed)), unsent };
   },
 
   sync: async ({ project, wait }) => {

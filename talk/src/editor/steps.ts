@@ -586,7 +586,6 @@ type Facts = { el: Element; stepped: boolean; start: StartKind | null; delay: nu
 export class Steps {
   readonly pane = make('div', 'beeson-edit-side');
   readonly badges = make('div', 'beeson-badges');
-  readonly button = make('button', '', 'Steps');
   readonly slot = make('div', 'slot');
   private readonly list = make('div', 'rows');
   private readonly detail = make('div', 'detail off');
@@ -618,9 +617,6 @@ export class Steps {
     injectStyle('steps', CSS);
     this.ctx = ctx;
     this.badges.className = 'beeson-badges';
-    this.button.title = 'Show the order in which the elements of the slide appear';
-    this.button.setAttribute('aria-pressed', 'false');
-    this.button.addEventListener('click', () => this.toggle());
     const head = make('div', 'head');
     this.play.type = 'button';
     this.play.setAttribute('aria-pressed', 'false');
@@ -704,8 +700,6 @@ export class Steps {
 
   toggle(): void {
     this.on = document.documentElement.classList.toggle('beeson-steps');
-    this.button.classList.toggle('on', this.on);
-    this.button.setAttribute('aria-pressed', String(this.on));
     if (!this.on) this.stop();
     this.ctx.layout();
     this.refresh();

@@ -1,6 +1,6 @@
 import type { AppliedOp, Newer, OpAnswer, OpRequest, Patch, Version } from './protocol.ts';
 import { formatVersion, parseVersion } from './protocol.ts';
-import { alignTo, apply, checksum, coreOf, diff, firstOf, mergePatches, moveOffsets, placed, shift, valid, wellFormed } from './patch.ts';
+import { alignTo, apply, checksum, coreOf, diff, mergePatches, moveOffsets, placed, shift, valid, wellFormed } from './patch.ts';
 
 export type Side = 'ours' | 'theirs';
 
@@ -73,6 +73,10 @@ export class Replica {
     return this.flight !== null;
   }
 
+  get flying(): Patch[] | null {
+    return this.flight?.patches ?? null;
+  }
+
   get unanswered(): boolean {
     return this.flight !== null && !this.flight.answered;
   }
@@ -108,7 +112,7 @@ export class Replica {
     if (!this.flight && this.mine === this.base) this.places = [];
   }
 
-  outgoing(held?: (text: string) => string[], most = Infinity): OpRequest | null {
+  outgoing(held?: (text: string) => string[], shape = (patches: Patch[], _base: string) => patches): OpRequest | null {
     if (this.flight || this.needsResync || this.blocked || this.n < this.waitFor || this.mine === this.base) return null;
     let patches = this.ours(this.base);
     if (held) {
@@ -116,7 +120,7 @@ export class Replica {
       patches = patches.filter((p) => !paths.some((path) => p.text.includes(path)));
       if (patches.length && held(apply(this.base, patches)).length) return null;
     }
-    patches = firstOf(patches, most);
+    patches = shape(patches, this.base);
     if (patches.length === 0) return null;
     this.flight = { client: this.id, seq: ++this.seq, patches, answered: false, accepted: null };
     return { client: this.id, seq: this.seq, base: this.version, patches };
@@ -173,7 +177,7 @@ export class Replica {
     return { text: this.mine === before ? null : this.mine, conflicts };
   }
 
-  resync(text: string, v: Version, applied?: number, wins?: Side, conflicts: Patch[] = [], nested = false): string | null {
+  resync(text: string, v: Version, applied?: number, wins?: Side, conflicts: Patch[] = []): string | null {
     const parsed = parseVersion(v);
     if (!parsed) throw new Error(`${v} is not a version`);
     const before = this.mine;
@@ -181,7 +185,7 @@ export class Replica {
     const ours = this.ours(from);
     const theirs = alignTo(from, diff(from, text), ours);
     const kept = theirs.filter((t) => !ours.some((o) => o.start === t.start && o.end === t.end && o.text === t.text));
-    const both = mergePatches(kept, ours, wins, from, nested, wins);
+    const both = mergePatches(kept, ours, wins, from, false, wins);
     conflicts.push(...both.conflicts);
     const added = this.remine(from, both.patches, ours);
     this.others = [...moveOffsets(this.others, before, this.mine), ...added];
@@ -194,6 +198,23 @@ export class Replica {
     this.needsResync = false;
     this.settle();
     return merged === before ? null : merged;
+  }
+
+  moveTo(text: string, v: Version, sent: 'there' | 'again' | 'not', move: (from: string, text: string, patches: Patch[]) => Patch[]): void {
+    const { epoch, n } = parseVersion(v)!;
+    const { flight, mine } = this;
+    const known = (sent !== 'not' && flight?.patches) || [];
+    const again = sent === 'again' ? move(this.base, text, known) : [];
+    const from = apply(this.base, known);
+    const to = apply(text, again);
+    const ours = move(from, to, this.ours(from));
+    this.remine(to, ours, ours);
+    this.others = moveOffsets(this.others, mine, this.mine);
+    this.flight = again.length ? { ...flight!, patches: again, answered: false, accepted: null } : null;
+    [this.base, this.epoch, this.n] = [text, epoch, n];
+    this.waitFor = -1;
+    this.needsResync = false;
+    this.settle();
   }
 
   private resyncBase(at: { epoch: string; n: number }, applied?: number): string {

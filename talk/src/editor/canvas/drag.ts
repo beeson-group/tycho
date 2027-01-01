@@ -13,15 +13,15 @@ import { injectStyle } from '../ui/dom.ts';
 import { editItem, outlineItem } from '../text/outline.ts';
 
 const CSS = `
-html.beeson-dragging.beeson-copying, html.beeson-dragging.beeson-copying * { cursor: copy !important; }
-html.beeson-sizing, html.beeson-sizing * { cursor: var(--beeson-grip-cursor) !important; user-select: none !important; }
+html.beeson-dragging.beeson-copying .beeson-cursor-shield { cursor: copy; }
+html.beeson-sizing .beeson-cursor-shield { display: block; }
 html.beeson-editing.beeson-pick .reveal .slides * { cursor: move; }
 html.beeson-editing.beeson-pick-locked .reveal .slides * { cursor: default; }
 `;
 
 function holdGrip(grip: HTMLElement): void {
   view.held = grip;
-  document.documentElement.style.setProperty('--beeson-grip-cursor', getComputedStyle(grip).cursor);
+  overlay().shield.style.cursor = getComputedStyle(grip).cursor;
   document.documentElement.classList.add('beeson-sizing');
 }
 
@@ -681,6 +681,7 @@ export function install(app: App): void {
     press = null;
     app.stage?.edgeScroll(null);
     document.documentElement.classList.remove('beeson-dragging', 'beeson-sizing');
+    overlay().shield.style.cursor = '';
     view.moving = null;
     view.resizing = false;
     view.held = null;

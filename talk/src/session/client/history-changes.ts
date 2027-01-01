@@ -137,8 +137,8 @@ export class ChangesBox {
     const text = this.client.snapshot()?.mine;
     if (!this.on || text === undefined || this.base === null || text === this.read) return false;
     this.read = text;
-    const { slides, outside } = deckChanges(this.base, text);
-    const [was, now] = [slidesOf(this.base), slidesOf(text)];
+    const was = slidesOf(this.base), now = slidesOf(text);
+    const { slides, outside } = deckChanges(this.base, text, was, now);
     this.outside = outside;
     this.slides = slides.map((c) => {
       const body = c.after >= 0 ? text.slice(now[c.after].start, now[c.after].end) : this.base!.slice(was[c.before].start, was[c.before].end);

@@ -320,6 +320,53 @@ describe.skipIf(chromePath === null)('the theme of a Page', () => {
     expect(await chrome.evaluate(`(toggle.click(), document.documentElement.matches('.to-light'))`)).toBe(false);
   }, 60000);
 
+  it.each(['desktop', 'phone'] as const)(
+    'moves the shadow on the Moon through half a lunation during each switch, on a %s',
+    async (size) => {
+      await device('dark', 'no-preference');
+      await open('page', size);
+      const { rest, boxes, switches } = await chrome.evaluate<{ rest: string; boxes: string[]; switches: Record<string, unknown>[] }>(`(async () => {
+      const root = document.documentElement;
+      const frame = () => new Promise((r) => requestAnimationFrame(r));
+      const path = () => toggle.querySelector('path:last-child').getAttribute('d');
+      const places = () => JSON.stringify([toggle, ...v.shadowRoot.querySelectorAll('header *, .panel-area, footer, footer *')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }));
+      const ink = () => getComputedStyle(toggle).color;
+      const rest = path();
+      const boxes = new Set([places()]);
+      const switches = [];
+      for (let k = 0; k < 2; k++) {
+        const before = ink();
+        toggle.click();
+        const live = new Set();
+        const lifted = new Set();
+        let last;
+        for (const t0 = performance.now(); performance.now() - t0 < 5000 && !(live.size > 1 && path() === rest && !root.matches('.to-dark, .to-light')); await frame()) {
+          live.add(path());
+          const moon = document.querySelector('.theme-moon');
+          if (moon) {
+            lifted.add(moon.lastElementChild.getAttribute('d'));
+            last = [getComputedStyle(moon).color === before, ink() !== before];
+          }
+          if (live.size > 1) boxes.add(places());
+        }
+        switches.push({ live: live.size > 3, lifted: lifted.size > 3, inks: last, end: path(), left: document.querySelectorAll('.theme-moon').length, named: toggle.style.cssText });
+      }
+      return { rest, boxes: [...boxes], switches };
+    })()`);
+      expect(rest).toBe(CONTRAST.filled[0]);
+      expect(switches).toEqual([
+        { live: true, lifted: false, end: rest, left: 0, named: '' },
+        { live: true, lifted: true, inks: [true, true], end: rest, left: 0, named: '' },
+      ]);
+      expect(boxes).toHaveLength(1);
+      await device('dark');
+      expect(
+        await chrome.evaluate(`(toggle.click(), [toggle.querySelector('path:last-child').getAttribute('d'), document.querySelector('.theme-moon')])`),
+      ).toEqual([rest, null]);
+    },
+    60000,
+  );
+
   it('keeps its colors on a phone whose browser darkens web pages', async () => {
     const colors = async (darkens: boolean) => {
       await chrome.send('Emulation.setAutoDarkModeOverride', { enabled: darkens });

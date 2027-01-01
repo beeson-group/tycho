@@ -416,14 +416,23 @@ export class Kept {
     this.talk.change(patches);
   }
 
+  copy() {
+    const { asides, page, saved, typed } = this;
+    return { asides: [...asides], page, saved, typed: [...typed] };
+  }
+
+  start(account, key) {
+    this.use(new SyncTalk(account, key, JSON.parse(JSON.stringify(this.saved))));
+    for (const step of this.typed) this.talk.change(step);
+    if (this.talk.text !== this.page) throw new Error('the talk has another text after the restart');
+  }
+
   restart(account) {
     const { foldAfter, key } = this.talk;
     for (const name of ['onPatches', 'onSave']) this.talk[name] = () => {};
     Object.assign(this, { kill: null, arrived: [] });
-    this.use(new SyncTalk(account, key, JSON.parse(JSON.stringify(this.saved))));
+    this.start(account, key);
     this.talk.foldAfter = foldAfter;
-    for (const step of this.typed) this.talk.change(step);
-    if (this.talk.text !== this.page) throw new Error('the talk has another text after the restart');
   }
 }
 
@@ -437,6 +446,17 @@ export async function shared(t, options = {}) {
   await settle(first, second);
   return { server, ann, ben, first, second };
 }
+
+function cloned(value) {
+  if (Array.isArray(value)) return value.map(cloned);
+  if (value instanceof Map) return new Map([...value].map(cloned));
+  if (value === null || typeof value !== 'object' || ArrayBuffer.isView(value)) return value;
+  return Object.assign(Object.create(Object.getPrototypeOf(value)), Object.fromEntries(Object.entries(value).map(([name, one]) => [name, cloned(one)])));
+}
+
+export const stateOf = ({ known, device, past, upto, sizes, own, sent }) => cloned({ known, device, past, upto, sizes, own, sent });
+
+export const startedFrom = (talk, state = stateOf(talk), account = talk.account) => Object.assign(new SyncTalk(account, talk.key), cloned(state));
 
 export const replaceWords = (talk, slide, words) => edit(talk, talk.text.replace(`Words of slide ${slide}`, words));
 

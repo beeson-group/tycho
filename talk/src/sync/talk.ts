@@ -1,6 +1,6 @@
 import { checksum, type Patch } from '../session/patch.ts';
 import { parseVersion, type Version } from '../session/protocol.ts';
-import { Device, type Aside, type Flight, type Unsent } from './device.ts';
+import { Device, newClient, type Aside, type Flight, type Unsent } from './device.ts';
 import { compose } from './patches.ts';
 import { Order, type Applied, type Change, type Content } from './order.ts';
 import {
@@ -19,7 +19,7 @@ import {
   type SyncRole,
   type TalkInfo,
 } from './protocol.ts';
-import { fromBase64Url, joined, NewerFormat, randomBytes, SEAL_BYTES, sumOf, TalkKey, textOf, toBase64Url, utf8, type Bytes, type PersonKey } from './seal.ts';
+import { fromBase64Url, joined, NewerFormat, SEAL_BYTES, sumOf, TalkKey, textOf, toBase64Url, utf8, type Bytes, type PersonKey } from './seal.ts';
 
 const DECK = 'index.html';
 const FOLD_AFTER = 500;
@@ -526,8 +526,6 @@ export function startAt(n: number, { start, changes }: Pick<SavedTalk, 'start' |
 }
 
 const sourceOf = (bytes: Bytes): Source => ({ size: bytes.length, read: async (start, end) => bytes.subarray(start, end) });
-
-const newClient = (): string => toBase64Url(randomBytes(12));
 
 const pieceAt = (source: Source, i: number): Promise<Bytes> => source.read(i * PIECE_BYTES, Math.min(source.size, (i + 1) * PIECE_BYTES));
 

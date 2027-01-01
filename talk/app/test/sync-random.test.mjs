@@ -129,22 +129,11 @@ class Person {
     await connection.release();
   }
 
-  get isSaved() {
-    const { typed, saved } = this.kept;
-    return !this.now && !typed.length && !saved.state.buffer.length;
-  }
-
-  copy() {
-    const { saved, page, asides } = this.kept;
-    return { kept: { saved, page, asides: [...asides], typed: [] }, words: this.words.length, pastes: this.pastes.length };
-  }
-
-  async putBack({ kept, words }) {
+  async putBack(copy) {
     await this.restart(0);
-    Object.assign(this.kept, kept);
+    Object.assign(this.kept, copy);
     this.kept.restart(through(this.account, this.connection));
     this.now = null;
-    for (const word of this.words.slice(words)) word.isOld = true;
   }
 
   change(patches) {
@@ -226,7 +215,11 @@ class Person {
   }
 }
 
-async function randomTalk({ server, disk, accounts }, seed, { conflicts = 0, putsBack, byLetter = true, pastes = 0, restarts = 0, refused = 0 }) {
+async function randomTalk(
+  { server, disk, accounts },
+  seed,
+  { conflicts = 0, putsBack, byLetter = true, pastes = 0, restarts = 0, refused = 0, isCopied = false },
+) {
   const r = random(seed);
   const first = await accounts[0].create(DECK);
   for (const account of accounts.slice(1)) await first.share(account.id, 'editor', account.key.publicKey);
@@ -240,7 +233,7 @@ async function randomTalk({ server, disk, accounts }, seed, { conflicts = 0, put
   let pasted = 0;
   const same = () => people.forEach(({ kept, talk }, i) => assert.ok(kept.page === talk.text, `the page of person ${i} has another text`));
   const write = () => {
-    const person = people[r.int(DEVICES)];
+    const person = people[r.int(people.length)];
     if (pasted < 2 && r.chance(pastes)) person.paste(pasteOf(pasted++));
     else if (!r.chance(conflicts)) words += person.type(wordOf(words), byLetter ? 1 + r.int(3) : Infinity);
     else if (r.chance(0.2)) removed.push(person.removeSlide());
@@ -264,12 +257,23 @@ async function randomTalk({ server, disk, accounts }, seed, { conflicts = 0, put
   const far = r.int(DEVICES);
   const restored = people[(far + 1) % DEVICES];
   let older = null;
+  const startsACopy = () => {
+    const connection = new Connection(random(100 * seed + DEVICES));
+    const kept = Object.assign(new Kept(), restored.kept.copy());
+    kept.start(through(restored.account, connection), restored.talk.key);
+    people.push(new Person(kept, restored.account, connection, r));
+  };
   for (let step = 0; step < 90; step++) {
     write();
     if (putsBack === 'server' && step === 30) older = await server.copy();
     if (putsBack === 'server' && step === 60) await server.putBack(older);
-    if (putsBack === 'device' && !older && step >= 20 && restored.isSaved) older = restored.copy();
-    if (putsBack === 'device' && older && step === 60) await restored.putBack(older);
+    if (isCopied && step === 30) startsACopy();
+    if (putsBack === 'device' && step === 20)
+      older = { copy: restored.kept.copy(), words: restored.words.map(({ text }) => text), pastes: restored.pastes.length };
+    if (putsBack === 'device' && step === 60) {
+      await restored.putBack(older.copy);
+      for (const [i, word] of restored.words.entries()) word.least = older.words[i] ?? '';
+    }
     if (putsBack !== 'server' && step % 40 === 25) await endsBeforeTheFlush();
     for (const [i, person] of people.entries()) {
       const isAway = i === far && step > 10 && step < 55;
@@ -303,7 +307,7 @@ async function randomTalk({ server, disk, accounts }, seed, { conflicts = 0, put
   const { text } = await accounts[0].open(first.id);
   assert.deepEqual(
     people.map(({ talk }) => [talk.unsent, talk.text === text]),
-    Array(DEVICES).fill([false, true]),
+    people.map(() => [false, true]),
   );
   assert.equal(lettersOutside(text), '');
   const gone = removed.filter(Boolean);
@@ -314,12 +318,10 @@ async function randomTalk({ server, disk, accounts }, seed, { conflicts = 0, put
   for (const word of wordsIn(text)) found.set(word, (found.get(word) ?? 0) + 1);
   const typed = people.flatMap(({ words, kept }) => {
     const inAsides = wordsOf(kept.asides);
-    return words.map((word) => ({
-      ...word,
-      times: found.get(word.text) ?? 0,
-      isHeld: inAsides.has(word.text),
-      isGone: word.isOld || inRemoved.has(word.text),
-    }));
+    return words.map(({ least, ...word }) => {
+      const isIn = (words) => words.some((one) => one.startsWith(least ?? word.text));
+      return { ...word, times: found.get(word.text) ?? 0, isHeld: isIn([...inAsides, ...found.keys()]), isGone: isIn([...inRemoved]) };
+    });
   });
   const whole = new Set([...typed.map(({ text }) => text), ...wordsIn(DECK)]);
   const missing = typed.filter(({ times }) => !times);
@@ -352,7 +354,8 @@ for (const [what, seeds, options, isRight] of [
   ['slides are deleted and moved, and devices are started again', [12, 14, 34], { conflicts: 0.2, restarts: 0.05 }, ({ held }) => held > 0],
   ['slides with large texts are moved', [6, 7], { conflicts: 0.2, byLetter: false, pastes: 0.1 }, ({ pasted }) => pasted === 2],
   ['an older copy of the server is put back', [7, 25], { conflicts: 0.1, byLetter: false, putsBack: 'server' }, ({ asides }) => asides > 0],
-  ['an older state of a device is put back', [4, 12], { conflicts: 0.1, putsBack: 'device' }, () => true],
+  ['an older state of a device is put back', [4, 12, 105, 203], { conflicts: 0.1, putsBack: 'device' }, () => true],
+  ['two devices are started from one state', [101, 104], { conflicts: 0.1, isCopied: true }, ({ asides }) => asides > 0],
   ['devices are started again', [10, 11], { restarts: 0.1 }, ({ asides, held }) => asides === 0 && held === 0],
   ['devices are started again and an older copy of the server is put back', [16, 17], { restarts: 0.1, byLetter: false, putsBack: 'server' }, () => true],
   ['the server refuses some changes and devices are started again', [20, 21], { restarts: 0.05, refused: 0.1 }, ({ held }) => held > 0],

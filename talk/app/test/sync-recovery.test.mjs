@@ -1,7 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { NewerFormat, randomBytes, toBase64Url } from '../../src/sync/seal.ts';
-import { appWith, bytes, code, connection, count, DECK, edit, postChange, replaceWords, rows, settle, shared, syncServer, textOf } from './helpers/sync.mjs';
+import {
+  appWith,
+  bytes,
+  code,
+  connection,
+  count,
+  DECK,
+  edit,
+  postChange,
+  replaceWords,
+  rows,
+  settle,
+  shared,
+  startedFrom,
+  stateOf,
+  syncServer,
+  textOf,
+} from './helpers/sync.mjs';
 
 const MINUTE = 60_000;
 const loadsOf = ({ asked }) => asked.filter((path) => path.startsWith('GET parts/')).length;
@@ -419,4 +436,109 @@ test('a talk is not closed for its people by a change or a head in a format that
   replaceWords(first, 0, 'Words after them');
   await settle(first, second);
   same(['Words after them'], first, second, await ann.open(first.id));
+});
+
+const addTo = (talk, slide, word) => {
+  const at = talk.text.indexOf('.</p>', talk.text.indexOf(`<h2>Slide ${slide}</h2>`));
+  talk.change([{ start: at, end: at, text: ` ${word}` }]);
+};
+
+test('an edit that was sent again after a conflict is in the talk once after an older state of the device is put back', async (t) => {
+  const { first, second } = await shared(t);
+  replaceWords(second, 0, 'Theirs');
+  await second.sync();
+  replaceWords(first, 0, 'Mine');
+  const at = first.text.indexOf('Words of slide 1');
+  first.change([{ start: at, end: at, text: 'Once ' }]);
+  assert.equal(await first.send(), true);
+  const older = stateOf(first);
+  await settle(first, second);
+  same(['Theirs', 'Once '], first, second);
+  const again = startedFrom(first, older);
+  await settle(again, second);
+  same(['Theirs', 'Once '], again, second);
+  assert.equal(again.asides.length, 1);
+  for (const word of ['Mine', 'Once ']) assert.equal(count(again.asides[0].mine, word), 1, word);
+});
+
+for (const isSent of [false, true])
+  for (const way of ['followed', 'loaded', 'loaded after the talk was rewritten'])
+    test(`edits that were sent after an older state of the device are in the talk once after it is put back, ${isSent ? 'with a change under way' : 'with no change under way'}, ${way}`, async (t) => {
+      const { ann, first, second } = await shared(t);
+      if (isSent) {
+        addTo(first, 0, 'sent');
+        first.device.takeOff();
+      }
+      addTo(first, 1, 'once');
+      addTo(first, 2, 'also');
+      const older = stateOf(first);
+      if (way === 'loaded after the talk was rewritten') first.foldAfter = 1;
+      await settle(first, second);
+      addTo(first, 3, 'later');
+      await settle(first, second);
+      const { text } = first;
+      const again = startedFrom(first, older);
+      addTo(again, 4, 'typed');
+      if (way === 'loaded') await again.alone(() => again.load());
+      await settle(again, second);
+      same([], again, second, await ann.open(first.id));
+      assert.equal(again.text, text);
+      assert.equal(again.asides.length, 1);
+      for (const word of ['once', 'also', 'typed']) assert.equal(count(again.asides[0].mine, word), 1, word);
+      addTo(again, 4, 'anew');
+      await settle(again, second);
+      assert.equal(second.text, text.replace('Words of slide 4', 'Words of slide 4 anew'));
+      assert.equal(again.asides.length, 1);
+    });
+
+const ROUNDS = 4;
+for (const isSamePlace of [false, true])
+  for (const way of ['in turn', 'at the same time', 'without a connection'])
+    test(`two devices that were started from one state have one text with each word once, ${isSamePlace ? 'typed at the same place' : 'typed at other places'}, ${way}`, async (t) => {
+      const { ann, first, second } = await shared(t);
+      const other = startedFrom(first);
+      const pair = [first, other];
+      const words = [];
+      const type = (talk, word) => {
+        addTo(talk, isSamePlace ? 0 : pair.indexOf(talk), word);
+        words.push({ talk, word });
+      };
+      for (let round = 0; round < ROUNDS; round++) {
+        for (const [i, talk] of pair.entries()) {
+          type(talk, `w${round}${i}`);
+          if (way === 'in turn') await talk.sync();
+        }
+        if (way === 'at the same time') await Promise.all(pair.map((talk) => talk.sync()));
+      }
+      await settle(first, other, second);
+      same([], first, other, second, await ann.open(first.id));
+      const inTalk = words.map(({ word }) => count(first.text, word));
+      t.diagnostic(`${inTalk.join(' ')}, asides ${pair.map(({ asides }) => asides.length).join(' ')}`);
+      for (const [i, { talk, word }] of words.entries()) {
+        const inAsides = talk.asides.some(({ mine }) => mine.includes(word));
+        assert.equal(inTalk[i] + Number(inAsides), 1, word);
+      }
+      const asides = pair.map((talk) => talk.asides.length);
+      assert.ok(asides[0] + asides[1] <= 2, `${asides} asides`);
+      for (let round = ROUNDS; round < 2 * ROUNDS; round++) for (const [i, talk] of pair.entries()) type(talk, `w${round}${i}`);
+      await settle(first, other, second);
+      same(
+        words.slice(2 * ROUNDS).map(({ word }) => word),
+        first,
+        other,
+        second,
+      );
+      assert.deepEqual(
+        pair.map((talk) => talk.asides.length),
+        asides,
+      );
+    });
+
+test('edits that were not sent before the data of a device was copied to another one are in the talk once', async (t) => {
+  const { first, second } = await shared(t);
+  addTo(first, 0, 'once');
+  const other = startedFrom(first);
+  await Promise.all([first.sync(), other.sync()]);
+  await settle(first, other, second);
+  same(['once'], first, other, second);
 });

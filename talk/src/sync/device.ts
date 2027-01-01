@@ -1,12 +1,15 @@
 import { apply, shift, unsliced, wellFormed, type Patch } from '../session/patch.ts';
 import { CLIENTS, type Change, type Order } from './order.ts';
 import { compose, composed, moveSteps, PatchedText, shiftWhole, wordDiff } from './patches.ts';
+import { randomBytes, toBase64Url } from './seal.ts';
 
 export type Aside = { base: string; mine: string };
 export type Flight = { seq: number; base: number; steps: Patch[][]; patches: Patch[]; now: Patch[]; answer: number | 'late' | 'refused' | null };
 export type Unsent = { flight: Flight | null; buffer: Patch[][] };
 
 const SEQS = 1e15;
+
+export const newClient = (): string => toBase64Url(randomBytes(12));
 
 const isCut = (text: string, i: number) => text.codePointAt(i - 1)! > 0xffff;
 function withWholeCharacters({ start, end, text }: Patch, page: string): Patch {
@@ -36,7 +39,7 @@ export function joined(steps: Patch[][]): Patch[][] {
 }
 
 export class Device {
-  readonly client: string;
+  client: string;
   order: Order;
   flight: Flight | null;
   asides: Aside[] = [];
@@ -105,7 +108,10 @@ export class Device {
         if (patches) this.flight = null;
         else if (this.order.isDoubted) this.recall();
         else this.giveUp();
-      } else if (patches?.length) this.receive(patches, client < this.client);
+      } else {
+        if (client === this.client) this.startAnew();
+        if (patches?.length) this.receive(patches, client < this.client);
+      }
     });
     const answer = this.flight?.answer;
     if (answer === 'refused' || (typeof answer === 'number' && answer <= this.order.n)) this.giveUp();
@@ -113,12 +119,13 @@ export class Device {
   }
 
   moveTo(order: Order, isLost: boolean, isOpen: boolean): Patch[] {
+    const known = order.applied.get(this.client);
+    if (!isLost && known && ![this.order.applied.get(this.client)?.seq, this.flight?.seq].includes(known.seq)) this.startAnew();
     let base = this.order.text;
     const { flight } = this;
     if (flight) {
-      const [last, known] = [this.order, order].map(({ applied }) => applied.get(this.client));
       const isApplied = known?.seq === flight.seq;
-      const isUnknown = !isApplied && !isOpen && !isLost && (known ? known.seq !== last?.seq : order.applied.size >= CLIENTS);
+      const isUnknown = !known && !isOpen && !isLost && order.applied.size >= CLIENTS;
       if (isUnknown || (isApplied && !known.isVoid)) {
         base = apply(base, flight.now);
         isLost ||= isUnknown;
@@ -141,6 +148,7 @@ export class Device {
     const now = flight && shiftWhole(flight.now, patches, isFirst);
     if (!now) {
       this.recall();
+      this.flight = flight && Object.assign(flight, { steps: [], now: [] });
       return this.rebase(patches, isFirst, () => order.text);
     }
     const over = shift(patches, flight.now, !isFirst)!;
@@ -151,10 +159,14 @@ export class Device {
     Object.assign(flight, { now, steps: isSame ? sent.steps : [now] });
   }
 
-  private giveUp(): void {
-    const { length } = this.flight!.steps;
+  private startAnew(): void {
+    this.giveUp(Infinity);
+    this.client = newClient();
+  }
+
+  private giveUp(steps = this.flight!.steps.length): void {
     this.recall();
-    this.rebase([], true, () => this.order.text, length);
+    this.rebase([], true, () => this.order.text, steps);
   }
 
   private rebase(patches: Patch[], isFirst: boolean, base: () => string, out?: number): void {

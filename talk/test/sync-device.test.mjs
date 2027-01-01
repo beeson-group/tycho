@@ -37,12 +37,14 @@ class Talk {
     const { client } = device;
     const { base, seq, patches } = flight;
     const earlier = this.stored.find((one) => one.client === client && one.seq === seq);
-    flight.answer = earlier?.n ?? this.stored.length + 1;
-    if (!earlier) this.stored.push({ n: flight.answer, base, client, seq, content: { patches, sum: device.order.sumFor(base) } });
+    const isLate = !earlier && this.stored.some((one) => one.client === client && one.n > base);
+    flight.answer = earlier?.n ?? (isLate ? 'late' : this.stored.length + 1);
+    if (!earlier && !isLate) this.stored.push({ n: flight.answer, base, client, seq, content: { patches, sum: device.order.sumFor(base) } });
   }
   receive(device, to = this.stored.length) {
     const { text } = device;
     const patches = device.follow(this.stored.slice(device.order.n, to), to);
+    if (device.flight?.answer === 'late') device.sendAgain();
     assert.equal(apply(text, patches), device.text);
     return patches;
   }
@@ -517,22 +519,45 @@ const restored = ({ client, order, flight, buffer }, change = () => {}) => {
 };
 
 for (const isReceivedFirst of [false, true])
-  test(`two changes that were sent from one saved state are both in the talk, ${isReceivedFirst ? 'received' : 'typed'} first`, () => {
+  test(`a device that was started from an older state is another device after a later change of it was received, and ${isReceivedFirst ? 'sends what is typed afterwards' : 'sets aside what was typed before'}`, () => {
     const talk = new Talk(DECK, 'ann', 'ben');
-    const [ann] = talk.devices;
+    const [ann, ben] = talk.devices;
     typed(ann, '0</h2>', 'early ');
     talk.settle();
     const later = restored(ann);
     typed(ann, '1</h2>', 'alpha ');
-    talk.settle();
+    const text = talk.settle();
     talk.devices[0] = later;
     if (isReceivedFirst) talk.receive(later);
+    const base = later.text;
     typed(later, '2</h2>', 'beta ');
+    const mine = later.text;
     talk.send(later);
-    const text = talk.settle();
-    for (const word of ['early 0', 'alpha 1', 'beta 2']) assert.equal(text.split(word).length, 2, word);
-    for (const { asides, order } of talk.devices) assert.deepEqual([asides, order.isDoubted], [[], false]);
+    assert.equal(talk.settle(), isReceivedFirst ? text.replace('2</h2>', 'beta 2</h2>') : text);
+    assert.deepEqual(later.asides, isReceivedFirst ? [] : [{ base, mine }]);
+    assert.notEqual(later.client, 'ann');
+    typed(later, '3</h2>', 'gamma ');
+    assert.equal(talk.settle().split('gamma 3').length, 2);
+    assert.deepEqual([later.asides.length, ben.asides], [isReceivedFirst ? 0 : 1, []]);
   });
+
+test('a change in a conflict is under way until it is received, and the edits after it are in the talk once', () => {
+  const talk = new Talk(DECK, 'ann', 'ben');
+  const [ann, ben] = talk.devices;
+  edit(ben, DECK.replace('Words of slide 0', 'Words of Ben'));
+  talk.send(ben);
+  edit(ann, DECK.replace('Words of slide 0', 'Words of Ann'));
+  typed(ann, '1</h2>', 'alpha ');
+  talk.send(ann);
+  const { seq } = ann.flight;
+  talk.receive(ann, 1);
+  typed(ann, '2</h2>', 'beta ');
+  assert.equal(ann.takeOff().seq, seq);
+  const text = DECK.replace('Words of slide 0', 'Words of Ben').replace('1</h2>', 'alpha 1</h2>').replace('2</h2>', 'beta 2</h2>');
+  assert.equal(ann.text, text);
+  assert.equal(talk.settle(), text);
+  assert.deepEqual([ann.client, ann.asides.length, talk.stored.length], ['ann', 1, 3]);
+});
 
 for (const isSent of [false, true])
   for (const way of ['received', 'loaded', 'loaded from a fold'])
@@ -630,7 +655,6 @@ for (const [fate, applied, open, text] of [
   ['never stored', [], false, 'Words of slide 0'],
   ['perhaps still stored', [], true, 'Words of slide 0'],
   ['perhaps still stored after an earlier one', [['ann', 0, false]], true, 'Words of slide 0'],
-  ['perhaps still stored after one that the device does not know', [['ann', 3, false]], true, 'Words of slide 0'],
 ])
   test(`a flight that was ${fate} is in the text once after the talk was loaded again`, () => {
     const ann = new Device('ann', new Order(DECK, 5, fate.endsWith('earlier one') ? applied : []));
@@ -650,6 +674,19 @@ for (const [fate, applied, open, text] of [
       next.patches.some((patch) => patch.text.includes('Ann') && patch.start < DECK.indexOf('Slide 1')),
       !fate.startsWith('stored'),
     );
+  });
+
+for (const isSent of [false, true])
+  test(`everything that is unsent is set aside when a later change of this device is in the loaded talk, ${isSent ? 'with' : 'without'} a change under way`, () => {
+    const ann = new Device('ann', new Order(DECK, 5, [['ann', 1, false]]));
+    typed(ann, 'slide 0', 'Ann by ');
+    if (isSent) ann.takeOff();
+    typed(ann, '1</h2>', 'alpha ');
+    const mine = ann.text;
+    const text = DECK.replace('3</h2>', 'later 3</h2>');
+    ann.moveTo(new Order(text, 9, [['ann', 3, false]]), false, false);
+    assert.deepEqual([ann.text, ann.isUnsent, ann.asides], [text, false, [{ base: DECK, mine }]]);
+    assert.notEqual(ann.client, 'ann');
   });
 
 test('a flight is taken back with its steps when an older copy of the server was put back', () => {

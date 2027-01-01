@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
-import { LABELS, SHOW_PLACE } from '../../../app/web/src/desktop-labels.ts';
+import { LABELS, MARKS, SHOW_PLACE } from '../../../app/web/src/desktop-labels.ts';
 import { startDesktop, type Desktop } from '../../app.ts';
 import {
   answers,
@@ -306,22 +306,37 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
         }
         nativeTheme.themeSource = 'system';
       };
+      const marks = () => inPage<string>(home, `[...new Set([...document.querySelectorAll('.tile .device-mark')].map((e) => e.title))].join()`);
+      const failed = () => inPage<string>(home, `document.querySelector('.toast.error')?.innerText.replace(/\\s+/g, ' ') ?? ''`);
+      const asks = () => calls.filter(([name, url]) => name === 'external' && String(url).includes('/login/oauth/authorize')).map(([, url]) => new URL(String(url)));
       const before = await titles();
       assert.equal(await label(), 'Settings');
+      assert.equal(await marks(), MARKS.device);
       await both('signed-out');
       await press(home, '.menu [role=menuitem]', LABELS.signIn);
-      const asked = await until(() => calls.find(([name, url]) => name === 'external' && String(url).includes('/login/oauth/authorize')), 'the page of GitHub');
-      assert.match(await (await fetch(String(asked![1]))).text(), /tycho\.talk/);
+      const refused = await until(() => asks()[0], 'the page of GitHub');
+      const back = new URL(refused!.searchParams.get('redirect_uri')!);
+      back.search = String(new URLSearchParams({ error: 'access_denied', state: refused!.searchParams.get('state')! }));
+      await fetch(back);
+      await until(async () => (await failed()) === `${LABELS.signInFailed} Dismiss`, 'the message of the failed sign-in');
+      await picture(home, 'sign-in-failed');
+      await press(home, '.me');
+      await press(home, '.menu [role=menuitem]', LABELS.signIn);
+      const asked = await until(() => asks()[1], 'the page of GitHub');
+      assert.match(await (await fetch(asked!)).text(), /tycho\.talk/);
       await until(async () => (await label()) === 'Account', 'the picture of the account');
+      assert.equal(await failed(), '');
       const wanted = [...process.env.TYCHO_DESKTOP_TEST_TALKS!.split(','), ...before].sort();
       await until(async () => (await titles()).length === wanted.length, 'the talks of the other device');
       assert.deepEqual((await titles()).sort(), wanted);
+      await until(async () => (await marks()) === '', 'every talk to be on the server');
       await until(() => inPage(home, `document.querySelectorAll('.tile .thumb img').length === ${wanted.length}`), 'the covers');
       await until(() => inPage(home, `document.getAnimations().length === 0`), 'the covers to be displayed');
       await both('signed-in');
       const pid = server().pid;
       await press(home, '.menu [role=menuitem]', 'Sign Out');
       await until(async () => (await label()) === 'Settings', 'the cog');
+      await until(async () => (await marks()) === MARKS.device, 'the mark of the device');
       assert.deepEqual((await titles()).sort(), wanted);
       assert.equal(server().pid, pid);
     },

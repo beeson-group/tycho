@@ -2,7 +2,7 @@ import { app, dialog, screen, shell } from 'electron';
 import { startDesktop } from './app.ts';
 import { chooseFile } from './choose-file.ts';
 import { isExportBrowser, startExportBrowser } from './export-browser.ts';
-import { isSquirrelEvent } from './squirrel.ts';
+import { isSquirrelEvent, LOGIN_ITEM } from './squirrel.ts';
 import { createUpdate } from './update.ts';
 
 if (isExportBrowser()) startExportBrowser();
@@ -17,8 +17,8 @@ else
     chooseFile,
     showInFinder: (folder) => shell.showItemInFolder(folder),
     openExternal: (url) => void shell.openExternal(url),
-    openAtLogin: () => app.getLoginItemSettings().openAtLogin,
-    setOpenAtLogin: (openAtLogin) => app.setLoginItemSettings({ openAtLogin }),
+    openAtLogin: () => app.getLoginItemSettings(LOGIN_ITEM).openAtLogin,
+    setOpenAtLogin: (openAtLogin) => app.setLoginItemSettings({ ...LOGIN_ITEM, openAtLogin }),
     secondDisplay: (window) => {
       const { id } = screen.getDisplayMatching(window.getBounds());
       return screen.getAllDisplays().find((display) => display.id !== id) ?? null;

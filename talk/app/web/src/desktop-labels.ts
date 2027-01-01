@@ -31,6 +31,7 @@ export const UPDATE_LABELS = {
   downloading: (percent: number) => `Downloading update (${percent}%)`,
   ready: 'Update ready to install',
   failed: (version: string) => `Download failed for ${version}. Click to retry.`,
+  installFailed: (version: string) => `Install failed for ${version}. Click to retry.`,
   install: (version: string) => `Install update ${version} and restart tycho.talk?`,
   changes: 'What’s changed',
   moreOnGitHub: (count: number) => (count > 0 ? `${count} more change${count === 1 ? '' : 's'} on GitHub` : 'GitHub'),

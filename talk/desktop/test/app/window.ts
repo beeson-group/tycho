@@ -209,7 +209,11 @@ export const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       assert.equal(await inPage(home, `!!document.querySelector('.dialog')`), false);
       await press(home, '.update > button');
       assert.equal(await inPage(home, `!!document.querySelector('.dialog')`), false);
-      assert.deepEqual(calls.slice(count), [['download'], ['download'], ['install']]);
+      await shown({ status: 'installFailed', ...OFFER }, 'Install failed for 1.2.0. Click to retry.');
+      await press(home, '.update > button');
+      await press(home, '.dialog button', 'Confirm');
+      await until(() => calls.length > count + 3, 'the installation again');
+      assert.deepEqual(calls.slice(count), [['download'], ['download'], ['install'], ['install']]);
       updates.changed({ status: 'none' });
       await until(() => inPage(home, `!${icon}`), 'the end of the update');
     },

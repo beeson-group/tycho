@@ -1,14 +1,14 @@
 import { deckChanges } from '../decks.ts';
 import { slidesOf } from '../slides.ts';
 import type { Client } from './client.ts';
-import { make } from './dom.ts';
+import { arrange, make } from './dom.ts';
 import { messageOf, type GitConflicts } from './history-types.ts';
 
 export const CHANGES_CSS = `
 .beeson-session-history .changes { flex: none; display: flex; flex-direction: column; padding: 0 14px 10px; border-bottom: 1px solid var(--ed-line); }
 .beeson-session-history .list { display: flex; flex-direction: column; margin: 0 -14px 8px; max-height: 40vh; overflow: auto; overscroll-behavior: contain; }
 .beeson-session-history .list:empty { display: none; }
-.beeson-session-history .change { flex: none; display: grid; grid-template-columns: 73px minmax(0, 1fr) 14px; align-items: center; column-gap: 10px; width: 100%; margin: 0; padding: 4px 14px; border: 0; background: transparent; text-align: left; }
+.beeson-session-history .change { flex: none; display: grid; grid-template-columns: 73px minmax(0, 1fr) 14px; align-items: center; column-gap: 10px; box-sizing: border-box; width: 100%; margin: 0; padding: 4px 14px; border: 0; background: transparent; text-align: left; }
 .beeson-session-history .change.file { grid-template-columns: minmax(0, 1fr) 14px; min-height: 26px; }
 .beeson-session-history button.change:hover { background: var(--ed-hover); }
 .beeson-session-history .change .pic { display: block; box-sizing: border-box; width: 73px; height: 41px; border-radius: 4px; background: var(--ed-canvas); box-shadow: 0 0 0 1px var(--ed-line); overflow: hidden; content-visibility: auto; }
@@ -186,11 +186,7 @@ export class ChangesBox {
       }),
     ];
     for (const key of this.rows.keys()) if (!used.has(key)) this.rows.delete(key);
-    if (nodes.length !== this.list.children.length || nodes.some((n, i) => this.list.children[i] !== n)) {
-      const focused = document.activeElement instanceof HTMLElement && this.list.contains(document.activeElement) ? document.activeElement : null;
-      this.list.replaceChildren(...nodes);
-      focused?.focus();
-    }
+    arrange(this.list, nodes);
     this.pictures();
   }
 

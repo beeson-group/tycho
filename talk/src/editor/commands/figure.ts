@@ -67,11 +67,10 @@ function setTag(app: App, el: Element, edit: TagEdit, label: string): void {
   app.doc.setTag(el, edit, label);
 }
 
-function switchOf(id: string, label: string, target: (app: App) => Element | null, isOn: (el: Element) => boolean, edit: (on: boolean) => TagEdit, menu?: Command['menu']): Command {
+function switchOf(id: string, label: string, target: (app: App) => Element | null, isOn: (el: Element) => boolean, edit: (on: boolean) => TagEdit): Command {
   return {
     id,
     label,
-    menu,
     undoable: true,
     enabled: (app) => !!target(app),
     checked: (app) => {
@@ -90,7 +89,6 @@ function invertible(app: App, el: Element | null): Element | null {
   return twinOf(app, el);
 }
 
-const imageMenu = (order: number): Command['menu'] => ({ bar: 'Format', group: 'image', order, submenu: 'Image' });
 const has = (name: string) => (el: Element) => el.hasAttribute(name);
 const onClick = (el: Element) => !!el.closest('.fragment.play');
 const flag = (name: string) => (on: boolean): TagEdit => ({ attrs: { [name]: on ? '' : null } });
@@ -130,7 +128,6 @@ export function commands(): Command[] {
     {
       id: 'figure.caption',
       label: 'Caption',
-      menu: imageMenu(12),
       enabled: (app) => !!captionHost(app),
       checked: (app) => {
         const host = captionHost(app);
@@ -153,7 +150,7 @@ export function commands(): Command[] {
         });
       },
     },
-    switchOf('figure.invert', 'Invert in Dark Mode', (app) => invertible(app, imageOf(app)), (el) => el.classList.contains('invert'), (on) => ({ classes: { invert: on } }), imageMenu(21)),
+    switchOf('figure.invert', 'Invert in Dark Mode', (app) => invertible(app, imageOf(app)), (el) => el.classList.contains('invert'), (on) => ({ classes: { invert: on } })),
     {
       ...switchOf('figure.autoplay', 'Play Automatically', videoOf, (el) => has('data-autoplay')(el) && !onClick(el), flag('data-autoplay')),
       enabled: (app) => {
@@ -196,11 +193,10 @@ export function commands(): Command[] {
       },
     },
   ];
-  for (const [i, mode] of (['both', 'dark', 'light'] as const).entries()) {
+  for (const mode of ['both', 'dark', 'light'] as const) {
     list.push({
       id: `figure.mode.${mode}`,
       label: mode === 'both' ? 'Both Modes' : mode === 'dark' ? 'Dark Mode Only' : 'Light Mode Only',
-      menu: { bar: 'Format', group: 'mode', order: 30 + i, submenu: 'Image' },
       undoable: true,
       undo: 'Figure Mode',
       enabled: (app) => !!visual(app),

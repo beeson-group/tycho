@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, editorPage, frames, press, render, saveAndReopen, state, type, undo } from './helpers/editor.mjs';
+import { byteExact, click, editorPage, frames, press, render, saveAndReopen, showPane, state, type, undo } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-removed-settings.html';
 const SOURCE = readFileSync(DECK, 'utf8');
@@ -86,14 +86,11 @@ test('a deck written with Keep Through the Next Step holds the display at full o
   await byteExact(edited, []);
 });
 
-const pane = async (page, slide, selector, tab) => {
+const pane = async (page, slide, selector, kind) => {
   await slideTo(page, slide);
   if (selector) await click(page, `.reveal section.present ${selector}`);
   await frames(page);
-  if (!(await state(page, 'shell.format')).checked) await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
-  await frames(page);
-  if (tab) await click(page, `.beeson-edit-inspector .ed-tabs button:nth-child(${tab})`);
-  await frames(page);
+  await showPane(page, kind);
   return page.evaluate(`(() => {
     const panel = document.querySelector('.beeson-edit-inspector');
     return { labels: panel.innerText.split('\\n').map((l) => l.trim()).filter(Boolean), names: [...panel.querySelectorAll('input, textarea')].map((e) => e.name || e.dataset.command || '') };
@@ -103,14 +100,14 @@ const pane = async (page, slide, selector, tab) => {
 test('White Figure, Oval, Faint, Constrain Proportions, Keep Through the Next Step, Running Head, and Footnote are not commands of the editor, and the Format column does not have a control for them', async (t) => {
   const page = await editor(t);
   for (const id of REMOVED) await assert.rejects(state(page, id), new RegExp(`there is no command ${id.replace('.', '\\.')}`));
-  const image = await pane(page, WHITE, 'img', 1);
+  const image = await pane(page, WHITE, 'img', 'image');
   assert.ok(image.labels.includes('Caption') && image.labels.some((l) => l.startsWith('Invert in dark mode')), image.labels.join(' | '));
-  const arrange = await pane(page, WHITE, 'img', 2);
-  assert.ok(arrange.labels.includes('Reset Size') && arrange.labels.includes('Unlock'), arrange.labels.join(' | '));
-  const formula = await pane(page, KEPT, 'div.math', 1);
-  assert.ok(formula.labels.includes('TeX'), formula.labels.join(' | '));
-  const section = await pane(page, SECTION);
-  const content = await pane(page, FOOT);
+  const arrange = await pane(page, WHITE, 'img', 'arrange');
+  assert.ok(arrange.labels.includes('Width') && arrange.labels.includes('Height'), arrange.labels.join(' | '));
+  const formula = await pane(page, KEPT, 'div.math', 'formula');
+  assert.ok(formula.labels.includes('Color at a Step'), formula.labels.join(' | '));
+  const section = await pane(page, SECTION, null, 'slide');
+  const content = await pane(page, FOOT, null, 'slide');
   for (const { labels } of [section, content]) assert.ok(labels.includes('Hidden in the show') && labels.includes('Draft'), labels.join(' | '));
   assert.equal(section.labels.includes('Running Head'), false);
   assert.deepEqual(content.labels.slice(-2), ['Running Head', '“Short name”, from the last section slide']);
@@ -135,7 +132,7 @@ test('the description of an image is displayed nowhere in the editor, which does
   assert.deepEqual(await page.evaluate(TOLD), []);
   const panes = [];
   for (const n of [2, 3, 4, 5]) {
-    const { labels, names } = await pane(page, DESCRIBED, `> img:nth-child(${n})`, 1);
+    const { labels, names } = await pane(page, DESCRIBED, `> img:nth-child(${n})`, 'image');
     assert.deepEqual(await page.evaluate(TOLD), []);
     panes.push({ labels: labels.filter((label) => !/^figure-(light|dark)\.png$/.test(label)), names });
   }
@@ -146,7 +143,7 @@ test('the description of an image is displayed nowhere in the editor, which does
   await frames(page);
   const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((label) => label.textContent)`);
   assert.deepEqual(await page.evaluate(TOLD), []);
-  assert.ok(items.includes('Edit Mask') && !items.some((item) => /alt text|decorative/i.test(item)), items.join(' | '));
+  assert.ok(items.includes('Crop') && !items.some((item) => /alt text|decorative/i.test(item)), items.join(' | '));
   await press(page, 'Escape');
   await page.evaluate(`window.BeesonEditor.exec('find.open', 'Curves &')`);
   await frames(page);

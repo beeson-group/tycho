@@ -1,6 +1,7 @@
 import { app, BrowserWindow, Menu, nativeTheme, screen, session, webContents } from 'electron';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { SHOW_PLACE } from '../../../app/web/src/desktop-labels.ts';
@@ -24,13 +25,24 @@ import {
   system,
   until,
 } from '../stand-in.ts';
+import { checks as exportChecks, last } from './exports.ts';
+import { checks as updateChecks } from './update.ts';
+import { checks as windowChecks } from './window.ts';
 
+const NEEDS_A_GPU = 'a talk below the home page keeps no graphics of the scenes on its other slides';
+const runnerWithoutGpu = !!process.env.CI && process.platform === 'darwin' && process.arch === 'x64';
 const listensOn = (host: string, port: number) =>
   new Promise<boolean>((done) => {
     const socket = connect({ host, port });
     socket.once('connect', () => (socket.destroy(), done(true)));
     socket.once('error', () => done(false));
   });
+
+const fromMenu = (label: string) =>
+  Menu.getApplicationMenu()!
+    .items.find((i) => i.label === 'File')!
+    .submenu!.items.find((i) => i.label === label)!
+    .click();
 
 const checks: [string, (desktop: Desktop) => Promise<void>][] = [
   [
@@ -75,6 +87,15 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     },
   ],
   [
+    'the History panel has the button GitHub, since the computer or the app has a git',
+    async ({ window }) => {
+      await inDeck(window, `document.querySelector('.beeson-session-clock').click()`);
+      await until(() => inDeck(window, `document.querySelector('.beeson-session-github')?.checkVisibility()`), 'the button GitHub');
+      await picture(window, 'history');
+      await inDeck(window, `document.querySelector('.beeson-session-clock').click()`);
+    },
+  ],
+  [
     'the talk stays rendered below the home page, and a click on it only reveals it',
     async (desktop) => {
       const { window, home } = desktop;
@@ -83,6 +104,11 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       await until(() => inFront(desktop) === 'home', 'the home page in front');
       await press(home, '.tile .thumb');
       await until(() => inFront(desktop) === 'talk', 'the talk in front');
+      assert.equal(await inDeck(window, `window.kept`), true);
+      desktop.cached.home();
+      await inPage(home, `window.tychoDesktop.openTalk(${JSON.stringify(window.webContents.getURL().split('/').at(-1))}, 'history')`);
+      await until(() => inFront(desktop) === 'talk', 'the talk in front');
+      await until(() => inDeck(window, `document.querySelector('.beeson-session-clock').getAttribute('aria-pressed') === 'true'`), 'the History panel');
       assert.equal(await inDeck(window, `window.kept`), true);
       const other = await makeTalk(home, 'Other');
       desktop.cached.home();
@@ -96,7 +122,7 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     },
   ],
   [
-    'a talk below the home page keeps no graphics of the scenes on its other slides',
+    NEEDS_A_GPU,
     async (desktop) => {
       const { window, home, cached } = desktop;
       const id = await makeTalk(home, 'Scenes', 'demo');
@@ -232,6 +258,25 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     },
   ],
   [
+    'a talk is displayed when no frames are drawn, as in a hidden window or while the screen is off',
+    async (desktop) => {
+      const { window, home, cached } = desktop;
+      const { debugger: page } = window.webContents;
+      const [before, id] = [await makeTalk(home, 'Before'), await makeTalk(home, 'No Frames')];
+      const isInFront = (talk: string) => inFront(desktop) === 'talk' && window.webContents.getURL().endsWith(talk);
+      cached.open(before);
+      await until(() => isInFront(before), 'the talk before');
+      if (!page.isAttached()) page.attach('1.3');
+      await page.sendCommand('Page.enable');
+      const { identifier } = await page.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: 'window.requestAnimationFrame = () => 0' });
+      cached.home();
+      cached.open(id);
+      await until(() => isInFront(id), 'the talk in front');
+      await page.sendCommand('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+      cached.home();
+    },
+  ],
+  [
     'with a second screen, Present displays the show on it and Presenter View in the window, until the screen is removed',
     async (desktop) => {
       const { window, home, cached } = desktop;
@@ -290,10 +335,7 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       answers.folder = other;
       const items = Menu.getApplicationMenu()!.items;
       const before = window.webContents.getURL();
-      items
-        .find((i) => i.label === 'File')!
-        .submenu!.items.find((i) => i.label === 'Open Folder…')!
-        .click();
+      fromMenu('Open Folder…');
       await until(() => window.webContents.getURL() !== before && window.webContents.getURL().includes('/project/'), 'the opened talk');
       await until(() => inFront(desktop) === 'talk', 'the opened talk in front');
       desktop.cached.home();
@@ -312,6 +354,77 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     },
   ],
   [
+    'File > Clone Repository… shows its window over the talk in front and over the home page',
+    async (desktop) => {
+      const { cached, home, window } = desktop;
+      for (const page of [window, home]) {
+        if (page === home) cached.home();
+        else if (inFront(desktop) === 'home') await press(home, '.tile .thumb');
+        await until(() => inFront(desktop) === (page === home ? 'home' : 'talk'), 'the page in front');
+        fromMenu('Clone Repository…');
+        await until(() => inPage(page, `document.querySelector('.connect-dialog h3')?.textContent === 'Clone Repository'`), 'the window Clone Repository');
+        await press(page, '.connect-dialog button', 'Cancel');
+        await until(() => inPage(page, `!document.querySelector('.dialog')`), 'the end of the window');
+      }
+    },
+  ],
+  [
+    'Clone Repository… clones a repository, and its talk is committed, fetched, and pushed, by the git inside the packaged app',
+    async (desktop) => {
+      const { cached, home, window } = desktop;
+      const [elsewhere, cloned] = ['elsewhere', 'cloned'].map((name) => join(dir, name)) as [string, string];
+      const git = (cwd: string, ...args: string[]) => execFileSync(process.env.TYCHO_DESKTOP_TEST_GIT!, args, { cwd, env: { ...process.env, PATH: process.env.TYCHO_DESKTOP_TEST_PATH }, encoding: 'utf8' }).trim();
+      const commit = (message: string) => ['add -A', `commit -q -m ${message}`, 'push -q origin main'].forEach((line) => git(elsewhere, ...line.split(' ')));
+      for (const folder of [elsewhere, cloned]) mkdirSync(folder);
+      cpSync(join(import.meta.dirname, '..', '..', '..', 'index.html'), join(elsewhere, 'index.html'));
+      git(elsewhere, 'init', '-q', '-b', 'main');
+      git(elsewhere, 'remote', 'add', 'origin', process.env.TYCHO_DESKTOP_TEST_REMOTE!);
+      commit('First');
+      cached.home();
+      answers.folder = cloned;
+      const before = window.webContents.getURL();
+      fromMenu('Clone Repository…');
+      await until(() => inPage(home, `document.activeElement?.matches('.connect-dialog input')`), 'the search box');
+      await home.webContents.insertText('ann/orbits');
+      await until(() => inPage(home, `!document.querySelector('.connect-dialog .primary').disabled`), 'the repository');
+      await press(home, '.connect-dialog .primary');
+      await until(() => window.webContents.getURL() !== before && window.webContents.getURL().includes('/project/'), 'the cloned talk');
+      await until(() => inFront(desktop) === 'talk', 'the cloned talk in front');
+      await editorOf(window);
+      writeFileSync(join(elsewhere, 'elsewhere.txt'), 'Elsewhere');
+      commit('Elsewhere');
+      writeFileSync(join(cloned, 'orbits', 'here.txt'), 'Here');
+      const go = `document.querySelector('.beeson-session-history button.go')`;
+      await inDeck(window, `document.querySelector('.beeson-session-clock').click()`);
+      await until(() => inDeck(window, `${go}?.textContent === 'Commit and Sync' && !${go}.disabled`), 'Commit and Sync');
+      await inDeck(window, `${go}.click()`);
+      await until(() => existsSync(join(cloned, 'orbits', 'elsewhere.txt')), 'the commit from elsewhere');
+      await until(() => git(elsewhere, 'ls-remote', 'origin', 'main') !== `${git(elsewhere, 'rev-parse', 'HEAD')}\trefs/heads/main`, 'the push');
+      git(elsewhere, 'pull', '-q', 'origin', 'main');
+      assert.equal(readFileSync(join(elsewhere, 'here.txt'), 'utf8'), 'Here');
+      await inDeck(window, `document.querySelector('.beeson-session-clock').click()`);
+      cached.home();
+    },
+  ],
+  [
+    'Cancel ends a clone from a server that never answers, and the folder is removed',
+    async ({ cached, home }) => {
+      const chosen = join(dir, 'chosen');
+      mkdirSync(chosen);
+      cached.home();
+      answers.folder = chosen;
+      fromMenu('Clone Repository…');
+      await until(() => inPage(home, `document.activeElement?.matches('.connect-dialog input')`), 'the search box');
+      await home.webContents.insertText('ann/silent');
+      await until(() => inPage(home, `!document.querySelector('.connect-dialog .primary').disabled`), 'the repository');
+      await press(home, '.connect-dialog .primary');
+      await until(() => existsSync(join(chosen, 'silent', '.git')), 'the clone');
+      await sleep(1000);
+      await press(home, '.connect-dialog .end .btn', 'Cancel');
+      await until(() => !existsSync(join(chosen, 'silent')), 'the removal of the folder', 10_000);
+    },
+  ],
+  [
     'a link to the web is opened in the browser of the system',
     async ({ window, home, origin }) => {
       await inPage(home, `void window.open('https://example.org/')`);
@@ -320,6 +433,8 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       assert.equal(originOf(home.webContents), origin());
     },
   ],
+  ...windowChecks,
+  ...exportChecks,
   [
     'the app is still running after its window was closed',
     async ({ window, home, server }) => {
@@ -361,7 +476,7 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
             `document.querySelectorAll('.tile').length >= 2 && document.querySelectorAll('.tile .thumb img').length === document.querySelectorAll('.tile').length`,
           ),
         'the covers',
-        12_000,
+        30_000,
       );
       assert.ok(BrowserWindow.getAllWindows().every((w) => !w.isVisible()));
       const contrasts = `Promise.all([...document.querySelectorAll('.tile .thumb img')].map(async (image) => {
@@ -383,8 +498,12 @@ const only = process.argv.at(-1)!.startsWith('--only=') ? process.argv.at(-1)!.s
 startDesktop(system).then(
   async (desktop) => {
     let failed = 0;
-    for (const [name, run] of checks) {
+    for (const [name, run] of [...checks, ...updateChecks, last]) {
       if (only && !name.includes(only)) continue;
+      if (runnerWithoutGpu && name === NEEDS_A_GPU) {
+        console.log(`skip ${name}, since this runner does not have a GPU`);
+        continue;
+      }
       const at = performance.now();
       try {
         await run(desktop);

@@ -1,10 +1,14 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { deckSettled, deckUrl } from './chrome.mjs';
-import { FULL_RANGE, FULL_SIZE } from './record.mjs';
+import { FULL_RANGE, FULL_SIZE, hinted, NoEncoder } from './record.mjs';
 
 const PART = 4 * 1024 * 1024;
 
 const STALL = 120000;
+
+const STILL = 'Export with --still to show each scene as a still of its first frame.';
+
+const NO_ENCODER = /H\.264 encoder/;
 
 function record(viewer, size, fps) {
   const state = { done: 0, total: 0, result: null };
@@ -62,7 +66,7 @@ async function finished(page, name) {
       last = done;
       since = Date.now();
     } else if (Date.now() - since > STALL) {
-      throw new Error(`the scene on the slide "${name}" was not recorded: no frame was finished within ${STALL / 1000} s, after ${done} of ${total} frames. Export with --still to show each scene as a still of its first frame`);
+      throw hinted(new Error(`the scene on the slide "${name}" was not recorded: no frame was finished within ${STALL / 1000} s, after ${done} of ${total} frames`), STILL);
     }
     await sleep(50);
   }
@@ -98,7 +102,8 @@ export async function recordScenes(browser, deck, boxes, mode, maxBytes = Infini
       await page.evaluate(`(${record})(${viewer}, ${JSON.stringify(size)}, ${fps})`);
       const result = await finished(page, name);
       if (result.error) {
-        throw new Error(`the scene on the slide "${name}" was not recorded: ${result.error}. Export with --still to show each scene as a still of its first frame`);
+        const Refused = NO_ENCODER.test(result.error) ? NoEncoder : Error;
+        throw hinted(new Refused(`the scene on the slide "${name}" was not recorded: ${result.error}`), STILL);
       }
       total += result.bytes;
       if (!Number.isSafeInteger(result.bytes) || result.bytes < 0 || total > maxBytes) {

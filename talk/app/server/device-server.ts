@@ -2,10 +2,12 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { EditJournals } from '../../src/edit/journal.ts';
-import { loadConfig } from './config.ts';
+import { loadConfig, type ServerConfig } from './config.ts';
 import { Device } from './device.ts';
+import type { LaunchExport } from './exports.ts';
 import { startAppServer, type RunningAppServer } from './http.ts';
 import { FileStore, hashToken } from './store.ts';
+import type { SignedIn } from './git.ts';
 import type { LaunchBrowser } from './verify.ts';
 
 export type DevicePorts = { home: number; decks: number };
@@ -27,9 +29,11 @@ export type DeviceServerOptions = {
   repoRoot: string;
   userName: string;
   journals?: EditJournals;
+  github?: SignedIn;
   log?: (message: string) => void;
   launchBrowser?: LaunchBrowser;
-};
+  launchExport?: LaunchExport;
+} & Partial<Pick<ServerConfig, 'exportSize'>>;
 
 export async function startDeviceServer(options: DeviceServerOptions): Promise<DeviceServer> {
   mkdirSync(options.dataDir, { recursive: true });
@@ -48,11 +52,13 @@ export async function startDeviceServer(options: DeviceServerOptions): Promise<D
       repoRoot: options.repoRoot,
       dataDir: options.dataDir,
       secureCookies: false,
+      exportSize: options.exportSize,
     },
   );
   const store = new FileStore(join(options.dataDir, 'store.json'));
   store.signInDevice(hashToken(session), options.userName);
-  const running = await startAppServer(config, { store, log: options.log, device: new Device(options.dataDir), journals: options.journals, key, launchBrowser: options.launchBrowser });
+  const { log, journals, github, launchBrowser, launchExport } = options;
+  const running = await startAppServer(config, { store, log, device: new Device(options.dataDir), journals, github, key, launchBrowser, launchExport });
   const ports = { home: running.port, decks: running.deckPort! };
   writeFileSync(file, `${JSON.stringify(ports)}\n`);
   return { running, origin: `http://app.tycho.localhost:${ports.home}`, decks: running.deckOrigin!, key, session, ports };

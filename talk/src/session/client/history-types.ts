@@ -1,7 +1,14 @@
 import type { AsideInfo, VersionInfo } from '../protocol.ts';
 
 export type GitCommit = { hash: string; authorName: string; date: string; subject: string; person?: string | null; agent?: string | null; auto?: boolean; pushed?: boolean };
-export type GitConflicts = { sha: string; person: string | null; authorName: string; date: string; slides: { slide: number; number: number }[] };
+export type GitConflicts = {
+  sha: string;
+  person: string | null;
+  authorName: string;
+  date: string;
+  slides: { slide: number; number: number }[];
+  files?: string[];
+};
 export type GitView = {
   changes: { path: string; status: string }[];
   ahead: number;
@@ -14,6 +21,10 @@ export type GitView = {
   autoBackupMinutes: number;
   linked: boolean;
   conflicts?: GitConflicts | null;
+  inProgress?: string | null;
+  looseCommits?: boolean;
+  backupError?: string | null;
+  staged?: boolean;
   commits: GitCommit[];
   canEdit: boolean;
   canManage: boolean;
@@ -70,6 +81,9 @@ export function listed(words: string[]): string {
 }
 
 export const plural = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`;
+
+export const MINUTES = [0, 5, 15, 30, 60];
+export const every = (minutes: number) => (minutes ? (minutes === 60 ? 'Every hour' : `Every ${minutes} min`) : 'No backups');
 
 const LONGEST = 72;
 

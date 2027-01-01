@@ -4,7 +4,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { center, click, clickText, drag, frames, press, previewFrames, readAtPlay, recordPreview, render, saveAndReopen, selectPicture, type } from './helpers/editor.mjs';
+import { center, click, clickText, drag, frames, press, previewFrames, readAtPlay, recordPreview, render, saveAndReopen, selectPicture, showPane, type } from './helpers/editor.mjs';
 import { clickRow, menuLabels, pickStep, rowAt, stepRows } from './helpers/steps.mjs';
 import { editProblems, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { tokenize } from '../src/editor/tokens.ts';
@@ -461,7 +461,7 @@ describe('Play From, code line steps, and Delay', () => {
       assert.equal(await dimmed(page), 6);
       await clickText(page, at);
       await frames(page);
-      assert.equal(await page.evaluate(`window.BeesonEditor.state('steps.playFrom').label`), 'Play From Selected Step');
+      assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-side .play').title`), 'Play From Step 2');
       assert.deepEqual((await stepRows(page)).filter((r) => r.selected).map((r) => r.kind), ['Lines 5–7']);
       assert.equal(await page.evaluate(`window.BeesonEditor.state('code.small').enabled`), true);
       await press(page, 'Delete');
@@ -742,13 +742,6 @@ describe('center, ghost, Dim, and lines as steps', () => {
     await frames(page);
   }
 
-  async function showPane(page, name) {
-    if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-    await frames(page);
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === ${js(name)})?.click()`);
-    await frames(page);
-  }
-
   for (const platform of ['other']) {
     test(`Center and Left set and take off the class center on a paragraph, keeping its style (${platform})`, async (t) => {
       const page = await load(t, platform);
@@ -799,7 +792,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
     test(`the Text pane shows Left and Center (${platform})`, async (t) => {
       const page = await load(t, platform);
       await caretIn(page, 'p');
-      await showPane(page, 'Text');
+      await showPane(page, 'text');
       assert.equal(await page.evaluate(`document.querySelectorAll('${PANEL} [data-command="text.align.left"], ${PANEL} [data-command="text.align.center"]').length`), 2);
       await click(page, `${PANEL} [data-command="text.align.center"]`);
       await frames(page);
@@ -829,7 +822,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
       await roundTrip(page, expected);
       assert.equal(await style(page, 'p:nth-of-type(2)', 'opacity'), '1');
       await recordPreview(page, `[...document.querySelectorAll('.reveal section.present p')].map((p) => getComputedStyle(p).opacity)`);
-      await page.evaluate(`Promise.resolve(window.BeesonEditor.exec('steps.preview')).then(() => true)`);
+      await page.evaluate(`Promise.resolve(window.BeesonEditor.exec('preview.steps', { step: 0 })).then(() => true)`);
       const played = await previewFrames(page);
       const seen = [0, 1, 2, 3].map((k) => played.find((f) => f.step === String(k))?.read);
       assert.ok(seen.every(Boolean), `the preview did not draw each of its steps 0 to 3: ${js(played.map((f) => f.step))}`);

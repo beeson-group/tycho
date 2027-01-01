@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
 import { snapMove } from '../src/editor/canvas/snap.ts';
 
 describe('a new text box, X and Y of several elements, and a second tab', () => {
@@ -251,8 +251,7 @@ describe('the Height of a figure with a caption', () => {
 
   const PANEL = '#beeson-edit-panel-format';
   async function fieldValue(page, id) {
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === 'Arrange')?.click()`);
-    await frames(page);
+    await showPane(page, 'arrange');
     return Number(await page.evaluate(`document.querySelector('#beeson-edit-num-${id}')?.value`));
   }
   async function typeField(page, id, value) {
@@ -349,8 +348,7 @@ describe('the size of one object, and slides shown by undo', () => {
 
   const PANEL = '#beeson-edit-panel-format';
   async function fieldValue(page, id) {
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === 'Arrange')?.click()`);
-    await frames(page);
+    await showPane(page, 'arrange');
     return Number(await page.evaluate(`document.querySelector('#beeson-edit-num-${id}')?.value`));
   }
   async function typeField(page, id, value) {

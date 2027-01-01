@@ -6,7 +6,6 @@ import { COLORS, csvOf, curveFor, fromHeader, headerOf, MARK, readFigure, texTex
 import type { TexHost } from './install.ts';
 
 const CSS = `
-.beeson-edit-inspector .ed-tikz.first > .ed-sec:first-child { border-top: 0; padding-top: 6px; }
 .beeson-edit-inspector .ed-tikz fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .beeson-edit-inspector .ed-tikz fieldset:disabled { opacity: 0.45; }
 .beeson-edit-inspector .ed-tikz .ed-row > :is(select, input, .ed-btn, .path, .name) { flex: 1; min-width: 0; }

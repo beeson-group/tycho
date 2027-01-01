@@ -5,13 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { after, test } from 'node:test';
-import { packageApp } from '../package.mjs';
+import { packageApp, programOf } from '../package.mjs';
 
 const LEAST = 'Start editing here.'.length + 15;
 const LIMIT_MS = 60_000;
 
 const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-kill-')));
-const program = join(packageApp(dir, { main: 'desktop/test/kill/main.ts', more: ['desktop/test'] }), 'Contents', 'MacOS', 'Electron');
+const program = programOf(packageApp(dir, { main: 'desktop/test/kill/main.ts', more: ['desktop/test'] }));
 const disk = join(dir, 'disk');
 const [image, cut] = ['killed', 'cut'].map((name) => join(dir, `${name}.sparseimage`));
 const hdiutil = (verb, ...args) => execFileSync('/usr/bin/hdiutil', [verb, '-quiet', ...args]);

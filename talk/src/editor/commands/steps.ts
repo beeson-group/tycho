@@ -170,38 +170,9 @@ export function install(app: App): void {
   const c = app.commands;
   const menu = (order: number) => ({ bar: 'Slide', group: 'steps', order });
   c.define({
-    id: 'steps.preview',
-    label: (a) => ((a.steps as Steps).previewing ? 'Stop Preview' : 'Preview Steps'),
-    menu: menu(60),
-    enabled: (a) => (a.steps as Steps).previewing || !!modelOf(a)?.items.some((it) => it.fragment),
-    run: (a) => (a.steps as Steps).preview(),
-  });
-  const fromOf = (a: App, arg: unknown): number | null => {
-    const given = (arg as { step?: unknown } | undefined)?.step;
-    if (typeof given === 'number' && given >= 0) return given;
-    const chosen = (a.steps as Steps).selectedStep();
-    if (chosen !== null) return chosen;
-    const el = itemOf(a, arg);
-    const m = el ? modelAt(a, el) : null;
-    const k = m ? stepAt(m.plan, m.i) : -1;
-    return k >= 0 ? k : null;
-  };
-  c.define({
-    id: 'steps.playFrom',
-    label: (a) => ((a.steps as Steps).previewing ? 'Stop Preview' : 'Play From Selected Step'),
-    menu: menu(60.5),
-    enabled: (a) => (a.steps as Steps).previewing || fromOf(a, undefined) !== null,
-    run: (a, arg) => {
-      const steps = a.steps as Steps;
-      if (steps.previewing) return steps.preview();
-      const from = fromOf(a, arg);
-      return from === null ? undefined : steps.preview(from);
-    },
-  });
-  c.define({
     id: 'steps.oneByOne',
     label: 'Steps One by One',
-    menu: menu(61),
+    menu: menu(58),
     enabled: (a) => !!modelOf(a)?.els.length,
     undoable: true,
     run: (a) => {
@@ -212,7 +183,7 @@ export function install(app: App): void {
   c.define({
     id: 'steps.allAtOnce',
     label: 'All Steps with the Slide',
-    menu: menu(62),
+    menu: menu(59),
     enabled: (a) => {
       const m = modelOf(a);
       return !!m?.items.some((it, k) => it.fragment && !m.lines[k] && !m.kept[k]);

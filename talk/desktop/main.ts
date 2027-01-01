@@ -1,7 +1,12 @@
 import { app, dialog, screen, shell } from 'electron';
 import { startDesktop } from './app.ts';
+import { chooseFile } from './choose-file.ts';
+import { isExportBrowser, startExportBrowser } from './export-browser.ts';
+import { isSquirrelEvent, LOGIN_ITEM } from './squirrel.ts';
+import { createUpdate } from './update.ts';
 
-if (!app.requestSingleInstanceLock()) app.exit(0);
+if (isExportBrowser()) startExportBrowser();
+else if (isSquirrelEvent(process.argv[1]) || !app.requestSingleInstanceLock()) app.exit(0);
 else
   startDesktop({
     visible: true,
@@ -9,14 +14,16 @@ else
       const { canceled, filePaths } = await dialog.showOpenDialog(window, { defaultPath: from, properties: ['openDirectory', 'createDirectory'] });
       return canceled ? null : (filePaths[0] ?? null);
     },
+    chooseFile,
     showInFinder: (folder) => shell.showItemInFolder(folder),
     openExternal: (url) => void shell.openExternal(url),
-    openAtLogin: () => app.getLoginItemSettings().openAtLogin,
-    setOpenAtLogin: (openAtLogin) => app.setLoginItemSettings({ openAtLogin }),
+    openAtLogin: () => app.getLoginItemSettings(LOGIN_ITEM).openAtLogin,
+    setOpenAtLogin: (openAtLogin) => app.setLoginItemSettings({ ...LOGIN_ITEM, openAtLogin }),
     secondDisplay: (window) => {
       const { id } = screen.getDisplayMatching(window.getBounds());
       return screen.getAllDisplays().find((display) => display.id !== id) ?? null;
     },
+    updates: createUpdate,
   }).catch((e: Error) => {
     process.stderr.write(`${e.stack ?? e.message}\n`);
     app.exit(1);

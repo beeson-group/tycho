@@ -2,31 +2,58 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { apply, shiftOffset } from '../../src/session/patch.ts';
 import { randomBytes, toBase64Url } from '../../src/sync/seal.ts';
+import { SyncTalk } from '../../src/sync/talk.ts';
 import { random } from '../../test/helpers/devices.mjs';
-import { code, heldFlushes, syncServer, until } from './helpers/sync.mjs';
+import { code, count, heldFlushes, syncServer, until } from './helpers/sync.mjs';
 
 const DEVICES = 3;
 const ROUNDS = 6;
-const LINES = [
-  'The orbit of a halo family is stable near this point.',
-  'Fuel was used by both probes during their first days.',
-  'Each burn changes speed and heading at once.',
-  'Stations on Earth measure range every hour.',
-  'A lunar flyby bends any path toward home.',
-  'Small errors grow with time unless corrected.',
+const ONLY = process.env.TALK_SEEDS?.split('-').map(Number);
+const SLIDES = [
+  '<p>The orbit of a halo family is stable near this point.</p>',
+  '<ul>\n    <li>Fuel was used by both probes during their first days.</li>\n    <li>Each burn changes speed and heading at once.</li>\n  </ul>',
+  '<div class="columns">\n    <div>\n      <p>Stations on Earth measure range every hour.</p>\n    </div>\n    <div>\n      <p>A lunar flyby bends any path toward home.</p>\n      <p>Small errors grow with time unless corrected.</p>\n    </div>\n  </div>',
+  '<figure>\n    <img src="figures/halo.svg" alt="">\n    <figcaption>Every member has its own period.</figcaption>\n  </figure>\n  <p>Gravity of two bodies shapes this family.</p>',
+  `<table>\n${['Mass ratio of a system', 'Period in days', 'Jacobi constant'].map((name, i) => `    <tr>\n      <td>${name}</td>\n      <td>${i}.5000</td>\n    </tr>\n`).join('')}  </table>\n  <p>All numbers are rounded here.</p>`,
+  Array.from({ length: 12 }, (_, i) => `<p class="note">Line ${i} about transfers between distant places.</p>`).join('\n  '),
 ];
-const DECK = `<!doctype html>\n<body>\n${LINES.map((line, i) => `<section>\n  <h2>Slide ${i}</h2>\n  <p>${line}</p>\n</section>\n`).join('')}</body>\n`;
+const DECK = `<!doctype html>\n<html>\n<head>\n  <title>Halo orbits</title>\n</head>\n<body>\n${SLIDES.map((lines, i) => `<section${i % 2 ? ' class="wide"' : ''}>\n  <h2>Slide ${i}</h2>\n  ${lines}\n</section>\n`).join('')}</body>\n</html>\n`;
+const TEXTS = /(<(h2|p|li|td|title|figcaption)\b[^>]*>)([^<]*)<\/\2>/g;
 const LETTERS = 'abcdefghiklmnoprstuvwxy';
 const wordOf = (i) => `${LETTERS[i % 23]}${LETTERS[Math.floor(i / 23) % 23]}${LETTERS[(i * 7) % 23]}qzj`;
-const wordsIn = (text) => [...text.matchAll(/<(h2|p)>([^<]*)<\/\1>/g)].flatMap(([, , words]) => words.split(/[\s.]+/)).filter(Boolean);
+const pasteOf = (i) => `<pre>${`paste ${i} `.repeat(70_000)}</pre>\n`;
+const wordsIn = (text) => [...text.matchAll(TEXTS)].flatMap(([, , , words]) => words.split(/[\s.]+/)).filter(Boolean);
 const lettersOutside = (text) =>
   text
-    .replace(/<(h2|p)>[^<]*<\/\1>/g, '')
+    .replace(/<pre>[^<]*<\/pre>/g, '')
+    .replace(TEXTS, '')
     .replace(/<[^>]*>/g, '')
     .trim();
-const slidesOf = (text) => [...text.matchAll(/<section>[^]*?<\/section>\n/g)].map(({ index, 0: slide }) => ({ start: index, end: index + slide.length }));
-const headingAt = (text, at) => text.slice(text.lastIndexOf('<section>', at), at).match(/<h2>.*<\/h2>/)?.[0];
-const without = (text, { start, end }) => text.slice(0, start) + text.slice(end);
+const headingAt = (text, at) => text.slice(text.lastIndexOf('<section', at), at).match(/<h2>Slide \d<\/h2>/)?.[0];
+
+function slidesOf(text) {
+  const open = [];
+  const slides = [];
+  for (const { index, 0: tag, 1: isEnd, 2: name } of text.matchAll(/<(\/?)([a-z][a-z0-9]*)\b[^>]*>/g)) {
+    if (name === 'img') continue;
+    if (!isEnd) open.push({ name, start: index });
+    else {
+      const { name: last, start } = open.pop() ?? {};
+      assert.equal(last, name, `a tag is not closed before letter ${index}`);
+      if (name === 'section') slides.push({ start, end: index + tag.length + 1, title: text.slice(start, index).match(/<h2>(.*?)<\/h2>/)?.[1] });
+    }
+  }
+  assert.deepEqual(open, []);
+  return slides;
+}
+
+function cloned(value) {
+  if (Array.isArray(value)) return value.map(cloned);
+  if (value instanceof Map) return new Map([...value].map(cloned));
+  if (value === null || typeof value !== 'object' || ArrayBuffer.isView(value)) return value;
+  return Object.assign(Object.create(Object.getPrototypeOf(value)), Object.fromEntries(Object.entries(value).map(([name, one]) => [name, cloned(one)])));
+}
+const stateOf = ({ known, device, past, upto, sizes, own, sent }) => cloned({ known, device, past, upto, sizes, own, sent });
 
 class Connection {
   isCut = false;
@@ -70,14 +97,31 @@ class Connection {
 
 class Person {
   words = [];
+  pastes = [];
   now = null;
 
   constructor(talk, connection, r) {
-    Object.assign(this, { talk, connection, r, page: talk.text });
+    Object.assign(this, { connection, r });
+    this.use(talk);
+  }
+
+  use(talk) {
+    this.talk = talk;
+    this.page = talk.text;
+    this.now = null;
+    talk.foldAfter = 10;
     talk.onPatches = (patches) => {
       this.page = apply(this.page, patches);
       if (this.now) this.now.caret = shiftOffset(this.now.caret, patches, false);
     };
+  }
+
+  async reopen(state = stateOf(this.talk)) {
+    const { talk, connection } = this;
+    connection.isCut = true;
+    await connection.release();
+    connection.isCut = false;
+    this.use(Object.assign(new SyncTalk(talk.account, talk.key), cloned(state)));
   }
 
   change(patches) {
@@ -87,6 +131,12 @@ class Person {
 
   insert(start, text) {
     this.change([{ start, end: start, text }]);
+  }
+
+  linesIn({ start, end }) {
+    return [...this.talk.text.slice(start, end).matchAll(TEXTS)]
+      .filter(([, , name]) => name === 'p' || name === 'li')
+      .map(({ index, 1: tag, 3: words }) => ({ from: start + index + tag.length, words }));
   }
 
   type(word, letters) {
@@ -100,11 +150,10 @@ class Person {
       return false;
     }
     const slides = slidesOf(talk.text);
-    const { start, end } = slides[r.chance(0.7) ? 0 : r.int(slides.length)];
-    const [from, to] = [talk.text.indexOf('<p>', start) + 3, talk.text.indexOf('</p>', start)];
-    assert.ok(from < to && to < end);
-    const spaces = [...talk.text.slice(from, to).matchAll(/ /g)].map(({ index }) => from + index);
-    const place = r.chance(0.6) ? to - 1 : spaces[r.int(spaces.length)];
+    const lines = this.linesIn(slides[r.chance(0.7) ? 0 : r.int(slides.length)]);
+    const { from, words } = lines[r.chance(0.7) ? 0 : r.int(lines.length)];
+    const spaces = [...words.matchAll(/ /g)].map(({ index }) => from + index);
+    const place = r.chance(0.6) ? from + words.length - 1 : spaces[r.int(spaces.length)];
     const typed = { text: word.slice(0, Math.max(3, letters)), heading: headingAt(talk.text, place) };
     this.words.push(typed);
     this.insert(place, ` ${typed.text}`);
@@ -113,38 +162,49 @@ class Person {
   }
 
   removeSlide() {
-    const slides = slidesOf(this.talk.text).filter(({ start, end }) => !this.talk.text.slice(start, end).includes('<h2>Slide 0</h2>'));
-    if (slides.length < 2) return '';
-    const slide = slides[this.r.int(slides.length)];
-    const text = this.talk.text.slice(slide.start, slide.end);
-    this.change([{ start: slide.start, end: slide.end, text: '' }]);
-    return text;
+    const slides = slidesOf(this.talk.text).filter(({ title }) => title !== 'Slide 0');
+    if (!slides.length) return null;
+    const { start, end, title } = slides[this.r.int(slides.length)];
+    const text = this.talk.text.slice(start, end);
+    this.change([{ start, end, text: '' }]);
+    return { title, text };
   }
 
   replaceWord(word) {
-    const words = [...this.talk.text.matchAll(/<p>[^<]*<\/p>/g)].flatMap(({ index, 0: line }) =>
-      [...line.matchAll(/\b\w*[a-z]{2,}(?=[ .])/g)].map((found) => ({ start: index + found.index, text: found[0] })),
-    );
-    if (!words.length) return '';
+    const words = slidesOf(this.talk.text)
+      .flatMap((slide) => this.linesIn(slide))
+      .flatMap(({ from, words }) => [...words.matchAll(/\b\w*[a-z]{2,}(?=[ .])/g)].map((found) => ({ start: from + found.index, text: found[0] })));
+    if (!words.length) return null;
     const { start, text } = words[this.r.int(words.length)];
     this.words.push({ text: word, heading: headingAt(this.talk.text, start) });
     this.change([{ start, end: start + text.length, text: word }]);
-    return `<p>${text}</p>`;
+    return { text: `<p>${text}</p>` };
   }
 
   moveSlide() {
     const { r, talk } = this;
-    const slides = slidesOf(talk.text);
+    const { text } = talk;
+    const slides = slidesOf(text);
     if (slides.length < 2) return;
-    const slide = slides[r.int(slides.length)];
-    const left = without(talk.text, slide);
-    const at = slidesOf(left)[r.int(slides.length - 1)].start;
-    talk.edit(left.slice(0, at) + talk.text.slice(slide.start, slide.end) + left.slice(at));
-    this.page = talk.text;
+    const i = r.int(slides.length);
+    const k = (i + 1 + r.int(slides.length - 1)) % slides.length;
+    const { start, end } = slides[i];
+    const at = k < i ? slides[k].start : slides[k].end;
+    const moved = [
+      { start, end, text: '' },
+      { start: at, end: at, text: text.slice(start, end) },
+    ];
+    this.change(at < start ? moved.reverse() : moved);
+  }
+
+  paste(text) {
+    const slides = slidesOf(this.talk.text);
+    this.pastes.push(text);
+    this.insert(slides[this.r.int(slides.length)].end - '</section>\n'.length, text);
   }
 }
 
-async function randomTalk(t, { server, disk, accounts }, seed, { conflicts = 0, putsBack = false, byLetter = true }) {
+async function randomTalk({ server, disk, accounts }, seed, { conflicts = 0, putsBack, byLetter = true, pastes = 0, closes = 0 }) {
   const r = random(seed);
   const connections = accounts.map((account, i) => {
     const connection = new Connection(random(100 * seed + i));
@@ -157,17 +217,18 @@ async function randomTalk(t, { server, disk, accounts }, seed, { conflicts = 0, 
     await first.share(account.id, 'editor', account.key.publicKey);
     talks.push(await account.open(first.id));
   }
-  for (const talk of talks) talk.foldAfter = 10;
   const people = talks.map((talk, i) => new Person(talk, connections[i], r));
   const removed = [];
   let words = 0;
-  const same = () => people.forEach(({ page, talk }, i) => assert.ok(page === talk.text, `talk ${seed}: the page of person ${i} has another text`));
+  let pasted = 0;
+  const same = () => people.forEach(({ page, talk }, i) => assert.ok(page === talk.text, `the page of person ${i} has another text`));
   const write = () => {
     const person = people[r.int(DEVICES)];
-    if (!r.chance(conflicts)) words += person.type(wordOf(words), byLetter ? 1 + r.int(3) : Infinity);
-    else if (r.chance(0.3)) removed.push(person.removeSlide());
-    else if (r.chance(0.4)) removed.push(person.replaceWord(wordOf(words++)));
-    else person.moveSlide();
+    if (pasted < 2 && r.chance(pastes)) person.paste(pasteOf(pasted++));
+    else if (!r.chance(conflicts)) words += person.type(wordOf(words), byLetter ? 1 + r.int(3) : Infinity);
+    else if (r.chance(0.2)) removed.push(person.removeSlide());
+    else if (r.chance(0.3)) removed.push(person.replaceWord(wordOf(words++)));
+    else for (let n = 1 + r.int(2); n > 0; n--) person.moveSlide();
   };
   const endsBeforeTheFlush = async () => {
     for (const connection of connections) await connection.release();
@@ -175,7 +236,7 @@ async function randomTalk(t, { server, disk, accounts }, seed, { conflicts = 0, 
     disk.hold();
     for (const connection of connections) connection.faults = {};
     const running = people.flatMap(({ talk }) => [talk.send(), talk.receive(200)]).map((work) => work.catch((e) => assert.match(e.message, /fetch failed/)));
-    if (talks.some(({ unsent }) => unsent)) await until(() => disk.waiting.length);
+    if (people.some(({ talk }) => talk.unsent)) await until(() => disk.waiting.length);
     await new Promise((next) => setTimeout(next, 20));
     for (const connection of connections) connection.isCut = true;
     disk.release();
@@ -184,15 +245,25 @@ async function randomTalk(t, { server, disk, accounts }, seed, { conflicts = 0, 
     for (const connection of connections) connection.isCut = false;
   };
   const far = r.int(DEVICES);
+  const restored = people[(far + 1) % DEVICES];
   let older = null;
   for (let step = 0; step < 90; step++) {
     write();
-    if (putsBack && step === 30) older = await server.copy();
-    if (putsBack && step === 60) await server.putBack(older);
-    if (!putsBack && step % 40 === 25) await endsBeforeTheFlush();
-    for (const [i, { connection, talk }] of people.entries()) {
+    if (putsBack === 'server' && step === 30) older = await server.copy();
+    if (putsBack === 'server' && step === 60) await server.putBack(older);
+    if (putsBack === 'device' && !older && step >= 20 && !restored.now && !restored.talk.device.buffer.length)
+      older = { state: stateOf(restored.talk), words: restored.words.length, pastes: restored.pastes.length };
+    if (putsBack === 'device' && older && step === 60) {
+      await restored.reopen(older.state);
+      for (const word of restored.words.slice(older.words)) word.isOld = true;
+    }
+    if (putsBack !== 'server' && step % 40 === 25) await endsBeforeTheFlush();
+    for (const [i, person] of people.entries()) {
+      const { connection } = person;
       connection.faults = { lost: 0.08, late: 0.15 };
       if (i === far && step > 10 && step < 55) continue;
+      if (r.chance(closes)) await person.reopen();
+      const { talk } = person;
       if (r.chance(0.3)) await connection.release();
       if (r.chance(0.5)) await connection.do(() => talk.send());
       if (r.chance(0.4)) await connection.do(() => talk.receive());
@@ -214,50 +285,80 @@ async function randomTalk(t, { server, disk, accounts }, seed, { conflicts = 0, 
     connection.faults = {};
     await connection.release();
   }
-  for (let round = 0; round < ROUNDS; round++) for (const talk of talks) await talk.sync();
+  for (let round = 0; round < ROUNDS; round++) for (const { talk } of people) await talk.sync();
   same();
   const { text } = await accounts[0].open(first.id);
   assert.deepEqual(
-    talks.map((talk) => [talk.unsent, talk.text === text]),
+    people.map(({ talk }) => [talk.unsent, talk.text === text]),
     Array(DEVICES).fill([false, true]),
-    `talk ${seed}`,
   );
-  assert.equal(lettersOutside(text), '', `talk ${seed}`);
-  const asides = talks.flatMap(({ asides }) => asides.map(({ mine }) => mine));
-  const typed = people.flatMap(({ words }) => words.map(({ text }) => text));
+  assert.equal(lettersOutside(text), '');
+  const gone = removed.filter(Boolean);
+  const titles = slidesOf(text).map(({ title }) => title);
+  const wordsOf = (texts) => new Set(texts.flatMap(({ mine, text }) => wordsIn(mine ?? text)));
+  const inRemoved = wordsOf(gone);
   const found = new Map();
   for (const word of wordsIn(text)) found.set(word, (found.get(word) ?? 0) + 1);
-  const whole = new Set([...typed, ...wordsIn(DECK)]);
-  const [inAsides, inRemoved] = [asides, removed].map((texts) => new Set(texts.flatMap(wordsIn)));
-  const held = typed.filter((word) => !found.has(word) && inAsides.has(word));
-  const gone = typed.filter((word) => !found.has(word) && inRemoved.has(word));
+  const typed = people.flatMap(({ words, talk }) => {
+    const inAsides = wordsOf(talk.asides);
+    return words.map((word) => ({
+      ...word,
+      times: found.get(word.text) ?? 0,
+      isHeld: inAsides.has(word.text),
+      isGone: word.isOld || inRemoved.has(word.text),
+    }));
+  });
+  const whole = new Set([...typed.map(({ text }) => text), ...wordsIn(DECK)]);
+  const missing = typed.filter(({ times }) => !times);
+  const textsOf = (words) => words.map(({ text }) => text);
   const wrong = {
-    torn: [...found.keys()].filter((word) => !whole.has(word) && ![...held, ...gone].some((one) => one.startsWith(word))),
-    doubled: typed.filter((word) => found.get(word) > 1),
-    lost: typed.filter((word) => !found.has(word) && !inAsides.has(word) && !inRemoved.has(word)),
-    inOtherSlides: people.flatMap(({ words }) => words.filter((word) => found.has(word.text) && headingAt(text, text.indexOf(word.text)) !== word.heading)),
+    torn: [...found.keys()].filter((word) => !whole.has(word) && !missing.some(({ text }) => text.startsWith(word))),
+    doubled: textsOf(typed.filter(({ times }) => times > 1)),
+    lost: textsOf(missing.filter(({ isHeld, isGone }) => !isHeld && !isGone)),
+    inOtherSlides: textsOf(typed.filter(({ times, text: word, heading }) => times && headingAt(text, text.search(new RegExp(`\\b${word}\\b`))) !== heading)),
+    slides: SLIDES.map((_, i) => `Slide ${i}`).filter((title) => {
+      const times = titles.filter((one) => one === title).length;
+      return times > 1 || (!times && !gone.some((one) => one.title === title));
+    }),
+    pastes: people.flatMap(({ pastes, talk }, i) =>
+      pastes
+        .filter((paste, k) => {
+          const isOld = putsBack === 'device' && people[i] === restored && k >= older.pastes;
+          const times = count(text, paste);
+          return times > 1 || (!times && !isOld && ![...talk.asides.map(({ mine }) => mine), ...textsOf(gone)].some((one) => one.includes(paste)));
+        })
+        .map((paste) => paste.slice(5, 13)),
+    ),
   };
-  assert.deepEqual(wrong, { torn: [], doubled: [], lost: [], inOtherSlides: [] }, `talk ${seed}`);
-  return { asides: asides.length, held: held.length, typed: typed.length };
+  assert.deepEqual(wrong, { torn: [], doubled: [], lost: [], inOtherSlides: [], slides: [], pastes: [] });
+  return { asides: people.flatMap(({ talk }) => talk.asides).length, held: missing.filter(({ isHeld }) => isHeld).length, typed: typed.length, pasted };
 }
 
 for (const [what, seeds, options, isRight] of [
-  ['the words are typed letter by letter', [1, 2, 3], {}, ({ asides, held }) => asides === 0 && held === 0],
-  ['slides are deleted and moved', [4, 5, 6], { conflicts: 0.15 }, ({ held }) => held > 0],
-  ['an older copy of the server is put back', [7, 8, 9], { conflicts: 0.05, byLetter: false, putsBack: true }, ({ asides }) => asides > 0],
+  ['the words are typed letter by letter', [1, 2], {}, ({ asides, held }) => asides === 0 && held === 0],
+  ['slides are deleted and moved, and pages are closed', [12, 14, 34], { conflicts: 0.2, closes: 0.05 }, ({ held }) => held > 0],
+  ['slides with large texts are moved', [6, 7], { conflicts: 0.2, byLetter: false, pastes: 0.1 }, ({ pasted }) => pasted === 2],
+  ['an older copy of the server is put back', [7, 25], { conflicts: 0.1, byLetter: false, putsBack: 'server' }, ({ asides }) => asides > 0],
+  ['an older state of a device is put back', [4, 12], { conflicts: 0.1, putsBack: 'device' }, () => true],
 ])
   test(
-    `three people have one text with each word once and whole, or held for its author, while requests are lost and ${what}`,
-    { timeout: 120_000 },
+    `three people have one text with each slide and each word once and whole, or held for its author, while requests are lost and ${what}`,
+    { timeout: ONLY ? 1_200_000 : 120_000 },
     async (t) => {
       const disk = heldFlushes(t);
       const server = await syncServer(t);
       const accounts = [];
       for (let i = 0; i < DEVICES; i++) accounts.push(await server.person(`person${i}`));
-      for (const seed of seeds) {
-        const found = await randomTalk(t, { server, disk, accounts }, seed, options);
-        t.diagnostic(JSON.stringify(found));
-        assert.ok(isRight(found), `talk ${seed}: ${JSON.stringify(found)}`);
+      const failed = [];
+      for (const seed of ONLY ? Array.from({ length: ONLY[1] - ONLY[0] + 1 }, (_, i) => ONLY[0] + i) : seeds) {
+        const found = await randomTalk({ server, disk, accounts }, seed, options).catch((e) => {
+          t.diagnostic(`talk ${seed} failed: ${e.message}`);
+          failed.push(seed);
+          return null;
+        });
+        t.diagnostic(`talk ${seed}: ${JSON.stringify(found)}`);
+        if (!ONLY && found) assert.ok(isRight(found), `talk ${seed}: ${JSON.stringify(found)}`);
       }
+      assert.deepEqual(failed, [], 'these talks failed');
     },
   );

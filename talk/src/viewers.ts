@@ -50,7 +50,10 @@ export function whenLoaded(v: Element): Promise<void> {
         observer.observe(root, { attributes: true, attributeFilter: ['class', 'hidden'], childList: true, subtree: true });
         check();
       };
-      timer = window.setTimeout(finish, 60000);
+      timer = window.setTimeout(() => {
+        loads.delete(v);
+        finish();
+      }, 60000);
       if (window.customElements?.get('tycho-viewer')) watch();
       else if (window.customElements?.whenDefined) void window.customElements.whenDefined('tycho-viewer').then(watch);
       else watch();
@@ -111,13 +114,20 @@ export function stepViewers(slide: Element, shown: (v: Element) => boolean = (v)
 function leave(slide: Element): void {
   const left = [...slide.querySelectorAll<Viewer>('tycho-viewer')].filter((v) => plays(v, slide));
   if (!left.length) return;
+  const mine = ++turn;
   for (const v of left) {
     running.delete(v);
-    turns.delete(v);
+    turns.set(v, mine);
   }
   setTimeout(() => {
-    for (const v of left) if (!running.has(v)) hold(v);
+    for (const v of left) if (turns.get(v) === mine) hold(v);
   }, transitionsEnd(getComputedStyle(slide)) + 50);
+}
+
+export function rewindViewers(slide: Element): void {
+  const played = [...slide.querySelectorAll<Viewer>('tycho-viewer')].filter((v) => running.has(v) && loaded(v));
+  for (const v of played) v.seek(0);
+  for (const v of played) v.play();
 }
 
 export function initViewers(deck: Deck): void {
@@ -140,6 +150,8 @@ export function initViewers(deck: Deck): void {
   });
   deck.on('fragmentshown', sync);
   deck.on('fragmenthidden', sync);
+  deck.on('overviewshown', sync);
   deck.on('overviewhidden', sync);
+  deck.on('sync', () => queueMicrotask(sync));
   sync();
 }

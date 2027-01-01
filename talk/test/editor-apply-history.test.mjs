@@ -241,6 +241,31 @@ test('a selection and the caret stay at their characters when one apply changes 
   assert.deepEqual(b.errors, []);
 });
 
+for (const hosted of [false, true]) {
+  test(`changes of another person on several slides at once keep the typing, the selection, and the history of the person${hosted ? ' in a session of the app' : ''}`, async (t) => {
+    const b = await sessionPage(browser);
+    t.after(() => b.close());
+    await b.evaluate(`${E}.session.managed(${hosted})`);
+    await showSlide(b, 'Show your steps');
+    await caretAtEnd(b, H2);
+    await typeKeys(b, ' now');
+    await b.waitFor('window.__changes > 0');
+    await b.evaluate(`((window.__p = ${P1}).focus(), getSelection().setBaseAndExtent(window.__p.firstChild, 'Design the complete'.length, window.__p.firstChild, 'Design the '.length), true)`);
+    const change = (text) => [['<p>Design the', '<p>First design the'], ['into steps. Direct', 'into small steps. Direct'], ['Copy-paste the code', 'Paste the code'], ['>Code boxes', '>The code boxes'], ['Thank you', 'Thanks']].reduce((s, [from, to]) => once(s, from, to), text);
+    const typed = await sessionText(b);
+    assert.equal((await applyOn(b, change(typed))).reload, false);
+    assert.equal(await render(b), change(typed));
+    const selected = `(() => { const s = getSelection(); return [document.activeElement === window.__p, window.__p === ${P1}, s.toString(), s.anchorOffset - s.focusOffset]; })()`;
+    assert.deepEqual(await b.evaluate(selected), [true, true, 'complete', 8]);
+    await b.evaluate(`${E}.undo()`);
+    assert.equal(await render(b), change(b.source), 'the undo takes the typing alone');
+    assert.equal((await status(b)).undo, false);
+    await b.evaluate(`${E}.redo()`);
+    assert.equal(await render(b), change(typed), 'the redo puts the typing back');
+    assert.deepEqual(b.errors, []);
+  });
+}
+
 test('an unsaved edit of the person is kept through an apply of a change elsewhere, with its entry and its caret', async (t) => {
   const b = await sessionPage(browser);
   t.after(() => b.close());

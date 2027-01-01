@@ -214,6 +214,7 @@ function coarse(ctx: Ctx, textEl: TextElement): ((after: boolean) => void) | nul
   let text = true;
   const next = graft(ctx.source, textEl.src, ctx.text, (root) => (text = isTextElement(root)));
   if (!text) return 'reload';
+  if (next) ctx.source.text = ctx.text;
   const range = next && contentRange(next);
   if (!next || !range) return false;
   const caret = keepCaret(ctx.app, textEl.live);
@@ -373,6 +374,7 @@ export function applyAt(app: App, text: string, w: Window, spot: Spot, live = fa
     const t = startTag(ctx.source, spot.el, text);
     if (t && ((!live && redrawn(spot.live, from, t.attrs)) || backdropOf(from) !== backdropOf(t.attrs))) return null;
     if (!t || !retag(ctx.source, spot.el, text, t)) return within(ctx, spot.el, spot.live);
+    ctx.source.text = text;
     if (setTag(ctx, spot.live, from, spot.el.attrs)) {
       restep(ctx, spot.live);
       refresh(app);

@@ -158,6 +158,53 @@ test('the landing page starts on its first slide when its stylesheet arrives aft
   assert.deepEqual(page.errors, []);
 });
 
+test(
+  'the landing page stays on its slide when the window is turned, and its template deck is quiet and without the keyboard while hidden',
+  { timeout: 120_000 },
+  async (t) => {
+    const running = await boot(t);
+    const page = await open(t);
+    const choose = async (n) => {
+      await page.evaluate(`document.querySelectorAll('nav button')[${n}].click()`);
+      await page.waitFor(`${SLIDE(n)} && !document.getAnimations().length`);
+    };
+    await page.goto(`${running.url}/`);
+    await page.waitFor(`!!document.querySelector('.theme-switch')`);
+    await choose(2);
+    const turn = `(() => {
+    for (const step of document.querySelectorAll('#scroll i')) step.style.height = '500px';
+    scrollTo({ top: 0, behavior: 'instant' });
+    dispatchEvent(new Event('resize'));
+    return [scrollY, document.querySelector('main').dataset.slide];
+  })()`;
+    assert.deepEqual(await page.evaluate(turn), [1000, '2']);
+    await page.evaluate(`document.querySelectorAll('#scroll i').forEach((step) => step.removeAttribute('style')), dispatchEvent(new Event('resize'))`);
+
+    await choose(1);
+    await page.waitFor(`!!document.querySelector('#math svg')`);
+    const box = `document.querySelector('#latex')`;
+    for (const [tex, tag] of [
+      ['x\\label{a}', 'mi'],
+      ['2\\label{a}', 'mn'],
+    ]) {
+      await page.evaluate(`${box}.value = String.raw\`${tex}\`, ${box}.dispatchEvent(new Event('input')), true`);
+      await page.waitFor(
+        `document.querySelectorAll('#math [data-mml-node=mi], #math [data-mml-node=mn]').length === 1 && !!document.querySelector('#math [data-mml-node=${tag}]')`,
+      );
+      assert.equal(await page.evaluate(`${box}.hasAttribute('aria-invalid')`), false);
+    }
+
+    await choose(3);
+    const deck = `document.querySelector('iframe').contentWindow`;
+    await page.waitFor(`!!${deck}?.Reveal?.isReady?.()`, 30_000);
+    assert.equal(await page.evaluate(`${deck}.document.documentElement.requestFullscreen().then(() => !${deck}.document.fullscreenElement)`), true);
+    await page.evaluate(`document.querySelector('iframe').focus()`);
+    assert.equal(await page.evaluate(`document.activeElement.tagName`), 'IFRAME');
+    await choose(0);
+    assert.deepEqual(await page.evaluate(`[document.activeElement.tagName, getComputedStyle(document.querySelector('iframe')).display]`), ['BODY', 'none']);
+  },
+);
+
 test('every slide of the landing page works, and nothing moves when its values change', { timeout: 180_000 }, async (t) => {
   const running = await boot(t);
   const page = await open(t);

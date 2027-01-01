@@ -1080,3 +1080,15 @@ nav button:before {
     top: calc(100% + 4px);
   }
 }
+@media (pointer: coarse) {
+  #source #latex {
+    font-size: 16px;
+  }
+}
+section iframe {
+  transition: display 0s allow-discrete;
+}
+section[inert] iframe {
+  display: none;
+  transition-delay: 0.14s;
+}

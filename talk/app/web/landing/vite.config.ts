@@ -15,6 +15,7 @@ const EMBEDDED = [
 <script>
 history.replaceState(null, '', location.search === '?theme=light' ? '?theme=light' : '?theme=dark');
 Document.prototype.startViewTransition = undefined;
+Element.prototype.requestFullscreen = async () => {};
 addEventListener('keydown', (ev) => ev.key.toLowerCase() === 'e' && ev.stopPropagation(), true);
 </script>`,
   ],

@@ -5,6 +5,7 @@ declare global {
   interface Window {
     MathJax: {
       startup: { promise: Promise<void>; output: { options: { fontCache: string } } };
+      texReset(): void;
       tex2svgPromise(tex: string, options: { display: boolean }): Promise<HTMLElement>;
     };
   }
@@ -430,6 +431,7 @@ function syncSlide() {
       centerLens();
       speak();
     }
+    if (n !== 3 && document.activeElement === frame) focus();
     if (n === 3 && !frame.src) openDeck();
     if (n === 1 || n === 2) latexReady();
   }
@@ -587,6 +589,7 @@ function latexReady() {
 async function render() {
   const id = ++version;
   try {
+    window.MathJax.texReset();
     const node = await window.MathJax.tex2svgPromise(latex.value, { display: true });
     if (id !== version) return;
     node.removeAttribute('tabindex');
@@ -664,6 +667,9 @@ matchMedia('(prefers-color-scheme: light)').addEventListener('change', (ev) => {
 document.addEventListener('visibilitychange', () => wake(true));
 addEventListener('resize', () => {
   size();
+  const top = $('#scroll i').offsetHeight;
+  if (top !== height) scrollTo({ top: slide * top, behavior: 'instant' });
+  height = top;
   syncSlide();
   move(true);
   centerLens();
@@ -677,7 +683,9 @@ if (invite) {
 const failure = query.get('error');
 if (failure) message.value = failure;
 const talk = /^#\/project\/(.+)/.exec(location.hash)?.[1];
-if (typeof BroadcastChannel === 'function') new BroadcastChannel('tycho-talk-account').onmessage = ({ data }) => data && location.replace(talk ? `/project/${talk}` : '/');
+if (typeof BroadcastChannel === 'function')
+  new BroadcastChannel('tycho-talk-account').onmessage = ({ data }) => data && location.replace(talk ? `/project/${talk}` : '/');
+let height = $('#scroll i').offsetHeight;
 size();
 syncSlide();
 player();

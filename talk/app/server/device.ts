@@ -53,7 +53,7 @@ const titleOf = (html: string) => /<title>([^<]*)<\/title>/i.exec(html)?.[1].tri
 export function readTalkFolder(path: string): OpenedFolder {
   const dir = realFolder(path);
   const deck = join(dir, 'index.html');
-  if (!lstatSync(deck, { throwIfNoEntry: false })?.isFile()) throw new ProjectPathError(400, `${basename(dir)} has no index.html, hence it is not a talk`);
+  if (!lstatSync(deck, { throwIfNoEntry: false })?.isFile()) throw new ProjectPathError(400, `${basename(dir)} is not a talk`);
   const meta = readProjectMeta(dir);
   return { dir, title: meta?.title ?? (titleOf(readFileSync(deck, 'utf8')) || basename(dir)), kind: meta?.kind ?? 'talk', themeVersion: meta?.themeVersion ?? null };
 }

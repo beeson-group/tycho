@@ -309,7 +309,7 @@ function openShare(client: Client): void {
       className: fitClass(),
       buttons: [
         { label: 'Cancel', value: 'cancel' },
-        { label: 'End session', value: 'end', primary: true },
+        { label: 'End session', value: 'end', danger: true },
       ],
     });
     const answer = await sure.open('cancel');

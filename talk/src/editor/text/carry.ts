@@ -3,9 +3,8 @@ import * as textElements from './elements.ts';
 import { FORMATS, around, inlineTargets, isTone, setTone, toggle, type FormatName, type Tone } from './inline.ts';
 
 type Caret = { host: Element; node: Node; offset: number; pending: boolean };
-type Carry = Caret & { formats: Partial<Record<FormatName, boolean>>; tone?: Tone | null; style?: textElements.ParagraphStyle; list?: textElements.ListKind; small?: boolean; nbsp?: boolean };
+type Carry = Caret & { formats: Partial<Record<FormatName, boolean>>; tone?: Tone | null; style?: textElements.ParagraphStyle; list?: textElements.ListKind; nbsp?: boolean };
 
-const SMALL_CODE = '18px';
 let carry: Carry | null = null;
 
 function caretOf(app: App): Caret | null {
@@ -54,10 +53,7 @@ export function formatOn(app: App, name: FormatName): boolean {
 
 export function toggleFormat(app: App, name: FormatName): void {
   const on = !formatOn(app, name);
-  const k = ensure(app);
-  k.formats[name] = on;
-  if (on && name === 'superscript') k.formats.subscript = false;
-  if (on && name === 'subscript') k.formats.superscript = false;
+  ensure(app).formats[name] = on;
   changed(app);
 }
 
@@ -87,17 +83,11 @@ export function styleOf(app: App): textElements.ParagraphStyle | null {
   return current(app)?.style ?? (kindOf(c) === 'foot' ? 'footnote' : 'body');
 }
 
-export function chooseStyle(app: App, style: textElements.ParagraphStyle | ((s: textElements.ParagraphStyle) => textElements.ParagraphStyle)): void {
-  const now = styleOf(app);
-  if (!now) return;
-  ensure(app).style = typeof style === 'function' ? style(now) : style;
+export function chooseStyle(app: App, style: textElements.ParagraphStyle): void {
+  if (!styleOf(app)) return;
+  ensure(app).style = style;
   changed(app);
 }
-
-export const canStep = (app: App, up: boolean): boolean => {
-  const s = styleOf(app);
-  return s !== null && textElements.stepped(s, up) !== s;
-};
 
 export const canList = (app: App): boolean => {
   const c = pendingText(app);
@@ -109,36 +99,6 @@ export const listOf = (app: App): textElements.ListKind | null => (canList(app) 
 export function chooseList(app: App, kind: textElements.ListKind): void {
   ensure(app).list = kind;
   changed(app);
-}
-
-function codeBox(app: App): { pre: Element | null; small: boolean } | null {
-  const c = caretOf(app);
-  if (c && kindOf(c) === 'code') {
-    const pre = c.host.closest('pre')!;
-    if (c.pending) return { pre: null, small: !!current(app)?.small };
-    return { pre, small: (pre as HTMLElement).style.fontSize === SMALL_CODE };
-  }
-  const el = app.selection.kind === 'elements' ? app.selection.only() : null;
-  if (el?.localName === 'pre' && el.querySelector(':scope > code') && app.pairing?.elements.has(el)) return { pre: el, small: (el as HTMLElement).style.fontSize === SMALL_CODE };
-  return null;
-}
-
-export const canSizeCode = (app: App, up: boolean): boolean => {
-  const box = codeBox(app);
-  return !!box && box.small === up;
-};
-
-export function sizeCode(app: App, up: boolean): void {
-  const box = codeBox(app);
-  if (!box || box.small !== up) return;
-  if (!box.pre) {
-    ensure(app).small = !up;
-    changed(app);
-    return;
-  }
-  app.doc.setTag(box.pre, { style: { 'font-size': up ? null : SMALL_CODE } }, up ? 'Bigger' : 'Smaller');
-  app.markDirty();
-  app.invalidate('content');
 }
 
 function caretAtLastText(): void {
@@ -189,7 +149,7 @@ function formatSelection(app: App, k: Carry): void {
     const span = host && text ? around(host, text, isTone) : null;
     if ((span ? span.classList[0].slice(5) : null) !== k.tone) setTone(app, k.tone);
   }
-  for (const name of ['code', 'subscript', 'superscript', 'strike', 'underline', 'italic', 'bold'] as const) {
+  for (const name of ['code', 'subscript', 'superscript', 'underline', 'italic', 'bold'] as const) {
     const want = k.formats[name];
     const now = want === undefined ? null : has(FORMATS[name].match);
     if (now !== null && now !== want) toggle(app, name);
@@ -199,11 +159,7 @@ function formatSelection(app: App, k: Carry): void {
 export async function applyPending(app: App, from: Element, to: Element): Promise<void> {
   const k = carry && carry.host === from ? carry : null;
   carry = null;
-  if (!k) return;
-  if (to.localName === 'pre') {
-    if (k.small) app.doc.setTag(to, { style: { 'font-size': SMALL_CODE } }, 'Smaller');
-    return;
-  }
+  if (!k || to.localName === 'pre') return;
   const selectAll = (el: Element) => {
     const r = document.createRange();
     r.selectNodeContents(el);
@@ -228,6 +184,7 @@ export function install(app: App): void {
     if (ev.inputType !== 'insertText' || !ev.data || ev.defaultPrevented) return;
     const k = current(app);
     if (!k || k.pending) return;
+    if (/^\D/.test(ev.data) && k.node instanceof Text && /\d$/.test(k.node.data.slice(0, k.offset)) && !k.node.data.slice(k.offset)) k.formats.superscript = k.formats.subscript = false;
     if (!ev.data.trim()) {
       const out = ending(k);
       if (!out) {

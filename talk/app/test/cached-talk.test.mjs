@@ -52,6 +52,22 @@ test('a talk in front is not replaced by a late answer of the home page, and an 
   assert.deepEqual(take(), ['cover', '/project/a?update-theme']);
 });
 
+test('a talk whose page failed to load is loaded again by the next click', () => {
+  const { talk, take } = make();
+  talk.open('a');
+  talk.failed();
+  talk.drew('a');
+  talk.open('a');
+  assert.deepEqual(take(), ['/project/a', '/project/a']);
+  talk.drew('a');
+  assert.deepEqual(take(), ['reveal']);
+  talk.home();
+  talk.cache('b');
+  talk.failed();
+  talk.cache('b');
+  assert.deepEqual(take(), ['cover', '/project/b', '/project/b']);
+});
+
 test('the cached talk is given up when the memory runs short, and is cached again afterwards', () => {
   const { talk, take } = make();
   talk.cache('a');

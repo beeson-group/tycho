@@ -53,7 +53,6 @@ import { install as installStepsCommands } from './commands/steps.ts';
 import { install as installStackCommands } from './commands/stack.ts';
 import { install as installCodeCommands } from './commands/code.ts';
 import { install as installMathCommands } from './commands/math.ts';
-import { install as installSpeechCommands } from './commands/speech.ts';
 import { install as installInspector } from './inspector/inspector.ts';
 import { install as installZoomCommands } from './commands/zoom.ts';
 import { install as installLayoutCommands } from './commands/layout.ts';
@@ -63,10 +62,8 @@ import { install as installSurfaceCommands } from './inspector/surface.ts';
 import { install as installLineCommands } from './commands/line.ts';
 import { install as installShapeCommands } from './commands/shape.ts';
 import { install as installMaskCommands } from './commands/mask.ts';
-import { install as installFlipCommands } from './commands/flip.ts';
 import { install as installSession, loadEngine } from './session/port.ts';
 import { load as loadSession } from './session/load.ts';
-import { install as installObjects } from './navigator/objects.ts';
 import { Doc } from './model/doc.ts';
 import { locateEditor } from './ui/script.ts';
 import { showOver } from './show.ts';
@@ -98,10 +95,9 @@ const steps = new Steps({
   slide: () => app.current(),
   edits: app.tagEdits,
   markDirty: () => app.markDirty(),
-  layout: () => app.relayout(),
+  layout: () => app.stage.place(),
   show: (el) => app.showSlide(el),
   record: (e) => app.history.push(e),
-  tex: (el) => mathLookup()(el)?.tex ?? null,
   changed: () => app.invalidate('content'),
 });
 const shownSteps = new ShownSteps(() => app.current(), () => {
@@ -111,15 +107,15 @@ const shownSteps = new ShownSteps(() => app.current(), () => {
 app.nav = nav;
 app.steps = steps;
 app.shownSteps = shownSteps;
-app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], () => {
+app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], (flags) => {
   shownSteps.refresh();
   steps.refresh();
-  nav.refresh();
+  if (flags.has('content') || flags.has('structure')) nav.refresh();
+  else nav.follow();
 });
 
 installTrusted();
 installCanvas(app);
-installToolbar(app);
 installNotes(app);
 installStatusbar(app);
 installFiles(app);
@@ -164,7 +160,6 @@ installStepsCommands(app);
 installStackCommands(app);
 installCodeCommands(app);
 installMathCommands(app);
-installSpeechCommands(app);
 installInspector(app);
 installZoomCommands(app);
 installLayoutCommands(app);
@@ -174,8 +169,7 @@ installSurfaceCommands(app);
 installLineCommands(app);
 installShapeCommands(app);
 installMaskCommands(app);
-installFlipCommands(app);
-installObjects(app);
+installToolbar(app);
 const session = installSession(app);
 if (/[?&]session(=|&|$)/.test(location.search) && /[?&]edit(=|&|$)/.test(location.search)) session.begin();
 const startSession = loadSession(app, session);
@@ -203,7 +197,7 @@ async function init(): Promise<void> {
   await revealReady();
   const d = app.deck();
   if (d) {
-    d.configure({ transition: 'none', backgroundTransition: 'none', fragments: false, autoPlayMedia: false, keyboard: false });
+    d.configure({ transition: 'none', backgroundTransition: 'none', fragments: false, autoPlayMedia: false, keyboard: false, progress: false });
     for (const v of document.querySelectorAll<HTMLVideoElement>('.reveal .slides video')) {
       if (v.paused) continue;
       v.pause();
@@ -211,12 +205,12 @@ async function init(): Promise<void> {
     }
     d.on('slidechanged', () => {
       app.emit('slide');
-      app.invalidate();
+      app.invalidate('slide');
     });
     d.on('resize', () => {
       if (app.stage?.zooming) return;
       app.emit('resize');
-      app.invalidate();
+      app.invalidate('layout');
     });
     app.relayout();
   }

@@ -1,5 +1,6 @@
 import { Orbits } from './orbits.ts';
 import { Dots, register as registerDrawing } from './dots.ts';
+import { withoutOptions } from './address.ts';
 import { initChrome, refreshChrome } from './chrome.ts';
 import { mountCitations, syncCitations } from './citations.ts';
 import { initClick } from './click.ts';
@@ -121,13 +122,23 @@ function sameOrigin(ev: MessageEvent): boolean {
   if (location.protocol !== 'file:') return false;
   const from = ev.source as Window | null;
   try {
-    return !!from && (from === window.parent || from === window.opener || from.opener === window || from.parent === window || from.parent?.opener === window);
+    return !!from && (from === window.parent || from === window.opener || from.opener === window || (EDITING ? from === document.querySelector<HTMLIFrameElement>('.beeson-showing > div > iframe')?.contentWindow : from.parent?.opener === window));
   } catch {
     return false;
   }
 }
 
 window.addEventListener('message', (ev) => { if (typeof ev.data === 'string' && !sameOrigin(ev)) ev.stopImmediatePropagation(); }, true);
+
+function shareMath(view: Document): void {
+  for (const id of ['MJX-SVG-styles', 'MJX-SVG-global-cache']) {
+    const own = document.getElementById(id);
+    const shared = view.getElementById(id);
+    if (!own || own.isEqualNode(shared)) continue;
+    shared?.remove();
+    view.body.append(view.importNode(own, true));
+  }
+}
 
 function fromSpeaker(ev: MessageEvent): void {
   let m: { namespace?: string; eventName?: string; state?: unknown } | null = null;
@@ -136,6 +147,7 @@ function fromSpeaker(ev: MessageEvent): void {
     if (from?.opener === window) {
       speaker = from;
       if (from.document.readyState === 'loading') from.document.close();
+      shareMath(from.document);
     }
     if (from?.parent?.opener === window && typeof ev.data === 'string') m = JSON.parse(ev.data);
   } catch {
@@ -744,7 +756,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   const size = { w: Number(config.width), h: Number(config.height) };
   if (size.w > 0 && size.h > 0) window.BeesonPlaces?.(size);
   if (EDITING) layOutAllWhileReady(document.querySelector('.reveal .slides')!);
-  await deck.initialize(config);
+  await withoutOptions(() => deck.initialize(config));
 
   initChrome();
   initSteps(deck);
@@ -887,9 +899,10 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   deck.on('fragmenthidden', stepped);
   deck.on('resize', () => {
     const seen = ({ el }: { el: HTMLElement }) => el.checkVisibility?.({ visibilityProperty: true }) ?? true;
-    for (const o of backdrops) if (seen(o)) o.fit();
-    for (const s of surfaces) if (seen(s)) s.fit();
-    stepPlots(deck.getCurrentSlide());
+    const all = window.Reveal.isPrintView() || deck.isOverview(), active = deck.getCurrentSlide();
+    for (const o of all ? backdrops : within(active)) if (seen(o)) o.fit();
+    for (const s of all ? surfaces : surfacesOf(active)) if (seen(s)) s.fit();
+    stepPlots(active);
   });
   document.addEventListener('beeson:plot-drawn', (ev) => {
     const slide = (ev.target as Element).closest('.reveal .slides section');

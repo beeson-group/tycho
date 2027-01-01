@@ -56,11 +56,6 @@ export const modeOf = (el: Element): Mode => (el.classList.contains('for-dark') 
 
 export const bytesOf = (text: string) => new TextEncoder().encode(text).length;
 
-let altRequest: (() => void) | null = null;
-export function onAltRequest(fn: () => void): void {
-  altRequest = fn;
-}
-
 let captionBox: { begin(host: Element): void; drop(): void } | null = null;
 export function onCaptionBox(box: { begin(host: Element): void; drop(): void }): void {
   captionBox = box;
@@ -156,31 +151,6 @@ export function commands(): Command[] {
           const [node] = await app.doc.insert(back!, host, null, 'caption');
           if (node) setTimeout(() => node.matches('[contenteditable="true"]') && placeCaret(node));
         });
-      },
-    },
-    {
-      id: 'figure.alt',
-      label: 'Edit Alt Text…',
-      menu: imageMenu(10),
-      context: ['element'],
-      undoable: true,
-      enabled: (app) => !!imageOf(app),
-      run: (app, arg) => {
-        const el = given(arg) ?? imageOf(app);
-        const text = valueOf(arg);
-        if (!el) return;
-        if (text === null) return void altRequest?.();
-        const alt = text === '' ? null : text;
-        if (el.getAttribute('alt') !== alt) setTag(app, el, { attrs: { alt } }, 'alt text');
-      },
-    },
-    {
-      ...switchOf('figure.decorative', 'Decorative', imageOf, (el) => el.getAttribute('alt') === '', () => ({}), imageMenu(11)),
-      run: (app, arg) => {
-        const el = given(arg) ?? imageOf(app);
-        if (!el) return;
-        const edit = { attrs: { alt: el.getAttribute('alt') === '' ? null : '' } };
-        for (const m of [el, twinOf(app, el)]) if (m) setTag(app, m, edit, 'decorative');
       },
     },
     switchOf('figure.invert', 'Invert in Dark Mode', (app) => invertible(app, imageOf(app)), (el) => el.classList.contains('invert'), (on) => ({ classes: { invert: on } }), imageMenu(21)),

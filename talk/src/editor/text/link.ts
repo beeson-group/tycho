@@ -1,7 +1,7 @@
 import type { App } from '../app.ts';
 import { describe, isHidden, numbers } from '../navigator/navigator.ts';
 import { popoverBeside, trapTab } from '../ui/dialog.ts';
-import { injectStyle, make } from '../ui/dom.ts';
+import { injectStyle, make, paintRanges } from '../ui/dom.ts';
 import { textTarget, type Target } from './elements.ts';
 import { canLink, linkAt, removeLink, setLink } from './inline.ts';
 
@@ -25,16 +25,12 @@ const CSS = `
 .beeson-edit-link .buttons button { padding: 4px 12px; border: 1px solid var(--l-line); border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .beeson-edit-link .buttons button:disabled { opacity: 0.45; cursor: default; }
 .beeson-edit-link .buttons .done { margin-left: auto; border-color: var(--l-select); background: var(--l-select); color: #fff; }
-::highlight(beeson-link) { background-color: color-mix(in srgb, #7a5af8 30%, transparent); }
+html.has-beeson-link ::highlight(beeson-link) { background-color: color-mix(in srgb, #7a5af8 30%, transparent); }
 `;
 
 export type LinkKind = 'slide' | 'webpage' | 'email' | 'phone';
 type Kind = LinkKind;
 const KINDS: [Kind, string][] = [['slide', 'Slide'], ['webpage', 'Webpage'], ['email', 'Email'], ['phone', 'Phone']];
-type Highlights = { set(name: string, h: unknown): void; delete(name: string): void };
-type HighlightCtor = new (...ranges: Range[]) => unknown;
-
-const highlights = (): Highlights | null => (globalThis.CSS as unknown as { highlights?: Highlights }).highlights ?? null;
 
 function slidesOf(app: App): { slide: Element; index: number | null; label: string }[] {
   const all = [...app.slides().querySelectorAll(':scope > section')];
@@ -209,7 +205,7 @@ export function openLink(app: App, kind0?: Kind, passive = false): void {
     atCaret = null;
     unplace?.();
     unplace = null;
-    highlights()?.delete('beeson-link');
+    paintRanges('beeson-link', []);
     const h = href();
     dialog.close();
     dialog.remove();
@@ -256,8 +252,7 @@ export function openLink(app: App, kind0?: Kind, passive = false): void {
   document.body.append(dialog);
   dialog.show();
   open = { dialog, close };
-  const H = (globalThis as unknown as { Highlight?: HighlightCtor }).Highlight;
-  if (saved && !saved.range.collapsed && H) highlights()?.set('beeson-link', new H(saved.range));
+  if (saved && !saved.range.collapsed) paintRanges('beeson-link', [saved.range]);
   show(kind);
   const words = saved && !saved.range.collapsed ? saved.range.getBoundingClientRect() : null;
   unplace = popoverBeside(app, dialog, saved?.host ?? app.selection.elements()[0] ?? document.body, { at: words?.width ? words : undefined });

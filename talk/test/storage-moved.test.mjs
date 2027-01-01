@@ -59,8 +59,7 @@ const MEDIA = `new Promise((done) => {
   };
 })`;
 
-const LABELS = `[...document.querySelectorAll('.beeson-edit-top button.tb')].filter((b) => b.getClientRects().length).map((b) => { const l = b.querySelector('.label'); return !!l && getComputedStyle(l).display !== 'none'; })`;
-const KEYS = `Object.keys(localStorage).filter((k) => k.startsWith('beeson-draft:') || k.startsWith('beeson-edit-toolbar:')).map((k) => k.endsWith(${PAGE_KEY}) ? k.slice(0, k.indexOf(':') + 1) + 'new' : k).sort()`;
+const KEYS = `Object.keys(localStorage).filter((k) => k.startsWith('beeson-draft:')).map((k) => k.endsWith(${PAGE_KEY}) ? k.slice(0, k.indexOf(':') + 1) + 'new' : k).sort()`;
 const NEW_DRAFT = `JSON.parse(localStorage.getItem('beeson-draft:' + ${PAGE_KEY})).text`;
 
 async function plant(entries) {
@@ -69,10 +68,9 @@ async function plant(entries) {
   await page.evaluate(CLEAR);
   await page.goto(`${server.origin}/${DECK}`);
   await page.waitFor(deckSettled);
-  const pathname = new URL(href()).pathname;
   await page.evaluate(`(() => {
     const entries = ${js(entries)};
-    const name = (k) => k.replace('<href>', ${js(href())}).replace('<pathname>', ${js(pathname)}).replace('<new>', ${PAGE_KEY});
+    const name = (k) => k.replace('<href>', ${js(href())}).replace('<new>', ${PAGE_KEY});
     for (const [k, v] of Object.entries(entries.local)) localStorage.setItem(name(k), v);
     return true;
   })()`);
@@ -92,25 +90,20 @@ const draftOf = (source, words) =>
   });
 
 test(
-  'a page moves its draft, the layout of its toolbar, and its unsaved media from the earlier names to the new ones, uses them, and deletes the earlier names',
+  'a page moves its draft and its unsaved media from the earlier names to the new ones, uses them, and deletes the earlier names',
   { timeout: 120_000 },
   async (t) => {
     const source = readFileSync(DECK, 'utf8');
     const page = await plant({
       local: {
         'beeson-draft:<href>': draftOf(source, 'A moved draft'),
-        'beeson-edit-toolbar:<pathname>': js({ items: null, show: 'icon' }),
       },
       media: [['old', OLD_BYTES]],
     });
     t.after(() => page.close());
     await page.waitFor(`!!document.querySelector('dialog.recover[open]')`);
-    assert.deepEqual(await page.evaluate(KEYS), ['beeson-draft:new', 'beeson-edit-toolbar:new']);
+    assert.deepEqual(await page.evaluate(KEYS), ['beeson-draft:new']);
     assert.match(await page.evaluate(NEW_DRAFT), /A moved draft/);
-    assert.ok(
-      (await page.evaluate(LABELS)).every((shown) => !shown),
-      'a label is shown though the moved layout is Icon Only',
-    );
     assert.deepEqual(await page.evaluate(MEDIA), [{ deck: 'new', path: PATH, size: OLD_BYTES }]);
     await page.evaluate(`(async () => {
     const root = await navigator.storage.getDirectory();
@@ -138,7 +131,7 @@ test(
 );
 
 test(
-  'a page keeps the draft, the layout of the toolbar, and the unsaved media stored under the new names, and deletes those under the earlier names',
+  'a page keeps the draft and the unsaved media stored under the new names, and deletes those under the earlier names',
   { timeout: 120_000 },
   async (t) => {
     const source = readFileSync(DECK, 'utf8');
@@ -146,8 +139,6 @@ test(
       local: {
         'beeson-draft:<href>': draftOf(source, 'An earlier draft'),
         'beeson-draft:<new>': draftOf(source, 'A newer draft'),
-        'beeson-edit-toolbar:<pathname>': js({ items: null, show: 'icon' }),
-        'beeson-edit-toolbar:<new>': js({ items: null, show: 'text' }),
       },
       media: [
         ['old', OLD_BYTES],
@@ -156,13 +147,8 @@ test(
     });
     t.after(() => page.close());
     await page.waitFor(`!!document.querySelector('dialog.recover[open]')`);
-    assert.deepEqual(await page.evaluate(KEYS), ['beeson-draft:new', 'beeson-edit-toolbar:new']);
+    assert.deepEqual(await page.evaluate(KEYS), ['beeson-draft:new']);
     assert.match(await page.evaluate(NEW_DRAFT), /A newer draft/);
-    assert.equal(await page.evaluate(`JSON.parse(localStorage.getItem('beeson-edit-toolbar:' + ${PAGE_KEY})).show`), 'text');
-    assert.ok(
-      (await page.evaluate(LABELS)).every((shown) => shown),
-      'a label is hidden though the layout under the new name is Text Only',
-    );
     assert.deepEqual(await page.evaluate(MEDIA), [{ deck: 'new', path: PATH, size: NEW_BYTES }]);
     assert.deepEqual(page.errors, []);
   },

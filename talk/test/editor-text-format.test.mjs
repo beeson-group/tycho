@@ -323,28 +323,6 @@ for (const platform of ['other']) {
   }
 }
 
-async function modShift(page, platform, key, code, keyCode) {
-  const base = { key, code, windowsVirtualKeyCode: keyCode, modifiers: (platform === 'mac' ? 4 : 2) | 8 };
-  await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
-  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
-}
-
-for (const platform of PLATFORMS) {
-  for (const [name, key, code, keyCode] of [['Bigger', '>', 'Period', 190], ['Smaller', '<', 'Comma', 188]]) {
-    if (platform === 'other') test(`${name} on a selected word keeps the word selected (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await clickText(page, await pointOf(page, PARA, 'figure', 2));
-      await selectText(page, PARA, 'figure');
-      await modShift(page, platform, key, code, keyCode);
-      await frames(page);
-      assert.notEqual(await render(page), page.source, `Mod+Shift+${key} does not change the paragraph`);
-      const s = await selection(page);
-      assert.equal(s.text, 'figure', `after ${name}, "${s.text}" is selected, with "${s.before}" before the caret`);
-      await roundTrip(page);
-    });
-  }
-}
-
 const findButton = (page, label) => page.evaluate(`(() => {
   const b = [...document.querySelectorAll('.beeson-find button')].find((e) => e.textContent.trim() === ${js(label)});
   const r = b.getBoundingClientRect();
@@ -437,8 +415,8 @@ for (const platform of PLATFORMS) {
 }
 
 const PANE_KEYS = {
-  mac: { bold: 'Bold (⌘B)', italic: 'Italic (⌘I)', strike: 'Strikethrough (⇧⌘X)', superscript: 'Superscript (⌃⌘+)', subscript: 'Subscript (⌃⌘−)', outdent: 'Decrease Indent Level (⌘[)', indent: 'Increase Indent Level (⌘])' },
-  other: { bold: 'Bold (Ctrl+B)', italic: 'Italic (Ctrl+I)', strike: 'Strikethrough (Alt+Shift+5)', superscript: 'Superscript (Ctrl+.)', subscript: 'Subscript (Ctrl+,)', outdent: 'Decrease Indent Level (Shift+Tab)', indent: 'Increase Indent Level (Tab)' },
+  mac: { bold: 'Bold (⌘B)', italic: 'Italic (⌘I)', outdent: 'Decrease Indent Level (⌘[)', indent: 'Increase Indent Level (⌘])' },
+  other: { bold: 'Bold (Ctrl+B)', italic: 'Italic (Ctrl+I)', outdent: 'Decrease Indent Level (Shift+Tab)', indent: 'Increase Indent Level (Tab)' },
 };
 for (const platform of PLATFORMS) {
   test(`the format buttons of the Text pane give their keys in their tooltips (${platform})`, async (t) => {
@@ -474,7 +452,6 @@ for (const platform of ['other']) {
         })()`));
         await exec(page, 'figure.mode.both');
       }],
-      ['Edit Alt Text', () => exec(page, 'figure.alt', 'Zero-velocity curves')],
       ['Text Column Width', () => exec(page, 'slide.width.wide')],
       ['Transition', () => exec(page, 'slide.transition.none')],
       ['Change Layout', () => exec(page, 'slide.layout.split')],
@@ -500,9 +477,7 @@ const acrossSpan = (page) => page.evaluate(`(() => {
 const ACTIONS = [
   ['Bold', (page) => press(page, 'Mod+B')],
   ['Italic', (page) => press(page, 'Mod+I')],
-  ['Strikethrough', (page) => exec(page, 'text.strike')],
   ['a text color', (page) => exec(page, 'text.tone.violet')],
-  ['Change Case', (page) => exec(page, 'text.case.upper')],
   ['a link', (page) => exec(page, 'text.link', { href: 'https://example.com' })],
   ['Paste and Match Style', (page) => exec(page, 'edit.pasteAndMatchStyle', 'Pasted')],
 ];

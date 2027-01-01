@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { press as trusted } from './helpers/editor.mjs';
+import { pickStep, stepRows } from './helpers/steps.mjs';
 
 const deckText = readFileSync('test-deck.html', 'utf8');
 const ready = 'window.BeesonEditor && window.BeesonEditor.ready.then(() => true)';
@@ -17,12 +18,9 @@ async function editorPage(browser, query = 'edit&still', deck = 'test-deck.html'
   return page;
 }
 
-const IN_ORDER = `[...document.querySelectorAll('.beeson-edit-side .rows .row')].sort((a, b) => a.dataset.doc - b.dataset.doc)`;
-const STEP_VALUES = `${IN_ORDER}.map((r) => r.dataset.step)`;
-const pickStep = (page, i, label) => page.evaluate(`(() => {
-  document.querySelector('.beeson-edit-side .row[data-doc="${i}"] .chip').click();
-  [...document.querySelectorAll('.beeson-edit-menu .item')].find((x) => x.querySelector('.label').textContent === ${JSON.stringify(label)}).click();
-})()`);
+const stepsOf = async (page) => (await stepRows(page)).map((r) => `${r.step} ${r.kind}`);
+const LISTED = ['0 Heading', '0 Paragraph', '0 Figure', '1 Item', '2 Item', '3 Item'];
+const FIGURE = 'Zero-velocity curves';
 
 const FIGURE_ITEMS = [
   'Dark and light mode: export one file per mode, marked <code>for-dark</code> and <code>for-light</code>.',
@@ -281,24 +279,22 @@ test('a step set in the Steps pane writes the class and the index into the tag o
   await page.evaluate(`(() => { const img = document.querySelector('.reveal .slides section .figure-box > img'); const { h, v } = Reveal.getIndices(img.closest('section')); Reveal.slide(h, v); })()`);
   await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
   await new Promise((done) => setTimeout(done, 300));
-  const pick = (i, label) => pickStep(page, i, label);
-  assert.deepEqual(await page.evaluate(`${IN_ORDER}.map((r) => r.querySelector('.kind').textContent)`), ['Heading', 'Paragraph', 'Item', 'Item', 'Item', 'Figure']);
-  const rows = () => page.evaluate(`${STEP_VALUES}`);
-  assert.deepEqual(await rows(), ['', '', '0', '1', '2', '']);
-  await pick(5, 'Step 1');
-  assert.deepEqual(await rows(), ['', '', '0', '1', '2', '0']);
+  assert.deepEqual(await stepsOf(page), LISTED);
+  await pickStep(page, FIGURE, 'Step', 'Step 1');
+  assert.deepEqual(await stepsOf(page), ['0 Heading', '0 Paragraph', '1 Item', '1 Figure', '2 Item', '3 Item']);
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-badge')].map((b) => b.textContent)`), ['1', '2', '3', '1']);
   const expected = replaced('<figure class="figure-box">', '<figure class="figure-box fragment" data-fragment-index="1">');
   assert.equal(await page.evaluate('window.BeesonEditor.render()'), expected);
-  await pick(3, 'With the Slide');
-  assert.deepEqual(await rows(), ['', '', '0', '', '1', '0']);
+  await pickStep(page, 'You might have noticed', 'Step', 'With the Slide');
+  const moved = ['0 Heading', '0 Paragraph', '0 Item', '1 Item', '1 Figure', '2 Item'];
+  assert.deepEqual(await stepsOf(page), moved);
   const text = await page.evaluate('window.BeesonEditor.render()');
   assert.deepEqual((await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(text)})`)).problems, []);
-  assert.deepEqual(await rows(), ['', '', '0', '', '1', '0']);
-  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-side .head button')].find((b) => b.textContent === 'One by one').click()`);
-  assert.deepEqual(await page.evaluate(`${STEP_VALUES}`), ['', '0', '1', '2', '3', '4']);
-  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-side .head button')].find((b) => b.textContent === 'All at once').click()`);
-  assert.deepEqual(await page.evaluate(`${STEP_VALUES}`), ['', '', '', '', '', '']);
+  assert.deepEqual(await stepsOf(page), moved);
+  await page.evaluate(`window.BeesonEditor.exec('steps.oneByOne')`);
+  assert.deepEqual(await stepsOf(page), ['0 Heading', '1 Paragraph', '2 Item', '3 Item', '4 Item', '5 Figure']);
+  await page.evaluate(`window.BeesonEditor.exec('steps.allAtOnce')`);
+  assert.deepEqual(await stepsOf(page), ['0 Heading', '0 Paragraph', '0 Item', '0 Item', '0 Item', '0 Figure']);
   const unstepped = FIGURE_ITEMS.reduce((text, item, i) => text.replace(stepped(i), `<li>${item}</li>`), deckText);
   assert.notEqual(unstepped, deckText);
   assert.equal(await page.evaluate('window.BeesonEditor.render()'), unstepped);
@@ -435,12 +431,12 @@ test('one history undoes and redoes the typing, a formula, a step, and a move, w
   await page.evaluate(`(() => { const img = document.querySelector('.reveal .slides section .figure-box > img'); Reveal.slide(Reveal.getIndices(img.closest('section')).h); })()`);
   await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
   await sleep(200);
-  await pickStep(page, 5, 'New Step at End');
+  await pickStep(page, FIGURE, 'Step', 'New Step');
   const figureStep = replaced('<figure class="figure-box">', '<figure class="figure-box fragment" data-fragment-index="4">');
   assert.equal(await render(), figureStep);
   await page.evaluate('window.BeesonEditor.undo()');
   assert.equal(await render(), deckText);
-  assert.deepEqual(await page.evaluate(`${STEP_VALUES}`), ['', '', '0', '1', '2', '']);
+  assert.deepEqual(await stepsOf(page), LISTED);
   await page.evaluate('window.BeesonEditor.redo()');
   assert.equal(await render(), figureStep);
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-badge')].map((b) => b.textContent)`), ['1', '2', '3', '4']);
@@ -1111,7 +1107,7 @@ const contrast = (a, b) => {
   return (hi + 0.05) / (lo + 0.05);
 };
 
-test('the slide list and the step chips of the Steps pane carry their names, and the muted text of the panes is legible in light mode', async (t) => {
+test('the slide list and the rows of the Steps pane carry their names, and the numbers of the steps are legible in both modes', async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await editorPage(browser);
@@ -1120,23 +1116,20 @@ test('the slide list and the step chips of the Steps pane carry their names, and
   await page.evaluate(`(() => { const img = document.querySelector('.reveal .slides section .figure-box > img'); Reveal.slide(Reveal.getIndices(img.closest('section')).h); })()`);
   await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
   await sleep(300);
-  const rows = await page.evaluate(`${IN_ORDER}.map((r) => [r.localName, r.classList[0], r.querySelector('.chip').getAttribute('aria-label')])`);
-  assert.equal(rows.length, 6);
-  assert.deepEqual(rows[0].slice(0, 2), ['div', 'row']);
-  assert.match(rows[0][2], /^Step of the heading: \S/);
-  assert.match(rows[5][2], /^Step of the figure: \S/);
-  assert.ok(rows.every(([name, , label]) => name === 'div' && /^Step of the [a-z]+: /.test(label)), JSON.stringify(rows));
+  const labels = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-side .row')].map((r) => r.getAttribute('aria-label'))`);
+  assert.equal(labels.length, 6);
+  for (const [i, kind] of LISTED.entries()) assert.ok(labels[i].startsWith(`${kind.slice(2)}: `) && labels[i].length > kind.length, labels[i]);
   for (const scheme of ['light', 'dark']) {
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
     const colors = await page.evaluate(`(() => {
-      const foot = document.querySelector('.beeson-edit-side .foot');
-      let el = foot;
+      const number = document.querySelector('.beeson-edit-side .step[data-step="0"] .handle');
+      let el = number;
       while (el && /rgba\\([^)]*, 0\\)|transparent/.test(getComputedStyle(el).backgroundColor)) el = el.parentElement;
-      return { text: getComputedStyle(foot).color, bg: el ? getComputedStyle(el).backgroundColor : 'rgb(255, 255, 255)' };
+      return { text: getComputedStyle(number).color, bg: el ? getComputedStyle(el).backgroundColor : 'rgb(255, 255, 255)' };
     })()`);
     assert.doesNotMatch(colors.bg, /rgba/, colors.bg);
     const ratio = contrast(colors.text, colors.bg);
-    assert.ok(ratio >= 4.5, `the footnote of the Steps pane has a contrast of ${ratio.toFixed(2)} to 1 in ${scheme} mode (${colors.text} on ${colors.bg})`);
+    assert.ok(ratio >= 4.5, `the number of a step has a contrast of ${ratio.toFixed(2)} to 1 in ${scheme} mode (${colors.text} on ${colors.bg})`);
   }
   assert.deepEqual(page.errors, []);
 });
@@ -1149,24 +1142,18 @@ test('a step is inserted before the others as one entry of the history, and a fo
   await page.evaluate(`(() => { const img = document.querySelector('.reveal .slides section .figure-box > img'); Reveal.slide(Reveal.getIndices(img.closest('section')).h); })()`);
   await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
   await sleep(300);
-  const values = () => page.evaluate(`${STEP_VALUES}`);
-  const pick = (i, label) => pickStep(page, i, label);
-  assert.deepEqual(await values(), ['', '', '0', '1', '2', '']);
-  const before = await page.evaluate(`(() => { const chip = document.querySelector('.beeson-edit-side .row[data-doc="5"] .chip'); chip.click(); return [...document.querySelectorAll('.beeson-edit-menu .item .label')].map((l) => l.textContent); })()`);
-  await trusted(page, 'Escape');
-  await page.evaluate(`(document.querySelector('.beeson-edit-menu')?.remove(), true)`);
-  assert.deepEqual(before.slice(0, 6), ['With the Slide', 'Step 1', 'Step 2', 'Step 3', 'New Step at Start', 'New Step at End']);
-  await pick(5, 'New Step at Start');
-  assert.deepEqual(await values(), ['', '', '1', '2', '3', '0']);
+  assert.deepEqual(await stepsOf(page), LISTED);
+  await page.evaluate(`window.BeesonEditor.exec('steps.move', { el: document.querySelector('.reveal section.present .figure-box'), gap: 0 })`);
+  assert.deepEqual(await stepsOf(page), ['0 Heading', '0 Paragraph', '1 Figure', '2 Item', '3 Item', '4 Item']);
   let expected = replaced('<figure class="figure-box">', '<figure class="figure-box fragment" data-fragment-index="1">');
   expected = FIGURE_ITEMS.reduce((text, item, i) => text.replace(stepped(i), `<li class="fragment" data-fragment-index="${i + 2}">${item}</li>`), expected);
   assert.equal(await page.evaluate('window.BeesonEditor.render()'), expected);
   await trusted(page, 'Meta+z');
-  assert.deepEqual(await values(), ['', '', '0', '1', '2', '']);
+  assert.deepEqual(await stepsOf(page), LISTED);
   assert.equal(await page.evaluate('window.BeesonEditor.render()'), deckText);
   await page.evaluate(`(() => { const h = [...document.querySelectorAll('.reveal h2')].find((h) => h.textContent === 'Explain concepts, visually'); Reveal.slide(Reveal.getIndices(h.closest('section')).h); })()`);
   await sleep(300);
-  const texts = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-side .row')].map((r) => [r.querySelector('.kind').textContent, r.querySelector('.text').textContent])`);
+  const texts = (await stepRows(page)).map((r) => [r.kind, r.text]);
   const formulas = texts.filter(([kind]) => kind === 'Formula').map(([, text]) => text);
   assert.equal(formulas.length, 3);
   assert.ok(formulas[0].startsWith('U_g = -(1-\\mu)/\\rho_1'), formulas[0]);

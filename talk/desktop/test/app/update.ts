@@ -8,9 +8,9 @@ import type { AddressInfo } from 'node:net';
 import { release } from 'node:os';
 import { dirname, join } from 'node:path';
 import { mock } from 'node:test';
-import type { Update } from '../../../app/web/src/desktop.ts';
+import type { Offer, Update } from '../../../app/web/src/desktop.ts';
 import { versionFile } from '../../publish.mjs';
-import { isNewer, macApp, updateFileOf, VERSION_FILE } from '../../releases.ts';
+import { diskImage, isNewer, macApp, updateFileOf, VERSION_FILE } from '../../releases.ts';
 import { checkRegularly, createUpdate, updateFolder } from '../../update.ts';
 import { serveRelease, throughRedirects } from '../release-server.mjs';
 import { dir, trustReleaseServer, until } from '../stand-in.ts';
@@ -32,6 +32,7 @@ const HEADERS = {
   'sec-fetch-dest': 'empty',
 };
 const folder = updateFolder();
+const updateProgram = join(folder, '..', 'Update.exe');
 const kept = () => (existsSync(folder) ? readdirSync(folder) : []);
 
 function contentOf(version: string): Buffer {
@@ -61,11 +62,13 @@ const offering =
   (run: (offered: Awaited<ReturnType<typeof offer>>) => Promise<void>, version = NEWER, content: Content = CONTENT) =>
   async () => {
     const offered = await offer(version, content);
+    if (process.platform === 'win32') writeFileSync(updateProgram, '');
     try {
       await run(offered);
     } finally {
       offered.close();
       autoUpdater.removeAllListeners();
+      rmSync(updateProgram, { force: true });
     }
   };
 const half = (answer: ServerResponse) => answer.writeHead(200, { 'content-length': CONTENT.length }).write(CONTENT.subarray(0, HALF));
@@ -263,19 +266,28 @@ export const checks: [string, () => Promise<void>][] = [
     }),
   ],
   [
-    'update: a file that the updater of the system refuses is deleted and has failed, and can be downloaded again',
-    offering(async ({ check, download, install, states }) => {
-      const system = standInForTheSystem(() => autoUpdater.emit('error', new Error('refused')));
+    'update: a file that the updater of the system refuses is kept and installed again, until a newer version is offered',
+    offering(async ({ check, download, install, files, states, statuses, requests }) => {
+      let refusals = 0;
+      const system = standInForTheSystem(() => (refusals < 2 ? autoUpdater.emit('error', new Error(`refused ${++refusals}`)) : undefined));
       try {
-        await check();
-        for (let k = 0; k < 2; k++) {
-          await download();
-          assert.equal(states.at(-1)!.status, 'ready');
+        const { version, date, titles } = (await check()) as Offer;
+        await download();
+        const asked = requests.length;
+        for (const count of [1, 2]) {
           await install();
-          await until(() => states.at(-1)!.status === 'failed', 'the failure');
-          assert.deepEqual(kept(), []);
+          await until(() => refusals === count && states.length, 'the refusal');
+          assert.deepEqual(states.at(-1), { status: 'installFailed', version, date, titles });
+          assert.ok(readFileSync(join(folder, NAME)).equals(CONTENT));
         }
-        assert.equal(system.quits.length, 0);
+        await install();
+        autoUpdater.emit('update-downloaded');
+        assert.equal(system.quits.length, 1);
+        assert.equal(requests.length, asked);
+        assert.equal((await check()).status, 'installFailed');
+        assert.deepEqual(statuses(), ['newer', 'downloading', 'ready', 'installFailed']);
+        files[VERSION_FILE] = (files[VERSION_FILE] as string).replaceAll(NEWER, '99.0.1');
+        assert.deepEqual(await check(), { status: 'newer', version: '99.0.1', date, titles });
       } finally {
         system.end();
       }
@@ -370,7 +382,8 @@ export const checks: [string, () => Promise<void>][] = [
         await assert.rejects(check(), `${files[VERSION_FILE]}`);
       }
       assert.deepEqual(states, []);
-      files[VERSION_FILE] = JSON.stringify({ ...valid, titles: ['x'.repeat(150), '<tycho-viewer> \u{1f680}'], more: 1 });
+      const unused = { 'source.tar.gz': { size: 600_000_000, sha256: '' }, other: null };
+      files[VERSION_FILE] = JSON.stringify({ ...valid, files: { ...unused, ...valid.files }, titles: ['x'.repeat(150), '<tycho-viewer> \u{1f680}'], more: 1 });
       assert.equal((await check()).status, 'newer');
     }),
   ],
@@ -407,7 +420,7 @@ export const checks: [string, () => Promise<void>][] = [
           await offering(async ({ check, download, install, files, asked, statuses }) => {
             const about = JSON.parse(files[VERSION_FILE] as string);
             const [file] = Object.values(about.files);
-            files[VERSION_FILE] = JSON.stringify({ ...about, files: { [intel]: file, [silicon]: file, [macApp('universal')]: file } });
+            files[VERSION_FILE] = JSON.stringify({ ...about, files: { [intel]: file, [silicon]: file, [diskImage('universal')]: file } });
             files[intel] = files[silicon] = CONTENT;
             await check();
             await download();
@@ -464,6 +477,24 @@ export const checks: [string, () => Promise<void>][] = [
         assert.deepEqual(sent, HEADERS);
       }
     }),
+  ],
+  [
+    'update: a Windows app outside the folder of Squirrel does not ask for a newer version, and leaves the files beside it',
+    async () => {
+      if (process.platform !== 'win32') return;
+      rmSync(folder, { recursive: true, force: true });
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, 'of the person'), '');
+      try {
+        await offering(async ({ check, statuses, asked }) => {
+          rmSync(updateProgram);
+          assert.deepEqual(await check(), { status: 'none' });
+          assert.deepEqual([statuses(), asked(), kept()], [[], [], ['of the person']]);
+        })();
+      } finally {
+        rmSync(folder, { recursive: true });
+      }
+    },
   ],
   [
     'update: the check is run one minute after the home page is displayed, and then every six hours',

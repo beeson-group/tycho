@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { delimiter, dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { startRelay } from '../scripts/relay.mjs';
@@ -10,6 +10,7 @@ import { launch as launchWebDriver, serve } from '../scripts/webdriver.mjs';
 import { caretAtEnd, front } from './helpers/apply.mjs';
 import { C, clean, converge, ONLINE, open, sessionUrl, show, SIGTERM_TELLS_THE_PAGES } from './helpers/client.mjs';
 import { click, press as key, type } from './helpers/editor.mjs';
+import { firefoxSkip, onPath } from './helpers/firefox.mjs';
 import { guestKey, startEdit, stopEdit, talkFolder, until, within } from './helpers/session.mjs';
 import { entries, unzipTo } from './helpers/zip.mjs';
 
@@ -234,14 +235,8 @@ function assertZip(zip, folder, text) {
   return all;
 }
 
-const onPath = (name) => (process.env.PATH ?? '').split(delimiter).some((dir) => dir && (existsSync(join(dir, name)) || existsSync(join(dir, `${name}.exe`))));
-
 function cannotRun(browser) {
-  if (browser === 'firefox') {
-    const gecko = process.env.GECKOWEBDRIVER;
-    const found = gecko ? ['geckodriver', 'geckodriver.exe'].some((n) => existsSync(join(gecko, n))) : onPath('geckodriver');
-    return found ? null : 'geckodriver is not found in GECKOWEBDRIVER or on the PATH';
-  }
+  if (browser === 'firefox') return firefoxSkip();
   if (browser === 'safari') {
     if (process.platform !== 'darwin') return 'Safari runs on macOS only';
     return existsSync('/usr/bin/safaridriver') ? null : '/usr/bin/safaridriver is not found';

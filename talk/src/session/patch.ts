@@ -222,12 +222,53 @@ export function mergeTexts(base: string, theirs: string, ours: string, once = fa
   return apply(base, mergePatches(t, o, 'ours', base, true, undefined, !once).patches);
 }
 
-let cached: { text: string; tokens: Token[]; lowercaseLonger: boolean } | null = null;
-function tokensOf(text: string): Token[] {
-  if (cached?.text === text) return cached.tokens;
-  const tokens = (cached && retokenize(cached, text)) ?? tokenize(text);
-  cached = { text, tokens, lowercaseLonger: text.includes('\u0130') };
-  return tokens;
+type TokenCache = {
+  text: string;
+  left: Token[];
+  right: Token[];
+  rightFrom: number;
+  rightShift: number;
+  lowercaseLonger: boolean;
+};
+
+let cached: TokenCache | null = null;
+
+function cacheLength(c: TokenCache): number {
+  return c.left.length + (c.right.length - c.rightFrom);
+}
+
+function cacheSpan(c: TokenCache, k: number): { start: number; end: number; type: Token['type'] } {
+  if (k < c.left.length) return c.left[k];
+  const t = c.right[c.rightFrom + k - c.left.length];
+  return { start: t.start + c.rightShift, end: t.end + c.rightShift, type: t.type };
+}
+
+function cacheToken(c: TokenCache, k: number): Token {
+  if (k < c.left.length) return c.left[k];
+  const t = c.right[c.rightFrom + k - c.left.length];
+  return c.rightShift ? moved(t, c.rightShift) : t;
+}
+
+function cacheSlice(c: TokenCache, count: number): Token[] {
+  if (count <= c.left.length) return c.left.slice(0, count);
+  const out = c.left.slice();
+  const extra = count - c.left.length;
+  for (let i = 0; i < extra; i++) {
+    const t = c.right[c.rightFrom + i];
+    out.push(c.rightShift ? moved(t, c.rightShift) : t);
+  }
+  return out;
+}
+
+function tokensOf(text: string): TokenCache {
+  if (cached?.text === text) return cached;
+  const next = cached && retokenize(cached, text);
+  if (next) {
+    cached = next;
+    return cached;
+  }
+  cached = { text, left: tokenize(text), right: [], rightFrom: 0, rightShift: 0, lowercaseLonger: text.includes('\u0130') };
+  return cached;
 }
 
 const AHEAD = 12;
@@ -237,58 +278,88 @@ function moved(t: Token, d: number): Token {
   return { ...t, start: t.start + d, end: t.end + d, attrs: t.attrs.map((a) => ({ ...a, start: a.start + d, end: a.end + d })) };
 }
 
-function retokenize(last: { text: string; tokens: Token[]; lowercaseLonger: boolean }, text: string): Token[] | null {
-  const old = last.tokens, n = text.length, d = n - last.text.length;
+function retokenize(last: TokenCache, text: string): TokenCache | null {
+  const total = cacheLength(last), n = text.length, d = n - last.text.length;
   const [p, e] = shared(last.text, text), tail = n - e;
   if (last.lowercaseLonger || text.slice(p, tail).includes('\u0130')) return null;
-  let lo = 0, hi = old.length;
+  let lo = 0, hi = total;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (old[mid].end + AHEAD <= p) lo = mid + 1;
+    if (cacheSpan(last, mid).end + AHEAD <= p) lo = mid + 1;
     else hi = mid;
   }
   let kept = lo;
-  while (kept > 0 && old[kept - 1].type === 'start') kept--;
-  const from = kept ? old[kept - 1].end : 0;
+  while (kept > 0 && cacheSpan(last, kept - 1).type === 'start') kept--;
+  const from = kept ? cacheSpan(last, kept - 1).end : 0;
   const joins = (at: number): number => {
-    let lo = 0, hi = old.length - 1;
+    let lo = 0, hi = total - 1;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
-      if (old[mid].start < at) lo = mid + 1;
-      else if (old[mid].start > at) hi = mid - 1;
-      else return mid > 0 && old[mid - 1].type === 'start' ? -1 : mid;
+      const start = cacheSpan(last, mid).start;
+      if (start < at) lo = mid + 1;
+      else if (start > at) hi = mid - 1;
+      else return mid > 0 && cacheSpan(last, mid - 1).type === 'start' ? -1 : mid;
     }
     return -1;
   };
   for (let width = 1024; ; width *= 4) {
     const to = Math.min(n, Math.max(from, tail) + width);
     if (2 * (to - from) > n) return null;
-    const out = old.slice(0, kept);
+    const out = cacheSlice(last, kept);
     let afterStart = false;
     let wider = false;
     for (const t of tokenize(text.slice(from, to))) {
       const start = t.start + from;
       const j = start >= tail && !afterStart ? joins(start - d) : -1;
       if (j >= 0) {
-        for (let i = j; i < old.length; i++) out.push(d ? moved(old[i], d) : old[i]);
-        return out;
+        if (j >= last.left.length) {
+          return {
+            text,
+            left: out,
+            right: last.right,
+            rightFrom: last.rightFrom + (j - last.left.length),
+            rightShift: last.rightShift + d,
+            lowercaseLonger: false,
+          };
+        }
+        if (last.rightFrom >= last.right.length) {
+          return {
+            text,
+            left: out,
+            right: last.left,
+            rightFrom: j,
+            rightShift: d,
+            lowercaseLonger: false,
+          };
+        }
+        for (let i = j; i < last.left.length; i++) out.push(d ? moved(last.left[i], d) : last.left[i]);
+        return {
+          text,
+          left: out,
+          right: last.right,
+          rightFrom: last.rightFrom,
+          rightShift: last.rightShift + d,
+          lowercaseLonger: false,
+        };
       }
       if ((wider = to < n && t.end + from + AHEAD > to)) break;
       out.push(moved(t, from));
       afterStart = t.type === 'start';
     }
-    if (!wider && to === n) return out;
+    if (!wider && to === n) {
+      return { text, left: out, right: [], rightFrom: 0, rightShift: 0, lowercaseLonger: false };
+    }
   }
 }
 
-function tagAt(tokens: Token[], i: number): Token | null {
-  let lo = 0, hi = tokens.length - 1;
+function tagAt(tokens: TokenCache, i: number): Token | null {
+  let lo = 0, hi = cacheLength(tokens) - 1;
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
-    const t = tokens[mid];
-    if (t.end <= i) lo = mid + 1;
-    else if (t.start > i) hi = mid - 1;
-    else return (t.type === 'start' || t.type === 'end') && t.start < i ? t : null;
+    const span = cacheSpan(tokens, mid);
+    if (span.end <= i) lo = mid + 1;
+    else if (span.start > i) hi = mid - 1;
+    else return (span.type === 'start' || span.type === 'end') && span.start < i ? cacheToken(tokens, mid) : null;
   }
   return null;
 }
@@ -318,11 +389,11 @@ function referenceAt(text: string, i: number): { start: number; end: number } | 
   return null;
 }
 
-function widenRange(text: string, tokens: Token[], a: number, b: number): [number, number] {
+function widenRange(text: string, tokens: TokenCache, a: number, b: number): [number, number] {
   for (;;) {
     let s = a, e = b;
     const ta = tagAt(tokens, s), tb = tagAt(tokens, e);
-    if (ta && ta === tb) {
+    if (ta && tb && ta.start === tb.start) {
       const value = valueAround(text, ta, s, e);
       if (value) [s, e] = [value.start, value.end];
       else [s, e] = [ta.start, ta.end];
@@ -478,14 +549,35 @@ export function diff(base: string, text: string): Patch[] {
 
 export const size = (patches: Patch[]) => patches.reduce((n, p) => n + p.end - p.start + p.text.length, 0);
 
-export function checksum(text: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) {
-    h ^= text.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
+const SUM_CHUNK = 65536;
+
+export class SlicedChecksum {
+  private h = 0x811c9dc5;
+  private at = 0;
+  private text: string;
+
+  constructor(text: string) {
+    this.text = text;
   }
-  return `${text.length.toString(16)}-${(h >>> 0).toString(16).padStart(8, '0')}`;
+
+  run(ms: number): string | null {
+    const { text } = this, n = text.length, until = performance.now() + ms;
+    for (;;) {
+      const end = Math.min(n, this.at + SUM_CHUNK);
+      let h = this.h;
+      for (let i = this.at; i < end; i++) {
+        h ^= text.charCodeAt(i);
+        h = Math.imul(h, 0x01000193);
+      }
+      this.h = h;
+      this.at = end;
+      if (end === n) return `${n.toString(16)}-${(h >>> 0).toString(16).padStart(8, '0')}`;
+      if (performance.now() >= until) return null;
+    }
+  }
 }
+
+export const checksum = (text: string): string => new SlicedChecksum(text).run(Infinity)!;
 
 function lineStart(text: string, i: number): number {
   let s = i;

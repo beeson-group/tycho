@@ -303,6 +303,7 @@ const STATES = [
   ['end of the download', { status: 'downloading', ...OFFER, fraction: 1 }, 'Downloading update (100%)'],
   ['failed', { status: 'failed', ...OFFER }, 'Download failed for 1.2.0. Click to retry.'],
   ['ready', { status: 'ready', ...OFFER }, UPDATE_LABELS.ready],
+  ['install failed', { status: 'installFailed', ...OFFER }, 'Install failed for 1.2.0. Click to retry.'],
 ];
 const PLACES = (selector) =>
   `[...document.querySelectorAll('${selector}')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(' '); })`;
@@ -380,6 +381,11 @@ test('a click on the update icon downloads, retries, and asks before the install
   await click();
   assert.equal(await page.evaluate(`!!document.querySelector('.dialog')`), false);
   assert.deepEqual(await done(), ['download', 'download', 'install']);
+  await show(6);
+  await page.waitFor(question);
+  await press(page, '.dialog button', UPDATE_LABELS.confirm);
+  await page.waitFor(`!document.querySelector('.dialog')`);
+  assert.deepEqual(await done(), ['download', 'download', 'install', 'install']);
   await show(4);
   await show(5);
   await page.waitFor(question);

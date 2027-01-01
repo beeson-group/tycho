@@ -1,8 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { driverOf, launch, serve } from '../scripts/webdriver.mjs';
+import { firefoxSkip } from './helpers/firefox.mjs';
 
 const firefoxOptions = (env) => driverOf('firefox', env).capabilities['moz:firefoxOptions'];
 
@@ -21,6 +24,21 @@ test('Firefox sends every host but this machine to a proxy on a closed port', ()
       'network.proxy.ssl_port': 9,
     });
   }
+});
+
+test('a test in Firefox is skipped with the reason where geckodriver or Firefox is not installed, and is always run in CI', (t) => {
+  const bin = mkdtempSync(join(tmpdir(), 'firefox-'));
+  t.after(() => rmSync(bin, { recursive: true }));
+  assert.equal(firefoxSkip({ PATH: bin }, 'linux'), 'geckodriver is not installed');
+  assert.equal(firefoxSkip({ GECKOWEBDRIVER: bin }, 'linux'), 'geckodriver is not installed');
+  writeFileSync(join(bin, 'geckodriver'), '');
+  for (const env of [{ PATH: bin }, { GECKOWEBDRIVER: bin }]) {
+    assert.equal(firefoxSkip(env, 'linux'), 'Firefox is not installed');
+    assert.equal(firefoxSkip({ ...env, FIREFOX_PATH: 'firefox-bin' }, 'linux'), false);
+  }
+  writeFileSync(join(bin, 'firefox'), '');
+  assert.equal(firefoxSkip({ PATH: bin }, 'linux'), false);
+  assert.equal(firefoxSkip({ CI: 'true', PATH: '' }, 'linux'), false);
 });
 
 test('an unknown browser is an error', () => {

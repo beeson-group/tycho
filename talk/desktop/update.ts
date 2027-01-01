@@ -5,13 +5,14 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
 import { promisify } from 'node:util';
 import type { Offer, Update } from '../app/web/src/desktop.ts';
-import { isNewer, readVersion, RELEASES, updateFileOf, VERSION_FILE, VERSION_FILE_BYTES } from './releases.ts';
+import { fileIn, isNewer, readVersion, RELEASES, updateFileOf, VERSION_FILE, VERSION_FILE_BYTES } from './releases.ts';
+import { folder as squirrelFolder, isInstalled } from './squirrel.ts';
 
 export type Updater = { check: () => Promise<Update>; download: () => Promise<void>; install: () => Promise<void> };
 
@@ -29,7 +30,7 @@ export function checkRegularly(check: () => Promise<unknown>): void {
   }, FIRST_CHECK_MS);
 }
 
-export const updateFolder = () => (process.platform === 'win32' ? resolve(process.execPath, '..', '..', 'update') : join(app.getPath('userData'), 'update'));
+export const updateFolder = () => join(process.platform === 'win32' ? squirrelFolder : app.getPath('userData'), 'update');
 
 export function updateSession() {
   const own = session.fromPartition('update', { cache: false });
@@ -86,32 +87,31 @@ export function createUpdate(changed: (update: Update) => void, { releases = REL
 
   const set = (next: Update) => changed((update = next));
   const isKept = () => update.status === 'downloading' || update.status === 'ready';
+  const canInstall = (given: Update): given is Offer & { status: 'ready' | 'installFailed' } => given.status === 'ready' || given.status === 'installFailed';
   const endInstall = () => {
     server?.close();
     server?.closeAllConnections();
     server = undefined;
     installing = false;
   };
-  const fail = async (e: Error) => {
-    endInstall();
-    if (update.status === 'none') return;
-    const { version, date, titles } = update;
+  const fail = (status: 'failed' | 'installFailed', { version, date, titles }: Offer, e: Error) => {
     process.stderr.write(`the update to ${version} failed: ${e.message}\n`);
-    await remove().catch(() => {});
-    set({ status: 'failed', version, date, titles });
+    set({ status, version, date, titles });
+  };
+  const failInstall = (e: Error) => {
+    endInstall();
+    if (canInstall(update)) fail('installFailed', update, e);
   };
 
   async function check(): Promise<Update> {
-    if (isKept()) return update;
+    if (isKept() || (process.platform === 'win32' && !isInstalled())) return update;
     await (removed ??= remove().catch(() => {}));
     const parts: Uint8Array[] = [];
     for await (const part of read(`${releases}/latest/download/${VERSION_FILE}`, VERSION_FILE_BYTES, limitMs, 'request')) parts.push(part);
     const { version, date, titles, files } = readVersion(Buffer.concat(parts).toString());
-    if (isKept()) return update;
+    if (isKept() || (update.status === 'installFailed' && update.version === version)) return update;
     if (isNewer(version, app.getVersion())) {
-      const found = files[fileFor(version)];
-      if (!found) throw new Error(`${fileFor(version)} is not in the release`);
-      file = found;
+      file = fileIn(files, fileFor(version));
       set({ status: 'newer', version, date, titles });
     } else set({ status: 'none' });
     return update;
@@ -146,12 +146,13 @@ export function createUpdate(changed: (update: Update) => void, { releases = REL
       if (process.platform === 'darwin' && (await versionIn(path)) !== version) throw new Error(`the app in ${name} is not of the version ${version}`);
       set({ status: 'ready', ...offer });
     } catch (e) {
-      await fail(e as Error);
+      await remove().catch(() => {});
+      fail('failed', offer, e as Error);
     }
   }
 
   async function install(): Promise<void> {
-    if (update.status !== 'ready' || installing) return;
+    if (!canInstall(update) || installing) return;
     installing = true;
     try {
       let url = folder;
@@ -159,12 +160,12 @@ export function createUpdate(changed: (update: Update) => void, { releases = REL
       autoUpdater.setFeedURL({ url });
       autoUpdater.checkForUpdates();
     } catch (e) {
-      await fail(e as Error);
+      failInstall(e as Error);
     }
   }
 
-  autoUpdater.on('error', (e) => void fail(e));
-  autoUpdater.on('update-not-available', () => void fail(new Error('the updater of the system did not take the file')));
+  autoUpdater.on('error', failInstall);
+  autoUpdater.on('update-not-available', () => failInstall(new Error('the updater of the system did not take the file')));
   autoUpdater.on('update-downloaded', () => {
     endInstall();
     autoUpdater.quitAndInstall();

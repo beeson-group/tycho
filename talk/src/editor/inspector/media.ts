@@ -6,7 +6,7 @@ import { media } from '../media/store.ts';
 import { make, injectStyle } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { button, checkbox, note, numberField, row, section, segmented, textField, type Control, type Run } from './controls.ts';
-import { pageOfFigure } from '../media/pdf.ts';
+import { countPages, pageOfFigure, pagesOf } from '../media/pdf.ts';
 
 const CSS = `
 .beeson-edit-inspector .ed-well { display: grid; grid-template-columns: 56px 1fr; gap: 4px 10px; align-items: center; }
@@ -77,9 +77,36 @@ const modes = (app: App, run: Run, what: string): Control =>
     note(() => `A pair of ${what}s, one for each mode of the deck, is marked Dark and Light. On a pair, Dark or Light swaps the two, and Both keeps this ${what} alone.`),
   ]);
 
+function pageRow(app: App, run: Run, img: HTMLImageElement): Control {
+  const r = row([numberField(app, { label: 'Page', unit: '', min: 1, step: 1, refuse: true, value: () => pageOfFigure(img), enabled: () => img.isConnected, commit: (page) => run('media.pdfPage', { el: img, page }) })]);
+  let path = '';
+  let counting = false;
+  const show = () => {
+    r.el.style.visibility = (pagesOf(path) ?? (counting ? 1 : 2)) > 1 ? '' : 'hidden';
+  };
+  const count = async (of: string) => {
+    await countPages(of).catch(() => {});
+    if (of !== path) return;
+    counting = false;
+    show();
+  };
+  const sync = () => {
+    const now = img.getAttribute('data-pdf') ?? '';
+    if (now !== path) {
+      path = now;
+      counting = true;
+      void count(now);
+    }
+    show();
+    r.sync();
+  };
+  sync();
+  return { ...r, sync };
+}
+
 const pdfSection = (app: App, run: Run, img: HTMLImageElement): Control =>
   section('PDF', [
-    row([numberField(app, { label: 'Page', unit: '', min: 1, step: 1, refuse: true, value: () => pageOfFigure(img), enabled: () => img.isConnected, commit: (page) => run('media.pdfPage', { el: img, page }) })]),
+    pageRow(app, run, img),
     checkbox(app, run, 'media.matchMode', 'Match the Mode, with an image for each mode'),
     note(() => `Page ${pageOfFigure(img)} of ${fileName(img.getAttribute('data-pdf'))}. With Match the Mode, the black of the PDF is displayed in the color of the text, and its white in the color of the slide.`),
   ]);
@@ -106,9 +133,7 @@ export function imagePane(app: App, run: Run): Control[] {
     ...(img?.hasAttribute('data-pdf') ? [pdfSection(app, run, img)] : []),
     section('Appearance', [
       checkbox(app, run, 'figure.caption', 'Caption'),
-      checkbox(app, run, 'figure.whiteFigure', 'White Figure, framed in white'),
       checkbox(app, run, 'figure.invert', 'Invert in dark mode, for a black-on-white plot'),
-      checkbox(app, run, 'figure.oval', 'Oval, clipped to the ellipse of its box'),
     ]),
     section('Mask', [
       row([

@@ -549,10 +549,6 @@ describe('the first click selects the figure', () => {
     })()`), shownOnly(/ src="figures\/replaced[^"]*\.png"/), {
         same: (text) => text.replace(/figures\/replaced(-\d+)?\.png/g, 'figures/replaced.png'),
       });
-      await check(page, 'White Figure', async () => {
-        assert.ok((await tabs(page)).includes('Image'), 'the Image pane is not shown');
-        await exec(page, 'figure.whiteFigure');
-      }, shownOnly(/class="[^"]*\bwhite-figure\b/));
       const last = await check(page, 'an alt text', () => exec(page, 'figure.alt', { value: 'A new alt text' }), shownOnly(/ alt="A new alt text"/));
       await saved(page, last);
     });

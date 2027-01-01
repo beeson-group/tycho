@@ -195,7 +195,7 @@ export function checkbox(app: App, run: Run, command: string, text: string, chec
 type FieldOptions = {
   label?: string;
   name: string;
-  placeholder?: string | (() => string);
+  placeholder?: string;
   multiline?: boolean;
   value(): string | null;
   enabled(): boolean;
@@ -249,7 +249,7 @@ export function textField(app: App, o: FieldOptions): Control & { input: HTMLInp
   });
   const sync = () => {
     input.disabled = !o.enabled();
-    input.placeholder = typeof o.placeholder === 'function' ? o.placeholder() : (o.placeholder ?? '');
+    input.placeholder = o.placeholder ?? '';
     if (document.activeElement === input) return;
     shown = o.value() ?? '';
     input.value = shown;

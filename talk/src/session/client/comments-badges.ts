@@ -39,7 +39,7 @@ export class Badges {
     this.layer.hidden = !this.shown;
     document.body.append(this.layer);
     const app = comments.client.app;
-    app.onRefresh(['content', 'selection', 'slide', 'structure'], () => this.schedule());
+    app.onRefresh(['content', 'selection', 'slide', 'structure', 'live'], () => this.schedule());
     app.listen('slide', () => this.schedule());
     app.listen('resize', () => this.place());
     comments.client.on('applied', () => this.schedule());

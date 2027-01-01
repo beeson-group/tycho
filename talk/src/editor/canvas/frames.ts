@@ -405,7 +405,7 @@ export function install(app: App): void {
     if (!view.moving) view.readout = null;
     frames.draw();
   });
-  app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], () => frames.draw());
+  app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout', 'live'], () => frames.draw());
   app.listen('resize', () => frames.draw());
   let pressed: Element | null = null;
   window.addEventListener('pointerdown', (ev) => void (pressed = ev.target instanceof Element ? ev.target : null), true);

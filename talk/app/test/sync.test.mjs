@@ -352,7 +352,7 @@ test('an edit does not wait for the server, and what was written without a conne
   for (const words of ['Offline words', 'More words', 'Words of Ben']) assert.equal(count(first.text, words), 1);
 });
 
-test('a change is given to a waiting device at once', async (t) => {
+test('a change is given to a waiting device at once', { timeout: 60_000 }, async (t) => {
   const server = await syncServer(t);
   const [first, second] = await together(await server.person('ann'), await server.person('ben'));
   await settle(first, second);

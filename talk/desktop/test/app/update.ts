@@ -470,6 +470,7 @@ export const checks: [string, () => Promise<void>][] = [
     'update: a Windows app outside the folder of Squirrel does not ask for a newer version, and leaves the files beside it',
     async () => {
       if (process.platform !== 'win32') return;
+      rmSync(folder, { recursive: true, force: true });
       mkdirSync(folder, { recursive: true });
       writeFileSync(join(folder, 'of the person'), '');
       try {

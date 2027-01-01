@@ -205,6 +205,38 @@ test(
   },
 );
 
+test('the download is the file for the computer of the person, and phones and tablets get only the sign-in', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t);
+  const page = await open(t);
+  const agent = (platform, architecture) => ({
+    userAgent: 'Mozilla/5.0',
+    platform,
+    userAgentMetadata: { platform, platformVersion: '', architecture, model: '', mobile: false },
+  });
+  const shown = `[...document.querySelectorAll('.actions a')].filter((a) => a.getClientRects().length).map((a) => [a.textContent.trim(), a.href.replace(/.*\\/(?=tycho-talk-|api)/, '')])`;
+  const signIn = ['Sign in with GitHub', 'api/auth/github'];
+  for (const [name, override, file] of [
+    ['a Mac with Apple silicon', agent('MacIntel', 'arm'), ['Download for macOS', 'tycho-talk-mac-arm64.zip']],
+    ['a Mac with an Intel processor', agent('MacIntel', 'x86'), ['Download for macOS', 'tycho-talk-mac-x64.zip']],
+    ['a Mac whose processor is not told', agent('MacIntel', ''), ['Download for macOS', 'tycho-talk-mac-universal.zip']],
+    ['a Windows computer', agent('Win32', 'x86'), ['Download for Windows', 'tycho-talk-windows-x64.exe']],
+    ['a Linux computer', agent('Linux x86_64', 'x86')],
+    ['an iPhone', { ...agent('iPhone', ''), userAgent: 'Mozilla/5.0 (iPhone)' }],
+    ['an Android phone', { ...agent('Linux armv8l', 'arm'), userAgent: 'Mozilla/5.0 (Linux; Android 16)' }],
+  ]) {
+    await page.send('Emulation.setUserAgentOverride', override);
+    await page.goto(`${running.url}/`);
+    await page.waitFor(`!!document.querySelector('.theme-switch')`);
+    await page.evaluate('new Promise((done) => setTimeout(done, 50))');
+    assert.deepEqual(await page.evaluate(shown), file ? [file, signIn] : [signIn], name);
+  }
+  await page.send('Emulation.setUserAgentOverride', agent('MacIntel', ''));
+  await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await page.goto(`${running.url}/`);
+  await page.waitFor(`!!document.querySelector('.theme-switch')`);
+  assert.deepEqual(await page.evaluate(shown), [signIn], 'an iPad');
+});
+
 test('every slide of the landing page works, and nothing moves when its values change', { timeout: 180_000 }, async (t) => {
   const running = await boot(t);
   const page = await open(t);

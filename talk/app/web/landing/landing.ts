@@ -1,7 +1,11 @@
 import { ThemeToggle, storedTheme, type Themed } from '../../../../web/src/runtime/theme-toggle.ts';
 import luna from './luna.webp';
 
+type Agent = { getHighEntropyValues(hints: string[]): Promise<{ architecture?: string }> };
 declare global {
+  interface Navigator {
+    userAgentData?: Agent;
+  }
   interface Window {
     MathJax: {
       startup: { promise: Promise<void>; output: { options: { fontCache: string } } };
@@ -22,6 +26,7 @@ type DeckWindow = Window & { Reveal: Deck; Beeson: { theme: { set(theme: string)
 
 const KEY = 'beeson-theme';
 const TEMPLATE = '/landing/template/';
+const RELEASE = 'https://github.com/beeson-group/tycho-talk/releases/latest/download/tycho-talk-';
 const root = document.documentElement;
 const query = new URLSearchParams(location.search);
 const $ = <T extends Element = HTMLElement>(q: string): T => document.querySelector<T>(q)!;
@@ -674,6 +679,14 @@ addEventListener('resize', () => {
   move(true);
   centerLens();
 });
+const windows = root.dataset.os === 'win';
+const download = $<HTMLAnchorElement>('#download');
+$('#download span').textContent = windows ? 'Download for Windows' : 'Download for macOS';
+download.href = RELEASE + (windows ? 'windows-x64.exe' : 'mac-universal.zip');
+if (!windows)
+  navigator.userAgentData?.getHighEntropyValues(['architecture']).then(({ architecture }) => {
+    if (architecture) download.href = `${RELEASE}mac-${architecture === 'arm' ? 'arm64' : 'x64'}.zip`;
+  });
 const message = $<HTMLOutputElement>('#message');
 const invite = query.get('invite')?.trim();
 if (invite) {

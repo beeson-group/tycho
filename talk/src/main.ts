@@ -130,6 +130,16 @@ function sameOrigin(ev: MessageEvent): boolean {
 
 window.addEventListener('message', (ev) => { if (typeof ev.data === 'string' && !sameOrigin(ev)) ev.stopImmediatePropagation(); }, true);
 
+function shareMath(view: Document): void {
+  for (const id of ['MJX-SVG-styles', 'MJX-SVG-global-cache']) {
+    const own = document.getElementById(id);
+    const shared = view.getElementById(id);
+    if (!own || own.isEqualNode(shared)) continue;
+    shared?.remove();
+    view.body.append(view.importNode(own, true));
+  }
+}
+
 function fromSpeaker(ev: MessageEvent): void {
   let m: { namespace?: string; eventName?: string; state?: unknown } | null = null;
   try {
@@ -137,6 +147,7 @@ function fromSpeaker(ev: MessageEvent): void {
     if (from?.opener === window) {
       speaker = from;
       if (from.document.readyState === 'loading') from.document.close();
+      shareMath(from.document);
     }
     if (from?.parent?.opener === window && typeof ev.data === 'string') m = JSON.parse(ev.data);
   } catch {

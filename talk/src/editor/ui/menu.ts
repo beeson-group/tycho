@@ -7,7 +7,7 @@ import { icon } from './icons.ts';
 export type MenuItem =
   | { command: string; arg?: unknown; label?: string; path?: string[]; icon?: string }
   | { label: string; items: MenuItem[] | (() => MenuItem[]); value?: string; disabled?: boolean }
-  | { label: string; run: () => unknown; checked?: boolean | null; disabled?: boolean; keys?: string }
+  | { label: string; run: () => unknown; checked?: boolean | null; disabled?: boolean; keys?: string; danger?: boolean }
   | { note: string }
   | { search: { bars: string[] } }
   | { rule: true };
@@ -20,6 +20,7 @@ export type MenuOptions = {
   owner?: HTMLElement | null;
   keyboard?: boolean;
   focus?: boolean;
+  asked?: boolean;
   label?: string;
   className?: string;
   onClose?: () => void;
@@ -31,7 +32,9 @@ export interface OpenMenu {
   close(): void;
 }
 
-type Row = { el: HTMLElement; item: Exclude<MenuItem, { rule: true } | { note: string } | { search: unknown }>; enabled: boolean; submenu: (() => MenuItem[]) | null; text: string };
+type Row = { el: HTMLElement; item: Exclude<MenuItem, { rule: true } | { note: string } | { search: unknown }>; enabled: boolean; submenu: (() => MenuItem[]) | null; text: string; act?: () => void };
+
+const DOUBLE_CLICK_MS = 500;
 
 const CSS = `
 .beeson-edit-menu { position: fixed; z-index: 90; box-sizing: border-box; min-width: 220px; max-width: 420px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 5px; border: 1px solid var(--ed-menu-line); border-radius: 8px; background: var(--ed-menu); color: var(--ed-text); font: 13px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif; box-shadow: 0 10px 32px rgba(0, 0, 0, 0.22), 0 1px 3px rgba(0, 0, 0, 0.12); -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6); outline: none; user-select: none; -webkit-user-select: none; }
@@ -43,8 +46,15 @@ const CSS = `
 .beeson-edit-menu .item .arrow { display: flex; justify-content: flex-end; color: var(--ed-muted); }
 .beeson-edit-menu .item.hi { background: var(--ed-highlight); color: var(--ed-text); }
 .beeson-edit-menu .item.hi .keys, .beeson-edit-menu .item.hi .arrow { color: inherit; }
+.beeson-edit-menu .item.danger { color: var(--ed-error); }
 .beeson-edit-menu .item[aria-disabled="true"] { color: var(--ed-faint); }
 .beeson-edit-menu .item[aria-disabled="true"] .keys { color: var(--ed-faint); }
+.beeson-edit-menu .twice { box-sizing: border-box; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 1px 3px; }
+.beeson-edit-menu .twice > * { display: flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 0; border: 1px solid var(--ed-control-line); border-radius: 4px; background: var(--ed-control); cursor: default; white-space: nowrap; }
+.beeson-edit-menu .twice > .cancel:hover { background: linear-gradient(var(--ed-hover), var(--ed-hover)), var(--ed-control); }
+.beeson-edit-menu .twice > .danger { border-color: transparent; background: var(--ed-error); color: #fff; font-weight: 600; }
+.beeson-edit-menu .twice > .danger:hover { background: color-mix(in srgb, var(--ed-error) 85%, var(--ed-panel)); }
+.beeson-edit-menu .twice > .hi { outline: 2px solid var(--ed-focus); }
 .beeson-edit-menu .rule { height: 1px; margin: 5px 8px; background: var(--ed-menu-line); }
 .beeson-edit-menu .empty { padding: 3px 12px; color: var(--ed-faint); }
 .beeson-edit-menu .note { max-width: 300px; padding: 3px 8px 2px 26px; color: var(--ed-faint); font-size: 12px; white-space: normal; }
@@ -240,6 +250,7 @@ class Menu {
   anchorRow: HTMLElement | null = null;
   private typedAt = 0;
   private ids = 0;
+  private cancel: Row | null = null;
   private search: { input: HTMLInputElement; results: HTMLElement; rows: Row[]; bars: string[] } | null = null;
 
   constructor(app: App, items: MenuItem[], options: MenuOptions, parent: Menu | null) {
@@ -257,6 +268,7 @@ class Menu {
     this.el.addEventListener('pointerdown', (ev) => field(ev) || ev.preventDefault());
     this.el.addEventListener('mousedown', (ev) => field(ev) || ev.preventDefault());
     this.el.addEventListener('contextmenu', (ev) => ev.preventDefault());
+    this.el.addEventListener('pointerleave', () => this.rest());
     layer().append(this.el);
     this.place();
     if (options.owner) options.owner.setAttribute('aria-expanded', 'true');
@@ -267,7 +279,8 @@ class Menu {
     } else if (options.focus) this.el.focus({ preventScroll: true });
   }
 
-  private build(items: MenuItem[]): void {
+  private build(given: MenuItem[]): void {
+    const items = given.flatMap((it): MenuItem[] => ('danger' in it && it.danger ? [{ rule: true }, it] : [it]));
     const clean = items.filter((it, i) => !('rule' in it) || (i > 0 && i < items.length - 1 && !('rule' in items[i - 1])));
     if (!clean.length) {
       this.el.append(make('div', 'empty', 'No items'));
@@ -297,6 +310,7 @@ class Menu {
       if (!this.child && this.hi === at()) this.highlight(-1);
     });
     row.el.addEventListener('click', () => this.activate(at()));
+    if (row.act) return row;
     row.el.addEventListener('pointerup', (ev) => {
       if (ev.pointerType === 'mouse' && ev.button === 0 && performance.now() - this.opened > 250) this.activate(at());
     });
@@ -385,7 +399,52 @@ class Menu {
     if ('path' in item && item.path?.length) name.append(make('span', 'path', item.path.join(' ▸ ')));
     if ('icon' in item && item.icon) name.prepend(icon(item.icon, 16));
     el.append(check, name, make('span', 'keys', keys), arrow);
-    return { el, item, enabled, submenu, text: label.toLowerCase() };
+    const row: Row = { el, item, enabled, submenu, text: label.toLowerCase() };
+    if ('danger' in item && item.danger) {
+      el.classList.add('danger');
+      row.act = () => this.ask(row);
+    }
+    return row;
+  }
+
+  ask(row = this.rows.find((r) => r.act && r.enabled)): void {
+    if (!row) return;
+    const time = performance.now();
+    const box = make('div', 'twice');
+    box.setAttribute('role', 'group');
+    box.style.height = `${row.el.getBoundingClientRect().height}px`;
+    this.el.style.width = `${this.el.getBoundingClientRect().width}px`;
+    const button = (className: string, label: string, press: (ev: MouseEvent) => void): Row => {
+      const el = make('div', className, label);
+      el.id = `${this.el.id}-${++this.ids}`;
+      el.setAttribute('role', 'menuitem');
+      el.addEventListener('click', press);
+      box.append(el);
+      return { el, item: row.item, enabled: true, submenu: null, text: label.toLowerCase() };
+    };
+    const back = () => {
+      box.replaceWith(row.el);
+      this.cancel = null;
+      this.swap(cancel, 2, row);
+    };
+    const cancel: Row = { ...button('cancel', 'Cancel', back), act: back };
+    const red = button('danger', row.el.querySelector('.label')?.textContent ?? '', (ev) => (ev.detail && ev.timeStamp - time < DOUBLE_CLICK_MS ? back() : this.activate(this.rows.indexOf(red))));
+    box.addEventListener('pointermove', () => ![cancel, red].includes(this.rows[this.hi]) && this.rest());
+    row.el.replaceWith(box);
+    this.cancel = cancel;
+    this.swap(row, 1, cancel, red);
+    this.el.focus({ preventScroll: true });
+  }
+
+  private rest(): void {
+    if (this.cancel) this.highlight(this.rows.indexOf(this.cancel));
+  }
+
+  private swap(from: Row, count: number, ...to: Row[]): void {
+    const at = this.rows.indexOf(from);
+    this.highlight(-1);
+    this.rows.splice(at, count, ...to);
+    this.highlight(at);
   }
 
   private place(): void {
@@ -495,6 +554,7 @@ class Menu {
       this.openChild(true);
       return;
     }
+    if (row.act) return row.act();
     const app = this.app;
     app.menuItem = row.el.getBoundingClientRect();
     setTimeout(() => (app.menuItem = null), 0);
@@ -537,11 +597,13 @@ class Menu {
         this.highlight(this.next(0, -1));
         return true;
       case 'ArrowRight':
-        if (row?.submenu && row.enabled) this.openChild(true);
+        if (this.cancel) this.highlight(this.next(this.hi, 1));
+        else if (row?.submenu && row.enabled) this.openChild(true);
         else if (!this.parent) this.options.onSibling?.(1);
         return true;
       case 'ArrowLeft':
-        if (this.parent) {
+        if (this.cancel) this.highlight(this.next(this.hi, -1));
+        else if (this.parent) {
           this.parent.closeChild();
           this.parent.el.focus({ preventScroll: true });
         } else this.options.onSibling?.(-1);
@@ -552,7 +614,8 @@ class Menu {
         else if (ev.key === 'Enter') this.closeAll();
         return true;
       case 'Escape':
-        if (this.parent) this.parent.closeChild();
+        if (this.cancel) this.cancel.act!();
+        else if (this.parent) this.parent.closeChild();
         else this.closeAll();
         return true;
       case 'Tab':
@@ -587,6 +650,7 @@ export function openMenu(app: App, items: MenuItem[], options: MenuOptions): Ope
   closeMenus();
   const menu = new Menu(app, items, options, null);
   stack.push(menu);
+  if (options.asked) menu.ask();
   return { el: menu.el, close: () => (stack.includes(menu) ? menu.closeAll() : undefined) };
 }
 

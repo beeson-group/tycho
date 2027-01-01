@@ -227,8 +227,8 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
     });
   }
 
-  for (const [platform, answer] of [['mac', 'save'], ['other', 'cancel']]) {
-    test(`Return on the card of Present with unsaved changes presses ${answer === 'save' ? 'the default button' : 'the focused button'} (${platform})`, async (t) => {
+  for (const platform of ['mac', 'other']) {
+    test(`Return on the card of Present with unsaved changes presses Cancel (${platform})`, async (t) => {
       const page = await load(t, platform, { n: FIGURES });
       await page.evaluate(`(async () => {
       const root = await navigator.storage.getDirectory();
@@ -246,11 +246,7 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
       await press(page, 'Enter');
       await page.waitFor(`!document.querySelector('dialog.beeson-edit-dialog.ask[open]')`);
       await sleep(300);
-      const shown = () => page.evaluate(`!!document.querySelector('.beeson-edit-show')`);
-      if (answer === 'save') {
-        assert.equal(await shown(), true, 'the show is not opened');
-        await page.waitFor('window.BeesonEditor.status().dirty === false').catch(() => assert.fail('the deck is not saved'));
-      } else assert.equal(await shown(), false);
+      assert.deepEqual(await page.evaluate(`[!!document.querySelector('.beeson-edit-show'), window.BeesonEditor.status().dirty]`), [false, true]);
       assert.deepEqual(page.errors, []);
     });
   }

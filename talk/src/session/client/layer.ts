@@ -4,6 +4,7 @@ import type { Client } from './client.ts';
 import { bdi, make, style } from './dom.ts';
 import { badge } from './people.ts';
 import type { Resolved } from './presence.ts';
+import { paintRanges } from './ranges.ts';
 
 const NAMED = 3000;
 const FLAGS = 2;
@@ -73,21 +74,16 @@ export function install(client: Client): void {
   let hovered: Element | null = null;
   let chips: { flags: HTMLElement; id: string; x: number; y: number; dx: number; dy: number }[] = [];
   let kept = { els: new Map<Element, Kept>(), carets: new Map<string, Kept & { el: Element; offset: number; from: number; deg: number; line: number; range: Range | null }>(), W: 1, H: 1, edge: -Infinity, height: 0 };
-  const highlights = typeof Highlight === 'function' ? (window.CSS.highlights ?? null) : null;
+  const names = TONES.map((_, i) => `beeson-c${i}`);
   const tint = (): void => {
     const root = getComputedStyle(document.documentElement);
-    const names = TONES.map((_, i) => `::highlight(beeson-c${i})`);
-    const hidden = ['html.beeson-previewing', 'html.beeson-playing', 'html:not(.beeson-editor)'].flatMap((h) => names.map((n) => `${h} ${n}`));
     style('highlight', '');
-    document.getElementById('beeson-session-highlight')!.textContent = [
-      ...names.map((n, i) => `${n} { background-color: color-mix(in srgb, ${root.getPropertyValue(TONES[i]).trim() || 'transparent'} 30%, transparent); }`),
-      `${hidden.join(', ')} { background-color: transparent; }`,
-    ].join('\n');
+    document.getElementById('beeson-session-highlight')!.textContent = names
+      .map((n, i) => `html.beeson-editor.has-${n}:not(.beeson-previewing, .beeson-playing) .reveal ::highlight(${n}) { background-color: color-mix(in srgb, ${root.getPropertyValue(TONES[i]).trim() || 'transparent'} 30%, transparent); }`)
+      .join('\n');
   };
-  if (highlights) {
-    tint();
-    new MutationObserver(tint).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-  }
+  tint();
+  new MutationObserver(tint).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
   const schedule = (): void => {
     if (!frame) frame = requestAnimationFrame(draw);
@@ -261,7 +257,7 @@ export function install(client: Client): void {
       nodes.push(flags);
     }
     layer.replaceChildren(...nodes);
-    if (highlights) ranges.forEach((list, i) => (list.length ? highlights.set(`beeson-c${i}`, new Highlight(...list)) : highlights.delete(`beeson-c${i}`)));
+    names.forEach((n, i) => paintRanges(n, ranges[i]));
     flagsOf = next;
     hover(hovered);
     chips = placedChips;
@@ -271,10 +267,11 @@ export function install(client: Client): void {
   }
 
   app.onRefresh(['content', 'selection', 'slide', 'structure'], schedule);
+  app.deck()?.on('resize', schedule);
   client.on('resolved', schedule);
   client.on('ended', () => {
     cell.remove();
-    TONES.forEach((_, i) => highlights?.delete(`beeson-c${i}`));
+    for (const n of names) paintRanges(n, []);
   });
 
   window.addEventListener('pointermove', (ev) => {

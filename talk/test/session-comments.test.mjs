@@ -5,6 +5,7 @@ import { caretAtEnd, front } from './helpers/apply.mjs';
 import { C, clean, converge, loads, ONLINE, open, sessionUrl, show, STATE, talk, TALK } from './helpers/client.mjs';
 import { center, click, clickText, press, type, typeKeys } from './helpers/editor.mjs';
 import { ANSWERS, NET } from './helpers/net.mjs';
+import { asksTwice } from './helpers/second-click.mjs';
 import { until } from './helpers/session.mjs';
 
 const el = (slide, selector) => `document.querySelectorAll('.reveal .slides > section')[${slide}].querySelector(${JSON.stringify(selector)})`;
@@ -12,6 +13,8 @@ const slideEl = (slide) => `document.querySelectorAll('.reveal .slides > section
 const COMMENT_KEY = process.platform === 'darwin' ? 'Mod+Alt+M' : 'Shift+F2';
 const TAB_KEY = (n) => (process.platform === 'darwin' ? `Ctrl+Mod+${n}` : `Ctrl+Shift+${n}`);
 const PANE = '.beeson-edit-inspector .panel.comments';
+const OTHERS = `.beeson-edit-titlebar, .reveal .slides, .beeson-edit-bottom, ${PANE}, ${PANE} article, ${PANE} article .text`;
+const KEPT = `${C}.transport.comments(${C}.token).then((a) => a.comments.map((t) => [t.text, t.replies.length]))`;
 const ADD = '.beeson-edit-inspector .title .add';
 const OFFLINE = 'Comments can be sent once you are back online';
 const ENDED = 'The session has ended';
@@ -342,8 +345,8 @@ test('the actions on a thread, the rights of its author, the resolved threads, a
     assert.match(await b.evaluate(`document.querySelector('${ARTICLE} .item .time').textContent`), / \(edited\)$/);
 
     await front(b);
-    await click(b, `${ARTICLE} > .item ~ .item .more`);
-    await menu(b, 'Delete');
+    const kept = async () => (await b.evaluate(KEPT))[0][1] === 1;
+    await asksTwice(b, { label: 'Delete', open: () => click(b, `${ARTICLE} > .item ~ .item .more`), others: OTHERS, kept });
     await sees(a, THREADS, [first(['The first comment, edited'])]);
   });
 
@@ -434,6 +437,33 @@ test('the actions on a thread, the rights of its author, the resolved threads, a
   assert.equal(await converge(server, [a, b]), TALK);
   clean(a);
   clean(b, [/status of 403/]);
+});
+
+test('an own thread is deleted by the second button of the red entry, without a dialog, at 1440 and 390 px', { timeout: 300_000 }, async (t) => {
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const server = await talk(t);
+  const a = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
+  await show(a, 'One');
+  await click(a, '.reveal .slides > section:nth-child(1) p');
+  for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844, mobile: true }]) {
+    await comment(a, 'To be deleted');
+    await a.send('Emulation.setDeviceMetricsOverride', { deviceScaleFactor: 1, mobile: false, ...size });
+    await a.send('Emulation.setTouchEmulationEnabled', { enabled: !!size.mobile });
+    await openPane(a);
+    await sees(a, `document.querySelectorAll('${PANE} article').length`, 1);
+    await click(a, `${PANE} article .text`);
+    await a.waitFor(`!!document.querySelector('${PANE} article .more')?.getClientRects().length`);
+    await asksTwice(a, {
+      label: 'Delete',
+      touch: !!size.mobile,
+      open: () => click(a, `${PANE} article .more`),
+      others: OTHERS,
+      kept: async () => (await a.evaluate(KEPT)).length === 1,
+    });
+    await sees(a, `[document.querySelectorAll('${PANE} article').length, document.querySelectorAll('dialog[open]').length]`, [0, 0]);
+  }
+  clean(a);
 });
 
 test('offline, the Comment command opens a draft, which is kept until the page is back online', { timeout: 300_000 }, async (t) => {

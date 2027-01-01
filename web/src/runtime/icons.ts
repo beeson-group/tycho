@@ -102,6 +102,8 @@ export const GLOBE = { d: ['M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0', 'M12 2a14.
 
 export const BAN = { d: ['M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0', 'M4.929 4.929 19.07 19.071'] } as const;
 
+export const CLOUD_ALERT = { d: ['M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z', 'M12 9.5v3.5', 'M12 16h.01'] } as const;
+
 export const CHECK = { d: ['M20 6 9 17l-5-5'] } as const;
 
 export const GLYPHS = {

@@ -5,7 +5,7 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { attributeProblem, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { boxOf, distance, fixHeads, lineText, stepped } from '../src/editor/commands/line.ts';
-import { byteExact, click, drag, frames, openTurned, press, render, saveAndReopen, state } from './helpers/editor.mjs';
+import { byteExact, click, drag, frames, openTurned, panes, press, render, saveAndReopen, state } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -112,7 +112,7 @@ for (const platform of PLATFORMS) {
     assert.equal((await state(page, 'line.heads.none')).enabled, true);
     if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
     await frames(page);
-    assert.ok(await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].some((b) => b.textContent === 'Line')`));
+    assert.deepEqual(await panes(page), ['line', 'arrange']);
     await inScope(page);
     await undo(page);
     await byteExact(page);
@@ -408,7 +408,7 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       assert.equal(await undoLabel(page), 'Undo Insert Curved Arrow');
       if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
       await frames(page);
-      assert.ok(await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].some((b) => b.textContent === 'Line')`));
+      assert.deepEqual(await panes(page), ['line', 'arrange']);
       assert.equal(await page.evaluate(`document.querySelector('${PANEL} [data-command="line.kind.curve"]')?.getAttribute('aria-pressed')`), 'true');
       assert.equal((await state(page, 'line.kind.curve')).checked, true);
       await roundTrip(page);

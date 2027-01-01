@@ -15,7 +15,7 @@ const loads = new WeakMap<Element, Promise<void>>();
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 const loaded = (v: Element) => ((v as Viewer).state ?? null) !== null;
-const failed = (v: Element) => !!v.shadowRoot?.querySelector('.status.error');
+export const failed = (v: Element) => !!v.shadowRoot?.querySelector('.status.error');
 
 export function whenLoaded(v: Element): Promise<void> {
   let load = loads.get(v);

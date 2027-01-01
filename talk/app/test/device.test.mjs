@@ -1,69 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, Server } from 'node:net';
-import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { loadConfig } from '../server/config.ts';
-import { Device, folderName } from '../server/device.ts';
-import { startDeviceServer } from '../server/device-server.ts';
-
-const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
-
-function folder(t, name = 'tycho-device-') {
-  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), name)));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  return dir;
-}
-
-function ask(port, path, { method = 'GET', headers = {}, body } = {}) {
-  return new Promise((done, fail) => {
-    const req = request({ host: '127.0.0.1', port, path, method, headers }, (res) => {
-      const parts = [];
-      res.on('data', (part) => parts.push(part));
-      res.on('end', () => {
-        const text = Buffer.concat(parts).toString('utf8');
-        let data = null;
-        try {
-          data = JSON.parse(text);
-        } catch {}
-        done({ status: res.statusCode, headers: res.headers, text, data });
-      });
-    });
-    req.on('error', fail);
-    req.end(body === undefined ? undefined : JSON.stringify(body));
-  });
-}
-
-async function boot(t, dataDir = folder(t)) {
-  const started = await startDeviceServer({ dataDir, repoRoot: REPO_ROOT, userName: 'Ann', log: () => {} });
-  let open = true;
-  const close = async () => {
-    if (open) await started.running.close();
-    open = false;
-  };
-  t.after(close);
-  const { origin, key, session, ports, running } = started;
-  const as = { host: new URL(origin).host, 'x-tycho-app': key, cookie: `slides_session=${session}` };
-  const send = (method) => (path, body) => ask(ports.home, path, { method, body, headers: { ...as, origin, 'x-slides-app': '1', 'content-type': 'application/json' } });
-  const app = { get: (path) => ask(ports.home, path, { headers: as }), post: send('POST'), patch: send('PATCH'), remove: send('DELETE') };
-  const talks = async () => (await app.get('/api/projects')).data.projects;
-  const create = async (title) => {
-    const res = await app.post('/api/projects', { title });
-    assert.equal(res.status, 201, res.text);
-    return (await talks()).find((p) => p.id === res.data.project.id);
-  };
-  return { ...started, dataDir, app, talks, create, close, as, running };
-}
-
-function talkIn(parent, name, meta) {
-  const dir = join(parent, name);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'index.html'), '<!doctype html><html><head><title>From the page</title></head><body><div class="reveal"><div class="slides"><section><h2>One</h2></section></div></div></body></html>\n');
-  if (meta) writeFileSync(join(dir, 'project.json'), `${JSON.stringify(meta)}\n`);
-  return dir;
-}
+import { Device, folderName, shownPath } from '../server/device.ts';
+import { ask, boot, folder, REPO_ROOT, talkIn } from './helpers/device.mjs';
 
 test('the folder of a new talk is named after its title', () => {
   const names = [
@@ -101,15 +43,21 @@ test('a new talk is a normal folder in the data folder of the app, with -2 for t
 
 test('the settings name the place and the name of new talks and are kept over a restart, and talks made before stay where they are', { timeout: 60_000 }, async (t) => {
   const { app, create, dataDir, close } = await boot(t);
-  assert.deepEqual((await app.get('/api/device')).data, { location: join(dataDir, 'talks'), name: 'talk-<title>' });
+  assert.deepEqual((await app.get('/api/device')).data, { location: join(dataDir, 'talks'), name: 'talk-<title>', autoBackupMinutes: 15 });
   const before = await create('Before');
   const place = folder(t);
-  assert.deepEqual((await app.patch('/api/device', { location: place, name: '2026 <title>' })).data, { location: place, name: '2026 <title>' });
+  assert.deepEqual((await app.patch('/api/device', { location: place, name: '2026 <title>' })).data, {
+    location: place,
+    name: '2026 <title>',
+    autoBackupMinutes: 15,
+  });
+  assert.equal((await app.patch('/api/device', { autoBackupMinutes: 60 })).data.autoBackupMinutes, 60);
+  assert.equal((await app.patch('/api/device', { autoBackupMinutes: -1 })).data.autoBackupMinutes, 60);
   assert.equal((await create('After')).folder, join(place, '2026 after'));
   assert.equal((await app.patch('/api/device', { location: join(place, 'missing') })).status, 404);
   await close();
   const again = await boot(t, dataDir);
-  assert.deepEqual((await again.app.get('/api/device')).data, { location: place, name: '2026 <title>' });
+  assert.deepEqual((await again.app.get('/api/device')).data, { location: place, name: '2026 <title>', autoBackupMinutes: 60 });
   assert.deepEqual((await again.talks()).map((p) => basename(p.folder)).sort(), ['2026 after', 'talk-before']);
   assert.equal((await again.talks()).find((p) => p.id === before.id).folder, before.folder);
   renameSync(place, `${place}-away`);
@@ -278,7 +226,14 @@ test('a web server has no routes and no fields of the device', { timeout: 60_000
   const login = await ask(running.port, '/api/auth/dev-login', { method: 'POST', headers: own, body: { login: 'ann', isOrgMember: true } });
   const cookie = login.headers['set-cookie'].find((c) => c.startsWith('slides_session=')).split(';')[0];
   const { id } = (await ask(running.port, '/api/projects', { method: 'POST', headers: { ...own, cookie }, body: { title: 'Web' } })).data.project;
-  for (const [method, path] of [['GET', '/api/device'], ['PATCH', '/api/device'], ['POST', '/api/device/open'], ['POST', `/api/projects/${id}/move`]])
+  for (const [method, path] of [['GET', '/api/device'], ['GET', `/api/projects/${id}/git`], ['PATCH', '/api/device'], ['POST', '/api/device/open'], ['POST', `/api/projects/${id}/move`]])
     assert.equal((await ask(running.port, path, { method, headers: { ...own, cookie }, body: method === 'GET' ? undefined : { folder: dirname(dataDir), to: dataDir } })).status, 404, path);
   assert.equal('folder' in (await ask(running.port, '/api/projects', { headers: { cookie } })).data.projects[0], false);
+});
+
+test('a folder in the home folder is displayed with ~, and another one with its whole path', { skip: process.platform === 'win32' }, (t) => {
+  const before = process.env.HOME;
+  t.after(() => void (process.env.HOME = before));
+  process.env.HOME = '/home/ann';
+  assert.deepEqual(['/home/ann/Talks/Low Energy', '/home/anna/Talks', '/home/ann'].map(shownPath), ['~/Talks/Low Energy', '/home/anna/Talks', '/home/ann']);
 });

@@ -238,7 +238,7 @@ test('a bundle is turned by a drag in the editor, shown in the Surface pane with
   assert.ok(Math.abs(turned.azimuth + 60) > 10, `the azimuth is ${turned.azimuth}`);
   assert.ok(turned.elevation > 32, `the elevation is ${turned.elevation}`);
   const PANES = '#beeson-edit-panel-format .ed-panes';
-  await page.waitFor(`document.querySelector('${PANES}')?.dataset.pane === 'surface'`);
+  await page.waitFor(`!!document.querySelector('${PANES} [data-pane="surface"]')`);
   const sections = await page.evaluate(`[...document.querySelectorAll('${PANES} .ed-sec > h5')].map((h) => h.textContent)`);
   assert.ok(sections.includes('Camera') && !sections.includes('Heights'), JSON.stringify(sections));
   await page.evaluate(`window.BeesonEditor.exec('surface.useView')`);

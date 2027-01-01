@@ -9,6 +9,7 @@ const make = () => {
     load: (path) => did.push(path),
     reveal: () => did.push('reveal'),
     cover: () => did.push('cover'),
+    showHistory: () => did.push('history'),
   });
   return { talk, take: () => did.splice(0) };
 };
@@ -48,8 +49,23 @@ test('a talk in front is not replaced by a late answer of the home page, and an 
   talk.cache('b');
   assert.deepEqual(take(), ['/project/a', 'reveal']);
   talk.home();
-  talk.open('a', true);
+  talk.open('a', 'update-theme');
   assert.deepEqual(take(), ['cover', '/project/a?update-theme']);
+});
+
+test('the cached talk is revealed with its History panel and is not loaded again, and another talk is loaded with it', () => {
+  const { talk, take } = make();
+  talk.cache('a');
+  talk.open('a', 'history');
+  assert.deepEqual(take(), ['/project/a', 'history']);
+  talk.drew('a');
+  talk.home();
+  talk.open('a', 'history');
+  assert.deepEqual(take(), ['reveal', 'cover', 'history', 'reveal']);
+  talk.home();
+  talk.open('b', 'history');
+  talk.drew('b');
+  assert.deepEqual(take(), ['cover', '/project/b?history', 'reveal']);
 });
 
 test('a talk whose page failed to load is loaded again by the next click', () => {

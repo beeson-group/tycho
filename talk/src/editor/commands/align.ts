@@ -396,9 +396,6 @@ export function commands(): Command[] {
   return list;
 }
 
-export const heightWritten = (app: App): boolean =>
-  targetsOf(app).flatMap(sizedOf).some((m) => m.matches(RESIZABLE) && m.getBoundingClientRect().width > 0 && declarationProblem(m.localName, [...m.classList], 'height', '1px') === null);
-
 export function install(app: App): void {
   for (const c of commands()) app.commands.define(c);
 }

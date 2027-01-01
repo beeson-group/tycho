@@ -1,7 +1,6 @@
 {
   "name": "tycho-talk-desktop",
   "productName": "tycho.talk",
-  "version": "0.1.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -9,12 +8,16 @@
   "scripts": {
     "start": "electron .",
     "typecheck": "tsc --noEmit",
-    "test": "node test/run.mjs && node test/run.mjs --packaged && node --test test/kill.mjs",
-    "package": "node package.mjs"
+    "test": "node --test test/exports.mjs && node test/run.mjs && node test/run.mjs --packaged && node --test test/kill.mjs",
+    "package": "node package.mjs",
+    "installer": "node installer.mjs",
+    "test:installer": "node --test test/installer.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "dugite": "3.3.4",
     "electron": "45.8.3",
+    "electron-winstaller": "5.4.4",
     "typescript": "^7.0.2"
   }
 }

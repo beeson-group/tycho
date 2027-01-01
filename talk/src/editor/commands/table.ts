@@ -1394,7 +1394,7 @@ function installBars(app: App): void {
     cancelAnimationFrame(frame);
     draw();
   };
-  app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], refresh);
+  app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout', 'live'], refresh);
   document.addEventListener('selectionchange', () => {
     if (shown || cellAt(app)) refresh();
   });
@@ -1527,8 +1527,8 @@ export function install(app: App): void {
       kept();
     },
   });
-  rowCommand('table.rowAbove', 'Add Row Above', 80, false, 'Alt+ArrowUp');
-  rowCommand('table.rowBelow', 'Add Row Below', 81, true, 'Alt+ArrowDown');
+  rowCommand('table.rowAbove', 'Add Row Above', 8, false, 'Alt+ArrowUp');
+  rowCommand('table.rowBelow', 'Add Row Below', 8.01, true, 'Alt+ArrowDown');
   const columnCommand = (id: string, label: string, order: number, after: boolean, key: string) => c.define({
     id,
     label,
@@ -1546,8 +1546,8 @@ export function install(app: App): void {
       kept();
     },
   });
-  columnCommand('table.columnBefore', 'Add Column Before', 82, false, 'Alt+ArrowLeft');
-  columnCommand('table.columnAfter', 'Add Column After', 83, true, 'Alt+ArrowRight');
+  columnCommand('table.columnBefore', 'Add Column Before', 8.02, false, 'Alt+ArrowLeft');
+  columnCommand('table.columnAfter', 'Add Column After', 8.03, true, 'Alt+ArrowRight');
   const moveCommand = (id: string, label: string, order: number, kind: Line, way: -1 | 1) => c.define({
     id,
     label,
@@ -1564,16 +1564,16 @@ export function install(app: App): void {
       else if (t.cell) focusCell(t.cell, 'start');
     },
   });
-  moveCommand('table.moveRowUp', 'Move Row Up', 83.1, 'row', -1);
-  moveCommand('table.moveRowDown', 'Move Row Down', 83.2, 'row', 1);
-  moveCommand('table.moveColumnLeft', 'Move Column Left', 83.3, 'column', -1);
-  moveCommand('table.moveColumnRight', 'Move Column Right', 83.4, 'column', 1);
+  moveCommand('table.moveRowUp', 'Move Row Up', 8.1, 'row', -1);
+  moveCommand('table.moveRowDown', 'Move Row Down', 8.11, 'row', 1);
+  moveCommand('table.moveColumnLeft', 'Move Column Left', 8.12, 'column', -1);
+  moveCommand('table.moveColumnRight', 'Move Column Right', 8.13, 'column', 1);
   c.define({
     id: 'table.deleteRow',
     label: 'Delete Row',
     keys: { mac: ['Mod+Alt+Backspace'], other: ['Ctrl+Shift+Backspace'] },
     in: ['text', 'canvas'],
-    menu: menu('delete', 84),
+    menu: menu('delete', 8.2),
     enabled: withCell,
     undoable: true,
     run: (a, arg) => deleteRow(a, need(a, arg)),
@@ -1583,7 +1583,7 @@ export function install(app: App): void {
     label: 'Delete Column',
     keys: { mac: ['Ctrl+Mod+Backspace'], other: ['Alt+Shift+Backspace'] },
     in: ['text', 'canvas'],
-    menu: menu('delete', 85),
+    menu: menu('delete', 8.21),
     enabled: withCell,
     undoable: true,
     run: (a, arg) => deleteColumn(a, need(a, arg)),
@@ -1591,7 +1591,6 @@ export function install(app: App): void {
   c.define({
     id: 'table.header',
     label: 'Header Row',
-    menu: menu('options', 86),
     enabled: withTable,
     checked: (a) => {
       const t = targetOf(a);
@@ -1615,7 +1614,7 @@ export function install(app: App): void {
   c.define({
     id: 'table.delete',
     label: 'Delete Table',
-    menu: menu('table', 88),
+    menu: menu('table', 8.5),
     enabled: withTable,
     undoable: true,
     run: (a, arg) => deleteTable(a, need(a, arg)),
@@ -1626,7 +1625,7 @@ export function install(app: App): void {
     label: 'Merge Cells',
     keys: { mac: ['Ctrl+Mod+M'], other: ['Alt+Shift+M'] },
     in: ['text', 'canvas'],
-    menu: menu('merge', 79.7),
+    menu: menu('merge', 8.3),
     enabled: (a, arg?: unknown) => ready(a) && mergeable(targetOf(a, arg)),
     undoable: true,
     run: (a, arg) => mergeCells(a, need(a, arg)),
@@ -1634,7 +1633,7 @@ export function install(app: App): void {
   c.define({
     id: 'table.unmerge',
     label: 'Unmerge Cells',
-    menu: menu('merge', 79.8),
+    menu: menu('merge', 8.31),
     enabled: (a, arg?: unknown) => ready(a) && unmergeable(targetOf(a, arg)),
     undoable: true,
     run: (a, arg) => unmergeCells(a, need(a, arg)),
@@ -1651,14 +1650,14 @@ export function install(app: App): void {
   c.define({
     id: 'table.selectRow',
     label: 'Select Row',
-    menu: menu('select', 79),
+    menu: menu('select', 8.4),
     enabled: withCell,
     run: (a, arg) => selectLine(a, need(a, arg), 'row'),
   });
   c.define({
     id: 'table.selectColumn',
     label: 'Select Column',
-    menu: menu('select', 79.5),
+    menu: menu('select', 8.41),
     enabled: withCell,
     run: (a, arg) => selectLine(a, need(a, arg), 'column'),
   });

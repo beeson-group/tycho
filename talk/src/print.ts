@@ -1,3 +1,5 @@
+import { failed } from './viewers.ts';
+
 type Viewer = HTMLElement & {
   canvas: HTMLCanvasElement | null;
   renderer: object | null;
@@ -28,8 +30,7 @@ function box(viewer: Viewer): HTMLDivElement {
 }
 
 async function still(viewer: Viewer): Promise<HTMLImageElement | null> {
-  const failed = () => viewer.shadowRoot?.querySelector('.status.error');
-  while (!viewer.renderer && !failed()) await sleep(50);
+  while (!viewer.renderer && !failed(viewer)) await sleep(50);
   if (!viewer.canvas || !viewer.renderer) return null;
   viewer.pause();
   viewer.draw();
@@ -55,7 +56,10 @@ export async function stillViewers(): Promise<void> {
   for (const viewer of viewers) {
     const image = await still(viewer);
     if (image === null) continue;
-    box(viewer).append(image);
+    const leftOut = failed(viewer);
+    const shown = box(viewer);
+    shown.toggleAttribute('data-left-out', leftOut);
+    shown.append(image);
     for (const clone of clones.get(viewer.dataset.still ?? '') ?? []) clone.append(image.cloneNode());
   }
 }

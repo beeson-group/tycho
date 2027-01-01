@@ -2,15 +2,26 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { opens } from '../../../../src/image-file.ts';
 import { DEFAULT_LOGOS, LOGO_LABELS } from '../../../../src/layout.mjs';
 import { api, copyText, type CliToken, type DeletedProject, type LogoName, type Logos, type User } from '../api.ts';
-import { desktop } from '../desktop.ts';
+import { desktop, type Desktop } from '../desktop.ts';
 import { LABELS, SYSTEM_LABELS } from '../desktop-labels.ts';
 import { Action, ago, Avatar, Cog, Dialog, Dropdown, failure, Home, Menu, type MenuEntry, useMenu } from './ui.tsx';
+import { UpdateButton } from './UpdateButton.tsx';
 
 export type Section = 'talks' | 'admin';
 
 export const SECTION_PATHS: Record<Section, string> = { talks: '/', admin: '/admin' };
 
 export type Account = { user: User; signedIn?: boolean; onSignIn: () => void; onLogout: () => void };
+
+const withoutMenuBar = ({ run }: Desktop): MenuEntry[] => [
+  null,
+  { label: LABELS.openFolder, onSelect: () => run('openFolder') },
+  { label: LABELS.cloneRepository, onSelect: () => run('cloneRepository') },
+  { label: SYSTEM_LABELS.settings, onSelect: () => run('settings') },
+  { label: SYSTEM_LABELS.checkForUpdates, onSelect: () => run('checkForUpdates') },
+  null,
+  { label: SYSTEM_LABELS.quit, onSelect: () => run('quit') },
+];
 
 type Props = {
   account: Account;
@@ -35,9 +46,14 @@ export function Shell({ account: { user, signedIn, onSignIn, onLogout }, deleted
     ...(user.role === 'admin' ? [{ label: 'Administration', onSelect: () => onGo('admin') }] : []),
   ];
   const signIn: MenuEntry[] = signedIn === undefined ? [] : [null, { label: LABELS.signIn, onSelect: onSignIn }];
-  const items: MenuEntry[] = hasAccount
-    ? [null, logos, ...(desktop ? [] : web), ...recent, null, { label: 'Sign Out', onSelect: onLogout }]
-    : [logos, ...recent, ...signIn];
+  const items: MenuEntry[] = [
+    ...(hasAccount ? [null] : []),
+    logos,
+    ...(desktop ? [] : web),
+    ...recent,
+    ...(hasAccount ? [null, { label: 'Sign Out', onSelect: onLogout }] : signIn),
+    ...(desktop && desktop.platform !== 'darwin' ? withoutMenuBar(desktop) : []),
+  ];
   return (
     <div className="browser">
       <header className="tool">
@@ -50,6 +66,7 @@ export function Shell({ account: { user, signedIn, onSignIn, onLogout }, deleted
       <button type="button" className="me" aria-label={label} aria-haspopup="menu" aria-expanded="false" onClick={(e) => me.toggle(e.currentTarget)}>
         {hasAccount ? <Avatar name={name} url={user.avatarUrl} /> : <Cog />}
       </button>
+      {desktop && <UpdateButton desktop={desktop} />}
       {me.anchor && (
         <Menu
           anchor={me.anchor}

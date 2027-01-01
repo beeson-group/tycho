@@ -573,7 +573,7 @@ export class DeviceSync {
     const own = metaOf(record);
     const changed = META.filter((name) => (base ? base.value.here[name] !== own[name] : !there));
     const next = { ...own, ...there, ...Object.fromEntries(changed.map((name) => [name, own[name]])) };
-    const here = await this.apply(record, next);
+    const here = this.apply(record, next);
     const version =
       there && META.every((name) => there[name] === next[name])
         ? part!.version
@@ -581,7 +581,7 @@ export class DeviceSync {
     this.synced.setBase(id, 'project', { version, value: { here, there: next } });
   }
 
-  private async apply(record: ProjectRecord, { title, themeVersion }: Meta): Promise<Meta> {
+  private apply(record: ProjectRecord, { title, themeVersion }: Meta): Meta {
     const { store, pool, onNews } = this.options;
     const { id, kind } = record;
     if (title === record.title && themeVersion === record.themeVersion) return metaOf(record);

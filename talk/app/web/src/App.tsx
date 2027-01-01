@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { api, HttpError, onUnauthorized, type AppConfig, type User } from './api.ts';
-import { desktop, openTalk, type Desktop, type DesktopCommand } from './desktop.ts';
+import { desktop, openTalk, type Desktop, type DesktopCommand, type TalkPart } from './desktop.ts';
 import { AdminView } from './components/AdminView.tsx';
+import { CloneDialog } from './components/CloneDialog.tsx';
 import { DashboardView, type OpenTalk } from './components/DashboardView.tsx';
 import { LoginView } from './components/LoginView.tsx';
 import { SettingsDialog } from './components/SettingsDialog.tsx';
 import { SECTION_PATHS, type Section } from './components/Shell.tsx';
 import { failure, Toast, useLatest } from './components/ui.tsx';
+import { updateText } from './components/UpdateButton.tsx';
 import { WorkspaceView } from './components/WorkspaceView.tsx';
 
 const accounts = typeof BroadcastChannel === 'function' ? new BroadcastChannel('tycho-talk-account') : null;
@@ -39,34 +41,45 @@ export function App() {
 }
 
 function DesktopWindows({ desktop }: { desktop: Desktop }) {
-  const [settings, setSettings] = useState(false);
-  const [error, setError] = useState('');
+  const [shown, setShown] = useState<'settings' | 'clone' | null>(null);
+  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const run = useLatest(async (command: DesktopCommand) => {
-    if (command.name === 'settings') return setSettings(true);
+    if (command.name === 'settings' || command.name === 'clone') return setShown((now) => now ?? command.name);
+    if (command.name === 'checked') return setMessage({ text: updateText(command.update) });
     if (command.name !== 'open') return;
     try {
       const { id, mark } = await api.openFolder(command.folder);
       if (mark === 'update') desktop.showHome();
       else openTalk(desktop, id);
     } catch (err) {
-      setError(failure(err, 'The folder could not be opened'));
+      setMessage({ text: failure(err, 'The folder could not be opened'), error: true });
     }
   });
   useEffect(() => desktop.onCommand((command) => void run.current(command)), []);
   return (
     <>
-      {settings && <SettingsDialog desktop={desktop} onClose={() => setSettings(false)} />}
-      {error && <Toast text={error} error onDone={() => setError('')} />}
+      {shown === 'settings' && <SettingsDialog desktop={desktop} onClose={() => setShown(null)} />}
+      {shown === 'clone' && <CloneDialog desktop={desktop} onError={(text) => setMessage(text ? { text, error: true } : null)} onClose={() => setShown(null)} />}
+      {message && <Toast {...message} onDone={() => setMessage(null)} />}
     </>
   );
 }
 
 function DesktopTalk({ desktop, user, id }: { desktop: Desktop; user: User; id: string }) {
   useEffect(() => {
-    let frame = requestAnimationFrame(() => (frame = requestAnimationFrame(() => desktop.talkDrawn(id))));
-    return () => cancelAnimationFrame(frame);
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(withoutFrames);
+    };
+    const drawn = () => {
+      stop();
+      desktop.talkDrawn(id);
+    };
+    let frame = requestAnimationFrame(() => (frame = requestAnimationFrame(drawn)));
+    const withoutFrames = setTimeout(drawn, 1000);
+    return stop;
   }, [id]);
-  return <WorkspaceView user={user} projectId={id} updateTheme={new URLSearchParams(window.location.search).has('update-theme')} onBack={() => desktop.showHome()} />;
+  return <WorkspaceView user={user} projectId={id} part={window.location.search.slice(1) as TalkPart} onBack={() => desktop.showHome()} />;
 }
 
 function Pages() {
@@ -195,8 +208,8 @@ function Pages() {
 
   if (route.name === 'project') {
     if (desktop) return <DesktopTalk desktop={desktop} user={user} id={route.id} />;
-    const { preloaded, updateTheme } = opened?.id === route.id ? opened : {};
-    return <WorkspaceView user={user} projectId={route.id} preloaded={preloaded} updateTheme={updateTheme} onBack={() => { setOpened(null); navigate('/'); }} />;
+    const { preloaded, part } = opened?.id === route.id ? opened : {};
+    return <WorkspaceView user={user} projectId={route.id} preloaded={preloaded} part={part} onBack={() => { setOpened(null); navigate('/'); }} />;
   }
 
   return (
@@ -205,7 +218,7 @@ function Pages() {
       first={askedDashboard}
       onGo={go}
       onOpenProject={(id, talk) => {
-        if (desktop) return openTalk(desktop, id, talk?.updateTheme);
+        if (desktop) return openTalk(desktop, id, talk?.part);
         setOpened({ id, ...talk });
         navigate(`/project/${encodeURIComponent(id)}`);
       }}

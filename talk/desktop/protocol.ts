@@ -1,4 +1,5 @@
 import type { DevicePorts } from '../app/server/device-server.ts';
+import type { Program } from '../app/server/exports.ts';
 
 export type PageCall =
   | { op: 'open'; width: number; height: number; proxy: string }
@@ -7,7 +8,7 @@ export type PageCall =
 
 export type KeychainCall = { op: 'seal' | 'open'; text: string };
 
-export type ServerRequest = { name: 'start'; dataDir: string; repoRoot: string } | { name: 'stop' } | { name: 'answer'; id: number; value?: unknown; error?: string };
+export type ServerRequest = { name: 'start'; dataDir: string; repoRoot: string; exportProgram: Program } | { name: 'stop' } | { name: 'answer'; id: number; value?: unknown; error?: string };
 export type ServerMessage = ({ name: 'started' } & ServerStarted) | { name: 'page'; id: number; call: PageCall } | { name: 'keychain'; id: number; call: KeychainCall } | { name: 'browse'; url: string } | { name: 'news'; show: boolean } | { name: 'signInFailed'; show: boolean } | { name: 'memory'; short: boolean };
 export type ServerStarted = { origin: string; key: string; session: string; ports: DevicePorts };
 

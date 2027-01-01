@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { BAN, CHECK, CIRCLE_ARROW_UP, DATABASE, EYE, GLOBE, type Glyph, GLYPHS, HOUSE, ICON_GRID, ICON_LINE_WIDTH, OCTICONS, PEOPLE } from '../../../../../web/src/runtime/icons.ts';
+import { BAN, CHECK, CIRCLE_ARROW_UP, CLOUD_ALERT, DATABASE, EYE, GLOBE, type Glyph, GLYPHS, HOUSE, ICON_GRID, ICON_LINE_WIDTH, OCTICONS, PEOPLE } from '../../../../../web/src/runtime/icons.ts';
 
 export const NOTE_MS = 4000;
 const UNDO_MS = 8000;
@@ -328,6 +328,7 @@ export function Toast({ text, error, undo, onDone }: ToastProps) {
   );
 }
 
+const RESTART = { d: ['M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8', 'M21 3v5h-5'] };
 const ICONS = {
   people: PEOPLE,
   eye: EYE,
@@ -342,6 +343,10 @@ const ICONS = {
   chevron: GLYPHS.chevronDown,
   database: DATABASE,
   settings: GLYPHS.settings,
+  download: GLYPHS.download,
+  external: GLYPHS.externalLink,
+  restart: RESTART,
+  'cloud-alert': CLOUD_ALERT,
   ...OCTICONS,
 };
 

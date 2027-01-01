@@ -404,11 +404,13 @@ describe('shapes made by Insert > Shape', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`the commands of Format > Shape are disabled for a locked shape and do not change it, on ${platform}`, async () => {
+    if (platform === 'other') test(`the settings of a shape are disabled for a locked shape and do not change it, on ${platform}`, async () => {
       const page = await shapePage(platform, EVERY);
       await clickText(page, await screen(page, 160, 300));
       assert.equal(await page.evaluate(`window.BeesonEditor.selection()[0]?.matches('.shape.rounded') ?? false`), true);
-      const ids = await page.evaluate(`window.BeesonEditorShell.menuItems('Format', 'Shape').filter((i) => i.command).map((i) => i.command)`);
+      await page.evaluate(`window.BeesonEditorShell.define({ id: 'test.app', label: 'App', run: (app) => { window.app = app; } })`);
+      await exec(page, 'test.app');
+      const ids = await page.evaluate(`window.app.commands.list().map((c) => c.id).filter((id) => /^shape\\.(tone|fill|weight|corner|kind)\\./.test(id))`);
       assert.ok(ids.includes('shape.fill.none') && ids.includes('shape.kind.ellipse'), ids.join(' '));
       const enabled = async () => {
         const out = [];

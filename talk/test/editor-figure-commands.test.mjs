@@ -446,7 +446,7 @@ describe('commands on a figure or its picture', () => {
 
   for (const platform of PLATFORMS) {
     for (const mode of MODES) {
-      if ((platform === 'mac') === (mode === 'dark')) test(`Lock and Unlock of the context menu of a figure and of its picture are written on the figure, on ${platform} in ${mode} mode`, async (t) => {
+      if ((platform === 'mac') === (mode === 'dark')) test(`Lock of the context menu of a figure and of its picture is written on the figure, on ${platform} in ${mode} mode`, async (t) => {
         for (const n of [FIGURE_BOX_PAIR, PLATE_PAIR]) {
           for (const from of ['figure', 'picture']) {
             const page = await load(t, platform, mode, n);
@@ -461,12 +461,12 @@ describe('commands on a figure or its picture', () => {
             await click(page, IMG, { button: 'right' });
             await frames(page);
             const items = await menuItems(page);
-            const unlock = items.find((i) => i.text.startsWith('Unlock'));
-            assert.ok(unlock && !unlock.off, 'Unlock is missing or dimmed in the menu of a locked figure');
-            assert.equal(unlock.text, platform === 'mac' ? 'Unlock⌥⌘L' : 'UnlockCtrl+Shift+L');
+            const lock = items.find((i) => i.text.startsWith('Lock'));
+            assert.ok(lock && !lock.off, 'Lock is missing or dimmed in the menu of a locked figure');
+            assert.equal(lock.text, platform === 'mac' ? 'Lock⌘L' : 'LockCtrl+L');
             for (const name of ['Cut', 'Delete', 'Bring to Front']) assert.ok(items.find((i) => i.text.startsWith(name))?.off, `${name} is live in the menu of a locked figure`);
             for (const name of ['Copy', 'Duplicate']) assert.equal(items.find((i) => i.text.startsWith(name))?.off, false, `${name} is dimmed in the menu of a locked figure`);
-            await chooseItem(page, 'Unlock');
+            await chooseItem(page, 'Lock');
             await byteExact(page);
             await undo(page);
             await frames(page);

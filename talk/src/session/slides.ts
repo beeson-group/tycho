@@ -1,3 +1,4 @@
+import { shared as ends } from '../editor/merge.ts';
 import { classesOf, decodeAttr, tokenize, type Token } from '../editor/tokens.ts';
 
 export type Slide = {
@@ -12,6 +13,7 @@ export type SlideChanges = { slides: number[]; removed?: { slides: number[]; ele
 type Range = { start: number; end: number };
 
 const CELLS = 1 << 18;
+const AROUND = 32;
 
 export const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
 
@@ -145,10 +147,7 @@ function uniqueAnchors(a: string[], b: string[]): [number, number][] {
 }
 
 export const shared = (x: string, y: string) => {
-  let p = 0;
-  while (p < x.length && p < y.length && x[p] === y[p]) p++;
-  let s = 0;
-  while (s < x.length - p && s < y.length - p && x[x.length - 1 - s] === y[y.length - 1 - s]) s++;
+  const [p, s] = ends(x, y);
   return p + s;
 };
 
@@ -176,9 +175,11 @@ function bestPairs(a: string[], b: string[], half: boolean, mid: boolean): [numb
 const inner = (x: string) => x.slice(x.indexOf('>') + 1, x.lastIndexOf('<')).replace(/\s+/g, ' ').trim();
 const words = (x: string) => x.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
 
-function core(x: string, y: string) {
+function core(x: string, y: string, start: number, least: number) {
   if (x.length > y.length) [x, y] = [y, x];
   x = ` ${x} `;
+  const from = Math.max(x.length - least - 1, start - AROUND), to = Math.min(least + 1, start + AROUND);
+  if (from < to && !y.includes(x.slice(from, to))) return 0;
   const h = x.length >> 1, hoistedMiddle = x[h];
   let k = y.length, b = 0, p = -1;
   while (k > 0 && ~(p = y.indexOf(hoistedMiddle, ++p))) {
@@ -199,22 +200,24 @@ function closePairs(a: string[], b: string[], mid: boolean): [number, number][] 
   const n = a.length, m = b.length;
   if ((n + 1) * (m + 1) > CELLS) return [];
   const wa = a.map(words), wb = b.map(words);
-  const ia = a.map(inner), ib = b.map(inner);
+  const ia: string[] = [], ib: string[] = [];
   const gain = (i: number, j: number) => {
-    const [x, y] = wa[i] || wb[j] ? [wa[i], wb[j]] : [ia[i], ib[j]];
-    const s = Math.max(shared(x, y), mid && (i === j || n - i === m - j) ? core(x, y) : 0);
+    const [x, y] = wa[i] || wb[j] ? [wa[i], wb[j]] : [(ia[i] ??= inner(a[i])), (ib[j] ??= inner(b[j]))];
+    const [p, e] = ends(x, y);
+    const s = mid && (i === j || n - i === m - j) ? Math.max(p + e, core(x, y, p, p + e)) : p + e;
     return s > 0 && 2 * s >= Math.min(x.length, y.length) ? s : -1;
   };
+  const gains = a.map(() => new Float64Array(m));
   const score = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
   for (let i = n - 1; i >= 0; i--) {
     for (let j = m - 1; j >= 0; j--) {
-      const g = gain(i, j);
+      const g = (gains[i][j] = gain(i, j));
       score[i][j] = Math.max(score[i + 1][j], score[i][j + 1], g < 0 ? -1 : g + score[i + 1][j + 1]);
     }
   }
   const out: [number, number][] = [];
   for (let i = 0, j = 0; i < n && j < m; ) {
-    const g = gain(i, j);
+    const g = gains[i][j];
     if (g >= 0 && score[i][j] === g + score[i + 1][j + 1]) out.push([i++, j++]);
     else if (score[i][j] === score[i + 1][j]) i++;
     else j++;

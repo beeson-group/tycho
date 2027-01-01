@@ -8,6 +8,7 @@ import { clickText, press, type, typeKeys } from './helpers/editor.mjs';
 import { closeGate, openGate } from './helpers/gate.mjs';
 import { ANSWERS, NET } from './helpers/net.mjs';
 import { post, until } from './helpers/session.mjs';
+import { styledIn } from './helpers/trace.mjs';
 
 const P = 'window.BeesonSession.presence()';
 const el = (slide, selector) => `document.querySelectorAll('.reveal .slides > section')[${slide}].querySelector(${JSON.stringify(selector)})`;
@@ -440,6 +441,66 @@ const highlights = async (page) => {
 };
 const tintOf = (page, expression, name) => page.evaluate(`getComputedStyle(${expression}, '::highlight(${name})').backgroundColor`);
 
+test('the selected text of another person has the tone of the person in each text element, in the dark and the light theme', { timeout: 300_000 }, async (t) => {
+  const { pages: [ana, ben] } = await session(t);
+  await show(ana, 'Two');
+  await show(ben, 'Two');
+  await ben.evaluate(`(() => { const c = ${C}; const all = c.resolved.bind(c); c.resolved = () => all().map((r) => ({ ...r, color: window.testedTone ?? 0 })); return true; })()`);
+  const toneOf = (name) => ben.evaluate(`(() => {
+    const probe = document.body.appendChild(document.createElement('i'));
+    probe.style.backgroundColor = 'color-mix(in srgb, var(${name}) 30%, transparent)';
+    const color = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return color;
+  })()`);
+  const seen = new Set();
+  for (const [selector, text] of [['h2', 'Two'], ['p', 'Second'], ['li', 'Alpha']]) {
+    const own = el(1, selector);
+    await front(ana);
+    await ana.evaluate(`(() => { const e = ${own}; (e.closest('ul') ?? e).focus(); const t = e.firstChild; getSelection().setBaseAndExtent(t, 0, t, ${text.length}); })()`);
+    for (const theme of ['dark', 'light']) {
+      for (const [n, tone] of ['--data-2', '--data-3', '--data-5', '--data-7'].entries()) {
+        await ben.evaluate(`(document.documentElement.dataset.theme = '${theme}', window.testedTone = ${n}, ${C}.app.invalidate('selection'), true)`);
+        await until(async () => (await highlights(ben)) === JSON.stringify({ [`beeson-c${n}`]: [text] }), `the highlight of ${text} in tone ${n} on the page of Ben`);
+        const expected = await toneOf(tone);
+        assert.equal(await tintOf(ben, own, `beeson-c${n}`), expected, `${text} in tone ${n} in the ${theme} theme`);
+        seen.add(expected);
+      }
+    }
+  }
+  assert.ok(seen.size >= 4, `${seen.size} tones`);
+  clean(ana);
+  clean(ben);
+});
+
+test('a value of the page that is not inherited is not computed for the elements of the slides while no text is selected by another person', { timeout: 300_000 }, async (t) => {
+  const { pages: [ana, ben] } = await session(t);
+  await show(ana, 'Two');
+  await show(ben, 'Two');
+  const p = el(1, 'p');
+  const inSlides = await ben.evaluate(`document.querySelectorAll('.reveal *').length`);
+  await ben.evaluate(`CSS.registerProperty({ name: '--measured', syntax: '*', inherits: false })`);
+  let value = 0;
+  const styled = async () => {
+    await front(ben);
+    await frame(ben);
+    return styledIn(ben, async () => {
+      await ben.evaluate(`document.body.style.setProperty('--measured', ${++value})`);
+      await frame(ben);
+    });
+  };
+  assert.ok((await styled()) < inSlides, 'before a selection');
+  await front(ana);
+  await ana.evaluate(`(() => { const p = ${p}; p.focus(); const t = p.firstChild; getSelection().setBaseAndExtent(t, 0, t, 'Second'.length); })()`);
+  await until(async () => (await highlights(ben)).includes('Second'), 'the highlight of the selection of Ana on the page of Ben');
+  await front(ana);
+  await ana.evaluate(`getSelection().collapseToEnd()`);
+  await until(async () => (await highlights(ben)) === '{}', 'the highlight to go when Ana collapses the selection');
+  assert.ok((await styled()) < inSlides, 'after the selection');
+  clean(ana);
+  clean(ben);
+});
+
 test('the selected text of another person is a highlight in the tone of the person, hidden in a preview, until the selection or the session ends', { timeout: 300_000 }, async (t) => {
   const { server, pages: [ana, ben] } = await session(t);
   await show(ana, 'Two');
@@ -587,6 +648,49 @@ test('a pointer move and a scroll over three frames read no layout for presence'
   assert.equal((await drawn(ben)).frames.length, 3);
   assert.ok(framed.all > 0, 'the reads of the page are counted');
   assert.equal(framed.session, 0, 'theme/session.js reads no layout in a pointer move or a scroll over three frames');
+  clean(ana);
+  clean(ben);
+});
+
+test('when Format is opened or closed, the slide is laid out once, and only the parts that depend on its place are refreshed', { timeout: 240_000 }, async (t) => {
+  const { pages: [ana] } = await session(t, ['Ana']);
+  await show(ana, 'Two');
+  await ana.evaluate(`(() => {
+    const app = ${C}.app, deck = app.deck(), layout = deck.layout;
+    window.laidOut = 0;
+    window.refreshed = [];
+    deck.layout = (...args) => {
+      window.laidOut++;
+      return layout.apply(deck, args);
+    };
+    app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], (flags) => window.refreshed.push(...flags));
+  })()`);
+  for (const change of ['the first toggle', 'the second toggle']) {
+    const scale = await ana.evaluate(`${C}.app.deck().getScale()`);
+    await ana.evaluate(`(window.laidOut = 0, window.refreshed = [], window.BeesonEditor.exec('shell.format'))`);
+    await frame(ana);
+    await frame(ana);
+    assert.notEqual(await ana.evaluate(`${C}.app.deck().getScale()`), scale);
+    assert.deepEqual(await ana.evaluate('[window.laidOut, ...new Set(window.refreshed)]'), [1, 'layout'], change);
+  }
+  clean(ana);
+});
+
+test('a flag that is displayed inside its frame in a zoomed slide is displayed above the frame again in the fitted slide', { timeout: 240_000 }, async (t) => {
+  const { pages: [ana, ben] } = await session(t);
+  await show(ana, 'Two');
+  await show(ben, 'Two');
+  await front(ben);
+  await ben.evaluate(`${C}.app.stage.setZoom(2)`);
+  await frame(ben);
+  await ben.evaluate(`(() => { const el = ${C}.app.stage.el; el.scrollTop += ${el(1, 'h2')}.getBoundingClientRect().top - el.getBoundingClientRect().top; })()`);
+  await frame(ben);
+  await select(ana, el(1, 'h2'));
+  await front(ben);
+  await until(() => ben.evaluate(`!!document.querySelector('.flags.inside')`), 'the flag of Ana inside her frame');
+  await ben.evaluate(`${C}.app.stage.setZoom(null)`);
+  for (let i = 0; i < 3; i++) await frame(ben);
+  assert.equal(await ben.evaluate(`document.querySelectorAll('.flags.inside').length`), 0, 'the flag of Ana is still inside her frame three frames after the zoom');
   clean(ana);
   clean(ben);
 });

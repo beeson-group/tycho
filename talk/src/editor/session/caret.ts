@@ -83,7 +83,8 @@ export function runsOf(before: string, after: string): Edit[] {
 
 let last: { before: string; after: string; runs: Edit[] } | null = null;
 
-export function mapOffset(offset: number, before: string, after: string): number {
+export function mapOffset(offset: number, was: string, now: string): number {
+  const [before, after] = [was, now].map((t) => t.replaceAll('\u00a0', ' '));
   if (last?.before !== before || last.after !== after) last = { before, after, runs: runsOf(before, after) };
   let shift = 0;
   for (const run of last.runs) {

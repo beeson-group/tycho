@@ -168,6 +168,32 @@ test('the page of the speaker view finishes loading, so that Firefox does not de
   await page.waitFor(`window.__speaker.document.readyState === 'complete'`);
 });
 
+test('the formulas in the notes are drawn in the speaker view, also those of a formula that is typeset after it was opened', { timeout: 60000 }, async (t) => {
+  const page = await browser.newPage({ width: 1280, height: 800 });
+  t.after(() => page.evaluate('(window.__speaker?.close(), true)').catch(() => {}).then(() => page.close()));
+  await page.goto(`${server.origin}/test/pages/speaker-formulas.html?still`);
+  await page.waitFor(deckSettled);
+  await page.evaluate(`(() => { const open = window.open; window.open = (...args) => (window.__speaker = open.apply(window, args)); return true; })()`);
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, text: 's', unmodifiedText: 's' });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 's', code: 'KeyS', windowsVirtualKeyCode: 83 });
+  const drawn = (words, formulas) => `(() => {
+    const notes = window.__speaker?.document.querySelector('.speaker-controls-notes .value');
+    const glyphs = [...(notes?.querySelectorAll('mjx-container use') ?? [])];
+    return !!notes?.textContent.includes('${words}') && notes.querySelectorAll('mjx-container').length === ${formulas} && glyphs.every((glyph) => glyph.getBBox().width > 0);
+  })()`;
+  await page.waitFor(drawn('Before', 3), 10000);
+  const display = `window.__speaker.getComputedStyle(window.__speaker.document.querySelector('.speaker-controls-notes mjx-container[display]')).display`;
+  assert.equal(await page.evaluate(display), 'block', 'a displayed formula is not on a line of its own');
+  await page.evaluate(`(async () => {
+    const notes = Reveal.getSlide(1).querySelector('aside.notes');
+    notes.append(' \\\\(\\\\Xi\\\\)');
+    await MathJax.typesetPromise([notes]);
+    Reveal.slide(1);
+    return true;
+  })()`);
+  await page.waitFor(drawn('A later slide', 2), 10000);
+});
+
 test('a page of another origin neither moves a deck in a frame through the API of Reveal nor is sent its notes', { timeout: 60000 }, async (t) => {
   const other = await serve('.');
   t.after(() => other.close());

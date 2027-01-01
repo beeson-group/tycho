@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { deckUrl, launch, printView, showStep } from './chrome.mjs';
 import { serveTalk } from './folder.mjs';
-import { pptx, stepsOf } from './pptx.mjs';
+import { notesOf, pptx, stepsOf } from './pptx.mjs';
 import { FULL_SIZE, recorder } from './record.mjs';
 import { recordScenes, showFirstFrames } from './scenes.mjs';
 import { listAnimations, recordAnimation } from './animations.mjs';
@@ -38,17 +38,6 @@ const [deck = 'index.html', output = 'slides.pptx'] = positionals;
 
 const listSteps = `[...document.querySelectorAll('.pdf-page')].map((step) => {
   const page = step.getBoundingClientRect();
-  const notes = [...step.querySelectorAll('aside.notes')]
-    .flatMap((aside) => {
-      const copy = aside.cloneNode(true);
-      for (const li of copy.querySelectorAll('li')) {
-        li.prepend('\\n\\n– ');
-        li.append('\\n\\n');
-      }
-      return copy.textContent.split(/\\n\\s*\\n/);
-    })
-    .map((text) => text.replace(/\\s+/g, ' ').trim())
-    .filter(Boolean);
   const videos = [...step.querySelectorAll(${JSON.stringify(still ? 'video' : 'video, .viewer-still')})]
     .filter((video) => video.getClientRects().length && getComputedStyle(video).visibility !== 'hidden'
       && !video.closest('.fragment:not(.visible)'))
@@ -75,7 +64,7 @@ const listSteps = `[...document.querySelectorAll('.pdf-page')].map((step) => {
     top: window.scrollY + page.y,
     continues: !!step.querySelector('.fragment.visible'),
     name: step.querySelector('h1, h2')?.textContent ?? '',
-    notes,
+    notes: (${notesOf})(step),
     videos,
   };
 })`;

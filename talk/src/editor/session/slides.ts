@@ -4,8 +4,6 @@ import { showPlaces, type Navigator } from '../navigator/navigator.ts';
 import { tileSlide } from '../navigator/sorter.ts';
 import { drawInto } from '../navigator/thumbs.ts';
 
-const DECK_COLORS = ['--bg', '--text', '--subtle', '--muted', '--line', '--violet', '--accent'];
-
 export type SlideHooks = {
   row(slide: Element): HTMLElement | null;
   tiles(): Map<Element, HTMLElement>;
@@ -43,8 +41,6 @@ export function slideHooks(app: App): SlideHooks {
     all: () => [...app.slides().querySelectorAll('section')].filter((s) => !s.querySelector('section') && !s.matches('[data-generated]')),
     picture(host, slide, width) {
       const { offsetWidth, offsetHeight } = app.slides() as HTMLElement;
-      const deck = getComputedStyle(app.slides());
-      for (const name of DECK_COLORS) host.style.setProperty(name, deck.getPropertyValue(name));
       drawInto(host, slide, { width: offsetWidth || 1920, height: offsetHeight || 1080 }, width);
     },
     marked: () => nav().marked,

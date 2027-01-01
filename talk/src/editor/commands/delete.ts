@@ -6,8 +6,6 @@ import { keepBeside } from './place.ts';
 import { docOf, onSlides } from './slide.ts';
 import { clearRange, selectedRange } from './table.ts';
 import { removeJoining } from '../text/elements.ts';
-import { dissolve } from './order.ts';
-import { groupsOf } from '../model/groups.ts';
 
 function selectedElements(app: App): Element[] {
   return objectsOf(app, app.selection.elements()).filter((el) => el.isConnected && !el.matches('.reveal .slides > section') && !!app.pairing?.elements.has(el));
@@ -38,9 +36,7 @@ export function install(app: App): void {
       await a.history.selecting('Delete', async () => {
         if (kept.length) a.selection.set('elements', kept);
         else a.selection.clear();
-        const ids = outer.flatMap((el) => [el, ...el.querySelectorAll('[data-group]')].flatMap(groupsOf));
         await removeJoining(a, outer.reverse(), 'delete');
-        dissolve(a, ids);
         keep((el, translate) => doc.setTag(el, { translate }, 'move'));
         held((el, translate) => doc.setTag(el, { translate }, 'move'));
       });

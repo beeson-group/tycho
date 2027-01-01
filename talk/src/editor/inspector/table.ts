@@ -1,5 +1,5 @@
 import type { App } from '../app.ts';
-import { fillRange, targetOf } from '../commands/table.ts';
+import { targetOf } from '../commands/table.ts';
 import { MOST, boxOf, columnName, columnsOf, placeOf } from '../table.ts';
 import { button, checkbox, note, numberField, row, section, segmented, type Control, type Run } from './controls.ts';
 
@@ -9,7 +9,7 @@ export function tablePane(app: App, run: Run): Control[] {
   const size = () => {
     const t = targetOf(app);
     if (!t) return '';
-    const b = fillRange(t.table) ?? t.box;
+    const b = t.box;
     const own = t.cell ? boxOf(placeOf(t.cell)!) : null;
     const name = (r: number, c: number) => `${columnName(c)}${r + 1}`;
     const one = !!b && !!own && JSON.stringify(b) === JSON.stringify(own);
@@ -41,14 +41,6 @@ export function tablePane(app: App, run: Run): Control[] {
         { command: 'table.rowBelow', text: 'Below', title: 'Add Row Below' },
       ], 'Add Row')], 'Add'),
       row([button(app, run, { command: 'table.deleteRow', text: 'Delete Row' })]),
-      row([
-        button(app, run, { command: 'table.distributeRows', text: 'Distribute Evenly', title: 'Distribute Rows Evenly' }),
-        button(app, run, { command: 'table.fitRow', text: 'Fit to Content', title: 'Resize Row to Fit Content' }),
-      ]),
-      row([segmented(app, run, [
-        { command: 'table.sortAscending', text: 'Ascending', title: 'Sort Ascending' },
-        { command: 'table.sortDescending', text: 'Descending', title: 'Sort Descending' },
-      ], 'Sort')], 'Sort'),
     ]),
     section('Columns', [
       row([segmented(app, run, [
@@ -56,14 +48,6 @@ export function tablePane(app: App, run: Run): Control[] {
         { command: 'table.columnAfter', text: 'After', title: 'Add Column After' },
       ], 'Add Column')], 'Add'),
       row([button(app, run, { command: 'table.deleteColumn', text: 'Delete Column' })]),
-      row([
-        button(app, run, { command: 'table.distributeColumns', text: 'Distribute Evenly', title: 'Distribute Columns Evenly' }),
-        button(app, run, { command: 'table.fitColumn', text: 'Fit to Content', title: 'Resize Column to Fit Content' }),
-      ]),
-    ]),
-    section('Numbers', [
-      checkbox(app, run, 'table.numbersRight', 'Columns of numbers at the right'),
-      row([button(app, run, { command: 'table.autoAlign', text: 'Auto-Align' })]),
     ]),
     section(null, [row([button(app, run, { command: 'table.delete', text: 'Delete Table' })])]),
   ];

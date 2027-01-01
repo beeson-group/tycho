@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { inflateSync } from 'node:zlib';
-import { deckUrl, launch, printView } from '../scripts/chrome.mjs';
+import { deckUrl, launch, printView, showStep } from '../scripts/chrome.mjs';
 import { serveTalk, talkOf } from '../scripts/folder.mjs';
 import { sendFile, serve } from '../scripts/webdriver.mjs';
 import { decodePng } from './helpers/png.mjs';
@@ -64,6 +64,98 @@ test('the videos of the print view are loaded again one after the other', { time
 
   assert.equal(await page.evaluate(`document.querySelectorAll('video').length`), 4);
   assert.equal(await page.evaluate(`window.loadedAtOnce`), 1);
+});
+
+async function printedVideos(t) {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ motion: true });
+  await printView(page, deckUrl('test/pages/video-steps.html', 'print-pdf&still&pdfPageHeightOffset=0'));
+  const tops = await page.evaluate(`[...document.querySelectorAll('.pdf-page')].map((step) => window.scrollY + step.getBoundingClientRect().top)`);
+  return { page, tops };
+}
+
+test('a step is displayed after a frame without it, since Chrome can leave the parts of an old layer out of a picture', { timeout: PRINT }, async (t) => {
+  const { page, tops } = await printedVideos(t);
+  for (const n of [0, 2]) {
+    await page.evaluate(`(() => {
+      const title = document.querySelectorAll('.pdf-page')[${n}].querySelector('h2');
+      const frames = window.frames${n} = [];
+      requestAnimationFrame(function look() {
+        frames.push({ top: window.scrollY, shown: title.checkVisibility() });
+        requestAnimationFrame(look);
+      });
+    })()`);
+    await showStep(page, tops[n]);
+    await page.waitFor(`window.frames${n}.at(-1).shown`);
+    const frames = await page.evaluate(`window.frames${n}`);
+    assert.ok(frames.some(({ top, shown }) => top === tops[n] && !shown), `step ${n} was displayed in each frame: ${JSON.stringify(frames)}`);
+    assert.equal(frames.at(-1).top, tops[n]);
+  }
+});
+
+test('a step that is displayed again keeps its video, its canvases, its scroll position, and its animations', { timeout: PRINT }, async (t) => {
+  const { page, tops } = await printedVideos(t);
+  await page.evaluate(`(async () => {
+    const step = document.querySelectorAll('.pdf-page')[1];
+    step.insertAdjacentHTML('beforeend', \`<div style="position: absolute; left: 0; top: 0">
+      <style>@keyframes turn { to { opacity: 0.999 } } .turning { animation: turn 1000s linear; transition: all 1s }</style>
+      <canvas width="64" height="64"></canvas><canvas width="64" height="64"></canvas>
+      <div class="scrolls" style="width: 99px; height: 50px; overflow: auto"><div style="height: 999px"></div></div>
+      <p class="turning">Turning</p></div>\`);
+    const [flat, deep] = step.querySelectorAll('canvas');
+    const g = flat.getContext('2d');
+    g.fillStyle = 'rgb(200, 100, 50)';
+    g.fillRect(8, 8, 32, 32);
+    const gl = deep.getContext('webgl');
+    gl.clearColor(0, 0.5, 1, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    step.querySelector('.scrolls').scrollTop = 123;
+    window.transitions = 0;
+    document.addEventListener('transitionrun', () => window.transitions++);
+    window.turning = step.querySelector('.turning').getAnimations()[0];
+    await turning.ready;
+    const video = step.querySelector('video');
+    const sought = new Promise((done) => video.addEventListener('seeked', done, { once: true }));
+    video.currentTime = 0.5;
+    await sought;
+    window.scrollTo(0, ${tops[1]});
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  })()`);
+  const state = () => page.evaluate(`(() => {
+    const step = document.querySelectorAll('.pdf-page')[1];
+    const video = step.querySelector('video');
+    return {
+      time: video.currentTime,
+      paused: video.paused,
+      canvas: step.querySelector('canvas').toDataURL(),
+      scrolled: step.querySelector('.scrolls').scrollTop,
+      began: window.turning.startTime,
+      same: step.querySelector('.turning').getAnimations()[0] === window.turning,
+      transitions: window.transitions,
+      tops: [...document.querySelectorAll('.pdf-page')].map((other) => window.scrollY + other.getBoundingClientRect().top),
+    };
+  })()`);
+  const before = await state();
+  const picture = decodePng(await page.screenshot());
+
+  await showStep(page, tops[1]);
+
+  assert.deepEqual(await state(), before);
+  assert.deepEqual([before.time, before.scrolled, before.same, before.transitions, before.tops], [0.5, 123, true, 0, tops]);
+  const again = decodePng(await page.screenshot());
+  let most = 0;
+  for (let i = 0; i < picture.px.length; i++) most = Math.max(most, Math.abs(picture.px[i] - again.px[i]));
+  assert.ok(most <= 2, `a channel of a pixel of the step differs by ${most}`);
+});
+
+test('a page that gets no frame gives an error within the limit', { timeout: PRINT }, async (t) => {
+  const { page, tops } = await printedVideos(t);
+  await page.evaluate('void (window.requestAnimationFrame = () => 0)');
+
+  await assert.rejects(showStep(page, tops[1], 300), /no frame of the page was displayed within 0\.3 s/);
+
+  assert.equal(await page.evaluate(`document.querySelectorAll('.pdf-page')[1].querySelector('h2').checkVisibility()`), true);
 });
 
 test('a tycho viewer is printed with its scene', { timeout: PRINT }, async (t) => {

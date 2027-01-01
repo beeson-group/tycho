@@ -242,15 +242,3 @@ export function snapResize(from: Box, handle: Handle, box: Box, targets: Targets
   }
   return { box: out, guides, sizes };
 }
-
-export const ANGLE_SNAP = 4;
-export function snapAngle(raw: number, o: { steps: boolean; free: boolean }): { deg: number; held: boolean } {
-  const wrap = (d: number) => ((d % 360) + 360) % 360;
-  if (o.steps) {
-    const deg = wrap(Math.round(raw / 15) * 15);
-    return { deg, held: deg % 45 === 0 };
-  }
-  const major = Math.round(raw / 45) * 45;
-  if (!o.free && Math.abs(raw - major) <= ANGLE_SNAP) return { deg: wrap(major), held: true };
-  return { deg: wrap(Math.round(raw)), held: false };
-}

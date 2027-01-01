@@ -4,13 +4,14 @@ import type { Client } from './client.ts';
 import { bdi, make, style } from './dom.ts';
 import { badge } from './people.ts';
 import type { Resolved } from './presence.ts';
+import { paintRanges } from './ranges.ts';
 
 const NAMED = 3000;
 const FLAGS = 2;
 const OUT = [4, 8];
 const HIT = 32;
 const FLAG = 21;
-const GESTURE = ['beeson-dragging', 'beeson-sizing', 'beeson-rotating'];
+const GESTURE = ['beeson-dragging', 'beeson-sizing'];
 const TONES = ['--data-2', '--data-3', '--data-5', '--data-7'];
 
 const CSS = `
@@ -72,22 +73,17 @@ export function install(client: Client): void {
   let flagsOf = new Map<Element, HTMLElement>();
   let hovered: Element | null = null;
   let chips: { flags: HTMLElement; id: string; x: number; y: number; dx: number; dy: number }[] = [];
-  let kept = { els: new Map<Element, Kept>(), groups: new Map<Element, Element[]>(), carets: new Map<string, Kept & { el: Element; offset: number; from: number; deg: number; line: number; range: Range | null }>(), W: 1, H: 1, edge: -Infinity, height: 0 };
-  const highlights = typeof Highlight === 'function' ? (window.CSS.highlights ?? null) : null;
+  let kept = { els: new Map<Element, Kept>(), carets: new Map<string, Kept & { el: Element; offset: number; from: number; deg: number; line: number; range: Range | null }>(), W: 1, H: 1, edge: -Infinity, height: 0 };
+  const names = TONES.map((_, i) => `beeson-c${i}`);
   const tint = (): void => {
     const root = getComputedStyle(document.documentElement);
-    const names = TONES.map((_, i) => `::highlight(beeson-c${i})`);
-    const hidden = ['html.beeson-previewing', 'html.beeson-playing', 'html:not(.beeson-editor)'].flatMap((h) => names.map((n) => `${h} ${n}`));
     style('highlight', '');
-    document.getElementById('beeson-session-highlight')!.textContent = [
-      ...names.map((n, i) => `${n} { background-color: color-mix(in srgb, ${root.getPropertyValue(TONES[i]).trim() || 'transparent'} 30%, transparent); }`),
-      `${hidden.join(', ')} { background-color: transparent; }`,
-    ].join('\n');
+    document.getElementById('beeson-session-highlight')!.textContent = names
+      .map((n, i) => `html.beeson-editor.has-${n}:not(.beeson-previewing, .beeson-playing) .reveal ::highlight(${n}) { background-color: color-mix(in srgb, ${root.getPropertyValue(TONES[i]).trim() || 'transparent'} 30%, transparent); }`)
+      .join('\n');
   };
-  if (highlights) {
-    tint();
-    new MutationObserver(tint).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-  }
+  tint();
+  new MutationObserver(tint).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
   const schedule = (): void => {
     if (!frame) frame = requestAnimationFrame(draw);
@@ -120,28 +116,20 @@ export function install(client: Client): void {
   };
 
   function measure(els: Element[], carets: Resolved[]): void {
-    const members = new Set([...kept.groups.values()].flat());
-    const known = els.every((el) => kept.els.has(el) || members.has(el)) && carets.every((r) => {
+    const known = els.every((el) => kept.els.has(el)) && carets.every((r) => {
       const k = kept.carets.get(r.client);
       return k?.el === r.caret!.el && k.offset === r.caret!.at && k.from === r.caret!.from;
     });
     if (known && GESTURE.some((c) => document.documentElement.classList.contains(c))) return;
-    const groups = els.length > 1 ? shell.groups(els) : [];
-    const grouped = new Set(groups.flatMap((g) => g.els));
-    const singles = els.filter((el) => !grouped.has(el));
-    const shapes = singles.length || carets.length ? shell.presence.shapes(singles, carets.map((r) => r.caret!)) : { els: [], carets: [], ranges: [] };
+    const shapes = els.length || carets.length ? shell.presence.shapes(els, carets.map((r) => r.caret!)) : { els: [], carets: [], ranges: [] };
     const slides = app.slides() as HTMLElement;
     const box = els.length ? layer.getBoundingClientRect() : null;
     const top = box ? (app.stage?.viewport.top ?? -Infinity) - box.top : -Infinity;
-    kept = { els: new Map(), groups: new Map(), carets: new Map(), W: slides.offsetWidth || 1, H: slides.offsetHeight || 1, edge: top, height: box?.height ?? 0 };
-    singles.forEach((el, i) => {
+    kept = { els: new Map(), carets: new Map(), W: slides.offsetWidth || 1, H: slides.offsetHeight || 1, edge: top, height: box?.height ?? 0 };
+    els.forEach((el, i) => {
       const s = shapes.els[i];
       if (s) kept.els.set(el, { s, at: offset(el) });
     });
-    for (const g of groups) {
-      kept.els.set(g.els[0], { s: g.shape, at: offset(g.els[0]) });
-      kept.groups.set(g.els[0], g.els);
-    }
     carets.forEach((r, i) => {
       const s = shapes.carets[i];
       const { el, at, from } = r.caret!;
@@ -207,21 +195,12 @@ export function install(client: Client): void {
     for (const r of list) for (const el of r.selected) if (on(el)) byEl.set(el, [...(byEl.get(el) ?? []), r]);
     const carets = list.filter((r) => r.caret && on(r.caret.el));
     measure([...byEl.keys()], carets);
-    const head = new Map<Element, Element>();
-    for (const [h, members] of kept.groups) for (const m of members) head.set(m, h);
-    const units = new Map<Element, Resolved[]>();
-    for (const [el, people] of byEl) {
-      const h = head.get(el) ?? el;
-      const all = units.get(h) ?? [];
-      for (const r of people) if (!all.includes(r)) all.push(r);
-      units.set(h, all);
-    }
     const nodes: HTMLElement[] = [];
     const next = new Map<Element, HTMLElement>();
     const placedChips: typeof chips = [];
     let soonest = Infinity;
     const soon = (at: number) => (soonest = Math.min(soonest, at));
-    for (const [el, people] of units) {
+    for (const [el, people] of byEl) {
       const k = kept.els.get(el);
       if (!k) continue;
       const s = moved(k, el);
@@ -250,7 +229,7 @@ export function install(client: Client): void {
         more.setAttribute('aria-hidden', 'true');
         flags.append(more);
       }
-      for (const m of kept.groups.get(el) ?? [el]) next.set(m, flags);
+      next.set(el, flags);
       nodes.push(flags);
     }
     const ranges: Range[][] = TONES.map(() => []);
@@ -267,7 +246,7 @@ export function install(client: Client): void {
       c.dataset.client = r.client;
       Object.assign(c.style, { left: `${(cx / W) * 100}%`, top: `${((cy - length / 2) / H) * 100}%`, height: `${(length / H) * 100}%`, transform: k.deg ? `rotate(${k.deg}deg)` : '' });
       nodes.push(c);
-      if (units.get(head.get(r.caret!.el) ?? r.caret!.el)?.slice(0, FLAGS).includes(r)) continue;
+      if (byEl.get(r.caret!.el)?.slice(0, FLAGS).includes(r)) continue;
       const flags = make('div', 'flags');
       flags.dataset.caret = r.client;
       const tip = { x: cx + (length / 2) * Math.sin(a), y: cy - (length / 2) * Math.cos(a) };
@@ -278,7 +257,7 @@ export function install(client: Client): void {
       nodes.push(flags);
     }
     layer.replaceChildren(...nodes);
-    if (highlights) ranges.forEach((list, i) => (list.length ? highlights.set(`beeson-c${i}`, new Highlight(...list)) : highlights.delete(`beeson-c${i}`)));
+    names.forEach((n, i) => paintRanges(n, ranges[i]));
     flagsOf = next;
     hover(hovered);
     chips = placedChips;
@@ -288,10 +267,11 @@ export function install(client: Client): void {
   }
 
   app.onRefresh(['content', 'selection', 'slide', 'structure'], schedule);
+  app.deck()?.on('resize', schedule);
   client.on('resolved', schedule);
   client.on('ended', () => {
     cell.remove();
-    TONES.forEach((_, i) => highlights?.delete(`beeson-c${i}`));
+    for (const n of names) paintRanges(n, []);
   });
 
   window.addEventListener('pointermove', (ev) => {

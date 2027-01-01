@@ -147,20 +147,24 @@ function markMoved(a: string[], b: string[]): [string[], string[]] | null {
     return out;
   });
   const [restA, restB] = [inA, inB].map((l, k) => l.filter(([from]) => !covered[k][from]));
-  type Shape = { lines: string[]; skeleton: string; words: Set<string>[]; worded: string[] };
+  type Shape = { lines: string[]; skeleton: string; worded: string[] };
   const shapes = new Map<S, Shape>();
   const shape = (s: S) => {
     let out = shapes.get(s);
     if (!out) {
       const lines = linesOf(s[2]).map((l) => l.trim());
-      out = { lines, skeleton: lines.map(skeleton).join('\n'), words: lines.map((l) => new Set(wordsOf(l))), worded: lines.map((l, i) => `${i}\n${l}`).filter((_, i) => WORDED.test(lines[i])) };
+      out = { lines, skeleton: lines.map(skeleton).join('\n'), worded: lines.map((l, i) => `${i}\n${l}`).filter((_, i) => WORDED.test(lines[i])) };
       shapes.set(s, out);
     }
     return out;
   };
+  const shareWord = (l: string, m: string) => {
+    const words = new Set(wordsOf(m));
+    return wordsOf(l).some((w) => words.has(w));
+  };
   const like = (s: S, t: S) => {
     const [u, v] = [shape(s), shape(t)];
-    return u.skeleton === v.skeleton && u.lines.every((l, i) => l === v.lines[i] || wordsOf(l).some((w) => v.words[i].has(w))) && 2 * u.lines.filter((l, i) => l === v.lines[i] && WORDED.test(l)).length > u.worded.length;
+    return u.skeleton === v.skeleton && u.lines.every((l, i) => l === v.lines[i] || shareWord(l, v.lines[i])) && 2 * u.lines.filter((l, i) => l === v.lines[i] && WORDED.test(l)).length > u.worded.length;
   };
   const byLine = (l: S[]) => {
     const out = new Map<string, S[]>();

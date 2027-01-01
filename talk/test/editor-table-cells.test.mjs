@@ -6,7 +6,7 @@ import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { byteExact, click, clickText, drag, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 
-describe('popovers, the fill handle, and cell frames', () => {
+describe('popovers and cell frames', () => {
   const PLATFORMS = ['mac', 'other'];
   const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
   const PANEL = '#beeson-edit-panel-format';
@@ -183,17 +183,17 @@ describe('popovers, the fill handle, and cell frames', () => {
       const page = await load(t, platform);
       const rows = await sheet(page);
       assert.ok(rows.length > 90, `the sheet lists ${rows.length} rows`);
-      const caseKey = platform === 'mac' ? '⇧F3' : 'Shift+F3';
-      const listed = rows.filter((r) => r.keys.split(', ').includes(caseKey)).map((r) => `${r.group} > ${r.label}`);
-      assert.deepEqual(listed, ['Format > Change Case'], `${caseKey} is not listed at Change Case alone`);
+      const boldKey = platform === 'mac' ? '⌘B' : 'Ctrl+B';
+      const listed = rows.filter((r) => r.keys.split(', ').includes(boldKey)).map((r) => `${r.group} > ${r.label}`);
+      assert.deepEqual(listed, ['Format > Bold'], `${boldKey} is not listed at Bold alone`);
       assert.deepEqual(await page.evaluate('window.BeesonEditorShell.sheetClashes()'), [], 'a key is listed at two commands of one pane of the sheet');
       const previous = rows.find((r) => r.label === 'Find Previous').keys;
       await clickText(page, P);
       assert.ok(await selectWords(page, P, 'matplotlib'));
       await frames(page);
-      await press(page, 'Shift+F3');
+      await press(page, 'Mod+B');
       await frames(page);
-      assert.equal(await page.evaluate(`document.querySelector(${js(P)}).textContent.includes('MATPLOTLIB')`), true, 'Shift+F3 does not change the case of the words');
+      assert.equal(await page.evaluate(`document.querySelector(${js(`${P} strong`)})?.textContent`), 'matplotlib', `${boldKey} does not make the words bold`);
       await roundTrip(page);
       await exec(page, 'find.open', 'styles');
       await frames(page);
@@ -234,7 +234,6 @@ describe('popovers, the fill handle, and cell frames', () => {
   }
 
   const cellAt = (r, c) => `.reveal section.present table tr:nth-child(${r + 1}) > :nth-child(${c + 1})`;
-  const paneNote = (page) => page.evaluate(`document.querySelector('${PANEL} .ed-note')?.textContent`);
 
   async function tableSlide(page) {
     await exec(page, 'slide.new.content');
@@ -246,33 +245,6 @@ describe('popovers, the fill handle, and cell frames', () => {
       await type(page, text);
     }
     await frames(page);
-  }
-
-  for (const platform of ['other']) {
-    test(`the fill handle of a range follows the pointer, and the Table pane counts the range during the drag (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await tableSlide(page);
-      const from = middle(await rectOf(page, cellAt(1, 0)));
-      const to = middle(await rectOf(page, cellAt(2, 2)));
-      await drag(page, from, { dx: to.x - from.x, dy: to.y - from.y });
-      await frames(page);
-      assert.match(await paneNote(page), /cells A2:C3$/);
-      const handle = middle(await rectOf(page, '.beeson-table-bars .fill'));
-      const end = middle(await rectOf(page, cellAt(4, 2)));
-      await drag(page, handle, { dy: end.y - handle.y, steps: 12, hold: true });
-      await frames(page);
-      const moved = middle(await rectOf(page, '.beeson-table-bars .fill'));
-      assert.ok(Math.abs(moved.x - handle.x) < 3 && Math.abs(moved.y - end.y) < 3, `the fill handle at ${js(moved)} is not under the pointer at ${js({ x: handle.x, y: end.y })}`);
-      assert.match(await paneNote(page), /cells A2:C5$/, 'the Table pane does not count the range during the drag');
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: handle.x, y: end.y, button: 'left', clickCount: 1 });
-      await page.waitFor(`window.BeesonEditor.state('edit.undo').label === 'Undo Autofill'`);
-      await frames(page);
-      assert.match(await paneNote(page), /cells A2:C5$/);
-      const corner = await rectOf(page, '.beeson-table-bars .cell');
-      const back = middle(await rectOf(page, '.beeson-table-bars .fill'));
-      assert.ok(Math.abs(back.x - corner.right) < 6 && Math.abs(back.y - corner.bottom) < 6, 'the fill handle is not back at the corner of the range after the drag');
-      assert.deepEqual(page.errors, []);
-    });
   }
 
   const frameInside = (page) => page.evaluate(`(() => {
@@ -397,7 +369,7 @@ describe('popovers, the fill handle, and cell frames', () => {
     });
   }
 
-  const TEXT_PANE = ['text.style.body', 'text.formatPainter', 'text.bold', 'text.italic', 'text.strike', 'text.code', 'text.superscript', 'text.subscript', 'text.smaller', 'text.case.upper', 'text.tone.accent', 'text.link', 'text.clear'];
+  const TEXT_PANE = ['text.style.body', 'text.bold', 'text.italic', 'text.underline', 'text.code', 'text.tone.accent', 'text.link', 'text.clear'];
   const dimmed = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} button:disabled')].map((b) => [b.dataset.command || b.textContent, b.title])`);
   const UNUSED = /^text\.(indent|outdent|removeLink|list\.start)$|^(Remove Link|Increase Indent Level|Decrease Indent Level)$/;
 
@@ -418,14 +390,12 @@ describe('popovers, the fill handle, and cell frames', () => {
       const off = [];
       for (const id of TEXT_PANE) if (!(await state(page, id)).enabled) off.push(id);
       assert.deepEqual(off, [], 'a command of the Text pane is dimmed for the list selected as a block');
-      for (const [id, title] of (await dimmed(page)).filter(([id]) => !UNUSED.test(id))) {
-        assert.ok(id === 'text.bigger' && / (because|since|not|only) /.test(title), `the control ${id} is dimmed for the list selected as a block with the tooltip ${js(title)}`);
-      }
+      assert.deepEqual((await dimmed(page)).filter(([id]) => !UNUSED.test(id)), [], 'a control is dimmed for the list selected as a block');
       await click(page, `${PANEL} [data-command="text.bold"]`);
       await frames(page);
       await click(page, `${PANEL} .ed-swatches [data-command="text.tone.accent"]`);
       await frames(page);
-      await click(page, `${PANEL} [data-command="text.smaller"]`);
+      await exec(page, 'text.style.small');
       await frames(page);
       const text = await roundTrip(page, 4);
       assert.match(text, /<ul>\s*<li class="small">(<span class="tone-accent"><strong>|<strong><span class="tone-accent">)Export your matplotlib figure with the styles of the template\. It will show frameless\.(<\/strong><\/span>|<\/span><\/strong>)<\/li>\s*<\/ul>/);

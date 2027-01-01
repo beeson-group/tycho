@@ -9,6 +9,10 @@ export const render = (page) => page.evaluate('window.BeesonEditor.render()');
 export const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
 export const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
 
+export const places = (page, changed = '.ed-num') => page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector *')]
+  .filter((el) => !el.closest('${changed}') && !el.closest('svg') && el.getClientRects().length)
+  .map((el) => { const r = el.getBoundingClientRect(); return [el.localName + '.' + el.className, r.left, r.top, r.width, r.height].join(' '); })`);
+
 const BITS = { Alt: 1, Ctrl: 2, Meta: 4, Shift: 8 };
 
 const NAMED = {
@@ -74,6 +78,17 @@ export async function editorPage(browser, { deck = 'test-deck.html', query = 'ed
   return page;
 }
 
+export async function openTurned(page, selector, tag, css) {
+  assert.equal(page.source.split(tag).length, 2, `the text does not have ${tag} once`);
+  const end = tag.indexOf('>');
+  const styled = tag.includes(' style="') ? tag : `${tag.slice(0, end)} style=""${tag.slice(end)}`;
+  page.source = page.source.replace(tag, styled.replace(/ style="([^"]*)"/, (_, own) => ` style="${own ? `${own}; ` : ''}${css}"`));
+  await page.evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).forEach((el) => { el.style.cssText += '; ${css}'; })`);
+  const status = await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(page.source)})`);
+  assert.deepEqual(status.problems, []);
+  await frames(page);
+}
+
 export async function center(page, selector) {
   const point = await page.evaluate(`(() => {
     const r = [...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => el.getBoundingClientRect()).find((r) => r.width && r.height);
@@ -96,6 +111,19 @@ export async function click(page, at, { button = 'left', count = 1, modifiers = 
   }
 }
 
+export async function modClick(page, at) {
+  const ctrlIsRightClick = process.platform === 'darwin' && (await page.evaluate(`new URLSearchParams(location.search).get('edit-platform')`)) === 'other';
+  if (!ctrlIsRightClick) await click(page, at, { modifiers: 'Mod' });
+  else {
+    await page.evaluate(`(() => {
+      const el = document.elementFromPoint(${at.x}, ${at.y});
+      for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, ctrlKey: true, clientX: ${at.x}, clientY: ${at.y} }));
+      return true;
+    })()`);
+  }
+  await frames(page);
+}
+
 export async function clickText(page, at, options = {}) {
   const point = typeof at === 'string' ? await center(page, at) : at;
   await click(page, point, options);
@@ -104,7 +132,7 @@ export async function clickText(page, at, options = {}) {
     const host = document.elementFromPoint(${point.x}, ${point.y})?.closest('[contenteditable="true"]');
     if (!host || host.contains(document.activeElement)) return false;
     const sel = window.BeesonEditor.selection();
-    return sel.length === 1 && sel[0].contains(host) && !sel[0].matches('.shape, div.math') && !sel[0].hasAttribute('data-group');
+    return sel.length === 1 && sel[0].contains(host) && !sel[0].matches('.shape, div.math');
   })()`;
   if (await page.evaluate(boxed)) await click(page, point, options);
 }

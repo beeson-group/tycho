@@ -4,11 +4,10 @@ import { modelOf } from '../steps.ts';
 import { COMMON, PLAIN, codeAt, dimLines, hljsOf, languageOf, languages, nameOf, selectedLines, stepsOf } from '../commands/code.ts';
 import { injectStyle, make } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
-import { closeMenus, menuOpen, openMenu, type MenuItem } from '../ui/menu.ts';
-import { button, checkbox, keepFocus, note, section, textField, type Control, type Run } from './controls.ts';
+import type { MenuItem } from '../ui/menu.ts';
+import { button, checkbox, dropdown, keepFocus, note, section, textField, type Control, type Run } from './controls.ts';
 
 const STYLE = `
-.beeson-edit-inspector .ed-lang { width: 100%; justify-content: space-between; }
 .beeson-edit-inspector .ed-groups { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .beeson-edit-inspector .ed-groups li { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 0 4px 0 6px; border-radius: 6px; }
 .beeson-edit-inspector .ed-groups li:hover { background: var(--ed-hover); }
@@ -20,45 +19,30 @@ const STYLE = `
 .beeson-edit-inspector .ed-groups .empty { color: var(--ed-muted); }
 `;
 
-function languageButton(app: App, run: Run, code: () => Element | null): Control {
-  const b = make('button', 'beeson-edit-select ed-lang');
-  b.type = 'button';
-  b.setAttribute('aria-haspopup', 'menu');
-  b.setAttribute('aria-expanded', 'false');
-  b.setAttribute('aria-label', 'Language of the code');
-  b.title = 'Language of the code, whose words are colored by highlight.js';
-  const text = make('span', 'value');
-  b.append(text, icon('chevron-down', 10));
+function languageRow(app: App, run: Run, code: () => Element | null): Control {
   const now = () => {
     const c = code();
     return c ? languageOf(app, c) : null;
   };
-  const open = (keyboard: boolean) => {
+  const items = (): MenuItem[] => {
     const c = code();
-    if (!c) return;
     const value = now();
     const pick = (language: string | null): MenuItem => ({ label: nameOf(language), checked: value === language, run: () => void run('code.language', { el: c, language }) });
     const known = new Set(languages().map(([n]) => n));
     const common = COMMON.filter(([n]) => known.has(n)).map(([n]) => pick(n));
-    const items: MenuItem[] = [pick(null), pick(PLAIN), { rule: true }, ...common];
-    if (hljsOf()) items.push({ rule: true }, { label: 'All Languages', items: () => languages().map(([n]) => pick(n)) });
-    if (value && value !== PLAIN && !COMMON.some(([n]) => n === value)) items.splice(3, 0, pick(value), { rule: true });
-    openMenu(app, items, { anchor: b.getBoundingClientRect(), placement: 'below', owner: b, keyboard, label: 'Language', className: 'select' });
+    const list: MenuItem[] = [pick(null), pick(PLAIN), { rule: true }, ...common];
+    if (hljsOf()) list.push({ rule: true }, { label: 'All Languages', items: () => languages().map(([n]) => pick(n)) });
+    if (value && value !== PLAIN && !COMMON.some(([n]) => n === value)) list.splice(3, 0, pick(value), { rule: true });
+    return list;
   };
-  b.addEventListener('pointerdown', (ev) => {
-    ev.preventDefault();
-    if (menuOpen() && b.getAttribute('aria-expanded') === 'true') closeMenus();
-    else open(false);
+  return dropdown(app, {
+    label: 'Language',
+    value: () => nameOf(now()),
+    items,
+    enabled: () => !!code(),
+    title: () => 'Language of the code, whose words are colored by highlight.js',
+    warning: () => (hljsOf() ? '' : 'theme/vendor/reveal/highlight.js is not loaded in the deck, so its code cannot be colored.'),
   });
-  b.addEventListener('click', (ev) => {
-    if (ev.detail === 0) open(true);
-  });
-  const sync = () => {
-    b.disabled = !code();
-    text.textContent = nameOf(now());
-  };
-  sync();
-  return { el: b, sync };
 }
 
 function groupList(app: App, run: Run, code: () => Element | null): Control {
@@ -126,10 +110,7 @@ export function codePane(app: App, run: Run): Control[] {
     return s ? (s[0] === s[1] ? `Line ${s[0]} is selected in the code.` : `Lines ${s[0]}–${s[1]} are selected in the code.`) : '';
   };
   return [
-    section('Language', [
-      languageButton(app, run, code),
-      note(() => (hljsOf() ? '' : 'theme/vendor/reveal/highlight.js is not loaded in the deck, so its code cannot be colored.'), () => true),
-    ]),
+    section(null, [languageRow(app, run, code)]),
     section('Lines', [
       checkbox(app, run, 'code.numbers', 'Number the lines'),
       note(() => app.commands.state('code.numbers').why ?? ''),

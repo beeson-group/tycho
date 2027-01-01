@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, press } from './helpers/editor.mjs';
+import { byteExact, editorPage, press } from './helpers/editor.mjs';
 import { CONTRAST } from '../../web/src/runtime/icons.ts';
 
 const clipAtEnd = `(async () => {
@@ -322,6 +322,44 @@ test('a flip with the key d in the show of Presenter View is followed by the edi
   assert.deepEqual(page.errors, []);
 });
 
+test('the key d in a show of the editor changes the colors at once while an animation runs, since a flip then ends the page of Chrome, and flips the mode when nothing runs', { timeout: 120000 }, async (t) => {
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const server = await serve('.');
+  t.after(() => server.close());
+  const page = await browser.newPage({ width: 1280, height: 800, motion: true });
+  await page.goto(`${server.origin}/test-deck.html?edit&theme=dark`);
+  await page.waitFor(deckSettled);
+  await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
+  await press(page, 'Mod+Enter');
+  const show = `document.querySelector('.beeson-edit-show iframe.finished')?.contentWindow`;
+  await page.waitFor(`!!${show}?.document.querySelector('.reveal.ready')`, 30000);
+  const resting = `!${show}.document.activeViewTransition && !${show}.document.getAnimations().some((a) => a.playState === 'running')`;
+  const flip = (start) => page.evaluate(`(async () => {
+    const show = ${show};
+    const before = show.Beeson.theme.get();
+    (${start})(show);
+    await new Promise((done) => setTimeout(done, 100));
+    show.eval(${JSON.stringify(flips.key)});
+    return { atOnce: show.Beeson.theme.get() !== before, flip: !!show.document.activeViewTransition };
+  })()`);
+  const inShadow = `(show) => {
+    const box = show.document.createElement('div');
+    box.attachShadow({ mode: 'open' }).innerHTML = '<div>a</div>';
+    show.Reveal.getCurrentSlide().append(box);
+    box.shadowRoot.firstChild.animate({ opacity: [0, 1] }, 1000).finished.then(() => box.remove());
+  }`;
+  for (const [what, start] of [['a step', '(show) => show.Reveal.next()'], ['an animation in a shadow tree', inShadow]]) {
+    await page.waitFor(resting);
+    assert.deepEqual(await flip(start), { atOnce: true, flip: false }, what);
+    await page.evaluate('new Promise((done) => setTimeout(done, 1200))');
+    await page.waitFor(resting);
+    assert.deepEqual(await flip('() => {}'), { atOnce: false, flip: true }, `after ${what}`);
+  }
+  await page.waitFor(resting);
+  assert.deepEqual(page.errors, []);
+});
+
 const switchBox = `(() => {
   const b = document.querySelector('.theme-switch').getBoundingClientRect();
   return { width: Math.round(b.width * 10) / 10, height: Math.round(b.height * 10) / 10 };
@@ -342,6 +380,39 @@ test('the mode button and the one of the status bar show the same phase of the M
     await page.waitFor('window.BeesonEditor?.ready.then(() => true)');
     assert.deepEqual(await seen('.theme-switch svg'), moon, theme);
     assert.deepEqual(await seen('.beeson-edit-bottom [aria-label="Flip the mode of the slide"] svg'), moon, theme);
+  }
+});
+
+test('the Moon of the status bar turns with each switch above the circle, in its own ink, and moves no other part', { timeout: 120000 }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844, mobile: true }]) {
+    const page = await editorPage(browser, { query: 'edit', page: size });
+    const turns = (covered) => page.evaluate(`(async () => {
+      const root = document.documentElement;
+      const button = document.querySelector('.beeson-edit-bottom [aria-label="Flip the mode of the slide"]');
+      const moon = button.querySelector('svg');
+      const path = () => moon.lastElementChild.getAttribute('d');
+      const places = () => JSON.stringify([...document.querySelectorAll('.beeson-edit-bottom, .beeson-edit-bottom *:not(path)')].map((el) => { const b = el.getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; }));
+      const cover = document.createElement('div');
+      cover.style.cssText = 'position: fixed; inset: 0; z-index: 2147483647';
+      if (${covered}) document.body.append(cover);
+      const before = Beeson.theme.get();
+      const seen = { paths: new Set(), places: new Set([places()]), inks: new Set(), above: new Set() };
+      button.click();
+      for (const start = performance.now(); performance.now() - start < 1600; await new Promise(requestAnimationFrame)) {
+        seen.paths.add(path());
+        seen.places.add(places());
+        seen.inks.add(getComputedStyle(moon).color);
+        if (root.matches(':active-view-transition')) seen.above.add(moon.style.viewTransitionName && getComputedStyle(root, \`::view-transition-group(\${moon.style.viewTransitionName})\`).zIndex);
+      }
+      cover.remove();
+      return { switched: Beeson.theme.get() !== before, turned: seen.paths.size > 3, places: seen.places.size, inks: seen.inks.size, above: seen.above.has('10000'), end: path(), name: moon.style.viewTransitionName };
+    })()`);
+    const turned = { switched: true, turned: true, places: 1, inks: 1, above: true, end: CONTRAST.filled[0], name: '' };
+    for (const k of [1, 2]) assert.deepEqual(await turns(false), turned, `${size.width} px, switch ${k}`);
+    for (const k of [1, 2]) assert.deepEqual(await turns(true), { ...turned, above: false }, `${size.width} px, covered, switch ${k}`);
+    assert.deepEqual(page.errors, []);
   }
 });
 

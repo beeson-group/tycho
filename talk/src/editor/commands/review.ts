@@ -5,9 +5,6 @@ import { Sorter } from '../navigator/sorter.ts';
 import { Presenter, useTimings, usingTimings } from '../present.ts';
 import { presentAt } from './file.ts';
 import { magicMoveCopy, nextShown, paired, preview, setTransition, transitionOf, type Transition } from '../review/transitions.ts';
-import { MENUS } from '../shell/menubar.ts';
-
-if (!MENUS.includes('Play')) MENUS.splice(MENUS.indexOf('View') + 1, 0, 'Play');
 
 const navOf = (app: App): Navigator => app.nav as Navigator;
 const ready = (app: App): boolean => !!app.pairing?.root;

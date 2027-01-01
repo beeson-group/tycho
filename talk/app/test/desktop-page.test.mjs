@@ -905,6 +905,7 @@ const CARDS = `JSON.stringify([...document.querySelectorAll('.tool, .tool *, .co
 const TIMES = `[...document.querySelectorAll('.tile')].map((e) => { const range = document.createRange(); range.selectNode(e.querySelector('.meta').lastChild); const [time, name] = [range, e.querySelector('.title')].map((at) => at.getBoundingClientRect()); return [time.x - name.x, time.height, time.y - name.y]; })`;
 const HELD = `{ const send = window.fetch; window.fetch = async (...args) => { if (String(args[0]).endsWith('/git/saved')) await new Promise((done) => (window.letGo = done)); return send(...args); }; }`;
 const ON_THE_CLOCK = `{ const [send, later] = [window.fetch, window.setTimeout]; window.asked = 0; window.fetch = (...args) => { if (String(args[0]).endsWith('/git/saved')) window.asked++; return send(...args); }; window.setTimeout = (run, ms, ...more) => later(run, ms === 60_000 ? 50 : ms, ...more); }`;
+const TWO_AT_A_TIME = `{ const send = window.fetch; let now = 0; window.most = window.answered = 0; window.fetch = async (...args) => { if (!String(args[0]).endsWith('/git/saved')) return send(...args); window.most = Math.max(window.most, ++now); await new Promise((done) => setTimeout(done, 200)); const answer = await send(...args); now--; window.answered++; return answer; }; }`;
 const COVERS = `[...document.querySelectorAll('.tile')].filter((e) => e.querySelector('.thumb img')?.complete).length === 2`;
 const markedOf = async (t, options, source) => {
   const { open, machine, running } = await boot(t);
@@ -980,24 +981,49 @@ for (const [width, scheme] of [
     assert.deepEqual(await page.evaluate(`window.standIn.calls.at(-1)`), ['open', talk.id, 'history']);
   });
 
-test('a mark that is not saved is asked for again about once a minute until it is, and a saved one is not', { timeout: 60_000 }, async (t) => {
-  const { page, machine, dir } = await markedOf(t, {}, ON_THE_CLOCK);
-  await page.waitFor(`${MARK}.title === 'Saved to GitHub'`);
-  await wait(300);
-  assert.equal(await page.evaluate('window.asked'), 1);
-  writeFileSync(join(dir, 'notes.txt'), 'one\n');
-  await command(page, { name: 'home' });
-  await page.waitFor(`${MARK}.title === 'Saving…' && window.asked > 4`);
-  for (const args of [
-    ['add', '-A'],
-    ['commit', '-qm', 'By hand'],
-    ['push', '-q', '-u', 'origin', 'HEAD'],
-  ])
-    machine.git(dir, ...args);
-  await page.waitFor(`${MARK}.title === 'Saved to GitHub'`);
-  const asked = await page.evaluate('window.asked');
-  await wait(300);
-  assert.equal(await page.evaluate('window.asked'), asked);
+test(
+  'a mark that is not saved is asked for again about once a minute until it is, while the page is visible, and a saved one is not',
+  { timeout: 60_000 },
+  async (t) => {
+    const { page, machine, dir } = await markedOf(t, {}, ON_THE_CLOCK);
+    await page.waitFor(`${MARK}.title === 'Saved to GitHub'`);
+    await wait(300);
+    assert.equal(await page.evaluate('window.asked'), 1);
+    writeFileSync(join(dir, 'notes.txt'), 'one\n');
+    await command(page, { name: 'home' });
+    await page.waitFor(`${MARK}.title === 'Saving…' && window.asked > 4`);
+    await page.evaluate(`Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })`);
+    await wait(200);
+    const hidden = await page.evaluate('window.asked');
+    await wait(300);
+    assert.equal(await page.evaluate('window.asked'), hidden);
+    await page.evaluate('delete document.visibilityState');
+    await page.waitFor(`window.asked > ${hidden}`);
+    for (const args of [
+      ['add', '-A'],
+      ['commit', '-qm', 'By hand'],
+      ['push', '-q', '-u', 'origin', 'HEAD'],
+    ])
+      machine.git(dir, ...args);
+    await page.waitFor(`${MARK}.title === 'Saved to GitHub'`);
+    const asked = await page.evaluate('window.asked');
+    await wait(300);
+    assert.equal(await page.evaluate('window.asked'), asked);
+  },
+);
+
+test('the marks of the cards are asked for two at a time', { timeout: 60_000 }, async (t) => {
+  const { open, machine } = await boot(t);
+  const page = await open();
+  for (const name of ['halo', 'lunar', 'solar', 'transfer']) {
+    const { project } = await page.ask('/api/projects', { title: name });
+    machine.remote(`ann/${name}`);
+    await page.ask(`/api/projects/${project.id}/git/link`, { repo: `ann/${name}` });
+  }
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: TWO_AT_A_TIME });
+  await page.goto(await page.evaluate('location.href'));
+  await page.waitFor(`window.answered === 4 && document.querySelectorAll('.mark.waiting').length === 4`);
+  assert.equal(await page.evaluate('window.most'), 2);
 });
 
 test('a talk is opened with its History panel by the mark, also when it is already loaded', { timeout: 60_000 }, async (t) => {

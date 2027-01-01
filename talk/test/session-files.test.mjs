@@ -75,6 +75,8 @@ test('while the File Tree is displayed, the Navigator keeps its size and its pla
   const list = `document.querySelector('.beeson-edit-nav .rows')`;
   const place = `(() => { const r = ${list}; return [r.scrollTop, r.scrollHeight, r.clientHeight]; })()`;
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 400, deviceScaleFactor: 1, mobile: false });
+  await page.evaluate('(Reveal.slide(Reveal.getTotalSlides() - 1), true)');
+  await page.waitFor(`${list}.querySelector('.row:last-of-type').getAttribute('aria-current') === 'true'`, 5000);
   await page.waitFor(`(${list}.scrollTop = 1e6, ${list}.scrollTop > 0)`, 5000);
   const before = await page.evaluate(place);
   await showFiles(page);

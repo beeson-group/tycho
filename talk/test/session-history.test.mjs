@@ -224,7 +224,8 @@ test('an open version that is merged into a later one is closed, and a message s
   const when = await ann.evaluate(`(() => {
     const t = new Date(${versions[0].time});
     const time = t.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-    return t.toDateString() === new Date().toDateString() ? time : t.toLocaleDateString(undefined, { month: 'long', day: 'numeric' }) + ', ' + time;
+    const year = t.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' };
+    return t.toDateString() === new Date().toDateString() ? time : t.toLocaleDateString(undefined, { month: 'long', day: 'numeric', ...year }) + ', ' + time;
   })()`);
   assert.deepEqual(await ann.evaluate('window.__toasts'), [`The version of ${when} was merged into a later one.|status`]);
   clean(ann);

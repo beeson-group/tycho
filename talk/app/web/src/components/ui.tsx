@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { BAN, CHECK, CIRCLE_ARROW_UP, EDITOR_GLYPHS, EYE, GLOBE, type Glyph, GLYPHS, HOUSE, ICON_LINE_WIDTH, PEOPLE, REPOSITORY } from '../../../../../web/src/runtime/icons.ts';
+import { BAN, CHECK, CIRCLE_ARROW_UP, EYE, GLOBE, type Glyph, GLYPHS, HOUSE, ICON_GRID, ICON_LINE_WIDTH, OCTICONS, PEOPLE } from '../../../../../web/src/runtime/icons.ts';
 
 export const NOTE_MS = 4000;
 const UNDO_MS = 8000;
@@ -331,17 +331,15 @@ const ICONS = {
   check: CHECK,
   cross: GLYPHS.x,
   chevron: GLYPHS.chevronDown,
-  magnifier: GLYPHS.magnifier,
-  github: EDITOR_GLYPHS.github,
-  repository: REPOSITORY,
+  ...OCTICONS,
 };
 
 export type IconName = keyof typeof ICONS;
 
 export function Icon({ name, label }: { name: IconName; label?: string }) {
-  const { d, filled = [] }: Glyph = ICONS[name];
+  const { d, filled = [], grid = ICON_GRID }: Glyph = ICONS[name];
   return (
-    <svg className="icon" viewBox="0 0 24 24" role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} fill="none" stroke="currentColor" strokeWidth={ICON_LINE_WIDTH} strokeLinecap="round" strokeLinejoin="round">
+    <svg className="icon" viewBox={`0 0 ${grid} ${grid}`} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} fill="none" stroke="currentColor" strokeWidth={ICON_LINE_WIDTH} strokeLinecap="round" strokeLinejoin="round">
       {d.map((path) => (
         <path key={path} d={path} />
       ))}

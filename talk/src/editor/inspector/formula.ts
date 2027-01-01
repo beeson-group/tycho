@@ -207,7 +207,7 @@ export function coloredItem(app: App, c: { name: string; body: string; tone: Ton
   dot.style.setProperty('--swatch', c.tone ? swatchOf(app, c.tone) : 'transparent');
   const b = make('button');
   b.type = 'button';
-  b.title = `Remove the color of ${c.name}`;
+  b.title = `Remove the color of ${c.body}`;
   b.setAttribute('aria-label', b.title);
   b.dataset.command = command;
   b.append(icon('close', 14));

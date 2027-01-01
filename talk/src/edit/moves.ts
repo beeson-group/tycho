@@ -8,11 +8,11 @@ type Tree = { files: Map<string, string>; folders: Map<string, number> };
 
 export class MoveWatcher {
   private readonly root: string;
-  private readonly follow: (moves: Move[]) => Promise<unknown>;
+  private readonly follow: (moves: Move[]) => Promise<Move[]>;
   private tree: Tree | null = null;
   private waiting = '';
 
-  constructor(root: string, follow: (moves: Move[]) => Promise<unknown>) {
+  constructor(root: string, follow: (moves: Move[]) => Promise<Move[]>) {
     this.root = root;
     this.follow = follow;
   }
@@ -40,8 +40,11 @@ export class MoveWatcher {
     this.waiting = '';
     this.tree = now;
     if (!moves.length) return;
-    await this.follow(moves);
-    await this.reset();
+    for (const { from, to } of await this.follow(moves)) {
+      const key = now.files.get(from);
+      if (key && now.files.delete(from)) now.files.set(to, key);
+    }
+    for (const [path, key] of (await this.read()).files) if (now.files.has(path)) now.files.set(path, key);
   }
 
   private time(path: string): Promise<number> {

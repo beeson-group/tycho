@@ -196,7 +196,7 @@ export function install(app: App): void {
     if (!sel.isCollapsed || !n) return false;
     if (n === el.parentNode) return el.parentNode!.childNodes[o - 1] === el;
     if (n instanceof Text && el.contains(n)) return o === n.length && !n.nextSibling && n.parentNode === el;
-    return n instanceof Text && n.previousSibling === el && o === 0 && !n.data;
+    return n instanceof Text && n.previousSibling === el && o === 0;
   };
   document.addEventListener('mousedown', () => (exit = null), true);
   document.addEventListener('keydown', (ev) => {
@@ -209,7 +209,8 @@ export function install(app: App): void {
     if (out && ev.inputType === 'insertText' && ev.data && !ev.defaultPrevented && sel && out.el.isConnected && atEnd(out.el, sel)) {
       ev.preventDefault();
       app.history.beforeTyping(out.host);
-      const text = document.createTextNode(out.el.nextSibling ? ev.data : ev.data.replace(/ $/, '\u00a0'));
+      const next = out.el.nextSibling;
+      const text = document.createTextNode(next && !/^\s/.test(next.textContent!) ? ev.data : ev.data.replace(/ $/, '\u00a0'));
       out.el.after(text);
       sel.collapse(text, text.length);
       out.host.normalize();

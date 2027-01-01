@@ -118,7 +118,6 @@ const req = (method, path, { query = '', body } = {}) => ({ method, path, query,
 
 test('a page of the web app gets the short text, and the disk, the history, and the comments keep the full text', async (t) => {
   const base = mkdtempSync(join(tmpdir(), 'slides-embedded-'));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
   const [root, theme, brand] = ['talk', 'theme', 'brand'].map((name) => join(base, name));
   for (const dir of [root, theme, brand]) mkdirSync(dir);
   writeFileSync(join(root, 'index.html'), DECK);
@@ -127,7 +126,10 @@ test('a page of the web app gets the short text, and the disk, the history, and 
   const show = { userId: 'show:x', name: 'Show', role: 'show', direct: true };
   const start = () => openProject({ root, managed: true, overlays: { theme, brand }, log: () => {} });
   let project = start();
-  t.after(() => project.close());
+  t.after(async () => {
+    await project.close();
+    rmSync(base, { recursive: true, force: true });
+  });
   const get = (path, query, caller = owner) => project.handle(req('GET', path, { query }), path, caller);
   const post = async (path, body) => JSON.parse((await project.handle(req('POST', path, { body }), path, owner)).body);
 

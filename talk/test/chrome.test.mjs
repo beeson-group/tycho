@@ -97,7 +97,7 @@ test('a Chrome that does not answer is reported', { skip: process.platform === '
 });
 
 test('a call to a closed page fails at once, and a call in flight at the close fails with it', { timeout: 60000 }, async (t) => {
-  const browser = await launch({ timeout: 10000 });
+  const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
   const inFlight = page.evaluate('new Promise(() => {})');

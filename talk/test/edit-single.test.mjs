@@ -126,6 +126,7 @@ test('the single web page of a talk, opened alone from a file without a network,
       const page = await browser.newPage();
       await page.goto(deckUrl(file, `?still&theme=${theme}`));
       await page.waitFor('window.Reveal?.isReady?.()', 240_000);
+      await page.evaluate(`document.head.append(Object.assign(document.createElement('style'), { textContent: '*, ::before, ::after { transition: none !important }' }))`);
       pages.push(page);
     }
     for (let step = 0; ; step++) {

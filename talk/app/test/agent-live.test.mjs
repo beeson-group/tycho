@@ -687,7 +687,7 @@ test('an editor of the app typesets the labels of the slides mounted by a copy m
   await editor.goto(`${srv.url}/p/${project.id}/index.html?edit&session`);
   await paused;
   await editor.waitFor(`window.BeesonSession?.client?.()?.connection === 'online'`);
-  assert.equal(await editor.evaluate(`(async () => { await window.BeesonEditor.ready; await window.BeesonEditor.exec('slide.duplicate'); return !!window.MathJax?.startup; })()`), false);
+  assert.equal(await editor.evaluate(`(async () => { await window.BeesonEditor.ready; await window.BeesonEditor.exec('slide.duplicate'); return !!window.MathJax?.startup?.promise; })()`), false);
   await editor.send('Fetch.disable');
   const typeset = `label.querySelector(':scope > mjx-container:not([data-mjx-error]) > svg')`;
   const labels = `[...document.querySelectorAll('.surface > .label, .backdrop > .label')].map((label) => (${typeset} ? 'typeset' : label.textContent))`;

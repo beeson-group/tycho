@@ -6,7 +6,7 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { hashOf, renderHash, tonesOf } from '../src/pdffigure.ts';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { click, editorPage, frames, press, render, state, undo } from './helpers/editor.mjs';
+import { click, editorPage, frames, places, press, render, state, undo } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
@@ -261,9 +261,6 @@ const COUNTED = `{
     pdf = { ...v, pages: async (bytes) => { const n = await v.pages(bytes); window.__counted.push(n); return n; } };
   } });
 }`;
-const places = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector *')]
-  .filter((el) => !el.closest('.ed-num') && !el.closest('svg') && el.getClientRects().length)
-  .map((el) => { const r = el.getBoundingClientRect(); return [el.localName + '.' + el.className, r.left, r.top, r.width, r.height].join(' '); })`);
 
 test('the field Page is shown only for a PDF of more than one page, and the other parts of the Image pane are at the same places for a PDF of one page and of two pages', async () => {
   writeDeck();

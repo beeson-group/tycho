@@ -150,7 +150,10 @@ describe('on Windows', { skip: process.platform !== 'win32' || !process.env.CI }
       `(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').PSObject.Properties.Value | Where-Object { $_ -like '*\\${name}\\*' }`,
     ).replaceAll('"', '');
   const open = (program) => spawn(program, [`--remote-debugging-port=${DEBUGGING_PORT}`], { stdio: 'inherit' });
-  const isEnded = () => powershell(`@(Get-Process | Where-Object Path -like '${installed}\\app-*').Count`) === '0';
+  const inApp = `Get-Process | Where-Object Path -like '${installed}\\app-*'`;
+  const isEnded = () => powershell(`@(${inApp}).Count`) === '0';
+  const endApp = () => powershell(`${inApp} | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0`);
+  after(endApp);
 
   test('the setup program installs the app, which starts, is opened at login, and has no address of an icon to request', async () => {
     assert.deepEqual(files.toSorted(), [packed, WINDOWS_SETUP].toSorted());
@@ -190,7 +193,7 @@ describe('on Windows', { skip: process.platform !== 'win32' || !process.env.CI }
     assert.equal(icon(), newerProgram);
     assert.ok(existsSync(join(folderOfUpdate, updateFileOf(NEWER))));
     rmSync(newer, { recursive: true, force: true });
-    powershell(`${withWindow} | Stop-Process -Force`);
+    endApp();
     await until(isEnded, 'the end of the newer version');
     open(loginItem());
     await until(isNewerOpen, 'the window of the newer version, opened as at login');

@@ -476,6 +476,7 @@ const CHANGES = new RegExp([
   '^(edit\\.cut|selection\\.editText|insert\\.stack)$',
 ].join('|'));
 const INSIDE = /^(edit\.paste(AndMatchStyle)?|element\.delete)$/;
+const AT_CARET = /^(text\.|edit\.(cut|paste))/;
 
 export const fieldOf = (app: App): HTMLElement | null => {
   const f = document.activeElement;
@@ -494,6 +495,7 @@ export function install(app: App): void {
   const inField = (a: App, id: string) => (id === 'edit.cut' || INSIDE.test(id)) && !!fieldOf(a);
   app.commands.veto((a, c) => !inField(a, c.id) && (CHANGES.test(c.id) || (INSIDE.test(c.id) && (a.selection.kind === 'text' || !!selectedRange(a)))) && lockedSelection(a));
   app.commands.veto((a, c) => c.id === 'element.delete' && !inField(a, c.id) && a.selection.kind !== 'text' && a.selection.elements().length > 0 && a.selection.elements().every((el) => !!el.closest('[data-locked]')));
+  app.commands.veto((a, c) => (AT_CARET.test(c.id) || (c.id === 'element.delete' && a.selection.kind !== 'slides')) && !!a.hostOf(document.activeElement)?.closest('[data-locked]'));
   document.addEventListener('beforeinput', (ev) => {
     if (ev.target instanceof Element && ev.target.closest('.reveal .slides [data-locked]')) ev.preventDefault();
   }, true);

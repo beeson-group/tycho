@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { LARGE } from '../../desktop/sync-files.ts';
 import { SyncThread } from '../../desktop/sync-thread.ts';
 import { SyncAccount, SyncError } from '../../src/sync/talk.ts';
+import { SyncServer } from '../server/sync.ts';
 import { copied, desktopOf, FAST, retitle, type, until } from './helpers/devices.mjs';
 import { appWith, count, edit, keychain, rows, signedIn, statusOf, syncServer } from './helpers/sync.mjs';
 
@@ -269,6 +270,32 @@ for (const isOpen of [true, false])
     assert.deepEqual([asides.length, asides[0].mine.includes('Another title')], [1, true]);
     for (const desktop of [a, again]) assert.ok(fileIn(desktop, 'Both').includes('<h1>One title</h1>'));
   });
+
+test('an edit that the server refuses is taken out of the open talk, and its text is kept, also after a restart', async (t) => {
+  const { server, a, b, startAgain } = await twoDesktops(t, ['Open']);
+  const { id } = recordOf(a, 'Open');
+  let isRefused = true;
+  const { handle } = SyncServer.prototype;
+  t.mock.method(SyncServer.prototype, 'handle', async function (req, res, url) {
+    if (!isRefused || req.method !== 'POST' || !url.pathname.endsWith('/changes')) return handle.call(this, req, res, url);
+    req.resume();
+    res.writeHead(413, { 'content-type': 'application/json' }).end(JSON.stringify({ code: 'too-large', error: 'too large' }));
+  });
+  const session = await openIn(a, 'Open');
+  type(session, ' refused');
+  await until(() => a.syncing.asides(id).length, 'the kept text');
+  const kept = a.syncing.asides(id);
+  assert.deepEqual([kept.length, kept[0].mine.includes(' refused'), kept[0].base.includes(' refused')], [1, true, false]);
+  await until(() => !session.authority.text.includes(' refused'), 'the edit to be taken out');
+  isRefused = false;
+  type(session, ' later');
+  await until(() => fileIn(b, 'Open').includes(' later'), 'the next edit on the second device');
+  assert.ok(!fileIn(b, 'Open').includes(' refused'));
+  await until(async () => !(await a.marks()).Open, 'the mark to be gone');
+  const again = await startAgain(a, true);
+  assert.deepEqual(again.syncing.asides(id), kept);
+  assert.ok(!(await openIn(again, 'Open')).authority.text.includes(' refused'));
+});
 
 test('an edit is sent without the browser after the answer to a renewal was lost', async (t) => {
   const server = await syncServer(t);

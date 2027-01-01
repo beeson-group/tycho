@@ -1,15 +1,28 @@
+import { app } from 'electron';
 import { spawnSync } from 'node:child_process';
-import { basename, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
 
+const folder = resolve(process.execPath, '..', '..');
+const program = basename(process.execPath);
+const programOfEveryVersion = join(folder, program);
+const update = (change: string) => spawnSync(join(folder, 'Update.exe'), [change, program]);
 const EVENTS = new Map([
-  ['--squirrel-install', '--createShortcut'],
-  ['--squirrel-updated', '--createShortcut'],
-  ['--squirrel-uninstall', '--removeShortcut'],
-  ['--squirrel-obsolete', null],
+  ['--squirrel-install', () => void update('--createShortcut')],
+  ['--squirrel-updated', () => void update('--createShortcut')],
+  [
+    '--squirrel-uninstall',
+    () => {
+      update('--removeShortcut');
+      app.setLoginItemSettings({ openAtLogin: false });
+    },
+  ],
+  ['--squirrel-obsolete', () => {}],
 ]);
 
+export const LOGIN_ITEM = { path: existsSync(programOfEveryVersion) ? programOfEveryVersion : process.execPath };
+
 export function isSquirrelEvent(argument = ''): boolean {
-  const change = EVENTS.get(argument);
-  if (change) spawnSync(resolve(process.execPath, '..', '..', 'Update.exe'), [change, basename(process.execPath)]);
-  return change !== undefined;
+  EVENTS.get(argument)?.();
+  return EVENTS.has(argument);
 }

@@ -110,6 +110,7 @@ jobs:
           name: installer-${{ matrix.os }}
           path: talk/desktop/dist/installer/*
           compression-level: 0
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 90 }}
           if-no-files-found: error
 
   release:

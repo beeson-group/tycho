@@ -82,12 +82,12 @@ export function install(app: App): void {
   if (!hostBar()) return;
   let told: { fixed: string; entries: BarEntry[] } | null = null;
   let typed = -Infinity;
-  let timer = 0;
+  let due = false;
   const tell = (detail: BarDetail) => document.dispatchEvent(new CustomEvent('beeson:menu-bar', { detail }));
   const look = () => {
-    timer = 0;
     const wait = typed + TYPING_MS - performance.now();
-    if (wait > 0) return void (timer = window.setTimeout(look, wait));
+    if (wait > 0) return void setTimeout(look, wait);
+    due = false;
     const bar = menuBar(app);
     const now = { fixed: fixed(bar), entries: flat(bar) };
     const before = told;
@@ -97,7 +97,8 @@ export function install(app: App): void {
     if (changes.length) tell({ changes: changes.map(changeOf) });
   };
   const soon = () => {
-    timer ||= window.setTimeout(look, SETTLED_MS);
+    if (!due) setTimeout(look, SETTLED_MS);
+    due = true;
   };
   window.addEventListener('keydown', () => {
     typed = performance.now();

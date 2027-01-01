@@ -68,10 +68,6 @@ export class Replica {
     return this.flight !== null;
   }
 
-  get flying(): Patch[] | null {
-    return this.flight?.patches ?? null;
-  }
-
   get unanswered(): boolean {
     return this.flight !== null && !this.flight.answered;
   }
@@ -107,7 +103,7 @@ export class Replica {
     if (!this.flight && this.mine === this.base) this.places = [];
   }
 
-  outgoing(held?: (text: string) => string[], shape = (patches: Patch[], _base: string) => patches): OpRequest | null {
+  outgoing(held?: (text: string) => string[]): OpRequest | null {
     if (this.flight || this.needsResync || this.blocked || this.n < this.waitFor || this.mine === this.base) return null;
     let patches = this.ours(this.base);
     if (held) {
@@ -115,7 +111,6 @@ export class Replica {
       patches = patches.filter((p) => !paths.some((path) => p.text.includes(path)));
       if (patches.length && held(apply(this.base, patches)).length) return null;
     }
-    patches = shape(patches, this.base);
     if (patches.length === 0) return null;
     this.flight = { client: this.id, seq: ++this.seq, patches, answered: false, accepted: null };
     return { client: this.id, seq: this.seq, base: this.version, patches };
@@ -193,23 +188,6 @@ export class Replica {
     this.needsResync = false;
     this.settle();
     return merged === before ? null : merged;
-  }
-
-  moveTo(text: string, v: Version, sent: 'there' | 'again' | 'not', move: (from: string, text: string, patches: Patch[]) => Patch[]): void {
-    const { epoch, n } = parseVersion(v)!;
-    const { flight, mine } = this;
-    const known = (sent !== 'not' && flight?.patches) || [];
-    const again = sent === 'again' ? move(this.base, text, known) : [];
-    const from = apply(this.base, known);
-    const to = apply(text, again);
-    const ours = move(from, to, this.ours(from));
-    this.remine(to, ours, ours);
-    this.others = moveOffsets(this.others, mine, this.mine);
-    this.flight = again.length ? { ...flight!, patches: again, answered: false, accepted: null } : null;
-    [this.base, this.epoch, this.n] = [text, epoch, n];
-    this.waitFor = -1;
-    this.needsResync = false;
-    this.settle();
   }
 
   private resyncBase(at: { epoch: string; n: number }, applied?: number): string {

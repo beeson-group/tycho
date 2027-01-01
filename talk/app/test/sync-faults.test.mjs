@@ -31,61 +31,12 @@ test('a part whose head cannot be opened is left out by every device, and is wri
 
 test('a change whose content has another form is passed over by every device', async (t) => {
   const { ann, first, second } = await shared(t);
-  for (const content of [null, [], { patches: [] }, { sum: '0', patches: [], restores: 7 }, { sum: '0', patches: [], restores: [[7, 7]] }])
+  for (const content of [null, [], { patches: [] }, { patches: {} }, { sum: 7, patches: [] }, { patches: [{ start: 1, end: 0, text: 'w' }] }])
     await postChange(ann, first, content);
   replaceWords(second, 1, 'Words after it');
   await settle(first, second);
   assert.equal(first.text, DECK.replace('Words of slide 1', 'Words after it'));
   assert.equal((await ann.open(first.id)).text, first.text);
-});
-
-test('a change that the server dropped is sent again by its author, after another device has noticed it', async (t) => {
-  const { server, ben, first, second } = await shared(t);
-  replaceWords(second, 5, 'Words of Ben');
-  replaceWords(first, 0, 'Dropped words');
-  await first.sync();
-  rows(server, 'DELETE FROM changes');
-  replaceWords(first, 1, 'Later words');
-  await first.sync();
-  await settle(first, second);
-  for (const talk of [first, second, await ben.open(first.id)])
-    assert.equal(
-      talk.text,
-      ['Dropped words', 'Later words'].reduce((text, words, i) => text.replace(`Words of slide ${i}`, words), DECK).replace('Words of slide 5', 'Words of Ben'),
-    );
-});
-
-test('a change that the server dropped after two devices had received it is sent again', async (t) => {
-  const { server, ben, first, second } = await shared(t);
-  replaceWords(first, 0, 'Dropped words');
-  await settle(first, second);
-  rows(server, 'DELETE FROM changes');
-  const opened = await ben.open(first.id);
-  assert.equal(opened.text, DECK);
-  replaceWords(opened, 1, 'Later words');
-  await settle(first, second, opened);
-  const text = DECK.replace('Words of slide 0', 'Dropped words').replace('Words of slide 1', 'Later words');
-  for (const talk of [first, second, opened, await ben.open(first.id)]) assert.equal(talk.text, text);
-});
-
-test('a change that was changed on the way once is received after the talk was loaded again', async (t) => {
-  const { ben, first, second } = await shared(t);
-  const { fetch } = ben;
-  let dropped = false;
-  ben.fetch = async (url, init) => {
-    const answer = await fetch(url, init);
-    if (dropped || !url.includes('/changes?')) return answer;
-    dropped = true;
-    const feed = await answer.json();
-    return new Response(JSON.stringify({ ...feed, changes: feed.changes.slice(1) }));
-  };
-  for (const slide of [0, 1]) {
-    replaceWords(first, slide, `Edit ${slide}`);
-    await first.sync();
-  }
-  await second.receive();
-  assert.equal(dropped, true);
-  assert.equal(second.text, first.text);
 });
 
 test('a device notices that the server gives older content of a part, and keeps the text in sync', async (t) => {

@@ -606,9 +606,7 @@ export class SyncServer {
       if (earlier) return earlier;
       this.writtenIn(box[0], id);
       const base = this.numberAt(id, query.get('base'));
-      if (base < talk.oldest) throw new Refusal(409, 'removed', 'it is not known any more whether this change was stored');
-      if (base < talk.upto || base < talk.n - WINDOW || (query.has('newest') && base < talk.n))
-        throw new Refusal(409, 'stale', 'this change is based on a text that is too old', talk.n);
+      if (base < talk.upto || base < talk.n - WINDOW) throw new Refusal(409, 'stale', 'this change is based on a text that is too old', talk.n);
       this.charge(talk.owner, box.length + ROW_BYTES);
       const { n, time } = this.next(id);
       this.all(

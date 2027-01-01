@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { EarlierTexts } from '../../src/edit/earlier.ts';
-import { checksum } from '../../src/session/patch.ts';
 import { parseVersion } from '../../src/session/protocol.ts';
 import { PersonKey, randomBytes, TalkKey, toBase64Url } from '../../src/sync/seal.ts';
 import { SyncAccount } from '../../src/sync/talk.ts';
@@ -366,18 +365,27 @@ test('a change is given to a waiting device at once', { timeout: 60_000 }, async
   assert.ok(second.text.includes('New words'));
 });
 
-test('two people who change the same words at the same time have the same text, with the words that came last', async (t) => {
+test('two people who replace the same words at the same time have the words of one of them, and the words of the other are held for them', async (t) => {
   const server = await syncServer(t);
-  const [first, second] = await together(await server.person('ann'), await server.person('ben'));
-  await settle(first, second);
-  first.edit(first.text.replace('Words of slide 0', 'Words of Ann'));
-  second.edit(second.text.replace('Words of slide 0', 'Words of Ben'));
-  await first.send();
-  await second.send();
-  await settle(first, second);
-  assert.equal(first.text, second.text);
-  assert.equal(count(first.text, 'Words of Ben'), 1);
-  assert.equal(count(first.text, 'Ann'), 0);
+  const people = [await server.person('ann'), await server.person('ben')];
+  for (const order of [
+    [0, 1],
+    [1, 0],
+  ])
+    for (const isReceived of [true, false]) {
+      const talks = await together(...people);
+      await settle(...talks);
+      const words = ['Words of Ann', 'Words of Ben'];
+      for (const [i, talk] of talks.entries()) talk.edit(talk.text.replace('Words of slide 0', words[i]).replace(`Slide ${i + 2}`, `Title ${i}`));
+      const [first, second] = order.map((i) => talks[i]);
+      await first.send();
+      await (isReceived ? second.receive() : second.send());
+      await settle(first, second);
+      const text = DECK.replace('Words of slide 0', words[order[0]]).replace('Slide 2', 'Title 0').replace('Slide 3', 'Title 1');
+      for (const talk of [...talks, await people[0].open(first.id)]) assert.equal(talk.text, text);
+      assert.deepEqual([first.asides.length, second.asides.map(({ base }) => base)], [0, [DECK]]);
+      assert.ok(second.asides[0].mine.includes(words[order[1]]));
+    }
 });
 
 test('several people type at the same time, and each word is in the talk of everybody once', async (t) => {
@@ -610,7 +618,7 @@ test('a change that cannot be opened is passed over by every device, and the edi
   assert.equal(parseVersion(first.version).n, n + 2);
 });
 
-test('newer edits are sent again after an older copy was put back on the server (#942)', async (t) => {
+test('after an older copy was put back, every device has the text of the server, and keeps its own text beside it (#942)', async (t) => {
   const server = await syncServer(t);
   const [first, second] = await together(await server.person('ann'), await server.person('ben'));
   first.edit(first.text.replace('Words of slide 0', 'Words before the copy'));
@@ -619,13 +627,17 @@ test('newer edits are sent again after an older copy was put back on the server 
   const older = await server.copy();
   second.edit(second.text.replace('Words of slide 1', 'Words after the copy'));
   await settle(first, second);
+  const { text } = first;
   await first.write('comments', bytes('newer comment'));
   const { version } = first.parts.get('comments');
   second.edit(second.text.replace('Words of slide 2', 'Words not yet sent'));
+  const unsent = second.text;
   await server.putBack(older);
   await settle(first, second);
-  assert.equal(first.text, second.text);
-  for (const words of ['Words before the copy', 'Words after the copy', 'Words not yet sent']) assert.equal(count(first.text, words), 1, words);
+  for (const talk of [first, second])
+    assert.equal(talk.text, DECK.replace('Words of slide 0', 'Words before the copy').replace('Words of slide 2', 'Words not yet sent'));
+  assert.deepEqual(first.asides, [{ base: text, mine: text }]);
+  assert.deepEqual(second.asides, [{ base: text, mine: unsent }]);
   assert.equal(first.knows(version), false);
   assert.equal(first.knows(first.parts.get('comments').version), true);
   await first.write('comments', bytes('newer comment'));
@@ -633,69 +645,46 @@ test('newer edits are sent again after an older copy was put back on the server 
   assert.equal(textOf(await second.read('comments')), 'newer comment');
 });
 
-test('no edit is lost when an older copy is put back while three people type (#942)', async (t) => {
+test('a change that was stored and is not in the older copy is sent again when its device has not received it', async (t) => {
   const server = await syncServer(t);
-  const people = [await server.person('ann'), await server.person('ben'), await server.person('cy')];
-  const counts = { words: 0, lost: 0, doubled: 0 };
-  for (let seed = 1; seed <= 20; seed++) {
-    const r = random(seed);
-    const talks = await together(...people);
-    for (const talk of talks) talk.foldAfter = 15;
-    const words = [];
-    const type = async (n) => {
-      for (let i = 0; i < n; i++) {
-        words.push(newWord());
-        writeWord(talks[r.int(3)], r, words.at(-1));
-        if (r.chance(0.8)) await talks[r.int(3)].sync();
-      }
-    };
-    await type(20);
-    const older = await server.copy();
-    await type(20);
-    if (r.chance(0.5)) await talks[r.int(3)].send();
-    await server.putBack(older);
-    await type(15);
-    await settle(...talks);
-    for (const talk of talks) assert.equal(talk.text, talks[0].text, `seed ${seed}`);
-    const times = words.map((word) => count(talks[0].text, word));
-    counts.words += words.length;
-    counts.lost += times.filter((n) => n === 0).length;
-    counts.doubled += times.filter((n) => n > 1).length;
-  }
-  t.diagnostic(JSON.stringify(counts));
-  assert.deepEqual([counts.lost, counts.doubled], [0, 0]);
+  const [first, second] = await together(await server.person('ann'), await server.person('ben'));
+  await settle(first, second);
+  const older = await server.copy();
+  first.edit(first.text.replace('Words of slide 0', 'Words of Ann'));
+  assert.equal(await first.send(), true);
+  await server.putBack(older);
+  await settle(first, second);
+  for (const talk of [first, second]) assert.equal(talk.text, DECK.replace('Words of slide 0', 'Words of Ann'));
+  assert.deepEqual(first.asides, []);
 });
 
-test('the edits of more than 1,000 devices are sent again after an older copy was put back', async (t) => {
+test('a device whose changes were all lost with an older copy has the text of the server and its own beside it', async (t) => {
   const server = await syncServer(t);
   const ann = await server.person('ann');
   const talk = await ann.create(DECK);
-  talk.foldAfter = Infinity;
-  const at = DECK.indexOf('.</p>');
-  let text = DECK;
-  const change = async (i) => {
-    const client = toBase64Url(randomBytes(12));
-    const { n: base } = parseVersion(talk.version);
-    const content = { sum: checksum(text), patches: [{ start: at, end: at, text: ` c${i}` }] };
-    await ann.request(
-      'POST',
-      `talks/${talk.id}/changes?client=${client}&seq=1&base=${talk.version}`,
-      await talk.key.seal(`change ${client} 1 ${base}`, bytes(JSON.stringify(content))),
-    );
-    await talk.receive();
-    text = talk.text;
-  };
-  for (let i = 0; i < 60; i++) await change(i);
   const older = await server.copy();
-  for (let i = 60; i < 1070; i++) await change(i);
-  assert.equal(count(text, ' c'), 1070);
+  talk.foldAfter = 5;
+  for (let i = 0; i < 12; i++) {
+    talk.edit(DECK.replace('Words of slide 0', `Words ${i}`));
+    await talk.sync();
+  }
+  const { text } = talk;
   await server.putBack(older);
-  await settle(talk);
-  assert.equal(talk.text, text);
-  assert.equal((await ann.open(talk.id)).text, text);
+  const other = await ann.open(talk.id);
+  other.foldAfter = 5;
+  for (let i = 0; i < 20; i++) {
+    other.edit(other.text.replace('.</p>', ` v${i}.</p>`));
+    await other.sync();
+  }
+  talk.edit(talk.text.replace('Words of slide 1', 'Words not yet sent'));
+  await settle(talk, other);
+  assert.equal(talk.text, other.text);
+  assert.equal(count(talk.text, 'Words not yet sent'), 1);
+  assert.equal(count(talk.text, 'Words 11'), 0);
+  assert.deepEqual(talk.asides, [{ base: text, mine: text.replace('Words of slide 1', 'Words not yet sent') }]);
 });
 
-test('a viewer whose device is ahead of the server follows the text of the server until an editor sends the newer edits', async (t) => {
+test('a viewer whose device is ahead of the server follows the text of the server', async (t) => {
   const server = await syncServer(t);
   const [ann, ben] = [await server.person('ann'), await server.person('ben')];
   const talk = await ann.create(DECK);
@@ -709,33 +698,10 @@ test('a viewer whose device is ahead of the server follows the text of the serve
   await server.putBack(older);
   await seen.receive();
   assert.equal(seen.text, DECK);
-  await talk.sync();
+  talk.edit(talk.text.replace('Words of slide 1', 'Words of Ann'));
+  await settle(talk);
   await seen.receive();
-  assert.ok(seen.text.includes('Words after the copy'));
-});
-
-test('a device without a common text with the server changes nothing and is told so', async (t) => {
-  const server = await syncServer(t);
-  const ann = await server.person('ann');
-  const talk = await ann.create(DECK);
-  talk.foldAfter = Infinity;
-  const older = await server.copy();
-  for (let i = 0; i < 1010; i++) {
-    talk.edit(DECK.replace('Words of slide 0', `Words ${i}`));
-    await talk.sync();
-  }
-  const { text, version } = talk;
-  await server.putBack(older);
-  const other = await ann.open(talk.id);
-  other.foldAfter = 5;
-  for (let i = 0; i < 12; i++) {
-    other.edit(other.text.replace('.</p>', ` v${i}.</p>`));
-    await other.sync();
-  }
-  await assert.rejects(talk.sync(), code(0, 'apart'));
-  assert.deepEqual([talk.text, talk.version], [text, version]);
-  const unchanged = await ann.open(talk.id);
-  assert.equal(unchanged.text, other.text);
+  assert.equal(seen.text, DECK.replace('Words of slide 1', 'Words of Ann'));
 });
 
 test('the desktop app does not open the store of the server', async (t) => {

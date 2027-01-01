@@ -28,8 +28,8 @@ function exportProcesses(): number[] {
   return [...roots, ...roots.flatMap(({ pid }) => below(pid))].map(({ pid }) => pid);
 }
 
-const openTalk = async (desktop: Desktop, title: string, template?: string) => {
-  const id = await makeTalk(desktop.home, title, template);
+const openTalk = async (desktop: Desktop, title: string) => {
+  const id = await makeTalk(desktop.home, title);
   desktop.cached.open(id);
   await until(() => inFront(desktop) === 'talk' && desktop.window.webContents.getURL().endsWith(id), title);
   await editorOf(desktop.window);
@@ -137,14 +137,16 @@ export const checks: [string, (desktop: Desktop) => Promise<void>][] = [
 
 export const last: (typeof checks)[number] = [
   'an app that quits during an export leaves no process and no file behind',
-  async (desktop) => {
+  async ({ home }) => {
     mkdirSync(exportsPlace, { recursive: true });
-    await openTalk(desktop, 'Quit', 'demo');
-    await exportTo(desktop, 'pdf', 'quit.pdf');
+    const file = join(exportsPlace, 'quit.pdf');
+    const id = await makeTalk(home, 'Quit', 'demo');
+    const asked = { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ format: 'pdf', mode: 'dark', to: file }) };
+    assert.ok(await inPage(home, `fetch('/api/projects/${id}/exports', ${JSON.stringify(asked)}).then((r) => r.ok)`));
     const pids = await until(() => {
       const all = exportProcesses();
       return all.length > 1 && all;
     }, 'the processes of the export');
-    writeFileSync(join(dir, 'left.json'), JSON.stringify({ pids, file: join(exportsPlace, 'quit.pdf') }));
+    writeFileSync(join(dir, 'left.json'), JSON.stringify({ pids, file }));
   },
 ];

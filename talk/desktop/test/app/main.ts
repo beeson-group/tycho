@@ -241,6 +241,7 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     },
   ],
   ...windowChecks,
+  ...exportChecks,
   [
     'the app is still running after its window was closed',
     async ({ window, home, server }) => {
@@ -304,7 +305,7 @@ const only = process.argv.at(-1)!.startsWith('--only=') ? process.argv.at(-1)!.s
 startDesktop(system).then(
   async (desktop) => {
     let failed = 0;
-    for (const [name, run] of [...checks, ...exportChecks, ...updateChecks, last]) {
+    for (const [name, run] of [...checks, ...updateChecks, last]) {
       if (only && !name.includes(only)) continue;
       if (runnerWithoutGpu && name === NEEDS_A_GPU) {
         console.log(`skip ${name}, since this runner does not have a GPU`);

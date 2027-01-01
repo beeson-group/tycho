@@ -210,15 +210,20 @@ startDesktop(system)
         await sleep(12);
       }
     };
-    const pull = async (from: Point) => {
+    const grab = async (from: Point, moves = 40) => {
       await mouse(window, 'mouseMoved', from);
       await mouse(window, 'mousePressed', from);
-      for (let n = 1; n <= 40; n++) {
+      for (let n = 1; n <= moves; n++) {
         await mouse(window, 'mouseMoved', { x: from.x - 2 * n, y: from.y - n }, { button: 'left', buttons: 1 });
         await sleep(12);
       }
-      await mouse(window, 'mouseReleased', { x: from.x - 80, y: from.y - 40 });
     };
+    const drop = async (from: Point, moves = 40) => mouse(window, 'mouseReleased', { x: from.x - 2 * moves, y: from.y - moves });
+    const pull = async (from: Point) => {
+      await grab(from);
+      await drop(from);
+    };
+    let held: Point = { x: 0, y: 0 };
     const slideWith = (selector: string) =>
       onDeck(`(() => {
         const slides = [...document.querySelectorAll('.reveal .slides > section')];
@@ -297,10 +302,71 @@ startDesktop(system)
         run: async () => pull(await inWindow(`document.querySelector('.beeson-grip[data-handle=se]')`)),
         after: undo,
       },
+      {
+        name: 'drag, start',
+        on: [onDeck],
+        before: async () => {
+          await slideWith(FIGURE);
+          await select();
+          held = await inWindow('window.measured');
+        },
+        run: () => grab(held, 8),
+        after: async () => {
+          await drop(held, 8);
+          await sleep(1500);
+          await undo();
+        },
+      },
+      {
+        name: 'drag, end',
+        on: [onDeck],
+        before: async () => {
+          await slideWith(FIGURE);
+          await select();
+          held = await inWindow('window.measured');
+          await grab(held, 8);
+        },
+        run: () => drop(held, 8),
+        after: async () => {
+          await sleep(1500);
+          await undo();
+        },
+      },
+      {
+        name: 'resize, start',
+        on: [onDeck],
+        before: async () => {
+          await slideWith(FIGURE);
+          await select();
+          held = await inWindow(`document.querySelector('.beeson-grip[data-handle=se]')`);
+        },
+        run: () => grab(held, 8),
+        after: async () => {
+          await drop(held, 8);
+          await sleep(1500);
+          await undo();
+        },
+      },
+      {
+        name: 'resize, end',
+        on: [onDeck],
+        before: async () => {
+          await slideWith(FIGURE);
+          await select();
+          held = await inWindow(`document.querySelector('.beeson-grip[data-handle=se]')`);
+          await grab(held, 8);
+        },
+        run: () => drop(held, 8),
+        after: async () => {
+          await sleep(1500);
+          await undo();
+        },
+      },
       { name: 'Format', on: [onDeck], run: twice('shell.format') },
       { name: 'Steps', on: [onDeck], run: twice('view.steps') },
       { name: 'History', on: [onDeck], run: twice('file.history') },
       { name: 'Comments', on: [onDeck], run: twice('view.comments') },
+      { name: 'History, later', on: [onDeck], run: twice('file.history') },
       {
         name: 'menus',
         on: [onDeck],
@@ -356,6 +422,25 @@ startDesktop(system)
             return true;
           })()`);
           await until(() => onDeck(`!document.querySelector('.beeson-edit-show')`), 'the end of the show');
+        },
+      },
+      {
+        name: 'Present, end',
+        on: [onDeck],
+        before: async () => {
+          await onDeck(`Reveal.slide(1); Element.prototype.requestFullscreen = async () => {}; Object.defineProperty(Screen.prototype, 'isExtended', { get: () => false }); true`);
+          await onDeck(`void BeesonEditor.exec('file.present'); true`);
+          await until(() => onDeck(`!!document.querySelector('.beeson-edit-show iframe.finished')`), 'the show', 20_000);
+          await sleep(1500);
+        },
+        run: async () => {
+          await onDeck(`(() => {
+            const show = document.querySelector('.beeson-edit-show iframe').contentWindow;
+            show.document.body.dispatchEvent(new show.KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }));
+            return true;
+          })()`);
+          await until(() => onDeck(`!document.querySelector('.beeson-edit-show')`), 'the end of the show');
+          await sleep(1000);
         },
       },
     ];

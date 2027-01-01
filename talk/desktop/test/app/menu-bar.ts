@@ -188,8 +188,8 @@ const inTheMenuBar: [string, (desktop: Desktop) => Promise<void>][] = [
       const code = `'); window.hacked = true; ('`;
       const fake = [{ id: 'Fake', label: 'Fake', enabled: true, submenu: [{ id: code, arg: code, label: 'Leave', role: 'quit', enabled: true }] }];
       await without(desktop, `window.ran = [], BeesonEditor.menuBar.run = (...given) => void window.ran.push(given), true`);
-      await without(desktop, `document.dispatchEvent(new CustomEvent('beeson:menu-bar', { detail: ${JSON.stringify({ bar: fake })} }))`);
-      await inMenu('Leave');
+      const told = `document.dispatchEvent(new CustomEvent('beeson:menu-bar', { detail: ${JSON.stringify({ bar: fake })} }))`;
+      await until(async () => (await without(desktop, told), !!find('Leave')), 'Leave in the menu bar');
       assert.ok(!find('Leave').role);
       find('Leave').click({}, window, window.webContents);
       await until(() => without(desktop, `window.ran.length > 0`), 'the entry of the talk');

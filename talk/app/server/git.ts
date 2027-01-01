@@ -133,7 +133,7 @@ async function identity(dir: string, name: string, email: string): Promise<Recor
   if (!own) return asPerson(name, email);
   const account = await signedIn();
   if (!account) return {};
-  return runGit(dir, ['-c', 'user.useConfigOnly=true', 'var', 'GIT_AUTHOR_IDENT']).then(
+  return runGit(dir, ['var', 'GIT_AUTHOR_IDENT']).then(
     () => ({}),
     () => asPerson(account.name || account.login, account.email),
   );

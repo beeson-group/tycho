@@ -5,7 +5,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
 import { inflateSync } from 'node:zlib';
-import { deckSettled, deckUrl, launch, printView } from '../scripts/chrome.mjs';
+import { deckSettled, deckUrl, launch, printView, showStep } from '../scripts/chrome.mjs';
 import { pptx, stepsOf, zip } from '../scripts/pptx.mjs';
 import { recordScenes } from '../scripts/scenes.mjs';
 import { SURFACE, listAnimations, recordAnimation } from '../scripts/animations.mjs';
@@ -371,8 +371,7 @@ async function printedSteps(page, deck) {
     .map((step) => ({ y: window.scrollY + step.getBoundingClientRect().top, height: step.getBoundingClientRect().height }))`);
   const shots = [];
   for (const { y } of boxes) {
-    await page.evaluate(`window.scrollTo(0, ${y})`);
-    await page.waitFor('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
+    await showStep(page, y);
     shots.push(await page.screenshot({ x: 0, y, width: 1920, height: 1080, scale: 1 }));
   }
   return { heights: boxes.map((b) => b.height), shots };
@@ -383,7 +382,7 @@ const stepOf = (parts, n) => parts.get(relationships(parts, `ppt/slides/slide${n
 
 test('the picture of each step is its page of the print view, the last page too', { timeout: 300000 }, async (t) => {
   const parts = exportDeck('test/pages/print-rows.html');
-  const browser = await launch({ wholeFrames: true });
+  const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ scale });
   const { heights, shots } = await printedSteps(page, 'test/pages/print-rows.html');
@@ -541,7 +540,7 @@ test('a plot is recorded at each step as a loop of its pass and its pause, at th
 });
 
 test('while a surface or a plot is recorded, only its page of the print view is rendered, and every page is rendered again after', { timeout: 300000 }, async (t) => {
-  const browser = await launch({ wholeFrames: true });
+  const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ scale, motion: true });
   await printView(page, deckUrl('test/pages/animations-record.html', 'print-pdf&still&pdfPageHeightOffset=0'));
@@ -567,7 +566,7 @@ test('while a surface or a plot is recorded, only its page of the print view is 
 });
 
 test('the frames of a surface are rendered and encoded a second per DevTools call, and at the size of the video at its pixel ratio and at twice it', { timeout: 600000 }, async (t) => {
-  const browser = await launch({ wholeFrames: true });
+  const browser = await launch();
   t.after(() => browser.close());
   const record = async (ratio) => {
     const page = await browser.newPage({ scale: ratio, motion: true });
@@ -611,7 +610,7 @@ test('with --still, the surfaces and the plots are the pictures of their steps, 
 });
 
 test('a surface is recorded at the size of its box and 24 frames per second by default, and a plot at twice the size of its box and 30', { timeout: 120000 }, async (t) => {
-  const browser = await launch({ wholeFrames: true });
+  const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
   await printView(page, deckUrl('test/pages/animations-record.html', 'print-pdf&still&pdfPageHeightOffset=0'));
@@ -754,7 +753,7 @@ const LAYERS = { mean: 0.005, max: 160, few: 0.0001 };
 test('the still of a recorded slide with the words of a step over it is the picture of the step in the file of --still', { timeout: 600000 }, async (t) => {
   const { parts } = recordDeck();
   const still = recordStillDeck();
-  const browser = await launch({ wholeFrames: true });
+  const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
   const picture = (file, n, label) => {

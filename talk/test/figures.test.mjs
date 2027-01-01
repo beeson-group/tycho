@@ -588,6 +588,13 @@ const fakeLatex = (t, script) => {
 };
 const NO_SHELL = process.platform === 'win32' ? 'the fake latex is a shell script' : false;
 
+test('a figure in which something is not supported by the SVG driver of pgf is not compiled, and the warning of pgf is its error', { skip: NO_SHELL }, async (t) => {
+  const warning = 'Your graphic driver pgfsys-dvisvgm.def does not support blend mode';
+  const fake = fakeLatex(t, `for a do case "$a" in -output-directory=*) echo 'Package pgf Warning: ${warning}. This warning is given only once on input line 2.' > "\${a#*=}/beeson-figure.log";; esac; done`);
+  const out = await compileFigure({ dir: folder(t, {}), name: 'x', source: ORBIT, tools: fake });
+  assert.deepEqual(out.errors, [{ file: 'tikz/x.tex', line: null, message: warning }]);
+});
+
 test('a TeX that ignores the lock compiles nothing of a locked talk', { skip: WITHOUT_TEX || NO_SHELL }, async (t) => {
   alone(t);
   const fake = fakeLatex(t, `for a do shift; case "$a" in -translate-file=*) ;; *) set -- "$@" "$a";; esac; done\nexec '${tools.latex}' "$@"`);

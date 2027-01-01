@@ -2,16 +2,15 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
-import { engineIn } from '../../src/edit/figure-offers.ts';
 import { ENGINE_FOLDER } from '../../src/layout.mjs';
 import { MIME } from '../../src/mime.mjs';
 import { openProject } from '../../theme/edit.mjs';
 
-export async function managed(t, deck, { before = async () => {}, files = {}, cached = true, people = {} } = {}) {
+export async function managed(t, deck, { before = async () => {}, files = {}, cached = true, people = {}, engine = null } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'slides-managed-'));
   const file = join(root, 'index.html');
   writeFileSync(file, deck);
-  const session = openProject({ root, managed: true, overlays: { theme: resolve('theme'), brand: resolve('brand') }, liveShow: resolve('theme/live-show.js'), themeFingerprint: 'a1b2c3d4e5f6', engine: `/engine/${engineIn(resolve('.'))}` });
+  const session = openProject({ root, managed: true, overlays: { theme: resolve('theme'), brand: resolve('brand') }, liveShow: resolve('theme/live-show.js'), themeFingerprint: 'a1b2c3d4e5f6', ...(engine && { engine: `/engine/${engine}` }) });
   const asked = [];
   const serve = async (req, res) => {
     const chunks = [];

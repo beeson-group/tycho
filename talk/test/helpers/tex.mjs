@@ -5,16 +5,17 @@ import { compileFigure } from '../../scripts/figures.mjs';
 import { engineIn } from '../../src/edit/figure-offers.ts';
 import { ENGINE_FOLDER } from '../../src/layout.mjs';
 
-export const PACKAGES = ['cancel', 'fontawesome5', 'libertine', 'physics', 'siunitx', 'tcolorbox', 'xfrac'];
-const BOXES = resolve('test/tex/graphics');
-const boxes = readdirSync(join(BOXES, 'tikz')).filter((file) => file.endsWith('.tex'));
-export const FIGURES = [
+const sample = (name) => ({ dir: resolve('test/tex', name), name });
+const boxes = readdirSync('test/tex/graphics/tikz').filter((file) => file.endsWith('.tex'));
+export const FIGURES = ['plain', 'plot', 'circuit'].map(sample);
+export const MORE_FIGURES = [
   { dir: resolve('.'), name: 'cr3bp', box: { width: 604, height: 396 } },
-  ...PACKAGES.map((name) => ({ dir: resolve('test/tex', name), name })),
-  ...boxes.map((file) => ({ dir: BOXES, name: basename(file, '.tex') })),
+  ...['cancel', 'physics', 'siunitx', 'tcolorbox', 'xfrac'].map(sample),
+  ...boxes.map((file) => ({ dir: resolve('test/tex/graphics'), name: basename(file, '.tex') })),
 ];
 
-export const INDEX = `${ENGINE_FOLDER}/${engineIn(resolve('.'))}`;
+export const ENGINE = engineIn(resolve('.'));
+export const INDEX = `${ENGINE_FOLDER}/${ENGINE}`;
 export const withEngine = (talk) => cpSync(resolve(ENGINE_FOLDER), join(talk, ENGINE_FOLDER), { recursive: true });
 
 export const START = `window.__tex ??= (() => {

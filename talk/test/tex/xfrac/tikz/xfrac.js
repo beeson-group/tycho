@@ -1,5 +1,5 @@
 (window.beesonFigures ??= {})["xfrac"] = {
-  "hash": "5fd8a5d61b6e7f14",
+  "hash": "d56786ffafd4efc6",
   "width": 248.79,
   "height": 62.01,
   "scale": 1,

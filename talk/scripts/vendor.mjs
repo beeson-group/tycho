@@ -126,11 +126,12 @@ globalThis.CodeMirror6 = { commands, language, state, view, highlight, stex };`,
 copy('@codemirror/view/LICENSE', 'codemirror/LICENSE');
 copy('@lezer/highlight/LICENSE', 'codemirror/LICENSE-lezer');
 
-if (process.env.TYCHO_TALK_ENGINE !== 'false') await vendorEngine(root);
+const engine = process.env.TYCHO_TALK_ENGINE !== 'false';
+if (engine) await vendorEngine(root);
 
 function size(path) {
   const stat = statSync(path);
   if (!stat.isDirectory()) return stat.size;
   return readdirSync(path).reduce((total, name) => total + size(join(path, name)), 0);
 }
-for (const dir of ['theme/vendor', 'vendor']) console.log(`${dir}: ${(size(join(root, dir)) / 2 ** 20).toFixed(2)} MiB`);
+for (const dir of engine ? ['theme/vendor', 'vendor'] : ['theme/vendor']) console.log(`${dir}: ${(size(join(root, dir)) / 2 ** 20).toFixed(2)} MiB`);

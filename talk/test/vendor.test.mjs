@@ -6,19 +6,17 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
 
-const ENGINE = 'vendor/mp-tikz-wasm';
-function linkEngine(root) {
-  mkdirSync(join(root, 'vendor'));
-  symlinkSync(resolve(ENGINE), join(root, ENGINE), 'junction');
+function vendor(root) {
+  mkdirSync(join(root, 'scripts'));
+  for (const script of ['vendor.mjs', 'vendor-engine.mjs']) cpSync(resolve('scripts', script), join(root, 'scripts', script));
+  symlinkSync(resolve('node_modules'), join(root, 'node_modules'), 'junction');
+  return () => execFileSync(process.execPath, [join(root, 'scripts/vendor.mjs')], { env: { ...process.env, TYCHO_TALK_ENGINE: 'false' } });
 }
 
 test('the Latin Modern faces, which are committed, are kept when the vendor script is run, and the TyCHO runtime is copied from its npm package', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-vendor-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  mkdirSync(join(root, 'scripts'));
-  cpSync(resolve('scripts/vendor.mjs'), join(root, 'scripts/vendor.mjs'));
-  symlinkSync(resolve('node_modules'), join(root, 'node_modules'), 'junction');
-  linkEngine(root);
+  const run = vendor(root);
   const runtime = join(root, 'theme/vendor/tycho/tycho.js');
   mkdirSync(join(root, 'theme/vendor/tycho'), { recursive: true });
   writeFileSync(runtime, '');
@@ -26,7 +24,7 @@ test('the Latin Modern faces, which are committed, are kept when the vendor scri
   mkdirSync(join(root, 'theme/vendor/latin-modern'), { recursive: true });
   writeFileSync(face, '');
 
-  execFileSync(process.execPath, [join(root, 'scripts/vendor.mjs')]);
+  run();
 
   assert.deepEqual(readFileSync(runtime), readFileSync(resolve('node_modules/@beeson-group/tycho/dist/tycho.js')));
   assert.ok(existsSync(join(root, 'theme/vendor/tycho/NOTICE')));
@@ -37,12 +35,9 @@ test('the Latin Modern faces, which are committed, are kept when the vendor scri
 test('three.js is bundled into a classic script that defines THREE, with its license', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-vendor-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  mkdirSync(join(root, 'scripts'));
-  cpSync(resolve('scripts/vendor.mjs'), join(root, 'scripts/vendor.mjs'));
-  symlinkSync(resolve('node_modules'), join(root, 'node_modules'), 'junction');
-  linkEngine(root);
+  const run = vendor(root);
 
-  execFileSync(process.execPath, [join(root, 'scripts/vendor.mjs')]);
+  run();
 
   const context = {};
   runInNewContext(readFileSync(join(root, 'theme/vendor/three/three.js'), 'utf8'), context);
@@ -61,12 +56,9 @@ test('the math font named in theme/mathjax-config.js is vendored with its licens
   const font = readFileSync('theme/mathjax-config.js', 'utf8').match(/font: '([\w-]+)'/)[1];
   const root = mkdtempSync(join(tmpdir(), 'slides-vendor-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  mkdirSync(join(root, 'scripts'));
-  cpSync(resolve('scripts/vendor.mjs'), join(root, 'scripts/vendor.mjs'));
-  symlinkSync(resolve('node_modules'), join(root, 'node_modules'), 'junction');
-  linkEngine(root);
+  const run = vendor(root);
 
-  execFileSync(process.execPath, [join(root, 'scripts/vendor.mjs')]);
+  run();
 
   assert.ok(existsSync(join(root, `theme/vendor/mathjax/${font}-font/svg.js`)));
   assert.match(readFileSync(join(root, `theme/vendor/mathjax/${font}-font/LICENSE`), 'utf8'), /Apache License/);

@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { after, before, test } from 'node:test';
+import { launch } from '../../scripts/chrome.mjs';
+import { C, clean, ONLINE, open, sessionUrl } from '../helpers/client.mjs';
+import { BROWSERS, pageIn } from '../helpers/engines.mjs';
+import { ask, DECK, local, ofEngine, PREVIEWS, SMALL, SOURCE } from '../helpers/figure-session.mjs';
+import { managed } from '../helpers/managed.mjs';
+import { until } from '../helpers/session.mjs';
+import { ENGINE, withEngine, written } from '../helpers/tex.mjs';
+
+let browser;
+before(async () => {
+  browser = await launch({ offline: false });
+});
+after(() => browser?.close());
+
+const withoutTex = process.env.TYCHO_TALK_TEXBIN;
+before(() => (process.env.TYCHO_TALK_TEXBIN = resolve('test/tex')));
+after(() => (withoutTex === undefined ? delete process.env.TYCHO_TALK_TEXBIN : (process.env.TYCHO_TALK_TEXBIN = withoutTex)));
+
+for (const [name, skip] of BROWSERS) {
+  test(`in ${name}, a figure is compiled in the editor and written to the talk on a computer without LaTeX`, { timeout: 180_000, skip }, async (t) => {
+    const { edit, output } = await local(t, { install: withEngine });
+    const page = await pageIn(t, name);
+    await page.goto(`${edit.url}theme/beeson.css`);
+    await page.evaluate(`(localStorage.setItem('beeson-session-name', 'Ann'), true)`);
+    await page.goto(sessionUrl(edit));
+    await page.waitFor(ONLINE, 60_000);
+    await until(() => existsSync(output), `cr3bp.js to be written in ${name}`, 120_000);
+    await page.waitFor(`!${C}.figures.compiling && !!document.querySelector('.reveal .slides .tikz > svg')`, 60_000);
+    const [figure, native] = [written(output), written('tikz/cr3bp.js')];
+    for (const key of ['hash', 'width', 'height', 'scale', 'parts', 'inputs']) assert.deepEqual(figure[key], native[key], key);
+    assert.deepEqual(await page.evaluate(`({ errors: ${C}.figures.errors, compiler: ${C}.figures.compiler })`), { errors: {}, compiler: 'found' });
+  });
+}
+
+test('nothing of the engine is requested by a shown deck or by an editor until a figure has to be compiled', { timeout: 120_000 }, async (t) => {
+  const server = await managed(t, DECK, { engine: ENGINE });
+  const root = resolve(server.file, '..');
+  mkdirSync(join(root, 'tikz'));
+  cpSync(resolve('preamble.tex'), join(root, 'preamble.tex'));
+  writeFileSync(join(root, 'tikz', 'cr3bp.tex'), SOURCE);
+  cpSync(resolve('tikz/cr3bp.js'), join(root, 'tikz', 'cr3bp.js'));
+  const asked = () => server.asked.filter(ofEngine);
+  const show = async () => {
+    const page = await browser.newPage({ width: 1280, height: 800 });
+    await page.goto(server.show);
+    await page.waitFor(`!!document.querySelector('.reveal .slides .tikz > svg')`);
+    return page;
+  };
+  const shown = await show();
+  const page = await open(browser, server.edit);
+  t.after(() => Promise.all([shown.close(), page.close()]));
+  await page.waitFor(`!!${C}.figures && ${C}.figures.compiler === 'found' && ${C}.figures.uncompiled === 0`);
+  assert.deepEqual(asked(), [], 'before a figure is changed');
+  writeFileSync(join(root, 'tikz', 'cr3bp.tex'), SMALL);
+  await until(() => written(join(root, 'tikz', 'cr3bp.js')).hash !== written('tikz/cr3bp.js').hash, 'the changed figure to be compiled', 60_000);
+  const loaded = asked();
+  const names = loaded.map((path) => path.split('/').at(-1).replace(/\.[0-9a-f]{16}/, ''));
+  for (const file of ['tex-worker.mjs', 'index.gz', 'tex.mjs', 'tex.wasm.gz', 'dvisvgm.mjs', 'dvisvgm.wasm.gz', 'tex.gz']) assert.equal(names.filter((name) => name === file).length, 1, `${file} is requested once`);
+  for (const file of ['packages.gz', 'metrics.gz']) assert.ok(!names.includes(file), `${file} is not needed by the figure`);
+  const again = await show();
+  t.after(() => again.close());
+  assert.deepEqual(asked(), loaded, 'a show of the changed deck');
+  clean(page);
+});
+
+const ENDLESS = '\\begin{tikzpicture}\\def\\a{\\a}\\a\\end{tikzpicture}\n';
+async function afterEndless(page) {
+  await page.evaluate(ask(ENDLESS, 0));
+  await page.waitFor(`window.__told.at(-1) === 'pass' && performance.now() - window.__heard > 2000`, 30_000);
+  await page.evaluate(ask(SMALL, 1));
+  await page.waitFor('!!window.__answers[1]', 25_000);
+  const { hash, superseded, ...rest } = await page.evaluate(`({ hash: window.__answers[1].figure?.hash, superseded: window.__answers[0]?.superseded, compiles: ${C}.compiles, workers: window.__workers })`);
+  assert.ok(hash, 'the newer preview is compiled');
+  assert.deepEqual({ superseded, ...rest }, { superseded: true, compiles: true, workers: 2 });
+}
+
+for (const [name, skip] of BROWSERS) {
+  test(`in ${name}, a preview that follows one with an endless loop is compiled by a new worker`, { timeout: 120_000, skip }, async (t) => {
+    const { edit, output } = await local(t, { install: withEngine, compiled: true });
+    const page = await pageIn(t, name);
+    await page.goto(`${edit.url}theme/beeson.css`);
+    await page.evaluate(`(localStorage.setItem('beeson-session-name', 'Ann'), true)`);
+    await page.goto(sessionUrl(edit));
+    await page.waitFor(`${ONLINE} && ${C}.figures?.compiler === 'found' && ${C}.figures.uncompiled === 0`, 60_000);
+    await page.evaluate(`(() => { ${PREVIEWS} return true; })()`);
+    await afterEndless(page);
+    assert.ok(existsSync(output));
+  });
+}

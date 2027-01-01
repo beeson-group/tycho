@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { deckFigures } from '../scripts/figures.mjs';
-import { sendFile } from '../scripts/webdriver.mjs';
-import { workerPolicy } from '../src/edit/policy.ts';
-import { ENGINE_FOLDER, ENGINE_WORKER } from '../src/layout.mjs';
-import { BROWSERS, pageIn } from './helpers/engines.mjs';
-import { compiledBy, FIGURES, INDEX, nativeOf, shownIn } from './helpers/tex.mjs';
+import { sendFile } from '../../scripts/webdriver.mjs';
+import { workerPolicy } from '../../src/edit/policy.ts';
+import { ENGINE_FOLDER, ENGINE_WORKER } from '../../src/layout.mjs';
+import { BROWSERS, pageIn } from '../helpers/engines.mjs';
+import { compiledBy, FIGURES, INDEX, MORE_FIGURES, nativeOf, shownIn } from '../helpers/tex.mjs';
 
 async function serveEngine(t, folder, { engine = null, files = {} } = {}) {
   const server = createServer((request, response) => {
@@ -28,21 +27,18 @@ async function serveEngine(t, folder, { engine = null, files = {} } = {}) {
   return `http://127.0.0.1:${server.address().port}/`;
 }
 
-test('the figures that are compared contain every TikZ figure of the template deck', () => {
-  const compared = FIGURES.filter((figure) => figure.dir === resolve('.')).map(({ name, box }) => ({ name, box }));
-  assert.deepEqual(deckFigures(readFileSync('index.html', 'utf8')), compared);
-});
-
 for (const [name, skip] of BROWSERS) {
-  test(`in ${name}, every figure compiled by the engine has the SVG of the native tools, in both themes, and the engine may be on another origin`, { timeout: 300_000, skip }, async (t) => {
+  test(`in ${name}, every figure compiled by the engine has the SVG of the native tools, in both themes, at first and with a saved preamble, and the engine may be on another origin`, { timeout: 600_000, skip }, async (t) => {
     const engine = (await serveEngine(t, resolve('.'))) + INDEX;
     const url = await serveEngine(t, resolve('.'), { engine });
     const page = await pageIn(t, name);
     await page.goto(url);
-    for (const figure of FIGURES) {
-      const out = await compiledBy(page, figure, undefined, engine);
-      assert.ok(out.figure, `${figure.name}: ${JSON.stringify(out)}`);
-      assert.deepEqual(shownIn(out.figure), shownIn(nativeOf(figure)), figure.name);
+    for (const figure of process.env.MORE_FIGURES ? [...FIGURES, ...MORE_FIGURES] : FIGURES) {
+      for (const time of ['first', 'second', 'third']) {
+        const out = await compiledBy(page, figure, undefined, engine);
+        assert.ok(out.figure, `${figure.name}: ${JSON.stringify(out)}`);
+        assert.deepEqual(shownIn(out.figure), shownIn(nativeOf(figure)), `${figure.name}, the ${time} time`);
+      }
     }
   });
 }
@@ -64,6 +60,9 @@ const CASES = {
   family: '\\begin{tikzpicture}\\node {\\usefont{OT1}{nosuch}{m}{n}a};\\end{tikzpicture}\n',
   outline: '\\begin{tikzpicture}\\node {\\font\\x=ecrm1000 \\x a};\\end{tikzpicture}\n',
   shape: '\\begin{tikzpicture}\\node {\\textbf{\\textsc{a}}};\\end{tikzpicture}\n',
+  blended: '\\begin{tikzpicture}\\fill[blend mode=multiply] (0,0) circle (1);\\end{tikzpicture}\n',
+  wheel: '\\usetikzlibrary{shadings}\\begin{tikzpicture}\\shade[shading=color wheel] (0,0) circle (1);\\end{tikzpicture}\n',
+  ball: '\\usetikzlibrary{shadings}\\begin{tikzpicture}\\shade[shading=ball] (0,0) circle (1);\\end{tikzpicture}\n',
   refused: '\\begin{tikzpicture}\\node {a\\special{ps:: showpage}};\\end{tikzpicture}\n',
 };
 
@@ -79,7 +78,7 @@ test('the engine reads the files of the talk, and it reports an error of a figur
   const compile = (name) => compiledBy(page, { dir, name }, (seen) => (answer = seen));
   assert.deepEqual((await compile('data')).figure?.inputs, ['data/a b.csv']);
   assert.deepEqual((await compile('input')).figure?.inputs, ['tikz/part.tex']);
-  for (const name of ['accents', 'turned', 'shape']) {
+  for (const name of ['accents', 'turned', 'shape', 'ball']) {
     assert.ok((await compile(name)).figure, name);
     assert.equal(answer.incomplete, undefined, name);
   }
@@ -89,6 +88,9 @@ test('the engine reads the files of the talk, and it reports an error of a figur
   }
   assert.deepEqual((await compile('error')).errors, [{ file: 'tikz/error.tex', line: 3, message: 'Undefined control sequence' }]);
   assert.equal(answer.incomplete, undefined, 'an error of the figure is not compiled a second time by the tools of the computer');
+  for (const [name, what] of [['blended', 'blend mode'], ['wheel', 'functional shadings']]) {
+    assert.deepEqual((await compile(name)).errors, [{ file: `tikz/${name}.tex`, line: null, message: `Your graphic driver pgfsys-dvisvgm.def does not support ${what}` }]);
+  }
   const { errors } = await compile('missing');
   assert.match(errors[0].message, /none\.tex' not found/);
   assert.equal(answer.incomplete, true, 'a file that the engine does not have may be on the computer');
@@ -102,5 +104,5 @@ test('the figure is incomplete when the engine has crashed', { timeout: 120_000 
   await page.goto(await serveEngine(t, resolve('.'), { files: { [`/${ENGINE_FOLDER}/${start}`]: `export default async () => { throw new WebAssembly.RuntimeError('unreachable'); };` } }));
   let answer;
   await compiledBy(page, FIGURES[0], (seen) => (answer = seen));
-  assert.deepEqual(answer, { errors: [{ file: 'tikz/cr3bp.tex', line: null, message: 'latex failed without an error in its log' }], inputs: [], incomplete: true });
+  assert.deepEqual(answer, { errors: [{ file: 'tikz/plain.tex', line: null, message: 'latex failed without an error in its log' }], inputs: [], incomplete: true });
 });

@@ -456,7 +456,7 @@ describe('the contrast of muted labels and placeholders', () => {
         await frames(page);
         const rows = await page.evaluate(MUTED);
         const texts = rows.map((r) => r.what);
-        for (const want of ['1', 'Slide Layout', '100%']) assert.ok(texts.includes(want), `${want} is not among ${js(texts)}`);
+        for (const want of ['1', 'Layout', '100%']) assert.ok(texts.includes(want), `${want} is not among ${js(texts)}`);
         assert.ok(texts.some((x) => /unsaved|saved/i.test(x)), `the save state is not among ${js(texts)}`);
         assert.deepEqual(below(rows, 4.5), []);
         assert.deepEqual(page.errors, []);

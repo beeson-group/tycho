@@ -328,7 +328,7 @@ export const api = {
       method: 'POST',
       body: '{}',
     }),
-  gitCommit: (projectId: string, body: { message?: string; sync?: boolean }) =>
+  gitCommit: (projectId: string, body: { message?: string; mergeMessage?: string; sync?: boolean }) =>
     request<{ commit: { committed: boolean; sha: string | null; message: string }; pull?: GitPullResult; pushed?: boolean; pushError?: string; status: GitStatusInfo }>(
       `/api/projects/${encodeURIComponent(projectId)}/git/commit`,
       { method: 'POST', body: JSON.stringify(body) },

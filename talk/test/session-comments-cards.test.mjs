@@ -277,6 +277,11 @@ test('the picture of a card is the picture of the Navigator, with its backdrop, 
   assert.deepEqual(await a.evaluate(drawn), [null, null], 'the slides are not drawn a second time');
   const size = await a.evaluate(`(() => { const p = ${PICTURE(0)}; const s = p.shadowRoot.querySelector('.slides').getBoundingClientRect(); const r = p.getBoundingClientRect(); return [Math.abs(s.width - r.width) < 1, Math.abs(s.height - r.height) < 1, r.width]; })()`);
   assert.deepEqual(size, [true, true, 42]);
+  const colors = (el) => `['bg', 'text', 'subtle', 'muted', 'line', 'violet', 'accent'].map((c) => getComputedStyle(${el}).getPropertyValue('--' + c)).join()`;
+  for (const theme of ['light', 'dark']) {
+    const deck = await a.evaluate(`(document.documentElement.dataset.theme = '${theme}', ${colors('document.documentElement')})`);
+    assert.equal(await a.evaluate(colors(`${PICTURE(0)}.shadowRoot.querySelector('.beeson-thumb')`)), deck, `the colors of the picture are not those of the ${theme} talk`);
+  }
   await caretAtEnd(a, `document.querySelector('.reveal .slides > section:nth-child(1) h2')`);
   await type(a, ' more');
   await sees(a, heading(0), 'One more');

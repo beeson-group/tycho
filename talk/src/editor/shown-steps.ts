@@ -343,12 +343,30 @@ export function startOf(plan: Plan, i: number): Start | null {
   return plan.finals.includes(i) ? 'click' : null;
 }
 
-export function itemsOf(items: Item[], plan: Plan): Item[] {
-  const given = items.filter((it) => it.fragment && it.index !== null).map((it) => it.index as number);
-  const base = given.length ? Math.min(1, ...given) : 1;
-  return items.map((_, i) => {
+const numbersOf = (items: Item[]): number[] => items.flatMap((it) => (it.fragment && it.index !== null ? [it.index] : []));
+
+export function itemsOf(items: Item[], plan: Plan, kept: boolean[] = []): Item[] {
+  const taken = numbersOf(items.filter((_, i) => kept[i]));
+  let next = Math.min(1, ...numbersOf(items));
+  let loose = Infinity;
+  const numbers = plan.groups.map((g) => {
+    const held = g.filter((i) => kept[i]);
+    const [own] = numbersOf(held.map((i) => items[i]));
+    if (own !== undefined) {
+      next = Math.max(next, own + 1);
+      return own;
+    }
+    if (g.length === 1 && (held.length || g[0] > loose)) {
+      loose = g[0];
+      return null;
+    }
+    while (taken.includes(next)) next++;
+    return next++;
+  });
+  return items.map((item, i) => {
+    if (kept[i]) return item;
     const g = plan.groups.findIndex((g) => g.includes(i));
-    if (g >= 0) return { fragment: true, index: base + g, final: false };
+    if (g >= 0) return { fragment: true, index: numbers[g], final: false };
     if (plan.finals.includes(i)) return { fragment: true, index: null, final: true };
     return { fragment: false, index: null, final: false };
   });
@@ -418,19 +436,21 @@ export function setFinal(plan: Plan, i: number, on: boolean): Plan {
   return p;
 }
 
-export function shift(plan: Plan, i: number, by: -1 | 1): Plan {
+export function shift(plan: Plan, i: number, by: -1 | 1, kept: boolean[] = []): Plan {
+  const held = (k: number) => !!plan.groups[k]?.some((x) => kept[x]);
   const g = plan.groups.findIndex((g) => g.includes(i));
   if (g < 0) return plan;
-  if (plan.groups[g].length > 1) return moveTo(plan, i, by < 0 ? g : g + 1);
-  const to = g + by;
-  if (to < 0 || to >= plan.groups.length) return plan;
+  if (plan.groups[g].length > 1) return by < 0 && held(g) ? plan : moveTo(plan, i, by < 0 ? g : g + 1);
+  let to = g + by;
+  while (held(to)) to += by;
+  if (!plan.groups[to]) return plan;
   const p = copy(plan);
   [p.groups[g], p.groups[to]] = [p.groups[to], p.groups[g]];
   return p;
 }
 
-export function oneByOne(plan: Plan, eligible: boolean[]): Plan {
-  const finals = plan.finals.filter((i) => eligible[i]);
+export function oneByOne(items: Item[], eligible: boolean[]): Plan {
+  const finals = planOf(items).finals.filter((i) => eligible[i]);
   return { groups: eligible.flatMap((ok, i) => (ok && !finals.includes(i) ? [[i]] : [])), finals };
 }
 

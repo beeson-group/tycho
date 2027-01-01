@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
-import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, selectPicture, state } from './helpers/editor.mjs';
+import { byteExact, clickText, drag, frames, press, render, saveAndReopen, selectPicture, state } from './helpers/editor.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 
 describe('the keys after a click on a control', () => {
@@ -12,7 +12,6 @@ describe('the keys after a click on a control', () => {
   const IMG = '.reveal section.present figure.figure-box > img';
   const DARK = '.reveal section.present figure.figure-box > img.for-dark';
   const LIGHT = '.reveal section.present figure.figure-box > img.for-light';
-  const PARA = '.reveal section.present > p';
 
   let browser;
   let server;
@@ -116,7 +115,7 @@ describe('the keys after a click on a control', () => {
     { name: 'the tab Steps', find: "b.textContent.trim() === 'Steps' && r.left > innerWidth * 0.7 && r.top > 80" },
     { name: 'the pane tab Image', find: "b.textContent.trim() === 'Image' && r.left > innerWidth * 0.7", image: true },
     { name: 'the pane tab Arrange', find: "b.textContent.trim() === 'Arrange' && r.left > innerWidth * 0.7", image: true },
-    { name: 'the check box Decorative', find: "b.type === 'checkbox' && b.labels?.[0]?.textContent.trim() === 'Decorative'", image: true },
+    { name: 'the check box Caption', find: "b.type === 'checkbox' && b.labels?.[0]?.textContent.trim() === 'Caption'", image: true },
     { name: 'the mode button', find: "b.getAttribute('aria-label') === 'Flip the mode of the slide' && r.top > innerHeight - 60", undo: true },
     { name: 'the button Next slide', find: "b.getAttribute('aria-label') === 'Next slide' && r.top > innerHeight - 60", back: true },
   ];
@@ -211,7 +210,6 @@ describe('the keys after a click on a control', () => {
     }
   }
 
-  const P_TAG = '<p>Export your matplotlib figure';
   const FIG_TAG = '<figure class="figure-box">';
   const DARK_TAG = '<img class="for-dark" src="figures/figure-dark.png" alt="Zero-velocity curves of the Earth–Moon system, dark version">';
   const LIGHT_TAG = '<img class="for-light" src="figures/figure-light.png" alt="Zero-velocity curves of the Earth–Moon system, light version">';
@@ -225,31 +223,6 @@ describe('the keys after a click on a control', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`a group of the figure of an image and a paragraph is written on the figure and stays in effect in the other mode (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      assert.equal(await theme(page), 'dark');
-      await clickText(page, IMG);
-      await click(page, PARA, { modifiers: 'Shift' });
-      await frames(page);
-      assert.deepEqual((await selected(page)).sort(), ['figure.figure-box', 'p']);
-      await press(page, platform === 'mac' ? 'Mod+Alt+G' : 'Mod+G');
-      await frames(page);
-      await byteExact(page, [[P_TAG, '<p data-group="g1">Export your matplotlib figure'], [FIG_TAG, withAttr(FIG_TAG, 'data-group="g1"')]]);
-      await roundTrip(page);
-      await page.evaluate(`Reveal.slide(${FIGURE})`);
-      await flipMode(page);
-      await clickText(page, IMG);
-      await frames(page);
-      assert.deepEqual((await selected(page)).sort(), ['figure.figure-box', 'p'], 'the click in light mode does not select the group');
-      await drag(page, IMG, { dx: -60, dy: -40 });
-      await frames(page);
-      const text = await render(page);
-      const tags = [...text.matchAll(/<(p|figure) [^>]*data-group="g1"[^>]*>/g)].map((m) => [m[1], m[0].match(/translate: ([^;"]+)/)?.[1] ?? null]);
-      assert.equal(tags.length, 2, `the group is not written on two tags: ${js(tags)}`);
-      assert.ok(tags.every(([, tr]) => tr && tr === tags[0][1]), `the drag in light mode does not move the whole group: ${js(tags)}`);
-      await roundTrip(page);
-    });
-
     test(`a lock of the figure of an image is written on the figure and stays in effect in the other mode (${platform})`, async (t) => {
       const page = await load(t, platform);
       await clickText(page, IMG);
@@ -273,23 +246,23 @@ describe('the keys after a click on a control', () => {
       await roundTrip(page);
     });
 
-    if (platform === 'other') test(`a flip of an image is written on both images of the pair, and its alt and Invert are not (${platform})`, async (t) => {
+    if (platform === 'other') test(`a width of an image is written on both images of the pair, and its Invert is not (${platform})`, async (t) => {
       const page = await load(t, platform);
       await clickText(page, IMG);
       await frames(page);
-      await exec(page, 'arrange.flipHorizontal');
+      await exec(page, 'arrange.setSize', { w: 400 });
       await frames(page);
-      await byteExact(page, [[DARK_TAG, DARK_TAG.replace('>', ' style="scale: -1 1">')], [LIGHT_TAG, LIGHT_TAG.replace('>', ' style="scale: -1 1">')]]);
+      const style = 'style="object-fit: contain; width: 400px; height: 533px"';
+      await byteExact(page, [['<figure class="figure-box">', '<figure class="figure-box" style="translate: 0px 13px">'], [DARK_TAG, withAttr(DARK_TAG, style)], [LIGHT_TAG, withAttr(LIGHT_TAG, style)]]);
       await roundTrip(page);
       await page.evaluate(`Reveal.slide(${FIGURE})`);
       await clickText(page, IMG);
       await frames(page);
-      await exec(page, 'figure.alt', 'Curves of the dark version');
       await exec(page, 'figure.invert');
       await frames(page);
       const text = await render(page);
-      assert.ok(text.includes('<img class="for-light" src="figures/figure-light.png" alt="Zero-velocity curves of the Earth–Moon system, light version" style="scale: -1 1">'), 'the alt or Invert of the dark image is written on the light image');
-      assert.ok(text.includes('<img class="for-dark invert" src="figures/figure-dark.png" alt="Curves of the dark version" style="scale: -1 1">'));
+      assert.ok(text.includes(`<img class="for-light" src="figures/figure-light.png" alt="Zero-velocity curves of the Earth–Moon system, light version" ${style}>`), 'the Invert of the dark image is written on the light image');
+      assert.ok(text.includes(`<img class="for-dark invert" src="figures/figure-dark.png" alt="Zero-velocity curves of the Earth–Moon system, dark version" ${style}>`));
       assert.deepEqual(page.errors, []);
     });
   }

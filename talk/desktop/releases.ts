@@ -4,9 +4,15 @@ export const TEAM_ID = '';
 export const VERSION_FILE = 'tycho-talk.json';
 export const WINDOWS_SETUP = 'tycho-talk-windows-x64.exe';
 export const macApp = (arch: string): string => `tycho-talk-mac-${arch}.zip`;
+export const diskImage = (kind: string): string => `tycho-talk-mac-${kind}.dmg`;
 export const windowsPackage = (version: string): string => `tycho-talk-${version}-full.nupkg`;
 
-export const filesOf = (version: string): string[] => [macApp('arm64'), macApp('x64'), macApp('universal'), WINDOWS_SETUP, windowsPackage(version)];
+export const filesOf = (version: string): string[] => [
+  ...['arm64', 'x64', 'universal'].map(diskImage),
+  ...['arm64', 'x64'].map(macApp),
+  WINDOWS_SETUP,
+  windowsPackage(version),
+];
 export const updateFileOf = (version: string, arch: string = process.arch): string => (process.platform === 'darwin' ? macApp(arch) : windowsPackage(version));
 
 type File = { size: number; sha256: string };

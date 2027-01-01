@@ -9,8 +9,6 @@ export const BY_ITSELF = 'img, video, figure, .figure-box, .plate, .qr, .tikz, .
 export const OUTSIDE = 'aside.notes, .backdrop';
 export const RESIZABLE = 'img, video, .qr, tycho-viewer, .shape, .tikz';
 
-export const turnable = (el: Element): boolean => !el.hasAttribute('data-locked') && !el.closest('table') && !el.matches('.backdrop');
-
 export const TEXT_SIZED = 'h1, h2, h3, p, ul, ol, div.math, .caption';
 export const STRETCHED = 'img, video, tycho-viewer, .shape, .tikz';
 export const BOXED = 'tycho-viewer, .tikz';
@@ -116,7 +114,7 @@ export function pictureReach(el: Element): Box {
   return { left: b.left + (b.width - width) / 2, top: b.top + (b.height - height) / 2, width, height };
 }
 
-export function pictureTurn(el: Element): number {
+function pictureTurn(el: Element): number {
   const pic = pictureOf(el);
   return (parseFloat(getComputedStyle(el).rotate) || 0) + (pic === el ? 0 : parseFloat(getComputedStyle(pic).rotate) || 0);
 }
@@ -232,27 +230,31 @@ export function pickOf(app: App, target: Element | null): Element | null {
 }
 
 export const HIDDEN = '.beeson-off';
-export const STACKED_AWAY = '.r-stack > .beeson-off';
 
-export function movablesOf(app: App, hidden = HIDDEN): Element[] {
+export function movablesOf(app: App): Element[] {
   const slide = app.current();
   if (!slide) return [];
-  return [...slide.querySelectorAll(MOVABLE)].filter((el) => movableOf(app, el) === el && !el.closest(hidden) && el.getBoundingClientRect().width > 0);
+  return [...slide.querySelectorAll(MOVABLE)].filter((el) => movableOf(app, el) === el && !el.closest(HIDDEN) && el.getBoundingClientRect().width > 0);
 }
 
 export const LINE = 'svg.line';
 export const strokeOf = (svg: Element): Element | null => svg.querySelector(':scope > line, :scope > path');
 
-export function linesOf(app: App, hidden = HIDDEN): Element[] {
+export function linesOf(app: App): Element[] {
   const slide = app.current();
   if (!slide) return [];
-  return [...slide.querySelectorAll(LINE)].filter((svg) => !!app.pairing?.elements.get(svg)?.open && svg.getClientRects().length > 0 && !svg.closest(OUTSIDE) && !svg.closest(hidden));
+  return [...slide.querySelectorAll(LINE)].filter((svg) => !!app.pairing?.elements.get(svg)?.open && svg.getClientRects().length > 0 && !svg.closest(OUTSIDE) && !svg.closest(HIDDEN));
 }
 
 export function lineStroke(svg: Element): { pts: Point[]; mid: Point } {
-  const r = svg.getBoundingClientRect();
+  const deg = pictureTurn(svg);
+  const r = orientedBox(svg, scaleAt(svg), deg);
   const w = Number(svg.getAttribute('width')) || r.width || 1, h = Number(svg.getAttribute('height')) || r.height || 1;
-  const at = (p: Point) => ({ x: r.left + (p.x * r.width) / w, y: r.top + (p.y * r.height) / h });
+  const a = (deg * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
+  const at = (p: Point) => {
+    const x = (p.x / w - 0.5) * r.width, y = (p.y / h - 0.5) * r.height;
+    return { x: r.left + r.width / 2 + x * cos - y * sin, y: r.top + r.height / 2 + x * sin + y * cos };
+  };
   const s = parseStroke(strokeOf(svg));
   const pts = s ? pointsOf(s) : [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }, { x: 0, y: 0 }];
   const mid = (s && gripOf(s)) ?? { x: s ? (s.x1 + s.x2) / 2 : w / 2, y: s ? (s.y1 + s.y2) / 2 : h / 2 };

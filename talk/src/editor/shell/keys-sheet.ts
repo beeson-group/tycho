@@ -43,7 +43,7 @@ function commandsOf(app: App, items: MenuItem[]): Command[] {
 
 const MOUSE: [label: string, mac: string, other: string][] = [
   ['Lock Axis or Angle, Toggle Aspect', '⇧-drag', 'Shift+drag'],
-  ['Move, Resize, or Rotate Without Snapping', '⌘-drag', 'Alt+drag'],
+  ['Move or Resize Without Snapping', '⌘-drag', 'Alt+drag'],
   ['Drag a Copy, Resize About the Center', '⌥-drag', 'Ctrl+drag'],
 ];
 

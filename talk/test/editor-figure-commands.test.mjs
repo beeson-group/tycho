@@ -157,117 +157,8 @@ describe('commands on a figure or its picture', () => {
     return Number(await page.evaluate(`document.querySelector('#beeson-edit-num-${id}')?.value`));
   }
 
-  const anglesOf = (text, n) => [...slideOf(text, n).matchAll(/<([a-z0-9-]+)\b[^>]*\brotate: (\d+)deg/g)].map((m) => `${m[1]} ${m[2]}`);
 
-  async function turns(t, platform, mode, n, what, act) {
-    for (const from of ['figure', 'picture']) {
-      const page = await load(t, platform, mode, n);
-      await pick(page, from);
-      const was = await selected(page);
-      const caption = await rectOf(page, CAPTION);
-      const pic = await pictureOf(page);
-      const whole = from === 'figure' && page.parts.figure === 'figure.figure-box';
-      const left = Math.min(pic.left, caption.left), top = Math.min(pic.top, caption.top);
-      const c = { x: (left + Math.max(pic.left + pic.width, caption.right)) / 2, y: (top + Math.max(pic.top + pic.height, caption.bottom)) / 2 };
-      const asked = await act(page);
-      await frames(page);
-      const edited = await render(page);
-      const angles = anglesOf(edited, n);
-      const where = `${what} of ${NAMES[n]} from the ${from}`;
-      const tag = whole ? 'figure' : 'img';
-      assert.equal(angles.length, whole ? 1 : page.parts.images, `${where} writes the angle on ${angles.join(', ') || 'no tag'}`);
-      assert.ok(angles.every((a) => a.startsWith(`${tag} `) && a === angles[0]), `${where} writes the angle on ${angles.join(', ')}`);
-      if (asked !== null) assert.equal(angles[0], `${tag} ${asked}`);
-      const now = await rectOf(page, CAPTION);
-      const turned = await pictureOf(page);
-      const a = (turned.angle * Math.PI) / 180;
-      const at = (o) => (whole ? { x: c.x + (o.x - c.x) * Math.cos(a) - (o.y - c.y) * Math.sin(a), y: c.y + (o.x - c.x) * Math.sin(a) + (o.y - c.y) * Math.cos(a) } : o);
-      const q = at(caption);
-      if (whole) assert.ok(near(now.x, q.x) && near(now.y, q.y), `${where} does not carry the caption with the picture`);
-      else assert.ok(near(now.left, caption.left, 1) && near(now.top, caption.top, 1) && near(now.width, caption.width, 1) && near(now.height, caption.height, 1), `${where} moves or turns the caption`);
-      assert.equal(whole ? turned.own : turned.figure, 0, `${where} turns the ${whole ? 'picture in' : ''} figure`);
-      assert.ok(turned.angle > 0, `${where} does not turn the picture`);
-      const p = at(pic);
-      assert.ok(near(turned.x, p.x) && near(turned.y, p.y), `${where} moves the center of the picture from ${Math.round(p.x)}, ${Math.round(p.y)} to ${Math.round(turned.x)}, ${Math.round(turned.y)}`);
-      assert.deepEqual(await selected(page), was, `${where} changes the selection`);
-      assert.equal(await fieldValue(page, 'angle'), turned.angle, `the Angle field after ${where}`);
-      await page.evaluate('Beeson.theme.toggle()');
-      await frames(page);
-      const other = await pictureOf(page);
-      assert.ok(other.own === turned.own && other.figure === turned.figure && near(other.x, p.x) && near(other.y, p.y), `${where} is not kept in the other mode`);
-      await page.evaluate('Beeson.theme.toggle()');
-      await frames(page);
-      assert.equal((await state(page, 'arrange.resetRotation')).enabled, true, `Reset Rotation is dimmed after ${where}`);
-      await exec(page, 'arrange.resetRotation');
-      await frames(page);
-      await byteExact(page);
-      await undo(page);
-      await frames(page);
-      assert.equal(await render(page), edited);
-      await roundTrip(page, edited);
-      assert.deepEqual(page.errors, []);
-    }
-  }
 
-  for (const platform of ['other']) {
-    for (const mode of MODES) {
-      test(`the rotate handle turns the picture of a figure and leaves its caption, on ${platform} in ${mode} mode`, async (t) => {
-        for (const n of inMode(mode, [FIGURE_BOX_PAIR, FIGURE_BOX_ONE, PLATE_PAIR])) {
-          await turns(t, platform, mode, n, 'a turn by the rotate handle', async (page) => {
-            assert.equal(await page.evaluate(`!document.querySelector('.beeson-rotor').hidden`), true, 'the rotate handle is not drawn');
-            await drag(page, '.beeson-rotor', { dx: 80, dy: 60 });
-            return null;
-          });
-        }
-      });
-
-      test(`the Angle field turns the picture of a figure and leaves its caption, on ${platform} in ${mode} mode`, async (t) => {
-        for (const n of inMode(mode, [FIGURE_BOX_PAIR, FIGURE_BOX_ONE, PLATE_PAIR])) {
-          await turns(t, platform, mode, n, 'a turn by the Angle field', async (page) => {
-            await typeField(page, 'angle', 30);
-            return 30;
-          });
-        }
-      });
-    }
-  }
-
-  async function addHeading(page) {
-    const r = await rectOf(page, '.reveal section.present > h2');
-    await click(page, { x: r.left + 20, y: r.y }, { modifiers: 'Shift' });
-    await frames(page);
-  }
-
-  for (const platform of ['other']) {
-    for (const mode of MODES) {
-      test(`a group turned by its rotate handle turns the picture of its figure and leaves the caption upright, on ${platform} in ${mode} mode`, async (t) => {
-        for (const n of inMode(mode, [FIGURE_BOX_PAIR, PLATE_PAIR])) {
-          const page = await load(t, platform, mode, n);
-          await pick(page, 'figure');
-          await addHeading(page);
-          await exec(page, 'arrange.group');
-          await frames(page);
-          page.source = await render(page);
-          const pic = await pictureOf(page);
-          await drag(page, '.beeson-rotor', { dx: 60, dy: 40 });
-          await frames(page);
-          const edited = await render(page);
-          const angles = anglesOf(edited, n);
-          const where = `a turn of a group with ${NAMES[n]}`;
-          const whole = n === FIGURE_BOX_PAIR;
-          assert.deepEqual(angles.map((a) => a.split(' ')[0]).sort(), whole ? ['figure', 'h2'] : ['h2', 'img', 'img'], `${where} writes the angle on ${angles.join(', ')}`);
-          assert.equal(new Set(angles.map((a) => a.split(' ')[1])).size, 1, `${where} writes the angles ${angles.join(', ')}`);
-          const turned = await pictureOf(page);
-          assert.equal(whole ? turned.own : turned.figure, 0, `${where} turns the ${whole ? 'picture in its' : ''} figure`);
-          assert.equal(await page.evaluate(`getComputedStyle(document.querySelector(${js(CAPTION)}).parentElement).rotate`), whole ? `${turned.angle}deg` : 'none', `${where} turns the caption`);
-          assert.ok(!near(turned.x, pic.x, 4) || !near(turned.y, pic.y, 4), `${where} leaves the picture in place`);
-          assert.equal(await fieldValue(page, 'angle'), turned.angle, `the Angle field after ${where}`);
-          await roundTrip(page, edited);
-          assert.deepEqual(page.errors, []);
-        }
-      });
-    }
-  }
 
   async function dropFile(page, at, path) {
     const data = { items: [], files: [resolve(path)], dragOperationsMask: 1 };
@@ -482,39 +373,7 @@ describe('commands on a figure or its picture', () => {
     }
   }
 
-  const flipsOf = (text, n) => tagsOf(text, n, ['img']).map((tag) => /\bscale: (-?\d+ -?\d+)/.exec(tag)?.[1] ?? null);
 
-  for (const platform of ['other']) {
-    for (const mode of MODES) {
-      test(`a flip mirrors the picture of a figure in place, on ${platform} in ${mode} mode`, async (t) => {
-        for (const n of inMode(mode, [FIGURE_BOX_PAIR, PLATE_PAIR, PLATE_ONE])) {
-          for (const from of ['figure', 'picture']) {
-            const page = await load(t, platform, mode, n);
-            for (const [id, scale] of [['arrange.flipHorizontal', '-1 1'], ['arrange.flipVertical', '1 -1']]) {
-              await pick(page, from);
-              const pic = await pictureOf(page);
-              const caption = await rectOf(page, CAPTION);
-              assert.equal((await state(page, id)).enabled, true);
-              await exec(page, id);
-              await frames(page);
-              const edited = await render(page);
-              const where = `${id} of ${NAMES[n]} from the ${from}`;
-              assert.deepEqual(flipsOf(edited, n), new Array(page.parts.images).fill(scale), `${where} is not written on every image`);
-              const flipped = await pictureOf(page);
-              assert.ok(near(flipped.left, pic.left) && near(flipped.top, pic.top), `${where} moves the picture from ${Math.round(pic.left)}, ${Math.round(pic.top)} to ${Math.round(flipped.left)}, ${Math.round(flipped.top)}`);
-              const now = await rectOf(page, CAPTION);
-              assert.ok(near(now.left, caption.left, 1) && near(now.top, caption.top, 1), `${where} moves the caption`);
-              const frame = await rectOf(page, '.beeson-frame.selected:not([hidden])');
-              const inset = from === 'figure' && n === FIGURE_BOX_PAIR ? 8 : 0;
-              assert.ok(near(frame.left, flipped.left - inset) && near(frame.top, flipped.top - inset), `the frame after ${where} is at ${Math.round(frame.left)}, ${Math.round(frame.top)}`);
-              await roundTrip(page, edited);
-            }
-            assert.deepEqual(page.errors, []);
-          }
-        }
-      });
-    }
-  }
 
   const frameInSlide = (page) => page.evaluate(`(() => {
   const f = [...document.querySelectorAll('.beeson-frame.selected')].find((e) => !e.hidden)?.getBoundingClientRect();
@@ -611,7 +470,7 @@ describe('commands on a figure or its picture', () => {
             const unlock = items.find((i) => i.text.startsWith('Unlock'));
             assert.ok(unlock && !unlock.off, 'Unlock is missing or dimmed in the menu of a locked figure');
             assert.equal(unlock.text, platform === 'mac' ? 'Unlock⌥⌘L' : 'UnlockCtrl+Shift+L');
-            for (const name of ['Cut', 'Delete', 'Bring to Front', 'Flip Horizontal']) assert.ok(items.find((i) => i.text.startsWith(name))?.off, `${name} is live in the menu of a locked figure`);
+            for (const name of ['Cut', 'Delete', 'Bring to Front']) assert.ok(items.find((i) => i.text.startsWith(name))?.off, `${name} is live in the menu of a locked figure`);
             for (const name of ['Copy', 'Duplicate']) assert.equal(items.find((i) => i.text.startsWith(name))?.off, false, `${name} is dimmed in the menu of a locked figure`);
             await chooseItem(page, 'Unlock');
             await byteExact(page);

@@ -317,7 +317,7 @@ test('a moving point is displayed at each of its states, live and in the print v
 const watch = (step, done) => `new Promise((resolve) => {
   const s = document.querySelector('.surface[data-bundle]'), section = s.closest('section');
   const lab = s.querySelector('.label[data-at="nudge"]'), lap = section.querySelector('[data-surface-lap]');
-  const canvas = s.querySelector('canvas'), ctx = canvas.getContext('2d');
+  const canvas = s.querySelector('canvas.surface-image'), ctx = canvas.getContext('2d');
   const seen = [];
   const t0 = performance.now();
   ${step};

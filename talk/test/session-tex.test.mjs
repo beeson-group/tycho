@@ -293,7 +293,7 @@ test('a new formula whose commit at a click away is refused, since another perso
     window.BeesonEditor.exec('insert.formula');
     return true;
   })()`);
-  await ann.waitFor(`!!document.querySelector('.beeson-math textarea') && document.activeElement === document.querySelector('.beeson-math textarea')`);
+  await ann.waitFor(`!!document.activeElement?.matches('.beeson-math :is(textarea, .cm-content)')`);
   await ann.evaluate(`(window.__made = [...document.querySelectorAll('.reveal .slides mjx-container')].find((c) => !window.__before.has(c)), true)`);
   await typeKeys(ann, 'y');
   await ann.waitFor(`document.querySelector('.beeson-math textarea').value === 'y'`);
@@ -317,7 +317,7 @@ test('a new formula that another person removes while its Insert Formula field i
   await show(ann, 'Citations');
   await front(ann);
   await ann.evaluate(`(document.activeElement?.blur(), window.BeesonEditor.exec('insert.formula'), true)`);
-  await ann.waitFor(`!!document.querySelector('.beeson-math textarea') && document.activeElement === document.querySelector('.beeson-math textarea')`);
+  await ann.waitFor(`!!document.activeElement?.matches('.beeson-math :is(textarea, .cm-content)')`);
   await typeKeys(ann, 'y');
   await ann.waitFor(`document.querySelector('.beeson-math textarea').value === 'y'`);
   await converge(server, [ann, ben]);

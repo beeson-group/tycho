@@ -241,6 +241,31 @@ test('a selection and the caret stay at their characters when one apply changes 
   assert.deepEqual(b.errors, []);
 });
 
+for (const hosted of [false, true]) {
+  test(`changes of another person on several slides at once keep the typing, the selection, and the history of the person${hosted ? ' in a session of the app' : ''}`, async (t) => {
+    const b = await sessionPage(browser);
+    t.after(() => b.close());
+    await b.evaluate(`${E}.session.managed(${hosted})`);
+    await showSlide(b, 'Show your steps');
+    await caretAtEnd(b, H2);
+    await typeKeys(b, ' now');
+    await b.waitFor('window.__changes > 0');
+    await b.evaluate(`((window.__p = ${P1}).focus(), getSelection().setBaseAndExtent(window.__p.firstChild, 'Design the complete'.length, window.__p.firstChild, 'Design the '.length), true)`);
+    const change = (text) => [['<p>Design the', '<p>First design the'], ['into steps. Direct', 'into small steps. Direct'], ['Copy-paste the code', 'Paste the code'], ['>Code boxes', '>The code boxes'], ['Thank you', 'Thanks']].reduce((s, [from, to]) => once(s, from, to), text);
+    const typed = await sessionText(b);
+    assert.equal((await applyOn(b, change(typed))).reload, false);
+    assert.equal(await render(b), change(typed));
+    const selected = `(() => { const s = getSelection(); return [document.activeElement === window.__p, window.__p === ${P1}, s.toString(), s.anchorOffset - s.focusOffset]; })()`;
+    assert.deepEqual(await b.evaluate(selected), [true, true, 'complete', 8]);
+    await b.evaluate(`${E}.undo()`);
+    assert.equal(await render(b), change(b.source), 'the undo takes the typing alone');
+    assert.equal((await status(b)).undo, false);
+    await b.evaluate(`${E}.redo()`);
+    assert.equal(await render(b), change(typed), 'the redo puts the typing back');
+    assert.deepEqual(b.errors, []);
+  });
+}
+
 test('an unsaved edit of the person is kept through an apply of a change elsewhere, with its entry and its caret', async (t) => {
   const b = await sessionPage(browser);
   t.after(() => b.close());
@@ -320,10 +345,10 @@ const KINDS = {
     await showSlide(b, 'Code boxes');
     await b.evaluate(`${E}.exec('slide.new')`);
   },
-  bigger: async (b) => {
+  style: async (b) => {
     await showSlide(b, 'Code boxes');
     await caretAtEnd(b, P2);
-    await b.evaluate(`${E}.exec('text.bigger')`);
+    await b.evaluate(`${E}.exec('text.style.subheading')`);
   },
   move: async (b) => b.evaluate(`(() => { const s = ${SLIDE('Embedding videos')}; return ${E}.doc.move(s, s.parentElement, ${SLIDE('Code boxes')}).then(() => true); })()`),
 };
@@ -364,7 +389,7 @@ test('the entry of a move of a slide is dropped when the order of the slides cha
 });
 
 test('the undo of an entry kept through a move of a slide far away gives the text before the entry, with the move', async (t) => {
-  for (const kind of ['delete', 'insert', 'bigger', 'new slide']) {
+  for (const kind of ['delete', 'insert', 'style', 'new slide']) {
     const { b, before, made } = await entry(t, kind);
     assert.equal((await applyOn(b, farMove(made))).reload, false, `${kind}: the reload of the apply`);
     assert.equal((await status(b)).undo, true, `${kind}: the entry is kept`);

@@ -126,6 +126,8 @@ class Pane {
     });
     this.root.append(this.list);
     window.addEventListener('pagehide', () => this.write());
+    document.addEventListener('visibilitychange', () => document.hidden && this.write());
+    client.on('settled', () => this.draft && this.keep());
     this.root.addEventListener('keydown', (ev) => this.onKey(ev));
     this.root.addEventListener('focusin', (ev) => {
       const article = (ev.target as Element).closest?.('article');
@@ -392,10 +394,8 @@ class Pane {
       parts.splice(1, 0, by);
     }
     if (opened && t.resolved && !answering) parts.push(this.whenOnline(this.button('Reopen', 'Reopen', () => this.act(t.id, 'reopen'), 'text-button')));
-    if (reply && node.contains(reply.box) && reply.box.contains(document.activeElement)) {
-      for (const c of [...node.children]) if (c !== reply.box) c.remove();
-      node.prepend(...parts);
-    } else node.replaceChildren(...parts, ...(reply ? [reply.box] : []));
+    const shownParts = [...node.children] as HTMLElement[];
+    arrange(node, [...parts.map((part) => shownParts.find((old) => old.isEqualNode(part)) ?? part), ...(reply ? [reply.box] : [])]);
     return node;
   }
 
@@ -407,9 +407,10 @@ class Pane {
   }
 
   private more(t: Comment, reply: string | null): HTMLButtonElement {
+    const latest = () => this.comments.threads.get(t.id) ?? t;
     const items = [
-      { label: 'Edit', run: () => this.edit(t, reply) },
-      { label: 'Delete', run: () => void this.remove(t, reply) },
+      { label: 'Edit', run: () => this.edit(latest(), reply) },
+      { label: 'Delete', danger: true, run: () => void this.act(t.id, 'delete', reply ? { reply } : {}) },
     ];
     const more = this.button('⋯', reply ? 'Reply actions' : 'Thread actions', (ev) => {
       if (this.menu) return this.menu.close();
@@ -440,6 +441,7 @@ class Pane {
     const mine = i.author === this.client.person;
     const count = Number(root && !t.resolved) + Number(mine);
     const box = make('div', `item${['', ' one', ' two'][count]}`);
+    box.dataset.id = i.id;
     const body = make('div', 'body');
     const head = make('div', 'head');
     const who = make('span', 'who', this.nameOf(i.author));
@@ -841,23 +843,6 @@ class Pane {
     this.thread(t, this.comments.places().get(t.id) ?? null, true);
     field.area.focus();
     field.area.setSelectionRange(field.area.value.length, field.area.value.length);
-  }
-
-  private async remove(t: Comment, reply: string | null): Promise<void> {
-    if (!reply) {
-      const dialog = this.client.shell.dialog({
-        title: 'Delete this thread?',
-        text: t.replies.length ? 'The comment and its replies are deleted for everyone.' : 'The comment is deleted for everyone.',
-        buttons: [
-          { label: 'Cancel', value: 'cancel' },
-          { label: 'Delete', value: 'delete', primary: true },
-        ],
-      });
-      const answer = await dialog.open('cancel');
-      dialog.el.remove();
-      if (answer !== 'delete') return;
-    }
-    await this.act(t.id, 'delete', reply ? { reply } : {});
   }
 
   private async act(id: string, route: 'delete' | 'resolve' | 'reopen', body: Record<string, unknown> = {}): Promise<void> {

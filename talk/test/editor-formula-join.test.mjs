@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckUrl, launch } from '../scripts/chrome.mjs';
 import { launch as launchDriver, serve } from '../scripts/webdriver.mjs';
 import { editorPage, frames, press, render, state, typeKeys, undo } from './helpers/editor.mjs';
+import { firefoxSkip } from './helpers/firefox.mjs';
 
 const DECK = 'test/pages/editor-formula-join.html';
 const SOURCE = readFileSync(DECK, 'utf8');
@@ -12,10 +12,9 @@ const NOTES = 'aside.notes p';
 const QUOTE = 'blockquote p';
 
 const CODES = { Backspace: '\ue003', Shift: '\ue008', ArrowLeft: '\ue012', Delete: '\ue017' };
-const geckodriver = !!process.env.GECKOWEBDRIVER || !spawnSync('geckodriver', ['--version']).error;
 const SKIP = {
   chrome: false,
-  firefox: !geckodriver && 'geckodriver is not installed',
+  firefox: firefoxSkip(),
   safari: (process.platform !== 'darwin' || !existsSync('/usr/bin/safaridriver')) && 'Safari runs on macOS only',
 };
 

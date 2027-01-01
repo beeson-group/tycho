@@ -6,9 +6,7 @@ import { kindOf } from '../media/store.ts';
 import { insertPlain, pasteItems, pastesItems, spaced, typesetTyped } from '../text/typing.ts';
 import { hasTex } from '../typeset.ts';
 import { movableOf, objectsOf } from '../canvas/hit.ts';
-import { dissolve, fieldOf, settleCopies, freshGroup } from './order.ts';
-import { copiedGroups, groupsOf } from '../model/groups.ts';
-import { relink } from '../model/attach.ts';
+import { fieldOf, settleCopies } from './order.ts';
 import { withTwins } from '../canvas/hit.ts';
 import { fullText, LOADING, unloaded } from '../scenes.ts';
 import { VOID } from '../source.ts';
@@ -189,12 +187,6 @@ export function columnOf(slide: Element): Element {
 }
 
 
-function regroup(app: App, copies: Element[]): void {
-  copiedGroups(copies, (taken) => freshGroup(app, taken)).forEach((g, i) => {
-    if (g !== copies[i].getAttribute('data-group')) docOf(app).setTag(copies[i], { attrs: { 'data-group': g } }, 'group');
-  });
-}
-
 function pasteElements(app: App, texts: string[]): Promise<Element[]> {
   return app.history.selecting('Paste', () => pasted(app, texts));
 }
@@ -239,9 +231,7 @@ async function pasted(app: App, texts: string[]): Promise<Element[]> {
   else if (on && !own) placeAway(app, on, nodes, grounds);
   const older = on ? [...on.pastes] : [];
   on?.pastes.push(nodes);
-  regroup(app, nodes);
   settleCopies(app, nodes);
-  relink(app, nodes);
   keep((el, translate) => doc.setTag(el, { translate }, 'move'));
   if (own) {
     const inflow = flow.map((f, i) => f && inFlow(app, nodes[i]));
@@ -294,9 +284,7 @@ async function duplicated(app: App, els: Element[]): Promise<Element[]> {
   const roots = els.map((el) => origins.get(el) ?? el);
   const cover = copies.map((dup, i) => !dup.matches('.backdrop') && covers(app, dup, els[i]));
   const family = (i: number) => [els[i], roots[i], ...(duplicates.get(roots[i]) ?? [])].filter((c) => slide?.contains(c));
-  regroup(app, copies);
   settleCopies(app, copies);
-  relink(app, copies);
   keep((el, translate) => doc.setTag(el, { translate }, 'move'));
   const flow = copies.map((dup, i) => !cover[i] && inFlow(app, dup));
   flow.forEach((f, i) => f && (floating.add(copies[i]), onto(app, copies[i], els[i])));
@@ -377,9 +365,7 @@ export function install(app: App): void {
       const held = keepCopies(a, els);
       await a.history.selecting('Cut', async () => {
         a.selection.clear();
-        const ids = els.flatMap((el) => [el, ...el.querySelectorAll('[data-group]')].flatMap(groupsOf));
         await removeJoining(a, [...els].reverse(), 'cut');
-        dissolve(a, ids);
         keep((el, translate) => docOf(a).setTag(el, { translate }, 'move'));
         held((el, translate) => docOf(a).setTag(el, { translate }, 'move'));
       });

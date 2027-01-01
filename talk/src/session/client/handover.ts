@@ -28,7 +28,6 @@ export type Handover = {
   tree: TreeHooks;
   presence: PresenceHooks;
   slides: SlideHooks;
-  groups(els: Element[]): { els: Element[]; shape: Shape }[];
   history: HistoryShell;
   comments: CommentsShell;
 };

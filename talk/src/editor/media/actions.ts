@@ -187,13 +187,12 @@ async function fill(app: App, slot: Element, r: Ready, label: string): Promise<E
 async function addFigureBox(app: App, slide: Element, r: Ready): Promise<Element> {
   const before = slide.querySelector(':scope > .foot, :scope > aside.notes');
   const shown = pictures(r);
-  const options = shown ? { pictures: shown } : r.kind === 'image' ? { src: r.file.path, alt: '' } : { src: r.file.path, poster: r.poster?.path ?? '' };
+  const options = shown ? { pictures: shown } : r.kind === 'image' ? { src: r.file.path } : { src: r.file.path, poster: r.poster?.path ?? '' };
   const pending = app.doc.insertElement(r.kind, slide, before, options);
   media.resolve(slide);
   const [figureBox] = await pending;
   const el = figureBox.querySelector('img, video');
-  if (el?.localName === 'img' && !shown) app.doc.setTag(el, { attrs: { alt: null } }, 'alt');
-  else if (el && !r.poster) app.doc.setTag(el, { attrs: { poster: null } }, 'poster');
+  if (el?.localName === 'video' && !r.poster) app.doc.setTag(el, { attrs: { poster: null } }, 'poster');
   media.resolve(figureBox);
   watch(app, figureBox);
   if (el) await sized(el);

@@ -236,7 +236,6 @@ describe('the selection after an undo frames another element', () => {
   const js = (v) => JSON.stringify(v);
   const wait = (page, ms = 150) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
   const undoLabel = (page) => state(page, 'edit.undo').then((s) => s.label);
-  const exec = (page, id) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)})).then(() => true)`);
   const rect = (page, expr) => page.evaluate(`(() => { const el = ${expr}; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   const count = (page, selector) => page.evaluate(`Reveal.getCurrentSlide().querySelectorAll(${js(selector)}).length`);
 
@@ -316,27 +315,6 @@ describe('the selection after an undo frames another element', () => {
       }
       assert.deepEqual(page.errors, []);
     });
-
-    if (platform === 'other') test(`Mod+D on a row of the Object List duplicates its object (${platform})`, async (t) => {
-      const page = await load(t, platform, FIGURES);
-      await exec(page, 'view.objects');
-      await wait(page, 300);
-      await click(page, await rect(page, `[...document.querySelectorAll('.beeson-edit-objects .row')].filter((e) => e.getClientRects().length).find((e) => /zero-velocity/i.test(e.textContent))`));
-      await wait(page);
-      assert.equal(await page.evaluate(`!!document.activeElement.closest('.beeson-edit-objects')`), true, 'the row does not have the focus');
-      await press(page, 'Mod+D');
-      await wait(page, 300);
-      assert.equal(await count(page, 'figure'), 2, 'Mod+D on the row does not duplicate the figure');
-      assert.equal(await undoLabel(page), 'Undo Duplicate');
-      const copied = await render(page);
-      await page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
-      assert.equal(await render(page), page.source);
-      await page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
-      assert.equal(await render(page), copied);
-      const { text } = await saveAndReopen(page, `r18-4-objects-${platform}.html`);
-      assert.equal(text, copied);
-      assert.deepEqual(page.errors, []);
-    });
   }
 
   for (const platform of PLATFORMS) {
@@ -369,7 +347,7 @@ describe('the selection after an undo frames another element', () => {
     test(`an undo of Hide Slide with the caret in a paragraph keeps the text as the selection (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURES);
       await caret(page);
-      assert.equal((await state(page, 'zoom.selection')).enabled, true);
+      assert.equal((await state(page, 'edit.duplicate')).enabled, true);
       await press(page, platform === 'mac' ? 'Mod+Shift+H' : 'Ctrl+Shift+H');
       await wait(page);
       assert.equal(await undoLabel(page), 'Undo Hide Slide');
@@ -377,7 +355,7 @@ describe('the selection after an undo frames another element', () => {
       await wait(page, 300);
       assert.equal(await render(page), page.source);
       assert.equal((await focus(page)).caret, true, 'the undo takes the caret off');
-      assert.equal((await state(page, 'zoom.selection')).enabled, true, 'the undo empties the selection while the caret stays');
+      assert.equal((await state(page, 'edit.duplicate')).enabled, true, 'the undo empties the selection while the caret stays');
       await press(page, 'Mod+D');
       await wait(page, 300);
       assert.equal(await count(page, ':scope > p'), 2, 'Mod+D does not duplicate the paragraph of the caret');
@@ -389,11 +367,9 @@ describe('the selection after an undo frames another element', () => {
 
 describe('undo of a resize, move, or turn', () => {
   const LAYOUTS = 'test/pages/editor-layouts.html';
-  const MULTI = 'test/pages/editor-multi.html';
   const SECTIONS = [...readFileSync(LAYOUTS, 'utf8').matchAll(/<section[\s\S]*?<\/section>/g)].map((m) => m[0]);
   const MATH = SECTIONS.findIndex((s) => s.includes('<h2>Math, an ordered list, and a zone</h2>'));
   const FIGURE_BOX_IMG = '.reveal section.present .figure-box > img';
-  const FIG = '.reveal section.present figure.figure-box';
 
   let browser;
   let server;
@@ -433,10 +409,10 @@ describe('undo of a resize, move, or turn', () => {
 
   const selected = (page) => page.evaluate(`window.BeesonEditor.selection().map((el) => [el.localName, ...el.classList].filter((c) => !c.startsWith('beeson-') && c !== 'visible' && c !== 'current-fragment').join('.'))`);
   const drawn = (page) => page.evaluate(`(() => {
-  const box = (el) => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height), union: el.classList.contains('union') }; };
+  const box = (el) => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) }; };
   const shown = (el) => !el.hidden && getComputedStyle(el).display !== 'none';
   return {
-    frames: [...document.querySelectorAll('.beeson-overlay .beeson-frame.selected, .beeson-overlay .beeson-frame.union')].filter(shown).map(box),
+    frames: [...document.querySelectorAll('.beeson-overlay .beeson-frame.selected')].filter(shown).map(box),
     grips: [...document.querySelectorAll('.beeson-overlay .beeson-grip')].filter(shown).length,
   };
 })()`);
@@ -445,8 +421,8 @@ describe('undo of a resize, move, or turn', () => {
   const r = el.getBoundingClientRect();
   return { left: r.left, top: r.top, width: r.width, height: r.height };
 })()`);
-  const gripAt = (page, handle, group = false) => page.evaluate(`(() => {
-  const g = [...document.querySelectorAll('.beeson-grip${group ? '[data-group]' : ''}[data-handle="${handle}"]')].find((g) => !g.hidden);
+  const gripAt = (page, handle) => page.evaluate(`(() => {
+  const g = [...document.querySelectorAll('.beeson-grip[data-handle="${handle}"]')].find((g) => !g.hidden);
   const r = g.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 })()`);
@@ -496,7 +472,7 @@ describe('undo of a resize, move, or turn', () => {
       }
     });
 
-    test(`${platform}: an undo and a redo of a resize, a move, and a rotation of a figure select the figure`, async () => {
+    test(`${platform}: an undo and a redo of a resize and a move of a figure select the figure`, async () => {
       const page = await editor(platform);
       await selectFigure(page, FIGURE_BOX_IMG);
       await frames(page);
@@ -533,104 +509,15 @@ describe('undo of a resize, move, or turn', () => {
       }
       await undo(page);
       await byteExact(page);
-      const rotor = await boxOf(page, '.beeson-rotor');
-      const fig = await boxOf(page, FIG);
-      await drag(page, { x: rotor.left + rotor.width / 2, y: rotor.top + rotor.height / 2 }, { dx: fig.width / 2, dy: fig.height / 3 });
-      await frames(page);
-      assert.match(await render(page), /rotate: \d+deg/, 'the rotation is not written');
-      for (const [step, what] of [[undo, 'undo'], [redo, 'redo']]) {
-        await step(page);
-        await frames(page);
-        assert.deepEqual(await selected(page), ['figure.figure-box.fragment'], `the ${what} of the rotation does not select the figure`);
-        const d = await drawn(page);
-        assert.equal(d.frames.length, 1, `after the ${what} of the rotation, ${d.frames.length} frames are drawn`);
-      }
-      await undo(page);
-      await byteExact(page);
       assert.deepEqual(page.errors, []);
     });
-
-    test(`${platform}: an undo and a redo of a resize of a group select the group`, async () => {
-      const page = await editor(platform, { deck: MULTI, n: 0 });
-      await selectFigure(page, FIGURE_BOX_IMG);
-      await click(page, '.reveal section.present .qr', { modifiers: 'Shift' });
-      await frames(page);
-      await exec(page, 'arrange.group');
-      await frames(page);
-      const group = ['div.qr', 'figure.figure-box'];
-      assert.deepEqual((await selected(page)).sort(), group, 'the group is not selected');
-      const grouped = await render(page);
-      const before = await drawn(page);
-      await drag(page, await gripAt(page, 'se', true), { dx: -60, dy: -40 });
-      await frames(page);
-      const resized = await render(page);
-      assert.notEqual(resized, grouped, 'the resize of the group is not written');
-      for (const [step, what] of [[undo, 'undo'], [redo, 'redo']]) {
-        await step(page);
-        await frames(page);
-        assert.deepEqual((await selected(page)).sort(), group, `the ${what} does not select the group`);
-        const d = await drawn(page);
-        assert.ok(!d.frames.some((f) => f.left <= 1 && f.top <= 1), `after the ${what}, a frame is drawn at the corner of the window: ${JSON.stringify(d.frames)}`);
-        assert.equal(d.frames.length, before.frames.length, `after the ${what}, ${d.frames.length} frames are drawn and not ${before.frames.length}: ${JSON.stringify(d.frames)}`);
-        assert.equal(d.grips, before.grips, `after the ${what}, ${d.grips} grips are drawn and not ${before.grips}`);
-        if (what === 'undo') assert.equal(await render(page), grouped);
-      }
-      assert.equal(await render(page), resized, 'the redo does not write the resize again');
-      assert.deepEqual(page.errors, []);
-    });
-
   }
 
   const LEAD = `[...document.querySelectorAll('.reveal section.present p')].find((p) => p.textContent === 'The lead-in of a display')`;
   const leadAt = (page) => page.evaluate(`(() => { const r = document.createRange(); r.selectNodeContents(${LEAD}.firstChild); const b = r.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
-  const caretInLead = (page) => page.evaluate(`(() => { const s = getSelection(); return document.activeElement === ${LEAD} && !!s.rangeCount && ${LEAD}.contains(s.anchorNode); })()`);
 
   for (const platform of ['other']) {
-    test(`${platform}: a first click on a grouped text block selects its group, a second the block, and a third puts the caret in it`, async () => {
-      const page = await editor(platform);
-      await clickText(page, await leadAt(page));
-      await frames(page);
-      assert.ok(await caretInLead(page), 'a click on a text block that is not grouped does not put the caret in it');
-      await press(page, 'Escape');
-      await selectFigure(page, FIGURE_BOX_IMG);
-      await click(page, await leadAt(page), { modifiers: 'Shift' });
-      await exec(page, 'arrange.group');
-      await frames(page);
-      const group = ['figure.figure-box.fragment', 'p'];
-      assert.deepEqual((await selected(page)).sort(), group, 'the paragraph and the figure are not grouped');
-      await exec(page, 'selection.clear');
-      await frames(page);
-      await clickText(page, await leadAt(page));
-      await frames(page);
-      assert.ok(!(await caretInLead(page)), 'a first click on a grouped text block puts the caret in it');
-      assert.deepEqual((await selected(page)).sort(), group, 'a first click on a grouped text block does not select its group');
-      await clickText(page, await leadAt(page));
-      await frames(page);
-      assert.ok(!(await caretInLead(page)), 'a second click on a grouped text block puts the caret in it');
-      assert.deepEqual(await selected(page), ['p'], 'a second click on a grouped text block does not select the block alone');
-      await clickText(page, await leadAt(page));
-      await frames(page);
-      assert.ok(await caretInLead(page), 'a third click on a grouped text block does not put the caret in it');
-      await press(page, 'Escape');
-      await exec(page, 'selection.clear');
-      await frames(page);
-      const grouped = await render(page);
-      await drag(page, await leadAt(page), { dx: 40, dy: 30 });
-      await frames(page);
-      const moved = await render(page);
-      assert.match(moved, /<p style="translate: -?\d+px -?\d+px" data-group="g1">The lead-in of a display<\/p>/, 'the paragraph is not moved');
-      assert.match(moved, /<figure class="figure-box fragment" data-fragment-index="2" style="translate: -?\d+px -?\d+px" data-group="g1">/, 'the figure is not moved with the paragraph');
-      await undo(page);
-      assert.equal(await render(page), grouped);
-      await redo(page);
-      assert.equal(await render(page), moved);
-      await saveAndReopen(page);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  for (const platform of ['other']) {
-    test(`${platform}: each member of a multiple selection has its own grips, without a frame around all, and the grip of one resizes all`, async () => {
+    test(`${platform}: each member of a multiple selection has its own frame and its own grips, and the grip of one resizes all`, async () => {
       for (const mode of ['dark']) {
         const page = await editor(platform, { mode });
         await selectFigure(page, FIGURE_BOX_IMG);
@@ -641,12 +528,10 @@ describe('undo of a resize, move, or turn', () => {
         const shown = (el) => !el.hidden && getComputedStyle(el).display !== 'none';
         const grips = [...document.querySelectorAll('.beeson-overlay .beeson-grip')].filter(shown);
         return {
-          union: [...document.querySelectorAll('.beeson-overlay .beeson-frame.union')].filter(shown).length,
           frames: [...document.querySelectorAll('.beeson-overlay .beeson-frame.selected')].filter(shown).length,
           members: [...new Set(grips.map((g) => g.dataset.member))].map((m) => grips.filter((g) => g.dataset.member === m).map((g) => g.dataset.handle).sort()),
         };
       })()`);
-        assert.equal(view.union, 0, 'a frame is drawn around the members of a multiple selection');
         assert.equal(view.frames, 2, `${view.frames} frames are drawn for two members`);
         assert.equal(view.members.length, 2, `the grips of ${view.members.length} members are drawn, not of both`);
         assert.ok(view.members.some((h) => h.length === 8), `the figure does not have eight grips: ${JSON.stringify(view.members)}`);

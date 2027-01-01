@@ -3,7 +3,7 @@ import { after, before, describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
-import { byteExact, center, click, clickText, drag, editorPage, openTurned, press, render, saveAndReopen, selectFigure, state } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, editorPage, openTurned, press, render, selectFigure, state } from './helpers/editor.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -254,7 +254,7 @@ for (const size of [{ width: 1920, height: 1080 }, { width: 1280, height: 800 }]
   }
 }
 
-describe('grips of a group selected with others', () => {
+describe('clicks with a modifier on the text of the caret, and the grips of a turned figure', () => {
   const DECK = 'test-deck.html';
   const FIGURES = 4;
   const IMG = 'section.present figure img.for-light';
@@ -274,7 +274,6 @@ describe('grips of a group selected with others', () => {
   const js = (v) => JSON.stringify(v);
   const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
-  const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const mouse = (page, type, x, y, extra = {}) => page.send('Input.dispatchMouseEvent', { type, x, y, ...extra });
   const names = (page) => page.evaluate('window.BeesonEditor.selection().map((el) => el.localName)');
 
@@ -295,14 +294,7 @@ describe('grips of a group selected with others', () => {
 
   const blockAt = (page, selector) => page.evaluate(`(() => { const r = Reveal.getCurrentSlide().querySelector(${js(selector)}).getBoundingClientRect(); return { x: r.left + 20, y: r.top + 20 }; })()`);
 
-  const grips = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-grip')].filter((g) => !g.hidden && g.getClientRects().length).map((g) => { const r = g.getBoundingClientRect(); return { handle: g.dataset.handle, group: !!g.dataset.group, x: r.left + r.width / 2, y: r.top + r.height / 2 }; })`);
-
-  async function groupOnFigures(page, platform) {
-    await clickText(page, IMG);
-    await click(page, await blockAt(page, ':scope > p'), { modifiers: 'Shift' });
-    await press(page, platform === 'mac' ? 'Alt+Mod+G' : 'Mod+G');
-    await frames(page);
-  }
+  const grips = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-grip')].filter((g) => !g.hidden && g.getClientRects().length).map((g) => { const r = g.getBoundingClientRect(); return { handle: g.dataset.handle, x: r.left + r.width / 2, y: r.top + r.height / 2 }; })`);
 
   async function dragGrip(page, g, dx, dy) {
     await mouse(page, 'mouseMoved', g.x, g.y);
@@ -314,55 +306,6 @@ describe('grips of a group selected with others', () => {
   }
 
   for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`a group selected with another object keeps the eight grips of its frame (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await groupOnFigures(page, platform);
-      const alone = (await grips(page)).filter((g) => g.group);
-      assert.equal(alone.length, 8, `the grips of the group alone are ${js(alone)}`);
-      await click(page, await blockAt(page, ':scope > h2'), { modifiers: 'Shift' });
-      await frames(page);
-      assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 3);
-      const all = await grips(page);
-      const group = all.filter((g) => g.group);
-      assert.equal(group.length, 8, `the grips of the group with the heading are ${js(all)}`);
-      for (const g of group) {
-        const was = alone.find((a) => a.handle === g.handle);
-        assert.ok(Math.hypot(g.x - was.x, g.y - was.y) < 1.5, `the grip ${g.handle} is at ${js(g)}, and at ${js(was)} with the group alone`);
-      }
-      assert.ok(all.some((g) => !g.group), `the heading lost its grips: ${js(all)}`);
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`a grip of a group selected with another object resizes the group as with the group alone (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await groupOnFigures(page, platform);
-      const grouped = await render(page);
-      const se = (await grips(page)).find((g) => g.group && g.handle === 'se');
-      await dragGrip(page, se, -80, -60);
-      const alone = await render(page);
-      assert.notEqual(alone, grouped, 'the grip of the group alone did not resize it');
-      await undo(page);
-      assert.equal(await render(page), grouped);
-      await click(page, await blockAt(page, ':scope > h2'), { modifiers: 'Shift' });
-      await frames(page);
-      assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 3);
-      const h2 = await page.evaluate(`Reveal.getCurrentSlide().querySelector(':scope > h2').outerHTML`);
-      const g = (await grips(page)).find((x) => x.group && x.handle === 'se');
-      assert.ok(g, 'the group selected with the heading does not have a grip se');
-      await dragGrip(page, g, -80, -60);
-      const edited = await render(page);
-      assert.equal(edited, alone, 'the group selected with the heading was resized otherwise than alone');
-      assert.equal(await page.evaluate(`Reveal.getCurrentSlide().querySelector(':scope > h2').outerHTML`), h2, 'the heading was changed');
-      assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 3, 'the selection was changed by the resize');
-      await undo(page);
-      assert.equal(await render(page), grouped);
-      await redo(page);
-      assert.equal(await render(page), edited);
-      const { text } = await saveAndReopen(page, `r17-5-group-grip-${platform}.html`);
-      assert.equal(text, edited);
-      assert.deepEqual(page.errors, []);
-    });
-
     for (const modifiers of ['Shift', 'Mod']) {
       if (platform === 'other') test(`a ${modifiers}-click on a figure with the caret in a text selects the block of the caret with the figure (${platform})`, async (t) => {
         const page = await load(t, platform);
@@ -515,15 +458,6 @@ describe('the move cursor and the I-beam', () => {
     await settle(page);
     assert.equal(await cursorAt(page, held), 'default', 'a locked paragraph that is not selected');
     assert.equal(await clicked(page, held), 'text', 'the words of a selected locked paragraph');
-
-    await clear(page);
-    const member = await words(page, 'p.member');
-    await move(page, member);
-    await settle(page);
-    assert.equal(await cursorAt(page, member), 'move', 'a member of a group that is not selected');
-    assert.equal(await clicked(page, member), 'move', 'a member of the selected group');
-    assert.equal(await clicked(page, member), 'move', 'the member selected inside its group');
-    assert.equal(await clicked(page, member), 'text', 'the member with the caret');
 
     await clear(page);
     const shape = await words(page, '.shape p');
@@ -751,25 +685,11 @@ describe('frames of the selection on dark and light', () => {
     assert.deepEqual(page.errors, []);
   });
 
-  test('a group has one padlock, and each frame of a multiple selection has its own', async (t) => {
+  test('each frame of a multiple selection has its own padlock, which is not displayed during a drag', async (t) => {
     const page = await load(t);
-    await pick(page, '.shape.m1');
-    let locks = await padlocks(page);
-    assert.equal(locks.length, 1, 'a selected group does not have one padlock');
-    const m1 = await box(page, '.shape.m1');
-    assert.ok(Math.abs(locks[0].top - m1.top) <= 1, 'the padlock of a group is not at the top of its frame');
-    await click(page, locks[0]);
-    await settle(page);
-    assert.deepEqual(await locked(page, '.shape[data-group]'), [true, true, true], 'the padlock does not lock the group');
-    assert.equal((await selection(page)).length, 3, 'the group is not kept selected');
-    assert.equal((await padlocks(page))[0].label, 'Unlock');
-    await undo(page);
-    await byteExact(page);
-
-    await clear(page);
     await pick(page, 'p.plain');
     await pick(page, '.shape.loose', 'Shift');
-    locks = await padlocks(page);
+    const locks = await padlocks(page);
     assert.equal(locks.length, 2, 'a text element and a shape do not have a padlock each');
     await click(page, locks[1]);
     await settle(page);
@@ -808,156 +728,12 @@ describe('frames of the selection on dark and light', () => {
     assert.deepEqual(await selection(page), ['shape rounded loose'], 'the selection is not kept');
     assert.deepEqual(page.errors, []);
   });
-
-  const grouping = (page) => page.evaluate(`(() => {
-  const d = [...document.querySelectorAll('.beeson-overlay .beeson-grouping')].find((d) => !d.hidden);
-  if (!d) return null;
-  const r = d.getBoundingClientRect();
-  return { label: d.getAttribute('aria-label'), title: d.title, filled: d.classList.contains('filled'), left: r.left, top: r.top, x: r.left + r.width / 2, y: r.top + r.height / 2 };
-})()`);
-  const groupsOf = (page, selector) => page.evaluate(`[...document.querySelectorAll('.reveal section.present ${selector}')].map((el) => el.getAttribute('data-group'))`);
-  async function press1(page, button) {
-    await click(page, button);
-    await settle(page);
-  }
-
-  test('the group button ungroups a selected group, and groups two elements or two groups', async (t) => {
-    const page = await load(t);
-    await pick(page, '.shape.m1');
-    let b = await grouping(page);
-    assert.ok(b, 'a selected group does not have a group button');
-    assert.deepEqual([b.label, b.title, b.filled], ['Ungroup', 'Ungroup', true]);
-    const lock = (await padlocks(page))[0];
-    assert.ok(Math.abs(b.left - lock.left) <= 1 && Math.abs(b.top - (lock.top + 23)) <= 1, 'the group button is not under the padlock');
-    await press1(page, b);
-    assert.deepEqual(await groupsOf(page, '.shape.m1, .shape.m2, .shape.m3'), [null, null, null], 'the group is not taken apart');
-    assert.equal((await selection(page)).length, 3, 'the former members are not selected');
-    b = await grouping(page);
-    assert.deepEqual([b?.label, b?.filled], ['Group', false], 'the former members are not offered Group');
-    await undo(page);
-    await byteExact(page);
-    await redo(page);
-    assert.deepEqual(await groupsOf(page, '.shape.m1'), [null], 'a redo does not ungroup');
-    await undo(page);
-    await byteExact(page);
-
-    await clear(page);
-    await pick(page, 'p.plain');
-    await pick(page, '.shape.loose', 'Shift');
-    b = await grouping(page);
-    assert.deepEqual([b?.label, b?.filled], ['Group', false], 'two elements are not offered Group');
-    const p = await box(page, 'p.plain'), loose = await box(page, '.shape.loose');
-    assert.ok(Math.abs(b.left - (Math.min(p.left, loose.left) - 6 - 10 - 22)) <= 1, 'the group button is not in the column of the selection');
-    assert.ok(Math.abs(b.top - (Math.min(p.top, loose.top) - 6 - 23)) <= 1, 'the group button is not a row above the selection');
-    await press1(page, b);
-    const [one, two] = [...(await groupsOf(page, 'p.plain')), ...(await groupsOf(page, '.shape.loose'))];
-    assert.ok(one && one === two, 'the two elements are not grouped');
-    assert.equal((await grouping(page))?.label, 'Ungroup', 'the new group is not offered Ungroup');
-    await undo(page);
-    await byteExact(page);
-
-    await clear(page);
-    await pick(page, '.shape.m1');
-    await pick(page, 'p.pair', 'Shift');
-    assert.equal((await grouping(page))?.label, 'Group', 'two groups are not offered Group');
-    await clear(page);
-    await pick(page, 'p.plain');
-    assert.equal(await grouping(page), null, 'one element has a group button');
-    assert.deepEqual(page.errors, []);
-  });
-
-  test('the group button adds elements to a group, and takes members out of an entered group', async (t) => {
-    const page = await load(t);
-    await pick(page, '.shape.m1');
-    await pick(page, '.shape.loose', 'Shift');
-    let b = await grouping(page);
-    assert.deepEqual([b?.label, b?.filled], ['Add to Group', false], 'a group and an element are not offered Add to Group');
-    await press1(page, b);
-    assert.deepEqual(await groupsOf(page, '.shape.loose'), ['g1'], 'the element is not added to the group');
-    assert.equal((await selection(page)).length, 4, 'the whole group is not selected');
-    assert.equal((await grouping(page))?.label, 'Ungroup');
-    await undo(page);
-    await byteExact(page);
-    await redo(page);
-    assert.deepEqual(await groupsOf(page, '.shape.loose'), ['g1'], 'a redo does not add the element');
-    await undo(page);
-    await byteExact(page);
-
-    await clear(page);
-    await pick(page, '.shape.m1');
-    await pick(page, '.shape.m1');
-    b = await grouping(page);
-    assert.deepEqual([b?.label, b?.filled], ['Take out of Group', true], 'a member of an entered group is not offered Take out of Group');
-    const lock = (await padlocks(page))[0];
-    assert.ok(Math.abs(b.left - lock.left) <= 1 && Math.abs(b.top - (lock.top + 23)) <= 1, 'the group button is not under the padlock');
-    await press1(page, b);
-    assert.deepEqual(await groupsOf(page, '.shape.m1, .shape.m2, .shape.m3'), [null, 'g1', 'g1'], 'the member is not taken out of the group');
-    assert.deepEqual(await selection(page), ['shape ellipse m1'], 'the member is not kept selected');
-    assert.equal(await page.evaluate(`[...document.querySelectorAll('.beeson-overlay .beeson-frame.entered')].some((d) => !d.hidden)`), false, 'the group is not left');
-    await undo(page);
-    await byteExact(page);
-
-    await clear(page);
-    await pick(page, 'p.pair');
-    await pick(page, 'p.pair');
-    assert.equal((await grouping(page))?.label, 'Take out of Group');
-    await press1(page, await grouping(page));
-    assert.deepEqual(await groupsOf(page, 'p.pair'), [null, null], 'the group of one member is not dissolved');
-    await undo(page);
-    await byteExact(page);
-    await redo(page);
-    assert.deepEqual(await groupsOf(page, 'p.pair'), [null, null], 'a redo does not dissolve the group');
-    await undo(page);
-    await byteExact(page);
-    assert.deepEqual(page.errors, []);
-  });
-
-  for (const id of ['element.delete', 'edit.cut']) {
-    test(`a group left with one member by ${id} is dissolved, in the same entry of the history`, async (t) => {
-      const page = await load(t);
-      await pick(page, 'p.pair');
-      await pick(page, 'p.pair');
-      assert.equal((await selection(page)).length, 1, 'one member of the group is not selected');
-      await page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}).then(() => true)`);
-      await settle(page);
-      assert.deepEqual(await groupsOf(page, 'p.pair'), [null], `the group of one member is not dissolved after ${id}`);
-      assert.match(await render(page), /<p class="pair" style="width: 500px">A second paired paragraph<\/p>/);
-      await undo(page);
-      await byteExact(page);
-
-      await clear(page);
-      await pick(page, '.shape.m1');
-      await pick(page, '.shape.m1');
-      await page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}).then(() => true)`);
-      await settle(page);
-      assert.deepEqual(await groupsOf(page, '.shape[data-group], .shape.m2, .shape.m3'), ['g1', 'g1'], 'a group of two members is dissolved');
-      await undo(page);
-      await byteExact(page);
-      assert.deepEqual(page.errors, []);
-    });
-  }
 });
 
-describe('nested groups, Regroup, and the group tree', () => {
+describe('Select All with a line, the menu of an element, and the keys of the order', () => {
   const DECK = 'test/pages/editor-r20-7.html';
   const SOURCE = readFileSync(DECK, 'utf8');
   const PLATFORMS = ['mac', 'other'];
-  const OBJECTS = '.beeson-edit-objects';
-  const ROW = `${OBJECTS} .row`;
-  const LIST_KEY = { mac: 'Mod+Shift+L', other: 'Alt+F10' };
-  const GROUP_KEY = { mac: 'Mod+Alt+G', other: 'Mod+G' };
-  const UNGROUP_KEY = { mac: 'Mod+Alt+Shift+G', other: 'Mod+Shift+G' };
-  const REGROUP_KEY = { mac: 'Mod+Alt+J', other: 'Mod+Shift+J' };
-
-  const A = 'section.present img[alt="A first figure"]';
-  const B = 'section.present img[alt="A second figure"]';
-  const C = 'section.present img[alt="A third figure"]';
-  const FIG_A = '<figure class="figure-box" data-group="g1">';
-  const FIG_B = '<figure class="figure-box" data-group="g1" style="translate: -300px 100px">';
-  const PARA = '<p>A paragraph beside the figures</p>';
-  const NESTED = SOURCE.replace(FIG_A, '<figure class="figure-box" data-group="g2 g1">')
-    .replace(FIG_B, '<figure class="figure-box" data-group="g2 g1" style="translate: -300px 100px">')
-    .replace(PARA, '<p data-group="g2">A paragraph beside the figures</p>');
 
   let browser;
   let server;
@@ -973,19 +749,9 @@ describe('nested groups, Regroup, and the group tree', () => {
   const js = (v) => JSON.stringify(v);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})).then(() => true)`);
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
-  const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
-  const near = (a, b, by = 2) => Math.abs(a - b) <= by;
   const selected = (page) => page.evaluate(`window.BeesonEditor.selection().map((el) => el.localName + (el.querySelector('img') ? ':' + el.querySelector('img').alt : '')).sort()`);
-  const boxOf = (page, selector) => page.evaluate(`(() => {
-  const s = document.querySelector('.reveal .slides').getBoundingClientRect(), k = s.width / 1920;
-  const r = document.querySelector(${js(selector)}).getBoundingClientRect();
-  return { left: (r.left - s.left) / k, top: (r.top - s.top) / k };
-})()`);
-  const shownFrames = (page, selector) => page.evaluate(`[...document.querySelectorAll(${js(selector)})].filter((f) => !f.hidden && f.getBoundingClientRect().width > 0).length`);
-
-  async function load(t, platform, text = SOURCE, n = 0) {
+  async function load(t, platform, n) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${DECK}?edit&still&edit-platform=${platform}`;
@@ -993,62 +759,12 @@ describe('nested groups, Regroup, and the group tree', () => {
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
-    page.source = text;
-    const s = await page.evaluate(`window.BeesonEditor.open(${js(text)})`);
+    page.source = SOURCE;
+    const s = await page.evaluate(`window.BeesonEditor.open(${js(SOURCE)})`);
     assert.deepEqual(s.problems, []);
     await page.evaluate(`Reveal.slide(${n})`);
     await frames(page);
     return page;
-  }
-
-  async function reopen(page, text, n) {
-    const s = await page.evaluate(`window.BeesonEditor.open(${js(text)})`);
-    assert.deepEqual(s.problems, []);
-    page.source = text;
-    await page.evaluate(`Reveal.slide(${n})`);
-    await frames(page);
-  }
-
-  async function checkEdit(page, label, before, name) {
-    const edited = await render(page);
-    assert.notEqual(edited, before, `${label} did not change the text`);
-    assert.equal((await state(page, 'edit.undo')).label, `Undo ${label}`);
-    await undo(page);
-    assert.equal(await render(page), before);
-    await redo(page);
-    assert.equal(await render(page), edited);
-    const { text } = await saveAndReopen(page, name);
-    assert.equal(text, edited);
-    return edited;
-  }
-
-  async function shiftParagraph(page) {
-    const p = await page.evaluate(`(() => { const r = Reveal.getCurrentSlide().querySelector(':scope > p').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
-    await click(page, p, { modifiers: 'Shift' });
-  }
-
-  async function nest(page, platform) {
-    await clickText(page, A);
-    await shiftParagraph(page);
-    await press(page, GROUP_KEY[platform]);
-    await frames(page);
-    page.source = await render(page);
-    assert.equal(page.source, NESTED);
-    await empty(page);
-  }
-
-  async function three(page, platform) {
-    await clickText(page, A);
-    await press(page, UNGROUP_KEY[platform]);
-    await empty(page);
-    await clickText(page, A);
-    await click(page, B, { modifiers: 'Shift' });
-    await click(page, C, { modifiers: 'Shift' });
-    await press(page, GROUP_KEY[platform]);
-    await frames(page);
-    page.source = await render(page);
-    assert.equal(page.source.match(/data-group="g2"/g)?.length, 3);
-    await empty(page);
   }
 
   const copyPaste = (page) =>
@@ -1072,162 +788,14 @@ describe('nested groups, Regroup, and the group tree', () => {
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
     await sleep(350);
   }
-  const rows = (page) => page.evaluate(`[...document.querySelectorAll(${js(ROW)})].map((r) => r.getAttribute('aria-level') + ' ' + r.querySelector('.name').textContent.split(':')[0])`);
-  const copiedLists = async (page) => (await render(page)).match(/data-group="[^"]*"/g).filter((v) => v !== 'data-group="g2"' && v !== 'data-group="g2 g1"');
 
   for (const platform of PLATFORMS) {
-    test(`Group of a group and a paragraph nests the group, Ungroup gives it back, and Regroup puts it together again (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      assert.equal((await state(page, 'arrange.regroup')).enabled, false, 'Regroup is offered with nothing ungrouped');
-      await clickText(page, A);
-      await shiftParagraph(page);
-      assert.deepEqual(await selected(page), ['figure:A first figure', 'figure:A second figure', 'p']);
-      await press(page, GROUP_KEY[platform]);
-      await frames(page);
-      assert.equal(await render(page), NESTED);
-      await checkEdit(page, 'Group', SOURCE, `r20-7-group-${platform}.html`);
-
-      await clickText(page, A);
-      assert.deepEqual(await selected(page), ['figure:A first figure', 'figure:A second figure', 'p']);
-      await press(page, UNGROUP_KEY[platform]);
-      await frames(page);
-      assert.equal(await render(page), SOURCE, 'Ungroup of the outer group does not give back the inner group');
-      assert.deepEqual(await selected(page), ['figure:A first figure', 'figure:A second figure', 'p']);
-      assert.equal(await shownFrames(page, '.beeson-frame.union.group'), 1, 'the inner group is not framed as one object');
-
-      await empty(page);
-      assert.equal((await state(page, 'arrange.regroup')).enabled, true);
-      await press(page, REGROUP_KEY[platform]);
-      await frames(page);
-      assert.equal(await render(page), NESTED);
-      assert.deepEqual(await selected(page), ['figure:A first figure', 'figure:A second figure', 'p']);
-      await checkEdit(page, 'Regroup', SOURCE, `r20-7-regroup-${platform}.html`);
-      assert.equal((await state(page, 'arrange.regroup')).enabled, false, 'Regroup is offered on a group that is whole');
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`a click enters a nested group one level at a time, and Esc goes up again (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await nest(page, platform);
-      await clickText(page, A);
-      assert.deepEqual(await selected(page), ['figure:A first figure', 'figure:A second figure', 'p']);
-      assert.equal(await shownFrames(page, '.beeson-frame.entered'), 0);
-      await clickText(page, A);
-      assert.deepEqual(await selected(page), ['figure:A first figure', 'figure:A second figure'], 'the second click does not select the inner group');
-      assert.equal(await shownFrames(page, '.beeson-frame.entered'), 1, 'the entered group is not drawn');
-      await clickText(page, A);
-      assert.deepEqual(await selected(page), ['figure:A first figure'], 'the third click does not select the member');
-      await press(page, 'Escape');
-      assert.deepEqual(await selected(page), ['figure:A first figure', 'figure:A second figure']);
-      await press(page, 'Escape');
-      assert.deepEqual(await selected(page), ['figure:A first figure', 'figure:A second figure', 'p']);
-      assert.equal(await shownFrames(page, '.beeson-frame.entered'), 0);
-      await press(page, 'Escape');
-      assert.deepEqual(await selected(page), []);
-      assert.equal(await render(page), NESTED);
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`a Shift-click inside an entered group selects two of its three members, which Align Left aligns to each other (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await three(page, platform);
-      const a0 = await boxOf(page, A), b0 = await boxOf(page, B), c0 = await boxOf(page, C);
-      await clickText(page, A);
-      await clickText(page, A);
-      assert.deepEqual(await selected(page), ['figure:A first figure']);
-      await click(page, B, { modifiers: 'Shift' });
-      assert.deepEqual(await selected(page), ['figure:A first figure', 'figure:A second figure'], 'the Shift-click selects the whole group');
-      assert.equal(await shownFrames(page, '.beeson-frame.union.group'), 0, 'two members are framed as a group');
-      await exec(page, 'arrange.alignTo.selection');
-      await exec(page, 'arrange.align.left');
-      await frames(page);
-      const a = await boxOf(page, A), b = await boxOf(page, B), c = await boxOf(page, C);
-      assert.ok(near(a.left, b0.left) && near(b.left, b0.left), `A and B are not at the left of their union: ${js({ a0, b0, a, b })}`);
-      assert.ok(near(c.left, c0.left) && near(c.top, c0.top), 'the third member moved');
-      assert.ok(near(a.top, a0.top) && near(b.top, b0.top));
-      await checkEdit(page, 'Align Left', page.source, `r20-7-align-left-${platform}.html`);
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`a drag, Bring to Front, and Delete act on a member selected inside a nested group alone (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await nest(page, platform);
-      const before = page.source;
-      const b0 = await boxOf(page, B), c0 = await boxOf(page, C);
-      await clickText(page, A);
-      await clickText(page, A);
-      await clickText(page, A);
-      assert.deepEqual(await selected(page), ['figure:A first figure']);
-      await drag(page, A, { dx: 40, dy: 30 });
-      await frames(page);
-      const dragged = await render(page);
-      assert.notEqual(dragged, before, 'the drag does not move the member');
-      const b = await boxOf(page, B), c = await boxOf(page, C);
-      assert.ok(near(b.left, b0.left) && near(b.top, b0.top) && near(c.left, c0.left) && near(c.top, c0.top), 'the drag moves the other members');
-      assert.deepEqual(await selected(page), ['figure:A first figure']);
-      await undo(page);
-      assert.equal(await render(page), before);
-
-      assert.deepEqual(await selected(page), ['figure:A first figure']);
-      await press(page, platform === 'mac' ? 'Mod+Shift+F' : 'Mod+Shift+ArrowUp');
-      await frames(page);
-      assert.equal((await state(page, 'edit.undo')).label, 'Undo Bring to Front');
-      const front = await render(page);
-      assert.ok(front.indexOf('A second figure') < front.indexOf('A third figure') && front.indexOf('A third figure') < front.indexOf('A first figure'), front);
-      assert.equal(front.match(/data-group="g2 g1"/g)?.length, 2, front);
-      await undo(page);
-      assert.equal(await render(page), before);
-
-      assert.deepEqual(await selected(page), ['figure:A first figure']);
-      await press(page, 'Backspace');
-      await frames(page);
-      const deleted = await render(page);
-      assert.doesNotMatch(deleted, /A first figure/);
-      assert.match(deleted, /<figure class="figure-box" data-group="g2" style="translate: -300px 100px">/);
-      assert.match(deleted, /A third figure/);
-      await undo(page);
-      assert.equal(await render(page), before);
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`in a group of two, Align Top aligns the members selected inside it to each other (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      const a0 = await boxOf(page, A), b0 = await boxOf(page, B);
-      await clickText(page, A);
-      await clickText(page, A);
-      await click(page, B, { modifiers: 'Shift' });
-      assert.deepEqual(await selected(page), ['figure:A first figure', 'figure:A second figure']);
-      await exec(page, 'arrange.alignTo.selection');
-      await exec(page, 'arrange.align.top');
-      await frames(page);
-      const a = await boxOf(page, A), b = await boxOf(page, B);
-      assert.ok(near(a.top, a0.top) && near(b.top, a0.top), `A and B are not at the top of their union: ${js({ a0, b0, a, b })}`);
-      assert.ok(near(a.left, a0.left) && near(b.left, b0.left));
-      await click(page, B, { modifiers: 'Shift' });
-      assert.deepEqual(await selected(page), ['figure:A first figure']);
-      await clickText(page, C);
-      await clickText(page, A);
-      assert.deepEqual(await selected(page), ['figure:A first figure', 'figure:A second figure']);
-      await checkEdit(page, 'Align Top', SOURCE, `r20-7-align-top-${platform}.html`);
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`Select All selects the lines of the slide, which Group, a drag, Delete, and Copy then take with the rest (${platform})`, async (t) => {
-      const page = await load(t, platform, SOURCE, 2);
+    test(`Select All selects the lines of the slide, which a drag, Delete, and Copy then take with the rest (${platform})`, async (t) => {
+      const page = await load(t, platform, 1);
       await empty(page);
       await press(page, 'Mod+A');
       await frames(page);
       assert.deepEqual(await selected(page), ['figure:A figure at the arrow', 'h2', 'p', 'svg']);
-      await press(page, GROUP_KEY[platform]);
-      await frames(page);
-      const grouped = await render(page);
-      assert.equal((grouped.match(/data-group="g2"/g) ?? []).length, 4, 'the line is left out of the group');
-      assert.match(grouped, /<svg class="line" width="300" height="1" style="translate: 600px 700px" data-group="g2">/);
-      await checkEdit(page, 'Group', SOURCE, `r20-7-all-group-${platform}.html`);
-      await reopen(page, SOURCE, 2);
-
-      await empty(page);
-      await press(page, 'Mod+A');
       const p = await page.evaluate(`(() => { const r = Reveal.getCurrentSlide().querySelector(':scope > p').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
       await drag(page, p, { dx: 40, dy: 30 });
       await frames(page);
@@ -1253,69 +821,8 @@ describe('nested groups, Regroup, and the group tree', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Duplicate, Paste, and a copy by a drag give a nested group fresh names at every level (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await nest(page, platform);
-      const check = (lists, what) => {
-        assert.equal(lists.length, 3, `${what}: ${lists}`);
-        const [p, a, b] = lists.map((l) => l.slice(12, -1).split(' '));
-        assert.equal(p.length, 1, `${what}: ${lists}`);
-        assert.deepEqual(a, b, `${what}: ${lists}`);
-        assert.equal(a.length, 2, `${what}: ${lists}`);
-        assert.equal(a[0], p[0], `${what}: ${lists}`);
-        assert.ok(!['g1', 'g2'].includes(a[0]) && !['g1', 'g2'].includes(a[1]) && a[0] !== a[1], `${what}: ${lists}`);
-      };
-      await clickText(page, A);
-      await press(page, 'Mod+D');
-      await frames(page);
-      check(await copiedLists(page), 'Duplicate');
-      await undo(page);
-      assert.equal(await render(page), NESTED);
-      await empty(page);
-      await clickText(page, A);
-      await copyPaste(page);
-      await frames(page);
-      check(await copiedLists(page), 'Paste');
-      await undo(page);
-      assert.equal(await render(page), NESTED);
-      await empty(page);
-      await clickText(page, A);
-      await drag(page, A, { dx: -40, dy: 200, modifiers: platform === 'mac' ? 'Alt' : 'Ctrl' });
-      await frames(page);
-      check(await copiedLists(page), 'a copy by a drag');
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`the Object List shows a group inside a group as a row under its row, which folds (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await nest(page, platform);
-      await press(page, LIST_KEY[platform]);
-      await frames(page);
-      const all = await rows(page);
-      assert.deepEqual(all.filter((r) => !r.startsWith('1 ') || r === '1 Group'), ['1 Group', '2 Group', '3 Figure', '3 Figure', '2 Text'], `the rows: ${all}`);
-      const inner = all.indexOf('2 Group');
-      assert.equal(await page.evaluate(`!!document.querySelectorAll(${js(ROW)})[${inner}].querySelector('.twist svg')`), true, 'the inner group row does not have a chevron');
-      await clickText(page, `${ROW}:nth-child(${inner + 1})`);
-      assert.deepEqual(await selected(page), ['figure:A first figure', 'figure:A second figure']);
-      await clickText(page, `${ROW}:nth-child(${inner + 1}) .twist`);
-      assert.equal((await rows(page)).filter((r) => r.startsWith('3 ')).length, 0, 'the folded group shows its members');
-      assert.equal(await render(page), NESTED);
-      const box = (i) => page.evaluate(`(() => { const b = document.querySelectorAll(${js(ROW)})[${i}].getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, bottom: b.bottom }; })()`);
-      const folded = await rows(page);
-      const from = await box(folded.indexOf('2 Group')), under = await box(folded.indexOf('2 Text'));
-      await drag(page, from, { dy: under.bottom + 4 - from.y, steps: 8 });
-      await frames(page);
-      assert.equal((await state(page, 'edit.undo')).label, 'Undo Reorder');
-      const moved = await rows(page);
-      assert.ok(moved.indexOf('2 Text') < moved.indexOf('2 Group'), `the rows after the drag: ${moved}`);
-      const reordered = await render(page);
-      assert.equal(reordered.match(/data-group="g2 g1"/g)?.length, 2, reordered);
-      assert.ok(reordered.indexOf('A first figure') < reordered.indexOf('A second figure'), reordered);
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`the menu of an element contains the layer items and the submenus Group, Align, and Distribute (${platform})`, async (t) => {
-      const page = await load(t, platform, SOURCE, 1);
+    test(`the menu of an element contains the layer items and the submenus Align and Distribute (${platform})`, async (t) => {
+      const page = await load(t, platform, 0);
       await clickText(page, 'section.present img[alt="A turned figure"]');
       await click(page, 'section.present img[alt="A turned figure"]', { button: 'right' });
       await sleep(100);
@@ -1327,14 +834,10 @@ describe('nested groups, Regroup, and the group tree', () => {
       };
       assert.ok(at('Bring to Front') < at('Bring Forward') && at('Bring Forward') < at('Send Backward') && at('Send Backward') < at('Send to Back'), labels.join(', '));
       const dimmed = (label) => page.evaluate(`[...document.querySelector('.beeson-edit-menu').querySelectorAll('.item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)})?.getAttribute('aria-disabled')`);
-      assert.equal(await dimmed('Group'), 'true', 'the submenu Group is offered on one figure');
       await page.evaluate('window.BeesonEditorShell.closeMenus()');
       await click(page, 'section.present img[alt="A straight figure"]', { modifiers: 'Shift' });
       await click(page, 'section.present img[alt="A turned figure"]', { button: 'right' });
       await sleep(100);
-      assert.notEqual(await dimmed('Group'), 'true', 'the submenu Group is dimmed on two figures');
-      await hover(page, 'Group');
-      assert.deepEqual(await menuRows(page, 1), ['Group', 'Ungroup', 'Regroup']);
       await hover(page, 'Align');
       assert.deepEqual((await menuRows(page, 1)).slice(0, 6), ['Align Left', 'Align Center', 'Align Right', 'Align Top', 'Align Middle', 'Align Bottom']);
       assert.equal(await dimmed('Distribute'), 'true', 'the submenu Distribute is offered on two figures');
@@ -1351,7 +854,7 @@ describe('nested groups, Regroup, and the group tree', () => {
   }
 
   test('on Windows and Linux, Ctrl with ] or [ orders the selection on the canvas and still indents a list item (other)', async (t) => {
-    const page = await load(t, 'other', SOURCE, 1);
+    const page = await load(t, 'other', 0);
     await clickText(page, 'section.present img[alt="A turned figure"]');
     for (const [key, label] of [['Ctrl+]', 'Bring Forward'], ['Ctrl+}', 'Bring to Front']]) {
       await press(page, key);
@@ -1378,12 +881,11 @@ describe('nested groups, Regroup, and the group tree', () => {
   });
 });
 
-describe('Regroup and layers of inner groups', () => {
+describe('layers over a backdrop, and the kind of a turned line', () => {
   const DECK = 'test/pages/editor-r21-3.html';
   const SOURCE = readFileSync(DECK, 'utf8');
-  const [LINED, LEVELS, BACKDROP, ENTERED] = [0, 1, 2, 3];
+  const [LINED, BACKDROP] = [0, 1];
   const PLATFORMS = ['mac', 'other'];
-  const REGROUP = { mac: 'Mod+Alt+J', other: 'Mod+Shift+J' };
   const S = '.reveal section.present';
 
   let browser;
@@ -1400,9 +902,8 @@ describe('Regroup and layers of inner groups', () => {
   const js = (v) => JSON.stringify(v);
   const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
-  const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg ? `, ${js(arg)}` : ''})).then(() => true)`);
-  const sel = (page) => page.evaluate(`window.BeesonEditor.selection().map((e) => e.localName + '[' + (e.getAttribute('data-group') ?? '') + ']')`);
+  const sel = (page) => page.evaluate(`window.BeesonEditor.selection().map((e) => e.localName)`);
   const classes = (page) => page.evaluate(`window.BeesonEditor.selection().map((e) => [...e.classList].filter((c) => !c.startsWith('beeson-')).join(' ')).join()`);
 
   async function load(t, platform, n) {
@@ -1424,36 +925,10 @@ describe('Regroup and layers of inner groups', () => {
     page.evaluate(`(() => { const r = document.querySelector(${js(`${S} ${selector}`)}).getBoundingClientRect(); return { x: r.left + ${u} * r.width, y: r.top + ${v} * r.height }; })()`);
 
   for (const platform of PLATFORMS) {
-    const lists = (page) => page.evaluate(`[...Reveal.getCurrentSlide().querySelectorAll('.shape')].map((e) => e.getAttribute('data-group'))`);
-    for (const [clicks, way] of [[2, 'exec'], [2, 'key'], [3, 'exec']]) {
-      if (platform === 'other') test(`V12: Regroup by ${way} after Ungroup of the group selected by ${clicks} clicks gives back the lists byte for byte (${platform})`, async (t) => {
-        const page = await load(t, platform, LEVELS);
-        const P = await at(page, '.shape.tone-accent');
-        for (let i = 0; i < clicks; i++) {
-          await click(page, P);
-          await frames(page);
-        }
-        assert.equal((await sel(page)).length, clicks === 2 ? 3 : 2);
-        await exec(page, 'arrange.ungroup');
-        assert.deepEqual(await lists(page), clicks === 2 ? ['g5 g3', 'g5 g3', 'g5', 'g5'] : ['g5 g4', 'g5 g4', 'g5 g4', 'g5']);
-        const ungrouped = await render(page);
-        if (way === 'key') await press(page, REGROUP[platform]);
-        else await exec(page, 'arrange.regroup');
-        await frames(page);
-        assert.deepEqual(await lists(page), ['g5 g4 g3', 'g5 g4 g3', 'g5 g4', 'g5']);
-        assert.equal(await render(page), SOURCE);
-        await undo(page);
-        assert.equal(await render(page), ungrouped);
-        await redo(page);
-        assert.equal(await render(page), SOURCE);
-        assert.deepEqual(page.errors, []);
-      });
-    }
-
     const hit = (page, p) => page.evaluate(`document.elementFromPoint(${p.x}, ${p.y})?.closest('.shape, .backdrop')?.classList.value.replace(/ beeson-[\\w-]+/g, '') ?? null`);
     const backs = async (page) => [(await state(page, 'arrange.order.backward')).enabled, (await state(page, 'arrange.order.back')).enabled];
 
-    if (platform === 'other') test(`V20: a shape written with z-index -1 is displayed over the backdrop, and Send to Back keeps it there, where a click selects it (${platform})`, async (t) => {
+    if (platform === 'other') test(`a shape written with z-index -1 is displayed over the backdrop, and Send to Back keeps it there, where a click selects it (${platform})`, async (t) => {
       const page = await load(t, platform, BACKDROP);
       const late = '.shape.rounded';
       const alone = await at(page, late, 0.85, 0.5);
@@ -1478,7 +953,7 @@ describe('Regroup and layers of inner groups', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`V20: Send Backward and Send to Back do not pass the backdrop (${platform})`, async (t) => {
+    if (platform === 'other') test(`Send Backward and Send to Back do not pass the backdrop (${platform})`, async (t) => {
       const page = await load(t, platform, BACKDROP);
       const blue = await at(page, '.shape.tone-blue', 0.2, 0.5);
       await click(page, blue);
@@ -1492,56 +967,18 @@ describe('Regroup and layers of inner groups', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    const copied = (page) => page.evaluate(`[...Reveal.getCurrentSlide().querySelectorAll(':scope > .shape')].map((e) => e.getAttribute('data-group'))`);
-    for (const how of ['Duplicate', 'Copy and Paste', 'a copy by a drag']) {
-      test(`V13: ${how} of an inner group inside an entered group is one group that one Ungroup takes apart (${platform})`, async (t) => {
-        const page = await load(t, platform, ENTERED);
-        const A = await at(page, '.shape.tone-accent');
-        await click(page, A);
-        await click(page, A);
-        await frames(page);
-        assert.deepEqual(await sel(page), ['div[g2 g1]', 'div[g2 g1]']);
-        if (how === 'Duplicate') await exec(page, 'edit.duplicate');
-        else if (how === 'Copy and Paste') {
-          await exec(page, 'edit.copy');
-          await exec(page, 'edit.paste');
-        } else await drag(page, A, { dx: -40, dy: 200, modifiers: platform === 'mac' ? 'Alt' : 'Ctrl' });
-        await frames(page);
-        const copies = (await copied(page)).filter((g) => g !== 'g2 g1');
-        assert.equal(copies.length, 2, `${how} did not make two copies`);
-        assert.match(copies[0] ?? '', /^g\d+$/, `the copies of ${how} are not one group of one level`);
-        assert.equal(copies[0], copies[1]);
-        assert.ok(!['g1', 'g2'].includes(copies[0]));
-        await exec(page, 'arrange.ungroup');
-        assert.deepEqual((await copied(page)).filter((g) => g !== 'g2 g1'), [null, null]);
-        assert.deepEqual(page.errors, []);
-      });
-    }
-
-    if (platform === 'other') test(`V13: Duplicate of a member selected by itself inside its groups gives a copy outside every group (${platform})`, async (t) => {
-      const page = await load(t, platform, ENTERED);
-      const A = await at(page, '.shape.tone-accent');
-      for (let i = 0; i < 3; i++) {
-        await click(page, A);
-        await frames(page);
-      }
-      assert.deepEqual(await sel(page), ['div[g2 g1]']);
-      await exec(page, 'edit.duplicate');
-      assert.deepEqual(await copied(page), ['g2 g1', null, 'g2 g1']);
-    });
-
-    if (platform === 'other') test(`V6: a change of kind of a turned line keeps its ends on the slide (${platform})`, async (t) => {
+    if (platform === 'other') test(`a change of kind of a turned line keeps its ends on the slide (${platform})`, async (t) => {
       const page = await load(t, platform, LINED);
       await exec(page, 'insert.arrow', { from: { x: 300, y: 600 }, to: { x: 1100, y: 600 } });
       await frames(page);
-      assert.deepEqual(await sel(page), ['svg[]']);
+      assert.deepEqual(await sel(page), ['svg']);
       page.source = await render(page);
       await openTurned(page, `${S} > svg.line:last-of-type`, page.source.match(/<svg class="line"[^>]*width="800"[^>]*>/)[0], 'rotate: 30deg');
       await exec(page, 'view.objects');
       await frames(page);
       await click(page, '.beeson-edit-objects .row');
       await frames(page);
-      assert.deepEqual(await sel(page), ['svg[]']);
+      assert.deepEqual(await sel(page), ['svg']);
       const ends = () => page.evaluate(`(() => {
       const s = window.BeesonEditor.selection()[0].querySelector(':scope > line, :scope > path'), m = s.getScreenCTM();
       return [s.getPointAtLength(0), s.getPointAtLength(s.getTotalLength())].map((p) => new DOMPoint(p.x, p.y).matrixTransform(m)).map((p) => [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10]);
@@ -1628,7 +1065,6 @@ describe('the padlock of each kind of element', () => {
     ['a plate of two images', '.left-image'],
     ['a QR code', '.qr'],
     ['a shape', '.shape.loose'],
-    ['a group', '.shape.m1'],
     ['a child of a stack', '.r-stack .first p'],
     ['a tycho viewer in the plate of a figure slide', '.plated tycho-viewer'],
     ['a PDF figure in a stack of a wide slide', '.stacked-pdf img'],
@@ -1659,7 +1095,7 @@ describe('the padlock of each kind of element', () => {
     const box = (d) => { const r = d.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
     const shown = (s) => [...document.querySelectorAll(s)].filter((d) => !d.hidden && d.getClientRects().length);
     const locks = shown('.beeson-overlay .beeson-lock');
-    const frames = shown('.beeson-overlay .beeson-frame:is(.selected, .union)').map(box);
+    const frames = shown('.beeson-overlay .beeson-frame.selected').map(box);
     const handle = shown('.beeson-overlay .beeson-handle').map(box)[0] ?? null;
     return {
       locks: locks.map((d) => ({ ...box(d), hit: document.elementFromPoint(box(d).left + 11, box(d).top + 11)?.closest('.beeson-lock') === d })),

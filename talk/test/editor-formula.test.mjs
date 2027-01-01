@@ -238,7 +238,7 @@ describe('a formula as an object with its menu', () => {
   }
 
   for (const platform of ['other']) {
-    test(`a right-click on a selected block, several blocks, a group, or the handle opens the element menu (${platform})`, async (t) => {
+    test(`a right-click on a selected block, several blocks, or the handle opens the element menu (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 4 });
       const para = '.reveal section.present > p';
       const head = '.reveal section.present > h2';
@@ -256,14 +256,9 @@ describe('a formula as an object with its menu', () => {
       await click(page, para, { modifiers: 'Shift' });
       await frames(page);
       assert.deepEqual(await selected(page), ['h2', 'p']);
-      let m = await objectMenu(page, para, ['h2', 'p'], 'one of two selected blocks');
-      assert.equal(item(m, 'Group')?.off, false);
-      assert.equal(item(await submenu(page, 'Group'), 'Group')?.off, false);
-      await page.evaluate(`window.BeesonEditor.exec('arrange.group')`);
-      await frames(page);
-      m = await objectMenu(page, para, ['h2', 'p'], 'a member of a selected group');
-      assert.equal(item(await submenu(page, 'Group'), 'Ungroup')?.off, false);
-      await roundTrip(page);
+      await objectMenu(page, para, ['h2', 'p'], 'one of two selected blocks');
+      assert.equal(item(await submenu(page, 'Align'), 'Align Left')?.off, false);
+      await closeMenu(page);
       await clickText(page, '.reveal section.present > ul');
       await press(page, 'Escape');
       await frames(page);

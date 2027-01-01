@@ -7,8 +7,6 @@ import { closeMenus, openContextMenu, openMenu, menuItems, type MenuItem } from 
 import { keyClashes, sheetClashes } from './keys-sheet.ts';
 import { overlay } from '../canvas/frames.ts';
 import { lineAt, onCanvas, stackAt } from '../canvas/hit.ts';
-import { selectIn } from '../commands/order.ts';
-import { groupsOf } from '../model/groups.ts';
 import { describeObject } from '../navigator/objects.ts';
 import { backdropAt } from '../commands/backdrop.ts';
 import { PANE_KEYS } from '../commands/view.ts';
@@ -356,7 +354,7 @@ export function install(app: App): void {
     const stack = stackAt(app, x, y);
     const pick = (el: Element) => {
       (app.hostOf(document.activeElement) as HTMLElement | null)?.blur();
-      selectIn(app, groupsOf(el), [el]);
+      app.selection.set('elements', [el]);
     };
     return stack.length > 1 ? [{ label: 'Select', items: stack.map((el) => ({ label: describeObject(el).name, checked: app.selection.elements().includes(el), run: () => pick(el) })) }] : [];
   };

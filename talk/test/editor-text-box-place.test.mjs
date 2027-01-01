@@ -184,46 +184,41 @@ describe('a new text box kept in place', () => {
   };
   const c = Reveal.getCurrentSlide();
   const p = c.querySelector(':scope > p'), f = c.querySelector(':scope > figure');
-  return { h2: box(c.querySelector(':scope > h2')), group: box(p, f), p: box(p), f: box(f), ul: box(c.querySelector(':scope > ul')) };
+  return { h2: box(c.querySelector(':scope > h2')), p: box(p), f: box(f), ul: box(c.querySelector(':scope > ul')) };
 })()`;
 
-  async function groupAndSelect(page, platform) {
+  async function selectFour(page) {
     await click(page, 'section.present figure img.for-light');
     const p = await page.evaluate(`(() => { const r = Reveal.getCurrentSlide().querySelector(':scope > p').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
     await click(page, p, { modifiers: 'Shift' });
-    await press(page, platform === 'mac' ? 'Alt+Mod+G' : 'Mod+G');
-    assert.equal(await page.evaluate('Reveal.getCurrentSlide().querySelectorAll("[data-group]").length'), 2);
     await click(page, 'section.present h2', { modifiers: 'Shift' });
     await click(page, 'section.present > ul > li', { modifiers: 'Shift' });
     await frames(page);
   }
 
   for (const platform of PLATFORMS) {
-    test(`Distribute with a group keeps every object in the span of the selection and the outer two in place (${platform})`, async (t) => {
+    test(`Distribute keeps every object in the span of the selection and the outer two in place (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURES);
-      await groupAndSelect(page, platform);
-      const grouped = await render(page);
+      await selectFour(page);
       for (const [axis, start, end] of [['horizontal', 'left', 'right'], ['vertical', 'top', 'bottom']]) {
         const b0 = await page.evaluate(OBJECTS);
-        const all = [b0.h2, b0.group, b0.ul];
+        const all = [b0.h2, b0.p, b0.f, b0.ul];
         const span = [Math.min(...all.map((b) => b[start])), Math.max(...all.map((b) => b[end]))];
-        const order = ['h2', 'group', 'ul'].sort((a, b) => b0[a][start] - b0[b][start] || (b0[a][end] - b0[a][start]) - (b0[b][end] - b0[b][start]));
+        const order = ['h2', 'p', 'f', 'ul'].sort((a, b) => b0[a][start] - b0[b][start] || (b0[a][end] - b0[a][start]) - (b0[b][end] - b0[b][start]));
         await exec(page, `arrange.distribute.${axis}`);
         const b = await page.evaluate(OBJECTS);
-        for (const name of ['h2', 'group', 'ul']) {
+        for (const name of order) {
           assert.ok(b[name][start] >= span[0] - 1 && b[name][end] <= span[1] + 1, `Distribute ${axis} puts the ${name} at ${js(b[name])}, outside ${js(span)}`);
           assert.ok(b[name].top >= -1 && b[name].left >= -1, `Distribute ${axis} puts the ${name} off the slide at ${js(b[name])}`);
         }
-        for (const name of [order[0], order[2]]) assert.ok(near(b[name][start], b0[name][start]), `Distribute ${axis} moves the outer ${name} from ${js(b0[name])} to ${js(b[name])}`);
-        assert.ok(near(b.f.left - b.p.left, b0.f.left - b0.p.left) && near(b.f.top - b.p.top, b0.f.top - b0.p.top), `the members of the group are moved apart: ${js({ b0, b })}`);
+        for (const name of [order[0], order[3]]) assert.ok(near(b[name][start], b0[name][start]), `Distribute ${axis} moves the outer ${name} from ${js(b0[name])} to ${js(b[name])}`);
         const edited = await render(page);
-        if (axis === 'horizontal') assert.equal(edited, grouped, 'Distribute Horizontally of objects at one left margin changes the file');
-        else {
-          await undo(page);
-          assert.equal(await render(page), grouped);
-          await redo(page);
-          assert.equal(await render(page), edited);
-        }
+        assert.notEqual(edited, page.source);
+        await undo(page);
+        assert.equal(await render(page), page.source);
+        await redo(page);
+        assert.equal(await render(page), edited);
+        await undo(page);
       }
       assert.deepEqual(page.errors, []);
     });
@@ -238,29 +233,20 @@ describe('a new text box kept in place', () => {
   };
 
   for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`Distribute is enabled for one selected object, and centers a group alone on the slide as one object (${platform})`, async (t) => {
+    if (platform === 'other') test(`Distribute is enabled for one selected object, and centers it on the slide (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURES);
       const on = DISTRIBUTE.map(() => [true, true]);
       await click(page, 'section.present figure img.for-light');
       await frames(page);
       assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 1);
       assert.deepEqual(await distributeOn(page), on, 'Distribute is dimmed for one figure');
-      await groupAndSelect(page, platform);
-      await click(page, 'section.present > ul > li');
-      await click(page, 'section.present figure img.for-light');
-      await frames(page);
-      assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 2);
-      assert.deepEqual(await distributeOn(page), on, 'Distribute is dimmed for one group');
       const was = await page.evaluate(OBJECTS);
-      const grouped = await render(page);
       await exec(page, 'arrange.distribute.vertical');
       const now = await page.evaluate(OBJECTS);
-      const dy = now.p.top - was.p.top;
-      assert.ok(Math.abs(dy) > 1 && near(now.f.top - was.f.top, dy), `the members of the group are moved by ${dy} and ${now.f.top - was.f.top}`);
-      assert.ok(near((now.group.top + now.group.bottom) / 2, 540, 1.5), `the group is not centered on the slide: ${js(now.group)}`);
-      assert.ok(near(now.p.left, was.p.left) && near(now.f.left, was.f.left), 'Distribute Vertically moves the group along x');
+      assert.ok(Math.abs(now.f.top - was.f.top) > 1 && near((now.f.top + now.f.bottom) / 2, 540, 1.5), `the figure is not centered on the slide: ${js(now.f)}`);
+      assert.ok(near(now.f.left, was.f.left), 'Distribute Vertically moves the figure along x');
       await undo(page);
-      assert.equal(await render(page), grouped, 'an undo of Distribute does not give the file back');
+      assert.equal(await render(page), page.source, 'an undo of Distribute does not give the file back');
       assert.deepEqual(page.errors, []);
     });
   }

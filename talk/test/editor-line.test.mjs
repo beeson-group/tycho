@@ -565,11 +565,11 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       await roundTrip(page);
     });
 
-    if (platform === 'other') test(`the segment Kind takes a grouped arrow at a step to a curve, an elbow, and back to its bytes, on ${platform}`, async (t) => {
+    if (platform === 'other') test(`the segment Kind takes an arrow at a step, with the attribute of an old group, to a curve, an elbow, and back to its bytes, on ${platform}`, async (t) => {
       const page = await load(t, platform, 1);
       await click(page, await screen(page, 500, 500));
       await frames(page);
-      assert.deepEqual(await selected(page), ['p', 'svg.line']);
+      assert.deepEqual(await selected(page), ['svg.line']);
       assert.equal((await state(page, 'line.kind.straight')).checked, true);
       await exec(page, 'line.kind.curve');
       await frames(page);
@@ -578,7 +578,7 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       assert.equal(curved, '<svg class="line fragment" width="400" height="50" style="translate: 300px 450px" data-group="g1" data-fragment-index="1"><defs><marker id="line-1" orient="auto-start-reverse"><path d="M-4-2.5 1 0-4 2.5z"></path></marker></defs><path d="M0 50 Q200 -50 400 50" marker-end="url(#line-1)"></path></svg>');
       assert.equal(text.replace(curved, ORIGINAL), page.source);
       assert.equal(await undoLabel(page), 'Undo Line Kind');
-      assert.deepEqual(await selected(page), ['p', 'svg.line']);
+      assert.deepEqual(await selected(page), ['svg.line']);
       assert.equal((await state(page, 'line.kind.curve')).checked, true);
       await roundTrip(page);
       await reselect(page, 500, 452);
@@ -589,7 +589,7 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       await exec(page, 'line.kind.straight');
       await frames(page);
       assert.equal(await render(page), page.source);
-      assert.deepEqual(await selected(page), ['p', 'svg.line']);
+      assert.deepEqual(await selected(page), ['svg.line']);
       await undo(page);
       assert.equal((await lines(page))[0].tag, 'path');
       await undo(page);
@@ -671,15 +671,9 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       await byteExact(page);
       await click(page, await screen(page, 700, 503));
       await click(page, '.reveal section.present h2', { modifiers: 'Shift' });
-      await exec(page, 'arrange.group');
-      await frames(page);
-      assert.match(await render(page), /<svg class="line" [^>]*data-group="[^"]+"/);
-      await exec(page, 'selection.clear');
-      await click(page, await screen(page, 700, 503));
       await press(page, 'ArrowLeft');
       await frames(page);
       assert.match(await render(page), /<h2 [^>]*style="translate: -1px 0px"|<h2 style="translate: -1px 0px"/);
-      await undo(page);
       await undo(page);
       await byteExact(page);
       await exec(page, 'selection.clear');
@@ -704,7 +698,7 @@ describe('line ends attached to elements', () => {
   const SOURCE = readFileSync(DECK, 'utf8');
   const SLIDE = '.reveal .slides > section.present';
   const PANEL = '#beeson-edit-panel-format';
-  const [EMPTY, GLUED, GROUPED, STACK] = [0, 1, 2, 3];
+  const [EMPTY, GLUED, STACK] = [0, 1, 2];
 
   let browser;
   let server;
@@ -999,21 +993,6 @@ describe('line ends attached to elements', () => {
         assert.deepEqual(page.errors, []);
       });
     }
-
-    test(`rule 3: a glued end follows a move of the group of its element (${platform})`, async (t) => {
-      const page = await load(t, platform, GROUPED);
-      await linesOf(page, 2);
-      await drag(page, await screen(page, 300, 660), { dx: 60, dy: 90, steps: 10 });
-      await sleep(150);
-      assert.notEqual(await page.evaluate(`document.querySelector(${js(`${SLIDE} > .shape`)}).style.translate`), '200px 400px', 'the group is not moved');
-      await linesOf(page, 2);
-      await undoRedo(page, SOURCE, await render(page));
-      await click(page, await screen(page, 1300, 460));
-      for (let i = 0; i < 3; i++) await press(page, 'ArrowDown');
-      await sleep(100);
-      await linesOf(page, 2);
-      assert.deepEqual(page.errors, []);
-    });
   }
 
   const endGrip = (page, which) => page.evaluate(`(() => { const g = [...document.querySelectorAll('.beeson-line-end')].find((g) => !g.hidden && g.dataset.end === ${js(which)}); if (!g) return null; const r = g.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
@@ -1191,29 +1170,6 @@ describe('line ends attached to elements', () => {
       await linesOf(fresh, 1);
       assert.deepEqual(page.errors, []);
       assert.deepEqual(fresh.errors, []);
-    });
-  }
-
-  for (const platform of ['other']) {
-    test(`rule 1: a group takes glue as one object at the middle of an edge of its box (${platform})`, async (t) => {
-      const page = await load(t, platform, GROUPED);
-      const l = await drawLine(page, { x: 900, y: 800 }, { x: 402, y: 560 });
-      assert.equal(l.to, 'a3 1 0.5', `the end is not glued to the middle of the right edge of the group: ${js(l)}`);
-      assert.deepEqual(l.ends.slice(2), [400, 560]);
-      assert.deepEqual(await anchors(page), ['a1 a3 div', 'a3 div', 'a2 div'], 'the members of the group do not share a name');
-      await frames(page);
-      await sleep(100);
-      assert.match(await page.evaluate(`document.querySelector(${js(PANEL)}).innerText`), /End: Group/, 'the Line pane does not name the group');
-      const before = await render(page);
-      await drag(page, await screen(page, 300, 660), { dx: 60, dy: 90, steps: 10 });
-      await sleep(150);
-      const box = await page.evaluate(`[...document.querySelectorAll(${js(`${SLIDE} > .shape[data-group]`)})].map((el) => { const [x, y] = el.style.translate.split(/\\s+/).map(parseFloat); return [x, y, x + parseFloat(el.style.width), y + parseFloat(el.style.height)]; })`);
-      assert.notEqual(box[0][0], 200, 'the group is not moved');
-      const right = Math.max(...box.map((b) => b[2])), middle = (Math.min(...box.map((b) => b[1])) + Math.max(...box.map((b) => b[3]))) / 2;
-      const moved = (await lines(page)).at(-1);
-      assert.deepEqual(moved.ends.slice(2), [Math.round(right), Math.round(middle)], 'the end does not follow the box of the group');
-      await undoRedo(page, before, await render(page));
-      assert.deepEqual(page.errors, []);
     });
   }
 

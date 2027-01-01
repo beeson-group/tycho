@@ -140,8 +140,8 @@ describe('fast layer commands and new elements in front', () => {
   const [UNDER, ROOM, LINED] = [0, 1, 2];
   const PLATFORMS = ['mac', 'other'];
   const KEYS = {
-    mac: { front: 'Mod+Shift+F', forward: 'Mod+Alt+Shift+F', backward: 'Mod+Alt+Shift+B', back: 'Mod+Shift+B', group: 'Alt+Mod+G' },
-    other: { front: 'Mod+Shift+ArrowUp', forward: 'Mod+ArrowUp', backward: 'Mod+ArrowDown', back: 'Mod+Shift+ArrowDown', group: 'Mod+G' },
+    mac: { front: 'Mod+Shift+F', forward: 'Mod+Alt+Shift+F', backward: 'Mod+Alt+Shift+B', back: 'Mod+Shift+B' },
+    other: { front: 'Mod+Shift+ArrowUp', forward: 'Mod+ArrowUp', backward: 'Mod+ArrowDown', back: 'Mod+Shift+ArrowDown' },
   };
   const LIST_KEY = { mac: 'Mod+Shift+L', other: 'Alt+F10' };
   const ROW = '.beeson-edit-objects .row';

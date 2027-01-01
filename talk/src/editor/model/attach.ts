@@ -6,7 +6,6 @@ import { frameOf, LINE, movablesOf, pictureTurn, strokeOf, toScreen, toSlide, tu
 import { parseStroke, rebend, strokeText, type Box, type Point, type Stroke } from '../canvas/stroke.ts';
 import { angleOf } from '../canvas/drag.ts';
 import { groupFrame } from '../canvas/frames.ts';
-import { groupOf } from './groups.ts';
 
 export type End = 'from' | 'to';
 export type Attachment = { els: Element[]; fx: number; fy: number };
@@ -70,18 +69,7 @@ export function placeIn(app: App, els: Element[], fx: number, fy: number): Point
 
 function objectsOf(app: App, skip: Element[]): Element[][] {
   const near = (a: Element, b: Element) => a === b || a.contains(b) || b.contains(a);
-  const out: Element[][] = [];
-  const seen = new Set<string>();
-  for (const el of movablesOf(app).filter((el) => takesAttachment(el) && !skip.some((s) => near(s, el))).reverse()) {
-    const id = groupOf(el);
-    const members = id ? [...(app.current()?.querySelectorAll(`[data-group~="${CSS.escape(id)}"]`) ?? [])] : [];
-    if (id && seen.has(id)) continue;
-    if (id && members.length > 1 && !members.some((m) => skip.some((s) => near(s, m)))) {
-      seen.add(id);
-      out.push(members);
-    } else out.push([el]);
-  }
-  return out;
+  return movablesOf(app).filter((el) => takesAttachment(el) && !skip.some((s) => near(s, el))).reverse().map((el) => [el]);
 }
 
 export function attachmentAt(app: App, p: Point, skip: Element[] = []): { attachment: Attachment; at: Point } | null {

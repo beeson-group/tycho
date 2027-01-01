@@ -2,12 +2,11 @@ import type { App } from '../app.ts';
 import type { TagEdit, Translate } from '../tags.ts';
 import type { Box, Handle, Targets } from './snap.ts';
 import { LAYOUT_GUIDES, anchored, fitPicture, lockedAxis, resizeBox, snapMove, snapResize } from './snap.ts';
-import { BOXED, BY_ITSELF, CONTAINER, RESIZABLE, STRETCHED, aspectOf, bandAt, captionsOf, constrained, containerOf, cssWidth, figureFrame, frameOf, frameRect, hasText, innerBandAt, isTextSized, linePoints, linesOf, lineTouches, mediaIn, movableOf, movablesOf, objectOf, objectsOf, onCanvas, orientedBox, pickOf, pictureOf, pictureReach, sizedOf, snapBoxOf, stackAt, toSlide, turnable, twinOf, unturnedRect, visualRect } from './hit.ts';
-import { groupFrame, overlay, turned, view, wh, xy } from './frames.ts';
-import { enterGroup, settleCopies, freshGroup, groupOf, selectIn } from '../commands/order.ts';
+import { BOXED, BY_ITSELF, CONTAINER, RESIZABLE, STRETCHED, aspectOf, bandAt, captionsOf, constrained, containerOf, cssWidth, figureFrame, frameOf, frameRect, hasText, innerBandAt, isTextSized, linePoints, linesOf, lineTouches, mediaIn, movableOf, movablesOf, objectOf, objectsOf, onCanvas, orientedBox, pickOf, pictureOf, pictureReach, sizedOf, snapBoxOf, stackAt, toSlide, twinOf, unturnedRect, visualRect } from './hit.ts';
+import { overlay, view, wh, xy } from './frames.ts';
+import { settleCopies } from '../commands/order.ts';
 import { afterMove, relink } from '../model/attach.ts';
-import { copiedGroups, groupsOf, scopeOf, within } from '../model/groups.ts';
-import { cornerBoxOf } from '../commands/align.ts';
+import { unturnedBoxOf } from '../commands/align.ts';
 import { backdropAt, pressBackdrop } from '../commands/backdrop.ts';
 import { selectCellOf, selectedRange } from '../commands/table.ts';
 import { placeCaretAt } from '../selection.ts';
@@ -126,14 +125,6 @@ function writeLive(el: Element, p: Place): void {
   if (el.matches(STRETCHED) && p.height !== undefined) style.height = p.height === null ? '' : `${Math.round(p.height)}px`;
 }
 
-export function groupAngle(els: Element[]): number {
-  const id = els.length > 1 ? groupOf(els[0]) : null;
-  if (!id || !els.every((el) => groupOf(el) === id && turnable(el))) return 0;
-  const shown = els.filter((el) => !els.some((o) => o !== el && o.contains(el)) && el.getClientRects().length);
-  const first = shown.find((el) => shown.every((o) => o === el || !!(el.compareDocumentPosition(o) & Node.DOCUMENT_POSITION_FOLLOWING)));
-  return first ? angleOf(first) : 0;
-}
-
 function cornerOf(app: App, el: Element): { x: number; y: number } {
   const b = orientedBox(el, frameOf(app).scale, angleOf(el));
   return { x: b.left, y: b.top };
@@ -181,11 +172,9 @@ type Press = {
   size?: { width: number; height: number };
   framed?: Element | null;
   picture?: Box;
-  group?: boolean;
-  was?: number;
 };
 
-type Follower = { el: Element; sized: Element[]; pic: Element; deg: number; base: Box; group?: { box: Box; deg: number } };
+type Follower = { el: Element; sized: Element[]; pic: Element; deg: number; base: Box };
 
 const angleIn = (el: Element, pic: Element): number => rotateOf(el) + (pic === el ? 0 : rotateOf(pic));
 
@@ -317,7 +306,7 @@ export function install(app: App): void {
   const start = (kind: Press['kind'], ev: PointerEvent, el: Element | null, els: Element[], click: Press['click']): Press => {
     const f = frameOf(app);
     const p: Press = {
-      kind, x: ev.clientX, y: ev.clientY, moved: false, el, els, click, selected: app.selection.elements().slice(), corner: el && kind === 'move' ? cornerBoxOf(app, els, el) : null,
+      kind, x: ev.clientX, y: ev.clientY, moved: false, el, els, click, selected: app.selection.elements().slice(), corner: el && kind === 'move' ? unturnedBoxOf(app, el) : null,
       from: new Map(els.map((e) => [e, placeOf(e)])),
       base: els.length ? union(els.map((e) => snapBoxOf(app, e))) : { left: 0, top: 0, width: 0, height: 0 },
       scroll: scrollOf(app),
@@ -340,11 +329,8 @@ export function install(app: App): void {
     } else if (sel.elements().includes(el)) {
       const several = sel.elements().length > 1;
       const media = locked(el) ? null : mediaIn(el, target);
-      const id = groupOf(el);
-      const inGroup = several && !!id && sel.elements().every((o) => groupOf(o) === id);
       click = () => {
-        if (inGroup) enterGroup(app, el);
-        else if (several) sel.set('elements', [el]);
+        if (several) sel.set('elements', [el]);
         else if (media) sel.set('elements', [media]);
       };
     } else sel.set('elements', [el]);
@@ -358,27 +344,9 @@ export function install(app: App): void {
     if (ev.button !== 0 || (ev.ctrlKey && mac()) || press) return;
     quiet = false;
     const target = ev.target instanceof Element ? ev.target : null;
-    if (!target || target.closest('.beeson-lock, .beeson-grouping')) return;
+    if (!target || target.closest('.beeson-lock')) return;
     const sel = app.selection;
     const grip = target.closest('.beeson-grip');
-    if (grip && (grip as HTMLElement).dataset.group) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      const f = frameOf(app);
-      const group = frames.groupAt(grip);
-      const all = (group?.els ?? sel.elements()).filter((o) => !locked(o));
-      const followers: Follower[] = all.filter((o) => !all.some((x) => x !== o && x.contains(o))).map((o) => {
-        const pic = pictureOf(o);
-        const deg = angleIn(o, pic);
-        return { el: o, sized: sizedOf(o), pic, deg, base: toSlide(f, orientedBox(pic, f.scale, deg)) };
-      });
-      if (!followers.length) return;
-      const p = Object.assign(start('resize', ev, followers[0].el, followers.map((m) => m.el), null), { handle: (grip as HTMLElement).dataset.handle as Handle, followers, group: true, was: group?.deg ?? frames.groupTurn() });
-      for (const m of followers.flatMap((m) => m.sized)) if (!p.from.has(m)) p.from.set(m, placeOf(m));
-      p.base = toSlide(f, group?.reach ?? frames.groupBox() ?? union(followers.map((m) => visualRect(m.pic))));
-      holdGrip(grip as HTMLElement);
-      return;
-    }
     if (grip) {
       const member = frames.memberOf(grip);
       if (member?.matches('.backdrop')) return pressBackdrop(app, ev, member as HTMLElement, (grip as HTMLElement).dataset.handle as Handle);
@@ -394,23 +362,12 @@ export function install(app: App): void {
       const pic = pictureOf(el);
       const f = frameOf(app);
       const all = sel.elements();
-      const groups = new Map<string, { box: Box; deg: number }>();
-      const groupFor = (o: Element) => {
-        const id = groupOf(o);
-        const els = id ? all.filter((x) => groupOf(x) === id) : [];
-        if (!id || els.length < 2) return undefined;
-        if (!groups.has(id)) {
-          const deg = groupAngle(els);
-          groups.set(id, { box: toSlide(f, groupFrame(els, deg)), deg });
-        }
-        return groups.get(id);
-      };
       const followers: Follower[] = all
-        .filter((o) => o !== el && !locked(o) && !o.contains(el) && !el.contains(o) && !all.some((x) => x !== o && x.contains(o)) && (sizedOf(o).length || groupFor(o)))
+        .filter((o) => o !== el && !locked(o) && !o.contains(el) && !el.contains(o) && !all.some((x) => x !== o && x.contains(o)) && sizedOf(o).length)
         .map((o) => {
           const pic = pictureOf(o);
           const deg = angleIn(o, pic);
-          return { el: o, sized: sizedOf(o), pic, deg, base: toSlide(f, orientedBox(pic, f.scale, deg)), group: groupFor(o) };
+          return { el: o, sized: sizedOf(o), pic, deg, base: toSlide(f, orientedBox(pic, f.scale, deg)) };
         });
       const host = ev.pointerType === 'touch' ? app.hostOf(el) : null;
       const tap = host ? () => {
@@ -438,7 +395,7 @@ export function install(app: App): void {
     if (!next) return;
     const pick = () => {
       quiet = true;
-      selectIn(app, groupsOf(next), [next]);
+      app.selection.set('elements', [next]);
       frames.draw();
     };
     const p = press as Press | null;
@@ -457,7 +414,7 @@ export function install(app: App): void {
     return stack.length > 1 ? stack[(at + 1) % stack.length] : null;
   };
 
-  const boxFirst = (el: Element): boolean => !el.matches('table') || !!groupOf(el) || (scopeOf().length > 0 && within(el));
+  const boxFirst = (el: Element): boolean => !el.matches('table');
   const editingIn = (el: Element): boolean => !!app.hostOf(document.activeElement) && el.contains(document.activeElement);
   const heldTable = (el: Element): boolean => el.matches('table') && app.selection.only() === el && !editingIn(el) && !selectedRange(app);
 
@@ -591,10 +548,6 @@ export function install(app: App): void {
   };
 
   const resize = (p: Press, ev: PointerEvent, dx: number, dy: number) => {
-    if (p.group) {
-      groupResize(p, ev, dx, dy);
-      return;
-    }
     const el = p.els[0];
     const pic = p.pic ?? el;
     const f = frameOf(app);
@@ -699,41 +652,6 @@ export function install(app: App): void {
     app.invalidate('content');
   };
 
-  const groupResize = (p: Press, ev: PointerEvent, dx: number, dy: number) => {
-    const f = frameOf(app);
-    const h = p.handle as Handle;
-    const corner = h.length === 2;
-    const center = aboutCenter(ev);
-    const deg = p.was ?? 0, r = (deg * Math.PI) / 180;
-    const box = resizeBox(p.base, h, dx * Math.cos(r) + dy * Math.sin(r), dy * Math.cos(r) - dx * Math.sin(r), { aspect: corner && !ev.shiftKey ? p.base.width / p.base.height : null, center, free: true });
-    const sx = h.includes('w') ? -1 : h.includes('e') ? 1 : 0;
-    const sy = h.includes('n') ? -1 : h.includes('s') ? 1 : 0;
-    const k = sx ? box.width / p.base.width : box.height / p.base.height;
-    const b = p.base;
-    const { x: ax, y: ay } = turned(b, deg, center || !sx ? b.left + b.width / 2 : sx > 0 ? b.left : b.left + b.width, center || !sy ? b.top + b.height / 2 : sy > 0 ? b.top : b.top + b.height);
-    for (const m of p.followers ?? []) {
-      for (const s of m.sized) {
-        (s as HTMLElement).style.width = `${Math.round(cssWidth(s, m.base.width * k))}px`;
-        if ((p.from.get(s)?.height ?? null) !== null || s.matches(BOXED)) (s as HTMLElement).style.height = `${Math.round(m.base.height * k)}px`;
-      }
-      const seen = toSlide(f, orientedBox(m.pic, f.scale, m.deg));
-      const text = isTextSized(m.pic);
-      const cx = ax + (m.base.left + m.base.width / 2 - ax) * k;
-      const y0 = text ? m.base.top : m.base.top + m.base.height / 2;
-      const cy = ay + (y0 - ay) * k;
-      const now = placeOf(m.el);
-      writeLive(m.el, { ...now, translate: { x: (now.translate?.x ?? 0) + cx - (seen.left + seen.width / 2), y: (now.translate?.y ?? 0) + cy - (text ? seen.top : seen.top + seen.height / 2) } });
-    }
-    view.moving = p.els;
-    view.resizing = true;
-    view.guides = [];
-    view.spacing = [];
-    const reached = toSlide(f, groupFrame(p.els, deg));
-    view.readout = { text: wh(reached.width, reached.height), x: ev.clientX + 14, y: ev.clientY + 18, at: 'pointer' };
-    frames.draw();
-    app.invalidate('content');
-  };
-
   const follow = (p: Press, handle: Handle, kx: number, ky: number, center: boolean) => {
     if (!p.followers?.length) return;
     const f = frameOf(app);
@@ -747,15 +665,6 @@ export function install(app: App): void {
       }
       const seen = toSlide(f, orientedBox(m.pic, f.scale, m.deg));
       const now = placeOf(m.el);
-      if (m.group) {
-        const b = m.group.box;
-        const { x: ax, y: ay } = turned(b, m.group.deg, center || !sx ? b.left + b.width / 2 : sx > 0 ? b.left : b.left + b.width, center || !sy ? b.top + b.height / 2 : sy > 0 ? b.top : b.top + b.height);
-        const text = isTextSized(m.pic);
-        const cx = ax + (m.base.left + m.base.width / 2 - ax) * k;
-        const cy = ay + ((text ? m.base.top : m.base.top + m.base.height / 2) - ay) * k;
-        writeLive(m.el, { ...now, translate: { x: (now.translate?.x ?? 0) + cx - (seen.left + seen.width / 2), y: (now.translate?.y ?? 0) + cy - (text ? seen.top : seen.top + seen.height / 2) } });
-        continue;
-      }
       const a = (m.deg * Math.PI) / 180;
       const lx = center ? 0 : (sx * (seen.width - m.base.width)) / 2, ly = center ? 0 : (sy * (seen.height - m.base.height)) / 2;
       const cx = m.base.left + m.base.width / 2 + lx * Math.cos(a) - ly * Math.sin(a);
@@ -826,9 +735,6 @@ export function install(app: App): void {
         app.doc.setTag(copy, { translate: { x: Math.round(t.x + box.left - now.left), y: Math.round(t.y + box.top - now.top) } }, 'move');
         copies.push(copy);
       }
-      copiedGroups(copies, (taken) => freshGroup(app, taken)).forEach((g, i) => {
-        if (g !== copies[i].getAttribute('data-group')) app.doc.setTag(copies[i], { attrs: { 'data-group': g } }, 'group');
-      });
       relink(app, copies);
       keep((el, translate) => app.doc.setTag(el, { translate }, 'move'));
       app.selection.set('elements', copies);
@@ -838,7 +744,7 @@ export function install(app: App): void {
 
   const hover = (ev: PointerEvent) => {
     const target = ev.target instanceof Element ? ev.target : null;
-    if (target && (target === frames.handle || target.closest('.beeson-grip, .beeson-lock, .beeson-grouping, .beeson-table-bars'))) return;
+    if (target && (target === frames.handle || target.closest('.beeson-grip, .beeson-lock, .beeson-table-bars'))) return;
     const el = pickOf(app, target);
     const band = el ? null : onCanvas(target, app, { x: ev.clientX, y: ev.clientY }) ? bandAt(app, ev.clientX, ev.clientY) : null;
     document.documentElement.classList.toggle('beeson-band', !!band);

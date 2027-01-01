@@ -1,5 +1,5 @@
 import type { App } from '../app.ts';
-import { captionHeight, groupBoxOf, groupFrameOf, heightSet, heightWritten, positionOf, resizable, selectedTargets, sizeOf, sizedTarget, targetsOf } from '../commands/align.ts';
+import { captionHeight, heightSet, heightWritten, positionOf, resizable, selectedTargets, sizeOf, sizedTarget, targetsOf } from '../commands/align.ts';
 import { viewerOf } from '../commands/figure.ts';
 import { button, checkbox, note, numberField, row, section, segmented, type Control, type Run } from './controls.ts';
 
@@ -9,9 +9,7 @@ export function arrangePane(app: App, run: Run): Control[] {
   const els = targetsOf(app);
   const selected = selectedTargets(app);
   const live = () => els.filter((el) => el.isConnected);
-  const group = () => groupBoxOf(app, live());
-  const frame = () => groupFrameOf(app, live())?.box;
-  const sized = () => !group() && resizable(live());
+  const sized = () => resizable(live());
   const whole = (el: Element) => (selected.includes(el) ? el : sizedTarget(el));
   const field = (label: string, value: () => number | null, commit: (v: number) => unknown, enabled: () => boolean, min?: number) =>
     numberField(app, { label, value, commit, enabled, min });
@@ -44,19 +42,19 @@ export function arrangePane(app: App, run: Run): Control[] {
     ]),
     section('Size', [
       row([
-        field('Width', () => frame()?.width ?? shared(live().map((el) => sizeOf(el).w)), (w) => run('arrange.setSize', { w, els: live() }), () => !!group() || sized(), 1),
-        field('Height', () => frame()?.height ?? shared(live().map((el) => sizeOf(el).h + captionHeight(app, whole(el)))), (h) => run('arrange.setSize', { h, els: group() ? live() : live().map(whole) }), () => !!group() || heightSet(live()), 1),
+        field('Width', () => shared(live().map((el) => sizeOf(el).w)), (w) => run('arrange.setSize', { w, els: live() }), sized, 1),
+        field('Height', () => shared(live().map((el) => sizeOf(el).h + captionHeight(app, whole(el)))), (h) => run('arrange.setSize', { h, els: live().map(whole) }), () => heightSet(live()), 1),
       ]),
-      note(() => (!els.length || sized() || group() ? '' : 'Set in the layout of the slide.')),
+      note(() => (!els.length || sized() ? '' : 'Set in the layout of the slide.')),
       note(() => (sized() && !heightWritten(app) ? 'Only the width is written, and the height follows the aspect or the layout.' : '')),
       row([button(app, run, { command: 'arrange.resetSize', icon: 'reset', text: 'Reset Size' })]),
     ]),
     section('Position', [
       row([
-        field('X', () => (group() ? Math.round(frame()!.left) : shared(live().map((el) => positionOf(app, el).x))), (x) => run('arrange.setPosition', { x, els: live() }), () => live().length > 0),
-        field('Y', () => (group() ? Math.round(frame()!.top) : shared(live().map((el) => positionOf(app, el).y))), (y) => run('arrange.setPosition', { y, els: live() }), () => live().length > 0),
+        field('X', () => shared(live().map((el) => positionOf(app, el).x)), (x) => run('arrange.setPosition', { x, els: live() }), () => live().length > 0),
+        field('Y', () => shared(live().map((el) => positionOf(app, el).y)), (y) => run('arrange.setPosition', { y, els: live() }), () => live().length > 0),
       ]),
-      note(() => (group() ? 'The upper left corner of the group on the slide.' : 'The upper left corner of the element on the slide.')),
+      note(() => 'The upper left corner of the element on the slide.'),
       row([button(app, run, { command: 'arrange.resetPosition', icon: 'reset', text: 'Reset Position' })]),
     ]),
     section('Arrange', [
@@ -66,10 +64,6 @@ export function arrangePane(app: App, run: Run): Control[] {
         { command: 'arrange.order.forward', icon: 'order-forward' },
         { command: 'arrange.order.front', icon: 'order-front' },
       ], 'Order')], 'Order'),
-      row([
-        button(app, run, { command: 'arrange.group', icon: 'group', text: 'Group' }),
-        button(app, run, { command: 'arrange.ungroup', icon: 'ungroup', text: 'Ungroup' }),
-      ]),
       row([
         button(app, run, { command: 'arrange.lock', icon: 'lock', text: 'Lock' }),
         button(app, run, { command: 'arrange.unlock', icon: 'unlock', text: 'Unlock' }),

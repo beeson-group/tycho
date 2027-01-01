@@ -77,7 +77,7 @@ export function App() {
 
   const landing = user === null && !failed && !!config?.githubEnabled && !config.devAuth && route.name !== 'login';
   useEffect(() => {
-    if (landing) window.location.replace(`/login${window.location.search}`);
+    if (landing) window.location.replace(`/login${window.location.search}#${window.location.pathname}`);
   }, [landing]);
 
   const signOut = () => {

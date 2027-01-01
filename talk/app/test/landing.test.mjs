@@ -61,7 +61,10 @@ test('the files of the landing page are kept for a year, sent in the ranges that
   const bytes = Buffer.from(await whole.arrayBuffer());
   assert.match(whole.headers.get('cache-control'), /max-age=31536000, immutable/);
   assert.equal(whole.headers.get('accept-ranges'), 'bytes');
-  assert.equal((await fetch(`${running.url}/landing/template/index.html`)).headers.get('cache-control'), 'no-cache');
+  const deck = await fetch(`${running.url}/landing/template/index.html`);
+  assert.equal(deck.headers.get('cache-control'), 'no-cache');
+  const again = await fetch(deck.url, { headers: { 'if-none-match': deck.headers.get('etag') } });
+  assert.deepEqual([again.status, await again.text()], [304, '']);
   const part = await fetch(moon, { headers: { range: 'bytes=10-19' } });
   assert.deepEqual([part.status, part.headers.get('content-range'), part.headers.get('content-encoding')], [206, `bytes 10-19/${bytes.length}`, null]);
   assert.deepEqual(Buffer.from(await part.arrayBuffer()), bytes.subarray(10, 20));
@@ -74,10 +77,12 @@ test('the app goes to the landing page when nobody is signed in, and not when th
   const running = await boot(t);
   const page = await open(t);
   await page.goto(`${running.url}/project/abc`);
-  await page.waitFor(`location.pathname === '/login' && !!document.querySelector('#engraving')`);
+  await page.waitFor(`location.pathname === '/login' && !!document.querySelector('.theme-switch')`);
 
   const cookie = await running.session();
   await page.evaluate(`document.cookie = ${JSON.stringify(`${cookie}; path=/`)}`);
+  await page.evaluate(`new BroadcastChannel('tycho-talk-account').postMessage('alice')`);
+  await page.waitFor(`location.pathname === '/project/abc' && !!document.querySelector('#root')`);
   t.mock.method(running.store, 'whoami', () => Promise.reject(new Error('the store is away')));
   for (const path of ['/', '/login']) {
     await page.goto(`${running.url}${path}`);
@@ -120,6 +125,16 @@ test(
     await page.waitFor(`!!document.querySelector('.browser')`);
   },
 );
+
+test('the address of the template deck cannot change its options, and its speaker view and editor are left out', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t);
+  const page = await open(t);
+  await page.goto(`${running.url}/landing/template/index.html?url=%6a%61vascript:alert(1)//&edit&theme=light`);
+  await page.waitFor(`!!window.Reveal?.isReady?.()`);
+  assert.deepEqual(await page.evaluate(`[location.search, Reveal.getConfig().url ?? null, typeof RevealNotes]`), ['?theme=dark', null, 'undefined']);
+  for (const path of ['theme/editor.js', 'theme/vendor/reveal/notes.js'])
+    assert.equal((await fetch(`${running.url}/landing/template/${path}`)).status, 404, path);
+});
 
 test('the landing page starts on its first slide when its stylesheet arrives after its script', { timeout: 120_000 }, async (t) => {
   const running = await boot(t);
@@ -168,7 +183,7 @@ test('every slide of the landing page works, and nothing moves when its values c
   await next(1);
   await page.waitFor(`!!document.querySelector('#math svg') && document.querySelector('#sentence').textContent === 'Equal areas in equal times.'`);
   const write = (tex) =>
-    page.evaluate(`(() => { const box = document.querySelector('#latex'); box.value = ${JSON.stringify(tex)}; box.dispatchEvent(new Event('input')); })()`);
+    page.evaluate(`(() => { const box = document.querySelector('#latex'); box.value = String.raw\`${tex}\`; box.dispatchEvent(new Event('input')); })()`);
   const text = ['h2', '#claim', '#source'];
   const still = await places(...text);
   await write('A_1 = A_2');

@@ -358,9 +358,14 @@ function serveStaticSpa(req: IncomingMessage, res: ServerResponse, webDistDir: s
     'Content-Type': contentType,
     'Cache-Control': pathname === LANDING ? 'no-store' : immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
     'Accept-Ranges': 'bytes',
+    ETag: `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`,
   };
   const enc = !range && req.method !== 'HEAD' && info.size >= COMPRESS_MIN && info.size <= COMPRESS_FILE_MAX && COMPRESSIBLE_TYPE.test(contentType) ? pickEncoding(req.headers['accept-encoding']) : null;
   if (COMPRESSIBLE_TYPE.test(contentType) && info.size >= COMPRESS_MIN) addVary(headers, 'Accept-Encoding');
+  if (req.headers['if-none-match'] === headers.ETag) {
+    res.writeHead(304, headers).end();
+    return true;
+  }
   if (enc) {
     const key = `${target}\0${info.size}\0${Math.floor(info.mtimeMs)}\0${enc}\0${immutable ? 'hi' : 'lo'}`;
     void cachedCompress(key, () => readFile(target), enc, immutable).then(

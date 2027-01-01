@@ -6,17 +6,19 @@ import { defineConfig, type Plugin } from 'vite';
 const here = dirname(fileURLToPath(import.meta.url));
 const talk = resolve(here, '..', '..', '..');
 const LOADED = ['index.html', 'tex.js', 'brand', 'figures', 'src/backdrops/broucke-sample.js', 'theme', 'tikz', 'videos'];
-const EDITOR = /^theme\/(edit|session|live-show|vendor\/(agent-icons|codemirror|pdfjs)\/)/;
+const EDITOR = /^theme\/(edit|session|live-show|vendor\/(agent-icons\/|codemirror\/|pdfjs\/|reveal\/notes))/;
 const EMBEDDED = [
   [
-    '</head>',
-    `<style>.theme-switch { display: none !important; }</style>
+    '<head>',
+    `<head>
+<style>.theme-switch { display: none !important; }</style>
 <script>
+history.replaceState(null, '', location.search === '?theme=light' ? '?theme=light' : '?theme=dark');
 Document.prototype.startViewTransition = undefined;
 addEventListener('keydown', (ev) => ev.key.toLowerCase() === 'e' && ev.stopPropagation(), true);
-</script>
-</head>`,
+</script>`,
   ],
+  ['<script src="theme/vendor/reveal/notes.js"></script>', ''],
   ['<body>', '<body class="no-lockup no-logo">'],
   ['data-duration="20"', 'data-duration="3.5"'],
 ];

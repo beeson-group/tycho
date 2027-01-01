@@ -24,6 +24,7 @@ const BOX = { width: 604, height: 396 };
 const DECK = `<!doctype html>
 <html>
 <head>
+<link rel="icon" href="brand/favicon-32x32.png" sizes="32x32" type="image/png">
 <link rel="stylesheet" href="theme/vendor/reveal/reset.css">
 <link rel="stylesheet" href="theme/vendor/reveal/reveal.css">
 <link rel="stylesheet" href="theme/beeson.css">

@@ -6,12 +6,16 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { deckFigures } from '../scripts/figures.mjs';
 import { sendFile } from '../scripts/webdriver.mjs';
+import { workerPolicy } from '../src/edit/policy.ts';
+import { ENGINE_WORKER } from '../src/layout.mjs';
 import { BROWSERS, pageIn } from './helpers/engines.mjs';
-import { compiledBy, difference, FIGURES, nativeOf, pixels } from './helpers/tex.mjs';
+import { compiledBy, difference, FIGURES, INDEX, nativeOf, pixels } from './helpers/tex.mjs';
 
-async function serveEngine(t, folder) {
+async function serveEngine(t, folder, engine = null) {
   const server = createServer((request, response) => {
     const path = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+    response.setHeader('Access-Control-Allow-Origin', '*');
+    if (path === `/${ENGINE_WORKER}`) response.setHeader('Content-Security-Policy', workerPolicy(engine));
     if (path === '/') return response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end('<!doctype html><title>TeX</title><body></body>');
     sendFile(request, response, join(/^\/(?:theme|vendor)\//.test(path) ? resolve('.') : folder, path)).catch(() => response.writeHead(404).end());
   });
@@ -29,12 +33,13 @@ test('the figures that are compared contain every TikZ figure of the template de
 });
 
 for (const [name, skip] of BROWSERS) {
-  test(`in ${name}, every figure compiled by the engine has the pixels of the native tools, in both themes`, { timeout: 300_000, skip }, async (t) => {
-    const url = await serveEngine(t, resolve('.'));
+  test(`in ${name}, every figure compiled by the engine has the pixels of the native tools, in both themes, and the engine may be on another origin`, { timeout: 300_000, skip }, async (t) => {
+    const engine = (await serveEngine(t, resolve('.'))) + INDEX;
+    const url = await serveEngine(t, resolve('.'), engine);
     const { page, grab } = await pageIn(t, name);
     await page.goto(url);
     for (const figure of FIGURES) {
-      const { figure: compiled, errors } = await compiledBy(page, figure);
+      const { figure: compiled, errors } = await compiledBy(page, figure, undefined, engine);
       assert.equal(errors, undefined, `${figure.name}: ${JSON.stringify(errors)}`);
       const native = nativeOf(figure);
       for (const key of ['width', 'height', 'scale', 'parts', 'inputs']) assert.deepEqual(compiled[key], native[key], `${figure.name}: ${key}`);

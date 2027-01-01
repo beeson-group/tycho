@@ -74,15 +74,15 @@ test('the engine is loaded by the first editor in which a figure is compiled, fr
   assert.notEqual(...(await Promise.all(pages.map((page) => page.evaluate('location.origin')))));
   assert.deepEqual(asked, [], 'on the home page and in editors without a figure to compile');
   await compiled(pages[0], talks[0]);
-  const loaded = asked.filter((url) => url.pathname.startsWith('/engine/')).map(({ origin, pathname }) => origin + pathname);
+  const loaded = asked.filter((url) => url.pathname.startsWith('/engine/'));
   assert.ok(loaded.length > 5);
-  assert.equal(new Set(loaded).size, loaded.length, 'each file is requested once');
-  assert.deepEqual(loaded.filter((url) => !url.startsWith(HOME) || !HASHED.test(url.slice(HOME.length))), []);
+  assert.equal(new Set(loaded.map(String)).size, loaded.length, 'each file is requested once');
+  assert.deepEqual(loaded.filter(({ origin, pathname }) => origin !== HOME || !HASHED.test(pathname)), []);
   asked.length = 0;
   await compiled(pages[1], talks[1]);
   assert.deepEqual(asked.map(({ pathname }) => pathname.split('/').at(-1)), ['tex-worker.mjs'], 'the requests of the second talk');
 
-  const answer = await call(new URL(loaded[0]).pathname);
+  const answer = await call(loaded[0].pathname);
   assert.deepEqual([answer.headers.get('cache-control'), answer.headers.get('access-control-allow-origin')], ['public, max-age=31536000, immutable, no-transform', '*']);
   for (const path of ['../LICENSE', '..%2f..%2fpackage.json', '.%2e/package.json', 'none.gz', '']) assert.equal((await call(`/engine/${path}`)).headers.get('access-control-allow-origin'), null, path);
   const { files } = await (await call(`/api/projects/${talks[0].id}/theme`, { cookie })).json();

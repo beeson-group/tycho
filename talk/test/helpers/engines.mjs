@@ -7,12 +7,12 @@ const geckodriver = !!process.env.GECKOWEBDRIVER || !spawnSync('geckodriver', ['
 export const BROWSERS = [
   ['chrome', false],
   ['firefox', !geckodriver && 'geckodriver is not installed'],
-  ['safari', process.platform !== 'darwin' && 'Safari runs on a Mac only'],
+  ['safari', !process.env.SAFARI && 'Safari opens a window, hence it is tested only with SAFARI=1'],
 ];
 
 export async function pageIn(t, name, size = { width: 1280, height: 800 }) {
   if (name === 'chrome') {
-    const browser = await launchChrome({ offline: false });
+    const browser = await launchChrome({ offline: false, wholeFrames: true });
     t.after(() => browser.close());
     const page = await browser.newPage(size);
     return { page, grab: (clip) => page.screenshot({ ...clip, scale: 2 }) };

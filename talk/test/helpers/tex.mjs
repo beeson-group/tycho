@@ -28,13 +28,13 @@ export const START = `window.__tex ??= (() => {
   });
 })()`;
 
-export const engineOf = (page, seen = () => {}) => async (job) => {
-  const answer = await page.evaluate(`(${START}, window.__tex(${JSON.stringify({ ...job, engine: INDEX })}))`);
+export const engineOf = (page, seen = () => {}, engine = INDEX) => async (job) => {
+  const answer = await page.evaluate(`(${START}, window.__tex(${JSON.stringify({ ...job, engine })}))`);
   seen(answer);
   return answer;
 };
 
-export const compiledBy = (page, figure, seen) => compileFigure({ ...figure, tools: { latex: null, dvisvgm: null }, engine: engineOf(page, seen) });
+export const compiledBy = (page, figure, seen, engine) => compileFigure({ ...figure, tools: { latex: null, dvisvgm: null }, engine: engineOf(page, seen, engine) });
 
 export function written(file) {
   const context = { window: {} };

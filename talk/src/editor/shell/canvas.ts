@@ -68,18 +68,22 @@ export function install(app: App): void {
   let reach = { left: 0, top: 0, right: 0, bottom: 0 };
   let added = { x: 0, y: 0 };
   const vars: Record<string, string> = {};
+  let parts: [HTMLElement, string[]][] = [];
   const put = () => {
-    for (const [at, names] of PLACED) {
-      for (const part of document.querySelectorAll<HTMLElement>(at)) {
-        for (const name of names) if (vars[name] && part.style.getPropertyValue(name) !== vars[name]) part.style.setProperty(name, vars[name]);
-      }
+    for (const [part, names] of parts) {
+      for (const name of names) if (vars[name] && part.style.getPropertyValue(name) !== vars[name]) part.style.setProperty(name, vars[name]);
     }
+  };
+  const find = () => {
+    parts = PLACED.flatMap(([at, names]) => [...document.querySelectorAll<HTMLElement>(at)].map((part): [HTMLElement, string[]] => [part, names]));
+    put();
   };
   const write = (next: Record<string, string>) => {
     Object.assign(vars, next);
     put();
   };
-  new MutationObserver(put).observe(document.body, { childList: true });
+  new MutationObserver(find).observe(document.body, { childList: true });
+  find();
 
   const reveal = () => document.querySelector<HTMLElement>('.reveal:not(.beeson-peek)');
   const viewport = (): DOMRect => {

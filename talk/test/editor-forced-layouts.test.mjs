@@ -142,6 +142,32 @@ test('when Format is opened or closed, the visibility is read only for the backd
   assert.deepEqual(page.errors, []);
 });
 
+test('when Format is opened or closed, the document is not searched for the parts that have the place of the slide', async (t) => {
+  const { page, go } = await open(t, '#/2');
+  await go();
+  await page.waitFor(deckSettled);
+  await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
+  await page.evaluate(`(() => {
+    const all = document.querySelectorAll;
+    window.searched = [];
+    document.querySelectorAll = (at) => {
+      if (at.includes('.beeson-badges')) window.searched.push(at);
+      return all.call(document, at);
+    };
+  })()`);
+  for (let i = 0; i < 2; i++) {
+    const scale = await page.evaluate('Reveal.getScale()');
+    await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
+    await frames(page);
+    assert.notEqual(await page.evaluate('Reveal.getScale()'), scale);
+  }
+  assert.deepEqual(await page.evaluate('window.searched'), []);
+  await page.evaluate(`document.body.append(Object.assign(document.createElement('div'), { className: 'beeson-badges' }))`);
+  await frames(page);
+  assert.equal(await page.evaluate('window.searched.length'), 1, 'after a part is added');
+  assert.deepEqual(page.errors, []);
+});
+
 const DRAWINGS = `(document.body.offsetWidth, [...document.querySelectorAll('${PICS}')].reduce((n, pic) => n + Number(pic.dataset.drawn ?? 0), 0))`;
 
 test('when Format is opened or closed, no style is computed in the pictures of the Navigator', async (t) => {

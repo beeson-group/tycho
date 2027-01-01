@@ -7,7 +7,7 @@ const CSS = `
 .beeson-edit-show { position: fixed; inset: 0; z-index: 2147483647; background: var(--bg); }
 .beeson-edit-show iframe { display: block; width: 100%; height: 100%; border: 0; }
 .beeson-edit-show iframe:not(.finished) { opacity: 0; pointer-events: none; }
-body:has(> .beeson-edit-show) > :not(.beeson-edit-show) { content-visibility: hidden; }
+body.beeson-showing > :not(.beeson-edit-show) { content-visibility: hidden; }
 `;
 
 type At = { h: number; v: number };
@@ -104,6 +104,7 @@ export function startShow(app: App, ended?: () => void): Stage {
   frame.title = 'Slide show';
   frame.setAttribute('allow', 'autoplay; fullscreen');
   el.append(frame);
+  document.body.classList.add('beeson-showing');
   document.body.append(el);
   document.dispatchEvent(new CustomEvent('beeson:show', { detail: { open: true } }));
   let at: At | null = null;
@@ -134,6 +135,7 @@ export function startShow(app: App, ended?: () => void): Stage {
     for (const type of ['fullscreenchange', 'webkitfullscreenchange']) document.removeEventListener(type, onChange);
     if (ours()) leave();
     el.remove();
+    document.body.classList.toggle('beeson-showing', !!document.querySelector('body > .beeson-edit-show'));
     document.dispatchEvent(new CustomEvent('beeson:show', { detail: { open: false } }));
     follow?.();
     const slide = at && slideAt(app, at);

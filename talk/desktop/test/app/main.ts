@@ -263,7 +263,7 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     async (desktop) => {
       const { cached, home, window } = desktop;
       const [elsewhere, cloned] = ['elsewhere', 'cloned'].map((name) => join(dir, name)) as [string, string];
-      const git = (cwd: string, ...args: string[]) => execFileSync(process.env.TYCHO_DESKTOP_TEST_GIT!, args, { cwd, encoding: 'utf8' }).trim();
+      const git = (cwd: string, ...args: string[]) => execFileSync(process.env.TYCHO_DESKTOP_TEST_GIT!, args, { cwd, env: { ...process.env, PATH: process.env.TYCHO_DESKTOP_TEST_PATH }, encoding: 'utf8' }).trim();
       const commit = (message: string) => ['add -A', `commit -q -m ${message}`, 'push -q origin main'].forEach((line) => git(elsewhere, ...line.split(' ')));
       for (const folder of [elsewhere, cloned]) mkdirSync(folder);
       cpSync(join(import.meta.dirname, '..', '..', '..', 'index.html'), join(elsewhere, 'index.html'));

@@ -390,7 +390,7 @@ describe('panes kept across a change they depend on', () => {
       const page = await open(platform);
       for (const [a, b, c, left, sections] of [
         [3, 1, 3, 1, ['Backdrop', 'Appearance']],
-        [3, 2, 3, 2, ['Backdrop', 'Appearance', '(untitled)']],
+        [3, 2, 3, 2, ['Backdrop', 'Appearance']],
         [2, 3, 2, 3, ['Text Column', 'Backdrop', 'Appearance', 'Running Head']],
       ]) {
         await row(page, a);
@@ -405,7 +405,7 @@ describe('panes kept across a change they depend on', () => {
     if (platform === 'other') test(`the Slide pane after a change of the layout of several slides that keeps the current slide, its undo, and its redo is the pane built fresh (${platform})`, async () => {
       const page = await open(platform);
       for (const [a, b, layout, sections] of [
-        [6, 7, 'section', ['Backdrop', 'Appearance', '(untitled)']],
+        [6, 7, 'section', ['Backdrop', 'Appearance']],
         [12, 13, 'closing', ['Backdrop', 'Appearance']],
       ]) {
         await row(page, a);

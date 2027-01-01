@@ -109,7 +109,7 @@ export function RepositoryDialog({ title, user, list, newName, action, run, fail
   };
 
   return (
-    <Dialog title={title} icon="github" size="connect-dialog" onClose={() => !busy && onClose()}>
+    <Dialog title={title} icon="octicon-mark-github" size="connect-dialog" onClose={() => !busy && onClose()}>
       <span className="account">
         {account && (
           <>
@@ -119,7 +119,7 @@ export function RepositoryDialog({ title, user, list, newName, action, run, fail
         )}
       </span>
       <div className="search">
-        <Icon name="magnifier" />
+        <Icon name="octicon-search" />
         <input
           className="field"
           value={query}
@@ -139,7 +139,7 @@ export function RepositoryDialog({ title, user, list, newName, action, run, fail
         {!found && <p className="muted">Loading…</p>}
         {rows.map((r) => (
           <div key={r.repo} ref={r === chosen ? row : undefined} role="option" aria-selected={r === chosen} aria-disabled={busy || undefined} onClick={() => !busy && setPicked(r.repo)}>
-            <Icon name={r.private ? 'lock' : 'repository'} />
+            <Icon name={r.private ? 'octicon-lock' : 'octicon-repo'} />
             <span className="name">{nameOf(r)}</span>
             {r.private !== undefined && <span className="visibility">{r.private ? 'Private' : 'Public'}</span>}
             <span className="time">{r.time ? ago(r.time) : ''}</span>

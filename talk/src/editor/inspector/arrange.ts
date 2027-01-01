@@ -1,5 +1,5 @@
 import type { App } from '../app.ts';
-import { captionHeight, groupBoxOf, groupFrameOf, heightSet, positionOf, resizable, selectedTargets, sizeOf, sizedTarget, targetsOf } from '../commands/align.ts';
+import { captionHeight, groupBoxOf, groupFrameOf, heightSet, heightWritten, positionOf, resizable, selectedTargets, sizeOf, sizedTarget, targetsOf } from '../commands/align.ts';
 import { angleOf, attachedLines, groupAngle } from '../commands/order.ts';
 import { imageOf, viewerOf } from '../commands/figure.ts';
 import { turnable } from '../canvas/hit.ts';
@@ -64,8 +64,7 @@ export function arrangePane(app: App, run: Run): Control[] {
         field('Height', () => frame()?.height ?? shared(live().map((el) => sizeOf(el).h + captionHeight(app, whole(el)))), (h) => run('arrange.setSize', { h, els: group() ? live() : live().map(whole) }), () => !!group() || heightSet(live()), 1),
       ]),
       note(() => (!els.length || sized() || group() ? '' : 'Set in the layout of the slide.')),
-      row([checkbox(app, run, 'arrange.constrainProportions', 'Constrain Proportions')]),
-      note(() => (sized() && !app.commands.applies('arrange.constrainProportions') ? 'Only the width is written, and the height follows the aspect or the layout.' : '')),
+      note(() => (sized() && !heightWritten(app) ? 'Only the width is written, and the height follows the aspect or the layout.' : '')),
       row([button(app, run, { command: 'arrange.resetSize', icon: 'reset', text: 'Reset Size' })]),
     ]),
     section('Position', [
@@ -105,7 +104,6 @@ export function arrangePane(app: App, run: Run): Control[] {
         button(app, run, { command: 'arrange.lock', icon: 'lock', text: 'Lock' }),
         button(app, run, { command: 'arrange.unlock', icon: 'unlock', text: 'Unlock' }),
       ]),
-      row([checkbox(app, run, 'arrange.faint', 'Faint')]),
     ]),
   ];
 }

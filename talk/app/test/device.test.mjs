@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { createServer, Server } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
 import { loadConfig } from '../server/config.ts';
 import { Device, folderName } from '../server/device.ts';
 import { ask, boot, folder, releases, REPO_ROOT, talkIn } from './helpers/device.mjs';
@@ -127,6 +128,20 @@ test('a theme that is older than the app is downloaded once, and a talk that pin
     ['0.0.1', '0.0.2', '0.9.0-beta.4'],
   );
   assert.deepEqual(readdirSync(join(dataDir, 'themes')), ['0.9.0-beta.5']);
+});
+
+test('the talks are listed while the theme of one of them is being downloaded', { timeout: 60_000 }, async (t) => {
+  const { asked, release } = releases(t);
+  const { app, dataDir, talks } = await boot(t);
+  release('0.9.0-beta.5', { 'theme/beeson.css': 'older {}' });
+  const opened = await app.post('/api/device/open', { folder: talkIn(folder(t), 'older', { kind: 'talk', themeVersion: '0.9.0-beta.5', title: 'Older' }) });
+  assert.equal(opened.status, 200, opened.text);
+  rmSync(join(dataDir, 'themes'), { recursive: true });
+  release('0.9.0-beta.5', { 'theme/beeson.css': 'older {}' }, () => new ReadableStream({}));
+  void app.get(`/api/projects/${opened.data.id}/theme/theme/beeson.css`).catch(() => {});
+  for (let i = 0; i < 100 && asked.length < 2; i++) await wait(50);
+  const listed = await Promise.race([talks(), wait(5000)]);
+  assert.deepEqual([asked.length, listed?.map(({ title }) => title)], [2, ['Older']]);
 });
 
 test('a folder with another theme is served with the theme that it contains, which no other talk gets', { timeout: 60_000 }, async (t) => {

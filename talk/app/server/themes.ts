@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
-import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -177,8 +177,8 @@ export function themeFingerprint(overlays: Overlays): Promise<string> {
     const files = await themeFiles(overlays);
     const hash = createHash('sha256');
     for (const [rel, full] of files) {
-      const info = await stat(full);
-      hash.update(`${rel}\0${info.size}\0${Math.floor(info.mtimeMs)}\n`);
+      const content = await readFile(full);
+      hash.update(`${rel}\0${content.length}\n`).update(content);
     }
     return hash.digest('hex').slice(0, 12);
   })();

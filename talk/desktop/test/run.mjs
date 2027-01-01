@@ -23,7 +23,7 @@ if (!talk) {
   const test = { after: (run) => left.push(run) };
   const machine = computer(test, { git: !packaged });
   const { url } = await github(test, machine, { certificate: makeCertificate() });
-  Object.assign(env, { TYCHO_DESKTOP_TEST_GIT: machine.GIT, TYCHO_DESKTOP_TEST_REMOTE: machine.remote('ann/orbits') });
+  Object.assign(env, { TYCHO_DESKTOP_TEST_GIT: machine.GIT, TYCHO_DESKTOP_TEST_PATH: process.env.PATH, TYCHO_DESKTOP_TEST_REMOTE: machine.remote('ann/orbits') });
   const config = `[user]\n\tname = Ann Lee\n\temail = ann@example.com\n[url "${url}/"]\n\tinsteadOf = https://github.com/\n[http "${url}/"]\n\tsslVerify = false\n`;
   writeFileSync(join(machine.home, '.gitconfig'), config);
   if (packaged && process.platform === 'win32') env.PATH = process.env.PATH.split(delimiter).filter((at) => !existsSync(join(at, 'git.exe'))).join(delimiter);

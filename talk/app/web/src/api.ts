@@ -41,6 +41,8 @@ export type Project = {
 export type DeviceSettings = { location: string; name: string; autoBackupMinutes: number };
 export type Repository = { repo: string; time: number; private?: boolean };
 
+export type Repositories = { owner: string; repositories: Repository[] };
+
 export type DeletedProject = { id: string; title: string; deletedAt: number };
 
 export type ListedProject = Pick<Project, 'id' | 'title' | 'kind' | 'ownerId' | 'themeVersion' | 'updatedAt'> & {
@@ -211,6 +213,9 @@ export const api = {
   deviceGit: () => request<{ git: boolean }>('/api/device/git'),
   changeDeviceSettings: (change: Partial<DeviceSettings>) => request<DeviceSettings>('/api/device', { method: 'PATCH', body: JSON.stringify(change) }),
   openFolder: (folder: string) => request<{ id: string }>('/api/device/open', { method: 'POST', body: JSON.stringify({ folder }) }),
+  cloneRepository: (repo: string, folder: string, signal: AbortSignal) =>
+    request<{ id: string }>('/api/device/clone', { method: 'POST', body: JSON.stringify({ repo, folder }), signal }),
+  deviceRepositories: (query: string) => request<Repositories>(`/api/device/repositories?q=${encodeURIComponent(query)}`),
   moveProject: (id: string, to: string) =>
     request<{ folder: string }>(`/api/projects/${encodeURIComponent(id)}/move`, { method: 'POST', body: JSON.stringify({ to }) }),
 
@@ -333,7 +338,7 @@ export const api = {
   gitResolve: (projectId: string, body: { sha: string; slide: number; use: string }) =>
     request<{ conflicts: GitConflicts | null }>(`/api/projects/${encodeURIComponent(projectId)}/git/resolve`, { method: 'POST', body: JSON.stringify(body) }),
   gitRepositories: (projectId: string, query: string) =>
-    request<{ owner: string; repositories: Repository[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/repositories?q=${encodeURIComponent(query)}`),
+    request<Repositories>(`/api/projects/${encodeURIComponent(projectId)}/git/repositories?q=${encodeURIComponent(query)}`),
   gitLink: (projectId: string, body: { repo: string; branch?: string; autoBackupMinutes?: number }) =>
     request<{ githubRepo: string | null; githubBranch: string; autoBackupMinutes: number; status: GitStatusInfo }>(
       `/api/projects/${encodeURIComponent(projectId)}/git/link`,

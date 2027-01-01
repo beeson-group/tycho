@@ -14,6 +14,7 @@ export const SECTION_PATHS: Record<Section, string> = { talks: '/', admin: '/adm
 const withoutMenuBar = ({ run }: Desktop): MenuEntry[] => [
   null,
   { label: LABELS.openFolder, onSelect: () => run('openFolder') },
+  { label: LABELS.cloneRepository, onSelect: () => run('cloneRepository') },
   { label: SYSTEM_LABELS.settings, onSelect: () => run('settings') },
   { label: SYSTEM_LABELS.checkForUpdates, onSelect: () => run('checkForUpdates') },
   null,

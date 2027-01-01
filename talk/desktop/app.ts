@@ -337,6 +337,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
   const entries: Record<DesktopEntry, () => void> = {
     settings: () => command({ name: 'settings' }),
     openFolder: () => void openFolder(),
+    cloneRepository: () => command({ name: 'clone' }),
     checkForUpdates: () => void checkForUpdates(),
     quit: () => app.quit(),
   };

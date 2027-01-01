@@ -597,6 +597,18 @@ textarea.field {
   text-decoration: underline;
 }
 
+.connect-dialog .btn[aria-busy="true"] {
+  position: relative;
+  color: transparent;
+}
+
+.connect-dialog .btn[aria-busy="true"]::before {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  color: var(--on-ink);
+}
+
 .dialog.share-dialog {
   gap: 0;
   width: 540px;

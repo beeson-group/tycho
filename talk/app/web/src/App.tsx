@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, HttpError, onUnauthorized, type AppConfig, type User } from './api.ts';
 import { desktop, openTalk, type Desktop, type DesktopCommand } from './desktop.ts';
 import { AdminView } from './components/AdminView.tsx';
+import { CloneDialog } from './components/CloneDialog.tsx';
 import { DashboardView, type OpenTalk } from './components/DashboardView.tsx';
 import { LoginView } from './components/LoginView.tsx';
 import { SettingsDialog } from './components/SettingsDialog.tsx';
@@ -40,11 +41,11 @@ export function App() {
 }
 
 function DesktopWindows({ desktop }: { desktop: Desktop }) {
-  const [settings, setSettings] = useState(false);
+  const [shown, setShown] = useState<'settings' | 'clone' | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const run = useLatest(async (command: DesktopCommand) => {
     if (command.name === 'home') return;
-    if (command.name === 'settings') return setSettings(true);
+    if (command.name === 'settings' || command.name === 'clone') return setShown((now) => now ?? command.name);
     if (command.name === 'checked') return setMessage({ text: updateText(command.update) });
     try {
       const { id } = await api.openFolder(command.folder);
@@ -56,7 +57,8 @@ function DesktopWindows({ desktop }: { desktop: Desktop }) {
   useEffect(() => desktop.onCommand((command) => void run.current(command)), []);
   return (
     <>
-      {settings && <SettingsDialog desktop={desktop} onClose={() => setSettings(false)} />}
+      {shown === 'settings' && <SettingsDialog desktop={desktop} onClose={() => setShown(null)} />}
+      {shown === 'clone' && <CloneDialog desktop={desktop} onError={(text) => setMessage(text ? { text, error: true } : null)} onClose={() => setShown(null)} />}
       {message && <Toast {...message} onDone={() => setMessage(null)} />}
     </>
   );

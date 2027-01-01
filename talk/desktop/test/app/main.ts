@@ -240,6 +240,24 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     },
   ],
   [
+    'File > Clone Repository… shows its window over the talk in front and over the home page',
+    async (desktop) => {
+      const { cached, home, window } = desktop;
+      for (const page of [window, home]) {
+        if (page === home) cached.home();
+        else if (inFront(desktop) === 'home') await press(home, '.tile .thumb');
+        await until(() => inFront(desktop) === (page === home ? 'home' : 'talk'), 'the page in front');
+        Menu.getApplicationMenu()!
+          .items.find((i) => i.label === 'File')!
+          .submenu!.items.find((i) => i.label === 'Clone Repository…')!
+          .click();
+        await until(() => inPage(page, `document.querySelector('.connect-dialog h3')?.textContent === 'Clone Repository'`), 'the window Clone Repository');
+        await press(page, '.connect-dialog button', 'Cancel');
+        await until(() => inPage(page, `!document.querySelector('.dialog')`), 'the end of the window');
+      }
+    },
+  ],
+  [
     'a link to the web is opened in the browser of the system',
     async ({ window, home, origin }) => {
       await inPage(home, `void window.open('https://example.org/')`);

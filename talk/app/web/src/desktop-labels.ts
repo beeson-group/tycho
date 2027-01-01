@@ -7,6 +7,9 @@ export const LABELS = {
   copyPath: 'Copy Path',
   moveTo: 'Move To…',
   openFolder: 'Open Folder…',
+  cloneRepository: 'Clone Repository…',
+  cloneWindow: 'Clone Repository',
+  clone: 'Clone…',
   choose: 'Choose…',
   browse: 'Browse…',
 } as const;

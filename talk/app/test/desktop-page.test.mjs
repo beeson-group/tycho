@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -71,7 +71,7 @@ const folder = (t) => {
 async function boot(t, options) {
   const machine = computer(t, options);
   const dataDir = realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-desktop-page-')));
-  const { running, origin, key, session } = await startDeviceServer({ dataDir, repoRoot: REPO_ROOT, userName: 'Ann', log: () => {} });
+  const { running, origin, key, session } = await startDeviceServer({ dataDir, repoRoot: REPO_ROOT, userName: 'Ann', github: options?.github, log: () => {} });
   t.after(async () => {
     await running.close();
     rmSync(dataDir, { recursive: true, force: true });
@@ -158,10 +158,11 @@ test('the app displays only the labels of the desktop labels file beyond the lab
 
 test('each entry of the menu bar has a role of the system or a label of the desktop labels file', () => {
   const entries = (items) => items.flatMap((item) => [item, ...entries(item.submenu ?? [])]);
-  const all = entries(menuTemplate({ settings: () => {}, openFolder: () => {}, checkForUpdates: () => {}, reload: () => {} }));
+  const all = entries(menuTemplate({ settings: () => {}, openFolder: () => {}, cloneRepository: () => {}, checkForUpdates: () => {}, reload: () => {} }));
   for (const item of all) assert.ok(item.type === 'separator' || (item.role && !item.label) || ALLOWED.has(item.label), JSON.stringify(item));
-  assert.ok(all.some((item) => item.label === LABELS.openFolder));
-  const packaged = entries(menuTemplate({ settings: () => {}, openFolder: () => {}, checkForUpdates: () => {} }));
+  const file = all.find((item) => item.label === SYSTEM_LABELS.file).submenu.map((item) => item.label ?? item.role ?? item.type);
+  assert.deepEqual(file, [LABELS.openFolder, LABELS.cloneRepository, 'separator', 'close']);
+  const packaged = entries(menuTemplate({ settings: () => {}, openFolder: () => {}, cloneRepository: () => {}, checkForUpdates: () => {} }));
   assert.ok(packaged.every((item) => !/reload|^viewMenu$/i.test(`${item.role ?? ''}${item.label ?? ''}`) && !/R$/.test(item.accelerator ?? '')));
 });
 
@@ -408,6 +409,129 @@ test('the result of Check for Updates… is displayed in a message', { timeout: 
   }
 });
 
+const CLONE = `document.querySelector('.connect-dialog')`;
+const CLONE_PARTS = `JSON.stringify([${CLONE}, ...${CLONE}.querySelectorAll('h3, h3 .icon, .account, .search, .search .icon, input, .repositories, .end, .end > *')].map((e) => { const r = e.getBoundingClientRect(); return [e.className, r.left, r.top, r.width, r.height]; }))`;
+const CLONE_ROWS = `[...${CLONE}.querySelectorAll('[role=option]')].map((e) => [...e.querySelectorAll('span')].map((s) => s.textContent))`;
+const CLONE_BUTTONS = `[...${CLONE}.querySelectorAll('.end > *')].map((e) => [e.textContent, e.disabled, e.ariaBusy])`;
+const search = (page, text) =>
+  call(
+    page,
+    (value) => {
+      const input = document.querySelector('.connect-dialog input');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    },
+    text,
+  );
+
+function published(machine, repo) {
+  const remote = machine.remote(repo);
+  const made = join(machine.root, 'made', repo);
+  mkdirSync(made, { recursive: true });
+  writeFileSync(join(made, 'index.html'), '<!doctype html><title>Orbits</title><div class="reveal"><div class="slides"><section><h2>One</h2></section></div></div>');
+  machine.git(made, 'init', '-q', '-b', 'main');
+  machine.git(made, 'add', '-A');
+  machine.git(made, 'commit', '-q', '-m', 'First');
+  machine.git(made, 'push', '-q', remote, 'main');
+  return remote;
+}
+
+for (const [width, scheme] of [
+  [1440, 'light'],
+  [390, 'dark'],
+])
+  test(`at ${width} px, Clone Repository… clones into the chosen place and opens the talk, and no part of its window is moved`, { timeout: 90_000 }, async (t) => {
+    const { open, place, machine } = await boot(t);
+    published(machine, 'ann/orbits');
+    const page = await open({ width, scheme });
+    const { location } = await page.evaluate(`fetch('/api/device').then((r) => r.json())`);
+    await command(page, { name: 'clone' });
+    await page.waitFor(`${CLONE}?.querySelector('.repositories').ariaBusy === 'false'`);
+    assert.equal(await page.evaluate(`${CLONE}.querySelector('h3').textContent`), LABELS.cloneWindow);
+    assert.deepEqual(await page.evaluate(`[${CLONE}.querySelector('.account').textContent, ${CLONE}.querySelector('input').placeholder, ${CLONE}.querySelectorAll('[title]').length]`), ['', 'Search', 0]);
+    assert.deepEqual(await page.evaluate(CLONE_BUTTONS), [
+      ['Cancel', false, null],
+      [LABELS.clone, true, null],
+    ]);
+    const parts = await page.evaluate(CLONE_PARTS);
+    assert.equal(await page.evaluate(`(() => { const r = ${CLONE}.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })()`), true);
+    const rows = { 'ann/orbits': 'ann/orbits', 'https://github.com/ann/orbits': 'ann/orbits', 'https://github.com/ann/orbits.git': 'ann/orbits', 'git@github.com:ann/missing.git': 'ann/missing' };
+    for (const [typed, repo] of Object.entries(rows)) {
+      await search(page, '');
+      await page.waitFor(`${CLONE_ROWS}.length === 0`);
+      await search(page, typed);
+      await page.waitFor(`${CLONE_ROWS}[0]?.[0] === '${repo}' && !${CLONE}.querySelector('.primary').disabled`);
+      assert.equal(await page.evaluate(CLONE_PARTS), parts, typed);
+    }
+
+    await page.evaluate(`sessionStorage.removeItem('place')`);
+    await press(page, '.connect-dialog .primary');
+    await page.waitFor(`window.standIn.calls.at(-1)?.[0] === 'choose' && !${CLONE}.querySelector('.primary').ariaBusy`);
+    assert.deepEqual(await page.evaluate(`window.standIn.calls.at(-1)`), ['choose', location]);
+    await call(page, (chosen) => sessionStorage.setItem('place', chosen), place);
+    await press(page, '.connect-dialog .primary');
+    await page.waitFor(`/ann\\/missing/.test(document.querySelector('.toast.error')?.textContent) && !${CLONE}.querySelector('.primary').ariaBusy`, 20_000);
+    assert.equal(await page.evaluate(CLONE_PARTS), parts, 'a part of the window was moved by an error');
+    assert.deepEqual(readdirSync(place), []);
+
+    await search(page, 'ann/orbits');
+    await page.waitFor(`${CLONE_ROWS}[0]?.[0] === 'ann/orbits' && !${CLONE}.querySelector('.primary').disabled`);
+    const going = join(machine.root, 'going');
+    machine.justBefore('clone', `touch '${going}'`, `while [ -e '${going}' ]; do /bin/sleep 0.05; done`);
+    await press(page, '.connect-dialog .primary');
+    await page.waitFor(`${CLONE}.querySelector('.primary').ariaBusy === 'true' && !document.querySelector('.toast.error')`);
+    for (const end = Date.now() + 20_000; !existsSync(going) && Date.now() < end; ) await new Promise((done) => setTimeout(done, 50));
+    assert.deepEqual(await page.evaluate(CLONE_BUTTONS), [
+      ['Cancel', false, null],
+      [LABELS.clone, false, 'true'],
+    ]);
+    assert.equal(await page.evaluate(CLONE_PARTS), parts, 'a part of the window was moved while the repository is cloned');
+    rmSync(going);
+    await page.waitFor(`window.standIn.calls.at(-1)[0] === 'open' && !${CLONE}`, 20_000);
+    const [talk] = (await page.ask('/api/projects', undefined, 'GET')).projects;
+    assert.deepEqual([await page.evaluate(`window.standIn.calls.at(-1)`), talk.folder], [['open', talk.id, false], join(place, 'orbits')]);
+    await page.close();
+  });
+
+test('Cancel ends a clone, and the repositories of the person are listed after a sign-in', { timeout: 90_000 }, async (t) => {
+  const ago = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  const repositories = [
+    { full_name: 'ann/orbits', pushed_at: ago(2), private: true, permissions: { push: true } },
+    { full_name: 'group/halos', pushed_at: ago(100), private: false, permissions: { push: false } },
+  ];
+  const real = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url, init) => (String(url).startsWith('https://api.github.com/user/repos?') ? Response.json(repositories) : real(url, init)));
+  const { open, place, machine } = await boot(t, { github: async () => ({ login: 'ann', name: 'Ann Lee', email: 'ann@example.com', token: 'none' }) });
+  published(machine, 'ann/orbits');
+  const page = await open();
+  await command(page, { name: 'clone' });
+  await page.waitFor(`!!${CLONE}`);
+  const parts = await page.evaluate(CLONE_PARTS);
+  await page.waitFor(`${CLONE_ROWS}.length === 2`);
+  assert.deepEqual(await page.evaluate(CLONE_ROWS), [
+    ['orbits', 'Private', '2 hours ago'],
+    ['group/halos', 'Public', '4 days ago'],
+  ]);
+  assert.deepEqual(await page.evaluate(`[${CLONE}.querySelector('.account > :last-child').textContent, ${CLONE}.querySelector('input').placeholder]`), ['ann', 'Search in ann']);
+  assert.equal(await page.evaluate(CLONE_PARTS), parts, 'a part of the window was moved when the list was loaded');
+  await press(page, '.connect-dialog [role=option]');
+  const going = join(machine.root, 'going');
+  machine.justBefore('clone', `touch '${going}'`, `while [ -e '${going}' ]; do /bin/sleep 0.05; done`);
+  await page.waitFor(`!${CLONE}.querySelector('.primary').disabled`);
+  await press(page, '.connect-dialog .primary');
+  for (const end = Date.now() + 20_000; !existsSync(going) && Date.now() < end; ) await new Promise((done) => setTimeout(done, 50));
+  await command(page, { name: 'settings' });
+  assert.equal(await page.evaluate(`document.querySelectorAll('.dialog').length === 1 && !!${CLONE}`), true);
+  assert.deepEqual(readdirSync(place), ['orbits']);
+  await press(page, '.connect-dialog button', 'Cancel');
+  await page.waitFor(`!${CLONE}`);
+  rmSync(going);
+  for (const end = Date.now() + 20_000; readdirSync(place).length && Date.now() < end; ) await new Promise((done) => setTimeout(done, 50));
+  assert.deepEqual(readdirSync(place), []);
+  assert.deepEqual(await page.evaluate(`[document.querySelectorAll('.toast').length, window.standIn.calls.filter(([name]) => name === 'open').length]`), [0, 0]);
+  assert.deepEqual((await page.ask('/api/projects', undefined, 'GET')).projects, []);
+});
+
 test('without a menu bar, the menu at the cog has its entries, and the folder is chosen with Browse…', { timeout: 60_000 }, async (t) => {
   const { open } = await boot(t);
   const page = await open();
@@ -416,6 +540,7 @@ test('without a menu bar, the menu at the cog has its entries, and the folder is
   await page.waitFor(`!!document.querySelector('.me')`);
   const entries = {
     [LABELS.openFolder]: 'openFolder',
+    [LABELS.cloneRepository]: 'cloneRepository',
     [SYSTEM_LABELS.settings]: 'settings',
     [SYSTEM_LABELS.checkForUpdates]: 'checkForUpdates',
     [SYSTEM_LABELS.quit]: 'quit',
@@ -427,6 +552,7 @@ test('without a menu bar, the menu at the cog has its entries, and the folder is
       'Logos…',
       '',
       LABELS.openFolder,
+      LABELS.cloneRepository,
       SYSTEM_LABELS.settings,
       SYSTEM_LABELS.checkForUpdates,
       '',

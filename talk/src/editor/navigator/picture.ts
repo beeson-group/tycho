@@ -111,17 +111,19 @@ async function loaded(url: string, box: Box, scale: number): Promise<Loaded> {
   const image = new Image();
   image.src = url;
   await image.decode();
-  const answer = await fetch(url, { cache: 'force-cache' });
-  if (!answer.ok) throw new Error(`${url} is missing`);
-  const blob = await answer.blob();
   const { naturalWidth: width, naturalHeight: height } = image;
+  if (!width || !height) throw new Error(`${url} has no size`);
   const most = Math.max(1, scale * Math.max(box.width, (box.height * width) / height));
-  if (width <= most || blob.type === 'image/svg+xml') return { data: await dataOf(blob), width, height, density: 1 };
-  const small = await createImageBitmap(blob, { resizeWidth: Math.round(most), resizeHeight: Math.max(1, Math.round((most * height) / width)), resizeQuality: 'high' });
-  const pen = penOf(small.width, small.height);
-  pen.drawImage(small, 0, 0);
-  small.close();
-  return { data: await dataOf(await blobOf(pen.canvas, blob.type === 'image/jpeg' ? blob.type : 'image/png')), width, height, density: pen.canvas.width / width };
+  const vector = /\.svg\b/i.test(url);
+  const across = vector ? most : Math.min(width, most);
+  const pen = penOf(across, (across * height) / width);
+  const { width: resizeWidth, height: resizeHeight } = pen.canvas;
+  if (!vector && across < width) {
+    const small = await createImageBitmap(image, { resizeWidth, resizeHeight, resizeQuality: 'high' });
+    pen.drawImage(small, 0, 0);
+    small.close();
+  } else pen.drawImage(image, 0, 0, resizeWidth, resizeHeight);
+  return { data: await dataOf(await blobOf(pen.canvas, /\.jpe?g\b/i.test(url) ? 'image/jpeg' : 'image/png')), width, height, density: resizeWidth / width };
 }
 
 const blobOf = (canvas: HTMLCanvasElement, type = 'image/png'): Promise<Blob> =>

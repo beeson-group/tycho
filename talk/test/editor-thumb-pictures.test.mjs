@@ -296,7 +296,7 @@ test('a slide that waits for its picture is drawn again after a change of the st
   assert.deepEqual(page.errors, []);
 });
 
-test('a figure that is displayed is in the picture of its slide without a second request, e.g. while another person renames its file', async (t) => {
+test('a figure that is displayed is in each picture of its slide without a second request, e.g. while another person renames its file', async (t) => {
   const server = await talk(t, { deck: TALK.replace('<p>First slide</p>', '<img src="figures/blue.svg" alt="" style="position: absolute; left: 0; top: 0">') });
   const figure = join(server.talk, 'figures/blue.svg');
   mkdirSync(dirname(figure), { recursive: true });
@@ -310,8 +310,12 @@ test('a figure that is displayed is in the picture of its slide without a second
   rmSync(figure);
   await page.evaluate('(clearInterval(window.acting), true)');
   await settled(page);
-  const color = await page.evaluate(`(() => { const canvas = document.createElement('canvas'); [canvas.width, canvas.height] = [1, 1]; const pen = canvas.getContext('2d'); pen.drawImage(document.querySelector('${NAV}').shadowRoot.querySelector('.beeson-picture'), -20, -20); return [...pen.getImageData(0, 0, 1, 1).data].join(' '); })()`);
-  assert.equal(color, '0 0 255 255');
+  const color = `(() => { const canvas = document.createElement('canvas'); [canvas.width, canvas.height] = [1, 1]; const pen = canvas.getContext('2d'); pen.drawImage(document.querySelector('${NAV}').shadowRoot.querySelector('.beeson-picture'), -20, -20); return [...pen.getImageData(0, 0, 1, 1).data].join(' '); })()`;
+  assert.equal(await page.evaluate(color), '0 0 255 255');
+  await old(page);
+  await page.evaluate(`window.BeesonEditor.doc.setTag(${SLIDES}[0].querySelector('h2'), { style: { width: '300px' } }, 'resize')`);
+  await madeAgain(page, [1]);
+  assert.equal(await page.evaluate(color), '0 0 255 255');
   clean(page);
 });
 

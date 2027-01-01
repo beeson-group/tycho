@@ -1,4 +1,4 @@
-import type { App } from '../app.ts';
+import { ALL, type App } from '../app.ts';
 import { overlay, previewPlays } from '../canvas/frames.ts';
 import { CLIPBOARD_REGIONS, keysOf, type Command } from '../commands.ts';
 import { matches } from '../keymap.ts';
@@ -1597,7 +1597,7 @@ function installBars(app: App): void {
     cancelAnimationFrame(frame);
     draw();
   };
-  app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], refresh);
+  app.onRefresh([...ALL, 'live'], refresh);
   document.addEventListener('selectionchange', () => {
     if (shown || cellAt(app)) refresh();
   });

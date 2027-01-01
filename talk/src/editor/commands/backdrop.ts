@@ -892,7 +892,7 @@ function cuts(app: App): void {
     grips();
   };
   app.selection.listen(draw);
-  app.onRefresh(['layout', 'slide', 'content'], draw);
+  app.onRefresh(['layout', 'slide', 'content', 'live'], draw);
   app.listen('resize', draw);
   app.listen('history', draw);
 }

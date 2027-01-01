@@ -120,7 +120,7 @@ export function install(app: App): void {
 
   app.listen('resize', draw);
   app.selection.listen(draw);
-  app.onRefresh(['content', 'selection', 'slide', 'layout'], draw);
+  app.onRefresh(['content', 'selection', 'slide', 'layout', 'live'], draw);
   if (shown) queueMicrotask(() => set(true));
 
   app.commands.define({

@@ -1,5 +1,5 @@
 import type { App } from '../app.ts';
-import { HOST } from '../app.ts';
+import { ALL, HOST } from '../app.ts';
 import { injectStyle } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { GROUP_ACTIONS, groupAction, groupOf, lockEls, membersOf, runGroupAction } from '../commands/order.ts';
@@ -616,6 +616,6 @@ export function install(app: App): void {
     if (!view.moving) view.readout = null;
     frames.draw();
   });
-  app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], () => frames.draw());
+  app.onRefresh([...ALL, 'live'], () => frames.draw());
   app.listen('resize', () => frames.draw());
 }

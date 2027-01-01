@@ -196,7 +196,7 @@ export function install(app: App): void {
   }, true);
 
   app.listen('resize', draw);
-  app.onRefresh(['content', 'slide', 'layout', 'structure'], draw);
+  app.onRefresh(['content', 'slide', 'layout', 'structure', 'live'], draw);
 
   const has = (a: App) => {
     const g = of(a.current());

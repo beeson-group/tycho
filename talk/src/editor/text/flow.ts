@@ -1,15 +1,11 @@
 import type { App } from '../app.ts';
 import { atoms, besideTextElement, canIndent, canOutdent, canSplit, endOf, indent, indexOf, offsetIn, outdent, pointAt, rangeOf, rangeTex, rangeWords, selectIn, split, textTarget, type Target } from './elements.ts';
-import { highlightSelector } from '../../session/highlight.ts';
-import { injectStyle } from '../ui/dom.ts';
+import { injectStyle, paintRanges } from '../ui/dom.ts';
 
 export type Place = [Element, number];
 type Way = 'left' | 'right' | 'up' | 'down';
 
-const STYLE = [
-  `${highlightSelector('beeson-span', '.reveal ')} { background-color: #1b334d; }`,
-  `${highlightSelector('beeson-span', 'html[data-theme="light"] .reveal ')} { background-color: #d3dced; }`,
-].join('\n');
+const STYLE = 'html.has-beeson-span .reveal ::highlight(beeson-span) { background-color: #1b334d; } html.has-beeson-span[data-theme="light"] .reveal ::highlight(beeson-span) { background-color: #d3dced; }';
 
 let span: { anchor: Place; focus: Place } | null = null;
 let drag: { from: Element; anchor: Place | null } | null = null;
@@ -59,15 +55,9 @@ export function spanTargets(app: App): Target[] {
   });
 }
 
-function highlight(ranges: Range[]): void {
-  if (typeof CSS === 'undefined' || !CSS.highlights) return;
-  if (ranges.length) CSS.highlights.set('beeson-span', new Highlight(...ranges));
-  else CSS.highlights.delete('beeson-span');
-}
-
 export function clear(): void {
   span = null;
-  highlight([]);
+  paintRanges('beeson-span', []);
 }
 
 function paint(app: App, apart = span!.focus[0]): void {
@@ -77,7 +67,7 @@ function paint(app: App, apart = span!.focus[0]): void {
     const edge = pointAt(host, ends()![0] === span!.anchor ? 0 : end(host));
     getSelection()?.setBaseAndExtent(...edge, ...pointAt(host, at));
   }
-  highlight(spanTargets(app).filter((t) => t.host !== apart).map((t) => t.range));
+  paintRanges('beeson-span', spanTargets(app).filter((t) => t.host !== apart).map((t) => t.range));
 }
 
 export const repaint = (app: App): void => void (span && paint(app));

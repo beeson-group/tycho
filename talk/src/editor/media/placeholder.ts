@@ -25,6 +25,8 @@ const BUTTONS: { kind: Kind; label: string }[] = [
   { kind: 'qr', label: 'Insert QR Code' },
 ];
 
+const SLOTS = '.reveal .slides section > .figure-box, .reveal .slides section > .plate';
+
 function placeholder(): HTMLElement {
   const box = make('div', 'beeson-placeholder');
   box.setAttribute('data-generated', '');
@@ -45,11 +47,9 @@ function placeholder(): HTMLElement {
   return box;
 }
 
-export function syncPlaceholders(app: App, scope: Element | null = app.slides()): void {
-  if (!scope) return;
+export function syncPlaceholders(app: App, within: ParentNode | null = document): void {
   const ready = !!app.pairing?.root && !app.readOnly;
-  const slots = scope.localName === 'section' ? scope.querySelectorAll(':scope > .figure-box, :scope > .plate') : scope.querySelectorAll('section > .figure-box, section > .plate');
-  for (const slot of slots) {
+  for (const slot of within?.querySelectorAll(SLOTS) ?? []) {
     const own = slot.querySelector(':scope > .beeson-placeholder');
     const empty = ready && isEmptySlot(app, slot);
     if (empty && !own) slot.append(placeholder());
@@ -69,7 +69,7 @@ async function insertInto(app: App, figureBox: Element, kind: Kind, anchor: DOMR
 
 export function install(app: App): void {
   injectStyle('media-placeholder', CSS);
-  app.onRefresh(['content', 'slide', 'structure'], (flags) => syncPlaceholders(app, flags.has('structure') ? app.slides() : app.current()));
+  app.onRefresh(['content', 'slide', 'structure'], (flags) => syncPlaceholders(app, flags.has('content') || flags.has('structure') ? document : app.current()));
   window.addEventListener('pointerdown', (ev) => {
     const b = ev.target instanceof Element ? ev.target.closest('.beeson-placeholder button') : null;
     if (!b) return;

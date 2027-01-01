@@ -23,6 +23,13 @@ export function injectStyle(id: string, css: string): HTMLStyleElement {
   return style;
 }
 
+export function paintRanges(name: string, ranges: Range[]): void {
+  if (typeof Highlight !== 'function' || !CSS.highlights) return;
+  CSS.highlights.delete(name);
+  if (ranges.length) CSS.highlights.set(name, new Highlight(...ranges));
+  document.documentElement.classList.toggle(`has-${name}`, ranges.length > 0);
+}
+
 export const PHONE = '(max-width: 599.98px)';
 export const phone = (): boolean => matchMedia(PHONE).matches;
 export const touchOnly = (): boolean => matchMedia('(any-pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;

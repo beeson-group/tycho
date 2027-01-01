@@ -3,8 +3,7 @@ import { mathLookup, type MathInfo, type MathLookup } from './math.ts';
 import { display } from './keymap.ts';
 import { htmlIn } from './render.ts';
 import { paired } from './review/transitions.ts';
-import { highlightSelector } from '../session/highlight.ts';
-import { injectStyle, make } from './ui/dom.ts';
+import { injectStyle, make, paintRanges } from './ui/dom.ts';
 import { icon } from './ui/icons.ts';
 import { closeMenus, openMenu, type MenuItem } from './ui/menu.ts';
 import { type FindOptions, type Span, pattern, spans, splice } from './find-match.ts';
@@ -155,14 +154,11 @@ const CSS = `
 .beeson-find .field .clear:hover { background: var(--ed-muted); }
 .beeson-find .beeson-icon { flex: none; }
 .beeson-find .field > .beeson-icon { color: var(--ed-muted); }
+html.has-beeson-find ::highlight(beeson-find) { background-color: #ffe14d; color: #000; }
+html.has-beeson-find-current ::highlight(beeson-find-current) { background-color: #ff9632; color: #000; }
 html.beeson-editor mjx-container.beeson-find-math { outline: 3px solid rgba(255, 221, 0, 0.8); outline-offset: 2px; border-radius: 2px; }
 html.beeson-editor mjx-container.beeson-find-math.current { outline-color: #ff9632; }
 `;
-
-const FIND_HL_CSS = [
-  `${highlightSelector('beeson-find')} { background-color: #ffe14d; color: #000; }`,
-  `${highlightSelector('beeson-find-current')} { background-color: #ff9632; color: #000; }`,
-].join('\n');
 
 export type Finder = {
   readonly open: boolean;
@@ -351,20 +347,11 @@ export function createFinder(app: App, keys: Keys): Finder {
     return at < 0 ? 0 : at;
   }
 
-  const hlStyle = injectStyle('find-hl', '');
   function paint(): void {
-    const highlights = (globalThis as { CSS?: { highlights?: Map<string, unknown> } }).CSS?.highlights;
-    const Highlight = (globalThis as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
     for (const el of document.querySelectorAll('mjx-container.beeson-find-math')) el.classList.remove('beeson-find-math', 'current');
-    highlights?.delete('beeson-find');
-    highlights?.delete('beeson-find-current');
-    if (panel.hidden) {
-      if (hlStyle.textContent) hlStyle.textContent = '';
-      return;
-    }
     const all: Range[] = [];
-    let mine: Range | null = null;
-    matches.forEach((m, i) => {
+    const mine: Range[] = [];
+    if (!panel.hidden) matches.forEach((m, i) => {
       const idx = indexedOf(m.textEl);
       const r = idx && rangeOf(idx, m);
       if (!r) return;
@@ -373,14 +360,10 @@ export function createFinder(app: App, keys: Keys): Finder {
         math.classList.add('beeson-find-math');
         if (i === current) math.classList.add('current');
       }
-      if (i === current) mine = r;
-      else all.push(r);
+      (i === current ? mine : all).push(r);
     });
-    if (!highlights || !Highlight) return;
-    const want = all.length > 0 || mine !== null ? FIND_HL_CSS : '';
-    if (hlStyle.textContent !== want) hlStyle.textContent = want;
-    highlights.set('beeson-find', new Highlight(...all));
-    if (mine) highlights.set('beeson-find-current', new Highlight(mine));
+    paintRanges('beeson-find', all);
+    paintRanges('beeson-find-current', mine);
   }
 
   function sync(): void {

@@ -56,7 +56,10 @@ const linePoint = (page, n, end = false) => page.evaluate(`(() => {
   return { x: ${end} ? box.right - 1 : box.left + 1, y: box.top + box.height / 2 };
 })()`);
 
-const ranges = (page, name) => page.evaluate(`CSS.highlights.get(${JSON.stringify(`beeson-code-${name}`)})?.size ?? 0`);
+const ranges = (page, name) => page.evaluate(`[...CSS.highlights.get('beeson-code-${name}') ?? []].filter((range) => {
+  const el = range.startContainer.parentElement;
+  return getComputedStyle(el, '::highlight(beeson-code-${name})').color !== getComputedStyle(el).color;
+}).length`);
 const pane = (page) => page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane ?? null`);
 const language = (page) => page.evaluate(`document.querySelector('${PANEL} .ed-lang .value').textContent`);
 const groups = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-groups li')].map((li) => li.querySelector('.lines')?.textContent + ' · ' + li.querySelector('.at')?.textContent)`);

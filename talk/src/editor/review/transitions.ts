@@ -49,8 +49,7 @@ const setHalves = (app: App, s: Element, enter: string, leave: string) => {
   if (s.getAttribute('data-transition') !== value) app.doc.setTag(s, { attrs: { 'data-transition': value } }, 'transition');
 };
 
-export function transitionOf(app: App, slide: Element): Transition | null {
-  const next = nextShown(app, slide);
+export function transitionOf(app: App, slide: Element, next = nextShown(app, slide)): Transition | null {
   if (magic(slide) && magic(next)) return 'magic';
   if (!next) return 'fade';
   const [enter] = halvesOf(next);

@@ -118,7 +118,7 @@ app.onRefresh([...ALL, 'live'], () => {
   shownSteps.refresh();
   steps.refresh();
 });
-app.onRefresh(ALL, () => nav.refresh());
+app.onRefresh(ALL, (flags) => (flags.has('content') || flags.has('structure') ? nav.refresh() : nav.follow()));
 
 installTrusted();
 installCanvas(app);
@@ -206,18 +206,7 @@ async function init(): Promise<void> {
   await revealReady();
   const d = app.deck();
   if (d) {
-    d.configure({
-      transition: 'none',
-      backgroundTransition: 'none',
-      fragments: false,
-      autoPlayMedia: false,
-      keyboard: false,
-      autoAnimate: false,
-      controls: false,
-      progress: false,
-      slideNumber: false,
-      showNotes: false,
-    });
+    d.configure({ transition: 'none', backgroundTransition: 'none', fragments: false, autoPlayMedia: false, keyboard: false, progress: false });
     for (const v of document.querySelectorAll<HTMLVideoElement>('.reveal .slides video')) {
       if (v.paused) continue;
       v.pause();

@@ -13,7 +13,7 @@ export async function managed(t, deck, { before = async () => {}, files = {}, ca
   writeFileSync(file, deck);
   const session = openProject({ root, managed: true, overlays: { theme: resolve('theme'), brand: resolve('brand') }, liveShow: resolve('theme/live-show.js'), themeFingerprint: 'a1b2c3d4e5f6', engine: `/engine/${engineIn(resolve('.'))}` });
   const asked = [];
-  const server = createServer(async (req, res) => {
+  const serve = async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const at = req.url.indexOf('?');
@@ -30,7 +30,12 @@ export async function managed(t, deck, { before = async () => {}, files = {}, ca
     const { status, headers, body } = await session.handle(request, rest, { userId: role, name: 'Ann', ...people[id], role, direct: true });
     res.writeHead(status, cached ? headers : { ...headers, 'Cache-Control': 'no-store' });
     res.end(body === undefined ? undefined : typeof body === 'object' && !Buffer.isBuffer(body) ? readFileSync(body.file).subarray(body.start, body.end + 1) : body);
-  });
+  };
+  const server = createServer((req, res) =>
+    serve(req, res).catch((e) => {
+      if (!req.socket.destroyed) throw e;
+    }),
+  );
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   t.after(async () => {
     server.closeAllConnections();

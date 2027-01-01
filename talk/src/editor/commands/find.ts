@@ -91,10 +91,9 @@ export function install(app: App): void {
     c.define({ id, label, checked: () => finder.options[key], run: () => finder.toggle(key) });
   option('find.matchCase', 'Match Case', 'matchCase');
   option('find.wholeWords', 'Whole Words', 'wholeWords');
-  c.define({ id: 'find.tex', label: 'Search TeX of Formulas', enabled: () => finder.scope !== 'alt', checked: () => finder.options.tex, run: () => finder.toggle('tex') });
+  c.define({ id: 'find.tex', label: 'Search TeX of Formulas', checked: () => finder.options.tex, run: () => finder.toggle('tex') });
   const scope = (id: string, label: string, value: Scope) =>
     c.define({ id, label, checked: () => finder.scope === value, run: () => finder.setScope(value) });
   scope('find.scopeAll', 'Slides and Notes', 'all');
   scope('find.scopeNotes', 'Notes Only', 'notes');
-  scope('find.scopeAlt', 'Alt Texts', 'alt');
 }

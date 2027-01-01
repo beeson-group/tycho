@@ -482,7 +482,7 @@ describe('rows of a pair follow the shown picture', () => {
   return { x: b.left + b.width * ${part ? 0.5 : 0.6}, y: b.top + b.height / 2 };
 })()`);
 
-  const stepRow = async (page) => ({ text: await page.evaluate(`${ROW('A figure')}.title`), ...(await rowAt(page, 'A figure', { x: 0.6 })) });
+  const stepRow = async (page) => ({ text: await page.evaluate(`${ROW('figure-')}.title`), ...(await rowAt(page, 'figure-', { x: 0.6 })) });
 
   const MARKED = `({
   shown: [...document.querySelectorAll('section.present img')].filter((i) => i.getClientRects().length).map((i) => 'img.' + i.className.split(' ')[0]),
@@ -491,12 +491,15 @@ describe('rows of a pair follow the shown picture', () => {
   badge: [...document.querySelectorAll('.beeson-badge')].map((b) => b.owner?.localName === 'img' ? 'img.' + b.owner.className.split(' ')[0] : null).filter(Boolean),
 })`;
 
-  async function pairBound(page, twin, alt) {
+  const DARK = 'figure-dark.png';
+  const LIGHT = 'figure-light.png';
+
+  async function pairBound(page, twin, file) {
     await frames(page);
     await click(page, await objectRow(page, 'Image'));
     assert.deepEqual(await selection(page), [twin], 'the row Image of the Object List selects the hidden twin');
     const row = await stepRow(page);
-    assert.ok(row.text.startsWith(alt), `the Steps row reads ${row.text}`);
+    assert.ok(row.text.startsWith(file), `the Steps row reads ${row.text}`);
     const marked = await page.evaluate(MARKED);
     assert.deepEqual(marked.shown, [twin]);
     assert.deepEqual(marked.badge, [twin], 'the number of the step is not drawn at the shown picture');
@@ -516,28 +519,28 @@ describe('rows of a pair follow the shown picture', () => {
     assert.deepEqual(await selection(page), [twin]);
     const on = await page.evaluate(MARKED);
     assert.equal(on.steps.length, 1, 'a click on the shown picture does not mark its Steps row');
-    assert.ok(on.steps[0].startsWith(alt));
+    assert.ok(on.steps[0].startsWith(file));
     assert.deepEqual(on.objects, ['Image']);
   }
 
   for (const platform of PLATFORMS) {
-    for (const [slide, dark, light] of [[0, 'A figure', 'A figure'], [2, 'A figure, dark', 'A figure, light']]) {
+    for (const slide of [0, 2]) {
       if (platform === 'other') test(`the rows of the Steps pane and of the Object List follow the twin shown after a flip of the mode, on slide ${slide + 1} (${platform})`, async () => {
         const page = await deckPage(platform, slide);
         await exec(page, 'view.steps');
         await frames(page);
-        await pairBound(page, 'img.for-dark', dark);
+        await pairBound(page, 'img.for-dark', DARK);
         await press(page, 'Escape');
         await click(page, 'section.present img');
         await press(page, 'D');
         await frames(page);
         assert.equal(await page.evaluate('document.documentElement.dataset.theme'), 'light');
-        await pairBound(page, 'img.for-light', light);
+        await pairBound(page, 'img.for-light', LIGHT);
         await press(page, 'Escape');
         await exec(page, 'view.slideDark');
         await frames(page);
         assert.equal(await page.evaluate('document.documentElement.dataset.theme'), 'dark');
-        await pairBound(page, 'img.for-dark', dark);
+        await pairBound(page, 'img.for-dark', DARK);
         assert.equal(await page.evaluate('window.BeesonEditor.render()'), page.source);
       });
 
@@ -547,7 +550,7 @@ describe('rows of a pair follow the shown picture', () => {
         await frames(page);
         await click(page, { x: 100, y: 950 });
         await click(page, 'section.present img');
-        for (const [flip, theme, twin, alt] of [['D', 'light', 'img.for-light', light], ['view.slideDark', 'dark', 'img.for-dark', dark]]) {
+        for (const [flip, theme, twin, file] of [['D', 'light', 'img.for-light', LIGHT], ['view.slideDark', 'dark', 'img.for-dark', DARK]]) {
           if (flip === 'D') await press(page, 'D');
           else await exec(page, flip);
           await frames(page);
@@ -556,7 +559,7 @@ describe('rows of a pair follow the shown picture', () => {
           const marked = await page.evaluate(MARKED);
           assert.deepEqual(marked.shown, [twin]);
           assert.equal(marked.steps.length, 1, `after ${flip}, the Steps row of the selected picture is not marked`);
-          assert.ok(marked.steps[0].startsWith(alt));
+          assert.ok(marked.steps[0].startsWith(file));
           assert.deepEqual(marked.objects, ['Image'], `after ${flip}, the row Image of the Object List is not marked`);
           assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-badge.on').length`), 1, `after ${flip}, the number of the step is not marked`);
         }

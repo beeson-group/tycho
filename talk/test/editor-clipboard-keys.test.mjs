@@ -248,8 +248,9 @@ for (const platform of PLATFORMS) {
 
   test(`a field of the Format pane keeps the copy and the paste of the browser (${platform})`, async (t) => {
     const page = await load(t, platform);
-    await selectFigure(page);
-    const field = `[...document.querySelectorAll('.beeson-edit-inspector textarea')].find((f) => f.getAttribute('aria-label') === 'Description' && f.getBoundingClientRect().width)`;
+    await page.evaluate('Reveal.slide(1)');
+    await clickText(page, await page.evaluate(`(() => { const r = Reveal.getCurrentSlide().querySelector('.qr').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+    const field = `document.querySelector('.beeson-edit-inspector textarea[name="qr"]')`;
     await page.waitFor(`!!${field}`);
     await clickText(page, await page.evaluate(`(() => { const r = ${field}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
     await page.waitFor(`document.activeElement === ${field}`);
@@ -260,6 +261,6 @@ for (const platform of PLATFORMS) {
     await page.waitFor(`navigator.clipboard.readText().then((t) => t === ${js(value)})`);
     await clipKey(page, 'paste');
     await page.waitFor(`${field}.value === ${js(value)} && ${field}.selectionStart === ${value.length}`);
-    assert.equal(await count(page, 'figure'), 1);
+    assert.equal(await count(page, '.qr'), 1);
   });
 }

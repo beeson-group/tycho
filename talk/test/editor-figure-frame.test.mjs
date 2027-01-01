@@ -342,11 +342,11 @@ describe('the figure frame in fields, Align, and snap', () => {
   }
 
   const menuItems = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].filter((i) => i.getClientRects().length).map((i) => ({ text: i.textContent.trim().replace(/\\s+/g, ' '), off: i.classList.contains('disabled') || i.getAttribute('aria-disabled') === 'true' }))`);
-  const KIND_ITEMS = ['Replace Image…', 'Edit Alt Text…', 'Edit Mask'];
+  const KIND_ITEMS = ['Replace Image…', 'Edit Mask'];
 
   for (const platform of PLATFORMS) {
     for (const mode of MODES) {
-      if (platform === 'other' && mode === 'dark') test(`the context menu of a locked figure shows Replace Image…, Edit Alt Text…, and Edit Mask dimmed, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other' && mode === 'dark') test(`the context menu of a locked figure shows Replace Image… and Edit Mask dimmed, on ${platform} in ${mode} mode`, async (t) => {
         const page = await load(t, platform, mode, FIGURE_BOX_PAIR);
         for (const n of FIGURES) {
           await turnTo(page, n);

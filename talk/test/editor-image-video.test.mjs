@@ -204,7 +204,7 @@ for (const platform of PLATFORMS) {
     await shownIn(page2, files);
   });
 
-  if (platform === 'other') test(`${platform}: Invert and Decorative on an image of a pair act on the image where they take effect, and on both`, async (t) => {
+  if (platform === 'other') test(`${platform}: Invert on an image of a pair acts on the image where it takes effect`, async (t) => {
     const page = await load(t, platform, { n: FIGURE });
     await selectPicture(page);
     assert.equal((await state(page, 'figure.invert')).enabled, true);
@@ -215,16 +215,6 @@ for (const platform of PLATFORMS) {
     assert.notEqual((await page.evaluate(SHOWN)).filters[0], 'none', 'the dark image is not inverted');
     await setMode(page, 'light');
     await roundTrip(page);
-
-    const page2 = await load(t, platform, { n: FIGURE });
-    await selectPicture(page2);
-    await tap(page2, 'Decorative');
-    const bare = (tag) => tag.replace(/alt="[^"]*"/, 'alt');
-    await byteExact(page2, [[DARK, bare(DARK)], [LIGHT, bare(LIGHT)]]);
-    await roundTrip(page2);
-    await selectPicture(page2);
-    await tap(page2, 'Decorative');
-    await byteExact(page2, [[bare(DARK), DARK.replace(/ alt="[^"]*"/, '')], [bare(LIGHT), LIGHT.replace(/ alt="[^"]*"/, '')]]);
   });
 
   if (platform === 'other') test(`${platform}: a picture added on a slide whose zone is filled is put in free space, with the first figure seen`, async (t) => {

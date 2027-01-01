@@ -257,7 +257,67 @@ test('a talk of one account is not sent to another account, and a talk of the ot
     ['Of Bob'],
   );
   assert.equal(rows(server, 'SELECT id FROM talks').length, 2);
+  assert.deepEqual(a.logs, []);
   assert.ok(read(a.file('Shared', 'index.html')).includes(' private') || (await a.open('Shared')).authority.text.includes(' private'));
+});
+
+test('a talk of another person, who shares it, does not arrive yet', async (t) => {
+  const { server, a, boot, accountOf } = await pair(t);
+  const [ann, bob] = [await accountOf(), await accountOf(await PersonKey.make(), 'bob')];
+  const c = await boot('c', { account: bob });
+  await c.create('Of Bob');
+  await c.settled();
+  const [{ id }] = await bob.talks();
+  await (await bob.open(id)).share(ann.id, 'editor', ann.key.publicKey);
+  assert.equal((await ann.talks()).length, 2);
+  await a.round();
+  assert.deepEqual(
+    a.records().map(({ title }) => title),
+    ['Shared'],
+  );
+  assert.deepEqual([a.sync.arriving, rows(server, 'SELECT id FROM talks').length], [false, 2]);
+});
+
+test('a device that ends while a change of the server enters a talk gets the change again', async (t) => {
+  const { a, b, boot, root } = await pair(t);
+  const here = await a.open('Shared');
+  const there = await b.open('Shared');
+  type(here, ' first');
+  await until(() => there.authority.text.includes(' first'), 'the talk to be followed');
+  const copy = join(root, 'copy');
+  const { submit } = there.authority;
+  t.mock.method(there.authority, 'submit', function (...given) {
+    if (!existsSync(copy)) cpSync(b.dataDir, copy, { recursive: true });
+    return submit.apply(this, given);
+  });
+  type(here, ' second');
+  await until(() => there.authority.text.includes(' second'), 'the change');
+  await b.close();
+  rmSync(b.dataDir, { recursive: true });
+  renameSync(copy, b.dataDir);
+  const again = await (await boot('b')).open('Shared');
+  type(again, ' third');
+  await until(() => here.authority.text.includes(' third') && again.authority.text.includes(' second'), 'the words of both devices');
+  for (const { authority } of [here, again]) for (const word of [' first', ' second', ' third']) assert.equal(count(authority.text, word), 1, word);
+});
+
+test('a change of the server that the journal cannot take is not noted as received, and enters the talk later', async (t) => {
+  const { a, b } = await pair(t);
+  const here = await a.open('Shared');
+  const there = await b.open('Shared');
+  type(here, ' first');
+  await until(() => there.authority.text.includes(' first'), 'the talk to be followed');
+  await until(() => b.sync.live.values().next().value.ready, 'the first sync');
+  const noted = () => rowsOf(b, 'change').length;
+  const before = noted();
+  b.journals.run("CREATE TRIGGER full BEFORE INSERT ON steps BEGIN SELECT RAISE(ABORT, 'no space is left'); END");
+  type(here, ' second');
+  await until(() => b.logs.some((line) => line.includes('no space is left')), 'the journal to fail');
+  await until(() => b.logs.some((line) => line.includes('could not be synced')), 'the sync to fail');
+  assert.deepEqual([noted(), there.authority.text.includes(' second')], [before, false]);
+  b.journals.run('DROP TRIGGER full');
+  await until(() => there.authority.text.includes(' second'), 'the change after there is space again');
+  for (const { authority } of [here, there]) for (const word of [' first', ' second']) assert.equal(count(authority.text, word), 1, word);
 });
 
 test('a server that went back in time has the words of both devices again', async (t) => {

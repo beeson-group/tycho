@@ -84,13 +84,10 @@ test('two devices that sign in for the first time at once have one key and one g
 
 const isSent = (path, method, [url, init]) => init?.method === method && String(url).endsWith(path);
 
-function onPublish(t, answer, onGist = () => {}) {
+function onFirst(t, method, path, answer) {
   const { fetch } = globalThis;
   let left = 1;
-  t.mock.method(globalThis, 'fetch', (...request) => {
-    if (isSent('/gists', 'POST', request)) onGist();
-    return isSent('/account/key', 'PUT', request) && left-- > 0 ? answer(() => fetch(...request)) : fetch(...request);
-  });
+  t.mock.method(globalThis, 'fetch', (...request) => (isSent(path, method, request) && left-- > 0 ? answer(() => fetch(...request)) : fetch(...request)));
 }
 
 const keptKeys = ({ file }) => readdirSync(dirname(file)).filter((name) => name !== basename(file));
@@ -109,7 +106,8 @@ for (const [what, isStored] of [
       if (isStored) await send();
       throw new TypeError('fetch failed');
     };
-    onPublish(t, answer, look);
+    onFirst(t, 'POST', '/gists', (send) => (look(), send()));
+    onFirst(t, 'PUT', '/account/key', answer);
     await assert.rejects(device.account.signIn(), /fetch failed/);
     assert.deepEqual(kept, [1, 1], 'the key was not in the keychain before it was sent');
     assert.equal(device.account.current, null);
@@ -131,11 +129,21 @@ for (const [what, isStored] of [
 test('a device whose key comes second takes the key of the first device, and removes its own gist', async (t) => {
   const server = await syncServer(t);
   const [first, second] = [deviceOf(t, server), deviceOf(t, server)];
-  onPublish(t, async (send) => {
+  onFirst(t, 'POST', '/gists', async (send) => {
     await first.account.signIn();
     return send();
   });
+  const refused = [];
+  onFirst(t, 'PUT', '/account/key', async (send) => {
+    onFirst(t, 'PUT', '/account/key', async (again) => {
+      const answer = await again();
+      refused.push(answer.status, server.github.gists.size);
+      return answer;
+    });
+    return send();
+  });
   await second.account.signIn();
+  assert.deepEqual(refused, [409, 2]);
   assert.equal(second.account.current.key.publicKey, first.account.current.key.publicKey);
   assert.deepEqual(keysIn(server), [JSON.parse(first.account.current.key.text)]);
   assert.deepEqual(keptKeys(second), []);
@@ -144,7 +152,7 @@ test('a device whose key comes second takes the key of the first device, and rem
 test('the key that one person did not finish with is not given to another person', async (t) => {
   const server = await syncServer(t);
   const device = deviceOf(t, server);
-  onPublish(t, async () => Promise.reject(new TypeError('fetch failed')));
+  onFirst(t, 'PUT', '/account/key', async () => Promise.reject(new TypeError('fetch failed')));
   await assert.rejects(device.account.signIn(), /fetch failed/);
   const [key] = keysIn(server);
   server.github.browser.login = 'bob';

@@ -8,10 +8,13 @@ import { launch } from '../../scripts/chrome.mjs';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
 import { coverOf, Thumbs, withCover } from '../server/verify.ts';
+import { suggest } from '../web/src/suggest.ts';
+import { dropper, stays } from './helpers/drop.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 const DAY = 86_400_000;
 const WIDTHS = [1440, 390];
+const KEYS = { Backspace: 8, Enter: 13, Escape: 27, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
 
 async function boot(t, extra = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), 'slides-home-test-'));
@@ -322,10 +325,70 @@ async function browse(t) {
       await press(item(label));
     };
     const key = async (name) => {
-      for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: name === 'Enter' ? 13 : 27, text: type === 'keyDown' && name === 'Enter' ? '\r' : undefined });
+      for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: KEYS[name], text: type === 'keyDown' && name === 'Enter' ? '\r' : undefined });
     };
     return Object.assign(page, { textOf, until, shown, press, click, choose, key });
   };
+}
+
+const ENTRIES = `[...document.querySelectorAll('.menu [role^=menuitem]')].map((i) => i.textContent)`;
+const RED = `document.querySelector('.menu .danger')`;
+const ERROR_COLOR = `(() => { const e = document.createElement('i'); e.style.color = 'var(--error)'; document.body.append(e); const { color } = getComputedStyle(e); e.remove(); return color; })()`;
+
+async function asksTwice(page, { width, open, label, verb = label, others, kept }) {
+  const clicks = async (at, count) => {
+    for (let n = 1; n <= count; n++) {
+      if (width < 600) {
+        await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+        await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      } else for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: n });
+    }
+  };
+  const rest = await page.evaluate(places(others));
+  assert.ok(Object.keys(rest).length > 10, others);
+  await open();
+  await page.shown(item(label));
+  const entries = await page.evaluate(ENTRIES);
+  assert.equal(entries.at(-1), label, 'the red entry is the last one');
+  assert.equal(await page.evaluate(`${RED}.previousElementSibling?.getAttribute('role') ?? null`), entries.length > 1 ? 'separator' : null);
+  assert.equal(await page.evaluate(`getComputedStyle(${RED}).color`), await page.evaluate(ERROR_COLOR));
+  const menu = await page.evaluate(places('.menu'));
+  const shows = async (expected, focused, what) => {
+    const read = `[${ENTRIES}, document.activeElement.textContent]`;
+    await page.waitFor(`JSON.stringify(${read}) === ${JSON.stringify(JSON.stringify([expected, focused]))}`, 3000).catch(() => {});
+    assert.deepEqual(await page.evaluate(read), [expected, focused], `${label}: ${what} at ${width} px`);
+    assert.deepEqual(await page.evaluate(places('.menu')), menu, `${label}: the menu after ${what} at ${width} px`);
+    assert.deepEqual(await page.evaluate(places(others)), rest, `${label}: the other parts after ${what} at ${width} px`);
+    assert.equal(await kept(), true, `${label} is run by ${what} at ${width} px`);
+  };
+  const asked = (what, focused = 'Cancel') => shows([...entries.slice(0, -1), 'Cancel', verb], focused, what);
+  const back = (what) => shows(entries, label, what);
+  for (const share of [0.2, 0.8]) {
+    const at = await page.evaluate(`(() => { const r = ${RED}.getBoundingClientRect(); return { x: r.left + r.width * ${share}, y: r.top + r.height / 2 }; })()`);
+    await clicks(at, 1);
+    await asked('one click');
+    if (width > 600) {
+      for (const x of [at.x + 1, at.x]) await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y: at.y });
+      await asked('a move of the mouse');
+    }
+    await page.key('Enter');
+    await back('Return after one click');
+    await clicks(at, 2);
+    await back('a double click');
+  }
+  await page.key('Enter');
+  await asked('Return');
+  await page.key('ArrowRight');
+  await asked('the right arrow key', verb);
+  await page.key('Escape');
+  await back('Escape');
+  await page.key('Escape');
+  await page.waitFor(`!${RED}`);
+  await open();
+  await page.press(item(label));
+  await page.press(['.menu .danger', verb]);
+  await page.waitFor(`!document.querySelector('.menu')`);
+  await page.until(async () => !(await kept()), `${label} at ${width} px`);
 }
 
 const edited = (running, project, days) => {
@@ -357,12 +420,12 @@ test('the home page is one list by the last edit, with the marks beside the name
       assert.ok(Math.abs(card.taller - 26) < 0.6, `${card.taller} px taller than the slide`);
       assert.deepEqual({ ...card, taller: 26 }, { taller: 26, border: '4px', round: ['18 50%', '18 50%', '25 50%', '32 50%'], left: 20, bottom: 20, wide: false });
 
-      const rest = await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img)'));
+      const rest = await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img, .menu, .menu *)'));
       for (const [title, items] of [['Alone', ['Rename', 'Set Cover…', 'Share', 'Duplicate', 'Delete']], ['From Ben', ['Rename', 'Set Cover…', 'Share', 'Duplicate']], ['Only seen', ['Share', 'Duplicate']]]) {
         await page.press(tile(title, '.more'));
         await page.waitFor(`!!document.querySelector('.menu')`);
         assert.deepEqual(await page.evaluate(ITEMS), items, title);
-        assert.deepEqual(await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img)')), rest);
+        assert.deepEqual(await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img, .menu, .menu *)')), rest);
         await page.key('Escape');
         await page.waitFor(`!document.querySelector('.menu')`);
       }
@@ -371,7 +434,7 @@ test('the home page is one list by the last edit, with the marks beside the name
       assert.deepEqual(await page.evaluate(ITEMS), ['Logos…', 'CLI tokens…', 'Sign Out']);
       assert.match(await page.evaluate(`document.querySelector('.menu').textContent`), /^Alice/);
       assert.ok(await page.evaluate(`document.querySelector('.menu').getBoundingClientRect().bottom <= document.querySelector('.me').getBoundingClientRect().top`));
-      assert.deepEqual(await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img)')), rest);
+      assert.deepEqual(await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img, .menu, .menu *)')), rest);
     }),
   );
   const page = await open(admin, base);
@@ -446,16 +509,23 @@ test('Delete shows Undo, and Recently Deleted restores the talk later', { timeou
   for (const width of WIDTHS) {
     const page = await open(alice, running.url, { width });
     await page.waitFor(`document.querySelectorAll('.tile').length === 2`);
-    const rest = await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img)'));
-    await page.choose('Generals', 'Delete');
+    const rest = await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img, .menu, .menu *)'));
+    await asksTwice(page, {
+      width,
+      open: () => page.press(tile('Generals', '.more')),
+      label: 'Delete',
+      others: '.tool, .tool *, .me, .tile, .tile :not(img, .menu, .menu *)',
+      kept: async () => (await alice.get('/api/projects')).data.projects.length === 2,
+    });
     await page.shown(button('Undo'));
     await page.waitFor(`document.querySelectorAll('.tile').length === 1`);
     assert.equal(await page.evaluate(`document.querySelector('.toast').textContent`), 'Generals deletedUndo');
     assert.ok(await page.evaluate(`document.querySelector('.toast').offsetHeight < 50`), 'the name of the talk is wrapped');
     await page.press(button('Undo'));
     await page.waitFor(`document.querySelectorAll('.tile').length === 2 && !document.querySelector('.toast')`);
-    assert.deepEqual(await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img)')), rest, 'the talk is back in its place');
+    assert.deepEqual(await page.evaluate(places('.tool, .tool *, .me, .tile, .tile :not(img, .menu, .menu *)')), rest, 'the talk is back in its place');
     await page.choose('Generals', 'Delete');
+    await page.press(item('Delete'));
     await page.shown(button('Undo'));
     await page.click('.me');
     await page.shown(item('Sign Out'));
@@ -480,6 +550,7 @@ test('Undo and Recently Deleted work after a delete while the list cannot be loa
   await page.shown(tile('Generals', '.more'));
   await page.evaluate(`(() => { const real = window.fetch; window.fetch = (url, init) => (url === '/api/projects' ? Promise.reject(new Error('offline')) : real(url, init)); window.online = () => (window.fetch = real); })()`);
   await page.choose('Generals', 'Delete');
+  await page.press(item('Delete'));
   await page.shown(button('Undo'));
   await new Promise((done) => setTimeout(done, 300));
   assert.equal(await page.evaluate(`document.querySelector('.toast').textContent`), 'Generals deletedUndo');
@@ -554,24 +625,363 @@ test('the arrow of a theme update opens the talk with the window Update Theme', 
   await page.waitFor(`!document.querySelector('.dialog')`);
 });
 
-test('Share on the home page is the window Share of the editor, with its people and its show link', { timeout: 60_000 }, async (t) => {
+test('the people whom a person already shared a talk with are listed once, and only for that person', { timeout: 60_000 }, async (t) => {
+  const { running } = await boot(t);
+  const base = running.url;
+  const [owner, ben, mira] = [await signIn(base, 'alice', 'Alice'), await signIn(base, 'ben', 'Ben'), await signIn(base, 'mira', 'Mira')];
+  await signIn(base, 'nora', 'Nora');
+  const [first, second, deleted, bens] = [await create(owner, 'First'), await create(owner, 'Second'), await create(owner, 'Deleted'), await create(ben, 'From Ben')];
+  await share(owner, first, ben, 'ben', 'editor');
+  await share(owner, second, ben, 'ben', 'viewer');
+  await share(owner, second, null, 'mira', 'viewer');
+  await share(owner, deleted, null, 'nora', 'viewer');
+  await share(ben, bens, owner, 'alice', 'editor');
+  assert.equal((await owner.remove(`/api/projects/${deleted.id}`)).status, 200);
+  for (const [project, days] of [[first, 1], [second, 2]]) edited(running, project, days);
+  const known = async (who) => (await who.get('/api/people')).data.people;
+  assert.deepEqual(await known(owner), [{ login: 'ben', name: 'Ben' }, { login: 'mira', name: 'Mira' }]);
+  assert.deepEqual(await known(ben), [{ login: 'alice', name: 'Alice' }]);
+  assert.deepEqual(await known(mira), []);
+  assert.equal((await fetch(`${base}/api/people`)).status, 401);
+});
+
+test('a few letters of a name or of a username find the person, the closest match first', () => {
+  const people = [
+    { login: 'aholt', name: 'Andreas Holt' },
+    { login: 'nora', name: 'Zoë Berg' },
+    { login: 'noralind', name: 'Nora Lind' },
+    { login: 'jsk', name: 'Jörg Skaar' },
+  ];
+  const found = (text) => suggest(text, people).map(({ person, name, login }) => [person.login, name.join(), login.join()]);
+  assert.deepEqual(found('nra'), [['nora', '', '0,2,3'], ['noralind', '0,2,3', ''], ['aholt', '1,3,5', '']]);
+  assert.deepEqual(found('nora')[0], ['nora', '', '0,1,2,3']);
+  assert.deepEqual(found('@NORAL'), [['noralind', '', '0,1,2,3,4']]);
+  assert.deepEqual(found('zoe'), [['nora', '0,1,2', '']]);
+  assert.deepEqual(found('jorg'), [['jsk', '0,1,2,3', '']]);
+  assert.deepEqual(found('xyz'), []);
+  assert.deepEqual(found(''), []);
+});
+
+const choice = (label) => ['.menu [role^=menuitem]', label];
+const member = (name, inner = '.pick') => ['.person .who span', name, '.person', inner];
+const CHIPS = `[...document.querySelectorAll('.dialog .chip > .avatar + span')].map((c) => c.textContent)`;
+const SUGGESTED = `[...document.querySelectorAll('.dialog [role=option]')].map((o) => (o.getAttribute('aria-selected') === 'true' ? '> ' : '') + [...o.querySelectorAll('.who > span')].map((s) => s.textContent).join(' '))`;
+const PEOPLE = `[...document.querySelectorAll('.dialog .person')].map((p) => [...p.querySelectorAll('.who > span'), p.querySelector('.role')].map((s) => s.textContent).join(' '))`;
+const LINK = `document.querySelector('.dialog .url code')?.textContent`;
+const PLACEHOLDER = `document.querySelector('.dialog input').placeholder`;
+
+async function openShare(open, who, base, title, width) {
+  const page = await open(who, base, { width });
+  await page.choose(title, 'Share');
+  await page.waitFor(`${DIALOG} === 'Share ${title}' && document.querySelectorAll('.dialog .person').length > 0`);
+  return Object.assign(page, {
+    type: async (text) => {
+      await page.evaluate(`document.querySelector('.dialog input').focus()`);
+      await page.send('Input.insertText', { text });
+    },
+    reads: async (expression, expected) => {
+      await page.waitFor(`JSON.stringify(${expression}) === ${JSON.stringify(JSON.stringify(expected))}`, 8000).catch(() => {});
+      assert.deepEqual(await page.evaluate(expression), expected);
+    },
+    tap: async (selector) => {
+      const at = await page.evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      if (width < 600) {
+        await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+        await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      } else for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+    },
+  });
+}
+
+test('the box of the window Share takes several names, by keyboard, by a paste, and from the people known already', { timeout: 120_000 }, async (t) => {
+  const { running } = await boot(t);
+  const base = running.url;
+  for (const [login, name] of [['ben', 'Ben'], ['noralind', 'Nora Lind'], ['aholt', 'Andreas Holt'], ['mira', 'Mira'], ['kai', 'Kai']]) await signIn(base, login, name);
+  const open = await browse(t);
+  for (const width of WIDTHS) {
+    const alice = await signIn(base, `alice${width}`, 'Alice');
+    const past = await create(alice, 'Past');
+    for (const login of ['noralind', 'aholt', 'ben']) await share(alice, past, null, login, 'viewer');
+    const title = 'SciTech 2027';
+    const talk = await create(alice, title);
+    await share(alice, talk, null, 'ben', 'editor');
+    const page = await openShare(open, alice, base, title, width);
+    const invite = `[...document.querySelectorAll('.dialog button')].find((b) => b.textContent === 'Invite')`;
+    const ready = async (is) => {
+      assert.equal(await page.evaluate(`!${invite}.disabled`), is);
+      assert.equal(await page.evaluate(`!!document.querySelector('.ask .pick')`), is, 'the role is shown together with the first name');
+    };
+    assert.equal(await page.evaluate(PLACEHOLDER), 'GitHub username');
+    assert.equal(await page.evaluate(`document.querySelectorAll('.dialog label').length`), 0);
+    if (width < 600) assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('.dialog input')).fontSize`), '16px', 'Safari on an iPhone zooms into a box with a smaller font');
+    await ready(false);
+
+    await page.type('n');
+    await page.reads(SUGGESTED, ['> Nora Lind @noralind', 'Andreas Holt @aholt']);
+    await ready(false);
+    await page.key('ArrowDown');
+    await page.reads(SUGGESTED, ['Nora Lind @noralind', '> Andreas Holt @aholt']);
+    await page.key('Escape');
+    await page.reads(SUGGESTED, []);
+    assert.equal(await page.evaluate(DIALOG), `Share ${title}`, 'Escape closes the list and not the window');
+    await page.type('r');
+    await page.reads(SUGGESTED, ['> Nora Lind @noralind', 'Andreas Holt @aholt']);
+    await page.key('ArrowUp');
+    await page.key('Enter');
+    await page.reads(CHIPS, ['Andreas Holt']);
+    await ready(true);
+    assert.equal(await page.evaluate(PLACEHOLDER), '');
+    await page.type('lind');
+    await page.reads(SUGGESTED, ['> Nora Lind @noralind']);
+    await page.tap('.dialog [role=option]');
+    await page.reads(CHIPS, ['Andreas Holt', 'Nora Lind']);
+    assert.equal(await page.evaluate(`document.activeElement.matches('.dialog input') && document.activeElement.value === ''`), true);
+
+    for (const text of ['kai,', '@KAI ', 'mira ']) await page.type(text);
+    await page.reads(CHIPS, ['Andreas Holt', 'Nora Lind', 'kai', 'mira']);
+    await page.key('Backspace');
+    await page.key('Backspace');
+    await page.tap('.dialog .chip button');
+    await page.reads(CHIPS, ['Nora Lind']);
+    await page.tap('.dialog .chip button');
+    await page.reads(CHIPS, []);
+    await ready(false);
+
+    await page.type('ka');
+    await page.evaluate(`(() => { const clipboardData = new DataTransfer(); clipboardData.setData('text', 'i, @mira\\nnobody'); document.querySelector('.dialog input').dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })); })()`);
+    await page.reads(CHIPS, ['kai', 'mira', 'nobody']);
+    await page.click('.ask .pick');
+    await page.reads(`[...document.querySelectorAll('.menu [role^=menuitem]')].map((i) => [i.textContent, i.getAttribute('aria-checked'), i.querySelectorAll('svg').length])`, [['Editor', 'true', 2], ['Viewer', 'false', 1]]);
+    await page.press(choice('Viewer'));
+    await page.press(button('Invite'));
+    await page.reads(PEOPLE, [`Alice @alice${width} Owner`, 'Ben @ben · Invited Editor', 'Kai @kai · Invited Viewer', 'Mira @mira · Invited Viewer']);
+    await page.reads(CHIPS, ['nobody']);
+    await page.waitFor(`document.querySelector('.toast.error')?.textContent.startsWith('member not found')`);
+    assert.deepEqual((await alice.get(`/api/projects/${talk.id}/shares`)).data.members.map((m) => [m.login, m.role]), [[`alice${width}`, 'owner'], ['ben', 'editor'], ['kai', 'viewer'], ['mira', 'viewer']]);
+  }
+});
+
+test('in the window Share nothing else moves when a role, the access of a person, or the link is changed', { timeout: 120_000 }, async (t) => {
+  const { running } = await boot(t);
+  const base = running.url;
+  const alice = await signIn(base, 'alice', 'Alice');
+  const [ben, mira] = [await signIn(base, 'ben', 'Ben Bartholomew Longfellow-Montgomery'), await signIn(base, 'mira', 'Mira')];
+  const far = 'a-username-with-all-of-the-39-character';
+  await signIn(base, far, 'Zoe');
+  const open = await browse(t);
+  for (const width of WIDTHS) {
+    const title = `Talk ${width}`;
+    const talk = await create(alice, title);
+    await share(alice, talk, ben, 'ben', 'editor');
+    await share(alice, talk, mira, 'mira', 'viewer');
+    await share(alice, talk, null, far, 'viewer');
+    const page = await openShare(open, alice, base, title, width);
+    assert.equal(await page.evaluate(`(() => { const last = [...document.querySelectorAll('.person .handle')].at(-1); return last.lastElementChild.textContent === ' · Invited' && last.lastElementChild.getBoundingClientRect().right <= last.closest('.who').getBoundingClientRect().right; })()`), true, 'a long username hides that the person is invited');
+    assert.equal(await page.evaluate(`[...document.querySelectorAll('.person')].every((p) => p.querySelector('.who').offsetHeight <= p.offsetHeight)`), true, 'the text of a person is higher than the row');
+    const stays = async (selector, change, what) => {
+      const before = await page.evaluate(places(selector));
+      assert.ok(Object.keys(before).length > 10, selector);
+      await change();
+      assert.deepEqual(await page.evaluate(places(selector)), before, `${what} at ${width} px`);
+    };
+    const beside = '.dialog, .dialog :not(.pick, .pick *, .url, .url *)';
+    const aroundBox = '.dialog, .dialog :not(.names, .names *, .ask .pick, .ask .pick *)';
+    const box = `(() => { const r = document.querySelector('.names').getBoundingClientRect(); return [r.left, r.top, r.height]; })()`;
+
+    const boxAt = await page.evaluate(box);
+    await stays(aroundBox, async () => {
+      await page.type('kai ');
+      await page.waitFor(`!!document.querySelector('.ask .pick')`);
+    }, 'the role beside the box appears');
+    await stays(`${aroundBox}, .names, .ask .pick`, async () => {
+      await page.click('.ask .pick');
+      await page.press(choice('Viewer'));
+      await page.waitFor(`document.querySelector('.ask .pick').textContent === 'Viewer'`);
+    }, 'the role beside the box is changed');
+    await stays(aroundBox, async () => {
+      for (let n = 0; n < 12; n++) await page.type(`somebody-${n} `);
+      await page.waitFor(`document.querySelectorAll('.dialog .chip').length === 13`);
+    }, 'the box has many names');
+    assert.deepEqual(await page.evaluate(box), boxAt);
+    assert.equal(await page.evaluate(`(() => { const [a, b] = ['.names', '.names input'].map((s) => document.querySelector(s).getBoundingClientRect()); return b.right <= a.right && b.left >= a.left; })()`), true, 'the text that is typed is in sight');
+    await page.evaluate(`(async () => { for (let chip; (chip = document.querySelector('.dialog .chip button')); await new Promise((done) => setTimeout(done))) chip.click(); })()`);
+    await page.waitFor(`!document.querySelector('.ask .pick')`);
+
+    const long = 'Ben Bartholomew Longfellow-Montgomery';
+    await stays(beside, async () => {
+      await page.press(member(long));
+      await page.reads(`[...document.querySelectorAll('.menu [role^=menuitem]')].map((i) => i.textContent)`, ['Editor', 'Viewer', 'Remove access']);
+      await page.press(choice('Viewer'));
+      await page.reads(`${PEOPLE}[1]`, `${long} @ben Viewer`);
+    }, 'the role of a person is changed');
+    assert.equal((await ben.get(`/api/projects/${talk.id}`)).data.project.role, 'viewer');
+
+    const link = async (label) => {
+      await page.click('.dialog .pick.where');
+      await page.press(choice(label));
+    };
+    assert.equal(await page.textOf(['.pick.where', 'Only invited people']), 'Only invited people');
+    await stays(beside, async () => {
+      await link('Anyone with the link');
+      await page.waitFor(`/[/]s[/]/.test(${LINK})`);
+    }, 'the link is switched on');
+    const old = await page.evaluate(LINK);
+    assert.equal((await fetch(old)).status, 200);
+    assert.ok(await page.evaluate(`document.querySelector('.url code').scrollHeight <= document.querySelector('.url code').clientHeight`), 'the whole link is shown');
+    await stays(beside, async () => {
+      await link('Only invited people');
+      await page.waitFor(`!${LINK}`);
+    }, 'the link is switched off');
+    assert.equal((await fetch(old)).status, 404);
+    await link('Anyone with the link');
+    await page.waitFor(`/[/]s[/]/.test(${LINK})`);
+    assert.notEqual(await page.evaluate(LINK), old, 'a link that is switched off and on again is a new one');
+    assert.equal((await fetch(old)).status, 404);
+
+    await asksTwice(page, {
+      width,
+      open: () => page.press(member(long)),
+      label: 'Remove access',
+      verb: 'Remove',
+      others: '.dialog, .dialog :not(.menu, .menu *)',
+      kept: async () => (await alice.get(`/api/projects/${talk.id}/shares`)).data.members.length === 4,
+    });
+    await page.reads(PEOPLE, ['Alice @alice Owner', 'Mira @mira Viewer', `Zoe @${far} · Invited Viewer`]);
+    assert.equal((await ben.get(`/api/projects/${talk.id}`)).status, 404);
+    assert.equal(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth`), true);
+    await page.press(button('Done'));
+    await page.waitFor(`!document.querySelector('.dialog')`);
+    await page.shown(tile(title, '[aria-label=Shared]'));
+  }
+});
+
+test('a person who does not own the talk sees its people in the window Share, and nothing to change', { timeout: 60_000 }, async (t) => {
   const { running } = await boot(t);
   const [alice, ben] = [await signIn(running.url, 'alice', 'Alice'), await signIn(running.url, 'ben', 'Ben')];
   const talk = await create(alice, 'Together');
+  await share(alice, talk, ben, 'ben', 'editor');
   const open = await browse(t);
-  const page = await open(alice, running.url);
-  await page.choose('Together', 'Share');
-  await page.waitFor(`${DIALOG} === 'Share' && /Alice/.test(document.querySelector('.dialog .list').textContent)`);
-  await page.evaluate(`document.querySelector('.dialog input').focus()`);
-  await page.send('Input.insertText', { text: 'ben' });
-  await page.press(button('Invite'));
-  await page.waitFor(`/Ben.*Invited/.test(document.querySelector('.dialog .list').textContent)`);
-  await page.press(button('Turn on'));
-  await page.waitFor(`/[/]s[/]/.test(document.querySelector('.dialog input[aria-label="Show link"]')?.value)`);
-  await ben.post(`/api/projects/${talk.id}/invite/respond`, { action: 'accept' });
-  await page.press(button('Done'));
-  await page.waitFor(`!document.querySelector('.dialog')`);
-  await page.shown(tile('Together', '[aria-label=Shared]'));
+  const page = await openShare(open, ben, running.url, 'Together', 1440);
+  await page.reads(PEOPLE, ['Alice @alice Owner', 'Ben @ben Editor']);
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.dialog button, .dialog input, .dialog h4')].map((e) => e.textContent)`), ['Invited people', 'Done']);
+});
+
+test('the three dots of a talk, of a CLI token, and of the rows of the admin are one button', { timeout: 60_000 }, async (t) => {
+  const { running } = await boot(t);
+  const admin = await signIn(running.url, 'ryne', 'Ryne');
+  await create(admin, 'Generals');
+  await admin.post('/api/auth/cli-tokens', { name: 'Desk' });
+  await admin.post('/api/admin/allowlist', { login: 'guest', note: 'Visitor' });
+  await admin.post('/api/admin/invites', { maxUses: 3 });
+  const open = await browse(t);
+  const dots = (selector) => `[...document.querySelectorAll('${selector}')].map((b) => { const box = b.getBoundingClientRect(); const { color, backgroundColor, borderRadius, fontSize, cursor } = getComputedStyle(b); return { text: b.textContent, label: b.getAttribute('aria-label').replace(/ .{10}…$/, ' link'), popup: b.getAttribute('aria-haspopup'), width: box.width, height: box.height, color, backgroundColor, borderRadius, fontSize, cursor }; })`;
+  for (const width of WIDTHS) {
+    const page = await open(admin, running.url, { width });
+    await page.waitFor(`!!document.querySelector('.tile .more')`);
+    const [talk] = await page.evaluate(dots('.tile .more'));
+    assert.deepEqual([talk.text, talk.label, talk.width, talk.height], ['⋯', 'Actions on Generals', 28, 26]);
+    const same = (...names) => names.map((name) => ({ ...talk, label: `Actions on ${name}` }));
+    await page.click('.me');
+    await page.press(item('CLI tokens…'));
+    await page.waitFor(`!!document.querySelector('.dialog .list > div')`);
+    assert.deepEqual(await page.evaluate(dots('.dialog .list button')), same('Desk'), `the tokens at ${width} px`);
+    const table = await open(admin, running.url, { width, path: '/admin' });
+    await table.waitFor(`document.querySelectorAll('.admin .act').length === 3`);
+    assert.deepEqual(await table.evaluate(dots('.admin .act button')), same('Ryne', '@guest', 'link'), `the admin at ${width} px`);
+  }
+});
+
+test('Delete of a CLI token asks a second time, and its error moves nothing', { timeout: 90_000 }, async (t) => {
+  const { running } = await boot(t);
+  const alice = await signIn(running.url, 'alice', 'Alice');
+  for (const name of ['Desk', 'Laptop']) await alice.post('/api/auth/cli-tokens', { name });
+  const open = await browse(t);
+  for (const width of WIDTHS) {
+    if (width !== WIDTHS[0]) await alice.post('/api/auth/cli-tokens', { name: 'Laptop' });
+    const page = await open(alice, running.url, { width });
+    await page.click('.me');
+    await page.press(item('CLI tokens…'));
+    await page.waitFor(`document.querySelectorAll('.dialog .list > div').length === 2`);
+    const row = (name) => ['.dialog .list .grow', name, '.list > div', '.more'];
+    const deletes = async (name) => {
+      await page.press(row(name));
+      await page.press(item('Delete'));
+      await page.press(item('Delete'));
+    };
+    const rest = await page.evaluate(places('.dialog, .dialog *'));
+    await page.evaluate(`(() => { const real = window.fetch; window.fetch = (url, init) => (init?.method === 'DELETE' ? Promise.reject(new Error('offline')) : real(url, init)); window.online = () => (window.fetch = real); })()`);
+    await deletes('Laptop');
+    await page.waitFor(`document.querySelector('.dialog [role=alert]')?.textContent === 'offline'`);
+    assert.deepEqual(await page.evaluate(places('.dialog, .dialog *')), rest, `the error at ${width} px`);
+    await page.evaluate(`void window.online()`);
+    await asksTwice(page, {
+      width,
+      open: () => page.press(row('Laptop')),
+      label: 'Delete',
+      others: '.dialog, .dialog :not(.menu, .menu *)',
+      kept: async () => (await alice.get('/api/auth/cli-tokens')).data.tokens.length === 2,
+    });
+    await page.waitFor(`document.querySelectorAll('.dialog .list > div').length === 1 && document.querySelector('.dialog .list .grow').textContent === 'Desk'`);
+    assert.equal(await page.evaluate(`document.querySelector('.dialog [role=alert]').textContent`), '');
+  }
+});
+
+test('Disable, Remove, and Revoke of the admin ask a second time, and a member is enabled at one click', { timeout: 120_000 }, async (t) => {
+  const { running } = await boot(t);
+  const base = running.url;
+  const [admin] = [await signIn(base, 'ryne', 'Ryne'), await signIn(base, 'ben', 'Ben')];
+  await admin.post('/api/admin/allowlist', { login: 'kept', note: 'Visitor' });
+  await admin.post('/api/admin/invites', { maxUses: 3 });
+  const open = await browse(t);
+  const list = async (name) => (await admin.get(`/api/admin/${name}`)).data[name];
+  const live = async () => (await list('invites')).filter((i) => !i.revoked).length;
+  for (const width of WIDTHS) {
+    await admin.post('/api/admin/allowlist', { login: 'guest', note: 'Visitor' });
+    await admin.post('/api/admin/invites', { maxUses: 3 });
+    const links = await live();
+    const page = await open(admin, base, { width, height: 1200, path: '/admin' });
+    await page.waitFor(`document.querySelectorAll('.admin .act .more').length === ${4 + links}`);
+    const row = (name, inner = '.more') => ['.admin td', name, 'tr', inner];
+    const all = '.tool, .tool *, .me, .admin, .admin :not(.menu, .menu *)';
+    const beside = '.tool, .tool *, .me, .admin, .admin :not(.act *)';
+    const rest = await page.evaluate(places(beside));
+    const stays = async (what) => assert.deepEqual(await page.evaluate(places(beside)), rest, `${what} at ${width} px`);
+
+    const active = async () => (await list('users')).find((u) => u.login === 'ben').status === 'active';
+    await asksTwice(page, { width, open: () => page.press(row('Ben')), label: 'Disable', others: all, kept: active });
+    await page.shown(['.admin button', 'Enable']);
+    await stays('Disable');
+    await page.press(['.admin button', 'Enable']);
+    await page.until(active, 'Enable');
+    await page.shown(row('Ben'));
+    await stays('Enable');
+
+    const token = `${(await list('invites')).find((i) => !i.revoked).token.slice(0, 10)}…`;
+    await asksTwice(page, { width, open: () => page.press(row(token)), label: 'Revoke', others: all, kept: async () => (await live()) === links });
+    await page.waitFor(`document.querySelectorAll('.admin .act .more').length === ${3 + links}`);
+    await stays('Revoke');
+
+    await asksTwice(page, { width, open: () => page.press(row('@guest')), label: 'Remove', others: all, kept: async () => (await list('allowlist')).length === 2 });
+    await page.until(async () => (await page.textOf(row('@guest'))) === null, 'the login to leave the page');
+    assert.equal(await page.textOf(row('@kept', '.muted')), 'Visitor');
+  }
+});
+
+test('a file dropped on the home page or on a dialog does nothing, and the cursor shows that it is refused', { timeout: 60_000 }, async (t) => {
+  const { running } = await boot(t);
+  const alice = await signIn(running.url, 'alice', 'Alice');
+  await create(alice, 'L1 Gateway');
+  const drop = dropper(t);
+  const page = await (await browse(t))(alice, running.url);
+  await page.waitFor(`!!document.querySelector('.tile')`);
+  const centerOf = (selector) => page.evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  await stays(page, drop, await centerOf('.tile'), 'a talk');
+  await stays(page, drop, { x: 720, y: 800 }, 'the page below the talks');
+  await page.press(button('New Talk'));
+  await page.waitFor(`!!document.querySelector('.dialog input')`);
+  await stays(page, drop, await centerOf('.dialog'), 'a dialog');
+  await stays(page, drop, await centerOf('.dialog input'), 'a field of a dialog');
+  await stays(page, drop, { x: 8, y: 8 }, 'the page behind a dialog');
 });
 
 test('the colors of the rings are those of the theme', () => {

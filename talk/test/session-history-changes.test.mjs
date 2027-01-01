@@ -46,6 +46,9 @@ async function scrolledThrough(page) {
   }
 }
 
+const COLORS = ['bg', 'text', 'subtle', 'muted', 'line', 'violet', 'accent'];
+const colorsOf = (el) => `${JSON.stringify(COLORS)}.map((c) => getComputedStyle(${el}).getPropertyValue('--' + c)).join()`;
+
 const slide = (heading, attributes = '') => `<section${attributes}>\n  <h2>${heading}</h2>\n</section>`;
 
 async function started(t, more, size = {}) {
@@ -138,6 +141,14 @@ for (const [where, size] of [['at desktop width', { width: 1280, height: 800 }],
     await shown([['M', 1, 'One now'], ['D', 3, 'Gone'], ['M', 3, 'Three now'], ['M', 5, 'Down two now']]);
     write('Three now', 'Three again');
     await shown([['M', 1, 'One now'], ['D', 3, 'Gone'], ['M', 3, 'Three again'], ['M', 5, 'Down two now']]);
+    const seen = [];
+    for (const theme of ['dark', 'light']) {
+      const deck = await ann.evaluate(`(document.documentElement.dataset.theme = '${theme}', ${colorsOf('document.documentElement')})`);
+      const pictures = await ann.evaluate(`${ROWS}.map((r) => ${colorsOf("r.querySelector('.pic').shadowRoot.querySelector('.beeson-thumb')")})`);
+      assert.deepEqual(pictures, [deck, deck, deck, deck], `the colors of a picture are not those of the ${theme} talk`);
+      seen.push(deck);
+    }
+    assert.notEqual(seen[0], seen[1]);
     clean(ann);
   });
 }

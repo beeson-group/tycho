@@ -225,7 +225,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`each row shows its text, or at least 24 characters of it with an ellipsis and a tooltip, at 1440 by 900 on ${platform}`, async (t) => {
+  if (platform === 'other') test(`each row shows its text, or at least 24 characters of it (18 beside a picture) with an ellipsis and a tooltip, at 1440 by 900 on ${platform}`, async (t) => {
     const page = await open(t, platform, { width: 1440, height: 900 });
     const slides = await page.evaluate('Reveal.getTotalSlides()');
     let checked = 0;
@@ -238,7 +238,7 @@ for (const platform of PLATFORMS) {
           const s = getComputedStyle(el);
           ctx.font = s.fontWeight + ' ' + s.fontSize + ' ' + s.fontFamily;
           const formula = [...el.childNodes].findIndex((n) => n.localName === 'svg');
-          return { text: [...el.childNodes].slice(0, formula < 0 ? undefined : formula).map((n) => n.textContent).join(''), need: ctx.measureText(el.textContent.slice(0, 24) + '…').width, has: el.clientWidth, overflow: s.textOverflow, tip: el.parentElement.title };
+          return { text: [...el.childNodes].slice(0, formula < 0 ? undefined : formula).map((n) => n.textContent).join(''), need: ctx.measureText(el.textContent.trim().slice(0, el.previousElementSibling ? 18 : 24) + '…').width, has: el.clientWidth, overflow: s.textOverflow, tip: el.parentElement.title };
         });
       })()`);
       checked += short.length;

@@ -262,6 +262,15 @@ test('a repository is cloned into a folder with its name, and is opened as a tal
   assert.equal(on.git(dir, 'config', '--get', 'remote.origin.url'), 'https://github.com/ann/orbits.git');
 });
 
+test('of two clones into the same folder at once, one is opened and the other one is refused', TIME, async (t) => {
+  const on = await cloning(t);
+  on.push();
+  const both = await Promise.all([on.clone(), on.clone()]);
+  assert.deepEqual(both.map(({ status }) => status).sort(), [200, 409]);
+  const [talk, ...more] = await on.talks();
+  assert.deepEqual([talk.folder, more, existsSync(join(talk.folder, 'index.html'))], [join(on.place, 'orbits'), [], true]);
+});
+
 test('a repository that pins an older theme is cloned and opened, and its folder is as on GitHub', TIME, async (t) => {
   const { release } = releases(t);
   release('0.9.0-beta.5', { 'theme/beeson.css': 'older {}', 'brand/logo.svg': '<svg/>' });
@@ -491,8 +500,10 @@ test('the listing says which talks are on GitHub without running git, and each t
   assert.equal((await listed())[on.id], null);
   on.git('remote', 'set-url', 'origin', 'git@github.com:ann/talk.git');
   assert.equal((await listed())[on.id], 'ann/talk');
-  on.git('remote', 'remove', 'origin');
+  on.git('remote', 'rename', 'origin', 'upstream');
   assert.equal((await listed())[on.id], null);
+  on.git('remote', 'add', 'origin', 'https://github.com/ann/fork.git');
+  assert.equal((await listed())[on.id], 'ann/fork');
 });
 
 test('the error of a backup belongs to its repository', TIME, async (t) => {

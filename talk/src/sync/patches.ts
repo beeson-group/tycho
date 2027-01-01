@@ -58,8 +58,8 @@ const isLetter = (letter: string | undefined) => letter !== undefined && /[\p{L}
 
 const isJoined = (left: Patch, right: Patch, base?: string): boolean =>
   left.end === right.start &&
-  ((left.start < left.end && isLetter(right.text[0]) && (base === undefined || isLetter(base[left.end - 1]))) ||
-    (right.start < right.end && isLetter(left.text.at(-1)) && (base === undefined || isLetter(base[right.start]))));
+  ((left.start < left.end && isLetter(right.text[0]) && (base === undefined || isLetter(base[left.end - 1]) || isLetter(left.text.at(-1)))) ||
+    (right.start < right.end && isLetter(left.text.at(-1)) && (base === undefined || isLetter(base[right.start]) || isLetter(right.text[0]))));
 
 const isConflict = (a: Patch, b: Patch, base?: string): boolean => conflict(a, b) || isJoined(a, b, base) || isJoined(b, a, base);
 

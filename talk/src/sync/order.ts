@@ -48,7 +48,7 @@ export class Order {
     return checksum(apply(text, composed(this.placed.filter((one) => one.n > from && one.n <= n).map(({ patches }) => patches))));
   }
 
-  place({ base, client, content }: Pick<Change, 'base' | 'client' | 'content'>): Patch[] | null {
+  private place({ base, client, content }: Pick<Change, 'base' | 'client' | 'content'>): Patch[] | null {
     if (!content || base < this.oldest) return null;
     const sum = this.sumFor(base);
     if (content.sum && sum && content.sum !== sum) {

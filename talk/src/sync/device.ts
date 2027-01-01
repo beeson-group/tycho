@@ -100,21 +100,18 @@ export class Device {
 
   moveTo(order: Order, isLost: boolean, isOpen: boolean): Patch[] {
     let base = this.order.text;
-    let text = order.text;
     const { flight } = this;
     if (flight) {
       const [last, known] = [this.order, order].map(({ applied }) => applied.get(this.client));
       const isApplied = known?.seq === flight.seq;
-      const now = !isApplied && isOpen ? order.place({ base: flight.base, client: this.client, content: flight }) : null;
-      const isUnknown = !now && !isApplied && !isLost && (known ? known.seq !== last?.seq : order.applied.size >= CLIENTS);
-      if (now || isUnknown || (isApplied && !known.isVoid)) {
+      const isUnknown = !isApplied && !isOpen && !isLost && (known ? known.seq !== last?.seq : order.applied.size >= CLIENTS);
+      if (isUnknown || (isApplied && !known.isVoid)) {
         base = apply(base, flight.now);
-        text = now ? apply(text, now) : text;
         isLost ||= isUnknown;
-        this.flight = now && { ...flight, steps: [now], now, answer: null };
-      } else this.recall();
+        this.flight = null;
+      } else if (!isOpen) this.recall();
     }
-    const over = wordDiff(base, text);
+    const over = wordDiff(base, order.text);
     if (isLost && over.length) this.setAside();
     this.rebase(over, true, () => base);
     this.order = order;

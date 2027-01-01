@@ -535,6 +535,7 @@ test('a device that was away while changes were removed loses nothing', async (t
   assert.equal(first.text, second.text);
   assert.equal(count(first.text, 'Words from the plane'), 1);
   for (let i = 0; i < 40; i++) assert.match(first.text, new RegExp(` w${i}[ .]`));
+  assert.deepEqual(second.asides, []);
 });
 
 test('a change whose answer was lost is sent again, and is in the talk once', async (t) => {

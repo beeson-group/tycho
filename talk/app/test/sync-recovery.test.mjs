@@ -125,6 +125,16 @@ test('a device that missed a change finds out at the next rewritten text, takes 
   same(['Missed words', 'Later words', 'Words not yet sent'], first, second, await ann.open(first.id));
 });
 
+const losesRequests = (account, isStored) => {
+  const { fetch } = account;
+  account.fetch = async (url, init) => {
+    const answer = isStored || init?.method !== 'POST' ? await fetch(url, init) : null;
+    if (init?.method === 'POST') throw new TypeError('fetch failed');
+    return answer;
+  };
+  return () => (account.fetch = fetch);
+};
+
 test('an edit of a device that missed a change is at its place when its request was lost before the talk was loaded again', async (t) => {
   const { ann, ben, first, second } = await shared(t);
   losesAChange(ben);
@@ -135,19 +145,57 @@ test('an edit of a device that missed a change is at its place when its request 
   await first.sync();
   await second.receive();
   replaceWords(second, 4, 'Words of Ben');
-  const { fetch } = ben;
-  ben.fetch = async (url, init) => {
-    if (init?.method === 'POST') throw new TypeError('fetch failed');
-    return fetch(url, init);
-  };
+  const again = losesRequests(ben);
   await assert.rejects(second.send());
-  ben.fetch = fetch;
+  again();
   first.foldAfter = 1;
   await first.sync();
   await second.receive();
   await settle(first, second);
-  same(['Missed', 'Later words', 'Words of Ben'], first, second, await ann.open(first.id));
-  assert.equal(first.text, DECK.replace('Words of slide 1', 'Missed').replace('Words of slide 2', 'Later words').replace('Words of slide 4', 'Words of Ben'));
+  const text = DECK.replace('Words of slide 1', 'Missed').replace('Words of slide 2', 'Later words').replace('Words of slide 4', 'Words of Ben');
+  for (const talk of [first, second, await ann.open(first.id)]) assert.equal(talk.text, text);
+});
+
+test('an edit is in the talk once when the answer to it was lost before the talk was loaded again', async (t) => {
+  const { ann, ben, first, second } = await shared(t);
+  edit(second, second.text.replace('slide 4.', 'slide 4 by Ben.'));
+  const again = losesRequests(ben, true);
+  await assert.rejects(second.send());
+  again();
+  replaceWords(first, 1, 'Later words');
+  await first.sync();
+  await second.alone(() => second.load());
+  assert.equal(second.unsent, false);
+  await settle(first, second);
+  const text = DECK.replace('Words of slide 1', 'Later words').replace('slide 4.', 'slide 4 by Ben.');
+  for (const talk of [first, second, await ann.open(first.id)]) assert.equal(talk.text, text);
+  assert.deepEqual(second.asides, []);
+});
+
+test('an edit is in the talk once when an older copy of the server was put back and the answer to it was lost', async (t) => {
+  const { server, ann, ben, first, second } = await shared(t);
+  const copy = await server.copy();
+  edit(second, second.text.replace('slide 4.', 'slide 4 by Ben.'));
+  const again = losesRequests(ben);
+  await assert.rejects(second.send());
+  again();
+  for (const i of [0, 1]) {
+    replaceWords(first, i, `Lost words ${i}`);
+    await first.sync();
+  }
+  await second.receive();
+  await server.putBack(copy);
+  await first.receive();
+  for (const i of [0, 1, 2]) {
+    replaceWords(first, i, `Later words ${i}`);
+    await first.sync();
+  }
+  const last = losesRequests(ben, true);
+  await assert.rejects(second.send());
+  last();
+  await settle(first, second);
+  const text = [0, 1, 2].reduce((text, i) => text.replace(`Words of slide ${i}`, `Later words ${i}`), DECK).replace('slide 4.', 'slide 4 by Ben.');
+  for (const talk of [first, second, await ann.open(first.id)]) assert.equal(talk.text, text);
 });
 
 test('a device that missed a change finds out at the 64th change, and its words until then are in the talk', async (t) => {

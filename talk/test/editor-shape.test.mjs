@@ -725,6 +725,53 @@ describe('the Text pane on the words of shapes', () => {
       assert.deepEqual(page.errors, []);
     });
 
+    if (platform === 'other') for (const caret of [false, true]) test(`the words of a shape aligned to the left become a list and paragraphs again and stay to the left, ${caret ? 'with the caret in them' : 'with the shape selected'}, on ${platform}`, async () => {
+      const page = await shapePage(platform, WORDS);
+      const aligned = () => page.evaluate(`getComputedStyle(Reveal.getCurrentSlide().querySelector('.shape :is(li, p)')).textAlign`);
+      const act = async (id, words, side) => {
+        await exec(page, id);
+        await frames(page);
+        await byteExact(page, [[SHAPE_P, SHAPE_P.replace('<p>Goal</p>', words)]]);
+        assert.equal(await aligned(), side, id);
+        for (const s of ['left', 'center']) assert.equal((await state(page, `text.align.${s}`)).checked, s === side, `${s} after ${id}`);
+      };
+      await clickShape(page);
+      if (caret) await press(page, 'Enter');
+      await frames(page);
+      assert.equal(await caretInShape(page), caret);
+      await act('text.align.left', '<p class="left">Goal</p>', 'left');
+      await act('text.list.ul', '<ul class="left">\n  <li>Goal</li>\n</ul>', 'left');
+      await act('text.list.ol', '<ol class="left">\n  <li>Goal</li>\n</ol>', 'left');
+      await act('text.align.center', '<ol>\n  <li>Goal</li>\n</ol>', 'center');
+      await act('text.align.left', '<ol class="left">\n  <li>Goal</li>\n</ol>', 'left');
+      await act('text.list.none', '<p class="left">Goal</p>', 'left');
+      await undo(page);
+      await undo(page);
+      await undo(page);
+      await byteExact(page, [[SHAPE_P, SHAPE_P.replace('<p>Goal</p>', '<ol class="left">\n  <li>Goal</li>\n</ol>')]]);
+      assert.deepEqual(page.errors, []);
+    });
+
+    if (platform === 'other') test(`Enter in the words of a shape aligned to the left starts a paragraph, and Enter twice ends a list, both to the left, on ${platform}`, async () => {
+      const page = await shapePage(platform, WORDS);
+      await clickShape(page);
+      await press(page, 'Enter');
+      await exec(page, 'text.align.left');
+      await press(page, 'End');
+      await press(page, 'Enter');
+      await type(page, 'Path');
+      await frames(page);
+      await byteExact(page, [[SHAPE_P, SHAPE_P.replace('<p>Goal</p>', '<p class="left">Goal</p><p class="left">Path</p>')]]);
+      await exec(page, 'text.list.ul');
+      await press(page, 'End');
+      await press(page, 'Enter');
+      await press(page, 'Enter');
+      await type(page, 'End');
+      await frames(page);
+      await byteExact(page, [[SHAPE_P, SHAPE_P.replace('<p>Goal</p>', '<p class="left">Goal</p><ul class="left">\n  <li>Path</li>\n</ul><p class="left">End</p>')]]);
+      assert.deepEqual(page.errors, []);
+    });
+
     test(`V2: the key of Insert Formula runs its command while a shape is selected, and a letter still starts its words, on ${platform}`, async () => {
       const page = await shapePage(platform, TRIANGLE);
       await clickShape(page);

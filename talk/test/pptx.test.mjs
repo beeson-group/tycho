@@ -316,23 +316,32 @@ async function differences(a, b) {
         return image;
       }));
     } else {
-      source = document.createElement('video');
-      source.muted = true;
-      const shown = new Promise((done) => source.requestVideoFrameCallback(function see(now, { mediaTime }) {
-        if (mediaTime <= time && time < mediaTime + 1 / fps) done();
-        else source.requestVideoFrameCallback(see);
-      }));
-      source.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(mp4), (c) => c.charCodeAt(0))], { type: 'video/mp4' }));
+      const video = document.createElement('video');
+      video.muted = true;
+      video.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(mp4), (c) => c.charCodeAt(0))], { type: 'video/mp4' }));
       await new Promise((done, fail) => {
-        source.onloadeddata = done;
-        source.onerror = () => fail(new Error(`the MP4 is not decoded: ${source.error?.message}`));
+        video.onloadeddata = done;
+        video.onerror = () => fail(new Error(`the MP4 is not decoded: ${video.error?.message}`));
       });
-      source.currentTime = time;
-      await shown;
+      video.currentTime = time;
+      const frame = () => {
+        try {
+          return new VideoFrame(video);
+        } catch (error) {
+          if (error.name !== 'InvalidStateError') throw error;
+          return null;
+        }
+      };
+      const wanted = (f) => f && f.timestamp / 1e6 <= time && time < f.timestamp / 1e6 + 1 / fps;
+      while (!wanted((source = frame()))) {
+        source?.close();
+        await new Promise(requestAnimationFrame);
+      }
     }
-    const { x = 0, y = 0, width = source.videoWidth ?? source.naturalWidth, height = source.videoHeight ?? source.naturalHeight } = crop ?? {};
+    const { x = 0, y = 0, width = source.displayWidth ?? source.naturalWidth, height = source.displayHeight ?? source.naturalHeight } = crop ?? {};
     const g = new OffscreenCanvas(width, height).getContext('2d');
     for (const image of [source, ...over]) g.drawImage(image, x, y, width, height, 0, 0, width, height);
+    source.close?.();
     return g.getImageData(0, 0, width, height);
   };
   const [p, q] = await Promise.all([pixels(a), pixels(b)]);

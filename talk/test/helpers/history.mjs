@@ -26,9 +26,9 @@ export const timeIn = (page, t) => page.evaluate(`new Date(${t}).toLocaleTimeStr
 export const versionsOf = (page) => page.evaluate(`${C}.transport.get('history', { token: ${C}.token }).then((a) => a.versions)`);
 export const nameNow = (page, name) => callIn(page, `function (name) { return ${C}.transport.post('history/current/name', { token: ${C}.token, name }); }`, name);
 
-const shownWith = ([selector, text]) => `[...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent === ${JSON.stringify(text)} && e.getClientRects().length)`;
+const WITH_TEXT = '[...document.querySelectorAll(selector)].find((e) => e.textContent === text && e.getClientRects().length)';
 
-const AIM = (element) => `function () {
+const AIM = (element) => `function (selector, text) {
   const target = ${element};
   if (!target) return null;
   target.scrollIntoView({ block: 'nearest' });
@@ -43,8 +43,8 @@ const AIM = (element) => `function () {
 }`;
 
 export async function tapOn(page, target) {
-  const element = Array.isArray(target) ? shownWith(target) : target;
-  do await click(page, await waitIn(page, AIM(element), []));
+  const [element, texts] = Array.isArray(target) ? [WITH_TEXT, target] : [target, []];
+  do await click(page, await waitIn(page, AIM(element), texts));
   while (await page.evaluate('window.__aim?.abort(), window.__aim?.missed === true'));
 }
 

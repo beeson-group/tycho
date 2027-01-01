@@ -10,7 +10,6 @@ export type ServerConfig = {
   publicUrl: string;
   repoRoot: string;
   dataDir: string;
-  themesDir: string;
   webDistDir: string;
   currentThemeVersion: string;
   internalSecret: string;
@@ -96,7 +95,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     if (typeof pkg.version === 'string' && pkg.version) currentThemeVersion = pkg.version;
   } catch {}
   const dataDir = resolve(overrides.dataDir ?? env.TYCHO_TALK_DATA_DIR ?? join(repoRoot, 'app', '.data'));
-  const themesDir = resolve(overrides.themesDir ?? env.TYCHO_TALK_THEMES_DIR ?? join(dataDir, 'themes'));
   const webDistDir = resolve(overrides.webDistDir ?? env.TYCHO_TALK_WEB_DIST ?? join(repoRoot, 'app', 'web', 'dist'));
   const port = overrides.port ?? positiveInt(env.TYCHO_TALK_PORT, 8787);
   const host = overrides.host ?? env.TYCHO_TALK_HOST ?? '127.0.0.1';
@@ -145,7 +143,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     publicUrl,
     repoRoot,
     dataDir,
-    themesDir,
     webDistDir,
     currentThemeVersion: overrides.currentThemeVersion ?? currentThemeVersion,
     internalSecret: overrides.internalSecret ?? env.TYCHO_TALK_INTERNAL_SECRET ?? '',

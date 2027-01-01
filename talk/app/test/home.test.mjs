@@ -861,26 +861,6 @@ test('New Talk asks for the name and offers Blank, Template, and Poster in one r
   }
 });
 
-test('the arrow of a theme update opens the talk with the window Update Theme', { timeout: 120_000 }, async (t) => {
-  const themesDir = mkdtempSync(join(tmpdir(), 'slides-home-themes-'));
-  t.after(() => rmSync(themesDir, { recursive: true, force: true }));
-  mkdirSync(join(themesDir, '0.1.0', 'theme'), { recursive: true });
-  const { running } = await boot(t, { themesDir });
-  const alice = await signIn(running.url, 'alice', 'Alice');
-  const talk = await create(alice, 'L1 Gateway');
-  await create(alice, 'Fresh');
-  await running.store.setThemeVersion(talk.id, '0.1.0');
-  const open = await browse(t);
-  const page = await open(alice, running.url);
-  await page.waitFor(`document.querySelectorAll('.tile').length === 2`);
-  assert.equal(await page.textOf(tile('Fresh', '.update')), null);
-  await page.press(tile('L1 Gateway', '.update'));
-  await page.waitFor(`${DIALOG} === 'Update Theme'`, 20_000);
-  assert.equal(await page.evaluate(`location.pathname`), `/project/${talk.id}`);
-  await page.press(button('Cancel'));
-  await page.waitFor(`!document.querySelector('.dialog')`);
-});
-
 test('the people whom a person already shared a talk with are listed once, and only for that person', { timeout: 60_000 }, async (t) => {
   const { running } = await boot(t);
   const base = running.url;

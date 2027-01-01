@@ -95,7 +95,6 @@ export type AppConfig = {
   githubEnabled: boolean;
   devAuth: boolean;
   currentThemeVersion: string;
-  availableThemeVersions: string[];
   limits: {
     idleEvictMs: number;
     exportConcurrency: number;
@@ -241,7 +240,7 @@ export const api = {
     request<{ folder: string }>(`/api/projects/${encodeURIComponent(id)}/move`, { method: 'POST', body: JSON.stringify({ to }) }),
 
   dashboard: () =>
-    request<{ projects: Project[]; launches?: Record<string, ProjectLaunch>; pendingInvites: PendingInvite[]; deleted: DeletedProject[]; currentThemeVersion: string; arriving?: boolean }>('/api/projects'),
+    request<{ projects: Project[]; launches?: Record<string, ProjectLaunch>; pendingInvites: PendingInvite[]; deleted: DeletedProject[]; arriving?: boolean }>('/api/projects'),
   createProject: (body: { title: string; kind?: 'talk' | 'poster'; template?: 'blank' | 'demo' }) =>
     request<{ project: Project }>('/api/projects', { method: 'POST', body: JSON.stringify(body) }),
   getProject: (id: string) =>
@@ -249,8 +248,6 @@ export const api = {
       project: Project;
       deckOrigin: string;
       showLinkUrl: string | null;
-      currentThemeVersion: string;
-      upgradeAvailable: boolean;
       sizeWarning: boolean;
       projectWarnBytes: number;
     }>(
@@ -278,16 +275,6 @@ export const api = {
     request<{ showLinkEnabled: boolean; showLinkToken: string | null; url: string | null }>(
       `/api/projects/${encodeURIComponent(projectId)}/show-link`,
       { method: 'POST', body: JSON.stringify({ enabled }) },
-    ),
-
-  previewUpgrade: (projectId: string) =>
-    request<{ currentVersion: string; targetVersion: string; hits: { rule: string; count: number }[] }>(
-      `/api/projects/${encodeURIComponent(projectId)}/theme-upgrade`,
-    ),
-  runUpgrade: (projectId: string, targetVersion: string) =>
-    request<{ previousVersion: string; themeVersion: string; hits: { rule: string; count: number }[]; texUpdated: boolean }>(
-      `/api/projects/${encodeURIComponent(projectId)}/theme-upgrade`,
-      { method: 'POST', body: JSON.stringify({ targetVersion }) },
     ),
 
   listFiles: (projectId: string) =>

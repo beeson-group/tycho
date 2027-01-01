@@ -90,11 +90,9 @@ function far(): string {
   return trips.length && Math.min(...trips) >= FAR_MS ? '&far' : '';
 }
 
-function directFrameUrl(projectId: string, deckOrigin: string, ticket: string, themeVersion: string): string {
-  return `${deckOrigin}/p/${encodeURIComponent(projectId)}/index.html?ticket=${encodeURIComponent(ticket)}&edit&session&tv=${encodeURIComponent(themeVersion)}${far()}`;
+function directFrameUrl(projectId: string, deckOrigin: string, ticket: string): string {
+  return `${deckOrigin}/p/${encodeURIComponent(projectId)}/index.html?ticket=${encodeURIComponent(ticket)}&edit&session${far()}`;
 }
-
-const KEEPS_BAR = /^0\.([0-8]\.|9\.0-beta\.[12]\b)/;
 
 export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Props) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -103,7 +101,7 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
   if (initialLaunch.current === undefined) {
     initialLaunch.current =
       preloaded && preloaded.ticket && Date.now() - preloaded.issuedAt < 45_000
-        ? directFrameUrl(projectId, new URL(preloaded.deckOrigin).origin, preloaded.ticket, preloaded.project.themeVersion)
+        ? directFrameUrl(projectId, new URL(preloaded.deckOrigin).origin, preloaded.ticket)
         : null;
   }
   const usedInitial = useRef(false);
@@ -112,8 +110,6 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
   const [slidesLoading, setSlidesLoading] = useState(false);
   const [copying, setCopying] = useState(false);
   const [project, setProject] = useState<Project | null>(() => preloaded?.project ?? null);
-  const [upgradeAvailable, setUpgradeAvailable] = useState(false);
-  const [currentThemeVersion, setCurrentThemeVersion] = useState('');
   const [sizeWarning, setSizeWarning] = useState(false);
   const [drawer, setDrawer] = useState<DrawerKind>(null);
   const [files, setFiles] = useState<FileEntry[]>([]);
@@ -127,8 +123,6 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
   const [showShare, setShowShare] = useState(false);
   const [showConnect, setShowConnect] = useState(false);
   const choosing = useRef<(() => void)[]>([]);
-  const [showUpgrade, setShowUpgrade] = useState(false);
-  const [upgradeHits, setUpgradeHits] = useState<{ rule: string; count: number }[]>([]);
   const [showTransfer, setShowTransfer] = useState(false);
   const [otherProjects, setOtherProjects] = useState<Project[]>([]);
   const [sourceProjectId, setSourceProjectId] = useState('');
@@ -137,7 +131,6 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
   const [exportJobs, setExportJobs] = useState<ExportJob[]>([]);
   const [statusNote, setStatusNote] = useState('');
   const [error, setError] = useState('');
-  const [frameKey, setFrameKey] = useState(0);
   const [missing, setMissing] = useState(false);
   const [ready, setReady] = useState(false);
   const [hasGit, setHasGit] = useState(!desktop);
@@ -155,8 +148,6 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
     try {
       const res = await api.getProject(projectId);
       setProject(res.project);
-      setUpgradeAvailable(res.upgradeAvailable);
-      setCurrentThemeVersion(res.currentThemeVersion);
       setSizeWarning(res.sizeWarning);
       setDeckOrigin(new URL(res.deckOrigin).origin);
     } catch (err) {
@@ -179,7 +170,7 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
     return () => window.removeEventListener('message', onMessage);
   }, [deckOrigin]);
 
-  const themeVersion = project?.themeVersion ?? null;
+  const loaded = !!project;
   const fallbackTicket = useRef<Promise<{ launchUrl: string; ticket: string }> | null>(null);
   useEffect(() => {
     if (!initialLaunch.current) {
@@ -189,32 +180,31 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
   }, [projectId]);
 
   useEffect(() => {
-    if (!themeVersion || !deckOrigin) return;
-    if (frameKey === 0 && !usedInitial.current && initialLaunch.current && preloaded && preloaded.project.themeVersion === themeVersion && new URL(preloaded.deckOrigin).origin === deckOrigin) {
+    if (!loaded || !deckOrigin) return;
+    if (!usedInitial.current && initialLaunch.current && preloaded && new URL(preloaded.deckOrigin).origin === deckOrigin) {
       usedInitial.current = true;
       return;
     }
     let live = true;
-    const tv = `&tv=${encodeURIComponent(themeVersion)}${far()}`;
     setFrameSrc(null);
     setReady(false);
     setWaited(false);
-    const pending = frameKey === 0 && fallbackTicket.current ? fallbackTicket.current : api.createProjectTicket(projectId);
+    const pending = fallbackTicket.current ?? api.createProjectTicket(projectId);
     fallbackTicket.current = null;
     pending.then(
       ({ launchUrl, ticket }) => {
-        if (live) setFrameSrc(ticket ? directFrameUrl(projectId, deckOrigin, ticket, themeVersion) : `${launchUrl}&edit&session${tv}`);
+        if (live) setFrameSrc(ticket ? directFrameUrl(projectId, deckOrigin, ticket) : `${launchUrl}&edit&session${far()}`);
       },
       (err: unknown) => {
         if (!live) return;
-        if (deckOrigin === window.location.origin && !(err instanceof HttpError)) setFrameSrc(`/p/${encodeURIComponent(projectId)}/index.html?edit&session${tv}`);
+        if (deckOrigin === window.location.origin && !(err instanceof HttpError)) setFrameSrc(`/p/${encodeURIComponent(projectId)}/index.html?edit&session${far()}`);
         else setError(err instanceof Error ? err.message : 'The deck could not be opened');
       },
     );
     return () => {
       live = false;
     };
-  }, [projectId, themeVersion, frameKey, deckOrigin]);
+  }, [projectId, loaded, deckOrigin]);
 
   const loadFiles = async () => {
     try {
@@ -227,33 +217,6 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
       setError(err instanceof Error ? err.message : 'Could not load files');
       return null;
     }
-  };
-
-  const openUpgrade = async () => {
-    setShowUpgrade(true);
-    try {
-      const res = await api.previewUpgrade(projectId);
-      setUpgradeHits(res.hits);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not preview theme upgrade');
-    }
-  };
-
-  const asked = useRef(false);
-  useEffect(() => {
-    if (part !== 'update-theme' || !upgradeAvailable || !canEdit || asked.current) return;
-    asked.current = true;
-    void openUpgrade();
-  }, [upgradeAvailable, canEdit]);
-
-  const confirmUpgrade = async () => {
-    await api.runUpgrade(projectId, currentThemeVersion);
-    setShowUpgrade(false);
-    setFrameSrc(null);
-    await loadMeta();
-    setFrameKey((k) => k + 1);
-    setStatusNote(`The theme is now ${currentThemeVersion}`);
-    return null;
   };
 
   const loadCopySourceSlides = async (id: string) => {
@@ -401,7 +364,7 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
   const appState = () => ({
     type: 'slides:app',
     title: project?.title ?? '',
-    shown: [canEdit && 'slides', 'files', hasGit && 'git', upgradeAvailable && canEdit && 'theme', !desktop && 'exports'].filter(Boolean),
+    shown: [canEdit && 'slides', 'files', hasGit && 'git', !desktop && 'exports'].filter(Boolean),
     share: !desktop,
     showPlace: desktop ? SHOW_PLACE : undefined,
     exportTo: !!desktop,
@@ -415,7 +378,7 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
   };
   useEffect(() => {
     if (ready) tellDeck();
-  }, [ready, project, upgradeAvailable, phone, hasGit]);
+  }, [ready, project, phone, hasGit]);
   useEffect(() => desktop?.onCommand(({ name }) => name === 'history' && askHistory(true)), []);
   useEffect(() => {
     if (!ready || !historyAsked) return;
@@ -428,8 +391,6 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
 
   const COMMANDS: Record<string, () => unknown> = {
     slides: openTransfer,
-    git: openUpgrade,
-    theme: openUpgrade,
     exports: openExports,
   };
   fromDeck.current = (data) => {
@@ -560,19 +521,12 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
     },
   };
 
-  const over = !missing && !KEEPS_BAR.test(themeVersion ?? '');
-  const titled = !over || waited;
   const titlebar = (
-    <header className={over ? 'titlebar over' : 'titlebar'}>
+    <header className={missing ? 'titlebar' : 'titlebar over'}>
       <button type="button" className="back" onClick={onBack} title="Back to the talks" aria-label="Back to the talks">
         <Home />
       </button>
-      {titled && project && <strong>{project.title}</strong>}
-      {titled && upgradeAvailable && canEdit && (
-        <button type="button" className="btn plain" onClick={() => void openUpgrade()}>
-          Update theme…
-        </button>
-      )}
+      {(missing || waited) && project && <strong>{project.title}</strong>}
     </header>
   );
 
@@ -594,7 +548,7 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
     <div className="workspace">
       {!ready && titlebar}
       {frameSrc ? (
-        <iframe key={frameKey} ref={iframeRef} src={frameSrc} title={project?.title ?? 'Slides editor'} allow={`fullscreen; clipboard-read; clipboard-write${desktop ? '; window-management' : ''}`} onLoad={({ currentTarget: frame }) => void setTimeout(() => frame.isConnected && setWaited(true), 5000)} />
+        <iframe ref={iframeRef} src={frameSrc} title={project?.title ?? 'Slides editor'} allow={`fullscreen; clipboard-read; clipboard-write${desktop ? '; window-management' : ''}`} onLoad={({ currentTarget: frame }) => void setTimeout(() => frame.isConnected && setWaited(true), 5000)} />
       ) : (
         <div className="frame" />
       )}
@@ -689,32 +643,6 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
       {untrusted && <TrustDialog projectId={projectId} folder={untrusted} onError={setError} onClose={closeConnect} />}
 
       {showConnect && project && <ConnectDialog user={user} project={project} onConnected={loadMeta} onError={setError} onClose={closeConnect} />}
-
-      {showUpgrade && (
-        <Dialog title="Update Theme" onClose={() => setShowUpgrade(false)}>
-          <p>
-            The talk moves to the theme {currentThemeVersion}. Its classes are renamed where the theme renamed them, and a version is kept in the history first.
-          </p>
-          {upgradeHits.length > 0 && (
-            <div className="list">
-              {upgradeHits.map((h) => (
-                <div key={h.rule}>
-                  <span className="grow mono">{h.rule}</span>
-                  <span className="muted">{h.count}</span>
-                </div>
-              ))}
-            </div>
-          )}
-          <div className="end">
-            <button type="button" className="btn" onClick={() => setShowUpgrade(false)}>
-              Cancel
-            </button>
-            <Action className="btn primary" run={confirmUpgrade} failed="The theme could not be updated">
-              Update
-            </Action>
-          </div>
-        </Dialog>
-      )}
 
       {showTransfer && (
         <Dialog title="Import a slide from another talk" onClose={() => setShowTransfer(false)}>

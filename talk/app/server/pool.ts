@@ -11,7 +11,6 @@ import { resolveTheme, themeFingerprint, type ResolvedTheme } from './themes.ts'
 
 type Entry = {
   projectId: string;
-  themeVersion: string;
   session: ProjectSession;
   asked: boolean;
 };
@@ -27,7 +26,6 @@ export class ProjectPool {
   private readonly leases = new Map<string, number>();
   private readonly holders = new Map<string, number>();
   private readonly drains = new Map<string, (() => void)[]>();
-  private readonly pins = new Map<string, string>();
   private readonly sweeper: ReturnType<typeof setInterval> | null;
   private closed = false;
   private readonly evicted = new Set<(projectId: string) => void>();
@@ -80,10 +78,6 @@ export class ProjectPool {
     return this.leases.get(projectId) ?? 0;
   }
 
-  repin(projectId: string, themeVersion: string): void {
-    this.pins.set(projectId, themeVersion);
-  }
-
   private hold(projectId: string): void {
     this.holders.set(projectId, (this.holders.get(projectId) ?? 0) + 1);
   }
@@ -115,7 +109,7 @@ export class ProjectPool {
       const left = this.leased(projectId) - 1;
       if (left > 0) this.leases.set(projectId, left);
       else this.leases.delete(projectId);
-      if (!light) for (const fn of this.returned) fn(projectId, this.pins.get(projectId) ?? themeVersion);
+      if (!light) for (const fn of this.returned) fn(projectId, themeVersion);
     }
   }
 
@@ -172,7 +166,7 @@ export class ProjectPool {
     });
   }
 
-  private async acquire(projectId: string, name: string, requested: string, hold: boolean, quiet = false): Promise<ProjectSession> {
+  private async acquire(projectId: string, name: string, themeVersion: string, hold: boolean, quiet = false): Promise<ProjectSession> {
     const found = (entry: Entry) => {
       if (hold) this.hold(projectId);
       if (!quiet && !entry.asked) {
@@ -182,22 +176,16 @@ export class ProjectPool {
       return entry.session;
     };
     const existing = this.active.get(projectId);
-    if (existing && existing.themeVersion === (this.pins.get(projectId) ?? requested) && !this.inFlight.has(projectId) && !this.closed && !this.deleting.has(projectId)) return found(existing);
+    if (existing && !this.inFlight.has(projectId) && !this.closed && !this.deleting.has(projectId)) return found(existing);
     return this.serial(projectId, async () => {
       if (this.closed) throw new Error('the server is shutting down');
       if (this.deleting.has(projectId)) throw new Error('project not found');
-      const themeVersion = this.pins.get(projectId) ?? requested;
-      let current = this.active.get(projectId);
-      if (current && current.themeVersion === themeVersion) return found(current);
+      const current = this.active.get(projectId);
+      if (current) return found(current);
       const root = this.projectDir(projectId);
       if (!existsSync(join(root, 'index.html'))) throw new Error('project not found');
       const resolved = this.theme;
       const fingerprint = await themeFingerprint(resolved.overlays);
-      if (current) {
-        await this.drained(projectId);
-        await current.session.close();
-        this.active.delete(projectId);
-      }
       const session = openProject({
         root,
         name,
@@ -214,7 +202,7 @@ export class ProjectPool {
       session.authority.observe(() => {
         for (const fn of this.edited) fn(projectId, themeVersion);
       });
-      const entry = { projectId, themeVersion, session, asked: false };
+      const entry = { projectId, session, asked: false };
       this.active.set(projectId, entry);
       return found(entry);
     });
@@ -261,7 +249,6 @@ export class ProjectPool {
   async withdraw(projectId: string): Promise<void> {
     this.deleting.add(projectId);
     await this.evict(projectId);
-    this.pins.delete(projectId);
   }
 
   readmit(projectId: string): void {
@@ -288,7 +275,6 @@ export class ProjectPool {
       this.dropped(projectId);
     } finally {
       this.deleting.delete(projectId);
-      this.pins.delete(projectId);
     }
   }
 

@@ -1608,7 +1608,7 @@ export async function gitCommitAndSync(
 
 export type BackupSchedules = { list: () => Promise<ScheduledBackup[]>; one: (projectId: string) => Promise<ScheduledBackup | null> };
 
-export type PinTheme = (projectId: string, pull: GitPullResult) => Promise<boolean>;
+export type PinTheme = (projectId: string, pull: GitPullResult) => Promise<void>;
 
 const LANES = 4;
 const KEPT_MS = 30_000;
@@ -1757,19 +1757,16 @@ export class GitAutoBackup {
 
   private async runOne(projectId: string, now: number): Promise<boolean> {
     try {
-      let repinned = false;
-      const done = await withGitLock(projectId, async () => {
+      return await withGitLock(projectId, async () => {
         const fresh = await this.schedules.one(projectId);
         if (!fresh || !this.isDue(fresh, now)) return false;
         const backup = async (session?: ProjectSession) => {
           const { ran, pull } = await this.backup(projectId, fresh, session, now);
-          if (pull) repinned = await this.pinTheme(projectId, pull);
+          if (pull) await this.pinTheme(projectId, pull);
           return ran;
         };
         return this.pool.lease(projectId, fresh.slug, fresh.themeVersion, backup, false);
       });
-      if (repinned) await this.pool.evict(projectId);
-      return done;
     } catch (e) {
       this.failed(projectId, e as Error);
       return false;

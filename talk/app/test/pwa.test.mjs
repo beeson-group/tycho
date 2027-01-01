@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fsp from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -387,37 +387,29 @@ test('a deck on an origin of its own reads the files of another project opened b
   assert.equal(await inDeck(`document.documentElement.dataset.carried`), '200');
 });
 
-test('a talk on an older theme, whose editor has no menu of the app, offers the update of its theme in the frame of the app', { timeout: 120_000 }, async (t) => {
-  const themes = mkdtempSync(join(tmpdir(), 'slides-pwa-themes-'));
-  t.after(() => rmSync(themes, { recursive: true, force: true }));
-  mkdirSync(join(themes, '0.1.0', 'theme'), { recursive: true });
-  const running = await boot(t, { deckPort: 0, themesDir: themes });
+test('a talk that names an older version opens with the editor of the app, and no update of its theme is offered', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t, { deckPort: 0 });
   const deck = new URL(running.deckOrigin).origin;
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const page = await browser.newPage({ width: 390, height: 844 });
   await page.goto(`${running.url}/`);
   assert.equal(await pageSignIn(page, 'claudio'), 200);
-  const send = (path, method = 'GET', body) => page.evaluate(`fetch(${JSON.stringify(path)}, { method: '${method}', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }${body ? `, body: ${JSON.stringify(JSON.stringify(body))}` : ''} }).then((r) => r.json())`);
-  const { project } = await send('/api/projects', 'POST', { title: 'Old talk' });
-  const current = project.themeVersion;
-  await send(`/api/projects/${project.id}/theme-upgrade`, 'POST', { targetVersion: '0.1.0' });
-  assert.equal((await send(`/api/projects/${project.id}`)).project.themeVersion, '0.1.0');
-
-  await page.goto(`${running.url}/project/${encodeURIComponent(project.id)}`);
-  const UPDATE = `[...document.querySelectorAll('.titlebar button')].find((b) => b.textContent.trim() === 'Update theme…')`;
-  await page.waitFor(`!!${UPDATE} && !!document.querySelector('iframe')`, 10_000);
-  assert.equal(await page.evaluate(`document.querySelector('iframe').getBoundingClientRect().top - document.querySelector('.titlebar').getBoundingClientRect().bottom`), 0, 'the bar covers the menus of the older editor');
-  assert.equal(await page.evaluate(`document.documentElement.scrollWidth > document.documentElement.clientWidth`), false);
-  await page.evaluate(`${UPDATE}.click()`);
-  await page.waitFor(`${DIALOG_TITLE}.includes('Update Theme')`, 5000);
-  assert.match(await page.evaluate(`document.querySelector('.dialog').textContent`), new RegExp(`theme ${current.replace(/\./g, '\\.')}`));
-  await page.evaluate(`[...document.querySelectorAll('.dialog button')].find((b) => b.textContent.trim() === 'Update').click()`);
-  await page.waitFor(`${DIALOG_TITLE}.length === 0`, 30_000);
-  assert.equal((await send(`/api/projects/${project.id}`)).project.themeVersion, current);
+  const id = await page.evaluate(`fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ title: 'Old talk' }) }).then((r) => r.json()).then((d) => d.project.id)`);
+  await running.store.setThemeVersion(id, '0.1.0');
+  const file = join(running.pool.projectDir(id), 'project.json');
+  const meta = JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), themeVersion: '0.1.0' });
+  writeFileSync(file, meta);
+  const OFFERS = `[...document.querySelectorAll('button, [role=menuitem], .item')].filter((b) => /update theme/i.test(b.textContent + b.getAttribute('aria-label'))).length`;
+  await page.goto(`${running.url}/`);
+  await page.waitFor(`!!document.querySelector('.tile')`, 10_000);
+  assert.equal(await page.evaluate(OFFERS), 0);
+  await page.goto(`${running.url}/project/${encodeURIComponent(id)}?update-theme`);
   const inDeck = deckFrame(page, deck);
-  await until(() => inDeck(`!!document.querySelector('.beeson-edit-titlebar .lead .beeson-session-back:not([hidden])')`), 'the editor of the current theme to load');
+  await until(() => inDeck(`!!document.querySelector('.beeson-edit-titlebar .lead .beeson-session-back:not([hidden])')`), 'the editor of the app to load');
   await page.waitFor(`!document.querySelector('.titlebar')`, 5000);
+  assert.deepEqual([await page.evaluate(OFFERS), await inDeck(OFFERS), await page.evaluate(`!!document.querySelector('.dialog')`)], [0, 0, false]);
+  assert.equal(readFileSync(file, 'utf8'), meta);
 });
 
 test('a menu of the app highlights one item, the one under the pointer or the one chosen with the keys', { timeout: 120_000 }, async (t) => {

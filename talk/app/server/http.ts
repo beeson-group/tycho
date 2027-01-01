@@ -69,7 +69,7 @@ import { SYNC_PATH } from '../../src/sync/protocol.ts';
 import type { Mark } from '../web/src/desktop-labels.ts';
 import { FileStore, type AppStore, type Dashboard, type ProjectAccess, type ProjectRecord } from './store.ts';
 import { SyncServer } from './sync.ts';
-import { listThemeVersions, previewThemeMigration, themeFiles, themeFingerprint, themeVersionOf, upgradeProjectTheme } from './themes.ts';
+import { themeFiles, themeFingerprint } from './themes.ts';
 import { transferSlideAssets } from './transfer.ts';
 import { Thumbs, type Picture, type Talk } from './thumbs.ts';
 import { CHECK_MS, WarmVerifier, withCover, type LaunchBrowser, type Mode } from './verify.ts';
@@ -598,7 +598,6 @@ export async function startAppServer(
         async (session) => {
           const again = await recheck(tokenHash, project.id, allowed);
           if (!again) return writeJson(res, denied[0], { error: denied[1] });
-          if (again.project.themeVersion !== project.themeVersion) return writeJson(res, 409, { error: 'the theme of this project changed meanwhile, try again' });
           await work(again, session);
         },
         open,
@@ -670,11 +669,8 @@ export async function startAppServer(
     }
   }
 
-  async function pinTheme(projectId: string, { themeVersion }: GitPullResult): Promise<boolean> {
-    if (!themeVersion || (await store.setThemeVersion(projectId, themeVersion)) === null) return false;
-    await store.touchProject(projectId);
-    pool.repin(projectId, themeVersion);
-    return true;
+  async function pinTheme(projectId: string, { themeVersion }: GitPullResult): Promise<void> {
+    if (themeVersion && (await store.setThemeVersion(projectId, themeVersion)) !== null) await store.touchProject(projectId);
   }
 
   let gitFound: Promise<boolean> | null = null;
@@ -806,7 +802,6 @@ export async function startAppServer(
         githubAppEnabled: !!(config.githubAppId && config.githubAppPrivateKey),
         devAuth: config.devAuth,
         currentThemeVersion: config.currentThemeVersion,
-        availableThemeVersions: listThemeVersions(config),
         deckOrigin,
         showOrigin: showOrigin ?? deckOrigin,
         limits: {
@@ -986,7 +981,6 @@ export async function startAppServer(
           ...dashboard,
           projects: await Promise.all(dashboard.projects.map(cardOf)),
           launches,
-          currentThemeVersion: config.currentThemeVersion,
           arriving: options.account?.arriving,
         });
         return;
@@ -1119,8 +1113,6 @@ export async function startAppServer(
             project: forRole({ ...project, sizeBytes, role }),
             deckOrigin: deckOf(project.id),
             showLinkUrl: role === 'owner' && project.showLinkEnabled && project.showLinkToken ? showUrlOf(project.id, project.showLinkToken) : null,
-            currentThemeVersion: config.currentThemeVersion,
-            upgradeAvailable: project.themeVersion !== config.currentThemeVersion,
             sizeWarning: sizeBytes >= config.projectWarnBytes,
             projectWarnBytes: config.projectWarnBytes,
           });
@@ -1226,48 +1218,6 @@ export async function startAppServer(
           url: result.showLinkEnabled && result.showLinkToken ? showUrlOf(project.id, result.showLinkToken) : null,
         });
         return;
-      }
-
-      if (sub === 'theme-upgrade') {
-        if (method === 'GET') {
-          await pool.lease(project.id, project.slug, project.themeVersion, async (session) => {
-            const preview = previewThemeMigration(session!.authority.text);
-            writeJson(res, 200, {
-              currentVersion: project.themeVersion,
-              targetVersion: config.currentThemeVersion,
-              hits: preview.hits,
-            });
-          });
-          return;
-        }
-        if (method === 'POST') {
-          if (!canEdit(role)) {
-            writeJson(res, 403, { error: 'editor permission required' });
-            return;
-          }
-          const body = await readJsonBody(req);
-          if (typeof body.targetVersion !== 'string' || !body.targetVersion.trim()) {
-            writeJson(res, 400, { error: 'targetVersion is required, one of the versions in /api/config' });
-            return;
-          }
-          const targetVersion = themeVersionOf(config, body.targetVersion);
-          if (!targetVersion) {
-            writeJson(res, 400, { error: 'this theme version is not installed on the server' });
-            return;
-          }
-          let upgraded: Awaited<ReturnType<typeof upgradeProjectTheme>> | undefined;
-          await withProject(res, auth.tokenHash, access, canEdit, true, async (_again, session) => {
-            upgraded = await upgradeProjectTheme(session!, targetVersion, personIdOf(auth.user.id), async (themeVersion) => {
-              await store.updateProject(auth.tokenHash, project.id, { themeVersion });
-              pool.repin(project.id, themeVersion);
-            });
-          });
-          if (upgraded) {
-            await pool.evict(project.id);
-            writeJson(res, 200, upgraded);
-          }
-          return;
-        }
       }
 
       if (sub === 'files' && method === 'GET') {
@@ -1901,7 +1851,7 @@ export async function startAppServer(
         if (agent === undefined) return;
         const harness = agent?.origin.harness ?? null;
         const members = await membersOf();
-        let done: { repinned: boolean; answer: object } | undefined;
+        let answer: object | undefined;
         const commit = () =>
           withGit(canEdit, async ({ project: current }, session) => {
             const branch = current.githubBranch || 'main';
@@ -1910,15 +1860,15 @@ export async function startAppServer(
             if (sync) {
               if (!current.githubRepo) throw new GitError('link a GitHub repository before syncing', 400);
               const result = await gitCommitAndSync(dir, config, { repo: current.githubRepo, branch, message, authorName, authorEmail, primaryUserId: auth.user.id, members, session, actor: auth.user, agent: harness });
-              done = { repinned: await pinTheme(project.id, result.pull), answer: { ...result, coAuthors: result.commit.coAuthors, status: await gitStatus(dir, branch) } };
+              await pinTheme(project.id, result.pull);
+              answer = { ...result, coAuthors: result.commit.coAuthors, status: await gitStatus(dir, branch) };
               return;
             }
             const made = await gitCommit(dir, { message, authorName, authorEmail, primaryUserId: auth.user.id, members, session, agent: harness });
-            done = { repinned: false, answer: { commit: made, coAuthors: made.coAuthors, status: await gitStatus(dir, branch) } };
+            answer = { commit: made, coAuthors: made.coAuthors, status: await gitStatus(dir, branch) };
           });
         await (sync ? gitAutoBackup.pushing(project.id, commit) : commit());
-        if (done?.repinned) await pool.evict(project.id);
-        if (done) writeJson(res, 200, done.answer);
+        if (answer) writeJson(res, 200, answer);
         return;
       }
 
@@ -1929,7 +1879,6 @@ export async function startAppServer(
         }
         const members = await membersOf();
         let pulled: { pull: Awaited<ReturnType<typeof gitPullSafe>>; status: Awaited<ReturnType<typeof gitStatus>> } | undefined;
-        let repinned = false;
         await withGit(canEdit, async ({ project: current }, session) => {
           if (!current.githubRepo) throw new GitError('link a GitHub repository before pulling', 400);
           const branch = current.githubBranch || 'main';
@@ -1943,10 +1892,9 @@ export async function startAppServer(
             session,
             actor: auth.user,
           });
-          repinned = await pinTheme(project.id, pull);
+          await pinTheme(project.id, pull);
           pulled = { pull, status: await gitStatus(dir, branch) };
         });
-        if (repinned) await pool.evict(project.id);
         if (pulled) writeJson(res, 200, pulled);
         return;
       }
@@ -2319,30 +2267,23 @@ export async function startAppServer(
     }
     const role = firstAccess.role;
     const reading = req.method === 'GET' || req.method === 'HEAD';
-    let pin = firstAccess.project.themeVersion;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const lease = () => pool.lease(projectId, firstAccess.project.slug, pin, async (session): Promise<{ done: true } | { denied: Calling } | { pin: string }> => {
-        const again: Calling = ticketSid !== null
-          ? await store.getAccess(ticketSid, projectId).then(
-              (found) => ({ access: found && found.user.id === firstAccess.user.id ? found : null, via: 'cookie' as const }),
-              () => ({ access: null, via: 'cookie' as const }),
-            )
-          : await projectCaller(req, projectId, deck);
-        if (!again.access || again.access.role !== role) return { denied: again };
-        if (again.access.project.themeVersion !== pin) return { pin: again.access.project.themeVersion };
-        const caller: Caller = { userId: again.access.user.id, name: again.access.user.name, role: again.access.role, avatarUrl: again.access.user.avatarUrl, direct: true };
-        const query = url.search.startsWith('?') ? url.search.slice(1) : '';
-        const response = await session!.handle(toProjectRequest(req, url.pathname, query, body), rest, caller);
-        const headers = isolated ? framedBy(response.headers, `'self' ${dashboardOrigin}`) : protect(response.headers);
-        await sendResponse(req, res, { ...response, headers: { ...headers, ...extraAuthHeaders, 'x-edit-command': '1' } });
-        return { done: true };
-      }, true, reading);
-      const outcome = reading ? await lease() : await admit(projectId, lease);
-      if ('done' in outcome) return;
-      if ('denied' in outcome) return deny(outcome.denied);
-      pin = outcome.pin;
-    }
-    await sendResponse(req, res, error(409, 'the theme of this project changed meanwhile, reload the deck'));
+    const lease = () => pool.lease(projectId, firstAccess.project.slug, firstAccess.project.themeVersion, async (session): Promise<Calling | null> => {
+      const again: Calling = ticketSid !== null
+        ? await store.getAccess(ticketSid, projectId).then(
+            (found) => ({ access: found && found.user.id === firstAccess.user.id ? found : null, via: 'cookie' as const }),
+            () => ({ access: null, via: 'cookie' as const }),
+          )
+        : await projectCaller(req, projectId, deck);
+      if (!again.access || again.access.role !== role) return again;
+      const caller: Caller = { userId: again.access.user.id, name: again.access.user.name, role: again.access.role, avatarUrl: again.access.user.avatarUrl, direct: true };
+      const query = url.search.startsWith('?') ? url.search.slice(1) : '';
+      const response = await session!.handle(toProjectRequest(req, url.pathname, query, body), rest, caller);
+      const headers = isolated ? framedBy(response.headers, `'self' ${dashboardOrigin}`) : protect(response.headers);
+      await sendResponse(req, res, { ...response, headers: { ...headers, ...extraAuthHeaders, 'x-edit-command': '1' } });
+      return null;
+    }, true, reading);
+    const denied = reading ? await lease() : await admit(projectId, lease);
+    if (denied) return deny(denied);
   }
 
   function protect(headers: Record<string, string>): Record<string, string> {
@@ -2383,7 +2324,6 @@ export async function startAppServer(
     await pool.lease(project.id, project.slug, project.themeVersion, async (session) => {
       const again = await store.getByShowToken(showToken);
       if (again?.id !== project.id) return gone();
-      if (again.themeVersion !== project.themeVersion) return sendResponse(req, res, error(409, 'the theme of this project changed meanwhile, reload the deck'));
       const caller: Caller = { userId: `show:${showToken}`, name: 'Show', role: 'show', direct: true };
       const query = url.search.startsWith('?') ? url.search.slice(1) : '';
       const response = await session!.handle(toProjectRequest(req, url.pathname, query, Buffer.alloc(0)), match[2].slice(1), caller);

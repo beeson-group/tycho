@@ -345,7 +345,9 @@ export function install(app: App): void {
       if (arg) return colorWords(a, arg as StepArg);
       const { showFormat } = await import('../inspector/inspector.ts');
       showFormat(a, 'text');
-      document.querySelector<HTMLElement>('#beeson-edit-panel-format [aria-label="Step of the color"]:not(:disabled)')?.click();
+      const step = document.querySelector<HTMLElement>('#beeson-edit-panel-format [aria-label="Step of the color"]:not(:disabled)');
+      step?.scrollIntoView({ block: 'nearest' });
+      step?.click();
     },
   });
   c.define({

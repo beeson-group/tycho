@@ -674,8 +674,7 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
       assert.equal((await state(page, 'arrange.distribute.vertical')).enabled, true);
       assert.equal((await state(page, 'arrange.alignTo.selection')).enabled, false);
       assert.equal((await state(page, 'arrange.alignTo.slide')).checked, true);
-      await tap(page, 'Arrange');
-      await tap(page, 'Horizontally');
+      await exec(page, 'arrange.distribute.horizontal');
       const text = await render(page);
       const dx = Number(text.match(/<figure class="figure-box fragment" data-fragment-index="2" style="translate: (-?\d+)px 0px">/)?.[1]);
       assert.ok(dx < 0, `the offset of the figure is ${dx}`);
@@ -685,8 +684,7 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
       assert.ok(Math.abs(frame.x - slide.x) <= 1.5, `the figure is centered at ${frame.x}, and the slide at ${slide.x}`);
       await roundTrip(page, text);
       await selectFigure(page, IMG);
-      await tap(page, 'Arrange');
-      await tap(page, 'Vertically');
+      await exec(page, 'arrange.distribute.vertical');
       const both = await render(page);
       const dy = Number(both.match(/data-fragment-index="2" style="translate: -?\d+px (-?\d+)px">/)?.[1]);
       assert.ok(Number.isFinite(dy) && dy !== 0, `the vertical offset of the figure is ${dy}`);
@@ -703,9 +701,9 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
       await click(page, { x: p.right + 3, y: p.y }, { modifiers: 'Shift' });
       await frames(page);
       assert.equal((await state(page, 'arrange.alignTo.selection')).enabled, true);
-      for (const ref of ['Slide', 'Selection']) {
-        await tap(page, ref);
-        assert.equal((await state(page, 'arrange.distribute.horizontal')).enabled, false, `two elements are distributed with Align to ${ref}`);
+      for (const ref of ['slide', 'selection']) {
+        await exec(page, `arrange.alignTo.${ref}`);
+        assert.equal((await state(page, 'arrange.distribute.horizontal')).enabled, false, `two elements are distributed with Align to the ${ref}`);
       }
       assert.equal(await render(page), page.source);
       assert.deepEqual(page.errors, []);

@@ -12,7 +12,7 @@ export function findChrome() {
   return CANDIDATES.find((p) => p !== undefined && p !== '' && existsSync(p)) ?? null;
 }
 
-export function chromeArgs(profile, port) {
+export function chromeArgs(profile, port, platform = process.platform) {
   return [
     '--headless=new',
     `--remote-debugging-port=${port}`,
@@ -20,7 +20,7 @@ export function chromeArgs(profile, port) {
     '--no-first-run',
     '--no-default-browser-check',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
-    ...(process.platform === 'darwin' ? ['--disable-features=MacAppCodeSignClone'] : []),
+    ...(platform === 'darwin' ? ['--disable-features=MacAppCodeSignClone', '--use-mock-keychain'] : []),
   ];
 }
 

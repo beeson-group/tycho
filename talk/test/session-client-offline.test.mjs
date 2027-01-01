@@ -129,7 +129,7 @@ test('a page refused at its first hello because the session is full says so, and
   clean(page, [/status of 503 .*\/\.session\/hello/]);
 });
 
-test('a page whose operation is refused as invalid after a resync stops sending, and Load again loads it', { timeout: 120_000 }, async (t) => {
+test('a page whose operation is refused as invalid after a resync stops sending, and sends the kept edit again once it is loaded again', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -152,9 +152,8 @@ test('a page whose operation is refused as invalid after a resync stops sending,
     if (!/Inspected target navigated or closed/.test(e.message)) throw e;
   });
   await until(async () => (await loads(page).catch(() => 0)) > count, 'the page to load again');
-  await page.waitFor(`document.readyState === 'complete' && ${ONLINE}`);
-  assert.equal(await page.evaluate(STATE), 'Saved');
-  assert.equal(await page.evaluate(TEXT), TALK);
+  await page.waitFor(`document.readyState === 'complete' && ${STATE} === 'Sent your changes on slide 1 from before the page was closed'`);
+  assert.equal(await converge(server, [page]), TALK.replace('<p>First slide</p>', '<p>First slide refused again</p>'));
   clean(page, [/status of 400/]);
 });
 

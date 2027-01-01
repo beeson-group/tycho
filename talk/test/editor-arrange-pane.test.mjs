@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, frames, openTurned, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 
 describe('a figure with a caption in the fields', () => {
   const DECK = 'test-deck.html';
@@ -204,7 +204,7 @@ describe('a figure with a caption in the fields', () => {
       test(`the readout of a drag stays inside the visible canvas at its edges${zoom ? ' while zoomed in' : ''} (${platform})`, async (t) => {
         const page = await load(t, platform, FIGURES);
         await clickText(page, 'section.present figure img.for-light');
-        if (zoom) await exec(page, 'zoom.selection');
+        if (zoom) await page.evaluate('window.BeesonEditorShell.stage.setZoom(1)');
         await frames(page);
         const c = await canvasBox(page);
         const at = await page.evaluate(`(() => { const r = Reveal.getCurrentSlide().querySelector('figure img.for-light').getBoundingClientRect(); const x = Math.max(r.left, 0) + 20, y = Math.max(r.top, 0) + 20; return { x, y }; })()`);
@@ -221,51 +221,6 @@ describe('a figure with a caption in the fields', () => {
         }
         await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at2.x, y: at2.y, button: 'left', buttons: 0, clickCount: 1 });
         await frames(page);
-        assert.deepEqual(page.errors, []);
-      });
-    }
-  }
-
-  const seen = (page, selector) => page.evaluate(`(() => { const e = document.querySelector(${js(selector)}); return !!e && e.getClientRects().length > 0 && e.getBoundingClientRect().width > 0; })()`);
-  async function choose(page, bar, label) {
-    await clickText(page, await page.evaluate(`(() => {
-    const r = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${js(bar)}).getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`));
-    await frames(page);
-    const at = await page.evaluate(`(() => {
-    const item = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)});
-    if (!item) return null;
-    const r = item.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-    assert.ok(at, `the menu ${bar} does not have an item ${label}`);
-    await clickText(page, at);
-    await frames(page);
-  }
-
-  for (const platform of PLATFORMS) {
-    for (const width of [800, 1600]) {
-      if (platform === 'other') test(`View > Slide Only agrees with the navigator shown in a window ${width} px wide (${platform})`, async (t) => {
-        const page = await load(t, platform, 0, { width, height: 900 });
-        if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-        await frames(page);
-        const agree = async (why) => {
-          const nav = await seen(page, '.beeson-edit-nav');
-          assert.equal((await state(page, 'view.slideOnly')).checked, !nav, `Slide Only ${why}`);
-          return nav;
-        };
-        const first = await agree('at the start');
-        assert.equal(first, width > 1000, 'the navigator is hidden beside the inspector only in a narrow window');
-        await choose(page, 'View', 'Slide Only');
-        assert.equal(await agree('after Slide Only'), !first, 'Slide Only changes what is shown');
-        await choose(page, 'View', 'Slide Only');
-        assert.equal(await agree('after Slide Only twice'), first, 'a second Slide Only gives back what was shown');
-        if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-        await frames(page);
-        await agree('with the inspector open');
-        await choose(page, 'View', 'Slide Only');
-        await agree('after a third Slide Only');
         assert.deepEqual(page.errors, []);
       });
     }
@@ -369,47 +324,126 @@ describe('a figure with a caption in the fields', () => {
     });
   }
 
-  const sizeFields = async (page) => ({ w: await fieldValue(page, 'width'), h: await fieldValue(page, 'height'), angle: await fieldValue(page, 'angle') });
+  const sizeFields = async (page) => ({ w: await fieldValue(page, 'width'), h: await fieldValue(page, 'height') });
+  const placeFields = async (page) => ({ x: await fieldValue(page, 'x'), y: await fieldValue(page, 'y') });
+  const FIGURE = '<figure class="figure-box">';
+  const PICTURE = 'section.present figure img.for-light';
+  const SHIFT = { 30: '39px 10px', 60: '67px 39px', 90: '78px 78px', 200: '-27px 150px' };
+  async function turnedFigure(t, platform, deg) {
+    const page = await load(t, platform, FIGURES);
+    await openTurned(page, 'section.present figure.figure-box', FIGURE, `rotate: ${deg}deg; translate: ${SHIFT[deg]}`);
+    await clickText(page, PICTURE);
+    await frames(page);
+    return page;
+  }
+  const readout = (page) => page.evaluate(`document.querySelector('.beeson-offset:not([hidden])')?.textContent ?? ''`);
+  const release = (page, at) => page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'left', clickCount: 1 });
 
   for (const platform of ['other']) {
-    test(`a turned figure selected as one object keeps W and H of its picture with its caption at every angle (${platform})`, async (t) => {
-      const page = await load(t, platform, FIGURES);
-      await clickText(page, 'section.present figure img.for-light');
-      const rest = await sizeFields(page);
-      assert.deepEqual(rest, { w: 600, h: 875, angle: 0 });
-      for (const deg of [30, 60, 90, 0]) {
-        await typeField(page, 'angle', deg);
-        assert.deepEqual(await sizeFields(page), { ...rest, angle: deg }, `at ${deg} degrees`);
+    test(`the fields of a turned figure give the place and the size that it has without its rotation (${platform})`, async (t) => {
+      const upright = await load(t, platform, FIGURES);
+      await clickText(upright, PICTURE);
+      const size = await sizeFields(upright), place = await placeFields(upright);
+      assert.deepEqual(size, { w: 600, h: 875 });
+      for (const deg of [30, 60, 90]) {
+        const page = await turnedFigure(t, platform, deg);
+        assert.deepEqual(await sizeFields(page), size, `at ${deg} degrees`);
+        const at = await placeFields(page);
+        assert.ok(near(at.x, place.x, 1) && near(at.y, place.y, 1), `at ${deg} degrees X and Y are ${js(at)}, not ${js(place)}`);
+        assert.deepEqual(page.errors, []);
       }
-      const rotor = await page.evaluate(`(() => { const r = document.querySelector('.beeson-rotor'); const b = r.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rotor.x, y: rotor.y });
-      await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: rotor.x, y: rotor.y, button: 'left', buttons: 1, clickCount: 1 });
-      for (let i = 1; i <= 10; i++) await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rotor.x + 12 * i, y: rotor.y, button: 'left', buttons: 1 });
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: rotor.x + 120, y: rotor.y, button: 'left', buttons: 0, clickCount: 1 });
+    });
+
+    test(`a typed Width or Height of a turned figure comes back as typed and keeps its X and Y (${platform})`, async (t) => {
+      for (const deg of [30, 90, 200]) {
+        const page = await turnedFigure(t, platform, deg);
+        const rest = await placeFields(page);
+        await typeField(page, 'height', 875);
+        assert.equal(await render(page), page.source, 'a typed Height of 875 changes the file');
+        for (const [id, v] of [['width', 500], ['height', 700]]) {
+          const before = await render(page);
+          await typeField(page, id, v);
+          assert.ok(near(await fieldValue(page, id), v, 1), `a typed ${id} of ${v} at ${deg} degrees reads ${await fieldValue(page, id)}`);
+          const at = await placeFields(page);
+          assert.ok(near(at.x, rest.x, 1) && near(at.y, rest.y, 1), `a typed ${id} at ${deg} degrees moves the figure from ${js(rest)} to ${js(at)}`);
+          await checkEdit(page, `turned-${id}-${deg}-${platform}.html`, before);
+          await clickText(page, PICTURE);
+          await frames(page);
+        }
+        assert.match(await render(page), new RegExp(`<figure class="figure-box" style="[^"]*rotate: ${deg}deg`), 'the figure loses its rotation');
+        assert.deepEqual(page.errors, []);
+      }
+    });
+
+    test(`a typed X or Y of a turned figure and of turned text reads back, and the readout of a nudge and of a drag gives both (${platform})`, async (t) => {
+      const page = await turnedFigure(t, platform, 30);
+      const agrees = async (read, what) => {
+        const [, x, y] = /x:\s*(-?\d+) px\s+y:\s*(-?\d+) px/.exec(read) ?? [];
+        const at = await placeFields(page);
+        assert.ok(near(Number(x), at.x, 1) && near(Number(y), at.y, 1), `the readout of ${what} is ${js(read)}, and the fields are ${js(at)}`);
+      };
+      const typed = async () => {
+        for (const [id, v] of [['x', 900], ['y', 100]]) {
+          await typeField(page, id, v);
+          assert.equal(await fieldValue(page, id), v, `a typed ${id} of ${v}`);
+        }
+        await page.evaluate('document.activeElement?.blur()');
+        await press(page, 'ArrowRight');
+        await frames(page);
+      };
+      await typed();
+      await agrees(await readout(page), 'a nudge of the figure');
+      const from = await center(page, PICTURE), to = { x: from.x - 100, y: from.y + 30 };
+      await drag(page, from, { dx: -100, dy: 30, hold: true });
+      const read = await readout(page);
+      await release(page, to);
       await frames(page);
-      const turned = await sizeFields(page);
-      assert.ok(turned.angle > 5, `the handle turned the figure: ${js(turned)}`);
-      assert.deepEqual({ w: turned.w, h: turned.h }, { w: rest.w, h: rest.h }, `after the rotate handle: ${js(turned)}`);
-      await checkEdit(page, `r13-2-turned-${platform}.html`);
+      await agrees(read, 'a drag of the figure');
+      page.source = await render(page);
+      await openTurned(page, 'section.present > h2', '<h2>Figures are', 'rotate: 30deg');
+      await clickText(page, 'section.present > h2');
+      await press(page, 'Escape');
+      await frames(page);
+      await typed();
+      await agrees(await readout(page), 'a nudge of the heading');
+      assert.match(await render(page), /<h2 style="[^"]*rotate: 30deg[^"]*">Figures are/);
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a typed Height of a turned figure comes back as typed and gives the same size at Angle 0 (${platform})`, async (t) => {
-      const page = await load(t, platform, FIGURES);
-      await clickText(page, 'section.present figure img.for-light');
-      await typeField(page, 'angle', 29);
-      const turned = await render(page);
-      await typeField(page, 'height', 875);
-      assert.deepEqual(await sizeFields(page), { w: 600, h: 875, angle: 29 });
-      assert.equal(await render(page), turned, 'a typed Height of 875 changes the file');
-      await typeField(page, 'height', 700);
-      const at29 = await sizeFields(page);
-      assert.ok(near(at29.h, 700, 2) && at29.angle === 29, `the typed Height reads ${js(at29)}`);
-      const typed = await render(page);
-      await typeField(page, 'angle', 0);
-      const at0 = await sizeFields(page);
-      assert.ok(near(at0.h, 700, 2) && near(at0.w, at29.w, 1), `at Angle 0 the size is ${js(at0)} against ${js(at29)}`);
-      await checkEdit(page, `r13-2-turned-height-${platform}.html`, typed);
+    test(`the corner grip of a turned figure resizes it with the corner across kept, and the readout gives W and H (${platform})`, async (t) => {
+      const page = await turnedFigure(t, platform, 30);
+      const grip = (h) => center(page, `.beeson-grip[data-handle="${h}"]:not([hidden])`);
+      assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('.beeson-grip[data-handle="se"]')).cursor`), 'ns-resize');
+      const across = await grip('nw'), from = await grip('se');
+      await drag(page, from, { dx: 60, dy: 60, hold: true });
+      const read = await readout(page);
+      await release(page, { x: from.x + 60, y: from.y + 60 });
+      await frames(page);
+      const [, w, h] = /w:\s*(\d+) px\s+h:\s*(\d+) px/.exec(read) ?? [];
+      const size = await sizeFields(page), kept = await grip('nw');
+      assert.ok(size.w > 620, `the grip does not resize the figure: ${js(size)}`);
+      assert.ok(near(Number(w), size.w, 1) && near(Number(h), size.h, 1), `the readout ${js(read)} against the fields ${js(size)}`);
+      assert.ok(near(kept.x, across.x, 3) && near(kept.y, across.y, 3), `the corner across moves from ${js(across)} to ${js(kept)}`);
+      await checkEdit(page, `turned-grip-${platform}.html`);
+      assert.deepEqual(page.errors, []);
+    });
+
+    test(`a turned figure is reported only over a text that its picture covers (${platform})`, async (t) => {
+      const page = await turnedFigure(t, platform, 30);
+      const report = async () => {
+        await exec(page, 'slide.layout.wide');
+        await exec(page, 'slide.layout.content');
+        await frames(page);
+        await clickText(page, PICTURE);
+        return { outlined: await page.evaluate(`[...Reveal.getCurrentSlide().querySelectorAll('.beeson-overflow')].map((el) => el.localName)`), message: (await page.evaluate('window.BeesonEditor.status()')).message };
+      };
+      const clear = await report();
+      assert.deepEqual(clear.outlined, [], js(clear));
+      assert.doesNotMatch(clear.message, / (under|over) a /);
+      await typeField(page, 'x', 200);
+      const over = await report();
+      assert.ok(over.outlined.includes('p'), js(over));
+      assert.match(over.message, /\d+ texts? (is|are) under a picture/);
       assert.deepEqual(page.errors, []);
     });
 
@@ -428,10 +462,8 @@ describe('a figure with a caption in the fields', () => {
 });
 
 describe('Height typed into the Arrange pane', () => {
-  const PLATFORMS = ['mac', 'other'];
   const FIGURES = 4;
   const IMG = 'section.present figure img.for-light';
-  const ROWS = 'test/pages/editor-r27-2.html';
   const PANEL = '#beeson-edit-panel-format';
 
   let browser;
@@ -446,7 +478,6 @@ describe('Height typed into the Arrange pane', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
 
@@ -571,104 +602,9 @@ describe('Height typed into the Arrange pane', () => {
       assert.deepEqual(page.errors, []);
     });
   }
-
-  const rows = (page) => page.evaluate(`(() => {
-  const k = Reveal.getScale();
-  return [...document.querySelectorAll('.reveal section.present table tr')].map((tr) => Math.round(tr.getBoundingClientRect().height / k));
-})()`);
-  const cell = (r, c) => `.reveal section.present table tr:nth-child(${r + 1}) > :nth-child(${c + 1})`;
-
-  const cellMenu = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu.cell .item .label')].map((l) => l.textContent)`);
-  const itemOf = (page, menu, label) => page.evaluate(`(() => {
-  const b = [...document.querySelectorAll('.beeson-edit-menu${menu} .item')].find((b) => b.getClientRects().length && b.querySelector('.label')?.textContent === ${js(label)});
-  if (!b) return null;
-  const r = b.getBoundingClientRect();
-  return { x: r.left + 20, y: r.top + r.height / 2, enabled: b.getAttribute('aria-disabled') !== 'true' };
-})()`);
-
-  const FIT_MOON = ['<tr style="height: 160px"><td>Moon</td>', '<tr><td>Moon</td>'];
-  const FIT_EUROPA = ['<td style="height: 140px">Europa</td>', '<td>Europa</td>'];
-
-  for (const platform of PLATFORMS) {
-    test(`Resize Row to Fit Content of the cell menu fits the row of the caret to its content (${platform})`, async (t) => {
-      const page = await load(t, platform, ROWS, 0);
-      const before = await rows(page);
-      assert.ok(before[1] >= 160 && before[2] >= 140, `the written heights are not drawn: ${js(before)}`);
-      await click(page, cell(1, 0));
-      await click(page, cell(1, 0), { button: 'right' });
-      await page.waitFor(`!!document.querySelector('.beeson-edit-menu.cell')`);
-      const labels = await cellMenu(page);
-      const i = labels.indexOf('Resize Row to Fit Content');
-      assert.ok(i >= 0, `the cell menu does not have Resize Row to Fit Content: ${labels.join(', ')}`);
-      assert.ok(Math.abs(i - labels.indexOf('Resize Column to Fit Content')) === 1, `the row item is not beside the column item: ${labels.join(', ')}`);
-      const item = await itemOf(page, '.cell', 'Resize Row to Fit Content');
-      assert.ok(item.enabled);
-      await click(page, item);
-      await sleep(150);
-      await byteExact(page, [FIT_MOON]);
-      const after = await rows(page);
-      assert.ok(after[1] < 100 && Math.abs(after[1] - after[3]) <= 2, `the row is not fitted to its content: ${js(after)}`);
-      assert.equal(after[2], before[2], 'another row changed');
-      assert.equal((await state(page, 'edit.undo')).label, 'Undo Resize Row to Fit Content');
-      await undo(page);
-      await byteExact(page);
-      assert.equal((await state(page, 'edit.undo')).enabled, false);
-      await redo(page);
-      await byteExact(page, [FIT_MOON]);
-      const edited = await render(page);
-      const { text } = await saveAndReopen(page, `r27-2-row-${platform}.html`);
-      assert.equal(text, edited);
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`Resize Row to Fit Content of the Table pane fits the rows of a range, as one entry of the history (${platform})`, async (t) => {
-      const page = await load(t, platform, ROWS, 0);
-      if (!(await state(page, 'shell.format')).checked) await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
-      await click(page, cell(1, 1));
-      await click(page, cell(2, 1), { modifiers: 'Shift' });
-      await sleep(100);
-      assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane`), 'table');
-      const at = await page.evaluate(`(() => { const b = document.querySelector('${PANEL} button[data-command="table.fitRow"]'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, title: b.title || b.getAttribute('aria-label') || b.textContent }; })()`);
-      assert.ok(at, 'the Table pane does not have Resize Row to Fit Content');
-      assert.equal(at.title, 'Resize Row to Fit Content');
-      await click(page, at);
-      await sleep(150);
-      await byteExact(page, [FIT_MOON, FIT_EUROPA]);
-      const after = await rows(page);
-      assert.ok(Math.abs(after[1] - after[3]) <= 2 && Math.abs(after[2] - after[3]) <= 2, `the rows are not fitted: ${js(after)}`);
-      await undo(page);
-      await byteExact(page);
-      assert.equal((await state(page, 'edit.undo')).enabled, false, 'the fit is more than one entry of the history');
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`Format > Table has Resize Row to Fit Content, dimmed on a row without a written height (${platform})`, async (t) => {
-      const page = await load(t, platform, ROWS, 0);
-      await click(page, cell(3, 0));
-      await sleep(100);
-      assert.equal((await state(page, 'table.fitRow')).enabled, false, 'the command is not dimmed on a row without a height');
-      await click(page, cell(2, 0));
-      await sleep(100);
-      assert.equal((await state(page, 'table.fitRow')).enabled, true);
-      assert.equal((await state(page, 'table.fitRow')).label, 'Resize Row to Fit Content');
-      await click(page, await page.evaluate(`(() => { const r = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent === 'Format').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
-      const table = await itemOf(page, '', 'Table');
-      assert.ok(table, 'the Format menu does not have Table');
-      await click(page, table);
-      await sleep(100);
-      const item = await itemOf(page, '', 'Resize Row to Fit Content');
-      assert.ok(item?.enabled, 'Format > Table does not have Resize Row to Fit Content');
-      await click(page, item);
-      await sleep(150);
-      await byteExact(page, [FIT_EUROPA]);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
 });
 
 describe('a Height that no whole width gives', () => {
-  const PLATFORMS = ['mac', 'other'];
   const FIGURES = 4;
   const IMG = '.reveal section.present figure img.for-light';
   const DECK = 'test/pages/editor-r31-2.html';
@@ -689,7 +625,6 @@ describe('a Height that no whole width gives', () => {
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
-  const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : ', ' + js(arg)})).then(() => true)`);
 
   async function load(t, platform, deck, slide) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
@@ -782,17 +717,20 @@ describe('a Height that no whole width gives', () => {
       });
     }
 
-    test(`a typed Height that no width gives is solved in less than 100 ms on slide 5, and undone, redone, and saved byte for byte (${platform})`, async (t) => {
+    test(`a typed Height that no width gives is solved with fewer than 100 layouts of slide 5, and undone, redone, and saved byte for byte (${platform})`, async (t) => {
       const page = await load(t, platform, 'test-deck.html', FIGURES);
       await click(page, IMG);
       await sleep(100);
-      const times = [];
+      await page.send('Performance.enable');
+      const layouts = async () => (await page.send('Performance.getMetrics')).metrics.find((m) => m.name === 'LayoutCount').value;
       for (const h of [200, 422, 496, 437]) {
-        times.push(await page.evaluate(`(() => { const t0 = performance.now(); window.BeesonEditor.exec('arrange.setSize', { h: ${h} }); return performance.now() - t0; })()`));
+        const before = await layouts();
+        await page.evaluate(`(window.BeesonEditor.exec('arrange.setSize', { h: ${h} }), true)`);
+        const count = (await layouts()) - before;
+        assert.ok(count < 100, `a typed height of ${h} took ${count} layouts`);
         await undo(page);
         await byteExact(page);
       }
-      assert.ok(Math.min(...times) < 100, `a typed height took ${times.map((x) => x.toFixed(0)).join(', ')} ms`);
       await typeField(page, 'height', 422);
       const edited = await render(page);
       await undo(page);
@@ -801,85 +739,6 @@ describe('a Height that no whole width gives', () => {
       assert.equal(await render(page), edited);
       const { text } = await saveAndReopen(page, `r31-2-height-${platform}.html`);
       assert.equal(text, edited);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  const cell = (r, c) => `.reveal section.present table tr:nth-child(${r + 1}) > :nth-child(${c + 1})`;
-
-  async function selectTable(page) {
-    await clickText(page, cell(1, 0));
-    await sleep(100);
-    await press(page, 'Escape');
-    await sleep(100);
-    await press(page, 'Escape');
-    await sleep(100);
-    assert.deepEqual(await page.evaluate('window.BeesonEditor.selection().map((e) => e.localName)'), ['table']);
-  }
-  const widths = (text, n) => [...text.split('<section')[n + 1].split('</tr>')[0].matchAll(/<t[hd][^>]*>/g)].map((m) => /width: (\d+)px/.exec(m[0])?.[1] ?? null).map((w) => (w ? Number(w) : null));
-  const lines = (page) => page.evaluate(`[...document.querySelectorAll(${js(cell(1, 0).replace(':nth-child(1)', '*'))})].map((c) => {
-  const r = document.createRange();
-  r.selectNodeContents(c);
-  return new Set([...r.getClientRects()].map((b) => Math.round(b.top))).size;
-})`);
-
-  for (const platform of PLATFORMS) {
-
-    if (platform === 'other') test(`Resize Column to Fit Content fits every column of a table selected as an object, as one entry of the history (${platform})`, async (t) => {
-      const page = await load(t, platform, DECK, 1);
-      assert.ok((await lines(page)).some((n) => n > 1), 'a cell of the second row is on one line before the fit');
-      await selectTable(page);
-      assert.equal((await state(page, 'table.fitColumn')).enabled, true, 'Resize Column to Fit Content is dimmed with the table selected');
-      if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-      await frames(page);
-      assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane`), 'table');
-      const at = await page.evaluate(`(() => { const b = document.querySelector('${PANEL} button[data-command="table.fitColumn"]'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, disabled: b.disabled || b.getAttribute('aria-disabled') === 'true' }; })()`);
-      assert.ok(at && !at.disabled, 'the button Fit to Content of the Columns section is dimmed');
-      await click(page, at);
-      await sleep(150);
-      const edited = await render(page);
-      const [a, b] = widths(edited, 1);
-      assert.ok(a > 90 && b > 90, `the columns are not fitted: ${js([a, b])}`);
-      assert.deepEqual(await lines(page), [1, 1], 'a cell of the second row is not on one line');
-      assert.equal((await state(page, 'edit.undo')).label, 'Undo Resize Column to Fit Content');
-      await undo(page);
-      await byteExact(page);
-      assert.equal((await state(page, 'edit.undo')).enabled, false, 'the fit is more than one entry of the history');
-      await redo(page);
-      assert.equal(await render(page), edited);
-      const { text } = await saveAndReopen(page, `r31-2-fit-${platform}.html`);
-      assert.equal(text, edited);
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`Resize Column to Fit Content sets the widest text of the column of the caret on one line (${platform})`, async (t) => {
-      const page = await load(t, platform, DECK, 1);
-      await click(page, cell(1, 0));
-      await sleep(100);
-      await exec(page, 'table.fitColumn');
-      await sleep(100);
-      assert.deepEqual(await lines(page), [1, 1], 'Distant retrograde is not on one line');
-      assert.equal(widths(await render(page), 1)[1], 90, 'another column changed');
-      await undo(page);
-      await byteExact(page);
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`Resize Column to Fit Content of Format > Table fits every column of a table selected as an object, and is dimmed on a table without a column to fit (${platform})`, async (t) => {
-      const page = await load(t, platform, DECK, 1);
-      await selectTable(page);
-      const item = (await page.evaluate(`window.BeesonEditorShell.menuItems('Format', 'Table')`)).find((i) => i.command === 'table.fitColumn');
-      assert.ok(item, 'Format > Table does not have Resize Column to Fit Content');
-      await exec(page, 'table.fitColumn');
-      await sleep(100);
-      const [a, b] = widths(await render(page), 1);
-      assert.ok(a > 90 && b > 90, `the columns are not fitted: ${js([a, b])}`);
-      await undo(page);
-      await byteExact(page);
-      await page.evaluate('Reveal.slide(2)');
-      await frames(page);
-      await selectTable(page);
-      assert.equal((await state(page, 'table.fitColumn')).enabled, false, 'the command is not dimmed on a table whose first row is one merged cell');
       assert.deepEqual(page.errors, []);
     });
   }

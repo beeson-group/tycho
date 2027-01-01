@@ -98,6 +98,7 @@ const PURGE_MS = 60 * 60_000;
 const BUSY_MS = 3000;
 const STALLED_MS = 120_000;
 const REQUEST_MS = 30 * 60_000;
+const LANDING = '/landing/index.html';
 type Face = 'dashboard' | 'deck' | 'show';
 const digest = (text: string) => createHash('sha256').update(text).digest();
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -352,21 +353,28 @@ function serveStaticSpa(req: IncomingMessage, res: ServerResponse, webDistDir: s
   let target: string | null = null;
   if (candidate.startsWith(resolve(webDistDir)) && existsSync(candidate) && statSync(candidate).isFile()) {
     target = candidate;
-  } else if (!pathname.startsWith('/api/') && !pathname.startsWith('/p/') && !pathname.startsWith('/s/')) {
+  } else if (!/^\/(api|landing|p|s)\//.test(pathname)) {
     const fallback = join(webDistDir, 'index.html');
     if (existsSync(fallback)) target = fallback;
   }
   if (!target) return false;
   const ext = extname(target).toLowerCase();
   const info = statSync(target);
-  const immutable = pathname.startsWith('/assets/');
+  const immutable = pathname.startsWith('/assets/') || /^\/landing\/[^/]+$/.test(pathname);
   const contentType = MIME[ext] ?? 'application/octet-stream';
+  const range = rangeOf(req.headers.range, info.size);
   const headers: Record<string, string> = {
     'Content-Type': contentType,
-    'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+    'Cache-Control': pathname === LANDING ? 'no-store' : immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+    'Accept-Ranges': 'bytes',
+    ETag: `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`,
   };
-  const enc = req.method !== 'HEAD' && info.size >= COMPRESS_MIN && info.size <= COMPRESS_FILE_MAX && COMPRESSIBLE_TYPE.test(contentType) ? pickEncoding(req.headers['accept-encoding']) : null;
+  const enc = !range && req.method !== 'HEAD' && info.size >= COMPRESS_MIN && info.size <= COMPRESS_FILE_MAX && COMPRESSIBLE_TYPE.test(contentType) ? pickEncoding(req.headers['accept-encoding']) : null;
   if (COMPRESSIBLE_TYPE.test(contentType) && info.size >= COMPRESS_MIN) addVary(headers, 'Accept-Encoding');
+  if (req.headers['if-none-match'] === headers.ETag) {
+    res.writeHead(304, headers).end();
+    return true;
+  }
   if (enc) {
     const key = `${target}\0${info.size}\0${Math.floor(info.mtimeMs)}\0${enc}\0${immutable ? 'hi' : 'lo'}`;
     void cachedCompress(key, () => readFile(target), enc, immutable).then(
@@ -383,12 +391,17 @@ function serveStaticSpa(req: IncomingMessage, res: ServerResponse, webDistDir: s
     );
     return true;
   }
-  res.writeHead(200, { ...headers, 'Content-Length': String(info.size) });
+  if (range === 'bad') {
+    res.writeHead(416, { ...headers, 'Content-Range': `bytes */${info.size}` }).end();
+    return true;
+  }
+  if (range) res.writeHead(206, { ...headers, 'Content-Length': String(range.end - range.start + 1), 'Content-Range': `bytes ${range.start}-${range.end}/${info.size}` });
+  else res.writeHead(200, { ...headers, 'Content-Length': String(info.size) });
   if (req.method === 'HEAD') {
     res.end();
     return true;
   }
-  if (!res.destroyed) pipeline(createReadStream(target), res, () => {});
+  if (!res.destroyed) pipeline(createReadStream(target, range ?? {}), res, () => {});
   return true;
 }
 
@@ -511,6 +524,7 @@ export async function startAppServer(
     return run;
   };
   let publicUrl = config.publicUrl;
+  const githubEnabled = !!(config.githubClientId && config.githubClientSecret);
   let dashboardOrigin = '';
   let deckOrigin: string | null = null;
   let showOrigin: string | null = null;
@@ -732,7 +746,7 @@ export async function startAppServer(
 
     if (path === '/api/config' && method === 'GET') {
       writeJson(res, 200, {
-        githubEnabled: !!(config.githubClientId && config.githubClientSecret),
+        githubEnabled,
         githubAppEnabled: !!(config.githubAppId && config.githubAppPrivateKey),
         devAuth: config.devAuth,
         currentThemeVersion: config.currentThemeVersion,
@@ -751,7 +765,7 @@ export async function startAppServer(
     }
 
     if (path === '/api/auth/github' && method === 'GET') {
-      if (!config.githubClientId || !config.githubClientSecret) {
+      if (!githubEnabled) {
         writeJson(res, 503, { error: 'GitHub OAuth is not configured on this server' });
         return;
       }
@@ -2255,7 +2269,10 @@ export async function startAppServer(
       return;
     }
 
-    if (face === 'dashboard' && serveStaticSpa(req, res, config.webDistDir, pathname)) return;
+    if (face === 'dashboard') {
+      const signedOut = githubEnabled && !config.devAuth && (pathname === '/' || pathname === '/login') && !(await currentUser(req, store, config.secureCookies).catch(() => true));
+      if ((signedOut && serveStaticSpa(req, res, config.webDistDir, LANDING)) || serveStaticSpa(req, res, config.webDistDir, pathname)) return;
+    }
 
     writeJson(res, 404, { error: 'not found' });
   }

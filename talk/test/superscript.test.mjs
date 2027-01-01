@@ -58,7 +58,7 @@ test('a sup is raised and a sub is lowered in running text, and the lines around
 });
 
 for (const platform of ['other']) {
-  test(`a number set with Superscript keeps the space typed after it out of the sup, and the typing goes on at the caret on ${platform}`, async () => {
+  test(`a number raised with ^ keeps the space typed after it out of the sup, and the typing goes on at the caret on ${platform}`, async () => {
     const page = await browser.newPage();
     await page.goto(`${server.origin}/${LAYOUTS}?edit&still&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
@@ -79,12 +79,8 @@ for (const platform of ['other']) {
       return true;
     })()`);
     assert.ok(placed, 'the paragraph of the slide is not found');
-    const superscript = () => page.evaluate(`Promise.resolve(window.BeesonEditor.exec('text.superscript')).then(() => true)`);
-    await superscript();
-    await typeKeys(page, '2');
+    await typeKeys(page, '^2');
     await page.waitFor(`window.BeesonEditor.render().includes('A paragraph<sup>2</sup> with')`);
-    await superscript();
-    assert.equal(await page.evaluate(`window.BeesonEditor.state('text.superscript').checked`), false);
     for (const key of [' ', 'a', 'n', 'd']) {
       const before = await page.evaluate('window.BeesonEditor.render().length');
       await typeKeys(page, key);

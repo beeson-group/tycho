@@ -13,7 +13,6 @@ describe('the first click selects the figure', () => {
   const FIGURES = [{ n: 0, name: 'a pair' }, { n: 1, name: 'one image' }];
   const IMG = '.reveal section.present figure.figure-box > img';
   const CAPTION = '.reveal section.present figure.figure-box > figcaption';
-  const OVER = '.reveal section.present > p:nth-of-type(2)';
   const PANEL = '#beeson-edit-panel-format';
   const BAR = 'dialog.beeson-mask-bar';
   const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
@@ -53,7 +52,7 @@ describe('the first click selects the figure', () => {
 })()`);
   const underPicture = (now) => near(now.dx, 0) && near(now.dy, 16 * now.k);
   const underBox = (now) => near(now.bx, 0) && near(now.by, 16 * now.k);
-  const shownFrames = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-frame.selected, .beeson-frame.union')].filter((f) => !f.hidden && f.getBoundingClientRect().width).map((f) => { const r = f.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; })`);
+  const shownFrames = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-frame.selected')].filter((f) => !f.hidden && f.getBoundingClientRect().width).map((f) => { const r = f.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; })`);
   const shownGrips = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-grip')].filter((g) => !g.hidden && g.getBoundingClientRect().width).length`);
   const tabs = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].map((b) => b.textContent)`);
   const showTab = async (page, name) => {
@@ -233,8 +232,8 @@ describe('the first click selects the figure', () => {
   }
 
   const KEYS = {
-    mac: { front: 'Mod+Shift+F', forward: 'Mod+Alt+Shift+F', backward: 'Mod+Alt+Shift+B', back: 'Mod+Shift+B', group: 'Mod+Alt+G', ungroup: 'Mod+Alt+Shift+G', lock: 'Mod+L', unlock: 'Mod+Alt+L', remove: 'Backspace', duplicate: 'Mod+D', free: 'Meta' },
-    other: { front: 'Mod+Shift+ArrowUp', forward: 'Mod+ArrowUp', backward: 'Mod+ArrowDown', back: 'Mod+Shift+ArrowDown', group: 'Mod+G', ungroup: 'Mod+Shift+G', lock: 'Mod+L', unlock: 'Mod+Shift+L', remove: 'Delete', duplicate: 'Mod+D', free: 'Alt' },
+    mac: { front: 'Mod+Shift+F', forward: 'Mod+Alt+Shift+F', backward: 'Mod+Alt+Shift+B', back: 'Mod+Shift+B', lock: 'Mod+L', unlock: 'Mod+Alt+L', remove: 'Backspace', duplicate: 'Mod+D', free: 'Meta' },
+    other: { front: 'Mod+Shift+ArrowUp', forward: 'Mod+ArrowUp', backward: 'Mod+ArrowDown', back: 'Mod+Shift+ArrowDown', lock: 'Mod+L', unlock: 'Mod+Shift+L', remove: 'Delete', duplicate: 'Mod+D', free: 'Alt' },
   };
 
   const [PAIR, ONE] = FIGURES;
@@ -355,9 +354,9 @@ describe('the first click selects the figure', () => {
       await saved(page, last);
     });
 
-    if (mode === 'dark') test(`Group, Ungroup, Lock, and Unlock act on the figure from the figure and from its picture (${named(combo)})`, async (t) => {
+    if (mode === 'dark') test(`Lock and Unlock act on the figure from the figure and from its picture (${named(combo)})`, async (t) => {
       const page = await load(t, platform, mode, n);
-      const { fig, over } = page.parts;
+      const { fig } = page.parts;
       for (const from of ['figure', 'picture']) {
         await pick(page, from);
         const was = await selected(page);
@@ -386,21 +385,6 @@ describe('the first click selects the figure', () => {
         assert.equal(await render(page), locked, 'a redo of Lock does not lock the figure again');
         await undo(page);
       }
-      const grouped = await check(page, 'Group', async () => {
-        await click(page, OVER, { modifiers: 'Shift' });
-        await press(page, keys.group);
-        await frames(page);
-        assert.deepEqual(await selected(page), ['figure.figure-box', 'p'], 'Group does not select the figure and the paragraph');
-        return false;
-      }, (edited) => assert.deepEqual(changedTags(page.source, edited), { [fig]: '<figure class="figure-box" data-group="g1">', [over]: '<p style="translate: 0px 80px" data-group="g1">' }));
-      await saved(page, grouped);
-      const last = await check(page, 'Ungroup', async () => {
-        await press(page, keys.ungroup);
-        await frames(page);
-        assert.deepEqual(await selected(page), ['figure.figure-box', 'p'], 'Ungroup does not select the figure and the paragraph');
-        return false;
-      }, (edited) => assert.equal(edited, SOURCE), { first: 2 });
-      await saved(page, last);
     });
 
     if (mode === 'dark') test(`Cut, Copy and Paste, Duplicate, and Delete act on the figure from the figure and from its picture (${named(combo)})`, async (t) => {
@@ -508,7 +492,7 @@ describe('the first click selects the figure', () => {
       await saved(page, edited, ['clip-dark.mp4', 'clip-dark.png']);
     });
 
-    if (platform === 'other') test(`the rotation, the flips, Edit Mask, Replace, and the Image pane act on the picture alone, and on both images of a pair (${named(combo)})`, async (t) => {
+    if (platform === 'other') test(`Edit Mask, Replace, and the Image pane act on the picture alone, and on both images of a pair (${named(combo)})`, async (t) => {
       const page = await load(t, platform, mode, n);
       const { imgs } = page.parts;
       const styled = (re) => (edited) => {
@@ -518,26 +502,6 @@ describe('the first click selects the figure', () => {
         assert.match(styles[0] ?? '', re);
         assert.ok(styles.every((s) => s === styles[0]), `the images of the pair are given the styles ${js(styles)}`);
       };
-      const picture = { froms: ['picture'] };
-      await check(page, 'a turn by the rotate handle', async () => {
-        const rest = await rectOf(page, CAPTION);
-        await drag(page, await rectOf(page, '.beeson-rotor:not([hidden])'), { dx: 160, dy: 0 });
-        await frames(page);
-        const now = await rectOf(page, CAPTION);
-        assert.ok(near(now.left, rest.left) && near(now.top, rest.top), 'the caption is moved by a turn of the picture');
-      }, styled(/^rotate: \d+deg$/), picture);
-      await check(page, 'a typed angle', () => typeField(page, 'angle', 30), styled(/^rotate: 30deg$/), picture);
-      await check(page, 'Flip Horizontal', () => exec(page, 'arrange.flipHorizontal'), styled(/^scale: -1 1$/));
-      await check(page, 'Flip Vertical', () => exec(page, 'arrange.flipVertical'), styled(/^scale: 1 -1$/));
-      await check(page, 'Edit Mask', async () => {
-        await exec(page, 'image.editMask');
-        await page.waitFor(`!!document.querySelector('${BAR}[open]')`);
-        await clickText(page, `${BAR} button[title="Edit Mask"]`);
-        await drag(page, await rectOf(page, '.beeson-mask-window i[data-handle=se]'), { dx: -120, dy: -120 });
-        await press(page, 'Enter');
-        await frames(page);
-        assert.equal(await page.evaluate(`!!document.querySelector('${BAR}[open]')`), false, 'Enter does not close Edit Mask');
-      }, styled(/clip-path: inset\(/), picture);
       const shownOnly = (re) => (edited) => {
         const c = changedTags(page.source, edited);
         assert.deepEqual(Object.keys(c), [imgs[0]], `the edit changes ${js(c)}`);
@@ -549,7 +513,15 @@ describe('the first click selects the figure', () => {
     })()`), shownOnly(/ src="figures\/replaced[^"]*\.png"/), {
         same: (text) => text.replace(/figures\/replaced(-\d+)?\.png/g, 'figures/replaced.png'),
       });
-      const last = await check(page, 'an alt text', () => exec(page, 'figure.alt', { value: 'A new alt text' }), shownOnly(/ alt="A new alt text"/));
+      const last = await check(page, 'Edit Mask', async () => {
+        await exec(page, 'image.editMask');
+        await page.waitFor(`!!document.querySelector('${BAR}[open]')`);
+        await clickText(page, `${BAR} button[title="Edit Mask"]`);
+        await drag(page, await rectOf(page, '.beeson-mask-window i[data-handle=se]'), { dx: -120, dy: -120 });
+        await press(page, 'Enter');
+        await frames(page);
+        assert.equal(await page.evaluate(`!!document.querySelector('${BAR}[open]')`), false, 'Enter does not close Edit Mask');
+      }, styled(/clip-path: inset\(/), { froms: ['picture'] });
       await saved(page, last);
     });
   }
@@ -557,7 +529,6 @@ describe('the first click selects the figure', () => {
 
 describe('the caption moved with its image', () => {
   const PLATFORMS = ['mac', 'other'];
-  const TABLES = 'test/pages/editor-tables.html';
   const PAIR = { deck: 'test/pages/editor-figure.html', n: 0 };
   const EQUATIONS = 3;
   const FIGURE = 4;
@@ -717,7 +688,7 @@ describe('the caption moved with its image', () => {
       await roundTrip(page);
     });
 
-    test(`the keys, the fields, and Reset Position move the caption with the image, and a rotation does not (${platform})`, async (t) => {
+    test(`the keys, the fields, and Reset Position move the caption with the image (${platform})`, async (t) => {
       const page = await load(t, platform);
       await selectPicture(page, IMG);
       const rest = await captionFromPicture(page);
@@ -744,17 +715,6 @@ describe('the caption moved with its image', () => {
       await exec(page, 'arrange.resetPosition');
       await frames(page);
       underBox(await captionFromPicture(page), 'after Reset Position');
-      await roundTrip(page);
-      await reselect(page);
-
-      const before = await captionFromPicture(page);
-      const text = await render(page);
-      await exec(page, 'arrange.setRotation', { deg: 30 });
-      await frames(page);
-      const turned = await captionFromPicture(page);
-      assert.ok(Math.abs(turned.caption.left - before.caption.left) <= 1 && Math.abs(turned.caption.top - before.caption.top) <= 1, 'the caption is moved by a rotation of the image');
-      const captionTag = (s) => s.match(/<figcaption[^>]*>/g);
-      assert.deepEqual(captionTag(await render(page)), captionTag(text));
       await roundTrip(page);
     });
 
@@ -868,33 +828,6 @@ describe('the caption moved with its image', () => {
       await byteExact(page);
     });
 
-  }
-
-  for (const platform of ['other']) {
-    test(`a table is displayed without a rotate handle, and no rotation acts on it (${platform})`, async (t) => {
-      const page = await load(t, platform, { deck: TABLES, n: 1 });
-      const rotor = () => page.evaluate(`(() => { const r = document.querySelector('.beeson-rotor'); return !!r && !r.hidden && getComputedStyle(r).display !== 'none'; })()`);
-      const cell = (r, c) => `.reveal section.present table tr:nth-child(${r + 1}) > :nth-child(${c + 1})`;
-      const a = await centerOf(page, cell(1, 0));
-      const b = await centerOf(page, cell(2, 1));
-      await drag(page, a, { dx: b.x - a.x, dy: b.y - a.y });
-      await frames(page);
-      assert.equal(await rotor(), false, 'a rotate handle is drawn on a range of cells');
-      await click(page, cell(0, 0));
-      await press(page, 'Escape');
-      await frames(page);
-      if ((await selected(page))[0] !== 'table') await press(page, 'Escape');
-      await frames(page);
-      assert.deepEqual(await selected(page), ['table']);
-      assert.equal(await rotor(), false, 'a rotate handle is drawn on a selected table');
-      assert.equal((await state(page, 'arrange.setRotation')).enabled, false, 'Rotate is enabled on a table');
-      await exec(page, 'arrange.setRotation', { deg: 30 });
-      await byteExact(page);
-      await showTab(page, 'Arrange');
-      const angle = await page.evaluate(`[...document.querySelectorAll('${PANEL} input')].some((i) => i.closest('label, .ed-field, .ed-row')?.textContent?.includes('Angle') && !i.disabled)`);
-      assert.equal(angle, false, 'the Angle field of the Arrange pane is live for a table');
-      assert.deepEqual(page.errors, []);
-    });
   }
 
 });

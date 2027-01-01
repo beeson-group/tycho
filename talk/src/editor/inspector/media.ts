@@ -114,22 +114,11 @@ const pdfSection = (app: App, run: Run, img: HTMLImageElement): Control =>
 export function imagePane(app: App, run: Run): Control[] {
   injectStyle('inspector-media', CSS);
   const img = paneImageOf(app);
-  const alt = textField(app, {
-    label: 'Description',
-    name: 'alt',
-    multiline: true,
-    placeholder: 'Describe the image for a screen reader',
-    value: () => img?.getAttribute('alt') ?? '',
-    enabled: () => !!img?.isConnected && img.getAttribute('alt') !== '',
-    commit: (value) => run('figure.alt', { value, el: img }),
-    hint: (text) => (img?.getAttribute('alt') === '' ? { text: 'A decorative image is skipped by a screen reader.', warn: false } : text.trim() ? null : { text: 'The image does not have a description.', warn: true }),
-  });
   return [
     section('File', [
       well(app, run, () => img?.currentSrc || img?.src || '', () => fileName(img?.getAttribute('src') ?? null), 'media.replace', { el: img }, 'Replace…', replaceLabel(app)),
       keptNote(() => img?.getAttribute('src') ?? null),
     ]),
-    section(null, [alt, checkbox(app, run, 'figure.decorative', 'Decorative')]),
     ...(img?.hasAttribute('data-pdf') ? [pdfSection(app, run, img)] : []),
     section('Appearance', [
       checkbox(app, run, 'figure.caption', 'Caption'),

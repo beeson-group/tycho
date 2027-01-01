@@ -473,7 +473,7 @@ describe('the Edit menu in the order of Keynote', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Find Previous and Change Case each have their key (${platform})`, async (t) => {
+    test(`Find Previous has its key (${platform})`, async (t) => {
       const page = await load(t, platform, { n: MATH });
       await exec(page, 'find.open', 'step');
       await frames(page);
@@ -485,15 +485,6 @@ describe('the Edit menu in the order of Keynote', () => {
       await press(page, platform === 'mac' ? 'Mod+Shift+G' : 'Ctrl+Shift+F3');
       await frames(page);
       assert.notEqual(await at(), second, 'the key of Find Previous does not step back in the find panel');
-      await press(page, 'Escape');
-      const p = '.reveal section.present > p:first-of-type';
-      await clickText(page, p);
-      assert.ok(await selectWords(page, p, 'lead-in'));
-      await frames(page);
-      await press(page, 'Shift+F3');
-      await frames(page);
-      const text = await page.evaluate(`document.querySelector(${js(p)}).textContent`);
-      assert.notEqual(text, 'The lead-in of a display', 'Shift+F3 did not change the case of the words');
       assert.deepEqual(page.errors, []);
     });
 

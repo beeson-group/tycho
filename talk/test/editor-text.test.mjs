@@ -212,6 +212,16 @@ for (const platform of PLATFORMS) {
     await press(page, 'Mod+K');
     await page.waitFor(`document.querySelector('dialog.beeson-edit-link[open]') !== null`);
     assert.equal(await page.evaluate('window.BeesonEditor.status().undo'), false);
+    const words = await page.evaluate(`(() => {
+      const [range] = CSS.highlights.get('beeson-link');
+      const probe = document.createElement('i');
+      probe.style.backgroundColor = 'color-mix(in srgb, #7a5af8 30%, transparent)';
+      document.body.append(probe);
+      const out = { text: range.toString(), tint: getComputedStyle(range.startContainer.parentElement, '::highlight(beeson-link)').backgroundColor, want: getComputedStyle(probe).backgroundColor };
+      probe.remove();
+      return out;
+    })()`);
+    assert.deepEqual([words.text, words.tint], ['paragraph', words.want], 'the words are not tinted while the dialog of their link is open');
     await click(page, 'dialog.beeson-edit-link [data-kind="slide"]');
     await page.evaluate(`(() => { const s = document.querySelector('dialog.beeson-edit-link select'); s.value = '7'; s.dispatchEvent(new Event('change')); s.focus(); })()`);
     await press(page, 'Enter');
@@ -248,21 +258,10 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`superscript, subscript, code, the tones, and Clear Formatting on the words of a selection on ${platform}`, async () => {
+  test(`code, the tones, and Clear Formatting on the words of a selection on ${platform}`, async () => {
     const page = await textPage(platform);
     const word = (html) => [PARAGRAPH, PARAGRAPH.replace('paragraph', html)];
     await select(page, '.reveal section.present > p', 'A paragraph', 2, 11);
-    if (platform === 'mac') await raw(page, '=', 'Equal', 187, 2 | mod);
-    else await raw(page, '.', 'Period', 190, mod);
-    await roundTrip(page, [word('<sup>paragraph</sup>')], 'Superscript');
-    await select(page, '.reveal section.present > p', 'A paragraph', 2, 11);
-    assert.equal((await state(page, 'text.superscript')).checked, true);
-    if (platform === 'mac') await raw(page, '-', 'Minus', 189, 2 | mod);
-    else await raw(page, ',', 'Comma', 188, mod);
-    await roundTrip(page, [word('<sub>paragraph</sub>')], 'Subscript', [word('<sup>paragraph</sup>')]);
-    await select(page, '.reveal section.present > p', 'A paragraph', 2, 11);
-    await exec(page, 'text.subscript');
-    await byteExact(page);
     await exec(page, 'text.code');
     await roundTrip(page, [word('<code>paragraph</code>')], 'Code');
     await select(page, '.reveal section.present > p', 'A paragraph', 2, 11);
@@ -289,18 +288,14 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`the paragraph styles, and Bigger and Smaller along them on ${platform}`, async () => {
+  test(`the paragraph styles on ${platform}`, async () => {
     const page = await textPage(platform);
     const as = (open, close) => [PARAGRAPH, PARAGRAPH.replace(/^<p>/, open).replace(/<\/p>$/, close)];
     const block = () => select(page, '.reveal section.present > :is(p, h3, div)', 'A paragraph', 3);
-    const smaller = () => raw(page, '<', 'Comma', 188, mod | 8);
-    const bigger = () => raw(page, '>', 'Period', 190, mod | 8);
     const steps = [
       [() => exec(page, 'text.style.subheading'), as('<h3>', '</h3>'), 'Paragraph Style', 'h3'],
-      [smaller, as('<p>', '</p>'), 'Smaller', 'p'],
-      [smaller, as('<p class="small">', '</p>'), 'Smaller', 'p'],
-      [smaller, as('<div class="foot">', '</div>'), 'Smaller', 'div'],
-      [bigger, as('<p class="small">', '</p>'), 'Bigger', 'p'],
+      [() => exec(page, 'text.style.small'), as('<p class="small">', '</p>'), 'Paragraph Style', 'p'],
+      [() => exec(page, 'text.style.footnote'), as('<div class="foot">', '</div>'), 'Paragraph Style', 'div'],
       [() => exec(page, 'text.style.caption'), as('<p class="caption">', '</p>'), 'Paragraph Style', 'p'],
     ];
     await block();
@@ -314,10 +309,6 @@ for (const platform of PLATFORMS) {
       await block();
     }
     assert.equal((await state(page, 'text.style.caption')).checked, true);
-    await smaller();
-    await byteExact(page, [as('<div class="foot">', '</div>')]);
-    await block();
-    assert.equal((await state(page, 'text.smaller')).enabled, false);
     await exec(page, 'text.style.body');
     await byteExact(page);
     await press(page, 'Escape');
@@ -528,32 +519,13 @@ describe('Magic Move glide, formula key, and list marks', () => {
     });
   }
 
-  async function pickItem(page, label) {
-    await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
-    const item = await page.evaluate(`(() => {
-    const item = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)});
-    if (!item || item.getAttribute('aria-disabled') === 'true') return null;
-    const r = item.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-    assert.ok(item, `the menu does not have an enabled item ${label}`);
-    await clickText(page, item);
-    await frames(page);
-  }
-
   const ALPHA = '<p>Alpha stays with the slide.</p>';
-  const EFFECT = '.beeson-edit-side [aria-label="Effect of the step"]';
 
   for (const platform of ['other']) {
-    test(`G12: the Effect control of the Steps pane makes an element shown with the slide the last step with the effect (${platform})`, async (t) => {
+    test(`G12: an effect set on an element shown with the slide makes it the last step with the effect (${platform})`, async (t) => {
       const page = await load(t, platform, 3);
-      await exec(page, 'view.steps');
-      await frames(page);
       await selectTextElement(page, 'p');
-      const control = await page.evaluate(`(() => { const b = document.querySelector(${js(EFFECT)}); return b && { disabled: b.disabled, text: b.textContent }; })()`);
-      assert.deepEqual(control, { disabled: false, text: '—' }, 'the Effect control is not enabled for an element shown with the slide');
-      await clickText(page, EFFECT);
-      await pickItem(page, 'Dim');
+      await exec(page, 'steps.effect', { effect: 'dim' });
       await roundTrip(page, edited([[ALPHA, '<p class="fragment semi-fade-out" data-fragment-index="2">Alpha stays with the slide.</p>']]), 'Undo Set Effect of Step');
       assert.deepEqual(page.errors, []);
     });
@@ -619,13 +591,11 @@ describe('Magic Move glide, formula key, and list marks', () => {
   }
 });
 
-describe('list levels, Change Case, and notes dash lists', () => {
+describe('list levels and notes dash lists', () => {
   const LAYOUTS = 'test/pages/editor-layouts.html';
   const PLATFORMS = ['mac', 'other'];
   const TEXT = 2;
   const FIGURE_BOX = 3;
-  const WHITE_FIGURE = 6;
-  const SPLIT = 10;
   const P = '.reveal section.present > p:not(.small)';
   const NOTES = '.reveal section.present > aside.notes';
   const PARAGRAPH = '<p>A paragraph with <strong>bold</strong>, <em>italic</em>, <code>code</code>, and \\(x^2\\) inline.</p>';
@@ -795,65 +765,6 @@ describe('list levels, Change Case, and notes dash lists', () => {
       await settle(page);
       await byteExact(page);
       assert.equal((await state(page, 'edit.undo')).enabled, false, 'the empty formula is still in the history');
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`Copy Style and Paste Style carry white-figure, invert, and the mode of a figure to an image and a video (${platform})`, async (t) => {
-      const page = await load(t, platform, WHITE_FIGURE);
-      const copy = platform === 'mac' ? 'Mod+Alt+C' : 'Mod+Shift+C';
-      const paste = platform === 'mac' ? 'Mod+Alt+V' : 'Mod+Shift+V';
-      await page.evaluate(`Reveal.slide(${FIGURE_BOX})`);
-      await frames(page);
-      await click(page, '.reveal section.present .figure-box > img');
-      await frames(page);
-      assert.equal((await state(page, 'text.copyStyle')).enabled, true, 'Copy Style is dimmed on an image');
-      assert.deepEqual(await page.evaluate(`window.BeesonEditor.selection().map((e) => e.localName)`), ['figure']);
-      const mode = await page.evaluate(`[...document.querySelectorAll('.reveal section.present .figure-box > img')].find((e) => e.getBoundingClientRect().width).className`);
-      assert.match(mode, /^for-(dark|light)$/);
-      await press(page, copy);
-      await page.evaluate(`Reveal.slide(${WHITE_FIGURE})`);
-      await frames(page);
-      await click(page, '.reveal section.present .plate > img');
-      await frames(page);
-      assert.equal((await state(page, 'text.pasteStyle')).enabled, true, 'Paste Style is dimmed on an image');
-      await press(page, paste);
-      await frames(page);
-      assert.equal(await undoLabel(page), 'Undo Paste Style');
-      const img = '<img class="white-figure" src="../../figures/figure-light.png" alt="A white raster figure">';
-      const styled = page.source.replace(img, `<img class="${mode}" src="../../figures/figure-light.png" alt="A white raster figure">`);
-      await roundTrip(page, styled);
-      await page.evaluate(`Reveal.slide(${SPLIT})`);
-      await frames(page);
-      await click(page, '.reveal section.present .figure-box > video');
-      await frames(page);
-      await press(page, paste);
-      await frames(page);
-      const video = '<video src="../../videos/clip-dark.mp4" poster="../../videos/clip-dark.png" muted loop></video>';
-      await roundTrip(page, page.source.replace(video, `<video src="../../videos/clip-dark.mp4" poster="../../videos/clip-dark.png" muted loop class="${mode}"></video>`));
-      await caretIn(page, '.reveal section.present .text-column > p', 'Words');
-      assert.equal((await state(page, 'text.pasteStyle')).enabled, false, 'the style of a figure is pasted on a text');
-      await press(page, copy);
-      await click(page, '.reveal section.present .figure-box > video');
-      await frames(page);
-      assert.equal((await state(page, 'text.pasteStyle')).enabled, false, 'the style of a text is pasted on a figure');
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`the Format Painter carries the style of a figure to the next figure clicked (${platform})`, async (t) => {
-      const page = await load(t, platform, WHITE_FIGURE);
-      await click(page, '.reveal section.present .plate > img');
-      await frames(page);
-      assert.equal((await state(page, 'text.formatPainter')).enabled, true, 'the Format Painter is dimmed on an image');
-      await exec(page, 'text.formatPainter');
-      await page.evaluate(`Reveal.slide(${FIGURE_BOX})`);
-      await frames(page);
-      await click(page, '.reveal section.present .figure-box > img');
-      await settle(page);
-      assert.equal((await state(page, 'text.formatPainter')).checked, false, 'the painter is still armed');
-      const shown = await page.evaluate(`[...document.querySelectorAll('.reveal section.present .figure-box > img')].find((e) => e.getBoundingClientRect().width).getAttribute('src')`);
-      const name = shown.includes('dark') ? 'dark' : 'light';
-      const before = `<img class="for-${name}" src="../../figures/figure-${name}.png"`;
-      await roundTrip(page, page.source.replace(before, `<img class="white-figure" src="../../figures/figure-${name}.png"`));
       assert.deepEqual(page.errors, []);
     });
 

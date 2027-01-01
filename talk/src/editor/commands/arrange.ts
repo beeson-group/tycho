@@ -2,15 +2,13 @@ import type { App } from '../app.ts';
 import type { Entry } from '../history.ts';
 import { HOST } from '../app.ts';
 import type { Command } from '../commands.ts';
-import { CONTAINER, RESIZABLE, containerOf, frameRect, linesOf, mediaIn, movableOf, movablesOf, objectsOf, pictureOf, severalOf, turnable } from '../canvas/hit.ts';
+import { CONTAINER, RESIZABLE, containerOf, frameRect, linesOf, mediaIn, movableOf, movablesOf, objectsOf, pictureOf, severalOf } from '../canvas/hit.ts';
 import type { Place } from '../canvas/drag.ts';
 import { placeOf, record, withCorners, writePlace } from '../canvas/drag.ts';
-import { followAgain } from '../model/attach.ts';
 import { view, xy } from '../canvas/frames.ts';
-import { angleOf, drawnUnder, fieldOf, groupAngle, groupOf, leaveGroup, selectIn } from './order.ts';
-import { cornerBoxOf } from './align.ts';
+import { drawnUnder, fieldOf } from './order.ts';
+import { unturnedBoxOf } from './align.ts';
 import { nudgeBackdrop, slideBackdrop } from './backdrop.ts';
-import { groupsOf } from '../model/groups.ts';
 import { onSlides } from './slide.ts';
 import { injectStyle } from '../ui/dom.ts';
 
@@ -56,58 +54,36 @@ function nudge(app: App, dx: number, dy: number): void {
   if (same && run) {
     run.at = now;
     run.changes.forEach((c, i) => (c.to = changes[i].to));
-    followAgain(app);
   } else {
     const recorded = record(app, 'move', changes);
     run = { at: now, changes: recorded, entry: app.history.last };
   }
   const boxes = els.map(frameRect);
-  const c = cornerBoxOf(app, els, els[0]);
+  const c = unturnedBoxOf(app, els[0]);
   view.readout = { text: xy(c.left, c.top), x: Math.max(...boxes.map((b) => b.left + b.width)) + 6, y: Math.max(...boxes.map((b) => b.top + b.height)) + 10, at: 'frame' };
   app.invalidate('content');
 }
 
-function rowsOf(app: App): Element[][] {
+function rowsOf(app: App): Element[] {
   const found = [...movablesOf(app), ...linesOf(app)];
   const els = found.filter((el) => !found.some((o) => o !== el && o.contains(el))).sort((a, b) => (drawnUnder(a, b) ? 1 : -1));
-  const rows: Element[][] = [];
-  const done = new Set<string>();
-  for (const el of els) {
-    const g = groupsOf(el)[0];
-    const members = g ? els.filter((m) => groupsOf(m)[0] === g) : [];
-    if (members.length < 2) rows.push([el]);
-    else if (!done.has(g)) {
-      done.add(g);
-      rows.push(members);
-    }
-  }
   const ground = slideBackdrop(app);
-  return ground ? [...rows, [ground]] : rows;
+  return ground ? [...els, ground] : els;
 }
 
 function step(app: App, back: boolean): void {
   const rows = rowsOf(app).reverse();
   if (!rows.length) return;
   const sel = objectsOf(app, app.selection.elements());
-  const at = rows.flatMap((r, i) => (r.some((el) => sel.includes(el)) ? [i] : []));
+  const at = rows.flatMap((el, i) => (sel.includes(el) ? [i] : []));
   const i = at.length ? (back ? at[0] - 1 : at[at.length - 1] + 1) : back ? -1 : 0;
   const next = rows[(i + rows.length) % rows.length];
-  selectIn(app, [], next);
-  if (next[0].classList.contains('beeson-movable')) (next[0] as HTMLElement).focus({ preventScroll: true });
+  app.selection.set('elements', [next]);
+  if (next.classList.contains('beeson-movable')) (next as HTMLElement).focus({ preventScroll: true });
   else if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) document.activeElement.blur();
 }
 
 const ARROWS: [string, string, number, number][] = [['left', 'ArrowLeft', -1, 0], ['right', 'ArrowRight', 1, 0], ['up', 'ArrowUp', 0, -1], ['down', 'ArrowDown', 0, 1]];
-
-async function quarter(app: App, by: number): Promise<void> {
-  const els = app.selection.elements().filter((el, _, all) => !all.some((o) => o !== el && o.contains(el)));
-  const units = new Map<Element | string, Element[]>();
-  for (const el of els) units.set(groupOf(el) ?? el, [...(units.get(groupOf(el) ?? el) ?? []), el]);
-  for (const unit of units.values()) {
-    const deg = unit.length > 1 ? groupAngle(app, unit) : turnable(unit[0]) ? angleOf(unit[0]) : null;
-    if (deg !== null) await app.commands.run('arrange.setRotation', { deg: deg + by, els: unit });
-  }
-}
 
 export function commands(): Command[] {
   const list: Command[] = [
@@ -142,7 +118,7 @@ export function commands(): Command[] {
         const a = document.activeElement;
         if (a instanceof HTMLElement && (app.selection.items.some((el) => el.contains(a)) || a.classList.contains('beeson-handle'))) a.blur();
         if (up) app.selection.set('elements', [up]);
-        else if (!leaveGroup(app)) app.selection.clear();
+        else app.selection.clear();
       },
     },
     {
@@ -267,15 +243,6 @@ export function commands(): Command[] {
         app.invalidate('content');
       },
     },
-    ...([['Left', -90], ['Right', 90]] as const).map(([side, by], i): Command => ({
-      id: `arrange.rotate${side}`,
-      label: `Rotate ${side} 90°`,
-      menu: { bar: 'Arrange', group: 'rotate', order: 13 + i / 2 },
-      context: ['element'],
-      undoable: true,
-      enabled: (app) => app.commands.enabled('arrange.setRotation'),
-      run: (app) => quarter(app, by),
-    })),
   ];
   for (const [name, key, x, y] of ARROWS) {
     for (const far of [false, true]) {

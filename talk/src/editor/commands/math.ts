@@ -256,7 +256,7 @@ async function uncolorWords(app: App, name?: string): Promise<void> {
 export function install(app: App): void {
   const c = app.commands;
 
-  app.onRefresh(['content', 'structure'], () => {
+  app.onRefresh(['content', 'structure', 'slide'], () => {
     const slide = app.current();
     if (slide?.querySelector('[data-highlight]')) slide.dispatchEvent(new CustomEvent('beeson:plot-drawn', { bubbles: true }));
   });

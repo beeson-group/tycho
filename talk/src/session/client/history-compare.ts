@@ -84,6 +84,14 @@ function withBase(text: string, href: string): string {
   return (text.slice(0, at) + base + text.slice(at)).replace(/(\sdata-visibility\s*=\s*["']?)hidden/gi, '$1shown');
 }
 
+function startDeck(w: Window): void {
+  const own = [...document.scripts].find((s) => !s.src && s.text.includes('Beeson.start('));
+  if (!own || !('Beeson' in w) || !w.Reveal || 'getConfig' in w.Reveal) return;
+  const script = w.document.createElement('script');
+  script.text = own.text;
+  w.document.body.append(script);
+}
+
 const leaves = (doc: Document): Element[] => [...doc.querySelectorAll('.reveal .slides section')].filter((s) => !s.querySelector('section') && !s.matches('[data-generated]'));
 
 function elementAt(section: Element, path: Path): Element {
@@ -176,6 +184,7 @@ class Side {
       const w = frame.contentWindow;
       if (frame !== this.frame || !w) return;
       this.keys(w);
+      startDeck(w);
       const reveal = (w as Window & { Reveal?: RevealLike }).Reveal;
       const ready = () => {
         reveal?.configure?.({ transition: 'none', backgroundTransition: 'none' });

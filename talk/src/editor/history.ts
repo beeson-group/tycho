@@ -55,7 +55,6 @@ export class History {
   refused?: (entry: Entry, way: 'undo' | 'redo') => void;
   private readonly settlers: (() => void)[] = [];
   private readonly waiting: (() => void)[] = [];
-  private readonly typers: ((entry: Entry) => void)[] = [];
   private readonly changed: () => (el: Element) => void;
 
   constructor(options: { snapshot(host: Element): string; restore(host: Element, content: string, place: number | null): Promise<void>; place?(host: Element): number | null; onChange(): void; selected?(): Element[] | null; reselect?(els: Element[]): void; view?(): (() => void) | null; changed?(): (el: Element) => void; alone?(): boolean }) {
@@ -120,10 +119,6 @@ export class History {
 
   onSettle(fn: () => void): void {
     this.settlers.push(fn);
-  }
-
-  onTyped(fn: (entry: Entry) => void): void {
-    this.typers.push(fn);
   }
 
   push(entry: Entry): void {
@@ -336,8 +331,7 @@ export class History {
     const same = typing.state.after === typing.state.before;
     if (same && !this.recorded(typing.entry)) return;
     if (!this.recorded(typing.entry)) this.record(typing.entry);
-    if (!this.open) for (const fn of this.typers) fn(typing.entry);
-    if (same && !typing.entry.touches?.length) this.unrecord(typing.entry);
+    if (same) this.unrecord(typing.entry);
     refreshHeads(host);
     this.onChange();
   }

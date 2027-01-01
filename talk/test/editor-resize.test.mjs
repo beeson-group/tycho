@@ -494,9 +494,8 @@ describe('pictures displayed at the size written', () => {
   const selected = (page) => page.evaluate(`(window.BeesonEditor.selection?.() ?? []).map((e) => [e.tagName.toLowerCase(), ...e.classList].slice(0, 2).join('.'))`);
 
   for (const platform of ['other']) {
-    test(`${platform}: the first click on the image of a figure selects the figure, and the second the image, which is rotated without its caption, and Esc selects the figure`, async () => {
+    test(`${platform}: the first click on the image of a figure selects the figure, and the second the image, which is resized alone, and Esc selects the figure`, async () => {
       const page = await editor(platform);
-      const caption = await slideBox(page, '.reveal section.present .figure-box .caption');
       await clickText(page, FIGURE_BOX_IMG);
       await frames(page);
       assert.deepEqual(await selected(page), ['figure.figure-box'], 'the first click on the image does not select its figure');
@@ -516,15 +515,13 @@ describe('pictures displayed at the size written', () => {
       await clickText(page, FIGURE_BOX_IMG);
       await frames(page);
       assert.deepEqual(await selected(page), ['img.for-dark'], 'a click on the image of a selected figure does not select the image');
-      const rotor = await page.evaluate(`(() => { const r = document.querySelector('.beeson-rotor').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
       const k = await scaleOf(page);
-      await drag(page, rotor, { dx: 200 * k, dy: 0 });
+      await drag(page, '.beeson-grip[data-handle="se"]:not([hidden])', { dx: -80 * k, dy: -80 * k });
       await frames(page);
       const edited = await render(page);
-      assert.match(edited, /<img class="for-dark" [^>]*style="rotate: -?\d+(\.\d+)?deg"/, 'the image is not rotated');
-      assert.match(edited, /<img class="for-light" [^>]*style="rotate: -?\d+(\.\d+)?deg"/, 'the image of the other mode is not rotated with it');
-      assert.match(edited, /<figure class="figure-box fragment" data-fragment-index="2">/, 'the figure is rotated');
-      assert.deepEqual(await slideBox(page, '.reveal section.present .figure-box .caption'), caption, 'the caption moves with the image');
+      assert.match(edited, /<img class="for-dark" [^>]*style="width: \d+px"/, 'the image is not resized');
+      assert.match(edited, /<img class="for-light" [^>]*style="width: \d+px"/, 'the image of the other mode is not resized with it');
+      assert.match(edited, /<figure class="figure-box fragment" data-fragment-index="2" style="translate: -?\d+px -?\d+px">/, 'the figure is given a size');
       await roundTrip(page, edited);
       await goTo(page, MATH);
       await selectPicture(page, FIGURE_BOX_IMG);
@@ -536,7 +533,7 @@ describe('pictures displayed at the size written', () => {
   }
 
   for (const platform of ['other']) {
-    test(`${platform}: the first click on the image of a locked figure selects the figure, which is not moved or rotated`, async () => {
+    test(`${platform}: the first click on the image of a locked figure selects the figure, which is not moved or resized`, async () => {
       const page = await editor(platform);
       await selectFigure(page, FIGURE_BOX_IMG);
       await press(page, 'Mod+L');
@@ -548,120 +545,11 @@ describe('pictures displayed at the size written', () => {
       await frames(page);
       assert.deepEqual(await selected(page), ['figure.figure-box'], 'the first click on the image of a locked figure does not select the figure');
       assert.equal((await state(page, 'selection.selectMedia')).enabled, false, 'Return selects the image of a locked figure');
-      assert.equal(await page.evaluate(`[...document.querySelectorAll('.beeson-rotor')].filter((r) => !r.hidden && r.getBoundingClientRect().width).length`), 0, 'a rotate grip is drawn on a locked figure');
+      assert.equal(await page.evaluate(`[...document.querySelectorAll('.beeson-grip')].filter((r) => !r.hidden && r.getBoundingClientRect().width).length`), 0, 'a grip is drawn on a locked figure');
       const k = await scaleOf(page);
       await drag(page, FIGURE_BOX_IMG, { dx: 120 * k, dy: 40 * k });
       await frames(page);
       assert.equal(await render(page), locked, 'a drag of the image changes a locked figure');
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  const groupView = (page) => page.evaluate(`(() => {
-  const shown = (s) => [...document.querySelectorAll(s)].filter((e) => !e.hidden && e.getBoundingClientRect().width);
-  const box = (r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
-  const pic = (el) => [...el.querySelectorAll('img')].find((i) => i.getBoundingClientRect().width) ?? el;
-  const drawn = (el) => {
-    const r = el.getBoundingClientRect();
-    if (!(el instanceof HTMLImageElement) || getComputedStyle(el).objectFit !== 'contain') return r;
-    const q = Math.min(r.width / el.naturalWidth, r.height / el.naturalHeight), w = el.naturalWidth * q, h = el.naturalHeight * q;
-    return { left: r.left + (r.width - w) / 2, top: r.top + (r.height - h) / 2, right: r.left + (r.width + w) / 2, bottom: r.top + (r.height + h) / 2 };
-  };
-  const members = window.BeesonEditor.selection().map((el) => {
-    const r = drawn(pic(el));
-    const caps = el.matches('figure') ? [...el.querySelectorAll(':scope > figcaption, :scope > .caption')].map((c) => c.getBoundingClientRect()).filter((c) => c.width) : [];
-    return { left: Math.min(r.left, ...caps.map((c) => c.left)), top: Math.min(r.top, ...caps.map((c) => c.top)), right: Math.max(r.right, ...caps.map((c) => c.right)), bottom: Math.max(r.bottom, ...caps.map((c) => c.bottom)) };
-  });
-  return {
-    members,
-    frames: shown('.beeson-frame.selected').length,
-    union: shown('.beeson-frame.union').map((f) => ({ ...box(f.getBoundingClientRect()), group: f.classList.contains('group') })),
-    grips: shown('.beeson-grip').map((g) => { const r = g.getBoundingClientRect(); return { handle: g.dataset.handle, x: r.left + r.width / 2, y: r.top + r.height / 2 }; }),
-  };
-})()`);
-
-  for (const platform of ['other']) {
-    test(`${platform}: a selected group is displayed with one frame and one set of grips around its members, which scale them together`, async () => {
-      const page = await editor(platform);
-      await selectFigure(page, FIGURE_BOX_IMG);
-      const lead = await page.evaluate(`(() => { const r = ${LEAD}.getBoundingClientRect(); return { x: r.right + 3, y: r.top + r.height / 2 }; })()`);
-      await click(page, lead, { modifiers: 'Shift' });
-      await exec(page, 'arrange.group');
-      await frames(page);
-      const v = await groupView(page);
-      assert.equal(v.members.length, 2, 'the group of the paragraph and the figure is not selected');
-      const left = Math.min(...v.members.map((m) => m.left)) - 8, top = Math.min(...v.members.map((m) => m.top)) - 8;
-      const right = Math.max(...v.members.map((m) => m.right)) + 8, bottom = Math.max(...v.members.map((m) => m.bottom)) + 8;
-      assert.equal(v.frames, 0, 'each member of the group is framed by itself');
-      assert.equal(v.union.length, 1, 'the group does not have one frame');
-      assert.ok(v.union[0].group, 'the frame of the group is drawn as the frame of a multiple selection');
-      assert.ok(near(v.union[0].left, left, 1) && near(v.union[0].top, top, 1) && near(v.union[0].right, right, 1) && near(v.union[0].bottom, bottom, 1), `the frame ${JSON.stringify(v.union[0])} is not around the members ${JSON.stringify({ left, top, right, bottom })}`);
-      assert.equal(v.grips.length, 8, `the group has ${v.grips.length} grips, not one set of eight`);
-      const se = v.grips.find((g) => g.handle === 'se');
-      assert.ok(near(se.x, right, 1) && near(se.y, bottom, 1), 'the grip se is not at the corner of the group');
-      const before = await page.evaluate(`window.BeesonEditor.selection().map((el) => ([...el.querySelectorAll('img')].find((i) => i.getBoundingClientRect().width) ?? el).getBoundingClientRect().width)`);
-      await drag(page, se, { dx: -(right - left) * 0.2, dy: -(bottom - top) * 0.2 });
-      await frames(page);
-      const after = await groupView(page);
-      const widths = await page.evaluate(`window.BeesonEditor.selection().map((el) => ([...el.querySelectorAll('img')].find((i) => i.getBoundingClientRect().width) ?? el).getBoundingClientRect().width)`);
-      const k = widths.map((w, i) => w / before[i]);
-      assert.ok(k.every((x) => x < 0.9), `the members are scaled by ${k}`);
-      assert.ok(near(k[0], k[1], 0.03), `the members are scaled by ${k}, not together`);
-      assert.ok(near(Math.min(...after.members.map((m) => m.left)), left + 8, 3) && near(Math.min(...after.members.map((m) => m.top)), top + 8, 3), 'the corner across from the grip moves');
-      const edited = await render(page);
-      const tag = edited.match(/<p [^>]*>The lead-in of a display<\/p>/)?.[0] ?? '';
-      assert.ok(/data-group="g1"/.test(tag) && /style="[^"]*width: \d+px/.test(tag), `the width of the paragraph is not written: ${tag}`);
-      await undo(page);
-      await undo(page);
-      await frames(page);
-      await byteExact(page);
-      await redo(page);
-      await redo(page);
-      assert.equal(await render(page), edited);
-      await inScope(page);
-      await saveAndReopen(page, `r5-2-${++saves}.html`);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  const rotorView = (page) => page.evaluate(`(() => {
-  const g = document.querySelector('.beeson-rotor');
-  const r = g.hidden ? null : g.getBoundingClientRect();
-  const own = window.BeesonEditor.selection()[0];
-  const text = [];
-  for (const el of Reveal.getCurrentSlide().querySelectorAll('h1, h2, h3, p, li, div.math, .caption')) {
-    if (own && (own.contains(el) || el.contains(own))) continue;
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    for (const b of range.getClientRects()) if (b.width && b.height) text.push({ el: el.localName, left: b.left, top: b.top, right: b.right, bottom: b.bottom });
-  }
-  const f = [...document.querySelectorAll('.beeson-frame.selected')].find((f) => !f.hidden)?.getBoundingClientRect();
-  const hit = r && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === g;
-  return { rotor: r && { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, frame: f && { top: f.top }, hit, text };
-})()`);
-  const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-
-  for (const platform of ['other']) {
-    test(`${platform}: the rotate grip of a selected text block is above its frame, off the text of another block where there is room, and turns the block`, async () => {
-      const page = await editor(platform);
-      const blocks = [['The lead-in of a display', true], ['where the Coriolis term is colored.', false]];
-      for (const [words, room] of blocks) {
-        const at = await page.evaluate(`(() => { const p = [...document.querySelectorAll('.reveal section.present p')].find((p) => p.textContent === ${JSON.stringify(words)}); const r = p.getBoundingClientRect(); return { x: r.right + 3, y: r.top + r.height / 2 }; })()`);
-        await clickText(page, at);
-        await frames(page);
-        const v = await rotorView(page);
-        assert.ok(v.rotor, `the paragraph "${words}" does not have a rotate grip`);
-        assert.ok(v.rotor.bottom < v.frame.top, `the rotate grip of "${words}" is not above its frame`);
-        assert.ok(v.hit, `the rotate grip of "${words}" cannot be pressed`);
-        const hit = v.text.find((t) => overlaps(v.rotor, t));
-        if (room) assert.ok(!hit, `the rotate grip of "${words}" at ${JSON.stringify(v.rotor)} covers the text of a ${hit?.el} at ${JSON.stringify(hit)}`);
-      }
-      const v = await rotorView(page);
-      await drag(page, { x: (v.rotor.left + v.rotor.right) / 2, y: (v.rotor.top + v.rotor.bottom) / 2 }, { dx: 120, dy: 40 });
-      await frames(page);
-      const edited = await render(page);
-      assert.match(edited, /<p class="fragment" data-fragment-index="2" data-highlight="coriolis" style="rotate: \d+deg">/, 'the grip does not turn the paragraph');
-      await roundTrip(page, edited);
       assert.deepEqual(page.errors, []);
     });
   }
@@ -873,8 +761,8 @@ describe('the width written by a grip is displayed', () => {
   }
 
   const MOUSE = {
-    mac: { 'Lock Axis or Angle, Toggle Aspect': '⇧-drag', 'Move, Resize, or Rotate Without Snapping': '⌘-drag', 'Drag a Copy, Resize About the Center': '⌥-drag' },
-    other: { 'Lock Axis or Angle, Toggle Aspect': 'Shift+drag', 'Move, Resize, or Rotate Without Snapping': 'Alt+drag', 'Drag a Copy, Resize About the Center': 'Ctrl+drag' },
+    mac: { 'Lock Axis or Angle, Toggle Aspect': '⇧-drag', 'Move or Resize Without Snapping': '⌘-drag', 'Drag a Copy, Resize About the Center': '⌥-drag' },
+    other: { 'Lock Axis or Angle, Toggle Aspect': 'Shift+drag', 'Move or Resize Without Snapping': 'Alt+drag', 'Drag a Copy, Resize About the Center': 'Ctrl+drag' },
   };
 
   for (const platform of PLATFORMS) {
@@ -1080,56 +968,6 @@ describe('locked figure menus, code line steps, and readouts', () => {
         assert.deepEqual(page.errors, []);
       });
     }
-  }
-
-  const fieldsOf = (page) =>
-    page.evaluate(`(() => { const v = (n) => document.querySelector('#beeson-edit-panel-format input[name="' + n + '"]')?.value ?? null; return { w: v('Width'), h: v('Height') }; })()`);
-  const groupBoxOf = (page) =>
-    page.evaluate(`(() => {
-    const els = window.BeesonEditor.selection();
-    const drawn = (el) => {
-      const r = el.getBoundingClientRect();
-      if (!(el instanceof HTMLImageElement) || getComputedStyle(el).objectFit !== 'contain') return r;
-      const q = Math.min(r.width / el.naturalWidth, r.height / el.naturalHeight), w = el.naturalWidth * q, h = el.naturalHeight * q;
-      return { left: r.left + (r.width - w) / 2, top: r.top + (r.height - h) / 2, right: r.left + (r.width + w) / 2, bottom: r.top + (r.height + h) / 2 };
-    };
-    const rs = els.map((e) => {
-      const r = drawn([...e.querySelectorAll('img')].find((i) => i.getBoundingClientRect().width) ?? e);
-      const caps = e.matches('figure') ? [...e.querySelectorAll(':scope > figcaption, :scope > .caption')].map((c) => c.getBoundingClientRect()).filter((c) => c.width) : [];
-      return { left: Math.min(r.left, ...caps.map((c) => c.left)), top: Math.min(r.top, ...caps.map((c) => c.top)), right: Math.max(r.right, ...caps.map((c) => c.right)), bottom: Math.max(r.bottom, ...caps.map((c) => c.bottom)) };
-    });
-    const s = Reveal.getScale();
-    return { w: (Math.max(...rs.map((r) => r.right)) - Math.min(...rs.map((r) => r.left))) / s, h: (Math.max(...rs.map((r) => r.bottom)) - Math.min(...rs.map((r) => r.top))) / s };
-  })()`);
-
-  for (const platform of ['other']) {
-    test(`the Arrange pane shows the size of a group, also during its resize (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: MATH });
-      await click(page, IMG);
-      await click(page, '.reveal section.present > p', { modifiers: 'Shift' });
-      await frames(page);
-      assert.deepEqual(await page.evaluate(`window.BeesonEditor.selection().map((e) => e.tagName).sort()`), ['FIGURE', 'P']);
-      await exec(page, 'arrange.group');
-      await frames(page);
-      await page.evaluate(`[...document.querySelectorAll('#beeson-edit-panel-format button')].find((b) => b.textContent.trim() === 'Arrange')?.click()`);
-      await frames(page);
-      const near = (field, value) => Math.abs(Number(field) - value) <= 1.5;
-      const box = await groupBoxOf(page);
-      let f = await fieldsOf(page);
-      assert.ok(near(f.w, box.w) && near(f.h, box.h), `the fields read ${js(f)} for a group of ${js(box)}`);
-      const se = await page.evaluate(`(() => { const g = document.querySelector('.beeson-grip[data-group="1"][data-handle="se"]'); const r = g.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-      const { drag } = await import('./helpers/editor.mjs');
-      await drag(page, se, { dx: -120, dy: -90, steps: 12, hold: true });
-      await frames(page);
-      const held = await groupBoxOf(page);
-      f = await fieldsOf(page);
-      const readout = await page.evaluate(`document.querySelector('.beeson-offset:not([hidden])')?.textContent ?? ''`);
-      assert.ok(held.w < box.w - 50, js({ box, held }));
-      assert.ok(near(f.w, held.w) && near(f.h, held.h), `during the resize the fields read ${js(f)} for a group of ${js(held)}, and the readout ${readout}`);
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: se.x - 120, y: se.y - 90, button: 'left', clickCount: 1 });
-      await frames(page);
-      assert.deepEqual(page.errors, []);
-    });
   }
 
   const boxesOf = (page) =>

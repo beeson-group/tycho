@@ -3,8 +3,9 @@ import { after, before, describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { byteExact, center, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { js } from './helpers/steps.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { pageKey } from './helpers/page-key.mjs';
+import { GLYPHS } from '../src/files/glyphs.ts';
 
 describe('the toolbar overflow, menu bar, and dialog keys', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -25,13 +26,13 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
   const run = (page, id) => page.evaluate(`window.BeesonEditor.exec(${js(id)}).then(() => true)`);
   let saves = 0;
 
-  async function load(t, platform, { n = 0, mode = 'light', width = 1600, height = 1000, stored = {} } = {}) {
+  async function load(t, platform, { n = 0, mode = 'light', width = 1600, height = 1000 } = {}) {
     const page = await browser.newPage({ width, height });
     t.after(() => page.close().catch(() => {}));
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode }] });
     const url = `${server.origin}/test-deck.html?edit&still&theme=${mode}&edit-platform=${platform}`;
     await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate(`localStorage.clear(); for (const [k, v] of Object.entries(${js(stored)})) localStorage.setItem(k.endsWith(':') ? k + ${pageKey(js('/test-deck.html'))} : k, v); true`);
+    await page.evaluate(`localStorage.clear(); true`);
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -67,39 +68,13 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
   return { over: t.scrollWidth - t.clientWidth, buttons: bs, off: bs.filter((b) => b.right > innerWidth).map((b) => b.id) };
 })()`;
 
-  const TOOLBAR_KEY = 'beeson-edit-toolbar:';
   const resize = async (page, width, height) => {
     await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await frames(page);
   };
 
-  const menuLabels = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((l) => l.textContent)`);
-
   for (const platform of ['other']) {
-    test(`a customized toolbar wider than the window folds its last groups into » and keeps every button in view (${platform})`, async (t) => {
-      const page = await load(t, platform, { width: 1280, height: 900 });
-      await run(page, 'view.customizeToolbar');
-      for (const id of ['file.open', 'find.open', 'view.notes', 'arrange.ungroup', 'play.rehearse', 'arrange.group']) {
-        await page.evaluate(`document.querySelector('.beeson-edit-customize .item[data-item="${id}"]').focus()`);
-        await press(page, 'Enter');
-      }
-      await click(page, '.beeson-edit-customize .done');
-      for (const width of [1280, 1100]) {
-        await resize(page, width, 900);
-        const bar = await page.evaluate(BAR);
-        assert.deepEqual(bar.off, [], `${width}: buttons off screen`);
-        assert.ok(bar.over <= 0, `${width}: the toolbar overflows by ${bar.over} px`);
-        assert.ok(bar.buttons.some((b) => b.id === "more"), `${width}: no » menu ${js(bar)}`);
-        assert.ok(bar.buttons.every((b) => b.label), `${width}: the labels are hidden`);
-        await click(page, '.beeson-edit-top .more-groups');
-        assert.ok((await menuLabels(page)).length > 0, `${width}: the menu » is empty`);
-        for (const { id } of bar.buttons) if (id !== 'more') assert.ok(await page.evaluate(`!document.querySelector('.beeson-edit-menu .item[data-command="${id}"]')`), `${width}: ${id} is both in the toolbar and in »`);
-        await press(page, 'Escape');
-      }
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`the labels of the default toolbar are kept at every width at which they fit (${platform})`, async (t) => {
+    test(`the labels of the toolbar are kept at every width at which they fit (${platform})`, async (t) => {
       const fitted = await load(t, platform, { width: 1160, height: 800 });
       for (const width of [1160, 1159, 1140]) {
         await resize(fitted, width, 800);
@@ -109,20 +84,30 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
         assert.ok(!bar.buttons.some((b) => b.id === 'more'), `${width}: » is shown though every button fits`);
       }
       assert.deepEqual(fitted.errors, []);
-      const page = await load(t, platform, { width: 1600, height: 900, stored: { [TOOLBAR_KEY]: js({ items: null, show: 'icon' }) } });
-      assert.ok((await page.evaluate(BAR)).buttons.every((b) => !b.label), 'a label is shown with Icon Only');
-      assert.deepEqual(page.errors, []);
     });
   }
 
+  test('the Formula button displays the TeX icon of the File Tree, in the size and the color of the icon beside it', async (t) => {
+    const page = await load(t, 'other');
+    const icons = await page.evaluate(`['Formula', 'Text'].map((label) => {
+      const button = [...document.querySelectorAll('.beeson-edit-top .tb')].find((b) => b.textContent.trim() === label);
+      const svg = button.querySelector('svg');
+      const box = svg.getBoundingClientRect();
+      const paths = [...svg.querySelectorAll('path')];
+      const line = [...new Set(paths.map((p) => getComputedStyle(p)).map((s) => [s.stroke, s.fill, s.strokeLinecap, s.strokeLinejoin].join(' ')))];
+      return { d: paths.map((p) => p.getAttribute('d')), like: { width: box.width, height: box.height, top: box.top - button.getBoundingClientRect().top, line, hidden: svg.getAttribute('aria-hidden') } };
+    })`);
+    assert.deepEqual(icons[0].d, GLYPHS.tex.d);
+    assert.deepEqual(icons[0].like, icons[1].like);
+    assert.deepEqual(page.errors, []);
+  });
+
   const FIGURES = 4;
   const KEYS = {
-    toolbar: { mac: ['Alt+Mod+T', '⌥⌘T'], other: ['Ctrl+F1', 'Ctrl+F1'] },
     format: { mac: ['Ctrl+Mod+1', '⌃⌘1'], other: ['Ctrl+Shift+1', 'Ctrl+Shift+1'] },
     steps: { mac: ['Ctrl+Mod+2', '⌃⌘2'], other: ['Ctrl+Shift+2', 'Ctrl+Shift+2'] },
     notes: { mac: ['Ctrl+Mod+3', '⌃⌘3'], other: ['Ctrl+Shift+3', 'Ctrl+Shift+3'] },
     deselect: { mac: ['Mod+Shift+A', '⇧⌘A'], other: ['Mod+Shift+A', 'Ctrl+Shift+A'] },
-    useSelection: { mac: ['Mod+E', '⌘E'], other: ['Mod+E', 'Ctrl+E'] },
   };
 
   async function sheetRows(page) {
@@ -142,29 +127,18 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
   const checked = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)}).checked`);
 
   for (const platform of PLATFORMS) {
-    test(`View has Hide Toolbar, and the toolbar, the panes, Deselect All, and Use Selection for Find have keys in the menus and the sheet (${platform})`, async (t) => {
+    test(`the panes and Deselect All have keys in the menus and the sheet (${platform})`, async (t) => {
       const page = await load(t, platform, { n: FIGURES });
       const key = (name) => KEYS[name][platform][0];
       const shown = (name) => KEYS[name][platform][1];
       const view = await menuKeys(page, 'View');
-      assert.equal(view['Hide Toolbar'], shown('toolbar'), 'View > Hide Toolbar');
       assert.equal(view.Format, shown('format'));
       assert.equal(view.Steps, shown('steps'));
       assert.equal(view.Notes, shown('notes'));
       const edit = await menuKeys(page, 'Edit');
       assert.match(edit.Deselect ?? edit['Deselect All'], new RegExp(shown('deselect').replace(/[+]/g, '\\+')));
-      assert.equal(edit['Use Selection for Find'], shown('useSelection'));
       const sheet = await sheetRows(page);
-      assert.equal(sheet['Hide Toolbar'], shown('toolbar'));
-      assert.equal(sheet['Use Selection for Find'], shown('useSelection'));
       for (const name of ['format', 'steps', 'notes']) assert.ok(Object.values(sheet).includes(shown(name)), `the sheet does not list ${shown(name)}`);
-
-      const topShown = () => page.evaluate(`document.querySelector('.beeson-edit-top').getClientRects().length > 0`);
-      await press(page, key('toolbar'));
-      assert.equal(await topShown(), false, 'the key does not hide the toolbar');
-      assert.equal((await menuKeys(page, 'View'))['Show Toolbar'], shown('toolbar'));
-      await press(page, key('toolbar'));
-      assert.equal(await topShown(), true, 'the key does not show the toolbar again');
 
       assert.equal(await checked(page, 'shell.format'), true);
       await press(page, key('format'));
@@ -182,14 +156,6 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
       assert.ok((await page.evaluate('window.BeesonEditor.selection().length')) > 0, 'the figure is not selected');
       await press(page, key('deselect'));
       assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 0, 'Deselect All leaves the figure selected');
-
-      const word = await center(page, '.reveal section.present > p');
-      await clickText(page, { x: word.x - 200, y: word.y });
-      await click(page, { x: word.x - 200, y: word.y }, { count: 2 });
-      const selected = await page.evaluate('getSelection().toString().trim()');
-      assert.ok(selected.length > 1, 'no word is selected');
-      await press(page, key('useSelection'));
-      assert.equal(await page.evaluate(`document.querySelector('.beeson-find input')?.value`), selected, 'the selection is not the query of Find');
       assert.deepEqual(page.errors, []);
     });
   }
@@ -199,7 +165,6 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
     'Merge Cells': 'Alt+Shift+M',
     'Delete Row': 'Ctrl+Shift+Backspace',
     'Delete Column': 'Alt+Shift+Backspace',
-    'Auto-Align': 'Alt+Shift+U',
     'Hide Slide': 'Ctrl+Shift+H',
   };
 
@@ -262,8 +227,8 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
     });
   }
 
-  for (const [platform, answer] of [['mac', 'save'], ['other', 'cancel']]) {
-    test(`Return on the card of Present with unsaved changes presses ${answer === 'save' ? 'the default button' : 'the focused button'} (${platform})`, async (t) => {
+  for (const platform of ['mac', 'other']) {
+    test(`Return on the card of Present with unsaved changes presses Cancel (${platform})`, async (t) => {
       const page = await load(t, platform, { n: FIGURES });
       await page.evaluate(`(async () => {
       const root = await navigator.storage.getDirectory();
@@ -281,11 +246,7 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
       await press(page, 'Enter');
       await page.waitFor(`!document.querySelector('dialog.beeson-edit-dialog.ask[open]')`);
       await sleep(300);
-      const shown = () => page.evaluate(`!!document.querySelector('.beeson-edit-show')`);
-      if (answer === 'save') {
-        assert.equal(await shown(), true, 'the show is not opened');
-        await page.waitFor('window.BeesonEditor.status().dirty === false').catch(() => assert.fail('the deck is not saved'));
-      } else assert.equal(await shown(), false);
+      assert.deepEqual(await page.evaluate(`[!!document.querySelector('.beeson-edit-show'), window.BeesonEditor.status().dirty]`), [false, true]);
       assert.deepEqual(page.errors, []);
     });
   }
@@ -297,7 +258,7 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
   }
   const percentText = (page) => page.evaluate(`document.querySelector('.beeson-edit-top [data-command="toolbar.zoom"] .readout').textContent`);
   for (const platform of ['other']) {
-    test(`the Zoom popup shows and sets the percentage, and a typed one sets it from the Zoom dialog (${platform})`, async (t) => {
+    test(`the Zoom popup shows and sets the percentage (${platform})`, async (t) => {
       const page = await load(t, platform);
       const fitted = await page.evaluate('Math.round(window.BeesonEditorShell.stage.fitScale() * 100)');
       assert.equal(await percentText(page), `${fitted}%`, 'the face does not show the fitted percentage');
@@ -307,32 +268,6 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
       await clickItem(page, '200%');
       await frames(page);
       assert.equal(await percentText(page), '200%');
-
-      void run(page, 'zoom.custom');
-      await page.waitFor(`!!document.querySelector('dialog.beeson-edit-dialog[open] input[name="percent"]')`);
-      assert.equal(await page.evaluate(`document.activeElement.name`), 'percent');
-      await page.evaluate(`document.activeElement.select()`);
-      await type(page, '140');
-      await type(page, ' pct');
-      await press(page, 'Enter');
-      await frames(page);
-      assert.equal(await percentText(page), '140%', 'the typed percentage is not the zoom');
-      for (const [typed, shown] of [['1000', '400%'], ['5', '10%']]) {
-        void run(page, 'zoom.custom');
-        await page.waitFor(`!!document.querySelector('dialog.beeson-edit-dialog[open] input[name="percent"]')`);
-        await page.evaluate(`document.activeElement.select()`);
-        await type(page, typed);
-        await press(page, 'Enter');
-        await frames(page);
-        assert.equal(await percentText(page), shown, `${typed} is not clamped`);
-      }
-      void run(page, 'zoom.custom');
-      await page.waitFor(`!!document.querySelector('dialog.beeson-edit-dialog[open] input[name="percent"]')`);
-      assert.equal(await page.evaluate(`document.activeElement.value`), '10');
-      await type(page, '7');
-      await press(page, 'Escape');
-      await frames(page);
-      assert.equal(await percentText(page), '10%');
       assert.deepEqual(page.errors, []);
     });
   }
@@ -343,23 +278,6 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
       const cut = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-bottom *')].filter((e) => e.children.length === 0 && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).textOverflow === 'ellipsis').map((e) => e.textContent)`);
       assert.deepEqual(cut, [], 'a text of the status bar is cut');
       assert.ok(!(await page.evaluate(`document.querySelector('.beeson-edit-bottom').textContent`)).includes('Click a text'), 'the sentence of help is shown');
-    });
-  }
-
-  for (const platform of ['other']) {
-    test(`Customize Toolbar dims the items that the toolbar has (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await run(page, 'view.customizeToolbar');
-      const item = (id) => page.evaluate(`(() => { const i = document.querySelector('.beeson-edit-customize .item[data-item="${id}"]'); return { disabled: i.getAttribute('aria-disabled'), opacity: Number(getComputedStyle(i).opacity) }; })()`);
-      const undo = await item('edit.undo');
-      assert.equal(undo.disabled, 'true', 'Undo is not dimmed though it is in the toolbar');
-      assert.ok(undo.opacity < 1);
-      assert.deepEqual(await item('file.open'), { disabled: null, opacity: 1 });
-      await page.evaluate(`document.querySelector('.beeson-edit-customize .item[data-item="file.open"]').focus()`);
-      await press(page, 'Enter');
-      assert.equal((await item('file.open')).disabled, 'true', 'Open is not dimmed once added');
-      await click(page, '.beeson-edit-customize .done');
-      assert.deepEqual(page.errors, []);
     });
   }
 
@@ -490,7 +408,6 @@ describe('the cuts and the View button', () => {
     server?.close();
   });
 
-  const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})).then(() => true)`);
   const has = (page, id) => page.evaluate(`(() => { try { window.BeesonEditor.state(${js(id)}); return true; } catch { return false; } })()`);
   const menuItems = (page) =>
@@ -503,7 +420,7 @@ describe('the cuts and the View button', () => {
     const page = await browser.newPage(size);
     t.after(() => page.close().catch(() => {}));
     await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate(`(() => { localStorage.clear(); for (const [k, v] of Object.entries(${js(storage)})) localStorage.setItem(k.endsWith(':') ? k + ${pageKey(js('/' + LAYOUTS))} : k, v); return true; })()`);
+    await page.evaluate(`(() => { localStorage.clear(); for (const [k, v] of Object.entries(${js(storage)})) localStorage.setItem(k, v); return true; })()`);
     await page.goto(`${server.origin}/${LAYOUTS}?edit&still&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -527,35 +444,13 @@ describe('the cuts and the View button', () => {
 
   for (const platform of PLATFORMS) {
 
-    if (platform === 'other') test(`a toolbar customized with the Accessibility button is displayed without it (${platform})`, async (t) => {
-      const key = 'beeson-edit-toolbar:';
-      const page = await load(t, platform, { storage: { [key]: js({ items: ['toolbar.view', 'view.accessibility', 'separator', 'edit.undo', 'file.open'], show: 'both' }) } });
-      const ids = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top .tb')].filter((b) => b.getClientRects().length).map((b) => b.dataset.command)`);
-      assert.deepEqual(ids, ['toolbar.view', 'edit.undo', 'file.open']);
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`a toolbar customized with the Comment button is displayed without it, and Customize Toolbar does not offer it (${platform})`, async (t) => {
-      const page = await load(t, platform, { storage: { ['beeson-edit-toolbar:']: js({ items: ['toolbar.view', 'insert.comment', 'separator', 'edit.undo', 'insert.qr'], show: 'both' }) } });
-      await page.evaluate(`window.BeesonEditorShell.define({ id: 'insert.comment', label: 'Comment', run: () => {} })`);
-      const ids = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top .tb')].filter((b) => b.getClientRects().length).map((b) => b.dataset.command)`);
-      assert.deepEqual(ids, ['toolbar.view', 'edit.undo', 'insert.qr']);
-      await exec(page, 'view.customizeToolbar');
-      const offered = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-customize .item')].map((i) => i.dataset.item)`);
-      assert.ok(offered.includes('insert.qr') && !offered.includes('insert.comment'));
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`the outline view is gone, and the thumbnails, the object list, and the Slide Sorter stay (${platform})`, async (t) => {
+    if (platform === 'other') test(`the outline view is gone, and the thumbnails and the Slide Sorter stay (${platform})`, async (t) => {
       const page = await load(t, platform, { n: MATH, storage: { 'beeson-outline': '1' } });
       assert.equal(await has(page, 'view.outline'), false);
       assert.ok(!(await barMenu(page, 'View')).includes('Outline'));
       assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-edit-outline, .beeson-edit-nav.outlined').length`), 0);
       assert.ok(await box(page, '.beeson-edit-nav [aria-current="true"]'), 'the thumbnails are not shown');
       assert.equal(await has(page, 'view.lightTable'), true);
-      await exec(page, 'view.objects');
-      await frames(page);
-      assert.ok(await box(page, '.beeson-edit-objects'), 'the object list is not shown');
       await page.evaluate(`document.querySelector('.beeson-edit-nav [aria-current="true"]').focus()`);
       await exec(page, 'edit.duplicate');
       await frames(page);

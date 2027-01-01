@@ -152,7 +152,7 @@ export function relayout(body: string, layout: Layout, step: string): string {
   parts.splice(0, parts.length, ...kept);
   if (layout !== 'figure') {
     for (const p of parts) {
-      if (p.name !== 'div' || !p.classes.includes('plate') || p.body === PLATE) continue;
+      if (p.name !== 'div' || !p.classes.includes('plate') || p.body === PLATE || /^<div\b[^>]*\sdata-locked\b/i.test(p.body)) continue;
       p.body = p.body.replace(/^(<div\b[^>]*?\bclass\s*=\s*["']?[^"'>]*?)\bplate\b/i, '$1figure-box');
       p.classes = p.classes.map((c) => (c === 'plate' ? 'figure-box' : c));
     }
@@ -333,7 +333,7 @@ const SIZED = 'img, video, .qr, tycho-viewer';
 const KEPT = '.shape, svg.line';
 function placed(app: App, slide: Element): Element[] {
   return [...slide.querySelectorAll('*')].filter((el) => {
-    if (!app.pairing?.elements.get(el)?.open) return false;
+    if (!app.pairing?.elements.get(el)?.open || el.closest('[data-locked]')) return false;
     const s = app.doc.tagState(el).style;
     return ('translate' in s && !el.matches(KEPT)) || 'rotate' in s || 'z-index' in s || 'position' in s || ('width' in s && el.matches(SIZED)) || (('width' in s || 'height' in s) && el.matches('.backdrop'));
   });

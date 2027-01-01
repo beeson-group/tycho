@@ -253,6 +253,7 @@ export class SyncTalk {
       const { device } = this;
       const flight = device!.takeOff();
       if (!flight || flight.answer) return false;
+      const { client } = device!;
       if (this.sent?.seq !== flight.seq) {
         this.sent = { seq: flight.seq, base: this.version, box: null };
         this.onSave([]);
@@ -260,7 +261,7 @@ export class SyncTalk {
       const { sent } = this;
       sent.box ??= await this.sealed(flight);
       try {
-        const path = `talks/${this.id}/changes?client=${device!.client}&seq=${flight.seq}&base=${sent.base}`;
+        const path = `talks/${this.id}/changes?client=${client}&seq=${flight.seq}&base=${sent.base}`;
         flight.answer = (await this.account.json<{ n: number }>('POST', path, sent.box)).n;
         return true;
       } catch (e) {

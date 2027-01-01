@@ -542,3 +542,26 @@ test('edits that were not sent before the data of a device was copied to another
   await settle(first, other, second);
   same(['once'], first, other, second);
 });
+
+test('a change is sent under one identifier when the device takes a new one while the change is encrypted', async (t) => {
+  const { server, first, second } = await shared(t);
+  const other = startedFrom(first);
+  addTo(other, 1, 'theirs');
+  await other.sync();
+  const { client } = first.device;
+  const { sealed } = first;
+  first.sealed = async (flight) => {
+    first.sealed = sealed;
+    const box = await first.sealed(flight);
+    await first.receive();
+    return box;
+  };
+  addTo(first, 0, 'mine');
+  await first.send();
+  assert.notEqual(first.device.client, client);
+  addTo(first, 2, 'later');
+  await settle(first, other, second);
+  same(['theirs', 'later'], first, other, second);
+  assert.equal(first.asides.length, 1);
+  assert.equal(rows(server, 'SELECT * FROM changes').length, 2);
+});

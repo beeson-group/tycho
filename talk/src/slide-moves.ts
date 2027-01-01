@@ -19,6 +19,7 @@ export function keepSlidesApart(deck: Deck): void {
     const pair = [previousSlide, currentSlide];
     const fade = pair.every((slide) => slide.getAnimations().some((a) => property(a) === 'opacity'));
     if (fade && !jump) return;
-    for (const slide of slides()) if (!fade && jump || !pair.some((s) => slide.contains(s))) for (const a of slide.getAnimations()) a.finish();
+    const kept = fade || !jump ? pair : [];
+    for (const slide of slides()) if (!kept.some((s) => slide.contains(s))) for (const a of slide.getAnimations()) a.finish();
   });
 }

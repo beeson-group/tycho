@@ -248,6 +248,7 @@ export const checks: [string, (desktop: Desktop) => Promise<void>][] = [
         app.isPackaged ? [] : ['Reload'],
       );
       await openTalk(desktop, 'Reloaded');
+      await editorOf(window);
       const pages = [
         [window, () => cached.inFront],
         [home, () => !cached.inFront],

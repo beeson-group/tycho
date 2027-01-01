@@ -108,13 +108,13 @@ export function ConnectDialog({ user, project, onConnected, onError, onClose }: 
   };
 
   return (
-    <Dialog title="Connect to GitHub" icon="github" size="connect-dialog" onClose={() => !busy && onClose()}>
+    <Dialog title="Connect to GitHub" icon="octicon-mark-github" size="connect-dialog" onClose={() => !busy && onClose()}>
       <span className="account">
         <Avatar name={user.name || user.login} url={user.avatarUrl} />
         <span>{user.login}</span>
       </span>
       <div className="search">
-        <Icon name="magnifier" />
+        <Icon name="octicon-search" />
         <input
           className="field"
           value={query}
@@ -134,7 +134,7 @@ export function ConnectDialog({ user, project, onConnected, onError, onClose }: 
         {!found && <p className="muted">Loading…</p>}
         {rows.map((r) => (
           <div key={r.repo} ref={r === chosen ? row : undefined} role="option" aria-selected={r === chosen} aria-disabled={busy || undefined} onClick={() => !busy && setPicked(r.repo)}>
-            <Icon name={r.private ? 'lock' : 'repository'} />
+            <Icon name={r.private ? 'octicon-lock' : 'octicon-repo'} />
             <span className="name">{nameOf(r)}</span>
             {r.private !== undefined && <span className="visibility">{r.private ? 'Private' : 'Public'}</span>}
             <span className="time">{r.time ? ago(r.time) : ''}</span>

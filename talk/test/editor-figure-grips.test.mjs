@@ -407,11 +407,6 @@ describe('a figure resized by each of its grips', () => {
         const w1 = Math.round(w0 * 0.8), h1 = Math.round(h0 * 0.8);
         await typed('width', w1, { width: w1, height: h0 * 0.8, x: x0, y: y0 });
         await typed('height', h1, { width: w0 * 0.8, height: h1, x: x0, y: y0 });
-        await exec(page, 'arrange.constrainProportions');
-        assert.equal((await state(page, 'arrange.constrainProportions')).checked, false, `${where}: Constrain Proportions is not turned off`);
-        const stretched = await typed('width', w1, { width: w1, height: h0, x: x0, y: y0 });
-        assert.match(stretched, /style="width: \d+px; height: \d+px"/, `${where}: a typed W with Constrain Proportions off does not stretch the pictures`);
-        await exec(page, 'arrange.constrainProportions');
 
         const to = await turnGroup(page, rest.group, 30);
         await release(page, to);

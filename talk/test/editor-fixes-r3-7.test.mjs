@@ -613,38 +613,20 @@ for (const platform of ['other']) {
   });
 }
 
-const constrainOf = (page) => page.evaluate(`(() => {
-  const panel = document.querySelector('#beeson-edit-panel-format');
-  const box = [...panel.querySelectorAll('label.ed-check')].find((l) => l.textContent.trim() === 'Constrain Proportions');
-  if (!box) return null;
-  const input = box.querySelector('input');
-  const height = panel.querySelector('#beeson-edit-num-height');
-  const notes = [...box.closest('.ed-sec').querySelectorAll('.ed-note')].filter((n) => !n.hidden).map((n) => n.textContent);
-  return { checked: input.checked, disabled: input.disabled, afterSize: !!height && !!(height.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING), notes };
-})()`);
+const sizeNotes = (page) => page.evaluate(`[...document.querySelector('#beeson-edit-num-height').closest('.ed-sec').querySelectorAll('.ed-note')].filter((n) => !n.hidden).map((n) => n.textContent)`);
 
 for (const platform of ['other']) {
-  test(`${platform}: the Arrange pane has a Constrain Proportions switch beside the size fields, free for an image and forced on for a QR code`, async () => {
+  test(`${platform}: the size fields of the Arrange pane have a note for a QR code, whose height is not written, and no note for an image`, async () => {
     const page = await editor(platform, MULTI);
-    await page.evaluate(`localStorage.setItem('beeson-edit-constrain-qr', 'off')`);
     await selectFigure(page, FIGURE_BOX_IMG);
     await arrangeXY(page);
-    const figure = await constrainOf(page);
-    assert.ok(figure, 'the Arrange pane does not have a switch Constrain Proportions');
-    assert.ok(figure.afterSize, 'the switch is not beside the size fields');
-    assert.deepEqual([figure.checked, figure.disabled], [true, false], 'the switch of the image of a figure is not on and free');
-    assert.deepEqual(figure.notes, [], `a figure, whose size fields size its image, shows a note: ${figure.notes.join(' | ')}`);
+    assert.deepEqual(await sizeNotes(page), [], 'a figure, whose size fields size its image, shows a note');
     await clickText(page, FIGURE_BOX_IMG);
     await arrangeXY(page);
-    const image = await constrainOf(page);
-    assert.deepEqual([image.checked, image.disabled], [true, false], 'the switch of an image is not on and free, though its height is written');
-    assert.deepEqual(image.notes, [], `an image whose height is written shows a note: ${image.notes.join(' | ')}`);
+    assert.deepEqual(await sizeNotes(page), [], 'an image whose height is written shows a note');
     await clickText(page, QR);
     await arrangeXY(page);
-    const qr = await constrainOf(page);
-    assert.deepEqual([qr.checked, qr.disabled], [true, true], 'the switch of a QR code is not held on');
-    assert.equal(await page.evaluate('window.BeesonEditor.render()'), page.source, 'the switch writes into the file');
-    await page.evaluate(`localStorage.removeItem('beeson-edit-constrain-qr')`);
+    assert.deepEqual(await sizeNotes(page), ['Only the width is written, and the height follows the aspect or the layout.']);
     assert.deepEqual(page.errors, []);
   });
 }

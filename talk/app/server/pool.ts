@@ -30,7 +30,8 @@ export class ProjectPool {
   private readonly sweeper: ReturnType<typeof setInterval> | null;
   private closed = false;
   private readonly evicted = new Set<(projectId: string) => void>();
-  private readonly edited = new Set<(projectId: string) => void>();
+  private readonly edited = new Set<(projectId: string, themeVersion: string) => void>();
+  private readonly returned = new Set<(projectId: string, themeVersion: string) => void>();
 
   constructor(config: ServerConfig, log: (message: string) => void = (m) => process.stderr.write(`${m}\n`), device: Device | null = null, journals: EditJournals | null = null) {
     this.config = config;
@@ -112,6 +113,7 @@ export class ProjectPool {
       const left = this.leased(projectId) - 1;
       if (left > 0) this.leases.set(projectId, left);
       else this.leases.delete(projectId);
+      if (!light) for (const fn of this.returned) fn(projectId, this.pins.get(projectId) ?? themeVersion);
     }
   }
 
@@ -173,7 +175,7 @@ export class ProjectPool {
         journal: this.journals?.of(projectId),
       });
       session.authority.observe(() => {
-        for (const fn of this.edited) fn(projectId);
+        for (const fn of this.edited) fn(projectId, themeVersion);
       });
       this.active.set(projectId, { projectId, themeVersion, session });
       return found(session);
@@ -188,8 +190,12 @@ export class ProjectPool {
     this.evicted.add(fn);
   }
 
-  onEdit(fn: (projectId: string) => void): void {
+  onEdit(fn: (projectId: string, themeVersion: string) => void): void {
     this.edited.add(fn);
+  }
+
+  onReturn(fn: (projectId: string, themeVersion: string) => void): void {
+    this.returned.add(fn);
   }
 
   private dropped(projectId: string): void {

@@ -12,7 +12,7 @@ export async function github(t, { GIT, remotes, env }, { token = null, repositor
   const answer = async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     asked.push([url.pathname + url.search, req.headers.authorization ?? null]);
-    if (state.stalled) return;
+    if (state.stalled || url.pathname.startsWith('/ann/silent')) return;
     if (url.pathname === '/user/repos') {
       const [page, size] = ['page', 'per_page'].map((name) => Number(url.searchParams.get(name)));
       res.writeHead(req.headers.authorization === `Bearer ${token}` ? 200 : 401, { 'content-type': 'application/json' });

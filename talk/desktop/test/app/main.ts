@@ -321,6 +321,24 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     },
   ],
   [
+    'Cancel ends a clone from a server that never answers, and the folder is removed',
+    async ({ cached, home }) => {
+      const chosen = join(dir, 'chosen');
+      mkdirSync(chosen);
+      cached.home();
+      answers.folder = chosen;
+      fromMenu('Clone Repository…');
+      await until(() => inPage(home, `document.activeElement?.matches('.connect-dialog input')`), 'the search box');
+      await home.webContents.insertText('ann/silent');
+      await until(() => inPage(home, `!document.querySelector('.connect-dialog .primary').disabled`), 'the repository');
+      await press(home, '.connect-dialog .primary');
+      await until(() => existsSync(join(chosen, 'silent', '.git')), 'the clone');
+      await sleep(1000);
+      await press(home, '.connect-dialog .end .btn', 'Cancel');
+      await until(() => !existsSync(join(chosen, 'silent')), 'the removal of the folder', 10_000);
+    },
+  ],
+  [
     'a link to the web is opened in the browser of the system',
     async ({ window, home, origin }) => {
       await inPage(home, `void window.open('https://example.org/')`);

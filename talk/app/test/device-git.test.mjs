@@ -311,7 +311,7 @@ for (const ended of ['the person cancels', 'the app is quit'])
     const pid = join(on.root, 'pid');
     program(
       join(on.bin, 'git'),
-      `case " $* " in *" clone "*) echo $$ > '${pid}'; touch '${join(on.place, 'orbits', 'part')}'; exec /bin/sleep 60;; esac`,
+      `case " $* " in *" clone "*) /bin/sleep 60 & echo $! $$ > '${pid}'; touch '${join(on.place, 'orbits', 'part')}'; exec /bin/sleep 60;; esac`,
       `exec '${on.GIT}' "$@"`,
     );
     const body = JSON.stringify({ repo: 'ann/orbits', folder: on.place });
@@ -324,7 +324,7 @@ for (const ended of ['the person cancels', 'the app is quit'])
     else await on.close();
     for (let i = 0; i < 100 && ended === 'the person cancels' && existsSync(join(on.place, 'orbits')); i++) await wait(50);
     assert.deepEqual(readdirSync(on.place), []);
-    assert.equal(alive(Number(readFileSync(pid, 'utf8'))), false);
+    assert.deepEqual(readFileSync(pid, 'utf8').split(' ').map(Number).filter(alive), []);
   });
 
 test('without a git no repository is cloned', TIME, async (t) => {
@@ -368,14 +368,19 @@ test('a repository that never answers does not stop the backup of another talk, 
   const pushed = () => on.git(free.dir, 'ls-remote', 'origin', 'main').split('\t')[0] === on.git(free.dir, 'rev-parse', 'HEAD');
   on.git(stuck.dir, 'remote', 'set-url', 'origin', 'https://github.com/silent/talk.git');
   for (const talk of talks) talk.change('one\n');
+  const pid = join(on.root, 'pid');
+  program(join(on.root, 'before'), `case "$PWD $*" in *stuck*' fetch '* | *stuck*' push '*) /bin/sleep 60 & echo $! > '${pid}';; esac`);
   let ended = false;
   const first = on.tick().finally(() => (ended = true));
   assert.ok(await until(() => reached.length && on.git(free.dir, 'status', '--porcelain') === '' && pushed()));
   free.change('two\n');
   assert.ok(await until(async () => (await on.tick(15)).join() === free.id));
   assert.deepEqual([pushed(), on.git(free.dir, 'show', 'HEAD:notes.txt'), ended, reached.length], [true, 'two', false, 1]);
+  const closed = Date.now();
   await on.close();
   await first;
+  assert.ok(Date.now() - closed < 10_000, `the app ended after ${Date.now() - closed} ms`);
+  assert.equal(alive(Number(readFileSync(pid, 'utf8'))), false);
   assert.deepEqual([on.git(stuck.dir, 'log', '-1', '--format=%s'), on.git(stuck.dir, 'status', '--porcelain')], [AUTO, '']);
 });
 

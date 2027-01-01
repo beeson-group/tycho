@@ -198,7 +198,7 @@ for (const platform of Object.keys(KEYS)) {
 for (const [mark, slide, inner] of [['dots', DOTS, '<ul class="dots">\n        <li>Inner dot'], ['dashes', OLD, '<ul class="dashes">\n        <li>Inner dash']]) {
   test(`no kind is marked in the Format column for a list with ${mark}, and each kind replaces the ${mark}`, async (t) => {
     const page = await editor(t, { slide });
-    const pressed = () => page.evaluate(`[...document.querySelectorAll('${PANEL} [aria-label="List"] button')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent)`);
+    const pressed = () => page.evaluate(`[...document.querySelectorAll('${PANEL} [aria-label="List"] button')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.getAttribute('aria-label'))`);
     const nested = `ul.${mark} ul.${mark} > li`;
     await select(page, nested);
     await openFormat(page);
@@ -270,14 +270,16 @@ test('a raised number is copied and pasted with its paragraph, and Backspace rem
 });
 
 for (const [screen, size] of [['a phone of 390 px', PHONE], ['a desktop', DESKTOP]]) {
-  test(`the parts of the Text tab stay in place while a number is raised, and in every kind of list, on ${screen}`, async (t) => {
+  test(`the parts of the Text pane stay in place while a number is raised, and those that a paragraph has stay in place in every kind of list, on ${screen}`, async (t) => {
     const page = await editor(t, { size });
     const places = () => page.evaluate(`[...document.querySelectorAll('${PANEL} :is(button, input, h5, .ed-label)')].filter((e) => e.getClientRects().length).map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.command ?? e.getAttribute('aria-label') ?? e.textContent, r.x, r.y, r.width, r.height]; })`);
     await select(page, '#plain');
     await openFormat(page);
     await frames(page);
     const start = await places();
-    assert.ok(start.length > 20, `${start.length} parts`);
+    assert.ok(start.length > 15, `${start.length} parts`);
+    const above = start.slice(0, start.findIndex(([name]) => name === 'Step of the color'));
+    const kept = async () => (await places()).filter(([name]) => above.some(([of]) => of === name));
     for (const key of '^12 a') {
       await typeKeys(page, key);
       await frames(page);
@@ -287,12 +289,12 @@ for (const [screen, size] of [['a phone of 390 px', PHONE], ['a desktop', DESKTO
     for (const id of ['text.list.ul', 'text.list.ol', 'text.list.none']) {
       await exec(page, id);
       await frames(page);
-      assert.deepEqual(await places(), start, `after ${id}`);
+      assert.deepEqual(await kept(), above, `after ${id}`);
     }
     for (const [slide, mark] of [[DOTS, 'dots'], [OLD, 'dashes']]) {
       await slideTo(page, slide);
       await select(page, `ul.${mark} ul.${mark} > li`);
-      assert.deepEqual(await places(), start, `in a list with ${mark}`);
+      assert.deepEqual(await kept(), above, `in a list with ${mark}`);
     }
     assert.deepEqual(page.errors, []);
   });

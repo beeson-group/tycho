@@ -647,14 +647,19 @@ describe('Start at, and rows moved by their bars', () => {
       await roundTrip(page);
     });
 
-    if (platform === 'other') test(`the field Start at is dimmed outside a numbered list (${platform})`, async (t) => {
+    if (platform === 'other') test(`the field Start at is displayed only for a numbered list (${platform})`, async (t) => {
       const page = await load(t, platform, LISTS);
+      const shown = () => page.evaluate(`document.querySelector(${js(START)}).getClientRects().length`);
       await click(page, await pointOf(page, ITEM, 'Bravo'));
+      await showPane(page, 'text');
+      assert.equal(await shown(), 1);
       await exec(page, 'text.list.ul');
       await frames(page);
-      await showPane(page, 'text');
-      assert.equal(await page.evaluate(`document.querySelector(${js(START)})?.disabled`), true, 'Start at is not dimmed in a list of dashes');
+      assert.equal(await shown(), 0, 'Start at is displayed for a list of arrows');
       assert.equal((await state(page, 'text.list.start')).enabled, false);
+      await exec(page, 'text.list.ol');
+      await frames(page);
+      assert.equal(await shown(), 1);
     });
 
     if (platform === 'other') test(`Return on an empty item cuts a numbered list, and the second list goes on with the count (${platform})`, async (t) => {

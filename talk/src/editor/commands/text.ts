@@ -43,7 +43,7 @@ async function marked(app: App, fn: () => void | Promise<void>): Promise<void> {
 }
 
 const STYLE_LABELS: Record<textElements.ParagraphStyle, string> = { body: 'Body', small: 'Small', subheading: 'Subheading', caption: 'Caption', footnote: 'Footnote' };
-const LIST_LABELS: Record<textElements.ListKind, string> = { none: 'Paragraphs', ul: 'Arrows', dots: 'Dots', dashes: 'Dashes', ol: 'Numbers' };
+const LIST_LABELS = { none: 'Paragraphs', ul: 'Arrows', dashes: 'Dashes', ol: 'Numbers' };
 const CASE_LABELS: [inline.Case, string][] = [['sentence', 'Sentence case.'], ['lower', 'lowercase'], ['upper', 'UPPERCASE'], ['title', 'Capitalize Each Word'], ['toggle', 'tOGGLE cASE']];
 
 const BRUSH = (() => {
@@ -135,21 +135,21 @@ export function install(app: App): void {
     const host = a.hostOf(document.activeElement);
     return host ? host.matches('div.math') : a.selection.elements().some((el) => el.matches('div.math'));
   };
-  const format = (name: inline.FormatName, label: string, order: number, keys: Command['keys'], submenu?: string, regions = FORMAT) =>
+  const format = (name: inline.FormatName, label: string, order: number, keys: Command['keys'], regions = FORMAT) =>
     define({
       id: `text.${name}`,
       label,
       keys,
       in: regions,
-      menu: menu(submenu ? 'script' : 'font', order, submenu),
+      menu: menu('font', order),
       undoable: true,
       enabled: (a) => !onMath(a) && (inline.inlineTargets(a, name === 'bold' || name === 'italic').length > 0 || carry.canFormat(a, name === 'bold' || name === 'italic')),
       checked: (a) => (carry.canFormat(a, true) ? carry.formatOn(a, name) : inline.isOn(a, name)),
       run: (a) => (carry.canFormat(a, true) ? carry.toggleFormat(a, name) : inline.toggle(a, name)),
       ...(name === 'bold' || name === 'italic' ? { context: ['text' as const] } : {}),
     });
-  format('bold', 'Bold', 10, { mac: ['Mod+B'], other: ['Mod+B'] }, undefined, [...FORMAT, 'notes']);
-  format('italic', 'Italic', 11, { mac: ['Mod+I'], other: ['Mod+I'] }, undefined, [...FORMAT, 'notes']);
+  format('bold', 'Bold', 10, { mac: ['Mod+B'], other: ['Mod+B'] }, [...FORMAT, 'notes']);
+  format('italic', 'Italic', 11, { mac: ['Mod+I'], other: ['Mod+I'] }, [...FORMAT, 'notes']);
   format('underline', 'Underline', 11.5, { mac: ['Mod+U'], other: ['Mod+U'] });
   format('code', 'Code', 12, {});
   format('strike', 'Strikethrough', 13, { mac: ['Mod+Shift+X'], other: ['Alt+Shift+5'] });
@@ -163,32 +163,6 @@ export function install(app: App): void {
     checked: (a) => inline.boxedOn(a),
     run: (a) => inline.toggleBoxed(a),
   });
-  format('superscript', 'Superscript', 20, { mac: ['Ctrl+Mod++', 'Ctrl+Mod+='], other: ['Mod+.'] }, 'Baseline');
-  format('subscript', 'Subscript', 21, { mac: ['Ctrl+Mod+-'], other: ['Mod+,'] }, 'Baseline');
-
-  define({
-    id: 'text.bigger',
-    label: 'Bigger',
-    keys: { mac: ['Mod+Shift+>'], other: ['Mod+Shift+>'] },
-    in: FORMAT,
-    menu: menu('size', 30),
-    undoable: true,
-    enabled: (a) => inline.canSizeInCell(a, true) || textElements.canStep(a, true) || carry.canStep(a, true) || carry.canSizeCode(a, true),
-    why: (a) => textElements.styleWhy(a, 'Bigger', true),
-    run: (a) => (inline.canSizeInCell(a, true) ? inline.sizeInCell(a, true) : carry.canSizeCode(a, true) ? carry.sizeCode(a, true) : carry.canStyle(a) ? carry.chooseStyle(a, (s) => textElements.stepped(s, true)) : textElements.setStyle(a, (s) => textElements.stepped(s, true))),
-  });
-  define({
-    id: 'text.smaller',
-    label: 'Smaller',
-    keys: { mac: ['Mod+Shift+<'], other: ['Mod+Shift+<'] },
-    in: FORMAT,
-    menu: menu('size', 31),
-    undoable: true,
-    enabled: (a) => inline.canSizeInCell(a, false) || textElements.canStep(a, false) || carry.canStep(a, false) || carry.canSizeCode(a, false),
-    why: (a) => textElements.styleWhy(a, 'Smaller', false),
-    run: (a) => (inline.canSizeInCell(a, false) ? inline.sizeInCell(a, false) : carry.canSizeCode(a, false) ? carry.sizeCode(a, false) : carry.canStyle(a) ? carry.chooseStyle(a, (s) => textElements.stepped(s, false)) : textElements.setStyle(a, (s) => textElements.stepped(s, false))),
-  });
-
   const boxes = (a: App) => a.selection.elements().filter(isShape);
   const words = (a: App, shapes: Element[]) => inline.inlineTargets(a).filter((t) => !shapes.some((el) => el.contains(t.host)));
   inline.TONES.forEach((tone, i) =>
@@ -227,7 +201,7 @@ export function install(app: App): void {
       run: (a) => (carry.canStyle(a) ? carry.chooseStyle(a, style) : textElements.setStyle(a, style)),
     }));
 
-  (['none', 'ul', 'dots', 'dashes', 'ol'] as const).forEach((kind, i) =>
+  (['none', 'ul', 'dashes', 'ol'] as const).forEach((kind, i) =>
     define({
       id: `text.list.${kind}`,
       label: LIST_LABELS[kind],

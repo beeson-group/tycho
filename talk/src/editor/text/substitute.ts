@@ -15,7 +15,9 @@ export function setSmart(kind: Smart, on: boolean): void {
 
 const OPENS = /(^|[\s([{“‘—–-])$/u;
 
-const DOLLAR = /(?:^|[^\\$])\$(?=[^\s\d$])/g;
+const DOLLAR = /(?:^|[^\\$])\$(?=[^\s$])/g;
+
+const isTex = (text: string): boolean => !/^\d/.test(text) || /[\\^_{]/.test(text);
 
 const opened = (text: string): boolean => text.lastIndexOf('\\(') > text.lastIndexOf('\\)') || text.lastIndexOf('\\[') > text.lastIndexOf('\\]');
 
@@ -24,7 +26,24 @@ function inTex(before: string): boolean {
   if (!isSmart('tex')) return false;
   const dollar = [...before.matchAll(DOLLAR)].at(-1);
   const open = dollar ? dollar.index + dollar[0].length : -1;
-  return open > 0 && !before.slice(open).includes('$');
+  return open > 0 && !before.slice(open).includes('$') && isTex(before.slice(open));
+}
+
+function openDollar(before: string): boolean {
+  let open = '';
+  let from = 0;
+  for (const { 0: sign, index } of before.matchAll(/\\.|\$\$?/gs)) {
+    if (sign.startsWith('\\')) continue;
+    const tex = before.slice(from, index);
+    from = index + sign.length;
+    open = open === sign && ((/\S$/.test(tex) && isTex(tex)) || /^\s/.test(before.slice(from))) ? '' : sign;
+  }
+  return !!open;
+}
+
+function raisedNumber(text: string, typed: number): { start: number; words: string } | null {
+  const found = [...text.matchAll(/\^(\d+)/g)].find((m) => m.index + 1 >= text.length - typed);
+  return found ? { start: found.index, words: found[1] } : null;
 }
 
 export function texSpan(text: string): { start: number; tex: string } | null {
@@ -38,7 +57,7 @@ export function texSpan(text: string): { start: number; tex: string } | null {
   if (!dollar) return null;
   const start = dollar.index + dollar[0].length - 1;
   const tex = text.slice(start + 1, -1);
-  return tex.includes('$') || /\s$/.test(tex) || opened(text.slice(0, start)) ? null : { start, tex };
+  return tex.includes('$') || /\s$/.test(tex) || !isTex(tex) || opened(text.slice(0, start)) ? null : { start, tex };
 }
 
 export function texDisplay(text: string): string | null {
@@ -118,7 +137,60 @@ function textBefore(host: Element, node: Text, offset: number): string {
 
 export function install(app: App): void {
   let typed: string | null = null;
+  let emptied: Element | null = null;
   let exit: { host: Element; el: Element } | null = null;
+  const record = (host: Element) => {
+    app.history.afterTyping(host);
+    app.history.break();
+    app.markDirty();
+    app.invalidate('content');
+  };
+  const wrap = (node: Text, { start, words }: { start: number; words: string }, end: number, tag: string): Element => {
+    const el = document.createElement(tag);
+    el.textContent = words;
+    const rest = node.splitText(end);
+    node.deleteData(start, end - start);
+    node.after(el);
+    if (!rest.data) rest.remove();
+    if (!node.data) node.remove();
+    return el;
+  };
+  const raise = (host: Element, node: Text, offset: number, count: number): boolean => {
+    const number = host.closest('aside.notes') || node.parentElement?.closest('sup, sub') ? null : raisedNumber(node.data.slice(0, offset), count);
+    if (!number) return false;
+    const item = node.parentElement!.closest('li');
+    const before = textBefore(item && host.contains(item) ? item : host, node, number.start + 1);
+    if (opened(before) || openDollar(before)) return false;
+    const end = number.start + 1 + number.words.length;
+    app.history.break();
+    app.history.beforeTyping(host);
+    const sup = wrap(node, number, end, 'sup');
+    window.getSelection()!.collapse(offset > end ? sup.nextSibling : sup.firstChild, offset > end ? offset - end : number.words.length);
+    record(host);
+    return true;
+  };
+  const leaveNumber = (host: Element, node: Text, offset: number, count: number): boolean => {
+    const script = node.parentElement!.closest('sup, sub');
+    const from = offset - count + node.data.slice(offset - count, offset).search(/\D/);
+    if (!script || !host.contains(script) || from < offset - count || !/\d/.test(node.data.charAt(from - 1))) return false;
+    const rest = document.createRange();
+    rest.setStart(node, offset);
+    rest.setEnd(script, script.childNodes.length);
+    if (rest.toString()) return false;
+    app.history.beforeTyping(host);
+    const words = node.splitText(from);
+    script.after(words);
+    window.getSelection()!.collapse(words, words.length);
+    host.normalize();
+    app.history.afterTyping(host);
+    return true;
+  };
+  const plainSpace = (node: Text, offset: number, count: number) => {
+    const before = node.previousSibling;
+    if (offset !== count + 1 || !/^\u00a0\S/.test(node.data) || !(before instanceof Element) || !before.matches('sup, sub')) return;
+    node.replaceData(0, 1, ' ');
+    window.getSelection()!.collapse(node, offset);
+  };
   const atEnd = (el: Element, sel: Selection): boolean => {
     const { anchorNode: n, anchorOffset: o } = sel;
     if (!sel.isCollapsed || !n) return false;
@@ -148,23 +220,29 @@ export function install(app: App): void {
   }, true);
   document.addEventListener('beforeinput', (ev) => {
     typed = ev.inputType === 'insertText' && !ev.defaultPrevented ? ev.data : null;
+    const number = ev.inputType.startsWith('delete') ? window.getSelection()?.focusNode?.parentElement?.closest('sup, sub') : null;
+    emptied = number && /^\d+$/.test(number.textContent!) ? number : null;
   });
   document.addEventListener('input', (ev) => {
     const data = typed;
     typed = null;
+    const caret = window.getSelection();
+    if (emptied && !emptied.isConnected && caret?.rangeCount) {
+      const range = caret.getRangeAt(0);
+      caret.removeAllRanges();
+      caret.addRange(range);
+    }
+    emptied = null;
     if (!(ev instanceof InputEvent) || ev.inputType !== 'insertText' || ev.data !== data || data?.length !== 1) return;
     const host = app.hostOf(ev.target);
     const sel = window.getSelection();
     if (!host || !sel?.rangeCount || !sel.isCollapsed) return;
-    const node = sel.anchorNode;
+    if (!(sel.anchorNode instanceof Text) || !host.contains(sel.anchorNode) || sel.anchorNode.parentElement?.closest('pre, code, mjx-container')) return;
+    leaveNumber(host, sel.anchorNode, sel.anchorOffset, 1);
+    const node = sel.anchorNode as Text;
     const offset = sel.anchorOffset;
-    if (!(node instanceof Text) || !host.contains(node) || node.parentElement?.closest('pre, code, mjx-container')) return;
-    const record = () => {
-      app.history.afterTyping(host);
-      app.history.break();
-      app.markDirty();
-      app.invalidate('content');
-    };
+    plainSpace(node, offset, 1);
+    if (raise(host, node, offset, 1)) return;
     const tex = isSmart('tex') && /^[$)\]]$/.test(data) && !host.closest('aside.notes') ? texSpan(node.data.slice(0, offset)) : null;
     const display = tex || !/^[$\]]$/.test(data) || !isSmart('tex') || !host.matches('p:not([class], [data-generated])') || host.closest('.shape') || host.querySelector('mjx-container') || node.data.length > offset ? null : texDisplay(host.textContent ?? '');
     if (tex || display) {
@@ -186,7 +264,7 @@ export function install(app: App): void {
           app.history.beforeTyping(host, 'TeX Formula');
           node.replaceData(tex!.start, offset - tex!.start, formula);
           if (caret !== null) s!.collapse(node, caret);
-          record();
+          record(host);
         }
         await typesetTyped(app, host);
       }).catch((e) => app.fail(e));
@@ -195,18 +273,10 @@ export function install(app: App): void {
     const md = isSmart('markdown') && /^[*_~`]$/.test(data) && !node.parentElement?.closest('a') ? markdownSpan(node.data.slice(0, offset)) : null;
     if (md) {
       app.history.beforeTyping(host, 'Markdown');
-      const el = document.createElement(md.tag);
-      el.textContent = md.words;
-      const rest = node.splitText(offset);
-      node.deleteData(md.start, offset - md.start);
-      node.after(el);
-      if (rest.data) sel.collapse(rest, 0);
-      else {
-        rest.remove();
-        sel.collapse(el.parentNode!, [...el.parentNode!.childNodes].indexOf(el) + 1);
-      }
-      if (!node.data) node.remove();
-      record();
+      const el = wrap(node, md, offset, md.tag);
+      if (el.nextSibling instanceof Text) sel.collapse(el.nextSibling, 0);
+      else sel.collapse(el.parentNode!, [...el.parentNode!.childNodes].indexOf(el) + 1);
+      record(host);
       exit = { host, el };
       return;
     }
@@ -224,7 +294,7 @@ export function install(app: App): void {
       range.surroundContents(a);
       host.normalize();
       if (a.nextSibling instanceof Text) sel.collapse(a.nextSibling, offset - from - (link.end - link.start));
-      record();
+      record(host);
       return;
     }
     const sub = substitution(before, char, { quotes: isSmart('quotes'), dashes: isSmart('dashes') });
@@ -232,6 +302,16 @@ export function install(app: App): void {
     app.history.beforeTyping(host, data === '"' || data === "'" ? 'smart quote' : 'smart dash');
     node.replaceData(offset - sub.remove, sub.remove, sub.insert);
     sel.collapse(node, offset - sub.remove + sub.insert.length);
-    record();
+    record(host);
+  });
+  document.addEventListener('compositionend', (ev) => {
+    const host = app.hostOf(ev.target);
+    const sel = window.getSelection();
+    const node = sel?.anchorNode;
+    if (!ev.data || !host || !sel?.isCollapsed || !(node instanceof Text) || !host.contains(node) || node.parentElement?.closest('pre, code, mjx-container')) return;
+    const count = ev.data.length;
+    if (!node.data.slice(0, sel.anchorOffset).endsWith(ev.data)) return;
+    plainSpace(node, sel.anchorOffset, count);
+    leaveNumber(host, node, sel.anchorOffset, count) || raise(host, node, sel.anchorOffset, count);
   });
 }

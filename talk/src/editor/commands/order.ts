@@ -472,7 +472,6 @@ const CHANGES = new RegExp([
   '^(figure|image|media|code|surface|line|shape|backdrop|math|text|theorem)\\.',
   '^arrange\\.(?!(lock|unlock|toggleLock)$)',
   '^table\\.(?!(select|extend|cell\\.))',
-  '^steps\\.(set|add|remove|start|delay|deliver|listDelivery|final|move|earlier|later|effect)$',
   '^(edit\\.cut|selection\\.editText|insert\\.stack)$',
 ].join('|'));
 const INSIDE = /^(edit\.paste(AndMatchStyle)?|element\.delete)$/;

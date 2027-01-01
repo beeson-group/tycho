@@ -4,6 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { byteExact, captured, click, clickText, frames, press, render, saveAndReopen, type } from './helpers/editor.mjs';
+import { stepRows } from './helpers/steps.mjs';
 
 describe('keys listed in context menus and the sheet', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -237,7 +238,7 @@ describe('keys listed in context menus and the sheet', () => {
         const page = await load(t, platform, { deck: PAIR_DECK, n: 0, mode });
         await exec(page, 'view.steps');
         await frames(page);
-        const rows = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector .rows .row .chip')].map((c) => c.getAttribute('aria-label'))`);
+        const rows = (await stepRows(page)).map((r) => r.text);
         assert.equal(rows.filter((r) => /A figure/.test(r)).length, 1, `the pair is not one row: ${rows.join(' | ')}`);
         await exec(page, 'steps.oneByOne');
         const text = await render(page);

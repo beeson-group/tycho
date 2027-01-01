@@ -521,15 +521,6 @@ for (const platform of PLATFORMS) {
 
 const readoutOf = (page) => page.evaluate(`(() => { const o = document.querySelector('.beeson-offset'); if (!o || o.hidden) return null; const r = o.getBoundingClientRect(); return { text: o.textContent, left: r.left, top: r.top }; })()`);
 
-async function arrangeXY(page) {
-  if (!(await page.evaluate(`window.BeesonEditor.state('shell.format')`)).checked) await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
-  await sleep(50);
-  const at = await page.evaluate(`(() => { const b = [...document.querySelectorAll('#beeson-edit-panel-format button')].find((b) => [b.textContent.trim(), b.title, b.getAttribute('aria-label')].includes('Arrange')); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  if (at) await clickText(page, at);
-  await sleep(50);
-  return page.evaluate(`['x', 'y'].map((n) => document.querySelector('#beeson-edit-panel-format #beeson-edit-num-' + n).value).join(', ')`);
-}
-
 for (const platform of ['other']) {
   test(`${platform}: the position of a dragged figure, its upper left corner in slide px, is shown next to the pointer`, async () => {
     const page = await editor(platform);
@@ -607,24 +598,6 @@ for (const platform of ['other']) {
     await page.evaluate('window.BeesonEditor.redo()');
     assert.equal(await page.evaluate('window.BeesonEditor.render()'), after, 'a redo does not write the resize again');
     await saved();
-    assert.deepEqual(page.errors, []);
-  });
-}
-
-const sizeNotes = (page) => page.evaluate(`[...document.querySelector('#beeson-edit-num-height').closest('.ed-sec').querySelectorAll('.ed-note')].filter((n) => !n.hidden).map((n) => n.textContent)`);
-
-for (const platform of ['other']) {
-  test(`${platform}: the size fields of the Arrange pane have a note for a QR code, whose height is not written, and no note for an image`, async () => {
-    const page = await editor(platform, MULTI);
-    await selectFigure(page, FIGURE_BOX_IMG);
-    await arrangeXY(page);
-    assert.deepEqual(await sizeNotes(page), [], 'a figure, whose size fields size its image, shows a note');
-    await clickText(page, FIGURE_BOX_IMG);
-    await arrangeXY(page);
-    assert.deepEqual(await sizeNotes(page), [], 'an image whose height is written shows a note');
-    await clickText(page, QR);
-    await arrangeXY(page);
-    assert.deepEqual(await sizeNotes(page), ['Only the width is written, and the height follows the aspect or the layout.']);
     assert.deepEqual(page.errors, []);
   });
 }

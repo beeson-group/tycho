@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { attributeProblem, editProblems, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { deckSettled, deckUrl, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, contrast, drag, frames, LIVE_THUMBS, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, click, contrast, drag, frames, LIVE_THUMBS, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
 import { decodePng } from './helpers/png.mjs';
 
 describe('rows of a new table', () => {
@@ -597,14 +597,6 @@ describe('Start at, and rows moved by their bars', () => {
   getSelection().collapse(last, last.length);
 })()`);
 
-  async function showTab(page, name) {
-    if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-    await frames(page);
-    const at = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].find((b) => b.textContent.trim() === ${js(name)}); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    if (at) await click(page, at);
-    await frames(page);
-  }
-
   const START = '.beeson-edit-inspector input[name="Start at"]';
 
   test('the theme displays a numbered list from its attribute start, in the show and in the print view', async (t) => {
@@ -633,7 +625,7 @@ describe('Start at, and rows moved by their bars', () => {
     test(`the field Start at of the Text pane writes start on a numbered list, and a 1 takes it off (${platform})`, async (t) => {
       const page = await load(t, platform, LISTS);
       await click(page, await pointOf(page, ITEM, 'Bravo'));
-      await showTab(page, 'Text');
+      await showPane(page, 'text');
       assert.equal(await page.evaluate(`document.querySelector(${js(START)})?.value`), '1', 'the Text pane does not have a field Start at that shows 1');
       await click(page, START, { count: 3 });
       await type(page, '4');
@@ -645,7 +637,7 @@ describe('Start at, and rows moved by their bars', () => {
       await numbersAre(page, '.reveal section.present ol > li', ['4', '5', '6', '7', '8']);
       await roundTrip(page);
       await click(page, await pointOf(page, ITEM, 'Charlie'));
-      await showTab(page, 'Text');
+      await showPane(page, 'text');
       assert.equal(await page.evaluate(`document.querySelector(${js(START)}).value`), '4');
       await click(page, START, { count: 3 });
       await type(page, '1');
@@ -660,7 +652,7 @@ describe('Start at, and rows moved by their bars', () => {
       await click(page, await pointOf(page, ITEM, 'Bravo'));
       await exec(page, 'text.list.ul');
       await frames(page);
-      await showTab(page, 'Text');
+      await showPane(page, 'text');
       assert.equal(await page.evaluate(`document.querySelector(${js(START)})?.disabled`), true, 'Start at is not dimmed in a list of dashes');
       assert.equal((await state(page, 'text.list.start')).enabled, false);
     });

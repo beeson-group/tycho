@@ -4,7 +4,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { center, click, clickText, drag, frames, press, previewFrames, readAtPlay, recordPreview, render, saveAndReopen, selectPicture, type } from './helpers/editor.mjs';
+import { center, click, clickText, drag, frames, press, previewFrames, readAtPlay, recordPreview, render, saveAndReopen, selectPicture, showPane, type } from './helpers/editor.mjs';
 import { clickRow, menuLabels, pickStep, rowAt, stepRows } from './helpers/steps.mjs';
 import { editProblems, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { tokenize } from '../src/editor/tokens.ts';
@@ -742,13 +742,6 @@ describe('center, ghost, Dim, and lines as steps', () => {
     await frames(page);
   }
 
-  async function showPane(page, name) {
-    if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-    await frames(page);
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === ${js(name)})?.click()`);
-    await frames(page);
-  }
-
   for (const platform of ['other']) {
     test(`Center and Left set and take off the class center on a paragraph, keeping its style (${platform})`, async (t) => {
       const page = await load(t, platform);
@@ -799,7 +792,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
     test(`the Text pane shows Left and Center (${platform})`, async (t) => {
       const page = await load(t, platform);
       await caretIn(page, 'p');
-      await showPane(page, 'Text');
+      await showPane(page, 'text');
       assert.equal(await page.evaluate(`document.querySelectorAll('${PANEL} [data-command="text.align.left"], ${PANEL} [data-command="text.align.center"]').length`), 2);
       await click(page, `${PANEL} [data-command="text.align.center"]`);
       await frames(page);

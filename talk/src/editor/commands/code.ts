@@ -163,14 +163,15 @@ const TOKENS: [string, string][] = [
 ];
 const NAME = (token: string) => `beeson-code-${token.replace(/_/g, '-')}`;
 const DIM = 'beeson-code-dim';
+const inCode = (name: string) => `.reveal pre > code::highlight(${name}), .reveal pre > code *::highlight(${name})`;
 const NUMBERS = `
 html.beeson-editor .reveal pre[data-beeson-lines]::before { content: attr(data-beeson-lines); float: left; margin-right: 1em; white-space: pre; text-align: right; color: var(--muted); pointer-events: none; user-select: none; }
 ${[1, 2, 3].map((d) => `html.beeson-editor .reveal pre[data-beeson-digits="${d}"]::before { width: ${d}ch; }`).join('\n')}
 `;
 
 const STYLE = [
-  ...TOKENS.map(([t, color]) => `::highlight(${NAME(t)}) { color: var(--${color}); }`),
-  `::highlight(${DIM}) { color: var(--muted); }`,
+  ...TOKENS.map(([t, color]) => `${inCode(NAME(t))} { color: var(--${color}); }`),
+  `${inCode(DIM)} { color: var(--muted); }`,
   NUMBERS,
 ].join('\n');
 
@@ -455,7 +456,7 @@ export function install(app: App): void {
     }
   }, true);
   window.addEventListener('input', settle);
-  app.onRefresh(['content', 'slide', 'structure'], refresh);
+  app.onRefresh(['content', 'structure'], refresh);
   app.listen('slide', later);
   document.addEventListener('input', later, true);
   document.addEventListener('beeson:ready', later);

@@ -479,6 +479,13 @@ abstract class Pictures {
     return !!host && this.inView.has(host);
   }
 
+  shows(slide: Element): boolean {
+    const r = this.hosts.get(slide)?.getBoundingClientRect();
+    if (!r?.height) return false;
+    const box = this.scroller.getBoundingClientRect();
+    return r.bottom > box.top && r.top < box.bottom;
+  }
+
   setHosts(next: Map<Element, HTMLElement>): void {
     for (const [slide, host] of this.hosts) {
       if (next.get(slide) === host) continue;
@@ -521,12 +528,8 @@ export class Copies extends Pictures {
   }
 
   show(): void {
-    const box = this.scroller.getBoundingClientRect();
-    const seen = [...this.hosts.values()].filter((host) => {
-      const r = host.getBoundingClientRect();
-      return r.height > 0 && r.bottom > box.top && r.top < box.bottom;
-    });
-    for (const host of seen) {
+    const seen = [...this.hosts].filter(([slide]) => this.shows(slide));
+    for (const [, host] of seen) {
       this.inView.add(host);
       host.removeAttribute('data-away');
     }
@@ -808,6 +811,16 @@ export class Thumbs extends Pictures {
     return this.sees(slide) || [...this.copies].some((copy) => copy.sees(slide));
   }
 
+  private turn(slide: Element): number {
+    if (this.shows(slide) || [...this.copies].some((copy) => copy.shows(slide))) return this.picture(slide) ? 1 : 0;
+    return this.urgent(slide) ? 2 : 3;
+  }
+
+  private next(due: [Element, HTMLElement][]): Element {
+    const turns = due.map(([slide]) => this.turn(slide));
+    return due[turns.indexOf(Math.min(...turns))][0];
+  }
+
   private due(): [Element, HTMLElement][] {
     const current = this.app.current();
     const early = (slide: Element) => this.wanted.has(slide) && !(slide === current && this.drawings.has(slide)) && this.app.slides().checkVisibility();
@@ -841,8 +854,7 @@ export class Thumbs extends Pictures {
   private step(): void {
     this.later = null;
     for (let due = this.due(); due.length; due = this.due()) {
-      const [slide] = due.find(([s]) => this.urgent(s)) ?? due[0];
-      if (!this.draw(slide)) continue;
+      if (!this.draw(this.next(due))) continue;
       this.drawDue();
       return;
     }

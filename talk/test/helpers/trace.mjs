@@ -14,4 +14,4 @@ export async function traced(page, run, includedCategories = ['devtools.timeline
   return JSON.parse(text).traceEvents;
 }
 
-export const styledIn = async (page, run) => (await traced(page, run)).filter((e) => e.name === 'UpdateLayoutTree').reduce((n, e) => n + e.args.elementCount, 0);
+export const styledIn = async (page, run) => (await traced(page, run)).filter((e) => e.name === 'UpdateLayoutTree' && 'elementCount' in e.args).reduce((n, e) => n + e.args.elementCount, 0);

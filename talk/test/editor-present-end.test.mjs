@@ -166,6 +166,7 @@ describe('the end of Present past its last slide', () => {
       const page = await present(t, platform, 0);
       await press(page, 'Escape');
       await page.waitFor(`!document.querySelector('.beeson-edit-show')`);
+      await page.waitFor(`[...document.querySelectorAll('.beeson-edit-nav .row .pic')].every((pic) => pic.shadowRoot?.querySelector('.beeson-thumb') && !pic.hasAttribute('data-due'))`);
       await frames(page);
       await page.send('Tracing.start', { transferMode: 'ReturnAsStream', traceConfig: { includedCategories: ['devtools.timeline'] } });
       await page.evaluate(`document.querySelector('.beeson-edit-menubar [role="menuitem"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`);
@@ -180,7 +181,7 @@ describe('the end of Present past its last slide', () => {
         text += part.base64Encoded ? Buffer.from(part.data, 'base64').toString('utf8') : part.data;
         eof = part.eof;
       }
-      const styled = JSON.parse(text).traceEvents.filter((e) => e.name === 'UpdateLayoutTree').map((e) => e.args.elementCount);
+      const styled = JSON.parse(text).traceEvents.filter((e) => e.name === 'UpdateLayoutTree' && 'elementCount' in e.args).map((e) => e.args.elementCount);
       assert.ok(styled.length, 'the trace has no computation of a style');
       const whole = await page.evaluate(`document.querySelectorAll('body *').length`);
       assert.ok(Math.max(...styled) < whole / 4, `of ${whole} elements the style of ${Math.max(...styled)} elements is computed`);

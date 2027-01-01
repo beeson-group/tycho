@@ -6,7 +6,7 @@ import { launch } from '../scripts/chrome.mjs';
 import { launch as launchDriver } from '../scripts/webdriver.mjs';
 import { COVER_LIMIT } from '../src/cover-limit.ts';
 import { TALK } from './helpers/client.mjs';
-import { frames, press } from './helpers/editor.mjs';
+import { press } from './helpers/editor.mjs';
 import { managed } from './helpers/managed.mjs';
 import { decodePng } from './helpers/png.mjs';
 import { until } from './helpers/session.mjs';
@@ -143,13 +143,13 @@ for (const name of ['chrome', 'firefox', 'safari']) {
       for (const [what, part] of Object.entries(PARTS)) {
         const release = talk.hold(part);
         await page.evaluate(PRESENT);
-        await frames(page);
+        const first = await page.screenshot();
         const shown = film(page);
         const asked = await talk.askedFor(part, 3000).then(() => true, () => false);
         if (!asked && (name === 'chrome' || what === 'the style sheets')) wrong.push(`${what}: not requested`);
         await sleep(400);
         await until(() => shown.frames.length > 0, 'a frame of the show');
-        const seen = shown.frames.slice();
+        const seen = [first, ...shown.frames];
         release();
         await page.waitFor(FINISHED, 8000).catch((e) => wrong.push(`${what}: ${e.message.split('\n')[0]}`));
         await shown.stop();

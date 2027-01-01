@@ -3,7 +3,7 @@ import { after, before, describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
-import { byteExact, center, click, clickText, drag, editorPage, press, render, saveAndReopen, selectFigure, state, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, editorPage, openTurned, press, render, saveAndReopen, selectFigure, state } from './helpers/editor.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -278,16 +278,6 @@ describe('grips of a group selected with others', () => {
   const mouse = (page, type, x, y, extra = {}) => page.send('Input.dispatchMouseEvent', { type, x, y, ...extra });
   const names = (page) => page.evaluate('window.BeesonEditor.selection().map((el) => el.localName)');
 
-  const PANEL = '#beeson-edit-panel-format';
-  async function typeField(page, id, value) {
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === 'Arrange')?.click()`);
-    await frames(page);
-    await page.evaluate(`(() => { const i = document.querySelector('#beeson-edit-num-${id}'); i.focus(); i.select(); })()`);
-    await type(page, String(value));
-    await press(page, 'Enter');
-    await frames(page);
-  }
-
   async function load(t, platform) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
@@ -402,8 +392,9 @@ describe('grips of a group selected with others', () => {
       const page = await load(t, platform);
       const slideBox = () => page.evaluate(`(() => { const r = document.querySelector('.reveal .slides').getBoundingClientRect(); return [r.left, r.top, r.width]; })()`);
       const rest = await slideBox();
+      await openTurned(page, 'section.present figure.figure-box', '<figure class="figure-box">', 'rotate: 30deg; translate: 39px 10px');
       await clickText(page, IMG);
-      await typeField(page, 'angle', 30);
+      await frames(page);
       assert.deepEqual(await slideBox(), rest, 'the slide moved when the canvas was given room for the grips');
       assert.equal(await page.evaluate('window.BeesonEditorShell.stage.zoom'), null, 'the zoom is not Fit');
       const first = await grips(page);
@@ -1323,23 +1314,7 @@ describe('nested groups, Regroup, and the group tree', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`Rotate Right 90° and Rotate Left 90° turn a figure by a quarter turn as one entry each (${platform})`, async (t) => {
-      const page = await load(t, platform, SOURCE, 1);
-      await clickText(page, 'section.present img[alt="A turned figure"]');
-      await exec(page, 'arrange.rotateRight');
-      await frames(page);
-      assert.equal(await render(page), SOURCE.replace('style="width: 200px; rotate: 30deg"', 'style="width: 200px; rotate: 120deg"'));
-      await checkEdit(page, 'Rotate Right 90°', SOURCE, `r20-7-right-${platform}.html`);
-      await reopen(page, SOURCE, 1);
-      await clickText(page, 'section.present img[alt="A straight figure"]');
-      await exec(page, 'arrange.rotateLeft');
-      await frames(page);
-      assert.match(await render(page), /<img style="width: 200px; rotate: 270deg" src="..\/..\/figures\/figure-dark.png" alt="A straight figure">/);
-      await checkEdit(page, 'Rotate Left 90°', SOURCE, `r20-7-left-${platform}.html`);
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`the menu of an element contains the layer items, the turns, and the submenus Group, Align, and Distribute (${platform})`, async (t) => {
+    test(`the menu of an element contains the layer items and the submenus Group, Align, and Distribute (${platform})`, async (t) => {
       const page = await load(t, platform, SOURCE, 1);
       await clickText(page, 'section.present img[alt="A turned figure"]');
       await click(page, 'section.present img[alt="A turned figure"]', { button: 'right' });
@@ -1351,8 +1326,6 @@ describe('nested groups, Regroup, and the group tree', () => {
         return i;
       };
       assert.ok(at('Bring to Front') < at('Bring Forward') && at('Bring Forward') < at('Send Backward') && at('Send Backward') < at('Send to Back'), labels.join(', '));
-      at('Rotate Left 90°');
-      at('Rotate Right 90°');
       const dimmed = (label) => page.evaluate(`[...document.querySelector('.beeson-edit-menu').querySelectorAll('.item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)})?.getAttribute('aria-disabled')`);
       assert.equal(await dimmed('Group'), 'true', 'the submenu Group is offered on one figure');
       await page.evaluate('window.BeesonEditorShell.closeMenus()');
@@ -1405,12 +1378,11 @@ describe('nested groups, Regroup, and the group tree', () => {
   });
 });
 
-describe('turns, Regroup, and layers of inner groups', () => {
+describe('Regroup and layers of inner groups', () => {
   const DECK = 'test/pages/editor-r21-3.html';
   const SOURCE = readFileSync(DECK, 'utf8');
   const [LINED, LEVELS, BACKDROP, ENTERED] = [0, 1, 2, 3];
   const PLATFORMS = ['mac', 'other'];
-  const GROUP = { mac: 'Mod+Alt+G', other: 'Mod+G' };
   const REGROUP = { mac: 'Mod+Alt+J', other: 'Mod+Shift+J' };
   const S = '.reveal section.present';
 
@@ -1430,15 +1402,8 @@ describe('turns, Regroup, and layers of inner groups', () => {
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg ? `, ${js(arg)}` : ''})).then(() => true)`);
-  const mouse = (page, type, x, y, extra = {}) => page.send('Input.dispatchMouseEvent', { type, x, y, ...extra });
   const sel = (page) => page.evaluate(`window.BeesonEditor.selection().map((e) => e.localName + '[' + (e.getAttribute('data-group') ?? '') + ']')`);
   const classes = (page) => page.evaluate(`window.BeesonEditor.selection().map((e) => [...e.classList].filter((c) => !c.startsWith('beeson-')).join(' ')).join()`);
-
-  function bounded(p, what, ms = 8000) {
-    let timer;
-    const late = new Promise((_, fail) => (timer = setTimeout(() => fail(new Error(`${what} did not answer within ${ms} ms`)), ms)));
-    return Promise.race([p, late]).finally(() => clearTimeout(timer));
-  }
 
   async function load(t, platform, n) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
@@ -1458,74 +1423,7 @@ describe('turns, Regroup, and layers of inner groups', () => {
   const at = (page, selector, u = 0.5, v = 0.5) =>
     page.evaluate(`(() => { const r = document.querySelector(${js(`${S} ${selector}`)}).getBoundingClientRect(); return { x: r.left + ${u} * r.width, y: r.top + ${v} * r.height }; })()`);
 
-  async function turnsOnce(page, what, run) {
-    const before = await render(page);
-    await bounded(run(), what);
-    await bounded(frames(page), `a frame after ${what}`);
-    assert.equal(await bounded(page.evaluate('1 + 1'), `the page after ${what}`), 2);
-    const edited = await render(page);
-    assert.notEqual(edited, before, `${what} did not change the text`);
-    assert.match(edited, /<svg class="line"[^>]*style="[^"]*rotate: /, `${what} did not turn the line`);
-    await bounded(undo(page), `the undo of ${what}`);
-    assert.equal(await render(page), before, `one undo does not give the text before ${what}`);
-    await bounded(redo(page), `the redo of ${what}`);
-    assert.equal(await render(page), edited);
-    await bounded(undo(page), `the undo of ${what}`);
-    await bounded(frames(page), `a frame after the undo of ${what}`);
-  }
-
-  async function dragRotor(page, deg) {
-    const o = await page.evaluate(`(() => {
-    const mid = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
-    const shown = (el) => !el.hidden && el.getClientRects().length > 0;
-    return { c: mid([...document.querySelectorAll('.beeson-frame.union, .beeson-frame.selected')].find(shown)), r: mid([...document.querySelectorAll('.beeson-rotor')].find(shown)) };
-  })()`);
-    const radius = Math.hypot(o.r.x - o.c.x, o.r.y - o.c.y), from = Math.atan2(o.r.y - o.c.y, o.r.x - o.c.x);
-    await mouse(page, 'mouseMoved', o.r.x, o.r.y);
-    await mouse(page, 'mousePressed', o.r.x, o.r.y, { button: 'left', buttons: 1, clickCount: 1 });
-    let to = o.r;
-    for (let i = 1; i <= 10; i++) {
-      const a = from + ((deg * Math.PI) / 180) * (i / 10);
-      to = { x: o.c.x + radius * Math.cos(a), y: o.c.y + radius * Math.sin(a) };
-      await mouse(page, 'mouseMoved', to.x, to.y, { button: 'left', buttons: 1 });
-    }
-    await frames(page);
-    await mouse(page, 'mouseReleased', to.x, to.y, { button: 'left', buttons: 0, clickCount: 1 });
-  }
-
-  async function typeField(page, id, value) {
-    await page.evaluate(`[...document.querySelectorAll('#beeson-edit-panel-format .ed-tabs button')].find((b) => b.textContent === 'Arrange')?.click()`);
-    await frames(page);
-    await page.evaluate(`(() => { const i = document.querySelector('#beeson-edit-num-${id}'); i.focus(); i.select(); })()`);
-    await type(page, String(value));
-    await press(page, 'Enter');
-  }
-
   for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`V11: a group of a figure and a line is turned by Rotate Right, Rotate Left, the field, and the handle as one entry (${platform})`, async (t) => {
-      const page = await load(t, platform, LINED);
-      await click(page, `${S} figure img`);
-      assert.deepEqual(await sel(page), ['figure[g6]', 'svg[g6]']);
-      await turnsOnce(page, 'Rotate Right 90°', () => exec(page, 'arrange.rotateRight'));
-      await turnsOnce(page, 'Rotate Left 90°', () => exec(page, 'arrange.rotateLeft'));
-      await turnsOnce(page, 'the field Rotation', () => typeField(page, 'angle', 90));
-      await turnsOnce(page, 'the rotate handle', () => dragRotor(page, 45));
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`V19: Select All, Group, and Rotate Right 90° turn a slide with a line as one entry (${platform})`, async (t) => {
-      const page = await load(t, platform, LINED);
-      await click(page, `${S} figure img`);
-      await press(page, 'Mod+A');
-      await press(page, GROUP[platform]);
-      await frames(page);
-      const listed = await sel(page);
-      assert.equal(listed.length, 4);
-      assert.equal(new Set(listed.map((s) => s.replace(/^\w+\[(\w+).*$/, '$1'))).size, 1, 'Group did not make one group');
-      await turnsOnce(page, 'Rotate Right 90°', () => exec(page, 'arrange.rotateRight'));
-      assert.deepEqual(page.errors, []);
-    });
-
     const lists = (page) => page.evaluate(`[...Reveal.getCurrentSlide().querySelectorAll('.shape')].map((e) => e.getAttribute('data-group'))`);
     for (const [clicks, way] of [[2, 'exec'], [2, 'key'], [3, 'exec']]) {
       if (platform === 'other') test(`V12: Regroup by ${way} after Ungroup of the group selected by ${clicks} clicks gives back the lists byte for byte (${platform})`, async (t) => {
@@ -1637,8 +1535,13 @@ describe('turns, Regroup, and layers of inner groups', () => {
       await exec(page, 'insert.arrow', { from: { x: 300, y: 600 }, to: { x: 1100, y: 600 } });
       await frames(page);
       assert.deepEqual(await sel(page), ['svg[]']);
-      await exec(page, 'arrange.setRotation', { deg: 30 });
+      page.source = await render(page);
+      await openTurned(page, `${S} > svg.line:last-of-type`, page.source.match(/<svg class="line"[^>]*width="800"[^>]*>/)[0], 'rotate: 30deg');
+      await exec(page, 'view.objects');
       await frames(page);
+      await click(page, '.beeson-edit-objects .row');
+      await frames(page);
+      assert.deepEqual(await sel(page), ['svg[]']);
       const ends = () => page.evaluate(`(() => {
       const s = window.BeesonEditor.selection()[0].querySelector(':scope > line, :scope > path'), m = s.getScreenCTM();
       return [s.getPointAtLength(0), s.getPointAtLength(s.getTotalLength())].map((p) => new DOMPoint(p.x, p.y).matrixTransform(m)).map((p) => [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10]);

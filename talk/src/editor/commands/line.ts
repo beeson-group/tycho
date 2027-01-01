@@ -41,7 +41,7 @@ const CSS = `
 .beeson-line-draft > path { stroke: currentColor; stroke-width: 2; fill: none; }
 .beeson-line-draft marker { overflow: visible; }
 .beeson-line-draft marker path { fill: currentColor; }
-html.beeson-line-only .beeson-overlay .beeson-frame, html.beeson-line-only .beeson-overlay .beeson-rotor, html.beeson-line-only .beeson-overlay .beeson-rotor-stem,
+html.beeson-line-only .beeson-overlay .beeson-frame,
 html.beeson-line-only .beeson-overlay .beeson-handle, html.beeson-line-only .beeson-overlay .beeson-grip { display: none !important; }
 html.beeson-drawing-line .reveal, html.beeson-drawing-line .reveal *, html.beeson-drawing-line .beeson-edit-canvas { cursor: crosshair !important; }
 `;

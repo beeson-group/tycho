@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, frames, openTurned, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 import { snapMove } from '../src/editor/canvas/snap.ts';
 
 describe('readouts and X and Y of a group', () => {
@@ -286,7 +286,7 @@ describe('readouts and X and Y of a group', () => {
 
 });
 
-describe('Width and Height of a turned group', () => {
+describe('Width and Height of a group', () => {
   const DECK = 'test-deck.html';
   const FIGURES = 4;
   const IMG = 'section.present figure img.for-light';
@@ -306,7 +306,7 @@ describe('Width and Height of a turned group', () => {
   const js = (v) => JSON.stringify(v);
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
-  const mouse = (page, type, x, y, extra = {}) => page.send('Input.dispatchMouseEvent', { type, x, y, ...extra });
+  const near = (a, b, by) => Math.abs(a - b) <= by;
 
   const PANEL = '#beeson-edit-panel-format';
   async function fieldValue(page, id) {
@@ -350,6 +350,8 @@ describe('Width and Height of a turned group', () => {
     assert.equal(text, edited);
   }
 
+  const unionFrames = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-frame.selected, .beeson-frame.union')].filter((f) => !f.hidden && f.getClientRects().length).map((f) => ({ union: f.classList.contains('union'), width: f.offsetWidth, height: f.offsetHeight }))`);
+
   async function groupOnFigures(page, platform) {
     await click(page, IMG);
     const p = await page.evaluate(`(() => { const r = Reveal.getCurrentSlide().querySelector(':scope > p').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
@@ -363,7 +365,13 @@ describe('Width and Height of a turned group', () => {
       if (platform === 'other') test(`a typed ${field} of a turned group reads back as typed, and the same value again leaves the file (${platform})`, async (t) => {
         const page = await load(t, platform);
         await groupOnFigures(page, platform);
-        await typeField(page, 'angle', 30);
+        const upright = await sizeFields(page);
+        page.source = await render(page);
+        for (const [selector, tag] of [['section.present > p', '<p data-group="g1">'], ['section.present figure.figure-box', '<figure class="figure-box" data-group="g1">']]) await openTurned(page, selector, tag, 'rotate: 30deg');
+        await click(page, IMG);
+        await frames(page);
+        assert.equal(await page.evaluate(`document.querySelector('.beeson-frame.union.group').style.rotate`), '30deg', 'the frame of the group is not turned with its members');
+        assert.ok((await sizeFields(page)).w > upright.w * 0.5);
         const turned = await render(page);
         await typeField(page, field, value);
         const read = await sizeFields(page);
@@ -376,27 +384,6 @@ describe('Width and Height of a turned group', () => {
         assert.deepEqual(page.errors, []);
       });
     }
-
-    if (platform === 'other') test(`the readout of a corner resize of a turned figure with a caption gives the size of the fields (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await click(page, IMG);
-      await typeField(page, 'angle', 30);
-      const turned = await render(page);
-      const at = await page.evaluate(`(() => { const g = [...document.querySelectorAll('.beeson-grip[data-handle="se"]')].find((g) => g.getClientRects().length && !g.hidden); const r = g.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-      await mouse(page, 'mouseMoved', at.x, at.y);
-      await mouse(page, 'mousePressed', at.x, at.y, { button: 'left', buttons: 1, clickCount: 1 });
-      for (let i = 1; i <= 12; i++) await mouse(page, 'mouseMoved', at.x + 5 * i, at.y + 5 * i, { button: 'left', buttons: 1 });
-      await frames(page);
-      const readout = await page.evaluate(`(() => { const o = document.querySelector('.beeson-offset'); return o && !o.hidden ? o.textContent : ''; })()`);
-      await mouse(page, 'mouseReleased', at.x + 60, at.y + 60, { button: 'left', buttons: 0, clickCount: 1 });
-      await frames(page);
-      const read = await sizeFields(page);
-      const m = /w:\s*(\d+)\s*px\s*h:\s*(\d+)\s*px/.exec(readout);
-      assert.ok(m, `the readout is ${js(readout)}`);
-      assert.ok(Math.abs(Number(m[1]) - read.w) <= 1 && Math.abs(Number(m[2]) - read.h) <= 1, `the readout ${js(readout)} against the fields ${js(read)}`);
-      await checkEdit(page, `r14-5-turned-resize-${platform}.html`, turned);
-      assert.deepEqual(page.errors, []);
-    });
   }
 
   for (const platform of ['other']) {
@@ -410,6 +397,21 @@ describe('Width and Height of a turned group', () => {
         assert.equal(await fieldValue(page, 'height'), h, `a typed Height of ${h}`);
       }
       await checkEdit(page, `r14-5-height-${platform}.html`, last);
+      assert.deepEqual(page.errors, []);
+    });
+    if (platform === 'other') test(`a group selected with another object is displayed as one frame, beside the frame of the other object (${platform})`, async (t) => {
+      const page = await load(t, platform);
+      await groupOnFigures(page, platform);
+      const alone = await unionFrames(page);
+      assert.equal(alone.length, 1, `the group alone is drawn as ${js(alone)}`);
+      const h2 = await page.evaluate(`(() => { const r = Reveal.getCurrentSlide().querySelector(':scope > h2').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
+      await click(page, h2, { modifiers: 'Shift' });
+      await frames(page);
+      assert.equal((await page.evaluate('window.BeesonEditor.selection().length')), 3);
+      const both = await unionFrames(page);
+      assert.equal(both.length, 2, `the group with the heading is drawn as ${js(both)}`);
+      const union = both.find((f) => f.union);
+      assert.ok(union && near(union.width, alone[0].width, 2) && near(union.height, alone[0].height, 2), `the frame of the group ${js(union)} against ${js(alone[0])}`);
       assert.deepEqual(page.errors, []);
     });
     test(`a typed Height of 1 of a figure with a caption does not write a width of 0 (${platform})`, async (t) => {
@@ -614,29 +616,6 @@ describe('Align of groups, and slides shown by undo', () => {
       await checkEdit(page, `r12-5-grip-${platform}.html`);
       assert.deepEqual(page.errors, []);
     });
-    if (platform === 'other') test(`a multiple selection is turned by its rotate handle, each element about its own center (${platform})`, async (t) => {
-      const page = await load(t, platform, FIGURES);
-      await clickText(page, 'section.present > p');
-      await press(page, 'Escape');
-      await click(page, 'section.present figure img.for-light', { modifiers: 'Shift' });
-      assert.deepEqual(await page.evaluate('window.BeesonEditor.selection().map((el) => el.localName)'), ['p', 'figure']);
-      const centerOf = (selector) => page.evaluate(`(() => { const r = Reveal.getCurrentSlide().querySelector(${js(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-      const p0 = await centerOf(':scope > p'), i0 = await centerOf('figure img.for-light'), q0 = await centerOf('figcaption');
-      const s = await page.evaluate(`(() => { const r = document.querySelector('.reveal .slides').getBoundingClientRect(); return { left: r.left, top: r.top, k: r.width / 1920 }; })()`);
-      const f = await figureBox(page), c = { x: s.left + (f.left + f.width / 2) * s.k, y: s.top + (f.top + f.height / 2) * s.k };
-      const rotor = await page.evaluate(`(() => { const r = document.querySelector('.beeson-rotor'); if (!r || r.hidden || !r.getClientRects().length) return null; const b = r.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
-      assert.ok(rotor, 'the rotate handle is drawn');
-      await drag(page, rotor, { dx: p0.x - rotor.x + (p0.y - rotor.y), dy: p0.y - rotor.y, steps: 12, modifiers: 'Shift' });
-      await frames(page);
-      const angles = await page.evaluate(`[Reveal.getCurrentSlide().querySelector(':scope > p'), Reveal.getCurrentSlide().querySelector('figure.figure-box')].map((el) => el.style.rotate)`);
-      assert.deepEqual(angles, ['90deg', '90deg']);
-      const p1 = await centerOf(':scope > p'), i1 = await centerOf('figure img.for-light'), q1 = await centerOf('figcaption');
-      const at = (o) => ({ x: c.x - (o.y - c.y), y: c.y + (o.x - c.x) });
-      assert.ok(near(p1.x, p0.x) && near(p1.y, p0.y), `the paragraph kept its center: ${js({ p0, p1 })}`);
-      assert.ok([[i1, at(i0)], [q1, at(q0)]].every(([a, b]) => near(a.x, b.x) && near(a.y, b.y)), `the figure kept the center of its picture with its caption: ${js({ c, i0, i1, q0, q1 })}`);
-      await checkEdit(page, `r12-5-rotor-${platform}.html`);
-      assert.deepEqual(page.errors, []);
-    });
     if (platform === 'other') test(`the Height of a figure selected as one object gives its picture with its caption (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURES);
       await clickText(page, 'section.present figure img.for-light');
@@ -657,27 +636,6 @@ describe('Align of groups, and slides shown by undo', () => {
       const h = await fieldValue(page, 'height');
       const pic = await figureBox(page, false);
       assert.ok(near(h, pic.height, 2) && h < 700 - 50, `the picture alone reads ${h} against its box ${js(pic)}`);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`a turned group keeps the size of its frame and of its W and H fields (${platform})`, async (t) => {
-      const page = await load(t, platform, FIGURES);
-      await groupOnFigures(page);
-      const grouped = await render(page);
-      const w0 = await fieldValue(page, 'width'), h0 = await fieldValue(page, 'height');
-      const frame = () => page.evaluate(`(() => { const f = document.querySelector('.beeson-frame.union.group'); return f.hidden ? null : { width: f.offsetWidth, height: f.offsetHeight, rotate: f.style.rotate }; })()`);
-      const f0 = await frame();
-      let before = grouped;
-      for (const deg of [20, 45]) {
-        if (deg === 45) before = await render(page);
-        await typeField(page, 'angle', deg);
-        const w = await fieldValue(page, 'width'), h = await fieldValue(page, 'height'), f = await frame();
-        assert.ok(near(w, w0, 3) && near(h, h0, 3), `at ${deg} degrees W and H read ${w} by ${h}, not ${w0} by ${h0}`);
-        assert.ok(near(f.width, f0.width, 3) && near(f.height, f0.height, 3) && f.rotate === `${deg}deg`, `at ${deg} degrees the frame is ${js(f)}, not ${js(f0)} turned`);
-      }
-      await checkEdit(page, `r12-5-turned-group-${platform}.html`, before);
       assert.deepEqual(page.errors, []);
     });
   }

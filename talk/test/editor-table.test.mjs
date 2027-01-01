@@ -1181,7 +1181,7 @@ describe('the Table pane, merged cells, and locked controls', () => {
 
   const CHANGES = [
     'media.replace', 'figure.alt', 'figure.decorative', 'figure.invert', 'figure.mode.dark', 'image.editMask', 'image.crop',
-    'edit.cut', 'element.delete', 'selection.editText', 'arrange.align.left', 'arrange.order.back', 'arrange.flipHorizontal', 'arrange.nudge.left',
+    'edit.cut', 'element.delete', 'selection.editText', 'arrange.align.left', 'arrange.order.back', 'arrange.nudge.left',
     'arrange.group', 'steps.add',
   ];
   const KEPT = ['Copy', 'Paste', 'Duplicate', 'Save as Picture…', 'Unlock'];
@@ -1424,7 +1424,6 @@ describe('a table selected as an object', () => {
     caret: !!document.activeElement?.closest('td, th'),
     frame: frame ? box(frame) : null,
     grips,
-    rotor: shown(document.querySelector('.beeson-rotor')),
     box: table ? box(table) : null,
     translate: table ? (table.style.translate || '0px 0px').split(' ').map(parseFloat) : null,
   };
@@ -1454,7 +1453,6 @@ describe('a table selected as an object', () => {
       await press(page, 'Escape');
       await frames(page);
       s = await isObject(page, 'after the second Esc');
-      assert.ok(!s.rotor, 'a table selected as an object has a rotate handle');
       await press(page, 'Escape');
       await frames(page);
       s = await page.evaluate(TABLE);

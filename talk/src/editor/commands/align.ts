@@ -2,9 +2,9 @@ import type { App } from '../app.ts';
 import type { Command } from '../commands.ts';
 import { BOXED, CONTAINER, LINE, RESIZABLE, STRETCHED, aspectOf, captionEls, captionsOf, constrained, cssWidth, frameOf, frameRect, isTextSized, movableOf, objectsOf, orientedBox, pictureOf, pictureSize, sizedOf, snapBoxOf, toSlide, unturnedRect } from '../canvas/hit.ts';
 import type { Box } from '../canvas/snap.ts';
-import { angleOf, locked, placeOf, record, withCorners, writePlace, type Change, type Place } from '../canvas/drag.ts';
+import { angleOf, groupAngle, locked, placeOf, record, withCorners, writePlace, type Change, type Place } from '../canvas/drag.ts';
 import { groupFrame, groupReach, turned } from '../canvas/frames.ts';
-import { groupAngle, groupOf } from './order.ts';
+import { groupOf } from './order.ts';
 import { declarationProblem } from '../model/scope.ts';
 import { formatTargets } from '../text/targets.ts';
 
@@ -57,7 +57,7 @@ export function groupBoxOf(app: App, els: Element[]): Box | null {
 
 export function groupFrameOf(app: App, els: Element[]): { box: Box; deg: number } | null {
   if (!groupBoxOf(app, els)) return null;
-  const deg = groupAngle(app, els) ?? 0;
+  const deg = groupAngle(els);
   return { box: toSlide(frameOf(app), groupFrame(els, deg)), deg };
 }
 

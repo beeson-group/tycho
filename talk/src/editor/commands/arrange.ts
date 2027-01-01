@@ -2,12 +2,12 @@ import type { App } from '../app.ts';
 import type { Entry } from '../history.ts';
 import { HOST } from '../app.ts';
 import type { Command } from '../commands.ts';
-import { CONTAINER, RESIZABLE, containerOf, frameRect, linesOf, mediaIn, movableOf, movablesOf, objectsOf, pictureOf, severalOf, turnable } from '../canvas/hit.ts';
+import { CONTAINER, RESIZABLE, containerOf, frameRect, linesOf, mediaIn, movableOf, movablesOf, objectsOf, pictureOf, severalOf } from '../canvas/hit.ts';
 import type { Place } from '../canvas/drag.ts';
 import { placeOf, record, withCorners, writePlace } from '../canvas/drag.ts';
 import { followAgain } from '../model/attach.ts';
 import { view, xy } from '../canvas/frames.ts';
-import { angleOf, drawnUnder, fieldOf, groupAngle, groupOf, leaveGroup, selectIn } from './order.ts';
+import { drawnUnder, fieldOf, leaveGroup, selectIn } from './order.ts';
 import { cornerBoxOf } from './align.ts';
 import { nudgeBackdrop, slideBackdrop } from './backdrop.ts';
 import { groupsOf } from '../model/groups.ts';
@@ -98,16 +98,6 @@ function step(app: App, back: boolean): void {
 }
 
 const ARROWS: [string, string, number, number][] = [['left', 'ArrowLeft', -1, 0], ['right', 'ArrowRight', 1, 0], ['up', 'ArrowUp', 0, -1], ['down', 'ArrowDown', 0, 1]];
-
-async function quarter(app: App, by: number): Promise<void> {
-  const els = app.selection.elements().filter((el, _, all) => !all.some((o) => o !== el && o.contains(el)));
-  const units = new Map<Element | string, Element[]>();
-  for (const el of els) units.set(groupOf(el) ?? el, [...(units.get(groupOf(el) ?? el) ?? []), el]);
-  for (const unit of units.values()) {
-    const deg = unit.length > 1 ? groupAngle(app, unit) : turnable(unit[0]) ? angleOf(unit[0]) : null;
-    if (deg !== null) await app.commands.run('arrange.setRotation', { deg: deg + by, els: unit });
-  }
-}
 
 export function commands(): Command[] {
   const list: Command[] = [
@@ -267,15 +257,6 @@ export function commands(): Command[] {
         app.invalidate('content');
       },
     },
-    ...([['Left', -90], ['Right', 90]] as const).map(([side, by], i): Command => ({
-      id: `arrange.rotate${side}`,
-      label: `Rotate ${side} 90°`,
-      menu: { bar: 'Arrange', group: 'rotate', order: 13 + i / 2 },
-      context: ['element'],
-      undoable: true,
-      enabled: (app) => app.commands.enabled('arrange.setRotation'),
-      run: (app) => quarter(app, by),
-    })),
   ];
   for (const [name, key, x, y] of ARROWS) {
     for (const far of [false, true]) {

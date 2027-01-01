@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, frames, openTurned, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 
 describe('a figure with a caption in the fields', () => {
   const DECK = 'test-deck.html';
@@ -369,47 +369,126 @@ describe('a figure with a caption in the fields', () => {
     });
   }
 
-  const sizeFields = async (page) => ({ w: await fieldValue(page, 'width'), h: await fieldValue(page, 'height'), angle: await fieldValue(page, 'angle') });
+  const sizeFields = async (page) => ({ w: await fieldValue(page, 'width'), h: await fieldValue(page, 'height') });
+  const placeFields = async (page) => ({ x: await fieldValue(page, 'x'), y: await fieldValue(page, 'y') });
+  const FIGURE = '<figure class="figure-box">';
+  const PICTURE = 'section.present figure img.for-light';
+  const SHIFT = { 30: '39px 10px', 60: '67px 39px', 90: '78px 78px', 200: '-27px 150px' };
+  async function turnedFigure(t, platform, deg) {
+    const page = await load(t, platform, FIGURES);
+    await openTurned(page, 'section.present figure.figure-box', FIGURE, `rotate: ${deg}deg; translate: ${SHIFT[deg]}`);
+    await clickText(page, PICTURE);
+    await frames(page);
+    return page;
+  }
+  const readout = (page) => page.evaluate(`document.querySelector('.beeson-offset:not([hidden])')?.textContent ?? ''`);
+  const release = (page, at) => page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'left', clickCount: 1 });
 
   for (const platform of ['other']) {
-    test(`a turned figure selected as one object keeps W and H of its picture with its caption at every angle (${platform})`, async (t) => {
-      const page = await load(t, platform, FIGURES);
-      await clickText(page, 'section.present figure img.for-light');
-      const rest = await sizeFields(page);
-      assert.deepEqual(rest, { w: 600, h: 875, angle: 0 });
-      for (const deg of [30, 60, 90, 0]) {
-        await typeField(page, 'angle', deg);
-        assert.deepEqual(await sizeFields(page), { ...rest, angle: deg }, `at ${deg} degrees`);
+    test(`the fields of a turned figure give the place and the size that it has without its rotation (${platform})`, async (t) => {
+      const upright = await load(t, platform, FIGURES);
+      await clickText(upright, PICTURE);
+      const size = await sizeFields(upright), place = await placeFields(upright);
+      assert.deepEqual(size, { w: 600, h: 875 });
+      for (const deg of [30, 60, 90]) {
+        const page = await turnedFigure(t, platform, deg);
+        assert.deepEqual(await sizeFields(page), size, `at ${deg} degrees`);
+        const at = await placeFields(page);
+        assert.ok(near(at.x, place.x, 1) && near(at.y, place.y, 1), `at ${deg} degrees X and Y are ${js(at)}, not ${js(place)}`);
+        assert.deepEqual(page.errors, []);
       }
-      const rotor = await page.evaluate(`(() => { const r = document.querySelector('.beeson-rotor'); const b = r.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rotor.x, y: rotor.y });
-      await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: rotor.x, y: rotor.y, button: 'left', buttons: 1, clickCount: 1 });
-      for (let i = 1; i <= 10; i++) await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rotor.x + 12 * i, y: rotor.y, button: 'left', buttons: 1 });
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: rotor.x + 120, y: rotor.y, button: 'left', buttons: 0, clickCount: 1 });
+    });
+
+    test(`a typed Width or Height of a turned figure comes back as typed and keeps its X and Y (${platform})`, async (t) => {
+      for (const deg of [30, 90, 200]) {
+        const page = await turnedFigure(t, platform, deg);
+        const rest = await placeFields(page);
+        await typeField(page, 'height', 875);
+        assert.equal(await render(page), page.source, 'a typed Height of 875 changes the file');
+        for (const [id, v] of [['width', 500], ['height', 700]]) {
+          const before = await render(page);
+          await typeField(page, id, v);
+          assert.ok(near(await fieldValue(page, id), v, 1), `a typed ${id} of ${v} at ${deg} degrees reads ${await fieldValue(page, id)}`);
+          const at = await placeFields(page);
+          assert.ok(near(at.x, rest.x, 1) && near(at.y, rest.y, 1), `a typed ${id} at ${deg} degrees moves the figure from ${js(rest)} to ${js(at)}`);
+          await checkEdit(page, `turned-${id}-${deg}-${platform}.html`, before);
+          await clickText(page, PICTURE);
+          await frames(page);
+        }
+        assert.match(await render(page), new RegExp(`<figure class="figure-box" style="[^"]*rotate: ${deg}deg`), 'the figure loses its rotation');
+        assert.deepEqual(page.errors, []);
+      }
+    });
+
+    test(`a typed X or Y of a turned figure and of turned text reads back, and the readout of a nudge and of a drag gives both (${platform})`, async (t) => {
+      const page = await turnedFigure(t, platform, 30);
+      const agrees = async (read, what) => {
+        const [, x, y] = /x:\s*(-?\d+) px\s+y:\s*(-?\d+) px/.exec(read) ?? [];
+        const at = await placeFields(page);
+        assert.ok(near(Number(x), at.x, 1) && near(Number(y), at.y, 1), `the readout of ${what} is ${js(read)}, and the fields are ${js(at)}`);
+      };
+      const typed = async () => {
+        for (const [id, v] of [['x', 900], ['y', 100]]) {
+          await typeField(page, id, v);
+          assert.equal(await fieldValue(page, id), v, `a typed ${id} of ${v}`);
+        }
+        await page.evaluate('document.activeElement?.blur()');
+        await press(page, 'ArrowRight');
+        await frames(page);
+      };
+      await typed();
+      await agrees(await readout(page), 'a nudge of the figure');
+      const from = await center(page, PICTURE), to = { x: from.x - 100, y: from.y + 30 };
+      await drag(page, from, { dx: -100, dy: 30, hold: true });
+      const read = await readout(page);
+      await release(page, to);
       await frames(page);
-      const turned = await sizeFields(page);
-      assert.ok(turned.angle > 5, `the handle turned the figure: ${js(turned)}`);
-      assert.deepEqual({ w: turned.w, h: turned.h }, { w: rest.w, h: rest.h }, `after the rotate handle: ${js(turned)}`);
-      await checkEdit(page, `r13-2-turned-${platform}.html`);
+      await agrees(read, 'a drag of the figure');
+      page.source = await render(page);
+      await openTurned(page, 'section.present > h2', '<h2>Figures are', 'rotate: 30deg');
+      await clickText(page, 'section.present > h2');
+      await press(page, 'Escape');
+      await frames(page);
+      await typed();
+      await agrees(await readout(page), 'a nudge of the heading');
+      assert.match(await render(page), /<h2 style="[^"]*rotate: 30deg[^"]*">Figures are/);
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a typed Height of a turned figure comes back as typed and gives the same size at Angle 0 (${platform})`, async (t) => {
-      const page = await load(t, platform, FIGURES);
-      await clickText(page, 'section.present figure img.for-light');
-      await typeField(page, 'angle', 29);
-      const turned = await render(page);
-      await typeField(page, 'height', 875);
-      assert.deepEqual(await sizeFields(page), { w: 600, h: 875, angle: 29 });
-      assert.equal(await render(page), turned, 'a typed Height of 875 changes the file');
-      await typeField(page, 'height', 700);
-      const at29 = await sizeFields(page);
-      assert.ok(near(at29.h, 700, 2) && at29.angle === 29, `the typed Height reads ${js(at29)}`);
-      const typed = await render(page);
-      await typeField(page, 'angle', 0);
-      const at0 = await sizeFields(page);
-      assert.ok(near(at0.h, 700, 2) && near(at0.w, at29.w, 1), `at Angle 0 the size is ${js(at0)} against ${js(at29)}`);
-      await checkEdit(page, `r13-2-turned-height-${platform}.html`, typed);
+    test(`the corner grip of a turned figure resizes it with the corner across kept, and the readout gives W and H (${platform})`, async (t) => {
+      const page = await turnedFigure(t, platform, 30);
+      const grip = (h) => center(page, `.beeson-grip[data-handle="${h}"]:not([hidden])`);
+      assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('.beeson-grip[data-handle="se"]')).cursor`), 'ns-resize');
+      const across = await grip('nw'), from = await grip('se');
+      await drag(page, from, { dx: 60, dy: 60, hold: true });
+      const read = await readout(page);
+      await release(page, { x: from.x + 60, y: from.y + 60 });
+      await frames(page);
+      const [, w, h] = /w:\s*(\d+) px\s+h:\s*(\d+) px/.exec(read) ?? [];
+      const size = await sizeFields(page), kept = await grip('nw');
+      assert.ok(size.w > 620, `the grip does not resize the figure: ${js(size)}`);
+      assert.ok(near(Number(w), size.w, 1) && near(Number(h), size.h, 1), `the readout ${js(read)} against the fields ${js(size)}`);
+      assert.ok(near(kept.x, across.x, 3) && near(kept.y, across.y, 3), `the corner across moves from ${js(across)} to ${js(kept)}`);
+      await checkEdit(page, `turned-grip-${platform}.html`);
+      assert.deepEqual(page.errors, []);
+    });
+
+    test(`a turned figure is reported only over a text that its picture covers (${platform})`, async (t) => {
+      const page = await turnedFigure(t, platform, 30);
+      const report = async () => {
+        await exec(page, 'slide.layout.wide');
+        await exec(page, 'slide.layout.content');
+        await frames(page);
+        await clickText(page, PICTURE);
+        return { outlined: await page.evaluate(`[...Reveal.getCurrentSlide().querySelectorAll('.beeson-overflow')].map((el) => el.localName)`), message: (await page.evaluate('window.BeesonEditor.status()')).message };
+      };
+      const clear = await report();
+      assert.deepEqual(clear.outlined, [], js(clear));
+      assert.doesNotMatch(clear.message, / (under|over) a /);
+      await typeField(page, 'x', 200);
+      const over = await report();
+      assert.ok(over.outlined.includes('p'), js(over));
+      assert.match(over.message, /\d+ texts? (is|are) under a picture/);
       assert.deepEqual(page.errors, []);
     });
 

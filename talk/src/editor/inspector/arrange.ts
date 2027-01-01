@@ -1,34 +1,18 @@
 import type { App } from '../app.ts';
 import { captionHeight, groupBoxOf, groupFrameOf, heightSet, heightWritten, positionOf, resizable, selectedTargets, sizeOf, sizedTarget, targetsOf } from '../commands/align.ts';
-import { angleOf, attachedLines, groupAngle } from '../commands/order.ts';
-import { imageOf, viewerOf } from '../commands/figure.ts';
-import { turnable } from '../canvas/hit.ts';
+import { viewerOf } from '../commands/figure.ts';
 import { button, checkbox, note, numberField, row, section, segmented, type Control, type Run } from './controls.ts';
 
 const shared = (values: number[]): number | null => (values.length && values.every((v) => Math.round(v) === Math.round(values[0])) ? values[0] : null);
 
-function flipRow(app: App, run: Run): Control {
-  const r = row([
-    button(app, run, { command: 'arrange.flipHorizontal', icon: 'flip-h', text: 'Flip Horizontal' }),
-    button(app, run, { command: 'arrange.flipVertical', icon: 'flip-v', text: 'Flip Vertical' }),
-  ]);
-  const sync = () => {
-    r.el.style.display = imageOf(app) ? '' : 'none';
-    r.sync();
-  };
-  sync();
-  return { el: r.el, sync };
-}
-
 export function arrangePane(app: App, run: Run): Control[] {
   const els = targetsOf(app);
-  const turned = selectedTargets(app);
+  const selected = selectedTargets(app);
   const live = () => els.filter((el) => el.isConnected);
-  const liveTurned = () => turned.filter((el) => el.isConnected);
   const group = () => groupBoxOf(app, live());
   const frame = () => groupFrameOf(app, live())?.box;
   const sized = () => !group() && resizable(live());
-  const whole = (el: Element) => (turned.includes(el) ? el : sizedTarget(el));
+  const whole = (el: Element) => (selected.includes(el) ? el : sizedTarget(el));
   const field = (label: string, value: () => number | null, commit: (v: number) => unknown, enabled: () => boolean, min?: number) =>
     numberField(app, { label, value, commit, enabled, min });
   return [
@@ -74,20 +58,6 @@ export function arrangePane(app: App, run: Run): Control[] {
       ]),
       note(() => (group() ? 'The upper left corner of the group on the slide.' : 'The upper left corner of the element on the slide.')),
       row([button(app, run, { command: 'arrange.resetPosition', icon: 'reset', text: 'Reset Position' })]),
-    ]),
-    section('Rotate', [
-      row([
-        numberField(app, {
-          label: 'Angle',
-          unit: '°',
-          value: () => (group() ? groupAngle(app, live()) : shared(liveTurned().map(angleOf))),
-          commit: (deg) => run('arrange.setRotation', { deg, els: group() ? live() : liveTurned() }),
-          enabled: () => (group() ? live() : liveTurned()).some(turnable) && !attachedLines(liveTurned()),
-          why: () => (attachedLines(liveTurned()) ? 'Detach the line to turn it' : ''),
-        }),
-      ]),
-      row([button(app, run, { command: 'arrange.resetRotation', icon: 'reset', text: 'Reset Rotation' })]),
-      flipRow(app, run),
     ]),
     section('Arrange', [
       row([segmented(app, run, [

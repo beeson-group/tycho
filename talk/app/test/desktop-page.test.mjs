@@ -311,15 +311,16 @@ const COLOR = (name) =>
 const CARD = `(() => {
   const [card, mark, icon] = ['.tile', '.tile .device-mark', '.tile .device-mark .icon'].map((at) => document.querySelector(at));
   const range = document.createRange();
-  range.selectNodeContents(mark.parentElement.lastChild);
-  const [title, time, box] = [document.querySelector('.tile .title'), range, icon ?? mark].map((e) => e.getBoundingClientRect());
+  range.selectNodeContents(card.querySelector('.meta').lastChild);
+  const [title, time, box] = [card.querySelector('.title'), range, icon ?? range].map((e) => e.getBoundingClientRect());
   return {
-    tooltip: mark.title,
+    tooltip: mark?.title ?? '',
     label: icon?.getAttribute('aria-label') ?? '',
     color: icon ? getComputedStyle(icon).color : '',
-    isBeforeTime: box.right <= time.left && Math.abs(box.top + box.bottom - time.top - time.bottom) <= 2,
-    isBelowTitle: !icon || (box.left === title.left && box.top >= title.bottom),
-    time: [time.left, time.top, time.width, time.height].map(Math.round).join(' '),
+    isBeforeTime: !icon || box.right <= time.left && Math.abs(box.top + box.bottom - time.top - time.bottom) <= 2,
+    isBelowTitle: Math.abs(box.left - title.left) < 0.5 && box.top >= title.bottom,
+    shift: Math.round(time.left - title.left),
+    time: [time.top, time.width, time.height].map(Math.round).join(' '),
   };
 })()`;
 
@@ -335,10 +336,10 @@ for (const width of [1440, 390])
       const show = async (next) => {
         mark = next;
         await command(page, { name: 'home' });
-        await page.waitFor(`document.querySelector('.tile .device-mark')?.title === '${MARKS[next] ?? ''}'`);
+        await page.waitFor(`!!document.querySelector('.tile') && (document.querySelector('.tile .device-mark')?.title ?? '') === '${MARKS[next] ?? ''}'`);
       };
       await show();
-      const places = PLACES.replace(`'.menu, `, `'.device-mark *, .menu, `);
+      const places = PLACES.replace(`'.menu, `, `'.device-mark, .menu, `);
       const [before, { time }] = [await page.evaluate(places), await page.evaluate(CARD)];
       const [gray, orange] = [await page.evaluate(COLOR('muted')), await page.evaluate(COLOR('guide'))];
       assert.notEqual(gray, orange);
@@ -351,7 +352,7 @@ for (const width of [1440, 390])
       ]) {
         await show(next);
         const words = MARKS[next] ?? '';
-        assert.deepEqual(await page.evaluate(CARD), { tooltip: words, label: words, color, isBeforeTime: true, isBelowTitle: true, time }, next);
+        assert.deepEqual(await page.evaluate(CARD), { tooltip: words, label: words, color, isBeforeTime: true, isBelowTitle: true, shift: next ? 20 : 0, time }, next);
         assert.deepEqual(await page.evaluate(places), before, next);
         assert.equal(await page.evaluate(`document.querySelector('.tile .meta').textContent`), 'just now');
       }
@@ -366,7 +367,7 @@ for (const width of [1440, 390])
       await page.waitFor(`!!document.querySelector('.menu')`);
       await press(page, '.menu [role=menuitem]', 'Duplicate');
       await page.waitFor(`document.querySelector('.tile .meta').textContent === 'Duplicating…'`);
-      assert.deepEqual(await page.evaluate(places.replace(`.device-mark *`, `.device-mark *, .result`)), before);
+      assert.deepEqual(await page.evaluate(places.replace(`.device-mark`, `.device-mark, .result`)), before);
       assert.equal(await page.evaluate(`document.querySelector('.device-mark').getBoundingClientRect().x`), x);
     });
 

@@ -237,7 +237,7 @@ export function DashboardView({ account, first, onGo, onOpenProject }: Props) {
                   </div>
                   {shown?.kind === 'rename' && shown.project.id === p.id && <NameField name={p.title} onDone={(title) => void rename(p, title)} />}
                   <div className="meta">
-                    {desktop && <DeviceMark mark={p.mark} onClick={() => openProject(p)} />}
+                    {desktop && p.mark && <DeviceMark mark={p.mark} onClick={() => openProject(p)} />}
                     {duplicating === p.id ? (
                       <span className="result busy" role="status">
                         Duplicating…

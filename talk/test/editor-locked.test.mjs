@@ -59,7 +59,7 @@ const IN_PAGE = `window.locks = {
     BeesonEditorShell.closeMenus();
     document.querySelector('.beeson-find:not([hidden]) .close')?.click();
     document.activeElement.blur();
-    for (let i = 0; i < 5 && BeesonEditor.selection().length; i++) await BeesonEditor.exec('selection.clear');
+    for (let i = 0; i < 5 && BeesonEditor.state('selection.clear').enabled; i++) await BeesonEditor.exec('selection.clear');
     await BeesonEditor.exec('zoom.fit');
     Reveal.slide(Reveal.getIndices(document.querySelector('.reveal .slides ' + selector).closest('section')).h);
   },
@@ -160,7 +160,7 @@ describe('a locked element', () => {
       await pick();
       await page.evaluate(`BeesonEditor.exec('arrange.lock')`);
       const source = await render(page);
-      assert.equal(source.split(' data-locked').length, page.source.split(' data-locked').length + 1, 'the element is not locked');
+      assert.equal(source.split(' data-locked').length, page.source.split(' data-locked').length + 1, `the element is not locked after ${await page.evaluate('locks.at()')}`);
       await page.evaluate(`BeesonEditor.open(${JSON.stringify(source)})`);
       const at = await pick(part);
       const given = { at, source, markup: markupOf(source) };

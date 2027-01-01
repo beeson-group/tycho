@@ -5,7 +5,7 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { byteExact, click, drag, frames, press, render, state, type } from './helpers/editor.mjs';
+import { byteExact, click, drag, frames, press, render, showPane, state, type } from './helpers/editor.mjs';
 
 describe('commands on a figure or its picture', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -16,7 +16,6 @@ describe('commands on a figure or its picture', () => {
   const NAMES = ['a pair in a zone', 'one image in a zone', 'a pair in a plate', 'one image in a plate', 'a slide without a figure', 'a stepped pair'];
   const IMG = '.reveal section.present img';
   const CAPTION = '.reveal section.present .caption';
-  const PANEL = '#beeson-edit-panel-format';
   const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
   const SOURCE = readFileSync(DECK, 'utf8');
 
@@ -74,11 +73,6 @@ describe('commands on a figure or its picture', () => {
   }
 
   const tagsOf = (text, n, names) => [...slideOf(text, n).matchAll(/<([a-z0-9-]+)\b[^>]*>/g)].filter((m) => names.includes(m[1])).map((m) => m[0]);
-
-  const showTab = async (page, name) => {
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === ${js(name)})?.click()`);
-    await frames(page);
-  };
 
   let last = null;
   async function load(t, platform, mode, n) {
@@ -144,7 +138,7 @@ describe('commands on a figure or its picture', () => {
   }
 
   async function typeField(page, id, value) {
-    await showTab(page, 'Arrange');
+    await showPane(page, 'arrange');
     const input = `#beeson-edit-num-${id}`;
     assert.equal(await page.evaluate(`!!document.querySelector('${input}') && !document.querySelector('${input}').disabled`), true, `the field ${id} is not enabled`);
     await page.evaluate(`(() => { const i = document.querySelector('${input}'); i.focus(); i.select(); })()`);
@@ -153,7 +147,7 @@ describe('commands on a figure or its picture', () => {
     await frames(page);
   }
   async function fieldValue(page, id) {
-    await showTab(page, 'Arrange');
+    await showPane(page, 'arrange');
     return Number(await page.evaluate(`document.querySelector('#beeson-edit-num-${id}')?.value`));
   }
 

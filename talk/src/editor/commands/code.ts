@@ -340,7 +340,10 @@ export function install(app: App): void {
       const code = codeAt(a);
       return !!code && !stepsOf(a, code).groups.length;
     },
-    why: (a) => (codeAt(a) ? NUMBERS_WHY : null),
+    why: (a) => {
+      const code = codeAt(a);
+      return code && stepsOf(a, code).groups.length ? NUMBERS_WHY : null;
+    },
     checked: (a) => {
       const code = codeAt(a);
       return !!code && stepsOf(a, code).numbers;

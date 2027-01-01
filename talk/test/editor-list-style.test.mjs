@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, deckUrl, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, frames, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
 import { editProblems, themeClasses } from '../src/editor/model/scope.ts';
 
 describe('Tab, Italic, and list styles on lists', () => {
@@ -544,15 +544,8 @@ describe('the chevron, ring, and dash of lists', () => {
 
     if (platform === 'other') test(`the Text pane chooses the kind of a list in one selector (${platform})`, async (t) => {
       const page = await load(t, platform, KINDS);
-      const textPane = async () => {
-        if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-        await page.waitFor(`!!document.querySelector('.beeson-edit-inspector .ed-tabs button')`);
-        const tab = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].find((b) => b.textContent.trim() === 'Text'); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-        await click(page, tab);
-        await settle(page);
-      };
       await caretIn(page, 'Bravo');
-      await textPane();
+      await showPane(page, 'text');
       const kinds = () => page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector [role="group"][aria-label="List"] button')].map((b) => {
       const r = b.getBoundingClientRect();
       return { id: b.dataset.command, text: b.textContent.trim(), pressed: b.getAttribute('aria-pressed'), height: r.height, x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -1054,14 +1047,6 @@ describe('Start at and starts of cut lists', () => {
 
   const starts = (page) => page.evaluate(`[...document.querySelectorAll('.reveal section.present > ol')].map((ol) => ol.start)`);
 
-  async function showTab(page, name) {
-    if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-    await frames(page);
-    const at = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].find((b) => b.textContent.trim() === ${js(name)}); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    if (at) await click(page, at);
-    await frames(page);
-  }
-
   const START = '.beeson-edit-inspector input[name="Start at"]';
   const field = (page) => page.evaluate(`document.querySelector(${js(START)}).value`);
 
@@ -1076,7 +1061,7 @@ describe('Start at and starts of cut lists', () => {
     test(`the field Start at refuses a value that is not a whole number and keeps the value before (${platform})`, async (t) => {
       const page = await load(t, platform, LISTS, 0);
       await click(page, await pointOf(page, 'Bravo'));
-      await showTab(page, 'Text');
+      await showPane(page, 'text');
       await typeStart(page, '12');
       const twelve = await render(page);
       assert.equal(twelve, page.source.replace('<ol>', '<ol start="12">'));
@@ -1142,7 +1127,7 @@ describe('Start at and starts of cut lists', () => {
       const page = await load(t, platform, LISTS, 0);
       await cutAfterBravo(page);
       await click(page, await pointOf(page, 'Charlie'));
-      await showTab(page, 'Text');
+      await showPane(page, 'text');
       await typeStart(page, '10');
       assert.ok((await render(page)).includes('<ol start="10">\n    <li>Charlie'));
       await caretIn(page, 'Alpha');

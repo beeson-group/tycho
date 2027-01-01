@@ -96,17 +96,18 @@ function install(client: Client, column: Column, tools: FilesTools): FilesPane {
         });
       },
       hint: (path, at) => client.shell.tree.hint(path, at),
-      menu(anchor: HTMLElement, items: MenuEntry[], label: string) {
+      menu(anchor: HTMLElement, items: MenuEntry[], label: string, asked = false) {
         const before = menu;
         before?.open.close();
         if (before?.anchor === anchor) return;
         const open = client.shell.menu(
-          items.map((item) => (item ? { label: item.label, run: item.onSelect } : { rule: true })),
+          items.map((item) => (item ? { label: item.label, run: item.onSelect, danger: item.danger } : { rule: true })),
           {
             anchor: anchor.getBoundingClientRect(),
             placement: 'below',
             owner: anchor,
             keyboard: anchor.matches(':focus-visible'),
+            asked,
             label,
             onClose: () => {
               if (menu?.open === open) menu = null;

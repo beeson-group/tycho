@@ -12,7 +12,6 @@ export const INSPECTOR_KEY = 'beeson-inspector';
 const INSPECTOR_W = 288;
 export const SOLO = `(max-width: ${2 * (NAV_MIN + INSPECTOR_W) - 0.02}px)`;
 export const COMMENTS_KEY = 'beeson-session-comments-pane';
-export const TOOLBAR_KEY = 'beeson-toolbar-hidden';
 export const TITLE_H = 28;
 export const TOOLBAR_H = 52;
 export const STATUS_H = 28;
@@ -27,9 +26,8 @@ const TOKENS_DARK = `--ed-bg: #2b2b2d; --ed-panel: #232325; --ed-text: #ececee; 
 export const PANES = ':is(.beeson-steps, .beeson-format, .beeson-comments, .beeson-history-panel)';
 
 const CSS = `
-html:root.beeson-editor { ${TOKENS_LIGHT} --ed-nav-col: 0px; --ed-insp-col: 0px; --ed-insp-row: 0px; --ed-notes-row: 0px; --ed-people-row: 0px; --ed-tool-row: ${TOOLBAR_H}px; --ed-switch-row: ${SWITCH_H}px; --ed-top-row: calc(${TITLE_H}px + var(--ed-people-row) + var(--ed-tool-row) + 1px); --ed-font: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; }
+html:root.beeson-editor { ${TOKENS_LIGHT} --ed-nav-col: 0px; --ed-insp-col: 0px; --ed-insp-row: 0px; --ed-notes-row: 0px; --ed-people-row: 0px; --ed-switch-row: ${SWITCH_H}px; --ed-top-row: calc(${TITLE_H + TOOLBAR_H + 1}px + var(--ed-people-row)); --ed-font: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; }
 @media (prefers-color-scheme: dark) { html:root.beeson-editor { ${TOKENS_DARK} } }
-html.beeson-editor.beeson-no-toolbar { --ed-tool-row: 0px; }
 html.beeson-editor.beeson-nav { --ed-nav-col: clamp(${NAV_MIN}px, calc(50vw - var(--ed-insp-col)), var(--ed-nav-w, ${NAV_DEFAULT}px)); }
 html.beeson-editor${PANES} { --ed-insp-col: ${INSPECTOR_W}px; }
 html.beeson-editor.beeson-notes { --ed-notes-row: var(--beeson-pane, 200px); }
@@ -82,7 +80,6 @@ export function reserve(): void {
   html.classList.toggle('beeson-nav', navShown());
   html.classList.toggle('beeson-comments', commentsShown());
   html.classList.toggle('beeson-format', formatShown() && !commentsShown());
-  html.classList.toggle('beeson-no-toolbar', stored(TOOLBAR_KEY) === '1');
   html.style.setProperty('--ed-nav-w', `${navWidth()}px`);
 }
 

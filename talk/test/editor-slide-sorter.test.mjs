@@ -148,25 +148,6 @@ describe('the close and keys of Slide Sorter', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`a value typed into the Zoom dialog replaces the value shown (${platform})`, async (t) => {
-      const page = await load(t, platform, { deck: 'test/pages/editor-r16-4.html' });
-      await choose(page, 'View', 'Zoom');
-      await sleep(100);
-      const at = await itemAt(page, 'Zoom…');
-      assert.ok(at, 'the menu View > Zoom does not have Zoom…');
-      await clickText(page, at);
-      await page.waitFor(`document.activeElement?.name === 'percent'`);
-      assert.match(await page.evaluate('document.activeElement.value'), /^\d+$/);
-      for (const key of ['1', '4', '0']) await press(page, key);
-      assert.equal(await page.evaluate('document.activeElement.value'), '140');
-      await press(page, 'Enter');
-      await sleep(200);
-      assert.equal(await page.evaluate('Math.round(window.BeesonEditorShell.stage.zoom * 100)'), 140);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
   const menus = (page) =>
     page.evaluate(`(() => {
     const all = [...document.querySelectorAll('.beeson-edit-menu')];

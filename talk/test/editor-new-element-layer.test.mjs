@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { click, clickText, drag, frames, press, render, saveAndReopen, type } from './helpers/editor.mjs';
+import { layers, pickLayer } from './helpers/layers.mjs';
 
 describe('layers of new elements and repeated pastes', () => {
   const DECK = 'test/pages/editor-r28-1.html';
@@ -143,8 +144,6 @@ describe('fast layer commands and new elements in front', () => {
     mac: { front: 'Mod+Shift+F', forward: 'Mod+Alt+Shift+F', backward: 'Mod+Alt+Shift+B', back: 'Mod+Shift+B' },
     other: { front: 'Mod+Shift+ArrowUp', forward: 'Mod+ArrowUp', backward: 'Mod+ArrowDown', back: 'Mod+Shift+ArrowDown' },
   };
-  const LIST_KEY = { mac: 'Mod+Shift+L', other: 'Alt+F10' };
-  const ROW = '.beeson-edit-objects .row';
   const S = '.reveal section.present';
   const IMG = `${S} figure img.for-light`;
 
@@ -193,16 +192,6 @@ describe('fast layer commands and new elements in front', () => {
   }
 
   const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo')?.label`);
-  const showList = async (page, platform) => {
-    await press(page, LIST_KEY[platform]);
-    await frames(page);
-  };
-  const rowAt = (page, which) => page.evaluate(`(() => {
-  const rows = [...document.querySelectorAll(${js(ROW)})];
-  const r = (typeof ${js(which)} === 'number' ? rows[${js(which)}] : rows.find((x) => x.querySelector('.name').textContent.startsWith(${js(which)}))).getBoundingClientRect();
-  return { x: r.left + 60, y: r.top + r.height / 2 };
-})()`);
-  const rowNames = (page) => page.evaluate(`[...document.querySelectorAll(${js(ROW)})].map((r) => r.querySelector('.name').textContent)`);
 
   const corners = (page, selectors) => page.evaluate(`${js(selectors)}.map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })`);
 
@@ -252,7 +241,7 @@ describe('fast layer commands and new elements in front', () => {
 
   function manyChildren(n, m, source = SOURCE, title = 'Many children') {
     const ps = Array.from({ length: n }, (_, i) => `  <p style="font-size: 22px; margin: 0">Paragraph number ${i} of a long slide.</p>`).join('\n');
-    const figs = Array.from({ length: m }, (_, i) => `  <div class="figure-box" style="translate: ${-900 + i * 40}px ${-300 + i * 30}px"><img src="figures/figure-dark.png" alt="f${i}"></div>`).join('\n');
+    const figs = Array.from({ length: m }, (_, i) => `  <div class="figure-box" style="position: absolute; left: ${60 + i * 40}px; top: ${200 + i * 30}px; width: 480px"><img src="figures/figure-dark.png" alt="f${i}"></div>`).join('\n');
     const slide = `<section>\n  <h2>${title}</h2>\n${ps}\n${figs}\n  <div class="foot">A foot.</div>\n</section>\n\n`;
     const text = source.replace('<section class="closing">', `${slide}<section class="closing">`);
     return { text, n: slideOf(text, (s) => s.includes(title)) };
@@ -261,10 +250,9 @@ describe('fast layer commands and new elements in front', () => {
   async function layerTimes(page, platform, n) {
     await page.evaluate(`Reveal.slide(${n})`);
     await frames(page);
-    const names = await rowNames(page);
-    const figs = names.map((r, i) => [r, i]).filter(([r]) => /^(Figure|Image|Picture)/.test(r)).map(([, i]) => i);
-    assert.ok(figs.length >= 5, js(names));
-    await clickText(page, await rowAt(page, figs[0]));
+    const figures = await page.evaluate(`[...document.querySelectorAll('${S} > .figure-box')].map((e) => e.getBoundingClientRect()).map((r) => ({ x: r.left + 10, y: r.top + 10 }))`);
+    assert.ok(figures.length >= 5, js(figures));
+    await clickText(page, figures[0]);
     await frames(page);
     const at = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-menubar button')].find((x) => x.textContent === 'Arrange'); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     const menu = await ms(async () => {
@@ -287,10 +275,9 @@ describe('fast layer commands and new elements in front', () => {
       assert.equal(await render(page), base);
     }
     const shifts = [];
-    for (const i of figs.slice(1, 5)) {
-      const row = await rowAt(page, i);
+    for (const at of figures.slice(1, 5)) {
       shifts.push(await ms(async () => {
-        await click(page, row, { modifiers: 'Shift' });
+        await click(page, at, { modifiers: 'Shift' });
         await frames(page);
       }));
     }
@@ -304,21 +291,19 @@ describe('fast layer commands and new elements in front', () => {
     await undo(page);
     await frames(page);
     assert.equal(await render(page), base);
-    return { rows: names.length, menu, command: Math.max(...Object.values(commands)), shift: Math.max(...shifts), front };
+    return { menu, command: Math.max(...Object.values(commands)), shift: Math.max(...shifts), front };
   }
 
   const RATIO = 8;
   const SLACK = 150;
 
   for (const platform of PLATFORMS) {
-    test(`the Arrange menu, a layer command, and a Shift-click run without a pause on a slide with 47 rows (${platform})`, { timeout: 180000 }, async (t) => {
+    test(`the Arrange menu, a layer command, and a Shift-click run without a pause on a slide with 47 elements (${platform})`, { timeout: 180000 }, async (t) => {
       const few = manyChildren(2, 5, SOURCE, 'Few children');
       const { text, n } = manyChildren(25, 20, few.text);
       const page = await load(t, platform, text, n, `.r20-11-many-${platform}.html`);
-      await showList(page, platform);
-      const names = await rowNames(page);
-      assert.ok(names.filter((r) => !r.startsWith('Backdrop')).length >= 47, `the slide has ${names.length} rows`);
-      assert.equal(names.filter((r) => /^(Figure|Image|Picture)/.test(r)).length, 20, js(names));
+      const count = (await layers(page)).length;
+      assert.ok(count >= 47, `the slide has ${count} elements`);
       await layerTimes(page, platform, few.n);
       const small = await layerTimes(page, platform, few.n);
       const large = await layerTimes(page, platform, n);
@@ -328,9 +313,9 @@ describe('fast layer commands and new elements in front', () => {
         const next = await layerTimes(page, platform, n);
         for (const k of TIMES) large[k] = Math.min(large[k], next[k]);
       }
-      t.diagnostic(`with ${small.rows} rows ${js(small)}, with ${large.rows} rows ${js(large)}`);
+      t.diagnostic(`with 8 elements ${js(small)}, with ${count} elements ${js(large)}`);
       for (const k of TIMES) {
-        assert.ok(large[k] < RATIO * small[k] + SLACK, `${k} took ${large[k]} ms with ${large.rows} rows, and ${small[k]} ms with ${small.rows} rows`);
+        assert.ok(large[k] < RATIO * small[k] + SLACK, `${k} took ${large[k]} ms with ${count} elements, and ${small[k]} ms with few`);
       }
       assert.deepEqual(page.errors, []);
     });
@@ -338,9 +323,7 @@ describe('fast layer commands and new elements in front', () => {
     for (const o of ['forward', 'front']) {
       if (platform === 'other') test(`Bring ${o === 'front' ? 'to Front' : 'Forward'} of a caption on a content slide keeps its words in their place (${platform})`, async (t) => {
         const page = await load(t, platform, SOURCE, STEPS);
-        await showList(page, platform);
-        await clickText(page, await rowAt(page, 'Text: Design the complete'));
-        await frames(page);
+        await pickLayer(page, 'Design the complete');
         await exec(page, 'text.style.caption');
         await frames(page);
         const caption = `${S} > p.caption`;
@@ -418,9 +401,7 @@ describe('fast layer commands and new elements in front', () => {
       const els = [`${S} > h2`, `${S} > p`, `${S} > ul`, shape];
       assert.equal(await drawnAt(page, `${S} > p`, shape), 'shape');
       const was = await corners(page, els);
-      await showList(page, platform);
-      await clickText(page, await rowAt(page, 'Rounded Rectangle'));
-      await frames(page);
+      for (let i = 0; i < 9 && !(await page.evaluate(`!!window.BeesonEditor.selection()[0]?.matches('.shape')`)); i++) await press(page, 'Tab');
       await press(page, KEYS[platform].back);
       await frames(page);
       const edited = await render(page);
@@ -450,31 +431,6 @@ describe('fast layer commands and new elements in front', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`Esc during a drag of a row of the Object List cancels it, and the release leaves the order and the file (${platform})`, async (t) => {
-      const page = await load(t, platform, SOURCE, FIGURES, null, '&theme=light');
-      await press(page, LIST_KEY[platform]);
-      await frames(page);
-      const ROW = '.beeson-edit-objects .row';
-      const names = () => page.evaluate(`[...document.querySelectorAll(${js(ROW)})].map((r) => r.querySelector('.name')?.textContent)`);
-      const state = () => page.evaluate(`(() => { const d = document.querySelector('.beeson-edit-objects .drop'); return { drop: !!d && !d.hidden, dragged: document.querySelectorAll('.beeson-edit-objects .row.dragged').length }; })()`);
-      const rows = await names();
-      assert.ok(rows.length >= 3, `the rows are ${js(rows)}`);
-      const box = (n) => page.evaluate(`(() => { const r = document.querySelectorAll('${ROW}')[${n}].getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2, bottom: r.bottom }; })()`);
-      const a = await box(0), z = await box(rows.length - 1);
-      const label = await undoLabel(page);
-      await drag(page, a, { dy: z.bottom + 10 - a.y, steps: 8, hold: true });
-      assert.deepEqual(await state(), { drop: true, dragged: 1 }, 'the drag of the row did not start');
-      await press(page, 'Escape');
-      await frames(page);
-      assert.deepEqual(await state(), { drop: false, dragged: 0 }, 'the drag after Esc');
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: a.x, y: z.bottom + 10, button: 'left', clickCount: 1 });
-      await frames(page);
-      assert.deepEqual(await names(), rows);
-      assert.equal(await undoLabel(page), label);
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
-
     if (platform === 'other') test(`Esc during a drag of a thumbnail of the navigator cancels it, and the release leaves the file (${platform})`, async (t) => {
       const page = await load(t, platform, SOURCE, FIGURES, null, '&theme=light');
       const THUMB = '.beeson-edit-nav .rows .row';

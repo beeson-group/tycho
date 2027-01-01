@@ -158,7 +158,7 @@ const trimEnd = (el: Element) => {
 
 const blank = (r: Range) => !r.toString().trim() && !r.cloneContents().querySelector(ATOM);
 
-const PLAIN = /^(small|center|faint|fragment|fade-[\w-]+|semi-fade-out|current-visible|grow|shrink|strike|highlight-[\w-]+)$/;
+const PLAIN = /^(small|center|left|faint|fragment|fade-[\w-]+|semi-fade-out|current-visible|grow|shrink|strike|highlight-[\w-]+)$/;
 const plainClass = (c: string): boolean => PLAIN.test(c) || isRuntimeClass(c);
 
 type Item = {
@@ -209,9 +209,11 @@ function placeOf(app: App, el: Element): [string, string][] {
   return start?.type === 'start' ? Object.entries(stateOf(start.attrs).style).filter(([n]) => PLACE.includes(n)) : [];
 }
 
+const leftOf = (el: Element): string => (el.classList.contains('left') ? ' class="left"' : '');
+
 function placedList(app: App, el: Element, kind: ListKind): { open: string; li: string } {
   const style = placeOf(app, el).map(([n, v]) => `${n}: ${v}`).join('; ').replace(/"/g, '&quot;');
-  return { open: style ? `<${kind} style="${style}">` : `<${kind}>`, li: startTag(app, el, 'li', { classes: { small: false }, style: { width: null, translate: null } }) };
+  return { open: `<${kind}${leftOf(el)}${style ? ` style="${style}"` : ''}>`, li: startTag(app, el, 'li', { classes: { small: false, left: false }, style: { width: null, translate: null } }) };
 }
 
 function partsOf(li: Element): Element[] {
@@ -254,7 +256,7 @@ function dropRuntime(parts: Element[]): void {
 function paragraphsOf(app: App, li: Element, list: Element, parts = partsOf(texCopy(li))): string[] {
   const own = placeOf(app, li).map(([n]) => n);
   const style = Object.fromEntries(placeOf(app, list).filter(([n]) => !own.includes(n)));
-  const open = startTag(app, li, 'p', { style });
+  const open = startTag(app, li, 'p', { style, classes: list.classList.contains('left') ? { left: true } : {} });
   dropRuntime(parts);
   if (parts.length === 1 && isPlain(parts[0])) return [`${open}${htmlIn(parts[0]).trim()}</p>`];
   const texts = parts.map((el) => (isPlain(el) ? `<p>${htmlIn(el).trim()}</p>` : htmlOf(el)));
@@ -435,7 +437,7 @@ export async function split(app: App): Promise<void> {
     const move = list.querySelector(':scope > li') !== item && (list as HTMLElement).style.translate;
     const place = move ? placeOf(app, list) : [];
     if (move && !place.some(([n]) => n === 'translate')) place.push(['translate', move]);
-    const texts = [move ? `<p style="${place.map(([n, v]) => `${n}: ${v}`).join('; ').replace(/"/g, '&quot;')}"></p>` : '<p></p>'];
+    const texts = [`<p${leftOf(list)}${move ? ` style="${place.map(([n, v]) => `${n}: ${v}`).join('; ').replace(/"/g, '&quot;')}"` : ''}></p>`];
     let to = item;
     const kept = app.history.keep(() => caretAt(app, to));
     if (followers.length) {
@@ -1036,7 +1038,7 @@ export function styleOf(app: App, el: Element): ParagraphStyle | null {
   if (!pairing?.byLive.has(el) || el.matches('aside.notes')) return null;
   const parent = el.parentElement;
   if (!parent || !pairing.elements.has(parent) || pairing.byLive.has(parent)) return null;
-  const own = [...el.classList].filter((c) => c !== 'left' && (!plainClass(c) || c === 'small'));
+  const own = [...el.classList].filter((c) => !plainClass(c) || c === 'small');
   const one = (tag: string, cls: string | null) => el.localName === tag && (cls ? own.length === 1 && own[0] === cls : own.length === 0);
   if (one('h3', null)) return 'subheading';
   if (one('div', 'foot')) return 'footnote';

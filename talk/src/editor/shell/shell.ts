@@ -7,7 +7,7 @@ import { closeMenus, openContextMenu, openMenu, menuItems, type MenuItem } from 
 import { keyClashes, sheetClashes } from './keys-sheet.ts';
 import { overlay } from '../canvas/frames.ts';
 import { lineAt, onCanvas, stackAt } from '../canvas/hit.ts';
-import { describeObject } from '../navigator/objects.ts';
+import { nameOf } from '../canvas/names.ts';
 import { backdropAt } from '../commands/backdrop.ts';
 import { PANE_KEYS } from '../commands/view.ts';
 import { tileSlide } from '../navigator/sorter.ts';
@@ -262,30 +262,6 @@ export function install(app: App): void {
       run: () => {},
     });
 
-  const slideOnly = () => !app.nav.seen;
-  let reopen: string | null = null;
-  app.commands.define({
-    id: 'view.slideOnly',
-    label: 'Slide Only',
-    menu: { bar: 'View', group: 'panes', order: 10.2 },
-    checked: slideOnly,
-    run: async () => {
-      if (!slideOnly() && app.commands.get('view.lightTable') && app.commands.state('view.lightTable').checked) await app.commands.run('view.lightTable');
-      const back = reopen;
-      reopen = null;
-      if (back && !slideOnly() && !pane && !app.steps.shown) {
-        await app.commands.run(back);
-        if (app.nav.seen) app.nav.toggle();
-        app.relayout();
-        return;
-      }
-      if (app.nav.shown && !app.nav.seen) reopen = commandOf(app.steps.shown ? 'steps' : pane);
-      app.nav.toggle();
-      if (app.nav.shown && !app.nav.seen) app.nav.toggle();
-      app.relayout();
-    },
-  });
-
   queueMicrotask(() => {
     arrange();
     app.invalidate();
@@ -354,7 +330,7 @@ export function install(app: App): void {
       (app.hostOf(document.activeElement) as HTMLElement | null)?.blur();
       app.selection.set('elements', [el]);
     };
-    return stack.length > 1 ? [{ label: 'Select', items: stack.map((el) => ({ label: describeObject(el).name, checked: app.selection.elements().includes(el), run: () => pick(el) })) }] : [];
+    return stack.length > 1 ? [{ label: 'Select', items: stack.map((el) => ({ label: nameOf(el), checked: app.selection.elements().includes(el), run: () => pick(el) })) }] : [];
   };
 
   const lineOf = (ev: MouseEvent) => (app.state === 'loaded' && ev.target instanceof Element && onCanvas(ev.target, app, { x: ev.clientX, y: ev.clientY }) && !document.documentElement.classList.contains('beeson-drawing-line') ? lineAt(app, ev.clientX, ev.clientY) : null);

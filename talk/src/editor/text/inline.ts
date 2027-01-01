@@ -279,27 +279,7 @@ export function toggle(app: App, name: FormatName): void {
   if (!targets.length) return;
   const f = FORMATS[name];
   const on = targets.every((t) => formatted(t.host, t.range, f.match));
-  const pair = name === 'superscript' ? FORMATS.subscript.match : name === 'subscript' ? FORMATS.superscript.match : null;
-  edit(app, targets, (host, range) => {
-    if (on) return setFormat(host, range, f.match, null);
-    const match: Match = pair ? (el) => f.match(el) || pair(el) : f.match;
-    return setFormat(host, range, match, () => document.createElement(f.tag));
-  });
-}
-
-const cellTargets = (app: App): Target[] => inlineTargets(app).filter((t) => t.host.matches('td, th'));
-
-export function canSizeInCell(app: App, up: boolean): boolean {
-  const targets = cellTargets(app);
-  return targets.length > 0 && targets.every((t) => formatted(t.host, t.range, isSmall)) === up;
-}
-
-export function sizeInCell(app: App, up: boolean): void {
-  edit(app, cellTargets(app), (host, range) => setFormat(host, range, isSmall, up ? null : () => {
-    const span = document.createElement('span');
-    span.className = 'small';
-    return span;
-  }));
+  edit(app, targets, (host, range) => setFormat(host, range, f.match, on ? null : () => document.createElement(f.tag)));
 }
 
 export function boxedOn(app: App): boolean {

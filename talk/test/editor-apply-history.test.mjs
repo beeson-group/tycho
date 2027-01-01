@@ -320,10 +320,10 @@ const KINDS = {
     await showSlide(b, 'Code boxes');
     await b.evaluate(`${E}.exec('slide.new')`);
   },
-  bigger: async (b) => {
+  style: async (b) => {
     await showSlide(b, 'Code boxes');
     await caretAtEnd(b, P2);
-    await b.evaluate(`${E}.exec('text.bigger')`);
+    await b.evaluate(`${E}.exec('text.style.subheading')`);
   },
   move: async (b) => b.evaluate(`(() => { const s = ${SLIDE('Embedding videos')}; return ${E}.doc.move(s, s.parentElement, ${SLIDE('Code boxes')}).then(() => true); })()`),
 };
@@ -364,7 +364,7 @@ test('the entry of a move of a slide is dropped when the order of the slides cha
 });
 
 test('the undo of an entry kept through a move of a slide far away gives the text before the entry, with the move', async (t) => {
-  for (const kind of ['delete', 'insert', 'bigger', 'new slide']) {
+  for (const kind of ['delete', 'insert', 'style', 'new slide']) {
     const { b, before, made } = await entry(t, kind);
     assert.equal((await applyOn(b, farMove(made))).reload, false, `${kind}: the reload of the apply`);
     assert.equal((await status(b)).undo, true, `${kind}: the entry is kept`);

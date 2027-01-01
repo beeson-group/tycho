@@ -430,7 +430,7 @@ describe('the chevron, ring, and dash of lists', () => {
     assert.deepEqual(editProblems('ul', [], { classes: { dashes: true } }, theme), []);
   });
 
-  const LIST_IDS = ['text.list.none', 'text.list.ul', 'text.list.dots', 'text.list.dashes', 'text.list.ol'];
+  const LIST_IDS = ['text.list.none', 'text.list.ul', 'text.list.dashes', 'text.list.ol'];
   const checked = async (page) => {
     const out = [];
     for (const id of LIST_IDS) if ((await state(page, id)).checked) out.push(id.slice(10));
@@ -438,7 +438,7 @@ describe('the chevron, ring, and dash of lists', () => {
   };
 
   for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`Dashes and Dots set the kind of the list of the caret on its start tag alone, as one entry List Style (${platform})`, async (t) => {
+    if (platform === 'other') test(`Dashes sets the kind of the list of the caret on its start tag alone, as one entry List Style (${platform})`, async (t) => {
       const page = await load(t, platform, KINDS);
       await caretIn(page, 'Bravo');
       assert.deepEqual(await checked(page), ['ul']);
@@ -449,21 +449,15 @@ describe('the chevron, ring, and dash of lists', () => {
       assert.deepEqual(await checked(page), ['dashes'], 'Arrows is checked on a dash list');
       assert.equal(await page.evaluate('getSelection().anchorNode.parentElement.textContent'), 'Bravo', 'the caret left the item');
       await roundTrip(page);
-      await caretIn(page, 'Bravo');
-      await exec(page, 'text.list.dots');
-      await settle(page);
-      assert.ok((await render(page)).includes('<ul class="dots">\n    <li>Alpha'));
-      assert.deepEqual(await checked(page), ['dots']);
-      await roundTrip(page);
     });
 
-    if (platform === 'other') test(`Dots makes a paragraph a dot list of one item, and Dashes retags a numbered list without its start (${platform})`, async (t) => {
+    if (platform === 'other') test(`Dashes makes a paragraph a dash list of one item, and retags a numbered list without its start (${platform})`, async (t) => {
       const page = await load(t, platform, KINDS);
       await caretIn(page, 'A lone paragraph');
       assert.deepEqual(await checked(page), ['none']);
-      await exec(page, 'text.list.dots');
+      await exec(page, 'text.list.dashes');
       await settle(page);
-      assert.equal(await render(page), page.source.replace('<p>A lone paragraph</p>', '<ul class="dots">\n    <li>A lone paragraph</li>\n  </ul>'));
+      assert.equal(await render(page), page.source.replace('<p>A lone paragraph</p>', '<ul class="dashes">\n    <li>A lone paragraph</li>\n  </ul>'));
       assert.equal(await undoLabel(page), 'Undo List Style');
       await roundTrip(page);
       await caretIn(page, 'Four');
@@ -491,14 +485,14 @@ describe('the chevron, ring, and dash of lists', () => {
       assert.deepEqual(await checked(page), ['ul']);
     });
 
-    if (platform === 'other') test(`Dots with the caret at the second level changes only the nested list (${platform})`, async (t) => {
+    if (platform === 'other') test(`Dashes with the caret at the second level changes only the nested list (${platform})`, async (t) => {
       const page = await load(t, platform, KINDS);
       await caretIn(page, 'Inner arrow');
       assert.deepEqual(await checked(page), ['ul']);
-      await exec(page, 'text.list.dots');
+      await exec(page, 'text.list.dashes');
       await settle(page);
-      assert.equal(await render(page), page.source.replace('<ul>\n        <li>Inner arrow', '<ul class="dots">\n        <li>Inner arrow'));
-      assert.deepEqual(await checked(page), ['dots']);
+      assert.equal(await render(page), page.source.replace('<ul>\n        <li>Inner arrow', '<ul class="dashes">\n        <li>Inner arrow'));
+      assert.deepEqual(await checked(page), ['dashes']);
       await roundTrip(page);
     });
 
@@ -586,17 +580,17 @@ describe('the chevron, ring, and dash of lists', () => {
       assert.deepEqual(kinds.map((s) => s.text), ['Paragraphs', 'Bullets', 'Numbers']);
       assert.deepEqual(kinds.map((s) => s.pressed), ['false', 'true', 'false']);
       let bullets = await selector('Bullet');
-      assert.deepEqual(bullets.map((s) => s.text), ['Arrows', 'Dots', 'Dashes']);
-      assert.deepEqual(bullets.map((s) => s.id), ['text.list.ul', 'text.list.dots', 'text.list.dashes']);
-      assert.deepEqual(bullets.map((s) => s.pressed), ['true', 'false', 'false']);
+      assert.deepEqual(bullets.map((s) => s.text), ['Arrows', 'Dashes']);
+      assert.deepEqual(bullets.map((s) => s.id), ['text.list.ul', 'text.list.dashes']);
+      assert.deepEqual(bullets.map((s) => s.pressed), ['true', 'false']);
       assert.ok(bullets.every((s) => s.mark >= 20 && !s.disabled), `a bullet is not drawn large: ${js(bullets)}`);
       assert.ok([...kinds, ...bullets].every((s) => s.height >= 24), `a target is less than 24 px high: ${js([...kinds, ...bullets])}`);
-      await click(page, bullets[2]);
+      await click(page, bullets[1]);
       await settle(page);
       assert.equal(await render(page), page.source.replace('<ul>\n    <li>Alpha', '<ul class="dashes">\n    <li>Alpha'));
       assert.equal(await undoLabel(page), 'Undo List Style');
       assert.deepEqual((await selector('List')).map((s) => s.pressed), ['false', 'true', 'false']);
-      assert.deepEqual((await selector('Bullet')).map((s) => s.pressed), ['false', 'false', 'true']);
+      assert.deepEqual((await selector('Bullet')).map((s) => s.pressed), ['false', 'true']);
       assert.ok(await page.evaluate(`!!getSelection().anchorNode?.parentElement?.closest('li')`), 'the caret left the text');
       const dashed = await render(page);
       await click(page, (await selector('List'))[1]);
@@ -611,7 +605,7 @@ describe('the chevron, ring, and dash of lists', () => {
       await click(page, (await selector('List'))[1]);
       await settle(page);
       assert.equal(await render(page), page.source);
-      assert.deepEqual((await selector('Bullet')).map((s) => s.pressed), ['true', 'false', 'false']);
+      assert.deepEqual((await selector('Bullet')).map((s) => s.pressed), ['true', 'false']);
       await click(page, (await selector('List'))[0]);
       await settle(page);
       await roundTrip(page);
@@ -634,7 +628,7 @@ describe('the chevron, ring, and dash of lists', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`Format > Text lists Dots and Dashes between Arrows and Numbers, disabled in the notes, and Dashes in a new text box is written once its text is typed (${platform})`, async (t) => {
+    if (platform === 'other') test(`Format > Text lists Dashes between Arrows and Numbers, disabled in the notes, and Dashes in a new text box is written once its text is typed (${platform})`, async (t) => {
       const page = await load(t, platform, KINDS);
       await caretIn(page, 'Bravo');
       const text = await page.evaluate(`(() => {
@@ -645,14 +639,14 @@ describe('the chevron, ring, and dash of lists', () => {
       return walk(typeof items === 'function' ? items() : items);
     })()`);
       const at = text.indexOf('Arrows');
-      assert.deepEqual(text.slice(at - 1, at + 4), ['Paragraphs', 'Arrows', 'Dots', 'Dashes', 'Numbers']);
-      for (const id of ['text.list.dots', 'text.list.dashes']) assert.equal((await state(page, id)).enabled, true, `${id} is dimmed in a list`);
+      assert.deepEqual(text.slice(at - 1, at + 3), ['Paragraphs', 'Arrows', 'Dashes', 'Numbers']);
+      assert.equal((await state(page, 'text.list.dashes')).enabled, true, 'Dashes is dimmed in a list');
       if (!(await state(page, 'view.notes')).checked) await exec(page, 'view.notes');
       await frames(page);
       await clickText(page, '.reveal section.present > aside.notes');
       await settle(page);
       assert.equal((await state(page, 'text.list.ul')).enabled, true, 'the caret is not in the notes');
-      for (const id of ['text.list.dots', 'text.list.dashes']) assert.equal((await state(page, id)).enabled, false, `${id} is enabled in the notes`);
+      assert.equal((await state(page, 'text.list.dashes')).enabled, false, 'Dashes is enabled in the notes');
       await exec(page, 'view.notes');
       await frames(page);
       await page.evaluate(`Reveal.slide(${DASHES})`);

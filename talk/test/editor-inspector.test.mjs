@@ -654,26 +654,14 @@ describe('the Text and Code panes in new boxes', () => {
       await saved(page);
     });
 
-    test(`the size of a code box is live in the Text pane, and the formats it cannot take are dimmed on ${platform}`, async () => {
+    test(`the formats that a code box cannot take are dimmed in the Text pane on ${platform}`, async () => {
       const page = await editor(platform, 5);
-      const PRE = '<pre><code class="language-python" data-line-numbers="1|2">';
       await caretAtEnd(page, '.reveal section.present pre code');
       await frames(page);
       await page.evaluate(`document.querySelector('#beeson-edit-panel-format .ed-tabs [role=tab]:nth-child(2)')?.click()`);
       await frames(page);
       const live = await liveControls(page);
-      assert.ok(live.includes('Smaller'), 'the size of a code box is dimmed');
       assert.ok(!live.includes('Bold') && !live.includes('Accent'), 'a format that a code box cannot hold is live');
-      await tap(page, 'Smaller');
-      const edits = [[PRE, PRE.replace('<pre>', '<pre style="font-size: 18px">')]];
-      await byteExact(page, edits);
-      assert.equal((await state(page, 'text.smaller')).enabled, false);
-      assert.equal((await state(page, 'text.bigger')).enabled, true);
-      await undo(page);
-      await byteExact(page);
-      await redo(page);
-      await byteExact(page, edits);
-      await saved(page);
     });
   }
 
@@ -685,7 +673,7 @@ describe('the Text and Code panes in new boxes', () => {
   }
 
   for (const platform of ['other']) {
-    test(`a paragraph style and a list chosen in a new text box, and the size in a new code box, are typed on ${platform}`, async () => {
+    test(`a paragraph style and a list chosen in a new text box are typed on ${platform}`, async () => {
       const page = await editor(platform);
       await exec(page, 'insert.text');
       await frames(page);
@@ -700,16 +688,6 @@ describe('the Text and Code panes in new boxes', () => {
       await typeKeys(page, 'Sub');
       assert.ok((await page.evaluate('window.BeesonEditor.render()')).includes('<h3>Sub</h3>'), 'the new text is not a subheading');
       await undoAll(page);
-      await page.evaluate('Reveal.slide(5)');
-      await frames(page);
-      await exec(page, 'insert.code');
-      await frames(page);
-      await exec(page, 'text.smaller');
-      await typeKeys(page, 'x');
-      const text = await page.evaluate('window.BeesonEditor.render()');
-      assert.ok(text.includes('<pre style="font-size: 18px"><code class="language-python">x</code></pre>'), 'the new code box is not small');
-      await undo(page);
-      await byteExact(page);
       await saved(page);
       assert.deepEqual(page.errors, []);
     });

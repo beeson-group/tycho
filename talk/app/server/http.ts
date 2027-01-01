@@ -12,7 +12,7 @@ import { engineIn } from '../../src/edit/figure-offers.ts';
 import { error, fileInside, MIME, rangeOf, segmentsOf, serveFile, type Request, type Response } from '../../src/edit/http.ts';
 import { personIdOf } from '../../src/edit/people.ts';
 import { TooLarge, zipOf } from '../../src/edit/zip.ts';
-import { cleanStem, LOGO_CSP, type Caller, type ProjectKind, type ProjectSession } from '../../src/edit/project.ts';
+import { cleanStem, LOGO_CSP, readProjectMeta, type Caller, type ProjectKind, type ProjectSession } from '../../src/edit/project.ts';
 import { ENGINE_FOLDER } from '../../src/layout.mjs';
 import { diff } from '../../src/session/patch.ts';
 import { canEdit, type AgentVendor, type VersionOrigin } from '../../src/session/protocol.ts';
@@ -60,11 +60,13 @@ import {
 } from './files.ts';
 import { authorizeRepoLink, flushSession, GitAutoBackup, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isUnreachable, linkGitRepo, linkTarget, listRepositories, redact, resolveSlide, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback, type GitPullResult } from './git.ts';
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
+import { pictured } from './picture.ts';
 import { ProjectPool } from './pool.ts';
 import { createStore, type AppStore, type Dashboard, type ProjectAccess, type ProjectRecord } from './store.ts';
-import { listThemeVersions, previewThemeMigration, resolveTheme, themeFiles, themeVersionOf, upgradeProjectTheme } from './themes.ts';
+import { listThemeVersions, previewThemeMigration, resolveTheme, themeFiles, themeFingerprint, themeVersionOf, upgradeProjectTheme } from './themes.ts';
 import { transferSlideAssets } from './transfer.ts';
-import { CHECK_MS, coverOf, deckSlides, Thumbs, WarmVerifier, withCover } from './verify.ts';
+import { Thumbs, type Picture, type Talk } from './thumbs.ts';
+import { CHECK_MS, WarmVerifier, withCover, type Mode } from './verify.ts';
 
 export type RunningAppServer = {
   server: Server;
@@ -89,6 +91,7 @@ const JSON_MAX = 16 * 1024 * 1024;
 const ZIP_PIECE = 1024 * 1024;
 const TICKET_TTL_MS = 60_000;
 const PURGE_MS = 60 * 60_000;
+const BUSY_MS = 3000;
 type Face = 'dashboard' | 'deck' | 'show';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const SHARED_ORIGIN_CSP = "object-src 'none'; base-uri 'self'; form-action 'self'";
@@ -441,16 +444,16 @@ const moveOf = (value: unknown): { from: string; to: string; folder: boolean } =
   return { from: String(from ?? ''), to: String(to ?? ''), folder: folder === true };
 };
 
-const modeOf = (url: URL): 'dark' | 'light' => (url.searchParams.get('mode') === 'light' ? 'light' : 'dark');
+const modeOf = (url: URL): Mode => (url.searchParams.get('mode') === 'light' ? 'light' : 'dark');
 
-function writeThumb(req: IncomingMessage, res: ServerResponse, url: URL, thumb: ReturnType<Thumbs['get']>): void {
+function writeThumb(req: IncomingMessage, res: ServerResponse, url: URL, thumb: Picture | null): void {
   if (!thumb) {
     res.writeHead(204, { 'Cache-Control': 'no-store' });
     res.end();
     return;
   }
-  const etag = `"${thumb.rev}"`;
-  const kept = { ETag: etag, 'Cache-Control': url.searchParams.get('at') === thumb.rev ? 'private, max-age=31536000, immutable' : 'private, no-cache' };
+  const etag = `"${thumb.at}"`;
+  const kept = { ETag: etag, 'Cache-Control': [url.searchParams.get('at'), url.searchParams.get('slide')].includes(thumb.at) ? 'private, max-age=31536000, immutable' : 'private, no-cache' };
   if (req.headers['if-none-match']?.includes(etag)) {
     res.writeHead(304, kept);
     res.end();
@@ -584,16 +587,27 @@ export async function startAppServer(
   const gitAutoBackup = new GitAutoBackup(config, pool, { list: () => store.listScheduledBackups(), one: (id) => store.scheduledBackup(id) }, pinTheme, log);
   const verifier = new WarmVerifier(config, pool, log);
   const logoFiles = new LogoFiles(join(config.dataDir, 'logos'));
+  const themeOf = (themeVersion: string): Promise<string> =>
+    Promise.resolve()
+      .then(() => themeFingerprint(resolveTheme(config, themeVersion).overlays))
+      .catch(() => themeVersion);
+  const talkAt = async (id: string, themeVersion: string): Promise<Talk> => {
+    const root = pool.projectDir(id);
+    return { id, root, themeVersion, theme: await themeOf(themeVersion), poster: readProjectMeta(root)?.kind === 'poster' };
+  };
+  let requested = -Infinity;
   const thumbs = new Thumbs(
     join(config.dataDir, 'thumbs'),
-    (root, themeVersion, mode, poster) => verifier.thumbnail(root, themeVersion, mode, poster),
+    ({ root, themeVersion, poster }, mode, slides, keep, html, signal) => verifier.thumbnails(root, themeVersion, mode, poster, slides, keep, html, signal),
+    talkAt,
     log,
-    undefined,
-    (root, themeVersion, mode, poster, slides, keep) => verifier.thumbnails(root, themeVersion, mode, poster, slides, keep),
+    { busy: () => exportsQueue.busy || performance.now() - requested < BUSY_MS },
   );
   pool.onEvict((projectId) => verifier.evictProject(projectId));
   const touched = new Map<string, number>();
-  pool.onEdit((projectId) => {
+  pool.onReturn((projectId, themeVersion) => thumbs.returned(projectId, themeVersion));
+  pool.onEdit((projectId, themeVersion) => {
+    thumbs.edited(projectId, themeVersion);
     const now = Date.now();
     if (now - (touched.get(projectId) ?? 0) < 60_000) return;
     touched.set(projectId, now);
@@ -632,12 +646,14 @@ export async function startAppServer(
     return (template = dir);
   }
 
-  function cardOf({ people, ...project }: Dashboard['projects'][number]) {
+  async function cardOf({ people, ...project }: Dashboard['projects'][number]) {
     const pictures = new Map(people.map((p) => [personIdOf(p.id), p.avatarUrl]));
     const owner = people.find((p) => p.id === project.ownerId);
+    const cover = thumbs.cover(await talkAt(project.id, project.themeVersion));
     return {
       ...forRole(project),
-      thumbRev: thumbs.revOf(pool.projectDir(project.id), project.themeVersion),
+      thumbRev: cover?.at ?? null,
+      thumbOld: cover?.old,
       owner: { name: owner?.name ?? '', avatarUrl: owner?.avatarUrl },
       shared: people.length > 1,
       present: pool.peopleIn(project.id).map(({ person, name, color }) => ({ name, color, avatarUrl: pictures.get(person) })),
@@ -815,7 +831,8 @@ export async function startAppServer(
     }
 
     if (path === '/api/template/thumb' && method === 'GET') {
-      writeThumb(req, res, url, closing ? null : thumbs.get('template', templateDir(), config.currentThemeVersion, modeOf(url)));
+      const talk = { id: 'template', root: templateDir(), themeVersion: config.currentThemeVersion, theme: await themeOf(config.currentThemeVersion), poster: false };
+      writeThumb(req, res, url, thumbs.coverPicture(talk, modeOf(url), ''));
       return;
     }
 
@@ -842,7 +859,7 @@ export async function startAppServer(
         }
         writeJson(res, 200, {
           ...dashboard,
-          projects: dashboard.projects.map(cardOf),
+          projects: await Promise.all(dashboard.projects.map(cardOf)),
           launches,
           currentThemeVersion: config.currentThemeVersion,
         });
@@ -1065,8 +1082,8 @@ export async function startAppServer(
       }
 
       if (sub === 'slides' && method === 'GET') {
-        const html = await readFile(join(dir, 'index.html'), 'utf8');
-        writeJson(res, 200, { count: deckSlides(html).tags.length, cover: coverOf(html), thumbRev: thumbs.revOf(dir, project.themeVersion) });
+        const slides = thumbs.slides(await talkAt(project.id, project.themeVersion), modeOf(url));
+        writeJson(res, slides ? 200 : 404, slides ?? { error: 'file not found' });
         return;
       }
 
@@ -1074,8 +1091,8 @@ export async function startAppServer(
         const { slide } = await readJsonBody(req);
         await withProject(res, auth.tokenHash, access, canEdit, true, async (_again, session) => {
           const html = session!.authority.text;
-          if (!Number.isInteger(slide) || !deckSlides(html).tags[(slide as number) - 1]) return writeJson(res, 400, { error: 'slide must be the number of a slide of the talk' });
-          const { answer } = session!.authority.enter(diff(html, withCover(html, slide as number)), personIdOf(auth.user.id));
+          const number = pictured(html).slides.findIndex(({ own }) => own === slide) + 1;
+          const { answer } = session!.authority.enter(diff(html, withCover(html, number)), personIdOf(auth.user.id));
           if (!answer.ok) return writeJson(res, 409, { error: `the deck changed during the request: ${answer.reason}` });
           await flushSession(session);
           writeJson(res, 200, { ok: true });
@@ -1084,17 +1101,11 @@ export async function startAppServer(
       }
 
       if (sub === 'thumb' && method === 'GET') {
-        const slide = Number(url.searchParams.get('slide') ?? NaN);
-        const thumb = closing
-          ? null
-          : thumbs.get(
-              project.id,
-              dir,
-              project.themeVersion,
-              modeOf(url),
-              project.kind === 'poster',
-              Number.isInteger(slide) && slide > 0 ? slide : undefined,
-            );
+        const slide = url.searchParams.get('slide');
+        const thumb =
+          slide === null
+            ? thumbs.coverPicture(await talkAt(project.id, project.themeVersion), modeOf(url), url.searchParams.get('at') ?? '')
+            : thumbs.picture(project.id, modeOf(url), slide);
         writeThumb(req, res, url, thumb);
         return;
       }
@@ -2114,6 +2125,7 @@ export async function startAppServer(
   }
 
   async function onRequest(req: IncomingMessage, res: ServerResponse, face: Face): Promise<void> {
+    requested = performance.now();
     if (closing) {
       writeJson(res, 503, { error: 'the server is shutting down' }, { Connection: 'close' });
       return;
@@ -2222,6 +2234,7 @@ export async function startAppServer(
     purgeDeleted,
     close: async () => {
       closing = true;
+      thumbs.close();
       clearInterval(purger);
       const stopped = Promise.all(servers.map((server) => new Promise<void>((done) => server.close(() => done()))));
       const force = setTimeout(() => servers.forEach((server) => server.closeAllConnections()), 300);

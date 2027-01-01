@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import type { Overlays } from '../../src/edit/http.ts';
 import type { ProjectMeta, ProjectSession } from '../../src/edit/project.ts';
@@ -128,8 +128,8 @@ export function themeFingerprint(overlays: Overlays): Promise<string> {
     const files = await themeFiles(overlays);
     const hash = createHash('sha256');
     for (const [rel, full] of files) {
-      const info = await stat(full);
-      hash.update(`${rel}\0${info.size}\0${Math.floor(info.mtimeMs)}\n`);
+      const content = await readFile(full);
+      hash.update(`${rel}\0${content.length}\n`).update(content);
     }
     return hash.digest('hex').slice(0, 12);
   })();

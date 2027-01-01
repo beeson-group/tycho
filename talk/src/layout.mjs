@@ -35,6 +35,8 @@ const EXTENSIONS = {
   src: ['js', 'mjs', 'ts', 'py', 'ipynb', 'jl', 'm', 'sh'],
 };
 
+export const MEDIA = Object.freeze([...EXTENSIONS.figures, ...EXTENSIONS.videos]);
+
 const REFERENCES = {
   html: ['html', 'htm', 'svg'],
   css: ['css'],

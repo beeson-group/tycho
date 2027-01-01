@@ -106,7 +106,7 @@ function listState(app: App, ...kinds: ListKind[]): () => boolean | 'mixed' | nu
     const els = app.selection.kind === 'elements' ? app.selection.elements() : [];
     if (els.length < 2 || listKind(app) !== null) {
       const ids = kinds.map((k) => `text.list.${k}`).filter((id) => app.commands.get(id));
-      return ids.length ? ids.some((id) => app.commands.state(id).checked) : null;
+      return ids.length ? ids.some((id) => app.commands.state(id).checked) || kinds.includes(listKind(app)!) : null;
     }
     const found = els.map((el) => (el.matches('ul, ol') ? kindOf(el) : el.localName === 'p' ? 'none' : null));
     return found.includes(null) ? null : found.every((k) => kinds.includes(k!)) ? true : found.some((k) => kinds.includes(k!)) ? 'mixed' : false;
@@ -274,12 +274,6 @@ function colorStep(app: App, run: Run, changed: () => void): { step: () => Color
   return { step, fresh, parts: [row([{ el, sync }], 'Step'), { el: list, sync: () => {} }] };
 }
 
-const script = (base: string, mark: string, tag: 'sup' | 'sub') => () => {
-  const span = make('span', 'script', base);
-  span.append(make(tag, '', mark));
-  return span;
-};
-
 function theoremSection(app: App, run: Run, el: HTMLElement): Control {
   const kind = () => el.getAttribute('data-kind') || 'theorem';
   const b = make('button', 'beeson-edit-select ed-theorem-kind');
@@ -341,13 +335,7 @@ export function textPane(app: App, run: Run): Control[] {
         { command: 'text.underline', text: () => make('span', 'u', 'U'), title: 'Underline', pressed: formatState(app, 'underline') },
         { command: 'text.strike', text: () => make('span', 's', 'S'), title: 'Strikethrough', pressed: formatState(app, 'strike') },
         { command: 'text.code', text: () => make('span', 'mono', '{ }'), title: 'Code', pressed: formatState(app, 'code') },
-        { command: 'text.superscript', text: script('x', '2', 'sup'), title: 'Superscript', pressed: formatState(app, 'superscript') },
-        { command: 'text.subscript', text: script('x', '2', 'sub'), title: 'Subscript', pressed: formatState(app, 'subscript') },
       ], 'Font')]),
-      row([segmented(app, run, [
-        { command: 'text.smaller', icon: 'minus', text: 'Smaller' },
-        { command: 'text.bigger', icon: 'plus', text: 'Bigger' },
-      ], 'Size')], 'Size'),
       row([changeCase(app)], 'Case'),
     ]),
     section('Text Color', [row([tones]), ...color.parts]),
@@ -361,7 +349,7 @@ export function textPane(app: App, run: Run): Control[] {
         { command: 'text.list.ul', text: 'Bullets', title: 'Bullets', pressed: bulleted, click: () => (bulleted() === true ? undefined : run('text.list.ul')) },
         { command: 'text.list.ol', text: 'Numbers', title: 'Numbers', pressed: listState(app, 'ol') },
       ], 'List')]),
-      row([segmented(app, run, [bullet('ul', 'Arrows', 'chevron-right'), bullet('dots', 'Dots', 'bullet-dot'), bullet('dashes', 'Dashes', 'minus')], 'Bullet', 'bullets')]),
+      row([segmented(app, run, [bullet('ul', 'Arrows', 'chevron-right'), bullet('dashes', 'Dashes', 'minus')], 'Bullet', 'bullets')]),
       row([segmented(app, run, [
         { command: 'text.outdent', icon: 'outdent', title: 'Decrease Indent Level' },
         { command: 'text.indent', icon: 'indent', title: 'Increase Indent Level' },

@@ -500,6 +500,7 @@ for (const [width, scheme] of [
       await press(page, '.connect-dialog .primary');
       await page.waitFor(`window.standIn.calls.at(-1)?.[0] === 'choose' && !${CLONE}.querySelector('.primary').ariaBusy`);
       assert.deepEqual(await page.evaluate(`window.standIn.calls.at(-1)`), ['choose', location]);
+      assert.equal(await page.evaluate(`document.querySelectorAll('.toast').length`), 0);
       await call(page, (chosen) => sessionStorage.setItem('place', chosen), place);
       await press(page, '.connect-dialog .primary');
       await page.waitFor(`/ann\\/missing/.test(document.querySelector('.toast.error')?.textContent) && !${CLONE}.querySelector('.primary').ariaBusy`, 20_000);
@@ -571,6 +572,18 @@ test('Cancel ends a clone, and the repositories of the person are listed after a
     [0, 0],
   );
   assert.deepEqual((await page.ask('/api/projects', undefined, 'GET')).projects, []);
+
+  await page.evaluate(`window.tychoDesktop.chooseFolder = () => new Promise((done) => (window.chosen = done))`);
+  await command(page, { name: 'clone' });
+  await page.waitFor(`!!${CLONE}?.querySelector('[role=option]')`);
+  await press(page, '.connect-dialog [role=option]');
+  await page.waitFor(`!${CLONE}.querySelector('.primary').disabled`);
+  await press(page, '.connect-dialog .primary');
+  await page.waitFor('!!window.chosen');
+  await press(page, '.connect-dialog button', 'Cancel');
+  await call(page, (folder) => window.chosen(folder), place);
+  await wait(500);
+  assert.deepEqual([await page.evaluate(`!!${CLONE}`), readdirSync(place)], [false, []]);
 });
 
 test('without a menu bar, the menu at the cog has its entries, and the folder is chosen with Browse…', { timeout: 60_000 }, async (t) => {

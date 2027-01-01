@@ -12,7 +12,7 @@ export function CloneDialog({ desktop, onError, onClose }: Props) {
   const clone = async (repo: string) => {
     const { signal } = (stop.current = new AbortController());
     const folder = await desktop.chooseFolder((await api.deviceSettings()).location);
-    if (!folder || signal.aborted) return false;
+    if (!folder) return false;
     try {
       const { id } = await api.cloneRepository(repo, folder, signal);
       openTalk(desktop, id);

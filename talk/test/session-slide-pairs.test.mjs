@@ -200,7 +200,7 @@ function fastest(f) {
   return best;
 }
 
-const plain = (x) => x.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+const plain = (x) => x.split(/<[^>]*>/).join('').replace(/\s+/g, ' ').trim();
 const markup = (x) => x.slice(x.indexOf('>') + 1, x.lastIndexOf('<')).replace(/\s+/g, ' ').trim();
 function endsOf(x, y) {
   let p = 0, s = 0;

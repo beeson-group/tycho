@@ -76,19 +76,6 @@ test('a rule of a talk reads the scale of its slides in the editor', async (t) =
   assert.ok(read[1] > 0 && read[2] > 0, read.join());
 });
 
-test('a pointer click on Navigator or Steps leaves the focus off the button', async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await editorPage(browser);
-  for (const name of ['Navigator', 'Steps']) {
-    const at = await page.evaluate(`(() => { const r = [...document.querySelectorAll('.beeson-edit-bottom button')].find((b) => b.textContent === ${JSON.stringify(name)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    await clickText(page, at);
-    await frames(page);
-    assert.notEqual(await page.evaluate('document.activeElement.textContent'), name, `the focus is left on ${name}`);
-  }
-  assert.deepEqual(page.errors, []);
-});
-
 test('Tab from the start of the page reaches the bars before the slide', async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
@@ -272,14 +259,14 @@ test('the labels of the toolbar are kept while they fit, and the late groups go 
   }
 });
 
-test('the zoom of the status bar scales the slide past Fit, the canvas scrolls, and Fit comes back', async (t) => {
+test('Zoom In scales the slide past Fit, the canvas scrolls, and Fit comes back', async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await editorPage(browser, { page: { width: 1440, height: 900 } });
-  const state = () => page.evaluate(`(() => { const s = window.BeesonEditorShell.stage; const c = document.querySelector('.beeson-edit-canvas'); return { zoom: s.zoom, scale: Reveal.getScale(), percent: document.querySelector('.beeson-edit-bottom .percent').textContent, scroll: c.scrollWidth > c.clientWidth }; })()`);
+  const state = () => page.evaluate(`(() => { const s = window.BeesonEditorShell.stage; const c = document.querySelector('.beeson-edit-canvas'); return { zoom: s.zoom, scale: Reveal.getScale(), percent: document.querySelector('.beeson-edit-top [data-command="toolbar.zoom"] .readout').textContent, scroll: c.scrollWidth > c.clientWidth }; })()`);
   const fit = await state();
   assert.equal(fit.zoom, null);
-  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-bottom button')].find((b) => b.getAttribute('aria-label') === 'Zoom in').click()`);
+  await page.evaluate(`window.BeesonEditor.exec('zoom.in')`);
   const zoomed = await state();
   assert.ok(zoomed.zoom > fit.scale, JSON.stringify(zoomed));
   assert.equal(zoomed.scale, zoomed.zoom);
@@ -293,7 +280,7 @@ test('the zoom of the status bar scales the slide past Fit, the canvas scrolls, 
   await frames(page);
   const after = await page.evaluate(`window.BeesonEditorShell.stage.origin`);
   assert.ok(Math.abs(before.x - after.x - 200) < 1 && Math.abs(before.y - after.y - 100) < 1, JSON.stringify({ before, after }));
-  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-bottom button')].find((b) => b.textContent === 'Fit').click()`);
+  await page.evaluate(`window.BeesonEditor.exec('zoom.fit')`);
   assert.deepEqual(await state(), fit);
   assert.deepEqual(page.errors, []);
 });
@@ -584,4 +571,172 @@ describe('the contrast of muted labels and placeholders', () => {
       assert.deepEqual(page.errors, []);
     });
   }
+});
+
+const SCREENS = [{ width: 1440, height: 900 }, { width: 390, height: 844, mobile: true }, { width: 360, height: 800, mobile: true }];
+const PART_NAME = `(e.localName === 'button' ? e.getAttribute('aria-label') || e.textContent : e.className)`;
+const CUT_OFF = `[...document.querySelectorAll('.beeson-edit-bottom > *')].filter((e) => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth || e.scrollWidth > e.clientWidth; }).map((e) => ${PART_NAME})`;
+const STATUS_PLACES = `[...document.querySelectorAll('.beeson-edit-bottom > *')].map((e) => {
+  const words = document.createRange();
+  words.selectNodeContents(e);
+  const r = e.getBoundingClientRect();
+  return [${PART_NAME}, r.left, r.top, r.width, r.height, 'from', words.getBoundingClientRect().left].join(' ');
+})`;
+const STATUS_COUNT = `(() => { const e = document.querySelector('.beeson-edit-bottom .count'); return [e.textContent, e.getAttribute('aria-label'), e.title]; })()`;
+
+for (const screen of SCREENS) {
+  test(`the status bar has the count between its arrows, Notes, and the mode button at ${screen.width} px`, async (t) => {
+    const browser = await launch();
+    t.after(() => browser.close());
+    const page = await editorPage(browser, { page: screen });
+    const bar = await page.evaluate(`(() => {
+      const parts = [...document.querySelectorAll('.beeson-edit-bottom > *')];
+      return { names: parts.map((e) => ${PART_NAME}), cut: ${CUT_OFF}, end: innerWidth - parts.at(-1).getBoundingClientRect().right };
+    })()`);
+    assert.deepEqual(bar, { names: ['Previous slide', 'count', 'Next slide', 'gap', 'Notes', 'rule', 'Flip the mode of the slide'], cut: [], end: 8 });
+    assert.deepEqual(page.errors, []);
+  });
+
+  test(`the parts of the status bar keep their places when the zoom, the panes, the mode, and the slide change and when the slide is hidden at ${screen.width} px`, async (t) => {
+    const browser = await launch();
+    t.after(() => browser.close());
+    const page = await editorPage(browser, { page: screen, clear: true });
+    const exec = (id) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)})`);
+    const count = () => page.evaluate(STATUS_COUNT);
+    for (let n = 1; n < 9; n++) await exec('navigate.next');
+    await frames(page);
+    assert.deepEqual(await count(), ['Slide 9 of 13', null, '']);
+    const places = await page.evaluate(STATUS_PLACES);
+    const kept = async (change) => {
+      await frames(page);
+      assert.deepEqual(await page.evaluate(STATUS_PLACES), places, change);
+      assert.deepEqual(await page.evaluate(CUT_OFF), [], change);
+    };
+    for (const id of ['zoom.in', 'zoom.out', 'zoom.actual', 'zoom.fit']) {
+      await exec(id);
+      await kept(id);
+    }
+    for (const zoom of [0.1, 4]) {
+      await page.evaluate(`window.BeesonEditorShell.stage.setZoom(${zoom})`);
+      await kept(`the zoom ${zoom}`);
+    }
+    await exec('zoom.fit');
+    for (const id of ['view.notes', 'view.navigator', 'view.steps', 'shell.format']) {
+      const { checked } = await page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
+      for (const now of [!checked, checked]) {
+        await exec(id);
+        assert.equal((await page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`)).checked, now, id);
+        await kept(`${id} ${now ? 'shown' : 'hidden'}`);
+      }
+    }
+    await exec('view.slideDark');
+    await kept('the mode');
+    await exec('navigate.next');
+    assert.deepEqual(await count(), ['Slide 10 of 13', null, '']);
+    await kept('the slide 10');
+    await exec('slide.hide');
+    assert.deepEqual(await count(), ['Hidden slide', 'Hidden slide, after slide 9 of 12', '']);
+    await kept('the hidden slide after slide 9');
+    await exec('slide.hide');
+    assert.deepEqual(await count(), ['Slide 10 of 13', null, '']);
+    await kept('the slide 10 shown again');
+    await exec('navigate.first');
+    await exec('slide.hide');
+    assert.deepEqual(await count(), ['Hidden slide', 'Hidden slide, before slide 1 of 12', '']);
+    await kept('the hidden slide before slide 1');
+    assert.deepEqual(page.errors, []);
+  });
+
+  test(`the parts of the status bar keep their places in decks of 9, 10, and 11 slides with a hidden slide, in Arial, at ${screen.width} px`, async (t) => {
+    const browser = await launch();
+    t.after(() => browser.close());
+    const page = await editorPage(browser, { page: screen, clear: true });
+    const exec = (id) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)})`);
+    const places = async () => {
+      await frames(page);
+      assert.deepEqual(await page.evaluate(CUT_OFF), []);
+      return [(await page.evaluate(STATUS_COUNT))[0], await page.evaluate(STATUS_PLACES)];
+    };
+    const RIGHT_END = 4;
+    const ends = [];
+    await page.evaluate(`document.querySelector('.beeson-edit-bottom').style.fontFamily = 'Arial'`);
+    for (let n = 0; n < 4; n++) await exec('slide.delete');
+    for (const total of [9, 10, 11]) {
+      if (total > 9) await exec('slide.duplicate');
+      await exec('navigate.last');
+      const [last, kept] = await places();
+      assert.equal(last, `Slide ${total} of ${total}`);
+      for (const [id, text] of [
+        ['navigate.previous', `Slide ${total - 1} of ${total}`],
+        ['navigate.first', `Slide 1 of ${total}`],
+        ['slide.hide', 'Hidden slide'],
+        ['navigate.next', `Slide 1 of ${total - 1}`],
+        ['navigate.previous', 'Hidden slide'],
+        ['slide.hide', `Slide 1 of ${total}`],
+      ]) {
+        await exec(id);
+        assert.deepEqual(await places(), [text, kept]);
+      }
+      ends.push(kept.slice(RIGHT_END));
+    }
+    assert.deepEqual(ends, [ends[0], ends[0], ends[0]], 'the right end of the status bar moved when a slide was added');
+    assert.deepEqual(page.errors, []);
+  });
+}
+
+test('on a phone, the zoom, the Steps, and the Navigator are changed by taps without the status bar', async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await editorPage(browser, { page: { width: 390, height: 844, mobile: true }, clear: true });
+  const tap = async (part, name) => {
+    const at = await page.evaluate(`(() => {
+      const el = [...document.querySelectorAll(${JSON.stringify(part)})].find((e) => (e.querySelector('.label') ?? e).textContent.trim() === ${JSON.stringify(name)});
+      if (!el) return null;
+      const word = document.createRange();
+      word.selectNodeContents(el.querySelector('.label') ?? el);
+      const r = word.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      window.__stray = [];
+      window.__tapped = el;
+      return el.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+    })()`);
+    assert.ok(at, `${name} is not on the screen`);
+    await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...at, radiusX: 4, radiusY: 4, force: 1, id: 1 }] });
+    await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await new Promise((done) => setTimeout(done, 400));
+    assert.deepEqual(await page.evaluate('window.__stray'), [], `the tap on ${name} clicks something else`);
+  };
+  await page.evaluate(`window.addEventListener('click', (ev) => window.__tapped.contains(ev.target) || window.__stray.push(ev.target.textContent.trim() || ev.target.className), true)`);
+  const view = async (...path) => {
+    await tap('.beeson-edit-menubar [role=menuitem]', 'View');
+    for (const name of path) await tap('.beeson-edit-menu .item', name);
+  };
+  const tool = (name) => tap('.beeson-edit-top .tb', name);
+  const zoom = () => page.evaluate('window.BeesonEditorShell.stage.zoom');
+  const shown = (id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)}).checked`);
+
+  await tool('Zoom');
+  await tap('.beeson-edit-menu .item', '100%');
+  assert.equal(await zoom(), 1);
+  await view('Zoom', 'Zoom In');
+  assert.equal(await zoom(), 1.25);
+  await view('Zoom', 'Zoom Out');
+  assert.equal(await zoom(), 1);
+  await tool('Zoom');
+  await tap('.beeson-edit-menu .item', 'Fit Slide');
+  assert.equal(await zoom(), null);
+
+  for (const [id, toggle] of [
+    ['view.steps', () => view('Steps')],
+    ['view.steps', () => tool('Steps')],
+    ['view.navigator', () => tool('View')],
+    ['view.navigator', () => view('Navigator')],
+  ]) {
+    const before = await shown(id);
+    await toggle();
+    assert.equal(await shown(id), !before, id);
+    await toggle();
+    assert.equal(await shown(id), before, id);
+  }
+  assert.deepEqual(page.errors, []);
 });

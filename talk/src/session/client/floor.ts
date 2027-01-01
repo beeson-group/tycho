@@ -10,7 +10,7 @@ const OF_SLIDES = new Set(['edit.cut', 'element.delete']);
 const OF_TEXT = new Set(['element.delete', 'text.bigger', 'text.smaller', 'text.indent', 'text.outdent', 'text.joinBackward', 'text.joinForward', 'text.newParagraph']);
 const OF_SPAN = new Set(['text.flow.delete', 'text.flow.newParagraph']);
 const BESIDE = new Set(['text.joinBackward', 'text.joinForward', 'text.indent']);
-const PASS = /^(view|zoom|go|help|window|file|navigate|selection|shell|toolbar)\.|^edit\.(copy|spelling|startSpeaking|stopSpeaking)$|^find\.(open|next|previous|close|useSelection|matchCase|wholeWords|tex|scope\w+)$|^slide\.(new|newAfter|newSection|copy|selectAll|previewTransition|guides\.copy|duplicate|gallery)$|^slide\.(new|transition)\.|^notes\.zoom|^(preview\.(slide|steps|backdrop|selectBackdrop)|steps\.(preview|playFrom)|backdrop\.preview)$|^play(\.(presenter|customizePresenter|rehearse|useTimings|clearTimings))?$|^insert\.(?!citation$)|^text\.(copyStyle|bold|italic|code|strike|superscript|subscript|tone\.[\w-]+|link|removeLink|clear)$|^table\.(selectRow|selectColumn|selectTable|editCell)$/;
+const PASS = /^(view|zoom|go|help|window|file|navigate|selection|shell|toolbar)\.|^edit\.(copy|spelling|startSpeaking|stopSpeaking)$|^find\.(open|next|previous|close|useSelection|matchCase|wholeWords|tex|scope\w+)$|^slide\.(new|newAfter|newSection|copy|selectAll|previewTransition|duplicate|gallery)$|^slide\.(new|transition)\.|^notes\.zoom|^(preview\.(slide|steps|backdrop|selectBackdrop)|steps\.(preview|playFrom)|backdrop\.preview)$|^play(\.(presenter|customizePresenter|rehearse|useTimings|clearTimings))?$|^insert\.(?!citation$)|^text\.(copyStyle|bold|italic|code|strike|superscript|subscript|tone\.[\w-]+|link|removeLink|clear)$|^table\.(selectRow|selectColumn|selectTable|editCell)$/;
 
 export const refusal = (by: Resolved): (string | Node)[] => [bdi(by.name), ' is typing here. You can do this once they leave it or stop for 30 s.'];
 
@@ -127,7 +127,7 @@ function refused(app: App, presence: Presence, spanned: () => Element[], c: Comm
   }
   const given = (arg as { el?: unknown } | null | undefined)?.el;
   const backdrop = given instanceof Element ? given : app.current()?.querySelector(':scope > .backdrop');
-  const off = c.id === 'figure.caption' ? sel.items[0]?.closest('figure, .figure-box') : c.id === 'slide.footnote' ? app.current()?.querySelector('.foot:not([data-generated])') : c.id === 'insert.backdrop' || c.id === 'backdrop.builtIn' ? backdrop : null;
+  const off = c.id === 'figure.caption' ? sel.items[0]?.closest('figure, .figure-box') : c.id === 'insert.backdrop' || c.id === 'backdrop.builtIn' ? backdrop : null;
   const by = off && presence.holderOf(off);
   if (by) return by;
   if (PASS.test(c.id) || (sel.kind !== 'elements' && (sel.kind !== 'text' || !(OF_TEXT.has(c.id) || retags || c.id.startsWith('arrange.'))))) return null;

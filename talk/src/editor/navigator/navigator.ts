@@ -131,7 +131,6 @@ export function droppedOrder(list: Element[], moved: Element[], gap: number): El
 
 export class Navigator implements Pane {
   readonly pane = document.createElement('div');
-  readonly button = document.createElement('button');
   readonly list = document.createElement('div');
   private readonly peek = document.createElement('div');
   private readonly drop = document.createElement('div');
@@ -154,8 +153,6 @@ export class Navigator implements Pane {
     this.app = app;
     this.pane.className = 'beeson-edit-nav';
     this.pane.setAttribute('aria-label', 'Slides');
-    this.button.textContent = 'Navigator';
-    this.button.title = 'Show the navigator of the slides at the left';
     this.list.className = 'rows';
     this.list.setAttribute('role', 'listbox');
     this.list.setAttribute('aria-label', 'Slides');
@@ -178,7 +175,6 @@ export class Navigator implements Pane {
     add.addEventListener('click', () => void this.app.commands.run('slide.gallery', add).catch((e) => this.app.fail(e)));
     this.foot.append(add);
     this.pane.append(this.list, this.foot, this.peek);
-    this.button.addEventListener('click', () => this.toggle());
     this.list.addEventListener('keydown', (ev) => this.onKey(ev));
     this.list.addEventListener('pointerdown', (ev) => this.onDown(ev));
     this.list.addEventListener('pointermove', (ev) => this.onMove(ev));
@@ -227,8 +223,6 @@ export class Navigator implements Pane {
     this.on = on;
     if (!on) this.hidePeek();
     document.documentElement.classList.toggle('beeson-nav', on);
-    this.button.classList.toggle('on', on);
-    this.button.setAttribute('aria-pressed', String(on));
   }
 
   slides(): Element[] {

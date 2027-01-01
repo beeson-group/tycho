@@ -17,7 +17,7 @@ import { mount as mountSurfaces, onRestore, three, unmount as unmountSurface } f
 import type { Surface } from './surface.ts';
 import { mount as mountBundles, unmount as unmountBundle, type Bundle } from './bundle.ts';
 import { fly } from './fly.ts';
-import { fileOf, fitView, register, trajectoriesFor, type View } from './trajectories.ts';
+import { fileOf, fitView, register, trajectoriesFor, type Placed, type View } from './trajectories.ts';
 import { builtIn } from './backdrops.ts';
 import { addRestoreSteps, applyAll, applySteps, backdropCues, backdropsWaiting, initSteps, initTimedSteps, typeset, type Internal } from './steps.ts';
 import { numberTheorems } from './theorems.ts';
@@ -30,6 +30,7 @@ import { scenes, serveScenes } from './scene-files.ts';
 import { COVER_LIMIT } from './cover-limit.ts';
 import { slideFinished } from './first-slide.ts';
 import { exported, themeFile, unpackLarge } from './files.ts';
+import { refuseFiles } from './refuse-files.ts';
 import type { Deck, RevealOptions, SlideEvent } from './reveal.d.ts';
 
 function numberOf(slide: HTMLElement | null | undefined, counted: HTMLElement[]): [string, string, string] {
@@ -97,7 +98,7 @@ const TRACED = ['title', 'section', 'closing'];
 type Backdrop = Orbits | Dots;
 const backdrops: Backdrop[] = [];
 const backdropOf = (el: HTMLElement): Backdrop | undefined => Dots.of(el) ?? Orbits.of(el);
-const drawBackdrop = (el: HTMLElement): Backdrop => (Dots.draws(el) ? new Dots(el) : new Orbits(el));
+const drawBackdrop = (el: HTMLElement, placed?: Placed): Backdrop => (Dots.draws(el) ? new Dots(el, placed) : new Orbits(el, placed));
 const surfaces: (Surface | Bundle)[] = [];
 onRestore(() => { for (const s of surfaces) s.draw(); });
 const plots: PlotView[] = [];
@@ -105,6 +106,7 @@ const plots: PlotView[] = [];
 if (exported()) unpackLarge();
 const EDITING = !exported() && new URLSearchParams(location.search).has('edit');
 if (EDITING && !window.BeesonPlaces && document.readyState === 'loading') document.write(`<script src="${themeFile('editor-places.js')}"></script>`);
+if (!EDITING) refuseFiles();
 const PLAYED = !EDITING && window.parent !== window && new URLSearchParams(location.search).has('from-editor');
 const RECEIVER = window.parent !== window && /receiver/i.test(location.search);
 const TAB = !EDITING && window.parent === window && !!window.opener && new URLSearchParams(location.search).has('from-editor');
@@ -584,8 +586,8 @@ function unmountWithin(root: Element): void {
   for (let i = plots.length - 1; i >= 0; i--) if (root.contains(plots[i].el)) unmountPlot(plots.splice(i, 1)[0].el);
 }
 
-function preview(el: HTMLElement): Backdrop {
-  const o = drawBackdrop(el);
+function preview(el: HTMLElement, placed?: Placed): Backdrop {
+  const o = drawBackdrop(el, placed);
   o.complete();
   void o.ready.then(() => o.complete());
   return o;

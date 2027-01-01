@@ -3,9 +3,10 @@ import { inkOf, toneOf } from '../../../../src/session/protocol.ts';
 import { api, copyText, type DeletedProject, type PendingInvite, type PreloadedProject, type Project, type ProjectLaunch, type User } from '../api.ts';
 import { cacheTalk, desktop, type Desktop } from '../desktop.ts';
 import { LABELS } from '../desktop-labels.ts';
+import { CoverDialog, useCovers } from './CoverDialog.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
 import { Shell, type Section } from './Shell.tsx';
-import { Action, ago, Avatar, Dialog, failure, Icon, Menu, type MenuEntry, Picture, Segmented, Toast, useLatest, useMenu } from './ui.tsx';
+import { Action, ago, Avatar, Dialog, Dropdown, failure, Icon, type MenuEntry, Picture, Segmented, Toast, useLatest } from './ui.tsx';
 
 export type OpenTalk = { preloaded?: PreloadedProject; updateTheme?: boolean };
 
@@ -32,10 +33,12 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
   const [duplicating, setDuplicating] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(false);
   const [shown, setShown] = useState<Shown | null>(null);
-  const [menuFor, setMenuFor] = useState<Project | null>(null);
-  const tileMenu = useMenu();
+  const [menuOf, setMenuOf] = useState<string | null>(null);
   const notes = useRef(0);
   const asks = useRef(0);
+
+  const choosing = shown?.kind === 'cover';
+  const covers = useCovers(choosing ? shown.project.id : menuOf, choosing, (text) => fail(text));
 
   const say = (text: string, more: Partial<Note> = {}) => setNote({ id: ++notes.current, text, ...more });
   const fail = (text: string) => say(text, { error: true });
@@ -136,8 +139,8 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
         ]),
     ...(desktop ? [] : [{ label: 'Share', onSelect: () => setShown({ kind: 'share', project: p }) }]),
     { label: 'Duplicate', onSelect: () => void duplicate(p) },
-    ...(p.role === 'owner' ? [{ label: 'Delete', onSelect: () => void remove(p) }] : []),
     ...(desktop && p.folder ? folderItems(desktop, p, p.folder) : []),
+    ...(p.role === 'owner' ? [{ label: 'Delete', danger: true, onSelect: () => void remove(p) }] : []),
   ];
 
   const folderItems = (on: Desktop, p: Project, folder: string): MenuEntry[] => [
@@ -203,7 +206,7 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
             .map((p) => (
               <article className="tile" key={p.id}>
                 <button type="button" className="thumb" onClick={() => openProject(p)} aria-label={`Open ${p.title}`}>
-                  <Picture src={`/api/projects/${encodeURIComponent(p.id)}/thumb`} at={p.thumbRev ?? String(p.updatedAt)} />
+                  <Picture src={`/api/projects/${encodeURIComponent(p.id)}/thumb`} at={p.thumbRev ?? String(p.updatedAt)} old={p.thumbOld} />
                 </button>
                 <div className="people">
                   {p.present.map((person, i) => (
@@ -230,31 +233,18 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
                     <span className="meta">{ago(p.updatedAt)}</span>
                   )}
                 </div>
-                <button
-                  type="button"
-                  className="more"
-                  aria-label={`Actions on ${p.title}`}
-                  aria-haspopup="menu"
-                  aria-expanded="false"
-                  onClick={(e) => {
-                    setMenuFor(p);
-                    tileMenu.toggle(e.currentTarget);
-                  }}
-                >
-                  ⋯
-                </button>
+                <Dropdown label={`Actions on ${p.title}`} items={menuItems(p)} onOpen={(open) => p.role !== 'viewer' && setMenuOf((id) => (open ? p.id : id === p.id ? null : id))} />
               </article>
             ))}
         </div>
       )}
 
-      {tileMenu.anchor && menuFor && <Menu anchor={tileMenu.anchor} label={`Actions on ${menuFor.title}`} onClose={tileMenu.close} items={menuItems(menuFor)} />}
-
       {shown?.kind === 'share' && (
         <ShareDialog
           projectId={shown.project.id}
+          title={shown.project.title}
           canManage={shown.project.role === 'owner'}
-          onError={fail}
+          onError={(text) => (text ? fail(text) : setNote((last) => (last?.error ? null : last)))}
           onClose={() => {
             setShown(null);
             void load();
@@ -262,7 +252,7 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
         />
       )}
 
-      {shown?.kind === 'cover' && <CoverDialog project={shown.project} onSet={() => void load()} onError={fail} onClose={() => setShown(null)} />}
+      {choosing && <CoverDialog project={shown.project} {...covers} onSet={() => void load()} onError={fail} onClose={() => setShown(null)} />}
 
       {showNew && <NewTalkDialog onCreated={(id) => { setShowNew(false); onOpenProject(id); }} onClose={() => setShowNew(false)} />}
 
@@ -295,36 +285,6 @@ function NameField({ name, onDone }: { name: string; onDone: (name: string) => v
         if (e.key === 'Escape') done(name);
       }}
     />
-  );
-}
-
-function CoverDialog({ project, onSet, onError, onClose }: { project: Project; onSet: () => void; onError: (text: string) => void; onClose: () => void }) {
-  const [slides, setSlides] = useState<{ count: number; cover: number; thumbRev: string | null }>({ count: 0, cover: 0, thumbRev: null });
-  useEffect(() => {
-    api.slides(project.id).then(setSlides, (err) => onError(failure(err, 'The slides could not be loaded')));
-  }, [project.id]);
-  const set = async (slide: number) => {
-    onClose();
-    try {
-      await api.setCover(project.id, slide);
-      onSet();
-    } catch (err) {
-      onError(failure(err, 'The cover could not be set'));
-    }
-  };
-  return (
-    <Dialog title={`Cover of ${project.title}`} size="covers-dialog" onClose={onClose}>
-      <div className="covers">
-        {Array.from({ length: slides.count }, (_, i) => i + 1).map((slide) => (
-          <button key={slide} type="button" aria-pressed={slide === slides.cover} onClick={() => void set(slide)}>
-            <span className="slide">
-              <Picture src={`/api/projects/${encodeURIComponent(project.id)}/thumb?slide=${slide}`} at={slides.thumbRev ?? ''} />
-            </span>
-            {slide}
-          </button>
-        ))}
-      </div>
-    </Dialog>
   );
 }
 

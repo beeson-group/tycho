@@ -37,7 +37,7 @@ const SNAP = 8;
 
 export type Place = { translate: Translate | null; width: number | null; height?: number | null; rotate?: number | null };
 
-const OVERLAYS = '.beeson-overlay, .beeson-line-layer, .beeson-table-bars, .beeson-guides, .beeson-ruler';
+const OVERLAYS = '.beeson-overlay, .beeson-line-layer, .beeson-table-bars';
 
 export const locked = (el: Element): boolean => el.hasAttribute('data-locked');
 

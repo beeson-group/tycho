@@ -9,7 +9,7 @@ import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { normalizeHref } from '../src/editor/text/link.ts';
-import { byteExact, click, clickText, frames, press, render, saveAndReopen, selectPicture, state, type, typeKeys } from './helpers/editor.mjs';
+import { byteExact, click, clickText, frames, press, render, saveAndReopen, state, type, typeKeys } from './helpers/editor.mjs';
 import { SMALL, sizeArgs } from './helpers/small.mjs';
 import { smartLink } from '../src/editor/text/substitute.ts';
 
@@ -578,35 +578,6 @@ describe('Magic Move glide, formula key, and list marks', () => {
       const drawn = await editor.evaluate(marks(`document.querySelector(${js(SLIDE)})`));
       assert.deepEqual(drawn.map((m) => m[2] !== 'none'), [true, true, true, true, true], `a mark is not drawn in the editor: ${js(drawn)}`);
       assert.deepEqual(editor.errors, []);
-    });
-  }
-
-  const drawn = (page) => page.evaluate(`(() => {
-  const img = [...document.querySelectorAll(${js(`${SLIDE} figure img`)})].find((i) => i.getBoundingClientRect().width);
-  const r = img.getBoundingClientRect();
-  const s = Math.min(r.width / img.naturalWidth, r.height / img.naturalHeight);
-  const w = img.naturalWidth * s, h = img.naturalHeight * s;
-  const round = (v) => Math.round(v * 10) / 10;
-  return { box: [r.width, r.height].map(round), picture: [r.left + (r.width - w) / 2, r.top + (r.height - h) / 2, w, h].map(round) };
-})()`);
-
-  for (const platform of ['other']) {
-    test(`G8: Oval on a picture displayed smaller than its box gives the ellipse of the picture, for both pictures of a pair (${platform})`, async (t) => {
-      const page = await load(t, platform, 5);
-      const before = await drawn(page);
-      assert.notDeepEqual(before.box, before.picture.slice(2), 'the picture is not letterboxed');
-      await selectPicture(page, `${SLIDE} figure img.for-dark`);
-      await exec(page, 'figure.oval');
-      await frames(page);
-      const now = await drawn(page);
-      assert.deepEqual(now.box, now.picture.slice(2), 'the box of the oval picture is not the picture');
-      assert.deepEqual(now.picture, before.picture, 'the picture is moved');
-      const expected = edited([
-        ['<figure class="figure-box">\n    <img class="for-dark" src="../../figures/figure-dark.png" alt="A pair">\n    <img class="for-light" src="../../figures/figure-light.png" alt="A pair">',
-          '<figure class="figure-box" style="translate: 0px 40px">\n    <img class="for-dark oval" src="../../figures/figure-dark.png" alt="A pair" style="width: 600px">\n    <img class="for-light oval" src="../../figures/figure-light.png" alt="A pair" style="width: 600px">'],
-      ]);
-      await roundTrip(page, expected, 'Undo Oval');
-      assert.deepEqual(page.errors, []);
     });
   }
 

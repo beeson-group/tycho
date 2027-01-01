@@ -322,7 +322,7 @@ test('the divider of the notes is dragged to set the height of the pane, and dra
   assert.deepEqual(page.errors, []);
 });
 
-describe('the lag of the zoom slider', () => {
+describe('the lag of a pinch', () => {
   const PLATFORMS = ['mac', 'other'];
   const STEPS = 30;
   const SHARE = 0.6;
@@ -356,7 +356,6 @@ describe('the lag of the zoom slider', () => {
       c.port2.postMessage(0);
     }));
   };
-  addEventListener('pointermove', timed, true);
   addEventListener('wheel', timed, true);
   return true;
 })()`;
@@ -364,8 +363,6 @@ describe('the lag of the zoom slider', () => {
   async function loaded(page) {
     await page.evaluate(`(async () => {
     Reveal.slide(2);
-    document.querySelector('.reveal section.present').setAttribute('data-guides', 'x480 y270');
-    if (!window.BeesonEditor.state('view.rulers').checked) await window.BeesonEditor.exec('view.rulers');
   })()`);
     await frames(page);
     const points = await page.evaluate(`[...document.querySelectorAll('.reveal section.present > h2, .reveal section.present > p, .reveal section.present > ul')].map((e) => { const r = e.getBoundingClientRect(); return { x: r.left + 10, y: r.top + Math.min(r.height / 2, 20) }; })`);
@@ -376,28 +373,6 @@ describe('the lag of the zoom slider', () => {
     }
     await frames(page);
     assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 3);
-  }
-
-  async function dragSlider(page) {
-    await page.evaluate(PROBE);
-    const r = await page.evaluate(`document.querySelector('.beeson-edit-bottom .zoom .slider').getBoundingClientRect().toJSON()`);
-    const y = r.top + r.height / 2;
-    const x0 = r.left + 8;
-    const x1 = r.right - 8;
-    await mouse(page, 'mouseMoved', x0, y);
-    await mouse(page, 'mousePressed', x0, y, { button: 'left', buttons: 1, clickCount: 1 });
-    await frames(page);
-    await page.evaluate('window.probe.times = []');
-    const zooms = [await page.evaluate('window.BeesonEditorShell.stage.zoom')];
-    for (let i = 1; i <= STEPS; i++) {
-      await page.evaluate('window.probe.wait = null');
-      await mouse(page, 'mouseMoved', x0 + ((x1 - x0) * i) / STEPS, y, { button: 'left', buttons: 1 });
-      await page.evaluate('window.probe.wait');
-      zooms.push(await page.evaluate('window.BeesonEditorShell.stage.zoom'));
-    }
-    await mouse(page, 'mouseReleased', x1, y, { button: 'left', clickCount: 1 });
-    await frames(page);
-    return { times: await page.evaluate('window.probe.times'), zooms };
   }
 
   async function pinchWheel(page) {
@@ -454,45 +429,11 @@ describe('the lag of the zoom slider', () => {
     scroll: [s.el.scrollLeft, s.el.scrollTop],
     slide: box(document.querySelector('.reveal .slides')),
     frames: shown('.beeson-overlay *'),
-    rulers: [...document.querySelectorAll('canvas.beeson-ruler')].map((c) => c.toDataURL()),
-    guides: shown('.beeson-hand-guide'),
-    percent: document.querySelector('.beeson-edit-bottom .zoom .percent').textContent,
-    thumb: document.querySelector('.beeson-edit-bottom .zoom input').value,
+    percent: document.querySelector('.beeson-edit-top [data-command="toolbar.zoom"] .readout').textContent,
   };
 })()`;
 
   for (const platform of PLATFORMS) {
-    for (const where of ['the title slide', 'a slide with a backdrop and three blocks selected']) {
-      if (platform === 'other') test(`a drag of the zoom slider on ${where} paints its ${STEPS} steps faster than zooms that are laid out (${platform})`, TIMED, async (t) => {
-        const page = await open(t, platform);
-        if (where !== 'the title slide') await loaded(page);
-        within(await bounded(t, page, async () => (await dragSlider(page)).times));
-      });
-    }
-
-    if (platform === 'other') test(`after a drag of the zoom slider, the canvas is displayed as it is when the same zooms are set through the stage (${platform})`, async (t) => {
-      const dragged = await open(t, platform);
-      await loaded(dragged);
-      const { zooms } = await dragSlider(dragged);
-      assert.ok(zooms[STEPS] > 3, `the drag ends at the zoom ${zooms[STEPS]}`);
-      const set = await open(t, platform);
-      await loaded(set);
-      for (const z of zooms) {
-        await set.evaluate(`window.BeesonEditorShell.stage.setZoom(${z})`);
-        await frames(set);
-      }
-      await set.evaluate(`document.querySelector('.beeson-edit-bottom .zoom input').focus()`);
-      await frames(set);
-      const want = await set.evaluate(STATE);
-      const got = await dragged.evaluate(STATE);
-      assert.ok(got.frames.length > 0, 'the selection is not framed');
-      assert.equal(got.guides.length, 2);
-      assert.deepEqual({ ...got, thumb: null }, { ...want, thumb: null });
-      assert.deepEqual({ zoom: got.zoom, scroll: got.scroll, slide: got.slide, guides: got.guides, percent: got.percent, thumb: got.thumb }, {
-        zoom: 3.86, scroll: [3188, 1677], slide: '-2937.6 -1545.9 7411.2 4168.8', guides: ['-1084.8 99 1 873', '218 -503.69 1094 1'], percent: '386%', thumb: '991',
-      });
-    });
-
     if (platform === 'other') test(`a pinch as a wheel with Ctrl on a slide with a backdrop and three blocks selected paints its ${STEPS} steps faster than zooms that are laid out, and is laid out after it (${platform})`, TIMED, async (t) => {
       const page = await open(t, platform);
       await loaded(page);
@@ -502,8 +443,8 @@ describe('the lag of the zoom slider', () => {
       await frames(page);
       const got = await page.evaluate(STATE);
       assert.equal(await page.evaluate('Reveal.getScale()'), got.zoom);
-      assert.deepEqual({ zoom: got.zoom, scroll: got.scroll, slide: got.slide, guides: got.guides, percent: got.percent }, {
-        zoom: 1.88, scroll: [1290, 610], slide: '-1039.8 -478.7 3609.6 2030.4', guides: ['-137.39 99 1 873', '218 28.89 1094 1'], percent: '188%',
+      assert.deepEqual({ zoom: got.zoom, scroll: got.scroll, slide: got.slide, percent: got.percent }, {
+        zoom: 1.88, scroll: [1281, 601], slide: '-1048.8 -487.7 3609.6 2030.4', percent: '188%',
       });
       assert.ok(got.frames.length > 0, 'the selection is not framed');
       within(measured);

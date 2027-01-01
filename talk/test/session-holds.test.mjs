@@ -513,7 +513,7 @@ const THREE = `<section>
   <div class="foot">Another note</div>
 </section>`;
 
-test('Caption off, Footnote off, and a layout of the slide are refused when they would take off a locked caption or footnote, and taken on a slide where nothing is locked', { timeout: 420_000 }, async (t) => {
+test('Caption off, Delete of a footnote, and a layout of the slide are refused when they would take off a locked caption or footnote, and taken on a slide where nothing is locked', { timeout: 420_000 }, async (t) => {
   const edits = [
     ['  <p>First slide</p>', `  <p>First slide</p>\n  ${FIGURE}`],
     ['  <p>Second slide</p>', '  <p>Second slide</p>\n  <div class="foot">A note</div>'],
@@ -543,7 +543,7 @@ test('Caption off, Footnote off, and a layout of the slide are refused when they
       await frame(ben);
     }, (n) => el(n, 'figcaption')],
     ['slide.layout.title with nothing selected', 'slide.layout.title', none, null],
-    ['slide.footnote with nothing selected', 'slide.footnote', none, (n) => el(n, '.foot')],
+    ['element.delete with the footnote selected', 'element.delete', () => click(ben, '.reveal section.present .foot'), (n) => el(n, '.foot')],
   ];
   const holds = [[caption, 0, 'One'], [caption, 0, 'One'], [caption, 0, 'One'], [foot, 1, 'Two']];
   for (const [i, [what, id, put, off]] of cases.entries()) {
@@ -578,9 +578,9 @@ test('Caption off, Footnote off, and a layout of the slide are refused when they
   clean(ben);
 });
 
-const PREVIEWS = ['slide.previewTransition', 'slide.guides.copy', 'steps.preview', 'steps.playFrom', 'backdrop.preview', 'preview.backdrop', 'preview.selectBackdrop'];
+const PREVIEWS = ['slide.previewTransition', 'steps.preview', 'steps.playFrom', 'backdrop.preview', 'preview.backdrop', 'preview.selectBackdrop'];
 
-test('a locked paragraph selected as an element takes Enter, Escape, Tab, PageUp, New Slide, Text Box, Copy Style, Format, Comment, a preview, and Copy Guides', { timeout: 420_000 }, async (t) => {
+test('a locked paragraph selected as an element takes Enter, Escape, Tab, PageUp, New Slide, Text Box, Copy Style, Format, Comment, and a preview', { timeout: 420_000 }, async (t) => {
   const { pages: [ana, ben] } = await session(t);
   await show(ana, 'Two');
   await show(ben, 'Two');
@@ -608,7 +608,7 @@ test('a locked paragraph selected as an element takes Enter, Escape, Tab, PageUp
     }, () => ben.evaluate(`${C}.app.commands.state('shell.format').checked === !window.__format`)],
     ['insert.comment', () => ben.evaluate(`${C}.app.commands.run('insert.comment')`), () => ben.evaluate(`${drafts} === 1`)],
     ['insert.comment from a context menu', () => ben.evaluate(`${C}.app.commands.run('insert.comment', { kind: 'element', target: ${SECOND} })`), () => ben.evaluate(`${drafts} === 1`)],
-    ['a preview or Copy Guides', () => null, () => ben.evaluate(`${JSON.stringify(PREVIEWS)}.every((id) => !${C}.app.commands.refused(id))`)],
+    ['a preview', () => null, () => ben.evaluate(`${JSON.stringify(PREVIEWS)}.every((id) => !${C}.app.commands.refused(id))`)],
   ];
   for (const [what, act, done] of cases) {
     await show(ben, 'Two');

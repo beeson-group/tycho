@@ -123,33 +123,6 @@ describe('Slide Only, Customize Toolbar, and Find scopes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a drag of the zoom slider near its tick at 100% snaps to 100% (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      const slider = '.beeson-edit-bottom .slider input';
-      const thumb = async () => {
-        const r = await boxOf(page, slider);
-        const v = Number(await page.evaluate(`document.querySelector(${js(slider)}).value`));
-        return { x: r.x + 7 + ((r.w - 14) * v) / 1000, y: r.y + r.h / 2 };
-      };
-      const tick = await center(page, '.beeson-edit-bottom .slider .tick');
-      const readout = () => page.evaluate(`document.querySelector('.beeson-edit-top [data-command="toolbar.zoom"] .readout').textContent`);
-      assert.match(await readout(), /^\d+%$/);
-      let from = await thumb();
-      await drag(page, from, { dx: tick.x + 3 - from.x, dy: 0, steps: 12 });
-      await frames(page);
-      assert.equal(await readout(), '100%');
-      assert.ok(Math.abs((await thumb()).x - tick.x) < 1, `the thumb is at ${(await thumb()).x} and the tick at ${tick.x}`);
-      from = await thumb();
-      await drag(page, from, { dx: 12, dy: 0, steps: 6 });
-      await frames(page);
-      assert.ok(Number((await readout()).replace('%', '')) > 110, await readout());
-      await page.evaluate(`document.querySelector(${js(slider)}).focus()`);
-      for (let i = 0; i < 3; i++) await press(page, 'ArrowLeft');
-      assert.notEqual(await readout(), '100%');
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
-
     if (platform === 'other') test(`Customize Toolbar adds and removes items by drags, sets Show, keeps the layout for the deck, and the default set restores it (${platform})`, async (t) => {
       let page = await load(t, platform);
       const defaults = await toolbarIds(page);
@@ -477,7 +450,7 @@ describe('a split button folded into More', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a folded View is a submenu of More with Navigator first, before a rule, then the items of its arrow, with the keys of the platform (${platform})`, async (t) => {
+    test(`a folded View is a submenu of More with Navigator first, before a rule, then the items of its arrow (${platform})`, async (t) => {
       const items = ['edit.undo', 'edit.redo', 'separator', 'slide.gallery', 'space', 'toolbar.view', 'toolbar.zoom', 'separator', 'file.save', 'separator', 'shell.format', 'view.steps'];
       const page = await load(t, platform, { width: 1600, stored: { [TOOLBAR_KEY]: js({ items, show: 'both' }) } });
       const list = await arrowRows(page, 'toolbar.view');
@@ -495,8 +468,6 @@ describe('a split button folded into More', () => {
       assert.equal(sub[1], '-');
       assert.equal(sub[0].label, 'Navigator');
       assert.equal(sub[0].checked, String((await state(page, 'view.navigator')).checked));
-      const grid = sub.find((r) => r !== '-' && r.command === 'view.grid');
-      assert.equal(grid.keys, platform === 'mac' ? "⌘'" : "Ctrl+'");
       await press(page, 'Escape');
       assert.equal(await menus(page), 1, 'Esc does not close the submenu alone');
       await press(page, 'Escape');
@@ -507,11 +478,12 @@ describe('a split button folded into More', () => {
       await press(page, 'ArrowRight');
       assert.equal(await menus(page), 2);
       assert.equal(await highlighted(page, 1), 'Navigator');
-      const rulers = (await state(page, 'view.rulers')).checked;
-      await downTo(page, 'Rulers');
+      await downTo(page, 'Slide Sorter');
       await press(page, 'Enter');
       await frames(page);
-      assert.equal((await state(page, 'view.rulers')).checked, !rulers, 'Rulers is not run from the submenu');
+      assert.equal((await state(page, 'view.lightTable')).checked, true, 'Slide Sorter is not run from the submenu');
+      await page.evaluate(`window.BeesonEditor.exec('view.lightTable')`);
+      await frames(page);
       const nav = (await state(page, 'view.navigator')).checked;
       await click(page, MORE);
       await hover(page, 'View', 0);

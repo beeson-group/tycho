@@ -279,7 +279,7 @@ test('a step set in the Steps pane writes the class and the index into the tag o
   const page = await editorPage(browser);
   assert.deepEqual((await page.evaluate(openDeck)).problems, []);
   await page.evaluate(`(() => { const img = document.querySelector('.reveal .slides section .figure-box > img'); const { h, v } = Reveal.getIndices(img.closest('section')); Reveal.slide(h, v); })()`);
-  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-bottom button')].find((b) => b.textContent === 'Steps').click()`);
+  await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
   await new Promise((done) => setTimeout(done, 300));
   const pick = (i, label) => pickStep(page, i, label);
   assert.deepEqual(await page.evaluate(`${IN_ORDER}.map((r) => r.querySelector('.kind').textContent)`), ['Heading', 'Paragraph', 'Item', 'Item', 'Item', 'Figure']);
@@ -433,7 +433,7 @@ test('one history undoes and redoes the typing, a formula, a step, and a move, w
   await page.evaluate('window.BeesonEditor.undo()');
   assert.equal(await render(), deckText);
   await page.evaluate(`(() => { const img = document.querySelector('.reveal .slides section .figure-box > img'); Reveal.slide(Reveal.getIndices(img.closest('section')).h); })()`);
-  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-bottom button')].find((b) => b.textContent === 'Steps').click()`);
+  await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
   await sleep(200);
   await pickStep(page, 5, 'New Step at End');
   const figureStep = replaced('<figure class="figure-box">', '<figure class="figure-box fragment" data-fragment-index="4">');
@@ -445,7 +445,7 @@ test('one history undoes and redoes the typing, a formula, a step, and a move, w
   assert.equal(await render(), figureStep);
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-badge')].map((b) => b.textContent)`), ['1', '2', '3', '4']);
   await page.evaluate('window.BeesonEditor.undo()');
-  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-bottom button')].find((b) => b.textContent === 'Steps').click()`);
+  await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
   await page.evaluate(`(() => {
     const img = document.querySelector('.reveal section.present .figure-box > img');
     const r = img.getBoundingClientRect();
@@ -512,12 +512,12 @@ test('the list of the slides at the left jumps to a slide, and G jumps to a slid
   assert.equal(await page.evaluate(`document.activeElement === document.querySelectorAll('.beeson-edit-nav .row')[5]`), true);
   await page.evaluate(`(() => { const h = document.querySelector('.reveal section.present h2'); h.firstChild.data = 'Renamed'; h.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   assert.equal((await rows())[5][1], 'Renamed');
-  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-bottom button')].find((b) => b.textContent === 'Navigator').click()`);
+  await page.evaluate(`window.BeesonEditor.exec('view.navigator')`);
   b = await box();
   assert.equal(b.display, 'none');
   assert.ok(Math.abs(b.slideLeft - b.cellLeft - (b.cellRight - b.slideRight)) < 2 && b.slideLeft < 200, JSON.stringify(b));
   assert.equal(await page.evaluate(`localStorage.getItem('beeson-nav')`), '0');
-  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-bottom button')].find((b) => b.textContent === 'Navigator').click()`);
+  await page.evaluate(`window.BeesonEditor.exec('view.navigator')`);
   assert.equal((await box()).display, 'flex');
   await page.evaluate(`document.activeElement.blur()`);
   await trusted(page, 'g');
@@ -850,10 +850,10 @@ test('the toggles, the state, the notes, and the formula dialog carry their stat
   const page = await editorPage(browser);
   assert.deepEqual((await page.evaluate(openDeck)).problems, []);
   const pressed = () => page.evaluate(`[...document.querySelectorAll('.beeson-edit-header button, .beeson-edit-bottom button')].filter((b) => b.hasAttribute('aria-pressed')).map((b) => [b.textContent, b.getAttribute('aria-pressed')])`);
-  assert.deepEqual(await pressed(), [['Autosave', 'false'], ['View', 'true'], ['Format', 'true'], ['Steps', 'false'], ['Navigator', 'true'], ['Steps', 'false'], ['Notes', 'false'], ['Fit', 'true']]);
+  assert.deepEqual(await pressed(), [['Autosave', 'false'], ['View', 'true'], ['Format', 'true'], ['Steps', 'false'], ['Notes', 'false']]);
   await page.evaluate(`[...document.querySelectorAll('.beeson-edit-bottom button')].find((b) => b.textContent === 'Notes').click()`);
-  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-bottom button')].find((b) => b.textContent === 'Steps').click()`);
-  assert.deepEqual(await pressed(), [['Autosave', 'false'], ['View', 'true'], ['Format', 'false'], ['Steps', 'true'], ['Navigator', 'true'], ['Steps', 'true'], ['Notes', 'true'], ['Fit', 'true']]);
+  await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
+  assert.deepEqual(await pressed(), [['Autosave', 'false'], ['View', 'true'], ['Format', 'false'], ['Steps', 'true'], ['Notes', 'true']]);
   assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-header .state').getAttribute('aria-live')`), 'polite');
   assert.equal(await page.evaluate(`document.querySelector('.reveal section.present > aside.notes').getAttribute('aria-label')`), 'Speaker notes');
   const strip = await page.evaluate(`(() => { const s = document.querySelector('.beeson-edit-resize'); s.focus(); return { role: s.getAttribute('role'), label: s.getAttribute('aria-label'), now: s.getAttribute('aria-valuenow'), focused: document.activeElement === s }; })()`);
@@ -1118,7 +1118,7 @@ test('the slide list and the step chips of the Steps pane carry their names, and
   assert.deepEqual((await page.evaluate(openDeck)).problems, []);
   assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-nav .rows').getAttribute('aria-label')`), 'Slides');
   await page.evaluate(`(() => { const img = document.querySelector('.reveal .slides section .figure-box > img'); Reveal.slide(Reveal.getIndices(img.closest('section')).h); })()`);
-  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-bottom button')].find((b) => b.textContent === 'Steps').click()`);
+  await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
   await sleep(300);
   const rows = await page.evaluate(`${IN_ORDER}.map((r) => [r.localName, r.classList[0], r.querySelector('.chip').getAttribute('aria-label')])`);
   assert.equal(rows.length, 6);
@@ -1147,7 +1147,7 @@ test('a step is inserted before the others as one entry of the history, and a fo
   const page = await editorPage(browser);
   assert.deepEqual((await page.evaluate(openDeck)).problems, []);
   await page.evaluate(`(() => { const img = document.querySelector('.reveal .slides section .figure-box > img'); Reveal.slide(Reveal.getIndices(img.closest('section')).h); })()`);
-  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-bottom button')].find((b) => b.textContent === 'Steps').click()`);
+  await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
   await sleep(300);
   const values = () => page.evaluate(`${STEP_VALUES}`);
   const pick = (i, label) => pickStep(page, i, label);

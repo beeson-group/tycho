@@ -1,4 +1,4 @@
-import { EDITOR_GLYPHS, GLYPHS, type Glyph, HOUSE, TABLE, glyphSvg } from '../../../../web/src/runtime/icons.ts';
+import { EDITOR_GLYPHS, GLYPHS, type Glyph, HOUSE, ICON_LINE_WIDTH, TABLE, glyphSvg } from '../../../../web/src/runtime/icons.ts';
 import { shapePath } from '../../shapes.ts';
 import { TEX } from '../../shared-icons.ts';
 
@@ -15,7 +15,7 @@ const SHAPE_BOXES: Record<string, [number, number]> = {
   'arrow-both': [20, 13], brace: [8, 19], plus: [18, 18], equals: [18, 16],
 };
 function shapeD(kind: string, w: number, h: number): string {
-  const i = 1, r = w - i, b = h - i, rx = 3;
+  const i = ICON_LINE_WIDTH / 2, r = w - i, b = h - i, rx = 3;
   const arc = `a${rx} ${rx} 0 0 1`;
   if (kind === 'rounded') {
     return `M${i + rx} ${i}H${r - rx}${arc} ${rx} ${rx}V${b - rx}${arc}-${rx} ${rx}`
@@ -23,7 +23,7 @@ function shapeD(kind: string, w: number, h: number): string {
   }
   const ex = w / 2 - i, ey = h / 2 - i;
   if (kind === 'ellipse') return `M${i} ${h / 2}a${ex} ${ey} 0 1 0 ${2 * ex} 0a${ex} ${ey} 0 1 0-${2 * ex} 0z`;
-  return shapePath(kind, w, h, 2) || `M${i} ${i}H${r}V${b}H${i}z`;
+  return shapePath(kind, w, h, ICON_LINE_WIDTH) || `M${i} ${i}H${r}V${b}H${i}z`;
 }
 
 const ITEM_ICONS = new Map<string, string>();

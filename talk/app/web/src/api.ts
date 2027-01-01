@@ -33,13 +33,16 @@ export type Project = {
   role: ProjectRole;
   thumbRev?: string | null;
   folder?: string;
+  thumbOld?: string | null;
   owner: { name: string; avatarUrl?: string };
   shared: boolean;
   present: { name: string; color: number; avatarUrl?: string }[];
 };
 
 export type DeviceSettings = { location: string; name: string };
-export type Repository = { repo: string; time: number };
+export type Repository = { repo: string; time: number; private?: boolean };
+
+export type Covers = { cover: number; slides: { slide: string; at: string; old?: string | null }[] };
 
 export type DeletedProject = { id: string; title: string; deletedAt: number };
 
@@ -73,6 +76,8 @@ export type Member = {
   role: 'owner' | 'editor' | 'viewer';
   status: 'pending' | 'accepted';
 };
+
+export type Person = Pick<Member, 'login' | 'name' | 'avatarUrl'>;
 
 export type FileEntry = {
   path: string;
@@ -230,23 +235,24 @@ export const api = {
     request<{ project: Project }>(`/api/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteProject: (id: string) => request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   restoreProject: (id: string) => request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
-  slides: (id: string) => request<{ count: number; cover: number; thumbRev: string | null }>(`/api/projects/${encodeURIComponent(id)}/slides`),
-  setCover: (id: string, slide: number) =>
+  slides: (id: string, mode: 'dark' | 'light') => request<Covers>(`/api/projects/${encodeURIComponent(id)}/slides?mode=${mode}`),
+  setCover: (id: string, slide: string) =>
     request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}/cover`, { method: 'PUT', body: JSON.stringify({ slide }) }),
   duplicateProject: (id: string, title?: string) =>
     request<{ project: Project }>(`/api/projects/${encodeURIComponent(id)}/duplicate`, { method: 'POST', body: JSON.stringify({ title }) }),
 
   respondInvite: (projectId: string, action: 'accept' | 'decline') =>
     request<{ status: string }>(`/api/projects/${encodeURIComponent(projectId)}/invite/respond`, { method: 'POST', body: JSON.stringify({ action }) }),
+  people: () => request<{ people: Person[] }>('/api/people'),
   listMembers: (projectId: string) => request<{ members: Member[] }>(`/api/projects/${encodeURIComponent(projectId)}/shares`),
   shareProject: (projectId: string, login: string, role: 'editor' | 'viewer') =>
     request<{ status: string }>(`/api/projects/${encodeURIComponent(projectId)}/shares`, { method: 'POST', body: JSON.stringify({ login, role }) }),
   revokeMember: (projectId: string, userId: string) =>
     request<{ ok: true }>(`/api/projects/${encodeURIComponent(projectId)}/shares/${encodeURIComponent(userId)}`, { method: 'DELETE' }),
-  setShowLink: (projectId: string, enabled: boolean, rotate = false) =>
+  setShowLink: (projectId: string, enabled: boolean) =>
     request<{ showLinkEnabled: boolean; showLinkToken: string | null; url: string | null }>(
       `/api/projects/${encodeURIComponent(projectId)}/show-link`,
-      { method: 'POST', body: JSON.stringify({ enabled, rotate }) },
+      { method: 'POST', body: JSON.stringify({ enabled }) },
     ),
 
   previewUpgrade: (projectId: string) =>

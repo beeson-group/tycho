@@ -241,6 +241,7 @@ test('a thread below an opened thread stays under the pointer when it is clicked
   for (let k = 0; k < 4; k++) await act(a, ids[5], 'reply', { text: `Reply ${k}` });
   await openPane(a);
   await sees(a, `document.querySelectorAll('${PANE} article').length`, 20);
+  await sees(a, `document.querySelector('${ARTICLE(ids[5])} .replies')?.textContent ?? null`, '4 replies');
   await a.evaluate(`document.querySelector('${ARTICLE(ids[5])}').scrollIntoView({ block: 'start' })`);
   await click(a, `${ARTICLE(ids[5])} .text`);
   await a.waitFor(`!!document.querySelector('${ARTICLE(ids[5])} .reply')`);

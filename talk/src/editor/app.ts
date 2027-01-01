@@ -111,7 +111,6 @@ export interface Selector {
 
 export interface Pane {
   readonly pane: HTMLElement;
-  readonly button: HTMLButtonElement;
   readonly shown: boolean;
   readonly seen?: boolean;
   toggle(): void;

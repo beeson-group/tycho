@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { desktop } from '../desktop.ts';
 import { SHOW_PLACE } from '../desktop-labels.ts';
-import { api, HttpError, type ExportJob, type FileEntry, type GitPullResult, type PreloadedProject, type Project } from '../api.ts';
+import { api, HttpError, type ExportJob, type FileEntry, type GitPullResult, type PreloadedProject, type Project, type User } from '../api.ts';
 import type { Move } from '../../../../src/references.ts';
 import { kindOf } from '../../../../src/files/tree.ts';
 import { uncovered } from '../tree.ts';
@@ -16,6 +16,7 @@ const listed = (n: string[]) => (n.length < 3 ? n.join(' and ') : `${n.slice(0, 
 const SERVER_FILES = new Set(['project.json', 'tex.js']);
 
 type Props = {
+  user: User;
   projectId: string;
   preloaded?: PreloadedProject;
   updateTheme?: boolean;
@@ -136,7 +137,7 @@ function ExportRow({ job, href, onAgain }: { job: ExportJob; href: string; onAga
 
 const KEEPS_BAR = /^0\.([0-8]\.|9\.0-beta\.[12]\b)/;
 
-export function WorkspaceView({ projectId, preloaded, updateTheme, onBack }: Props) {
+export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack }: Props) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const slidesRequest = useRef(0);
   const initialLaunch = useRef<string | null | undefined>(undefined);
@@ -690,9 +691,9 @@ export function WorkspaceView({ projectId, preloaded, updateTheme, onBack }: Pro
         </Dialog>
       )}
 
-      {showShare && <ShareDialog projectId={projectId} canManage={canManage} onShowLink={loadMeta} onError={setError} onClose={() => setShowShare(false)} />}
+      {showShare && project && <ShareDialog projectId={projectId} title={project.title} canManage={canManage} onShowLink={loadMeta} onError={setError} onClose={() => setShowShare(false)} />}
 
-      {showConnect && project && <ConnectDialog project={project} onConnected={loadMeta} onError={setError} onClose={closeConnect} />}
+      {showConnect && project && <ConnectDialog user={user} project={project} onConnected={loadMeta} onError={setError} onClose={closeConnect} />}
 
       {showUpgrade && (
         <Dialog title="Update Theme" onClose={() => setShowUpgrade(false)}>

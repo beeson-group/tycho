@@ -24,6 +24,7 @@ export default defineConfig({
     outDir: resolve(here, 'dist'),
     emptyOutDir: true,
     target: 'es2020',
+    rolldownOptions: { output: { comments: { legal: true } } },
   },
   server: {
     port: 5173,

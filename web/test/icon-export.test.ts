@@ -87,7 +87,7 @@ describe('the icons that a page gets from the bundle', () => {
     expect(svg.getAttribute('viewBox')).toBe('0 0 24 24');
     expect(svg.getAttribute('fill')).toBe('none');
     expect(svg.getAttribute('stroke')).toBe('currentColor');
-    expect(svg.getAttribute('stroke-width')).toBe('2');
+    expect(svg.getAttribute('stroke-width')).toBe('1.5');
     expect(svg.children.map((p) => [p.tagName, p.getAttribute('d')])).toEqual(PATHS[name]!.map((d) => ['path', d]));
   });
 
@@ -97,7 +97,7 @@ describe('the icons that a page gets from the bundle', () => {
       '0 0 24 24',
       'none',
       'currentColor',
-      '2',
+      '1.5',
       'round',
     ]);
     expect(svg.children.at(-1)!.getAttribute('fill')).toBe('currentColor');

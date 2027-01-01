@@ -2,7 +2,10 @@ import type { App } from '../app.ts';
 import { COPIED_TEX } from '../math.ts';
 import { isRuntimeClass } from '../render.ts';
 import { completeRange, showRange } from '../shown-steps.ts';
+import type { Placed } from '../../trajectories.ts';
 import { whenLoaded } from '../../viewers.ts';
+
+export const DETAIL = 360;
 
 const CSS = `
 :host { display: block; position: relative; overflow: hidden; contain: strict; }
@@ -59,7 +62,8 @@ function linkSheet(link: HTMLLinkElement): CSSStyleSheet | null {
   return sheet;
 }
 
-function deckStyles(): { links: HTMLLinkElement[]; adopted: CSSStyleSheet[] } {
+type Styles = { links: HTMLLinkElement[]; adopted: CSSStyleSheet[] };
+function deckStyles(): Styles {
   const all = [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')];
   const fromLinks = all.map((l) => linkSheet(l));
   const links = all.filter((_, i) => !fromLinks[i]);
@@ -183,13 +187,15 @@ export function cloneElementForThumb(slide: Element): HTMLElement {
   return copy(slide) as HTMLElement;
 }
 
+const places = new WeakMap<Element, Placed>();
+
 export function drawBackdrops(slide: Element, clone: Element): Promise<void>[] {
-  const preview = (window as unknown as { Beeson?: { preview?(el: HTMLElement): { ready: Promise<void> } } }).Beeson?.preview;
+  const preview = (window as unknown as { Beeson?: { preview?(el: HTMLElement, placed?: Placed): { ready: Promise<void> } } }).Beeson?.preview;
   const from = slide.querySelectorAll('.backdrop');
   const drawing: Promise<void>[] = [];
   clone.querySelectorAll<HTMLElement>('.backdrop').forEach((el, i) => {
     const canvas = from[i]?.querySelector(':scope > canvas.orbits-base, :scope > canvas.dots');
-    if (preview && canvas && !canvas.hasAttribute('width')) drawing.push(preview(el).ready);
+    if (preview && canvas && !canvas.hasAttribute('width')) drawing.push(preview(el, places.get(el)).ready);
   });
   clone.querySelectorAll<HTMLElement>('.backdrop .label').forEach((l) => {
     if (!l.style.left) l.remove();
@@ -213,10 +219,16 @@ export function cloneSlide(slide: Element, scale: number): HTMLElement {
   const clone = cloneElementForThumb(slide);
   clone.querySelectorAll('aside.notes').forEach((n) => n.remove());
   const from = [...slide.querySelectorAll('canvas')];
+  const backdrops = [...slide.querySelectorAll<HTMLElement>('.backdrop')];
   const ratio = Math.min(2, window.devicePixelRatio || 1);
-  const size = () => from.map((c) => [c.offsetWidth, c.offsetHeight]);
-  let sizes = size();
-  if (sizes.some(([w]) => !w) && slide instanceof HTMLElement) sizes = laidOut(slide, size);
+  const size = () => ({
+    sizes: from.map((c) => [c.offsetWidth, c.offsetHeight]),
+    boxes: backdrops.map((b) => ({ left: b.offsetLeft, top: b.offsetTop, width: b.offsetWidth, height: b.offsetHeight })),
+    whole: { width: (slide as HTMLElement).offsetWidth, height: (slide as HTMLElement).offsetHeight },
+  });
+  let { sizes, boxes, whole } = size();
+  if (sizes.some(([w]) => !w) && slide instanceof HTMLElement) ({ sizes, boxes, whole } = laidOut(slide, size));
+  clone.querySelectorAll('.backdrop').forEach((el, i) => places.set(el, { ...boxes[i], slide: whole, scale }));
   clone.querySelectorAll('canvas').forEach((canvas, i) => {
     const source = from[i];
     const w = sizes[i][0] || parseFloat(source.style.width) || source.width;
@@ -297,9 +309,8 @@ export type Size = { width: number; height: number };
 
 const settled = new WeakSet<HTMLLinkElement>();
 
-function styledRoot(host: HTMLElement): ShadowRoot {
+function styledRoot(host: HTMLElement, { links, adopted }: Styles): ShadowRoot {
   const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
-  const { links, adopted } = deckStyles();
   root.adoptedStyleSheets = adopted;
   const have = [...root.querySelectorAll('link')].map((l) => l.href).join('\n');
   if (have !== links.map((l) => l.href).join('\n')) {
@@ -313,8 +324,8 @@ function styledRoot(host: HTMLElement): ShadowRoot {
   return root;
 }
 
-export function drawInto(host: HTMLElement, slide: Element, deck: Size, width: number): Promise<unknown> | null {
-  const root = styledRoot(host);
+export function drawInto(host: HTMLElement, slide: Element, deck: Size, width: number, detail = width): Promise<unknown> | null {
+  const root = styledRoot(host, deckStyles());
   const wrap = document.createElement('div');
   wrap.className = 'reveal beeson-thumb';
   const theme = document.documentElement.dataset.theme;
@@ -327,7 +338,7 @@ export function drawInto(host: HTMLElement, slide: Element, deck: Size, width: n
   const slides = document.createElement('div');
   slides.className = 'slides';
   slides.style.cssText = `width: ${deck.width}px; height: ${deck.height}px; transform: scale(${width / deck.width});`;
-  const clone = cloneSlide(slide, width / deck.width);
+  const clone = cloneSlide(slide, detail / deck.width);
   slides.append(clone);
   wrap.append(slides);
   const glyphs = glyphsOf(clone);
@@ -341,18 +352,17 @@ export function drawInto(host: HTMLElement, slide: Element, deck: Size, width: n
   return backdrops.length ? Promise.all(backdrops) : null;
 }
 
-function copyInto(host: HTMLElement, from: Element, deck: Size, width: number): void {
-  const root = styledRoot(host);
+function copyInto(host: HTMLElement, from: Element, deck: Size, width: number, detail: number): void {
+  const source = from.getRootNode() as ShadowRoot;
+  const root = styledRoot(host, { links: [...source.querySelectorAll('link')], adopted: [...source.adoptedStyleSheets] });
   const wrap = from.cloneNode(true) as HTMLElement;
-  const scaled = from.querySelector<HTMLElement>('.slides')!;
-  const smaller = width / deck.width / new DOMMatrix(scaled.style.transform).a;
   wrap.querySelector<HTMLElement>('.slides')!.style.transform = `scale(${width / deck.width})`;
   const drawn = [...from.querySelectorAll('canvas')];
   wrap.querySelectorAll('canvas').forEach((canvas, i) => {
     const { width: w, height: h } = drawn[i];
     if (!w || !h) return;
-    canvas.width = Math.max(1, Math.round(w * smaller));
-    canvas.height = Math.max(1, Math.round(h * smaller));
+    canvas.width = Math.max(1, Math.round((w * detail) / DETAIL));
+    canvas.height = Math.max(1, Math.round((h * detail) / DETAIL));
     shrinkByHalves(canvas, [drawn[i]]);
   });
   root.querySelector('.beeson-thumb')?.remove();
@@ -428,32 +438,157 @@ function rawTex(slide: Element): boolean {
 
 type CanvasWatch = { timer: number; lastHash: number | null; stable: number };
 
-export class Thumbs {
-  private readonly app: App;
-  private readonly hosts = new Map<Element, HTMLElement>();
+abstract class Pictures {
+  protected readonly app: App;
+  protected readonly scroller: HTMLElement;
+  protected readonly hosts = new Map<Element, HTMLElement>();
+  protected readonly inView = new Set<HTMLElement>();
+  protected readonly shown = new Set<HTMLElement>();
+  protected width: number;
+  protected readonly seenBy: IntersectionObserver[];
+
+  constructor(app: App, scroller: HTMLElement, width: number) {
+    this.app = app;
+    this.scroller = scroller;
+    this.width = width;
+    const watch = (hosts: Set<HTMLElement>, rootMargin: string) => new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          const host = e.target as HTMLElement;
+          if (e.isIntersecting) hosts.add(host);
+          else hosts.delete(host);
+          host.toggleAttribute('data-away', !this.inView.has(host));
+        }
+        this.fill();
+      },
+      { root: scroller, rootMargin },
+    );
+    this.seenBy = [watch(this.inView, '200px 0px'), watch(this.shown, '0px')];
+  }
+
+  protected abstract fill(): void;
+
+  protected added(_slide: Element): void {}
+
+  protected dropped(_slide: Element, _host: HTMLElement): void {}
+
+  protected deck(): Size {
+    const s = this.app.slides() as HTMLElement;
+    return { width: s.offsetWidth || 1920, height: s.offsetHeight || 1080 };
+  }
+
+  sees(slide: Element): boolean {
+    const host = this.hosts.get(slide);
+    return !!host && this.inView.has(host);
+  }
+
+  shows(slide: Element): boolean {
+    const host = this.hosts.get(slide);
+    return !!host && this.shown.has(host);
+  }
+
+  setHosts(next: Map<Element, HTMLElement>): void {
+    for (const [slide, host] of this.hosts) {
+      if (next.get(slide) === host) continue;
+      for (const seen of this.seenBy) seen.unobserve(host);
+      this.inView.delete(host);
+      this.shown.delete(host);
+      this.hosts.delete(slide);
+      this.dropped(slide, host);
+    }
+    for (const [slide, host] of next) {
+      if (this.hosts.get(slide) === host) continue;
+      this.hosts.set(slide, host);
+      this.added(slide);
+      for (const seen of this.seenBy) seen.observe(host);
+    }
+    this.fill();
+  }
+
+  setWidth(width: number): void {
+    if (Math.abs(width - this.width) < 0.5) return;
+    this.width = width;
+    const scale = `scale(${width / this.deck().width})`;
+    for (const host of this.hosts.values()) {
+      const slides = host.shadowRoot?.querySelector<HTMLElement>('.beeson-thumb .slides');
+      if (slides) slides.style.transform = scale;
+    }
+    this.fill();
+  }
+}
+
+export class Copies extends Pictures {
+  readonly source: Thumbs;
+  private readonly detail: number;
+  private readonly copied = new WeakMap<HTMLElement, number>();
+
+  constructor(app: App, source: Thumbs, scroller: HTMLElement, width: number, detail: number) {
+    super(app, scroller, width);
+    this.source = source;
+    this.detail = detail;
+    source.copies.add(this);
+  }
+
+  show(): void {
+    const box = this.scroller.getBoundingClientRect();
+    const seen = [...this.hosts.values()].filter((host) => {
+      const r = host.getBoundingClientRect();
+      return r.height > 0 && r.bottom > box.top && r.top < box.bottom;
+    });
+    for (const host of seen) {
+      this.inView.add(host);
+      this.shown.add(host);
+      host.removeAttribute('data-away');
+    }
+    this.fill();
+  }
+
+  hide(): void {
+    for (const seen of this.seenBy) seen.disconnect();
+    this.inView.clear();
+    this.shown.clear();
+    for (const host of this.hosts.values()) host.setAttribute('data-away', '');
+    this.hosts.clear();
+  }
+
+  protected dropped(_slide: Element, host: HTMLElement): void {
+    this.copied.delete(host);
+  }
+
+  copyDrawn(): void {
+    let deck: Size | null = null;
+    for (const [slide, host] of this.hosts) {
+      const drawing = this.source.drawings.get(slide);
+      if (!drawing || !this.inView.has(host) || this.copied.get(host) === drawing) continue;
+      const from = this.source.picture(slide);
+      if (!from) continue;
+      this.copied.set(host, drawing);
+      deck ??= this.deck();
+      copyInto(host, from, deck, this.width, this.detail);
+    }
+  }
+
+  protected fill(): void {
+    this.source.drawDue();
+    this.copyDrawn();
+  }
+}
+
+export class Thumbs extends Pictures {
+  readonly copies = new Set<Copies>();
+  readonly drawings = new WeakMap<Element, number>();
   private readonly dirty = new Set<Element>();
   private readonly themeOnly = new Set<Element>();
   private readonly timers = new Map<Element, number>();
   private readonly canvasWatch = new Map<Element, CanvasWatch>();
-  private readonly inView = new Set<HTMLElement>();
   private readonly waits = new Map<Element, number>();
   private readonly scenes = new WeakSet<Element>();
-  private readonly seenBy: IntersectionObserver;
-  private readonly source: Thumbs | null;
-  private readonly copies = new Set<Thumbs>();
-  private readonly drawings = new Map<Element, number>();
-  private readonly copied = new WeakMap<HTMLElement, number>();
-  private later: { urgent: boolean; stop: () => void } | null = null;
-  private width = 0;
+  private wanted = new Set<Element>();
+  private later: { rank: number; stop: () => void } | null = null;
   private ready = !('__slidesDefer' in window);
 
-  constructor(app: App, scroller: HTMLElement, source: Thumbs | null = null) {
-    this.app = app;
-    this.source = source;
-    if (source) {
-      source.copies.add(this);
-      this.ready = source.ready;
-    }
+  constructor(app: App, scroller: HTMLElement) {
+    super(app, scroller, DETAIL);
     document.addEventListener('beeson:ready', () => {
       this.ready = true;
       this.drawDue();
@@ -464,18 +599,6 @@ export class Thumbs {
       this.restoreViewers(current);
       if (this.hosts.has(current) && hasOwnCanvas(current)) this.trackOwnCanvases(current);
     });
-    this.seenBy = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          const host = e.target as HTMLElement;
-          if (e.isIntersecting) this.inView.add(host);
-          else this.inView.delete(host);
-          host.toggleAttribute('data-away', !e.isIntersecting);
-        }
-        this.drawDue();
-      },
-      { root: scroller, rootMargin: '200px 0px' },
-    );
     const watch = new MutationObserver((records) => {
       const slides = new Set<Element>();
       for (const m of records) {
@@ -492,6 +615,15 @@ export class Thumbs {
       if (slide) this.soon(slide);
     };
     for (const type of ['pointerup', 'wheel', 'keyup']) app.slides().addEventListener(type, moved, { capture: true, passive: true });
+  }
+
+  picture(slide: Element): Element | null {
+    return this.hosts.get(slide)?.shadowRoot?.querySelector('.beeson-thumb') ?? null;
+  }
+
+  ahead(slides: Element[]): void {
+    this.wanted = new Set(slides);
+    this.drawDue();
   }
 
   private restoreViewers(slide: Element, retry = true): void {
@@ -545,7 +677,7 @@ export class Thumbs {
       if (hash !== state.lastHash) {
         const dests = ownCanvases(thumb);
         const ratio = Math.min(2, window.devicePixelRatio || 1);
-        const scale = this.width / (this.deck().width || 1920);
+        const scale = DETAIL / this.deck().width;
         sources.forEach((src, i) => {
           const dest = dests[i];
           if (!dest) return;
@@ -562,6 +694,7 @@ export class Thumbs {
         });
         state.lastHash = hash;
         state.stable = 0;
+        this.told(slide);
       } else {
         state.stable += 1;
       }
@@ -593,33 +726,14 @@ export class Thumbs {
     }
   }
 
-  setHosts(next: Map<Element, HTMLElement>): void {
-    for (const [slide, host] of this.hosts) {
-      if (next.get(slide) === host) continue;
-      this.seenBy.unobserve(host);
-      this.inView.delete(host);
-      this.hosts.delete(slide);
-      this.themeOnly.delete(slide);
-      this.stopCanvasWatch(slide);
-    }
-    for (const [slide, host] of next) {
-      if (this.hosts.get(slide) === host) continue;
-      this.hosts.set(slide, host);
-      this.themeOnly.delete(slide);
-      this.markDue(slide);
-      this.seenBy.observe(host);
-    }
-    this.drawDue();
+  protected added(slide: Element): void {
+    this.themeOnly.delete(slide);
+    this.markDue(slide);
   }
 
-  setWidth(width: number): void {
-    if (Math.abs(width - this.width) < 0.5) return;
-    this.width = width;
-    for (const s of this.hosts.keys()) {
-      this.themeOnly.delete(s);
-      this.markDue(s);
-    }
-    this.drawDue();
+  protected dropped(slide: Element): void {
+    this.themeOnly.delete(slide);
+    this.stopCanvasWatch(slide);
   }
 
   soon(slide: Element, delay = DELAY): void {
@@ -664,34 +778,9 @@ export class Thumbs {
     this.hosts.get(slide)?.setAttribute('data-due', '');
   }
 
-  private deck(): Size {
-    const s = this.app.slides() as HTMLElement;
-    return { width: s.offsetWidth || 1920, height: s.offsetHeight || 1080 };
-  }
-
   private told(slide: Element): void {
     this.drawings.set(slide, (this.drawings.get(slide) ?? 0) + 1);
-    for (const copy of this.copies) {
-      if (!copy.hosts.has(slide)) continue;
-      copy.markDue(slide);
-      copy.drawDue();
-    }
-  }
-
-  private original(slide: Element): HTMLElement | null {
-    const host = this.source?.hosts.get(slide);
-    return host?.checkVisibility() ? host : null;
-  }
-
-  private copy(slide: Element, host: HTMLElement): boolean {
-    const from = this.original(slide)?.shadowRoot?.querySelector('.beeson-thumb');
-    if (!from) return false;
-    const drawing = this.source!.drawings.get(slide) ?? 0;
-    if (this.copied.get(host) === drawing) return true;
-    this.copied.set(host, drawing);
-    copyInto(host, from, this.deck(), this.width);
-    if (slide.classList.contains('present') && hasOwnCanvas(slide)) this.trackOwnCanvases(slide);
-    return true;
+    for (const copy of this.copies) copy.copyDrawn();
   }
 
   private draw(slide: Element): boolean {
@@ -699,9 +788,7 @@ export class Thumbs {
     const themeSwitch = this.themeOnly.delete(slide);
     this.dirty.delete(slide);
     host?.removeAttribute('data-due');
-    if (!host || !this.width || !slide.isConnected) return false;
-    if (this.copy(slide, host)) return true;
-    this.copied.delete(host);
+    if (!host || !slide.isConnected) return false;
     if (themeSwitch && isCssOnly(slide)) {
       const wrap = host.shadowRoot?.querySelector<HTMLElement>('.beeson-thumb');
       if (wrap) {
@@ -719,7 +806,7 @@ export class Thumbs {
       this.soon(slide);
       if (host.shadowRoot?.querySelector('.beeson-thumb')) return false;
     } else this.waits.delete(slide);
-    const pending = drawInto(host, slide, this.deck(), this.width);
+    const pending = drawInto(host, slide, this.deck(), this.width, DETAIL);
     host.dataset.drawn = String(Number(host.dataset.drawn ?? 0) + 1);
     this.told(slide);
     if (pending) void pending.then(() => this.told(slide), () => {});
@@ -728,58 +815,64 @@ export class Thumbs {
     return true;
   }
 
-  private drawDue(): void {
-    if (!this.width || !this.ready) return;
-    const waits = (slide: Element) => !!this.original(slide) && this.source!.dirty.has(slide);
-    const due = () => [...this.hosts].filter(([slide, host]) => this.dirty.has(slide) && host.checkVisibility() && !waits(slide));
-    const now = due();
-    if (!now.length) return;
-    for (const [slide, host] of now) {
-      if (this.inView.has(host) && this.themeOnly.has(slide) && isCssOnly(slide)) this.draw(slide);
-    }
-    const remaining = due();
-    if (!remaining.length) return;
-    const hasVisible = remaining.some(([, host]) => this.inView.has(host));
+  private urgent(slide: Element): boolean {
+    return this.sees(slide) || [...this.copies].some((copy) => copy.sees(slide));
+  }
+
+  private turn(slide: Element): number {
+    if (this.shows(slide) || [...this.copies].some((copy) => copy.shows(slide))) return this.picture(slide) ? 1 : 0;
+    return this.urgent(slide) ? 2 : 3;
+  }
+
+  private next(due: [Element, HTMLElement][]): Element {
+    const turns = due.map(([slide]) => this.turn(slide));
+    return due[turns.indexOf(Math.min(...turns))][0];
+  }
+
+  private due(): [Element, HTMLElement][] {
+    const current = this.app.current();
+    const early = (slide: Element) => this.wanted.has(slide) && !(slide === current && this.drawings.has(slide)) && this.app.slides().checkVisibility();
+    const placed = (host: HTMLElement) => this.inView.has(host) || host.hasAttribute('data-away');
+    return [...this.hosts].filter(([slide, host]) => this.dirty.has(slide) && placed(host) && (this.urgent(slide) || early(slide) || host.checkVisibility()));
+  }
+
+  protected fill(): void {
+    this.drawDue();
+  }
+
+  drawDue(): void {
+    if (!this.ready) return;
+    for (const [slide] of this.due()) if (this.themeOnly.has(slide) && this.urgent(slide) && isCssOnly(slide)) this.draw(slide);
+    const due = this.due();
+    if (!due.length) return;
+    const rank = due.some(([slide]) => this.urgent(slide)) ? 2 : due.some(([, host]) => host.checkVisibility()) ? 1 : 0;
     if (this.later) {
-      if (!hasVisible || this.later.urgent) return;
+      if (this.later.rank >= rank) return;
       this.later.stop();
     }
-    const schedule = (fn: () => void, urgent: boolean): void => {
-      if (urgent || typeof requestIdleCallback !== 'function') {
-        const timer = window.setTimeout(fn, urgent ? 0 : 16);
-        this.later = { urgent, stop: () => clearTimeout(timer) };
-      } else {
-        const idle = requestIdleCallback(fn, { timeout: 200 });
-        this.later = { urgent, stop: () => cancelIdleCallback(idle) };
-      }
-    };
-    const step = () => {
-      this.later = null;
-      const list = due();
-      if (!list.length) return;
-      const visible = list.find(([, host]) => this.inView.has(host));
-      const [next] = visible ?? list[0];
-      const didHeavy = this.draw(next);
-      const more = due();
-      if (!more.length) return;
-      if (!didHeavy) {
-        step();
-        return;
-      }
-      schedule(step, more.some(([, host]) => this.inView.has(host)));
-    };
-    schedule(step, hasVisible);
+    const step = () => this.step();
+    if (rank === 2 || typeof requestIdleCallback !== 'function') {
+      const timer = window.setTimeout(step, rank === 2 ? 0 : 16);
+      this.later = { rank, stop: () => clearTimeout(timer) };
+    } else {
+      const idle = requestIdleCallback(step, rank ? { timeout: 200 } : {});
+      this.later = { rank, stop: () => cancelIdleCallback(idle) };
+    }
+  }
+
+  private step(): void {
+    this.later = null;
+    for (let due = this.due(); due.length; due = this.due()) {
+      if (!this.draw(this.next(due))) continue;
+      this.drawDue();
+      return;
+    }
   }
 }
 
 let navigatorThumbs: Thumbs | null = null;
 
-export function copies(app: App, scroller: HTMLElement, width: number): Thumbs {
-  const thumbs = new Thumbs(app, scroller, navigatorThumbs);
-  thumbs.setWidth(width);
-  followTheme(thumbs);
-  return thumbs;
-}
+export const copies = (app: App, scroller: HTMLElement, width: number, detail = width): Copies => new Copies(app, navigatorThumbs!, scroller, width, detail);
 
 export function install(app: App): void {
   const nav = app.nav as unknown as { list: HTMLElement; useThumbs(t: Thumbs): void };
@@ -789,7 +882,7 @@ export function install(app: App): void {
   followTheme(thumbs);
 }
 
-export function followTheme(thumbs: Thumbs): void {
+function followTheme(thumbs: Thumbs): void {
   document.addEventListener('beeson:redrawn', () => thumbs.redrawn());
   document.addEventListener('beeson:logos', () => {
     thumbs.all();

@@ -13,14 +13,12 @@ export type Stage = {
   readonly el: HTMLElement;
   toSlide(p: { x: number; y: number }): { x: number; y: number };
   toScreen(p: { x: number; y: number }): { x: number; y: number };
-  setZoom(zoom: number | null, about?: { x: number; y: number }, live?: boolean): void;
-  settle(): void;
+  setZoom(zoom: number | null, about?: { x: number; y: number }): void;
   zoomIn(): void;
   zoomOut(): void;
   zoomTo(box: { left: number; top: number; width: number; height: number }): void;
   fitScale(): number;
   place(): void;
-  setRoom(room: { top: number; left: number }): void;
   setReach(box: { left: number; top: number; right: number; bottom: number } | null): void;
   edgeScroll(ev: { clientX: number; clientY: number } | null, again?: () => void): void;
 };
@@ -37,8 +35,8 @@ export const MAX_ZOOM = 4;
 
 export const BOX = ['--ed-slide-x', '--ed-slide-y', '--ed-slide-w', '--ed-slide-h', '--ed-slide-shown', '--ed-clip'];
 export const CELL = '--ed-cell-clip';
-export const BOX_SEL = '.reveal:not(.beeson-peek), .beeson-grid, .beeson-presence';
-export const CELL_SEL = '.beeson-badges, .beeson-guides, .beeson-presence-cell';
+export const BOX_SEL = '.reveal:not(.beeson-peek), .beeson-presence';
+export const CELL_SEL = '.beeson-badges, .beeson-presence-cell';
 const CSS = `
 ${[...BOX, CELL].map((p) => `@property ${p} { syntax: '*'; inherits: false; }`).join('\n')}
 html.beeson-editor .beeson-edit-canvas { grid-area: canvas; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--ed-canvas); color-scheme: inherit; }
@@ -72,7 +70,6 @@ export function install(app: App): void {
   let laidScale: number | null = null;
   let box = { x: 0, y: 0, w: 0, h: 0 };
   let size = { w: 1920, h: 1080 };
-  let room = { top: 0, left: 0 };
   let reach = { left: 0, top: 0, right: 0, bottom: 0 };
   let added = { x: 0, y: 0 };
   const vars: Record<string, string> = {};
@@ -138,7 +135,7 @@ export function install(app: App): void {
 
   const viewport = (): DOMRect => {
     const r = el.getBoundingClientRect();
-    return new DOMRect(r.left + el.clientLeft + room.left, r.top + el.clientTop + room.top, el.clientWidth - room.left, el.clientHeight - room.top);
+    return new DOMRect(r.left + el.clientLeft, r.top + el.clientTop, el.clientWidth, el.clientHeight);
   };
   const fitScale = (): number => fitOf(viewport(), size);
   const scale = (): number => stale ?? laidScale ?? app.deck()?.getScale() ?? (box.w / size.w || 1);
@@ -189,8 +186,8 @@ export function install(app: App): void {
       const contentW = baseW + add.left + add.right;
       const contentH = baseH + add.top + add.bottom;
       const sx = el.scrollLeft, sy = el.scrollTop;
-      spacer.style.width = `${contentW + room.left}px`;
-      spacer.style.height = `${contentH + room.top}px`;
+      spacer.style.width = `${contentW}px`;
+      spacer.style.height = `${contentH}px`;
       el.scrollLeft = sx + add.left - added.x;
       el.scrollTop = sy + add.top - added.y;
       added = { x: add.left, y: add.top };
@@ -368,7 +365,6 @@ export function install(app: App): void {
     toSlide,
     toScreen,
     setZoom,
-    settle: settleZoom,
     zoomIn: () => step(1),
     zoomOut: () => step(-1),
     zoomTo,
@@ -380,11 +376,6 @@ export function install(app: App): void {
       const same = (Object.keys(over) as (keyof typeof over)[]).every((k) => Math.abs(over[k] - reach[k]) < 1);
       if (same) return;
       reach = over;
-      place();
-    },
-    setRoom(next) {
-      if (next.top === room.top && next.left === room.left) return;
-      room = next;
       place();
     },
   };

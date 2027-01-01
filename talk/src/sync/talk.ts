@@ -129,10 +129,6 @@ export class SyncAccount {
     await this.request('DELETE', 'sign-in');
   }
 
-  async erase(id: string): Promise<void> {
-    await this.request('DELETE', `talks/${id}`);
-  }
-
   async setDeleted(id: string, deleted: boolean): Promise<number | null> {
     return (await this.json<Pick<TalkInfo, 'deletedAt'>>(deleted ? 'PUT' : 'DELETE', `talks/${id}/deleted`)).deletedAt;
   }

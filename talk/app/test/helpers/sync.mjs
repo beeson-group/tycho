@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs, { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -8,6 +9,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { loadConfig } from '../../server/config.ts';
 import { startAppServer } from '../../server/http.ts';
+import { DELETED_KEPT_DAYS } from '../../server/limits.ts';
 import { apply } from '../../../src/session/patch.ts';
 import { parseVersion } from '../../../src/session/protocol.ts';
 import { compose } from '../../../src/sync/patches.ts';
@@ -119,7 +121,7 @@ export async function fakeGithub(t) {
 export const statusOf = (base, path) =>
   new Promise((done, fail) => {
     const { hostname, port } = new URL(base);
-    get({ hostname, port, path }, (res) => done((res.resume(), res.statusCode))).on('error', fail);
+    get({ hostname, port, path, signal: AbortSignal.timeout(5000) }, (res) => done((res.resume(), res.statusCode))).on('error', fail);
   });
 
 export const registrationOf = (server) => ({
@@ -317,6 +319,12 @@ export function heldFlushes(t) {
     hold: () => use((...flush) => waiting.push(flush)),
     fail: () => use((file, done) => done(new Error('the disk does not answer'))),
   };
+}
+
+export function endDeleted(server) {
+  rows(server, 'UPDATE talks SET deleted = deleted - ?', DELETED_KEPT_DAYS * 86_400_000);
+  server.purge();
+  assert.deepEqual(rows(server, 'SELECT id FROM talks WHERE deleted IS NOT NULL'), []);
 }
 
 export const until = async (done) => {

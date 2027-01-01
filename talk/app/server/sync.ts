@@ -294,7 +294,6 @@ export class SyncServer {
 
     matching(id, ID);
     if (at === 'PUT talks *') return this.answerFlushed(res, this.create(req, account, id, query));
-    if (at === 'DELETE talks *') return this.answerFlushed(res, this.erase(account, id));
     if (at === 'PUT talks * deleted') return this.answerFlushed(res, this.setDeleted(account, id, Date.now()));
     if (at === 'DELETE talks * deleted') return this.answerFlushed(res, this.setDeleted(account, id, null));
     if (at === 'GET talks * changes') return this.feed(req, res, account, id, query);
@@ -571,11 +570,6 @@ export class SyncServer {
       this.charge(account.id, 2 * ROW_BYTES + key.length);
       return this.putPart(req, account, { id, owner: account.id }, deck, file);
     });
-  }
-
-  private erase(account: AccountRow, id: string): Record<string, never> {
-    if (this.erasedBy(id) !== account.id) this.remove(this.access(account, id, 'own'));
-    return {};
   }
 
   private remove({ id, owner }: OwnedTalk): void {

@@ -12,7 +12,23 @@ import { PIECE_BYTES, SyncAccount } from '../../src/sync/talk.ts';
 import { runBackup } from '../ops/backup.mjs';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
-import { bytes, code, connection, count, DECK, filesIn, heldFlushes, REPO_ROOT, rows, settle, syncServer, textOf, together, until } from './helpers/sync.mjs';
+import {
+  bytes,
+  code,
+  connection,
+  count,
+  DECK,
+  endDeleted,
+  filesIn,
+  heldFlushes,
+  REPO_ROOT,
+  rows,
+  settle,
+  syncServer,
+  textOf,
+  together,
+  until,
+} from './helpers/sync.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
 const ADMIN = { adminExternalIds: ['github:1000'] };
@@ -123,12 +139,11 @@ test('an erased talk leaves only its identifier on the server, and is not sent a
   await talk.receive();
   assert.equal((await ben.account()).used, 0);
   assert.equal((await ann.account()).used, countedIn(server));
-  await assert.rejects(ben.erase(talk.id), code(403, 'forbidden'));
 
   const waiting = assert.rejects(talk.receive(30_000), code(410, 'erased'));
-  await ann.erase(talk.id);
+  await ann.setDeleted(talk.id, true);
+  endDeleted(server);
   await waiting;
-  await ann.erase(talk.id);
   assert.equal((await ann.account()).used, used);
   assert.equal(used, countedIn(server));
   assert.deepEqual(
@@ -141,7 +156,6 @@ test('an erased talk leaves only its identifier on the server, and is not sent a
   await assert.rejects(ben.create(DECK, talk.key), code(409, 'taken'));
   for (const table of ['changes', 'parts', 'shares', 'runs', 'pieces'])
     assert.equal(rows(server, `SELECT count(*) AS n FROM ${table} WHERE talk = ?`, talk.id)[0].n, 0, table);
-  server.purge();
   server.purge();
   assert.equal(filesOf(server), files);
 });
@@ -156,10 +170,10 @@ test('an erased talk leaves no file of an editor who sent it while the server ha
   await assert.rejects(seen.write('files/notes.png', figure(BOX_MAX + 10)), code(404, 'not-found'));
   await ann.create(DECK, talk.key);
   assert.ok((await ben.account()).used > BOX_MAX);
-  await ann.erase(talk.id);
+  await ann.setDeleted(talk.id, true);
+  endDeleted(server);
   for (const person of [ann, ben]) assert.equal((await person.account()).used, 0);
   assert.deepEqual(rows(server, 'SELECT * FROM pieces'), []);
-  server.purge();
   server.purge();
   assert.equal(filesOf(server), files);
 });

@@ -142,6 +142,8 @@ test('when Format is opened or closed, the visibility is read only for the backd
   assert.deepEqual(page.errors, []);
 });
 
+const DRAWINGS = `(document.body.offsetWidth, [...document.querySelectorAll('${PICS}')].reduce((n, pic) => n + Number(pic.dataset.drawn ?? 0), 0))`;
+
 test('when Format is opened or closed, no style is computed in the pictures of the Navigator', async (t) => {
   const { page, go } = await open(t, '#/2');
   await go();
@@ -153,15 +155,18 @@ test('when Format is opened or closed, no style is computed in the pictures of t
     await frames(page);
   };
   const counts = async () => {
-    await toggle();
-    await toggle();
     const scale = await page.evaluate('Reveal.getScale()');
-    const first = await styledIn(page, toggle);
+    await toggle();
     assert.notEqual(await page.evaluate('Reveal.getScale()'), scale);
-    return [first, await styledIn(page, toggle)];
+    await toggle();
+    for (;;) {
+      const before = await page.evaluate(DRAWINGS);
+      const styled = [await styledIn(page, toggle), await styledIn(page, toggle)];
+      if (await page.evaluate(DRAWINGS) === before) return styled;
+    }
   };
-  const drawn = await page.evaluate(`[...document.querySelectorAll('${PICS}')].reduce((n, pic) => n + (pic.shadowRoot?.querySelectorAll('*').length ?? 0), 0)`);
   const shown = await counts();
+  const drawn = await page.evaluate(`[...document.querySelectorAll('${PICS}')].reduce((n, pic) => n + (pic.shadowRoot?.querySelectorAll('*').length ?? 0), 0)`);
   await page.evaluate(`(document.head.append(Object.assign(document.createElement('style'), { textContent: '${PICS} { content-visibility: hidden !important; }' })), true)`);
   const skipped = await counts();
   for (const [i, n] of shown.entries()) assert.ok(n - skipped[i] < drawn / 2, `${n} styles are computed, ${skipped[i]} without the pictures, which have ${drawn} elements`);

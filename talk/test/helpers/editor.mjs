@@ -15,6 +15,8 @@ export const places = (page, changed = '.ed-num') => page.evaluate(`[...document
 
 export const VALUE = '.ed-drop .value, .ed-drop:not(:has(> .label))';
 
+export const withoutHover = (page) => page.evaluate(`matchMedia('(hover: none)').matches`);
+
 export const panes = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector [data-pane]')].map((el) => el.dataset.pane)`);
 
 export async function showPane(page, kind) {

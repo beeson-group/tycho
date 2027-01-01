@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { click, editorPage, frames, places, press, render, showPane, type, undo, VALUE } from './helpers/editor.mjs';
+import { click, editorPage, frames, places, press, render, showPane, type, undo, VALUE, withoutHover } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-locks.html';
 const LINE = 'section > p:nth-of-type(4)';
@@ -164,7 +164,7 @@ for (const [where, size] of SIZES) {
     await frames(page);
     assert.match(await render(page), /data-kind="definition" data-name="Closed orbits"/);
     assert.deepEqual(await spots(page, VALUE), all, 'a part is moved by the name');
-    assert.equal(await page.evaluate(`document.querySelector('${name}').getBoundingClientRect().height`), size.mobile ? 44 : 36);
+    assert.equal(await page.evaluate(`document.querySelector('${name}').getBoundingClientRect().height`), (await withoutHover(page)) ? 44 : 36);
     assert.deepEqual(page.errors, []);
   });
 }

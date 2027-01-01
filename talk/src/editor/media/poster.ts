@@ -30,13 +30,6 @@ function nextFrame(video: HTMLVideoElement): Promise<number> {
 const seekable = (video: HTMLVideoElement, s: number): boolean =>
   [...Array(video.seekable.length).keys()].some((i) => video.seekable.start(i) <= s && s <= video.seekable.end(i));
 
-async function opened(video: HTMLVideoElement): Promise<number> {
-  const frame = nextFrame(video);
-  await loaded(video, 'loadeddata');
-  if (!video.videoWidth || !video.videoHeight) throw new Error('the video does not have a frame');
-  return frame;
-}
-
 async function seekTo(video: HTMLVideoElement, s: number, displayed: number): Promise<void> {
   const frame = nextFrame(video);
   const seeked = loaded(video, 'seeked');
@@ -51,15 +44,20 @@ export async function firstFrame(url: string, time = 0): Promise<Blob> {
   video.muted = true;
   video.playsInline = true;
   video.preload = 'auto';
+  const first = nextFrame(video);
+  video.src = url;
   let copy: string | null = null;
   try {
-    video.src = url;
-    let displayed = await opened(video);
+    await loaded(video, 'loadeddata');
     const at = Number.isFinite(video.duration) ? Math.max(0, Math.min(time, video.duration - 0.001)) : 0;
+    if (!video.videoWidth || !video.videoHeight) throw new Error('the video does not have a frame');
+    let displayed = await first;
     if (at > 0 && !seekable(video, at) && !url.startsWith('blob:')) {
       copy = URL.createObjectURL(await (await fetch(url)).blob());
+      const frame = nextFrame(video);
       video.src = copy;
-      displayed = await opened(video);
+      await loaded(video, 'loadeddata');
+      displayed = await frame;
     }
     if (at > 0) await seekTo(video, at, displayed);
     const canvas = document.createElement('canvas');

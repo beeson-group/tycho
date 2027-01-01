@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A talk of an earlier version</title>
+<link rel="stylesheet" href="theme/vendor/reveal/reset.css">
+<link rel="stylesheet" href="theme/vendor/reveal/reveal.css">
+<link rel="stylesheet" href="theme/vendor/fonts/stix-two-text.css">
+<link rel="stylesheet" href="theme/beeson.css">
+<script>
+try {
+  const t = new URLSearchParams(location.search).get('theme') || localStorage.getItem('beeson-theme');
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+} catch (e) {}
+</script>
+<script src="tex.js"></script>
+<script src="figures/potential.js"></script>
+<script src="theme/mathjax-config.js"></script>
+<script src="theme/vendor/mathjax/tex-svg.js"></script>
+</head>
+<body>
+<div class="reveal">
+<div class="slides">
+
+<section class="title">
+  <div class="backdrop" data-trajectories="figures/orbits.js" data-duration="2" data-cx="-0.4" data-cy="0" data-half="0.8"></div>
+  <div class="title-text">
+    <h1>Periodic orbits</h1>
+    <p class="sub">A talk of an earlier version</p>
+    <p class="who">Princeton University</p>
+  </div>
+  <aside class="notes">The notes are not drawn.</aside>
+</section>
+
+<section class="section">
+  <div class="sec">
+    <h2>Chapter one</h2>
+    <ul class="outline" data-auto></ul>
+  </div>
+  <div class="backdrop" data-backdrop="wideRibbon" data-cx="0.2" data-cy="0" data-half="1.3">
+    <span class="label" data-at="earth" data-dy="36">Earth</span>
+    <span class="label" data-at="moon" data-dy="36">Moon</span>
+  </div>
+</section>
+
+<section>
+  <h2>Steps, tones, and a table</h2>
+  <p>Words are <strong>bold</strong>, <em>italic</em>, <u>underlined</u>, or <span class="tone-accent">orange</span>, <span class="tone-violet">violet</span>, and <span class="tone-blue">blue</span>.</p>
+  <ul>
+    <li class="fragment" data-fragment-index="1">The first step.</li>
+    <li class="fragment semi-fade-out" data-fragment-index="2">A step that is dimmed.</li>
+    <li class="fragment late" style="--delay: 0.2s" data-fragment-index="3">A late step.</li>
+  </ul>
+  <table>
+    <thead><tr><th>Point</th><th>Planar</th><th>Spatial</th></tr></thead>
+    <tbody>
+      <tr class="fragment" data-fragment-index="4"><td>\(\LL{1}\)</td><td>saddle</td><td>unstable</td></tr>
+      <tr class="fragment" data-fragment-index="5"><td>\(\LL{4}\)</td><td>center</td><td>stable</td></tr>
+    </tbody>
+  </table>
+  <div class="foot">A footnote at the bottom of the slide.</div>
+</section>
+
+<section class="wide">
+  <h2>Equations, a stack, and a theorem</h2>
+  <div class="math fragment" data-fragment-index="1" data-keep>\[\ddot x - \class{coriolis}{2\dot y} = -\frac{\partial \class{potential}{\tilde U}}{\partial x}\]</div>
+  <p class="fragment" data-fragment-index="2" data-highlight="coriolis">The <span class="coriolis">Coriolis term</span> is orange.</p>
+  <p class="fragment" data-fragment-index="3" data-highlight="potential" data-tone="violet">The <span class="potential">potential</span> is violet.</p>
+  <div class="r-stack">
+    <div><p>The first form.</p></div>
+    <div class="fragment" data-fragment-index="4"><div class="math">\[\dot{\vb x} = \vb A(t)\,\vb x\]</div></div>
+  </div>
+  <p class="theorem fragment" data-fragment-index="5" data-kind="theorem" data-name="Floquet">The fundamental matrix is \(\vb P(t)\,e^{\vb B t}\)<cite data-key="floquet1883"></cite>.</p>
+</section>
+
+<section>
+  <h2>Shapes and lines</h2>
+  <div class="shape rounded tone-accent" style="width: 360px; height: 160px; translate: 100px 260px"><p>Goal</p></div>
+  <div class="shape ellipse tone-violet" style="width: 300px; height: 160px; translate: 520px 260px"><p>Orbit</p></div>
+  <div class="shape triangle" style="width: 200px; height: 160px; translate: 880px 260px"></div>
+  <div class="shape arrow tone-blue" style="width: 280px; height: 120px; translate: 1140px 280px"></div>
+  <div class="shape arrow-both tone-red weight-6" style="width: 300px; height: 120px; translate: 1480px 280px"></div>
+  <div class="shape brace flip-x" style="width: 60px; height: 320px; translate: 100px 480px"></div>
+  <div class="shape plus fill-none" style="width: 140px; height: 140px; translate: 220px 500px"></div>
+  <div class="shape equals no-outline" style="width: 140px; height: 140px; translate: 420px 500px"></div>
+  <div class="shape rounded round-l fill-ground" style="width: 300px; height: 140px; translate: 620px 500px"><p class="left">Ground</p></div>
+  <svg class="line tone-accent" width="320" height="1" style="translate: 1000px 520px"><defs><marker id="line-1" orient="auto-start-reverse"><path d="M-4-2.5 1 0-4 2.5z"></path></marker></defs><line x1="0" y1="0" x2="320" y2="0" marker-end="url(#line-1)"></line></svg>
+  <svg class="line tone-violet weight-6 dashed" width="320" height="120" style="translate: 1000px 600px"><defs><marker id="line-2" orient="auto-start-reverse"><path d="M-4-2.5 1 0-4 2.5z"></path></marker></defs><path d="M0 120Q160-60 320 120" marker-start="url(#line-2)" marker-end="url(#line-2)"></path></svg>
+  <svg class="line weight-8" width="320" height="200" style="translate: 1400px 520px"><defs><marker id="line-3" orient="auto-start-reverse"><path d="M-4-2.5 1 0-4 2.5z"></path></marker></defs><path d="M0 0H160V200H320" marker-end="url(#line-3)"></path></svg>
+</section>
+
+<section>
+  <h2>A surface</h2>
+  <p>The effective potential.</p>
+  <div class="surface" data-function="effective-potential" data-mu="0.05">
+    <span class="label" data-at="L1">\(\LL{1}\)</span>
+    <span class="label" data-at="L4">\(\LL{4}\)</span>
+  </div>
+  <p class="fragment" data-fragment-index="1" data-surface-state="effective">The sum of two terms,</p>
+  <p class="fragment" data-fragment-index="2" data-surface-state="extrema" data-surface-points="L1 L4" data-surface-accent="L1" data-surface-violet="L4">and its extrema.</p>
+</section>
+
+<section>
+  <h2>Figures</h2>
+  <p>A figure for each mode, and a figure of TikZ.</p>
+  <figure class="figure-box">
+    <img class="for-dark" src="figures/bodies-dark.svg" alt="Two bodies, dark version">
+    <img class="for-light" src="figures/bodies-light.svg" alt="Two bodies, light version">
+    <figcaption class="caption">Two bodies.</figcaption>
+  </figure>
+  <div class="tikz" data-figure="potential" style="width: 600px; height: 400px; translate: 0px 40px"></div>
+</section>
+
+<section class="figure">
+  <h2>A plot</h2>
+  <div class="plot plate" data-plot="data"></div>
+  <span class="fragment" data-plot-show="right"></span>
+  <span class="fragment" data-plot-tab="two"></span>
+  <script type="application/json" id="data">{
+    "parameter": { "label": "$t$", "digits": 2 },
+    "duration": 2,
+    "hold": 0.5,
+    "panels": [
+      { "id": "left", "x": { "range": [0, 1], "ticks": [0, 1], "title": "$x$" }, "y": { "range": [0, 1], "ticks": [0, 1] },
+        "regions": [{ "points": [[0, 0], [0.4, 0], [0.4, 0.4], [0, 0.4]], "tone": "accent", "opacity": 0.3 }],
+        "curves": [{ "circle": [0.7, 0.7, 0.2], "tone": "violet", "width": 3, "dash": [8, 6] }],
+        "labels": [{ "id": "a", "at": [0.7, 0.7], "text": "$a$", "anchor": "middle" }] },
+      { "id": "right", "x": { "range": [0, 1] }, "y": { "range": [-1, 1] } }
+    ],
+    "marks": [
+      { "id": "dot", "panel": "left", "kind": "points", "size": 12 },
+      { "id": "path", "panel": "right", "kind": "trace", "tone": "violet" },
+      { "id": "turn", "panel": "right", "kind": "events", "tone": "accent" }
+    ],
+    "tabs": [
+      { "name": "one", "values": [0, 0.5, 1], "data": { "dot": [[0, 0], [0.5, 0.5], [1, 1]], "path": [[0, 0], [0.5, 1], [1, 0]], "turn": [] } },
+      { "name": "two", "values": [0, 0.5, 1], "data": { "dot": [[1, 0], [0.5, 0.5], [0, 1]], "path": [[0, 0], [0.5, -1], [1, 0]], "turn": [{ "frame": 1, "at": [0.5, -1], "text": "turn" }] } }
+    ]
+  }</script>
+</section>
+
+<section class="closing">
+  <div class="backdrop" data-backdrop="tubes" data-cx="0.42" data-cy="0" data-half="0.6"></div>
+  <div class="title-text">
+    <h1>Thank you</h1>
+    <p class="who">Questions are welcome.</p>
+  </div>
+  <div class="qr" data-qr="https://tycho.observer"></div>
+</section>
+
+</div>
+</div>
+<script src="theme/vendor/reveal/reveal.js"></script>
+<script src="theme/vendor/reveal/notes.js"></script>
+<script src="theme/vendor/reveal/highlight.js"></script>
+<script src="theme/vendor/tycho/tycho.js"></script>
+<script src="theme/beeson.js"></script>
+<script>Beeson.start({});</script>
+</body>
+</html>

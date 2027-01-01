@@ -1,18 +1,17 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckUrl, launch } from '../scripts/chrome.mjs';
 import { launch as launchDriver, serve } from '../scripts/webdriver.mjs';
 import { click, drag, editorPage, frames, press, render, undo } from './helpers/editor.mjs';
+import { firefoxSkip } from './helpers/firefox.mjs';
 import { js } from './helpers/steps.mjs';
 
 const DECK = 'test/pages/editor-steps-column.html';
 const SOURCE = readFileSync(DECK, 'utf8');
-const geckodriver = !!process.env.GECKOWEBDRIVER || !spawnSync('geckodriver', ['--version']).error;
 const SKIP = {
   chrome: false,
-  firefox: !geckodriver && 'geckodriver is not installed',
+  firefox: firefoxSkip(),
   safari: !process.env.SAFARI && 'Safari opens a window, hence it is tested only with SAFARI=1',
 };
 const COLUMN = '.beeson-edit-side';

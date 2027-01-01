@@ -4,9 +4,10 @@ import { isRuntimeClass } from '../render.ts';
 import { completeRange, showRange } from '../shown-steps.ts';
 import type { Placed } from '../../trajectories.ts';
 import { whenLoaded } from '../../viewers.ts';
-import { picturesOf, watchActions, whenAtRest } from './picture.ts';
+import { picturesOf, releaseFiles, watchActions, whenAtRest } from './picture.ts';
 
 export const DETAIL = 360;
+const PAUSE = 100;
 
 const HOST_CSS = `
 :host { display: block; position: relative; overflow: hidden; contain: strict; }
@@ -475,7 +476,6 @@ function soonest(step: () => void): () => void {
   return () => stopped.abort();
 }
 
-type Taken = { picture: HTMLImageElement; pixels: number };
 type CanvasWatch = { timer: number; lastHash: number | null; stable: number };
 
 abstract class Pictures {
@@ -485,7 +485,7 @@ abstract class Pictures {
   protected readonly inView = new Set<HTMLElement>();
   protected readonly shown = new Set<HTMLElement>();
   protected readonly folded = new Set<HTMLElement>();
-  readonly taken = new WeakMap<Element, Taken>();
+  taken = new WeakMap<Element, HTMLImageElement>();
   protected listShown = true;
   width: number;
   protected readonly seenBy: IntersectionObserver[];
@@ -527,12 +527,8 @@ abstract class Pictures {
     return Math.round(this.width * (window.devicePixelRatio || 1));
   }
 
-  protected needs(slide: Element): boolean {
-    return this.hosts.has(slide);
-  }
-
   lacks(slide: Element): boolean {
-    return this.needs(slide) && this.taken.get(slide)?.pixels !== this.pixels;
+    return this.hosts.has(slide) && this.taken.get(slide)?.naturalWidth !== this.pixels;
   }
 
   sees(slide: Element): boolean {
@@ -586,19 +582,14 @@ abstract class Pictures {
 export class Copies extends Pictures {
   readonly source: Thumbs;
   private readonly detail: number;
-  private readonly every: boolean;
   private readonly copied = new WeakMap<HTMLElement, number>();
+  private pause: Promise<void> | null = null;
 
-  constructor(app: App, source: Thumbs, scroller: HTMLElement, width: number, detail: number, every: boolean) {
+  constructor(app: App, source: Thumbs, scroller: HTMLElement, width: number, detail: number) {
     super(app, scroller, width);
     this.source = source;
     this.detail = detail;
-    this.every = every;
     source.copies.add(this);
-  }
-
-  protected needs(slide: Element): boolean {
-    return this.every || super.needs(slide);
   }
 
   show(): void {
@@ -616,15 +607,14 @@ export class Copies extends Pictures {
   }
 
   hide(): void {
-    for (const seen of this.seenBy) seen.disconnect();
-    this.inView.clear();
-    this.shown.clear();
-    for (const host of this.hosts.values()) host.setAttribute('data-away', '');
-    this.hosts.clear();
+    this.setHosts(new Map());
+    this.taken = new WeakMap();
   }
 
   protected dropped(_slide: Element, host: HTMLElement): void {
     this.copied.delete(host);
+    host.setAttribute('data-away', '');
+    host.shadowRoot?.replaceChildren();
   }
 
   copyDrawn(): void {
@@ -632,7 +622,7 @@ export class Copies extends Pictures {
     for (const [slide, host] of this.hosts) {
       const drawing = this.source.drawings.get(slide);
       if (!drawing || !this.inView.has(host) || this.copied.get(host) === drawing) continue;
-      const picture = this.taken.get(slide)?.picture;
+      const picture = this.taken.get(slide);
       const from = this.source.live(slide);
       const other = this.source.pictured(slide);
       if (picture) showPicture(host, picture);
@@ -644,9 +634,12 @@ export class Copies extends Pictures {
   }
 
   protected fill(): void {
-    this.source.drawAgain([...this.hosts].filter(([slide, host]) => this.inView.has(host) && !this.taken.has(slide)).map(([slide]) => slide));
     this.source.drawDue();
     this.copyDrawn();
+    this.pause ??= whenAtRest(PAUSE).then(() => {
+      this.pause = null;
+      this.source.drawAgain([...this.hosts.keys()].filter((slide) => this.sees(slide) && !this.taken.has(slide)));
+    });
   }
 }
 
@@ -717,6 +710,7 @@ export class Thumbs extends Pictures {
 
   drawAgain(slides: Element[]): void {
     for (const slide of slides) if (this.drawings.has(slide) && !this.live(slide)) this.markDue(slide);
+    this.drawDue();
   }
 
   private async takeDue(): Promise<void> {
@@ -730,31 +724,26 @@ export class Thumbs extends Pictures {
       }
     } finally {
       this.taking = false;
+      releaseFiles();
     }
   }
 
   private untaken(): Element[] {
     const places = this.places();
-    return [...this.hosts.keys()].filter((slide) => this.drawings.has(slide) && !this.unready.has(slide) && !this.canvasWatch.has(slide) && !this.dirty.has(slide) && !this.timers.has(slide) && places.some((place) => place.lacks(slide)));
+    return [...this.hosts.keys()].filter((slide) => this.drawings.has(slide) && !this.unready.has(slide) && !this.canvasWatch.has(slide) && !this.dirty.has(slide) && !this.timers.has(slide) && (this.live(slide) || places.some((place) => place.lacks(slide))));
   }
 
   private async take(slide: Element): Promise<void> {
     const live = this.live(slide);
-    if (!live || !isStyled(live)) {
-      this.draw(slide);
-      return;
-    }
+    if (!live || !isStyled(live)) return void this.draw(slide);
+    const drawing = this.drawings.get(slide);
     const places = this.places().filter((place) => place.lacks(slide));
-    const pixels = places.map((place) => place.pixels);
-    const pictures = await picturesOf(live, places.map((place) => place.width)).catch(() => null);
-    if (this.live(slide) !== live || this.dirty.has(slide)) return;
-    if (!pictures) {
-      this.unready.add(slide);
-      return;
-    }
-    places.forEach((place, i) => place.taken.set(slide, { picture: pictures[i], pixels: pixels[i] }));
+    const pictures = places.length ? await picturesOf(live, places.map((place) => place.width)).catch(() => null) : [];
+    if (this.live(slide) !== live || this.drawings.get(slide) !== drawing || !isStyled(live) || this.dirty.has(slide)) return;
+    if (!pictures) return void this.unready.add(slide);
+    places.forEach((place, i) => place.taken.set(slide, pictures[i]));
     const taken = this.taken.get(slide);
-    if (taken) showPicture(this.hosts.get(slide)!, taken.picture);
+    if (taken) showPicture(this.hosts.get(slide)!, taken);
     this.told(slide);
   }
 
@@ -1039,7 +1028,7 @@ export class Thumbs extends Pictures {
 
 let navigatorThumbs: Thumbs | null = null;
 
-export const copies = (app: App, scroller: HTMLElement, width: number, detail = width, every = false): Copies => new Copies(app, navigatorThumbs!, scroller, width, detail, every);
+export const copies = (app: App, scroller: HTMLElement, width: number, detail = width): Copies => new Copies(app, navigatorThumbs!, scroller, width, detail);
 
 export function install(app: App): void {
   const nav = app.nav as unknown as { list: HTMLElement; useThumbs(t: Thumbs): void };

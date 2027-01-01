@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
-import { serve } from '../scripts/webdriver.mjs';
+import { launch as launchDriver, serve } from '../scripts/webdriver.mjs';
 import { front } from './helpers/apply.mjs';
 import { C, clean, converge, open, sessionUrl, show, TALK, talk } from './helpers/client.mjs';
 import { center, click, frames, LIVE_THUMBS, press, type } from './helpers/editor.mjs';
+import { firefoxSkip } from './helpers/firefox.mjs';
 
 let browser;
 let server;
@@ -41,8 +43,13 @@ const pictured = (pics = NAV) => slidesWith(pics, 'img.beeson-picture');
 const made = (pics = NAV) => slidesWith(pics, '.beeson-picture:not([data-old])');
 const SETTLED = (alive) => `${js(alive)} === JSON.stringify(${live()}) && ${pictured()}.length + ${alive}.length === document.querySelectorAll('${NAV}').length && !document.querySelector('.beeson-edit-nav [data-due]')`;
 
-async function load(t, { deck = 'test-deck.html', script = COUNTED, theme = 'dark' } = {}) {
-  const page = await browser.newPage({ width: 1600, height: 1000 });
+const GRAY = `[...document.querySelectorAll('${NAV}')].map((pic) => { const canvas = document.createElement('canvas'); [canvas.width, canvas.height] = [24, 13]; const pen = canvas.getContext('2d'); pen.drawImage(pic.shadowRoot.querySelector('.beeson-picture'), 0, 0, 24, 13); const { data } = pen.getImageData(0, 0, 24, 13); return data.reduce((sum, v, i) => sum + (i % 4 < 3 ? v : 0), 0) / (24 * 13 * 3); })`;
+
+const dataOf = (n) => `(() => { const img = document.querySelectorAll('${NAV}')[${n}].shadowRoot.querySelector('.beeson-picture'); const canvas = document.createElement('canvas'); [canvas.width, canvas.height] = [img.naturalWidth, img.naturalHeight]; const pen = canvas.getContext('2d'); pen.drawImage(img, 0, 0); return [...pen.getImageData(0, 0, canvas.width, canvas.height).data]; })()`;
+const apart = (a, b) => a.filter((v, i) => Math.abs(v - b[i]) > 16).length;
+
+async function load(t, { deck = 'test-deck.html', script = COUNTED, theme = 'dark', size = { width: 1600, height: 1000 } } = {}) {
+  const page = await browser.newPage(size);
   t.after(() => page.close().catch(() => {}));
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: script });
   await page.goto(`${server.origin}/${deck}?edit&still&theme=${theme}&edit-platform=other#/2`);
@@ -69,6 +76,12 @@ async function madeAgain(page, slides) {
 }
 const numbers = (page) => page.evaluate(`${SLIDES}.map((_, i) => i + 1)`);
 const sorter = (page) => page.evaluate(`window.BeesonEditor.exec('view.lightTable').then(() => true)`);
+const FILLED = '.beeson-thumb, .beeson-picture';
+async function opened(page, alive = []) {
+  await sorter(page);
+  await page.waitFor(`${js(js(alive))} === JSON.stringify(${live(TILES)}) && [...document.querySelectorAll('${TILES}:not([data-away])')].every((pic) => pic.shadowRoot?.querySelector('.beeson-thumb, img.beeson-picture'))`, 30_000);
+  await settled(page, alive);
+}
 
 async function layersOf(page) {
   await page.send('DOM.enable');
@@ -124,10 +137,30 @@ test('no live copy is left in the Navigator and the Slide Sorter once the thumbn
   const without = await layersOf(page);
   assert.ok(withPictures <= without + 1, `${withPictures} layers with the pictures and ${without} without them`);
   await page.evaluate(`(document.querySelector('#hide').remove(), true)`);
+  await opened(page);
+  await old(page);
+  await page.evaluate(`(window.held = [...document.querySelectorAll('${TILES}')].flatMap((pic) => pic.shadowRoot?.querySelector('img.beeson-picture') ?? []).map((img) => new WeakRef(img)), true)`);
   await sorter(page);
+  assert.deepEqual(await page.evaluate(slidesWith(TILES, FILLED)), [], 'the tiles that are still filled after the Slide Sorter is closed');
   await frames(page);
-  assert.deepEqual(await page.evaluate(live(TILES)), []);
-  assert.equal(await page.evaluate(`${pictured(TILES)}.length`), slides);
+  await page.send('HeapProfiler.collectGarbage');
+  assert.deepEqual(await page.evaluate('[window.held.length > 0, window.held.filter((ref) => ref.deref()).length]'), [true, 0], 'the pictures of the Slide Sorter that are still held after it is closed');
+  await opened(page);
+  assert.deepEqual(await page.evaluate(made()), [], 'the slides with a new picture in the Navigator after an opening of the Slide Sorter');
+  assert.deepEqual(page.errors, []);
+});
+
+test('the Slide Sorter leaves no live copy in the Navigator when it is closed before its pictures are made', async (t) => {
+  const page = await load(t);
+  await settled(page);
+  await page.evaluate(`(window.acting = setInterval(() => dispatchEvent(new Event('scroll')), 300), dispatchEvent(new Event('scroll')))`);
+  await sorter(page);
+  await page.waitFor(`${live()}.length > 0`);
+  await sorter(page);
+  const was = await page.evaluate('window.written');
+  await page.evaluate('(clearInterval(window.acting), true)');
+  await settled(page);
+  assert.equal(await page.evaluate('window.written'), was);
   assert.deepEqual(page.errors, []);
 });
 
@@ -143,8 +176,7 @@ test('a figure is drawn into a picture from twice the pixels at which it is disp
   await page.evaluate(`(window.Reveal.slide(${SLIDES}.findIndex((slide) => slide.querySelector('img.for-dark'))), true)`);
   await frames(page);
   const figure = await page.evaluate(`(() => { const img = document.querySelector('.reveal section.present img.for-dark'); return [img.offsetWidth, img.offsetHeight]; })()`);
-  await sorter(page);
-  await frames(page);
+  await opened(page);
   const scale = await page.evaluate(`(2 * devicePixelRatio * Math.max(...['${NAV}', '${TILES}'].map((pics) => document.querySelector(pics).clientWidth))) / parseFloat(document.querySelector('.reveal .slides').style.width)`);
   const want = figure.map((length) => length * scale);
   const reduced = await page.evaluate('window.reduced');
@@ -152,14 +184,14 @@ test('a figure is drawn into a picture from twice the pixels at which it is disp
   assert.deepEqual(page.errors, []);
 });
 
-test('the Slide Sorter has no blank tile when it is opened right after the first picture is made, and no slide is drawn a second time for it', async (t) => {
+test('the Slide Sorter has no blank tile when it is opened right after the first picture is made', async (t) => {
   const page = await load(t, {
     deck: 'test-deck-3d.html',
     script: `${COUNTED}(() => {
       const look = () => {
         if (!window.BeesonEditor || !${pictured()}.length) return setTimeout(look, 2);
         window.early = ${pictured()};
-        window.opened = window.BeesonEditor.exec('view.lightTable').then(() => ${slidesWith(TILES, '.beeson-thumb, .beeson-picture')});
+        window.opened = window.BeesonEditor.exec('view.lightTable').then(() => ${slidesWith(TILES, FILLED)});
       };
       look();
     })();`,
@@ -168,7 +200,6 @@ test('the Slide Sorter has no blank tile when it is opened right after the first
   const early = await page.evaluate('window.early');
   assert.ok(early.length < 8, 'all pictures were made before the Slide Sorter was opened, and the case is not checked');
   assert.deepEqual(await page.evaluate('window.opened'), await numbers(page));
-  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${NAV}')].flatMap((pic, i) => (${js(early)}.includes(i + 1) ? [pic.hasAttribute('data-due')] : []))`), early.map(() => false));
   assert.deepEqual(page.errors, []);
 });
 
@@ -176,19 +207,48 @@ test('the Slide Sorter has no blank tile when it is first opened right after a s
   const page = await load(t);
   await settled(page);
   const filled = await page.evaluate(`new Promise((done) => {
-    new MutationObserver(() => window.BeesonEditor.exec('view.lightTable').then(() => done(${slidesWith(TILES, '.beeson-thumb, .beeson-picture')}))).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    new MutationObserver(() => window.BeesonEditor.exec('view.lightTable').then(() => done(${slidesWith(TILES, FILLED)}))).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     ${SWITCH};
   })`);
   assert.deepEqual(filled, await numbers(page));
   assert.deepEqual(page.errors, []);
 });
 
+test('a scroll of the Slide Sorter right after its opening draws no live copy, leaves no tile blank, and is followed by the pictures', async (t) => {
+  const page = await load(t, { size: { width: 1000, height: 600 } });
+  await settled(page);
+  await sorter(page);
+  await page.waitFor(`${live(TILES)}.length && !document.querySelector('.beeson-edit-nav [data-due]')`);
+  const { most, drawn, blank } = await page.evaluate(`(async () => {
+    const box = document.querySelector('${TILES}').closest('.groups');
+    const frame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+    const counted = () => [...document.querySelectorAll('${NAV}')].reduce((sum, pic) => sum + Number(pic.dataset.drawn), 0);
+    const most = box.scrollHeight - box.clientHeight;
+    box.scrollTop = 1;
+    await frame();
+    const was = counted();
+    let blank = 0;
+    for (let k = 1; k <= 40; k++) {
+      box.scrollTop = (k * most) / 40;
+      await frame();
+      await frame();
+      const seen = box.getBoundingClientRect();
+      blank += [...box.querySelectorAll('.pic')].filter((pic) => {
+        const r = pic.getBoundingClientRect();
+        return r.bottom > seen.top && r.top < seen.bottom && !pic.shadowRoot?.querySelector('${FILLED}');
+      }).length;
+    }
+    return { most, drawn: counted() - was, blank };
+  })()`);
+  assert.ok(most > 600, 'the tiles do not fill two windows');
+  assert.deepEqual({ drawn, blank }, { drawn: 0, blank: 0 });
+  await page.waitFor(`[...document.querySelectorAll('${TILES}:not([data-away])')].every((pic) => pic.shadowRoot.querySelector('img.beeson-picture'))`, 30_000);
+});
+
 test('typing makes one picture per place after the pause, of the slide that is edited and of no other, and an undo gives the picture of before', async (t) => {
   const page = await load(t);
   await settled(page);
-  const data = `(() => { const img = document.querySelectorAll('${NAV}')[2].shadowRoot.querySelector('.beeson-picture'); const canvas = document.createElement('canvas'); [canvas.width, canvas.height] = [img.naturalWidth, img.naturalHeight]; const pen = canvas.getContext('2d'); pen.drawImage(img, 0, 0); return [...pen.getImageData(0, 0, canvas.width, canvas.height).data]; })()`;
-  const apart = (a, b) => a.filter((v, i) => Math.abs(v - b[i]) > 16).length;
-  const first = await page.evaluate(data);
+  const first = await page.evaluate(dataOf(2));
   await sorter(page);
   await sorter(page);
   const heading = '.reveal section.present h2';
@@ -204,18 +264,15 @@ test('typing makes one picture per place after the pause, of the slide that is e
     assert.equal(await page.evaluate('window.written'), was, 'a picture is made between two letters');
   }
   await madeAgain(page, [3]);
-  assert.equal(await page.evaluate('window.written'), was + 2, 'more than one picture is made for the Navigator and for the Slide Sorter');
-  const edited = await page.evaluate(data);
+  assert.equal(await page.evaluate('window.written'), was + 1, 'a picture is made for another slide, or for the Slide Sorter while it is closed');
+  const edited = await page.evaluate(dataOf(2));
   assert.ok(apart(first, edited) > 20, 'the edit is not in the picture');
   await press(page, 'Escape');
   await page.evaluate('window.BeesonEditor.undo()');
   await page.waitFor(`document.querySelectorAll('${NAV}')[2].dataset.due !== undefined || ${live()}.includes(3)`);
   await settled(page);
-  assert.ok(apart(first, await page.evaluate(data)) < 5, 'the picture after the undo is not that of before');
+  assert.ok(apart(first, await page.evaluate(dataOf(2))) < 5, 'the picture after the undo is not that of before');
   assert.deepEqual(await page.evaluate(made()), [3]);
-  await sorter(page);
-  await frames(page);
-  assert.deepEqual(await page.evaluate(made(TILES)), [3], 'the tiles of the Slide Sorter with a new picture');
   assert.deepEqual(page.errors, []);
 });
 
@@ -231,7 +288,7 @@ test('an edit while the Navigator is closed is in its picture when it is opened 
   await page.waitFor(`${made(TILES)}.includes(3)`, 30_000);
   await sorter(page);
   await toggle();
-  assert.deepEqual(await page.evaluate(slidesWith(NAV, '.beeson-thumb, .beeson-picture')), await numbers(page));
+  assert.deepEqual(await page.evaluate(slidesWith(NAV, FILLED)), await numbers(page));
   assert.ok((await page.evaluate(made())).includes(3));
   assert.deepEqual(page.errors, []);
 });
@@ -240,11 +297,10 @@ test('a switch of the theme and a new name of a chapter are in the picture of ev
   const page = await load(t);
   await settled(page);
   await old(page);
-  const gray = `[...document.querySelectorAll('${NAV}')].map((pic) => { const canvas = document.createElement('canvas'); [canvas.width, canvas.height] = [24, 13]; const pen = canvas.getContext('2d'); pen.drawImage(pic.shadowRoot.querySelector('.beeson-picture'), 0, 0, 24, 13); const { data } = pen.getImageData(0, 0, 24, 13); return data.reduce((sum, v, i) => sum + (i % 4 < 3 ? v : 0), 0) / (24 * 13 * 3); })`;
-  assert.ok((await page.evaluate(gray)).every((v) => v < 100), 'a picture of the dark theme is light');
+  assert.ok((await page.evaluate(GRAY)).every((v) => v < 100), 'a picture of the dark theme is light');
   await page.evaluate(SWITCH);
   await madeAgain(page, await numbers(page));
-  assert.ok((await page.evaluate(gray)).every((v) => v > 155), 'a picture of the light theme is dark');
+  assert.ok((await page.evaluate(GRAY)).every((v) => v > 155), 'a picture of the light theme is dark');
   await old(page);
   const texts = `${SLIDES}.map((slide) => slide.textContent)`;
   const before = await page.evaluate(texts);
@@ -253,6 +309,66 @@ test('a switch of the theme and a new name of a chapter are in the picture of ev
   const changed = (await page.evaluate(texts)).flatMap((text, i) => (text === before[i] ? [] : [i + 1]));
   assert.ok(changed.length > 2, `the name is on the slides ${changed} only, and the case is not checked`);
   await madeAgain(page, changed);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a picture that is being made while the theme is switched does not show the theme of before', async (t) => {
+  const page = await load(t, { script: `${COUNTED}{
+    const write = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (done, ...given) {
+      return write.call(this, (blob) => Promise.resolve(window.held).then(() => done(blob)), ...given);
+    };
+  }` });
+  await settled(page);
+  await old(page);
+  const at = await page.evaluate(`${SLIDES}.findIndex((slide) => !slide.querySelector('.backdrop, canvas, tycho-viewer, .tikz, .plot, .surface, .bundle, video, img'))`);
+  assert.ok(at >= 0, 'no slide follows the theme by its styles alone, and the case is not checked');
+  await page.evaluate(`(() => {
+    window.held = new Promise((go) => (window.release = go));
+    window.written = 0;
+    ${SLIDES}[${at}].querySelector('h2').append(' again');
+  })()`);
+  await page.waitFor('window.written > 0', 30_000);
+  await page.evaluate(SWITCH);
+  await page.waitFor(`document.querySelectorAll('${NAV}')[${at}].shadowRoot.querySelector('.beeson-thumb').dataset.theme === 'light'`);
+  await page.evaluate('(window.release(), true)');
+  await madeAgain(page, await numbers(page));
+  assert.ok((await page.evaluate(GRAY))[at] > 155, `the picture of slide ${at + 1} is dark`);
+  assert.deepEqual(page.errors, []);
+});
+
+for (const [status, alive] of [[503, [1]], [404, []]]) {
+  test(`a font whose first request is answered with ${status} is in the later pictures`, async (t) => {
+    const words = (text) => `<p style="font: 90px OwnFace">${text} of the talk</p>`;
+    const style = '<style>@font-face { font-family: OwnFace; src: url("theme/vendor/latin-modern/latin-modern-roman-400-italic.woff2"); }</style>';
+    const { edit } = await talk(t, { deck: TALK.replace('</head>', `${style}</head>`).replace('<p>First slide</p>', words('A font')).replace('<p>Second slide</p>', words('The same font')) });
+    const second = [];
+    for (const failing of [false, true]) {
+      const page = await open(browser, sessionUrl(edit), { name: failing ? 'Ana' : 'Ben', script: `${COUNTED}{
+        const ask = window.fetch;
+        window.refused = 0;
+        window.fetch = (url, ...given) => (${failing} && String(url).includes('roman-400-italic') && !window.refused++ ? Promise.resolve(new Response('', { status: ${status} })) : ask(url, ...given));
+      }` });
+      t.after(() => page.close().catch(() => {}));
+      await settled(page, failing ? alive : []);
+      if (failing) assert.ok(await page.evaluate('window.refused') > 1, 'the font is not asked for again');
+      second.push(await page.evaluate(dataOf(1)));
+    }
+    assert.ok(apart(...second) < 5, `${apart(...second)} values of the second picture are not those with the font`);
+  });
+}
+
+test('a live copy stays in the Navigator after an error while its figures are measured', async (t) => {
+  const page = await load(t, { script: `${COUNTED}{
+    const styles = window.getComputedStyle;
+    window.getComputedStyle = (el, ...given) => {
+      if (el.localName === 'img' && el.getRootNode() instanceof ShadowRoot) throw new Error('no styles');
+      return styles(el, ...given);
+    };
+  }` });
+  const figures = await page.evaluate(`${SLIDES}.flatMap((slide, i) => (slide.querySelector('img') ? [i + 1] : []))`);
+  assert.ok(figures.length);
+  await settled(page, figures);
   assert.deepEqual(page.errors, []);
 });
 
@@ -379,10 +495,7 @@ test('a slide with a page in a frame and a slide with a missing file keep their 
   const page = await load(t);
   await page.evaluate(`(${SLIDES}[3].append(Object.assign(document.createElement('iframe'), { srcdoc: 'A page' })), ${SLIDES}[4].append(Object.assign(document.createElement('img'), { src: 'figures/none.png' })), true)`);
   await settled(page, [4, 5]);
-  await sorter(page);
-  await frames(page);
-  assert.deepEqual(await page.evaluate(live(TILES)), [4, 5]);
-  assert.equal(await page.evaluate(`${pictured(TILES)}.length`), (await page.evaluate(`${SLIDES}.length`)) - 2);
+  await opened(page, [4, 5]);
   await sorter(page);
   await page.evaluate(`(${SLIDES}[3].querySelector('iframe').remove(), ${SLIDES}[4].lastElementChild.remove(), true)`);
   await settled(page);
@@ -397,39 +510,65 @@ test('a slide with a page in a frame and a slide with a missing file keep their 
 
 const MORE = `(() => {
   const at = (n, html) => ${SLIDES}[n].insertAdjacentHTML('beforeend', html);
-  document.head.insertAdjacentHTML('beforeend', '<style>@font-face { font-family: OwnFace; src: url("theme/vendor/latin-modern/latin-modern-roman-400-italic.woff2"); }</style>');
+  document.head.insertAdjacentHTML('beforeend', '<style>@font-face { font-family: OwnFace; src: url("theme/vendor/latin-modern/latin-modern-roman-400-italic.woff2"); } .own-paint { position: absolute; left: 1000px; top: 150px; width: 300px; height: 500px; background: var(--paint) center / cover teal; }</style>');
   at(1, '<p style="font-family: OwnFace; font-size: 90px; position: absolute; left: 200px; top: 100px">A font of the talk</p>');
   at(4, '<img src="figures/figure-light.png" style="position: absolute; left: 900px; top: 200px; width: 700px; height: 300px; object-fit: cover">');
   at(5, '<div style="position: absolute; left: 1000px; top: 150px; width: 700px; height: 500px; background: url(figures/figure-light.png) center / 60% no-repeat teal"></div>');
+  at(6, '<div style="position: absolute; left: 900px; top: 100px; width: 600px"><img src="theme/vendor/agent-icons/agent.svg"></div>');
+  at(8, '<img class="white-figure" src="theme/vendor/agent-icons/agent.svg" style="position: absolute; left: 900px; top: 100px; right: 200px">');
+  at(9, '<div class="own-paint" style="--paint: url(figures/figure-light.png)"></div><div class="own-paint" style="--paint: url( &#39;figures/figure-light.png&#39; ); left: 1400px"></div>');
   return document.fonts.load('90px OwnFace').then(() => true);
 })()`;
 
-for (const [deck, more] of [['test-deck.html', MORE], ['test-deck-3d.html', 'true']]) {
-  for (const theme of ['dark', 'light']) {
-    test(`the pictures of ${deck} look like the live copies in the ${theme} theme, with its backdrops, videos, figures, code, surfaces, and scenes`, async (t) => {
-      const shots = [];
-      let rects;
-      for (const script of [LIVE_THUMBS, COUNTED]) {
-        const page = await load(t, { deck, script, theme });
-        await page.evaluate(more);
-        const slides = await numbers(page);
-        if (script === COUNTED) await settled(page);
-        else await page.waitFor(`${live()}.length === ${slides.length} && !document.querySelector('.beeson-edit-nav [data-due]')`);
+const PHONE = { width: 390, height: 844, mobile: true, scale: 2 };
+const ALIKE = [
+  { deck: 'test-deck.html', theme: 'dark', more: MORE },
+  { deck: 'test-deck.html', theme: 'light', more: MORE },
+  { deck: 'test-deck-3d.html', theme: 'dark' },
+  { deck: 'test-deck-3d.html', theme: 'light' },
+  { deck: 'test-deck.html', theme: 'dark', on: 'a phone', size: PHONE },
+  { deck: 'test-deck.html', theme: 'light', more: MORE, on: 'Firefox', skip: firefoxSkip() },
+];
+
+async function loadInFirefox(t, { deck, script, theme }) {
+  const driver = await launchDriver('firefox');
+  t.after(() => driver.close());
+  const folder = mkdtempSync(join(tmpdir(), 'tycho-talk-pictures-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const scripted = join(folder, deck);
+  writeFileSync(scripted, readFileSync(deck, 'utf8').replace('<head>', `<head><script>${script}</script>`));
+  const site = await serve('.', { placed: (path) => (path.endsWith(deck) ? scripted : path) });
+  t.after(() => site.close());
+  const page = driver.newPage();
+  await page.goto(`${site.origin}/${deck}?edit&still&theme=${theme}&edit-platform=other#/2`);
+  await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)', 60_000);
+  return page;
+}
+
+for (const { deck, theme, more = 'true', on = 'a desktop', size, skip = false } of ALIKE) {
+  test(`the pictures of ${deck} look like the live copies in the ${theme} theme on ${on}, with its backdrops, videos, figures, code, surfaces, and scenes`, { skip }, async (t) => {
+    const shots = [];
+    let rects;
+    for (const script of [LIVE_THUMBS, COUNTED]) {
+      const page = await (on === 'Firefox' ? loadInFirefox(t, { deck, script, theme }) : load(t, { deck, script, theme, size }));
+      await page.evaluate(more);
+      const slides = await numbers(page);
+      if (script === COUNTED) await opened(page);
+      else {
         await sorter(page);
-        await page.waitFor(`document.querySelectorAll('${TILES}').length === ${slides.length}`);
-        await sleep(script === COUNTED ? 200 : 1500);
-        await page.waitFor(`${js(js(slides))} === JSON.stringify(${script === COUNTED ? pictured(TILES) : live(TILES)})`, 30_000);
-        rects = await page.evaluate(`[...document.querySelectorAll('${TILES}')].map((pic) => pic.getBoundingClientRect()).filter((r) => r.bottom < innerHeight).map((r) => [r.left, r.top, r.width, r.height])`);
-        assert.equal(rects.length, slides.length, 'a tile is out of view, and its slide is not checked');
-        shots.push((await page.screenshot()).toString('base64'));
-        if (script === COUNTED) {
-          const looks = await page.evaluate(LOOKS(shots, rects));
-          const rounded = looks.map(({ slide, light, apart, most }) => `slide ${slide}: gray ${light.map((v) => v.toFixed(1)).join(' and ')}, apart ${apart.toFixed(2)}, at most ${most.toFixed(0)}`);
-          t.diagnostic(rounded.join('\n'));
-          assert.deepEqual(rounded.filter((_, i) => looks[i].apart > 4 || looks[i].most > 60), []);
-        }
-        assert.deepEqual(page.errors, []);
+        await sleep(1500);
+        await page.waitFor(`${live()}.length === ${slides.length} && !document.querySelector('.beeson-edit-nav [data-due]')`, 30_000);
       }
-    });
-  }
+      rects = await page.evaluate(`[...document.querySelectorAll('${TILES}')].map((pic) => pic.getBoundingClientRect()).filter((r) => r.bottom < document.querySelector('.beeson-edit-sorter .bar').getBoundingClientRect().top).map((r) => [r.left, r.top, r.width, r.height].map((v) => v * devicePixelRatio))`);
+      assert.ok(rects.length === slides.length || (size === PHONE && rects.length > 2), 'a tile is out of view, and its slide is not checked');
+      shots.push((await page.screenshot()).toString('base64'));
+      if (script === COUNTED) {
+        const looks = await page.evaluate(LOOKS(shots, rects));
+        const rounded = looks.map(({ slide, light, apart: mean, most }) => `slide ${slide}: gray ${light.map((v) => v.toFixed(1)).join(' and ')}, apart ${mean.toFixed(2)}, at most ${most.toFixed(0)}`);
+        t.diagnostic(rounded.join('\n'));
+        assert.deepEqual(rounded.filter((_, i) => looks[i].apart > 4 || looks[i].most > 60), []);
+      }
+      assert.deepEqual(page.errors, []);
+    }
+  });
 }

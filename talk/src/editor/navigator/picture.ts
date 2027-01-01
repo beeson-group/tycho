@@ -13,11 +13,13 @@ const dataOf = (blob: Blob): Promise<string> => new Promise((done, fail) => {
 });
 
 const files = new Map<string, Promise<string>>();
+export const releaseFiles = (): void => files.clear();
 function fileOf(url: string): Promise<string> {
   let file = files.get(url);
   if (!file) {
     file = fetch(url).then((answer) => {
       if (answer.ok) return answer.blob().then(dataOf);
+      if (answer.status !== 404) throw new Error(`${url} is answered with ${answer.status}`);
       files.delete(url);
       return EMPTY;
     });
@@ -27,12 +29,12 @@ function fileOf(url: string): Promise<string> {
   return file;
 }
 
-const URLS = /url\("((?!data:|#)[^"]+)"\)/g;
+const URLS = /url\(\s*(["']?)(?!["'\s]|data:|#)(.+?)\1\s*\)/gi;
 type Inlined = { text: string; images: string[] };
 async function inlined(text: string): Promise<Inlined> {
-  const urls = [...new Set([...text.matchAll(URLS)].map((m) => m[1]))];
+  const urls = [...new Set([...text.matchAll(URLS)].map((m) => m[2]))];
   const data = new Map(await Promise.all(urls.map(async (u) => [u, await fileOf(new URL(u, document.baseURI).href)] as const)));
-  return { text: text.replace(URLS, (_, u: string) => `url("${data.get(u)}")`), images: [...data.values()].filter((file) => file.startsWith('data:image/')) };
+  return { text: text.replace(URLS, (_, _quote, u: string) => `url("${data.get(u)}")`), images: [...data.values()].filter((file) => file.startsWith('data:image/')) };
 }
 
 const PSEUDO = /::[\w-]+(\([^()]*\))?/g;
@@ -76,7 +78,10 @@ function partsOf(sheet: CSSStyleSheet): Rules[] {
 async function rulesOf(sheet: CSSStyleSheet, page: Document): Promise<Inlined> {
   const used = partsOf(sheet).filter(({ selector }) => selector === null || isUsed(page, selector));
   const made = await Promise.all(used.map((part) => {
-    part.inlined ??= inlined(part.text).then(({ text, images }) => ({ text: encodeURIComponent(text.replace(/&/g, '&amp;').replace(/</g, '&lt;')), images }));
+    part.inlined ??= inlined(part.text).then(({ text, images }) => {
+      if (text.includes(`"${EMPTY}"`)) delete part.inlined;
+      return { text: encodeURIComponent(text.replace(/&/g, '&amp;').replace(/</g, '&lt;')), images };
+    });
     part.inlined.catch(() => delete part.inlined);
     return part.inlined;
   }));
@@ -90,7 +95,7 @@ function penOf(width: number, height: number): CanvasRenderingContext2D {
   return canvas.getContext('2d')!;
 }
 
-type Box = { width: number; height: number };
+type Box = { width: string; height: string };
 function boxesOf(wrap: HTMLElement, root: ShadowRoot): Map<Element, Box> {
   const shown = [...wrap.querySelectorAll<HTMLElement>('img, video')];
   if (!shown.length) return new Map();
@@ -100,11 +105,18 @@ function boxesOf(wrap: HTMLElement, root: ShadowRoot): Map<Element, Box> {
   inside.adoptedStyleSheets = root.adoptedStyleSheets;
   document.body.append(host);
   inside.append(wrap);
-  const boxes = new Map(shown.map((el) => [el, { width: el.offsetWidth, height: el.offsetHeight }]));
-  root.append(wrap);
-  host.remove();
-  return boxes;
+  try {
+    return new Map(shown.map((el) => {
+      const { width, height } = getComputedStyle(el);
+      return [el, { width, height }];
+    }));
+  } finally {
+    root.append(wrap);
+    host.remove();
+  }
 }
+
+const inPixels = (length: string): number => (length.endsWith('px') ? parseFloat(length) : 0);
 
 type Loaded = { data: string; width: number; height: number; density: number };
 async function loaded(url: string, box: Box, scale: number): Promise<Loaded> {
@@ -113,7 +125,7 @@ async function loaded(url: string, box: Box, scale: number): Promise<Loaded> {
   await image.decode();
   const { naturalWidth: width, naturalHeight: height } = image;
   if (!width || !height) throw new Error(`${url} has no size`);
-  const most = Math.max(1, scale * Math.max(box.width, (box.height * width) / height));
+  const most = Math.max(1, scale * Math.max(inPixels(box.width), (inPixels(box.height) * width) / height));
   const vector = /\.svg\b/i.test(url);
   const across = vector ? most : Math.min(width, most);
   const pen = penOf(across, (across * height) / width);
@@ -128,8 +140,6 @@ async function loaded(url: string, box: Box, scale: number): Promise<Loaded> {
 
 const blobOf = (canvas: HTMLCanvasElement, type = 'image/png'): Promise<Blob> =>
   new Promise((done, fail) => canvas.toBlob((blob) => (blob ? done(blob) : fail(new Error('the image is not written'))), type, 0.95));
-
-const inPixels = (length: string): number => (length.endsWith('px') ? parseFloat(length) : 0);
 
 function bitmap(page: Document, data: string, style: string): HTMLImageElement {
   const image = page.createElement('img');
@@ -154,7 +164,7 @@ async function selfContained(page: Document, wrap: HTMLElement, boxes: Map<Eleme
     const src = from.currentSrc || from.src;
     if (!src || !own(img)) img.removeAttribute('src');
     else if (!src.startsWith('data:')) {
-      const { data, density } = await loaded(src, boxes.get(from)!, scale);
+      const { data, density } = await loaded(src, Object.assign(img.style, boxes.get(from)!), scale);
       img.removeAttribute('src');
       img.setAttribute('srcset', `${data} ${density}x`);
     }
@@ -164,9 +174,8 @@ async function selfContained(page: Document, wrap: HTMLElement, boxes: Map<Eleme
     for (const name of ['src', 'poster']) video.removeAttribute(name);
     if (!poster || !own(video)) return;
     const { objectFit, objectPosition } = getComputedStyle(videos[i]);
-    jobs.push(loaded(poster, boxes.get(videos[i])!, scale).then(({ data, width, height }) => {
+    jobs.push(loaded(poster, Object.assign(video.style, boxes.get(videos[i])!), scale).then(({ data, width, height }) => {
       video.style.background = `url("${data}") ${objectPosition} / ${FITS[objectFit] ?? `${width}px ${height}px`} no-repeat`;
-      video.style.aspectRatio = `${width} / ${height}`;
       images.add(data);
     }));
   });
@@ -268,16 +277,16 @@ export function watchActions(): void {
 
 const moving = (): boolean => document.getAnimations().some((a) => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime));
 
-export function whenAtRest(): Promise<void> {
+export function whenAtRest(rest = REST): Promise<void> {
   return new Promise((done) => {
     const idle = () => {
       if (typeof requestIdleCallback === 'function') requestIdleCallback(look);
       else setTimeout(look, 16);
     };
     const look = () => {
-      const left = acted + REST - performance.now();
+      const left = acted + rest - performance.now();
       if (left <= 0 && !held && !document.querySelector(PLAYING) && !moving()) done();
-      else setTimeout(idle, Math.max(left, REST / 4));
+      else setTimeout(idle, Math.max(left, rest / 4));
     };
     idle();
   });

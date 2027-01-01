@@ -620,6 +620,15 @@ test('chromeArgs trusts a certificate only by the hash of its public key that is
   assert.ok(!chromeArgs({ profile: 'p' }).some((arg) => arg.startsWith('--ignore-certificate-errors')));
 });
 
+test('the switches for the graphics of the CI machines are given to a headless Chrome only', async () => {
+  const { chromeArgs } = await import('../scripts/chrome.mjs');
+  for (const platform of ['darwin', 'linux', 'win32']) {
+    const args = (ci, headless) => chromeArgs({ profile: 'p', platform, ci, headless });
+    assert.equal(args(true, true).some((arg) => arg.startsWith('--use-angle')), platform !== 'linux', platform);
+    assert.deepEqual(args(true, false), args(false, false));
+  }
+});
+
 test('the messages of Chrome on which its sandbox does not start are told apart from other failures', async () => {
   const { sandboxRefused } = await import('../scripts/chrome.mjs');
   assert.ok(sandboxRefused('[1:1:0101/000000.000000:FATAL:zygote_host_impl_linux.cc(132)] No usable sandbox! Update your kernel'));

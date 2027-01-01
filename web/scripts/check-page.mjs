@@ -82,6 +82,7 @@ addEventListener('hashchange', () => {
 const SHOWN = `find('tycho-viewer')?.renderer?.panels.size > 0`;
 const READOUTS = `[...find('.rgrid').querySelectorAll('b')].map((value) => value.textContent.trim())`;
 const DARK = `getComputedStyle(document.documentElement).colorScheme.includes('dark')`;
+const MOON = `find('.theme-toggle path:last-child').getAttribute('d')`;
 const PLACES = `(function places(root) {
   return [...root.querySelectorAll('*')].flatMap((part) => {
     const { x, y, width, height } = part.getBoundingClientRect();
@@ -221,9 +222,9 @@ try {
     await open();
     await displays((width) => width > 50);
     await evaluate('document.fonts.ready.then(() => null)');
-    const [device, dark, before] = await evaluate(`[matchMedia('(prefers-color-scheme: dark)').matches, ${DARK}, ${PLACES}]`);
+    const [device, dark, moon, before] = await evaluate(`[matchMedia('(prefers-color-scheme: dark)').matches, ${DARK}, ${MOON}, ${PLACES}]`);
     await press('.theme-toggle');
-    await page.waitFor(`${DARK} !== ${dark}`);
+    await page.waitFor(`${DARK} !== ${dark} && ${MOON} === '${moon}'`);
     const after = await evaluate(PLACES);
     await open();
     const kept = await evaluate(`${DARK} !== ${dark}`);
@@ -237,6 +238,31 @@ try {
       await page.waitFor(SHOWN);
     }),
   );
+  await check('moves the shadow on the Moon of the toggle during both switches, and back to its place', async () => {
+    await page.goto(address('page.html'));
+    await page.waitFor(SHOWN);
+    const switches = [];
+    for (let k = 0; k < 2; k++) {
+      await evaluate(`(() => {
+        const moon = find('.theme-toggle path:last-child');
+        const rest = moon.getAttribute('d');
+        window.seen = { live: new Set(), lifted: new Set(), done: false };
+        const look = () => {
+          seen.live.add(moon.getAttribute('d'));
+          const lifted = document.querySelector('.theme-moon path:last-child');
+          if (lifted) seen.lifted.add(lifted.getAttribute('d'));
+          seen.done = seen.live.size > 3 && moon.getAttribute('d') === rest && !lifted;
+          if (!seen.done) requestAnimationFrame(look);
+        };
+        look();
+      })()`);
+      await press('.theme-toggle');
+      await page.waitFor('seen.done');
+      switches.push(await evaluate(`[${DARK} ? 'dark' : 'light', seen.lifted.size > 3]`));
+    }
+    await evaluate(`localStorage.removeItem('tycho-theme')`);
+    return switches.every(([theme, lifted]) => lifted === (theme === 'dark')) || switches;
+  });
   await check('changes the theme on a click of the toggle at 390 px as well', () => toggles(() => openPhone('alone.html')));
   await check('fits a phone of 390 px, with its Play button on the screen', async () => {
     await openPhone('phone.html');

@@ -15,6 +15,16 @@ export interface Themed {
   layers?(at: Point): { lift(): void; undo(): void } | null;
 }
 
+const SWEEP_MS = 900;
+const [MOON] = CONTRAST.filled;
+const MOON_ANGLE = 2 * Math.PI - Math.acos(5.5 / 9);
+
+function moonPath(angle: number): string {
+  const width = 9 * Math.cos(angle);
+  const right = Math.sin(angle) > 0;
+  return `M12 3a9 9 0 0 ${right ? 1 : 0} 0 18 ${Math.abs(width).toFixed(3)} 9 0 0 ${right === width > 0 ? 0 : 1} 0-18z`;
+}
+
 const CSS = `
 .theme-toggle { padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted, var(--dim)); cursor: pointer; opacity: 0.45;
   transition: opacity 200ms ease-out; }
@@ -27,6 +37,10 @@ const CSS = `
 ::view-transition-new(root), html.to-dark::view-transition-old(root) { z-index: 9999; }
 html.to-light::view-transition-new(root) { animation: flip-open 400ms ease-out 50ms both; }
 html.to-dark::view-transition-old(root) { animation: flip-close 400ms ease-out 50ms both; }
+.theme-moon { position: fixed; pointer-events: none; view-transition-name: theme-moon; }
+::view-transition-group(theme-moon) { --flip-x: var(--moon-x); --flip-y: var(--moon-y); z-index: 10000; animation: flip-close 400ms ease-out 50ms both; }
+::view-transition-old(theme-moon) { display: none; }
+::view-transition-new(theme-moon) { animation: none; }
 @keyframes flip-open {
   from { clip-path: circle(0px at var(--flip-x) var(--flip-y)); }
   to { clip-path: circle(var(--flip-r) at var(--flip-x) var(--flip-y)); }
@@ -52,6 +66,9 @@ export class ThemeToggle {
   private wanted: ThemeName | null = null;
   private flip: unknown = null;
   private undo: (() => void) | undefined;
+  private left = 0;
+  private sweep = 0;
+  private oldMoon: SVGSVGElement | null = null;
   private readonly page: Themed;
 
   constructor(page: Themed) {
@@ -93,11 +110,17 @@ export class ThemeToggle {
     classList.toggle('to-dark', theme === 'dark');
     classList.toggle('to-light', theme === 'light');
     const layers = this.page.layers?.({ x, y });
-    this.undo = layers?.undo;
+    const moon = theme === 'dark' ? this.liftMoon({ x, y }) : null;
+    this.undo = () => {
+      layers?.undo();
+      moon?.undo();
+    };
     const flip = document.startViewTransition(() => {
       for (const [name, value] of Object.entries({ x, y, r })) style.setProperty(`--flip-${name}`, `${value}px`);
       layers?.lift();
+      moon?.lift();
       this.show(this.wanted ?? theme);
+      this.sweepMoon();
     });
     this.flip = flip;
     flip.ready.catch(() => {});
@@ -110,6 +133,57 @@ export class ThemeToggle {
         this.undo = undefined;
       })
       .catch(() => {});
+  }
+
+  private liftMoon({ x, y }: Point): { lift(): void; undo(): void } | null {
+    const { left, top, width, height } = this.button.firstElementChild!.getBoundingClientRect();
+    if (width === 0) return null;
+    const { color, opacity } = getComputedStyle(this.button);
+    const moon = glyphSvg(CONTRAST);
+    moon.classList.add('theme-moon');
+    Object.assign(moon.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px`, color, opacity });
+    const unname = () => this.button.style.removeProperty('view-transition-name');
+    this.button.style.setProperty('view-transition-name', 'theme-moon');
+    let undone = false;
+    return {
+      lift: () => {
+        if (undone) return;
+        unname();
+        const { style } = document.documentElement;
+        style.setProperty('--moon-x', `${x - left}px`);
+        style.setProperty('--moon-y', `${y - top}px`);
+        this.oldMoon = moon;
+        document.body.append(moon);
+      },
+      undo: () => {
+        undone = true;
+        unname();
+        moon.remove();
+        if (this.oldMoon === moon) this.oldMoon = null;
+      },
+    };
+  }
+
+  private sweepMoon(): void {
+    const sweep = ++this.sweep;
+    const from = (this.left += Math.PI);
+    let start: number | undefined;
+    const step = (time: number) => {
+      if (sweep !== this.sweep) return;
+      start ??= time;
+      const t = Math.min((time - start) / SWEEP_MS, 1);
+      this.left = from * (1 - t * t * (3 - 2 * t));
+      this.paintMoon();
+      if (t < 1) requestAnimationFrame(step);
+    };
+    this.paintMoon();
+    requestAnimationFrame(step);
+  }
+
+  private paintMoon(): void {
+    const angle = MOON_ANGLE - this.left;
+    this.button.querySelector('path:last-child')!.setAttribute('d', this.left === 0 ? MOON : moonPath(angle));
+    this.oldMoon?.lastElementChild!.setAttribute('d', moonPath(angle + Math.PI));
   }
 
   private latest(): ThemeName {

@@ -11,6 +11,7 @@ import { launch } from '../../scripts/chrome.mjs';
 import { decodePng } from '../../test/helpers/png.mjs';
 import { unzip } from '../../test/helpers/pptx.mjs';
 import { SMALL } from '../../test/helpers/small.mjs';
+import { withoutEncoder } from '../../test/helpers/without-encoder.mjs';
 import { launchWith, SWITCH } from '../launch-export.ts';
 
 const DESKTOP = resolve(import.meta.dirname, '..');
@@ -104,7 +105,7 @@ async function readPdf(t, file) {
       if (!${JSON.stringify(SHOWN_PAGES)}.includes(n)) continue;
       const viewport = page.getViewport({ scale: 640 / width });
       const canvas = Object.assign(document.createElement('canvas'), { width: viewport.width, height: viewport.height });
-      await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport }).promise;
+      await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport, intent: 'print' }).promise;
       pages[n].png = canvas.toDataURL().split(',')[1];
     }
     return pages;
@@ -138,17 +139,7 @@ test('a PowerPoint file of the app has the slides, the texts, and the pictures o
 });
 
 test('without an H.264 encoder, a PowerPoint file has a picture of each step and no recording, and the job says so', LIMIT, async (t) => {
-  const source = `if (window.VideoEncoder) VideoEncoder.isConfigSupported = async (config) => ({ supported: false, config });`;
-  const withoutEncoder = async (options) => {
-    const browser = await launchApp(options);
-    const newPage = async (...given) => {
-      const page = await browser.newPage(...given);
-      await page.send('Page.addScriptToEvaluateOnNewDocument', { source });
-      return page;
-    };
-    return { ...browser, newPage };
-  };
-  const run = await server(t, withoutEncoder);
+  const run = await server(t, withoutEncoder(launchApp));
   const { file, job } = await run({ title: 'Plain', template: 'blank', format: 'pptx' });
   assert.equal(job.withoutRecordings, true);
   const names = [...unzip(file).keys()];

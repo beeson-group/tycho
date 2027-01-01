@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { launch } from '../../scripts/chrome.mjs';
+import { withoutEncoder } from '../../test/helpers/without-encoder.mjs';
 import { deliver } from '../server/deliver.ts';
 import { startDeviceServer } from '../server/device-server.ts';
 
@@ -45,16 +46,6 @@ async function boot(t, options = {}) {
 }
 
 const DONE = ['done', 'expired', 'failed'];
-const WITHOUT_ENCODER = `if (window.VideoEncoder) VideoEncoder.isConfigSupported = async (config) => ({ supported: false, config });`;
-const withoutEncoder = async (options) => {
-  const browser = await launch(options);
-  const newPage = async (...args) => {
-    const page = await browser.newPage(...args);
-    await page.send('Page.addScriptToEvaluateOnNewDocument', { source: WITHOUT_ENCODER });
-    return page;
-  };
-  return { ...browser, newPage };
-};
 
 test('an export on the device is written to the chosen place, and nothing is left in the data folder', { timeout: 120_000 }, async (t) => {
   const { start, until, left, place } = await boot(t);
@@ -86,7 +77,7 @@ test('an export whose chosen folder is gone fails, and leaves no file behind', {
 });
 
 test('a PowerPoint export without an H.264 encoder is made without recordings, and its job says so', { timeout: 240_000 }, async (t) => {
-  const { start, until, place } = await boot(t, { launchExport: withoutEncoder });
+  const { start, until, place } = await boot(t, { launchExport: withoutEncoder(launch) });
   const to = join(place, 'Low Energy.pptx');
   const { job } = await start({ format: 'pptx', to });
   const { status, error, withoutRecordings } = await until(job.id, DONE, 200_000);

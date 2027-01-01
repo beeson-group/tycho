@@ -12,9 +12,14 @@ const ANSWER_MS = 2000;
 const exportsPlace = join(dir, 'exports');
 const plain = (title: string) => `<section><h2>${title}</h2><p>The words of this slide.</p></section>`;
 
+const LIST: [string, string[]] =
+  process.platform === 'win32'
+    ? ['powershell.exe', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)" }']]
+    : ['/bin/ps', ['-axww', '-o', 'pid=,ppid=,command=']];
+
 function exportProcesses(): number[] {
-  const all = execFileSync('/bin/ps', ['-axww', '-o', 'pid=,ppid=,command='], { encoding: 'utf8' })
-    .split('\n')
+  const all = execFileSync(...LIST, { encoding: 'utf8', maxBuffer: 1 << 26 })
+    .split(/\r?\n/)
     .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line))
     .filter((match) => match !== null)
     .map(([, pid, parent, command]) => ({ pid: Number(pid), parent: Number(parent), command: command! }));
@@ -136,7 +141,10 @@ export const last: (typeof checks)[number] = [
     mkdirSync(exportsPlace, { recursive: true });
     await openTalk(desktop, 'Quit', 'demo');
     await exportTo(desktop, 'pdf', 'quit.pdf');
-    const pids = (await until(() => (exportProcesses().length > 1 ? exportProcesses() : null), 'the processes of the export'))!;
+    const pids = await until(() => {
+      const all = exportProcesses();
+      return all.length > 1 && all;
+    }, 'the processes of the export');
     writeFileSync(join(dir, 'left.json'), JSON.stringify({ pids, file: join(exportsPlace, 'quit.pdf') }));
   },
 ];

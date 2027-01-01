@@ -1,7 +1,7 @@
 import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
+import { WITHOUT_ENCODER as source } from './without-encoder.mjs';
 
-const source = 'if (window.VideoEncoder) VideoEncoder.isConfigSupported = async (config) => ({ supported: false, config })';
 const spawn = childProcess.spawn;
 let id = 1e9;
 

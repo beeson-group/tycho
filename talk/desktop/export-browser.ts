@@ -1,4 +1,4 @@
-import { app, BrowserWindow, session, type PrintToPDFOptions, type WebContents } from 'electron';
+import { app, BrowserWindow, session, type BrowserWindowConstructorOptions, type PrintToPDFOptions, type WebContents } from 'electron';
 import { Socket } from 'node:net';
 import { constants, setPriority } from 'node:os';
 import { messageReader } from '../scripts/chrome.mjs';
@@ -7,6 +7,8 @@ import { SWITCH } from './launch-export.ts';
 type Print = PrintToPDFOptions & Record<`margin${'Top' | 'Bottom' | 'Left' | 'Right'}`, number>;
 type Call = { id: number; method: string; params: Record<string, unknown>; sessionId?: string };
 
+const UNSEEN: BrowserWindowConstructorOptions = { x: -20_000, y: -20_000, opacity: 0, frame: false, focusable: false, skipTaskbar: true, type: 'toolbar' };
+const IS_WINDOWS = process.platform === 'win32';
 const REPLIES = 4;
 const CALLS = 3;
 
@@ -17,6 +19,8 @@ export function startExportBrowser(): void {
   app.setActivationPolicy?.('accessory');
   setPriority(constants.priority.PRIORITY_BELOW_NORMAL);
   app.commandLine.appendSwitch('disable-lcd-text');
+  app.commandLine.appendSwitch('force-device-scale-factor', '1');
+  if (IS_WINDOWS) app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
   app.on('window-all-closed', () => {});
 
   const replies = new Socket({ fd: REPLIES, readable: false, writable: true });
@@ -32,7 +36,8 @@ export function startExportBrowser(): void {
   };
 
   const open = async () => {
-    const window = new BrowserWindow({ show: false, useContentSize: true, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
+    const window = new BrowserWindow({ ...(IS_WINDOWS && UNSEEN), show: false, useContentSize: true, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
+    if (IS_WINDOWS) window.showInactive();
     const { webContents: page, id } = window;
     const sessionId = String(id);
     windows.set(sessionId, window);

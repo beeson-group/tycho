@@ -58,7 +58,7 @@ import {
   writeProjectFile,
 } from './files.ts';
 import { findGit } from './device-git.ts';
-import { authorizeRepoLink, flushSession, GitAutoBackup, gitBinding, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitInProgress, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isRepoSlug, isUnreachable, linkGitRepo, linkTarget, listRepositories, redact, resolveSlide, unlinkGitRepo, useGit, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback, type BackupSchedules, type GitPullResult } from './git.ts';
+import { authorizeRepoLink, flushSession, GitAutoBackup, gitBinding, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitInProgress, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isRepoSlug, isUnreachable, linkGitRepo, linkTarget, listRepositories, mayRunGit, redact, resolveSlide, unlinkGitRepo, useGit, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback, type BackupSchedules, type GitPullResult } from './git.ts';
 import { APP_KEY_HEADER } from './key.ts';
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
 import { pictured } from './picture.ts';
@@ -609,7 +609,7 @@ export async function startAppServer(
   }
 
   let gitFound: Promise<boolean> | null = null;
-  const hasGit = async () => !device || (gitFound ??= findGit().then((git) => (useGit(git), !!git)));
+  const hasGit = async () => !device || (gitFound ??= findGit().then((git) => (useGit(git, device.repositories), !!git)));
   const bound = async <T extends { githubRepo?: string; githubBranch?: string }>(project: T, dir: string): Promise<T> =>
     device ? { ...project, ...(await gitBinding(dir, project.githubBranch)) } : project;
   const schedules: BackupSchedules = {
@@ -937,11 +937,6 @@ export async function startAppServer(
 
     if (device && path === '/api/device' && method === 'GET') {
       writeJson(res, 200, device.settings());
-      return;
-    }
-
-    if (device && path === '/api/device/git' && method === 'GET') {
-      writeJson(res, 200, { git: await hasGit() });
       return;
     }
 
@@ -1582,7 +1577,14 @@ export async function startAppServer(
         (await store.listMembers(auth.tokenHash, project.id)).filter((m) => m.status === 'accepted').map((m) => ({ userId: m.userId, login: m.login, name: m.name }));
       const canManage = (r: ProjectAccess['role']) => r === 'owner';
 
-      if (sub.startsWith('git/') && !(await hasGit())) {
+      const git = (sub === 'git' || sub.startsWith('git/')) && (await hasGit()) && mayRunGit(dir);
+
+      if (device && sub === 'git' && method === 'GET') {
+        writeJson(res, 200, { git });
+        return;
+      }
+
+      if (sub.startsWith('git/') && !git) {
         writeJson(res, 404, { error: 'git was not found' });
         return;
       }

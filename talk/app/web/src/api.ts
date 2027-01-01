@@ -211,7 +211,7 @@ export const api = {
   revokeCliToken: (id: string) => request<{ ok: true }>(`/api/auth/cli-tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   deviceSettings: () => request<DeviceSettings>('/api/device'),
-  deviceGit: () => request<{ git: boolean }>('/api/device/git'),
+  hasGit: (id: string) => request<{ git: boolean }>(`/api/projects/${encodeURIComponent(id)}/git`),
   changeDeviceSettings: (change: Partial<DeviceSettings>) => request<DeviceSettings>('/api/device', { method: 'PATCH', body: JSON.stringify(change) }),
   openFolder: (folder: string) => request<{ id: string }>('/api/device/open', { method: 'POST', body: JSON.stringify({ folder }) }),
   moveProject: (id: string, to: string) =>

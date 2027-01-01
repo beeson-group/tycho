@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { readProjectMeta, type ProjectKind } from '../../src/edit/project.ts';
 import { ProjectPathError } from './files.ts';
+import type { Repositories } from './git.ts';
 
 export const TITLE_MARK = '<title>';
 export const DEFAULT_NAME = `talk-${TITLE_MARK}`;
@@ -11,7 +12,7 @@ const DEFAULT_MINUTES = 15;
 export type DeviceSettings = { location: string; name: string; autoBackupMinutes: number };
 export type OpenedFolder = { dir: string; title: string; kind: ProjectKind; themeVersion: string | null };
 
-type Saved = Partial<DeviceSettings> & { folders: Record<string, string> };
+type Saved = Partial<DeviceSettings> & { folders: Record<string, string>; repositories?: string[] };
 
 const NAME_BYTES = 200;
 const NOT_IN_NAMES = /[/\\:\p{Cc}]/gu;
@@ -126,8 +127,16 @@ export class Device {
 
   forget(projectId: string): void {
     const { [projectId]: _, ...folders } = this.saved.folders;
-    this.save({ folders });
+    this.save({ folders, repositories: this.saved.repositories?.filter((id) => id !== projectId) });
   }
+
+  readonly repositories: Repositories = {
+    has: (dir) => !!this.saved.repositories?.includes(this.idOf(dir) ?? ''),
+    add: (dir) => {
+      const projectId = this.idOf(dir);
+      if (projectId && !this.repositories.has(dir)) this.save({ repositories: [...(this.saved.repositories ?? []), projectId] });
+    },
+  };
 
   owns(projectId: string): boolean {
     return this.knows(projectId) && inside(this.dataDir, this.dirOf(projectId));

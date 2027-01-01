@@ -495,7 +495,7 @@ for (const [desktop, screens] of [
   );
 
 const PARTS = `JSON.stringify(['.beeson-edit-titlebar', '.beeson-edit-top', '.beeson-edit-canvas', '.beeson-edit-nav', '.panel.history', '.beeson-session-history', '.beeson-session-clock', '.beeson-edit-bottom'].map((at) => { const r = document.querySelector(at).getBoundingClientRect(); return [at, r.left, r.top, r.width, r.height]; }))`;
-const HOLD = `{ const send = window.fetch; window.fetch = async (...args) => { const answer = await send(...args); if (String(args[0]).endsWith('/api/device/git')) await Promise.all([new Promise((done) => (window.letGo = done)), answer.clone().json().then((a) => (window.found = a))]); return answer; }; }`;
+const HOLD = `{ const send = window.fetch; window.fetch = async (...args) => { const answer = await send(...args); if (String(args[0]).endsWith('/git')) await Promise.all([new Promise((done) => (window.letGo = done)), answer.clone().json().then((a) => (window.found = a))]); return answer; }; }`;
 
 async function historyOf(t, options) {
   const { open, machine } = await boot(t, options);

@@ -454,7 +454,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
     if (ready) tellDeck();
   }, [ready, project, upgradeAvailable, phone, hasGit]);
   useEffect(() => {
-    if (ready && desktop) void api.deviceGit().then((found) => setHasGit(found.git), () => {});
+    if (ready && desktop) void api.hasGit(projectId).then((found) => setHasGit(found.git), () => {});
   }, [ready]);
 
   const COMMANDS: Record<string, () => unknown> = {

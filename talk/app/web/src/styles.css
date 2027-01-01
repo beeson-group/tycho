@@ -1311,10 +1311,6 @@ button:focus-visible > .home-logo .home {
   cursor: default;
 }
 
-.update > button:hover {
-  background: linear-gradient(var(--hover), var(--hover)), var(--control);
-}
-
 .update > button > .icon {
   width: 16px;
   height: 16px;
@@ -1355,7 +1351,10 @@ button:focus-visible > .home-logo .home {
 .update .done .icon {
   width: 8px;
   height: 8px;
-  stroke-width: 4;
+}
+
+.update .done path {
+  vector-effect: non-scaling-stroke;
 }
 
 .update .above {

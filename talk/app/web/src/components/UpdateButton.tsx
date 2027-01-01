@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ICON_LINE_WIDTH } from '../../../../../web/src/runtime/icons.ts';
 import type { Desktop, Offer, Update } from '../desktop.ts';
 import { UPDATE_LABELS } from '../desktop-labels.ts';
 import { Dialog, Icon } from './ui.tsx';
@@ -57,7 +58,7 @@ function Changes({ version, titles }: Offer) {
 function Ring({ fraction }: { fraction: number }) {
   const circle = { cx: 16, cy: 16, r: RING };
   return (
-    <svg className="ring" viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+    <svg className="ring" viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={ICON_LINE_WIDTH} strokeLinecap="round">
       <circle {...circle} opacity="0.22" />
       {fraction > 0 && <circle {...circle} strokeDasharray={`${fraction * LENGTH} ${LENGTH}`} />}
     </svg>

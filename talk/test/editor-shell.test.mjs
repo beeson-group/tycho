@@ -124,7 +124,7 @@ for (const platform of ['mac', 'other']) {
     assert.deepEqual((await items()).slice(0, 2).map((i) => i[0]), ['Undo', 'Redo']);
     const edit = (await items()).map((i) => i[0]);
     const find = edit.indexOf('Find…');
-    assert.deepEqual(edit.slice(find, find + 5), ['Find…', 'Find Next', 'Find Previous', 'Use Selection for Find', 'Replace…'], JSON.stringify(edit));
+    assert.deepEqual(edit.slice(find, find + 4), ['Find…', 'Find Next', 'Find Previous', 'Replace…'], JSON.stringify(edit));
     await press(page, 'ArrowRight');
     assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-menubar [aria-expanded=true]').textContent`), 'Insert');
     await press(page, 'Escape');
@@ -410,7 +410,6 @@ describe('the contrast of muted labels and placeholders', () => {
 
   const js = (v) => JSON.stringify(v);
   const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const exec = (page, id) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)})).then(() => true)`);
 
   async function load(t, platform, scheme, { width = 1600, height = 1000 } = {}) {
@@ -474,18 +473,12 @@ describe('the contrast of muted labels and placeholders', () => {
 
   for (const platform of ['other']) {
     for (const scheme of SCHEMES) {
-      test(`the placeholders of Find and of the Object List have a contrast of 4.5:1 (${platform}, ${scheme})`, async (t) => {
+      test(`the placeholders of Find have a contrast of 4.5:1 (${platform}, ${scheme})`, async (t) => {
         const page = await load(t, platform, scheme);
-        const seen = [];
         await exec(page, 'find.open');
         await frames(page);
-        seen.push(...(await page.evaluate(PLACEHOLDERS)));
-        await exec(page, 'find.close');
-        await exec(page, 'view.objects');
-        await frames(page);
-        seen.push(...(await page.evaluate(PLACEHOLDERS)));
-        const names = seen.map((r) => r.what);
-        assert.ok(names.includes('Find') && names.includes('Search'), js(names));
+        const seen = await page.evaluate(PLACEHOLDERS);
+        assert.ok(seen.some((r) => r.what === 'Find'), js(seen));
         assert.deepEqual(below(seen, 4.5), []);
         assert.equal(await render(page), page.source);
         assert.deepEqual(page.errors, []);
@@ -545,33 +538,6 @@ describe('the contrast of muted labels and placeholders', () => {
         assert.deepEqual(page.errors, []);
       });
     }
-  }
-
-  async function resize(page, width, height) {
-    await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    await sleep(150);
-    await frames(page);
-  }
-
-  const OUTSIDE = `[...document.querySelectorAll('.beeson-edit-top [data-at]')].filter((el) => { const r = el.getBoundingClientRect(); return r.left < -0.5 || r.right > innerWidth + 0.5 || !r.width; }).map((el) => el.dataset.command ?? el.className)`;
-
-  for (const platform of ['other']) {
-    test(`while Customize Toolbar is open, every toolbar item stays inside a window made narrow (${platform})`, async (t) => {
-      const page = await load(t, platform, 'light', { width: 1600, height: 800 });
-      await exec(page, 'view.customizeToolbar');
-      await page.waitFor(`!document.querySelector('.beeson-edit-customize').hidden`);
-      await frames(page);
-      for (const width of [900, 760]) {
-        await resize(page, width, 700);
-        assert.deepEqual(await page.evaluate(OUTSIDE), [], `toolbar items lie past the window at ${width} px`);
-      }
-      await resize(page, 1600, 800);
-      assert.ok(!(await page.evaluate(`document.querySelector('.beeson-edit-top').classList.contains('compact')`)), 'the labels are not drawn again at 1600 px');
-      assert.deepEqual(await page.evaluate(OUTSIDE), []);
-      await exec(page, 'view.customizeToolbar');
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
   }
 });
 

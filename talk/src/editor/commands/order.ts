@@ -307,25 +307,24 @@ async function applyPlan(app: App, plan: Plan): Promise<void> {
   });
 }
 
-function changes(app: App, slide: Element | null, els: Set<Element>, o: Order, solved = true): boolean {
-  const known = asked?.find((a) => a.slide === slide && a.o === o && a.solved === solved && same(a.els, [...els]));
+function changes(app: App, slide: Element | null, els: Set<Element>, o: Order): boolean {
+  const known = asked?.find((a) => a.slide === slide && a.o === o && same(a.els, [...els]));
   if (known) return known.value;
   if (!asked) queueMicrotask(() => (asked = null));
   asked ??= [];
   const list = slide ? (asked.find((a) => a.slide === slide)?.list ?? layersOf(app, slide)) : [];
   const target = targetOf(list, els, o);
-  const value = !same(seen(target), seen(list)) && (!solved || !!planOf(app, target, [...els], true));
-  asked.push({ slide, els: [...els], o, solved, list, value });
+  const value = !same(seen(target), seen(list)) && !!planOf(app, target, [...els], true);
+  asked.push({ slide, els: [...els], o, list, value });
   return value;
 }
-let asked: { slide: Element | null; els: Element[]; o: Order; solved: boolean; list: Element[]; value: boolean }[] | null = null;
+let asked: { slide: Element | null; els: Element[]; o: Order; list: Element[]; value: boolean }[] | null = null;
 
-async function arrange(app: App, slide: Element, els: Element[], o: Order): Promise<boolean> {
+async function arrange(app: App, slide: Element, els: Element[], o: Order): Promise<void> {
   const list = layersOf(app, slide);
   const target = targetOf(list, new Set(els), o);
   const plan = same(seen(target), seen(list)) ? null : planOf(app, target, els);
   if (plan) await applyPlan(app, plan);
-  return !!plan;
 }
 
 export async function overShapes(app: App, el: Element): Promise<void> {
@@ -336,22 +335,6 @@ export async function overShapes(app: App, el: Element): Promise<void> {
 export async function toFront(app: App, el: Element): Promise<void> {
   const slide = el.closest('section');
   if (slide) await arrange(app, slide, [el], 'front');
-}
-
-export const canStep = (app: App, el: Element, up: boolean): boolean => changes(app, el.closest('section'), new Set([el]), up ? 'forward' : 'backward', false);
-
-export function layerLimit(app: App, el: Element, up: boolean, selected: Set<Element>): Element | null {
-  const slide = el.closest('section');
-  const list = slide ? layersOf(app, slide) : [];
-  const target = targetOf(list, selected, up ? 'front' : 'back');
-  const k = list.indexOf(el);
-  const passed = list.filter((s, i) => !selected.has(s) && !hidden(s) && (up ? i > k : i < k && target.indexOf(s) > target.indexOf(el)));
-  return (up ? passed.at(-1) : passed[0]) ?? null;
-}
-
-export async function stepLayer(app: App, el: Element, up: boolean): Promise<boolean> {
-  const slide = el.closest('section');
-  return !!slide && arrange(app, slide, [el], up ? 'forward' : 'backward');
 }
 
 const selectedEls = (app: App): Element[] => {
@@ -472,7 +455,6 @@ const CHANGES = new RegExp([
   '^(figure|image|media|code|surface|line|shape|backdrop|math|text|theorem)\\.',
   '^arrange\\.(?!(lock|unlock|toggleLock)$)',
   '^table\\.(?!(select|extend|cell\\.))',
-  '^steps\\.(set|add|remove|start|delay|deliver|listDelivery|final|move|earlier|later|effect)$',
   '^(edit\\.cut|selection\\.editText|insert\\.stack)$',
 ].join('|'));
 const INSIDE = /^(edit\.paste(AndMatchStyle)?|element\.delete)$/;

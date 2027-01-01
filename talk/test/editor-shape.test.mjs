@@ -79,8 +79,6 @@ describe('shapes made by Insert > Shape', () => {
 
   const caretBack = (page) => page.evaluate(`(() => { const p = Reveal.getCurrentSlide().querySelector('.shape p'); p.focus(); const r = document.createRange(); r.selectNodeContents(p); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r); })()`);
 
-  const objectNames = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-objects .row')].map((r) => r.textContent.trim())`);
-
   test('the scope rule takes the width and the height of a shape in px, and the template of a shape is in it', () => {
     assert.equal(declarationProblem('div', ['shape', 'rounded'], 'height', '127px'), null);
     assert.equal(declarationProblem('div', ['shape'], 'width', '525px'), null);
@@ -354,12 +352,8 @@ describe('shapes made by Insert > Shape', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a shape is named in the Object List, moved, copied, grouped, locked, and ordered byte for byte, on ${platform}`, async () => {
+    if (platform === 'other') test(`a shape is moved, copied, grouped, locked, and ordered byte for byte, on ${platform}`, async () => {
       const page = await shapePage(platform, EVERY);
-      if (!(await state(page, 'view.objects')).checked) await exec(page, 'view.objects');
-      await frames(page);
-      const names = await objectNames(page);
-      for (const n of ['Rounded Rectangle: Goal', 'Rectangle', 'Ellipse', 'Triangle', 'Block Arrow', 'Double Block Arrow', 'Brace', 'Plus', 'Equals']) assert.ok(names.includes(n), `${n} in ${names}`);
       const r = await screen(page, 750, 340);
       await clickText(page, r);
       await frames(page);
@@ -1108,12 +1102,8 @@ describe('braces, double clicks, and lists in shapes', () => {
   const ORDER = [['Objects'], ['A paragraph.'], ['Back'], ['Locked'], ['One'], ['Two'], ['line']];
 
   for (const platform of PLATFORMS) {
-    test(`Tab and Shift+Tab select the next and the previous object in the order of the Object List, from back to front, around both ends (${platform})`, async (t) => {
+    test(`Tab and Shift+Tab select the next and the previous object in the order of their layers, from back to front, around both ends (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
-      await exec(page, 'view.objects');
-      await frames(page);
-      const rows = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-objects .row')].map((r) => r.textContent.trim())`);
-      assert.deepEqual(rows, ['Line', 'Rounded Rectangle: Two', 'Rounded Rectangle: One', 'Ellipse: Locked', 'Rectangle: Back', 'Text: A paragraph.', 'Text: Objects']);
       await clickText(page, await wordAt(page, '.reveal section.present .shape p', 'Back'));
       await frames(page);
       assert.deepEqual(await selected(page), ['Back']);

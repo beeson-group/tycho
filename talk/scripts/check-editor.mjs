@@ -507,17 +507,6 @@ try {
     return `table ${shape[1]} by ${shape[0]}, Tab from ${js(c0)} to ${js(c1)}, Esc selects the table, undone`;
   });
 
-  await check('smoke: View > Object List lists the elements of the slide', async () => {
-    await load(4);
-    await openBar('View');
-    await choose('Object List');
-    expect(await within(`!!document.querySelector('.beeson-edit-objects:not([hidden]) [role=treeitem]')`, 3000), 'the object list is not shown');
-    const rows = await evaluate(`[...document.querySelectorAll('.beeson-edit-objects [role=treeitem] .name')].map((n) => n.textContent)`);
-    expect(rows.length > 0, 'the list is empty');
-    await byteExact('after the list');
-    return `${rows.length} rows: ${rows.join(' | ').slice(0, 80)}`;
-  });
-
   await check('smoke: Help > Keyboard Shortcuts opens the sheet, and Esc closes it', async () => {
     await load(2);
     await openBar('Help');

@@ -974,9 +974,7 @@ describe('layers over a backdrop, and the kind of a turned line', () => {
       assert.deepEqual(await sel(page), ['svg']);
       page.source = await render(page);
       await openTurned(page, `${S} > svg.line:last-of-type`, page.source.match(/<svg class="line"[^>]*width="800"[^>]*>/)[0], 'rotate: 30deg');
-      await exec(page, 'view.objects');
-      await frames(page);
-      await click(page, '.beeson-edit-objects .row');
+      await press(page, 'Shift+Tab');
       await frames(page);
       assert.deepEqual(await sel(page), ['svg']);
       const ends = () => page.evaluate(`(() => {

@@ -12,7 +12,6 @@ export const INSPECTOR_KEY = 'beeson-inspector';
 const INSPECTOR_W = 288;
 export const SOLO = `(max-width: ${2 * (NAV_MIN + INSPECTOR_W) - 0.02}px)`;
 export const COMMENTS_KEY = 'beeson-session-comments-pane';
-export const TOOLBAR_KEY = 'beeson-toolbar-hidden';
 export const TITLE_H = 28;
 export const TOOLBAR_H = 52;
 export const STATUS_H = 28;
@@ -26,15 +25,14 @@ const TOKENS_LIGHT = `--ed-bg: #f7f7f8; --ed-panel: #fff; --ed-text: #1d1d1f; --
 const TOKENS_DARK = `--ed-bg: #2b2b2d; --ed-panel: #232325; --ed-text: #ececee; --ed-muted: #a6a6ab; --ed-faint: #5e5e63; --ed-line: #3b3b3e; --ed-canvas: #1a1a1c; --ed-select: #9d47d8; --ed-on-select: #fff; --ed-highlight: #48484c; --ed-ink: #f2f2f4; --ed-on-ink: #1d1d1f; --ed-guide: #f08050; --ed-error: #ff6961; --ed-menu: rgba(44, 44, 46, 0.94); --ed-menu-line: rgba(255, 255, 255, 0.12); --ed-control: #3a3a3c; --ed-control-line: #4a4a4e; --ed-segment: #636366; --ed-focus: #c94fe6; --ed-hover: rgba(255, 255, 255, 0.07); --ed-pressed: rgba(255, 255, 255, 0.13); --ed-edge: rgba(255, 255, 255, 0.14); color-scheme: dark;`;
 export const PANES = ':is(.beeson-steps, .beeson-format, .beeson-comments, .beeson-history-panel)';
 
-const SIZES = ['--ed-nav-col', '--ed-insp-col', '--ed-insp-row', '--ed-notes-row', '--ed-people-row', '--ed-tool-row', '--ed-top-row'];
+const SIZES = ['--ed-nav-col', '--ed-insp-col', '--ed-insp-row', '--ed-notes-row', '--ed-people-row', '--ed-top-row'];
 const SIZED = ':is(body, .beeson-edit-titlebar, .beeson-edit-peek, .beeson-edit-resize, .beeson-find, .beeson-edit-room)';
 
 const CSS = `
 ${SIZES.map((p) => `@property ${p} { syntax: '*'; inherits: false; }`).join('\n')}
 html:root.beeson-editor { ${TOKENS_LIGHT} --ed-switch-row: ${SWITCH_H}px; --ed-font: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; }
 @media (prefers-color-scheme: dark) { html:root.beeson-editor { ${TOKENS_DARK} } }
-html.beeson-editor ${SIZED} { --ed-nav-col: 0px; --ed-insp-col: 0px; --ed-insp-row: 0px; --ed-notes-row: 0px; --ed-people-row: 0px; --ed-tool-row: ${TOOLBAR_H}px; --ed-top-row: calc(${TITLE_H}px + var(--ed-people-row) + var(--ed-tool-row) + 1px); }
-html.beeson-editor.beeson-no-toolbar ${SIZED} { --ed-tool-row: 0px; }
+html.beeson-editor ${SIZED} { --ed-nav-col: 0px; --ed-insp-col: 0px; --ed-insp-row: 0px; --ed-notes-row: 0px; --ed-people-row: 0px; --ed-top-row: calc(${TITLE_H + TOOLBAR_H + 1}px + var(--ed-people-row)); }
 html.beeson-editor.beeson-nav ${SIZED} { --ed-nav-col: clamp(${NAV_MIN}px, calc(50vw - var(--ed-insp-col)), var(--ed-nav-w, ${NAV_DEFAULT}px)); }
 html.beeson-editor${PANES} ${SIZED} { --ed-insp-col: ${INSPECTOR_W}px; }
 html.beeson-editor.beeson-notes ${SIZED} { --ed-notes-row: var(--beeson-pane, 200px); }
@@ -87,7 +85,6 @@ export function reserve(): void {
   html.classList.toggle('beeson-nav', navShown());
   html.classList.toggle('beeson-comments', commentsShown());
   html.classList.toggle('beeson-format', formatShown() && !commentsShown());
-  html.classList.toggle('beeson-no-toolbar', stored(TOOLBAR_KEY) === '1');
   html.style.setProperty('--ed-nav-w', `${navWidth()}px`);
 }
 

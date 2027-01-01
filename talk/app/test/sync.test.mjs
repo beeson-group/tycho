@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { EarlierTexts } from '../../src/edit/earlier.ts';
-import { checksum } from '../../src/session/patch.ts';
 import { parseVersion } from '../../src/session/protocol.ts';
 import { PersonKey, randomBytes, TalkKey, toBase64Url } from '../../src/sync/seal.ts';
 import { SyncAccount } from '../../src/sync/talk.ts';
@@ -14,12 +14,11 @@ import { random } from '../../test/helpers/devices.mjs';
 import { startDeviceServer } from '../server/device-server.ts';
 import {
   bytes,
+  childServer,
   code,
   connection,
   count,
   DECK,
-  env,
-  fakeGithub,
   filesIn,
   newWord,
   REPO_ROOT,
@@ -29,10 +28,12 @@ import {
   syncServer,
   textOf,
   together,
+  until,
   writeWord,
 } from './helpers/sync.mjs';
 
-const DAY = 24 * 60 * 60 * 1000;
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
 
 test('a sealed text is opened only with the key, the talk, and the label with which it was sealed', async () => {
   const key = await TalkKey.make('talk-one');
@@ -219,58 +220,107 @@ test('a session is ended by its device, and the other sessions of the account go
 
 async function signsIn(t) {
   const server = await syncServer(t);
-  const signIn = async (address, token = 'gho_unknown') => {
-    const answer = await fetch(`${server.url}/api/sync/sign-in`, { method: 'POST', headers: { 'cf-connecting-ip': address }, body: JSON.stringify({ token }) });
-    const { session, code } = await answer.json();
-    return session ? 'session' : code;
+  let unknown = 0;
+  const signIn = async (address, token = `gho_unknown${unknown++}`, session = '') => {
+    const headers = { 'cf-connecting-ip': address, ...(session && { authorization: `Bearer ${session}` }) };
+    const answer = await fetch(`${server.url}/api/sync/sign-in`, { method: 'POST', headers, body: JSON.stringify({ token }) });
+    const { code, ...signedIn } = await answer.json();
+    if (signedIn.session) signIn.session = signedIn.session;
+    return signedIn.session ? 'session' : code;
   };
-  return { server, signIn, checks: () => server.github.asked.filter((one) => one.includes('/token')).length };
+  const later = () => t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 10 * MINUTE });
+  return { server, signIn, later, checks: () => server.github.asked.filter((one) => one.includes('/token')).length };
 }
 
-test('60 failed sign-ins of one address are checked at GitHub in ten minutes, and the next is refused', async (t) => {
-  const { server, signIn, checks } = await signsIn(t);
+test('ten failed sign-ins of one network are checked at GitHub in ten minutes, and the next is refused', async (t) => {
+  const { signIn, later, checks } = await signsIn(t);
   for (const [first, last, other] of [
     ['203.0.113.7', '203.0.113.7', '203.0.113.8'],
     ['2001:db8:1:2::1', '2001:db8:1:2:3:4:5:6', '2001:db8:1:3::1'],
   ]) {
-    server.github.asked.length = 0;
-    for (let i = 0; i < 60; i++) assert.equal(await signIn(first), 'token');
+    const before = checks();
+    for (let i = 0; i < 10; i++) assert.equal(await signIn(first), 'token');
     assert.equal(await signIn(last), 'too-many');
-    assert.equal(checks(), 60);
+    assert.equal(checks() - before, 10);
     assert.equal(await signIn(other), 'token');
   }
-  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 10 * 60 * 1000 });
+  later();
   assert.equal(await signIn('203.0.113.7'), 'token');
 });
 
-test('a hundred people sign in at once behind one address, on which others have failed before', async (t) => {
+test('a hundred people sign in at once from a known network, in which others have failed before', async (t) => {
   const { server, signIn } = await signsIn(t);
-  for (let i = 0; i < 59; i++) await signIn('203.0.113.7');
+  assert.equal(await signIn('203.0.113.7', server.github.token('ann')), 'session');
+  for (let i = 0; i < 9; i++) await signIn('203.0.113.7');
   const tokens = Array.from({ length: 100 }, (_, i) => server.github.token(`person${i}`));
   const answers = await Promise.all(tokens.map((token) => signIn('203.0.113.7', token)));
   assert.deepEqual(new Set(answers), new Set(['session']));
   assert.equal(await signIn('203.0.113.7'), 'token');
-  assert.equal(await signIn('203.0.113.7', tokens[0]), 'too-many');
+  assert.equal(await signIn('203.0.113.7', server.github.token('ben')), 'too-many');
 });
 
 test('failed sign-ins that are sent at once are counted before the next ones are checked', async (t) => {
   const { signIn, checks } = await signsIn(t);
   const answers = await Promise.all(Array.from({ length: 100 }, () => signIn('203.0.113.7')));
   assert.ok(answers.includes('too-many'));
-  assert.ok(checks() < 80, `${checks()} sign-ins were checked`);
+  assert.ok(checks() < 30, `${checks()} sign-ins were checked`);
 });
 
-test('after 600 failed sign-ins of all addresses together, only an address without a failed sign-in is still checked', async (t) => {
-  const { server, signIn, checks } = await signsIn(t);
-  for (let i = 0; i < 60; i++) await Promise.all(Array.from({ length: 10 }, (_, k) => signIn(`2001:db8:1:${k}::1`)));
-  for (let k = 0; k < 10; k++) assert.equal(await signIn(`2001:db8:1:${k}::1`), 'too-many');
-  assert.equal(checks(), 600);
-  assert.equal(await signIn('2001:db8:2::1', server.github.token('ann')), 'session');
-  assert.equal(await signIn('2001:db8:3::1'), 'token');
-  assert.equal(await signIn('2001:db8:3::1', server.github.token('ben')), 'too-many');
-  assert.equal(checks(), 602);
-  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 10 * 60 * 1000 });
-  assert.equal(await signIn('2001:db8:3::1', server.github.token('ben')), 'session');
+test('many addresses do not close the sign-in for a known network or for a person with a valid session, and the checks at GitHub are bounded', async (t) => {
+  const { server, signIn, later, checks } = await signsIn(t);
+  const { token } = server.github;
+  const known = Array.from({ length: 22 }, (_, i) => `198.51.100.${i}`);
+  for (const [i, address] of known.entries()) assert.equal(await signIn(address, token(`person${i}`)), 'session');
+  const { session } = signIn;
+  const flood = async (addresses) => {
+    for (let i = 0; i < addresses.length; i += 50) await Promise.all(addresses.slice(i, i + 50).map((address) => signIn(address)));
+  };
+  await flood(Array.from({ length: 600 }, (_, i) => `2001:db8:${i}::1`));
+  assert.equal(checks(), 100);
+  assert.equal(await signIn('203.0.113.7', token('ann')), 'too-many');
+  assert.equal(await signIn(known[0], token('ann')), 'session');
+  assert.equal(await signIn('203.0.113.7', token('person21'), session), 'session');
+  assert.equal(await signIn('203.0.113.9', token('person21'), session), 'too-many');
+
+  await flood(known.slice(1, 21).flatMap((address) => Array(10).fill(address)));
+  assert.equal(checks(), 301);
+  assert.equal(await signIn(known[21], token('ben')), 'too-many');
+  later();
+  for (const address of [known[21], '203.0.113.9']) assert.equal(await signIn(address, token('ben')), 'session');
+});
+
+test('a valid session is renewed from a network in which too many sign-ins have failed', async (t) => {
+  const { server, signIn } = await signsIn(t);
+  assert.equal(await signIn('203.0.113.7', server.github.token('ann')), 'session');
+  const { session } = signIn;
+  for (let i = 0; i < 10; i++) await signIn('203.0.113.7');
+  assert.equal(await signIn('203.0.113.7', server.github.token('ann')), 'too-many');
+  assert.equal(await signIn('203.0.113.7', server.github.token('ann'), 'another session'), 'too-many');
+  assert.equal(await signIn('203.0.113.7', server.github.token('ann'), session), 'session');
+});
+
+test('a token is checked at GitHub once in ten minutes, also when it is sent at once, and is not on the disk', async (t) => {
+  const { server, signIn, later, checks } = await signsIn(t);
+  const good = server.github.token('ann');
+  for (const [token, answer] of [
+    [good, 'session'],
+    ['gho_refused', 'token'],
+  ]) {
+    const before = checks();
+    const answers = await Promise.all(Array.from({ length: 15 }, () => signIn('203.0.113.7', token)));
+    answers.push(await signIn('203.0.113.8', token));
+    assert.deepEqual(new Set(answers), new Set([answer]));
+    assert.equal(checks() - before, 1);
+  }
+  assert.equal(await signIn('203.0.113.7', server.github.token('ben')), 'session');
+  for (const token of [good, 'gho_refused']) {
+    const hash = createHash('sha256').update(token).digest('hex');
+    for (const { bytes } of filesIn(server.dir)) assert.ok(!bytes.includes(token) && !bytes.includes(hash));
+  }
+  later();
+  const before = checks();
+  assert.equal(await signIn('203.0.113.7', good), 'session');
+  assert.equal(checks() - before, 1);
 });
 
 test('20 sign-ins are checked at GitHub at once, and the others wait for their turn', async (t) => {
@@ -295,10 +345,11 @@ test('20 sign-ins are checked at GitHub at once, and the others wait for their t
   assert.equal(checked, 50);
 });
 
-test('a sign-in is not counted while GitHub does not answer', async (t) => {
-  const { server, signIn } = await signsIn(t);
+test('a sign-in is not counted as failed while GitHub does not answer, and its token is checked again', async (t) => {
+  const { server, signIn, checks } = await signsIn(t);
   const token = server.github.token('ann', { scopes: undefined, down: true });
-  for (let i = 0; i < 70; i++) assert.equal(await signIn('203.0.113.7', token), 'github');
+  for (let i = 0; i < 30; i++) assert.equal(await signIn('203.0.113.7', token), 'github');
+  assert.equal(checks(), 30);
   assert.equal(await signIn('203.0.113.7', server.github.token('ann')), 'session');
 });
 
@@ -377,18 +428,27 @@ test('a change is given to a waiting device at once', { timeout: 60_000 }, async
   assert.ok(second.text.includes('New words'));
 });
 
-test('two people who change the same words at the same time have the same text, with the words that came last', async (t) => {
+test('two people who replace the same words at the same time have the words of one of them, and the words of the other are held for them', async (t) => {
   const server = await syncServer(t);
-  const [first, second] = await together(await server.person('ann'), await server.person('ben'));
-  await settle(first, second);
-  first.edit(first.text.replace('Words of slide 0', 'Words of Ann'));
-  second.edit(second.text.replace('Words of slide 0', 'Words of Ben'));
-  await first.send();
-  await second.send();
-  await settle(first, second);
-  assert.equal(first.text, second.text);
-  assert.equal(count(first.text, 'Words of Ben'), 1);
-  assert.equal(count(first.text, 'Ann'), 0);
+  const people = [await server.person('ann'), await server.person('ben')];
+  for (const order of [
+    [0, 1],
+    [1, 0],
+  ])
+    for (const isReceived of [true, false]) {
+      const talks = await together(...people);
+      await settle(...talks);
+      const words = ['Words of Ann', 'Words of Ben'];
+      for (const [i, talk] of talks.entries()) talk.edit(talk.text.replace('Words of slide 0', words[i]).replace(`Slide ${i + 2}`, `Title ${i}`));
+      const [first, second] = order.map((i) => talks[i]);
+      await first.send();
+      await (isReceived ? second.receive() : second.send());
+      await settle(first, second);
+      const text = DECK.replace('Words of slide 0', words[order[0]]).replace('Slide 2', 'Title 0').replace('Slide 3', 'Title 1');
+      for (const talk of [...talks, await people[0].open(first.id)]) assert.equal(talk.text, text);
+      assert.deepEqual([first.asides.length, second.asides.map(({ base }) => base)], [0, [DECK]]);
+      assert.ok(second.asides[0].mine.includes(words[order[1]]));
+    }
 });
 
 test('several people type at the same time, and each word is in the talk of everybody once', async (t) => {
@@ -519,32 +579,8 @@ test('an agent that saves a text it read earlier does not remove the edits of ot
 });
 
 test('every confirmed letter is in the talk after the server was killed (#941)', async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'tycho-talk-killed-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const github = await fakeGithub(t);
-  let child;
-  const start = async (port) => {
-    child = spawn(process.execPath, ['--experimental-strip-types', join(REPO_ROOT, 'app', 'server', 'main.ts')], {
-      env: { ...env(root, github), TYCHO_TALK_PORT: String(port) },
-      stdio: ['ignore', 'ignore', 'pipe'],
-    });
-    return new Promise((done, fail) => {
-      let said = '';
-      child.once('exit', () => fail(new Error(said)));
-      child.stderr.on('data', (data) => {
-        const found = /listening on (http:\S+)/.exec((said += data));
-        if (found) done(found[1]);
-      });
-    });
-  };
-  const kill = async () => {
-    if (child.exitCode !== null || child.signalCode) return;
-    const gone = new Promise((done) => child.once('exit', done));
-    child.kill('SIGKILL');
-    await gone;
-  };
-  const url = await start(0);
-  t.after(kill);
+  const server = await childServer(t);
+  const { url, github } = server;
   const people = [await signedIn(url, github, 'ann'), await signedIn(url, github, 'ben')];
   let letters = 0;
   for (let round = 0; round < 3; round++) {
@@ -561,17 +597,50 @@ test('every confirmed letter is in the talk after the server was killed (#941)',
         }
       }
     });
-    while (Math.min(...confirmed) < 10 * (round + 1)) await new Promise((done) => setTimeout(done, 5));
-    await kill();
+    await until(() => Math.min(...confirmed) >= 10 * (round + 1));
+    await server.kill();
     await Promise.all(authors);
     letters += confirmed[0] + confirmed[1];
-    assert.equal(await start(new URL(url).port), url);
+    await server.start();
+    assert.equal(server.url, url);
     const { text } = await people[0].open(talks[0].id);
     for (const author of [0, 1]) for (let i = 1; i <= confirmed[author]; i++) assert.ok(text.includes(`${'ab'[author]}${i}x`), `${'ab'[author]}${i}`);
     await settle(...talks);
     assert.equal(talks[0].text, talks[1].text);
   }
   t.diagnostic(`${letters} confirmed letters`);
+});
+
+test('no device has a change that the server lost when it was ended between the commit and the flush', { timeout: 60_000 }, async (t) => {
+  const server = await childServer(t);
+  const [ann, ben] = [await signedIn(server.url, server.github, 'ann'), await signedIn(server.url, server.github, 'ben')];
+  const [first, second] = await together(ann, ben);
+  await settle(first, second);
+  server.copy();
+  server.hold();
+  const stored = () => rows(server, 'SELECT count(*) AS n FROM changes')[0].n;
+  const before = stored();
+  first.edit(first.text.replace('Words of slide 0', 'Words that were lost'));
+  const answered = [];
+  const asked = [
+    ['the feed that waited', () => second.receive(20_000)],
+    ['the author', () => first.send()],
+  ].map(([who, ask]) => ask().then(() => answered.push(who)));
+  await until(() => stored() > before);
+  asked.push(ben.open(second.id).then(() => answered.push('a new device')));
+  asked.push(second.receive().then(() => answered.push('a new feed')));
+  await new Promise((next) => setTimeout(next, 300));
+  assert.deepEqual(answered, []);
+  const ended = Promise.allSettled(asked);
+  await server.kill();
+  await ended;
+  assert.deepEqual(answered, []);
+  assert.equal(second.text, DECK);
+  assert.equal(first.unsent, true);
+  server.putBack();
+  await server.start();
+  await settle(first, second);
+  for (const talk of [first, second]) assert.equal(talk.text, DECK.replace('Words of slide 0', 'Words that were lost'));
 });
 
 test('the server stops at its start below the release of Node.js that package.json names, with one message', async () => {
@@ -612,7 +681,7 @@ test('a change that cannot be opened is passed over by every device, and the edi
   assert.equal(parseVersion(first.version).n, n + 2);
 });
 
-test('newer edits are sent again after an older copy was put back on the server (#942)', async (t) => {
+test('after an older copy was put back, every device has the text of the server, and keeps its own text beside it (#942)', async (t) => {
   const server = await syncServer(t);
   const [first, second] = await together(await server.person('ann'), await server.person('ben'));
   first.edit(first.text.replace('Words of slide 0', 'Words before the copy'));
@@ -621,13 +690,17 @@ test('newer edits are sent again after an older copy was put back on the server 
   const older = await server.copy();
   second.edit(second.text.replace('Words of slide 1', 'Words after the copy'));
   await settle(first, second);
+  const { text } = first;
   await first.write('comments', bytes('newer comment'));
   const { version } = first.parts.get('comments');
   second.edit(second.text.replace('Words of slide 2', 'Words not yet sent'));
+  const unsent = second.text;
   await server.putBack(older);
   await settle(first, second);
-  assert.equal(first.text, second.text);
-  for (const words of ['Words before the copy', 'Words after the copy', 'Words not yet sent']) assert.equal(count(first.text, words), 1, words);
+  for (const talk of [first, second])
+    assert.equal(talk.text, DECK.replace('Words of slide 0', 'Words before the copy').replace('Words of slide 2', 'Words not yet sent'));
+  assert.deepEqual(first.asides, [{ base: text, mine: text }]);
+  assert.deepEqual(second.asides, [{ base: text, mine: unsent }]);
   assert.equal(first.knows(version), false);
   assert.equal(first.knows(first.parts.get('comments').version), true);
   await first.write('comments', bytes('newer comment'));
@@ -635,69 +708,46 @@ test('newer edits are sent again after an older copy was put back on the server 
   assert.equal(textOf(await second.read('comments')), 'newer comment');
 });
 
-test('no edit is lost when an older copy is put back while three people type (#942)', async (t) => {
+test('a change that was stored and is not in the older copy is sent again when its device has not received it', async (t) => {
   const server = await syncServer(t);
-  const people = [await server.person('ann'), await server.person('ben'), await server.person('cy')];
-  const counts = { words: 0, lost: 0, doubled: 0 };
-  for (let seed = 1; seed <= 20; seed++) {
-    const r = random(seed);
-    const talks = await together(...people);
-    for (const talk of talks) talk.foldAfter = 15;
-    const words = [];
-    const type = async (n) => {
-      for (let i = 0; i < n; i++) {
-        words.push(newWord());
-        writeWord(talks[r.int(3)], r, words.at(-1));
-        if (r.chance(0.8)) await talks[r.int(3)].sync();
-      }
-    };
-    await type(20);
-    const older = await server.copy();
-    await type(20);
-    if (r.chance(0.5)) await talks[r.int(3)].send();
-    await server.putBack(older);
-    await type(15);
-    await settle(...talks);
-    for (const talk of talks) assert.equal(talk.text, talks[0].text, `seed ${seed}`);
-    const times = words.map((word) => count(talks[0].text, word));
-    counts.words += words.length;
-    counts.lost += times.filter((n) => n === 0).length;
-    counts.doubled += times.filter((n) => n > 1).length;
-  }
-  t.diagnostic(JSON.stringify(counts));
-  assert.deepEqual([counts.lost, counts.doubled], [0, 0]);
+  const [first, second] = await together(await server.person('ann'), await server.person('ben'));
+  await settle(first, second);
+  const older = await server.copy();
+  first.edit(first.text.replace('Words of slide 0', 'Words of Ann'));
+  assert.equal(await first.send(), true);
+  await server.putBack(older);
+  await settle(first, second);
+  for (const talk of [first, second]) assert.equal(talk.text, DECK.replace('Words of slide 0', 'Words of Ann'));
+  assert.deepEqual(first.asides, []);
 });
 
-test('the edits of more than 1,000 devices are sent again after an older copy was put back', async (t) => {
+test('a device whose changes were all lost with an older copy has the text of the server and its own beside it', async (t) => {
   const server = await syncServer(t);
   const ann = await server.person('ann');
   const talk = await ann.create(DECK);
-  talk.foldAfter = Infinity;
-  const at = DECK.indexOf('.</p>');
-  let text = DECK;
-  const change = async (i) => {
-    const client = toBase64Url(randomBytes(12));
-    const { n: base } = parseVersion(talk.version);
-    const content = { sum: checksum(text), patches: [{ start: at, end: at, text: ` c${i}` }] };
-    await ann.request(
-      'POST',
-      `talks/${talk.id}/changes?client=${client}&seq=1&base=${talk.version}`,
-      await talk.key.seal(`change ${client} 1 ${base}`, bytes(JSON.stringify(content))),
-    );
-    await talk.receive();
-    text = talk.text;
-  };
-  for (let i = 0; i < 60; i++) await change(i);
   const older = await server.copy();
-  for (let i = 60; i < 1070; i++) await change(i);
-  assert.equal(count(text, ' c'), 1070);
+  talk.foldAfter = 5;
+  for (let i = 0; i < 12; i++) {
+    talk.edit(DECK.replace('Words of slide 0', `Words ${i}`));
+    await talk.sync();
+  }
+  const { text } = talk;
   await server.putBack(older);
-  await settle(talk);
-  assert.equal(talk.text, text);
-  assert.equal((await ann.open(talk.id)).text, text);
+  const other = await ann.open(talk.id);
+  other.foldAfter = 5;
+  for (let i = 0; i < 20; i++) {
+    other.edit(other.text.replace('.</p>', ` v${i}.</p>`));
+    await other.sync();
+  }
+  talk.edit(talk.text.replace('Words of slide 1', 'Words not yet sent'));
+  await settle(talk, other);
+  assert.equal(talk.text, other.text);
+  assert.equal(count(talk.text, 'Words not yet sent'), 1);
+  assert.equal(count(talk.text, 'Words 11'), 0);
+  assert.deepEqual(talk.asides, [{ base: text, mine: text.replace('Words of slide 1', 'Words not yet sent') }]);
 });
 
-test('a viewer whose device is ahead of the server follows the text of the server until an editor sends the newer edits', async (t) => {
+test('a viewer whose device is ahead of the server follows the text of the server', async (t) => {
   const server = await syncServer(t);
   const [ann, ben] = [await server.person('ann'), await server.person('ben')];
   const talk = await ann.create(DECK);
@@ -711,33 +761,10 @@ test('a viewer whose device is ahead of the server follows the text of the serve
   await server.putBack(older);
   await seen.receive();
   assert.equal(seen.text, DECK);
-  await talk.sync();
+  talk.edit(talk.text.replace('Words of slide 1', 'Words of Ann'));
+  await settle(talk);
   await seen.receive();
-  assert.ok(seen.text.includes('Words after the copy'));
-});
-
-test('a device without a common text with the server changes nothing and is told so', async (t) => {
-  const server = await syncServer(t);
-  const ann = await server.person('ann');
-  const talk = await ann.create(DECK);
-  talk.foldAfter = Infinity;
-  const older = await server.copy();
-  for (let i = 0; i < 1010; i++) {
-    talk.edit(DECK.replace('Words of slide 0', `Words ${i}`));
-    await talk.sync();
-  }
-  const { text, version } = talk;
-  await server.putBack(older);
-  const other = await ann.open(talk.id);
-  other.foldAfter = 5;
-  for (let i = 0; i < 12; i++) {
-    other.edit(other.text.replace('.</p>', ` v${i}.</p>`));
-    await other.sync();
-  }
-  await assert.rejects(talk.sync(), code(0, 'apart'));
-  assert.deepEqual([talk.text, talk.version], [text, version]);
-  const unchanged = await ann.open(talk.id);
-  assert.equal(unchanged.text, other.text);
+  assert.equal(seen.text, DECK.replace('Words of slide 1', 'Words of Ann'));
 });
 
 test('the desktop app does not open the store of the server', async (t) => {

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { LARGE } from '../../desktop/sync-files.ts';
 import { SyncThread } from '../../desktop/sync-thread.ts';
-import { copied, desktopOf, FAST, type, until } from './helpers/devices.mjs';
+import { copied, desktopOf, FAST, retitle, type, until } from './helpers/devices.mjs';
 import { appWith, count, keychain, rows, signedIn, statusOf, syncServer } from './helpers/sync.mjs';
 
 const signIn = async (desktop) => {
@@ -220,6 +220,54 @@ test('an edit that was only in the journal when the app was killed is sent after
   type(await openIn(a, 'Quick'), ' quick');
   await startAgain(a, true);
   await until(() => fileIn(b, 'Quick').includes(' quick'), 'the edit on the second device');
+});
+
+test('after a conflict the text of the device is kept over a Sign Out and a restart, until it is removed', async (t) => {
+  const { server, a, b, startAgain } = await twoDesktops(t, ['Both']);
+  const { id } = recordOf(b, 'Both');
+  await b.ask('/api/device/sign-out', 'POST');
+  const sent = () => rows(server, 'SELECT n FROM talks')[0].n;
+  const before = sent();
+  retitle(await openIn(a, 'Both'), 'One title');
+  await until(() => sent() > before, 'the title on the server');
+  const session = await openIn(b, 'Both');
+  retitle(session, 'Another title');
+  await signIn(b);
+  await until(() => session.authority.text.includes('One title'), 'the title of the other device');
+  await until(() => b.syncing.asides(id).length, 'the kept text');
+  const kept = b.syncing.asides(id);
+  assert.deepEqual([kept.length, kept[0].mine.includes('Another title'), kept[0].base.includes('Another title')], [1, true, false]);
+  await b.ask('/api/device/sign-out', 'POST');
+  assert.deepEqual(b.syncing.asides(id), kept);
+  const second = await startAgain(b, true);
+  assert.deepEqual(second.syncing.asides(id), kept);
+  second.syncing.removeAside(id, kept[0].id);
+  const third = await startAgain(second, false);
+  assert.deepEqual(third.syncing.asides(id), []);
+  assert.equal(existsSync(join(third.dataDir, 'synced', kept[0].id)), false);
+});
+
+test('a talk with edits that were not sent has the mark of the device while the server is not reached, also after a restart', async (t) => {
+  const { server, a, startAgain } = await twoDesktops(t, ['Edited', 'Other']);
+  const session = await openIn(a, 'Edited');
+  const sent = () => rows(server, 'SELECT max(n) AS n FROM talks')[0].n;
+  const before = sent();
+  type(session, ' sent');
+  await until(() => sent() > before, 'the word on the server');
+  assert.deepEqual(await a.marks(), { Edited: undefined, Other: undefined });
+  await server.stop();
+  let { news } = a;
+  type(session, ' alone');
+  await until(async () => (await a.marks()).Edited === 'device', 'the mark of the edit');
+  await until(() => a.news > news, 'the home page to be told');
+  assert.deepEqual(await a.marks(), { Edited: 'device', Other: undefined });
+  const again = await startAgain(a, true);
+  assert.deepEqual(await again.marks(), { Edited: 'device', Other: undefined });
+  ({ news } = again);
+  await server.start();
+  await until(async () => !(await again.marks()).Edited, 'the edit to be sent');
+  await until(() => again.news > news, 'the home page to be told');
+  assert.deepEqual(await again.marks(), { Edited: undefined, Other: undefined });
 });
 
 test('news are told at most once a second, and the last of them is not lost', async (t) => {

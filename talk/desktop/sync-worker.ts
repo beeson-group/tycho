@@ -4,10 +4,11 @@ import { open, rm, type FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { parentPort, receiveMessageOnPort, workerData, type MessagePort } from 'node:worker_threads';
 import { operationOf } from '../src/edit/history.ts';
-import { applyEach } from '../src/session/patch.ts';
+import { shift, valid, type Patch } from '../src/session/patch.ts';
 import type { Version } from '../src/session/protocol.ts';
+import { compose, composed, shiftWhole } from '../src/sync/patches.ts';
 import { PersonKey, TalkKey, toBase64Url, utf8, type Bytes } from '../src/sync/seal.ts';
-import { Order, PIECE_BYTES, SyncAccount, SyncError, SyncTalk, type Change, type Source, type Start, type TalkState } from '../src/sync/talk.ts';
+import { PIECE_BYTES, startAt, SyncAccount, SyncError, SyncTalk, type Arrived, type Source, type Start, type TalkState } from '../src/sync/talk.ts';
 import { patient } from './patient.ts';
 import {
   errorOf,
@@ -15,6 +16,7 @@ import {
   type Batch,
   type Content,
   type FromWorker,
+  type KeptAside,
   type Met,
   type PartInfo,
   type Row,
@@ -26,7 +28,9 @@ import {
 import { swapped } from './swapped.ts';
 
 type KeptStart = Omit<Start, 'text'> & { file: string };
-type KeptState = Omit<TalkState, 'parts'> & { time: number };
+type KeptUnsent = Pick<TalkState, 'flight' | 'buffer' | 'base'>;
+type KeptState = Omit<TalkState, 'parts' | keyof KeptUnsent> & { time: number };
+type SavedFrom = { start: KeptStart | null; changes: Arrived[]; time: number };
 type Given<Name extends keyof SyncCalls> = Parameters<SyncCalls[Name]>[0];
 
 export type SyncWorkerData = { dir: string; answers: MessagePort; signal: SharedArrayBuffer };
@@ -34,7 +38,6 @@ export type SyncWorkerData = { dir: string; answers: MessagePort; signal: Shared
 const { dir, answers, signal: shared } = workerData as SyncWorkerData;
 const port = parentPort!;
 const signal = new Int32Array(shared);
-const TRIES = 5;
 
 const post = (message: FromWorker) => port.postMessage(message);
 const closed = () => new SyncError(0, 'closed', 'this talk is not synced any more');
@@ -52,11 +55,14 @@ function writeDurably(path: string, text: string): void {
   }
 }
 
-function keptStart({ text, ...start }: Start): KeptStart {
-  const file = `${randomBytes(6).toString('hex')}.html`;
+function kept(extension: string, text: string): string {
+  const file = `${randomBytes(6).toString('hex')}.${extension}`;
   writeDurably(join(dir, file), text);
-  return { ...start, file };
+  return file;
 }
+
+const keptStart = ({ text, ...start }: Start): KeptStart => ({ ...start, file: kept('html', text) });
+const textIn = (file: string): string => readFileSync(join(dir, file), 'utf8');
 
 async function read(handle: FileHandle, bytes: Uint8Array, start: number): Promise<number> {
   let at = 0;
@@ -106,65 +112,63 @@ function accountFor(stop: AbortSignal): SyncAccount {
   return new SyncAccount({ ...account, key: person, fetch, renew });
 }
 
+type Prepared = { start: KeptStart; rows: Row[]; files: string[] };
+
 class OpenTalk {
   readonly talk: SyncTalk;
   private readonly project: string;
   private readonly stop: AbortController;
   private v: Version | null = null;
-  private mirror = '';
-  private common: string;
-  private start: string;
+  private start: KeptStart | null;
+  private next: Start | null = null;
+  private changes: Arrived[];
+  private arrived: Arrived[] = [];
+  private pending: Patch[] = [];
+  private isBehind = false;
   private parts = '';
   private told = '';
   private time: number;
 
-  constructor(project: string, talk: SyncTalk, stop: AbortController, { common, start = '', time = 0 }: { common: string; start?: string; time?: number }) {
+  constructor(project: string, talk: SyncTalk, stop: AbortController, { start, changes, time }: SavedFrom = { start: null, changes: [], time: 0 }) {
     this.project = project;
     this.talk = talk;
     this.stop = stop;
-    this.common = common;
     this.start = start;
+    this.changes = changes;
     this.time = time;
+    talk.onSave = (changes, start) => this.keep(changes, start);
   }
 
   follow(): this {
-    this.talk.onChange = () => this.meet();
+    const { talk } = this;
+    talk.beforePatches = () => this.look();
+    talk.onPatches = (patches) => void (this.pending = compose(this.pending, patches));
+    talk.onSave = (changes, start) => {
+      this.keep(changes, start);
+      this.save();
+    };
+    const { text, ops } = this.ask(null);
+    const typed = composed(ops);
+    if (valid(typed, talk.text.length)) this.take(typed);
+    if (talk.text !== text) this.take(operationOf(talk.text, text!));
     return this;
   }
 
   close(): void {
     this.stop.abort();
-  }
-
-  batch(): Batch {
-    const { start, again, changes, state } = this.talk.unsaved();
-    const { parts, ...rest } = state;
-    this.time = Math.max(this.time, ...changes.map(({ time }) => time), ...parts.map(({ time }) => time));
-    const rows: Row[] = changes.map((change) => ['change', change.n, JSON.stringify(change)]);
-    if (start) rows.push(['start', '', JSON.stringify(keptStart(start))]);
-    rows.push(['state', '', JSON.stringify({ ...rest, time: this.time } satisfies KeptState)]);
-    const text = JSON.stringify(parts);
-    if (text !== this.parts) rows.push(['parts', '', (this.parts = text)]);
-    return { again, upto: start?.n ?? null, rows };
+    if (talks.get(this.project) === this) talks.delete(this.project);
   }
 
   look(): void {
-    this.absorb(this.ask(null, null));
+    this.take(composed(this.ask(null).ops));
   }
 
-  meet(): void {
-    const batch = this.batch();
-    const start = batch.rows.find(([kind]) => kind === 'start')?.[2];
-    const file = start && (JSON.parse(start) as KeptStart).file;
-    try {
-      this.store(batch);
-    } catch (e) {
-      if (file) rmSync(join(dir, file), { force: true });
-      throw e;
-    }
-    if (!file) return;
-    if (this.start) rmSync(join(dir, this.start), { force: true });
-    this.start = file;
+  settle(): void {
+    if (this.isBehind) this.save();
+  }
+
+  batch(): Batch {
+    return this.batchOf(this.prepared());
   }
 
   result(): SyncResult {
@@ -182,32 +186,78 @@ class OpenTalk {
     return file ? { name, version, file, size } : { name, version, size };
   }
 
-  private store(batch: Batch): void {
-    for (let i = 0; i < TRIES; i++) {
-      const { text } = this.talk;
-      const answer = this.ask(batch, text === this.mirror ? null : operationOf(this.mirror, text));
-      if (answer.stored) this.common = text;
-      this.absorb(answer);
-      if (answer.stored) return;
+  private take(patches: Patch[]): void {
+    if (!patches.length) return;
+    this.talk.change(patches);
+    this.isBehind = true;
+  }
+
+  private keep(changes: Arrived[], start?: Start): void {
+    if (start) [this.next, this.changes, this.arrived] = [start, [], []];
+    this.arrived.push(...changes);
+  }
+
+  private prepared(): Prepared {
+    const { talk, next } = this;
+    const { upto } = talk.state;
+    const changes = [...this.changes, ...this.arrived];
+    let start = this.start!;
+    if (next) start = keptStart(next);
+    else if (upto > start.n) start = keptStart(startAt(upto, { start: { ...start, text: textIn(start.file) }, changes }));
+    const asides = talk.asides.splice(0).map((aside): KeptAside => ({ file: kept('json', JSON.stringify(aside)), time: Date.now() }));
+    const rows = asides.map((aside): Row => ['aside', aside.file, JSON.stringify(aside)]);
+    for (const change of this.arrived) if (change.n > start.n) rows.push(['change', change.n, JSON.stringify(change)]);
+    if (start !== this.start) rows.push(['start', '', JSON.stringify(start)]);
+    return { start, rows, files: [...asides, ...(start === this.start ? [] : [start])].map(({ file }) => file) };
+  }
+
+  private batchOf({ start, rows }: Prepared): Batch {
+    const { parts, flight, buffer, base, ...state } = this.talk.state;
+    this.time = Math.max(this.time, ...this.arrived.map(({ time }) => time), ...parts.map(({ time }) => time));
+    const own: Row[] = [
+      ['state', '', JSON.stringify({ ...state, time: this.time } satisfies KeptState)],
+      ['unsent', '', flight || buffer.length ? JSON.stringify({ flight, buffer, base } satisfies KeptUnsent) : null],
+    ];
+    const text = JSON.stringify(parts);
+    if (text !== this.parts) own.push(['parts', '', text]);
+    return { again: this.next !== null, upto: start.n, rows: [...rows, ...own] };
+  }
+
+  private save(): void {
+    const prepared = this.prepared();
+    const { start, files } = prepared;
+    try {
+      for (;;) {
+        const batch = this.batchOf(prepared);
+        const { ops, stored } = this.ask(batch);
+        if (stored) {
+          this.parts = (batch.rows.find(([kind]) => kind === 'parts')?.[2] as string | undefined) ?? this.parts;
+          break;
+        }
+        const typed = composed(ops);
+        const mine = shiftWhole(typed, this.pending, true);
+        if (!mine) throw closed();
+        this.pending = shift(this.pending, typed, false)!;
+        this.talk.change(mine);
+      }
+    } catch (e) {
+      for (const file of files) rmSync(join(dir, file), { force: true });
+      this.close();
+      throw e;
     }
-    throw new Error('the changes of the server could not be put into this talk');
+    if (this.start && start !== this.start) rmSync(join(dir, this.start.file), { force: true });
+    this.changes = [...this.changes, ...this.arrived].filter(({ n }) => n > start.n);
+    Object.assign(this, { start, next: null, arrived: [], pending: [], isBehind: false });
   }
 
-  private absorb({ v, ops, text }: Exclude<Met, { error: string }>): void {
-    this.v = v;
-    this.mirror = text ?? applyEach(this.mirror, ops!);
-    if (this.mirror === this.common) return;
-    this.talk.edit(this.mirror, this.common);
-    this.common = this.mirror;
-  }
-
-  private ask(batch: Batch | null, patches: ReturnType<typeof operationOf> | null): Exclude<Met, { error: string }> {
+  private ask(batch: Batch | null): Exclude<Met, { error: string }> {
     if (this.stop.signal.aborted) throw closed();
-    post({ meet: { project: this.project, v: this.v, batch, patches } });
+    post({ meet: { project: this.project, v: this.v, batch, patches: batch ? this.pending : [] } });
     Atomics.wait(signal, 0, 0);
     Atomics.store(signal, 0, 0);
     const { message } = receiveMessageOnPort(answers) as { message: Met };
     if ('error' in message) throw message.error === 'closed' ? closed() : new Error(message.error);
+    this.v = message.v;
     return message;
   }
 }
@@ -222,34 +272,37 @@ function of(project: string): OpenTalk {
 
 function starting(project: string): AbortController {
   talks.get(project)?.close();
-  talks.delete(project);
   return new AbortController();
 }
 
 async function openTalk({ project, id, key, saved }: Given<'open'>): Promise<PartInfo[]> {
   const stop = starting(project);
   const on = accountFor(stop.signal);
-  const talkKey = await on.keyOf({ id, key });
-  const { file, ...kept } = JSON.parse(saved.start) as KeptStart;
-  const text = readFileSync(join(dir, file), 'utf8');
-  const start = { ...kept, text };
-  const known = savedTalk(start, saved);
-  const talk = known ? new SyncTalk(on, talkKey, known.talk) : await createdFrom(on, talkKey, start);
-  const open = new OpenTalk(project, talk, stop, { common: known ? talk.text : text, start: file, time: known?.time }).follow();
-  if (!known) open.meet();
+  const from = savedFrom(saved);
+  const start = { ...from.start, text: textIn(from.start.file) };
+  const talk = new SyncTalk(on, await on.keyOf({ id, key }), { ...from, start });
+  const open = new OpenTalk(project, talk, stop, from).follow();
   talks.set(project, open);
+  if (!talk.isStored) await created(talk);
   return open.infos();
 }
 
-function createdFrom(on: SyncAccount, key: TalkKey, { n, text, applied, waiting }: Start): Promise<SyncTalk> {
-  const whole = new Order(text, n, applied, waiting).whole();
-  return on.create(whole.text, key, whole.applied);
+function created(talk: SyncTalk): Promise<void> {
+  return talk.begin().catch((e) => {
+    if (!(e instanceof SyncError) || e.code !== 'taken') throw e;
+    return talk.receive();
+  });
 }
 
-function savedTalk(start: Start, { state, parts, changes }: SavedRows) {
-  if (state === null) return null;
-  const { time, ...rest } = JSON.parse(state) as KeptState;
-  return { time, talk: { start, changes: changes.map((change) => JSON.parse(change) as Change), state: { ...rest, parts: JSON.parse(parts ?? '[]') } } };
+function savedFrom({ start, changes, state, unsent, parts }: SavedRows) {
+  const kept = state === null ? null : (JSON.parse(state) as KeptState);
+  const { flight, buffer, base } = JSON.parse(unsent ?? '{"flight":null,"buffer":[],"base":null}') as KeptUnsent;
+  return {
+    start: JSON.parse(start) as KeptStart,
+    changes: changes.map((change) => JSON.parse(change) as Arrived),
+    state: kept && { ...kept, flight, buffer, base, parts: JSON.parse(parts ?? '[]') as TalkState['parts'] },
+    time: kept?.time ?? 0,
+  };
 }
 
 const calls: { [Name in keyof SyncCalls]: (given: Given<Name>) => ReturnType<SyncCalls[Name]> | Promise<ReturnType<SyncCalls[Name]>> } = {
@@ -260,7 +313,7 @@ const calls: { [Name in keyof SyncCalls]: (given: Given<Name>) => ReturnType<Syn
 
   begin: async ({ text }) => {
     const key = await TalkKey.make();
-    return { id: key.id, key: toBase64Url(await key.wrapFor(person.publicKey)), start: JSON.stringify(keptStart({ n: 0, text, applied: [], waiting: [] })) };
+    return { id: key.id, key: toBase64Url(await key.wrapFor(person.publicKey)), start: JSON.stringify(keptStart({ n: 0, text, applied: [] })) };
   },
 
   open: openTalk,
@@ -268,9 +321,8 @@ const calls: { [Name in keyof SyncCalls]: (given: Given<Name>) => ReturnType<Syn
   arrive: async ({ project, id, key }) => {
     const stop = starting(project);
     const on = accountFor(stop.signal);
-    const talk = new SyncTalk(on, await on.keyOf({ id, key }));
-    await talk.receive();
-    const open = new OpenTalk(project, talk, stop, { common: talk.text });
+    const open = new OpenTalk(project, new SyncTalk(on, await on.keyOf({ id, key })), stop);
+    await open.talk.receive();
     talks.set(project, open);
     return open.infos();
   },
@@ -281,15 +333,13 @@ const calls: { [Name in keyof SyncCalls]: (given: Given<Name>) => ReturnType<Syn
     return open.batch();
   },
 
-  again: ({ project }) => {
-    const { confirmed, unsent } = of(project).talk;
-    return { start: JSON.stringify(keptStart(confirmed)), unsent };
-  },
+  create: ({ project }) => created(of(project).talk),
 
   sync: async ({ project, wait }) => {
     const open = of(project);
     open.look();
     await open.talk.sync(wait);
+    open.settle();
     return open.result();
   },
 
@@ -299,9 +349,10 @@ const calls: { [Name in keyof SyncCalls]: (given: Given<Name>) => ReturnType<Syn
     await open.talk.send();
   },
 
-  write: async ({ project, name, content }) => {
+  write: async ({ project, name, over, content }) => {
     const open = of(project);
-    await writePart(open.talk, name, content);
+    if ((open.talk.parts.get(name)?.version ?? '') !== over) throw changed();
+    await writePart(open.talk, name, over, content);
     return open.info(name);
   },
 
@@ -331,21 +382,18 @@ const calls: { [Name in keyof SyncCalls]: (given: Given<Name>) => ReturnType<Syn
 
   fileId: ({ project, name, path }) => withSource(path, (source) => of(project).talk.fileOf(name, source)),
 
-  close: ({ project }) => {
-    talks.get(project)?.close();
-    talks.delete(project);
-  },
+  close: ({ project }) => talks.get(project)?.close(),
 };
 
-async function writePart(talk: SyncTalk, name: string, content: Content): Promise<void> {
-  if (content === null) return talk.write(name, null);
-  if ('text' in content) return talk.write(name, utf8(content.text));
+async function writePart(talk: SyncTalk, name: string, over: string, content: Content): Promise<void> {
+  if (content === null) return talk.write(name, null, over);
+  if ('text' in content) return talk.write(name, utf8(content.text), over);
   const { path, swap } = content;
-  if (!swap) return withSource(path, (source) => talk.write(name, source));
+  if (!swap) return withSource(path, (source) => talk.write(name, source, over));
   const copy = `${path}.outgoing`;
   try {
     await swapped(path, copy, swap);
-    await withSource(copy, (source) => talk.write(name, source));
+    await withSource(copy, (source) => talk.write(name, source, over));
   } finally {
     await rm(copy, { force: true });
   }

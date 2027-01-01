@@ -32,10 +32,10 @@ export const copied = (from, to) => execFileSync('cp', ['-a', from, to]);
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 export async function until(read, what, ms = 120_000) {
-  for (const end = Date.now() + ms; ; await sleep(5)) {
+  for (const end = performance.now() + ms; ; await sleep(5)) {
     const value = await read();
     if (value) return value;
-    assert.ok(Date.now() < end, `timed out waiting for ${what}`);
+    assert.ok(performance.now() < end, `timed out waiting for ${what}`);
   }
 }
 
@@ -90,6 +90,7 @@ export async function devicesOf(t, server, login = 'ann') {
       logs,
       journals,
       pool,
+      synced,
       news: 0,
       rounds: 0,
       sync: null,
@@ -125,6 +126,7 @@ export async function devicesOf(t, server, login = 'ann') {
         return pool.get(id, slug, themeVersion);
       },
       shut: (title) => pool.evict(device.record(title).id),
+      asides: (title) => synced.asides(device.record(title).id),
       create: async (title) => (await device.ask('/api/projects', 'POST', { title })).project.id,
       async round() {
         const { rounds } = device;
@@ -157,6 +159,29 @@ export function type(session, word, before = '</h1>') {
   const at = session.authority.text.indexOf(before);
   assert.ok(at >= 0, before);
   assert.ok(session.authority.enter([{ start: at, end: at, text: word }], 'tester').answer.ok);
+}
+
+export function retitle(session, title) {
+  const { text } = session.authority;
+  assert.ok(session.authority.enter([{ start: text.indexOf('<h1>') + 4, end: text.indexOf('</h1>'), text: title }], 'tester').answer.ok);
+}
+
+export function heldWrite(t, device, title, part) {
+  const { id } = device.record(title);
+  const { sync } = device;
+  const { promise, resolve } = Promise.withResolvers();
+  const version = () => sync.parts.get(id).get(part)?.version;
+  const { call } = sync.thread;
+  const held = t.mock.method(sync.thread, 'call', async function (name, given) {
+    if (name === 'write' && given.name === part) {
+      held.mock.restore();
+      const before = version();
+      resolve();
+      await until(() => version() !== before, `${part} of the other device`);
+    }
+    return call.call(this, name, given);
+  });
+  return promise;
 }
 
 export async function pair(t, title = 'Shared', times = {}) {

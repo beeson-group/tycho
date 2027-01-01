@@ -5,7 +5,7 @@ import type { SyncAccount } from '../src/sync/talk.ts';
 import { DeviceAccount, Late, Stopped, type AccountOptions } from './account.ts';
 import type { DeviceJournals } from './journal.ts';
 import { DeviceSync, TIMES } from './sync.ts';
-import { SyncedTalks } from './synced.ts';
+import { SyncedTalks, type StoredAside } from './synced.ts';
 
 export type SyncingOptions = Omit<AccountOptions, 'file'> & {
   dataDir: string;
@@ -44,7 +44,15 @@ export class Syncing {
   }
 
   mark(id: string): Mark | undefined {
-    return this.synced.mark(id, this.server?.store.deviceAccount());
+    return this.synced.mark(id, this.server?.store.deviceAccount(), this.sync?.isConnected ?? false);
+  }
+
+  asides(id: string): StoredAside[] {
+    return this.synced.asides(id);
+  }
+
+  removeAside(id: string, aside: string): void {
+    this.synced.removeAside(id, aside);
   }
 
   start(server: DeviceServer): Promise<void> {

@@ -7,20 +7,7 @@ export type { Patch };
 
 const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;
 const isLow = (c: number) => c >= 0xdc00 && c <= 0xdfff;
-export const splitsPair = (text: string, i: number) => i > 0 && i < text.length && isHigh(text.charCodeAt(i - 1)) && isLow(text.charCodeAt(i));
-export function firstOf(patches: Patch[], most: number): Patch[] {
-  const out: Patch[] = [];
-  for (const p of patches) {
-    if (p.text.length > most) {
-      const text = p.text.slice(0, splitsPair(p.text, most) ? most - 1 : most);
-      return text ? [...out, { ...p, text }] : out;
-    }
-    out.push(p);
-    most -= p.text.length;
-  }
-  return out;
-}
-
+const splitsPair = (text: string, i: number) => i > 0 && i < text.length && isHigh(text.charCodeAt(i - 1)) && isLow(text.charCodeAt(i));
 const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 export function wellFormed(text: string): string {
@@ -236,7 +223,7 @@ export function mergeTexts(base: string, theirs: string, ours: string, once = fa
 }
 
 let cached: { text: string; tokens: Token[]; lowercaseLonger: boolean } | null = null;
-export function tokensOf(text: string): Token[] {
+function tokensOf(text: string): Token[] {
   if (cached?.text === text) return cached.tokens;
   const tokens = (cached && retokenize(cached, text)) ?? tokenize(text);
   cached = { text, tokens, lowercaseLonger: text.includes('\u0130') };
@@ -483,14 +470,11 @@ export function diff(base: string, text: string): Patch[] {
   const found = changes(base, text);
   const lines = found ? found.flatMap((p) => byLine(base, p)) : aligned(base, 0, base.length, text, 0, text.length, LINES);
   const patches = lines.flatMap((p) => (p.end - p.start > LONG ? aligned(base, p.start, p.end, p.text, 0, p.text.length, WORDS) : [p]));
-  return spaceFirst(base, widen(base, cap(base, patches)));
-}
-
-export const spaceFirst = (base: string, patches: Patch[]): Patch[] =>
-  patches.map((p, i, all) => {
+  return widen(base, cap(base, patches)).map((p, i, all) => {
     const c = base[p.start - 1] ?? '', at = p.start - 1;
     return p.start < p.end || c !== ' ' || !p.text.endsWith(c) || spaced(p.text) || goesOn(base[p.start]) || all[i - 1]?.end === p.start ? p : { start: at, end: at, text: c + p.text.slice(0, -1) };
   });
+}
 
 export const size = (patches: Patch[]) => patches.reduce((n, p) => n + p.end - p.start + p.text.length, 0);
 

@@ -122,7 +122,9 @@ export class FileSync {
     const { project, root, parts } = folder;
     const part = parts.get(PART + name);
     const there = part?.file ?? '';
-    const [mine, row] = [here.get(name), rows.get(name)];
+    const mine = here.get(name);
+    const row = part && rows.get(name);
+    if (!part && !mine && rows.has(name)) this.synced.setFile(project, name, null);
     const full = join(root, name);
     const moved = there !== (row?.file ?? '');
     let edited = !isSame(mine, row);
@@ -134,7 +136,8 @@ export class FileSync {
     } else if (edited && !(await isMissing(root, name))) return false;
     if (!edited && !moved) return false;
     if (edited && (!moved || (mine && !there))) {
-      const sent = part || mine ? await this.thread.call('write', { project, name: PART + name, content: mine ? { path: full } : null }) : null;
+      const sent =
+        part || mine ? await this.thread.call('write', { project, name: PART + name, over: part?.version ?? '', content: mine ? { path: full } : null }) : null;
       if (sent) parts.set(sent.name, sent);
       this.synced.setFile(project, name, mine && sent?.file ? { ...mine, file: sent.file } : null);
       return false;

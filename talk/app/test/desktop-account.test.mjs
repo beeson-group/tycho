@@ -224,6 +224,40 @@ test('the person is still signed in after a restart, also without a connection, 
   assert.equal(device.account.current.session, renewed);
 });
 
+test('a session is renewed with itself before its 30 days end, at the start and while the app is open', async (t) => {
+  const DAY = 86_400_000;
+  const server = await syncServer(t);
+  const device = deviceOf(t, server, { lookEvery: 10 });
+  await device.account.signIn();
+  const sessionNow = () => device.account.current.session;
+  const restart = async () => {
+    await device.account.close();
+    await device.start().start();
+  };
+  const first = sessionNow();
+  const signIns = [];
+  const { fetch } = globalThis;
+  t.mock.method(globalThis, 'fetch', (url, init) => {
+    if (`${url}`.endsWith('/sign-in')) signIns.push(init.headers.authorization);
+    return fetch(url, init);
+  });
+  const begin = Date.now();
+  t.mock.timers.enable({ apis: ['Date'], now: begin + 19 * DAY });
+  await restart();
+  assert.deepEqual([sessionNow(), signIns], [first, []]);
+  await device.account.close();
+  t.mock.timers.setTime(begin + 21 * DAY);
+  await device.start().start();
+  const second = sessionNow();
+  assert.notEqual(second, first);
+  t.mock.timers.setTime(begin + 42 * DAY);
+  await until(() => sessionNow() !== second, 'the renewal in an open app');
+  assert.deepEqual(signIns, [`Bearer ${first}`, `Bearer ${second}`]);
+  const third = sessionNow();
+  await restart();
+  assert.deepEqual([sessionNow(), device.opened.length, signIns.length], [third, 1, 2]);
+});
+
 test('a sign-in that GitHub took back ends on the device', async (t) => {
   const server = await syncServer(t);
   const device = deviceOf(t, server);
@@ -232,6 +266,7 @@ test('a sign-in that GitHub took back ends on the device', async (t) => {
   device.account.onChange = () => ended++;
   rows(server, 'DELETE FROM sessions');
   server.github.people.clear();
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 11 * 60_000 });
   await assert.rejects(device.account.current.talks(), { status: 403 });
   assert.deepEqual([device.account.current, ended, existsSync(device.file)], [null, 1, false]);
 });

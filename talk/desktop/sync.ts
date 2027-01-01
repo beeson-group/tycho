@@ -7,14 +7,15 @@ import type { ProjectPool } from '../app/server/pool.ts';
 import { newId, type FileStore, type ProjectRecord } from '../app/server/store.ts';
 import { writeProjectMeta } from '../app/server/themes.ts';
 import { Comments, type SharedComments } from '../src/edit/comments.ts';
-import { operationOf } from '../src/edit/history.ts';
 import { personIdOf } from '../src/edit/people.ts';
 import type { ProjectSession } from '../src/edit/project.ts';
 import { deriveTex } from '../src/edit/tex.ts';
+import { invert, type Patch } from '../src/session/patch.ts';
+import { parted } from '../src/sync/patches.ts';
 import { FORMAT, type TalkInfo } from '../src/sync/protocol.ts';
 import { NewerFormat } from '../src/sync/seal.ts';
 import { SyncError, type SyncAccount } from '../src/sync/talk.ts';
-import type { DeviceJournals } from './journal.ts';
+import { SYNC, type DeviceJournals } from './journal.ts';
 import type { Meeting, Met, PartInfo, Swap, SyncResult } from './sync-calls.ts';
 import { DECK, FileSync, isChanged, statOf, syncToDisk, isSame, type Folder, LARGE } from './sync-files.ts';
 import { closed, isClosed, SyncThread } from './sync-thread.ts';
@@ -55,7 +56,6 @@ type Meta = Pick<ProjectRecord, 'title' | 'kind' | 'themeVersion' | 'createdAt'>
 type KnownMeta = { here: Meta; there: Meta };
 type Later = { until: number; delay: number };
 
-const CLIENT = 'sync';
 const TRIES = 5;
 const META: (keyof Meta)[] = ['title', 'kind', 'themeVersion', 'createdAt'];
 const OWN_FILES = { history: '.session/history.jsonl', people: '.session/people.json' };
@@ -63,6 +63,7 @@ const NO_COMMENTS = Comments.wordsOf({ sum: '', comments: [] });
 
 const metaOf = ({ title, kind, themeVersion, createdAt }: Meta): Meta => ({ title, kind, themeVersion, createdAt });
 const isFull = (e: unknown) => e instanceof SyncError && e.status === 507;
+const isDown = (e: unknown) => e instanceof SyncError && e.status >= 500 && !isFull(e);
 const isOffline = (e: unknown) => e instanceof TypeError || (e instanceof SyncError && (e.code === 'offline' || e.code === 'signed-out'));
 const byName = (parts: PartInfo[]) => new Map(parts.map((part) => [part.name, part]));
 
@@ -141,7 +142,9 @@ export class DeviceSync {
   private readonly large = new Set<string>();
   private readonly tasks = new Set<Promise<unknown>>();
   private readonly rest = new Sleep();
+  private readonly unsent = new Set<string>();
   private fresh: Set<string> | null = null;
+  private connected = false;
   private off: (() => void)[] = [];
   private offline = 0;
   private ended = false;
@@ -154,6 +157,10 @@ export class DeviceSync {
     this.thread.onEnd = () => this.crashed();
     this.files = new FileSync(this.thread, this.synced);
     this.own = [personIdOf(options.person), personIdOf(`github:${options.account.id}`)];
+  }
+
+  get isConnected(): boolean {
+    return this.connected;
   }
 
   get arriving(): boolean {
@@ -227,32 +234,43 @@ export class DeviceSync {
     return run;
   }
 
+  private connect(isConnected: boolean): void {
+    this.unsent.clear();
+    if (this.connected === isConnected) return;
+    this.connected = isConnected;
+    if (this.synced.hasUnsent) this.options.onNews();
+  }
+
+  private missed(e: unknown): void {
+    if (isOffline(e) || isDown(e)) this.connect(false);
+  }
+
   private meet({ project, v, batch, patches }: Meeting): Met {
-    const { pool } = this.options;
-    const session = this.ended ? null : pool.current(project);
+    const session = this.ended ? null : this.options.pool.current(project);
     if (!session) throw closed();
     const { authority } = session;
-    const since = () => {
-      const ops = v === null ? null : authority.since(v);
-      return { v: authority.version, ops: ops && ops.map((op) => op.patches), text: ops ? null : authority.text };
+    if (v === null) return { v: authority.version, ops: [this.synced.edits(project)], text: authority.text, stored: false };
+    const since = authority.since(v);
+    if (!since) throw closed();
+    if (!batch || since.length) return { v: authority.version, ops: since.map((op) => op.patches), stored: false };
+    const undo: Patch[][] = [];
+    const enter = (change: Patch[]) => {
+      const inverse = invert(authority.text, change);
+      const seq = (authority.applied(SYNC) ?? 0) + 1;
+      const { answer } = authority.submit({ client: SYNC, seq, base: authority.version, patches: change }, this.own[0]);
+      if (!answer.ok) throw new Error(`the changes of the server were refused: ${answer.reason}`);
+      undo.unshift(inverse);
     };
-    if (!batch || since().ops === null) return { ...since(), stored: false };
-    const [n, before] = [authority.n, authority.text];
-    let refused = false;
     try {
       this.synced.together(() => {
         this.synced.store(project, batch);
-        if (!patches) return;
-        const seq = (authority.applied(CLIENT) ?? 0) + 1;
-        const { answer } = authority.submit({ client: CLIENT, seq, base: v!, patches }, this.own[0]);
-        refused = !answer.ok;
-        if (refused) throw new Error('the changes were refused');
+        for (let [part, rest] = parted(patches); part.length; [part, rest] = parted(rest)) enter(part);
       });
     } catch (e) {
-      if (authority.n !== n) authority.enter(operationOf(authority.text, before), this.own[0]);
-      if (!refused) throw e;
+      for (const change of [...undo]) enter(change);
+      throw e;
     }
-    return { ...since(), stored: !refused };
+    return { v: authority.version, ops: [], stored: true };
   }
 
   private async run(): Promise<void> {
@@ -261,10 +279,12 @@ export class DeviceSync {
       try {
         await this.round();
         this.offline = 0;
+        this.connect(true);
         this.told.delete('');
         if (!this.ended && [...this.live.values()].every(({ ready }) => ready)) this.options.onSynced?.();
       } catch (e) {
         if (this.ended) return;
+        this.connect(false);
         rest = this.offline = Math.min(this.times.offlineMost, this.offline * 2 || this.times.offline);
         this.tell('', 'the talks could not be synced', e);
       }
@@ -278,13 +298,12 @@ export class DeviceSync {
     if (this.ended) return;
     if (this.offline) for (const live of this.live.values()) live.text.soon();
     const records = new Map(store.records().map((record) => [record.id, record]));
-    const rows = this.synced.rows();
-    for (const id of rows.keys())
+    for (const id of this.synced.projects())
       if (!records.has(id)) {
-        this.synced.drop(id);
+        this.synced.forget(id);
         device.forget(id);
-        rows.delete(id);
       }
+    const rows = this.synced.rows();
     const there = new Map(infos.map((info) => [info.id, info]));
     const known = new Set([...rows.values()].map(({ id }) => id));
     const jobs: { key: string; time: number; work: () => Promise<void> }[] = [];
@@ -318,9 +337,10 @@ export class DeviceSync {
 
   private note(id: string, change: Partial<SyncedRow>): void {
     const { account, onNews } = this.options;
-    const before = this.synced.mark(id, account.id);
+    const mark = () => this.synced.mark(id, account.id, this.connected);
+    const before = mark();
     this.synced.change(id, change);
-    if (this.synced.mark(id, account.id) !== before) onNews();
+    if (mark() !== before) onNews();
   }
 
   private refuse(id: string, e: unknown): void {
@@ -381,7 +401,7 @@ export class DeviceSync {
 
   private async isDue(record: ProjectRecord, row: SyncedRow | null, info: TalkInfo | undefined): Promise<boolean> {
     const { id } = record;
-    if (!row?.settled || info?.time !== this.synced.timeOf(id) || this.isRenamed(record)) return true;
+    if (!row?.settled || info?.time !== this.synced.timeOf(id) || this.isRenamed(record) || this.synced.isUnsent(id)) return true;
     if (Date.now() - (this.walked.get(id) ?? 0) < this.times.walk) return false;
     this.walked.set(id, Date.now());
     return this.files.differ(id, this.options.pool.projectDir(id));
@@ -395,8 +415,11 @@ export class DeviceSync {
 
   private async open(id: string, session: ProjectSession): Promise<void> {
     if (!this.synced.row(id)) {
-      const { start, ...talk } = await this.thread.call('begin', { text: session.authority.text });
-      this.synced.begin(id, { ...talk, account: this.options.account.id, settled: false, sent: false, refused: null, deletedAt: null }, start);
+      const { authority } = session;
+      const { text, version } = authority;
+      const { start, ...talk } = await this.thread.call('begin', { text });
+      const row = { ...talk, account: this.options.account.id, settled: false, sent: false, refused: null, deletedAt: null };
+      this.synced.begin(id, row, start, authority.since(version) ?? []);
     }
     const { id: talk, key } = this.synced.row(id)!;
     this.parts.set(id, byName(await this.found(id, () => this.thread.call('open', { project: id, id: talk, key, saved: this.synced.saved(id)! }))));
@@ -404,6 +427,7 @@ export class DeviceSync {
 
   private async sync(id: string, wait: number): Promise<SyncResult> {
     const result = await this.found(id, () => this.thread.call('sync', { project: id, wait }));
+    this.connect(true);
     if (result.parts) this.parts.set(id, byName(result.parts));
     return result;
   }
@@ -413,21 +437,19 @@ export class DeviceSync {
     try {
       return await work();
     } catch (e) {
-      const { status, code } = e as SyncError;
-      const row = this.synced.row(id);
-      if (!row || !(e instanceof SyncError)) throw e;
-      if (code === 'apart' || code === 'taken' || ((status === 404 || status === 410) && !this.synced.saved(id)?.state)) this.synced.drop(id);
-      else if (status === 404 || status === 410) {
-        const { start, unsent } = await this.thread.call('again', { project: id });
-        if (status === 404) this.synced.begin(id, { ...row, settled: false, sent: false, refused: null, deletedAt: null }, start);
-        else {
-          this.synced.drop(id);
-          if (!unsent) {
-            store.changeRecord(id, { deletedAt: Date.now() });
-            this.track(pool.withdraw(id).then(() => this.options.onNews()));
-          }
+      const { status } = e as SyncError;
+      if (!(e instanceof SyncError) || (status !== 404 && status !== 410) || !this.synced.row(id)) throw e;
+      if (status === 404) {
+        this.note(id, { settled: false, sent: false, refused: null, deletedAt: null });
+        await this.thread.call('create', { project: id });
+      } else {
+        const isKept = this.synced.isUnsent(id) || !this.synced.saved(id)!.state;
+        this.synced.drop(id);
+        if (!isKept) {
+          store.changeRecord(id, { deletedAt: Date.now() });
+          this.track(pool.withdraw(id).then(() => this.options.onNews()));
         }
-      } else throw e;
+      }
       this.rest.soon(this.times.soon);
       throw closed();
     }
@@ -481,8 +503,8 @@ export class DeviceSync {
     if (!again) this.large.delete(id);
   }
 
-  private async write(id: string, name: string, content: { text: string } | { path: string; swap: Swap }): Promise<PartInfo> {
-    const part = await this.thread.call('write', { project: id, name, content });
+  private async write(id: string, name: string, over: PartInfo | undefined, content: { text: string } | { path: string; swap: Swap }): Promise<PartInfo> {
+    const part = await this.thread.call('write', { project: id, name, over: over?.version ?? '', content });
     this.parts.get(id)?.set(name, part);
     return part;
   }
@@ -490,7 +512,7 @@ export class DeviceSync {
   private async comments({ project, root, parts }: Folder, { comments }: ProjectSession, closing: boolean): Promise<void> {
     const [here, there] = this.own;
     const part = parts.get('comments');
-    let base = this.synced.base<SharedComments>(project, 'comments');
+    let base = part ? this.synced.base<SharedComments>(project, 'comments') : null;
     if (part && part.version !== base?.version) {
       const value = JSON.parse((await this.thread.call('read', { project, name: 'comments' })).replaceAll(there, here)) as SharedComments;
       comments.merge(base?.value ?? null, value);
@@ -500,7 +522,7 @@ export class DeviceSync {
     const value = comments.shared();
     const moved = closing && value.comments.length > 0 && value.sum !== base?.value.sum;
     if (comments.words() === (base ? Comments.wordsOf(base.value) : NO_COMMENTS) && !moved) return;
-    const { version } = await this.write(project, 'comments', { text: JSON.stringify(value).replaceAll(here, there) });
+    const { version } = await this.write(project, 'comments', part, { text: JSON.stringify(value).replaceAll(here, there) });
     this.synced.setBase(project, 'comments', { version, value });
   }
 
@@ -511,12 +533,15 @@ export class DeviceSync {
     return changed;
   }
 
-  private async ownFiles({ project, root }: Folder, changed: Set<string>): Promise<void> {
+  private async ownFiles({ project, root, parts }: Folder, changed: Set<string>): Promise<void> {
     const rows = this.synced.files(project);
     for (const [name, path] of Object.entries(OWN_FILES)) {
       const [stat, row] = [await statOf(join(root, path)), rows.get(path)];
-      if (!stat || isSame(stat, row)) continue;
-      const file = row && !changed.has(path) ? row.file : (await this.write(project, name, { path: join(root, path), swap: this.own })).file!;
+      if (!stat || (isSame(stat, row) && parts.has(name))) continue;
+      const file =
+        row && parts.has(name) && !changed.has(path)
+          ? row.file
+          : (await this.write(project, name, parts.get(name), { path: join(root, path), swap: this.own })).file!;
       this.synced.setFile(project, path, { ...stat, file });
     }
   }
@@ -525,7 +550,7 @@ export class DeviceSync {
     const part = this.parts.get(id)!.get('project');
     const record = this.record(id);
     if (!record) return;
-    let base = this.synced.base<KnownMeta>(id, 'project');
+    let base = part ? this.synced.base<KnownMeta>(id, 'project') : null;
     let there = base ? metaOf(base.value.there) : undefined;
     if (part && part.version !== base?.version) there = metaOf(JSON.parse(await this.thread.call('read', { project: id, name: 'project' })));
     const own = metaOf(record);
@@ -533,7 +558,9 @@ export class DeviceSync {
     const next = { ...own, ...there, ...Object.fromEntries(changed.map((name) => [name, own[name]])) };
     const here = await this.apply(record, next);
     const version =
-      there && META.every((name) => there[name] === next[name]) ? part!.version : (await this.write(id, 'project', { text: JSON.stringify(next) })).version;
+      there && META.every((name) => there[name] === next[name])
+        ? part!.version
+        : (await this.write(id, 'project', part, { text: JSON.stringify(next) })).version;
     this.synced.setBase(id, 'project', { version, value: { here, there: next } });
   }
 
@@ -575,11 +602,15 @@ export class DeviceSync {
   }
 
   private edited(id: string): void {
+    if (!this.connected && !this.unsent.has(id)) {
+      this.unsent.add(id);
+      this.options.onNews();
+    }
     const live = this.live.get(id);
     if (!live?.ready || live.sending) return;
     live.sending = setTimeout(() => {
       live.sending = null;
-      if (live.ready) this.thread.call('send', { project: id }).catch(() => {});
+      if (live.ready) this.thread.call('send', { project: id }).catch((e) => this.missed(e));
     }, this.times.quiet);
   }
 
@@ -606,6 +637,7 @@ export class DeviceSync {
       } catch (e) {
         live.ready = false;
         if (live.ended) break;
+        this.missed(e);
         await live.text.upTo(isClosed(e) ? this.times.soon : this.postpone(id, e));
       }
     }

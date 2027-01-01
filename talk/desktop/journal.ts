@@ -13,6 +13,7 @@ type Base = { file: string; sum: string };
 type Step = { applied: string; patches: string; sum: string };
 type Applied = [client: string, seq: number][];
 
+export const SYNC = 'sync';
 const DAMAGED = 11;
 const NOT_READABLE = new Set([DAMAGED, 26]);
 const DATABASE = 'journal.sqlite';
@@ -62,6 +63,7 @@ export function openJournals(dir: string, log: (message: string) => void): EditJ
 
 export class DeviceJournals implements EditJournals {
   readonly log: (message: string) => void;
+  onEdit: (project: string, patches: Patch[]) => void = () => {};
   private readonly dir: string;
   private readonly database: DatabaseSync;
   private readonly statements = new Map<string, StatementSync>();
@@ -260,11 +262,17 @@ class DeviceJournal implements EditJournal {
   }
 
   record(op: AppliedOp, text: string): void {
-    if (op.client === AUTHOR) return;
+    const edited = () => {
+      if (op.client !== SYNC) this.journals.onEdit(this.project, op.patches);
+    };
+    if (op.client === AUTHOR) return this.attempt(edited);
     this.applied.set(op.client, op.seq);
     this.attempt(() => {
-      if (this.steps) this.append([[op.client, op.seq]], op.patches, op.sum);
-      else this.begin(text, op.sum);
+      if (!this.steps) return this.begin(text, op.sum, edited);
+      this.journals.together(() => {
+        this.append([[op.client, op.seq]], op.patches, op.sum);
+        edited();
+      });
     });
   }
 
@@ -292,7 +300,7 @@ class DeviceJournal implements EditJournal {
     }
   }
 
-  private begin(text: string, sum: string): void {
+  private begin(text: string, sum: string, edited = () => {}): void {
     const before = this.journals.run('SELECT file, sum FROM bases WHERE project = ?', this.project) as Base[];
     const aside = before.length && !this.stored ? `${this.project}-unreadable-${Date.now()}` : null;
     const file = `${randomBytes(6).toString('hex')}.html`;
@@ -304,6 +312,7 @@ class DeviceJournal implements EditJournal {
         this.journals.run('INSERT OR REPLACE INTO bases (project, file, sum) VALUES (?, ?, ?)', this.project, file, checksum(this.deck));
         this.steps = 0;
         this.append([...this.applied], operationOf(this.deck, text), sum);
+        edited();
       });
     } catch (e) {
       this.journals.remove(file);

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { personIdOf } from '../../src/edit/people.ts';
 import { PersonKey } from '../../src/sync/seal.ts';
-import { copied, devicesOf, pair, read, rowsOf, type, until } from './helpers/devices.mjs';
+import { copied, devicesOf, heldWrite, pair, read, retitle, rowsOf, type, until } from './helpers/devices.mjs';
 import { CHANGES, changing, wordsIn } from './helpers/large.mjs';
 import { count, rows, syncServer } from './helpers/sync.mjs';
 
@@ -101,17 +101,18 @@ test('a device that is killed again and again while two people write loses no wo
   assert.equal(here.authority.text, there.authority.text);
 });
 
+const add = (session, person, text) => {
+  const start = session.authority.text.indexOf('<section');
+  const slide = { start, end: session.authority.text.indexOf('>', start) + 1 };
+  const made = session.comments.add(person, { text, base: session.authority.version, anchor: null, slide });
+  assert.ok(made.id, JSON.stringify(made));
+  return made;
+};
+
 test('comments and replies of both devices are in the talk on both, under one person', async (t) => {
   const { server, a, b } = await pair(t);
   const [here, there] = await Promise.all([a.open('Shared'), b.open('Shared')]);
   const [ann, bee] = [a, b].map((device) => personIdOf(device.person));
-  const add = (session, person, text) => {
-    const start = session.authority.text.indexOf('<section');
-    const slide = { start, end: session.authority.text.indexOf('>', start) + 1 };
-    const made = session.comments.add(person, { text, base: session.authority.version, anchor: null, slide });
-    assert.ok(made.id, JSON.stringify(made));
-    return made;
-  };
   const thread = add(here, ann, 'one');
   await until(() => there.comments.shared().comments.length === 1, 'the comment');
   assert.equal(there.comments.shared().comments[0].author, bee);
@@ -129,6 +130,24 @@ test('comments and replies of both devices are in the talk on both, under one pe
   ];
   await until(() => [here, there].every((session) => isDeepStrictEqual(wordsIn(session).sort(), wanted)), 'the comments of both');
   assert.ok(!JSON.stringify(there.comments.shared()).includes(ann));
+});
+
+test('replies of both devices are kept when one arrives while the other one is sent', async (t) => {
+  const { a, b } = await pair(t);
+  const [here, there] = await Promise.all([a.open('Shared'), b.open('Shared')]);
+  const [ann, bee] = [a, b].map((device) => personIdOf(device.person));
+  const { id } = add(here, ann, 'one');
+  await until(() => there.comments.shared().comments.length === 1, 'the comment');
+  const isHeld = heldWrite(t, b, 'Shared', 'comments');
+  assert.ok(there.comments.reply(id, bee, { text: 'from b' }).id);
+  await isHeld;
+  assert.ok(here.comments.reply(id, ann, { text: 'from a' }).id);
+  const repliesIn = ({ comments }) =>
+    comments
+      .shared()
+      .comments[0].replies.map(({ text }) => text)
+      .sort();
+  await until(() => [here, there].every((session) => repliesIn(session).join() === 'from a,from b'), 'both replies on both devices');
 });
 
 test('the name of a talk is that of the last change, and a deleted and a restored talk are so on both devices', async (t) => {
@@ -320,17 +339,54 @@ test('a change of the server that the journal cannot take is not noted as receiv
   for (const { authority } of [here, there]) for (const word of [' first', ' second']) assert.equal(count(authority.text, word), 1, word);
 });
 
-test('a server that went back in time has the words of both devices again', async (t) => {
+test('after an older copy of the server is put back, each word and each file is in the talk or kept beside it', async (t) => {
   const { server, a, b } = await pair(t);
   const copy = await server.copy();
   type(await a.open('Shared'), ' newer');
+  writeFileSync(a.file('Shared', 'figures/newer.png'), Buffer.from([1, 2, 3]));
   await until(() => read(b.file('Shared', 'index.html')).includes(' newer'), 'the words');
+  await until(() => existsSync(b.file('Shared', 'figures/newer.png')), 'the file');
   await a.shut('Shared');
   await Promise.all([a.settled(), b.settled()]);
   await server.putBack(copy);
   type(await b.open('Shared'), ' newest');
-  await until(() => read(a.file('Shared', 'index.html')).includes(' newest'), 'the words after the server went back');
-  for (const device of [a, b]) for (const word of [' newer', ' newest']) assert.equal(count((await device.open('Shared')).authority.text, word), 1);
+  await b.shut('Shared');
+  const textOf = (device) => read(device.file('Shared', 'index.html'));
+  const isIn = (device, word) => textOf(device).includes(word) || device.asides('Shared').some(({ mine }) => mine.includes(word));
+  await until(() => a.asides('Shared').length && b.asides('Shared').length, 'the kept texts');
+  await Promise.all([a.round(), b.round()]);
+  await until(() => textOf(a) === textOf(b), 'one text on both devices');
+  assert.deepEqual([isIn(a, ' newer'), isIn(b, ' newer'), isIn(b, ' newest')], [true, true, true]);
+  await until(() => rows(server, 'SELECT id FROM parts').length === rowsOf(a, 'parts')[0].value.length, 'the file on the server');
+  for (const device of [a, b]) assert.deepEqual([...readFileSync(device.file('Shared', 'figures/newer.png'))], [1, 2, 3]);
+});
+
+test('many edits of a device without the server lose no word, neither when the device is killed nor when the other one changed the same words', async (t) => {
+  const { a, b, boot, root } = await pair(t);
+  await b.signOut();
+  const [here, there] = [await a.open('Shared'), await b.open('Shared')];
+  const words = { a: [], b: [] };
+  const write = (session, name, i) => (type(session, ` ${name}${i}.`, i % 2 ? '</h1>' : '</p>'), words[name].push(` ${name}${i}.`));
+  retitle(here, 'One title');
+  retitle(there, 'Another title');
+  for (let i = 0; i < 40; i++) write(here, 'a', i);
+  for (let i = 0; i < 600; i++) write(there, 'b', i);
+  await until(() => a.sync.live.values().next().value.ready, 'the first sync');
+  const copy = join(root, 'copy');
+  copied(b.dataDir, copy);
+  await b.close();
+  rmSync(b.dataDir, { recursive: true });
+  renameSync(copy, b.dataDir);
+  const again = await boot('b', { signedIn: false });
+  assert.ok(rowsOf(again, 'edit').length < 256);
+  const open = await again.open('Shared');
+  await again.signIn();
+  await until(() => words.a.every((word) => count(open.authority.text, word) === 1), 'the words of the first device');
+  await until(() => !again.synced.hasUnsent && !a.synced.hasUnsent && here.authority.text === open.authority.text, 'one text on both devices');
+  const [aside, ...others] = again.asides('Shared');
+  assert.deepEqual([others, a.asides('Shared')], [[], []]);
+  assert.ok(aside.mine.includes('Another title') && open.authority.text.includes('One title'));
+  for (const word of words.b) assert.ok(count(open.authority.text, word) === 1 || count(aside.mine, word) === 1, word);
 });
 
 test('the home page is told when the talks begin to arrive and when all are there', async (t) => {

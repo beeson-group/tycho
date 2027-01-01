@@ -1,14 +1,18 @@
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, get } from 'node:http';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { loadConfig } from '../../server/config.ts';
 import { startAppServer } from '../../server/http.ts';
+import { apply } from '../../../src/session/patch.ts';
 import { parseVersion } from '../../../src/session/protocol.ts';
+import { compose } from '../../../src/sync/patches.ts';
 import { PersonKey, randomBytes, toBase64Url } from '../../../src/sync/seal.ts';
-import { SyncAccount } from '../../../src/sync/talk.ts';
+import { startAt, SyncAccount, SyncTalk } from '../../../src/sync/talk.ts';
 
 export const REPO_ROOT = resolve(import.meta.dirname, '..', '..', '..');
 const APP = { id: 'desktop-app', secret: 'desktop-secret' };
@@ -245,6 +249,80 @@ export const env = (root, github) => ({
   TYCHO_TALK_GITHUB_DESKTOP_CLIENT_SECRET: APP.secret,
 });
 
+export async function childServer(t) {
+  const root = mkdtempSync(join(tmpdir(), 'tycho-talk-killed-'));
+  const data = join(root, 'data');
+  const held = join(root, 'held');
+  const holding = `data:text/javascript,import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    const { fsync } = fs;
+    fs.fsync = (...flush) => fs.existsSync(${JSON.stringify(held)}) || fsync(...flush);
+    syncBuiltinESMExports();`;
+  const github = await fakeGithub(t);
+  let child = null;
+  const server = {
+    github,
+    url: '',
+    dir: join(data, 'sync'),
+    hold: () => writeFileSync(held, ''),
+    copy: () => cpSync(data, join(root, 'copy'), { recursive: true }),
+    putBack: () => {
+      for (const path of [data, held]) rmSync(path, { recursive: true, force: true });
+      cpSync(join(root, 'copy'), data, { recursive: true });
+    },
+    start: async () => {
+      child = spawn(process.execPath, ['--experimental-strip-types', '--import', holding, join(REPO_ROOT, 'app', 'server', 'main.ts')], {
+        env: { ...env(root, github), TYCHO_TALK_PORT: server.url && new URL(server.url).port },
+        stdio: ['ignore', 'ignore', 'pipe'],
+      });
+      server.url = await new Promise((done, fail) => {
+        let said = '';
+        child.once('exit', () => fail(new Error(said)));
+        child.stderr.on('data', (piece) => {
+          const found = /listening on (http:\S+)/.exec((said += piece));
+          if (found) done(found[1]);
+        });
+      });
+    },
+    kill: async () => {
+      if (!child || child.exitCode !== null || child.signalCode) return;
+      const gone = new Promise((done) => child.once('exit', done));
+      child.kill('SIGKILL');
+      await gone;
+    },
+  };
+  t.after(async () => {
+    await server.kill();
+    rmSync(root, { recursive: true, force: true });
+  });
+  await server.start();
+  return server;
+}
+
+export function heldFlushes(t) {
+  const { fsync } = fs;
+  const waiting = [];
+  const use = (flush) => {
+    fs.fsync = flush;
+    syncBuiltinESMExports();
+  };
+  const release = () => {
+    use(fsync);
+    for (const flush of waiting.splice(0)) fsync(...flush);
+  };
+  t.after(release);
+  return {
+    waiting,
+    release,
+    hold: () => use((...flush) => waiting.push(flush)),
+    fail: () => use((file, done) => done(new Error('the disk does not answer'))),
+  };
+}
+
+export const until = async (done) => {
+  while (!done()) await new Promise((next) => setTimeout(next, 5));
+};
+
 export const filesIn = (dir) =>
   readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
@@ -278,17 +356,67 @@ export function writeWord(talk, r, word, slide = r.int(PARAGRAPHS)) {
   talk.edit(`${text.slice(0, place)} ${word}${text.slice(place)}`);
 }
 
-export function typeWord(talk, r, word, slide = r.int(PARAGRAPHS)) {
-  const { text } = talk;
-  const start = text.indexOf('<p>', text.indexOf(`<h2>Slide ${slide}</h2>`)) + 3;
-  const end = text.indexOf('</p>', start);
-  const spaces = [...text.slice(start, end).matchAll(/ /g)].map(({ index }) => start + index);
-  const dot = text.lastIndexOf('.', end);
-  const place = r.chance(0.6) ? (dot > start ? dot : end) : spaces[r.int(spaces.length)];
-  talk.edit(`${text.slice(0, place)} ${word}${text.slice(place)}`);
-}
+export const through = ({ url, session, key }, link) => new SyncAccount({ url, session, key, fetch: link.fetch });
 
-export const OTHER_ORDER = { 'session/patch.ts': ['? aFirst : spaced(b.text)', '? !aFirst : spaced(b.text)'] };
+const KILLED = 'the app was killed';
+export const isKilled = (e) => e.message === KILLED;
+
+export class Kept {
+  typed = [];
+  arrived = [];
+  asides = [];
+  saves = 0;
+  kill = null;
+  onPatches = () => {};
+
+  static async open(account, id) {
+    const info = (await account.talks()).find((talk) => talk.id === id);
+    const kept = new Kept();
+    kept.use(new SyncTalk(account, await account.keyOf(info)));
+    await kept.talk.receive();
+    kept.page = kept.talk.text;
+    return kept;
+  }
+
+  use(talk) {
+    this.talk = talk;
+    talk.onPatches = (patches) => (this.arrived = patches);
+    talk.onSave = (changes, start) => {
+      const kill = this.saves++ === this.kill?.at ? this.kill : null;
+      if (kill?.isBefore) throw new Error(KILLED);
+      this.save(changes, start);
+      if (kill) throw new Error(KILLED);
+    };
+  }
+
+  save(changes, start = this.saved.start) {
+    const { state, asides } = this.talk;
+    const all = start === this.saved?.start ? [...this.saved.changes, ...changes] : changes;
+    if (state.upto > start.n) start = startAt(state.upto, { start, changes: all });
+    this.saved = JSON.parse(JSON.stringify({ start, changes: all.filter(({ n }) => n > start.n), state }));
+    this.asides.push(...asides.splice(0));
+    this.typed = [];
+    if (this.page !== undefined) this.page = apply(this.page, this.arrived);
+    this.onPatches(this.arrived);
+    this.arrived = [];
+  }
+
+  change(patches) {
+    this.typed = compose(this.typed, patches);
+    this.page = apply(this.page, patches);
+    this.talk.change(patches);
+  }
+
+  restart(account) {
+    const { foldAfter, key } = this.talk;
+    for (const name of ['onPatches', 'onSave']) this.talk[name] = () => {};
+    Object.assign(this, { kill: null, arrived: [] });
+    this.use(new SyncTalk(account, key, JSON.parse(JSON.stringify(this.saved))));
+    this.talk.foldAfter = foldAfter;
+    this.talk.change(this.typed);
+    if (this.talk.text !== this.page) throw new Error('the talk has another text after the restart');
+  }
+}
 
 let words = 0;
 export const newWord = () => String.fromCodePoint(0x4e00 + words++);

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { swapped } from '../../desktop/swapped.ts';
-import { devicesOf, pair, read, type, until } from './helpers/devices.mjs';
+import { devicesOf, heldWrite, pair, read, type, until } from './helpers/devices.mjs';
 import { syncServer } from './helpers/sync.mjs';
 
 test('files are added, changed, and deleted on the other device, open or not', async (t) => {
@@ -48,6 +48,19 @@ test('a file that was changed on both devices is kept in both versions, and a ch
     assert.deepEqual(['both-2.csv', 'both.csv'].map((name) => read(device.file('Shared', `data/${name}`))).sort(), ['of a', 'of b!']);
   for (const name of names) assert.equal(read(a.file('Shared', `data/${name}`)), read(b.file('Shared', `data/${name}`)), name);
   assert.equal(read(a.file('Shared', 'data/gone.csv')), 'changed');
+});
+
+test('a file of one device is kept when it arrives while the same file of the other device is sent', async (t) => {
+  const { a, b } = await pair(t);
+  await b.open('Shared');
+  await until(() => b.sync.parts.size && b.sync.live.values().next().value?.ready, 'the first sync');
+  const isHeld = heldWrite(t, b, 'Shared', 'files/data/both.csv');
+  writeFileSync(b.file('Shared', 'data/both.csv'), 'of b!');
+  await isHeld;
+  writeFileSync(a.file('Shared', 'data/both.csv'), 'of a');
+  const names = ['both-2.csv', 'both.csv'];
+  const files = (device) => names.map((name) => existsSync(device.file('Shared', `data/${name}`)) && read(device.file('Shared', `data/${name}`)));
+  await until(() => [a, b].every((device) => isDeepStrictEqual(files(device), ['of b!', 'of a'])), 'both versions on both devices');
 });
 
 test('a file above the limit of the first pass arrives after the talk', async (t) => {

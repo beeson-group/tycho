@@ -7,7 +7,7 @@ import type { Registration } from './registration.ts';
 import { KeyGists, removeToken, tokensOf, type Tokens } from './sign-in.ts';
 
 export type Keychain = { seal: (text: string) => Promise<string>; open: (sealed: string) => Promise<string> };
-type Kept = { profile: DeviceProfile; key: string; tokens: Tokens; session: string };
+type Kept = { profile: DeviceProfile; key: string; tokens: Tokens; session: string; since?: number };
 export type SignedIn = { profile: DeviceProfile; account: SyncAccount };
 
 export type AccountOptions = {
@@ -17,6 +17,8 @@ export type AccountOptions = {
   openBrowser: (url: string) => void;
   log: (message: string) => void;
   patience?: number;
+  renewAfter?: number;
+  lookEvery?: number;
 };
 
 export class Stopped extends Error {}
@@ -24,6 +26,8 @@ export class Late extends Error {}
 
 const PATIENCE_MS = 10 * 60_000;
 const LEAVE_MS = 3000;
+const RENEW_AFTER_MS = 20 * 86_400_000;
+const LOOK_EVERY_MS = 3_600_000;
 
 export class DeviceAccount {
   onChange: (() => void) | null = null;
@@ -32,9 +36,11 @@ export class DeviceAccount {
   private signedIn: SyncAccount | null = null;
   private waiting: AbortController | null = null;
   private leaving: Promise<unknown> = Promise.resolve();
+  private readonly looking: NodeJS.Timeout;
 
   constructor(options: AccountOptions) {
     this.options = options;
+    this.looking = setInterval(() => void this.renewInTime(), options.lookEvery ?? LOOK_EVERY_MS).unref();
   }
 
   get current(): SyncAccount | null {
@@ -54,7 +60,14 @@ export class DeviceAccount {
       log(`the account of this device could not be read, hence nobody is signed in: ${(e as Error).message}`);
     }
     this.onChange?.();
+    await this.renewInTime();
     await this.keepGist().catch((e: Error) => log(`could not check the gist of the key: ${e.message}`));
+  }
+
+  private async renewInTime(): Promise<void> {
+    const { renewAfter = RENEW_AFTER_MS, log } = this.options;
+    if (!this.kept || Date.now() - (this.kept.since ?? 0) < renewAfter) return;
+    await this.signedIn!.renewSession().catch((e: Error) => log(`the sign-in could not be renewed yet: ${e.message}`));
   }
 
   async signIn(): Promise<SignedIn> {
@@ -68,7 +81,7 @@ export class DeviceAccount {
       const session = await SyncAccount.signIn(registration.server, tokens.server);
       const { key, profile } = await this.keyOf(session, new KeyGists(registration, tokens.gists));
       if (waiting.signal.aborted) throw waiting.signal.reason;
-      const account = await this.use({ profile, key: key.text, tokens, session });
+      const account = await this.use({ profile, key: key.text, tokens, session, since: Date.now() });
       await this.keep();
       await rm(this.keyFile(profile.id), { force: true });
       this.onChange?.();
@@ -91,6 +104,7 @@ export class DeviceAccount {
   }
 
   async close(): Promise<void> {
+    clearInterval(this.looking);
     this.waiting?.abort(new Stopped('the app was closed'));
     await Promise.race([this.leaving, new Promise((done) => setTimeout(done, LEAVE_MS).unref())]);
   }
@@ -146,7 +160,8 @@ export class DeviceAccount {
   private async renew(kept: Kept): Promise<string> {
     if (this.kept !== kept) throw new SyncError(0, 'signed-out', 'nobody is signed in on this device');
     try {
-      kept.session = await SyncAccount.signIn(this.options.registration.server, kept.tokens.server);
+      kept.session = await SyncAccount.signIn(this.options.registration.server, kept.tokens.server, kept.session);
+      kept.since = Date.now();
     } catch (e) {
       if (e instanceof SyncError && e.status === 403 && this.kept === kept) {
         this.options.log(`GitHub does not know the sign-in of this device any more: ${e.message}`);

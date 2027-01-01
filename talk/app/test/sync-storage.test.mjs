@@ -12,7 +12,7 @@ import { PIECE_BYTES, SyncAccount } from '../../src/sync/talk.ts';
 import { runBackup } from '../ops/backup.mjs';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
-import { bytes, code, connection, count, DECK, filesIn, REPO_ROOT, rows, settle, syncServer, textOf, together } from './helpers/sync.mjs';
+import { bytes, code, connection, count, DECK, filesIn, heldFlushes, REPO_ROOT, rows, settle, syncServer, textOf, together, until } from './helpers/sync.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
 const ADMIN = { adminExternalIds: ['github:1000'] };
@@ -419,59 +419,71 @@ test('a file that was replaced is kept while the last copy of the database names
   assert.equal((await ann.open(talk.id)).text, DECK);
 });
 
-test('a server starts from the backup, and the newer edits and files are sent again', async (t) => {
+test('a server starts from the backup, and every device has its text, and keeps the newer text beside it', async (t) => {
   const { server, ann } = await admin(t);
   const [first, second] = await together(ann, await server.person('ben'));
   first.edit(first.text.replace('Words of slide 0', 'Words before the backup'));
   await settle(first, second);
   await first.write('comments', bytes('in the backup'));
   backUp(server);
+  const { text } = first;
   await first.write('comments', bytes('after the backup'));
   second.edit(second.text.replace('Words of slide 1', 'Words after the backup'));
   await settle(first, second);
+  const newer = first.text;
   await server.stop();
   const copy = readFileSync(join(server.dir, 'backup.sqlite'));
   for (const name of ['sync.sqlite', 'sync.sqlite-wal', 'sync.sqlite-shm']) rmSync(join(server.dir, name), { force: true });
   writeFileSync(join(server.dir, 'sync.sqlite'), copy);
   await server.start();
   const opened = await ann.open(first.id);
-  assert.equal(opened.text, DECK.replace('Words of slide 0', 'Words before the backup'));
   assert.equal(textOf(await opened.read('comments')), 'in the backup');
   await settle(first, second, opened);
-  for (const words of ['Words before the backup', 'Words after the backup'])
-    for (const talk of [first, second, opened]) assert.equal(count(talk.text, words), 1);
+  for (const talk of [first, second, opened]) assert.equal(talk.text, text);
+  for (const { asides } of [first, second]) assert.deepEqual(asides, [{ base: newer, mine: newer }]);
   assert.equal((await ann.account()).used, countedIn(server));
 });
 
-test('each answer about a write waits until the database is on the disk, except the answer about a change', { timeout: 60_000 }, async (t) => {
-  const { fsync } = fs;
-  t.after(() => {
-    fs.fsync = fsync;
-    syncBuiltinESMExports();
-  });
+test('each answer about a write waits until the database is on the disk, and a write is sent again after the disk failed', { timeout: 60_000 }, async (t) => {
+  const disk = heldFlushes(t);
   const { server, ann } = await admin(t);
   const talk = await ann.create(DECK);
-  const waiting = [];
-  fs.fsync = (file, done) => waiting.push([fs.fstatSync(file).ino, () => fsync(file, done)]);
-  syncBuiltinESMExports();
   const journal = fs.statSync(join(server.dir, 'sync.sqlite-wal')).ino;
-  let done = false;
-  const written = talk.write('comments', null).then(() => (done = true));
-  while (!waiting.length && !done) await new Promise((next) => setTimeout(next, 5));
-  assert.equal(rows(server, 'SELECT count(*) AS n FROM parts')[0].n, 2);
-  await ann.account();
-  assert.equal(done, false);
-  assert.equal(waiting[0][0], journal);
-  waiting.shift()[1]();
-  await written;
+  const other = await ann.open(talk.id);
+  const words = DECK.replace('Words of slide 0', 'Words');
+  const session = await SyncAccount.signIn(server.url, server.github.token('ann'));
+  const elsewhere = new SyncAccount({ url: server.url, session, key: ann.key });
+  for (const write of [
+    () => elsewhere.signOut(),
+    () => ann.setDeleted(talk.id, true),
+    () => ann.setDeleted(talk.id, false),
+    () => talk.write('comments', null),
+    () => {
+      talk.edit(words);
+      return talk.send();
+    },
+  ]) {
+    disk.hold();
+    let done = false;
+    const written = write().then(() => (done = true));
+    await until(() => disk.waiting.length || done);
+    assert.equal(fs.fstatSync(disk.waiting[0][0]).ino, journal);
+    await new Promise((next) => setTimeout(next, 50));
+    assert.equal(done, false);
+    disk.release();
+    await written;
+  }
+  await settle(talk, other);
+  assert.equal(other.text, words);
 
-  talk.edit(talk.text.replace('Words of slide 0', 'Words'));
-  assert.equal(await talk.send(), true);
-  while (!waiting.length) await new Promise((next) => setTimeout(next, 5));
-  assert.equal(waiting[0][0], journal);
-  fs.fsync = fsync;
-  syncBuiltinESMExports();
-  waiting.shift()[1]();
+  disk.fail();
+  talk.edit(words.replace('Words of slide 1', 'More words'));
+  await assert.rejects(talk.send(), code(500, 'failed'));
+  await assert.rejects(other.receive(), code(500, 'failed'));
+  assert.equal(other.text, words);
+  disk.release();
+  await settle(talk, other);
+  assert.equal(other.text, words.replace('Words of slide 1', 'More words'));
 });
 
 test('a server is closed once, also when it is asked to close again after another server was started', async (t) => {
@@ -715,35 +727,20 @@ test('a file that is replaced during its download is told apart from a broken co
   assert.ok(Buffer.from(await talk.read('files/film.mp4')).equals(older));
 });
 
-for (const how of ['once', 'after its connection broke', 'by two devices at the same time']) {
-  test(`a text of 5 MiB is sent again after an older copy was put back, ${how}, and the words of others are received`, async (t) => {
-    const { server, ann } = await admin(t);
-    const [first, second] = await together(ann, await server.person('ben'));
-    const third = await ann.open(first.id);
-    const older = await server.copy();
-    const large = Array.from({ length: 5 * 1024 }, (_, i) => `    <p>${i} ${toBase64Url(randomBytes(780))}</p>\n`).join('');
-    assert.ok(large.length > 5 * 1024 * 1024);
-    first.edit(first.text.replace('</section>', `${large}</section>`));
-    const twice = how.startsWith('by two');
-    await settle(...(twice ? [first, third] : [first]));
-    await server.putBack(older);
-    second.edit(second.text.replace('Words of slide 3', 'Words of Ben'));
-    await second.sync();
-    if (how.startsWith('after')) {
-      const { fetch } = ann;
-      let sent = 0;
-      ann.fetch = async (url, init) => {
-        const answer = await fetch(url, init);
-        if (init.method === 'PUT' && ++sent === 1) throw new TypeError('fetch failed');
-        return answer;
-      };
-      await assert.rejects(first.sync(), /fetch failed/);
-    }
-    second.edit(second.text.replace('Words of slide 4', 'Later words of Ben'));
-    await Promise.all([first.sync(), second.sync(), ...(twice ? [third.sync()] : [])]);
-    await settle(first, second, third);
-    const text = DECK.replace('</section>', `${large}</section>`).replace('Words of slide 3', 'Words of Ben').replace('Words of slide 4', 'Later words of Ben');
-    for (const talk of [first, second, third, await ann.open(first.id)])
-      assert.ok(talk.text === text, `${talk.text.length} letters in place of ${text.length}`);
-  });
-}
+test('a text of 5 MiB is typed and received beside the words of others, and is kept beside the text of an older copy', async (t) => {
+  const { server, ann } = await admin(t);
+  const [first, second] = await together(ann, await server.person('ben'));
+  const older = await server.copy();
+  const large = Array.from({ length: 5 * 1024 }, (_, i) => `    <p>${i} ${toBase64Url(randomBytes(780))}</p>\n`).join('');
+  assert.ok(large.length > 5 * 1024 * 1024);
+  first.edit(first.text.replace('</section>', `${large}</section>`));
+  second.edit(second.text.replace('Words of slide 3', 'Words of Ben'));
+  await settle(first, second);
+  const text = DECK.replace('</section>', `${large}</section>`).replace('Words of slide 3', 'Words of Ben');
+  for (const talk of [first, second, await ann.open(first.id)]) assert.ok(talk.text === text, `${talk.text.length} letters in place of ${text.length}`);
+  await server.putBack(older);
+  second.edit(second.text.replace('Words of slide 4', 'Later words of Ben'));
+  await settle(first, second);
+  for (const talk of [first, second]) assert.equal(talk.text, DECK.replace('Words of slide 4', 'Later words of Ben'));
+  assert.ok(first.asides.length === 1 && first.asides[0].mine === text);
+});

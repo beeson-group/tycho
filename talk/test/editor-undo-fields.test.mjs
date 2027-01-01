@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { center, click, clickText, drag, press, render, state, type } from './helpers/editor.mjs';
+import { center, click, clickText, drag, press, render, showPane, state, type } from './helpers/editor.mjs';
 
 describe('Edit > Undo with a typed value', () => {
   const DECK = 'test-deck.html';
@@ -305,9 +305,7 @@ describe('Redo with a value typed into a field', () => {
     await wait(page);
     if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
     await wait(page);
-    const tab = await rect(page, `[...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].find((b) => b.textContent.trim() === 'Text')`);
-    if (tab) await click(page, tab);
-    await wait(page);
+    await showPane(page, 'text');
     const list = await render(page);
     assert.match(await olTag(page), /^<ol(?![^>]*start=)/);
     assert.equal(await startValue(page), '1');
@@ -572,8 +570,6 @@ describe('redo, cut, and Mod+D in text and fields', () => {
     });
   }
 
-  const tab = (page, name) => rect(page, `[...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].find((b) => b.textContent.trim() === ${js(name)})`);
-
   for (const platform of PLATFORMS) {
     if (platform === 'other') test(`F21 ${platform}: an undo from the toolbar and from Mod+Z with the focus in X leaves Bold and the tones enabled`, async (t) => {
       const page = await load(t, platform, { slide: FIGURES });
@@ -587,7 +583,7 @@ describe('redo, cut, and Mod+D in text and fields', () => {
         assert.equal((await labels(page))[0], 'Undo Bold');
         if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
         await wait(page);
-        await click(page, await tab(page, 'Arrange'));
+        await showPane(page, 'arrange');
         await wait(page);
         await click(page, await center(page, '#beeson-edit-num-x'));
         await wait(page);
@@ -596,7 +592,7 @@ describe('redo, cut, and Mod+D in text and fields', () => {
         await wait(page);
         assert.ok((await render(page)) === page.source, 'the undo does not give the file back');
         assert.equal((await state(page, 'text.bold')).enabled, true);
-        await click(page, await tab(page, 'Text'));
+        await showPane(page, 'text');
         await wait(page);
         const red = await rect(page, `[...document.querySelectorAll('.beeson-edit-inspector .ed-swatches button')].find((b) => /red/i.test(b.title))`);
         assert.ok(red, 'the Text pane does not have a Red swatch');

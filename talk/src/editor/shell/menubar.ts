@@ -3,15 +3,14 @@ import { canWrite, fileName, sentences } from '../file/files.ts';
 import { keepFocus } from '../inspector/controls.ts';
 import { injectStyle, make, wire } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
-import { closeMenus, menuItems, menuOpen, openMenu, type OpenMenu } from '../ui/menu.ts';
+import { closeMenus, menuOpen, openMenu, type MenuItem, type OpenMenu } from '../ui/menu.ts';
+import { MENUS, hostBar, menuOf, type BarEntry } from './menu-data.ts';
 import { inSession, PEOPLE_H, TITLE_H, TWO_ROWS } from './places.ts';
 
 const MIN_TITLE = 40;
 const MIN_STATE = 120;
 const GAP = 12;
 const BUTTON_H = 22;
-
-export const MENUS = ['File', 'Edit', 'Insert', 'Slide', 'Format', 'Arrange', 'View', 'Help'];
 
 const CSS = `
 .beeson-edit-titlebar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr); align-items: center; column-gap: ${GAP}px; height: ${TITLE_H}px; padding: 0 8px 0 6px; box-sizing: border-box; font: 13px/1 var(--ed-font); color: var(--ed-text); user-select: none; -webkit-user-select: none; }
@@ -57,6 +56,12 @@ html.beeson-in-session .beeson-edit-titlebar.narrow .right { grid-row: 2; min-wi
 .beeson-edit-note[hidden] { display: none; }
 `;
 
+const itemsOf = (entries: NonNullable<BarEntry['submenu']>): MenuItem[] => entries.map((e) => {
+  if ('separator' in e) return { rule: true };
+  if (e.submenu) return { label: e.label, items: itemsOf(e.submenu), disabled: !e.enabled };
+  return { command: e.id, arg: e.arg, label: e.label, enabled: e.enabled, checked: e.checked };
+});
+
 export function install(app: App): void {
   injectStyle('menubar', CSS);
   const row = make('div', 'beeson-edit-titlebar');
@@ -86,7 +91,7 @@ export function install(app: App): void {
   }
   right.append(which, autosave);
   const lead = make('div', 'lead');
-  lead.append(bar);
+  if (!hostBar()) lead.append(bar);
   row.append(lead, doc, right);
 
   const titles = MENUS.map((name, i) => {
@@ -116,7 +121,7 @@ export function install(app: App): void {
       return;
     }
     const help = name === 'Help';
-    const items = menuItems(app, name);
+    const items = itemsOf(menuOf(app, name).submenu);
     const menu = openMenu(app, help ? [{ search: { bars: MENUS } }, { rule: true }, ...items] : items, {
       anchor: title.getBoundingClientRect(),
       placement: 'below',

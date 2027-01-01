@@ -45,7 +45,7 @@ const VIEWS = new RegExp([
   '^play\\.(?!rehearse$|clearTimings$)',
   '^table\\.(select|extend)',
   '^file\\.(present|presentStart|print|history|save|export\\..+)$',
-  '^(edit\\.(copy|spelling)|slide\\.(copy|selectAll|previewTransition)|steps\\.(preview|playFrom))$',
+  '^(edit\\.(copy|spelling)|slide\\.(copy|selectAll|previewTransition))$',
   '^(preview\\.(slide|steps|backdrop|selectBackdrop)|backdrop\\.(preview|select)|insert\\.comment|picture\\.save|dialog\\.close)$',
 ].join('|'));
 
@@ -160,13 +160,31 @@ export class Commands {
     const c = this.byId.get(id);
     if (!c) throw new Error(`there is no command ${id}`);
     if (!this.enabled(id, ev) || this.refused(id, arg)) return;
-    if (c.undoable) await this.app.history.transact(c.undo ?? this.label(c.runsAs?.(this.app) ?? id), () => c.run(this.app, arg));
-    else await c.run(this.app, arg);
+    try {
+      if (c.undoable) await this.app.history.transact(c.undo ?? this.label(c.runsAs?.(this.app) ?? id), () => c.run(this.app, arg));
+      else await c.run(this.app, arg);
+    } finally {
+      this.app.emit('command');
+    }
   }
 
   listed(id: string): Command | undefined {
     const c = this.byId.get(id);
     return (c?.listedAs && this.byId.get(c.listedAs(this.app))) || c;
+  }
+
+  bound(id: string, region: Region): boolean {
+    const c = this.listed(id);
+    return !!c && boundKeys(c, this.app.platform).length > 0 && this.within(c, region);
+  }
+
+  private typedIn(c: Command, region: Region): boolean {
+    const inText = c.inText === true || (Array.isArray(c.inText) && c.inText.includes(this.app.platform));
+    return region === 'text' && inText && !(c.in ?? DEFAULT_REGIONS).includes(region);
+  }
+
+  private within(c: Command, region: Region): boolean {
+    return this.typedIn(c, region) || (c.in ?? DEFAULT_REGIONS).includes(region);
   }
 
   shortcuts(id: string): string[] {
@@ -178,9 +196,8 @@ export class Commands {
     const platform = this.app.platform;
     const types = (k: string) => (region === 'text' || region === 'notes') && isPlain(k) && k.split('+').at(-1)!.length === 1;
     const find = (e: KeyEvent) => this.list().find((c) => {
-      const inText = c.inText === true || (Array.isArray(c.inText) && c.inText.includes(platform));
-      const typed = region === 'text' && inText && !(c.in ?? DEFAULT_REGIONS).includes(region);
-      return (typed || (c.in ?? DEFAULT_REGIONS).includes(region)) &&
+      const typed = this.typedIn(c, region);
+      return this.within(c, region) &&
         boundKeys(c, platform).some((k) => (plain || !isPlain(k)) && !(typed && isPlain(k)) && !types(k) && matches(e, k, platform)) &&
         this.enabled(c.id, ev);
     });
@@ -192,10 +209,6 @@ export class Commands {
 
   held(ev: KeyEvent): boolean {
     return HELD.some((k) => matches(ev, k, this.app.platform));
-  }
-
-  forMenu(bar: string, submenu?: string): Group[] {
-    return grouped(this.list().filter((c) => c.menu?.bar === bar && c.menu.submenu === submenu), 'menu');
   }
 
   forToolbar(): Group[] {

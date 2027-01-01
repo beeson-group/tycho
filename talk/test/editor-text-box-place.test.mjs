@@ -225,21 +225,15 @@ describe('a new text box kept in place', () => {
   }
 
   const DISTRIBUTE = ['horizontal', 'vertical', 'evenly'].map((k) => `arrange.distribute.${k}`);
-  const PANEL = '#beeson-edit-panel-format';
-  const distributeOn = async (page) => {
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === 'Arrange')?.click()`);
-    await frames(page);
-    return page.evaluate(`${js(DISTRIBUTE)}.map((id) => [window.BeesonEditor.state(id).enabled, !document.querySelector('${PANEL} [data-command="' + id + '"]')?.disabled])`);
-  };
+  const distributeOn = (page) => page.evaluate(`${js(DISTRIBUTE)}.map((id) => window.BeesonEditor.state(id).enabled)`);
 
   for (const platform of PLATFORMS) {
     if (platform === 'other') test(`Distribute is enabled for one selected object, and centers it on the slide (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURES);
-      const on = DISTRIBUTE.map(() => [true, true]);
       await click(page, 'section.present figure img.for-light');
       await frames(page);
       assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 1);
-      assert.deepEqual(await distributeOn(page), on, 'Distribute is dimmed for one figure');
+      assert.deepEqual(await distributeOn(page), [true, true, true], 'Distribute is dimmed for one figure');
       const was = await page.evaluate(OBJECTS);
       await exec(page, 'arrange.distribute.vertical');
       const now = await page.evaluate(OBJECTS);

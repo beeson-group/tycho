@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { byteExact, center, click, drag, frames, openTurned, press, render, saveAndReopen, state } from './helpers/editor.mjs';
+import { byteExact, center, click, drag, frames, openTurned, press, render, saveAndReopen, showPane, state } from './helpers/editor.mjs';
 
 describe('a figure resized by each of its grips', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -18,7 +18,6 @@ describe('a figure resized by each of its grips', () => {
   const PAIRS = [FIGURE_BOX_PAIR, PLATE_PAIR];
   const IMG = '.reveal section.present img';
   const FRAME = '.beeson-overlay > .beeson-frame.selected';
-  const PANEL = '#beeson-edit-panel-format';
   const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
   const SIGN = { nw: [-1, -1], n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0] };
   const FREE = { mac: 'Meta', other: 'Alt' };
@@ -179,12 +178,8 @@ describe('a figure resized by each of its grips', () => {
     return b.filter((l, i) => l !== a[i]).map((l) => l.trim());
   }
 
-  const showTab = async (page, name) => {
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === ${js(name)})?.click()`);
-    await frames(page);
-  };
   async function fieldValue(page, id) {
-    await showTab(page, 'Arrange');
+    await showPane(page, 'arrange');
     return Number(await page.evaluate(`document.querySelector('#beeson-edit-num-${id}')?.value`));
   }
   const release = (page, at) => page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });

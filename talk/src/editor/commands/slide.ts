@@ -353,10 +353,9 @@ export function install(app: App): void {
       run: (a, arg) => openGallery(a, arg instanceof HTMLElement ? arg : null),
     },
     ...NEW_LAYOUTS.map(
-      (layout, i): Command => ({
+      (layout): Command => ({
         id: `slide.new.${layout}`,
         label: LABELS[layout],
-        menu: { bar: 'Insert', group: 'slide', order: 10 + i, submenu: 'New Slide' },
         enabled: ready,
         undoable: true,
         run: async (a) => void (await newSlide(a, layout)),

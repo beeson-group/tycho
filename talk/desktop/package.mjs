@@ -139,6 +139,7 @@ function addWindowsGit(app) {
   const licenses = join(from, 'share', 'licenses');
   cpSync(licenses, join(to, 'licenses'), { recursive: true });
   cpSync(join(licenses, 'libunistring'), join(to, 'licenses', 'libidn2'), { recursive: true });
+  cpSync(join(HERE, 'libidn2-notice.txt'), join(to, 'licenses', 'libidn2', 'NOTICE'));
 }
 
 function universalElectron() {
@@ -183,7 +184,7 @@ export function packageApp(folder, { main = 'desktop/main.ts', more = [], univer
   rmSync(join(resources, 'default_app.asar'));
   for (const file of [...FILES, ...more]) cpSync(join(TALK, file), join(resources, 'app', file), { recursive: true });
   for (const file of ['LICENSE', 'LICENSES.chromium.html']) cpSync(join(ELECTRON, file), join(resources, 'electron', file));
-  cpSync(join(HERE, 'git-license.txt'), join(resources, 'git', 'LICENSE'));
+  cpSync(join(HERE, 'git-license'), join(resources, 'git'), { recursive: true });
   const { name, version, description, author, license } = TALK_PACKAGE;
   writeFileSync(join(resources, 'app', 'package.json'), JSON.stringify({ name, productName: NAME, version, description, author, license, type: 'module', main }, null, 2));
   SYSTEM.finish(app, version);

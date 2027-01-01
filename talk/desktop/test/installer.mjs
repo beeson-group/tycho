@@ -45,6 +45,20 @@ const updateItself = async (program, offered, file) => {
 const NOT_UPDATED = { states: ['none'], asked: throughRedirects(VERSION_FILE, 'latest') };
 const updatedFrom = (name) => ({ states: ['newer', 'downloading', 'ready'], asked: [...throughRedirects(VERSION_FILE, 'latest'), ...throughRedirects(name)] });
 
+const NOTICES = {
+  reftable: [/Google LLC/],
+  sha1dc: [/Marc Stevens/],
+  xdiff: [/Davide Libenzi/, /GNU LESSER GENERAL PUBLIC LICENSE\s+Version 2\.1/],
+};
+function assertNotices(git, notices) {
+  assert.match(readFileSync(join(git, 'LICENSE'), 'utf8'), /GNU GENERAL PUBLIC LICENSE\s+Version 2/);
+  for (const [library, texts] of Object.entries(notices)) {
+    const folder = join(git, 'licenses', library);
+    const written = readdirSync(folder).map((file) => readFileSync(join(folder, file), 'utf8'));
+    for (const text of texts) assert.match(written.join('\n'), text, library);
+  }
+}
+
 describe('on macOS', { skip: process.platform !== 'darwin' }, () => {
   let dir;
   before(() => (dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-installer-')))));
@@ -65,7 +79,7 @@ describe('on macOS', { skip: process.platform !== 'darwin' }, () => {
       const inApp = filesIn(app);
       const git = ['git', 'git-remote-https'].map((name) => join(app, 'Contents', 'Helpers', name));
       for (const program of [programOf(app), ...git]) assert.deepEqual(read('/usr/bin/lipo', '-archs', program).split(' ').toSorted(), names, program);
-      assert.match(readFileSync(join(app, 'Contents', 'Resources', 'git', 'LICENSE'), 'utf8'), /GNU GENERAL PUBLIC LICENSE\s+Version 2/);
+      assertNotices(join(app, 'Contents', 'Resources', 'git'), NOTICES);
       assert.deepEqual(inApp.flatMap((file) => /v8_context_snapshot\.(.+)\.bin$/.exec(file)?.[1] ?? []).toSorted(), names);
       const forOne = inApp.filter((file) => readFileSync(file).subarray(0, 4).equals(ONE_PROCESSOR));
       assert.equal(forOne.length === 0, kind === 'universal', forOne.join());
@@ -153,7 +167,7 @@ describe('on Windows', { skip: process.platform !== 'win32' || !process.env.CI }
     const about = JSON.parse(powershell(`(Get-Item '${program}').VersionInfo | Select-Object ProductName, ProductVersion, CompanyName | ConvertTo-Json`));
     assert.deepEqual(about, { ProductName: NAME, ProductVersion: version, CompanyName: author });
     const git = join(program, '..', 'resources', 'git');
-    assert.match(readFileSync(join(git, 'LICENSE'), 'utf8'), /GNU GENERAL PUBLIC LICENSE\s+Version 2/);
+    assertNotices(git, { ...NOTICES, libidn2: [/Simon Josefsson/, /GNU LESSER GENERAL PUBLIC LICENSE\s+Version 3/, /Unicode, Inc\./] });
     for (const library of ['brotli', 'curl', 'gettext-runtime', 'libiconv', 'libidn2', 'libpsl', 'libssh2', 'libunistring', 'pcre2', 'zlib', 'zstd'])
       assert.ok(readdirSync(join(git, 'licenses', library)).length, library);
     app = spawn(program, { stdio: 'inherit' });

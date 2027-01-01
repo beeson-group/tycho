@@ -196,7 +196,10 @@ for (const [where, options] of [
     writeFileSync(join(dir, 'a.mp4'), 'changed');
     assert.deepEqual(await started.running.gitAutoBackup.tick(Date.now() + 20 * 60_000), []);
     assert.match((await started.app.get(`${talk}/git/status`)).data.backupError, /^git lfs failed: [^]*'lfs' is not a git command/);
-    assert.match((await started.app.post(`${talk}/git/commit`, { message: 'By hand', sync: true })).data.error, /^git lfs failed: [^]*'lfs' is not a git command/);
+    assert.match(
+      (await started.app.post(`${talk}/git/commit`, { message: 'By hand', sync: true })).data.error,
+      /^git lfs failed: [^]*'lfs' is not a git command/,
+    );
     assert.deepEqual([on.git(dir, 'rev-parse', 'HEAD'), on.git(remote, 'rev-parse', 'main')], [before, before]);
     assert.equal(readFileSync(join(dir, 'a.mp4'), 'utf8'), 'changed');
   });

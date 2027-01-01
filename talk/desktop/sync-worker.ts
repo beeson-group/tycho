@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { closeSync, fsyncSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { open, rm, type FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { parentPort, receiveMessageOnPort, workerData, type MessagePort } from 'node:worker_threads';
@@ -26,6 +26,7 @@ import {
   type ToWorker,
 } from './sync-calls.ts';
 import { swapped } from './swapped.ts';
+import { syncToDiskNow } from './to-disk.ts';
 
 type KeptStart = Omit<Start, 'text'> & { file: string };
 type KeptUnsent = Pick<TalkState, 'flight' | 'buffer' | 'base'>;
@@ -45,14 +46,7 @@ const changed = () => new SyncError(0, 'changed', 'this file was changed in the 
 
 function writeDurably(path: string, text: string): void {
   writeFileSync(path, text);
-  for (const one of [path, dirname(path)]) {
-    const fd = openSync(one, 'r');
-    try {
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-  }
+  for (const one of [path, dirname(path)]) syncToDiskNow(one);
 }
 
 function kept(extension: string, text: string, files: string[] = []): string {

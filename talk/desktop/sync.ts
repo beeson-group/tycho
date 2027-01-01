@@ -17,9 +17,10 @@ import { NewerFormat } from '../src/sync/seal.ts';
 import { SyncError, type SyncAccount } from '../src/sync/talk.ts';
 import { SYNC, type DeviceJournals } from './journal.ts';
 import type { Meeting, Met, PartInfo, Swap, SyncResult } from './sync-calls.ts';
-import { DECK, FileSync, isChanged, statOf, syncToDisk, isSame, type Folder, LARGE } from './sync-files.ts';
+import { DECK, FileSync, isChanged, statOf, isSame, type Folder, LARGE } from './sync-files.ts';
 import { closed, isClosed, SyncThread } from './sync-thread.ts';
 import type { SyncedRow, SyncedTalks } from './synced.ts';
+import { syncToDisk } from './to-disk.ts';
 
 export const TIMES = {
   round: 30_000,

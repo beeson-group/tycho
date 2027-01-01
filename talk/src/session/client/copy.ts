@@ -303,7 +303,7 @@ async function askEarlier(client: Client, copy: Copy, made: number): Promise<boo
     stay: ['download'],
     buttons: [
       { label: 'Download my version', title: 'Download the deck as it was with your changes', value: 'download' },
-      { label: 'Discard them', title: 'Delete the changes kept in this browser', value: 'discard' },
+      { label: 'Discard them', title: 'Delete the changes kept in this browser', value: 'discard', danger: true },
       { label: 'Add my changes', title: 'Add your changes to the deck as it is now', value: 'add', primary: true },
     ],
     onButton: (value) => {

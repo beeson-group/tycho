@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, press } from './helpers/editor.mjs';
+import { byteExact, editorPage, press } from './helpers/editor.mjs';
 import { CONTRAST } from '../../web/src/runtime/icons.ts';
 
 const clipAtEnd = `(async () => {
@@ -380,6 +380,39 @@ test('the mode button and the one of the status bar show the same phase of the M
     await page.waitFor('window.BeesonEditor?.ready.then(() => true)');
     assert.deepEqual(await seen('.theme-switch svg'), moon, theme);
     assert.deepEqual(await seen('.beeson-edit-bottom [aria-label="Flip the mode of the slide"] svg'), moon, theme);
+  }
+});
+
+test('the Moon of the status bar turns with each switch above the circle, in its own ink, and moves no other part', { timeout: 120000 }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844, mobile: true }]) {
+    const page = await editorPage(browser, { query: 'edit', page: size });
+    const turns = (covered) => page.evaluate(`(async () => {
+      const root = document.documentElement;
+      const button = document.querySelector('.beeson-edit-bottom [aria-label="Flip the mode of the slide"]');
+      const moon = button.querySelector('svg');
+      const path = () => moon.lastElementChild.getAttribute('d');
+      const places = () => JSON.stringify([...document.querySelectorAll('.beeson-edit-bottom, .beeson-edit-bottom *:not(path)')].map((el) => { const b = el.getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; }));
+      const cover = document.createElement('div');
+      cover.style.cssText = 'position: fixed; inset: 0; z-index: 2147483647';
+      if (${covered}) document.body.append(cover);
+      const before = Beeson.theme.get();
+      const seen = { paths: new Set(), places: new Set([places()]), inks: new Set(), above: new Set() };
+      button.click();
+      for (const start = performance.now(); performance.now() - start < 1600; await new Promise(requestAnimationFrame)) {
+        seen.paths.add(path());
+        seen.places.add(places());
+        seen.inks.add(getComputedStyle(moon).color);
+        if (root.matches(':active-view-transition')) seen.above.add(moon.style.viewTransitionName && getComputedStyle(root, \`::view-transition-group(\${moon.style.viewTransitionName})\`).zIndex);
+      }
+      cover.remove();
+      return { switched: Beeson.theme.get() !== before, turned: seen.paths.size > 3, places: seen.places.size, inks: seen.inks.size, above: seen.above.has('10000'), end: path(), name: moon.style.viewTransitionName };
+    })()`);
+    const turned = { switched: true, turned: true, places: 1, inks: 1, above: true, end: CONTRAST.filled[0], name: '' };
+    for (const k of [1, 2]) assert.deepEqual(await turns(false), turned, `${size.width} px, switch ${k}`);
+    for (const k of [1, 2]) assert.deepEqual(await turns(true), { ...turned, above: false }, `${size.width} px, covered, switch ${k}`);
+    assert.deepEqual(page.errors, []);
   }
 });
 

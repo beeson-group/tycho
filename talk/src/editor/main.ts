@@ -95,7 +95,7 @@ const steps = new Steps({
   slide: () => app.current(),
   edits: app.tagEdits,
   markDirty: () => app.markDirty(),
-  layout: () => app.relayout(),
+  layout: () => app.stage.place(),
   show: (el) => app.showSlide(el),
   record: (e) => app.history.push(e),
   changed: () => app.invalidate('content'),
@@ -209,7 +209,7 @@ async function init(): Promise<void> {
     d.on('resize', () => {
       if (app.stage?.zooming) return;
       app.emit('resize');
-      app.invalidate();
+      app.invalidate('layout');
     });
     app.relayout();
   }

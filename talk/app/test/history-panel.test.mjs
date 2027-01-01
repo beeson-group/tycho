@@ -12,6 +12,7 @@ import { BOT_EMAIL, BOT_NAME } from '../server/git.ts';
 import { contrast, GROUND, INK } from '../../test/helpers/editor.mjs';
 import { MOVED, recordToasts, SLOW_PAGE, WATCH_PLACES } from '../../test/helpers/history.mjs';
 import { callIn } from '../../test/helpers/apply.mjs';
+import { asksTwice } from '../../test/helpers/second-click.mjs';
 import { call, deckWith, gitAs, openTalk, rig, slide, SLIDES } from './helpers/history.mjs';
 
 let browser;
@@ -313,11 +314,54 @@ test('the GitHub logo opens a menu of the repository, with Branch and Auto-Backu
   await at.until(`!!itemOf('rehearsal')`);
   await at.run(`${LOGO}.click()`);
   await at.until(`!${Q('.beeson-edit-menu')}`);
+  await at.page.evaluate('answer = false');
   await at.run(`${LOGO}.click()`);
   await click('Disconnect');
+  await at.until(`!!${Q('.beeson-edit-menu .cancel.hi')}`);
+  await key(at, 'ArrowRight', 39);
+  await key(at, 'Enter', 13);
+  await at.page.waitFor('asked.length === 2');
+  assert.equal((await talk.api('git/status')).data.githubRepo, talk.remote, 'the talk is disconnected after a no in the app');
+  await at.page.evaluate('answer = true');
+  await disconnects(at, talk);
+  assert.deepEqual(await at.page.evaluate('asked'), [`Back up this talk to ${talk.remote} on GitHub, branch main, every 60 minutes?`, UNLINK, UNLINK]);
+  assert.deepEqual(at.page.errors, []);
+  await at.page.close();
+});
+
+const UNLINK = 'Unlink this talk from its GitHub repository?';
+
+async function disconnects(at, talk, touch = false) {
+  const LOGO = Q('.beeson-session-github');
+  await asksTwice(at.page, {
+    label: 'Disconnect',
+    touch,
+    open: () => at.run(`${LOGO}.click()`),
+    others: BOX.join(),
+    kept: async () => (await talk.api('git/status')).data.githubRepo !== null,
+    run: at.run,
+    origin: () => at.page.evaluate(`(() => { const r = ${Q('iframe')}.getBoundingClientRect(); return { x: r.x, y: r.y }; })()`),
+  });
   await at.shows('Tag Version');
-  assert.equal((await talk.api('git/status')).data.githubRepo, null);
-  assert.deepEqual(await at.page.evaluate('asked'), [`Back up this talk to ${talk.remote} on GitHub, branch main, every 60 minutes?`, 'Unlink this talk from its GitHub repository?']);
+}
+
+test('the branches that arrive late do not close the buttons Cancel and Disconnect, also on a phone', TIME, async (t) => {
+  const talk = await rig(t);
+  const at = await opened(talk, { width: 390, height: 844, mobile: true });
+  await at.shows('Commit and Sync', '', 'No changes');
+  await at.run(`(() => { const post = parent.postMessage; window.late = null; parent.postMessage = (...sent) => (sent[0]?.op === 'branches' ? (window.late = () => post.apply(parent, sent)) : post.apply(parent, sent)); })()`);
+  await at.run(`${Q('.beeson-session-github')}.click()`);
+  await at.until(`!!itemOf('Disconnect') && !!window.late`);
+  await at.run(`itemOf('Disconnect').click()`);
+  await at.until(`!!${Q('.beeson-edit-menu .cancel.hi')}`);
+  await at.run(`void (window.heard = new Promise((done) => addEventListener('message', (ev) => ev.data?.type === 'slides:git' && setTimeout(done, 100))))`);
+  await at.run('late()');
+  await at.run('heard');
+  assert.equal(await at.run(`!!${Q('.beeson-edit-menu .cancel.hi')}`), true, 'the menu is opened again when the branches arrive');
+  for (let n = 0; n < 2; n++) await key(at, 'Escape', 27);
+  await at.until(`!${Q('.beeson-edit-menu')}`);
+  await disconnects(at, talk, true);
+  assert.deepEqual(await at.page.evaluate('asked'), [UNLINK]);
   assert.deepEqual(at.page.errors, []);
   await at.page.close();
 });
@@ -345,8 +389,7 @@ test('a script in the deck cannot change the link of the talk without a yes in t
     assert.deepEqual(await linkOf(talk), before, op);
   }
   const link = `Back up this talk to ${other} on GitHub, branch main, every 5 minutes?`;
-  const unlink = 'Unlink this talk from its GitHub repository?';
-  assert.deepEqual(await at.page.evaluate('asked'), [link, unlink, link, unlink]);
+  assert.deepEqual(await at.page.evaluate('asked'), [link, UNLINK, link, UNLINK]);
   await at.page.evaluate('answer = true');
   assert.equal((await at.run(SEND, [['connect', connect]])).ok, true);
   assert.deepEqual(await linkOf(talk), { githubRepo: other, githubBranch: 'main', autoBackupMinutes: 5 });

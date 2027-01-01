@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { personIdOf } from '../../src/edit/people.ts';
 import { findGit } from '../server/device-git.ts';
+import { gitEnv, useGit } from '../server/git.ts';
 import { computer, program } from './helpers/computer.mjs';
 import { boot, talkIn } from './helpers/device.mjs';
 
@@ -212,6 +214,100 @@ test('a repository that the app makes can be read by an older git', TIME, async 
     assert.doesNotMatch(readFileSync(join(dir, '.git', 'config'), 'utf8'), /extensions|repositoryformatversion = 1/);
     assert.equal(on.git(dir, 'rev-parse', '--show-object-format'), 'sha1');
   }
+});
+
+async function silent(t, on) {
+  const reached = [];
+  const server = createServer((socket) => {
+    reached.push(socket);
+    socket.on('error', () => {});
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  t.after(() => {
+    for (const socket of reached) socket.destroy();
+    server.close();
+  });
+  appendFileSync(join(on.home, '.gitconfig'), `[url "http://127.0.0.1:${server.address().port}/"]\n\tinsteadOf = https://github.com/silent/\n`);
+  return reached;
+}
+
+const until = async (what, limit = 30_000) => {
+  for (const end = Date.now() + limit; Date.now() < end; await wait(50)) if (await what()) return true;
+  return false;
+};
+
+test('a repository that never answers does not stop the backup of another talk, and the app ends without waiting for it', TIME, async (t) => {
+  const on = await device(t, { variables: { GIT_HTTP_LOW_SPEED_TIME: '600' } });
+  const reached = await silent(t, on);
+  const talks = [];
+  for (const name of ['stuck', 'free']) {
+    on.remote(`ann/${name}`);
+    const { id, folder: dir } = await on.create(name);
+    await on.talkOf(id).good('git/link', { repo: `ann/${name}` });
+    await on.talkOf(id).good('git/commit', { message: 'First', sync: true });
+    talks.push({ id, dir, change: (text) => writeFileSync(join(dir, 'notes.txt'), text) });
+  }
+  const [stuck, free] = talks;
+  const pushed = () => on.git(free.dir, 'ls-remote', 'origin', 'main').split('\t')[0] === on.git(free.dir, 'rev-parse', 'HEAD');
+  on.git(stuck.dir, 'remote', 'set-url', 'origin', 'https://github.com/silent/talk.git');
+  for (const talk of talks) talk.change('one\n');
+  let ended = false;
+  const first = on.tick().finally(() => (ended = true));
+  assert.ok(await until(() => reached.length && on.git(free.dir, 'status', '--porcelain') === '' && pushed()));
+  free.change('two\n');
+  assert.ok(await until(async () => (await on.tick(15)).join() === free.id));
+  assert.deepEqual([pushed(), on.git(free.dir, 'show', 'HEAD:notes.txt'), ended, reached.length], [true, 'two', false, 1]);
+  await on.close();
+  await first;
+  assert.deepEqual([on.git(stuck.dir, 'log', '-1', '--format=%s'), on.git(stuck.dir, 'status', '--porcelain')], [AUTO, '']);
+});
+
+test('a fetch, a push, and a list of the branches end when nothing arrives', TIME, async (t) => {
+  const on = await connected(t);
+  const reached = await silent(t, on);
+  for (const git of [await findGit(), null]) {
+    useGit(git, { has: () => true, add() {} });
+    assert.deepEqual([gitEnv().GIT_HTTP_LOW_SPEED_LIMIT, gitEnv().GIT_HTTP_LOW_SPEED_TIME], ['1', '30']);
+  }
+  const { env, ...git } = await findGit();
+  useGit({ ...git, env: { ...env, GIT_HTTP_LOW_SPEED_TIME: '1' } }, { has: () => true, add() {} });
+  const slow = /transferred the last 1 seconds/;
+  on.git('remote', 'set-url', 'origin', 'https://github.com/silent/talk.git');
+  const { fetchError, offline } = await on.good('git/status?fetch=1');
+  assert.match(fetchError, slow);
+  assert.equal(offline, false);
+  on.write('notes.txt', 'one\n');
+  await on.good('git/commit', { message: 'One' });
+  assert.match((await on.api('git/push', {})).data.error, slow);
+  assert.match((await on.api('git/branches')).data.error, slow);
+  const other = on.talkOf((await on.create('Other')).id);
+  assert.match((await other.api('git/link', { repo: 'silent/talk' })).data.error, slow);
+  assert.equal(reached.length >= 4, true);
+});
+
+test('a connection of ssh ends when nothing arrives, with the command of the person, and another program is run as it is', TIME, async (t) => {
+  const on = await connected(t);
+  const log = join(on.root, 'ssh.log');
+  const ssh = (name) => program(join(on.root, name, 'ssh'), `echo "${name}" >> '${log}'`, `/usr/bin/ssh -F none -G "$@" | grep -E '^(port|connecttimeout|serveralive.*) ' >> '${log}'`, 'exit 1');
+  const other = program(join(on.root, 'plink'), `printf '%s\\n' plink "$@" >> '${log}'`, 'exit 1');
+  program(join(on.bin, 'ssh'), `exec '${ssh('path')}' "$@"`);
+  const { env, ...git } = await findGit();
+  const ends = ['port 22', 'serveralivecountmax 3', 'serveraliveinterval 10', 'connecttimeout 30'];
+  on.git('remote', 'set-url', 'origin', 'git@example.org:ann/talk.git');
+  const seen = async (variables = {}) => {
+    useGit({ ...git, env: { ...env, ...variables } }, { has: () => true, add() {} });
+    rmSync(log, { force: true });
+    assert.match((await on.good('git/status?fetch=1')).fetchError, /git fetch failed/);
+    return names(readFileSync(log, 'utf8'));
+  };
+  const at = (name, port = 22) => [name, `port ${port}`, ...ends.slice(1)].sort();
+  assert.deepEqual((await seen()).sort(), at('path'));
+  assert.deepEqual((await seen({ GIT_SSH: other })).filter((line) => /plink|=/.test(line)), ['plink']);
+  on.git('config', 'core.sshCommand', `'${ssh('of the folder')}' -p 2222`);
+  assert.deepEqual((await seen({ GIT_SSH: other })).sort(), at('of the folder', 2222));
+  assert.deepEqual((await seen({ GIT_SSH_COMMAND: `${ssh('chosen')} -p 2223` })).sort(), at('chosen', 2223));
+  on.git('config', 'core.sshCommand', `${other} -x`);
+  assert.deepEqual((await seen()).filter((line) => /plink|=|-x/.test(line)), ['plink', '-x']);
 });
 
 test('a repository that cannot be reached is not connected, and the talk stays as it was', TIME, async (t) => {

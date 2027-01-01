@@ -85,7 +85,7 @@ export function redact(text: string): string {
 export type Repositories = { has(dir: string): boolean; add(dir: string): void };
 
 let own: (DeviceGit & { repositories: Repositories }) | null = null;
-const automatic = new AsyncLocalStorage<{ config: string[]; message: string }>();
+const automatic = new AsyncLocalStorage<{ config: string[]; message: string; signal: AbortSignal }>();
 
 export const useGit = (git: DeviceGit | null, repositories: Repositories): void => void (own = git && { ...git, repositories });
 
@@ -96,14 +96,17 @@ export const mayRunGit = (dir: string): boolean => !own || !hasRepository(dir) |
 const SAFE_CONFIG = ['-c', 'core.fsmonitor=false', '-c', 'protocol.ext.allow=never', '-c', 'safe.bareRepository=explicit'];
 const OWN_ENV = { GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'en_US.UTF-8', LANGUAGE: 'en' };
 const OWN_CONFIG = ['-c', 'log.showSignature=false', '-c', 'user.useConfigOnly=true'];
+const NEVER_STALLS = { GIT_HTTP_LOW_SPEED_LIMIT: '1', GIT_HTTP_LOW_SPEED_TIME: '30' };
+const SSH_NEVER_STALLS = ['ConnectTimeout=30', 'ServerAliveInterval=10', 'ServerAliveCountMax=3'].map((option) => ` -o ${option}`).join('');
 const NEVER_ASKS = { GCM_INTERACTIVE: 'never', SSH_ASKPASS_REQUIRE: 'never', GIT_ASKPASS: '' };
 
 export function gitEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  if (own) return { ...own.env, ...OWN_ENV, ...(automatic.getStore() ? NEVER_ASKS : {}), ...extra };
+  if (own) return { ...NEVER_STALLS, ...own.env, ...OWN_ENV, ...(automatic.getStore() ? NEVER_ASKS : {}), ...extra };
   const env: NodeJS.ProcessEnv = {};
   for (const key of ENV_KEYS) if (process.env[key] !== undefined) env[key] = process.env[key];
   return {
     ...env,
+    ...NEVER_STALLS,
     GIT_TERMINAL_PROMPT: '0',
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_AUTHOR_NAME: BOT_NAME,
@@ -123,18 +126,40 @@ function commandOf(cwd: string, args: string[], extra?: Record<string, string>) 
   return [own?.file ?? 'git', [...SAFE_CONFIG, ...(own ? OWN_CONFIG : []), ...(automatic.getStore()?.config ?? []), ...args], { cwd, env, windowsHide: true }] as const;
 }
 
-async function runGit(cwd: string, args: string[], extra: Record<string, string> = {}): Promise<{ stdout: string; stderr: string }> {
+async function runGit(cwd: string, args: string[], extra: Record<string, string> = {}, signal?: AbortSignal): Promise<{ stdout: string; stderr: string }> {
   const [file, all, options] = commandOf(cwd, args, extra);
+  signal?.throwIfAborted();
+  const running = execFileAsync(file, all, { ...options, maxBuffer: 16 * 1024 * 1024 });
+  const end = () => void running.child.kill();
+  signal?.addEventListener('abort', end);
   try {
-    return await execFileAsync(file, all, { ...options, maxBuffer: 16 * 1024 * 1024 });
+    return await running;
   } catch (e) {
     const err = e as Error & { code?: number | string; stderr?: string; stdout?: string };
     const detail = err.stderr?.trim() || err.message;
     const wrapped = new GitError(redact(`git ${args[0]} failed: ${detail}`));
     Object.assign(wrapped, { code: err.code, stdout: err.stdout });
     throw wrapped;
+  } finally {
+    signal?.removeEventListener('abort', end);
   }
 }
+
+const OPENSSH = /^(["']?)(?:[^"']*[\\/])?ssh(?:\.exe)?\1(?:\s|$)/i;
+
+async function sshEnv(dir: string): Promise<Record<string, string>> {
+  if (!own) return {};
+  const { GIT_SSH_COMMAND: chosen, GIT_SSH: program } = own.env;
+  const command =
+    chosen ||
+    (await runGit(dir, ['config', '--get', 'core.sshCommand']).then(
+      (r) => r.stdout.trim(),
+      () => (program ? '' : 'ssh'),
+    ));
+  return OPENSSH.test(command) ? { GIT_SSH_COMMAND: command + SSH_NEVER_STALLS } : {};
+}
+
+const reach = async (dir: string, args: string[], env: Record<string, string> = {}) => runGit(dir, args, { ...(await sshEnv(dir)), ...env }, automatic.getStore()?.signal);
 
 async function blobOf(cwd: string, name: string): Promise<Buffer> {
   const [file, all, options] = commandOf(cwd, ['cat-file', 'blob', name]);
@@ -256,7 +281,7 @@ export async function authorizeRepoLink(config: ServerConfig, repo: string, user
 
 async function defaultBranchOf(config: ServerConfig, repo: string, dir: string): Promise<{ repo: string; branch: string }> {
   if (own) {
-    const { stdout } = await runGit(dir, ['ls-remote', '--symref', '--', remoteUrlFor(config, repo), 'HEAD']);
+    const { stdout } = await reach(dir, ['ls-remote', '--symref', '--', remoteUrlFor(config, repo), 'HEAD']);
     return { repo, branch: ((await gitHead(dir)) && (await headBranch(dir))) || /^ref: refs\/heads\/(.+)\tHEAD$/m.exec(stdout)?.[1] || 'main' };
   }
   const token = await mintInstallationToken(config, repo);
@@ -925,7 +950,7 @@ export async function gitPush(
   const safeBranch = await validateBranchName(branch);
   const env = await transportEnv(dir, config, repo);
   const sha = (await runGit(dir, ['rev-parse', 'HEAD'])).stdout.trim();
-  await runGit(dir, ['push', ...(automatic.getStore() ? ['--no-follow-tags'] : []), 'origin', `${sha}:refs/heads/${safeBranch}`], env);
+  await reach(dir, ['push', ...(automatic.getStore() ? ['--no-follow-tags'] : []), 'origin', `${sha}:refs/heads/${safeBranch}`], env);
   await runGit(dir, ['update-ref', `refs/remotes/origin/${safeBranch}`, sha]);
   return { branch: safeBranch, sha };
 }
@@ -986,7 +1011,7 @@ export async function gitOfflineBranch(
     const sha = (await runGit(dir, ['commit-tree', tree, '-p', options.start, '-m', `Offline edits of ${options.authorName}`], identity(options.authorName, options.authorEmail))).stdout.trim();
     const transport = await transportEnv(dir, config, options.repo);
     try {
-      await runGit(dir, ['push', `--force-with-lease=refs/heads/${branch}:`, 'origin', `${sha}:refs/heads/${branch}`], transport);
+      await reach(dir, ['push', `--force-with-lease=refs/heads/${branch}:`, 'origin', `${sha}:refs/heads/${branch}`], transport);
     } catch (e) {
       if (/stale info|rejected|already exists/i.test((e as Error).message)) throw new GitError(`branch ${branch} exists on ${options.repo} already, choose another name`, 409);
       throw e;
@@ -1004,7 +1029,7 @@ export async function gitFetch(dir: string, config: ServerConfig, repo: string, 
 
 export async function gitBranches(dir: string, config: ServerConfig, repo: string, actor: GitActor | null): Promise<string[]> {
   await authorizeRepoUse(config, repo, actor, 'read', 'to list its branches');
-  const { stdout } = await runGit(dir, ['ls-remote', '--heads', 'origin'], await transportEnv(dir, config, repo));
+  const { stdout } = await reach(dir, ['ls-remote', '--heads', 'origin'], await transportEnv(dir, config, repo));
   return stdout.split('\n').flatMap((line) => line.split('\trefs/heads/')[1] ?? []);
 }
 
@@ -1013,7 +1038,7 @@ async function fetchBranch(dir: string, config: ServerConfig, repo: string, bran
   const safeBranch = await validateBranchName(branch);
   const env = await transportEnv(dir, config, repo);
   try {
-    await runGit(dir, ['fetch', '--no-tags', '--no-write-fetch-head', 'origin', `+refs/heads/${safeBranch}:refs/remotes/origin/${safeBranch}`], env);
+    await reach(dir, ['fetch', '--no-tags', '--no-write-fetch-head', 'origin', `+refs/heads/${safeBranch}:refs/remotes/origin/${safeBranch}`], env);
     return true;
   } catch (e) {
     if (!/couldn't find remote ref/i.test((e as Error).message)) throw e;
@@ -1320,6 +1345,8 @@ export type BackupSchedules = { list: () => Promise<ScheduledBackup[]>; one: (pr
 
 export type PinTheme = (projectId: string, pull: GitPullResult) => Promise<boolean>;
 
+const LANES = 4;
+
 export class GitAutoBackup {
   private readonly config: ServerConfig;
   private readonly pool: ProjectPool;
@@ -1327,9 +1354,10 @@ export class GitAutoBackup {
   private readonly pinTheme: PinTheme;
   private readonly log: (message: string) => void;
   private readonly lastRun = new Map<string, number>();
+  private readonly busy = new Set<string>();
+  private readonly running = new Set<Promise<string[]>>();
+  private readonly leaving = new AbortController();
   private timer: ReturnType<typeof setInterval> | null = null;
-  private running: Promise<string[]> | null = null;
-  private stopped = false;
 
   constructor(config: ServerConfig, pool: ProjectPool, schedules: BackupSchedules, pinTheme: PinTheme, log: (message: string) => void = () => {}) {
     this.config = config;
@@ -1346,55 +1374,62 @@ export class GitAutoBackup {
   }
 
   async stop(): Promise<void> {
-    this.stopped = true;
+    this.leaving.abort();
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
-    await this.running?.catch(() => {});
+    await Promise.all(this.running);
   }
 
   tick(now = Date.now()): Promise<string[]> {
-    if (this.stopped) return Promise.resolve([]);
-    if (this.running) return this.running;
-    this.running = this.runDue(now).finally(() => {
-      this.running = null;
-    });
-    return this.running;
+    const run = this.runDue(now).finally(() => this.running.delete(run));
+    this.running.add(run);
+    return run;
+  }
+
+  private isDue({ projectId, minutes }: ScheduledBackup, now: number): boolean {
+    return minutes > 0 && now - (this.lastRun.get(projectId) ?? 0) >= minutes * 60_000 && !this.pool.isDeleting(projectId);
   }
 
   private async runDue(now: number): Promise<string[]> {
     const ran: string[] = [];
     let schedules: ScheduledBackup[];
     try {
-      schedules = await this.schedules.list();
+      schedules = this.leaving.signal.aborted ? [] : await this.schedules.list();
     } catch (e) {
       this.log(`auto-backup could not read the schedules: ${redact((e as Error).message)}`);
       return ran;
     }
-    for (const schedule of schedules) {
-      const { projectId } = schedule;
-      if (this.stopped) break;
-      if (schedule.minutes <= 0 || now - (this.lastRun.get(projectId) ?? 0) < schedule.minutes * 60_000) continue;
-      if (this.pool.isDeleting(projectId)) continue;
-      try {
-        let repinned = false;
-        const done = await withGitLock(projectId, async () => {
-          const fresh = await this.schedules.one(projectId);
-          if (!fresh || fresh.minutes <= 0 || now - (this.lastRun.get(projectId) ?? 0) < fresh.minutes * 60_000) return false;
-          if (this.pool.isDeleting(projectId)) return false;
-          const backup = async (session?: ProjectSession) => {
-            const { ran, pull } = await this.backup(projectId, fresh, session, now);
-            if (pull) repinned = await this.pinTheme(projectId, pull);
-            return ran;
-          };
-          return this.pool.lease(projectId, fresh.slug, fresh.themeVersion, backup, false);
-        });
-        if (repinned) await this.pool.evict(projectId);
-        if (done) ran.push(projectId);
-      } catch (e) {
-        this.log(`auto-backup failed for ${projectId}: ${redact((e as Error).message)}`);
+    const due = schedules.filter((schedule) => !this.busy.has(schedule.projectId) && this.isDue(schedule, now)).map((schedule) => schedule.projectId);
+    for (const projectId of due) this.busy.add(projectId);
+    const lane = async () => {
+      for (let projectId = due.shift(); projectId; projectId = due.shift()) {
+        if (!this.leaving.signal.aborted && (await this.runOne(projectId, now))) ran.push(projectId);
+        this.busy.delete(projectId);
       }
-    }
+    };
+    await Promise.all(Array.from({ length: LANES }, lane));
     return ran;
+  }
+
+  private async runOne(projectId: string, now: number): Promise<boolean> {
+    try {
+      let repinned = false;
+      const done = await withGitLock(projectId, async () => {
+        const fresh = await this.schedules.one(projectId);
+        if (!fresh || !this.isDue(fresh, now)) return false;
+        const backup = async (session?: ProjectSession) => {
+          const { ran, pull } = await this.backup(projectId, fresh, session, now);
+          if (pull) repinned = await this.pinTheme(projectId, pull);
+          return ran;
+        };
+        return this.pool.lease(projectId, fresh.slug, fresh.themeVersion, backup, false);
+      });
+      if (repinned) await this.pool.evict(projectId);
+      return done;
+    } catch (e) {
+      this.log(`auto-backup failed for ${projectId}: ${redact((e as Error).message)}`);
+      return false;
+    }
   }
 
   private async backup(
@@ -1409,7 +1444,7 @@ export class GitAutoBackup {
     this.lastRun.set(projectId, now);
     if (!there) return { ran: false };
     const message = `Auto-Backup (${minuteOf(now)})`;
-    return automatic.run({ config: await withoutHooks(dir), message }, () => this.commitAndPush(projectId, dir, schedule, session, message));
+    return automatic.run({ config: await withoutHooks(dir), message, signal: this.leaving.signal }, () => this.commitAndPush(projectId, dir, schedule, session, message));
   }
 
   private async commitAndPush(

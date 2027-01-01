@@ -13,11 +13,11 @@ export function program(file, ...lines) {
   return file;
 }
 
-export function computer(t, { git = true } = {}) {
+export function computer(t, { git = true, variables = {} } = {}) {
   const root = folder(t, 'tycho-computer-');
   const [home, bin, remotes, log, shells, before] = ['home', 'bin', 'remotes', 'git.log', 'shell.log', 'before'].map((name) => join(root, name));
   for (const dir of [home, bin, remotes]) mkdirSync(dir);
-  const env = { HOME: home, PATH: git ? `${bin}:/usr/bin:/bin` : bin, TMPDIR: tmpdir(), GIT_CONFIG_NOSYSTEM: '1', FROM_LOGIN_SHELL: 'yes' };
+  const env = { HOME: home, PATH: git ? `${bin}:/usr/bin:/bin` : bin, TMPDIR: tmpdir(), GIT_CONFIG_NOSYSTEM: '1', FROM_LOGIN_SHELL: 'yes', ...variables };
   writeFileSync(
     join(home, '.gitconfig'),
     `[user]\n\tname = Ann Lee\n\temail = ann@example.com\n[url "${remotes}/"]\n\tinsteadOf = https://github.com/\n\tinsteadOf = git@github.com:\n`,
@@ -38,14 +38,17 @@ export function computer(t, { git = true } = {}) {
       .map(([key, value]) => `'${key}=${value}'`)
       .join(' ')} GIT_DIR=/nowhere GIT_INDEX_FILE=/nowhere /bin/sh -c "$2"`,
   );
-  const was = process.env.SHELL;
-  process.env.SHELL = shell;
-  t.after(() => void (was === undefined ? delete process.env.SHELL : (process.env.SHELL = was)));
+  for (const [name, value] of Object.entries({ SHELL: shell, GIT_CONFIG_GLOBAL: join(home, '.gitconfig'), GIT_CONFIG_NOSYSTEM: '1' })) {
+    const was = process.env[name];
+    process.env[name] = value;
+    t.after(() => void (was === undefined ? delete process.env[name] : (process.env[name] = was)));
+  }
   const run = (cwd, ...args) => execFileSync(GIT, args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   return {
     root,
     home,
     bin,
+    remotes,
     env,
     GIT,
     git: run,

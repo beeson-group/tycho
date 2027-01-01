@@ -50,11 +50,15 @@ const tones = () =>
     throw e;
   }));
 
+const counts = new Map<string, number>();
+export const pagesOf = (path: string): number | undefined => counts.get(path);
+
 export type PdfRenders = { pages: number; files: { mode: Mode; file: MediaFile }[] };
 
 export async function renderPdf(bytes: Uint8Array, path: string, page: number, modes: Mode[], taken: (path: string) => boolean): Promise<PdfRenders> {
   const [r, t] = await Promise.all([renderer(), tones()]);
   const { pages, renders } = await r.render(bytes, page, modes, t);
+  counts.set(path, pages);
   const stem = path.slice(path.lastIndexOf('/') + 1).replace(/\.[^.]*$/, '') + (page > 1 ? `-page-${page}` : '');
   const pngs = renders.map(({ mode, png }) => ({ mode, file: new File([png as BlobPart], `${stem}${mode ? `-${mode}` : ''}.png`, { type: 'image/png' }) }));
   for (const { file } of pngs) {
@@ -77,6 +81,12 @@ export async function pdfBytes(path: string): Promise<Uint8Array | null> {
   }
   const chosen = await askForFile(url, 'PDF', 'application/pdf,.pdf');
   return chosen ? new Uint8Array(await (await fetch(chosen)).arrayBuffer()) : null;
+}
+
+export async function countPages(path: string): Promise<void> {
+  if (counts.has(path) || (location.protocol === 'file:' && !media.get(path))) return;
+  const bytes = await pdfBytes(path);
+  if (bytes) counts.set(path, await (await renderer()).pages(bytes));
 }
 
 export const pageOfFigure = (el: Element): number => pageOf(el.getAttribute('data-page'));

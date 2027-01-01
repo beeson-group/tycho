@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { BAN, CHECK, CIRCLE_ARROW_UP, EDITOR_GLYPHS, EYE, GLOBE, type Glyph, GLYPHS, HOUSE, ICON_LINE_WIDTH, PEOPLE, REPOSITORY } from '../../../../../web/src/runtime/icons.ts';
+import { BAN, CHECK, CIRCLE_ARROW_UP, EYE, GLOBE, type Glyph, GLYPHS, HOUSE, ICON_GRID, ICON_LINE_WIDTH, OCTICONS, PEOPLE } from '../../../../../web/src/runtime/icons.ts';
 
 export const NOTE_MS = 4000;
 const UNDO_MS = 8000;
@@ -27,7 +27,7 @@ export function Dialog({ title, icon, onClose, size, onSubmit, children }: Dialo
   useEffect(() => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const box = ref.current;
-    const first = box?.querySelector<HTMLElement>('input:not([type=hidden]):not([readonly]), textarea, select, button');
+    const first = box?.querySelector<HTMLElement>('input:not([type=hidden]):not([readonly]), textarea, select, button:not([aria-pressed])');
     (first ?? box)?.focus();
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key !== 'Escape') return;
@@ -177,10 +177,14 @@ export function useMenu() {
   return { anchor, toggle, close: () => setAnchor(null) };
 }
 
-type DropdownProps = { label: string; items: MenuEntry[]; className?: string; children?: ReactNode; end?: boolean };
+type DropdownProps = { label: string; items: MenuEntry[]; className?: string; children?: ReactNode; end?: boolean; onOpen?: (open: boolean) => void };
 
-export function Dropdown({ label, items, className = 'more', children, end }: DropdownProps) {
+export function Dropdown({ label, items, className = 'more', children, end, onOpen }: DropdownProps) {
   const { anchor, toggle, close } = useMenu();
+  const opened = useLatest(onOpen);
+  useEffect(() => {
+    opened.current?.(!!anchor);
+  }, [!!anchor]);
   const [busy, setBusy] = useState(false);
   const select = async (run: () => unknown) => {
     anchor?.focus();
@@ -332,21 +336,19 @@ const ICONS = {
   check: CHECK,
   cross: GLYPHS.x,
   chevron: GLYPHS.chevronDown,
-  magnifier: GLYPHS.magnifier,
-  github: EDITOR_GLYPHS.github,
-  repository: REPOSITORY,
   settings: GLYPHS.settings,
   download: GLYPHS.download,
   external: GLYPHS.externalLink,
   restart: RESTART,
+  ...OCTICONS,
 };
 
 export type IconName = keyof typeof ICONS;
 
 export function Icon({ name, label }: { name: IconName; label?: string }) {
-  const { d, filled = [] }: Glyph = ICONS[name];
+  const { d, filled = [], grid = ICON_GRID }: Glyph = ICONS[name];
   return (
-    <svg className="icon" viewBox="0 0 24 24" role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} fill="none" stroke="currentColor" strokeWidth={ICON_LINE_WIDTH} strokeLinecap="round" strokeLinejoin="round">
+    <svg className="icon" viewBox={`0 0 ${grid} ${grid}`} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} fill="none" stroke="currentColor" strokeWidth={ICON_LINE_WIDTH} strokeLinecap="round" strokeLinejoin="round">
       {d.map((path) => (
         <path key={path} d={path} />
       ))}
@@ -373,16 +375,18 @@ const onScheme = (changed: () => void) => {
   return () => LIGHT.removeEventListener('change', changed);
 };
 
-export function Picture({ src, at }: { src: string; at: string }) {
-  const mode = useSyncExternalStore(onScheme, () => LIGHT.matches) ? 'light' : 'dark';
-  const base = `${src}${src.includes('?') ? '&' : '?'}mode=${mode}&at=${encodeURIComponent(at)}`;
-  const [shown, setShown] = useState('');
+export const useMode = () => (useSyncExternalStore(onScheme, () => LIGHT.matches) ? 'light' : 'dark');
+
+export function Picture({ src, at, old }: { src: string; at: string; old?: string | null }) {
+  const mode = useMode();
+  const urlOf = (key: string) => `${src}?mode=${mode}&at=${encodeURIComponent(key)}`;
+  const url = urlOf(at);
+  const [shown, setShown] = useState(() => (old ? urlOf(old) : ''));
   useEffect(() => {
     let attempt = 0;
     let timer: number | undefined;
     let image: HTMLImageElement | null = null;
     const ask = () => {
-      const url = attempt ? `${base}.${attempt}` : base;
       image = new Image();
       image.onload = () => setShown(url);
       image.onerror = () => {
@@ -396,7 +400,7 @@ export function Picture({ src, at }: { src: string; at: string }) {
       window.clearTimeout(timer);
       if (image) image.onload = image.onerror = null;
     };
-  }, [base]);
+  }, [url]);
   return shown ? <img src={shown} alt="" /> : null;
 }
 

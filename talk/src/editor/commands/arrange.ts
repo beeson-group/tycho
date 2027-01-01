@@ -16,12 +16,6 @@ import { injectStyle } from '../ui/dom.ts';
 
 const CSS = `html.beeson-editing .reveal .slides section .fragment.faint { opacity: 0.25 !important; }`;
 
-const faintEls = (app: App): Element[] => movedEls(app).filter((el) => el.localName !== 'section' && !!app.pairing?.elements.get(el)?.open);
-const isFaint = (app: App): boolean => {
-  const els = faintEls(app);
-  return els.length > 0 && els.every((el) => el.classList.contains('faint'));
-};
-
 const PAUSE = 1000;
 
 function onCanvas(): boolean {
@@ -235,20 +229,6 @@ export function commands(): Command[] {
       in: ['canvas'],
       enabled: (app) => onCanvas() && rowsOf(app).length > 0,
       run: (app) => step(app, true),
-    },
-    {
-      id: 'arrange.faint',
-      label: 'Faint',
-      in: ['canvas'],
-      undoable: true,
-      enabled: (app) => faintEls(app).length > 0,
-      checked: isFaint,
-      run: (app) => {
-        const on = !isFaint(app);
-        for (const el of faintEls(app)) if (el.classList.contains('faint') !== on) app.doc.setTag(el, { classes: { faint: on } }, 'faint');
-        app.markDirty();
-        app.invalidate('content');
-      },
     },
     {
       id: 'arrange.resetPosition',

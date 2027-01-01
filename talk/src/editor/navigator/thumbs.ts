@@ -443,25 +443,27 @@ abstract class Pictures {
   protected readonly scroller: HTMLElement;
   protected readonly hosts = new Map<Element, HTMLElement>();
   protected readonly inView = new Set<HTMLElement>();
+  protected readonly shown = new Set<HTMLElement>();
   protected width: number;
-  protected readonly seenBy: IntersectionObserver;
+  protected readonly seenBy: IntersectionObserver[];
 
   constructor(app: App, scroller: HTMLElement, width: number) {
     this.app = app;
     this.scroller = scroller;
     this.width = width;
-    this.seenBy = new IntersectionObserver(
+    const watch = (hosts: Set<HTMLElement>, rootMargin: string) => new IntersectionObserver(
       (entries) => {
         for (const e of entries) {
           const host = e.target as HTMLElement;
-          if (e.isIntersecting) this.inView.add(host);
-          else this.inView.delete(host);
-          host.toggleAttribute('data-away', !e.isIntersecting);
+          if (e.isIntersecting) hosts.add(host);
+          else hosts.delete(host);
+          host.toggleAttribute('data-away', !this.inView.has(host));
         }
         this.fill();
       },
-      { root: scroller, rootMargin: '200px 0px' },
+      { root: scroller, rootMargin },
     );
+    this.seenBy = [watch(this.inView, '200px 0px'), watch(this.shown, '0px')];
   }
 
   protected abstract fill(): void;
@@ -480,11 +482,17 @@ abstract class Pictures {
     return !!host && this.inView.has(host);
   }
 
+  shows(slide: Element): boolean {
+    const host = this.hosts.get(slide);
+    return !!host && this.shown.has(host);
+  }
+
   setHosts(next: Map<Element, HTMLElement>): void {
     for (const [slide, host] of this.hosts) {
       if (next.get(slide) === host) continue;
-      this.seenBy.unobserve(host);
+      for (const seen of this.seenBy) seen.unobserve(host);
       this.inView.delete(host);
+      this.shown.delete(host);
       this.hosts.delete(slide);
       this.dropped(slide, host);
     }
@@ -492,7 +500,7 @@ abstract class Pictures {
       if (this.hosts.get(slide) === host) continue;
       this.hosts.set(slide, host);
       this.added(slide);
-      this.seenBy.observe(host);
+      for (const seen of this.seenBy) seen.observe(host);
     }
     this.fill();
   }
@@ -529,14 +537,16 @@ export class Copies extends Pictures {
     });
     for (const host of seen) {
       this.inView.add(host);
+      this.shown.add(host);
       host.removeAttribute('data-away');
     }
     this.fill();
   }
 
   hide(): void {
-    this.seenBy.disconnect();
+    for (const seen of this.seenBy) seen.disconnect();
     this.inView.clear();
+    this.shown.clear();
     for (const host of this.hosts.values()) host.setAttribute('data-away', '');
     this.hosts.clear();
   }
@@ -809,10 +819,21 @@ export class Thumbs extends Pictures {
     return this.sees(slide) || [...this.copies].some((copy) => copy.sees(slide));
   }
 
+  private turn(slide: Element): number {
+    if (this.shows(slide) || [...this.copies].some((copy) => copy.shows(slide))) return this.picture(slide) ? 1 : 0;
+    return this.urgent(slide) ? 2 : 3;
+  }
+
+  private next(due: [Element, HTMLElement][]): Element {
+    const turns = due.map(([slide]) => this.turn(slide));
+    return due[turns.indexOf(Math.min(...turns))][0];
+  }
+
   private due(): [Element, HTMLElement][] {
     const current = this.app.current();
     const early = (slide: Element) => this.wanted.has(slide) && !(slide === current && this.drawings.has(slide)) && this.app.slides().checkVisibility();
-    return [...this.hosts].filter(([slide, host]) => this.dirty.has(slide) && (this.urgent(slide) || early(slide) || host.checkVisibility()));
+    const placed = (host: HTMLElement) => this.inView.has(host) || host.hasAttribute('data-away');
+    return [...this.hosts].filter(([slide, host]) => this.dirty.has(slide) && placed(host) && (this.urgent(slide) || early(slide) || host.checkVisibility()));
   }
 
   protected fill(): void {
@@ -842,8 +863,7 @@ export class Thumbs extends Pictures {
   private step(): void {
     this.later = null;
     for (let due = this.due(); due.length; due = this.due()) {
-      const [slide] = due.find(([s]) => this.urgent(s)) ?? due[0];
-      if (!this.draw(slide)) continue;
+      if (!this.draw(this.next(due))) continue;
       this.drawDue();
       return;
     }

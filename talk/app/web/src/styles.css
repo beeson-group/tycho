@@ -983,6 +983,10 @@ textarea.field {
   margin: 0;
 }
 
+.dialog .path {
+  overflow-wrap: anywhere;
+}
+
 .dialog label {
   display: flex;
   flex-direction: column;

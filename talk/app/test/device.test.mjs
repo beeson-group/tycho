@@ -4,7 +4,7 @@ import { createServer, Server } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { loadConfig } from '../server/config.ts';
-import { Device, folderName } from '../server/device.ts';
+import { Device, folderName, shownPath } from '../server/device.ts';
 import { ask, boot, folder, REPO_ROOT, talkIn } from './helpers/device.mjs';
 
 test('the folder of a new talk is named after its title', () => {
@@ -240,4 +240,11 @@ test('a web server has no routes and no fields of the device', { timeout: 60_000
   for (const [method, path] of [['GET', '/api/device'], ['GET', `/api/projects/${id}/git`], ['PATCH', '/api/device'], ['POST', '/api/device/open'], ['POST', `/api/projects/${id}/move`]])
     assert.equal((await ask(running.port, path, { method, headers: { ...own, cookie }, body: method === 'GET' ? undefined : { folder: dirname(dataDir), to: dataDir } })).status, 404, path);
   assert.equal('folder' in (await ask(running.port, '/api/projects', { headers: { cookie } })).data.projects[0], false);
+});
+
+test('a folder in the home folder is displayed with ~, and another one with its whole path', { skip: process.platform === 'win32' }, (t) => {
+  const before = process.env.HOME;
+  t.after(() => void (process.env.HOME = before));
+  process.env.HOME = '/home/ann';
+  assert.deepEqual(['/home/ann/Talks/Low Energy', '/home/anna/Talks', '/home/ann'].map(shownPath), ['~/Talks/Low Energy', '/home/anna/Talks', '/home/ann']);
 });

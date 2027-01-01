@@ -1,5 +1,6 @@
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { readProjectMeta, type ProjectKind } from '../../src/edit/project.ts';
 import { ProjectPathError } from './files.ts';
@@ -12,7 +13,7 @@ const DEFAULT_MINUTES = 15;
 export type DeviceSettings = { location: string; name: string; autoBackupMinutes: number };
 export type OpenedFolder = { dir: string; title: string; kind: ProjectKind; themeVersion: string | null };
 
-type Saved = Partial<DeviceSettings> & { folders: Record<string, string>; repositories?: string[] };
+type Saved = Partial<DeviceSettings> & { folders: Record<string, string>; repositories?: Record<string, string> };
 
 const NAME_BYTES = 200;
 const NOT_IN_NAMES = /[/\\:\p{Cc}]/gu;
@@ -47,6 +48,10 @@ function realFolder(path: string): string {
   if (!isAbsolute(path) || !statSync(path, { throwIfNoEntry: false })?.isDirectory()) throw new ProjectPathError(404, `The folder ${path} was not found`);
   return realpathSync.native(path);
 }
+
+export const shownPath = (dir: string) => (process.platform !== 'win32' && inside(homedir(), dir) ? `~${dir.slice(homedir().length)}` : dir);
+
+const inodeOf = (dir: string) => statSync(join(dir, '.git'), { bigint: true, throwIfNoEntry: false })?.ino.toString();
 
 const titleOf = (html: string) => /<title>([^<]*)<\/title>/i.exec(html)?.[1].trim();
 
@@ -126,15 +131,18 @@ export class Device {
   }
 
   forget(projectId: string): void {
-    const { [projectId]: _, ...folders } = this.saved.folders;
-    this.save({ folders, repositories: this.saved.repositories?.filter((id) => id !== projectId) });
+    const [{ [projectId]: _, ...folders }, { [projectId]: __, ...repositories }] = [this.saved.folders, this.saved.repositories ?? {}];
+    this.save({ folders, repositories });
   }
 
   readonly repositories: Repositories = {
-    has: (dir) => !!this.saved.repositories?.includes(this.idOf(dir) ?? ''),
+    has: (dir) => {
+      const inode = inodeOf(dir);
+      return !!inode && this.saved.repositories?.[this.idOf(dir) ?? ''] === inode;
+    },
     add: (dir) => {
-      const projectId = this.idOf(dir);
-      if (projectId && !this.repositories.has(dir)) this.save({ repositories: [...(this.saved.repositories ?? []), projectId] });
+      const [projectId, inode] = [this.idOf(dir), inodeOf(dir)];
+      if (projectId && inode && !this.repositories.has(dir)) this.save({ repositories: { ...this.saved.repositories, [projectId]: inode } });
     },
   };
 
@@ -159,7 +167,9 @@ export class Device {
         rmSync(dir, { recursive: true, force: true });
         throw failed;
       }
+      const isTrusted = this.repositories.has(from);
       this.add(projectId, dir);
+      if (isTrusted) this.repositories.add(dir);
       rmSync(from, { recursive: true, force: true });
       return dir;
     }

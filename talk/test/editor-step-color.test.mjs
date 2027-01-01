@@ -119,6 +119,19 @@ for (const platform of ['other']) {
   });
 }
 
+test('the remove button of words colored at a step is named after the words and not after their class', async (t) => {
+  const page = await open(t, 'other');
+  await selectWords(page, 'equation boxes');
+  await textPane(page);
+  await click(page, `${PANEL} [aria-label="Step of the color"]`);
+  await choose(page, 'Step 2');
+  await click(page, `${PANEL} .ed-swatches [data-command="text.tone.violet"]`);
+  await page.waitFor(`!!Reveal.getCurrentSlide().querySelector('span.hl-equation-boxes')`);
+  await selectWords(page, 'equation');
+  await page.waitFor(`document.querySelectorAll('${PANEL} .ed-colored li').length === 1`);
+  assert.deepEqual(await page.evaluate(`(({ title, ariaLabel }) => [title, ariaLabel])(document.querySelector('${PANEL} .ed-colored button'))`), ['Remove the color of equation boxes', 'Remove the color of equation boxes']);
+});
+
 test('a step chosen for the words of one slide is not kept for the words of another slide', async (t) => {
   const page = await open(t, 'mac');
   await selectWords(page, 'equation boxes');

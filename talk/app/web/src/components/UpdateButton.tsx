@@ -15,10 +15,12 @@ const AGES: [number, string][] = [
   [60_000, 'm'],
 ];
 
+const canInstall = ({ status }: Update) => status === 'ready' || status === 'installFailed';
+
 export function updateText(update: Update | null): string {
   if (!update) return UPDATE_LABELS.offline;
   if (update.status === 'downloading') return UPDATE_LABELS.downloading(Math.floor(100 * update.fraction));
-  if (update.status === 'failed') return UPDATE_LABELS.failed(update.version);
+  if (update.status === 'failed' || update.status === 'installFailed') return UPDATE_LABELS[update.status](update.version);
   return UPDATE_LABELS[update.status];
 }
 
@@ -75,7 +77,7 @@ export function UpdateButton({ desktop }: { desktop: Desktop }) {
       desktop.onUpdate((next) => {
         setUpdate(next);
         setInstalling(false);
-        if (next.status !== 'ready') setAsking(false);
+        if (!canInstall(next)) setAsking(false);
         if (next.status === 'none') setOpen(false);
       }),
     [],
@@ -85,7 +87,7 @@ export function UpdateButton({ desktop }: { desktop: Desktop }) {
   const text = updateText(update);
   const click = () => {
     if (update.status === 'newer' || update.status === 'failed') desktop.downloadUpdate();
-    if (update.status !== 'ready' || installing) return;
+    if (!canInstall(update) || installing) return;
     setOpen(false);
     setAsking(true);
   };
@@ -105,9 +107,9 @@ export function UpdateButton({ desktop }: { desktop: Desktop }) {
         onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
       >
         <button type="button" aria-label={text} onClick={click}>
-          <Icon name={update.status === 'ready' ? 'restart' : 'download'} />
+          <Icon name={canInstall(update) ? 'restart' : 'download'} />
           {update.status === 'downloading' && <Ring fraction={update.fraction} />}
-          {(update.status === 'newer' || update.status === 'failed') && <span className="dot" />}
+          {update.status !== 'downloading' && update.status !== 'ready' && <span className="dot" />}
           {update.status === 'ready' && (
             <span className="done">
               <Icon name="check" />

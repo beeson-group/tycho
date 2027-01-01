@@ -646,7 +646,8 @@ export class SyncServer {
       if (earlier) return earlier;
       this.writtenIn(box[0], id);
       const base = this.numberAt(id, query.get('base'));
-      if (base < talk.upto || base < talk.n - WINDOW) throw new Refusal(409, 'stale', 'this change is based on a text that is too old');
+      const own = this.one('SELECT n FROM changes WHERE talk = ? AND client = ? AND n > ?', id, client, base);
+      if (own || base < talk.upto || base < talk.n - WINDOW) throw new Refusal(409, 'stale', 'this change is based on a text that is too old');
       this.charge(talk.owner, box.length + ROW_BYTES);
       const { n, time } = this.next(id);
       this.all(

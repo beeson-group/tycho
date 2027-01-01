@@ -1,6 +1,6 @@
 import { checksum, type Patch } from '../session/patch.ts';
 import { parseVersion, type Version } from '../session/protocol.ts';
-import { Device, type Aside, type Flight } from './device.ts';
+import { Device, newClient, type Aside, type Flight } from './device.ts';
 import { compose } from './patches.ts';
 import { Order, type Applied, type Change, type Content } from './order.ts';
 import {
@@ -19,7 +19,7 @@ import {
   type SyncRole,
   type TalkInfo,
 } from './protocol.ts';
-import { fromBase64Url, joined, NewerFormat, randomBytes, SEAL_BYTES, sumOf, TalkKey, textOf, toBase64Url, utf8, type Bytes, type PersonKey } from './seal.ts';
+import { fromBase64Url, joined, NewerFormat, SEAL_BYTES, sumOf, TalkKey, textOf, toBase64Url, utf8, type Bytes, type PersonKey } from './seal.ts';
 
 const DECK = 'index.html';
 const FOLD_AFTER = 500;
@@ -345,7 +345,7 @@ export class SyncTalk {
     if (isLost) next.follow(rest.splice(0), nOf(feed));
     this.own = 0;
     this.sizes = [];
-    this.device ??= new Device(toBase64Url(randomBytes(12)), next);
+    this.device ??= new Device(newClient(), next);
     const patches = device?.moveTo(next, isLost, isOpen) ?? [];
     const later = this.device.follow(rest, nOf(feed));
     next.isDoubted = false;

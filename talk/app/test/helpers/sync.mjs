@@ -10,7 +10,7 @@ import { startAppServer } from '../../server/http.ts';
 import { diff } from '../../../src/session/patch.ts';
 import { parseVersion } from '../../../src/session/protocol.ts';
 import { PersonKey, randomBytes, toBase64Url } from '../../../src/sync/seal.ts';
-import { SyncAccount } from '../../../src/sync/talk.ts';
+import { SyncAccount, SyncTalk } from '../../../src/sync/talk.ts';
 
 export const REPO_ROOT = resolve(import.meta.dirname, '..', '..', '..');
 const APP = { id: 'desktop-app', secret: 'desktop-secret' };
@@ -288,6 +288,17 @@ export async function shared(t, options = {}) {
   await settle(first, second);
   return { server, ann, ben, first, second };
 }
+
+function cloned(value) {
+  if (Array.isArray(value)) return value.map(cloned);
+  if (value instanceof Map) return new Map([...value].map(cloned));
+  if (value === null || typeof value !== 'object' || ArrayBuffer.isView(value)) return value;
+  return Object.assign(Object.create(Object.getPrototypeOf(value)), Object.fromEntries(Object.entries(value).map(([name, one]) => [name, cloned(one)])));
+}
+
+export const stateOf = ({ known, device, past, upto, sizes, own, sent }) => cloned({ known, device, past, upto, sizes, own, sent });
+
+export const startedFrom = (talk, state = stateOf(talk), account = talk.account) => Object.assign(new SyncTalk(account, talk.key), cloned(state));
 
 export const replaceWords = (talk, slide, words) => edit(talk, talk.text.replace(`Words of slide ${slide}`, words));
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { launch as launchDriver } from '../scripts/webdriver.mjs';
+import { launch as launchDriver, safariSkip } from '../scripts/webdriver.mjs';
 import { COVER_LIMIT } from '../src/cover-limit.ts';
 import { TALK } from './helpers/client.mjs';
 import { press } from './helpers/editor.mjs';
@@ -56,7 +56,7 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const SKIP = {
   chrome: false,
   firefox: firefoxSkip(),
-  safari: !process.env.SAFARI && 'Safari opens a window, hence it is tested only with SAFARI=1',
+  safari: safariSkip(),
 };
 
 async function site(t, deck = DECK) {

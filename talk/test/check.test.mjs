@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { safariSkip } from '../scripts/webdriver.mjs';
 import { decodePng } from './helpers/png.mjs';
 
 function check(t, page, { reduced = false, browser = 'chrome', preload = reduced ? './test/helpers/reduced-motion.mjs' : null, env = process.env, limit = 0 } = {}) {
@@ -91,7 +92,7 @@ test('the check writes a sheet of the steps of each slide, with a frame halfway 
   }
 });
 
-const safari = { skip: (process.platform !== 'darwin' || !existsSync('/usr/bin/safaridriver')) && 'Safari runs on macOS only', timeout: 300000 };
+const safari = { skip: safariSkip(), timeout: 300000 };
 
 async function safariCheck(t, options) {
   for (let wait = 0; wait < 300 && spawnSync('pgrep', ['-x', 'Safari']).status === 0; wait++) await new Promise((done) => setTimeout(done, 100));

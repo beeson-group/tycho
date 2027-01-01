@@ -181,7 +181,7 @@ jobs:
       - name: Check the deck in Firefox, in a virtual display, since Firefox on Linux renders WebGL in software only in a window
         run: xvfb-run -a -s "-screen 0 1920x1080x24" npm run check -- --browser firefox --out check/firefox
         if: ${{ matrix.browser == 'firefox' }}
-      - run: sudo safaridriver --enable && npm run check -- --browser safari --out check/safari
+      - run: sudo safaridriver --enable && SAFARI=1 npm run check -- --browser safari --out check/safari
         if: ${{ matrix.browser == 'safari' }}
       - run: npm run pdf
         if: ${{ !cancelled() && matrix.browser == 'chrome' }}
@@ -221,7 +221,7 @@ jobs:
       - run: npm run build
       - run: sudo safaridriver --enable
       - name: Test the formulas of the editor in Safari, one file after the other, since Safari has one session at a time
-        run: node --test --test-concurrency=1 --test-name-pattern="in safari" test/editor-formula-join.test.mjs test/editor-formula-caret.test.mjs
+        run: SAFARI=1 node --test --test-concurrency=1 --test-name-pattern="in safari" test/editor-formula-join.test.mjs test/editor-formula-caret.test.mjs
 
   app:
     needs: [changes]

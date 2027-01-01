@@ -84,8 +84,14 @@ function freePort() {
   });
 }
 
+export const safariSkip = (env = process.env) => env.SAFARI !== '1' && 'Safari opens a window, hence it is tested only with SAFARI=1';
+
 export function driverOf(browser, env, proxy = null) {
-  if (browser === 'safari') return { command: '/usr/bin/safaridriver', capabilities: { browserName: 'safari' } };
+  if (browser === 'safari') {
+    const refused = safariSkip(env);
+    if (refused) throw new Error(refused);
+    return { command: '/usr/bin/safaridriver', capabilities: { browserName: 'safari' } };
+  }
   if (browser !== 'firefox') throw new Error(`unknown browser ${browser}, use chrome, firefox, or safari`);
   const prefs = { 'network.proxy.type': 1, 'network.proxy.http': '127.0.0.1', 'network.proxy.http_port': 9, 'network.proxy.ssl': '127.0.0.1', 'network.proxy.ssl_port': 9 };
   if (proxy) Object.assign(prefs, { 'network.proxy.http_port': Number(new URL(proxy).port), 'network.proxy.allow_hijacking_localhost': true });

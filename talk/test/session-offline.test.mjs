@@ -3,7 +3,7 @@ import { readFileSync, truncateSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { launch as launchDriver } from '../scripts/webdriver.mjs';
+import { launch as launchDriver, safariSkip } from '../scripts/webdriver.mjs';
 import { startRelay } from '../scripts/relay.mjs';
 import { caretAtEnd, front } from './helpers/apply.mjs';
 import { C, clean, converge, ONLINE, open, sessionUrl, show, STATE, talk, TALK, TEXT } from './helpers/client.mjs';
@@ -920,7 +920,7 @@ test('a word typed offline right before the page is closed reaches index.html at
 });
 
 for (const [name, skip] of [
-  ['safari', process.platform !== 'darwin' && 'Safari runs on a Mac only'],
+  ['safari', safariSkip()],
   ['firefox', firefoxSkip()],
 ]) {
   for (const left of ['closed', 'left for another address in the same tab']) {

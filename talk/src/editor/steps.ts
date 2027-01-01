@@ -383,7 +383,7 @@ ${P} .row.fixed { cursor: default; }
 ${P} .row.nested { padding-left: 24px; }
 ${P} .row:hover { background: var(--ed-hover); }
 ${P} .row.selected { background: var(--ed-pressed); }
-${P} .row:focus-visible { box-shadow: inset 0 0 0 2px var(--ed-focus); }
+${P} .row:focus-visible:not(.selected) { box-shadow: inset 0 0 0 2px var(--ed-focus); }
 ${ANY} .row .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 ${ANY} .row :is(.text.kind, .beeson-icon) { color: var(--ed-muted); }
 ${ANY} .row > .beeson-icon { flex: none; }

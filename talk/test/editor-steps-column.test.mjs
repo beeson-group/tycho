@@ -447,6 +447,7 @@ for (const name of Object.keys(SKIP)) {
       await page.input.click(await at(page, ROW('Second item'), { x: 0.3 }));
       await settle(page);
       assert.deepEqual(await page.evaluate('window.BeesonEditor.selection().map((e) => e.textContent)'), ['Second item']);
+      assert.equal(await page.evaluate(`getComputedStyle(${ROW('Second item')}).boxShadow`), 'none', 'a selected row has no ring');
       await page.input.click(await at(page, `document.querySelector('.reveal section.present > p:last-of-type')`, { x: 0.05 }));
       await settle(page);
       assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${COLUMN} .row.selected .text')].map((x) => x.textContent)`), ['Omega words']);

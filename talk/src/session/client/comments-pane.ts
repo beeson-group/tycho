@@ -126,6 +126,8 @@ class Pane {
     });
     this.root.append(this.list);
     window.addEventListener('pagehide', () => this.write());
+    document.addEventListener('visibilitychange', () => document.hidden && this.write());
+    client.on('settled', () => this.draft && this.keep());
     this.root.addEventListener('keydown', (ev) => this.onKey(ev));
     this.root.addEventListener('focusin', (ev) => {
       const article = (ev.target as Element).closest?.('article');

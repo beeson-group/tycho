@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { loadConfig } from '../server/config.ts';
 import { findGit } from '../server/device-git.ts';
+import { readTalkFolder } from '../server/device.ts';
 import { cloneRepo, gitCommitAndSync, gitEnv, gitFetch, linkGitRepo, listRepositories, ownRepositories, useGit } from '../server/git.ts';
 import { computer, program } from './helpers/computer.mjs';
 import { boot, folder, REPO_ROOT, talkIn } from './helpers/device.mjs';
@@ -63,7 +64,7 @@ test('with the git inside the app, a talk is connected, committed, and pushed wi
   assert.equal(await gitFetch(on.dir, on.settings, 'ann/talk', 'main', ACTOR), true);
   const copy = join(on.root, 'copy');
   mkdirSync(copy);
-  await cloneRepo(on.settings, 'ann/talk', copy, new AbortController().signal);
+  await cloneRepo(on.settings, 'ann/talk', copy, new AbortController().signal, readTalkFolder);
   assert.equal(readFileSync(join(copy, 'index.html'), 'utf8'), readFileSync(join(on.dir, 'index.html'), 'utf8'));
   const secret = [TOKEN, Buffer.from(`x-access-token:${TOKEN}`).toString('base64')];
   for (const text of [readFileSync(join(on.root, 'git.log'), 'utf8'), ...[on.dir, copy].map((dir) => readFileSync(join(dir, '.git', 'config'), 'utf8'))])
@@ -130,7 +131,7 @@ test('a public repository is cloned without a sign-in', TIME, async (t) => {
   on.git(join(on.root, 'made'), 'push', '-q', remote, 'HEAD:main');
   const copy = join(on.root, 'copy');
   mkdirSync(copy);
-  await cloneRepo(on.settings, 'ann/talk', copy, new AbortController().signal);
+  await cloneRepo(on.settings, 'ann/talk', copy, new AbortController().signal, readTalkFolder);
   assert.ok(existsSync(join(copy, 'index.html')));
   assert.ok(on.site.asked.every(([, sent]) => sent === null));
 });
@@ -167,7 +168,7 @@ for (const [where, options] of [
   ['the git inside the app', { git: false }],
   ['the git of the computer', {}],
 ])
-  test(`with ${where} and without Git LFS, a repository with files of Git LFS is cloned, and Auto-Backup commits nothing in it`, TIME, async (t) => {
+  test(`with ${where} and without Git LFS, a repository with files of Git LFS is cloned, and neither Auto-Backup nor Commit and Sync commits anything in it`, TIME, async (t) => {
     const on = computer(t, options);
     if (options.git === false) on.insideApp();
     else on.withoutLfs();
@@ -195,6 +196,7 @@ for (const [where, options] of [
     writeFileSync(join(dir, 'a.mp4'), 'changed');
     assert.deepEqual(await started.running.gitAutoBackup.tick(Date.now() + 20 * 60_000), []);
     assert.match((await started.app.get(`${talk}/git/status`)).data.backupError, /^git lfs failed: [^]*'lfs' is not a git command/);
+    assert.match((await started.app.post(`${talk}/git/commit`, { message: 'By hand', sync: true })).data.error, /^git lfs failed: [^]*'lfs' is not a git command/);
     assert.deepEqual([on.git(dir, 'rev-parse', 'HEAD'), on.git(remote, 'rev-parse', 'main')], [before, before]);
     assert.equal(readFileSync(join(dir, 'a.mp4'), 'utf8'), 'changed');
   });

@@ -598,13 +598,13 @@ export async function startAppServer(
     const dir = newFolderIn(to, repo.split('/')[1]!);
     mkdirSync(dir);
     try {
-      await cloneRepo(config, repo, dir, signal);
-      const folder = readTalkFolder(dir);
+      const folder = await cloneRepo(config, repo, dir, signal, readTalkFolder);
       await Promise.race([pool.themeIn(dir, folder.themeVersion ?? config.currentThemeVersion), once(signal, 'abort')]);
       signal.throwIfAborted();
       return await withFileLock('opened folders', async () => {
         const id = await openFolder(on, tokenHash, folder);
         on.repositories.add(on.dirOf(id));
+        await store.setGitBinding(id, { repo, branch: (await gitBinding(dir)).githubBranch, minutes: on.settings().autoBackupMinutes });
         return id;
       });
     } catch (e) {

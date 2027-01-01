@@ -118,9 +118,10 @@ export type Repositories = { has(dir: string): boolean; add(dir: string): void }
 const nobody: SignedIn = async () => null;
 let own: (DeviceGit & { repositories: Repositories; signal?: AbortSignal }) | null = null;
 let signedIn = nobody;
-type Automatic = { config: string[]; message: string; signal: AbortSignal; lfs?: boolean };
+type Automatic = { config: string[]; message: string; signal: AbortSignal };
 
 const automatic = new AsyncLocalStorage<Automatic>();
+const lfs = new AsyncLocalStorage<boolean>();
 
 export function useGit(git: DeviceGit | null, repositories: Repositories, github: SignedIn = nobody, signal?: AbortSignal): void {
   own = git && { ...git, repositories, signal };
@@ -129,7 +130,9 @@ export function useGit(git: DeviceGit | null, repositories: Repositories, github
 
 const hasRepository = (dir: string): boolean => existsSync(join(dir, '.git'));
 
-export const mayRunGit = (dir: string): boolean => !own || !hasRepository(dir) || own.repositories.has(dir);
+const cloning = new Set<string>();
+
+export const mayRunGit = (dir: string): boolean => !own || !hasRepository(dir) || cloning.has(dir) || own.repositories.has(dir);
 
 const SAFE_CONFIG = ['-c', 'core.fsmonitor=false', '-c', 'protocol.ext.allow=never', '-c', 'safe.bareRepository=explicit'];
 const OWN_ENV = { GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'en_US.UTF-8', LANGUAGE: 'en' };
@@ -183,7 +186,14 @@ async function identity(dir: string, name: string, email: string): Promise<Recor
 function commandOf(cwd: string, args: string[], extra?: Record<string, string>) {
   if (!mayRunGit(cwd)) throw new GitError('git was not found', 404);
   const env = { ...gitEnv(extra), GIT_CEILING_DIRECTORIES: dirname(cwd) };
-  return [own?.file ?? 'git', [...SAFE_CONFIG, ...(own ? OWN_CONFIG : []), ...(own?.inside ? INSIDE_CONFIG : []), ...(automatic.getStore()?.config ?? []), ...args], { cwd, env, windowsHide: true }] as const;
+  const config = [
+    ...SAFE_CONFIG,
+    ...(own ? OWN_CONFIG : []),
+    ...(own?.inside ? INSIDE_CONFIG : []),
+    ...(automatic.getStore()?.config ?? []),
+    ...(lfs.getStore() ? LFS_CONFIG : []),
+  ];
+  return [own?.file ?? 'git', [...config, ...args], { cwd, env, windowsHide: true }] as const;
 }
 
 type Command = ReturnType<typeof commandOf>;
@@ -619,8 +629,16 @@ export async function linkGitRepo(dir: string, config: ServerConfig, repo: strin
   return { repo: repo.trim(), branch: safeBranch };
 }
 
-export async function cloneRepo(config: ServerConfig, repo: string, dir: string, signal: AbortSignal): Promise<void> {
-  await reach(dir, ['clone', '-q', '--origin', 'origin', '--', remoteUrlFor(config, repo), '.'], await ownAccess(config), { signal });
+export async function cloneRepo<T>(config: ServerConfig, repo: string, dir: string, signal: AbortSignal, read: (dir: string) => T): Promise<T> {
+  cloning.add(dir);
+  try {
+    await reach(dir, ['clone', '-q', '--origin', 'origin', '--', remoteUrlFor(config, repo), '.'], await ownAccess(config), { signal });
+    const talk = read(dir);
+    await assertSafeTree(dir, 'HEAD');
+    return talk;
+  } finally {
+    cloning.delete(dir);
+  }
 }
 
 const unrelatedHistory = (branch: string) =>
@@ -939,6 +957,13 @@ async function withoutHooks(dir: string): Promise<string[]> {
   return ['core.hooksPath=/dev/null', 'push.gpgSign=false', ...new Set(off)].flatMap((setting) => ['-c', setting]);
 }
 
+async function withLfs<T>(dir: string, work: () => Promise<T>): Promise<T> {
+  if (!own || lfs.getStore() !== undefined) return work();
+  const used = !!(await runGit(dir, ['ls-files', '-co', '--exclude-standard', '-z', '--', ':(attr:filter=lfs)'])).stdout;
+  if (used) await runGit(dir, ['lfs', 'version']);
+  return lfs.run(used, work);
+}
+
 const stagedFiles = (dir: string): Promise<string> => runGit(dir, ['diff', '--cached', '--name-only']).then((r) => r.stdout.trim());
 
 function copyIndex(index: string, copy: string): void {
@@ -1082,10 +1107,8 @@ export async function gitCommit(
   const trailers = [...(options.agent ? [`${AGENT_TRAILER}: ${options.agent}`] : []), ...coAuthors.map((c) => `Co-authored-by: ${c.name} <${c.email}>`)];
   const message = trailers.length ? `${subject}\n\n${trailers.join('\n')}` : subject;
   const env = await identity(dir, options.authorName, options.authorEmail);
-  const committed =
-    own && automatic.getStore()
-      ? await commitAside(dir, deck, message, env)
-      : await commitStaged(dir, deck, message, env);
+  const commit = own && automatic.getStore() ? commitAside : commitStaged;
+  const committed = await withLfs(dir, () => commit(dir, deck, message, env));
   const sha = await gitHead(dir);
   if (!committed) return { committed, sha, message: 'Nothing to commit', coAuthors: [] };
   recordCommitCursor(dir, nextCursor);
@@ -1104,11 +1127,13 @@ export async function gitPush(
   const safeBranch = await validateBranchName(branch);
   const env = await transportEnv(dir, config, repo);
   const sha = (await runGit(dir, ['rev-parse', 'HEAD'])).stdout.trim();
-  if (automatic.getStore()?.lfs) {
-    const [ref, known, url] = [`refs/heads/${safeBranch}`, await refAt(dir, `refs/remotes/origin/${safeBranch}`), await originUrl(dir)];
-    await reach(dir, ['lfs', 'pre-push', 'origin', url ?? ''], env, { input: `${ref} ${sha} ${ref} ${known ?? '0'.repeat(sha.length)}\n` });
-  }
-  await reach(dir, ['push', ...(automatic.getStore() ? ['--no-follow-tags'] : []), 'origin', `${sha}:refs/heads/${safeBranch}`], env);
+  await withLfs(dir, async () => {
+    if (lfs.getStore()) {
+      const [ref, known, url] = [`refs/heads/${safeBranch}`, await refAt(dir, `refs/remotes/origin/${safeBranch}`), await originUrl(dir)];
+      await reach(dir, ['lfs', 'pre-push', 'origin', url ?? ''], env, { input: `${ref} ${sha} ${ref} ${known ?? '0'.repeat(sha.length)}\n` });
+    }
+    await reach(dir, ['push', ...(automatic.getStore() ? ['--no-follow-tags'] : []), 'origin', `${sha}:refs/heads/${safeBranch}`], env);
+  });
   await runGit(dir, ['update-ref', `refs/remotes/origin/${safeBranch}`, sha]);
   return { branch: safeBranch, sha };
 }
@@ -1572,13 +1597,6 @@ export async function gitCommitAndSync(
   } catch (e) {
     return { commit, pull, pushed: false, pushError: (e as Error).message };
   }
-}
-
-async function withLfs<T>(dir: string, work: () => Promise<T>): Promise<T> {
-  const store = automatic.getStore();
-  if (!own || !store || !(await runGit(dir, ['ls-files', '-co', '--exclude-standard', '-z', '--', ':(attr:filter=lfs)'])).stdout) return work();
-  await runGit(dir, ['lfs', 'version']);
-  return automatic.run({ ...store, config: [...store.config, ...LFS_CONFIG], lfs: true }, work);
 }
 
 export type BackupSchedules = { list: () => Promise<ScheduledBackup[]>; one: (projectId: string) => Promise<ScheduledBackup | null> };

@@ -271,10 +271,48 @@ test('a repository is cloned into a folder with its name, and is opened as a tal
   const [talk] = await on.talks();
   assert.deepEqual([talk.id, talk.title, talk.folder], [res.data.id, 'From the page', dir]);
   const status = await on.talkOf(talk.id).good('git/status?fetch=1');
-  assert.deepEqual([status.githubRepo, status.githubBranch, status.fetchError, status.autoBackupMinutes], ['ann/orbits', 'main', null, 0]);
+  assert.deepEqual([status.githubRepo, status.githubBranch, status.fetchError, status.autoBackupMinutes], ['ann/orbits', 'main', null, 15]);
   assert.deepEqual([status.status.dirty, status.status.ahead, status.status.behind], [false, 0, 0]);
   assert.equal(on.git(dir, 'config', '--get', 'remote.origin.url'), 'https://github.com/ann/orbits.git');
 });
+
+for (const [minutes, mayPush] of [
+  [5, true],
+  [5, false],
+  [0, true],
+])
+  test(`a cloned talk has the Auto-Backup of Settings (${minutes}), ${mayPush ? 'with' : 'without'} the right to push`, TIME, async (t) => {
+    const on = await cloning(t);
+    on.push();
+    assert.equal((await on.app.patch('/api/device', { autoBackupMinutes: minutes })).status, 200);
+    const talk = on.talkOf((await on.clone()).data.id);
+    assert.equal((await talk.good('git/status')).autoBackupMinutes, minutes);
+    if (!mayPush) refuse(on);
+    writeFileSync(join(on.place, 'orbits', 'notes.txt'), 'one\n');
+    await on.tick();
+    const pushed = on.git(on.remote, 'log', '-1', '--format=%s', 'main');
+    assert.equal(/^Auto-Backup/.test(pushed), minutes > 0 && mayPush, pushed);
+    assert.equal(!!(await talk.good('git/status')).backupError, !mayPush);
+  });
+
+for (const [what, track] of [
+  ['a link', (on, dir) => symlinkSync(join(on.root, 'outside'), join(dir, '.session'))],
+  ['files', (on, dir) => (mkdirSync(join(dir, '.session')), writeFileSync(join(dir, '.session', 'history.jsonl'), 'theirs\n'))],
+])
+  test(`a repository that tracks .session as ${what} is not cloned, and nothing is written`, TIME, async (t) => {
+    const on = await cloning(t);
+    on.push();
+    const made = join(on.root, 'made');
+    const outside = join(on.root, 'outside');
+    mkdirSync(outside);
+    track(on, made);
+    on.git(made, 'add', '-f', '.session');
+    on.git(made, 'commit', '-qm', 'Session');
+    on.git(made, 'push', '-q', 'origin', 'HEAD:main');
+    const res = await on.clone();
+    assert.deepEqual([res.status, res.data.error], [422, `the remote branch was not taken, since it contains .session${what === 'files' ? '/history.jsonl' : ''} (reserved for the server)`]);
+    assert.deepEqual([readdirSync(on.place), await on.talks(), readdirSync(outside)], [[], [], []]);
+  });
 
 test('of two clones into the same folder at once, one is opened and the other one is refused', TIME, async (t) => {
   const on = await cloning(t);
@@ -609,7 +647,7 @@ const ATTRIBUTES = '*.bin filter=lfs diff=lfs merge=lfs -text\n';
 
 for (const inside of [false, true])
   test(
-    `the files of Git LFS are uploaded by a backup${inside ? ' with the git inside the app' : ''}, and a new clone has them`,
+    `the files of Git LFS are uploaded by a backup and by Commit and Sync${inside ? ' with the git inside the app' : ''}, and a new clone has them`,
     { ...TIME, skip: !LFS && !process.env.CI && 'git-lfs was not found' },
     async (t) => {
       const on = await connected(t, { inside });
@@ -617,14 +655,17 @@ for (const inside of [false, true])
       if (inside) symlinkSync('/bin/sh', join(on.bin, 'sh'));
       on.write('.gitattributes', ATTRIBUTES);
       const dir = join(on.root, 'fresh');
-      for (const [minutes, text] of [
-        [0, 'one'],
-        [15, 'two'],
+      const byHand = () => on.good('git/commit', { message: 'By hand', sync: true });
+      for (const [text, save, message] of [
+        ['one', () => on.tick(), /^Auto-Backup/],
+        ['two', () => on.tick(15), /^Auto-Backup/],
+        ['six', byHand, /^By hand/],
       ]) {
         const bytes = text.repeat(2000);
         on.write('data.bin', bytes);
-        assert.deepEqual([await on.tick(minutes), (await on.good('git/status')).backupError], [[on.id], null]);
-        assert.match(on.pushed('%s'), /^Auto-Backup/);
+        await save();
+        assert.equal((await on.good('git/status')).backupError, null);
+        assert.match(on.pushed('%s'), message);
         assert.match(on.gitOn(on.remote, 'show', 'main:data.bin'), POINTER);
         rmSync(dir, { recursive: true, force: true });
         on.gitOn(on.root, 'clone', '-q', on.remote, dir);
@@ -646,6 +687,13 @@ test('without Git LFS a repository that uses it is not backed up, and the error 
     [(await on.good('git/status')).backupError, on.head(), on.pushed()],
     [`git lfs failed: git: 'lfs' is not a git command. See 'git --help'.`, before, before],
   );
+  for (const [path, body] of [
+    ['git/commit', { message: 'By hand', sync: true }],
+    ['git/commit', { message: 'By hand' }],
+    ['git/push', {}],
+  ])
+    assert.equal((await on.api(path, body)).data.error, `git lfs failed: git: 'lfs' is not a git command. See 'git --help'.`, path);
+  assert.deepEqual([on.head(), on.pushed(), on.git('diff', '--cached', '--name-only')], [before, before, '']);
   on.write('.gitattributes', '');
   assert.deepEqual([await on.tick(15), (await on.good('git/status')).backupError], [[on.id], null]);
 });

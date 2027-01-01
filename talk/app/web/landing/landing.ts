@@ -676,8 +676,8 @@ if (invite) {
 }
 const failure = query.get('error');
 if (failure) message.value = failure;
-const left = /^#(\/admin$|\/project\/.+)/.exec(location.hash)?.[1];
-if (typeof BroadcastChannel === 'function') new BroadcastChannel('tycho-talk-account').onmessage = ({ data }) => data && location.replace(left ?? '/');
+const talk = /^#\/project\/(.+)/.exec(location.hash)?.[1];
+if (typeof BroadcastChannel === 'function') new BroadcastChannel('tycho-talk-account').onmessage = ({ data }) => data && location.replace(talk ? `/project/${talk}` : '/');
 size();
 syncSlide();
 player();

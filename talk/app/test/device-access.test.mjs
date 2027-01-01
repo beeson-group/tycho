@@ -48,6 +48,7 @@ test('with the git inside the app, a talk is connected, committed, and pushed wi
   const done = await on.sync();
   assert.deepEqual([done.commit.committed, done.pushed, done.pushError], [true, true, undefined]);
   assert.equal(on.log('%an <%ae> | %cn <%ce> | %s'), `${ANN.name} <${ANN.email}> | ${ANN.name} <${ANN.email}> | Outline`);
+  assert.match(readFileSync(join(on.root, 'git.log'), 'utf8'), / user\.useConfigOnly=true var GIT_AUTHOR_IDENT\x1e/, 'a name that git makes up from the computer is not the name of the person');
   assert.equal(await gitFetch(on.dir, on.settings, 'ann/talk', 'main', ACTOR), true);
   const copy = join(on.root, 'copy');
   mkdirSync(copy);

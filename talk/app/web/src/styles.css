@@ -1808,6 +1808,7 @@ button:focus-visible > .home-logo .home {
 .cap .mark .icon {
   width: 14px;
   height: 14px;
+  pointer-events: none;
   color: inherit;
 }
 

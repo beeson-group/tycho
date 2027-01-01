@@ -137,7 +137,8 @@ test('the talks are listed while the theme of one of them is being downloaded', 
   const opened = await app.post('/api/device/open', { folder: talkIn(folder(t), 'older', { kind: 'talk', themeVersion: '0.9.0-beta.5', title: 'Older' }) });
   assert.equal(opened.status, 200, opened.text);
   rmSync(join(dataDir, 'themes'), { recursive: true });
-  release('0.9.0-beta.5', { 'theme/beeson.css': 'older {}' }, () => new ReadableStream({}));
+  const endless = new ReadableStream({ start: (sent) => t.after(() => sent.close()) });
+  release('0.9.0-beta.5', { 'theme/beeson.css': 'older {}' }, () => endless);
   void app.get(`/api/projects/${opened.data.id}/theme/theme/beeson.css`).catch(() => {});
   for (let i = 0; i < 100 && asked.length < 2; i++) await wait(50);
   const listed = await Promise.race([talks(), wait(5000)]);

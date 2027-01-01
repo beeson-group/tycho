@@ -356,7 +356,11 @@ for (const [width, scheme] of [
   });
 
 const hold = async (page, selector, during) => {
-  const [x, y] = await page.evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  const [x, y] = await page.evaluate(`(() => {
+    const r = document.querySelector('${selector}').getBoundingClientRect();
+    const points = Array.from({ length: 400 }, (_, i) => [r.x + ((i % 20) + 0.5) * r.width / 20, r.y + (Math.floor(i / 20) + 0.5) * r.height / 20]);
+    return points.find(([x, y]) => document.elementFromPoint(x, y).closest('${selector} path')) ?? [r.x + r.width / 2, r.y + r.height / 2];
+  })()`);
   const button = (type) => page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
   await mouse(page, x, y);
   await button('mousePressed');
@@ -1044,7 +1048,7 @@ for (const [width, scheme] of [
     write('one\n');
     await again();
     await page.waitFor(`${MARK}.className === 'mark unsaved'`);
-    await shows('GitHub', 1);
+    await shows('Not saved to GitHub', 1);
     assert.equal(await page.evaluate(dot), '7px 7px');
     await stays('unsaved');
     await backup(0);
@@ -1073,6 +1077,22 @@ for (const [width, scheme] of [
     await press(page, '.cap .mark');
     assert.deepEqual(await page.evaluate(`window.standIn.calls.at(-1)`), ['open', talk.id, 'history']);
   });
+
+test('a click on the GitHub mark is not lost when its picture changes before the button of the mouse is released', { timeout: 60_000 }, async (t) => {
+  const { page, machine, talk, changed, write, backup } = await markedOf(t, {}, ON_THE_CLOCK);
+  const shows = (state) => page.waitFor(`${MARK}.className === 'mark ${state}'`);
+  await shows('saved');
+  write('one\n');
+  await command(page, { name: 'home' });
+  await shows('unsaved');
+  program(join(machine.remotes, 'ann', 'low-energy.git', 'hooks', 'pre-receive'), 'exit 1');
+  await hold(page, '.cap .mark .icon', async () => {
+    await backup(1);
+    changed();
+    await shows('failed');
+  });
+  assert.deepEqual(await page.evaluate(`window.standIn.calls.at(-1)`), ['open', talk.id, 'history']);
+});
 
 test(
   'a mark that is not saved is asked for again about once a minute until it is, while the page is visible, and a saved one is not',

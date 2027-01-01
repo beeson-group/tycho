@@ -15,6 +15,7 @@ export const LABELS = {
   gitHub: 'GitHub',
   saved: 'Saved to GitHub',
   saving: 'Saving…',
+  unsaved: 'Not saved to GitHub',
   notSaved: 'Could not save to GitHub',
 } as const;
 

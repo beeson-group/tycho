@@ -4,7 +4,7 @@ import { LABELS } from '../desktop-labels.ts';
 import { Icon } from './ui.tsx';
 
 const AGAIN_MS = 60_000;
-const TEXT: Record<Saved, string> = { saved: LABELS.saved, waiting: LABELS.saving, unsaved: LABELS.gitHub, failed: LABELS.notSaved };
+const TEXT: Record<Saved, string> = { saved: LABELS.saved, waiting: LABELS.saving, unsaved: LABELS.unsaved, failed: LABELS.notSaved };
 
 export function useMarks(listed: object | null, setProjects: Dispatch<SetStateAction<Project[]>>): void {
   useEffect(() => {

@@ -39,9 +39,8 @@ export const BOX = ['--ed-slide-x', '--ed-slide-y', '--ed-slide-w', '--ed-slide-
 export const CELL = '--ed-cell-clip';
 export const BOX_SEL = '.reveal:not(.beeson-peek), .beeson-grid, .beeson-presence';
 export const CELL_SEL = '.beeson-badges, .beeson-guides, .beeson-presence-cell';
-const REVEAL_VARS = ['--slide-scale', '--viewport-width', '--viewport-height'];
 const CSS = `
-${[...BOX, CELL, ...REVEAL_VARS].map((p) => `@property ${p} { syntax: '*'; inherits: false; }`).join('\n')}
+${[...BOX, CELL].map((p) => `@property ${p} { syntax: '*'; inherits: false; }`).join('\n')}
 html.beeson-editor .beeson-edit-canvas { grid-area: canvas; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--ed-canvas); color-scheme: inherit; }
 html.beeson-editor .beeson-edit-canvas.zoomed { overflow: scroll; }
 html.beeson-editor .beeson-edit-canvas > .spacer { width: 1px; height: 1px; pointer-events: none; }

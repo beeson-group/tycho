@@ -64,6 +64,18 @@ test('a variable of the layout that is not inherited is set on every element tha
   assert.deepEqual(missing, []);
 });
 
+test('a rule of a talk reads the scale of its slides in the editor', async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await editorPage(browser);
+  const { scale, read } = await page.evaluate(`(() => {
+    const on = document.querySelector('.reveal .slides section.present > *');
+    return { scale: Reveal.getScale(), read: ['--slide-scale', '--viewport-width', '--viewport-height'].map((name) => parseFloat(getComputedStyle(on).getPropertyValue(name))) };
+  })()`);
+  assert.ok(Math.abs(read[0] - scale) < 1e-6, `${read[0]} is read at the scale ${scale}`);
+  assert.ok(read[1] > 0 && read[2] > 0, read.join());
+});
+
 test('a pointer click on Navigator or Steps leaves the focus off the button', async (t) => {
   const browser = await launch();
   t.after(() => browser.close());

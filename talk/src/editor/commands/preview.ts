@@ -4,7 +4,7 @@ import type { Command } from '../commands.ts';
 import { showFormat } from '../inspector/inspector.ts';
 import { OFF } from '../shown-steps.ts';
 import { drawInto } from '../navigator/thumbs.ts';
-import { showStep, stepsOfSlide } from '../present.ts';
+import { hasStep, showStep, stepsOfSlide } from '../present.ts';
 import { stepVideos } from '../steps.ts';
 import { injectStyle, make } from '../ui/dom.ts';
 import { liveOf, slideBackdrop, spanOf, type Live } from './backdrop.ts';
@@ -32,7 +32,7 @@ function halt(app: App): void {
 
 const ready = (app: App) => !!app.pairing?.root && !!app.current();
 const backdropOf = (app: App) => (ready(app) ? slideBackdrop(app) : null);
-const hasSteps = (app: App) => ready(app) && stepsOfSlide(app.current()!) > 0;
+const hasSteps = (app: App) => ready(app) && hasStep(app.current()!);
 const tableShown = (app: App) => !!app.commands.get('view.lightTable') && !!app.commands.state('view.lightTable').checked;
 const traceable = (app: App) => {
   const el = tableShown(app) ? null : backdropOf(app);

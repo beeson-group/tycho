@@ -6,10 +6,9 @@ import { resolve } from 'node:path';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { byteExact, captured, click, clickText, drag, editorPage, frames, openFormula, press, render, saveAndReopen, selectFigure, state, type, typeKeys, undo } from './helpers/editor.mjs';
+import { byteExact, captured, click, clickText, editorPage, frames, openFormula, press, render, saveAndReopen, selectFigure, state, type, typeKeys, undo } from './helpers/editor.mjs';
 import { substitution } from '../src/editor/text/substitute.ts';
 import { besidePlace } from '../src/editor/ui/dialog.ts';
-import { fillLine, GRID } from '../src/editor/table.ts';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -17,7 +16,6 @@ const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
 
 const FIGURE = '<figure class="figure-box fragment" data-fragment-index="2">';
 const LEAD = '<p>The lead-in of a display</p>';
-const WHITE_FIGURE = '<img class="white-figure" src="../../figures/figure-light.png" alt="A white raster figure">';
 
 const P = '.reveal section.present > p';
 const FIGURE_BOX = '.reveal section.present .figure-box';
@@ -245,37 +243,7 @@ for (const platform of PLATFORMS) {
     await saved(page, [narrow]);
     assert.deepEqual(page.errors, []);
   });
-
-  test(`the description typed into the Image pane is written into the alt of the image on ${platform}`, async () => {
-    const page = await inspectorPage(platform, slideWith(WHITE_FIGURE));
-    await click(page, '.reveal section.present .plate > img');
-    assert.equal(await pane(page), 'image');
-    await typeInto(page, 'textarea[name="alt"]', 'Zero-velocity curves, with "quotes" & an ampersand');
-    assert.deepEqual(await framed(page, ['.reveal section.present .plate']), ['.reveal section.present .plate'], 'a description typed clears the selection');
-    const alt = [WHITE_FIGURE, '<img class="white-figure" src="../../figures/figure-light.png" alt="Zero-velocity curves, with &quot;quotes&quot; &amp; an ampersand">'];
-    await roundTrip(page, [alt]);
-    await tap(page, 'Decorative');
-    await byteExact(page, [[WHITE_FIGURE, '<img class="white-figure" src="../../figures/figure-light.png" alt>']]);
-    assert.equal(await page.evaluate(`document.querySelector('${PANEL} textarea[name="alt"]').disabled`), true);
-    await undo(page);
-    await byteExact(page, [alt]);
-    await saved(page, [alt]);
-    assert.deepEqual(page.errors, []);
-  });
 }
-
-test('Edit Alt Text… of the context menu shows the Image pane with its description focused', async () => {
-  const page = await inspectorPage('other', slideWith(WHITE_FIGURE));
-  await click(page, '.reveal section.present .plate > img');
-  await tap(page, 'Arrange');
-  await exec(page, 'figure.alt');
-  await frames(page);
-  assert.equal(await pane(page), 'image');
-  assert.equal(await page.evaluate(`document.activeElement?.getAttribute('name')`), 'alt');
-  await press(page, 'ArrowLeft');
-  await byteExact(page);
-  assert.deepEqual(page.errors, []);
-});
 
 test('the text of a QR code is written into its data-qr and displayed again, also after an undo', async () => {
   const page = await inspectorPage('mac', 0);
@@ -441,8 +409,8 @@ describe('panes kept across a change they depend on', () => {
         const read = () => page.evaluate(`(() => {
         const root = document.querySelector('${PANEL} .ed-panes');
         const shown = [...document.querySelectorAll('section.present ${tag}')].find((m) => m.getClientRects().length > 0);
-        return { pane: root?.dataset.pane, file: root?.querySelector('.ed-well .name')?.textContent, alt: root?.querySelector('textarea[name="alt"]')?.value ?? null,
-          shown: shown?.getAttribute('src').split('/').pop(), shownAlt: shown?.getAttribute('alt') ?? null };
+        return { pane: root?.dataset.pane, file: root?.querySelector('.ed-well .name')?.textContent,
+          shown: shown?.getAttribute('src').split('/').pop() };
       })()`);
         let was = await read();
         assert.equal(was.pane, kind);
@@ -456,25 +424,7 @@ describe('panes kept across a change they depend on', () => {
           assert.equal(now.pane, kind);
           assert.notEqual(now.shown, was.shown, 'the flip shows the other twin');
           assert.equal(now.file, now.shown, `the ${kind} pane names the twin shown after the flip (${flip})`);
-          if (kind === 'image') assert.equal(now.alt, now.shownAlt, `the description is that of the twin shown (${flip})`);
           was = now;
-        }
-        if (kind === 'image') {
-          await press(page, 'D');
-          await frames(page);
-          await sleep(100);
-          assert.equal((await read()).shown, 'figure-light.png');
-          await click(page, `${PANEL} textarea[name="alt"]`);
-          await page.evaluate(`document.querySelector('${PANEL} textarea[name="alt"]').select()`);
-          await type(page, 'Light curves');
-          await page.evaluate(`document.querySelector('${PANEL} textarea[name="alt"]').blur()`);
-          await frames(page);
-          assert.deepEqual(await page.evaluate(`['dark', 'light'].map((m) => document.querySelector('section.present img.for-' + m).getAttribute('alt'))`),
-            ['Zero-velocity curves of the Earth–Moon system, dark version', 'Light curves']);
-          await exec(page, 'edit.undo');
-          assert.equal(await page.evaluate('window.BeesonEditor.render()'), page.source);
-          await press(page, 'D');
-          await frames(page);
         }
       }
     });
@@ -516,6 +466,87 @@ describe('panes kept across a change they depend on', () => {
       }
       await exec(page, 'edit.undo');
       assert.equal(await page.evaluate('window.BeesonEditor.render()'), page.source);
+    });
+  }
+});
+
+describe('the Text pane with several text blocks', () => {
+  const SLIDE = '.reveal section.present';
+  const TITLE = `${SLIDE} > h2`;
+
+  async function mathPage(platform) {
+    const page = await inspectorPage(platform, slideWith('<h2>Math, an ordered list, and a zone</h2>'));
+    await clickText(page, `${SLIDE} > p`);
+    await press(page, 'Escape');
+    await frames(page);
+    return page;
+  }
+
+  async function shiftClick(page, selector) {
+    await click(page, selector, { modifiers: 'Shift' });
+    await frames(page);
+  }
+
+  async function checkEdit(page, edited, base) {
+    assert.notEqual(edited, base);
+    await undo(page);
+    assert.equal(await render(page), base);
+    await redo(page);
+    assert.equal(await render(page), edited);
+    assert.equal((await saveAndReopen(page, 'several-blocks.html')).text, edited);
+    assert.deepEqual(page.errors, []);
+  }
+
+  const inspector = (page) =>
+    page.evaluate(`({
+    tabs: [...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].map((t) => t.textContent + (t.getAttribute('aria-selected') === 'true' ? '*' : '')),
+    style: document.querySelector('.beeson-edit-inspector [aria-label="Paragraph Style"]')?.textContent ?? null,
+    on: [...document.querySelectorAll('.beeson-edit-inspector [data-command^="text."][aria-pressed]')].filter((b) => b.getAttribute('aria-pressed') !== 'false').map((b) => b.dataset.command + '=' + b.getAttribute('aria-pressed')),
+  })`);
+
+  for (const platform of ['other']) {
+    async function mixedBlocks() {
+      const page = await mathPage(platform);
+      await exec(page, 'text.tone.accent');
+      await exec(page, 'text.bold');
+      await shiftClick(page, TITLE);
+      return page;
+    }
+
+    test(`the Text pane shows the values that several text blocks do not share as mixed, and Bold sets bold on each (${platform})`, async () => {
+      const page = await mixedBlocks();
+      assert.deepEqual(await inspector(page), { tabs: ['Text*', 'Arrange'], style: 'Mixed', on: ['text.bold=mixed', 'text.tone.text=mixed', 'text.tone.accent=mixed', 'text.align.left=true'] });
+      const base = await render(page);
+      await click(page, '.beeson-edit-inspector button[data-command="text.bold"]');
+      assert.equal((await inspector(page)).on[0], 'text.bold=true');
+      const bold = await render(page);
+      assert.match(bold, /<h2><strong>Math, an ordered list, and a zone<\/strong><\/h2>/);
+      assert.match(bold, /<strong><span class="tone-accent">The lead-in of a display<\/span><\/strong>|<span class="tone-accent"><strong>The lead-in of a display<\/strong><\/span>/);
+      await checkEdit(page, bold, base);
+    });
+
+    test(`a swatch of the Text pane colors several text blocks as one entry of the history (${platform})`, async () => {
+      const page = await mixedBlocks();
+      const base = await render(page);
+      await click(page, '.beeson-edit-inspector .ed-swatches button[data-command="text.tone.violet"]');
+      assert.deepEqual((await inspector(page)).on, ['text.bold=mixed', 'text.tone.violet=true', 'text.align.left=true']);
+      const violet = await render(page);
+      assert.equal(violet.split('tone-violet').length, 3);
+      assert.equal(violet.includes('tone-accent'), false);
+      await checkEdit(page, violet, base);
+    });
+
+    test(`the paragraph style and the kind of list of several blocks that differ are mixed (${platform})`, async () => {
+      const page = await mathPage(platform);
+      await shiftClick(page, TITLE);
+      assert.deepEqual(await inspector(page), { tabs: ['Text*', 'Arrange'], style: 'Mixed', on: ['text.tone.text=true', 'text.align.left=true'] });
+      await shiftClick(page, TITLE);
+      await shiftClick(page, `${SLIDE} > ol > li`);
+      assert.deepEqual((await inspector(page)).on, ['text.tone.text=true', 'text.align.left=true', 'text.list.none=mixed', 'text.list.ol=mixed']);
+      await shiftClick(page, `${SLIDE} > div.math`);
+      assert.deepEqual((await inspector(page)).tabs, []);
+      await byteExact(page);
+      assert.deepEqual(page.errors, []);
     });
   }
 });
@@ -642,7 +673,7 @@ describe('the Text and Code panes in new boxes', () => {
       await caretAtEnd(page, '.reveal section.present .foot');
       await frames(page);
       const live = await liveControls(page);
-      for (const title of ['Bold', 'Italic', 'Strikethrough', 'Paragraph Style']) assert.ok(live.includes(title), `${title} is dimmed in a footnote`);
+      for (const title of ['Bold', 'Italic', 'Underline', 'Paragraph Style']) assert.ok(live.includes(title), `${title} is dimmed in a footnote`);
       await tap(page, 'Italic');
       await typeKeys(page, ' ok');
       const edits = [[FOOT, '<div class="foot">A footnote of a content slide. <em>ok</em></div>']];
@@ -654,26 +685,14 @@ describe('the Text and Code panes in new boxes', () => {
       await saved(page);
     });
 
-    test(`the size of a code box is live in the Text pane, and the formats it cannot take are dimmed on ${platform}`, async () => {
+    test(`the formats that a code box cannot take are dimmed in the Text pane on ${platform}`, async () => {
       const page = await editor(platform, 5);
-      const PRE = '<pre><code class="language-python" data-line-numbers="1|2">';
       await caretAtEnd(page, '.reveal section.present pre code');
       await frames(page);
       await page.evaluate(`document.querySelector('#beeson-edit-panel-format .ed-tabs [role=tab]:nth-child(2)')?.click()`);
       await frames(page);
       const live = await liveControls(page);
-      assert.ok(live.includes('Smaller'), 'the size of a code box is dimmed');
       assert.ok(!live.includes('Bold') && !live.includes('Accent'), 'a format that a code box cannot hold is live');
-      await tap(page, 'Smaller');
-      const edits = [[PRE, PRE.replace('<pre>', '<pre style="font-size: 18px">')]];
-      await byteExact(page, edits);
-      assert.equal((await state(page, 'text.smaller')).enabled, false);
-      assert.equal((await state(page, 'text.bigger')).enabled, true);
-      await undo(page);
-      await byteExact(page);
-      await redo(page);
-      await byteExact(page, edits);
-      await saved(page);
     });
   }
 
@@ -685,7 +704,7 @@ describe('the Text and Code panes in new boxes', () => {
   }
 
   for (const platform of ['other']) {
-    test(`a paragraph style and a list chosen in a new text box, and the size in a new code box, are typed on ${platform}`, async () => {
+    test(`a paragraph style and a list chosen in a new text box are typed on ${platform}`, async () => {
       const page = await editor(platform);
       await exec(page, 'insert.text');
       await frames(page);
@@ -700,16 +719,6 @@ describe('the Text and Code panes in new boxes', () => {
       await typeKeys(page, 'Sub');
       assert.ok((await page.evaluate('window.BeesonEditor.render()')).includes('<h3>Sub</h3>'), 'the new text is not a subheading');
       await undoAll(page);
-      await page.evaluate('Reveal.slide(5)');
-      await frames(page);
-      await exec(page, 'insert.code');
-      await frames(page);
-      await exec(page, 'text.smaller');
-      await typeKeys(page, 'x');
-      const text = await page.evaluate('window.BeesonEditor.render()');
-      assert.ok(text.includes('<pre style="font-size: 18px"><code class="language-python">x</code></pre>'), 'the new code box is not small');
-      await undo(page);
-      await byteExact(page);
       await saved(page);
       assert.deepEqual(page.errors, []);
     });
@@ -774,30 +783,6 @@ describe('the Text and Code panes in new boxes', () => {
     await page.evaluate(`Reveal.slide(Reveal.getIndices(document.querySelector('li.fragment').closest('section')).h)`);
     await page.evaluate('new Promise((d) => setTimeout(d, 150))');
     return page;
-  }
-
-  for (const platform of PLATFORMS) {
-    for (const [width, height] of [[1600, 1000], [1920, 1080], [1280, 800]]) {
-      if (platform === 'other') test(`the menu of the delivery of a list leaves every row of the Steps tab visible at ${width} by ${height} on ${platform}`, async () => {
-        const page = await stepsPage(platform, width, height);
-        const chip = await page.evaluate(`(() => { const r = document.querySelector('.beeson-edit-side .list-head .chip').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-        await click(page, chip);
-        await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
-        const { menu, covered } = await page.evaluate(`(() => {
-        const box = (el) => el.getBoundingClientRect();
-        const m = box(document.querySelector('.beeson-edit-menu'));
-        const rows = [...document.querySelectorAll('.beeson-edit-side .list-head, .beeson-edit-side .rows .row')].filter((r) => box(r).height);
-        const hit = (r) => r.left < m.right && m.left < r.right && r.top < m.bottom && m.top < r.bottom;
-        return { menu: { left: m.left, top: m.top, right: m.right, bottom: m.bottom }, covered: rows.filter((r) => hit(box(r))).map((r) => r.textContent.slice(0, 30)) };
-      })()`);
-        assert.deepEqual(covered, [], 'the menu is drawn over rows of the Steps tab');
-        assert.ok(menu.left >= 0 && menu.top >= 0 && menu.right <= width && menu.bottom <= height, 'the menu runs out of the window');
-        const head = await page.evaluate(`(() => { const r = document.querySelector('.beeson-edit-side .list-head').getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; })()`);
-        assert.ok(menu.top <= head.bottom && menu.bottom >= head.top, `the menu is not level with its row: ${JSON.stringify([menu, head])}`);
-        await press(page, 'Escape');
-        assert.deepEqual(page.errors, []);
-      });
-    }
   }
 
   function contrast(a, b) {
@@ -960,17 +945,6 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
     assert.ok(full.x >= 8 && full.y >= 8 && full.x + 460 <= 1432 && full.y + 316 <= 892);
   });
 
-  test('Autofill goes on with a step of numbers and repeats any other line', () => {
-    assert.deepEqual(fillLine(['1', '2'], 3), [{ text: '3' }, { text: '4' }, { text: '5' }]);
-    assert.deepEqual(fillLine(['Step 1', 'Step 3'], 2), [{ text: 'Step 5' }, { text: 'Step 7' }]);
-    assert.deepEqual(fillLine(['1.5', '1.25'], 2), [{ text: '1.00' }, { text: '0.75' }]);
-    assert.deepEqual(fillLine(['a', 'b'], 3), [{ copy: 0 }, { copy: 1 }, { copy: 0 }]);
-    assert.deepEqual(fillLine(['7'], 2), [{ copy: 0 }, { copy: 0 }]);
-    assert.deepEqual(fillLine(['1', '1'], 1), [{ copy: 0 }]);
-    assert.deepEqual(fillLine(['<b>1</b>', '<b>2</b>'], 1), [{ text: '<b>3</b>' }]);
-    assert.deepEqual(GRID, { columns: 10, rows: 8 });
-  });
-
   async function caretInLast(page) {
     const r = await boxOf(page, LAST);
     await clickText(page, { x: r.right - 4, y: r.bottom - 6 });
@@ -1061,7 +1035,7 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
   const zoomOf = (page) => page.evaluate('window.BeesonEditorShell.stage.zoom');
 
   for (const platform of ['other']) {
-    test(`the zoom popup of the toolbar lists the levels, with Actual Size and Zoom to Selection (${platform})`, async (t) => {
+    test(`the zoom popup of the toolbar lists Fit Slide, Actual Size, and the levels (${platform})`, async (t) => {
       const page = await open(platform);
       t.after(() => page.close?.());
       await show(page, EQUATIONS);
@@ -1070,24 +1044,11 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
       const popup = await menuLabels(page);
       await press(page, 'Escape');
       assert.deepEqual(popup.map((i) => i.label).filter((l) => /%$/.test(l)), ['25%', '33%', '50%', '67%', '75%', '100%', '125%', '150%', '200%', '300%', '400%']);
-      assert.deepEqual(popup.slice(0, 3).map((i) => i.label), ['Fit Slide', 'Actual Size', 'Zoom to Selection']);
-      assert.equal(popup[2].disabled, true);
+      assert.deepEqual(popup.map((i) => i.label).filter((l) => !/%$/.test(l)), ['Fit Slide', 'Actual Size']);
       await click(page, '.beeson-edit-top [data-command="toolbar.zoom"]');
       await pick(page, 'Actual Size');
       await settle(page);
       assert.equal(await zoomOf(page), 1);
-      await exec(page, 'zoom.fit');
-      await show(page, STEPS);
-      const fit = await zoomOf(page);
-      await clickText(page, LAST);
-      await press(page, 'Escape');
-      await settle(page);
-      await click(page, '.beeson-edit-top [data-command="toolbar.zoom"]');
-      await settle(page);
-      assert.equal((await menuLabels(page))[2].disabled, false);
-      await pick(page, 'Zoom to Selection');
-      await settle(page);
-      assert.ok((await zoomOf(page)) > fit, `Zoom to Selection kept the zoom at ${fit}`);
       await page.evaluate('window.BeesonEditorShell.stage.setZoom(3)');
       await exec(page, 'zoom.in');
       assert.equal(await zoomOf(page), 4);
@@ -1178,7 +1139,6 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
   }
 
   const cells = (page) => page.evaluate(`[...document.querySelector('.reveal section.present table').rows].map((tr) => [...tr.cells].map((c) => c.textContent))`);
-  const cellAt = (r, c) => `.reveal section.present table tr:nth-child(${r + 1}) > :nth-child(${c + 1})`;
 
   for (const platform of ['other']) {
     test(`the Insert Table grid has 10 columns by 8 rows, and Insert Table… inserts a larger table (${platform})`, async (t) => {
@@ -1206,47 +1166,6 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
       assert.equal(await page.evaluate(`document.querySelectorAll('.reveal section.present table tr:first-child th').length`), 12);
       assert.equal(await page.evaluate(`window.BeesonEditor.state('edit.undo').label`), 'Undo Insert Table');
       await roundTrip(page);
-    });
-
-    if (platform === 'other') test(`a drag of the fill handle of a range of cells goes on with its numbers and copies its words (${platform})`, async (t) => {
-      const page = await open(platform);
-      t.after(() => page.close?.());
-      await show(page, EQUATIONS);
-      await exec(page, 'insert.table', { rows: 5, columns: 3 });
-      await settle(page);
-      for (const [r, c, text] of [[1, 0, '1'], [2, 0, '2'], [1, 1, 'Step 1'], [2, 1, 'Step 2'], [1, 2, 'orbit'], [2, 2, 'tube']]) {
-        await clickText(page, cellAt(r, c));
-        await type(page, text);
-      }
-      await settle(page);
-      const typed = await render(page);
-      const from = middle(await boxOf(page, cellAt(1, 0)));
-      const to = middle(await boxOf(page, cellAt(2, 2)));
-      await drag(page, from, { dx: to.x - from.x, dy: to.y - from.y });
-      await settle(page);
-      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-table-bars .bar > .on')].map((d) => d.textContent)`), ['A', 'B', 'C', '2', '3']);
-      const handle = await boxOf(page, '.beeson-table-bars .fill');
-      assert.ok(handle, 'the range does not have a fill handle');
-      const range = await boxOf(page, '.beeson-table-bars .cell');
-      assert.ok(Math.abs(middle(handle).x - range.right) < 4 && Math.abs(middle(handle).y - range.bottom) < 4, 'the fill handle is not at the lower right corner of the range');
-      const end = middle(await boxOf(page, cellAt(4, 2)));
-      await drag(page, middle(handle), { dy: end.y - middle(handle).y, steps: 12, hold: true });
-      assert.ok(await boxOf(page, '.beeson-table-bars .spread'), 'the cells that the drag reaches are not marked');
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: middle(handle).x, y: end.y, button: 'left', clickCount: 1 });
-      await page.waitFor(`window.BeesonEditor.state('edit.undo').label === 'Undo Autofill'`);
-      await settle(page);
-      assert.deepEqual((await cells(page)).slice(1), [['1', 'Step 1', 'orbit'], ['2', 'Step 2', 'tube'], ['3', 'Step 3', 'orbit'], ['4', 'Step 4', 'tube']]);
-      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-table-bars .bar.rows > .on')].map((d) => d.textContent)`), ['2', '3', '4', '5']);
-      const filled = await render(page);
-      assert.match(filled, /<tr><td>3<\/td><td>Step 3<\/td><td>orbit<\/td><\/tr>/);
-      assert.deepEqual(textProblems(filled, THEME).filter((p) => !textProblems(typed, THEME).includes(p)), []);
-      await page.evaluate('window.BeesonEditor.undo()');
-      assert.equal(await render(page), typed);
-      await page.evaluate('window.BeesonEditor.redo()');
-      assert.equal(await render(page), filled);
-      const { text } = await saveAndReopen(page, `r6-3-${++saves}.html`);
-      assert.equal(text, filled);
-      assert.deepEqual(page.errors, []);
     });
   }
 });

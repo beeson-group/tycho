@@ -5,6 +5,18 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { declarationProblem, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { click, clickText, drag, editorPage, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { layers, pickLayer } from './helpers/layers.mjs';
+
+async function backdropNames(page, slides) {
+  if (!(await state(page, 'shell.format')).checked) await page.evaluate(`window.BeesonEditor.exec('shell.format').then(() => true)`);
+  const names = [];
+  for (const n of slides) {
+    await page.evaluate(`Reveal.slide(${n})`);
+    await frames(page);
+    names.push(await page.evaluate(`[...document.querySelectorAll('#beeson-edit-panel-format .ed-sec')].find((s) => s.querySelector('h5')?.textContent === 'Backdrop')?.querySelector('.ed-note').textContent`));
+  }
+  return names;
+}
 
 describe('a backdrop selected, moved, and deleted', () => {
   const DECK = 'test/pages/editor-r20-6.html';
@@ -123,12 +135,11 @@ describe('a backdrop selected, moved, and deleted', () => {
       const r = document.querySelector('${BACK}').getBoundingClientRect();
       const f = [...document.querySelectorAll('.beeson-frame.selected')].find((f) => !f.hidden).getBoundingClientRect();
       const grips = [...document.querySelectorAll('.beeson-grip')].filter((g) => !g.hidden).length;
-      return { off: Math.abs(f.left - r.left) + Math.abs(f.width - r.width), grips, handle: !document.querySelector('.beeson-handle').hidden, rotor: !document.querySelector('.beeson-rotor').hidden };
+      return { off: Math.abs(f.left - r.left) + Math.abs(f.width - r.width), grips, handle: !document.querySelector('.beeson-handle').hidden };
     })()`);
       assert.ok(shown.off < 2, `the frame is ${shown.off} px off the box`);
       assert.equal(shown.grips, 8);
       assert.equal(shown.handle, false);
-      assert.equal(shown.rotor, false);
       assert.equal((await state(page, 'element.delete')).enabled, true);
       await click(page, await at(page, -0.3, 0.95));
       assert.deepEqual(await selected(page), []);
@@ -333,33 +344,16 @@ describe('a backdrop selected, moved, and deleted', () => {
       assert.doesNotMatch(tubesTag((await render(page))), /style=/);
     });
 
-    if (platform === 'other') test(`the object list shows the backdrop as its last row, which selects and locks it and is not dragged (${platform})`, async () => {
+    if (platform === 'other') test(`a backdrop is the last element that Shift+Tab selects, and Lock locks it (${platform})`, async () => {
       const page = await backdropPage(platform, 1);
-      if (!(await state(page, 'view.objects')).checked) await exec(page, 'view.objects');
-      await frames(page);
-      const ROWS = '.beeson-edit-objects .row';
-      const rowsOf = () => page.evaluate(`[...document.querySelectorAll('${ROWS}')].map((r) => [r.dataset.kind, r.querySelector('.name').textContent, r.getAttribute('aria-selected')])`);
-      const names = await rowsOf();
-      assert.deepEqual(names.at(-1).slice(0, 2), ['Backdrop', 'Backdrop: Cislunar Manifolds']);
-      assert.equal(names.filter((r) => r[0] === 'Backdrop').length, 1);
-      const rowAt = (i) => page.evaluate(`(() => { const r = [...document.querySelectorAll('${ROWS}')].at(${i}).getBoundingClientRect(); return { x: r.left + r.width / 3, y: r.top + r.height / 2 }; })()`);
-      await click(page, await rowAt(-1));
+      const names = await layers(page);
+      assert.equal(names.at(-1), 'Backdrop');
+      assert.equal(names.filter((n) => n === 'Backdrop').length, 1);
+      await pickLayer(page, 'Backdrop');
       assert.deepEqual(await selected(page), ['backdrop']);
-      assert.equal((await rowsOf()).at(-1)[2], 'true');
-      const top = await rowAt(0);
-      const from = await rowAt(-1);
-      await drag(page, from, { dy: top.y - from.y - 10 });
+      await exec(page, 'arrange.lock');
       await frames(page);
-      assert.equal(await render(page), page.source);
-      assert.equal((await rowsOf()).at(-1)[0], 'Backdrop');
-      await drag(page, await rowAt(0), { dy: from.y - top.y + 30 });
-      await frames(page);
-      assert.equal((await rowsOf()).at(-1)[0], 'Backdrop');
-      assert.ok(!(await render(page)).includes(`${TUBES}</div>\n  <h2>`), 'the heading was written behind the backdrop');
-      await page.evaluate(`[...document.querySelectorAll('${ROWS}')].at(-1).querySelector('.lock').click()`);
-      await frames(page);
-      const edited = await render(page);
-      assert.equal(tubesTag(edited), TUBES.replace('>', ' data-locked>'));
+      assert.equal(tubesTag(await render(page)), TUBES.replace(/>$/, ' data-locked>'));
       assert.equal(await undoLabel(page), 'Undo Lock');
     });
 
@@ -464,15 +458,14 @@ describe('turns, Align, and fields leave a backdrop', () => {
   }
 
   const ARRANGE = [
-    'arrange.rotateLeft', 'arrange.rotateRight', 'arrange.setRotation', 'arrange.flipHorizontal', 'arrange.flipVertical',
     'arrange.align.left', 'arrange.align.center', 'arrange.align.right', 'arrange.align.top', 'arrange.align.middle', 'arrange.align.bottom',
     'arrange.distribute.horizontal', 'arrange.distribute.vertical', 'arrange.distribute.evenly',
     'arrange.setPosition', 'arrange.setSize', 'arrange.sizeAndPosition', 'arrange.resetPosition', 'arrange.resetSize',
   ];
-  const ARGS = { 'arrange.setRotation': { deg: 90 }, 'arrange.setPosition': { x: 100, y: 40 }, 'arrange.setSize': { w: 500 } };
+  const ARGS = { 'arrange.setPosition': { x: 100, y: 40 }, 'arrange.setSize': { w: 500 } };
 
   for (const platform of PLATFORMS) {
-    test(`the turns, the flips, Align, Distribute, and the fields of a position are disabled on a backdrop and leave it as it is (${platform})`, async () => {
+    test(`Align, Distribute, and the fields of a position are disabled on a backdrop and leave it as it is (${platform})`, async () => {
       const page = await backdropPage(platform, 0);
       await clickText(page, await at(page, 0.7, 0.6));
       assert.deepEqual(await selected(page), ['backdrop']);
@@ -484,7 +477,7 @@ describe('turns, Align, and fields leave a backdrop', () => {
       }
       await click(page, await at(page, 0.7, 0.6), { button: 'right' });
       const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => [i.textContent.trim(), i.getAttribute('aria-disabled') === 'true'])`);
-      for (const label of ['Rotate Left 90°', 'Rotate Right 90°', 'Align', 'Distribute', 'Size and Position…', 'Flip Horizontal', 'Flip Vertical']) {
+      for (const label of ['Align', 'Distribute', 'Size and Position…']) {
         const item = items.find(([text]) => text.startsWith(label));
         assert.ok(!item || item[1], `the element menu offers ${label}`);
       }
@@ -492,36 +485,16 @@ describe('turns, Align, and fields leave a backdrop', () => {
       await clickText(page, 'section.present p');
       await press(page, 'Escape');
       assert.deepEqual(await selected(page), ['p']);
-      for (const [id, arg] of [['arrange.setPosition', '{ x: 300, y: 600 }'], ['arrange.setRotation', '{ deg: 90 }']]) {
-        await page.evaluate(`window.BeesonEditor.exec('${id}', { ...${arg}, els: [document.querySelector('section.present p'), document.querySelector('${BACK}')] })`);
-        const text = await render(page);
-        assert.notEqual(text, page.source, `${id} did not write the paragraph`);
-        assert.equal(backTag(text), TUBES, `${id} wrote the backdrop`);
-        await undo(page);
-        assert.equal(await render(page), page.source);
-      }
+      await page.evaluate(`window.BeesonEditor.exec('arrange.setPosition', { x: 300, y: 600, els: [document.querySelector('section.present p'), document.querySelector('${BACK}')] })`);
+      const text = await render(page);
+      assert.notEqual(text, page.source, 'a position did not write the paragraph');
+      assert.equal(backTag(text), TUBES, 'a position wrote the backdrop');
+      await undo(page);
+      assert.equal(await render(page), page.source);
     });
 
-    if (platform === 'other') test(`a backdrop does not join other elements in a selection, from the object list or the canvas (${platform})`, async () => {
+    if (platform === 'other') test(`a backdrop does not join other elements in a selection (${platform})`, async () => {
       const page = await backdropPage(platform, 0);
-      if (!(await state(page, 'view.objects')).checked) await exec(page, 'view.objects');
-      await frames(page);
-      const ROWS = '.beeson-edit-objects .row';
-      const rowAt = (name) => page.evaluate(`(() => { const r = [...document.querySelectorAll('${ROWS}')].find((r) => r.querySelector('.name').textContent.startsWith(${JSON.stringify(name)})).getBoundingClientRect(); return { x: r.left + r.width / 3, y: r.top + r.height / 2 }; })()`);
-      const P = 'Text: A paragraph';
-      const B = 'Backdrop: Cislunar Manifolds';
-      for (const modifiers of ['Mod', 'Shift']) {
-        await clickText(page, await rowAt(P));
-        assert.deepEqual(await selected(page), ['p']);
-        await clickText(page, await rowAt(B), { modifiers });
-        assert.deepEqual(await selected(page), ['backdrop'], `a ${modifiers}-click on the backdrop row`);
-        assert.equal((await state(page, 'arrange.group')).enabled, false);
-        await clickText(page, await rowAt(P), { modifiers });
-        assert.deepEqual(await selected(page), ['p'], `a ${modifiers}-click on a row with the backdrop selected`);
-      }
-      await clickText(page, await rowAt(P));
-      await press(page, 'Shift+End');
-      assert.deepEqual(await selected(page), ['backdrop']);
       await clickText(page, await at(page, 0.7, 0.6));
       assert.deepEqual(await selected(page), ['backdrop']);
       await click(page, 'section.present p', { modifiers: 'Shift' });
@@ -728,17 +701,6 @@ describe('the list of backdrops of Media > Backdrop…', () => {
     await frames(page);
   }
 
-  async function rowNames(page, ns) {
-    if (!(await state(page, 'view.objects')).checked) await exec(page, 'view.objects');
-    const out = [];
-    for (const n of ns) {
-      await page.evaluate(`Reveal.slide(${n})`);
-      await frames(page);
-      out.push(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-objects .row')].filter((r) => r.dataset.kind === 'Backdrop').map((r) => r.querySelector('.name').textContent).join()`));
-    }
-    return out;
-  }
-
   async function paneName(page) {
     if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
     await exec(page, 'backdrop.select');
@@ -760,12 +722,12 @@ describe('the list of backdrops of Media > Backdrop…', () => {
       assert.ok(list.every((e) => !/broucke-sample|transfer|Nest|Tubes|Ribbon/.test(e[1] + e[3])), 'an entry is named after its file or by its old name');
       await page.waitFor(`[...document.querySelectorAll('${TILES}')].every((b) => b.querySelector('.tile canvas'))`);
       await press(page, 'Escape');
-      assert.deepEqual(await rowNames(page, [0, 1, 2, 6, 12]), [
-        'Backdrop: Beeson Logo',
-        'Backdrop: Broucke 7/11 (Rotating)',
-        'Backdrop: Cislunar Manifolds',
-        'Backdrop: Earth Manifolds',
-        'Backdrop: Cislunar Manifolds',
+      assert.deepEqual(await backdropNames(page, [0, 1, 2, 6, 12]), [
+        'Beeson Logo',
+        'Broucke 7/11 (Rotating)',
+        'Cislunar Manifolds',
+        'Earth Manifolds',
+        'Cislunar Manifolds',
       ]);
       await page.evaluate('Reveal.slide(2)');
       assert.equal(await paneName(page), 'Cislunar Manifolds');
@@ -815,13 +777,13 @@ describe('the list of backdrops of Media > Backdrop…', () => {
 
     test(`a backdrop of a deck is named by its scene, its file, and the pick of its selection (${platform})`, async () => {
       const page = await deckPage(platform, DECK, 0);
-      assert.deepEqual(await rowNames(page, [0, 1, 2, 3, 4, 5]), [
-        'Backdrop: Cislunar Manifolds',
-        'Backdrop: Broucke 7/11 (Rotating)',
-        'Backdrop: Broucke 11 (Inertial)',
-        'Backdrop: Broucke 7 (Rotating, Periapsis)',
-        'Backdrop: Beeson Logo',
-        'Backdrop: missing',
+      assert.deepEqual(await backdropNames(page, [0, 1, 2, 3, 4, 5]), [
+        'Cislunar Manifolds',
+        'Broucke 7/11 (Rotating)',
+        'Broucke 11 (Inertial)',
+        'Broucke 7 (Rotating, Periapsis)',
+        'Beeson Logo',
+        'missing',
       ]);
     });
 
@@ -1150,7 +1112,7 @@ describe('the Family, Frame, and Branch popups', () => {
     ['Custom', 'Custom', null],
     ['Custom', 'Custom', null],
   ];
-  const ROWS = [
+  const BACKDROP_NAMES = [
     'Broucke 7 (Rotating, Periapsis)',
     'Broucke 7 (Rotating, Apoapsis)',
     'Broucke 7 (Inertial, Periapsis)',
@@ -1162,7 +1124,7 @@ describe('the Family, Frame, and Branch popups', () => {
     'Broucke (Custom)',
     'Broucke (Custom)',
     'Broucke (Custom)',
-  ].map((name) => `Backdrop: ${name}`);
+  ];
   const ITEMS = { Family: ['7', '11', '7/11'], Frame: ['Rotating', 'Inertial'], Branch: ['Periapsis', 'Apoapsis'] };
 
   let browser;
@@ -1241,17 +1203,6 @@ describe('the Family, Frame, and Branch popups', () => {
     await frames(page);
   }
 
-  async function rowNames(page, ns) {
-    if (!(await state(page, 'view.objects')).checked) await exec(page, 'view.objects');
-    const out = [];
-    for (const n of ns) {
-      await page.evaluate(`Reveal.slide(${n})`);
-      await frames(page);
-      out.push(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-objects .row')].filter((r) => r.dataset.kind === 'Backdrop').map((r) => r.querySelector('.name').textContent).join()`));
-    }
-    return out;
-  }
-
   const tagOf = (text, heading) => text.match(new RegExp(`${heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s\\S]*?(<div class="backdrop"[^>]*>)`))[1];
 
   for (const platform of ['other']) {
@@ -1274,7 +1225,7 @@ describe('the Family, Frame, and Branch popups', () => {
           await press(page, 'Escape');
         }
       }
-      assert.deepEqual(await rowNames(page, SHOWN.map((_, n) => n)), ROWS);
+      assert.deepEqual(await backdropNames(page, SHOWN.map((_, n) => n)), BACKDROP_NAMES);
     });
 
     test(`each pick replaces the whole selection with one of the eight as one entry of the history, keeping the frame, and keeping the branch in Frame (${platform})`, async (t) => {

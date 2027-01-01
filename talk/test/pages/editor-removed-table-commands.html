@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deck written with the removed table commands</title>
+<link rel="stylesheet" href="../../theme/vendor/reveal/reset.css">
+<link rel="stylesheet" href="../../theme/vendor/reveal/reveal.css">
+<link rel="stylesheet" href="../../theme/vendor/fonts/stix-two-text.css">
+<link rel="stylesheet" href="../../theme/beeson.css">
+<script src="../../theme/mathjax-config.js"></script>
+<script src="../../theme/vendor/mathjax/tex-svg.js"></script>
+</head>
+<body>
+<div class="reveal">
+<div class="slides">
+
+<section>
+  <h2>Plain</h2>
+  <p>Text beside plain</p>
+  <table id="plain">
+    <tr><th>Orbit</th><th>Period</th><th>Crossings</th></tr>
+    <tr><td>Halo</td><td>14.8</td><td>1</td></tr>
+    <tr><td>Lyapunov</td><td>2.69</td><td>2</td></tr>
+    <tr><td>Vertical</td><td>3.95</td><td></td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>Rules below rows</h2>
+  <p>Text beside ruled</p>
+  <table id="ruled">
+    <tr><th>Orbit</th><th>Period</th></tr>
+    <tr><td class="rule-below">Halo</td><td class="rule-below">14.8</td></tr>
+    <tr><td>Lyapunov</td><td>2.69</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>Numbers at the right</h2>
+  <p>Text beside numbers</p>
+  <table id="numbers">
+    <tr><th>Orbit</th><th style="text-align: right">Period</th></tr>
+    <tr><td>Halo</td><td style="text-align: right">14.8</td></tr>
+    <tr><td>Lyapunov</td><td style="text-align: right">2.69</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>Fixed heights</h2>
+  <p>Text beside tall</p>
+  <table id="tall">
+    <tr style="height: 90px"><th>Orbit</th><th>Period</th></tr>
+    <tr style="height: 140px"><td>Halo</td><td>14.8</td></tr>
+    <tr style="height: 140px"><td>Lyapunov</td><td>2.69</td></tr>
+  </table>
+</section>
+
+</div>
+</div>
+<script src="../../theme/vendor/reveal/reveal.js"></script>
+<script src="../../theme/vendor/reveal/notes.js"></script>
+<script src="../../theme/beeson.js"></script>
+<script>Beeson.start({});</script>
+</body>
+</html>

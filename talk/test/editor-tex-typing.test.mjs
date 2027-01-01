@@ -58,6 +58,15 @@ test('the formula that a closing sign typed last closes is found, and a dollar o
   for (const text of [String.raw`\(\text{$x$`, String.raw`\[\text{case $x$`]) assert.equal(texSpan(text), null, text);
 });
 
+test('a formula that starts with a digit is found when it has a backslash, ^, _, or {, and is money otherwise', () => {
+  assert.deepEqual(texSpan(String.raw`a $2\pi$`), { start: 2, tex: String.raw`2\pi` });
+  assert.deepEqual(texSpan('$10^3$'), { start: 0, tex: '10^3' });
+  assert.deepEqual(texSpan('$3_a$'), { start: 0, tex: '3_a' });
+  assert.deepEqual(texSpan('$1{,}5$'), { start: 0, tex: '1{,}5' });
+  assert.deepEqual(texSpan('$5 and $10^3$'), { start: 7, tex: '10^3' });
+  for (const text of ['$5$', '$5-$10$', '$5.50$', '$5 and $', '$5 m^2 $', '$5 x+y$', String.raw`\$5^2$`]) assert.equal(texSpan(text), null, text);
+});
+
 test('$tex$ typed is an inline formula, the typing after it is outside, and one undo gives back the dollars', async (t) => {
   const page = await load(t);
   await typeKeys(page, ' $\\theta^2$');
@@ -69,6 +78,28 @@ test('$tex$ typed is an inline formula, the typing after it is outside, and one 
   assert.equal(await saved(page, 0, 1), String.raw`<p style="width: 900px">The orbit \(\theta^2\)</p>`);
   await page.evaluate('window.BeesonEditor.undo()');
   assert.equal(await saved(page, 0, 0), String.raw`<p style="width: 900px">The orbit $\theta^2$</p>`);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a formula that starts with a digit is typeset, and one undo gives back its dollars', async (t) => {
+  const page = await load(t);
+  await typeKeys(page, ' $2\\pi$');
+  assert.equal(await saved(page, 0, 1), String.raw`<p style="width: 900px">The orbit \(2\pi\)</p>`);
+  await typeKeys(page, ' of $5 and $10^3$');
+  const both = String.raw`<p style="width: 900px">The orbit \(2\pi\) of $5 and \(10^3\)</p>`;
+  assert.equal(await saved(page, 0, 2), both);
+  await page.evaluate('window.BeesonEditor.undo()');
+  assert.equal(await saved(page, 0, 1), both.replace(String.raw`\(10^3\)`, '$10^3$'));
+  await typeKeys(page, ` $2\\pi f'(x)$`);
+  assert.equal(await saved(page, 0, 2), both.replace(String.raw`\(10^3\)`, String.raw`$10^3$ \(2\pi f'(x)\)`));
+  assert.deepEqual(page.errors, []);
+});
+
+test('money between two dollars is left as typed, and a quote after it is curly', async (t) => {
+  const page = await load(t);
+  await typeKeys(page, ` $5$, $5-$10$, and $5 and $10$ isn't`);
+  await page.waitFor(`/isn.t$/.test(${para(0)}.textContent)`);
+  assert.equal(await saved(page, 0, 0), '<p style="width: 900px">The orbit $5$, $5-$10$, and $5 and $10$ isn’t</p>');
   assert.deepEqual(page.errors, []);
 });
 

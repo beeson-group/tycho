@@ -49,6 +49,9 @@ function ghosts({ x, y }: { x: number; y: number }): { lift: () => void; undo: (
   };
 }
 
+const moving = (tree: Document | ShadowRoot): boolean =>
+  tree.getAnimations().some((a) => a.playState === 'running') || [...tree.querySelectorAll('*')].some((el) => el.shadowRoot && moving(el.shadowRoot));
+
 const deck = {
   key: KEY as string | null,
   now: get,
@@ -56,8 +59,9 @@ const deck = {
     root.dataset.theme = theme;
     document.dispatchEvent(new CustomEvent('beeson:theme', { detail: { theme } }));
   },
-  still: () => Orbits.reduced(),
+  still: () => Orbits.reduced() || (window.parent !== window && moving(document)),
   layers: ghosts,
+  twin: () => document.querySelector<SVGElement>('.theme-twin'),
 };
 const part = new ThemeToggle(deck);
 

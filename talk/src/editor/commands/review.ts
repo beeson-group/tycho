@@ -4,7 +4,6 @@ import type { Navigator } from '../navigator/navigator.ts';
 import { Sorter } from '../navigator/sorter.ts';
 import { Presenter, useTimings, usingTimings } from '../present.ts';
 import { presentAt } from './file.ts';
-import { install as installAnimate } from '../review/animate.ts';
 import { magicMoveCopy, nextShown, paired, preview, setTransition, transitionOf, type Transition } from '../review/transitions.ts';
 import { MENUS } from '../shell/menubar.ts';
 
@@ -145,5 +144,4 @@ export function install(app: App): void {
     checked: () => sorter.shown,
     run: () => sorter.toggle(),
   });
-  installAnimate(app);
 }

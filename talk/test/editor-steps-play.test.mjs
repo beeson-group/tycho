@@ -6,6 +6,7 @@ import { textProblems } from '../src/editor/model/scope.ts';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { click, frames, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { clickRow, pickStep, ROW, rowMenu, stepRows } from './helpers/steps.mjs';
 
 const PLATFORMS = ['mac', 'other'];
 const REDO = { mac: 'Mod+Shift+Z', other: 'Mod+Y' };
@@ -73,34 +74,13 @@ async function undoRedo(page, platform, before, edited) {
   sameText(await rendered(page), edited, 'a redo does not give the edit again');
 }
 
-const ROW = (what) => `[...document.querySelectorAll('.beeson-edit-side .rows .row')].find((r) => r.querySelector('.meta .kind')?.textContent === ${js(what)} || r.querySelector('.text').textContent.startsWith(${js(what)}))`;
-const rowOf = (page, what) => page.evaluate(`(() => { const r = ${ROW(what)}; return r ? { step: r.dataset.step, meta: r.querySelector('.meta').textContent } : null; })()`);
-const chipAt = (page, what) => page.evaluate(`(() => { const b = ${ROW(what)}.querySelector('.chip').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+const markOf = (page, name) => page.evaluate(`${ROW(name)}.querySelector('.more:not(.quiet)')?.title ?? null`);
 
-async function chipMenu(page, what) {
-  await click(page, await chipAt(page, what));
-  await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
-  const labels = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((l) => l.textContent)`);
+async function effectsOf(page, name) {
+  const labels = await rowMenu(page, name);
   await press(page, 'Escape');
   await page.waitFor(`!document.querySelector('.beeson-edit-menu')`);
-  return labels;
-}
-
-async function pick(page, what, label) {
-  await click(page, await chipAt(page, what));
-  await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
-  const item = await page.evaluate(`(() => {
-    const item = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label').textContent === ${js(label)});
-    if (!item || item.getAttribute('aria-disabled') === 'true') return null;
-    const r = item.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-  const labels = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => i.querySelector('.label').textContent + (i.getAttribute('aria-disabled') === 'true' ? ' (off)' : ''))`);
-  assert.ok(item, `the menu of the chip does not have an enabled item ${label}: ${labels.join(', ')}`);
-  await sleep(300);
-  await click(page, item);
-  await page.evaluate('window.BeesonEditor.status()');
-  await frames(page);
+  return labels.slice(0, labels.indexOf('Step'));
 }
 
 const pairOf = (step) => [
@@ -150,24 +130,23 @@ for (const platform of PLATFORMS) {
   if (platform === 'other') test(`${platform}: the Steps pane lists the videos of slide 12 with the effect Play, offered only for a video after Fade In`, async (t) => {
     const page = await open(t, platform, { deck: 'test-deck.html', slide: CLICK_SLIDE });
     const source = page.source;
-    assert.match((await rowOf(page, 'Video')).meta, /Play$/, 'the row of the videos does not read the effect Play');
-    const labels = await chipMenu(page, 'Video');
-    assert.equal(labels[labels.indexOf('Fade In') + 1], 'Play', `the menu of the video row reads ${labels.join(', ')}`);
-    assert.ok(!(await chipMenu(page, 'Videos of one step')).includes('Play'), 'the menu of a list item offers Play');
+    assert.equal(await markOf(page, 'Video: '), 'Play', 'the row of the videos does not show the effect Play');
+    assert.deepEqual(await effectsOf(page, 'Video: '), ['Fade In', '✓ Play', 'Fade Out']);
+    assert.deepEqual(await effectsOf(page, 'Videos of one step'), ['✓ Fade In', 'Fade Out'], 'the menu of a list item offers Play');
 
-    await pick(page, 'Video', 'Fade In');
+    await pickStep(page, 'Video: ', 'Fade In');
     const faded = withPair(source, pairOf(' fragment" data-fragment-index="1'));
     sameText(await rendered(page), faded);
-    assert.match((await rowOf(page, 'Video')).meta, /Fade In$/);
+    assert.equal(await markOf(page, 'Video: '), null);
     assert.equal(await undoLabel(page), 'Undo Set Effect of Step');
     await undoRedo(page, platform, source, faded);
 
-    await pick(page, 'Video', 'Play');
+    await pickStep(page, 'Video: ', 'Play');
     sameText(await rendered(page), source);
-    assert.match((await rowOf(page, 'Video')).meta, /Play$/);
+    assert.equal(await markOf(page, 'Video: '), 'Play');
     await undoRedo(page, platform, faded, source);
 
-    await pick(page, 'Video', 'With the Slide');
+    await pickStep(page, 'Video: ', 'Step', 'With the Slide');
     const plain = withPair(source, pairOf(''))
       .replace('<li class="fragment" data-fragment-index="2">Videos', '<li class="fragment" data-fragment-index="1">Videos')
       .replace('<li class="fragment" data-fragment-index="3">A video shown later', '<li class="fragment" data-fragment-index="2">A video shown later');
@@ -188,24 +167,24 @@ for (const platform of PLATFORMS) {
   if (platform === 'other') test(`${platform}: Play in the Steps pane starts a video without a pair at its step, without data-autoplay`, async (t) => {
     const page = await open(t, platform, { slide: 1 });
     const source = page.source;
-    assert.deepEqual(await rowOf(page, 'Video'), { step: '0', meta: 'Video · On Click · Fade In' });
-    assert.ok((await chipMenu(page, 'Video')).includes('Play'));
-    assert.ok(!(await chipMenu(page, 'A paragraph')).includes('Play'), 'the menu of a paragraph offers Play');
-    await pick(page, 'Video', 'Play');
+    assert.deepEqual(await effectsOf(page, 'Video: '), ['✓ Fade In', 'Play', 'Fade Out']);
+    assert.deepEqual((await stepRows(page)).filter((r) => r.selected).map((r) => r.kind), ['Video'], 'the row of the figure around the video is selected with it');
+    assert.deepEqual(await effectsOf(page, 'A paragraph'), [], 'the menu of a paragraph displayed with the slide offers an effect');
+    await pickStep(page, 'Video: ', 'Play');
     const played = source.replace(STEP_CLIP, stepClip(' class="fragment play" data-fragment-index="1"', ''));
     sameText(await rendered(page), played);
-    assert.deepEqual(await rowOf(page, 'Video'), { step: '0', meta: 'Video · On Click · Play' });
+    assert.equal(await markOf(page, 'Video: '), 'Play');
     assert.equal(await undoLabel(page), 'Undo Set Effect of Step');
     await undoRedo(page, platform, source, played);
 
-    await pick(page, 'Video', 'Fade In');
+    await pickStep(page, 'Video: ', 'Fade In');
     const faded = source.replace(STEP_CLIP, stepClip(' class="fragment" data-fragment-index="1"', ''));
     sameText(await rendered(page), faded);
     await undoRedo(page, platform, played, faded);
 
-    await pick(page, 'Video', 'Play');
+    await pickStep(page, 'Video: ', 'Play');
     sameText(await rendered(page), played);
-    await pick(page, 'Video', 'With the Slide');
+    await pickStep(page, 'Video: ', 'Step', 'With the Slide');
     const plain = source.replace(STEP_CLIP, stepClip('', ''));
     sameText(await rendered(page), plain);
     await undoRedo(page, platform, played, plain);
@@ -338,7 +317,7 @@ for (const platform of PLATFORMS) {
     await frames(page);
     const img = (await page.evaluate(FIGURE_BOX)).match(/<img [^>]*>/)?.[0];
     assert.match(img ?? '', /^<img class="for-(dark|light) fragment" src="figures\/figure-dark-2\.png" data-fragment-index="1">$/, `the image is written ${img}`);
-    assert.match((await rowOf(page, 'Figure')).meta, /On Click · Fade In$/);
+    assert.equal(await markOf(page, 'Figure: '), null);
     await press(page, 'Mod+Z');
     await frames(page);
     sameText(await rendered(page), source, 'an undo does not give the file before the drop');
@@ -399,14 +378,13 @@ for (const platform of PLATFORMS) {
   if (platform === 'other') test(`${platform}: the Steps pane offers Play for a tycho viewer, and writes it as fragment play on its tag`, async (t) => {
     const page = await open(t, platform, { deck: VIEWERS });
     const source = page.source;
-    assert.deepEqual(await rowOf(page, 'Scene'), { step: '1', meta: 'Scene · On Click · Play' });
-    const labels = await chipMenu(page, 'Scene');
-    assert.equal(labels[labels.indexOf('Fade In') + 1], 'Play', `the menu of the scene row reads ${labels.join(', ')}`);
-    await pick(page, 'Scene', 'Fade In');
+    assert.equal(await markOf(page, 'Scene: '), 'Play');
+    assert.deepEqual(await effectsOf(page, 'Scene: '), ['Fade In', '✓ Play', 'Fade Out']);
+    await pickStep(page, 'Scene: ', 'Fade In');
     const faded = source.replace(SCENE, scene(' class="figure-box fragment" data-fragment-index="2"'));
     sameText(await rendered(page), faded);
     await undoRedo(page, platform, source, faded);
-    await pick(page, 'Scene', 'Play');
+    await pickStep(page, 'Scene: ', 'Play');
     sameText(await rendered(page), source);
     assert.equal(await undoLabel(page), 'Undo Set Effect of Step');
     await undoRedo(page, platform, faded, source);
@@ -494,7 +472,7 @@ for (const platform of PLATFORMS) {
     await exec(page, 'steps.preview');
     await page.waitFor(`!document.documentElement.classList.contains('beeson-previewing')`, 20000);
     await page.waitFor(`document.getElementById('play').playing && document.getElementById('play').time > 1.5`, 20000);
-    await click(page, await page.evaluate(`(() => { const b = ${ROW('A later step')}.querySelector('.text').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`));
+    await clickRow(page, 'A later step');
     await frames(page);
     await startPreview(page, {
       id: 'steps.playFrom',

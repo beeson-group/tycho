@@ -5,7 +5,7 @@ import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { declarationProblem, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { ELEMENT_KINDS, elementText } from '../src/editor/model/templates.ts';
-import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, frames, places, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 import { shapePath } from '../src/shapes.ts';
 
 describe('shapes made by Insert > Shape', () => {
@@ -78,8 +78,6 @@ describe('shapes made by Insert > Shape', () => {
   }
 
   const caretBack = (page) => page.evaluate(`(() => { const p = Reveal.getCurrentSlide().querySelector('.shape p'); p.focus(); const r = document.createRange(); r.selectNodeContents(p); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r); })()`);
-
-  const objectNames = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-objects .row')].map((r) => r.textContent.trim())`);
 
   test('the scope rule takes the width and the height of a shape in px, and the template of a shape is in it', () => {
     assert.equal(declarationProblem('div', ['shape', 'rounded'], 'height', '127px'), null);
@@ -197,20 +195,11 @@ describe('shapes made by Insert > Shape', () => {
       await undo(page);
       await undo(page);
       assert.equal(await render(page), source);
-      assert.equal((await state(page, 'arrange.flipHorizontal')).enabled, false);
       await exec(page, 'shape.kind.triangle');
-      await exec(page, 'arrange.flipHorizontal');
       await frames(page);
       [s] = await shapes(page);
-      assert.equal(s.cls, 'shape triangle flip-x');
-      assert.equal(await page.evaluate(`getComputedStyle(Reveal.getCurrentSlide().querySelector('.shape > svg')).scale`), '-1 1');
-      await exec(page, 'arrange.flipVertical');
-      await frames(page);
-      [s] = await shapes(page);
-      assert.equal(s.cls, 'shape triangle flip-x flip-y');
+      assert.equal(s.cls, 'shape triangle');
       await inScope(page);
-      await undo(page);
-      await undo(page);
       await undo(page);
       await frames(page);
       assert.equal(await render(page), source);
@@ -275,7 +264,7 @@ describe('shapes made by Insert > Shape', () => {
       await frames(page);
       all = await shapes(page);
       assert.deepEqual(all.map((s) => [s.cls, s.d]), [['shape tone-blue ellipse', null], ['shape tone-blue ellipse', null]]);
-      await clickText(page, `${PANEL} .ed-shape-kind`);
+      await clickText(page, `${PANEL} [aria-label="Shape"]`);
       await frames(page);
       const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => i.textContent.trim())`);
       for (const label of ['Rectangle', 'Rounded Rectangle', 'Ellipse', 'Triangle', 'Block Arrow', 'Double Block Arrow', 'Brace', 'Plus', 'Equals']) assert.ok(items.some((t) => t.startsWith(label)), `${label} in ${items}`);
@@ -363,12 +352,8 @@ describe('shapes made by Insert > Shape', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a shape is named in the Object List, moved, copied, grouped, locked, and ordered byte for byte, on ${platform}`, async () => {
+    if (platform === 'other') test(`a shape is moved, copied, grouped, locked, and ordered byte for byte, on ${platform}`, async () => {
       const page = await shapePage(platform, EVERY);
-      if (!(await state(page, 'view.objects')).checked) await exec(page, 'view.objects');
-      await frames(page);
-      const names = await objectNames(page);
-      for (const n of ['Rounded Rectangle: Goal', 'Rectangle', 'Ellipse', 'Triangle', 'Block Arrow', 'Double Block Arrow', 'Brace', 'Plus', 'Equals']) assert.ok(names.includes(n), `${n} in ${names}`);
       const r = await screen(page, 750, 340);
       await clickText(page, r);
       await frames(page);
@@ -397,12 +382,6 @@ describe('shapes made by Insert > Shape', () => {
       assert.ok((await render(page)).includes('<div class="shape ellipse tone-red fill-none" style="width: 300px; height: 160px; translate: 600px 260px"></div>'));
       await undo(page);
       await byteExact(page);
-      await exec(page, 'arrange.group');
-      await frames(page);
-      assert.equal((await render(page)).match(/data-group=/g)?.length, 2);
-      await inScope(page);
-      await undo(page);
-      await byteExact(page);
       await clickText(page, await screen(page, 1460, 400));
       await exec(page, 'arrange.lock');
       await frames(page);
@@ -423,6 +402,32 @@ describe('shapes made by Insert > Shape', () => {
       assert.equal(text, page.source);
       await frames(page);
       assert.deepEqual(await shapes(page), before);
+      assert.deepEqual(page.errors, []);
+    });
+
+    if (platform === 'other') test(`the commands of Format > Shape are disabled for a locked shape and do not change it, on ${platform}`, async () => {
+      const page = await shapePage(platform, EVERY);
+      await clickText(page, await screen(page, 160, 300));
+      assert.equal(await page.evaluate(`window.BeesonEditor.selection()[0]?.matches('.shape.rounded') ?? false`), true);
+      const ids = await page.evaluate(`window.BeesonEditorShell.menuItems('Format', 'Shape').filter((i) => i.command).map((i) => i.command)`);
+      assert.ok(ids.includes('shape.fill.none') && ids.includes('shape.kind.ellipse'), ids.join(' '));
+      const enabled = async () => {
+        const out = [];
+        for (const id of ids) if ((await state(page, id)).enabled) out.push(id);
+        return out;
+      };
+      const live = await enabled();
+      assert.ok(live.length > 10, `only ${live.length} commands are enabled before Lock`);
+      await exec(page, 'arrange.lock');
+      await frames(page);
+      const locked = await render(page);
+      assert.deepEqual(await enabled(), []);
+      for (const id of live) await exec(page, id);
+      await frames(page);
+      assert.equal(await render(page), locked, 'a locked shape is changed');
+      await exec(page, 'arrange.unlock');
+      await frames(page);
+      assert.deepEqual(await enabled(), live, 'the commands after Unlock');
       assert.deepEqual(page.errors, []);
     });
 
@@ -451,13 +456,9 @@ describe('shapes made by Insert > Shape', () => {
       assert.equal(await page.evaluate(`window.BeesonEditor.selection()[0]?.matches('.shape') ?? false`), true);
       assert.equal((await state(page, 'arrange.resetPosition')).enabled, false);
       assert.equal((await state(page, 'arrange.resetSize')).enabled, false);
-      assert.equal((await state(page, 'arrange.resetRotation')).enabled, true);
       await exec(page, 'arrange.resetPosition');
       await exec(page, 'arrange.resetSize');
       await byteExact(page);
-      await exec(page, 'arrange.resetRotation');
-      await frames(page);
-      assert.ok((await render(page)).includes('<div class="shape rounded" style="width: 500px; height: 300px; translate: 1100px 400px"><p>Card</p></div>'));
       assert.deepEqual(page.errors, []);
     });
 
@@ -564,17 +565,24 @@ describe('the Text pane on the words of shapes', () => {
     return page.evaluate(`[...document.querySelectorAll('${PANEL} button')].filter((b) => !b.closest('.ed-tabs') && b.offsetParent && b.disabled).map((b) => b.dataset.command ?? b.title ?? b.textContent)`);
   }
 
+  async function chooseStyle(page, style) {
+    await click(page, `${PANEL} [aria-label="Paragraph Style"]`);
+    await frames(page);
+    await click(page, `.beeson-edit-menu [data-command="text.style.${style}"]`);
+    await frames(page);
+  }
+
   for (const platform of PLATFORMS) {
     if (platform === 'other') test(`V1: the Text pane formats every word of a selected shape, as of a paragraph selected as a block, on ${platform}`, async () => {
       const page = await shapePage(platform, WORDS);
-      const ids = ['text.bigger', 'text.bold'];
+      const ids = ['text.style.subheading', 'text.bold'];
       const edits = {};
       for (const id of ids) edits[id] = await blockEdit(page, id);
       const paragraphDisabled = await disabledInText(page);
       await clickShape(page);
       assert.deepEqual(await selected(page), ['div.shape.rounded.tone-accent']);
       assert.equal(await caretInShape(page), false);
-      for (const id of [...ids, 'text.italic', 'text.smaller', 'text.tone.violet', 'text.align.left']) assert.equal((await state(page, id)).enabled, true, id);
+      for (const id of [...ids, 'text.italic', 'text.style.small', 'text.tone.violet', 'text.align.left']) assert.equal((await state(page, id)).enabled, true, id);
       assert.deepEqual((await disabledInText(page)).filter((b) => !paragraphDisabled.includes(b)), ['text.tone.subtle'], 'the buttons of the Text tab disabled for a selected shape and not for a paragraph');
       for (const id of ids) {
         await selectShape(page);
@@ -650,6 +658,117 @@ describe('the Text pane on the words of shapes', () => {
       await byteExact(page, left);
       const { text } = await saveAndReopen(page, `r21-1-v17-${platform}.html`);
       assert.ok(text.includes('<p class="left">Goal</p></div>'));
+      assert.deepEqual(page.errors, []);
+    });
+
+    if (platform === 'other') test(`a style of the Text pane keeps a selected shape selected, and the tabs and the other parts stay in place, on ${platform}`, async () => {
+      const page = await shapePage(platform, WORDS);
+      const tabs = () => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].map((b) => b.textContent)`);
+      await clickShape(page);
+      await disabledInText(page);
+      const before = await places(page, '[aria-label="Paragraph Style"] .value');
+      assert.ok(before.length > 30, `only ${before.length} parts are compared`);
+      for (const [style, words] of [['subheading', '<h3>Goal</h3>'], ['small', '<p class="small">Goal</p>'], ['caption', '<p class="caption">Goal</p>'], ['footnote', '<div class="foot">Goal</div>'], ['body', '<p>Goal</p>']]) {
+        await chooseStyle(page, style);
+        await byteExact(page, [[SHAPE_P, SHAPE_P.replace('<p>Goal</p>', words)]]);
+        assert.deepEqual(await selected(page), ['div.shape.rounded.tone-accent'], `the selection after ${style}`);
+        assert.deepEqual(await tabs(), ['Shape', 'Text', 'Arrange'], `the tabs after ${style}`);
+        assert.deepEqual(await places(page, '[aria-label="Paragraph Style"] .value'), before, `a part is moved by ${style}`);
+      }
+      await exec(page, 'text.style.subheading');
+      await undo(page);
+      await frames(page);
+      assert.deepEqual(await selected(page), ['div.shape.rounded.tone-accent'], 'the selection after an undo');
+      await redo(page);
+      await frames(page);
+      assert.deepEqual(await selected(page), ['div.shape.rounded.tone-accent'], 'the selection after a redo');
+      assert.deepEqual(page.errors, []);
+    });
+
+    if (platform === 'other') test(`a style given to a heading, a paragraph, and a shape selected together keeps the three selected, on ${platform}`, async () => {
+      const page = await shapePage(platform, WORDS);
+      await exec(page, 'selection.all');
+      assert.deepEqual(await selected(page), ['h2.', 'p.', 'div.shape.rounded.tone-accent']);
+      await exec(page, 'text.style.subheading');
+      await frames(page);
+      await byteExact(page, [[`<p>${PARAGRAPH}</p>`, `<h3>${PARAGRAPH}</h3>`], [SHAPE_P, SHAPE_P.replace('<p>Goal</p>', '<h3>Goal</h3>')]]);
+      assert.deepEqual(await selected(page), ['h2.', 'h3.', 'div.shape.rounded.tone-accent']);
+      assert.deepEqual(page.errors, []);
+    });
+
+    if (platform === 'other') test(`the styles of the words of a shape are available after Align Left and keep the alignment, on ${platform}`, async () => {
+      const page = await shapePage(platform, WORDS);
+      const styles = ['body', 'small', 'subheading', 'caption'];
+      const enabled = async () => {
+        const out = [];
+        for (const style of styles) if ((await state(page, `text.style.${style}`)).enabled) out.push(style);
+        return out;
+      };
+      await clickShape(page);
+      await disabledInText(page);
+      assert.deepEqual(await enabled(), styles);
+      await click(page, `${PANEL} [data-command="text.align.left"]`);
+      await frames(page);
+      assert.deepEqual(await enabled(), styles, 'with the shape selected');
+      assert.equal((await state(page, 'text.style.body')).checked, true);
+      await press(page, 'Enter');
+      await frames(page);
+      assert.equal(await caretInShape(page), true);
+      assert.deepEqual(await enabled(), styles, 'with the caret in the words');
+      await press(page, 'Escape');
+      await frames(page);
+      for (const [style, words] of [['subheading', '<h3 class="left">Goal</h3>'], ['small', '<p class="left small">Goal</p>'], ['caption', '<p class="left caption">Goal</p>'], ['body', '<p class="left">Goal</p>']]) {
+        await chooseStyle(page, style);
+        await byteExact(page, [[SHAPE_P, SHAPE_P.replace('<p>Goal</p>', words)]]);
+        assert.equal((await state(page, `text.style.${style}`)).checked, true, style);
+      }
+      assert.deepEqual(page.errors, []);
+    });
+
+    if (platform === 'other') for (const caret of [false, true]) test(`the words of a shape aligned to the left become a list and paragraphs again and stay to the left, ${caret ? 'with the caret in them' : 'with the shape selected'}, on ${platform}`, async () => {
+      const page = await shapePage(platform, WORDS);
+      const aligned = () => page.evaluate(`getComputedStyle(Reveal.getCurrentSlide().querySelector('.shape :is(li, p)')).textAlign`);
+      const act = async (id, words, side) => {
+        await exec(page, id);
+        await frames(page);
+        await byteExact(page, [[SHAPE_P, SHAPE_P.replace('<p>Goal</p>', words)]]);
+        assert.equal(await aligned(), side, id);
+        for (const s of ['left', 'center']) assert.equal((await state(page, `text.align.${s}`)).checked, s === side, `${s} after ${id}`);
+      };
+      await clickShape(page);
+      if (caret) await press(page, 'Enter');
+      await frames(page);
+      assert.equal(await caretInShape(page), caret);
+      await act('text.align.left', '<p class="left">Goal</p>', 'left');
+      await act('text.list.ul', '<ul class="left">\n  <li>Goal</li>\n</ul>', 'left');
+      await act('text.list.ol', '<ol class="left">\n  <li>Goal</li>\n</ol>', 'left');
+      await act('text.align.center', '<ol>\n  <li>Goal</li>\n</ol>', 'center');
+      await act('text.align.left', '<ol class="left">\n  <li>Goal</li>\n</ol>', 'left');
+      await act('text.list.none', '<p class="left">Goal</p>', 'left');
+      await undo(page);
+      await undo(page);
+      await undo(page);
+      await byteExact(page, [[SHAPE_P, SHAPE_P.replace('<p>Goal</p>', '<ol class="left">\n  <li>Goal</li>\n</ol>')]]);
+      assert.deepEqual(page.errors, []);
+    });
+
+    if (platform === 'other') test(`Enter in the words of a shape aligned to the left starts a paragraph, and Enter twice ends a list, both to the left, on ${platform}`, async () => {
+      const page = await shapePage(platform, WORDS);
+      await clickShape(page);
+      await press(page, 'Enter');
+      await exec(page, 'text.align.left');
+      await press(page, 'End');
+      await press(page, 'Enter');
+      await type(page, 'Path');
+      await frames(page);
+      await byteExact(page, [[SHAPE_P, SHAPE_P.replace('<p>Goal</p>', '<p class="left">Goal</p><p class="left">Path</p>')]]);
+      await exec(page, 'text.list.ul');
+      await press(page, 'End');
+      await press(page, 'Enter');
+      await press(page, 'Enter');
+      await type(page, 'End');
+      await frames(page);
+      await byteExact(page, [[SHAPE_P, SHAPE_P.replace('<p>Goal</p>', '<p class="left">Goal</p><ul class="left">\n  <li>Path</li>\n</ul><p class="left">End</p>')]]);
       assert.deepEqual(page.errors, []);
     });
 
@@ -885,7 +1004,7 @@ describe('braces, double clicks, and lists in shapes', () => {
       await clickText(page, await wordAt(page, '.reveal section.present .shape li', 'Goal'));
       await frames(page);
       assert.equal(await page.evaluate('window.BeesonEditor.selection()[0].matches("div.shape")'), true, 'the shape is not selected');
-      for (const id of ['text.smaller', 'text.tone.accent', 'text.bold']) assert.equal((await state(page, id)).enabled, true, `${id} is disabled: ${js(await state(page, id))}`);
+      for (const id of ['text.style.small', 'text.tone.accent', 'text.bold']) assert.equal((await state(page, id)).enabled, true, `${id} is disabled: ${js(await state(page, id))}`);
       await exec(page, 'text.bold');
       const after = await render(page);
       assert.notEqual(after, page.source, 'Bold does not change the words of the shape');
@@ -913,28 +1032,26 @@ describe('braces, double clicks, and lists in shapes', () => {
       assert.match(indented, /<li>Goal\s*<ul>\s*<li>Path<\/li>\s*<\/ul>\s*<\/li>/, 'Tab does not indent Path');
       assert.equal(await page.evaluate('window.BeesonEditor.selection()[0].matches("div.shape")'), true, 'the shape is not selected');
       const look = (word) => page.evaluate(`(() => { const li = [...document.querySelectorAll('.reveal section.present .shape li')].find((e) => e.firstChild.data.trim() === ${js(word)}); const s = getComputedStyle(li); return s.fontSize + ' ' + s.color; })()`);
-      const formats = { 'text.smaller': [/<li class="small">Goal/, '<li>Path</li>'], 'text.bold': [/<li><strong>Goal\s*<\/strong>/, '<li><strong>Path</strong></li>'] };
+      const formats = { 'text.style.small': [/<li class="small">Goal/, '<li>Path</li>'], 'text.bold': [/<li><strong>Goal\s*<\/strong>/, '<li><strong>Path</strong></li>'] };
       for (const [id, [outer, inner]] of Object.entries(formats)) {
         await exec(page, id);
         const after = await render(page);
         const shape = after.slice(after.indexOf('<h2>List</h2>'), after.indexOf('<h2>Objects</h2>'));
         assert.match(after, outer, `${id} does not format Goal`);
         assert.ok(shape.includes(inner), `${id} does not format the nested Path: ${js(shape)}`);
-        if (id === 'text.smaller') assert.equal(await look('Path'), await look('Goal'), 'Path does not take the look of Small');
+        if (id === 'text.style.small') assert.equal(await look('Path'), await look('Goal'), 'Path does not take the look of Small');
         await undo(page);
         assert.equal(await render(page), indented);
         await redo(page);
         assert.equal(await render(page), after);
         await undo(page);
       }
-      await exec(page, 'text.case.sentence');
-      assert.equal(await render(page), indented, 'Sentence case changes the nested Path');
       await exec(page, 'text.bold');
       await saveAndReopen(page);
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`after Dashes on a selected shape, its words are formatted by the Text pane (${platform})`, async (t) => {
+    if (platform === 'other') test(`after Bullets on a selected shape, its words are formatted by the Text pane (${platform})`, async (t) => {
       const page = await load(t, platform, 0);
       await clickText(page, await wordAt(page, '.reveal section.present .shape:not([data-locked]) p', 'Build'));
       await frames(page);
@@ -942,7 +1059,7 @@ describe('braces, double clicks, and lists in shapes', () => {
       await frames(page);
       assert.match(await render(page), /<ul>\s*<li>Build the bridge<\/li>\s*<\/ul>/);
       assert.equal(await page.evaluate('window.BeesonEditor.selection()[0].matches("div.shape")'), true, 'the shape is not selected');
-      for (const id of ['text.smaller', 'text.tone.accent', 'text.bold']) assert.equal((await state(page, id)).enabled, true, `${id} is disabled: ${js(await state(page, id))}`);
+      for (const id of ['text.style.small', 'text.tone.accent', 'text.bold']) assert.equal((await state(page, id)).enabled, true, `${id} is disabled: ${js(await state(page, id))}`);
       const before = await render(page);
       await exec(page, 'text.bold');
       const after = await render(page);
@@ -1029,15 +1146,11 @@ describe('braces, double clicks, and lists in shapes', () => {
     return rows;
   }
 
-  const ORDER = [['Objects'], ['A paragraph.'], ['Back'], ['Locked'], ['One', 'Two'], ['line']];
+  const ORDER = [['Objects'], ['A paragraph.'], ['Back'], ['Locked'], ['One'], ['Two'], ['line']];
 
   for (const platform of PLATFORMS) {
-    test(`Tab and Shift+Tab select the next and the previous object in the order of the Object List, from back to front, around both ends (${platform})`, async (t) => {
+    test(`Tab and Shift+Tab select the next and the previous object in the order of their layers, from back to front, around both ends (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
-      await exec(page, 'view.objects');
-      await frames(page);
-      const rows = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-objects .row')].map((r) => r.textContent.trim())`);
-      assert.deepEqual(rows.filter((r) => !/: (One|Two)$/.test(r)), ['Line', 'Group', 'Ellipse: Locked', 'Rectangle: Back', 'Text: A paragraph.', 'Text: Objects']);
       await clickText(page, await wordAt(page, '.reveal section.present .shape p', 'Back'));
       await frames(page);
       assert.deepEqual(await selected(page), ['Back']);
@@ -1254,22 +1367,23 @@ describe('copies of groups and lines, drags on shapes', () => {
 
   for (const platform of PLATFORMS) {
     for (const route of ['a drag with the copy key', 'Edit > Duplicate', 'Copy and Paste']) {
-      if (platform === 'other' || route === 'a drag with the copy key') test(`H3: ${route} of a group does not move the elements of the slide (${platform})`, async (t) => {
+      if (platform === 'other' || route === 'a drag with the copy key') test(`H3: ${route} of three elements does not move the elements of the slide (${platform})`, async (t) => {
         const page = await load(t, platform, CARDS);
         await page.evaluate(`window.kept = [...document.querySelector(${js(SLIDE)}).querySelectorAll(':scope > .shape, :scope > .math, :scope > p')]`);
         const was = await keptBoxes(page);
         assert.equal(was.length, 3);
         const at = await page.evaluate(`(() => { const r = document.querySelector(${js(`${SLIDE} > .shape`)}).getBoundingClientRect(); return { x: r.left + 24, y: r.bottom - 24 }; })()`);
         await click(page, at);
+        for (const sel of ['.math', 'p']) await click(page, `${SLIDE} > ${sel}`, { modifiers: 'Shift' });
         await frames(page);
-        assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 3, 'the group is not selected');
+        assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 3, 'the three elements are not selected');
         if (route === 'Edit > Duplicate') await exec(page, 'edit.duplicate');
         else if (route === 'Copy and Paste') {
           await exec(page, 'edit.copy');
           await exec(page, 'edit.paste');
         } else await drag(page, at, { dx: 700, dy: 0, modifiers: copyKey(platform) });
         await sleep(300);
-        assert.equal(await page.evaluate(`document.querySelectorAll(${js(`${SLIDE} > :is(.shape, .math, p)`)}).length`), 6, 'the group is not copied');
+        assert.equal(await page.evaluate(`document.querySelectorAll(${js(`${SLIDE} > :is(.shape, .math, p)`)}).length`), 6, 'the three elements are not copied');
         assert.deepEqual(await keptBoxes(page), was, 'an element of the slide is moved by the copy');
         assert.equal(await undoLabel(page), route === 'Copy and Paste' ? 'Undo Paste' : 'Undo Duplicate');
         await undo(page);

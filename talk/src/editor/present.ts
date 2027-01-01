@@ -68,6 +68,9 @@ export function showSteps(slide: Element): { steps: number[]; n: number } {
   return { steps: own.map((f) => steps[all.indexOf(f)]), n: stepCount(steps) };
 }
 
+export const hasStep = (slide: Element): boolean =>
+  [...slide.querySelectorAll('.fragment, pre > code[data-line-numbers*="|"]')].some((el) => !el.closest('aside.notes'));
+
 export const stepsOfSlide = (slide: Element): number => showSteps(slide).n;
 
 export function showStep(host: HTMLElement, slide: Element, k: number): void {

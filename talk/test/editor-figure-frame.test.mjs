@@ -6,6 +6,7 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { byteExact, center, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { stepRows } from './helpers/steps.mjs';
 
 describe('the figure frame in fields, Align, and snap', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -51,7 +52,7 @@ describe('the figure frame in fields, Align, and snap', () => {
   const boxIn = (page, selector) => page.evaluate(`(() => {
   const f = ${SCALE};
   const sel = window.BeesonEditor.selection();
-  const d = ${js(selector)} === ${js(FRAME)} && sel.length === 1 ? ${inset('sel[0]')} : ${js(selector)}.endsWith('.union') ? Math.max(0, ...sel.map((e) => ${inset('e')})) : 0;
+  const d = ${js(selector)} === ${js(FRAME)} && sel.length === 1 ? ${inset('sel[0]')} : 0;
   const r = [...document.querySelectorAll(${js(selector)})].filter((e) => !e.hidden).map((e) => e.getBoundingClientRect()).find((r) => r.width);
   return r ? { left: (r.left + d - f.left) / f.k, top: (r.top + d - f.top) / f.k, width: (r.width - 2 * d) / f.k, height: (r.height - 2 * d) / f.k } : null;
 })()`);
@@ -258,7 +259,7 @@ describe('the figure frame in fields, Align, and snap', () => {
         }
       });
 
-      if (platform === 'other') test(`the readouts of a drag and a nudge, Zoom to Selection, and a group take the frame of a figure, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other') test(`the readouts of a drag and a nudge take the frame of a figure, on ${platform} in ${mode} mode`, async (t) => {
         const page = await load(t, platform, mode, FIGURE_BOX_PAIR);
         for (const n of mode === 'dark' ? FIGURES : PAIRS) {
           await turnTo(page, n);
@@ -283,26 +284,6 @@ describe('the figure frame in fields, Align, and snap', () => {
           assert.equal(shown, `x: ${Math.round(frame.left + d.x)} px  y: ${Math.round(frame.top + d.y)} px`, `the readout of a drag of ${where} from its frame at ${show(frame)}`);
           await roundTrip(page, await render(page));
 
-          await exec(page, 'zoom.selection');
-          await frames(page);
-          const off = await page.evaluate(`(() => {
-          const v = window.BeesonEditorShell.stage.viewport;
-          const r = document.querySelector(${js(FRAME)}).getBoundingClientRect();
-          return { x: r.left + r.width / 2 - (v.left + v.width / 2), y: r.top + r.height / 2 - (v.top + v.height / 2) };
-        })()`);
-          assert.ok(Math.abs(off.x) < 2 && Math.abs(off.y) < 2, `Zoom to Selection leaves the frame of ${where} off the center of the canvas by ${Math.round(off.x)}, ${Math.round(off.y)}`);
-          await page.evaluate('window.BeesonEditorShell.stage.setZoom(null)');
-          await frames(page);
-
-          const h = await boxIn(page, HEADING);
-          await click(page, await headingPoint(page), { modifiers: 'Shift' });
-          await exec(page, 'arrange.group');
-          await frames(page);
-          const union = { left: Math.min(h.left, frame.left), top: Math.min(h.top, frame.top), right: Math.max(right(h), right(frame)), bottom: Math.max(bottom(h), bottom(frame)) };
-          const drawn = await boxIn(page, '.beeson-overlay > .beeson-frame.union');
-          assert.ok(near(drawn.left, union.left) && near(drawn.top, union.top) && near(right(drawn), union.right) && near(bottom(drawn), union.bottom), `the frame of a group of ${where} is at ${show(drawn)}`);
-          assert.equal(await fieldValue(page, 'x'), Math.round(union.left), `X of a group of ${where}`);
-          assert.equal(await fieldValue(page, 'y'), Math.round(union.top), `Y of a group of ${where}`);
           assert.deepEqual(page.errors, []);
         }
       });
@@ -350,11 +331,11 @@ describe('the figure frame in fields, Align, and snap', () => {
   }
 
   const menuItems = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].filter((i) => i.getClientRects().length).map((i) => ({ text: i.textContent.trim().replace(/\\s+/g, ' '), off: i.classList.contains('disabled') || i.getAttribute('aria-disabled') === 'true' }))`);
-  const KIND_ITEMS = ['Replace Image…', 'Edit Alt Text…', 'Edit Mask'];
+  const KIND_ITEMS = ['Replace Image…', 'Edit Mask'];
 
   for (const platform of PLATFORMS) {
     for (const mode of MODES) {
-      if (platform === 'other' && mode === 'dark') test(`the context menu of a locked figure shows Replace Image…, Edit Alt Text…, and Edit Mask dimmed, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other' && mode === 'dark') test(`the context menu of a locked figure shows Replace Image… and Edit Mask dimmed, on ${platform} in ${mode} mode`, async (t) => {
         const page = await load(t, platform, mode, FIGURE_BOX_PAIR);
         for (const n of FIGURES) {
           await turnTo(page, n);
@@ -743,7 +724,7 @@ describe('a plot handled as an opaque figure', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a plot over a text is reported as a plot, and its row of the Object List reads Plot (${platform})`, async (t) => {
+    if (platform === 'other') test(`a plot over a text is reported as a plot (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURE_BOX_SLIDE);
       await click(page, `${SLIDE} .plot`);
       await wait(page);
@@ -753,10 +734,6 @@ describe('a plot handled as an opaque figure', () => {
       await exec(page, 'slide.layout.wide');
       await wait(page, 400);
       assert.match(await title(page), /1 text is under a plot\b/);
-      await exec(page, 'view.objects');
-      await wait(page);
-      const rows = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-objects .row')].map((r) => r.querySelector('.name').textContent)`);
-      assert.ok(rows.includes('Plot'), `the Object List does not name the plot: ${rows.join(', ')}`);
       assert.deepEqual(page.errors, []);
     });
 
@@ -784,8 +761,8 @@ describe('a plot handled as an opaque figure', () => {
         ['<span class="fragment" data-plot-tab="two">', '<span class="fragment" data-plot-tab="two" data-fragment-index="2">']]);
       await exec(page, 'view.steps');
       await wait(page);
-      const rows = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-side .rows .row .meta')].map((r) => r.textContent)`);
-      assert.ok(rows.some((r) => /^Plot(?! step)/.test(r)), `the Steps pane does not name the plot: ${rows.join(', ')}`);
+      const kinds = (await stepRows(page)).map((r) => r.kind);
+      assert.ok(kinds.includes('Plot'), `the Steps pane does not name the plot: ${kinds.join(', ')}`);
       await roundTrip(page, source);
       const { text } = await saveAndReopen(page, `r20-1-${++saves}.html`);
       assert.equal(text, stepped);

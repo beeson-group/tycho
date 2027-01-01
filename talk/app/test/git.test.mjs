@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createVerify, generateKeyPairSync } from 'node:crypto';
 import { chmodSync } from 'node:fs';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -1179,4 +1179,18 @@ test('gitStatus matches branch, remote, dirty files, ahead, and behind with pack
   git(dir, 'commit', '-q', '-m', 'ahead');
   const ahead = await gitStatus(dir, 'main');
   assert.deepEqual([ahead.dirty, ahead.ahead, ahead.behind], [false, 1, 0]);
+});
+
+test('the Git status leaves the index as it is, so that a commit made at the same time is not refused', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'tycho-talk-git-lock-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  git(dir, 'init', '-q', '-b', 'main');
+  writeFileSync(join(dir, 'index.html'), 'one');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', 'One');
+  utimesSync(join(dir, 'index.html'), 1, 1);
+  const index = () => readFileSync(join(dir, '.git', 'index'));
+  const before = index();
+  assert.equal((await gitStatus(dir, 'main')).dirty, false);
+  assert.deepEqual(index(), before);
 });

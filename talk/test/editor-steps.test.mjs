@@ -887,7 +887,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
       assert.deepEqual(checked, ['push']);
       if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
       await frames(page);
-      assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-transition').textContent`), 'Push');
+      assert.equal(await page.evaluate(`document.querySelector('${PANEL} [aria-label="Transition"]').textContent`), 'Push');
       await roundTrip(page, expected, 'Undo Transition');
       const kind = await readAtPlay(page, `(() => { const l = document.querySelector('.beeson-edit-preview'); return [l.dataset.kind, [...l.querySelectorAll('.shot')].map((s) => s.getAnimations().length)]; })()`, () => exec(page, 'slide.previewTransition'));
       assert.deepEqual(kind, ['push', [1, 1]]);

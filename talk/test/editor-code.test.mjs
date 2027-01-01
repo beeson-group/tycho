@@ -61,7 +61,7 @@ const ranges = (page, name) => page.evaluate(`[...CSS.highlights.get('beeson-cod
   return getComputedStyle(el, '::highlight(beeson-code-${name})').color !== getComputedStyle(el).color;
 }).length`);
 const pane = (page) => page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane ?? null`);
-const language = (page) => page.evaluate(`document.querySelector('${PANEL} .ed-lang .value').textContent`);
+const language = (page) => page.evaluate(`document.querySelector('${PANEL} [aria-label="Language"] .value').textContent`);
 const groups = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-groups li')].map((li) => li.querySelector('.lines')?.textContent + ' · ' + li.querySelector('.at')?.textContent)`);
 
 async function choose(page, label) {
@@ -103,7 +103,7 @@ for (const platform of PLATFORMS) {
     await frames(page);
     assert.equal(await pane(page), 'code');
     assert.equal(await language(page), 'Python');
-    await clickText(page, `${PANEL} .ed-lang`);
+    await clickText(page, `${PANEL} [aria-label="Language"]`);
     await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
     const labels = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((l) => l.textContent)`);
     assert.deepEqual(labels.slice(0, 3), ['Automatic', 'Plain Text', 'Python']);
@@ -118,7 +118,7 @@ for (const platform of PLATFORMS) {
     await press(page, 'Mod+Z');
     await frames(page);
     assert.ok((await ranges(page, 'keyword')) > 3, 'the box is not colored again after an undo');
-    await clickText(page, `${PANEL} .ed-lang`);
+    await clickText(page, `${PANEL} [aria-label="Language"]`);
     await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
     const sub = await page.evaluate(`(() => { const item = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label').textContent === 'All Languages'); const r = item.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     await clickText(page, sub);

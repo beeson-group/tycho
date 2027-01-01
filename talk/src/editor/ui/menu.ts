@@ -59,7 +59,6 @@ const CSS = `
 .beeson-edit-menu .search input::-webkit-search-cancel-button { display: none; }
 .beeson-edit-menu .heading { padding: 4px 8px 2px; color: var(--ed-muted); font-size: 11px; font-weight: 600; }
 .beeson-edit-split { display: inline-flex; align-items: stretch; }
-.beeson-edit-select { display: inline-flex; align-items: center; gap: 2px; }
 `;
 
 const layer = (): HTMLElement => {
@@ -633,38 +632,6 @@ export function splitButton(app: App, main: HTMLButtonElement, items: () => Menu
   });
   box.append(main, more);
   return box;
-}
-
-export type SelectOption = { value: string; label: string };
-
-export function chromeSelect(app: App, options: { label: string; choices: () => SelectOption[]; value: () => string; text?: () => string; onChange: (value: string) => void }): HTMLButtonElement {
-  const b = make('button', 'beeson-edit-select');
-  b.type = 'button';
-  b.setAttribute('aria-haspopup', 'menu');
-  b.setAttribute('aria-expanded', 'false');
-  b.setAttribute('aria-label', options.label);
-  b.title = options.label;
-  const text = make('span', 'value');
-  b.append(text, icon('chevron-down', 10));
-  const refresh = () => {
-    text.textContent = options.text?.() ?? options.choices().find((c) => c.value === options.value())?.label ?? options.value();
-  };
-  const open = (keyboard: boolean) => {
-    const value = options.value();
-    const items: MenuItem[] = options.choices().map((c) => ({ label: c.label, checked: c.value === value, run: () => { options.onChange(c.value); refresh(); } }));
-    openMenu(app, items, { anchor: b.getBoundingClientRect(), placement: 'below', owner: b, keyboard, label: options.label, className: 'select' });
-  };
-  b.addEventListener('pointerdown', (ev) => {
-    ev.preventDefault();
-    if (stack[0]?.options.owner === b) closeMenus();
-    else open(false);
-  });
-  b.addEventListener('click', (ev) => {
-    if (ev.detail === 0) open(true);
-  });
-  (b as HTMLButtonElement & { refresh(): void }).refresh = refresh;
-  refresh();
-  return b;
 }
 
 export function install(app: App): void {

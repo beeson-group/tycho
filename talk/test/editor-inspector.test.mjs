@@ -500,7 +500,7 @@ describe('the Text pane with several text blocks', () => {
   const inspector = (page) =>
     page.evaluate(`({
     tabs: [...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].map((t) => t.textContent + (t.getAttribute('aria-selected') === 'true' ? '*' : '')),
-    style: document.querySelector('.beeson-edit-inspector .ed-popup')?.textContent ?? null,
+    style: document.querySelector('.beeson-edit-inspector [aria-label="Paragraph Style"]')?.textContent ?? null,
     on: [...document.querySelectorAll('.beeson-edit-inspector [data-command^="text."][aria-pressed]')].filter((b) => b.getAttribute('aria-pressed') !== 'false').map((b) => b.dataset.command + '=' + b.getAttribute('aria-pressed')),
   })`);
 

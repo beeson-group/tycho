@@ -69,6 +69,7 @@ const panel = (page) => page.evaluate(`(() => {
     focus: document.activeElement?.getAttribute('aria-label') ?? null,
     marks: marks ? marks.size : 0,
     current: range ? range.toString() : null,
+    tints: range ? ['beeson-find', 'beeson-find-current'].map((name) => getComputedStyle(range.startContainer.parentElement, '::highlight(' + name + ')').backgroundColor) : null,
     onSlide: range ? slide.contains(range.startContainer) : null,
     inNotes: range ? !!range.startContainer.parentElement.closest('aside.notes') : null,
     slide: Reveal.getIndices().h,
@@ -95,6 +96,7 @@ for (const platform of PLATFORMS) {
     assert.equal(p.onSlide, true);
     assert.equal(p.inNotes, true);
     assert.equal(p.marks, 1);
+    assert.deepEqual(p.tints, ['rgb(255, 225, 77)', 'rgb(255, 150, 50)']);
     assert.equal(p.focus, 'Find');
     const slide = p.slide;
     await press(page, 'Enter');

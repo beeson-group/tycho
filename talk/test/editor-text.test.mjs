@@ -212,6 +212,16 @@ for (const platform of PLATFORMS) {
     await press(page, 'Mod+K');
     await page.waitFor(`document.querySelector('dialog.beeson-edit-link[open]') !== null`);
     assert.equal(await page.evaluate('window.BeesonEditor.status().undo'), false);
+    const words = await page.evaluate(`(() => {
+      const [range] = CSS.highlights.get('beeson-link');
+      const probe = document.createElement('i');
+      probe.style.backgroundColor = 'color-mix(in srgb, #7a5af8 30%, transparent)';
+      document.body.append(probe);
+      const out = { text: range.toString(), tint: getComputedStyle(range.startContainer.parentElement, '::highlight(beeson-link)').backgroundColor, want: getComputedStyle(probe).backgroundColor };
+      probe.remove();
+      return out;
+    })()`);
+    assert.deepEqual([words.text, words.tint], ['paragraph', words.want], 'the words are not tinted while the dialog of their link is open');
     await click(page, 'dialog.beeson-edit-link [data-kind="slide"]');
     await page.evaluate(`(() => { const s = document.querySelector('dialog.beeson-edit-link select'); s.value = '7'; s.dispatchEvent(new Event('change')); s.focus(); })()`);
     await press(page, 'Enter');

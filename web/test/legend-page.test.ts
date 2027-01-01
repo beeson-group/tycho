@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { COLORS } from '../src/runtime/colors';
+import { colorCode, PALETTES } from '../src/runtime/colors';
 import { plainLabel } from '../src/runtime/math';
 import { Chrome, findChrome } from './chrome-driver';
 
@@ -580,12 +580,11 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
     expect(seen.heights[0]).toBe(seen.heights[1]);
   });
 
-  it.each([
-    ['dark', '#f2f2ef'],
-    ['light', '#141413'],
-  ])('displays a color that is written by name as the panel does, in a legend of a panel and in a group, in the %s theme', async (theme, text) => {
-    await open(SIZES[0]!);
-    const seen = await chrome.evaluate<{ panel: string[]; group: string[] }>(`(async () => {
+  it.each(['dark', 'light'] as const)(
+    'displays a color that is written by name as the panel does, in a legend of a panel and in a group, in the %s theme',
+    async (theme) => {
+      await open(SIZES[0]!);
+      const seen = await chrome.evaluate<{ panel: string[]; group: string[] }>(`(async () => {
       viewer.setAttribute('theme', '${theme === 'dark' ? 'light' : 'dark'}');
       const line = (color, k) => ({ id: 'e' + k, label: 'E' + k, line: { color, width: 3 } });
       const entries = [...['stable', 'gray', 'text', 'earth', undefined, '#ff0000', 'rgb(0, 128, 255)'].map(line),
@@ -604,10 +603,11 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
       viewer.setLegendGroup('Objects', null);
       return out;
     })()`);
-    const { stable, gray, earth, unstable, center, error, moon } = COLORS;
-    const shown = [stable, gray, text, earth, text, '#ff0000', '#0080ff', unstable, center, error, moon];
-    expect(seen).toEqual({ panel: shown, group: shown });
-  });
+      const names = ['stable', 'gray', 'text', 'earth', 'text', '#ff0000', '#0080ff', 'unstable', 'center', 'error', 'moon'];
+      const shown = names.map((name) => colorCode(name, PALETTES[theme]));
+      expect(seen).toEqual({ panel: shown, group: shown });
+    },
+  );
 
   it('paints a legend and a slider with a colormap again without reading a pixel of a canvas', async () => {
     await open(SIZES[0]!);

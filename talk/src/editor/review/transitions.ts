@@ -4,7 +4,10 @@ import { drawInto } from '../navigator/thumbs.ts';
 import { showStep, stepsOfSlide } from '../present.ts';
 import { injectStyle, make } from '../ui/dom.ts';
 
-export type Transition = 'none' | 'fade' | 'magic' | 'push';
+export type Transition = 'none' | 'fade' | 'magic' | 'push' | 'push-up';
+
+const PUSHES: Partial<Record<Transition, string>> = { push: 'slide', 'push-up': 'slide-up' };
+const pushOf = (half: string): Transition | undefined => (['push', 'push-up'] as const).find((t) => PUSHES[t] === half);
 
 const RUNTIME = /^(fragment|visible|current-fragment|faint|fade-[\w-]+|semi-fade-out|current-visible|grow|shrink|strike|highlight-[\w-]+)$/;
 
@@ -41,7 +44,8 @@ export function transitionOf(app: App, slide: Element, next = nextShown(app, sli
   if (magic(slide) && magic(next)) return 'magic';
   if (!next) return 'fade';
   const [enter] = halvesOf(next);
-  if (enter === 'slide' && halvesOf(slide)[1] === 'slide') return 'push';
+  const push = pushOf(enter);
+  if (push && halvesOf(slide)[1] === enter) return push;
   return enter === 'fade' || enter === 'none' ? enter : null;
 }
 
@@ -128,20 +132,21 @@ export function setTransition(app: App, slide: Element, t: Transition): void {
   const next = nextShown(app, slide);
   if (!next) throw new Error('This is the last slide, and a transition is set only before another slide');
   const [enter, leave] = halvesOf(slide);
-  const pushes = (s: Element) => halvesOf(s)[1] === 'slide';
-  if (leave === 'slide' && t !== 'push') setHalves(app, slide, enter, enter === 'slide' ? 'fade' : enter);
+  const after = halvesOf(next)[1];
+  const push = PUSHES[t];
+  if (pushOf(leave) && !push) setHalves(app, slide, enter, pushOf(enter) ? 'fade' : enter);
   if (t === 'magic') {
     setMagic(app, slide, true);
     setMagic(app, next, true);
     linkPairs(app, slide, next);
     return;
   }
-  if (t === 'push') {
-    setHalves(app, slide, enter, 'slide');
-    setHalves(app, next, 'slide', pushes(next) ? 'slide' : 'fade');
+  if (push) {
+    setHalves(app, slide, enter, push);
+    setHalves(app, next, push, pushOf(after) ? after : 'fade');
   } else {
     const value = t === 'none' ? 'none' : 'fade';
-    if (halvesOf(next)[0] !== value || (!pushes(next) && halvesOf(next)[1] !== value)) setHalves(app, next, value, pushes(next) ? 'slide' : value);
+    if (halvesOf(next)[0] !== value || (!pushOf(after) && after !== value)) setHalves(app, next, value, pushOf(after) ? after : value);
   }
   if (magic(slide)) {
     if (!magic(previousShown(app, slide))) setMagic(app, slide, false);
@@ -241,7 +246,7 @@ export function preview(app: App, slide: Element): Promise<void> {
     window.addEventListener('pointerdown', stop, true);
     window.addEventListener('keydown', key, true);
     const later = (ms: number, fn: () => void) => timers.push(window.setTimeout(fn, ms));
-    const ms = plan.kind === 'magic' ? magicMs() : plan.kind === 'none' ? 0 : plan.kind === 'push' ? REVEAL_SLIDE_MS : THEME_FADE_MS;
+    const ms = plan.kind === 'magic' ? magicMs() : plan.kind === 'none' ? 0 : PUSHES[plan.kind] ? REVEAL_SLIDE_MS : THEME_FADE_MS;
     later(HOLD_MS, () => {
       layer.dataset.phase = 'play';
       if (plan.kind === 'magic' && from) {
@@ -258,11 +263,12 @@ export function preview(app: App, slide: Element): Promise<void> {
           animations.push(y.animate([{ transform: start, transformOrigin: '0 0' }, { transform: 'none', transformOrigin: '0 0' }], { duration: ms, easing: 'ease-out' }));
         }
         if (b) for (const el of unmatched(b, new Set(pairs.map(([, y]) => y)))) animations.push(el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: 'ease-out' }));
-      } else if (plan.kind === 'push') {
+      } else if (PUSHES[plan.kind]) {
+        const along = plan.kind === 'push' ? 'translateX' : 'translateY';
         to.style.opacity = '1';
         const ease = { duration: ms, easing: 'cubic-bezier(0.26, 0.86, 0.44, 0.985)', fill: 'forwards' as const };
-        animations.push(to.animate([{ transform: 'translateX(100%)' }, { transform: 'none' }], ease));
-        if (from) animations.push(from.animate([{ transform: 'none' }, { transform: 'translateX(-100%)' }], ease));
+        animations.push(to.animate([{ transform: `${along}(100%)` }, { transform: 'none' }], ease));
+        if (from) animations.push(from.animate([{ transform: 'none' }, { transform: `${along}(-100%)` }], ease));
       } else if (ms) {
         to.style.opacity = '1';
         animations.push(to.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: 'ease-out' }));

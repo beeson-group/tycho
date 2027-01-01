@@ -35,7 +35,7 @@ test('a file dropped on the slides of an open version or on the slide show does 
     const frame = inDeck(VERSION, k);
     await stays(page, drop, await centerOf(page, frame), what, { shown: `${frame}.contentWindow` });
   }
-  await run(`[...document.querySelectorAll('.beeson-session-compare .actions button')].find((b) => b.textContent === 'Close').click()`);
+  await run(`document.querySelector('.beeson-session-compare [aria-label="Close"]').click()`);
   await run(`void window.BeesonEditor.exec('file.present')`);
   await until(`!!document.querySelector('${SHOW}.finished')`, 30_000);
   await stays(page, drop, await centerOf(page, inDeck(SHOW)), 'the slide show', { shown: `${inDeck(SHOW)}.contentWindow` });

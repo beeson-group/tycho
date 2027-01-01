@@ -15,10 +15,11 @@ export const CHANGES_CSS = `
 .beeson-session-history .change .text { display: flex; flex-direction: column; min-width: 0; line-height: 17px; }
 .beeson-session-history .change .name, .beeson-session-history .change .what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .beeson-session-history .change .what { color: var(--ed-muted); }
-.beeson-session-history .kind { color: var(--ed-changed); font-weight: 600; text-align: center; }
+.beeson-session-history .kind { display: grid; place-items: center; height: 18px; color: var(--ed-changed); font-weight: 600; }
 .beeson-session-history .kind[data-kind="A"] { color: var(--ed-added); }
 .beeson-session-history .kind[data-kind="D"] { color: var(--ed-error); }
 .beeson-session-history .kind[data-kind="C"] { color: var(--ed-guide); }
+.beeson-session-history .kind[data-kind="picked"] { color: var(--ed-muted); }
 .beeson-session-history input.message { box-sizing: border-box; width: 100%; height: 30px; margin: 0 0 8px; padding: 0 8px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); font: 16px/1.3 var(--ed-font); }
 @media (pointer: fine) { .beeson-session-history input.message { font-size: 12px; } }
 .beeson-session-history input.message::placeholder { color: var(--ed-muted); opacity: 1; }
@@ -33,8 +34,10 @@ export const CHANGES_CSS = `
 `;
 
 export type ChangeKind = 'M' | 'A' | 'D' | 'C';
-export type Change = { kind: ChangeKind; number: number; title: string; slide: number; text: string };
+export type Change = { kind: ChangeKind; number: number; title: string; slide: number; text: string; picked?: boolean };
 export type Changes = { slides: Change[]; files: { path: string; kind: ChangeKind }[] };
+
+export const messageFor = ({ slides, files }: Changes): string => messageOf(slides.map((c) => c.number), files.map((f) => f.path));
 
 const WAIT = 700;
 const PICTURE = 73;
@@ -52,7 +55,7 @@ const idle = (fn: () => void): void => {
   else setTimeout(fn, 50);
 };
 
-export type State = { label: string; line: string; error?: boolean; run: ((message: string) => Promise<void>) | null; typed: boolean };
+export type State = { label: string; line: string; error?: boolean; message?: string; run: ((message: string) => Promise<void>) | null; opens?: boolean; typed: boolean };
 
 export class ChangesBox {
   readonly el = make('div', 'changes');
@@ -93,14 +96,15 @@ export class ChangesBox {
   }
 
   private async press(fail: (title: string, e: unknown) => void): Promise<void> {
-    const { run, label } = this.state;
+    const { run, label, message, opens } = this.state;
+    if (run && opens) return run('');
     if (!run || this.busy) return;
     this.busy = true;
     this.go.setAttribute('aria-busy', 'true');
     const typed = this.message.value;
     try {
       await run(typed.trim() || (this.state.typed ? this.message.placeholder : ''));
-      if (this.message.value === typed) this.message.value = '';
+      if (this.message.value === typed && !(message && this.state.message)) this.message.value = '';
     } catch (e) {
       fail(label, e);
     } finally {
@@ -147,20 +151,20 @@ export class ChangesBox {
     return true;
   }
 
-  conflicts(c: GitConflicts): Change[] {
+  conflicts(c: GitConflicts, picks: ReadonlyMap<number, unknown>): Change[] {
     const text = this.client.snapshot()?.mine ?? '';
     const slides = slidesOf(text);
-    return c.slides.map(({ number }) => {
+    return c.slides.map(({ slide: other, number }) => {
       const slide = slides.findIndex((s) => s.number === number);
       const body = slide < 0 ? '' : text.slice(slides[slide].start, slides[slide].end);
-      return { kind: 'C', number, title: titleOf(body), slide, text: body };
+      return { kind: 'C', number, title: titleOf(body), slide, text: body, picked: picks.has(other) };
     });
   }
 
   render(changes: Changes, state: State): void {
     this.state = state;
     const some = changes.slides.length + changes.files.length > 0;
-    const message = some ? messageOf(changes.slides.map((c) => c.number), changes.files.map((f) => f.path)) : 'No changes';
+    const message = state.message ?? (some ? messageFor(changes) : 'No changes');
     if (this.message.placeholder !== message) this.message.placeholder = message;
     const off = !state.run || this.client.readOnly;
     if (this.message.disabled !== off) this.message.disabled = off;
@@ -203,12 +207,13 @@ export class ChangesBox {
         const title = row.el.querySelector('.what')!;
         if (title.textContent !== c.title) title.textContent = c.title;
       }
+      this.mark(row.el.querySelector<HTMLElement>('.kind')!, c);
       return row.el;
     }
     const el = make('button', 'change');
     el.type = 'button';
-    const [pic, text, kind] = [make('span', 'pic'), make('span', 'text'), make('span', 'kind', c.kind)];
-    kind.dataset.kind = c.kind;
+    const [pic, text, kind] = [make('span', 'pic'), make('span', 'text'), make('span', 'kind')];
+    this.mark(kind, c);
     text.append(make('span', 'name', `Slide ${c.number}`), make('span', 'what', c.title));
     el.append(pic, text, kind);
     el.addEventListener('click', () => {
@@ -218,6 +223,13 @@ export class ChangesBox {
     this.rows.set(key, { el, text: c.text, pic });
     this.due.add(key);
     return el;
+  }
+
+  private mark(el: HTMLElement, { kind, picked }: Change): void {
+    const mark = picked ? 'picked' : kind;
+    if (el.dataset.kind === mark) return;
+    el.dataset.kind = mark;
+    el.replaceChildren(picked ? this.client.shell.icon('check', 14) : kind);
   }
 
   private fileRow(key: string, path: string, kind: ChangeKind): HTMLElement {

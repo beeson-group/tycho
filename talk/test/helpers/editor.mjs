@@ -4,6 +4,8 @@ import { deckSettled, deckUrl } from '../../scripts/chrome.mjs';
 
 const ready = 'window.BeesonEditor && window.BeesonEditor.ready.then(() => true)';
 
+export const LIVE_THUMBS = 'HTMLCanvasElement.prototype.toBlob = (done) => done(null);';
+
 export const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 export const render = (page) => page.evaluate('window.BeesonEditor.render()');
 export const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
@@ -12,6 +14,10 @@ export const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JS
 export const places = (page, changed = '.ed-num') => page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector *')]
   .filter((el) => !el.closest('${changed}') && !el.closest('svg') && el.getClientRects().length)
   .map((el) => { const r = el.getBoundingClientRect(); return [el.localName + '.' + el.className, r.left, r.top, r.width, r.height].join(' '); })`);
+
+export const VALUE = '.ed-drop .value, .ed-drop:not(:has(> .label))';
+
+export const withoutHover = (page) => page.evaluate(`matchMedia('(hover: none)').matches`);
 
 export const panes = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector [data-pane]')].map((el) => el.dataset.pane)`);
 

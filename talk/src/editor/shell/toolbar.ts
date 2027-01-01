@@ -334,6 +334,10 @@ export function install(app: App): void {
     if (over()) top.classList.add('tight');
   }
 
+  const write = (el: Element | null, text: string) => {
+    if (el && el.textContent !== text) el.textContent = text;
+  };
+
   function update(): void {
     if (signatureOf(app.commands.forToolbar()) !== signature) {
       render();
@@ -357,21 +361,18 @@ export function install(app: App): void {
           g.dataset.face = face;
           svg.replaceWith(g);
         }
-        el.querySelector('.label')!.textContent = on ? 'Stop' : toolbarLabel(app, c);
+        write(el.querySelector('.label'), on ? 'Stop' : toolbarLabel(app, c));
         if (on) el.title = 'Stop';
         if (on) el.setAttribute('aria-pressed', 'true');
       }
-      if (c.id === 'toolbar.zoom') {
-        const r = el.querySelector('.readout');
-        if (r) r.textContent = zoomText();
-      }
+      if (c.id === 'toolbar.zoom') write(el.querySelector('.readout'), zoomText());
     }
     const stops = items();
     if (!stops.some((b) => b.tabIndex === 0)) stops.forEach((b, i) => (b.tabIndex = i === 0 ? 0 : -1));
     else stops.forEach((b) => b.tabIndex === 0 || (b.tabIndex = -1));
   }
 
-  const items = (): HTMLElement[] => [...top.querySelectorAll<HTMLElement>(customizing ? 'button, .sep, .space' : 'button')].filter((b) => !(b as HTMLButtonElement).disabled && b.getClientRects().length > 0);
+  const items = (): HTMLElement[] => [...top.querySelectorAll<HTMLElement>(customizing ? 'button, .sep, .space' : 'button')].filter((b) => !(b as HTMLButtonElement).disabled && b.checkVisibility());
 
   top.addEventListener('keydown', (ev) => {
     const list = items();

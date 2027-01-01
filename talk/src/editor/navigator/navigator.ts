@@ -1,7 +1,7 @@
 import type { App, Pane } from '../app.ts';
 import { completeRange, showRange } from '../shown-steps.ts';
 import { draftChip, isDraft } from '../draft-slide.ts';
-import { nextShown, slidesOf, transitionOf } from '../review/transitions.ts';
+import { slidesOf, transitionOf } from '../review/transitions.ts';
 import { NAV_KEY, navShown } from '../shell/places.ts';
 import { injectStyle, store } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
@@ -22,10 +22,10 @@ export function describe(slide: Element): { title: string; kind: string } {
   return { title, kind };
 }
 
-function transitionName(app: App, slide: Element): string | null {
-  const t = transitionOf(app, slide);
+function transitionName(app: App, slide: Element, next: Element | null): string | null {
+  const t = transitionOf(app, slide, next);
   if (t === 'magic') return 'Magic Move';
-  if (t === null) return nextShown(app, slide)?.getAttribute('data-transition') ?? null;
+  if (t === null) return next?.getAttribute('data-transition') ?? null;
   return null;
 }
 
@@ -140,6 +140,8 @@ export class Navigator implements Pane {
   private thumbs: Thumbs | null = null;
   private on = true;
   private timer = 0;
+  private scroll = 0;
+  private listed: Element[] = [];
   private anchor: Element | null = null;
   private drag: Drag | null = null;
   private eatClick = false;
@@ -199,7 +201,7 @@ export class Navigator implements Pane {
   }
 
   get seen(): boolean {
-    return this.on && this.pane.getClientRects().length > 0;
+    return this.on && this.pane.checkVisibility();
   }
 
   useThumbs(thumbs: Thumbs): void {
@@ -255,7 +257,7 @@ export class Navigator implements Pane {
     this.app.selection.set('slides', slides);
     this.anchor = anchor;
     if (current) this.app.showSlide(current);
-    this.refresh();
+    this.follow();
   }
 
   private selectOnly(slide: Element | null): void {
@@ -345,9 +347,17 @@ export class Navigator implements Pane {
     return { el, no, pic, dots, trans, draft, num, title, kind };
   }
 
+  follow(): void {
+    const slides = this.slides();
+    if (slides.length !== this.listed.length || slides.some((slide, i) => slide !== this.listed[i])) return this.refresh();
+    this.paint();
+    this.refreshed?.();
+  }
+
   refresh(): void {
     const focusIn = this.list.contains(document.activeElement);
     const slides = this.slides();
+    this.listed = slides;
     const nums = places(slides);
     const kept = new Set(slides);
     for (const [s, r] of this.rows) {
@@ -357,6 +367,8 @@ export class Navigator implements Pane {
       this.hidePeek();
     }
     let changed = false;
+    const nexts = new Map<Element, Element | null>();
+    slides.reduceRight<Element | null>((next, slide) => (nexts.set(slide, next), isHidden(slide) ? next : slide), null);
     let prev: Element = this.drop;
     slides.forEach((slide, i) => {
       let row = this.rows.get(slide);
@@ -377,15 +389,20 @@ export class Navigator implements Pane {
       if (row.num.textContent !== String(i + 1)) row.num.textContent = String(i + 1);
       if (row.title.textContent !== title) row.title.textContent = title;
       if (row.kind.textContent !== kind) row.kind.textContent = kind;
-      row.el.classList.toggle('skip', hidden);
+      if (row.el.classList.contains('skip') !== hidden) {
+        row.el.classList.toggle('skip', hidden);
+        if (this.thumbs?.sees(slide) === false) this.thumbs.lookAgain(row.pic);
+      }
       row.dots.hidden = !steps;
-      const effect = transitionName(this.app, slide);
+      const effect = transitionName(this.app, slide, nexts.get(slide)!);
       row.trans.hidden = !effect;
       const draft = isDraft(slide);
       row.draft.hidden = !draft;
       const label = `Slide ${i + 1}: ${title}${hidden ? ', hidden' : ''}${draft ? ', draft' : ''}${steps ? ', with steps' : ''}${effect ? `, with the transition ${effect}` : ''}`;
-      if (row.el.getAttribute('aria-label') !== label) row.el.setAttribute('aria-label', label);
-      row.el.title = `Slide ${i + 1}: ${title}`;
+      if (row.el.getAttribute('aria-label') !== label) {
+        row.el.setAttribute('aria-label', label);
+        row.el.title = `Slide ${i + 1}: ${title}`;
+      }
     });
     if (changed && this.thumbs) this.thumbs.setHosts(new Map([...this.rows].map(([s, r]) => [s, r.pic])));
     this.paint(focusIn || this.list.contains(document.activeElement));
@@ -402,11 +419,13 @@ export class Navigator implements Pane {
     for (const [slide, row] of this.rows) {
       const here = slide === current;
       row.el.classList.toggle('changed', this.changed.has(slide));
-      row.el.setAttribute('aria-current', here ? 'true' : 'false');
-      row.el.setAttribute('aria-selected', sel.has(slide) ? 'true' : 'false');
-      row.el.tabIndex = here ? 0 : -1;
+      for (const [name, value] of [['aria-current', here], ['aria-selected', sel.has(slide)]] as const) {
+        if (row.el.getAttribute(name) !== String(value)) row.el.setAttribute(name, String(value));
+      }
+      if (row.el.tabIndex !== (here ? 0 : -1)) row.el.tabIndex = here ? 0 : -1;
       if (here && !this.drag) {
-        if (this.on) row.el.scrollIntoView({ block: 'nearest' });
+        cancelAnimationFrame(this.scroll);
+        if (this.on) this.scroll = requestAnimationFrame(() => row.el.scrollIntoView({ block: 'nearest' }));
         if (focusIn && document.activeElement !== row.el) row.el.focus({ preventScroll: true });
       }
     }
@@ -678,7 +697,7 @@ export class Navigator implements Pane {
 
 export function install(app: App): void {
   const nav = app.nav as Navigator;
-  app.selection.listen(() => nav.refresh());
+  app.selection.listen(() => nav.follow());
   app.listen('slide', () => {
     const current = app.current();
     if (current && app.selection.kind === 'slides' && !app.selection.items.includes(current)) nav.select([current], current);

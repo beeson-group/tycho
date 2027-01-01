@@ -16,7 +16,11 @@ const files = new Map<string, Promise<string>>();
 function fileOf(url: string): Promise<string> {
   let file = files.get(url);
   if (!file) {
-    file = fetch(url).then((answer) => (answer.ok ? answer.blob().then(dataOf) : EMPTY));
+    file = fetch(url).then((answer) => {
+      if (answer.ok) return answer.blob().then(dataOf);
+      files.delete(url);
+      return EMPTY;
+    });
     file.catch(() => files.delete(url));
     files.set(url, file);
   }
@@ -31,22 +35,61 @@ async function inlined(text: string): Promise<Inlined> {
   return { text: text.replace(URLS, (_, u: string) => `url("${data.get(u)}")`), images: [...data.values()].filter((file) => file.startsWith('data:image/')) };
 }
 
-type Read = { asked: Map<string, boolean>; rules: Promise<Inlined> };
+const PSEUDO = /::?[\w-]+(\([^()]*\))?/g;
+function isUsed(page: Document, selector: string): boolean {
+  try {
+    return !!page.querySelector(selector.replace(PSEUDO, ''));
+  } catch {
+    return true;
+  }
+}
+
+const escaped = (text: string): string => encodeURIComponent(text.replace(/&/g, '&amp;').replace(/</g, '&lt;'));
+
+type Rules = { text: string; selector?: string; inlined?: Promise<Inlined> };
+type Read = { asked: Map<string, boolean>; parts: Rules[] };
 const read = new WeakMap<CSSStyleSheet, Read>();
-function rulesOf(sheet: CSSStyleSheet): Promise<Inlined> {
+function partsOf(sheet: CSSStyleSheet): Rules[] {
   const had = read.get(sheet);
-  if (had && [...had.asked].every(([query, was]) => matchMedia(query).matches === was)) return had.rules;
+  if (had && [...had.asked].every(([query, was]) => matchMedia(query).matches === was)) return had.parts;
   const asked = new Map<string, boolean>();
   const holds = (query: string): boolean => {
     const is = !query || matchMedia(query).matches;
     asked.set(query, is);
     return is;
   };
-  const textOf = (rules: CSSRuleList): string => [...rules].map((r) => (r instanceof CSSMediaRule ? (holds(r.conditionText) ? textOf(r.cssRules) : '') : r.cssText)).join('\n');
-  const rules = inlined(holds(sheet.media.mediaText) ? textOf(sheet.cssRules) : '').then(({ text, images }) => ({ text: encodeURIComponent(text.replace(/&/g, '&amp;').replace(/</g, '&lt;')), images }));
-  rules.catch(() => read.delete(sheet));
-  read.set(sheet, { asked, rules });
-  return rules;
+  const textsOf = (rules: CSSRuleList): { text: string; selector?: string }[] => [...rules].flatMap((rule) => {
+    if (rule instanceof CSSMediaRule) return holds(rule.conditionText) ? textsOf(rule.cssRules) : [];
+    const text = rule.cssText;
+    return [text.search(URLS) < 0 ? { text } : { text, selector: rule instanceof CSSStyleRule ? rule.selectorText : '*' }];
+  });
+  const parts: Rules[] = [];
+  let plain: string[] = [];
+  const close = () => {
+    parts.push({ text: escaped(plain.join('\n')) });
+    plain = [];
+  };
+  for (const rule of holds(sheet.media.mediaText) ? textsOf(sheet.cssRules) : []) {
+    if (!rule.selector) plain.push(rule.text);
+    else {
+      close();
+      parts.push(rule);
+    }
+  }
+  close();
+  read.set(sheet, { asked, parts });
+  return parts;
+}
+
+async function rulesOf(sheet: CSSStyleSheet, page: Document): Promise<Inlined> {
+  const used = partsOf(sheet).filter(({ selector }) => !selector || isUsed(page, selector));
+  const made = await Promise.all(used.map((part) => {
+    if (!part.selector) return { text: part.text, images: [] };
+    part.inlined ??= inlined(part.text).then(({ text, images }) => ({ text: escaped(text), images }));
+    part.inlined.catch(() => delete part.inlined);
+    return part.inlined;
+  }));
+  return { text: made.map(({ text }) => text).join('%0A'), images: made.flatMap(({ images }) => images) };
 }
 
 function penOf(width: number, height: number): CanvasRenderingContext2D {
@@ -168,16 +211,17 @@ export async function picturesOf(wrap: HTMLElement, widths: number[]): Promise<H
   const slides = wrap.querySelector<HTMLElement>('.slides')!;
   const deck = { width: parseFloat(slides.style.width), height: parseFloat(slides.style.height) };
   const ratio = devicePixelRatio || 1;
-  const sheets = await Promise.all(root.adoptedStyleSheets.map(rulesOf));
-  const rules = sheets.map(({ text }) => text).join('%0A');
   const page = document.implementation.createHTMLDocument();
   const { copy, images } = await selfContained(page, wrap, boxesOf(wrap, root), (OVER * ratio * Math.max(...widths)) / deck.width);
   const drawn = [...wrap.querySelectorAll('canvas')];
   const canvases = [...copy.querySelectorAll('canvas')];
   const stage = copy.querySelector<HTMLElement>('.slides')!;
   if (wrap.dataset.theme) page.documentElement.dataset.theme = wrap.dataset.theme;
+  page.body.append(copy);
+  const sheets = await Promise.all(root.adoptedStyleSheets.map((sheet) => rulesOf(sheet, page)));
+  const rules = sheets.map(({ text }) => text).join('%0A');
   const first = new Set([...sheets.flatMap((sheet) => sheet.images), ...images]);
-  page.body.append(...[...first].map((data) => bitmap(page, data, 'position: absolute; width: 1px; height: 1px')), copy);
+  page.body.prepend(...[...first].map((data) => bitmap(page, data, 'position: absolute; width: 1px; height: 1px')));
   const pictures: HTMLImageElement[] = [];
   for (const width of widths) {
     await whenAtRest();

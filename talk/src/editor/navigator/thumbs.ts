@@ -76,6 +76,12 @@ function deckStyles(): Styles {
   return { links, adopted: [...fromLinks.filter((x): x is CSSStyleSheet => !!x), ...styles, sheetOf(CSS.replaceAll('BRAND', brandUrl(all)))] };
 }
 
+function isStyled(live: HTMLElement): boolean {
+  const had = (live.getRootNode() as ShadowRoot).adoptedStyleSheets;
+  const now = deckStyles().adopted;
+  return had.length === now.length && now.every((sheet, i) => sheet === had[i]);
+}
+
 export function laidOut<T>(slide: HTMLElement, measure: () => T): T {
   const style = slide.getAttribute('style');
   const hidden = slide.hidden;
@@ -734,7 +740,7 @@ export class Thumbs extends Pictures {
 
   private async take(slide: Element): Promise<void> {
     const live = this.live(slide);
-    if (!live) {
+    if (!live || !isStyled(live)) {
       this.draw(slide);
       return;
     }

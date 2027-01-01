@@ -254,6 +254,29 @@ test('a switch of the theme and a new name of a chapter are in the picture of ev
   assert.deepEqual(page.errors, []);
 });
 
+test('a slide that waits for its picture is drawn again after a change of the styles, and no picture shows the styles of before', async (t) => {
+  const page = await load(t);
+  await settled(page);
+  await old(page);
+  const marked = (color) => `.reveal .slides::after { content: ''; position: absolute; left: 0; top: 0; z-index: 99; width: 100px; height: 100px; background: ${color}; }`;
+  const waiting = await page.evaluate(`(() => {
+    window.acting = setInterval(() => dispatchEvent(new Event('scroll')), 100);
+    dispatchEvent(new Event('scroll'));
+    document.head.append(Object.assign(document.createElement('style'), { id: 'mark', textContent: ${js(marked('rgb(255, 0, 0)'))} }));
+    return window.written;
+  })()`);
+  await page.evaluate(SWITCH);
+  await page.waitFor(`${live()}.length === ${SLIDES}.length && !document.querySelector('.beeson-edit-nav [data-due]')`, 30_000);
+  await page.evaluate(`(document.querySelector('#mark').textContent = ${js(marked('rgb(0, 0, 255)'))}, true)`);
+  await sleep(500);
+  assert.equal(await page.evaluate('window.written'), waiting, 'a picture is made before the styles are changed');
+  await page.evaluate('(clearInterval(window.acting), true)');
+  await madeAgain(page, await numbers(page));
+  const colors = await page.evaluate(`[...document.querySelectorAll('${NAV}')].map((pic) => { const canvas = document.createElement('canvas'); [canvas.width, canvas.height] = [1, 1]; const pen = canvas.getContext('2d'); pen.drawImage(pic.shadowRoot.querySelector('.beeson-picture'), -2, -2); return [...pen.getImageData(0, 0, 1, 1).data].join(' '); })`);
+  assert.deepEqual(colors, colors.map(() => '0 0 255 255'));
+  assert.deepEqual(page.errors, []);
+});
+
 test('an edit of another person is in the picture of its slide and of no other', async (t) => {
   const server = await talk(t);
   const [ana, ben] = [await open(browser, sessionUrl(server.edit), { name: 'Ana', script: COUNTED }), await open(browser, sessionUrl(server.edit), { name: 'Ben' })];

@@ -81,7 +81,7 @@ These rules are for changes to `talk/` of beeson-group/tycho, and they do not ap
 - Keep the file `theme/editor.js` within the size budget in the test `test/build.test.mjs`. The budget is there to catch a library bundled by mistake, hence do not shorten code to fit it.
 - Keep the edit command and the relay free of dependencies, since they are run on Node.js 20 and later on Windows, macOS, and Linux.
 - Add each new library that decks load to the script `scripts/vendor.mjs` with its license.
-- When you rename a class or an attribute, make the theme read only the new name, write the old one in the Avoid column of the Terms table, and add it to the list `OLD` of the pre-commit hook `.github/check_words.mjs`.
+- When you rename a class or an attribute that was in a release, make the theme read both names. Write the old one in the Avoid column of the Terms table, and add it to the list `OLD` of the pre-commit hook `.github/check_words.mjs`.
 - Require a signed-in user and a project role check on every server route.
 - Render every frame of the editor and of the desktop app within the frame time of the screen, up to 165 Hz, also on a busy machine. Run typesetting, TeX, saving, syncing, and exports outside the interface. Measure each change of the interface on a 165 Hz screen and with the processor slowed 4 times, give the numbers in the pull request, and fix a late frame in the same pull request, never in a new issue.
 - Run `npm run build`, `npm run typecheck`, `npm run check`, and the test files of your change with `npm test -- test/<name>.test.mjs`. Before you call a failure unrelated to your change, run its test file alone on `main`.

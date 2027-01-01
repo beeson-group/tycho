@@ -1,5 +1,5 @@
 (window.beesonFigures ??= {})["plain"] = {
-  "hash": "4fc798f365f1a947",
+  "hash": "7fb47e305b2ec643",
   "width": 983.34,
   "height": 328.07,
   "scale": 1,

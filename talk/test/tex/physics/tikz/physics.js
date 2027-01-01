@@ -1,5 +1,5 @@
 (window.beesonFigures ??= {})["physics"] = {
-  "hash": "635fcdbae49dfb43",
+  "hash": "80be6fd7bd5bb8f6",
   "width": 402.58,
   "height": 74.98,
   "scale": 1,

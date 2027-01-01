@@ -1,5 +1,5 @@
 (window.beesonFigures ??= {})["plot"] = {
-  "hash": "ce677cf26e042ae3",
+  "hash": "c9e56f4c1df938a0",
   "width": 842.49,
   "height": 692.85,
   "scale": 1,

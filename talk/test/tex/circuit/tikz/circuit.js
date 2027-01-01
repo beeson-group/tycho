@@ -1,5 +1,5 @@
 (window.beesonFigures ??= {})["circuit"] = {
-  "hash": "4c8c9d738147280c",
+  "hash": "e7373016b132d7da",
   "width": 783.26,
   "height": 379.63,
   "scale": 1,

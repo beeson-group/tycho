@@ -233,11 +233,11 @@ export function formulaPane(app: App, run: Run): Control[] {
   ];
 }
 
-export function formulaView(app: App): { tabs: ('formula' | 'text' | 'arrange')[]; items: Element[] } | null {
+export function formulaView(app: App): { panes: ('formula' | 'text' | 'arrange')[]; items: Element[] } | null {
   const f = formulaOf(app);
   if (!f) return null;
   const display = displayOf(f);
-  if (display) return { tabs: ['formula', 'arrange'], items: [display] };
+  if (display) return { panes: ['formula', 'arrange'], items: [display] };
   const host = app.hostOf(f);
-  return host ? { tabs: ['formula', 'text', 'arrange'], items: [host] } : null;
+  return host ? { panes: ['formula', 'text', 'arrange'], items: [host] } : null;
 }

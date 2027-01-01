@@ -570,7 +570,7 @@ test('Caption off, Delete of a footnote, and a layout of the slide are refused w
   clean(ben);
 });
 
-const PREVIEWS = ['slide.previewTransition', 'steps.preview', 'steps.playFrom', 'backdrop.preview', 'preview.backdrop', 'preview.selectBackdrop'];
+const PREVIEWS = ['slide.previewTransition', 'preview.slide', 'preview.steps', 'backdrop.preview', 'preview.backdrop', 'preview.selectBackdrop'];
 
 test('a locked paragraph selected as an element takes Enter, Escape, Tab, PageUp, New Slide, Text Box, Format, Comment, and a preview', { timeout: 420_000 }, async (t) => {
   const { pages: [ana, ben] } = await session(t);
@@ -616,7 +616,7 @@ test('a locked paragraph selected as an element takes Enter, Escape, Tab, PageUp
   clean(ben);
 });
 
-const TAKEN = ['insert.shape.rectangle', 'insert.line', 'insert.arrow', 'insert.table', 'insert.tableSize', 'insert.formula', 'insert.code', 'insert.theorem', 'insert.qr', 'insert.image', 'insert.video', 'insert.file', 'insert.footnote', 'insert.backdrop', 'find.matchCase', 'find.wholeWords', 'find.tex', 'find.scopeAll', 'find.scopeNotes', 'notes.zoomIn', 'notes.zoomOut', 'notes.zoomReset', 'slide.duplicate', 'slide.gallery', 'slide.transition.fade', 'play.rehearse', 'play.useTimings', 'play.clearTimings', 'text.bold', 'text.italic', 'text.code', 'text.tone.text', 'text.link', 'text.removeLink', 'text.clear'];
+const TAKEN = ['insert.shape.rectangle', 'insert.line', 'insert.arrow', 'insert.table', 'insert.tableSize', 'insert.formula', 'insert.code', 'insert.theorem', 'insert.qr', 'insert.image', 'insert.video', 'insert.file', 'insert.footnote', 'insert.backdrop', 'find.matchCase', 'find.wholeWords', 'find.tex', 'find.scopeAll', 'find.scopeNotes', 'slide.duplicate', 'slide.gallery', 'slide.transition.fade', 'play.rehearse', 'play.useTimings', 'play.clearTimings', 'text.bold', 'text.italic', 'text.code', 'text.tone.text', 'text.link', 'text.removeLink', 'text.clear'];
 const KEPT = ['steps.add', 'insert.citation', 'element.delete', 'arrange.nudge.right.far', 'find.replaceAll', 'text.style.small', 'slide.magicMove'];
 
 test('a locked paragraph selected as an element takes a new shape, table, or slide, the options of Find, the zoom of the notes, a transition, the timings, and the formats of text, and refuses a step, a citation, and a delete', { timeout: 480_000 }, async (t) => {

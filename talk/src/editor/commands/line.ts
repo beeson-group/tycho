@@ -446,7 +446,7 @@ export function install(app: App): void {
   }, true);
   app.listen('resize', draw);
   app.selection.listen(draw);
-  app.onRefresh(['content', 'selection', 'slide', 'layout'], draw);
+  app.onRefresh(['content', 'selection', 'slide', 'layout', 'live'], draw);
 
   const startDrawing = (heads: Heads, kind: Kind = 'straight') => async (a: App, arg?: unknown) => {
     const at = arg as { from?: Point; to?: Point } | undefined;
@@ -470,12 +470,10 @@ export function install(app: App): void {
   for (const [id, face] of [['insert.line', 'straight'], ['insert.arrow', 'arrow'], ['insert.curve', 'curve'], ['insert.elbow', 'elbow']]) setItemIcon(id, `line-${face}`);
 
   const some = (a: App) => ready(a) && selectedLines(a).length > 0;
-  const lineMenu = (group: string, order: number) => ({ bar: 'Format', group, order, submenu: 'Line' });
-  LINE_TONES.forEach(([tone, label], i) => {
+  LINE_TONES.forEach(([tone, label]) => {
     c.define({
       id: `line.tone.${tone}`,
       label,
-      menu: lineMenu('line-tone', 80 + i),
       enabled: some,
       checked: (a) => some(a) && selectedLines(a).every((svg) => toneOf(svg) === tone),
       undoable: true,
@@ -488,11 +486,10 @@ export function install(app: App): void {
       },
     });
   });
-  HEADS.forEach(([heads, label], i) => {
+  HEADS.forEach(([heads, label]) => {
     c.define({
       id: `line.heads.${heads}`,
       label,
-      menu: lineMenu('line-heads', 90 + i),
       enabled: some,
       checked: (a) => some(a) && selectedLines(a).every((svg) => headsOf(svg) === heads),
       undoable: true,
@@ -507,11 +504,10 @@ export function install(app: App): void {
       },
     });
   });
-  KINDS.forEach(([kind, label], i) => {
+  KINDS.forEach(([kind, label]) => {
     c.define({
       id: `line.kind.${kind}`,
       label,
-      menu: lineMenu('line-kind', 100 + i),
       enabled: (a) => some(a) && selectedLines(a).every((svg) => !!kindOf(svg)),
       checked: (a) => some(a) && selectedLines(a).every((svg) => kindOf(svg) === kind),
       run: (a) =>
@@ -535,11 +531,10 @@ export function install(app: App): void {
         }),
     });
   });
-  WEIGHTS.forEach((w, i) => {
+  WEIGHTS.forEach((w) => {
     c.define({
       id: `line.weight.${w}`,
       label: `${w} px`,
-      menu: lineMenu('line-weight', 110 + i),
       enabled: some,
       checked: (a) => some(a) && selectedLines(a).every((svg) => weightOf(svg) === w),
       undoable: true,
@@ -555,7 +550,6 @@ export function install(app: App): void {
   c.define({
     id: 'line.dashed',
     label: 'Dashed',
-    menu: lineMenu('line-dash', 120),
     enabled: some,
     checked: (a) => some(a) && selectedLines(a).every((svg) => svg.classList.contains('dashed')),
     undoable: true,

@@ -570,7 +570,7 @@ export class Steps {
     this.app = app;
     this.play.addEventListener('click', (ev) => {
       if (ev.detail > 0) this.play.blur();
-      this.run(!this.playing && this.selectedStep() !== null ? 'steps.playFrom' : 'steps.preview');
+      this.run('preview.steps', { step: this.selectedStep() ?? 0 });
     });
     app.listen('slide', () => this.stop());
     app.selection.listen(() => this.mark());
@@ -804,7 +804,7 @@ export class Steps {
     for (const b of this.badges.children) b.classList.toggle('on', faced.has((b as HTMLElement & { owner?: Element }).owner as Element));
     if (first && !this.dragging) first.row.scrollIntoView({ block: 'nearest' });
     const plan = this.model?.plan;
-    this.play.disabled = !this.playing && !(plan && plan.groups.length + plan.finals.length);
+    this.play.disabled = !this.playing && !(plan && plan.groups.length + plan.finals.length && this.app?.commands.enabled('preview.steps'));
     this.setPlaying(!!this.playing);
   }
 

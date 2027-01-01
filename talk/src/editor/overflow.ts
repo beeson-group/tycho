@@ -67,7 +67,7 @@ html.beeson-editing .reveal .beeson-overflow { outline: 2px dashed var(--accent,
 
 export function install(app: App): void {
   injectStyle('overflow', CSS);
-  app.onRefresh(ALL, (flags) => {
+  app.onRefresh([...ALL, 'live'], (flags) => {
     if (flags.size === 1 && flags.has('selection')) return;
     const slide = app.current();
     const box = app.slides().getBoundingClientRect();

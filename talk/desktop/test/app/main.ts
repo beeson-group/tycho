@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, nativeTheme, screen, webContents } from 'electron';
+import { app, BrowserWindow, Menu, nativeTheme, screen, session, webContents } from 'electron';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
@@ -133,6 +133,68 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
         cached.open(id!);
         await until(() => inFront(desktop) === 'talk' && window.webContents.getURL().endsWith(id!), `the talk opened ${wait} ms after the other`, 5000);
       }
+      cached.home();
+    },
+  ],
+  [
+    'a talk that is opened while another one is being loaded is displayed, also when the address of the deck before it changed',
+    async (desktop) => {
+      const { window, home, cached } = desktop;
+      const page = window.webContents;
+      const talks = [await makeTalk(home, 'Three'), await makeTalk(home, 'Four')];
+      const last = await makeTalk(home, 'Last');
+      await inPage(home, `localStorage.setItem('tycho-talk-last-talk', '${last}')`);
+      const requests = session.defaultSession.webRequest;
+      const urls = [`http://*/project/${last}`];
+      cached.open(talks[0]!);
+      for (const wait of [0, 1, 2, 3, 5, 8, 12, 20]) {
+        const [id, before] = talks.reverse();
+        await until(() => inFront(desktop) === 'talk' && page.getURL().endsWith(before!), `the talk before, ${wait}`);
+        await editorOf(window);
+        requests.onBeforeRequest({ urls }, (_details, answer) => {
+          page.once('did-navigate-in-page', () => answer({}));
+          void inDeck(window, `history.replaceState(null, '', '#/' + Math.random())`);
+        });
+        const answered = new Promise<void>((done) => requests.onResponseStarted({ urls }, () => done()));
+        cached.home();
+        await answered;
+        await sleep(wait);
+        cached.open(id!);
+        await until(() => inFront(desktop) === 'talk' && page.getURL().endsWith(id!), `the talk opened ${wait} ms after the answer for the other`, 5000);
+      }
+      requests.onBeforeRequest(null);
+      requests.onResponseStarted(null);
+      cached.home();
+    },
+  ],
+  [
+    'a talk is not left before its edits are saved, and the talk that was opened last is then displayed once',
+    async (desktop) => {
+      const { window, home, cached } = desktop;
+      const page = window.webContents;
+      const [edited, second, third] = [await makeTalk(home, 'Edited'), await makeTalk(home, 'Second'), await makeTalk(home, 'Third')];
+      cached.open(edited);
+      await until(() => inFront(desktop) === 'talk' && page.getURL().endsWith(edited), 'the talk in front');
+      await editorOf(window);
+      await inPage(window, `window.addEventListener('beforeunload', (window.unsaved = (event) => event.preventDefault()))`);
+      let refused = 0;
+      const refuse = () => void refused++;
+      const loaded: string[] = [];
+      const load = (_event: unknown, url: string) => void loaded.push(url.split('/').at(-1)!);
+      page.on('will-prevent-unload', refuse);
+      page.on('did-navigate', load);
+      cached.home();
+      cached.open(second);
+      await until(() => refused === 1, 'the first refusal');
+      cached.open(third);
+      await until(() => refused >= 4, 'more refusals');
+      assert.deepEqual(loaded, []);
+      await inPage(window, `window.removeEventListener('beforeunload', window.unsaved)`);
+      await until(() => inFront(desktop) === 'talk' && page.getURL().endsWith(third), 'the talk that was opened last');
+      await sleep(500);
+      assert.deepEqual(loaded, [third]);
+      page.off('will-prevent-unload', refuse);
+      page.off('did-navigate', load);
       cached.home();
     },
   ],

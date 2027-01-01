@@ -519,6 +519,87 @@ describe('panes kept across a change they depend on', () => {
   }
 });
 
+describe('the Text pane with several text blocks', () => {
+  const SLIDE = '.reveal section.present';
+  const TITLE = `${SLIDE} > h2`;
+
+  async function mathPage(platform) {
+    const page = await inspectorPage(platform, slideWith('<h2>Math, an ordered list, and a zone</h2>'));
+    await clickText(page, `${SLIDE} > p`);
+    await press(page, 'Escape');
+    await frames(page);
+    return page;
+  }
+
+  async function shiftClick(page, selector) {
+    await click(page, selector, { modifiers: 'Shift' });
+    await frames(page);
+  }
+
+  async function checkEdit(page, edited, base) {
+    assert.notEqual(edited, base);
+    await undo(page);
+    assert.equal(await render(page), base);
+    await redo(page);
+    assert.equal(await render(page), edited);
+    assert.equal((await saveAndReopen(page, 'several-blocks.html')).text, edited);
+    assert.deepEqual(page.errors, []);
+  }
+
+  const inspector = (page) =>
+    page.evaluate(`({
+    tabs: [...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].map((t) => t.textContent + (t.getAttribute('aria-selected') === 'true' ? '*' : '')),
+    style: document.querySelector('.beeson-edit-inspector .ed-popup')?.textContent ?? null,
+    on: [...document.querySelectorAll('.beeson-edit-inspector [data-command^="text."][aria-pressed]')].filter((b) => b.getAttribute('aria-pressed') !== 'false').map((b) => b.dataset.command + '=' + b.getAttribute('aria-pressed')),
+  })`);
+
+  for (const platform of ['other']) {
+    async function mixedBlocks() {
+      const page = await mathPage(platform);
+      await exec(page, 'text.tone.accent');
+      await exec(page, 'text.bold');
+      await shiftClick(page, TITLE);
+      return page;
+    }
+
+    test(`the Text pane shows the values that several text blocks do not share as mixed, and Bold sets bold on each (${platform})`, async () => {
+      const page = await mixedBlocks();
+      assert.deepEqual(await inspector(page), { tabs: ['Text*', 'Arrange'], style: 'Mixed', on: ['text.bold=mixed', 'text.tone.text=mixed', 'text.tone.accent=mixed', 'text.align.left=true'] });
+      const base = await render(page);
+      await click(page, '.beeson-edit-inspector button[data-command="text.bold"]');
+      assert.equal((await inspector(page)).on[0], 'text.bold=true');
+      const bold = await render(page);
+      assert.match(bold, /<h2><strong>Math, an ordered list, and a zone<\/strong><\/h2>/);
+      assert.match(bold, /<strong><span class="tone-accent">The lead-in of a display<\/span><\/strong>|<span class="tone-accent"><strong>The lead-in of a display<\/strong><\/span>/);
+      await checkEdit(page, bold, base);
+    });
+
+    test(`a swatch of the Text pane colors several text blocks as one entry of the history (${platform})`, async () => {
+      const page = await mixedBlocks();
+      const base = await render(page);
+      await click(page, '.beeson-edit-inspector .ed-swatches button[data-command="text.tone.violet"]');
+      assert.deepEqual((await inspector(page)).on, ['text.bold=mixed', 'text.tone.violet=true', 'text.align.left=true']);
+      const violet = await render(page);
+      assert.equal(violet.split('tone-violet').length, 3);
+      assert.equal(violet.includes('tone-accent'), false);
+      await checkEdit(page, violet, base);
+    });
+
+    test(`the paragraph style and the kind of list of several blocks that differ are mixed (${platform})`, async () => {
+      const page = await mathPage(platform);
+      await shiftClick(page, TITLE);
+      assert.deepEqual(await inspector(page), { tabs: ['Text*', 'Arrange'], style: 'Mixed', on: ['text.tone.text=true', 'text.align.left=true'] });
+      await shiftClick(page, TITLE);
+      await shiftClick(page, `${SLIDE} > ol > li`);
+      assert.deepEqual((await inspector(page)).on, ['text.tone.text=true', 'text.align.left=true', 'text.list.none=mixed', 'text.list.ol=mixed']);
+      await shiftClick(page, `${SLIDE} > div.math`);
+      assert.deepEqual((await inspector(page)).tabs, []);
+      await byteExact(page);
+      assert.deepEqual(page.errors, []);
+    });
+  }
+});
+
 describe('the Text and Code panes in new boxes', () => {
   const LAYOUTS = 'test/pages/editor-layouts.html';
   const PLATFORMS = ['mac', 'other'];
@@ -1003,7 +1084,7 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
   const zoomOf = (page) => page.evaluate('window.BeesonEditorShell.stage.zoom');
 
   for (const platform of ['other']) {
-    test(`the zoom popup of the toolbar lists the levels, with Actual Size and Zoom to Selection (${platform})`, async (t) => {
+    test(`the zoom popup of the toolbar lists Fit Slide, Actual Size, and the levels (${platform})`, async (t) => {
       const page = await open(platform);
       t.after(() => page.close?.());
       await show(page, EQUATIONS);
@@ -1012,24 +1093,11 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
       const popup = await menuLabels(page);
       await press(page, 'Escape');
       assert.deepEqual(popup.map((i) => i.label).filter((l) => /%$/.test(l)), ['25%', '33%', '50%', '67%', '75%', '100%', '125%', '150%', '200%', '300%', '400%']);
-      assert.deepEqual(popup.slice(0, 3).map((i) => i.label), ['Fit Slide', 'Actual Size', 'Zoom to Selection']);
-      assert.equal(popup[2].disabled, true);
+      assert.deepEqual(popup.map((i) => i.label).filter((l) => !/%$/.test(l)), ['Fit Slide', 'Actual Size']);
       await click(page, '.beeson-edit-top [data-command="toolbar.zoom"]');
       await pick(page, 'Actual Size');
       await settle(page);
       assert.equal(await zoomOf(page), 1);
-      await exec(page, 'zoom.fit');
-      await show(page, STEPS);
-      const fit = await zoomOf(page);
-      await clickText(page, LAST);
-      await press(page, 'Escape');
-      await settle(page);
-      await click(page, '.beeson-edit-top [data-command="toolbar.zoom"]');
-      await settle(page);
-      assert.equal((await menuLabels(page))[2].disabled, false);
-      await pick(page, 'Zoom to Selection');
-      await settle(page);
-      assert.ok((await zoomOf(page)) > fit, `Zoom to Selection kept the zoom at ${fit}`);
       await page.evaluate('window.BeesonEditorShell.stage.setZoom(3)');
       await exec(page, 'zoom.in');
       assert.equal(await zoomOf(page), 4);

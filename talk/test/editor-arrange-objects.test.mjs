@@ -8,6 +8,7 @@ import { snapMove } from '../src/editor/canvas/snap.ts';
 
 describe('a new text box, X and Y of several elements, and a second tab', () => {
   const LAYOUTS = 'test/pages/editor-layouts.html';
+  const MATH = [...readFileSync(LAYOUTS, 'utf8').matchAll(/<section[\s\S]*?<\/section>/g)].findIndex((m) => m[0].includes('<h2>Math, an ordered list, and a zone</h2>'));
 
   let browser;
   let server;
@@ -72,6 +73,44 @@ describe('a new text box, X and Y of several elements, and a second tab', () => 
   const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
   const SMALL = '.reveal section.present > p.small';
   for (const platform of ['other']) {
+    test(`a mark of equal gaps is a line with an arrowhead at each end, in the color of the guides (${platform})`, async (t) => {
+      const page = await load(t, platform, { n: MATH });
+      await click(page, '.reveal section.present > div.math');
+      await frames(page);
+      const handle = await page.evaluate(`(() => { const r = [...document.querySelectorAll('.beeson-handle')].find((d) => !d.hidden && d.getClientRects().length).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      const middle = await page.evaluate(`(() => {
+      const s = document.querySelector('.reveal .slides section.present');
+      const [a, m, c] = [':scope > p', ':scope > div.math', ':scope > p.fragment'].map((q) => s.querySelector(q).getBoundingClientRect());
+      return (a.bottom + c.top - m.height) / 2 - m.top;
+    })()`);
+      await drag(page, handle, { dy: 60, steps: 6 });
+      const moved = await render(page);
+      await drag(page, { x: handle.x, y: handle.y + 60 }, { dy: middle - 58, steps: 10, hold: true });
+      const marks = await page.evaluate(`(() => {
+      const probe = document.body.appendChild(document.createElement('span'));
+      probe.style.color = 'var(--ed-guide)';
+      const guide = getComputedStyle(probe).color;
+      probe.remove();
+      return [...document.querySelectorAll('.beeson-gap')].filter((d) => !d.hidden).map((d) => {
+        const paths = d.querySelectorAll('svg path');
+        return { axis: d.className, heads: (paths[1]?.getAttribute('d').match(/Z/g) ?? []).length, color: getComputedStyle(paths[0]).stroke === guide, fill: getComputedStyle(paths[1]).fill === guide };
+      });
+    })()`);
+      assert.equal(marks.length, 2);
+      for (const m of marks) assert.deepEqual(m, { axis: 'beeson-gap v', heads: 2, color: true, fill: true });
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: handle.x, y: handle.y + middle + 2, button: 'left', clickCount: 1 });
+      await frames(page);
+      assert.equal(await page.evaluate(`[...document.querySelectorAll('.beeson-gap')].filter((d) => !d.hidden).length`), 0);
+      const spaced = await render(page);
+      assert.notEqual(spaced, moved);
+      await page.evaluate('window.BeesonEditor.undo()');
+      assert.equal(await render(page), moved);
+      await page.evaluate('window.BeesonEditor.redo()');
+      assert.equal(await render(page), spaced);
+      assert.equal((await saveAndReopen(page, `gap-${++saves}.html`)).text, spaced);
+      assert.deepEqual(page.errors, []);
+    });
+
     test(`a new text box that would be over the footnote or under the slide is put at the center of the visible slide (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 2 });
       const source = page.source;

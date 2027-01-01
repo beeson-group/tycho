@@ -756,18 +756,16 @@ describe('the key of each menu item runs it', () => {
       const page = await load(t, platform, { width: 800, height: 900 });
       const checks = async () => {
         await openBar(page, 'View');
-        const out = await page.evaluate(`(() => { const c = (l) => (${findItem})(l)?.getAttribute('aria-checked'); return { navigator: c('Navigator'), slideOnly: c('Slide Only'), drawn: !!document.querySelector('.beeson-edit-nav')?.getClientRects().length }; })()`);
+        const out = await page.evaluate(`(() => { const c = (l) => (${findItem})(l)?.getAttribute('aria-checked'); return { navigator: c('Navigator'), drawn: !!document.querySelector('.beeson-edit-nav')?.getClientRects().length }; })()`);
         await closeMenus(page);
         return out;
       };
-      assert.deepEqual(await checks(), { navigator: 'false', slideOnly: 'true', drawn: false });
+      assert.deepEqual(await checks(), { navigator: 'false', drawn: false });
       await choose(page, 'View', 'Navigator');
-      assert.deepEqual(await checks(), { navigator: 'true', slideOnly: 'false', drawn: true });
+      assert.deepEqual(await checks(), { navigator: 'true', drawn: true });
       assert.equal(await page.evaluate(`!!document.querySelector('.beeson-edit-inspector')?.getClientRects().length`), false, 'the navigator is shown in place of the inspector');
       await choose(page, 'View', 'Navigator');
-      assert.deepEqual(await checks(), { navigator: 'false', slideOnly: 'true', drawn: false });
-      await choose(page, 'View', 'Slide Only');
-      assert.deepEqual(await checks(), { navigator: 'true', slideOnly: 'false', drawn: true });
+      assert.deepEqual(await checks(), { navigator: 'false', drawn: false });
       assert.equal(await render(page), page.source);
       assert.deepEqual(page.errors, []);
     });

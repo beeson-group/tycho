@@ -23,11 +23,6 @@ const PANES: Pane[] = [
     enter: (app, el) => (shown(el.querySelector('[aria-current="true"]')) ? (el.querySelector('[aria-current="true"]') as HTMLElement).focus() : first(app, el)),
   },
   {
-    name: 'objects',
-    el: () => document.querySelector('.beeson-edit-objects:not([hidden])'),
-    enter: (_, el) => (el.querySelector<HTMLElement>('.row[tabindex="0"]') ?? el.querySelector<HTMLElement>('input'))?.focus(),
-  },
-  {
     name: 'canvas',
     el: () => document.querySelector('.reveal'),
     enter: () => {

@@ -15,7 +15,6 @@ export type Stage = {
   setZoom(zoom: number | null, about?: { x: number; y: number }): void;
   zoomIn(): void;
   zoomOut(): void;
-  zoomTo(box: { left: number; top: number; width: number; height: number }): void;
   fitScale(): number;
   place(): void;
   setReach(box: { left: number; top: number; right: number; bottom: number } | null): void;
@@ -30,7 +29,7 @@ declare module '../app.ts' {
 
 export const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 const GRIP = 16;
-export const MAX_ZOOM = 4;
+const MAX_ZOOM = 4;
 
 const BOX = ['--ed-slide-x', '--ed-slide-y', '--ed-slide-w', '--ed-slide-h', '--ed-slide-shown', '--ed-clip'];
 const CELL = '--ed-cell-clip';
@@ -54,7 +53,6 @@ export function install(app: App): void {
   document.body.append(el);
 
   let zoom: number | null = null;
-  let pad = MARGIN;
   let configured = false;
   let placing = false;
   let held = 0;
@@ -105,7 +103,7 @@ export function install(app: App): void {
       const v = viewport();
       const w = Math.ceil(size.w * s);
       const h = Math.ceil(size.h * s);
-      const p = zoom === null ? Math.min(pad, fitMargin(v, size)) : pad;
+      const p = zoom === null ? fitMargin(v, size) : MARGIN;
       const baseW = Math.max(v.width, w + 2 * p);
       const baseH = Math.max(v.height, h + 2 * p);
       const more = (over: number, has: number) => (over > 0 && zoom === null ? Math.max(0, Math.ceil(over * s + GRIP - has)) : 0);
@@ -181,7 +179,6 @@ export function install(app: App): void {
     const v = viewport();
     const at = about ?? { x: v.left + v.width / 2, y: v.top + v.height / 2 };
     const before = held ?? toSlide(at);
-    pad = MARGIN;
     zoom = next === null ? null : clamp(hundredth(next), MIN_ZOOM, MAX_ZOOM);
     if (zoom !== null && Math.abs(zoom - fitScale()) < 0.005) zoom = null;
     place();
@@ -192,27 +189,6 @@ export function install(app: App): void {
   }, now);
 
   const settleZoom = () => stale !== null && holding(place);
-
-  const zoomTo = (b: { left: number; top: number; width: number; height: number }): void => holding(() => {
-    const v = viewport();
-    const z = hundredth(Math.min((v.width - 2 * MARGIN) / Math.max(b.width, 1), (v.height - 2 * MARGIN) / Math.max(b.height, 1)));
-    zoom = z <= fitScale() + 0.005 ? null : clamp(z, MIN_ZOOM, MAX_ZOOM);
-    pad = MARGIN;
-    place();
-    if (zoom !== null) {
-      const u = viewport();
-      const cx = (b.left + b.width / 2) * zoom;
-      const cy = (b.top + b.height / 2) * zoom;
-      const need = Math.max(u.width / 2 - cx, u.width / 2 - (size.w * zoom - cx), u.height / 2 - cy, u.height / 2 - (size.h * zoom - cy));
-      pad = Math.max(MARGIN, Math.ceil(need) + 1);
-      place();
-    }
-    const c = toScreen({ x: b.left + b.width / 2, y: b.top + b.height / 2 });
-    const w = viewport();
-    el.scrollLeft += c.x - (w.left + w.width / 2);
-    el.scrollTop += c.y - (w.top + w.height / 2);
-    place();
-  });
 
   const step = (way: 1 | -1) => {
     const now = zoom ?? fitScale();
@@ -277,7 +253,6 @@ export function install(app: App): void {
     setZoom,
     zoomIn: () => step(1),
     zoomOut: () => step(-1),
-    zoomTo,
     fitScale,
     place,
     edgeScroll,

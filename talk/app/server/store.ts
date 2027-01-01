@@ -249,8 +249,11 @@ export class FileStore implements AppStore {
     if (file && existsSync(file)) {
       try {
         const parsed = JSON.parse(readFileSync(file, 'utf8'));
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('its content is not a JSON object');
         this.state = { ...emptyState(), ...parsed };
-      } catch {}
+      } catch (e) {
+        throw new Error(`The store ${file} cannot be read, and was left as it was: ${e instanceof Error ? e.message : String(e)}`);
+      }
     }
   }
 

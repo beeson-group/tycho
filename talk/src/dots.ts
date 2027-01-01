@@ -1,5 +1,5 @@
 import { Orbits } from './orbits.ts';
-import { builtInFile, colormapAt, colormapEnds } from './trajectories.ts';
+import { builtInFile, colormapAt, colormapEnds, type Placed } from './trajectories.ts';
 import type { Colors, Extent, Kind } from './dotkind.ts';
 import { poincare } from './poincare.ts';
 import { tori } from './tori.ts';
@@ -88,6 +88,7 @@ const CACHE = new WeakMap<HTMLElement, Dots>();
 export class Dots {
   readonly el: HTMLElement;
   readonly ready: Promise<void>;
+  private readonly placed: Placed | null;
   private kind: AnyKind;
   private canvas: HTMLCanvasElement;
   private state: unknown = null;
@@ -115,8 +116,9 @@ export class Dots {
     return el.dataset.trajectories === undefined && Object.prototype.hasOwnProperty.call(KINDS, el.dataset.backdrop ?? '');
   }
 
-  constructor(el: HTMLElement) {
+  constructor(el: HTMLElement, placed: Placed | null = null) {
     this.el = el;
+    this.placed = placed;
     this.kind = KINDS[el.dataset.backdrop ?? ''];
     this.duration = Math.max(0, Number(el.dataset.duration) || 0);
     this.fitted = el.dataset.half === undefined;
@@ -201,13 +203,15 @@ export class Dots {
   }
 
   fit(): void {
-    const width = this.el.offsetWidth, height = this.el.offsetHeight, r = this.el.getBoundingClientRect();
-    if (!width || !height || !r.width) return;
+    const at = this.placed;
+    const width = at?.width ?? this.el.offsetWidth, height = at?.height ?? this.el.offsetHeight;
+    const shown = at ? at.width * at.scale : this.el.getBoundingClientRect().width;
+    if (!width || !height || !shown) return;
     const design = this.el.closest('section') ? 1 : HEIGHT_OUTSIDE_A_SLIDE / height;
     this.w = width * design;
     this.h = height * design;
     const printed = /print-pdf/.test(location.search) || !!window.Reveal?.isPrintView?.();
-    this.sharpness = Math.min(SHARPEST, Math.max(printed ? PRINT_SHARPNESS : 0, (r.width / this.w) * Math.min(devicePixelRatio || 1, 2)));
+    this.sharpness = Math.min(SHARPEST, Math.max(printed ? PRINT_SHARPNESS : 0, (shown / this.w) * Math.min(devicePixelRatio || 1, 2)));
     const W = Math.max(1, Math.round(this.w * this.sharpness)), H = Math.max(1, Math.round(this.h * this.sharpness));
     if (this.canvas.width !== W || this.canvas.height !== H) {
       this.canvas.width = W;

@@ -16,6 +16,7 @@ import { conflictGroups, decide, install, rebaseChoice, resolvePerConflict, snap
 import { Client } from '../../src/session/client/client.ts';
 import { Sync } from '../../src/session/client/sync.ts';
 import { checksum } from '../../src/session/patch.ts';
+import { deckFrame } from './helpers/deck-frame.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 const ORIGIN = 'https://slides.test';
@@ -292,16 +293,6 @@ test('a sign-out in one tab sends the other tabs to the sign-in page, and a sign
   await second.waitFor(SIGNED_IN, 10000);
 });
 
-async function deckFrame(page, origin) {
-  return async (expression) => {
-    const { frameTree } = await page.send('Page.getFrameTree', {});
-    const frame = (frameTree.childFrames ?? []).map((child) => child.frame).find((f) => f.securityOrigin === origin);
-    if (!frame) return undefined;
-    const { executionContextId } = await page.send('Page.createIsolatedWorld', { frameId: frame.id, worldName: 'app-test' });
-    return (await page.send('Runtime.evaluate', { contextId: executionContextId, expression, returnByValue: true })).result.value;
-  };
-}
-
 async function until(probe, what, ms = 60_000) {
   const end = Date.now() + ms;
   while (!(await probe())) {
@@ -323,7 +314,7 @@ test('a deck on an origin of its own carries the way back, the title, and the ac
   assert.equal(await pageSignIn(page, 'claudio'), 200);
   const id = await page.evaluate(`fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ title: 'Isolated' }) }).then((r) => r.json()).then((d) => d.project.id)`);
   await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
-  const inDeck = await deckFrame(page, deck);
+  const inDeck = deckFrame(page, deck);
   await until(() => inDeck(`document.readyState === 'complete' && !!document.querySelector('.beeson-session-share:not([hidden])') && !!document.querySelector('.beeson-edit-titlebar .lead .beeson-session-back:not([hidden])')`), 'the Share and back buttons of the deck to appear');
   await until(() => inDeck(`document.querySelector('.beeson-edit-titlebar .file').textContent === 'Isolated'`), 'the title of the talk in the title bar', 10_000);
   assert.deepEqual(await inDeck(`(() => { const b = document.querySelector('.beeson-session-back'); const i = b.querySelector('img'); return [b.textContent.trim(), new URL(i.src).pathname.endsWith('/brand/logo.png'), i.complete && i.naturalWidth > 0]; })()`), ['tycho.talk', true, true]);
@@ -341,7 +332,7 @@ test('a deck on an origin of its own carries the way back, the title, and the ac
   await page.waitFor(`!document.querySelector('.beeson-file-tree')`, 5000);
 
   await inDeck(`document.querySelector('.beeson-session-share').click()`);
-  await page.waitFor(`${DIALOG_TITLE}.includes('Share')`, 5000);
+  await page.waitFor(`${DIALOG_TITLE}.includes('Share Isolated')`, 5000);
   await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
   await page.waitFor(`${DIALOG_TITLE}.length === 0`, 5000);
 
@@ -362,7 +353,7 @@ test('an editor open past the life of its project cookie is given a new cookie b
   assert.equal(await pageSignIn(page, 'claudio'), 200);
   const id = await page.evaluate(`fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ title: 'Long day' }) }).then((r) => r.json()).then((d) => d.project.id)`);
   await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
-  const inDeck = await deckFrame(page, deck);
+  const inDeck = deckFrame(page, deck);
   await until(() => inDeck(`document.readyState === 'complete' && !!document.querySelector('.beeson-edit-titlebar .lead .beeson-session-back:not([hidden])')`), 'the editor to join its session');
   await inMainWorld(inDeck, `{ const mark = () => { if (BeesonSession.client().connection === 'online') document.documentElement.dataset.joined = '1'; }; BeesonSession.client().on('state', mark); mark(); }`);
   await until(() => inDeck(`document.documentElement.dataset.joined === '1'`), 'the session to be online');
@@ -385,7 +376,7 @@ test('a deck on an origin of its own reads the files of another project opened b
   assert.equal(await page.evaluate(`fetch('/api/projects/${from}/files/figures/carried.png', { method: 'PUT', headers: { 'x-slides-app': '1' }, body: new Uint8Array([137, 80, 78, 71]) }).then((r) => r.status)`), 200);
   const visit = async (id) => {
     await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
-    const inDeck = await deckFrame(page, deck);
+    const inDeck = deckFrame(page, deck);
     await until(() => inDeck(`document.readyState === 'complete' && location.pathname.startsWith('/p/${id}/')`), 'the deck to open');
     return inDeck;
   };
@@ -424,7 +415,7 @@ test('a talk on an older theme, whose editor has no menu of the app, offers the 
   await page.evaluate(`[...document.querySelectorAll('.dialog button')].find((b) => b.textContent.trim() === 'Update').click()`);
   await page.waitFor(`${DIALOG_TITLE}.length === 0`, 30_000);
   assert.equal((await send(`/api/projects/${project.id}`)).project.themeVersion, current);
-  const inDeck = await deckFrame(page, deck);
+  const inDeck = deckFrame(page, deck);
   await until(() => inDeck(`!!document.querySelector('.beeson-edit-titlebar .lead .beeson-session-back:not([hidden])')`), 'the editor of the current theme to load');
   await page.waitFor(`!document.querySelector('.titlebar')`, 5000);
 });
@@ -589,15 +580,21 @@ test('the Git drawer of the app is gone, the Share dialog follows an accepted in
 
   assert.equal((await call(running.url, `/api/projects/${encodeURIComponent(id)}/shares`, { method: 'POST', cookie: owner, body: { login: 'ada', role: 'editor' } })).status, 200);
   await ask({ type: 'slides:share' });
-  await page.waitFor(`/@ada\\s+Invited/.test(${TEXT})`, 10_000);
+  await page.waitFor(`/@ada\\s+· Invited\\s+Editor/.test(${TEXT})`, 10_000);
   assert.equal((await call(running.url, `/api/projects/${encodeURIComponent(id)}/invite/respond`, { method: 'POST', cookie: ada, body: { action: 'accept' } })).status, 200);
   await page.waitFor(`/@ada\\s+Editor/.test(${TEXT})`, 10_000);
 
-  await page.evaluate(`(() => { window.confirm = (text) => { window.__asked = text; return false; }; return true; })()`);
-  await page.evaluate(`[...document.querySelectorAll('.dialog button')].find((b) => b.textContent.trim() === 'Remove').click()`);
-  assert.match(await page.evaluate('window.__asked ?? ""'), /ada/);
+  const press = (selector, text) => page.evaluate(`[...document.querySelectorAll('${selector}')].find((b) => b.textContent.trim() === '${text}').click()`);
+  await press('.dialog .person button', 'Editor');
+  await page.waitFor(`!!document.querySelector('.menu')`, 5000);
+  await press('.menu [role^=menuitem]', 'Remove access');
+  await page.waitFor(`document.activeElement.textContent === 'Cancel'`, 5000);
   await new Promise((done) => setTimeout(done, 500));
-  assert.match(await page.evaluate(TEXT), /@ada\s+Editor/, 'the collaborator was removed without a yes');
+  const people = async () => (await call(running.url, `/api/projects/${encodeURIComponent(id)}/shares`, { cookie: owner })).data.members.map((m) => m.login);
+  assert.deepEqual(await people(), ['claudio', 'ada'], 'the collaborator was removed without a yes');
+  await press('.menu [role=menuitem]', 'Remove');
+  await page.waitFor(`!/@ada/.test(${TEXT})`, 5000);
+  assert.deepEqual(await people(), ['claudio']);
 });
 
 test('a tab that is still loading is not reloaded when another tab announces its account', { timeout: 120_000 }, async (t) => {

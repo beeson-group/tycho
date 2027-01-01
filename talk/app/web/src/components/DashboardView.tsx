@@ -5,7 +5,7 @@ import { cacheTalk, desktop, type Desktop } from '../desktop.ts';
 import { LABELS } from '../desktop-labels.ts';
 import { ShareDialog } from './ShareDialog.tsx';
 import { Shell, type Section } from './Shell.tsx';
-import { Action, ago, Avatar, Dialog, failure, Icon, Menu, type MenuEntry, Picture, Segmented, Toast, useLatest, useMenu } from './ui.tsx';
+import { Action, ago, Avatar, Dialog, Dropdown, failure, Icon, type MenuEntry, Picture, Segmented, Toast, useLatest } from './ui.tsx';
 
 export type OpenTalk = { preloaded?: PreloadedProject; updateTheme?: boolean };
 
@@ -32,8 +32,6 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
   const [duplicating, setDuplicating] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(false);
   const [shown, setShown] = useState<Shown | null>(null);
-  const [menuFor, setMenuFor] = useState<Project | null>(null);
-  const tileMenu = useMenu();
   const notes = useRef(0);
   const asks = useRef(0);
 
@@ -136,8 +134,8 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
         ]),
     ...(desktop ? [] : [{ label: 'Share', onSelect: () => setShown({ kind: 'share', project: p }) }]),
     { label: 'Duplicate', onSelect: () => void duplicate(p) },
-    ...(p.role === 'owner' ? [{ label: 'Delete', onSelect: () => void remove(p) }] : []),
     ...(desktop && p.folder ? folderItems(desktop, p, p.folder) : []),
+    ...(p.role === 'owner' ? [{ label: 'Delete', danger: true, onSelect: () => void remove(p) }] : []),
   ];
 
   const folderItems = (on: Desktop, p: Project, folder: string): MenuEntry[] => [
@@ -230,31 +228,18 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
                     <span className="meta">{ago(p.updatedAt)}</span>
                   )}
                 </div>
-                <button
-                  type="button"
-                  className="more"
-                  aria-label={`Actions on ${p.title}`}
-                  aria-haspopup="menu"
-                  aria-expanded="false"
-                  onClick={(e) => {
-                    setMenuFor(p);
-                    tileMenu.toggle(e.currentTarget);
-                  }}
-                >
-                  ⋯
-                </button>
+                <Dropdown label={`Actions on ${p.title}`} items={menuItems(p)} />
               </article>
             ))}
         </div>
       )}
 
-      {tileMenu.anchor && menuFor && <Menu anchor={tileMenu.anchor} label={`Actions on ${menuFor.title}`} onClose={tileMenu.close} items={menuItems(menuFor)} />}
-
       {shown?.kind === 'share' && (
         <ShareDialog
           projectId={shown.project.id}
+          title={shown.project.title}
           canManage={shown.project.role === 'owner'}
-          onError={fail}
+          onError={(text) => (text ? fail(text) : setNote((last) => (last?.error ? null : last)))}
           onClose={() => {
             setShown(null);
             void load();

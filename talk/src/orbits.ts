@@ -1,7 +1,7 @@
 import { builtIn } from './backdrops.ts';
 import { typesetLabels } from './drawn-text.ts';
 import { colormapColor, fileOf, fitView, load, mix, shadeOf, trajectoriesFor } from './trajectories.ts';
-import type { Colormap, Dot, TrajectoryData } from './trajectories.ts';
+import type { Colormap, Dot, Placed, TrajectoryData } from './trajectories.ts';
 
 export type Member = { s: Float64Array; path: number[]; times: number[]; t: number };
 export type Tone = 'orange' | 'violet' | 'text' | 'hero' | 'line';
@@ -693,6 +693,7 @@ function pushSeg(
 
 export class Orbits {
   readonly el: HTMLElement;
+  private readonly placed: Placed | null;
   private trajectories: Trajectory[];
   private cx: number;
   private cy: number;
@@ -759,8 +760,9 @@ export class Orbits {
     return matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.hasAttribute('data-still') || /[?&]still\b/.test(q) || /print-pdf/.test(q);
   }
 
-  constructor(el: HTMLElement) {
+  constructor(el: HTMLElement, placed: Placed | null = null) {
     this.el = el;
+    this.placed = placed;
     const path = fileOf(el), file = path !== null;
     this.trajectories = file ? [] : builtIn(el.dataset.backdrop ?? '');
     this.dots = file ? [] : null;
@@ -1011,14 +1013,15 @@ export class Orbits {
   }
 
   fit(): void {
-    const r = this.el.getBoundingClientRect(), dpr = devicePixelRatio || 1;
-    const w = this.el.offsetWidth, h = this.el.offsetHeight;
+    const at = this.placed, dpr = devicePixelRatio || 1;
+    const r = at ? { width: at.width * at.scale, height: at.height * at.scale } : this.el.getBoundingClientRect();
+    const w = at?.width ?? this.el.offsetWidth, h = at?.height ?? this.el.offsetHeight;
     if (r.width === 0 || r.height === 0 || w === 0 || h === 0) return;
     this.unghost();
     if (this.fitted && this.trajectories.length) {
       const section = this.el.closest('section');
-      const box = { left: this.el.offsetLeft, top: this.el.offsetTop, width: w, height: h };
-      const slide = { width: section?.offsetWidth || w, height: section?.offsetHeight || h };
+      const box = at ?? { left: this.el.offsetLeft, top: this.el.offsetTop, width: w, height: h };
+      const slide = at?.slide ?? { width: section?.offsetWidth || w, height: section?.offsetHeight || h };
       const key = [box.left, box.top, w, h, slide.width, slide.height].join();
       if (key !== this.fittedFor) {
         const view = fitView(this.trajectories, box, slide);

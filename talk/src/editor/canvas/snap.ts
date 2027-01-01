@@ -1,6 +1,6 @@
 export type Box = { left: number; top: number; width: number; height: number };
 export type Axis = 'x' | 'y';
-export type Guide = { axis: Axis; at: number; from: number; to: number; kind: 'element' | 'slide' | 'layout' | 'guide' | 'grid' };
+export type Guide = { axis: Axis; at: number; from: number; to: number; kind: 'element' | 'slide' | 'layout' };
 export type Spacing = { axis: Axis; gaps: { from: number; to: number; at: number }[] };
 export type Snap = { dx: number; dy: number; guides: Guide[]; spacing: Spacing[] };
 export type Targets = {
@@ -9,16 +9,8 @@ export type Targets = {
   points?: { x: number; y: number }[];
   slide: { width: number; height: number };
   layout?: { x: number[]; y: number[] };
-  guides?: { x: number[]; y: number[] };
-  grid?: number | null;
 };
 
-export type Lines = { guides?: { x: number[]; y: number[] }; grid?: number | null };
-const providers: (() => Lines)[] = [];
-export function provideLines(fn: () => Lines): void {
-  providers.push(fn);
-}
-const provided = (): Lines => Object.assign({}, ...providers.map((p) => p()));
 export type Handle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
 export const LAYOUT_GUIDES: { x: number[]; y: number[] } = { x: [120, 880, 1120, 1200, 1800], y: [44, 120, 920, 1030] };
@@ -39,10 +31,6 @@ function linesOf(targets: Targets, axis: Axis): Line[] {
   const extent = axis === 'x' ? targets.slide.width : targets.slide.height;
   const lines: Line[] = [0, extent / 2, extent].map((at) => ({ at, kind: 'slide', box: null }));
   for (const at of targets.layout?.[axis] ?? []) lines.push({ at, kind: 'layout', box: null });
-  const more = targets.guides === undefined || targets.grid === undefined ? provided() : {};
-  for (const at of (targets.guides ?? more.guides)?.[axis] ?? []) lines.push({ at, kind: 'guide', box: null });
-  const grid = targets.grid === undefined ? more.grid : targets.grid;
-  if (grid && grid >= 1) for (let at = grid; at < extent; at += grid) lines.push({ at, kind: 'grid', box: null });
   for (const box of [...targets.boxes, ...(targets.frames ?? [])]) for (const at of edgesOf(box, axis)) lines.push({ at, kind: 'element', box });
   for (const p of targets.points ?? []) lines.push({ at: axis === 'x' ? p.x : p.y, kind: 'element', box: { left: p.x, top: p.y, width: 0, height: 0 } });
   return lines;
@@ -64,7 +52,7 @@ function guidesAt(box: Box, axis: Axis, edges: number[], lines: Line[], targets:
   const extent = across === 'x' ? targets.slide.width : targets.slide.height;
   const out = new Map<string, Guide>();
   for (const line of lines) {
-    if (line.kind === 'grid' || !edges.some((e) => Math.abs(line.at - e) < SAME)) continue;
+    if (!edges.some((e) => Math.abs(line.at - e) < SAME)) continue;
     const key = `${line.kind === 'element' ? 'element' : 'full'}:${Math.round(line.at * 2)}`;
     const span = line.box
       ? { from: Math.min(start(box, across), start(line.box, across)), to: Math.max(end(box, across), end(line.box, across)) }

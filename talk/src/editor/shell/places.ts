@@ -28,8 +28,8 @@ const TOKENS_LIGHT = `--ed-bg: #f7f7f8; --ed-panel: #fff; --ed-text: #1d1d1f; --
 const TOKENS_DARK = `--ed-bg: #2b2b2d; --ed-panel: #232325; --ed-text: #ececee; --ed-muted: #a6a6ab; --ed-faint: #5e5e63; --ed-line: #3b3b3e; --ed-canvas: #1a1a1c; --ed-select: #9d47d8; --ed-on-select: #fff; --ed-highlight: #48484c; --ed-ink: #f2f2f4; --ed-on-ink: #1d1d1f; --ed-guide: #f08050; --ed-error: #ff6961; --ed-menu: rgba(44, 44, 46, 0.94); --ed-menu-line: rgba(255, 255, 255, 0.12); --ed-control: #3a3a3c; --ed-control-line: #4a4a4e; --ed-segment: #636366; --ed-focus: #c94fe6; --ed-hover: rgba(255, 255, 255, 0.07); --ed-pressed: rgba(255, 255, 255, 0.13); --ed-edge: rgba(255, 255, 255, 0.14); color-scheme: dark;`;
 export const PANES = ':is(.beeson-steps, .beeson-format, .beeson-comments, .beeson-history-panel)';
 
-const LAYOUT_VARS = ['--ed-nav-col', '--ed-insp-col', '--ed-insp-row', '--ed-notes-row', '--ed-people-row', '--ed-tool-row', '--ed-top-row', '--ed-nav-w'];
-const LAYOUT_AT = ':is(body.reveal-viewport, .beeson-edit-peek, .beeson-edit-resize, .beeson-find, .beeson-edit-titlebar, .beeson-place-probe)';
+export const LAYOUT_VARS = ['--ed-nav-col', '--ed-insp-col', '--ed-insp-row', '--ed-notes-row', '--ed-people-row', '--ed-tool-row', '--ed-top-row', '--ed-nav-w'];
+export const LAYOUT_AT = ':is(body.reveal-viewport, .beeson-edit-peek, .beeson-edit-resize, .beeson-find, .beeson-edit-titlebar, .beeson-place-probe)';
 
 const CSS = `
 ${LAYOUT_VARS.map((p) => `@property ${p} { syntax: '*'; inherits: false; }`).join('\n')}

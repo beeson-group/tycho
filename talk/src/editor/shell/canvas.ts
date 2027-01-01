@@ -35,10 +35,10 @@ export const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 const GRIP = 16;
 export const MAX_ZOOM = 4;
 
-const BOX = ['--ed-slide-x', '--ed-slide-y', '--ed-slide-w', '--ed-slide-h', '--ed-slide-shown', '--ed-clip'];
-const CELL = '--ed-cell-clip';
-const BOX_SEL = '.reveal:not(.beeson-peek), .beeson-grid, .beeson-presence';
-const CELL_SEL = '.beeson-badges, .beeson-guides, .beeson-presence-cell';
+export const BOX = ['--ed-slide-x', '--ed-slide-y', '--ed-slide-w', '--ed-slide-h', '--ed-slide-shown', '--ed-clip'];
+export const CELL = '--ed-cell-clip';
+export const BOX_SEL = '.reveal:not(.beeson-peek), .beeson-grid, .beeson-presence';
+export const CELL_SEL = '.beeson-badges, .beeson-guides, .beeson-presence-cell';
 const REVEAL_VARS = ['--slide-scale', '--viewport-width', '--viewport-height'];
 const CSS = `
 ${[...BOX, CELL, ...REVEAL_VARS].map((p) => `@property ${p} { syntax: '*'; inherits: false; }`).join('\n')}

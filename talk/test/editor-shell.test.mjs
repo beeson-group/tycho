@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { click, clickText, contrast, editorPage, GROUND, INK, press, render, type } from './helpers/editor.mjs';
 import { hide, unhide } from './helpers/apply.mjs';
 import { serve } from '../scripts/webdriver.mjs';
+import { BOX, BOX_SEL, CELL, CELL_SEL } from '../src/editor/shell/canvas.ts';
+import { LAYOUT_AT, LAYOUT_VARS } from '../src/editor/shell/places.ts';
 
 const scheme = (page, value) => page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
 const frames = (page) => page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
@@ -28,6 +30,38 @@ test('the slide is set off from the pasteboard in both modes of the slide', asyn
     assert.notEqual(look.shadow, 'none', `${mode}: the slide has no shadow`);
   }
   assert.deepEqual(page.errors, []);
+});
+
+test('a variable of the layout that is not inherited is set on every element that reads it', () => {
+  const outside = (text, mark) => text.split(new RegExp(`${mark}(?![^()]*\\))`)).map((part) => part.trim());
+  const parts = (selector) => selector.match(/:not\([^)]*\)|[.#]?[\w-]+/g);
+  const given = [
+    [LAYOUT_VARS, LAYOUT_AT.slice(':is('.length, -1)],
+    [BOX, BOX_SEL],
+    [[CELL], CELL_SEL],
+  ].map(([names, list]) => ({ reads: new RegExp(`var\\((${names.join('|')})\\b`, 'g'), set: outside(list, ',') }));
+  const missing = [];
+  let read = 0;
+  for (const file of readdirSync('src', { recursive: true }).filter((name) => name.endsWith('.ts'))) {
+    const text = readFileSync(`src/${file}`, 'utf8').replaceAll('${LAYOUT_AT}', LAYOUT_AT).replace(/\$\{[^{}`]*\}/g, '0');
+    for (const { reads, set } of given) {
+      let inRules = 0;
+      for (const [, selectors, body] of text.matchAll(/([^{}`;]+)\{([^{}`]*)\}/g)) {
+        const n = body.match(reads)?.length ?? 0;
+        inRules += n;
+        if (!n || selectors.trim().endsWith(LAYOUT_AT)) continue;
+        for (const selector of outside(selectors, ',')) {
+          const reader = parts(outside(selector, '[\\s>+~]').at(-1));
+          if (!set.some((one) => parts(one).every((part) => reader.includes(part)))) missing.push(`${file}: ${selector}`);
+        }
+      }
+      const all = text.match(reads)?.length ?? 0;
+      read += all;
+      if (all > inRules && !set.includes(`.${/className = '([\w-]+)';\n[^\n]*var\(--ed-/.exec(text)?.[1]}`)) missing.push(`${file}: outside of a rule`);
+    }
+  }
+  assert.ok(read > 20, `${read} readers were found`);
+  assert.deepEqual(missing, []);
 });
 
 test('a pointer click on Navigator or Steps leaves the focus off the button', async (t) => {

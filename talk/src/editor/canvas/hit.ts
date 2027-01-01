@@ -250,9 +250,14 @@ export function linesOf(app: App, hidden = HIDDEN): Element[] {
 }
 
 export function lineStroke(svg: Element): { pts: Point[]; mid: Point } {
-  const r = svg.getBoundingClientRect();
+  const deg = pictureTurn(svg);
+  const r = orientedBox(svg, scaleAt(svg), deg);
   const w = Number(svg.getAttribute('width')) || r.width || 1, h = Number(svg.getAttribute('height')) || r.height || 1;
-  const at = (p: Point) => ({ x: r.left + (p.x * r.width) / w, y: r.top + (p.y * r.height) / h });
+  const a = (deg * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
+  const at = (p: Point) => {
+    const x = (p.x / w - 0.5) * r.width, y = (p.y / h - 0.5) * r.height;
+    return { x: r.left + r.width / 2 + x * cos - y * sin, y: r.top + r.height / 2 + x * sin + y * cos };
+  };
   const s = parseStroke(strokeOf(svg));
   const pts = s ? pointsOf(s) : [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }, { x: 0, y: 0 }];
   const mid = (s && gripOf(s)) ?? { x: s ? (s.x1 + s.x2) / 2 : w / 2, y: s ? (s.y1 + s.y2) / 2 : h / 2 };

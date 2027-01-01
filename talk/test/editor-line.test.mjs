@@ -5,7 +5,7 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { attributeProblem, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { boxOf, distance, fixHeads, lineText, stepped } from '../src/editor/commands/line.ts';
-import { byteExact, click, drag, frames, press, render, saveAndReopen, state } from './helpers/editor.mjs';
+import { byteExact, click, drag, frames, openTurned, press, render, saveAndReopen, state } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -535,6 +535,46 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       const y2 = await page.evaluate(`Number(Reveal.getCurrentSlide().querySelectorAll('svg.line')[1].querySelector('line').getAttribute('y2'))`);
       assert.deepEqual([l.t[0] + x2, l.t[1] + y2], [700, 500]);
       await roundTrip(page);
+    });
+
+    if (platform === 'other') for (const [command, deg] of [['line', 90], ['curve', 30], ['elbow', -25]]) test(`a turned ${command} is selected where it is displayed, and the end of another line snaps to it, on ${platform}`, async (t) => {
+      const page = await load(t, platform);
+      await exec(page, `insert.${command}`, { from: { x: 900, y: 450 }, to: { x: 1300, y: 600 } });
+      page.source = await render(page);
+      await openTurned(page, '.reveal section.present > svg.line', /<svg class="line" [^>]*>/.exec(page.source)[0], `rotate: ${deg}deg`);
+      const at = (f, n = 0) => page.evaluate(`(() => {
+        const svg = Reveal.getCurrentSlide().querySelectorAll('svg.line')[${n}], p = svg.querySelector(':scope > line, :scope > path'), m = p.getScreenCTM(), l = p.getTotalLength();
+        const [a, q, b] = [${f} * l - 1, ${f} * l, ${f} * l + 1].map((v) => p.getPointAtLength(v)), [from, on, to] = [a, q, b].map((v) => v.matrixTransform(m));
+        const r = svg.getBoundingClientRect(), s = document.querySelector('.reveal .slides').getBoundingClientRect(), k = 1920 / s.width;
+        return {
+          x: on.x, y: on.y, down: (to.x - from.x) * (to.y - from.y) > 0, slide: [(on.x - s.left) * k, (on.y - s.top) * k].map(Math.round),
+          beside: { x: r.left + q.x * r.width / svg.getAttribute('width'), y: r.top + q.y * r.height / svg.getAttribute('height') },
+        };
+      })()`);
+      for (const f of [0.1, 0.5, 0.9]) {
+        const p = await at(f);
+        await exec(page, 'selection.clear');
+        await click(page, p);
+        await frames(page);
+        assert.deepEqual(await selected(page), ['svg.line'], `a click at ${f} of the line does not select it`);
+        await exec(page, 'selection.clear');
+        await drag(page, { x: p.x - 12, y: p.y + (p.down ? 12 : -12) }, { dx: 24, dy: p.down ? -24 : 24 });
+        await frames(page);
+        assert.deepEqual(await selected(page), ['svg.line'], `a marquee across ${f} of the line does not select it`);
+      }
+      const { beside } = await at(0.1);
+      await exec(page, 'selection.clear');
+      await click(page, beside);
+      await frames(page);
+      assert.deepEqual(await selected(page), [], 'a click beside the line selects it');
+      await byteExact(page);
+      await exec(page, 'insert.line', { from: { x: 200, y: 900 }, to: { x: 400, y: 900 } });
+      await frames(page);
+      const end = (await grips(page)).find((g) => g.end === '2'), to = await at(1);
+      await drag(page, end, { dx: to.x + 2 - end.x, dy: to.y + 2 - end.y });
+      await frames(page);
+      assert.deepEqual((await at(1, 1)).slide, to.slide, 'the end of the other line is not on the end of the turned line');
+      assert.deepEqual(page.errors, []);
     });
 
     if (platform === 'other') test(`the grip of an elbow moves its middle segment, and onto the line of an end writes one bend, on ${platform}`, async (t) => {

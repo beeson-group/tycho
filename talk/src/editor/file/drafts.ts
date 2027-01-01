@@ -39,7 +39,7 @@ export function install(app: App): void {
     buttons: [
       { label: 'Restore and save', title: 'Write the edits into the file and show the page again', value: 'restore', primary: true },
       { label: 'Download a copy', title: 'Put a copy of the file with the edits into your downloads', value: 'copy' },
-      { label: 'Discard', title: 'Forget the edits', value: 'discard' },
+      { label: 'Discard', title: 'Forget the edits', value: 'discard', danger: true },
     ],
     className: 'recover',
     dismissable: false,

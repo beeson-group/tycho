@@ -7,6 +7,7 @@ import { startRelay } from '../scripts/relay.mjs';
 import { C, clean, loads, open, sessionUrl, TALK, talk } from './helpers/client.mjs';
 import { center, click, contrast, drag, press, typeKeys } from './helpers/editor.mjs';
 import { front } from './helpers/apply.mjs';
+import { asksTwice } from './helpers/second-click.mjs';
 import { guestKey, stopEdit, until } from './helpers/session.mjs';
 import { entries } from './helpers/zip.mjs';
 
@@ -142,17 +143,6 @@ test('the host manages the files of the talk in the editor, and the deck and the
   await page.waitFor(has(row('src/run.py')), 5000);
   assert.equal(readFileSync(server.at('figures/halo.svg'), 'utf8'), SVG);
   assert.equal(await page.evaluate(`document.querySelectorAll('.reveal .slides img').length`), 0);
-
-  await page.evaluate(`window.confirm = (text) => (window.__asked = text, true)`);
-  await page.evaluate(`document.querySelector('${row('src/run.py')}').focus()`);
-  await press(page, 'Delete');
-  await page.waitFor(`!${has(row('src/run.py'))}`, 5000);
-  assert.equal(await page.evaluate('window.__asked'), 'Delete src/run.py?');
-  assert.ok(!server.has('src/run.py'));
-  assert.ok(await page.evaluate(`document.activeElement.matches('${TREE} .row')`), 'the next row has the focus after a delete');
-  await pick(page, 'figures/old', 'Delete');
-  await page.waitFor(`!${has(row('figures/old'))}`, 5000);
-  assert.ok(!server.has('figures/old'));
 
   assert.equal(readFileSync(server.file, 'utf8'), TALK, 'the deck is changed by the File Tree');
   await pick(page, 'figures/halo.svg', 'Insert on Slide');
@@ -434,6 +424,53 @@ test('on a phone the files are a sheet over the editor, moved by a long press', 
   await page.waitFor(`!${has(TREE)}`, 5000);
   assert.equal(readFileSync(server.file, 'utf8'), TALK);
   clean(page);
+});
+
+test('a file and a folder are deleted by the second button of the red entry, and the Delete key opens it with both buttons', { timeout: 180_000 }, async (t) => {
+  const server = await served(t);
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  for (const [name, size, kept] of [['Ann', { width: 1440, height: 900 }, 'figures/logo.svg'], ['Ben', { width: 390, height: 844, mobile: true }, 'figures/old']]) {
+    const page = await open(browser, sessionUrl(server.edit), { name, ...size });
+    await page.evaluate(`window.confirm = () => (window.__asked = true)`);
+    await showFiles(page);
+    await click(page, row('figures'));
+    await page.waitFor(has(row(kept)), 5000);
+    await click(page, row('figures/old'));
+    await page.waitFor(has(row('figures/old/plot.svg')), 5000);
+    await asksTwice(page, {
+      label: 'Delete',
+      touch: !!size.mobile,
+      open: async () => click(page, `${row(kept)} .more`),
+      others: `${TREE}, ${TREE} .row, .beeson-edit-titlebar, .reveal .slides, .beeson-edit-bottom`,
+      kept: () => server.has(kept),
+    });
+    await page.waitFor(`!${has(row(kept))} && document.activeElement.matches('${TREE} .row')`, 5000);
+
+    server.put('src/run.py');
+    await page.evaluate(`window.dispatchEvent(new Event('focus'))`);
+    await page.waitFor(has(row('src')), 5000);
+    if (!(await page.evaluate(has(row('src/run.py'))))) await click(page, row('src'));
+    await page.waitFor(has(row('src/run.py')), 5000);
+    const inRow = (focused) => `document.querySelector('.beeson-edit-menu .hi')?.textContent === ${focused}`;
+    const shut = `!document.querySelector('.beeson-edit-menu')`;
+    await page.evaluate(`document.querySelector('${row('src/run.py')}').focus()`);
+    await press(page, 'Delete');
+    await page.waitFor(inRow(`'Cancel'`), 5000);
+    await press(page, 'Enter');
+    await page.waitFor(inRow(`'Delete'`), 5000);
+    await press(page, 'Escape');
+    await page.waitFor(`${shut} && document.activeElement.matches('${row('src/run.py')}')`, 5000);
+    await press(page, 'Delete');
+    await page.waitFor(inRow(`'Cancel'`), 5000);
+    assert.ok(server.has('src/run.py'));
+    for (const key of ['ArrowRight', 'Enter']) await press(page, key);
+    await page.waitFor(`${shut} && !${has(row('src/run.py'))} && document.activeElement.matches('${TREE} .row')`, 5000);
+    assert.ok(!server.has('src/run.py'));
+    assert.equal(await page.evaluate('window.__asked'), undefined, 'the browser asks');
+    clean(page);
+    await page.close();
+  }
 });
 
 test('a guest lists, downloads, and inserts the files of the talk, and changes none of them', { timeout: 120_000 }, async (t) => {

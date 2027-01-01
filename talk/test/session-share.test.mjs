@@ -316,7 +316,7 @@ test('the Share dialog connects a host to the relay, and a guest joins through t
     await front(host);
     await press(host, dialogButton('beeson-session-share-dialog', 'End session'));
     await host.waitFor(`[...document.querySelectorAll('dialog[open] p')].some((p) => p.textContent === 'Guests can no longer edit. The deck stays open for you.')`);
-    await press(host, `([...document.querySelectorAll('dialog[open]')].pop().querySelector('button.primary'))`);
+    await press(host, `([...document.querySelectorAll('dialog[open]')].pop().querySelector('button.danger'))`);
     await host.waitFor(`!!document.getElementById('beeson-session-relay')`);
     assert.equal(await host.evaluate('document.activeElement?.id'), 'beeson-session-relay', 'the focus after End session');
     await front(guest);
@@ -367,7 +367,7 @@ test('the Share dialog tells the host that the session has ended while the key o
   const end = async () => {
     await press(host, dialogButton('beeson-session-share-dialog', 'End session'));
     await host.waitFor(`[...document.querySelectorAll('dialog[open] p')].some((p) => p.textContent === 'Guests can no longer edit. The deck stays open for you.')`);
-    await press(host, `([...document.querySelectorAll('dialog[open]')].pop().querySelector('button.primary'))`);
+    await press(host, `([...document.querySelectorAll('dialog[open]')].pop().querySelector('button.danger'))`);
     await host.waitFor('!!window.__answer');
   };
   chmodSync(file, 0o400);

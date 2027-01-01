@@ -3,7 +3,7 @@ import { glyph } from './glyphs.ts';
 import { dropped, iconOf, made, moved, renamed, treeOf, type Outcome, type TreeNode } from './tree.ts';
 
 export type Point = { x: number; y: number };
-export type MenuEntry = { label: string; onSelect: () => void } | null;
+export type MenuEntry = { label: string; onSelect: () => void; danger?: boolean } | null;
 export type Listing = { files: { path: string; size: number }[]; folders: string[] };
 export type Shown = Listing & { canEdit: boolean; canInsert: boolean; sheet: boolean; warning?: string };
 
@@ -19,7 +19,7 @@ export type FilesHost = {
   close(): void;
   insert(path: string, at: Point | null): Promise<unknown>;
   hint(path: string, at: Point | null): void;
-  menu(anchor: HTMLElement, items: MenuEntry[], label: string): void;
+  menu(anchor: HTMLElement, items: MenuEntry[], label: string, asked?: boolean): void;
 };
 
 export type FilesPanel = { el: HTMLElement; update(shown: Partial<Shown>): void; destroy(): void };
@@ -341,7 +341,6 @@ export function filesPanel(host: FilesHost, open: Set<string>): FilesPanel {
 
   const remove = (node: TreeNode) => {
     const at = rows.findIndex((r) => r.node.path === node.path);
-    if (!window.confirm(node.folder ? `Delete ${node.path} and its files?` : `Delete ${node.path}?`)) return;
     void act(
       async () => {
         await host.remove(node.path, node.folder);
@@ -425,7 +424,7 @@ export function filesPanel(host: FilesHost, open: Set<string>): FilesPanel {
     if (shown.canEdit && node.folder) out.push({ label: 'New file', onSelect: () => draftIn(node.path, 'file') }, { label: 'New folder', onSelect: () => draftIn(node.path, 'folder') }, null);
     if (onSlide(node)) out.push({ label: 'Insert on Slide', onSelect: () => insert(node, null) }, null);
     out.push({ label: node.folder ? 'Download as zip' : 'Download', onSelect: () => save(node) });
-    if (movable(node)) out.push(null, { label: 'Rename', onSelect: () => startRename(node) }, { label: 'Delete', onSelect: () => remove(node) });
+    if (movable(node)) out.push(null, { label: 'Rename', onSelect: () => startRename(node) }, { label: 'Delete', onSelect: () => remove(node), danger: true });
     return out;
   };
 
@@ -543,7 +542,7 @@ export function filesPanel(host: FilesHost, open: Set<string>): FilesPanel {
       ArrowLeft: () => (node.folder && open.has(node.path) ? fold(false) : go(rows.findIndex((r) => r.node.path === parentOf(node.path)))),
       Enter: () => activate(node),
       F2: () => movable(node) && startRename(node),
-      Delete: () => movable(node) && remove(node),
+      Delete: () => movable(node) && host.menu(row.querySelector<HTMLElement>('.more')!, menuItems(node), node.name, true),
     };
     if (!Object.hasOwn(handled, ev.key)) return;
     ev.preventDefault();

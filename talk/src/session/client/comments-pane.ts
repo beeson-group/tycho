@@ -410,7 +410,7 @@ class Pane {
     const latest = () => this.comments.threads.get(t.id) ?? t;
     const items = [
       { label: 'Edit', run: () => this.edit(latest(), reply) },
-      { label: 'Delete', run: () => void this.remove(latest(), reply) },
+      { label: 'Delete', danger: true, run: () => void this.act(t.id, 'delete', reply ? { reply } : {}) },
     ];
     const more = this.button('⋯', reply ? 'Reply actions' : 'Thread actions', (ev) => {
       if (this.menu) return this.menu.close();
@@ -843,23 +843,6 @@ class Pane {
     this.thread(t, this.comments.places().get(t.id) ?? null, true);
     field.area.focus();
     field.area.setSelectionRange(field.area.value.length, field.area.value.length);
-  }
-
-  private async remove(t: Comment, reply: string | null): Promise<void> {
-    if (!reply) {
-      const dialog = this.client.shell.dialog({
-        title: 'Delete this thread?',
-        text: t.replies.length ? 'The comment and its replies are deleted for everyone.' : 'The comment is deleted for everyone.',
-        buttons: [
-          { label: 'Cancel', value: 'cancel' },
-          { label: 'Delete', value: 'delete', primary: true },
-        ],
-      });
-      const answer = await dialog.open('cancel');
-      dialog.el.remove();
-      if (answer !== 'delete') return;
-    }
-    await this.act(t.id, 'delete', reply ? { reply } : {});
   }
 
   private async act(id: string, route: 'delete' | 'resolve' | 'reopen', body: Record<string, unknown> = {}): Promise<void> {

@@ -9,8 +9,6 @@ export const BY_ITSELF = 'img, video, figure, .figure-box, .plate, .qr, .tikz, .
 export const OUTSIDE = 'aside.notes, .backdrop';
 export const RESIZABLE = 'img, video, .qr, tycho-viewer, .shape, .tikz';
 
-export const turnable = (el: Element): boolean => !el.hasAttribute('data-locked') && !el.closest('table') && !el.matches('.backdrop');
-
 export const TEXT_SIZED = 'h1, h2, h3, p, ul, ol, div.math, .caption';
 export const STRETCHED = 'img, video, tycho-viewer, .shape, .tikz';
 export const BOXED = 'tycho-viewer, .tikz';
@@ -116,7 +114,7 @@ export function pictureReach(el: Element): Box {
   return { left: b.left + (b.width - width) / 2, top: b.top + (b.height - height) / 2, width, height };
 }
 
-export function pictureTurn(el: Element): number {
+function pictureTurn(el: Element): number {
   const pic = pictureOf(el);
   return (parseFloat(getComputedStyle(el).rotate) || 0) + (pic === el ? 0 : parseFloat(getComputedStyle(pic).rotate) || 0);
 }

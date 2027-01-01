@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, drag, frames, openFormula, press, render, saveAndReopen, state, type, typeKeys } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, frames, openFormula, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 import { PAGE_KEY } from './helpers/page-key.mjs';
 
 describe('a formula as an object with its menu', () => {
@@ -829,7 +829,7 @@ describe('a formula sheet replaced by another', () => {
   const SLIDE = '.reveal .slides > section.present';
   const DECK = 'test/pages/editor-r29-1.html';
   const SOURCE = readFileSync(DECK, 'utf8');
-  const [FORMULA, BREAKS, FLOW] = [0, 1, 2];
+  const [FORMULA, BREAKS] = [0, 1];
 
   let browser;
   let server;
@@ -846,9 +846,7 @@ describe('a formula sheet replaced by another', () => {
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
-  const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}, ${js(arg ?? null)} ?? undefined)).then(() => true)`);
   const status = (page) => page.evaluate('window.BeesonEditor.status()');
-  const call = (page, fn, ...args) => page.evaluate(`(${fn})(${args.map(js).join(', ')})`);
 
   async function load(t, platform, n) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
@@ -1013,69 +1011,6 @@ describe('a formula sheet replaced by another', () => {
       const pages = await print.evaluate(`[...document.querySelectorAll('.pdf-page section')].filter((s) => s.querySelector('h2')?.textContent === 'Breaks').map((s) => ${marks('s')})`);
       assert.ok(pages.length >= 1, 'the print view does not have the slide Breaks');
       for (const p of pages) assert.deepEqual(p, expected, 'the print view draws the emptied item with its dash');
-    });
-  }
-
-  function screenOf(p) {
-    const s = document.querySelector('.reveal .slides');
-    const r = s.getBoundingClientRect();
-    const k = r.width / s.offsetWidth;
-    return { x: r.left + p.x * k, y: r.top + p.y * k, k };
-  }
-
-  function boxIn(sel) {
-    const s = document.querySelector('.reveal .slides');
-    const r = s.getBoundingClientRect();
-    const k = r.width / s.offsetWidth;
-    const b = document.querySelector(sel).getBoundingClientRect();
-    return { left: (b.left - r.left) / k, top: (b.top - r.top) / k, width: b.width / k, height: b.height / k };
-  }
-
-  function endsOf(sel) {
-    const svg = document.querySelector(sel);
-    const [tx, ty] = (svg.style.translate || '0px 0px').split(/\s+/).map((v) => parseFloat(v) || 0);
-    const c = svg.querySelector(':scope > line');
-    return [+c.getAttribute('x1') + tx, +c.getAttribute('y1') + (ty || 0), +c.getAttribute('x2') + tx, +c.getAttribute('y2') + (ty || 0)].map(Math.round);
-  }
-
-  for (const platform of ['other']) {
-    test(`3: a line glued to a table pushed down by typing follows it in the entry of the typing (${platform})`, async (t) => {
-      const page = await load(t, platform, FLOW);
-      const table = await call(page, boxIn, `${SLIDE} table`);
-      await exec(page, 'insert.line');
-      const a = await call(page, screenOf, { x: 1400, y: 760 });
-      await drag(page, a, { dx: (table.left + table.width - 1400) * a.k, dy: (table.top + table.height / 2 - 760) * a.k, steps: 12 });
-      await sleep(150);
-      const drawn = await render(page);
-      const tag = /<svg class="line"[^>]*>/.exec(drawn)?.[0] ?? '';
-      assert.ok(/data-from="a1 0\.5 0\.5"/.test(tag) && /data-to="a2 1 0\.5"/.test(tag), `the line is not glued to the shape and the table: ${tag}`);
-      const line = `${SLIDE} > svg.line`;
-      const end = (box) => [Math.round(box.left + box.width), Math.round(box.top + box.height / 2)];
-      assert.deepEqual((await call(page, endsOf, line)).slice(2), end(table), 'the line is not drawn to the table');
-      const p = await call(page, boxIn, `${SLIDE} > p`);
-      await clickText(page, await call(page, screenOf, { x: p.left + p.width - 4, y: p.top + p.height / 2 }));
-      await frames(page);
-      await press(page, 'End');
-      await typeKeys(page, ' and many more words that wrap the paragraph onto a second line and onto a third line of the column');
-      await sleep(150);
-      await press(page, 'Escape');
-      await frames(page);
-      const pushed = await call(page, boxIn, `${SLIDE} table`);
-      assert.ok(pushed.top - table.top > 60, `the typing does not push the table down: ${table.top} to ${pushed.top}`);
-      assert.deepEqual((await call(page, endsOf, line)).slice(2), end(pushed), 'the line is left behind by the table');
-      const typed = await render(page);
-      const saved = /<svg class="line"[^>]*>/.exec(typed)?.[0] ?? '';
-      assert.notEqual(saved, tag, 'the save writes the line off its glue');
-      assert.equal((await state(page, 'edit.undo')).label, 'Undo Typing', 'the glue is not in the entry of the typing');
-      await undo(page);
-      await frames(page);
-      assert.equal(await render(page), drawn, 'one undo of the typing does not put the line back');
-      await redo(page);
-      await frames(page);
-      assert.equal(await render(page), typed, 'a redo of the typing does not move the line again');
-      const { text } = await saveAndReopen(page, 'r29-1-flow.html');
-      assert.equal(text, typed);
-      assert.deepEqual(page.errors, []);
     });
   }
 });

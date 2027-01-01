@@ -7,7 +7,6 @@ import { insertPlain, pasteItems, pastesItems, spaced, typesetTyped } from '../t
 import { hasTex } from '../typeset.ts';
 import { movableOf, objectsOf } from '../canvas/hit.ts';
 import { fieldOf, settleCopies } from './order.ts';
-import { relink } from '../model/attach.ts';
 import { withTwins } from '../canvas/hit.ts';
 import { fullText, LOADING, unloaded } from '../scenes.ts';
 import { VOID } from '../source.ts';
@@ -233,7 +232,6 @@ async function pasted(app: App, texts: string[]): Promise<Element[]> {
   const older = on ? [...on.pastes] : [];
   on?.pastes.push(nodes);
   settleCopies(app, nodes);
-  relink(app, nodes);
   keep((el, translate) => doc.setTag(el, { translate }, 'move'));
   if (own) {
     const inflow = flow.map((f, i) => f && inFlow(app, nodes[i]));
@@ -287,7 +285,6 @@ async function duplicated(app: App, els: Element[]): Promise<Element[]> {
   const cover = copies.map((dup, i) => !dup.matches('.backdrop') && covers(app, dup, els[i]));
   const family = (i: number) => [els[i], roots[i], ...(duplicates.get(roots[i]) ?? [])].filter((c) => slide?.contains(c));
   settleCopies(app, copies);
-  relink(app, copies);
   keep((el, translate) => doc.setTag(el, { translate }, 'move'));
   const flow = copies.map((dup, i) => !cover[i] && inFlow(app, dup));
   flow.forEach((f, i) => f && (floating.add(copies[i]), onto(app, copies[i], els[i])));

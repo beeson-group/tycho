@@ -4,7 +4,7 @@ import { injectStyle } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { lockEls } from '../commands/order.ts';
 import type { Box, Guide, Handle, Spacing } from './snap.ts';
-import { BY_ITSELF, CONTAINER, LINE, RESIZABLE, captionsOf, objectsOf, figureFrame, frameOf, frameRect, isTextSized, movableOf, orientedBox, pictureOf, scaleAt, sizedOf, toScreen } from './hit.ts';
+import { BY_ITSELF, CONTAINER, LINE, RESIZABLE, captionsOf, objectsOf, figureFrame, frameOf, frameRect, isTextSized, movableOf, orientedBox, pictureOf, sizedOf, toScreen } from './hit.ts';
 
 export const HANDLES: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 const CURSORS = ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'];
@@ -58,7 +58,7 @@ html.beeson-band, html.beeson-band .reveal * { cursor: move; }
 html.beeson-editing .reveal .slides section img, html.beeson-editing .reveal .slides section video, html.beeson-editing .reveal .slides section .figure-box, html.beeson-editing .reveal .slides section .plate, html.beeson-editing .reveal .slides section .qr, html.beeson-editing .reveal .slides section .shape { cursor: move; }
 html.beeson-editing .reveal .slides section .shape { pointer-events: auto; }
 html.beeson-editing .reveal .slides section [data-locked]:is(img, video, .figure-box, .plate, .qr, .shape), html.beeson-editing .reveal .slides section [data-locked] :is(img, video, .qr) { cursor: default; }
-html.beeson-playing :is(.beeson-overlay, .beeson-line-layer, .beeson-table-bars, .beeson-backdrop-cuts, .beeson-attach-target) { visibility: hidden !important; }
+html.beeson-playing :is(.beeson-overlay, .beeson-line-layer, .beeson-table-bars, .beeson-backdrop-cuts) { visibility: hidden !important; }
 html.beeson-playing .reveal .slides, html.beeson-playing .reveal .slides * { caret-color: transparent !important; }
 html.beeson-playing .reveal .beeson-movable:focus-visible { outline: none; }
 `;
@@ -96,12 +96,6 @@ export const growOf = (el: Element): number => (el.matches(RESIZABLE) || el.matc
 
 const angleOf = (el: Element): number => parseFloat(getComputedStyle(el).rotate) || 0;
 
-function groupReach(els: Element[]): Box {
-  const seen = els.map(frameRect);
-  const left = Math.min(...seen.map((b) => b.left)), top = Math.min(...seen.map((b) => b.top));
-  return { left, top, width: Math.max(...seen.map((b) => b.left + b.width)) - left, height: Math.max(...seen.map((b) => b.top + b.height)) - top };
-}
-
 const INSET = 8;
 
 export function orientOf(el: Element, scale: number): { box: Box; deg: number } {
@@ -126,27 +120,6 @@ const outline = (b: Box, deg: number): Box => {
   const left = Math.min(...ps.map((q) => q.x)), top = Math.min(...ps.map((q) => q.y));
   return { left, top, width: Math.max(...ps.map((q) => q.x)) - left, height: Math.max(...ps.map((q) => q.y)) - top };
 };
-
-export function groupFrame(els: Element[], deg: number): Box {
-  if (!deg) return groupReach(els);
-  const a = (deg * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
-  const back = (x: number, y: number) => ({ x: x * cos + y * sin, y: y * cos - x * sin });
-  const points = els.flatMap((el) => {
-    const pic = pictureOf(el), d = angleOf(el) + (pic === el ? 0 : angleOf(pic));
-    const whole = captionsOf(el).length ? figureFrame(el) : null;
-    const b = whole?.deg ? whole.box : orientedBox(pic, scaleAt(el), d);
-    const at = back(b.left + b.width / 2, b.top + b.height / 2);
-    const boxes = whole?.deg ? [{ x: at.x, y: at.y, w: b.width, h: b.height, d: whole.deg - deg }] : [{ x: at.x, y: at.y, w: b.width, h: b.height, d: d - deg }, ...captionsOf(el).map((r) => ({ x: at.x + r.left + r.width / 2 - (b.left + b.width / 2), y: at.y + r.top + r.height / 2 - (b.top + b.height / 2), w: r.width, h: r.height, d: 0 }))];
-    return boxes.flatMap(({ x, y, w, h, d }) => {
-      const c = { left: x - w / 2, top: y - h / 2, width: w, height: h };
-      return [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => turned(c, d, c.left + u * w, c.top + v * h));
-    });
-  });
-  const left = Math.min(...points.map((p) => p.x)), top = Math.min(...points.map((p) => p.y));
-  const width = Math.max(...points.map((p) => p.x)) - left, height = Math.max(...points.map((p) => p.y)) - top;
-  const cx = left + width / 2, cy = top + height / 2;
-  return { left: cx * cos - cy * sin - width / 2, top: cx * sin + cy * cos - height / 2, width, height };
-}
 
 const HANDLE = 22;
 const HANDLE_GAP = 10;

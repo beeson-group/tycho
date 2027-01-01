@@ -7,7 +7,6 @@ import { bendTo, gripOf, parseStroke, rebend, strokeText, withKind, type Ends, t
 import { LAYOUT_GUIDES, snapMove, snapPoint, type Box, type Targets } from '../canvas/snap.ts';
 import { angleOf, locked, placeOf, record, scrollOf, standIns, writePlace, type Place } from '../canvas/drag.ts';
 import { toFront } from './order.ts';
-import { attachmentAt, install as installAttach, recorded, relink, setEnd, showTarget, type End, type Attachment } from '../model/attach.ts';
 
 export { distance } from '../canvas/stroke.ts';
 export type { Ends, Point };
@@ -89,7 +88,7 @@ export function stepped(from: Point, to: Point): Point {
 
 export const isLine = (el: Element): boolean => el.matches('.reveal .slides section svg.line');
 
-export const strokeAt = (svg: Element): Stroke | null => parseStroke(strokeOf(svg), placeOf(svg).translate ?? { x: 0, y: 0 });
+const strokeAt = (svg: Element): Stroke | null => parseStroke(strokeOf(svg), placeOf(svg).translate ?? { x: 0, y: 0 });
 
 export function endsOf(svg: Element): Ends {
   const s = strokeAt(svg);
@@ -129,12 +128,12 @@ function showStroke(svg: Element, s: Stroke): void {
 
 type Drawing = { heads: Heads; kind: Kind };
 
-type Grab = { svg: Element; which: 1 | 2; from: Stroke; off: Point; x: number; y: number; moved: boolean; attachment?: Attachment | null };
+type Grab = { svg: Element; which: 1 | 2; from: Stroke; off: Point; x: number; y: number; moved: boolean };
 type Press =
   | ({ kind: 'end' } & Grab)
   | ({ kind: 'bend' } & Grab)
   | { kind: 'move'; svg: Element; els: Element[]; places: Map<Element, Place>; base: Box; x: number; y: number; scroll: { x: number; y: number }; moved: boolean; click: (() => void) | null }
-  | { kind: 'draw'; draw: Drawing; start: Point; end: Point; x: number; y: number; moved: boolean; from: Attachment | null; to: Attachment | null };
+  | { kind: 'draw'; draw: Drawing; start: Point; end: Point; x: number; y: number; moved: boolean };
 
 type Grip = HTMLElement & { line?: Element };
 
@@ -149,12 +148,6 @@ export function install(app: App): void {
   const ghosts = standIns();
   const ready = (a: App) => !!a.pairing?.root && !!a.current() && a.region() !== 'dialog';
   const root = document.documentElement;
-  installAttach(app);
-  const attachedTo = (ev: PointerEvent, p: Point, skip: Element[] = []) => {
-    const g = freeMove(ev) ? null : attachmentAt(app, p, skip);
-    showTarget(app, g?.attachment.els ?? null);
-    return g;
-  };
 
   const insert = app.doc.insert.bind(app.doc);
   app.doc.insert = (texts, ...rest) => insert(typeof texts === 'string' ? fixHeads(texts) : texts.map(fixHeads), ...rest);
@@ -259,7 +252,7 @@ export function install(app: App): void {
     draft.setAttribute('hidden', '');
   };
 
-  const add = async (e: Ends, d: Drawing, attachment: Partial<Record<End, Attachment | null>> = {}): Promise<Element | null> => {
+  const add = async (e: Ends, d: Drawing): Promise<Element | null> => {
     const slide = app.current();
     if (!slide) return null;
     const id = app.doc.uniqueId('line');
@@ -268,7 +261,6 @@ export function install(app: App): void {
     const [svg] = await app.history.selecting(label, async () => {
       const made = await app.doc.insert(lineText(withKind(e, d.kind), { id, heads: d.heads }), slide, before, label);
       await toFront(app, made[0]);
-      for (const end of ['from', 'to'] as End[]) if (attachment[end]) setEnd(recorded(app), made[0], end, attachment[end] as Attachment);
       app.selection.set('elements', made);
       return made;
     });
@@ -276,13 +268,12 @@ export function install(app: App): void {
     return svg;
   };
 
-  const setStroke = (svg: Element, s: Stroke, label: string, attachment?: { end: End; to: Attachment | null }) =>
+  const setStroke = (svg: Element, s: Stroke, label: string) =>
     app.history.transact(label, () => {
       const t = strokeText(s);
       const b = t.box;
       app.doc.setTag(svg, { attrs: { width: String(b.width), height: String(b.height) }, translate: b.left || b.top ? { x: b.left, y: b.top } : null }, 'line');
       app.doc.setTag(strokeOf(svg) as Element, { attrs: t.attrs }, 'line');
-      if (attachment) setEnd(recorded(app), svg, attachment.end, attachment.to);
       app.invalidate('content');
     });
 
@@ -295,10 +286,8 @@ export function install(app: App): void {
       if (!onCanvas(target, app, at)) return;
       ev.preventDefault();
       ev.stopPropagation();
-      const point = pointAt(ev, null, []);
-      const g = attachedTo(ev, point);
-      const start = g?.at ?? point;
-      press = { kind: 'draw', draw: drawing, start, end: start, x: at.x, y: at.y, moved: false, from: g?.attachment ?? null, to: null };
+      const start = pointAt(ev, null, []);
+      press = { kind: 'draw', draw: drawing, start, end: start, x: at.x, y: at.y, moved: false };
       return;
     }
     const grip = target.closest('.beeson-line-end') as Grip | null;
@@ -348,17 +337,13 @@ export function install(app: App): void {
     view.guides = [];
     app.stage?.edgeScroll(ev, () => press === p && onMove(ev));
     if (p.kind === 'draw') {
-      const g = attachedTo(ev, pointAt(ev, p.start, []));
-      p.end = g?.at ?? pointAt(ev, p.start, []);
-      p.to = g?.attachment ?? null;
+      p.end = pointAt(ev, p.start, []);
       showDraft(p.start, p.end, p.draw);
       readout({ x1: p.start.x, y1: p.start.y, x2: p.end.x, y2: p.end.y }, ev);
     } else if (p.kind === 'end') {
       if (p.svg.isConnected && locked(p.svg)) return;
       const fixed = p.which === 1 ? { x: p.from.x2, y: p.from.y2 } : { x: p.from.x1, y: p.from.y1 };
-      const g = attachedTo(ev, pointAt(ev, fixed, [p.svg], p.off));
-      const to = g?.at ?? pointAt(ev, fixed, [p.svg], p.off);
-      p.attachment = g?.attachment ?? null;
+      const to = pointAt(ev, fixed, [p.svg], p.off);
       const e = p.which === 1 ? { x1: to.x, y1: to.y, x2: fixed.x, y2: fixed.y } : { x1: fixed.x, y1: fixed.y, x2: to.x, y2: to.y };
       showStroke(p.svg, rebend(p.from, e));
       readout({ x1: fixed.x, y1: fixed.y, x2: to.x, y2: to.y }, ev);
@@ -407,7 +392,6 @@ export function install(app: App): void {
     view.spacing = [];
     view.readout = null;
     root.classList.remove('beeson-dragging');
-    showTarget(app, null);
     const copying = ghosts.shown();
     if (p.kind === 'move') ghosts.show({ els: p.els, from: p.places }, false);
     frames.draw();
@@ -415,12 +399,11 @@ export function install(app: App): void {
       endDrawing();
       if (!ev) return;
       const end = p.moved ? p.end : { x: p.start.x + CLICKED, y: p.start.y };
-      await add({ x1: p.start.x, y1: p.start.y, x2: end.x, y2: end.y }, p.draw, { from: p.from, to: p.moved ? p.to : null });
+      await add({ x1: p.start.x, y1: p.start.y, x2: end.x, y2: end.y }, p.draw);
     } else if (p.kind === 'end' || p.kind === 'bend') {
       const s = strokeAt(p.svg);
       showStroke(p.svg, p.from);
-      const attachment = p.kind === 'end' ? { end: (p.which === 1 ? 'from' : 'to') as End, to: p.attachment ?? null } : undefined;
-      if (p.moved && ev && s) await setStroke(p.svg, s, p.kind === 'bend' ? 'Bend Line' : 'Move Line End', attachment);
+      if (p.moved && ev && s) await setStroke(p.svg, s, p.kind === 'bend' ? 'Bend Line' : 'Move Line End');
     } else if (!p.moved || !ev || (copying && copyHeld(ev))) {
       const to = p.els.map((el) => placeOf(el).translate);
       for (const el of p.els) {
@@ -435,7 +418,6 @@ export function install(app: App): void {
           const t = to[i];
           app.doc.setTag(copy, { translate: t ? { x: round(t.x), y: round(t.y) } : null }, 'move');
         });
-        relink(app, copies);
         app.selection.set('elements', copies);
       });
     } else {
@@ -570,19 +552,6 @@ export function install(app: App): void {
       },
     });
   });
-  for (const [end, name] of [['from', 'start'], ['to', 'end']] as const) {
-    c.define({
-      id: `line.detach.${name}`,
-      label: `Detach ${name === 'start' ? 'Start' : 'End'}`,
-      enabled: (a) => some(a) && selectedLines(a).some((svg) => svg.hasAttribute(`data-${end}`)),
-      undoable: true,
-      undo: 'Detach Line',
-      run: (a) => {
-        for (const svg of selectedLines(a)) setEnd(recorded(a), svg, end, null);
-        a.invalidate('content');
-      },
-    });
-  }
   c.define({
     id: 'line.dashed',
     label: 'Dashed',

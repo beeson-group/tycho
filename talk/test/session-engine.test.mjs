@@ -8,7 +8,7 @@ import { startRelay } from '../scripts/relay.mjs';
 import { workerPolicy } from '../src/edit/policy.ts';
 import { ENGINE_WORKER } from '../src/layout.mjs';
 import { caretAtEnd, showSlide } from './helpers/apply.mjs';
-import { C, clean, ONLINE, open, sessionUrl } from './helpers/client.mjs';
+import { C, clean, IPAD, ONLINE, open, PHONE, sessionUrl } from './helpers/client.mjs';
 import { BROWSERS, pageIn } from './helpers/engines.mjs';
 import { managed } from './helpers/managed.mjs';
 import { guestKey, post, raw, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
@@ -53,11 +53,12 @@ const withoutTex = process.env.TYCHO_TALK_TEXBIN;
 before(() => (process.env.TYCHO_TALK_TEXBIN = resolve('test/tex')));
 after(() => (withoutTex === undefined ? delete process.env.TYCHO_TALK_TEXBIN : (process.env.TYCHO_TALK_TEXBIN = withoutTex)));
 
-async function local(t, { bin = {} } = {}) {
+async function local(t, { bin = {}, worker = null } = {}) {
   const { root, talk, config } = talkFolder(t, DECK);
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const dir of ['theme', 'brand']) cpSync(resolve(dir), join(talk, dir), { recursive: true });
   withEngine(talk);
+  if (worker) writeFileSync(join(talk, ENGINE_WORKER), worker);
   for (const dir of [join(talk, 'tikz'), join(root, 'bin')]) mkdirSync(dir);
   for (const [name, text] of Object.entries(bin)) {
     writeFileSync(join(root, 'bin', name), text);
@@ -117,6 +118,67 @@ test('nothing of the engine is requested by a shown deck or by an editor until a
   clean(page);
 });
 
+const WORKERS = `{
+  window.__workers = [];
+  const Own = window.Worker;
+  window.Worker = class extends Own {
+    constructor(...of) {
+      super(...of);
+      window.__workers.push('started');
+    }
+    terminate() {
+      window.__workers.push('ended');
+      super.terminate();
+    }
+  };
+}`;
+
+test('the worker is started for the first figure and ended after the last one that waits', { timeout: 120_000 }, async (t) => {
+  const server = await managed(t, DECK.replace('<h2>Two</h2>', '<h2>Two</h2>\n  <div class="figure-box tikz" data-figure="line"></div>'));
+  const root = resolve(server.file, '..');
+  mkdirSync(join(root, 'tikz'));
+  for (const name of ['cr3bp', 'line']) writeFileSync(join(root, 'tikz', `${name}.tex`), SMALL);
+  const page = await open(browser, server.edit, { script: WORKERS });
+  t.after(() => page.close());
+  const compiled = (name) => until(() => existsSync(join(root, 'tikz', `${name}.js`)), `${name}.js to be written`, 60_000);
+  const ended = (times) => page.waitFor(`!${C}.figures.compiling && window.__workers.filter((what) => what === 'ended').length === ${times}`, 5000);
+  for (const name of ['cr3bp', 'line']) await compiled(name);
+  await ended(1);
+  assert.deepEqual(await page.evaluate('window.__workers'), ['started', 'ended'], 'two figures are compiled by one worker');
+  rmSync(join(root, 'tikz', 'line.js'));
+  await compiled('line');
+  await ended(2);
+  assert.deepEqual(await page.evaluate('window.__workers'), ['started', 'ended', 'started', 'ended']);
+  assert.equal(await page.evaluate(`${C}.compiles`), true);
+});
+
+test('a newer source typed while the engine is downloaded does not start the download again', { timeout: 120_000 }, async (t) => {
+  let release;
+  const held = new Promise((done) => (release = done));
+  const server = await managed(t, DECK, { before: (path) => path.startsWith('/engine/') && held });
+  t.after(release);
+  const root = resolve(server.file, '..');
+  mkdirSync(join(root, 'tikz'));
+  writeFileSync(join(root, 'tikz', 'cr3bp.tex'), SOURCE);
+  cpSync(resolve('preamble.tex'), join(root, 'preamble.tex'));
+  cpSync(resolve('tikz/cr3bp.js'), join(root, 'tikz', 'cr3bp.js'));
+  const page = await open(browser, server.edit, { script: WORKERS });
+  t.after(() => page.close());
+  await page.waitFor(`${C}.figures?.compiler === 'found' && ${C}.figures.uncompiled === 0`);
+  const preview = (source) => page.evaluate(`(window.__previews ??= []).push(${C}.transport.post('figures/preview', { token: ${C}.token, name: 'cr3bp', source: ${JSON.stringify(source)}, box: ${JSON.stringify(BOX)} }))`);
+  await preview(SMALL);
+  await until(() => server.asked.some((path) => path.startsWith('/engine/')), 'the engine to be requested');
+  await preview(SMALL.replace('(1,1)', '(2,1)'));
+  assert.deepEqual(await page.evaluate('window.__previews[0]'), { superseded: true });
+  await page.waitFor(`!!${C}.figures.job`);
+  release();
+  assert.ok((await page.evaluate('window.__previews[1]')).figure.hash);
+  await page.waitFor(`window.__workers.at(-1) === 'ended'`, 5000);
+  assert.deepEqual(await page.evaluate('window.__workers'), ['started', 'ended']);
+  assert.equal(server.asked.filter((path) => path === INDEX.replace('vendor/mp-tikz-wasm', '/engine')).length, 1);
+  clean(page);
+});
+
 test('WebAssembly is allowed in the worker of the engine and not on a page', async (t) => {
   const { edit } = await local(t);
   const policy = async (path) => (await raw(edit.port, 'GET', `${edit.base}${path}`)).headers['content-security-policy'] ?? '';
@@ -143,7 +205,7 @@ for (const [width, height] of [[1280, 800], [880, 700], [390, 844]]) {
     writeFileSync(join(root, 'tikz', 'cr3bp.tex'), SOURCE);
     cpSync(resolve('preamble.tex'), join(root, 'preamble.tex'));
     cpSync(resolve('tikz/cr3bp.js'), join(root, 'tikz', 'cr3bp.js'));
-    const page = await open(browser, server.edit, { width, height, mobile: width < 600 });
+    const page = await open(browser, server.edit, { width, height });
     t.after(() => page.close());
     await page.waitFor(`${C}.figures?.compiler === 'found' && ${C}.figures.uncompiled === 0 && !!document.querySelector('.reveal .slides .tikz > svg')`);
     await showSlide(page, 'Two');
@@ -171,37 +233,95 @@ for (const [width, height] of [[1280, 800], [880, 700], [390, 844]]) {
 }
 
 const SAID = `[...document.querySelectorAll('.beeson-edit-note:not([hidden])')].map((note) => note.textContent).join()`;
+const limitOf = (limit, short) => `{
+  const later = window.setTimeout;
+  let heard = false;
+  window.setTimeout = (run, ms, ...rest) => later(run, heard && ms === ${limit} ? ${short} : ms, ...rest);
+  const Own = window.Worker;
+  window.Worker = class extends Own {
+    constructor(...of) {
+      super(...of);
+      this.addEventListener('message', () => {
+        heard = true;
+        later(() => (heard = false));
+      });
+    }
+  };
+}`;
+const HANDHELD = {
+  'of a phone': { width: 390, height: 844, mobile: true, script: PHONE },
+  'of a tablet with a trackpad': { script: IPAD },
+};
 const BROKEN = {
+  ...HANDHELD,
+  'on which the engine is not downloaded in 120 s': { script: limitOf(120_000, 300), before: (path) => path.startsWith('/engine/') && new Promise(() => {}) },
   'without WebAssembly': { script: 'delete window.WebAssembly;' },
   'without DecompressionStream': { script: 'delete window.DecompressionStream;' },
   'without a worker': { script: `window.Worker = class { constructor() { throw new DOMException('no', 'SecurityError'); } };` },
   'with a worker that does not start': { files: { [ENGINE_WORKER]: 'throw new Error();' } },
   'with an engine that is not downloaded whole': { files: { [INDEX.replace('vendor/mp-tikz-wasm', '/engine')]: 'x' } },
 };
-for (const [what, { script = '', files = {} }] of Object.entries(BROKEN)) {
+for (const [what, { files = {}, before, ...options }] of Object.entries(BROKEN)) {
   test(`on a page ${what}, the state of the figures is the same as without the engine, and nothing is said`, { timeout: 60_000 }, async (t) => {
     const versioned = Object.fromEntries(Object.entries(files).flatMap(([path, text]) => [path, `@a1b2c3d4e5f6/${path}`].map((at) => [at, text])));
-    const server = await managed(t, DECK, { files: versioned });
+    const server = await managed(t, DECK, { files: versioned, before });
     const root = resolve(server.file, '..');
     mkdirSync(join(root, 'tikz'));
     writeFileSync(join(root, 'tikz', 'cr3bp.tex'), SOURCE);
-    const page = await open(browser, server.edit, { script });
+    const page = await open(browser, server.edit, options);
     t.after(() => page.close());
     await page.waitFor(`${C}.compiles === false && ${C}.figures?.compiler === 'missing' && ${C}.figures.uncompiled === 1`, 30_000);
     assert.deepEqual(await page.evaluate(`({ errors: ${C}.figures.errors, job: ${C}.figures.job ?? null, said: ${SAID} })`), { errors: {}, job: null, said: '' });
     assert.ok(!existsSync(join(root, 'tikz', 'cr3bp.js')));
+    if (HANDHELD[what]) assert.deepEqual(server.asked.filter(ofEngine), []);
+  });
+}
+
+test('a figure that does not end is stopped after 30 s with a message, and it is compiled once it is corrected', { timeout: 60_000 }, async (t) => {
+  const server = await managed(t, DECK);
+  const root = resolve(server.file, '..');
+  mkdirSync(join(root, 'tikz'));
+  writeFileSync(join(root, 'tikz', 'cr3bp.tex'), '\\begin{tikzpicture}\\def\\a{\\a}\\a\\end{tikzpicture}\n');
+  const page = await open(browser, server.edit, { script: limitOf(30_000, 3000) });
+  t.after(() => page.close());
+  await page.waitFor(`!!${C}.figures?.errors.cr3bp`, 30_000);
+  assert.deepEqual(await page.evaluate(`${C}.figures.errors.cr3bp`), [{ file: null, line: null, message: 'latex does not run: it did not end within 30 s' }]);
+  writeFileSync(join(root, 'tikz', 'cr3bp.tex'), SMALL);
+  await until(() => existsSync(join(root, 'tikz', 'cr3bp.js')), 'the corrected figure to be compiled', 30_000);
+});
+
+const REFUSED = {
+  'is not valid': [`{ light: 'x' }`, 'latex failed without an error in its log'],
+  'is refused with 413': [`{ light: 'é'.repeat(9 * 1024 * 1024) }`, 'latex failed without an error in its log'],
+  'is larger than 16 MB': [`{ light: 'x'.repeat(17 * 1024 * 1024) }`, 'tikz/cr3bp.js would be larger than 16 MB'],
+};
+for (const [what, [answer, message]] of Object.entries(REFUSED)) {
+  test(`without LaTeX, an answer that ${what} is given once, and the figure ends with a message`, { timeout: 60_000 }, async (t) => {
+    const { edit, output } = await local(t, { worker: `onmessage = ({ data }) => 'job' in data && postMessage({ id: data.id, answer: ${answer} });` });
+    const page = await open(browser, sessionUrl(edit), { script: `window.__jobs = 0; { const own = window.fetch; window.fetch = (at, ...rest) => (/figures\\/job$/.test(at) && window.__jobs++, own(at, ...rest)); }` });
+    t.after(() => page.close());
+    await page.waitFor(`!!${C}.figures?.errors.cr3bp`, 20_000);
+    await new Promise((done) => setTimeout(done, 1000));
+    assert.deepEqual(await page.evaluate(`({ jobs: window.__jobs, errors: ${C}.figures.errors.cr3bp, compiling: ${C}.figures.compiling, uncompiled: ${C}.figures.uncompiled })`), { jobs: 1, errors: [{ file: 'tikz/cr3bp.tex', line: null, message }], compiling: null, uncompiled: 1 });
+    assert.ok(!existsSync(output));
   });
 }
 
 const NO_SHELL = process.platform === 'win32' ? 'the fake latex is a shell script' : false;
-test('where the engine cannot run, the figure is compiled with the LaTeX of the computer', { timeout: 60_000, skip: NO_SHELL }, async (t) => {
-  const tool = `#!/bin/sh\necho 'beeson-figure-source.tex:1: compiled on the computer' > "$(echo "$*" | sed 's/.*-output-directory=\\([^ ]*\\).*/\\1/')/beeson-figure.log"\nexit 1\n`;
-  const { edit } = await local(t, { bin: { latex: tool, dvisvgm: tool } });
-  const page = await open(browser, sessionUrl(edit), { script: 'delete window.WebAssembly;' });
-  t.after(() => page.close());
-  await page.waitFor(`!!${C}.figures?.errors.cr3bp`, 30_000);
-  assert.equal(await page.evaluate(`${C}.figures.errors.cr3bp[0].message`), 'compiled on the computer');
-});
+for (const [what, options] of Object.entries({ 'where the engine cannot run': { script: 'delete window.WebAssembly;' }, 'on a phone': HANDHELD['of a phone'] })) {
+  test(`${what}, the figure is compiled with the LaTeX of the computer`, { timeout: 60_000, skip: NO_SHELL }, async (t) => {
+    const tool = `#!/bin/sh\necho 'beeson-figure-source.tex:1: compiled on the computer' > "$(echo "$*" | sed 's/.*-output-directory=\\([^ ]*\\).*/\\1/')/beeson-figure.log"\nexit 1\n`;
+    const { talk, edit, output } = await local(t, { bin: { latex: tool, dvisvgm: tool } });
+    const page = await open(browser, sessionUrl(edit), options);
+    t.after(() => page.close());
+    await page.waitFor(`!!${C}.figures?.errors.cr3bp`, 30_000);
+    const first = await page.evaluate(`${C}.figures.compiled.cr3bp`);
+    writeFileSync(join(talk, 'tikz', 'cr3bp.tex'), SMALL);
+    await page.waitFor(`${C}.figures.compiled.cr3bp > ${first} && !${C}.figures.compiling`, 30_000);
+    assert.equal(await page.evaluate(`${C}.figures.errors.cr3bp?.[0].message`), 'compiled on the computer');
+    assert.ok(!existsSync(output));
+  });
+}
 
 test('a figure is offered to the page of the host and not to a guest, and a page that only shows the deck is refused', { timeout: 60_000 }, async (t) => {
   const secret = 'the secret of the group for this test';
@@ -228,6 +348,25 @@ test('a figure is offered to the page of the host and not to a guest, and a page
   assert.equal((await host.post('figures/answer', { token: ann.token, id: job.id, answer: { light: 'x' } })).status, 409);
   const server = await managed(t, DECK);
   for (const route of ['job', 'answer']) assert.equal((await fetch(new URL(`.session/figures/${route}`, server.show), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 403, route);
+});
+
+test('no figure is offered to a viewer whose page says that it can compile, nor to an editor who has become a viewer', async (t) => {
+  const { session } = await managed(t, DECK);
+  const call = async (role, method, route, { query = '', body = '' }) => {
+    const request = { method, path: `/p/1/.session/${route}`, query, headers: { 'content-type': 'application/json' }, body: Buffer.from(body), direct: true };
+    const answer = await session.handle(request, `.session/${route}`, { userId: 'ben', name: 'Ben', role, direct: true });
+    assert.equal(answer.status, 200, `${route} of a person with the role ${role}`);
+    return JSON.parse(answer.body);
+  };
+  const hello = (role) => call(role, 'POST', 'hello', { body: JSON.stringify({ name: 'Ben' }) });
+  const polled = async (role, token) => {
+    await call(role, 'GET', 'events', { query: `token=${token}&tex=1&since=&hold=0` });
+    return (await hello('viewer')).figures.compiler;
+  };
+  assert.equal(await polled('viewer', (await hello('viewer')).token), 'missing');
+  const { token } = await hello('editor');
+  assert.equal(await polled('editor', token), 'found');
+  assert.equal(await polled('viewer', token), 'missing');
 });
 
 test('a talk folder without the engine is edited as before, and no page is asked to compile', async (t) => {

@@ -2165,8 +2165,9 @@ export async function startAppServer(
       return;
     }
 
-    const engineRoute = face === 'dashboard' && SAFE_METHODS.has(req.method ?? 'GET') ? /^\/engine\/(.+)$/.exec(pathname) : null;
+    const engineRoute = face === 'dashboard' ? /^\/engine\/(.+)$/.exec(pathname) : null;
     if (engineRoute) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return sendResponse(req, res, error(405, 'GET'));
       const segments = segmentsOf(engineRoute[1]);
       const file = segments && (await fileInside(join(config.repoRoot, ENGINE_FOLDER), segments));
       if (!file) return sendResponse(req, res, error(404, 'not found'));

@@ -1,21 +1,22 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { deckFigures } from '../scripts/figures.mjs';
 import { sendFile } from '../scripts/webdriver.mjs';
 import { workerPolicy } from '../src/edit/policy.ts';
-import { ENGINE_WORKER } from '../src/layout.mjs';
+import { ENGINE_FOLDER, ENGINE_WORKER } from '../src/layout.mjs';
 import { BROWSERS, pageIn } from './helpers/engines.mjs';
 import { compiledBy, difference, FIGURES, INDEX, nativeOf, pixels } from './helpers/tex.mjs';
 
-async function serveEngine(t, folder, engine = null) {
+async function serveEngine(t, folder, { engine = null, files = {} } = {}) {
   const server = createServer((request, response) => {
     const path = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
     response.setHeader('Access-Control-Allow-Origin', '*');
     if (path === `/${ENGINE_WORKER}`) response.setHeader('Content-Security-Policy', workerPolicy(engine));
+    if (files[path]) return response.writeHead(200, { 'Content-Type': 'text/javascript' }).end(files[path]);
     if (path === '/') return response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end('<!doctype html><title>TeX</title><body></body>');
     sendFile(request, response, join(/^\/(?:theme|vendor)\//.test(path) ? resolve('.') : folder, path)).catch(() => response.writeHead(404).end());
   });
@@ -35,7 +36,7 @@ test('the figures that are compared contain every TikZ figure of the template de
 for (const [name, skip] of BROWSERS) {
   test(`in ${name}, every figure compiled by the engine has the pixels of the native tools, in both themes, and the engine may be on another origin`, { timeout: 300_000, skip }, async (t) => {
     const engine = (await serveEngine(t, resolve('.'))) + INDEX;
-    const url = await serveEngine(t, resolve('.'), engine);
+    const url = await serveEngine(t, resolve('.'), { engine });
     const { page, grab } = await pageIn(t, name);
     await page.goto(url);
     for (const figure of FIGURES) {
@@ -60,6 +61,13 @@ const CASES = {
   input: '\\begin{tikzpicture}\\input{tikz/part.tex}\\end{tikzpicture}\n',
   part: '\\draw[->] (0,0) -- (2,1);\n',
   accents: '\\begin{tikzpicture}\\node {é, ß, ñ, and \\v{c}};\\end{tikzpicture}\n',
+  special: '\\begin{tikzpicture}\\node {a\\special{ps:: 0 0 moveto 20 20 lineto stroke}};\\end{tikzpicture}\n',
+  eps: '\\begin{tikzpicture}\\node {a\\special{psfile=data/a.eps llx=0 lly=0 urx=9 ury=9 rwi=90}};\\end{tikzpicture}\n',
+  turned: '\\begin{tikzpicture}\\node {\\rotatebox{30}{b}};\\end{tikzpicture}\n',
+  around: '\\scalebox{2}{\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}}\n',
+  family: '\\begin{tikzpicture}\\node {\\usefont{OT1}{nosuch}{m}{n}a};\\end{tikzpicture}\n',
+  outline: '\\begin{tikzpicture}\\node {\\font\\x=ecrm1000 \\x a};\\end{tikzpicture}\n',
+  shape: '\\begin{tikzpicture}\\node {\\textbf{\\textsc{a}}};\\end{tikzpicture}\n',
   refused: '\\begin{tikzpicture}\\node {a\\special{ps:: showpage}};\\end{tikzpicture}\n',
 };
 
@@ -75,8 +83,14 @@ test('the engine reads the files of the talk, and it reports an error of a figur
   const compile = (name) => compiledBy(page, { dir, name }, (seen) => (answer = seen));
   assert.deepEqual((await compile('data')).figure?.inputs, ['data/a b.csv']);
   assert.deepEqual((await compile('input')).figure?.inputs, ['tikz/part.tex']);
-  assert.ok((await compile('accents')).figure);
-  assert.equal(answer.incomplete, undefined, JSON.stringify(answer.incomplete));
+  for (const name of ['accents', 'turned', 'shape']) {
+    assert.ok((await compile(name)).figure, name);
+    assert.equal(answer.incomplete, undefined, name);
+  }
+  for (const name of ['special', 'eps', 'around', 'family', 'outline']) {
+    assert.deepEqual((await compile(name)).errors, [{ file: null, line: null, message: 'latex is not found' }], name);
+    assert.deepEqual([typeof answer.light, answer.incomplete], ['string', true], `${name}: a part of the figure may be lost`);
+  }
   assert.deepEqual((await compile('error')).errors, [{ file: 'tikz/error.tex', line: 3, message: 'Undefined control sequence' }]);
   assert.equal(answer.incomplete, undefined, 'an error of the figure is not compiled a second time by the tools of the computer');
   const { errors } = await compile('missing');
@@ -84,4 +98,13 @@ test('the engine reads the files of the talk, and it reports an error of a figur
   assert.equal(answer.incomplete, true, 'a file that the engine does not have may be on the computer');
   writeFileSync(join(dir, 'tikz', 'locked.txt'), '');
   assert.match((await compile('refused')).errors[0].message, /^\\special\{ps:: showpage\} is not allowed while tikz\/locked\.txt is in the talk$/);
+});
+
+test('the figure is incomplete when the engine has crashed', { timeout: 120_000 }, async (t) => {
+  const { page } = await pageIn(t, 'chrome');
+  const start = readdirSync(ENGINE_FOLDER).find((name) => /^tex\.[0-9a-f]{16}\.mjs$/.test(name));
+  await page.goto(await serveEngine(t, resolve('.'), { files: { [`/${ENGINE_FOLDER}/${start}`]: `export default async () => { throw new WebAssembly.RuntimeError('unreachable'); };` } }));
+  let answer;
+  await compiledBy(page, FIGURES[0], (seen) => (answer = seen));
+  assert.deepEqual(answer, { errors: [{ file: 'tikz/cr3bp.tex', line: null, message: 'latex failed without an error in its log' }], inputs: [], incomplete: true });
 });

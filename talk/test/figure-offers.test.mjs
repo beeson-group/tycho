@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -13,6 +13,7 @@ const JOB = { name: 'orbit', source: DRAWING, box: { width: 100, height: 50 }, p
 const GOOD = { light: SVG, dark: SVG, factor: 1, inputs: ['data/a.csv'] };
 const NATIVE = { latex: '/nonexistent/latex', dvisvgm: '/nonexistent/dvisvgm' };
 const NONE = { latex: null, dvisvgm: null };
+const HTML = '<section><div class="tikz" data-figure="orbit" style="width: 100px; height: 50px"></div></section>';
 
 test('an answer of a page is taken only when it has whole SVGs, a factor, and inputs that were offered', () => {
   assert.deepEqual(answerOf(GOOD, JOB), GOOD);
@@ -72,7 +73,7 @@ test('a figure of the talk is offered only to the page of a host, and a preview 
   const figure = list.run(JOB, null, stop.signal);
   assert.equal(list.current.client, 'host');
   assert.equal(list.answer('host', list.current.id, { ...GOOD, factor: 9 }), false, 'an answer that is not valid is refused');
-  assert.equal(await figure, null);
+  assert.deepEqual(await figure, { errors: [{ file: 'tikz/orbit.tex', line: null, message: 'latex failed without an error in its log' }], inputs: [], incomplete: true });
 });
 
 test('a figure is offered to the next page when it is not taken in 10 s, not answered in 180 s, or the page is closed', async (t) => {
@@ -125,7 +126,9 @@ test('the answer of the engine is used, and the tools of the computer run only w
     assert.deepEqual([figure.width, figure.height, figure.inputs], [144.54, 72.27, ['data/a.csv']]);
     assert.deepEqual((await compile(errors, tools)).errors, errors.errors);
   }
-  assert.ok((await compile({ ...GOOD, incomplete: true }, NONE)).figure, 'an incomplete figure is better than none');
+  const { hash, ...missing } = await compile({ ...GOOD, incomplete: true }, NONE);
+  assert.deepEqual(missing, { errors: [{ file: null, line: null, message: 'latex is not found' }], inputs: GOOD.inputs }, 'an incomplete figure is not taken');
+  assert.equal(hash, (await compile(GOOD, NONE)).figure.hash);
   assert.deepEqual((await compile({ ...errors, incomplete: true }, NONE)).errors, errors.errors);
   for (const answer of [null, { ...GOOD, incomplete: true }, { ...errors, incomplete: true }]) {
     const out = await compile(answer, NATIVE);
@@ -144,7 +147,8 @@ test('on a server without confinement, the tools of the computer do not run afte
   const failed = await compile(null);
   assert.deepEqual([failed.unsupported, failed.untried, failed.errors.length], [true, true, 1]);
   assert.doesNotMatch(failed.errors[0].message, /nonexistent|ENOENT|does not run/);
-  assert.ok((await compile({ ...GOOD, incomplete: true })).figure, 'an incomplete figure is better than none');
+  const incomplete = await compile({ ...GOOD, incomplete: true });
+  assert.deepEqual([incomplete.figure, incomplete.untried, incomplete.errors], [undefined, undefined, failed.errors], 'an incomplete figure is not taken');
 });
 
 test('a figure is compiled when the first page that has the engine opens, and it is not compiled when the last one is closed', async (t) => {
@@ -153,8 +157,7 @@ test('a figure is compiled when the first page that has the engine opens, and it
   const calls = [];
   const list = new FigureOffers({ present: (client) => here.has(client), trusted: () => true, changed: () => watcher?.offered() });
   let watcher = null;
-  const html = '<section><div class="tikz" data-figure="orbit" style="width: 100px; height: 50px"></div></section>';
-  watcher = new FigureWatcher(dir, html, { tools: NONE, offers: list, compile: async (args) => (calls.push(await args.engine(JOB)), { errors: [{ file: null, line: null, message: 'no' }], inputs: [] }) });
+  watcher = new FigureWatcher(dir, HTML, { tools: NONE, offers: list, compile: async (args) => (calls.push(await args.engine(JOB)), { errors: [{ file: null, line: null, message: 'no' }], inputs: [] }) });
   await watcher.idle();
   assert.deepEqual([watcher.state().compiler, calls.length], ['missing', 0]);
   list.polled('host', true);
@@ -169,3 +172,33 @@ test('a figure is compiled when the first page that has the engine opens, and it
   assert.equal(watcher.state().compiler, 'missing');
   await watcher.stop();
 });
+
+for (const [what, answer, message] of [
+  ['refused', { ...GOOD, factor: 9 }, 'latex failed without an error in its log'],
+  ['incomplete', { ...GOOD, incomplete: true }, 'latex is not found'],
+]) {
+  test(`without LaTeX, a figure whose answer is ${what} ends with a message, it is not written, and it is compiled again only after a change`, { timeout: 20_000 }, async (t) => {
+    const dir = folder(t);
+    const offered = [];
+    let watcher = null;
+    const list = new FigureOffers({ present: () => true, trusted: () => true, changed: () => watcher?.offered() });
+    watcher = new FigureWatcher(dir, HTML, { tools: NONE, offers: list, stable: 0 });
+    t.after(() => watcher.stop());
+    const settled = async () => {
+      for (let i = 0; i < 50; i++) {
+        await new Promise(setImmediate);
+        const { job } = watcher.state();
+        if (job && offered.push(job.id)) list.answer('host', job.id, answer);
+      }
+    };
+    list.polled('host', true);
+    await settled();
+    const { job, compiling, uncompiled, errors } = watcher.state();
+    assert.deepEqual([offered.length, job, compiling, uncompiled, errors.orbit?.map((error) => error.message)], [1, undefined, null, 1, [message]]);
+    assert.deepEqual(readdirSync(join(dir, 'tikz')), ['orbit.tex']);
+    writeFileSync(join(dir, 'tikz', 'orbit.tex'), `${DRAWING}% changed\n`);
+    watcher.changed();
+    await settled();
+    assert.equal(offered.length, 2);
+  });
+}

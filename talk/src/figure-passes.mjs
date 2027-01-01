@@ -9,29 +9,45 @@ export const STYLE_FILE = 'beeson-tikz.sty';
 export const LATEX_ARGS = ['-interaction=nonstopmode', '-halt-on-error', '-no-shell-escape', '-file-line-error', '-recorder'];
 export const LONG_LINES = { max_print_line: '10000', error_line: '254', half_error_line: '238' };
 export const DVISVGM_ARGS = ['--no-fonts', '--precision=2'];
+export const FAILED = 'latex failed without an error in its log';
 const SLACK = 0.5;
 const TIKZ = ROLE_FOLDERS.tikz;
 
 const latin1 = (bytes) => Array.from(bytes, (byte) => String.fromCharCode(byte)).join('');
 const SHOWN_SPECIAL = /^\s*(?:color|background|papersize|html:|dvisvgm:(?!\s*img))/i;
 const LINK_SPECIAL = /^\s*(?:!|header=|ps:+\s*SDict\b)/i;
+const POSTSCRIPT_SPECIAL = /^\s*(?:"|ps:|psfile=|pdffile=)/i;
+const GRAPHICX_SPECIAL = /^\s*ps: (?:grestore|gsave currentpoint currentpoint translate [-\d. ]+ (?:neg rotate|scale) neg exch neg exch translate)\s*$/;
+const UNCHANGED_SIZE = /^\s*ps: (?:grestore|gsave currentpoint currentpoint translate 1(?:\.0)? 1(?:\.0)? scale )/;
 const DVI_SIZES = { 132: 8, 137: 8, 139: 44 };
 for (const first of [128, 133, 143, 148, 153, 157, 162, 167, 235]) for (const size of [1, 2, 3, 4]) DVI_SIZES[first + size - 1] = size;
-export function blankSpecials(dvi) {
-  let refused = null;
+function* specialsOf(dvi) {
   for (let at = 15 + dvi[14]; at < dvi.length && dvi[at] !== 248; ) {
     const op = dvi[at++];
     if (op >= 239 && op <= 242) {
       const start = at + op - 238;
       at = start + dvi.subarray(at, start).reduce((length, byte) => length * 256 + byte, 0);
-      const text = latin1(dvi.subarray(start, at));
-      if (SHOWN_SPECIAL.test(text)) continue;
-      if (!LINK_SPECIAL.test(text)) refused ??= text;
-      dvi.fill(32, start, at);
+      yield { text: latin1(dvi.subarray(start, at)), start, end: at };
     } else if (op >= 243 && op <= 246) at += op - 228 + dvi[at + op - 230] + dvi[at + op - 229];
     else at += DVI_SIZES[op] ?? 0;
   }
+}
+export function blankSpecials(dvi) {
+  let refused = null;
+  for (const { text, start, end } of specialsOf(dvi)) {
+    if (SHOWN_SPECIAL.test(text)) continue;
+    if (!LINK_SPECIAL.test(text)) refused ??= text;
+    dvi.fill(32, start, end);
+  }
   return refused;
+}
+export function needsGhostscript(dvi) {
+  let sized = true;
+  for (const { text } of specialsOf(dvi)) {
+    if (/^\s*dvisvgm:\s*bbox\s+(?:un)?lock\s*$/.test(text)) sized = text.includes('unlock');
+    else if (POSTSCRIPT_SPECIAL.test(text) && !LINK_SPECIAL.test(text) && !(sized ? UNCHANGED_SIZE : GRAPHICX_SPECIAL).test(text)) return true;
+  }
+  return false;
 }
 export const refusedSpecial = (text) => `\\special{${text.trim().slice(0, 80)}} is not allowed while tikz/locked.txt is in the talk`;
 
@@ -99,7 +115,7 @@ export function errorsOf(log, { name, localOf, texts, lock = null }) {
   let errors = located.filter((error) => !/^Emergency stop/.test(error.message));
   if (!errors.length) {
     const stop = located.find((error) => /^Emergency stop/.test(error.message));
-    errors = [{ path: stop?.path ?? `${WRAPPER}.tex`, line: stop?.line ?? null, message: /^! (.*)$/m.exec(log)?.[1] ?? 'latex failed without an error in its log' }];
+    errors = [{ path: stop?.path ?? `${WRAPPER}.tex`, line: stop?.line ?? null, message: /^! (.*)$/m.exec(log)?.[1] ?? FAILED }];
   }
   const source = `${TIKZ}/${name}.tex`;
   return errors.map(({ path, line, message: said }) => {

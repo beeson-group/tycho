@@ -8,7 +8,7 @@ import { startRelay } from '../scripts/relay.mjs';
 import { deckTex } from '../scripts/tex.mjs';
 import { launch as launchWebDriver, serve } from '../scripts/webdriver.mjs';
 import { caretAtEnd, front } from './helpers/apply.mjs';
-import { C, clean, converge, ONLINE, open, sessionUrl, show, SIGTERM_TELLS_THE_PAGES } from './helpers/client.mjs';
+import { C, clean, converge, IPAD, ONLINE, open, PHONE, sessionUrl, show, SIGTERM_TELLS_THE_PAGES } from './helpers/client.mjs';
 import { click, press as key, type } from './helpers/editor.mjs';
 import { guestKey, startEdit, stopEdit, talkFolder, until, within } from './helpers/session.mjs';
 import { entries, unzipTo } from './helpers/zip.mjs';
@@ -149,15 +149,6 @@ const PAGE = `{
     if (button) window.__pressed.push(button.textContent);
   }, true);
 }`;
-
-const IPAD = `Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' });
-Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => 5 });
-{
-  const media = window.matchMedia.bind(window);
-  window.matchMedia = (query) => media(/^\\(any-pointer: (coarse|fine)\\)$/.test(query) ? 'all' : query);
-}`;
-
-const PHONE = `Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'Linux armv8l' });`;
 
 const WINDOWS = `Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'Win32' });`;
 

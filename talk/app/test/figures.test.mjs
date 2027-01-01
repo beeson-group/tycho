@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -16,7 +16,7 @@ const HOME = 'http://app.decks.test';
 const SMALL = '\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}\n';
 const HASHED = /^\/engine\/(?:fonts\/)?[\w.-]+\.[0-9a-f]{16}\.(?:gz|mjs)$/;
 
-test('the engine is loaded by the first editor in which a figure is compiled, from one address, and the editor of a second talk reads it from the cache of the browser', { timeout: 120_000 }, async (t) => {
+async function started(t, titles, worker = null) {
   const undo = [];
   t.after(async () => {
     for (const step of undo.reverse()) await step();
@@ -33,7 +33,8 @@ test('the engine is loaded by the first editor in which a figure is compiled, fr
   const asked = [];
   const proxy = createServer((req, res) => {
     const url = new URL(req.url);
-    if (url.pathname.startsWith('/engine/') || url.pathname.endsWith('/tex-worker.mjs')) asked.push(url);
+    if (url.pathname.startsWith('/engine/') || url.pathname.endsWith('/tex-worker.mjs') || url.pathname.endsWith('/figures/job')) asked.push(url);
+    if (worker && url.pathname.endsWith('/tex-worker.mjs')) return res.writeHead(200, { 'Content-Type': 'text/javascript' }).end(worker);
     const up = request({ host: '127.0.0.1', port: url.origin === HOME ? running.port : running.deckPort, path: url.pathname + url.search, method: req.method, headers: req.headers }, (answer) => {
       res.writeHead(answer.statusCode, answer.headers);
       answer.pipe(res);
@@ -50,18 +51,23 @@ test('the engine is loaded by the first editor in which a figure is compiled, fr
   const signed = await call('/api/auth/dev-login', { body: { login: 'alice', name: 'Alice', isOrgMember: true } });
   const cookie = signed.headers.getSetCookie().find((c) => c.startsWith('slides_session=')).split(';')[0];
   const talks = [];
-  for (const title of ['One', 'Two']) talks.push((await (await call('/api/projects', { cookie, body: { title, template: 'demo' } })).json()).project);
+  for (const title of titles) talks.push((await (await call('/api/projects', { cookie, body: { title, template: 'demo' } })).json()).project);
 
-  const home = await browser.newPage({ width: 1280, height: 800 });
-  await home.send('Network.setCookie', { name: 'slides_session', value: cookie.split('=')[1], url: HOME });
-  await home.goto(HOME);
-  await home.waitFor(`document.querySelectorAll('.tile').length === 2`);
   const edited = async ({ id }) => {
     const { launchUrl } = await (await call(`/api/projects/${id}/ticket`, { cookie, body: {} })).json();
     const page = await open(browser, `${launchUrl}&edit&session`);
     await page.waitFor(`${C}.figures?.compiler === 'found' && ${C}.figures.uncompiled === 0`, 30_000);
     return page;
   };
+  return { running, asked, browser, call, cookie, talks, edited };
+}
+
+test('the engine is loaded by the first editor in which a figure is compiled, from one address, and the editor of a second talk reads it from the cache of the browser', { timeout: 120_000 }, async (t) => {
+  const { running, asked, browser, call, cookie, talks, edited } = await started(t, ['One', 'Two']);
+  const home = await browser.newPage({ width: 1280, height: 800 });
+  await home.send('Network.setCookie', { name: 'slides_session', value: cookie.split('=')[1], url: HOME });
+  await home.goto(HOME);
+  await home.waitFor(`document.querySelectorAll('.tile').length === 2`);
   const compiled = async (page, { id }) => {
     const folder = join(running.pool.projectDir(id), 'tikz');
     const { hash } = written(join(folder, 'cr3bp.js'));
@@ -80,12 +86,37 @@ test('the engine is loaded by the first editor in which a figure is compiled, fr
   assert.deepEqual(loaded.filter(({ origin, pathname }) => origin !== HOME || !HASHED.test(pathname)), []);
   asked.length = 0;
   await compiled(pages[1], talks[1]);
-  assert.deepEqual(asked.map(({ pathname }) => pathname.split('/').at(-1)), ['tex-worker.mjs'], 'the requests of the second talk');
+  assert.deepEqual(asked.map(({ pathname }) => pathname.split('/').at(-1)), ['job', 'tex-worker.mjs'], 'the requests of the second talk');
 
   const answer = await call(loaded[0].pathname);
   assert.deepEqual([answer.headers.get('cache-control'), answer.headers.get('access-control-allow-origin')], ['public, max-age=31536000, immutable, no-transform', '*']);
+  const bytes = async (method) => {
+    const response = await fetch(running.url + loaded[0].pathname, { method });
+    return [response.status, (await response.arrayBuffer()).byteLength > 100];
+  };
+  assert.deepEqual(await bytes('GET'), [200, true]);
+  assert.deepEqual(await bytes('HEAD'), [200, false]);
+  assert.deepEqual(await bytes('OPTIONS'), [405, false]);
   for (const path of ['../LICENSE', '..%2f..%2fpackage.json', '.%2e/package.json', 'none.gz', '']) assert.equal((await call(`/engine/${path}`)).headers.get('access-control-allow-origin'), null, path);
   const { files } = await (await call(`/api/projects/${talks[0].id}/theme`, { cookie })).json();
   assert.ok(files.includes('theme/tex-worker.mjs'));
   assert.deepEqual(files.filter((path) => /tikz-wasm|\.(?:gz|wasm)$/.test(path)), [], 'the theme that is downloaded into a talk folder');
 });
+
+for (const [what, answer, message] of [
+  ['larger than 16 MB', `'x'.repeat(17 * 1024 * 1024)`, 'tikz/cr3bp.js would be larger than 16 MB'],
+  ['refused with 413', `'é'.repeat(9 * 1024 * 1024)`, 'latex failed without an error in its log'],
+]) {
+  test(`an answer that is ${what} is given once, the figure ends with a message, and the file of before is kept`, { timeout: 120_000 }, async (t) => {
+    const { running, asked, talks, edited } = await started(t, ['One'], `onmessage = ({ data }) => 'job' in data && postMessage({ id: data.id, answer: { light: ${answer} } });`);
+    const page = await edited(talks[0]);
+    const folder = join(running.pool.projectDir(talks[0].id), 'tikz');
+    const before = readFileSync(join(folder, 'cr3bp.js'), 'utf8');
+    writeFileSync(join(folder, 'cr3bp.tex'), SMALL);
+    await page.waitFor(`!!${C}.figures.errors.cr3bp`, 30_000);
+    await new Promise((done) => setTimeout(done, 1000));
+    assert.deepEqual(await page.evaluate(`({ errors: ${C}.figures.errors.cr3bp, compiling: ${C}.figures.compiling })`), { errors: [{ file: 'tikz/cr3bp.tex', line: null, message }], compiling: null });
+    assert.equal(asked.filter(({ pathname }) => pathname.endsWith('/figures/job')).length, 1);
+    assert.equal(readFileSync(join(folder, 'cr3bp.js'), 'utf8'), before);
+  });
+}

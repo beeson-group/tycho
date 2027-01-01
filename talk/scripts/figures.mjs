@@ -425,11 +425,11 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
     }
     if (signal?.aborted) return { errors: [{ file: null, line: null, message: 'the compile was stopped' }] };
     if (!isolated && texLocked(dir)) return again();
-    if (answer && (missing || !answer.incomplete)) {
+    if (answer && (!answer.incomplete || (missing && answer.errors))) {
       const { incomplete, ...out } = answer;
       return compiled(out);
     }
-    if (missing) return { ...missing, untried: true };
+    if (missing) return answer ? compiled({ ...missing, inputs: answer.inputs }) : { ...missing, untried: true };
   }
   const temporary = realOf(mkdtempSync(join(tmpdir(), 'beeson-figure-')));
   let copied = null;

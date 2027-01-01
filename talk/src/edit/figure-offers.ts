@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { sizeOfSvg } from '../figure-passes.mjs';
+import { FAILED, sizeOfSvg } from '../figure-passes.mjs';
 import { ENGINE_FOLDER } from '../layout.mjs';
 import type { FigureAnswer, FigureError, FigureJob } from '../session/protocol.ts';
 
@@ -87,8 +87,9 @@ export class FigureOffers {
 
   answer(client: string, id: unknown, value: unknown): boolean {
     if (this.offer?.client !== client || this.offer.id !== id) return false;
-    const answer = value === null ? null : answerOf(value, this.offer.job);
-    this.offer.done(answer);
+    const { job, done } = this.offer;
+    const answer = value === null ? null : answerOf(value, job);
+    done(answer ?? (value === null ? null : { errors: [{ file: `tikz/${job.name}.tex`, line: null, message: FAILED }], inputs: [], incomplete: true }));
     return value === null || answer !== null;
   }
 

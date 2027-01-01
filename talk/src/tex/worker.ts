@@ -1,4 +1,5 @@
 import type { FigureAnswer, OfferedJob } from '../session/protocol.ts';
+import { FAILED } from '../figure-passes.mjs';
 import { Engine, type Packs, type Program } from './engine.ts';
 
 export type Asked = { id: string; job: OfferedJob; page: string } | { cancel: string };
@@ -59,7 +60,7 @@ async function compile(id: string, job: OfferedJob): Promise<void> {
   } catch (e) {
     if (e instanceof Canceled) return;
     if (e instanceof Unable) return scope.postMessage({ id, unable: e.message });
-    scope.postMessage({ id, answer: { errors: [{ file: `tikz/${job.name}.tex`, line: null, message: 'latex failed without an error in its log' }], inputs: [], incomplete: true } });
+    scope.postMessage({ id, answer: { errors: [{ file: `tikz/${job.name}.tex`, line: null, message: FAILED }], inputs: [], incomplete: true } });
   }
 }
 

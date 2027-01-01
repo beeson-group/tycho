@@ -691,15 +691,16 @@ test('a cover has another address with a theme of other content under the same v
   const covers = [];
   for (const css of ['h2 {}', 'h2 {}', 'h2 { color: red; }']) {
     const { running, dataDir } = await boot(t);
-    mkdirSync(join(dataDir, 'themes', '0.0.1', 'theme'), { recursive: true });
-    writeFileSync(join(dataDir, 'themes', '0.0.1', 'theme', 'beeson.css'), css);
+    const overlays = { theme: join(dataDir, 'theme'), brand: join(dataDir, 'brand') };
+    for (const part of Object.values(overlays)) mkdirSync(part);
+    writeFileSync(join(overlays.theme, 'beeson.css'), css);
+    Object.defineProperty(running.pool, 'theme', { value: { ...running.pool.theme, overlays } });
     const alice = await signIn(running.url, 'alice', 'Alice');
     const { id } = await create(alice, 'Themed');
     const dir = running.pool.projectDir(id);
     if (talk) cpSync(talk, dir, { recursive: true });
     talk ??= dir;
     for (const name of readdirSync(dir, { recursive: true })) utimesSync(join(dir, name), 1, 1);
-    running.store.state.projects.find((p) => p.id === id).themeVersion = '0.0.1';
     covers.push((await alice.get('/api/projects')).data.projects[0].thumbRev);
   }
   assert.equal(covers[0], covers[1]);

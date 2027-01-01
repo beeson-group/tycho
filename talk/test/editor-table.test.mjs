@@ -1041,7 +1041,7 @@ describe('the Table pane, merged cells, and locked controls', () => {
   .map((e) => ({ text: e.textContent.trim(), on: e.getAttribute('aria-disabled') !== 'true' }))`);
 
   const CHANGES = [
-    'media.replace', 'figure.alt', 'figure.decorative', 'figure.invert', 'figure.mode.dark', 'image.editMask', 'image.crop',
+    'media.replace', 'figure.invert', 'figure.mode.dark', 'image.editMask', 'image.crop',
     'edit.cut', 'element.delete', 'selection.editText', 'arrange.align.left', 'arrange.order.back', 'arrange.nudge.left',
     'steps.add',
   ];

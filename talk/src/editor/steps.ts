@@ -340,7 +340,7 @@ export function describe(el: Element, tex: (el: Element) => string | null): { ki
   const kind = theorem ?? KINDS.find(([selector]) => el.matches(selector))?.[1] ?? (el.localName === 'span' ? 'Text' : el.localName);
   const media = el.matches('img, video') ? el : el.querySelector('img, video');
   let text = textOf(el, tex).replace(/\s+/g, ' ').trim();
-  if (!text && media) text = media.getAttribute('alt') || (store.pathOf(media.getAttribute('src') ?? media.querySelector('source')?.getAttribute('src') ?? null) ?? '').split('/').pop() || '';
+  if (!text && media) text = (store.pathOf(media.getAttribute('src') ?? media.querySelector('source')?.getAttribute('src') ?? null) ?? '').split('/').pop() || '';
   if (!text && el.matches('tycho-viewer')) text = sceneTitle(el);
   if (!text && el.matches('cite')) text = el.getAttribute('data-n') || el.getAttribute('data-key') || '';
   if (!text) {

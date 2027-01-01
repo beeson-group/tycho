@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -31,7 +32,8 @@ import {
   writeWord,
 } from './helpers/sync.mjs';
 
-const DAY = 24 * 60 * 60 * 1000;
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
 
 test('a sealed text is opened only with the key, the talk, and the label with which it was sealed', async () => {
   const key = await TalkKey.make('talk-one');
@@ -208,58 +210,107 @@ test('each sign-in is kept with its address and time for 30 days, and a session 
 
 async function signsIn(t) {
   const server = await syncServer(t);
-  const signIn = async (address, token = 'gho_unknown') => {
-    const answer = await fetch(`${server.url}/api/sync/sign-in`, { method: 'POST', headers: { 'cf-connecting-ip': address }, body: JSON.stringify({ token }) });
-    const { session, code } = await answer.json();
-    return session ? 'session' : code;
+  let unknown = 0;
+  const signIn = async (address, token = `gho_unknown${unknown++}`, session = '') => {
+    const headers = { 'cf-connecting-ip': address, ...(session && { authorization: `Bearer ${session}` }) };
+    const answer = await fetch(`${server.url}/api/sync/sign-in`, { method: 'POST', headers, body: JSON.stringify({ token }) });
+    const { code, ...signedIn } = await answer.json();
+    if (signedIn.session) signIn.session = signedIn.session;
+    return signedIn.session ? 'session' : code;
   };
-  return { server, signIn, checks: () => server.github.asked.filter((one) => one.includes('/token')).length };
+  const later = () => t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 10 * MINUTE });
+  return { server, signIn, later, checks: () => server.github.asked.filter((one) => one.includes('/token')).length };
 }
 
-test('60 failed sign-ins of one address are checked at GitHub in ten minutes, and the next is refused', async (t) => {
-  const { server, signIn, checks } = await signsIn(t);
+test('ten failed sign-ins of one network are checked at GitHub in ten minutes, and the next is refused', async (t) => {
+  const { signIn, later, checks } = await signsIn(t);
   for (const [first, last, other] of [
     ['203.0.113.7', '203.0.113.7', '203.0.113.8'],
     ['2001:db8:1:2::1', '2001:db8:1:2:3:4:5:6', '2001:db8:1:3::1'],
   ]) {
-    server.github.asked.length = 0;
-    for (let i = 0; i < 60; i++) assert.equal(await signIn(first), 'token');
+    const before = checks();
+    for (let i = 0; i < 10; i++) assert.equal(await signIn(first), 'token');
     assert.equal(await signIn(last), 'too-many');
-    assert.equal(checks(), 60);
+    assert.equal(checks() - before, 10);
     assert.equal(await signIn(other), 'token');
   }
-  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 10 * 60 * 1000 });
+  later();
   assert.equal(await signIn('203.0.113.7'), 'token');
 });
 
-test('a hundred people sign in at once behind one address, on which others have failed before', async (t) => {
+test('a hundred people sign in at once from a known network, in which others have failed before', async (t) => {
   const { server, signIn } = await signsIn(t);
-  for (let i = 0; i < 59; i++) await signIn('203.0.113.7');
+  assert.equal(await signIn('203.0.113.7', server.github.token('ann')), 'session');
+  for (let i = 0; i < 9; i++) await signIn('203.0.113.7');
   const tokens = Array.from({ length: 100 }, (_, i) => server.github.token(`person${i}`));
   const answers = await Promise.all(tokens.map((token) => signIn('203.0.113.7', token)));
   assert.deepEqual(new Set(answers), new Set(['session']));
   assert.equal(await signIn('203.0.113.7'), 'token');
-  assert.equal(await signIn('203.0.113.7', tokens[0]), 'too-many');
+  assert.equal(await signIn('203.0.113.7', server.github.token('ben')), 'too-many');
 });
 
 test('failed sign-ins that are sent at once are counted before the next ones are checked', async (t) => {
   const { signIn, checks } = await signsIn(t);
   const answers = await Promise.all(Array.from({ length: 100 }, () => signIn('203.0.113.7')));
   assert.ok(answers.includes('too-many'));
-  assert.ok(checks() < 80, `${checks()} sign-ins were checked`);
+  assert.ok(checks() < 30, `${checks()} sign-ins were checked`);
 });
 
-test('after 600 failed sign-ins of all addresses together, only an address without a failed sign-in is still checked', async (t) => {
-  const { server, signIn, checks } = await signsIn(t);
-  for (let i = 0; i < 60; i++) await Promise.all(Array.from({ length: 10 }, (_, k) => signIn(`2001:db8:1:${k}::1`)));
-  for (let k = 0; k < 10; k++) assert.equal(await signIn(`2001:db8:1:${k}::1`), 'too-many');
-  assert.equal(checks(), 600);
-  assert.equal(await signIn('2001:db8:2::1', server.github.token('ann')), 'session');
-  assert.equal(await signIn('2001:db8:3::1'), 'token');
-  assert.equal(await signIn('2001:db8:3::1', server.github.token('ben')), 'too-many');
-  assert.equal(checks(), 602);
-  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 10 * 60 * 1000 });
-  assert.equal(await signIn('2001:db8:3::1', server.github.token('ben')), 'session');
+test('many addresses do not close the sign-in for a known network or for a person with a valid session, and the checks at GitHub are bounded', async (t) => {
+  const { server, signIn, later, checks } = await signsIn(t);
+  const { token } = server.github;
+  const known = Array.from({ length: 22 }, (_, i) => `198.51.100.${i}`);
+  for (const [i, address] of known.entries()) assert.equal(await signIn(address, token(`person${i}`)), 'session');
+  const { session } = signIn;
+  const flood = async (addresses) => {
+    for (let i = 0; i < addresses.length; i += 50) await Promise.all(addresses.slice(i, i + 50).map((address) => signIn(address)));
+  };
+  await flood(Array.from({ length: 600 }, (_, i) => `2001:db8:${i}::1`));
+  assert.equal(checks(), 100);
+  assert.equal(await signIn('203.0.113.7', token('ann')), 'too-many');
+  assert.equal(await signIn(known[0], token('ann')), 'session');
+  assert.equal(await signIn('203.0.113.7', token('person21'), session), 'session');
+  assert.equal(await signIn('203.0.113.9', token('person21'), session), 'too-many');
+
+  await flood(known.slice(1, 21).flatMap((address) => Array(10).fill(address)));
+  assert.equal(checks(), 301);
+  assert.equal(await signIn(known[21], token('ben')), 'too-many');
+  later();
+  for (const address of [known[21], '203.0.113.9']) assert.equal(await signIn(address, token('ben')), 'session');
+});
+
+test('a valid session is renewed from a network in which too many sign-ins have failed', async (t) => {
+  const { server, signIn } = await signsIn(t);
+  assert.equal(await signIn('203.0.113.7', server.github.token('ann')), 'session');
+  const { session } = signIn;
+  for (let i = 0; i < 10; i++) await signIn('203.0.113.7');
+  assert.equal(await signIn('203.0.113.7', server.github.token('ann')), 'too-many');
+  assert.equal(await signIn('203.0.113.7', server.github.token('ann'), 'another session'), 'too-many');
+  assert.equal(await signIn('203.0.113.7', server.github.token('ann'), session), 'session');
+});
+
+test('a token is checked at GitHub once in ten minutes, also when it is sent at once, and is not on the disk', async (t) => {
+  const { server, signIn, later, checks } = await signsIn(t);
+  const good = server.github.token('ann');
+  for (const [token, answer] of [
+    [good, 'session'],
+    ['gho_refused', 'token'],
+  ]) {
+    const before = checks();
+    const answers = await Promise.all(Array.from({ length: 15 }, () => signIn('203.0.113.7', token)));
+    answers.push(await signIn('203.0.113.8', token));
+    assert.deepEqual(new Set(answers), new Set([answer]));
+    assert.equal(checks() - before, 1);
+  }
+  assert.equal(await signIn('203.0.113.7', server.github.token('ben')), 'session');
+  for (const token of [good, 'gho_refused']) {
+    const hash = createHash('sha256').update(token).digest('hex');
+    for (const { bytes } of filesIn(server.dir)) assert.ok(!bytes.includes(token) && !bytes.includes(hash));
+  }
+  later();
+  const before = checks();
+  assert.equal(await signIn('203.0.113.7', good), 'session');
+  assert.equal(checks() - before, 1);
 });
 
 test('20 sign-ins are checked at GitHub at once, and the others wait for their turn', async (t) => {
@@ -284,10 +335,11 @@ test('20 sign-ins are checked at GitHub at once, and the others wait for their t
   assert.equal(checked, 50);
 });
 
-test('a sign-in is not counted while GitHub does not answer', async (t) => {
-  const { server, signIn } = await signsIn(t);
+test('a sign-in is not counted as failed while GitHub does not answer, and its token is checked again', async (t) => {
+  const { server, signIn, checks } = await signsIn(t);
   const token = server.github.token('ann', { scopes: undefined, down: true });
-  for (let i = 0; i < 70; i++) assert.equal(await signIn('203.0.113.7', token), 'github');
+  for (let i = 0; i < 30; i++) assert.equal(await signIn('203.0.113.7', token), 'github');
+  assert.equal(checks(), 30);
   assert.equal(await signIn('203.0.113.7', server.github.token('ann')), 'session');
 });
 

@@ -32,11 +32,11 @@ import { hashToken } from './store.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const SIGN_IN_KEPT = 30 * DAY;
-const FAILED_MAX = 60;
-const FAILED_MAX_OF_ALL = 600;
-const FAILED_WITHIN = 10 * 60 * 1000;
-const SIGN_INS_AT_ONCE = 20;
-const ALL = 'all';
+const CHECKED_KEPT = 10 * 60 * 1000;
+const CHECKS_OF_KNOWN = 200;
+const CHECKS_OF_OTHERS = 100;
+const FAILED_MAX = 10;
+const CHECKS_AT_ONCE = 20;
 const UPLOAD_KEPT = DAY;
 const FIRST_LIMIT = 1_000_000_000;
 const DISK_LEFT = 5_000_000_000;
@@ -77,19 +77,18 @@ type PieceRow = { path: string; size: number };
 type OwnedTalk = { id: string; owner: number };
 type PartInfo = Omit<SealedPart, 'head'>;
 type Upload = { owner: number; file: string; n: number; stored: number; replaced: number };
-type Failed = { count: number; until: number };
+type Count = { count: number; until: number };
+type Checked = { user: Promise<GithubUser>; until: number };
 type GithubUser = { id: number; login: string; name: string | null; email: string | null; avatar_url: string | null };
 
 class Refusal extends Error {
   readonly status: number;
   readonly code: string;
-  readonly n: number | undefined;
 
-  constructor(status: number, code: string, message: string, n?: number) {
+  constructor(status: number, code: string, message: string) {
     super(message);
     this.status = status;
     this.code = code;
-    this.n = n;
   }
 }
 
@@ -97,6 +96,7 @@ const notFound = () => new Refusal(404, 'not-found', 'this was not found');
 const invalid = () => new Refusal(400, 'invalid', 'this request is not valid');
 const storageFull = (of: string) => new Refusal(507, 'storage-full', `the ${of} is full`);
 const taken = () => new Refusal(409, 'taken', 'another talk has this identifier');
+const isRefused = (e: unknown) => e instanceof Refusal && e.status === 403;
 const changed = () => new Refusal(409, 'changed', 'this was changed in the meantime');
 
 function answer(res: ServerResponse, status: number, data: unknown): void {
@@ -165,9 +165,10 @@ export class SyncServer {
   private readonly statements = new Map<string, StatementSync>();
   private readonly run = randomBytes(6).toString('base64url');
   private readonly waiting = new Map<string, Set<() => void>>();
-  private readonly failed = new Map<string, Failed>();
-  private readonly nextSignIns: (() => void)[] = [];
-  private signingIn = 0;
+  private readonly counts = new Map<string, Count>();
+  private readonly checked = new Map<string, Checked>();
+  private readonly nextChecks: (() => void)[] = [];
+  private checking = 0;
   private flushing: Promise<void> = Promise.resolve();
   private nextFlush: Promise<void> | null = null;
   private isFlushed = true;
@@ -197,7 +198,6 @@ export class SyncServer {
     const now = Date.now();
     this.all('DELETE FROM sign_ins WHERE time < ?', now - SIGN_IN_KEPT);
     this.all('DELETE FROM sessions WHERE time < ?', now - SIGN_IN_KEPT);
-    for (const [network, { until }] of this.failed) if (until <= now) this.failed.delete(network);
     this.together(() => {
       const left = this.all<OwnedTalk & { file: string }>(
         'SELECT talk AS id, owner, file FROM pieces p WHERE NOT EXISTS (SELECT 1 FROM parts WHERE talk = p.talk AND file = p.file) GROUP BY talk, owner, file HAVING max(time) < ?',
@@ -266,7 +266,7 @@ export class SyncServer {
     } catch (e) {
       req.resume();
       if (res.destroyed) return;
-      if (e instanceof Refusal) return answer(res, e.status, { code: e.code, error: e.message, n: e.n });
+      if (e instanceof Refusal) return answer(res, e.status, { code: e.code, error: e.message });
       this.log(`${req.method} ${url.pathname} failed: ${(e as Error).message}`);
       if (res.headersSent) res.destroy();
       else answer(res, 500, { code: 'failed', error: 'internal server error' });
@@ -337,38 +337,64 @@ export class SyncServer {
     }
   }
 
-  private failedOf(network: string): Failed {
-    const known = this.failed.get(network);
-    return known && known.until > Date.now() ? known : { count: 0, until: Date.now() + FAILED_WITHIN };
+  private countOf(what: string): number {
+    const known = this.counts.get(what);
+    return known && known.until > Date.now() ? known.count : 0;
   }
 
-  private async inTurn<T>(network: string, check: () => Promise<T>): Promise<T> {
-    if (this.signingIn < SIGN_INS_AT_ONCE) this.signingIn++;
-    else await new Promise<void>((begin) => this.nextSignIns.push(begin));
+  private add(what: string): void {
+    const count = this.countOf(what) + 1;
+    this.counts.set(what, { count, until: count > 1 ? this.counts.get(what)!.until : Date.now() + CHECKED_KEPT });
+  }
+
+  private isKnown(network: string): boolean {
+    const signIns = this.all<{ address: string }>('SELECT DISTINCT address FROM sign_ins WHERE time >= ?', Date.now() - SIGN_IN_KEPT);
+    return signIns.some(({ address }) => networkOf(address) === network);
+  }
+
+  private budgetOf(network: string, account?: AccountRow): string {
+    const own = `account ${account?.id}`;
+    if (account && !this.countOf(own)) return own;
+    const [all, max]: [string, number] = this.isKnown(network) ? ['known', CHECKS_OF_KNOWN] : ['others', CHECKS_OF_OTHERS];
+    if (this.countOf(network) >= FAILED_MAX || this.countOf(all) >= max)
+      throw new Refusal(429, 'too-many', 'too many sign-ins were checked, try again in a few minutes');
+    return all;
+  }
+
+  private async inTurn<T>(network: string, account: AccountRow | undefined, check: () => Promise<T>): Promise<T> {
+    this.budgetOf(network, account);
+    if (this.checking < CHECKS_AT_ONCE) this.checking++;
+    else await new Promise<void>((begin) => this.nextChecks.push(begin));
     try {
-      const { count } = this.failedOf(network);
-      if (count >= FAILED_MAX || (count > 0 && this.failedOf(ALL).count >= FAILED_MAX_OF_ALL))
-        throw new Refusal(429, 'too-many', 'too many sign-ins have failed, try again in a few minutes');
+      this.add(this.budgetOf(network, account));
       return await check().catch((e) => {
-        if (e instanceof Refusal && e.status === 403)
-          for (const from of [network, ALL]) {
-            const { count, until } = this.failedOf(from);
-            this.failed.set(from, { count: count + 1, until });
-          }
+        if (isRefused(e)) this.add(network);
         throw e;
       });
     } finally {
-      const begin = this.nextSignIns.shift();
+      const begin = this.nextChecks.shift();
       if (begin) begin();
-      else this.signingIn--;
+      else this.checking--;
     }
+  }
+
+  private userOf(req: IncomingMessage, token: string, check: () => Promise<GithubUser>): Promise<GithubUser> {
+    const now = Date.now();
+    for (const kept of [this.checked, this.counts]) for (const [what, { until }] of kept) if (until <= now) kept.delete(what);
+    const hash = hashToken(token);
+    const known = this.checked.get(hash);
+    if (known) return known.user;
+    const user = this.inTurn(networkOf(addressOf(req)), this.accountOf(req), check);
+    this.checked.set(hash, { user, until: now + CHECKED_KEPT });
+    user.catch((e) => isRefused(e) || this.checked.delete(hash));
+    return user;
   }
 
   private async signIn(req: IncomingMessage): Promise<string> {
     const { githubDesktopClientId: id, githubDesktopClientSecret: secret } = this.config;
     if (!id || !secret) throw new Refusal(503, 'closed', 'the desktop app is not registered at GitHub yet');
     const token = matching((await jsonOf(req)).token, TOKEN);
-    const user = await this.inTurn(networkOf(addressOf(req)), () => this.githubUser(token, id, secret));
+    const user = await this.userOf(req, token, () => this.githubUser(token, id, secret));
     const session = randomBytes(32).toString('base64url');
     const now = Date.now();
     this.together(() => {
@@ -414,12 +440,16 @@ export class SyncServer {
     return { ...user, email: user.email ?? (await ask<{ email: string; primary: boolean }[]>('/user/emails')).find(({ primary }) => primary)?.email ?? null };
   }
 
-  private signedIn(req: IncomingMessage): AccountRow {
-    const found = this.one<AccountRow>(
+  private accountOf(req: IncomingMessage): AccountRow | undefined {
+    return this.one<AccountRow>(
       'SELECT a.* FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.hash = ? AND s.time >= ?',
       bearerOf(req)?.hash ?? '',
       Date.now() - SIGN_IN_KEPT,
     );
+  }
+
+  private signedIn(req: IncomingMessage): AccountRow {
+    const found = this.accountOf(req);
     if (!found) throw new Refusal(401, 'signed-out', 'sign in first');
     return found;
   }
@@ -606,7 +636,7 @@ export class SyncServer {
       if (earlier) return earlier;
       this.writtenIn(box[0], id);
       const base = this.numberAt(id, query.get('base'));
-      if (base < talk.upto || base < talk.n - WINDOW) throw new Refusal(409, 'stale', 'this change is based on a text that is too old', talk.n);
+      if (base < talk.upto || base < talk.n - WINDOW) throw new Refusal(409, 'stale', 'this change is based on a text that is too old');
       this.charge(talk.owner, box.length + ROW_BYTES);
       const { n, time } = this.next(id);
       this.all(

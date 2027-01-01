@@ -46,6 +46,23 @@ async function scrolledThrough(page) {
   }
 }
 
+const slide = (heading, attributes = '') => `<section${attributes}>\n  <h2>${heading}</h2>\n</section>`;
+
+async function named(t, more, size = {}) {
+  const server = await talk(t, { deck: TALK.replace('</div>\n</div>', `${more}\n\n</div>\n</div>`), env: HELD });
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann', ...size });
+  await converge(server, [ann]);
+  await nameNow(ann, 'Start');
+  const write = (from, to) => {
+    assert.ok(server.read().includes(from));
+    writeFileSync(server.file, server.read().replace(from, to));
+  };
+  const shown = (rows) => ann.waitFor(`JSON.stringify(${ROWS}.map((r) => [r.querySelector('.kind').textContent, r.querySelector('.name').textContent, r.querySelector('.what').textContent, r.querySelector('.pic').shadowRoot?.querySelector('h2')?.textContent])) === ${JSON.stringify(JSON.stringify(rows.map(([kind, number, title]) => [kind, `Slide ${number}`, title, title])))}`, 60_000);
+  return { server, ann, write, shown };
+}
+
 async function styledIn(page, run) {
   await page.send('Tracing.start', { transferMode: 'ReturnAsStream', traceConfig: { includedCategories: ['devtools.timeline'] } });
   await run();
@@ -109,30 +126,35 @@ test('the pictures out of view of the list of changed slides are not drawn until
 
 for (const [where, size] of [['at desktop width', { width: 1280, height: 800 }], ['on a phone', { width: 390, height: 844, mobile: true }]]) {
   test(`${where}, the pictures show a changed slide, a vertical slide, a deleted slide, and a slide that is changed while History is open`, { timeout: 180_000 }, async (t) => {
-    const slide = (heading) => `<section>\n  <h2>${heading}</h2>\n</section>`;
-    const more = ['Gone', 'Three'].map(slide).join('\n\n');
-    const deck = TALK.replace('</div>\n</div>', `${more}\n\n<section>\n${['Down one', 'Down two'].map(slide).join('\n')}\n</section>\n\n</div>\n</div>`);
-    const server = await talk(t, { deck, env: HELD });
-    const browser = await launch({ offline: false });
-    t.after(() => browser.close());
-    const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann', ...size });
-    await converge(server, [ann]);
-    await nameNow(ann, 'Start');
-    const write = async (from, to) => {
-      assert.ok(server.read().includes(from));
-      writeFileSync(server.file, server.read().replace(from, to));
-    };
-    const shown = (rows) => ann.waitFor(`JSON.stringify(${ROWS}.map((r) => [r.querySelector('.kind').textContent, r.querySelector('.what').textContent, r.querySelector('.pic').shadowRoot?.querySelector('h2')?.textContent])) === ${JSON.stringify(JSON.stringify(rows.map(([kind, title]) => [kind, title, title])))}`, 60_000);
-    await write(slide('Gone'), '');
-    await write('Down two', 'Down two now');
-    await write('<h2>One', '<h2>One now');
+    const stack = `<section>\n${['Down one', 'Down two'].map((h) => slide(h)).join('\n')}\n</section>`;
+    const { server, ann, write, shown } = await named(t, [slide('Gone'), slide('Three'), stack].join('\n\n'), size);
+    write(slide('Gone'), '');
+    write('Down two', 'Down two now');
+    write('<h2>One', '<h2>One now');
     await converge(server, [ann]);
     await tapOn(ann, `document.querySelector('.beeson-session-clock')`);
-    await shown([['M', 'One now'], ['D', 'Gone'], ['M', 'Down two now']]);
-    await write('Three', 'Three now');
-    await shown([['M', 'One now'], ['D', 'Gone'], ['M', 'Three now'], ['M', 'Down two now']]);
-    await write('Three now', 'Three again');
-    await shown([['M', 'One now'], ['D', 'Gone'], ['M', 'Three again'], ['M', 'Down two now']]);
+    await shown([['M', 1, 'One now'], ['D', 3, 'Gone'], ['M', 5, 'Down two now']]);
+    write('Three', 'Three now');
+    await shown([['M', 1, 'One now'], ['D', 3, 'Gone'], ['M', 3, 'Three now'], ['M', 5, 'Down two now']]);
+    write('Three now', 'Three again');
+    await shown([['M', 1, 'One now'], ['D', 3, 'Gone'], ['M', 3, 'Three again'], ['M', 5, 'Down two now']]);
     clean(ann);
   });
 }
+
+test('a hidden slide and the slide after it, which have the same number, each have a row, and the rows stay in the list when History is opened again', { timeout: 180_000 }, async (t) => {
+  const { server, ann, write, shown } = await named(t, [slide('Aside', ' data-visibility="hidden"'), slide('Three')].join('\n\n'));
+  write('Aside', 'Aside now');
+  write('Three', 'Three now');
+  await converge(server, [ann]);
+  await openPane(ann);
+  await shown([['M', 3, 'Aside now'], ['M', 3, 'Three now']]);
+  await ann.evaluate(`(window.__moved = 0, new MutationObserver((records) => (window.__moved += records.length)).observe(${LISTED}, { childList: true }), true)`);
+  await press(ann, HISTORY_KEY);
+  await ann.waitFor(`!(${SHOWN})`);
+  await press(ann, HISTORY_KEY);
+  await ann.waitFor(SHOWN);
+  await frames(ann);
+  assert.equal(await ann.evaluate('window.__moved'), 0, 'the rows are put in again');
+  clean(ann);
+});

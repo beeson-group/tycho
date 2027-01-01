@@ -250,14 +250,39 @@ test('failed sign-ins that are sent at once are counted before the next ones are
   assert.ok(checks() < 80, `${checks()} sign-ins were checked`);
 });
 
-test('600 failed sign-ins of all addresses together are checked at GitHub in ten minutes', async (t) => {
+test('after 600 failed sign-ins of all addresses together, only an address without a failed sign-in is still checked', async (t) => {
   const { server, signIn, checks } = await signsIn(t);
-  for (let i = 0; i < 60; i++) await Promise.all(Array.from({ length: 10 }, (_, k) => signIn(`2001:db8:1:${(10 * i + k).toString(16)}::1`)));
+  for (let i = 0; i < 60; i++) await Promise.all(Array.from({ length: 10 }, (_, k) => signIn(`2001:db8:1:${k}::1`)));
+  for (let k = 0; k < 10; k++) assert.equal(await signIn(`2001:db8:1:${k}::1`), 'too-many');
   assert.equal(checks(), 600);
-  assert.equal(await signIn('2001:db8:2::1'), 'too-many');
-  assert.equal(checks(), 600);
-  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 10 * 60 * 1000 });
   assert.equal(await signIn('2001:db8:2::1', server.github.token('ann')), 'session');
+  assert.equal(await signIn('2001:db8:3::1'), 'token');
+  assert.equal(await signIn('2001:db8:3::1', server.github.token('ben')), 'too-many');
+  assert.equal(checks(), 602);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 10 * 60 * 1000 });
+  assert.equal(await signIn('2001:db8:3::1', server.github.token('ben')), 'session');
+});
+
+test('20 sign-ins are checked at GitHub at once, and the others wait for their turn', async (t) => {
+  const { server, signIn } = await signsIn(t);
+  const tokens = Array.from({ length: 50 }, (_, i) => server.github.token(`person${i}`));
+  const { promise, resolve } = Promise.withResolvers();
+  const { fetch } = globalThis;
+  let checked = 0;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (url.startsWith(server.github.url) && url.endsWith('/token')) {
+      checked++;
+      await promise;
+    }
+    return fetch(url, init);
+  });
+  const answers = Promise.all(tokens.map((token, i) => signIn(`203.0.113.${i}`, token)));
+  for (let i = 0; checked < 20 || i < 20; i++) await (await fetch(`${server.url}/api/sync/account`)).text();
+  const atOnce = checked;
+  resolve();
+  assert.deepEqual(new Set(await answers), new Set(['session']));
+  assert.equal(atOnce, 20);
+  assert.equal(checked, 50);
 });
 
 test('a sign-in is not counted while GitHub does not answer', async (t) => {

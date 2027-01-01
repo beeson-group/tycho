@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { click, clickText, editorPage, frames, press, render, saveAndReopen, type } from './helpers/editor.mjs';
+import { click, clickText, frames, press, render, saveAndReopen, type } from './helpers/editor.mjs';
 
 describe('a paste on a slide without its sources', () => {
   const DECK = 'test/pages/editor-r31-1.html';
@@ -469,7 +469,7 @@ describe('a paste on the slide of its sources', () => {
   }
 });
 
-describe('the Flip row following the picture shown', () => {
+describe('repeated pastes in the flow', () => {
 
   let browser;
   let server;
@@ -484,7 +484,6 @@ describe('the Flip row following the picture shown', () => {
 
   const js = (v) => JSON.stringify(v);
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
-  const exec = (page, id) => page.evaluate(`window.BeesonEditor.exec(${js(id)}).then(() => true)`);
   const undoLabel = (page) => page.evaluate('window.BeesonEditor.state("edit.undo").label');
   const undo = async (page) => {
     await page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
@@ -494,110 +493,6 @@ describe('the Flip row following the picture shown', () => {
     await page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
     await frames(page);
   };
-
-  const FIGURE = 'test/pages/editor-figure.html';
-  const IMG = 'section.present figure img';
-
-  async function figurePage(t, platform) {
-    const page = await editorPage(browser, { deck: FIGURE, query: `edit&still&edit-platform=${platform}`, page: { width: 1600, height: 1000 }, clear: true });
-    t.after(() => page.close().catch(() => {}));
-    if (!(await page.evaluate(`window.BeesonEditor.state('shell.format').checked`))) await exec(page, 'shell.format');
-    await page.evaluate('Reveal.slide(1)');
-    await frames(page);
-    return page;
-  }
-
-  const PANE = `(() => {
-  const root = document.querySelector('#beeson-edit-panel-format .ed-panes');
-  const shown = (el) => !el.hidden && el.getClientRects().length > 0 && getComputedStyle(el).display !== 'none';
-  return {
-    pane: root?.dataset.pane ?? null,
-    sections: [...(root?.querySelectorAll('.ed-sec') ?? [])].filter(shown).map((s) => s.querySelector(':scope > h5')?.textContent ?? ''),
-    commands: [...(root?.querySelectorAll('[data-command]') ?? [])].filter(shown).map((b) => b.dataset.command),
-  };
-})()`;
-  const pane = async (page) => {
-    await frames(page);
-    return page.evaluate(PANE);
-  };
-  const fresh = async (page) => {
-    await exec(page, 'shell.format');
-    await exec(page, 'shell.format');
-    return pane(page);
-  };
-  const flips = (p) => p.commands.filter((c) => c.startsWith('arrange.flip'));
-  const FLIPS = ['arrange.flipHorizontal', 'arrange.flipVertical'];
-  const shown = (page) => page.evaluate(`document.querySelector(${js(IMG)}).getBoundingClientRect().width > 0`);
-  const arrangeTab = async (page) => {
-    await click(page, '#beeson-edit-panel-format .ed-tabs button:nth-child(2)');
-    await frames(page);
-    assert.equal((await pane(page)).pane, 'arrange');
-  };
-  const shownInDark = async (page) => {
-    await click(page, '#beeson-edit-panel-format button[data-command="figure.mode.dark"]');
-    await sleep(150);
-    await frames(page);
-  };
-  const flipMode = async (page) => {
-    await press(page, 'D');
-    await sleep(150);
-    await frames(page);
-  };
-
-  async function followed(page, image, what) {
-    assert.equal(await shown(page), image, `the image is not ${image ? 'shown' : 'hidden'} ${what}`);
-    const kept = await pane(page);
-    assert.equal(kept.pane, 'arrange');
-    assert.deepEqual(flips(kept), image ? FLIPS : [], `the row Flip of the kept Arrange pane does not follow the image ${what}: ${js(kept.commands)}`);
-    assert.deepEqual(kept, await fresh(page), `the kept Arrange pane is not the pane built fresh ${what}`);
-  }
-
-  for (const platform of ['other']) {
-    test(`1: the row Flip of the Arrange pane is shown once a flip of the mode shows the image (${platform})`, async (t) => {
-      const page = await figurePage(t, platform);
-      await click(page, IMG);
-      await frames(page);
-      await shownInDark(page);
-      await flipMode(page);
-      await arrangeTab(page);
-      await followed(page, false, 'in light mode after Shown in Dark');
-      await flipMode(page);
-      await followed(page, true, 'after the flip back to dark mode');
-      await click(page, '#beeson-edit-panel-format button[data-command="arrange.flipHorizontal"]');
-      await frames(page);
-      assert.equal(await undoLabel(page), 'Undo Flip Horizontal');
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`1: the row Flip of the Arrange pane follows an undo and a redo of Shown in Dark (${platform})`, async (t) => {
-      const page = await figurePage(t, platform);
-      await flipMode(page);
-      await click(page, IMG);
-      await frames(page);
-      await shownInDark(page);
-      await arrangeTab(page);
-      await followed(page, false, 'in light mode after Shown in Dark');
-      await press(page, 'Mod+Z');
-      await sleep(200);
-      await followed(page, true, 'after the undo of Shown in Dark');
-      await press(page, 'Mod+Shift+Z');
-      await sleep(200);
-      await followed(page, false, 'after the redo of Shown in Dark');
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`1: the row Flip of the Arrange pane is hidden once a flip of the mode hides the image (${platform})`, async (t) => {
-      const page = await figurePage(t, platform);
-      await click(page, IMG);
-      await frames(page);
-      await shownInDark(page);
-      await arrangeTab(page);
-      await followed(page, true, 'in dark mode after Shown in Dark');
-      await flipMode(page);
-      await followed(page, false, 'after the flip to light mode');
-      assert.deepEqual(page.errors, []);
-    });
-  }
 
   const FLOW = 'test/pages/editor-r33-1.html';
 

@@ -340,7 +340,7 @@ export function install(app: App): void {
     const tile = target.closest('.beeson-edit-sorter .tile');
     if (tile) return { kind: 'slide', target: tileSlide.get(tile) ?? null };
     if (target.closest('.beeson-edit-canvas')) return { kind: 'canvas', target: app.current() };
-    const handle = target.closest('.beeson-handle') ? overlay().current() : target.closest('.beeson-grip, .beeson-rotor') ? (app.selection.elements()[0] ?? null) : null;
+    const handle = target.closest('.beeson-handle') ? overlay().current() : target.closest('.beeson-grip') ? (app.selection.elements()[0] ?? null) : null;
     if (!handle && !target.closest('.reveal:not(.beeson-peek)')) return null;
     const el = handle ?? app.move.movableOf(target);
     const host = app.hostOf(target);

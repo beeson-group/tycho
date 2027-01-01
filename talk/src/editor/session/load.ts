@@ -1,6 +1,6 @@
 import type { App } from '../app.ts';
 import type { Entry } from '../../session/client/handover.ts';
-import { turnersOf } from '../canvas/drag.ts';
+import { groupAngle } from '../canvas/drag.ts';
 import { groupFrame } from '../canvas/frames.ts';
 import { frameOf } from '../canvas/hit.ts';
 import { download, fileName } from '../file/files.ts';
@@ -77,7 +77,7 @@ function groups(app: App, els: Element[]): { els: Element[]; shape: Shape }[] {
   for (const members of ids.values()) {
     if (members.length < 2 || !W || !H) continue;
     const f = frameOf(app);
-    const deg = turnersOf(app, members)?.[0].angle ?? 0;
+    const deg = groupAngle(members);
     const b = groupFrame(members, deg);
     out.push({ els: members, shape: { x: (b.left - f.left) / f.scale / W, y: (b.top - f.top) / f.scale / H, w: b.width / f.scale / W, h: b.height / f.scale / H, deg, grow: 0 } });
   }

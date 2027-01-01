@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { applyOn, sessionPage } from './helpers/apply.mjs';
-import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 
 let browser;
 let server;
@@ -434,3 +434,17 @@ for (const platform of ['other']) {
     assert.deepEqual(page.errors, []);
   });
 }
+
+test('a thumbnail drawn during a drag is made only from typeset formulas', async (t) => {
+  const page = await load(t, 'other', { n: 4 });
+  await sleep(150);
+  await click(page, '.reveal section.present figure.figure-box > img');
+  const grip = await center(page, '.beeson-grip[data-handle="se"]:not([hidden])');
+  await drag(page, grip, { dx: -120, dy: -40, hold: true });
+  await sleep(1500);
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: grip.x - 120, y: grip.y - 40, button: 'left', clickCount: 1 });
+  await sleep(800);
+  await noRawTex(page);
+  assert.ok(await page.evaluate(`!!document.querySelectorAll('.beeson-edit-nav .row .pic')[4].shadowRoot.querySelector('mjx-container')`), 'the thumbnail of slide 5 is not drawn with its typeset formulas');
+  assert.deepEqual(page.errors, []);
+});

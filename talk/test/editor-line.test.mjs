@@ -5,7 +5,7 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { attributeProblem, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { boxOf, distance, fixHeads, lineText, stepped } from '../src/editor/commands/line.ts';
-import { byteExact, click, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, click, drag, frames, press, render, saveAndReopen, state } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -639,7 +639,7 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       await roundTrip(page);
     });
 
-    if (platform === 'other') test(`a nudge, a duplicate, a paste, a group, a lock, the order, a flip, and a turn act on a curve as on a line, on ${platform}`, async (t) => {
+    if (platform === 'other') test(`a nudge, a duplicate, a paste, a group, a lock, and the order act on a curve as on a line, on ${platform}`, async (t) => {
       const page = await load(t, platform);
       await curve(page);
       await frames(page);
@@ -689,18 +689,10 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       assert.deepEqual((await grips(page)).map((x) => [x.end, x.locked]), [['1', true], ['2', true], ['bend', true]]);
       await undo(page);
       await byteExact(page);
-      for (const [id, on] of [['arrange.order.back', true], ['arrange.setRotation', true], ['arrange.flipHorizontal', false], ['arrange.flipVertical', false]]) {
-        assert.equal((await state(page, id)).enabled, on, id);
-      }
+      assert.equal((await state(page, 'arrange.order.back')).enabled, true);
       await exec(page, 'arrange.order.back');
       await frames(page);
       assert.match(await render(page), /<svg class="line"[^>]*z-index: -1[^\n]*<path d="M0 /);
-      await undo(page);
-      await byteExact(page);
-      await exec(page, 'arrange.setRotation', { deg: 30 });
-      await frames(page);
-      [l] = await lines(page);
-      assert.equal(l.rotate, '30deg');
       await roundTrip(page);
     });
   }
@@ -967,10 +959,6 @@ describe('line ends attached to elements', () => {
       const grip = await page.evaluate(`(() => { const g = [...document.querySelectorAll('.beeson-grip')].find((g) => g.dataset.handle === 'e' && g.getClientRects().length); if (!g) return null; const r = g.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
       assert.ok(grip, 'the east grip of the box is not shown');
       await drag(page, grip, { dx: 80, dy: 0, steps: 8 });
-    }],
-    ['a turn', async (page) => {
-      await click(page, await screen(page, 399, 500));
-      await exec(page, 'arrange.setRotation', { deg: 30 });
     }],
     ['Align Bottom', async (page) => {
       await click(page, await screen(page, 399, 500));
@@ -1269,223 +1257,6 @@ describe('line ends attached to elements', () => {
       await sleep(100);
       assert.equal((await page.evaluate('window.BeesonEditor.selection()')).length, 2);
       assert.deepEqual(await shownButtons(page), [], 'a button is shown for two selected lines');
-      assert.deepEqual(page.errors, []);
-    });
-  }
-});
-
-describe('attached lines are not turned until detached', () => {
-  const PLATFORMS = ['mac', 'other'];
-  const DECK = 'test/pages/editor-r36-3.html';
-  const SOURCE = readFileSync(DECK, 'utf8');
-  const [GLUED, TURNED] = [0, 1];
-  const SLIDE = '.reveal .slides > section.present';
-  const PANEL = '#beeson-edit-panel-format';
-  const ANGLE = '#beeson-edit-num-angle';
-  const WHY = 'Detach the line to turn it';
-  const TURNS = ['arrange.setRotation', 'arrange.resetRotation', 'arrange.rotateLeft', 'arrange.rotateRight'];
-
-  let browser;
-  let server;
-  before(async () => {
-    browser = await launch({ offline: false });
-    server = await serve('.');
-  });
-  after(async () => {
-    await browser?.close();
-    server?.close();
-  });
-
-  const js = (v) => JSON.stringify(v);
-  const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
-  const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
-  const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
-  const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}, ${js(arg ?? null)} ?? undefined)).then(() => true)`);
-  const call = (page, fn, ...args) => page.evaluate(`(${fn})(${args.map(js).join(', ')})`);
-
-  async function load(t, platform, slide = GLUED) {
-    const page = await browser.newPage({ width: 1600, height: 1000 });
-    t.after(() => page.close().catch(() => {}));
-    const url = `${server.origin}/${DECK}?edit&still&edit-platform=${platform}`;
-    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
-    await page.goto(url);
-    await page.waitFor(deckSettled);
-    await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
-    assert.deepEqual((await page.evaluate(`window.BeesonEditor.open(${js(SOURCE)})`)).problems, []);
-    await page.evaluate(`Reveal.slide(${slide})`);
-    await sleep(150);
-    return page;
-  }
-
-  function screenOf(p) {
-    const s = document.querySelector('.reveal .slides');
-    const r = s.getBoundingClientRect();
-    const k = r.width / s.offsetWidth;
-    return { x: r.left + p.x * k, y: r.top + p.y * k };
-  }
-  const screen = (page, x, y) => call(page, screenOf, { x, y });
-  const ON_ARROW = [853, 454];
-  const ON_QUARTER = [686, 475];
-  const ON_LOOSE = [900, 950];
-  const ON_BOX = [399, 500];
-
-  const lines = (page) => page.evaluate(`[...document.querySelector(${js(SLIDE)}).querySelectorAll('svg.line')].map((svg) => ({ from: svg.getAttribute('data-from'), to: svg.getAttribute('data-to'), rotate: svg.style.rotate }))`);
-
-  async function select(page, ...points) {
-    for (const [i, [x, y]] of points.entries()) await click(page, await screen(page, x, y), { modifiers: i ? 'Shift' : '' });
-    await frames(page);
-    await sleep(100);
-    assert.equal((await page.evaluate('window.BeesonEditor.selection()')).length, points.length);
-  }
-
-  async function showTab(page, name) {
-    await page.evaluate(`[...document.querySelectorAll('.ed-tabs button')].find((b) => b.textContent.trim() === ${js(name)})?.click()`);
-    await frames(page);
-  }
-  async function arrangeTab(page) {
-    await showTab(page, 'Arrange');
-    await page.waitFor(`document.querySelector(${js(ANGLE)}) !== null`);
-  }
-
-  const angleField = (page) => page.evaluate(`(() => {
-  const input = document.querySelector(${js(ANGLE)});
-  const box = input.closest('.ed-num');
-  return { disabled: input.disabled, dimmed: box.classList.contains('off'), title: box.title, value: input.value };
-})()`);
-
-  async function typeAngle(page, deg) {
-    await click(page, ANGLE);
-    await page.evaluate(`document.querySelector(${js(ANGLE)}).select()`);
-    await type(page, String(deg));
-    await press(page, 'Tab');
-    await sleep(150);
-  }
-
-  async function menuTurns(page, x, y) {
-    await click(page, await screen(page, x, y), { button: 'right' });
-    await sleep(100);
-    const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => [i.querySelector('.label')?.textContent ?? i.textContent.trim(), i.getAttribute('aria-disabled') === 'true'])`);
-    await page.evaluate('window.BeesonEditorShell.closeMenus()');
-    return Object.fromEntries(items.filter(([label]) => /^Rotate (Left|Right) 90°$/.test(label)));
-  }
-
-  async function refused(page, at = ON_QUARTER) {
-    for (const id of TURNS) assert.equal((await state(page, id)).enabled, false, `${id} is enabled on a glued line`);
-    const field = await angleField(page);
-    assert.equal(field.disabled, true, 'the field Angle is not dimmed on a glued line');
-    assert.equal(field.dimmed, true, 'the control of the field Angle is not dimmed');
-    assert.equal(field.title, WHY, 'the field Angle does not give the reason');
-    if (at) assert.deepEqual(await menuTurns(page, ...at), { 'Rotate Left 90°': true, 'Rotate Right 90°': true }, 'a quarter turn of the menu of the line is not dimmed');
-    assert.equal(await page.evaluate(`[...document.querySelectorAll('.beeson-rotor')].some((r) => r.getClientRects().length > 0)`), false, 'a handle of a turn is shown on a glued line');
-    const before = await render(page);
-    const undoable = (await state(page, 'edit.undo')).enabled;
-    for (const id of TURNS) {
-      await exec(page, id, id === 'arrange.setRotation' ? { deg: 30 } : undefined);
-      await sleep(50);
-      assert.equal(await render(page), before, `${id} changed the file of a glued line`);
-    }
-    await typeAngle(page, 30);
-    assert.equal(await render(page), before, 'a typed angle changed the file of a glued line');
-    assert.equal((await state(page, 'edit.undo')).enabled, undoable, 'a refused turn made an entry of the history');
-  }
-
-  for (const platform of PLATFORMS) {
-    test(`item 2: the turns of a line glued at both ends are dimmed and leave the file untouched (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await select(page, ON_ARROW);
-      await arrangeTab(page);
-      await refused(page);
-      assert.equal(await render(page), SOURCE);
-      assert.deepEqual(await lines(page), [{ from: 'a1 1 0.5', to: 'a2 0 0.5', rotate: '' }, { from: null, to: null, rotate: '' }]);
-      await select(page, ON_ARROW);
-      await showTab(page, 'Line');
-      assert.match(await page.evaluate(`document.querySelector(${js(PANEL)}).innerText`), /Connections/, 'the section Connections is gone');
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`item 2: Reset Rotation of a turned line glued at both ends is dimmed (${platform})`, async (t) => {
-      const page = await load(t, platform, TURNED);
-      const from = await screen(page, 700, 300);
-      const to = await screen(page, 1000, 620);
-      await drag(page, from, { dx: to.x - from.x, dy: to.y - from.y, steps: 10 });
-      await frames(page);
-      assert.deepEqual(await page.evaluate('window.BeesonEditor.selection().map((el) => el.localName)'), ['svg']);
-      await arrangeTab(page);
-      assert.equal((await angleField(page)).value, '20');
-      assert.equal((await lines(page))[0].rotate, '20deg');
-      await refused(page, null);
-      assert.equal(await render(page), SOURCE);
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`item 2: the turns of a line glued at one end are dimmed, and the line is turned after Detach (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await select(page, ON_ARROW);
-      await exec(page, 'line.detach.end');
-      await sleep(100);
-      assert.deepEqual((await lines(page))[0], { from: 'a1 1 0.5', to: null, rotate: '' });
-      await arrangeTab(page);
-      await refused(page);
-      await select(page, ON_ARROW);
-      await arrangeTab(page);
-      await exec(page, 'line.detach.start');
-      await sleep(100);
-      const loose = await render(page);
-      assert.deepEqual((await lines(page))[0], { from: null, to: null, rotate: '' });
-      assert.equal(await page.evaluate(`document.querySelector(${js(SLIDE)}).querySelectorAll('[data-anchor]').length`), 0);
-      for (const id of ['arrange.setRotation', 'arrange.rotateLeft', 'arrange.rotateRight']) assert.equal((await state(page, id)).enabled, true, `${id} is dimmed after Detach`);
-      const field = await angleField(page);
-      assert.equal(field.disabled, false, 'the field Angle is dimmed after Detach');
-      assert.equal(field.title, '');
-      await typeAngle(page, 30);
-      assert.equal((await lines(page))[0].rotate, '30deg', 'a typed angle does not turn the line after Detach');
-      const turned = await render(page);
-      assert.notEqual(turned, loose);
-      await undo(page);
-      assert.equal(await render(page), loose, 'one undo does not take the turn back');
-      await redo(page);
-      assert.equal(await render(page), turned, 'a redo does not turn the line again');
-      assert.equal((await state(page, 'arrange.resetRotation')).enabled, true);
-      const { text } = await saveAndReopen(page, `r36-3-${platform}.html`);
-      assert.equal(text, turned);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  for (const platform of PLATFORMS) {
-    for (const [name, other] of [['a box', ON_BOX], ['a loose line', ON_LOOSE]]) {
-      if (platform === 'other') test(`item 2: a glued line selected with ${name} is turned as before (${platform})`, async (t) => {
-        const page = await load(t, platform);
-        await select(page, ON_ARROW, other);
-        await arrangeTab(page);
-        for (const id of ['arrange.setRotation', 'arrange.rotateLeft', 'arrange.rotateRight']) assert.equal((await state(page, id)).enabled, true, `${id} is dimmed on a mixed selection`);
-        const field = await angleField(page);
-        assert.equal(field.disabled, false, 'the field Angle is dimmed on a mixed selection');
-        assert.equal(field.title, '');
-        await typeAngle(page, 30);
-        assert.equal((await lines(page))[0].rotate, '30deg', 'the glued line is not turned with the other element');
-        const turned = await render(page);
-        assert.notEqual(turned, SOURCE);
-        await undo(page);
-        assert.equal(await render(page), SOURCE, 'one undo does not take the turn back');
-        await redo(page);
-        assert.equal(await render(page), turned, 'a redo does not turn the selection again');
-        assert.deepEqual(page.errors, []);
-      });
-    }
-  }
-
-  for (const platform of ['other']) {
-    test(`item 3: a glued line dragged whole is let go and turned by the field (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await drag(page, await screen(page, ...ON_ARROW), { dx: 40, dy: 60, steps: 8 });
-      await sleep(150);
-      const [moved] = await lines(page);
-      assert.deepEqual([moved.from, moved.to], [null, null], 'a drag of the whole line keeps the glue of an end');
-      await arrangeTab(page);
-      assert.equal((await angleField(page)).disabled, false);
-      await typeAngle(page, 15);
-      assert.equal((await lines(page))[0].rotate, '15deg');
       assert.deepEqual(page.errors, []);
     });
   }

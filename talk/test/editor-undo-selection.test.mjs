@@ -393,7 +393,6 @@ describe('undo of a resize, move, or turn', () => {
   const SECTIONS = [...readFileSync(LAYOUTS, 'utf8').matchAll(/<section[\s\S]*?<\/section>/g)].map((m) => m[0]);
   const MATH = SECTIONS.findIndex((s) => s.includes('<h2>Math, an ordered list, and a zone</h2>'));
   const FIGURE_BOX_IMG = '.reveal section.present .figure-box > img';
-  const FIG = '.reveal section.present figure.figure-box';
 
   let browser;
   let server;
@@ -496,7 +495,7 @@ describe('undo of a resize, move, or turn', () => {
       }
     });
 
-    test(`${platform}: an undo and a redo of a resize, a move, and a rotation of a figure select the figure`, async () => {
+    test(`${platform}: an undo and a redo of a resize and a move of a figure select the figure`, async () => {
       const page = await editor(platform);
       await selectFigure(page, FIGURE_BOX_IMG);
       await frames(page);
@@ -530,20 +529,6 @@ describe('undo of a resize, move, or turn', () => {
         const d = await drawn(page);
         assert.equal(d.frames.length, 1, `after the ${what} of the move, ${d.frames.length} frames are drawn`);
         if (what === 'undo') await framedOnce(page, ref, 'after the undo of the move');
-      }
-      await undo(page);
-      await byteExact(page);
-      const rotor = await boxOf(page, '.beeson-rotor');
-      const fig = await boxOf(page, FIG);
-      await drag(page, { x: rotor.left + rotor.width / 2, y: rotor.top + rotor.height / 2 }, { dx: fig.width / 2, dy: fig.height / 3 });
-      await frames(page);
-      assert.match(await render(page), /rotate: \d+deg/, 'the rotation is not written');
-      for (const [step, what] of [[undo, 'undo'], [redo, 'redo']]) {
-        await step(page);
-        await frames(page);
-        assert.deepEqual(await selected(page), ['figure.figure-box.fragment'], `the ${what} of the rotation does not select the figure`);
-        const d = await drawn(page);
-        assert.equal(d.frames.length, 1, `after the ${what} of the rotation, ${d.frames.length} frames are drawn`);
       }
       await undo(page);
       await byteExact(page);

@@ -584,7 +584,7 @@ describe('the inspector and toolbar fit the window', () => {
           await arrangeTab(page);
           const labels = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector .panel.format .ed-btn')].map((b) => b.textContent.trim())`);
           assert.ok(labels.includes('Evenly'), `the Arrange pane does not show Evenly at ${width} px`);
-          if (clicks === 2) assert.ok(labels.includes('Flip Horizontal'), `the picture is not selected at ${width} px`);
+          assert.equal(await page.evaluate('window.BeesonEditor.selection()[0].localName'), clicks === 2 ? 'img' : 'figure', `the selection at ${width} px after ${clicks} clicks`);
           const { cut, scroll } = await cutControls(page);
           assert.deepEqual(cut, [], `controls are cut at the right edge of the inspector at ${width} px after ${clicks} clicks`);
           assert.ok(scroll <= 0, `the Format tab scrolls ${scroll} px sideways at ${width} px after ${clicks} clicks`);

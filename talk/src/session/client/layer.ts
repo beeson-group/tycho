@@ -10,7 +10,7 @@ const FLAGS = 2;
 const OUT = [4, 8];
 const HIT = 32;
 const FLAG = 21;
-const GESTURE = ['beeson-dragging', 'beeson-sizing', 'beeson-rotating'];
+const GESTURE = ['beeson-dragging', 'beeson-sizing'];
 const TONES = ['--data-2', '--data-3', '--data-5', '--data-7'];
 
 const CSS = `

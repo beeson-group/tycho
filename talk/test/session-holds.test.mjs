@@ -203,11 +203,11 @@ test('a paragraph style, a list style, or Paste Style over a text selection from
 
 const STYLE = (expression) => `${expression}.getAttribute('style')`;
 
-test('a drag of the move handle, the rotate handle, or a grip of a locked paragraph is refused, also by a touch on a phone, and the holder keeps typing', { timeout: 300_000 }, async (t) => {
+test('a drag of the move handle or a grip of a locked paragraph is refused, also by a touch on a phone, and the holder keeps typing', { timeout: 300_000 }, async (t) => {
   const { server, pages: [ana, ben, cy] } = await session(t, ['Ana', 'Ben', 'Cy'], { pages: [{}, {}, { width: 390, height: 844, mobile: true }] });
   for (const page of [ana, ben, cy]) await show(page, 'Two');
   await holding(ana, ben, SECOND, ' typed');
-  for (const handle of ['.beeson-handle', '.beeson-rotor', '.beeson-grip[data-handle="e"]']) {
+  for (const handle of ['.beeson-handle', '.beeson-grip[data-handle="e"]']) {
     await select(ben, SECOND);
     await frame(ben);
     await unbubble(ben);

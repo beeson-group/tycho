@@ -1,10 +1,9 @@
 import type { App } from '../app.ts';
 import type { Command } from '../commands.ts';
-import { angleOf, apartOf, locked, pivotOf, placeOf, record, seenCenter, spinOf, spunEls, turn, turnMember, turnedEls, turnersOf, withTwins } from '../canvas/drag.ts';
-import { LINE, MOVABLE, OUTSIDE, objectOf, objectsOf, turnable, twinOf } from '../canvas/hit.ts';
+import { locked } from '../canvas/drag.ts';
+import { LINE, MOVABLE, OUTSIDE, objectsOf, twinOf } from '../canvas/hit.ts';
 import { stateOf } from '../tags.ts';
 import { groupOf, groupUsed, groupValue, groupsOf, scopeOf, setScope, within } from '../model/groups.ts';
-import { attachedTo } from '../model/attach.ts';
 
 export type Order = 'front' | 'forward' | 'backward' | 'back';
 
@@ -537,15 +536,6 @@ export async function lockEls(app: App, els: Element[], on: boolean): Promise<vo
   await app.history.transact(on ? 'Lock' : 'Unlock', () => setLock(app, on, els));
 }
 
-export { angleOf };
-
-export const attachedLines = (els: Element[]): boolean => els.length > 0 && els.every((el) => el.matches(LINE) && (attachedTo(el, 'from').length > 0 || attachedTo(el, 'to').length > 0));
-
-export function groupAngle(app: App, els: Element[]): number | null {
-  const turners = turnersOf(app, els);
-  return turners ? turners[0].angle : null;
-}
-
 export function enterGroup(app: App, el: Element): void {
   const g = el.closest('[data-group]') ?? el;
   const list = groupsOf(g), d = within(g) ? scopeOf().length : 0;
@@ -677,58 +667,6 @@ export function commands(app: App): Command[] {
       enabled: (app) => objectEls(app).length > 0,
       undoable: true,
       run: (app) => setLock(app, !objectEls(app).every(locked)),
-    },
-    {
-      id: 'arrange.setRotation',
-      label: 'Rotate',
-      enabled: (app) => selectedEls(app).some(turnable) && !attachedLines(selectedEls(app)),
-      run: (app, arg) => {
-        const a = (arg ?? {}) as { deg?: number; els?: Element[] };
-        if (typeof a.deg !== 'number' || !Number.isFinite(a.deg)) return;
-        const deg = ((Math.round(a.deg) % 360) + 360) % 360;
-        const els = (a.els ?? selectedEls(app)).filter((el) => el.isConnected);
-        const turned = (els: Element[], run: () => void) => {
-          const moved = withTwins(app, els);
-          const from = new Map(moved.map((el) => [el, placeOf(el)]));
-          run();
-          record(app, 'rotate', moved.map((el) => ({ el, from: from.get(el) as ReturnType<typeof placeOf>, to: placeOf(el) })));
-          app.invalidate('content');
-        };
-        const turners = turnersOf(app, els);
-        if (turners) {
-          const pivot = pivotOf(turners.map((t) => t.el), turners[0].angle);
-          turned(turnedEls(turners), () => {
-            for (const t of turners) turnMember(app, t, pivot, deg - turners[0].angle);
-          });
-          return;
-        }
-        const apart = apartOf(app, els);
-        if (apart?.some((t) => t.group)) {
-          turned(turnedEls(apart), () => {
-            for (const t of apart) turnMember(app, t, t.group?.pivot ?? t.center, deg - (t.group?.angle ?? t.angle));
-          });
-          return;
-        }
-        const pairs = els.filter((el) => turnable(el)).map((el) => {
-          const spin = spinOf(el);
-          return { spin, carrier: objectOf(app, spin) };
-        }).filter((t) => !locked(t.spin) && !locked(t.carrier));
-        turned([...new Set(pairs.flatMap((t) => [...spunEls(t.spin), t.carrier]))], () => {
-          for (const t of pairs) turn(app, t.spin, t.carrier, deg, seenCenter(app, t.spin));
-        });
-      },
-    },
-    {
-      id: 'arrange.resetRotation',
-      label: 'Reset Rotation',
-      menu: { bar: 'Arrange', group: 'reset', order: 12 },
-      enabled: (app) => {
-        const els = selectedEls(app);
-        if (attachedLines(els)) return false;
-        const group = groupAngle(app, els);
-        return group !== null ? group !== 0 : els.some((el) => turnable(el) && angleOf(el) !== 0);
-      },
-      run: (app) => app.commands.run('arrange.setRotation', { deg: 0 }),
     },
   );
   return list;

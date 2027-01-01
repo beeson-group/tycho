@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LAYOUT_GUIDES, lockedAxis, resizeBox, snapAngle, snapMove, snapResize } from '../src/editor/canvas/snap.ts';
+import { LAYOUT_GUIDES, lockedAxis, resizeBox, snapMove, snapResize } from '../src/editor/canvas/snap.ts';
 
 const slide = { width: 1920, height: 1080 };
 const box = (left, top, width, height) => ({ left, top, width, height });
@@ -115,15 +115,4 @@ test('a resize snaps the size to that of another box, and marks the boxes of equ
   const withAspect = snapResize(from, 'se', resizeBox(from, 'se', -98, -49, { aspect: 2, center: false }), { boxes: [tall], slide }, T, { aspect: 2, center: false });
   assert.deepEqual(round(withAspect.box), box(100, 100, 300, 150));
   assert.deepEqual(withAspect.sizes.map((s) => s.axis).sort(), ['x', 'y']);
-});
-
-test('the angle of a rotate drag is snapped to the multiples of 45 degrees', () => {
-  const free = { steps: false, free: false };
-  const cases = [
-    [41, free, 45, true], [49, free, 45, true], [40.4, free, 40, false], [49.6, free, 50, false],
-    [316, free, 315, true], [357, free, 0, true], [-3, free, 0, true], [184, free, 180, true], [-50, free, 310, false], [721, free, 0, true],
-    [37, { steps: true, free: false }, 30, false], [43, { steps: true, free: false }, 45, true],
-    [43, { steps: false, free: true }, 43, false], [45, { steps: false, free: true }, 45, false], [43, { steps: true, free: true }, 45, true],
-  ];
-  for (const [raw, o, deg, held] of cases) assert.deepEqual(snapAngle(raw, o), { deg, held }, `${raw} with ${JSON.stringify(o)}`);
 });

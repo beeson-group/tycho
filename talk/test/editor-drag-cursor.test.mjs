@@ -32,6 +32,7 @@ async function open(t, selector) {
   page.source = readFileSync('test-deck.html', 'utf8');
   const status = await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(page.source)})`);
   assert.deepEqual(status.problems, []);
+  await page.evaluate(`(document.head.append(Object.assign(document.createElement('style'), { textContent: '.beeson-edit-nav .row .pic { content-visibility: hidden !important; }' })), true)`);
   await page.evaluate(`Reveal.slide(Reveal.getIndices(document.querySelector(${JSON.stringify(selector)}).closest('section')).h)`);
   await frames(page);
   return page;

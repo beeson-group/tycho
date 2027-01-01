@@ -630,7 +630,7 @@ export async function startAppServer(
   }
 
   let gitFound: Promise<boolean> | null = null;
-  const hasGit = async () => !device || (gitFound ??= findGit().then((git) => (useGit(git, device.repositories, options.github), !!git)));
+  const hasGit = async () => !device || (gitFound ??= findGit().then((git) => (useGit(git, device.repositories, options.github, gitAutoBackup.signal), !!git)));
   const bound = async <T extends { githubRepo?: string; githubBranch?: string }>(project: T, dir: string): Promise<T> =>
     device ? { ...project, ...(await gitBinding(dir, project.githubBranch)) } : project;
   const schedules: BackupSchedules = {

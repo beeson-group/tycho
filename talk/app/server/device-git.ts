@@ -36,7 +36,9 @@ function loginShell(shell: string, limit: number): Promise<string> {
     };
     child.stdout.setEncoding('utf8').on('data', (part: string) => {
       text += part;
-      if (text.split(`${MARK}\n`).length === 3) done(text);
+      if (text.split(`${MARK}\n`).length !== 3) return;
+      done(text);
+      child.stdout.destroy();
     });
     child.on('close', end);
     child.on('error', end);

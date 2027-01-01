@@ -51,12 +51,10 @@ test('a closed talk gets what was written on the other device, and nothing is se
   await until(() => read(b.file('Shared', 'index.html')).includes(' closed'), 'the words to arrive');
   await until(() => b.pool.loadedCount() === 0, 'the talk to be closed');
   await a.shut('Shared');
-  const times = () => rows(server, 'SELECT id, time FROM talks');
-  await until(async () => {
-    const before = times();
-    for (let i = 0; i < 3; i++) await Promise.all([a.round(), b.round()]);
-    return isDeepStrictEqual(times(), before);
-  }, 'nothing to be sent any more');
+  await Promise.all([a.settled(), b.settled()]);
+  const before = rows(server, 'SELECT id, time FROM talks');
+  for (let i = 0; i < 2; i++) await Promise.all([a.round(), b.round()]);
+  assert.deepEqual(rows(server, 'SELECT id, time FROM talks'), before);
 });
 
 test('what was written without the server is on both devices once the server is back', async (t) => {
@@ -134,7 +132,7 @@ test('comments and replies of both devices are in the talk on both, under one pe
 });
 
 test('the name of a talk is that of the last change, and a deleted and a restored talk are so on both devices', async (t) => {
-  const { a, b } = await pair(t);
+  const { server, a, b } = await pair(t);
   const { id } = a.record('Shared');
   await a.ask(`/api/projects/${id}`, 'PATCH', { title: 'Renamed' });
   await until(() => b.record('Renamed'), 'the name');
@@ -142,29 +140,89 @@ test('the name of a talk is that of the last change, and a deleted and a restore
   await until(() => a.record('Again'), 'the second name');
   await a.ask(`/api/projects/${id}`, 'DELETE');
   await until(() => b.record('Again').deletedAt, 'the deletion');
-  assert.equal(b.record('Again').deletedAt, a.record('Again').deletedAt);
+  const [{ deleted }] = rows(server, 'SELECT deleted FROM talks');
+  assert.deepEqual([a.record('Again').deletedAt, b.record('Again').deletedAt], [deleted, deleted]);
   await b.ask(`/api/projects/${b.record('Again').id}/restore`, 'POST');
   await until(() => a.record('Again').deletedAt === undefined, 'the talk to be restored');
   type(await a.open('Again'), ' restored');
   await until(() => read(b.file('Again', 'index.html')).includes(' restored'), 'the words of the restored talk');
 });
 
-test('a talk that is removed for good is erased on the server and on the other device', async (t) => {
+const DAY = 86_400_000;
+const endDeleted = (server) => {
+  rows(server, 'UPDATE talks SET deleted = deleted - ?', 30 * DAY);
+  server.purge();
+  assert.deepEqual(rows(server, 'SELECT id FROM talks'), []);
+};
+const removedOn = async (device) => {
+  device.store.changeRecord(device.records().at(-1).id, { deletedAt: Date.now() - 31 * DAY });
+  await device.running.purgeDeleted();
+};
+const shownOn = (device) => device.records().filter(({ archived }) => !archived);
+
+test('a talk is erased by the clock of the server, and a device whose clock is ahead removes only its own copy', async (t) => {
   const { server, a, b } = await pair(t);
   const { id } = a.record('Shared');
   await a.ask(`/api/projects/${id}`, 'DELETE');
   await until(() => b.record('Shared').deletedAt, 'the deletion');
-  const purge = async (device) => {
-    device.store.changeRecord(device.record('Shared').id, { deletedAt: Date.now() - 31 * 86_400_000 });
-    await device.running.purgeDeleted();
+  await removedOn(b);
+  await Promise.all([a.round(), b.round()]);
+  assert.equal(rows(server, 'SELECT id FROM talks').length, 1);
+  assert.deepEqual([b.records().length, b.record('Shared').deletedAt], [1, undefined]);
+  await a.ask(`/api/projects/${id}/restore`, 'POST');
+  await until(() => shownOn(b).length === 1, 'the restored talk on the device that had removed it');
+  await a.ask(`/api/projects/${id}`, 'DELETE');
+  await until(() => !shownOn(b).length, 'the second deletion');
+  endDeleted(server);
+  for (const device of [a, b]) {
+    await removedOn(device);
     await until(() => rowsOf(device, 'talk').length === 0, 'the talk to be forgotten');
-  };
-  await a.signOut();
-  await purge(b);
-  assert.deepEqual(rows(server, 'SELECT id FROM talks'), []);
-  await a.signIn();
-  await purge(a);
+  }
   assert.deepEqual([...a.logs, ...b.logs], []);
+});
+
+test('a talk that was deleted and removed without the server is deleted on the other device', async (t) => {
+  const { server, a, b } = await pair(t);
+  await a.signOut();
+  await a.ask(`/api/projects/${a.record('Shared').id}`, 'DELETE');
+  await removedOn(a);
+  await a.signIn();
+  await until(() => b.record('Shared').deletedAt, 'the deletion');
+  assert.ok(Date.now() - rows(server, 'SELECT deleted FROM talks')[0].deleted < DAY);
+  await a.round();
+  assert.equal(a.records().length, 1);
+});
+
+test('a talk that is restored after the server erased it is sent again', async (t) => {
+  const { server, a, b } = await pair(t);
+  const { id } = a.record('Shared');
+  await a.ask(`/api/projects/${id}`, 'DELETE');
+  await until(() => b.record('Shared').deletedAt, 'the deletion');
+  endDeleted(server);
+  await a.ask(`/api/projects/${id}/restore`, 'POST');
+  await until(() => shownOn(b).length === 1, 'the talk on the other device');
+  assert.deepEqual([shownOn(a).length, rows(server, 'SELECT id FROM talks').length], [1, 1]);
+});
+
+test('a talk with edits that were not sent is kept after the other device deleted it and the server erased it, and one without edits is deleted', async (t) => {
+  const { server, a, b } = await pair(t);
+  await a.create('Second');
+  await until(() => b.record('Second'), 'the second talk');
+  await Promise.all([a.settled(), b.settled()]);
+  await b.signOut();
+  type(await b.open('Shared'), ' unsent');
+  await b.shut('Shared');
+  for (const { id } of a.records()) await a.ask(`/api/projects/${id}`, 'DELETE');
+  await until(() => rows(server, 'SELECT id FROM talks WHERE deleted IS NOT NULL').length === 2, 'the deletions');
+  endDeleted(server);
+  await b.signIn();
+  await until(() => shownOn(a).length === 1, 'the kept talk on the other device');
+  assert.ok(read(join(a.device.dirOf(shownOn(a)[0].id), 'index.html')).includes(' unsent'));
+  assert.deepEqual(
+    shownOn(b).map(({ title }) => title),
+    ['Shared'],
+  );
+  assert.ok(b.record('Second').deletedAt);
 });
 
 test('after a sign-out the talks stay and can be edited, and the edits are sent after the next sign-in', async (t) => {
@@ -215,6 +273,20 @@ test('a server that went back in time has the words of both devices again', asyn
   for (const device of [a, b]) for (const word of [' newer', ' newest']) assert.equal(count((await device.open('Shared')).authority.text, word), 1);
 });
 
+test('the home page is told when the talks begin to arrive and when all are there', async (t) => {
+  const server = await syncServer(t);
+  const { boot } = await devicesOf(t, server);
+  const [a, b] = [await boot('a'), await boot('b', { signedIn: false })];
+  await b.signIn();
+  const told = [];
+  b.sync.options.onNews = () => told.push(b.sync.arriving);
+  await until(() => !b.sync.arriving, 'the first round');
+  assert.deepEqual(told.splice(0), [false]);
+  await a.create('Later');
+  await until(() => b.record('Later') && !b.sync.arriving, 'the talk to arrive');
+  assert.deepEqual([told[0], told.at(-1)], [true, false]);
+});
+
 test('talks arrive in the order of their last edit, and arriving ends once all are there', async (t) => {
   const server = await syncServer(t);
   const { boot } = await devicesOf(t, server);
@@ -229,9 +301,6 @@ test('talks arrive in the order of their last edit, and arriving ends once all a
     await a.round();
     await a.settled();
   }
-  await a.signOut();
-  const titleOf = new Map(rowsOf(a, 'talk').map(({ project, value }) => [value.id, a.records().find(({ id }) => id === project).title]));
-  const wanted = rows(server, 'SELECT id FROM talks ORDER BY time DESC').map(({ id }) => titleOf.get(id));
   const b = await boot('b');
   const seen = [];
   assert.equal(b.sync.arriving, true);
@@ -239,9 +308,37 @@ test('talks arrive in the order of their last edit, and arriving ends once all a
     for (const { title } of b.records()) if (!seen.includes(title)) seen.push(title);
     return seen.length === 4;
   }, 'all talks');
-  assert.deepEqual(seen, wanted);
+  assert.deepEqual(seen, ['Two', 'Four', 'One', 'Three']);
   await until(() => !b.sync.arriving, 'the end of the arrival');
   assert.equal(b.news, 4);
+});
+
+test('a device that only receives edits leaves the time of the last edit as it is', async (t) => {
+  const { server, a, b } = await pair(t);
+  await a.create('Second');
+  await until(() => b.record('Second'), 'the second talk');
+  await Promise.all([a.settled(), b.settled()]);
+  await b.signOut();
+  for (const title of ['Second', 'Shared']) {
+    type(await a.open(title), ' edited');
+    await a.shut(title);
+    await a.round();
+    await a.settled();
+  }
+  const times = () => rows(server, 'SELECT id, time FROM talks ORDER BY time');
+  const before = times();
+  await b.signIn();
+  await until(() => ['Second', 'Shared'].every((title) => read(b.file(title, 'index.html')).includes(' edited')), 'the edits');
+  await b.settled();
+  await Promise.all([a.round(), b.round()]);
+  assert.deepEqual(times(), before);
+});
+
+test('an edit of a talk that is closed at once is sent at once', async (t) => {
+  const { a, b } = await pair(t, 'Shared', { opened: 60_000, walk: 3_600_000 });
+  type(await a.open('Shared'), ' quick');
+  await a.shut('Shared');
+  await until(() => read(b.file('Shared', 'index.html')).includes(' quick'), 'the edit');
 });
 
 test('a server that lost a talk gets it again from both devices, as one talk', async (t) => {

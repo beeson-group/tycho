@@ -3,7 +3,6 @@ import { cp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Device } from '../app/server/device.ts';
 import { makeFolders, projectSizeBytes } from '../app/server/files.ts';
-import { DELETED_KEPT_DAYS } from '../app/server/limits.ts';
 import type { ProjectPool } from '../app/server/pool.ts';
 import { newId, type FileStore, type ProjectRecord } from '../app/server/store.ts';
 import { writeProjectMeta } from '../app/server/themes.ts';
@@ -50,20 +49,17 @@ export type DeviceSyncOptions = {
   times?: Partial<typeof TIMES>;
 };
 
-type Meta = Pick<ProjectRecord, 'title' | 'kind' | 'themeVersion' | 'createdAt' | 'deletedAt'>;
+type Meta = Pick<ProjectRecord, 'title' | 'kind' | 'themeVersion' | 'createdAt'>;
 type KnownMeta = { here: Meta; there: Meta };
 type Later = { until: number; delay: number };
 
 const CLIENT = 'sync';
 const TRIES = 5;
-const DAY = 86_400_000;
-const META: (keyof Meta)[] = ['title', 'kind', 'themeVersion', 'createdAt', 'deletedAt'];
+const META: (keyof Meta)[] = ['title', 'kind', 'themeVersion', 'createdAt'];
 const OWN_FILES = { history: '.session/history.jsonl', people: '.session/people.json' };
 const NO_COMMENTS = Comments.wordsOf({ sum: '', comments: [] });
 
-const metaOf = ({ title, kind, themeVersion, createdAt, deletedAt }: Meta): Meta => ({ title, kind, themeVersion, createdAt, deletedAt });
-const isPurged = ({ archived, deletedAt }: ProjectRecord) => archived && deletedAt === undefined;
-const isGone = (e: unknown) => e instanceof SyncError && (e.status === 404 || e.status === 410);
+const metaOf = ({ title, kind, themeVersion, createdAt }: Meta): Meta => ({ title, kind, themeVersion, createdAt });
 const isOffline = (e: unknown) => e instanceof TypeError || (e instanceof SyncError && (e.code === 'offline' || e.code === 'signed-out'));
 const byName = (parts: PartInfo[]) => new Map(parts.map((part) => [part.name, part]));
 
@@ -298,7 +294,7 @@ export class DeviceSync {
     if (before !== this.arriving) this.options.onNews();
     for (const info of fresh) jobs.push({ key: info.id, time: info.time, work: () => this.arrive(info) });
     for (const { key, work } of jobs.sort((a, b) => b.time - a.time)) await this.attempt(key, work);
-    for (const id of [...this.large]) await this.attempt(id, () => this.keep(id, undefined, true));
+    for (const id of [...this.large]) await this.attempt(id, () => this.pull(id, undefined, true));
   }
 
   private async attempt(key: string, work: () => Promise<void>): Promise<void> {
@@ -324,14 +320,34 @@ export class DeviceSync {
     return delay;
   }
 
-  private async keep(id: string, info: TalkInfo | undefined, large = false): Promise<void> {
+  private async keep(id: string, info: TalkInfo | undefined): Promise<void> {
+    const [record, row] = [this.record(id), this.synced.row(id)];
+    if (record && row) await this.agree(record, row, info);
+    await this.pull(id, info, false);
+  }
+
+  private async agree(record: ProjectRecord, row: SyncedRow, info: TalkInfo | undefined): Promise<void> {
+    const { account, store, pool, onNews } = this.options;
+    const { id } = record;
+    const isPurged = record.archived && record.deletedAt === undefined;
+    const here = record.deletedAt ?? null;
+    const wasDeleted = row.deletedAt !== null;
+    if (isPurged ? !info || (wasDeleted && info.deletedAt === null) : !info && wasDeleted && here === null) return this.synced.drop(id);
+    if (!info || (isPurged && wasDeleted)) return;
+    const deletedAt = here === row.deletedAt && !isPurged ? info.deletedAt : await account.setDeleted(row.id, record.archived);
+    this.synced.change(id, { deletedAt });
+    if (this.ended || isPurged || deletedAt === here || (this.record(id)?.deletedAt ?? null) !== here) return;
+    store.changeRecord(id, { deletedAt: deletedAt ?? undefined });
+    if (deletedAt === null) pool.readmit(id);
+    else if (here === null) this.track(pool.withdraw(id));
+    onNews();
+  }
+
+  private async pull(id: string, info: TalkInfo | undefined, large: boolean): Promise<void> {
     const { pool } = this.options;
     const record = this.record(id);
-    const row = this.synced.row(id);
-    if (!record || pool.isAsked(id)) return;
-    if (isPurged(record)) return row ? this.erase(id, row) : undefined;
-    if (record.deletedAt !== undefined) return row && info ? this.deleted(record, row, info) : undefined;
-    if (!large && !(await this.isDue(record, row, info))) return;
+    if (!record || record.archived || pool.isAsked(id)) return;
+    if (!large && !(await this.isDue(record, this.synced.row(id), info))) return;
     await this.exclusive(id, async () => {
       const done = await pool.quietly(id, record.slug, record.themeVersion, (session) => this.pass(id, session, large));
       if (this.ended || pool.isLoaded(id)) return;
@@ -341,13 +357,6 @@ export class DeviceSync {
       this.synced.change(id, { settled: done && !this.large.has(id) });
       if (!done) this.rest.soon(this.times.soon);
     });
-  }
-
-  private async erase(id: string, { id: talk }: SyncedRow): Promise<void> {
-    await this.options.account.erase(talk).catch((e) => {
-      if (!isGone(e)) throw e;
-    });
-    this.synced.drop(id);
   }
 
   private async isDue(record: ProjectRecord, row: SyncedRow | null, info: TalkInfo | undefined): Promise<boolean> {
@@ -364,21 +373,10 @@ export class DeviceSync {
     return !base || META.some((name) => base.value.here[name] !== own[name]);
   }
 
-  private async deleted(record: ProjectRecord, row: SyncedRow, info: TalkInfo): Promise<void> {
-    const { id } = record;
-    if (row.looked === info.time && !this.isRenamed(record)) return;
-    await this.exclusive(id, async () => {
-      this.parts.set(id, byName(await this.thread.call('arrive', { project: id, id: row.id, key: row.key })));
-      await this.meta(id);
-      await this.thread.call('close', { project: id });
-      this.synced.change(id, { looked: info.time, settled: false });
-    });
-  }
-
   private async open(id: string, session: ProjectSession): Promise<void> {
     if (!this.synced.row(id)) {
       const { start, ...talk } = await this.thread.call('begin', { text: session.authority.text });
-      this.synced.begin(id, { ...talk, account: this.options.account.id, settled: false, looked: 0 }, start);
+      this.synced.begin(id, { ...talk, account: this.options.account.id, settled: false, deletedAt: null }, start);
     }
     const { id: talk, key } = this.synced.row(id)!;
     this.parts.set(id, byName(await this.found(id, () => this.thread.call('open', { project: id, id: talk, key, saved: this.synced.saved(id)! }))));
@@ -401,7 +399,7 @@ export class DeviceSync {
       if (code === 'apart' || code === 'taken' || ((status === 404 || status === 410) && !this.synced.saved(id)?.state)) this.synced.drop(id);
       else if (status === 404 || status === 410) {
         const { start, unsent } = await this.thread.call('again', { project: id });
-        if (status === 404) this.synced.begin(id, { ...row, settled: false, looked: 0 }, start);
+        if (status === 404) this.synced.begin(id, { ...row, settled: false, deletedAt: null }, start);
         else {
           this.synced.drop(id);
           if (!unsent) {
@@ -426,10 +424,11 @@ export class DeviceSync {
       return work();
     };
     await step(() => this.open(id, session));
+    const own = await this.ownChanged(id, session);
     for (let i = 0; i < TRIES; i++) {
       for (let tries = 0; (await step(() => this.sync(id, 0))).unsent && tries < TRIES;) tries++;
       const seen = this.parts.get(id)!;
-      const again = await step(() => this.small(id, session, true));
+      const again = await step(() => this.small(id, session, own));
       if (large) await step(() => this.big(id, session));
       await step(() => this.sync(id, 0));
       if (again || [...this.parts.get(id)!.values()].some(({ name, version }) => seen.get(name)?.version !== version)) continue;
@@ -439,14 +438,15 @@ export class DeviceSync {
     return false;
   }
 
-  private async small(id: string, session: ProjectSession, closing: boolean): Promise<boolean> {
+  private async small(id: string, session: ProjectSession, closing: Set<string> | null): Promise<boolean> {
     const folder = this.folder(id, session);
     const { left, again } = await this.files.run(folder, false);
     if (left) this.large.add(id);
     else this.large.delete(id);
     try {
-      await this.comments(folder, session, closing);
-      if (closing || !folder.parts.has('project')) await this.ownFiles(folder);
+      await this.comments(folder, session, closing !== null);
+      if (closing) session.history.flush();
+      if (closing || !folder.parts.has('project')) await this.ownFiles(folder, closing ?? new Set(Object.values(OWN_FILES)));
       await this.meta(id);
     } catch (e) {
       if (!isChanged(e)) throw e;
@@ -484,13 +484,20 @@ export class DeviceSync {
     this.synced.setBase(project, 'comments', { version, value });
   }
 
-  private async ownFiles({ project, root }: Folder): Promise<void> {
+  private async ownChanged(id: string, { root }: ProjectSession): Promise<Set<string>> {
+    const rows = this.synced.files(id);
+    const changed = new Set<string>();
+    for (const path of Object.values(OWN_FILES)) if (!isSame(rows.get(path), await statOf(join(root, path)))) changed.add(path);
+    return changed;
+  }
+
+  private async ownFiles({ project, root }: Folder, changed: Set<string>): Promise<void> {
     const rows = this.synced.files(project);
     for (const [name, path] of Object.entries(OWN_FILES)) {
-      const stat = await statOf(join(root, path));
-      if (!stat || isSame(stat, rows.get(path))) continue;
-      const { file } = await this.write(project, name, { path: join(root, path), swap: this.own });
-      this.synced.setFile(project, path, { ...stat, file: file! });
+      const [stat, row] = [await statOf(join(root, path)), rows.get(path)];
+      if (!stat || isSame(stat, row)) continue;
+      const file = row && !changed.has(path) ? row.file : (await this.write(project, name, { path: join(root, path), swap: this.own })).file!;
+      this.synced.setFile(project, path, { ...stat, file });
     }
   }
 
@@ -510,22 +517,20 @@ export class DeviceSync {
     this.synced.setBase(id, 'project', { version, value: { here, there: next } });
   }
 
-  private async apply(record: ProjectRecord, { title, themeVersion, deletedAt }: Meta): Promise<Meta> {
+  private async apply(record: ProjectRecord, { title, themeVersion }: Meta): Promise<Meta> {
     const { store, pool, onNews } = this.options;
     const { id, kind } = record;
     const root = pool.projectDir(id);
     const theme = themeVersion === record.themeVersion || pool.themeFor(root, themeVersion) !== themeVersion ? record.themeVersion : themeVersion;
-    if (title === record.title && theme === record.themeVersion && deletedAt === record.deletedAt) return metaOf(record);
-    store.changeRecord(id, { title, themeVersion: theme, deletedAt });
+    if (title === record.title && theme === record.themeVersion) return metaOf(record);
+    store.changeRecord(id, { title, themeVersion: theme });
     if (theme !== record.themeVersion) {
       writeProjectMeta(root, { kind, themeVersion: theme, title });
       pool.repin(id, theme);
       this.track(pool.evict(id));
     }
-    if (deletedAt === undefined) pool.readmit(id);
-    else if (record.deletedAt === undefined) this.track(pool.withdraw(id));
     onNews();
-    return metaOf({ ...record, title, themeVersion: theme, deletedAt });
+    return metaOf({ ...record, title, themeVersion: theme });
   }
 
   private follow(id: string): void {
@@ -542,8 +547,9 @@ export class DeviceSync {
         .finally(() => {
           this.live.delete(id);
           if (this.ended) return;
-          if (this.options.pool.isAsked(id)) this.follow(id);
-          else this.rest.soon(this.times.soon);
+          if (this.options.pool.isAsked(id)) return this.follow(id);
+          this.synced.change(id, { settled: false });
+          this.rest.soon(this.times.soon);
         }),
     );
   }
@@ -602,7 +608,7 @@ export class DeviceSync {
       };
       if (session)
         try {
-          if (await this.small(id, session, false)) live.parts.soon(this.times.soon);
+          if (await this.small(id, session, null)) live.parts.soon(this.times.soon);
           big ??= this.big(id, session)
             .catch(failed)
             .finally(() => (big = null));
@@ -623,7 +629,6 @@ export class DeviceSync {
       if (!parts.get('project')?.file) return void this.notReady.set(info.id, info.time);
       const read = (name: string) => this.thread.call('read', { project: info.id, name });
       const meta = JSON.parse(await read('project')) as Meta;
-      if (meta.deletedAt !== undefined && Date.now() - meta.deletedAt >= DELETED_KEPT_DAYS * DAY) return void (await account.erase(info.id));
       rmSync(root, { recursive: true, force: true });
       mkdirSync(join(root, '.session'), { recursive: true });
       makeFolders(root);
@@ -657,13 +662,13 @@ export class DeviceSync {
       files.set(DECK, { ...(await statOf(join(at, DECK)))!, file: '' });
       const own = { ...meta, themeVersion };
       this.synced.together(() => {
-        this.synced.begin(id, { id: info.id, key: info.key, account: account.id, settled: !large, looked: 0 }, '');
+        this.synced.begin(id, { id: info.id, key: info.key, account: account.id, settled: !large, deletedAt: info.deletedAt }, '');
         this.synced.store(id, batch);
         for (const [name, file] of files) this.synced.setFile(id, name, file);
         if (comments && shared) this.synced.setBase(id, 'comments', { version: comments.version, value: shared });
         this.synced.setBase(id, 'project', { version: parts.get('project')!.version, value: { here: own, there: meta } });
       });
-      store.addRecord({ ...own, id, sizeBytes, updatedAt: info.time });
+      store.addRecord({ ...own, id, sizeBytes, updatedAt: info.time, deletedAt: info.deletedAt ?? undefined });
       this.walked.set(id, Date.now());
       if (large) this.large.add(id);
     } finally {

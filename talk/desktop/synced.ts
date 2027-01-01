@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { KEEP_SYNCED, type DeviceJournals } from './journal.ts';
 import type { Batch, Kind, SavedRows } from './sync-calls.ts';
 
-export type SyncedRow = { account: number; id: string; key: string; settled: boolean; looked: number };
+export type SyncedRow = { account: number; id: string; key: string; settled: boolean; deletedAt: number | null };
 export type SyncedFile = { size: number; mtime: number; file: string };
 export type Base<T> = { version: string; value: T };
 

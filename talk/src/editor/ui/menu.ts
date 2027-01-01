@@ -96,65 +96,29 @@ function canRun(app: App, commands: Command[]): boolean {
   return counted.some((c) => app.commands.enabled(c.id));
 }
 
-type Place = { parent?: string; group: string; order?: number; flat?: boolean; keep?: boolean };
-const LAYOUT: Record<string, Record<string, Place>> = {
-  Edit: {
-    'Spelling and Grammar': { group: 'substitutions', keep: true },
-  },
-  Format: {
-    Font: { group: 'text', order: -1000 },
-    Text: { group: 'text', order: -1000 },
-    font: { parent: 'Font', group: 'font' },
-    'Text Color': { parent: 'Font', group: 'more' },
-    'Paragraph Style': { parent: 'Text', group: 'style', flat: true },
-    List: { parent: 'Text', group: 'list', flat: true },
-    '*': { group: 'objects', order: 1000 },
-  },
-};
-
 const LIVE = new Map<string, (app: App) => MenuItem[]>();
 export const liveSubmenu = (bar: string, submenu: string, items: (app: App) => MenuItem[]) => void LIVE.set(`${bar} > ${submenu}`, items);
 
-function placeOf(c: Command): { path: string[]; group: string; order: number } {
-  const m = c.menu as NonNullable<Command['menu']>;
-  const layout = LAYOUT[m.bar] ?? {};
-  const p = layout[m.submenu ?? m.group];
-  if (!m.submenu) return { path: p?.parent ? [p.parent] : [], group: p?.group ?? m.group, order: m.order };
-  if (!p?.parent) return { path: [m.submenu], group: m.group, order: m.order };
-  return p.flat ? { path: [p.parent], group: p.group, order: m.order } : { path: [p.parent, m.submenu], group: m.group, order: m.order };
-}
-
 export function menuItems(app: App, bar: string, submenu?: string): MenuItem[] {
-  type Entry = { group: string; order: number; item: MenuItem };
-  const placed = app.commands.list().filter((c) => c.menu?.bar === bar).map((c) => ({ c, ...placeOf(c) }));
-  const at = submenu === undefined ? [] : (() => {
-    const p = placed.find((x) => x.path.includes(submenu))?.path;
-    return p ? p.slice(0, p.indexOf(submenu) + 1) : null;
-  })();
-  if (!at) return [];
-  const live = submenu === undefined ? undefined : LIVE.get(`${bar} > ${submenu}`);
+  const live = LIVE.get(`${bar} > ${submenu}`);
   if (live) return live(app);
-  const inside = placed.filter((x) => at.every((name, i) => x.path[i] === name));
-  const entries: Entry[] = inside.filter((x) => x.path.length === at.length).map((x) => ({ group: x.group, order: x.order, item: { command: x.c.id } }));
-  const subs = new Map<string, typeof placed>();
-  for (const x of inside) if (x.path.length > at.length) subs.set(x.path[at.length], [...(subs.get(x.path[at.length]) ?? []), x]);
-  for (const [name, members] of subs) {
-    const first = [...members].sort((a, b) => a.order - b.order)[0];
-    const p = LAYOUT[bar]?.[name] ?? (at.length === 0 ? LAYOUT[bar]?.['*'] : undefined);
-    const group = p && (at.length === 0 ? !p.parent : p.parent === at.at(-1)) ? p.group : first.group;
-    const order = first.order + (p?.order ?? 0);
-    const item: MenuItem = members.length === 1 && !p?.keep && !LIVE.has(`${bar} > ${name}`) ? { command: first.c.id } : { label: name, items: () => menuItems(app, bar, name), disabled: !canRun(app, members.map((x) => x.c)) };
-    entries.push({ group, order, item });
-  }
-  entries.sort((a, b) => a.order - b.order);
+  const placed = app.commands.list().filter((c) => c.menu?.bar === bar && (submenu === undefined || c.menu.submenu === submenu)).sort((a, b) => a.menu!.order - b.menu!.order);
   const groups = new Map<string, MenuItem[]>();
-  for (const e of entries) groups.set(e.group, [...(groups.get(e.group) ?? []), e.item]);
-  const out: MenuItem[] = [];
-  for (const items of groups.values()) {
-    if (out.length) out.push({ rule: true });
-    out.push(...items);
+  const seen = new Set<string>();
+  for (const c of placed) {
+    const name = c.menu!.submenu;
+    let group = c.menu!.group;
+    let item: MenuItem = { command: c.id };
+    if (name !== undefined && name !== submenu) {
+      if (seen.has(name)) continue;
+      seen.add(name);
+      if (bar === 'Format') group = 'objects';
+      const members = placed.filter((m) => m.menu!.submenu === name);
+      if (members.length > 1 || LIVE.has(`${bar} > ${name}`)) item = { label: name, items: () => menuItems(app, bar, name), disabled: !canRun(app, members) };
+    }
+    groups.set(group, [...(groups.get(group) ?? []), item]);
   }
-  return out;
+  return [...groups.values()].flatMap((items, i) => (i ? [{ rule: true as const }, ...items] : items));
 }
 
 export type MenuEntry = { command: string; label: string; path: string[] };

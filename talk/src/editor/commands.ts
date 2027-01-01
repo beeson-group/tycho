@@ -45,7 +45,7 @@ const VIEWS = new RegExp([
   '^play\\.(?!rehearse$|clearTimings$)',
   '^table\\.(select|extend)',
   '^file\\.(present|presentStart|print|history|save|export\\..+)$',
-  '^(edit\\.(copy|spelling)|slide\\.(copy|selectAll|previewTransition)|steps\\.(preview|playFrom))$',
+  '^(edit\\.(copy|spelling)|slide\\.(copy|selectAll|previewTransition))$',
   '^(preview\\.(slide|steps|backdrop|selectBackdrop)|backdrop\\.(preview|select)|insert\\.comment|picture\\.save|dialog\\.close)$',
 ].join('|'));
 
@@ -192,10 +192,6 @@ export class Commands {
 
   held(ev: KeyEvent): boolean {
     return HELD.some((k) => matches(ev, k, this.app.platform));
-  }
-
-  forMenu(bar: string, submenu?: string): Group[] {
-    return grouped(this.list().filter((c) => c.menu?.bar === bar && c.menu.submenu === submenu), 'menu');
   }
 
   forToolbar(): Group[] {

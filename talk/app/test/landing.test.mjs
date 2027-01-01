@@ -361,6 +361,30 @@ test('the HTML under the lens is read while it is typed, and nothing but words, 
   assert.deepEqual(page.errors, []);
 });
 
+test('the Earth of the first slide is fetched only once the diagram has the Earth, and it is displayed there afterwards', { timeout: 60_000 }, async (t) => {
+  const running = await boot(t);
+  const page = await open(t);
+  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  const fetched = `performance.getEntriesByType('resource').flatMap((r) => /earth-(day|relief)/.exec(r.name)?.[0] ?? []).sort().join()`;
+  const choose = (n) => page.evaluate(`document.querySelectorAll('nav button')[${n}].click()`);
+  const settle = () => page.evaluate(`new Promise((done) => setTimeout(done, 1500))`);
+  await page.goto(`${running.url}/`);
+  await page.waitFor(`/relief-/.test(performance.getEntriesByType('resource').map((r) => r.name).join())`);
+  await settle();
+  assert.equal(await page.evaluate(fetched), '');
+  const { left, top } = await page.evaluate(`document.querySelector('#engraving').getBoundingClientRect().toJSON()`);
+  const clip = { x: left + 1030, y: top + 340, width: 60, height: 40, scale: 1 };
+  const moon = await page.screenshot(clip);
+  await choose(3);
+  await page.waitFor(`document.querySelector('#areas').dataset.orbit === 'earth' && ${fetched} === 'earth-day,earth-relief'`);
+  await settle();
+  await choose(0);
+  await settle();
+  const earth = await page.screenshot(clip);
+  assert.equal(Buffer.compare(Buffer.from(moon), Buffer.from(earth)) === 0, false);
+  assert.deepEqual(page.errors, []);
+});
+
 test('the Earth of the diagram has no line through its center when the canvas is painted on the processor', { timeout: 60_000 }, async (t) => {
   const running = await boot(t);
   const page = await open(t, { scale: 1.25 });
@@ -398,4 +422,96 @@ test('the Earth of the diagram has no line through its center when the canvas is
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height, deviceScaleFactor: 1.25, mobile: false });
     assert.deepEqual(await look(), ['the Earth'], `${height} px`);
   }
+});
+
+test('the globe of the first slide is turned by a drag, and the theme icon is as strong as the GitHub icon', { timeout: 60_000 }, async (t) => {
+  const running = await boot(t);
+  const page = await open(t);
+  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await page.goto(`${running.url}/`);
+  const mouse = (type, x, y) => page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: 1, clickCount: 1 });
+  const ball = async () => Buffer.from(await page.screenshot({ x: 1030, y: 340, width: 60, height: 40, scale: 1 })).toString('base64');
+  const changed = async (from) => {
+    for (;;) {
+      const now = await ball();
+      if (now !== from) return now;
+    }
+  };
+  const turn = async (dx, dy) => {
+    const from = await ball();
+    await mouse('mousePressed', 1060, 380);
+    for (let i = 1; i <= 5; i++) await mouse('mouseMoved', 1060 + (dx * i) / 5, 380 + (dy * i) / 5);
+    await mouse('mouseReleased', 1060 + dx, 380 + dy);
+    return changed(from);
+  };
+  const cursor = async (x, y) => (await mouse('mouseMoved', x, y), page.evaluate(`document.querySelector('#sky').style.cursor`));
+  const choose = (n) => page.evaluate(`document.querySelectorAll('nav button')[${n}].click()`);
+  const strength = (q) => page.evaluate(`(({ color, opacity }) => [color, opacity])(getComputedStyle(document.querySelector('${q}')))`);
+  assert.deepEqual(await strength('.theme-switch'), await strength('.github'));
+  while ((await cursor(1060, 380)) !== 'grab');
+  assert.equal(await cursor(700, 800), '');
+  const moon = await ball();
+  await turn(90, 0);
+  await turn(0, 90);
+  await choose(3);
+  await page.waitFor(`document.querySelector('#areas').dataset.orbit === 'earth'`);
+  await choose(0);
+  await changed(moon);
+  while ((await cursor(1060, 380)) !== 'grab');
+  await page.waitFor(`/earth-relief/.test(performance.getEntriesByType('resource').map((r) => r.name).join())`);
+  await page.evaluate(`new Promise((done) => setTimeout(done, 1500))`);
+  await turn(90, 0);
+  await turn(0, 90);
+  assert.equal(await page.evaluate(SLIDE(0)), true);
+  assert.deepEqual(page.errors, []);
+});
+
+test('the areas fan out each time the first slide becomes the diagram, and the template waits for its slide', { timeout: 90_000 }, async (t) => {
+  const running = await boot(t);
+  const page = await open(t);
+  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+  await page.goto(`${running.url}/`);
+  await page.waitFor(`!!document.querySelector('.theme-switch')`);
+  const fan = () =>
+    page.evaluate(`new Promise((done) => {
+      const buttons = document.querySelectorAll('nav button'), areas = document.querySelector('#areas'), pen = areas.querySelector('canvas').getContext('2d');
+      const filled = [], start = performance.now();
+      buttons[1].click();
+      const look = () => {
+        if (Number(areas.style.opacity) > 0) filled.push(pen.getImageData(923, 472, 1, 1).data[3] > 0);
+        filled.at(-1) || performance.now() - start > 15_000 ? done([filled[0], filled.at(-1)]) : requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    })`);
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await fan(), [false, true], `passage ${i + 1}`);
+    await page.evaluate(`document.querySelectorAll('nav button')[0].click()`);
+    await page.evaluate(`new Promise((done) => setTimeout(done, 1300))`);
+  }
+  await page.evaluate(`document.querySelectorAll('nav button')[3].click()`);
+  const deck = `document.querySelector('iframe').contentWindow`;
+  await page.waitFor(`!!${deck}?.Reveal?.isReady?.()`, 30_000);
+  await page.evaluate(`new Promise((done) => setTimeout(done, 500))`);
+  await page.evaluate(`{
+    window.drawn = 0;
+    window.starts = 0;
+    const view = ${deck}, count = () => { drawn++; view.requestAnimationFrame(count); }, [backdrop] = view.Beeson.backdrops, { start } = backdrop;
+    backdrop.start = () => { starts++; start.call(backdrop); };
+    view.requestAnimationFrame(count);
+  }`);
+  const choose = (n) => page.evaluate(`document.querySelectorAll('nav button')[${n}].click(), new Promise((done) => setTimeout(done, 1000))`);
+  const hidden = async () => {
+    await page.evaluate('window.drawn = 0');
+    assert.deepEqual(await page.evaluate(`new Promise((done) => setTimeout(() => done([${deck}.innerWidth > 600, drawn > 1]), 600))`), [true, false]);
+  };
+  await hidden();
+  assert.equal(await page.evaluate('starts'), 0);
+  for (let i = 0; i < 2; i++) {
+    await choose(4);
+    await page.waitFor('drawn > 10');
+    assert.equal(await page.evaluate('starts'), 1);
+    await choose(3);
+    await hidden();
+  }
+  assert.deepEqual(page.errors, []);
 });

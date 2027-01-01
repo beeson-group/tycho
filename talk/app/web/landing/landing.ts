@@ -1,13 +1,17 @@
 import { icon } from '../../../../web/src/runtime/icons.ts';
 import { defineSlider, type TychoSliderElement } from '../../../../web/src/runtime/slider.ts';
 import { ThemeToggle, storedTheme, type Themed } from '../../../../web/src/runtime/theme-toggle.ts';
-import { Orbit, clamp, ease, mix, type Place } from './kepler.ts';
+import type { Body } from './globe.ts';
+import { Orbit, RADIUS, clamp, ease, mix, type Place } from './kepler.ts';
 import { Lens, type Seat } from './lens.ts';
-import { MOON, REST, orange, orbits, violet, type Sprite } from './orbits.ts';
+import { HOME, MOON, REST, SLOTS, orange, orbits, violet, type Sprite } from './orbits.ts';
 import { Source, closed, html, tex } from './source.ts';
 import { Steps, rhythm, type Run } from './steps.ts';
+import { apart, between, facing } from './turn.ts';
 import luna from './luna.webp';
 import terrain from './relief.webp';
+import earthDay from './earth-day.webp';
+import earthRelief from './earth-relief.webp';
 
 declare global {
   interface Window {
@@ -26,7 +30,8 @@ type Deck = {
   getCurrentSlide(): HTMLElement | undefined;
   on(event: string, listener: () => void): void;
 };
-type DeckWindow = Window & { Reveal: Deck; Beeson: { theme: { set(theme: string): void } } };
+type Backdrop = { el: HTMLElement; reset(): void; start(): void };
+type DeckWindow = Window & { Reveal: Deck; Beeson: { theme: { set(theme: string): void }; backdrops: Backdrop[] } };
 
 const KEY = 'beeson-theme';
 const TEMPLATE = `${import.meta.env.BASE_URL}template/`;
@@ -54,8 +59,8 @@ const main = $('main'),
   plate = $<HTMLCanvasElement>('#engraving'),
   gpu = orbits(plate),
   moon = new Image(),
-  lamp = { ...REST, power: 0 },
-  aim = { ...REST, power: 0 },
+  lamp = { ...REST.moon, power: 0 },
+  aim = { ...REST.moon, power: 0 },
   groups = ['#cover', '#sources', '#agents', '#template'].map((q) => $(q)),
   areas = new Orbit($('#areas'), () => wake()),
   lens = new Lens($('#lens'), () => wake()),
@@ -81,23 +86,58 @@ let w = 0,
   dirty = true,
   raf = 0,
   play = !still.matches,
-  relief = false,
+  earth = 0,
   arrived = 0,
   sent = -1,
   place = home(),
   pointer: { x: number; y: number } | null = null;
 
+type Maps = 'none' | 'asked' | 'here';
+const maps: Record<Body, Maps> = { moon: 'none', earth: 'none' },
+  held: Record<Body, [number, number]> = { moon: [...HOME.moon], earth: [...HOME.earth] },
+  drift = { x: 0, y: 0, at: 0 };
+const POLE = 1.48;
+async function dress(body: Body) {
+  maps[body] = 'asked';
+  const { uAlbedo, uEast, uNorth, uHeight } = SLOTS.moon,
+    { uDay, uLights, uEast: east, uNorth: north, uWater } = SLOTS.earth,
+    sheets: [string, number[]][] =
+      body === 'moon'
+        ? [[terrain, [uAlbedo, uEast, uNorth, uHeight]]]
+        : [
+            [earthDay, [uDay]],
+            [earthRelief, [uLights, east, north, uWater]],
+          ];
+  for (const [url, slots] of sheets) {
+    const sheet = await createImageBitmap(await (await fetch(url)).blob(), { colorSpaceConversion: 'none' });
+    for (const [column, slot] of slots.entries())
+      for (let side = 0; side < 6; side++) {
+        gpu!.face(slot, side, sheet, column);
+        await new Promise((done) => setTimeout(done));
+      }
+    sheet.close();
+  }
+  maps[body] = 'here';
+  wake(true);
+}
+const ask = (body: Body) => {
+  if (gpu && maps[body] === 'none') dress(body).catch(() => {});
+};
 moon.onload = async () => {
   gpu?.moon(await createImageBitmap(moon));
   wake(true);
-  if (!gpu) return;
-  const map = new Image();
-  map.src = terrain;
-  await map.decode();
-  gpu.relief(await createImageBitmap(map, { colorSpaceConversion: 'none' }));
-  relief = true;
+  ask('moon');
 };
 moon.src = luna;
+plate.addEventListener('webglcontextrestored', () => {
+  maps.moon = maps.earth = 'none';
+  ask('moon');
+  wake(true);
+});
+const shown = (): Body => (maps.earth === 'here' ? areas.body : 'moon');
+function turned(body: Body) {
+  return maps[body] === 'here' ? between(facing(held[body]), areas.facing, clamp(progress / 0.6)) : facing(HOME[body]);
+}
 
 function home(): Place {
   return compact
@@ -149,6 +189,7 @@ function paint() {
     unit = mix(from.unit, to.unit, progress),
     { style } = areas.host;
   place = { x, y, unit };
+  areas.girth = mix(MOON / view.near, RADIUS, gpu ? progress : 1);
   const away = progress < 1,
     level = clamp((progress - 0.6) / 0.4);
   if (gpu && away && sent !== globe.version) {
@@ -156,6 +197,7 @@ function paint() {
     gpu.globe(globe.canvas);
   }
   plate.style.visibility = away ? 'inherit' : 'hidden';
+  const turns = { moon: turned('moon'), earth: turned('earth') };
   if (gpu && away)
     gpu.draw({
       ...{
@@ -170,6 +212,9 @@ function paint() {
         center: { x: (center.x - to.x) / to.unit, y: (center.y - to.y) / to.unit },
       },
       word: { x: dx * dpr, y: dy * dpr, scale },
+      earth: ease(earth),
+      turns,
+      spun: clamp(apart(facing(HOME.moon), turns.moon) / 0.05),
       lift: flight && lamp.power ? groups[0].getBoundingClientRect().top * dpr : 0,
     });
   else if (!gpu) {
@@ -203,8 +248,24 @@ function tick(now: number) {
     follow(dt);
     dirty = busy = true;
   }
-  if (areas.bare !== progress < 1) {
-    areas.bare = progress < 1;
+  if (areas.body === 'earth') ask('earth');
+  const whole = Number(shown() === 'earth');
+  if (earth !== whole) {
+    if (!aim.power) Object.assign(aim, rest());
+    earth = progress === 1 || still.matches ? whole : clamp(earth + Math.sign(whole - earth) * (dt / 0.7));
+    dirty = busy = true;
+  }
+  if (!turning && (drift.x || drift.y)) {
+    spin(held[shown()], drift.x * dt, drift.y * dt);
+    const slower = Math.hypot(drift.x, drift.y) < 0.02 ? 0 : Math.exp(-2.4 * dt);
+    drift.x *= slower;
+    drift.y *= slower;
+    dirty = busy = true;
+  }
+  const bare = gpu !== null && progress < 1;
+  if (progress <= 0.6) areas.fan = Number(still.matches);
+  if (areas.bare !== bare || (bare && dirty && progress > 0.6)) {
+    areas.bare = bare;
     areas.redraw();
   }
   areas.playing = play && progress > 0.6 && sky.classList.contains('shown');
@@ -228,13 +289,14 @@ const reach = (ev: { clientX: number; clientY: number }) => ({
   y: (ev.clientY - place.y) / (MOON * place.unit),
 });
 function shine(ev: PointerEvent) {
-  if (slide || flight || still.matches || drag || !relief) return;
+  if (slide || flight || still.matches || drag || turning || maps.moon !== 'here') return;
   Object.assign(aim, reach(ev), { power: 1 });
   wake();
 }
+const rest = () => REST[shown()];
 function dim() {
   if (drag || !aim.power) return;
-  Object.assign(aim, REST, { power: 0 });
+  Object.assign(aim, rest(), { power: 0 });
   wake();
 }
 addEventListener('pointermove', (ev) => ev.pointerType !== 'touch' && shine(ev), { passive: true });
@@ -243,15 +305,7 @@ root.addEventListener('pointerleave', (ev) => ev.pointerType !== 'touch' && dim(
 const stages: (Steps | undefined)[] = [
   undefined,
   new Steps($('#html'), [
-    async (run) => {
-      areas.sweep = 0;
-      areas.redraw();
-      await run.wait(FLIGHT + 50);
-      await run.tween(900, (t) => {
-        areas.sweep = ease(t);
-        areas.redraw();
-      });
-    },
+    (run) => run.wait(FLIGHT + 950),
     async (run, show) => {
       show($('#html p'));
       await run.wait(1900);
@@ -478,6 +532,8 @@ function go(to: number) {
   slide = to;
   arrived = performance.now();
   if (to) dim();
+  drift.x = drift.y = 0;
+  if (from === LAST) rouse(false);
   thumbnails.forEach((button, i) => button.setAttribute('aria-current', String(i === to)));
   main.dataset.slide = String(to);
   groups.forEach((el, i) => {
@@ -516,6 +572,7 @@ function go(to: number) {
       wake();
       stages.forEach((stage, i) => i !== slide && i <= Math.max(from, slide) && stage?.settle());
       if (slide >= AGENTS && !frame.src) openDeck();
+      if (slide === LAST) rouse(true);
     },
     still.matches ? 0 : PUSH + 60,
   );
@@ -590,13 +647,10 @@ const begin = (ev: PointerEvent) => {
   swipe = ev.pointerType === 'mouse' || typing(ev.target) || word.contains(ev.target as Node) || !ev.isPrimary ? null : { x: ev.clientX, y: ev.clientY };
   holding = swipe !== null && holdable(ev);
   if (!swipe || slide) return;
-  const { x, y } = reach(ev);
-  lighting = Math.hypot(x, y) < 1.2;
-  if (lighting) shine(ev);
-  else dim();
+  lighting = onball(ev, 1.2);
+  if (!lighting) dim();
 };
 const swiped = (ev: PointerEvent) => {
-  if (lighting && ev.pointerType !== 'mouse') shine(ev);
   if (!swipe) return;
   const mx = ev.clientX - swipe.x,
     my = ev.clientY - swipe.y;
@@ -617,20 +671,47 @@ const swiped = (ev: PointerEvent) => {
 main.addEventListener('pointerdown', begin);
 main.addEventListener('pointermove', swiped);
 for (const name of ['pointerup', 'pointercancel'] as const)
-  main.addEventListener(name, () => {
+  main.addEventListener(name, (ev) => {
+    if (lighting && swipe && name === 'pointerup') shine(ev);
     swipe = null;
+    lighting = false;
   });
 
 type Hold = { x: number; y: number; angles: [number, number] };
 let steering = false,
   turning: Hold | null = null;
 const steered = () => (slide === HTML || slide === LATEX) && !flight;
-const holdable = (ev: PointerEvent) => steered() && areas.steerable && areas.within(ev.clientX, ev.clientY);
+const onball = (ev: PointerEvent, share = 1) => {
+  const { x, y } = reach(ev);
+  return Math.hypot(x, y) < share;
+};
+const holdable = (ev: PointerEvent) =>
+  slide ? steered() && areas.steerable && areas.within(ev.clientX, ev.clientY) : !flight && maps[shown()] === 'here' && onball(ev);
 const grip = (ev: PointerEvent, from: Point = { x: ev.clientX, y: ev.clientY }) => {
-  turning = { ...from, angles: areas.angles };
+  turning = { ...from, angles: slide ? areas.angles : [...held[shown()]] };
+  Object.assign(drift, { x: 0, y: 0, at: ev.timeStamp });
+  sky.style.cursor = 'grabbing';
   sky.setPointerCapture(ev.pointerId);
 };
+function spin(globe: [number, number], x: number, y: number) {
+  globe[0] -= x;
+  globe[1] = clamp(globe[1] + y, -POLE, POLE);
+}
+function roll({ x, y, angles }: Hold, ev: PointerEvent) {
+  const globe = held[shown()],
+    radius = MOON * place.unit,
+    [longitude, latitude] = globe,
+    since = Math.max(1, ev.timeStamp - drift.at) / 1000,
+    share = 1 - Math.exp(-since / 0.04);
+  globe.splice(0, 2, ...angles);
+  spin(globe, (ev.clientX - x) / (radius * Math.max(0.5, Math.cos(angles[1]))), (ev.clientY - y) / radius);
+  drift.x = mix(drift.x, (longitude - globe[0]) / since, share);
+  drift.y = mix(drift.y, (globe[1] - latitude) / since, share);
+  drift.at = ev.timeStamp;
+  wake(true);
+}
 sky.onpointerdown = (ev) => {
+  if (!slide && ev.pointerType === 'mouse' && ev.button === 0 && holdable(ev)) grip(ev);
   if (!steered()) return;
   const mouse = ev.pointerType === 'mouse';
   steering = areas.distance(ev.clientX, ev.clientY) < (mouse ? 40 : 56) * Math.max(0.6, areas.at.unit);
@@ -643,12 +724,15 @@ sky.onpointerdown = (ev) => {
 };
 sky.onpointermove = (ev) => {
   if (steering) areas.take(ev.clientX, ev.clientY);
+  else if (turning && !slide) roll(turning, ev);
   else if (turning) areas.orbit(turning.angles, ev.clientX - turning.x, ev.clientY - turning.y);
-  else if (steered()) sky.style.cursor = holdable(ev) || areas.distance(ev.clientX, ev.clientY) < 40 * areas.at.unit ? 'grab' : '';
+  else sky.style.cursor = holdable(ev) || (steered() && areas.distance(ev.clientX, ev.clientY) < 40 * areas.at.unit) ? 'grab' : '';
 };
-sky.onlostpointercapture = () => {
+sky.onlostpointercapture = (ev) => {
   steering = areas.held = false;
   turning = null;
+  sky.style.cursor = '';
+  if (still.matches || ev.timeStamp - drift.at > 60) drift.x = drift.y = 0;
   wake();
 };
 
@@ -940,7 +1024,45 @@ $('#tex').append(formula.box);
 
 const deckWindow = () => frame.contentWindow as DeckWindow;
 const step = (method: 'next' | 'prev') => frame.src && deckWindow().postMessage(JSON.stringify({ method }), '*');
+const waiting = new Map<number, FrameRequestCallback>();
+let awake = false,
+  gated = false,
+  traced = false,
+  ticket = 0;
+function gate(view: Window) {
+  const ask = view.requestAnimationFrame.bind(view),
+    cancel = view.cancelAnimationFrame.bind(view);
+  waiting.clear();
+  view.requestAnimationFrame = (callback) => {
+    if (awake) return ask(callback);
+    waiting.set(--ticket, callback);
+    return ticket;
+  };
+  view.cancelAnimationFrame = (id) => (id < 0 ? void waiting.delete(id) : cancel(id));
+  gated = true;
+  if (awake) rouse(true);
+  else if (!traced) for (const backdrop of backdrops()) backdrop.reset();
+}
+function backdrops() {
+  const { Reveal, Beeson } = deckWindow();
+  return Beeson.backdrops.filter(({ el }) => Reveal.getCurrentSlide()?.contains(el));
+}
+function rouse(now: boolean) {
+  awake = now;
+  if (!now || !gated) return;
+  for (const [id, callback] of waiting)
+    deckWindow().requestAnimationFrame((time) => {
+      if (waiting.delete(id)) callback(time);
+    });
+  if (traced) return;
+  traced = true;
+  for (const backdrop of backdrops()) {
+    backdrop.reset();
+    backdrop.start();
+  }
+}
 function openDeck() {
+  gated = false;
   frame.src = `${TEMPLATE}index.html?theme=${root.dataset.theme}`;
 }
 frame.onload = () => {
@@ -950,8 +1072,13 @@ frame.onload = () => {
     back.disabled = deck.isFirstSlide() && !fragments.prev;
     forward.disabled = deck.isLastSlide() && !fragments.next;
   }
-  for (const event of ['ready', 'slidechanged', 'fragmentshown', 'fragmenthidden']) deck.on(event, boundaries);
-  if (deck.isReady()) boundaries();
+  for (const event of ['slidechanged', 'fragmentshown', 'fragmenthidden']) deck.on(event, boundaries);
+  const ready = () => {
+    boundaries();
+    gate(deckWindow());
+  };
+  if (deck.isReady()) ready();
+  else deck.on('ready', ready);
   deck.on('slidechanged', () => {
     const scene = deck.getCurrentSlide()?.querySelector<HTMLElement & { seek(t: number): void; play(): void }>('tycho-viewer');
     scene?.seek?.(0);

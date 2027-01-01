@@ -1,3 +1,6 @@
+import type { Body } from './globe.ts';
+import type { Turn } from './turn.ts';
+
 export type Scene = {
   x: number;
   y: number;
@@ -10,6 +13,9 @@ export type Scene = {
   lamp: { x: number; y: number; power: number };
   word: { x: number; y: number; scale: number };
   lift: number;
+  earth: number;
+  turns: Record<Body, Turn>;
+  spun: number;
 };
 export type Sprite = { x: number; y: number; width: number; height: number; top: number };
 export type Halo = { image: HTMLCanvasElement; density: number; sprites: Sprite[] };
@@ -17,12 +23,13 @@ export type Orbits = {
   draw(scene: Scene): void;
   moon(image: TexImageSource): void;
   globe(image: TexImageSource): void;
-  relief(image: TexImageSource): void;
+  face(slot: number, side: number, sheet: ImageBitmap, column: number): void;
   halo(halo: Halo): void;
 };
 type Row = number[];
 
-const SEGMENTS = 128;
+const SEGMENTS = 128,
+  FACE = 768;
 const pi = Math.PI,
   tau = 2 * pi,
   sin = Math.sin,
@@ -31,7 +38,9 @@ const pi = Math.PI,
 export const MOON = 169;
 const FARTHEST = 1.62,
   REACH = 2.2;
-export const REST = { x: -1.302, y: -0.751 };
+const degrees = pi / 180;
+export const HOME: Record<Body, [number, number]> = { moon: [0.349 * degrees, -0.392 * degrees], earth: [-88 * degrees, 26 * degrees] };
+export const REST = { moon: { x: -1.302, y: -0.751 }, earth: { x: -3.16, y: -1.82 } };
 function sunlight(x: number, y: number): [number, number, number] {
   const distance = Math.hypot(x, y) || 1e-6,
     angle = FARTHEST * (1 - Math.exp(-distance / REACH));
@@ -68,8 +77,7 @@ void main() {
   bool orbit = aPen.w == 0.0;
   float f = orbit ? uProgress : 0.0;
   vec2 axes = mix(aShape.xy, RADIUS * vec2(1, sqrt(1.0 - uEccentricity * uEccentricity)), f);
-  float heading = uView.x + ${pi} * round((aShape.z - uView.x) / ${pi});
-  float turn = mix(aShape.z, heading, f), lean = uView.y * f;
+  float turn = mix(aShape.z, uView.x, f), lean = uView.y * f;
   float angle = aPen.z + ${pi} * float(gl_VertexID >> 1) / ${SEGMENTS}.0;
   vec2 around = vec2(cos(angle), sin(angle));
   mat2 rotation = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
@@ -159,38 +167,53 @@ void main() {
   vDisk = (vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0) * (1.0 + 1.0 / vRadius);
   gl_Position = clip(uPlace.xy + vDisk * vRadius);
 }`;
-const MOON_FRAGMENT = `${SHADE}
-uniform sampler2D uMoon, uRelief, uGlobe;
+const SPHERE = `${SHADE}
+precision mediump samplerCube;
+uniform sampler2D uGlobe;
+uniform samplerCube uEast, uNorth;
 uniform vec3 uSun;
-uniform float uPower, uDark, uTurn;
+uniform mat3 uTurn;
+uniform float uPower, uDark, uBlend, uShare;
 in vec2 vDisk;
 flat in float vRadius;
-const float SLOPE = 3.2, HEIGHT = 3.0 * 0.0076;
-float tile(vec2 disk, vec2 corner, float bias) { return texture(uRelief, (disk * 0.49609375 + 0.5 + corner) * 0.5, bias).r; }
-float slope(float code) { float e = 2.0 * code - 1.0; return 0.3 * e / (1.0 - min(abs(e), 0.9)); }
+float slope(samplerCube map, vec3 at) { float e = 2.0 * texture(map, at, -0.7).r - 1.0; return e / (1.0 - min(abs(e), 0.9)); }
+vec3 tilted(vec3 up, float steep) {
+  float ring = sqrt(max(1.0 - up.y * up.y, 1e-4));
+  vec3 east = vec3(up.z, 0, -up.x) / ring, north = vec3(-up.x * up.y, ring * ring, -up.y * up.z) / ring;
+  return normalize(up - steep * (slope(uEast, up) * east + slope(uNorth, up) * north));
+}
+vec3 front() {
+  vec2 disk = vDisk * min(1.0, 0.999 / max(length(vDisk), 0.001));
+  return vec3(disk.x, -disk.y, sqrt(1.0 - dot(disk, disk)));
+}
+vec4 seen(vec3 surface) {
+  if (uBlend > 0.0) surface = mix(surface, texture(uGlobe, vDisk * 0.5 + 0.5).rgb, uBlend);
+  return vec4(surface, 1) * clamp((1.0 - length(vDisk)) * vRadius + 0.5, 0.0, 1.0) * uShare;
+}
+`;
+const MOON_FRAGMENT = `${SPHERE}
+uniform sampler2D uMap;
+uniform samplerCube uAlbedo, uHeight;
+uniform float uSpun;
+const float HEIGHT = 3.0 * 0.0076;
 float noise(uvec2 at) {
   uint n = at.x * 1664525u + at.y * 22695477u;
   n = ((n >> 16) ^ n) * 73244475u;
   n = ((n >> 16) ^ n) * 73244475u;
   return float(((n >> 16) ^ n) & 65535u) / 65535.0;
 }
-float height(vec2 disk) { return (textureLod(uRelief, (disk * 0.49609375 + 1.5) * 0.5, 0.0).r - 0.5) * HEIGHT; }
+float height(vec3 at) { return (textureLod(uHeight, at, 0.0).r - 0.5) * HEIGHT; }
 vec3 relit(float grain) {
-  vec2 disk = vDisk * min(1.0, 0.999 / max(length(vDisk), 0.001));
-  vec3 up = vec3(disk.x, -disk.y, sqrt(1.0 - dot(disk, disk)));
-  float ring = sqrt(1.0 - up.y * up.y);
-  vec3 east = vec3(up.z, 0, -up.x) / ring, north = vec3(-up.x * up.y, ring * ring, -up.y * up.z) / ring;
-  vec3 ground = normalize(up - SLOPE * (slope(tile(disk, vec2(1, 0), -0.7)) * east + slope(tile(disk, vec2(0, 1), -0.7)) * north));
-  float albedo = 0.2 + 0.65 * tile(disk, vec2(0), -0.7);
-  float elevation = dot(up, uSun), sun = max(dot(ground, uSun), 0.0) * smoothstep(-0.1, 0.16, elevation);
+  vec3 up = front(), at = uTurn * up, sunward = uTurn * uSun;
+  float albedo = 0.2 + 0.65 * texture(uAlbedo, at, -0.7).r;
+  float elevation = dot(up, uSun), sun = max(dot(tilted(at, 0.96), sunward), 0.0) * smoothstep(-0.1, 0.16, elevation);
   float shadow = 1.0;
   if (sun > 0.0 && elevation < 0.45) {
-    vec3 from = up * (1.0 + height(disk));
+    vec3 from = at * (1.0 + height(at));
     float reach = 0.006 + 0.003 * grain;
     for (int i = 0; i < 12; i++) {
-      vec3 at = from + uSun * reach;
-      float far = length(at);
-      shadow = min(shadow, 0.5 + (far - 1.0 - height(at.xy * vec2(1, -1) / far)) / (0.07 * reach));
+      vec3 along = from + sunward * reach;
+      shadow = min(shadow, 0.5 + (length(along) - 1.0 - height(along)) / (0.07 * reach));
       reach *= 1.36;
     }
   }
@@ -205,10 +228,25 @@ vec3 relit(float grain) {
   return shine * tint + earthshine + (grain - 0.5) * (0.09 + 0.05 * shine);
 }
 void main() {
-  vec3 surface = texture(uMoon, vDisk * 0.5 + 0.5, -0.7).rgb;
-  if (uPower > 0.0) surface = mix(surface, clamp(relit(noise(uvec2(gl_FragCoord.xy))), 0.0, 1.0), uPower);
-  if (uTurn > 0.0) surface = mix(surface, texture(uGlobe, vDisk * 0.5 + 0.5).rgb, uTurn);
-  color = vec4(surface, 1) * clamp((1.0 - length(vDisk)) * vRadius + 0.5, 0.0, 1.0);
+  vec3 surface = texture(uMap, vDisk * 0.5 + 0.5, -0.7).rgb;
+  float live = max(uPower, uSpun);
+  if (live > 0.0) surface = mix(surface, clamp(relit(noise(uvec2(gl_FragCoord.xy))), 0.0, 1.0), live);
+  color = seen(surface);
+}`;
+const EARTH_FRAGMENT = `${SPHERE}
+uniform samplerCube uDay, uLights, uWater;
+void main() {
+  vec3 up = front(), at = uTurn * up, map = texture(uDay, at, -0.7).rgb;
+  float lights = texture(uLights, at, -0.7).r, glow = texture(uLights, at, 2.6).r, water = texture(uWater, at, -0.7).r;
+  float elevation = dot(up, uSun), day = smoothstep(-0.1, 0.34, elevation), night = 1.0 - smoothstep(-0.14, 0.12, elevation);
+  float shine = pow(max(dot(up, normalize(uSun + vec3(0, 0, 1))), 0.0), 22.0);
+  vec3 surface = pow(map, vec3(0.84)) * vec3(1.5, 1.44, 1.4) * day * (0.3 + 0.75 * max(dot(tilted(at, 1.3), uTurn * uSun), 0.0));
+  surface += vec3(0.95, 0.8, 0.62) * 0.2 * water * day * (shine + pow(shine, 5.0));
+  surface += map * vec3(0.1, 0.13, 0.22) + vec3(0.005, 0.008, 0.018);
+  surface += (vec3(1, 0.66, 0.3) * lights + vec3(1, 0.92, 0.75) * lights * lights + vec3(1, 0.5, 0.16) * 0.9 * glow) * night;
+  surface += vec3(0.3, 0.56, 1) * 0.8 * pow(1.0 - up.z, 2.6) * smoothstep(-0.25, 0.5, elevation);
+  surface = mix(surface, 1.0 - 0.3 * exp((0.7 - surface) / 0.3), step(0.7, surface));
+  color = seen(surface);
 }`;
 
 const SHADOW_VERTEX = `${PLACE}
@@ -268,9 +306,12 @@ export const orange = (t: number, dark: boolean) => (dark ? hsl(12 + 22 * t, 1, 
 const INK = { light: [0x14, 0x14, 0x13].map((v) => v / 255), dark: [0xf2, 0xf2, 0xef].map((v) => v / 255) };
 
 const LUNA = 0,
-  RELIEF = 1,
-  HALO = 2,
-  GLOBE = 3;
+  HALO = 1,
+  GLOBE = 2;
+export const SLOTS = {
+  moon: { uAlbedo: 3, uEast: 4, uNorth: 5, uHeight: 6 },
+  earth: { uDay: 7, uLights: 8, uEast: 9, uNorth: 10, uWater: 11 },
+};
 
 function lines() {
   const rings = [
@@ -335,6 +376,7 @@ function marks() {
 export function orbits(canvas: HTMLCanvasElement): Orbits | null {
   const gl = canvas.getContext('webgl2', { antialias: false, depth: false, stencil: false })!;
   if (!gl) return null;
+  const FACES = Array.from({ length: 6 }, (_, i) => gl.TEXTURE_CUBE_MAP_POSITIVE_X + i);
   const program = (vertex: string, fragment: string) => {
     const built = gl.createProgram();
     for (const [type, source] of [
@@ -381,20 +423,23 @@ export function orbits(canvas: HTMLCanvasElement): Orbits | null {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-    for (const slot of [RELIEF, HALO, GLOBE, LUNA]) {
+    const texture = (slot: number, kind: number, sides: number[]) => {
       gl.activeTexture(gl.TEXTURE0 + slot);
-      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0x17, 0x14, 0x1b, 255]));
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, slot === HALO ? gl.LINEAR : gl.LINEAR_MIPMAP_LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    }
+      gl.bindTexture(kind, gl.createTexture());
+      for (const side of sides) gl.texImage2D(side, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0x17, 0x14, 0x1b, 255]));
+      gl.texParameteri(kind, gl.TEXTURE_MIN_FILTER, slot === HALO ? gl.LINEAR : gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(kind, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(kind, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    };
+    for (const slot of [HALO, GLOBE, LUNA]) texture(slot, gl.TEXTURE_2D, [gl.TEXTURE_2D]);
+    for (const slot of Object.values(SLOTS).flatMap((slots) => Object.values(slots))) texture(slot, gl.TEXTURE_CUBE_MAP, FACES);
     const line = [3, 4, 3, 3],
       mark = [4, 4];
     return {
       line: program(LINE_VERTEX, LINE_FRAGMENT),
       mark: program(MARK_VERTEX, MARK_FRAGMENT),
       moon: program(MOON_VERTEX, MOON_FRAGMENT),
+      earth: program(MOON_VERTEX, EARTH_FRAGMENT),
       shadow: program(SHADOW_VERTEX, SHADOW_FRAGMENT),
       halo: program(HALO_VERTEX, HALO_FRAGMENT),
       behind: rows(behind, line),
@@ -408,14 +453,24 @@ export function orbits(canvas: HTMLCanvasElement): Orbits | null {
     pictures[slot] = picture;
     if (!picture || gl.isContextLost()) return;
     gl.activeTexture(gl.TEXTURE0 + slot);
-    if (slot === RELIEF) gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, picture);
-    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, picture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, picture);
     if (slot !== HALO) gl.generateMipmap(gl.TEXTURE_2D);
+  }
+  function face(slot: number, side: number, sheet: ImageBitmap, column: number) {
+    if (gl.isContextLost()) return;
+    gl.activeTexture(gl.TEXTURE0 + slot);
+    const [inside, format] = slot === SLOTS.earth.uDay ? [gl.RGBA8, gl.RGBA] : [gl.R8, gl.RED];
+    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, column * FACE);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, side * FACE);
+    gl.texImage2D(FACES[side], 0, inside, FACE, FACE, 0, format, gl.UNSIGNED_BYTE, sheet);
+    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    if (side === 5) gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
   }
   function draw(scene: Scene) {
     drawn = scene;
     if (gl.isContextLost()) return;
-    const { x, y, unit, progress, eccentricity, dark, view, center, lamp, word, lift } = scene,
+    const { x, y, unit, progress, eccentricity, dark, view, center, lamp, word, lift, earth, turns, spun } = scene,
       power = lamp.power * Math.max(0, 1 - 2 * progress),
       sun = sunlight(lamp.x, lamp.y);
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -460,23 +515,30 @@ export function orbits(canvas: HTMLCanvasElement): Orbits | null {
       if (progress === 1) return;
       const at = use(parts.line);
       gl.uniform1f(at('uEccentricity'), eccentricity);
-      gl.uniform4f(at('uView'), view.heading, view.tilt, center.x, center.y);
+      gl.uniform4f(at('uView'), view.heading - pi * Math.round((view.heading + 0.66) / pi), view.tilt, center.x, center.y);
       half(2 * SEGMENTS + 2);
     };
     ribbons(parts.behind);
-    const at = use(parts.moon);
-    gl.uniform1i(at('uMoon'), LUNA);
-    gl.uniform1i(at('uRelief'), RELIEF);
-    gl.uniform1i(at('uGlobe'), GLOBE);
-    gl.uniform1f(at('uTurn'), pictures[GLOBE] ? Math.max(0, Math.min(1, 1.6 * progress - 0.6)) : 0);
-    gl.uniform1f(at('uNear'), view.near);
-    square();
+    const ball = (body: Body, share: number) => {
+      const at = use(parts[body]);
+      for (const [name, slot] of Object.entries(SLOTS[body])) gl.uniform1i(at(name), slot);
+      gl.uniform1i(at('uMap'), LUNA);
+      gl.uniform1i(at('uGlobe'), GLOBE);
+      gl.uniformMatrix3fv(at('uTurn'), true, turns[body]);
+      gl.uniform1f(at('uSpun'), spun);
+      gl.uniform1f(at('uBlend'), pictures[GLOBE] ? Math.max(0, Math.min(1, 2.5 * progress - 1.5)) : 0);
+      gl.uniform1f(at('uNear'), view.near);
+      gl.uniform1f(at('uShare'), share);
+      square();
+    };
+    if (earth < 1) ball('moon', 1);
+    if (earth > 0) ball('earth', earth);
     ribbons(parts.front);
   }
   canvas.addEventListener('webglcontextlost', (ev) => ev.preventDefault());
   canvas.addEventListener('webglcontextrestored', () => {
     parts = build();
-    for (const slot of [LUNA, RELIEF, HALO, GLOBE]) load(slot);
+    for (const slot of [LUNA, HALO, GLOBE]) load(slot);
     if (drawn) draw(drawn);
   });
   parts = build();
@@ -484,7 +546,7 @@ export function orbits(canvas: HTMLCanvasElement): Orbits | null {
     draw,
     moon: (image) => load(LUNA, image),
     globe: (image) => load(GLOBE, image),
-    relief: (image) => load(RELIEF, image),
+    face,
     halo(next) {
       glow = next;
       load(HALO, next.image);

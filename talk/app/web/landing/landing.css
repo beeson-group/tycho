@@ -174,7 +174,8 @@ nav,
   position: relative;
   width: 24px;
   height: 24px;
-  opacity: 0.87;
+  color: var(--ink);
+  opacity: 1;
 }
 footer {
   bottom: max(4.5vh, env(safe-area-inset-bottom));
@@ -871,9 +872,6 @@ iframe {
 }
 iframe.ready {
   opacity: 1;
-}
-.slide:not(.shown) iframe {
-  display: none;
 }
 .deckbar {
   gap: 16px;

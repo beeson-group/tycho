@@ -1,4 +1,5 @@
 import { Globe, type Body } from './globe.ts';
+import type { Turn } from './turn.ts';
 import { spacecraft, type Vector } from './spacecraft.ts';
 
 type Point = [number, number];
@@ -9,7 +10,7 @@ export type View = { heading: number; tilt: number; near: number };
 const ANGLE = 0.29,
   AXIS = 326,
   RANGE = 0.43,
-  RADIUS = 47,
+  FAN = 0.9,
   REACH = 130,
   PERIOD = 10,
   TURNED = 0.55,
@@ -25,6 +26,7 @@ const pi = Math.PI,
   cos = Math.cos;
 const CENTERS = [pi, 0, pi / 2, (3 * pi) / 2];
 
+export const RADIUS = 47;
 export const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 export const ease = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2);
@@ -36,7 +38,8 @@ export function kepler(M: number, e: number): Point {
 }
 
 export class Orbit {
-  sweep = 1;
+  fan = 0;
+  girth = RADIUS;
   playing = true;
   seen = false;
   onchange = () => {};
@@ -55,7 +58,7 @@ export class Orbit {
   private turn = TURNED;
   private lean = TILTED;
   private areas: Area[] = [];
-  private body: Body = 'moon';
+  body: Body = 'moon';
   private was: Body = 'moon';
   private swapped = 1;
   private e = 0.57;
@@ -91,6 +94,10 @@ export class Orbit {
 
   get view(): View {
     return { heading: this.heading, tilt: this.tilt, near: this.project(0, 0)[2] };
+  }
+
+  get facing(): Turn {
+    return this.globes[this.body].facing(this.heading, this.tilt);
   }
 
   get at(): Place {
@@ -139,16 +146,16 @@ export class Orbit {
 
   private rehearse() {
     if (this.bare && this.diagram.width) {
-      const { tipped, swapped } = this;
-      Object.assign(this, { bare: false, tipped: 1, swapped: 0.5 });
+      const { tipped, swapped, fan, girth } = this;
+      Object.assign(this, { bare: false, tipped: 1, swapped: 0.5, fan: 1, girth: RADIUS });
       this.draw();
-      Object.assign(this, { bare: true, tipped, swapped });
+      Object.assign(this, { bare: true, tipped, swapped, fan, girth });
     }
     this.redraw();
   }
 
   settle() {
-    this.swapped = 1;
+    this.swapped = this.fan = 1;
     this.tipped = this.solid ? 1 : 0;
     this.land();
   }
@@ -166,19 +173,21 @@ export class Orbit {
     const goal = this.solid ? 1 : 0,
       tipping = this.tipped !== goal,
       swapping = this.swapped < 1,
+      fanning = this.fan < 1 && !this.bare,
       gliding = this.landed !== Number(this.docked);
     if (tipping) this.tipped = goal ? Math.min(1, this.tipped + dt / 1.4) : Math.max(0, this.tipped - dt / 1.1);
     if (gliding) this.landed = clamp(this.landed + ((this.docked ? 1 : -1) * dt) / (GLIDE + STAGGER));
     if (swapping) this.swapped = Math.min(1, this.swapped + dt / 0.7);
+    if (fanning) this.fan = Math.min(1, this.fan + dt / FAN);
     const flying = this.playing && !this.held;
     if (flying) this.phase = (this.phase + tau - (dt * tau) / PERIOD) % tau;
-    if (this.dirty || tipping || swapping) {
+    if (this.dirty || tipping || swapping || fanning) {
       this.draw();
       this.dirty = false;
       this.fly();
     } else if (flying) this.fly();
     if (gliding) this.letters();
-    return tipping || swapping || gliding || flying;
+    return tipping || swapping || fanning || gliding || flying;
   }
 
   get steerable() {
@@ -282,7 +291,8 @@ export class Orbit {
 
   private plane() {
     const { c, e } = this,
-      ink = this.tones.ink;
+      ink = this.tones.ink,
+      sweep = ease(this.fan);
     c.setLineDash([3, 7]);
     this.line([
       [-AXIS * (1 + e), 0],
@@ -298,11 +308,11 @@ export class Orbit {
       true,
     );
     this.stroke(ink, 1.6);
-    if (this.sweep)
+    if (sweep)
       for (const { center, color } of this.areas) {
         const tone = this.color(color),
           from = center - RANGE,
-          reach = 2 * RANGE * this.sweep;
+          reach = 2 * RANGE * sweep;
         this.line([[0, 0], ...Array.from({ length: 81 }, (_, i) => kepler(from + (reach * i) / 80, e))], true);
         c.save();
         c.globalAlpha *= 0.2;
@@ -310,7 +320,7 @@ export class Orbit {
         c.fill();
         c.restore();
         this.stroke(tone, 1.6);
-        for (let i = 1; i < 74 * this.sweep; i++) {
+        for (let i = 1; i < 74 * sweep; i++) {
           this.line([[0, 0], kepler(from + (i * RANGE) / 37, e)]);
           this.stroke(tone, 0.65, 0.6);
         }
@@ -328,13 +338,19 @@ export class Orbit {
     const { c, dpr, center } = this,
       scale = center.unit * dpr,
       [fx, fy, near] = this.project(0, 0),
-      radius = RADIUS * near;
+      radius = this.girth * near;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, this.diagram.width, this.diagram.height);
     c.setTransform(scale, 0, 0, scale, center.x * dpr, center.y * dpr);
     this.plane();
-    if (!this.bare) {
-      c.imageSmoothingQuality = 'high';
+    c.imageSmoothingQuality = 'high';
+    if (this.bare) {
+      c.globalCompositeOperation = 'destination-out';
+      c.beginPath();
+      c.arc(fx, fy, radius, 0, tau);
+      c.fill();
+      c.globalCompositeOperation = 'source-over';
+    } else
       for (const [body, alpha] of [
         [this.was, this.swapped < 1 ? 1 : 0],
         [this.body, ease(this.swapped)],
@@ -346,19 +362,18 @@ export class Orbit {
         c.drawImage(globe.canvas, fx - radius, fy - radius, 2 * radius, 2 * radius);
         c.globalAlpha = 1;
       }
-      if (this.tilt) {
-        c.save();
-        c.beginPath();
-        c.arc(fx, fy, radius, 0, pi, this.tilt > pi / 2);
-        for (let i = 60; i >= 0; i--) {
-          const a = (i * pi) / 60 - this.heading,
-            [x, y] = this.project(RADIUS * cos(a), RADIUS * sin(a));
-          c.lineTo(x, y);
-        }
-        c.clip();
-        this.plane();
-        c.restore();
+    if (this.tilt) {
+      c.save();
+      c.beginPath();
+      c.arc(fx, fy, radius, 0, pi, this.tilt > pi / 2);
+      for (let i = 60; i >= 0; i--) {
+        const a = (i * pi) / 60 - this.heading,
+          [x, y] = this.project(this.girth * cos(a), this.girth * sin(a));
+        c.lineTo(x, y);
       }
+      c.clip();
+      this.plane();
+      c.restore();
     }
     for (const area of this.areas) {
       const [u, v] = kepler(area.center, this.e),
@@ -424,7 +439,7 @@ export class Orbit {
     if (near < body) {
       m.globalCompositeOperation = 'destination-out';
       m.beginPath();
-      m.arc(fx, fy, RADIUS * body, 0, tau);
+      m.arc(fx, fy, this.girth * body, 0, tau);
       m.fill();
       m.globalCompositeOperation = 'source-over';
     }

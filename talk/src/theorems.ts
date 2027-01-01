@@ -1,4 +1,4 @@
-import { kindsOf, type Kind, type Style } from './kinds.ts';
+import { kindsOf, THEOREM, type Kind, type Style } from './kinds.ts';
 
 export type Head = { head: string; style: Style; missing: boolean };
 
@@ -19,7 +19,7 @@ export function theoremHeads(theorems: { kind: string; name?: string; counted?: 
 
 export function numberTheorems(): void {
   const tex = (window as unknown as { beesonTex?: { theorems?: Record<string, Kind> } }).beesonTex;
-  const theorems = [...document.querySelectorAll<HTMLElement>('.reveal .slides p.theorem')];
+  const theorems = [...document.querySelectorAll<HTMLElement>(`.reveal .slides ${THEOREM}`)];
   const heads = theoremHeads(
     theorems.map((p) => ({ kind: p.dataset.kind || 'theorem', name: p.dataset.name, counted: !p.closest('section[data-visibility="hidden"]') })),
     kindsOf(tex?.theorems ?? {}),

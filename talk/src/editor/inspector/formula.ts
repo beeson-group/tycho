@@ -6,7 +6,7 @@ import { editing } from '../ui/code.ts';
 import { injectStyle, make } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { openMenu, type MenuItem } from '../ui/menu.ts';
-import { checkbox, keepFocus, note, row, section, type Control, type Run } from './controls.ts';
+import { keepFocus, note, row, section, type Control, type Run } from './controls.ts';
 
 const CSS = `
 .beeson-edit-inspector .ed-tex { display: flex; flex-direction: column; gap: 8px; }
@@ -222,7 +222,6 @@ export function formulaPane(app: App, run: Run): Control[] {
   injectStyle('inspector-color', COLOR_CSS);
   const shared: Shared = { formula: () => formulaOf(app), field: null, changed: [] };
   const tex = texPart(app, run, shared);
-  const display = !!displayOf(shared.formula());
   const texSection = section('TeX', [tex]);
   const syncTex = texSection.sync;
   texSection.sync = () => {
@@ -233,7 +232,6 @@ export function formulaPane(app: App, run: Run): Control[] {
   texSection.sync();
   return [
     texSection,
-    ...(display ? [section(null, [checkbox(app, run, 'math.hold', 'Keep through the next step'), note(() => 'The display stays at full opacity while the sentence after it is shown, and while a symbol of it is colored.')])] : []),
     colorPart(app, run, shared),
     section(null, [row([note(() => (app.platform === 'mac' ? 'Press ⌥⌘E to put an inline formula at the caret of a text.' : 'Press Alt+= to put an inline formula at the caret of a text.'))])]),
   ];

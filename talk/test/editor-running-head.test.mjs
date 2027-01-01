@@ -61,10 +61,10 @@ for (const platform of ['other']) {
     await click(page, 'section.present p');
     await click(page, IMG);
     await click(page, IMG);
-    await page.evaluate(`window.BeesonEditor.exec('figure.whiteFigure')`);
+    await page.evaluate(`window.BeesonEditor.exec('figure.invert')`);
     await settle(page);
     const edited = await render(page);
-    assert.equal(edited, page.source.replace(DARK, () => DARK.replace('class="for-dark"', 'class="for-dark white-figure"')));
+    assert.equal(edited, page.source.replace(DARK, () => DARK.replace('class="for-dark"', 'class="for-dark invert"')));
     assert.deepEqual(await heads(page), TYPESET);
     await page.evaluate('window.BeesonEditor.undo()');
     await settle(page);

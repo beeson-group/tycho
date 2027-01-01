@@ -58,8 +58,8 @@ const ALIGNED = 'h1, h2, h3, p, ul, ol, li, td, th, .caption, div.math';
 function alignTargets(app: App): Element[] {
   const pairing = app.pairing;
   if (!pairing) return [];
-  const els = formatTargets(app).flatMap((el) => (el.matches('div.shape') ? [...el.children] : [el]));
-  return els.filter((el) => el.matches(ALIGNED) && pairing.elements.get(el)?.open && !el.closest('aside.notes'));
+  const els = formatTargets(app).flatMap((el) => (el.matches('div.shape') ? [...el.children] : el.matches('div.shape > :is(ul, ol) > li') ? [el.parentElement!] : [el]));
+  return [...new Set(els)].filter((el) => el.matches(ALIGNED) && pairing.elements.get(el)?.open && !el.closest('aside.notes'));
 }
 
 const inShape = (el: Element): boolean => !!el.parentElement?.matches('div.shape');

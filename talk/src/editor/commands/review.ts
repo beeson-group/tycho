@@ -88,8 +88,8 @@ export function install(app: App): void {
       menu: { bar: 'Slide', group: 'transition', order: 60 + i, submenu: 'Transition' },
       enabled: (a) => targets(a).some((s) => !!nextShown(a, s)),
       checked: (a) => {
-        const s = a.current();
-        return !!s && !!nextShown(a, s) && transitionOf(a, s) === t;
+        const list = targets(a).filter((s) => nextShown(a, s));
+        return list.length ? list.every((s) => transitionOf(a, s) === t) : t === 'none';
       },
       undoable: true,
       undo: 'Transition',

@@ -7,7 +7,7 @@ import { findTools } from '../scripts/figures.mjs';
 import { fromHeader, writeFigure } from '../src/editor/tex/from-data.ts';
 import { front } from './helpers/apply.mjs';
 import { open, sessionUrl, TALK } from './helpers/client.mjs';
-import { center, click } from './helpers/editor.mjs';
+import { center, click, contrast, GROUND } from './helpers/editor.mjs';
 import { startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
 const tools = findTools();
@@ -100,6 +100,12 @@ test('the TikZ Figure pane shows the file and the state of a figure, and writes 
   await press(page, 'Legend');
   figure.labels = 'legend';
   await written('the legend to be written');
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(`document.documentElement.dataset.theme = '${theme}'`);
+    await wait(page);
+    const [pressed, others] = await page.evaluate(`(() => { const b = document.querySelector('${PANEL} .ed-seg button[aria-pressed="true"]'); return [b, b.parentElement].map(${GROUND}); })()`);
+    assert.ok(contrast(pressed, others) > 1.25, `${pressed} on ${others} in the ${theme} theme`);
+  }
   await set(page, 'Logarithmic y axis', true);
   await set(page, 'Min of the y axis', '0.01');
   figure.axes.y = { ...figure.axes.y, log: true, min: '0.01' };

@@ -62,12 +62,12 @@ const CSS = `
 .beeson-edit-inspector .ed-check input:checked::before { transform: translateX(11px); }
 .beeson-edit-inspector .ed-check input:indeterminate::before { transform: translateX(5px); }
 .beeson-edit-inspector .ed-check.off input { opacity: 0.45; }
-.beeson-edit-inspector .ed-drop > [aria-haspopup] { display: flex; flex: 1; align-self: stretch; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; color: var(--ed-text); font: 13px/18px var(--ed-font); cursor: default; }
-.beeson-edit-inspector .ed-drop > [aria-haspopup]::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
-.beeson-edit-inspector .ed-drop > [aria-haspopup]:focus-visible { outline: none; }
-.beeson-edit-inspector .ed-drop > [aria-haspopup]:focus-visible::after { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
-.beeson-edit-inspector .ed-drop > [aria-haspopup]:disabled { color: var(--ed-faint); }
-.beeson-edit-inspector .ed-drop > .label ~ [aria-haspopup] { justify-content: flex-end; }
+.beeson-edit-inspector .ed-drop > .ed-open { display: flex; flex: 1; align-self: stretch; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; color: var(--ed-text); font: 13px/18px var(--ed-font); cursor: default; }
+.beeson-edit-inspector .ed-drop > .ed-open::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
+.beeson-edit-inspector .ed-drop > .ed-open:focus-visible { outline: none; }
+.beeson-edit-inspector .ed-drop > .ed-open:focus-visible::after { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
+.beeson-edit-inspector .ed-drop > .ed-open:disabled { color: var(--ed-faint); }
+.beeson-edit-inspector .ed-drop > .label ~ .ed-open { justify-content: flex-end; }
 .beeson-edit-inspector .ed-drop .value { min-height: 18px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .beeson-edit-inspector .ed-drop .value + .beeson-icon { flex: none; margin-right: -3px; color: var(--ed-faint); }
 .beeson-edit-inspector :is(.ed-check, .ed-drop):not(.off):hover, .beeson-edit-inspector .ed-drop:has([aria-expanded="true"]) { background: var(--ed-hover); }
@@ -82,11 +82,6 @@ const CSS = `
 .beeson-edit-inspector .ed-note { color: var(--ed-muted); font: 11px/1.35 var(--ed-font); }
 .beeson-edit-inspector .ed-note.warn { color: var(--ed-guide); }
 .beeson-edit-inspector .ed-panes [hidden] { display: none; }
-.beeson-edit-inspector .ed-chooser { display: flex; align-items: center; gap: 12px; margin: 6px 16px 12px; padding: 10px; border-radius: 9px; background: var(--ed-control); box-shadow: 0 0 0 1px var(--ed-line), 0 1px 2px rgba(0, 0, 0, 0.06); }
-.beeson-edit-inspector .ed-chooser .thumb { flex: 0 0 auto; display: flex; }
-.beeson-edit-inspector .ed-chooser .what { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.beeson-edit-inspector .ed-chooser .what span:first-child { color: var(--ed-muted); font-size: 11px; }
-.beeson-edit-inspector .ed-chooser .what span:last-child { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .beeson-edit-inspector .ed-swatches { display: flex; flex: 1; align-items: center; justify-content: space-between; height: 44px; }
 .beeson-edit-inspector .ed-swatches button { position: relative; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 0 0 1px var(--ed-edge); cursor: default; }
 .beeson-edit-inspector .ed-swatches button::after { content: ""; position: absolute; inset: -10px -6px; }
@@ -115,11 +110,7 @@ export function section(title: string | null, parts: Control[]): Control {
 
 export const rows = (parts: Control[]): Control => group(make('div', 'ed-sec ed-rows'), parts);
 
-export function row(parts: Control[], label?: string): Control {
-  const el = make('div', 'ed-row');
-  if (label) el.append(make('span', 'ed-label', label));
-  return group(el, parts);
-}
+export const row = (parts: Control[]): Control => group(make('div', 'ed-row'), parts);
 
 export function note(text: () => string, warn: () => boolean = () => false): Control {
   const el = make('div', 'ed-note');
@@ -201,7 +192,6 @@ const buttons = (className: string, each: string) => (app: App, run: Run, items:
   el.setAttribute('aria-label', label);
   return group(el, items.map((item) => itemButton(app, run, item, each)));
 };
-export const segmented = buttons('ed-seg', '');
 export const icons = buttons('ed-icons', 'ed-icon');
 export const iconButton = (app: App, run: Run, item: Item): Control => itemButton(app, run, item, 'ed-icon');
 
@@ -337,32 +327,59 @@ export function textField(app: App, o: FieldOptions): Control & { input: HTMLInp
   return { el, sync, flush, input };
 }
 
-type DropdownOptions = {
+type ValueOptions = {
   label?: string;
   name?: string;
   value(): string;
-  items(): MenuItem[] | Promise<MenuItem[]>;
   enabled(): boolean;
   title?(): string;
   warning?(): string;
   picture?(): Node | undefined;
-  columns?: number;
 };
 
-export function dropdown(app: App, o: DropdownOptions): Control {
+function valueLine(app: App, o: ValueOptions, popup: 'menu' | 'dialog' | null) {
   const el = make('div', 'ed-line ed-drop');
   const name = o.name ?? o.label ?? '';
-  const b = make('button');
+  const b = make('button', 'ed-open');
   b.type = 'button';
-  b.setAttribute('aria-haspopup', 'menu');
-  b.setAttribute('aria-expanded', 'false');
+  if (popup) b.setAttribute('aria-haspopup', popup);
   b.setAttribute('aria-label', name);
   const text = make('span', 'value');
-  b.append(text, icon('chevron-down', 12));
+  b.append(text, icon(popup ? 'chevron-down' : 'chevron-right', 12));
   const warn = o.warning && warning(app, o.warning);
   if (o.label) el.append(make('span', 'label', o.label));
   if (warn) el.append(warn.el);
   el.append(b);
+  keepFocus(b);
+  const sync = () => {
+    const picture = o.picture?.();
+    text.replaceChildren(picture ?? o.value());
+    b.disabled = !o.enabled();
+    b.title = o.title?.() ?? (picture ? o.value() : '');
+    el.classList.toggle('off', b.disabled);
+    warn?.sync();
+  };
+  return { el, name, b, text, sync };
+}
+
+type CommandOptions = Omit<ValueOptions, 'enabled' | 'title'> & { command(): string; popup: 'dialog' | null };
+
+export function commandLine(app: App, run: Run, o: CommandOptions): Control {
+  const line = valueLine(app, { ...o, enabled: () => app.commands.enabled(o.command()) }, o.popup);
+  line.b.addEventListener('click', () => void run(o.command(), line.b));
+  const sync = () => {
+    line.sync();
+    line.b.dataset.command = o.command();
+  };
+  sync();
+  return { el: line.el, sync };
+}
+
+type DropdownOptions = ValueOptions & { items(): MenuItem[] | Promise<MenuItem[]>; columns?: number };
+
+export function dropdown(app: App, o: DropdownOptions): Control {
+  const { el, name, b, text, sync } = valueLine(app, o, 'menu');
+  b.setAttribute('aria-expanded', 'false');
   let asked = 0;
   const show = (items: MenuItem[], keyboard: boolean) => {
     const line = el.getBoundingClientRect(), value = text.getBoundingClientRect();
@@ -374,7 +391,6 @@ export function dropdown(app: App, o: DropdownOptions): Control {
     if (Array.isArray(items)) show(items, keyboard);
     else void items.then((list) => ask === asked && b.isConnected && show(list, keyboard));
   };
-  keepFocus(b);
   b.addEventListener('pointerdown', () => {
     if (menuOpen() && b.getAttribute('aria-expanded') === 'true') closeMenus();
     else open(false);
@@ -382,14 +398,6 @@ export function dropdown(app: App, o: DropdownOptions): Control {
   b.addEventListener('click', (ev) => {
     if (ev.detail === 0) open(true);
   });
-  const sync = () => {
-    const picture = o.picture?.();
-    text.replaceChildren(picture ?? o.value());
-    b.disabled = !o.enabled();
-    b.title = o.title?.() ?? (picture ? o.value() : '');
-    el.classList.toggle('off', b.disabled);
-    warn?.sync();
-  };
   sync();
   return { el, sync };
 }
@@ -531,19 +539,4 @@ export function numberField(app: App, o: NumberOptions): Control & { input: HTML
   };
   sync();
   return { el, sync, flush, input };
-}
-
-export function chooserButton(sketch: () => SVGSVGElement, caption: string, value: () => string): Control {
-  const el = make('div', 'ed-chooser');
-  const thumb = make('div', 'thumb');
-  const what = make('div', 'what');
-  const name = make('span');
-  what.append(make('span', '', caption), name);
-  el.append(thumb, what);
-  const sync = () => {
-    thumb.replaceChildren(sketch());
-    name.textContent = value();
-  };
-  sync();
-  return { el, sync };
 }

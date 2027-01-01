@@ -6,7 +6,7 @@ import { make } from '../ui/dom.ts';
 import { arrangePane, openArrange } from './arrange.ts';
 import { group, installStyle, runner, type Control, type Run } from './controls.ts';
 import { imagePane, qrPane, videoPane, viewerPane } from './media.ts';
-import { commands as slideCommands, paneLayout, slidePane } from './slide.ts';
+import { commands as slideCommands, slidePane } from './slide.ts';
 import { tablePane } from './table.ts';
 import { textPane } from './text.ts';
 import { formulaPane, formulaView } from './formula.ts';
@@ -78,7 +78,7 @@ function paneOf(app: App, kind: PaneKind, run: Run, alone: boolean, sync: () => 
 
 export function fillFormat(app: App, panel: HTMLElement): void {
   const { panes, items } = viewOf(app);
-  const key = panes[0] === 'slide' ? `slide:${paneLayout(app)}` : panes.join(',');
+  const key = panes.join(',');
   const same = shown && shown.panel === panel && shown.key === key && panel.contains(shown.root) &&
     shown.items.length === items.length && shown.items.every((el, i) => el === items[i]);
   if (same && shown) {

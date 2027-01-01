@@ -1,9 +1,6 @@
 import type { App } from '../app.ts';
 import type { Command } from '../commands.ts';
-import { contentWithTex } from '../math.ts';
-import { showText, untypeset } from '../typeset.ts';
-import { icon } from '../ui/icons.ts';
-import { button, chooserButton, checkbox, note, row, section, segmented, type Control, type Run } from './controls.ts';
+import { checkbox, choice, commandLine, kept, rows, shownWhen, type Control, type Run } from './controls.ts';
 import { drawingName, slideBackdrop } from '../commands/backdrop.ts';
 import { transitionRow } from '../review/transition-row.ts';
 
@@ -61,8 +58,8 @@ export function commands(): Command[] {
 function sketch(layout: string, width: Width): SVGSVGElement {
   const svg = document.createElementNS(SVG, 'svg');
   svg.setAttribute('viewBox', '0 0 64 36');
-  svg.setAttribute('width', '64');
-  svg.setAttribute('height', '36');
+  svg.setAttribute('width', '39');
+  svg.setAttribute('height', '22');
   svg.setAttribute('aria-hidden', 'true');
   const rect = (x: number, y: number, w: number, h: number, fill: string, r = 0.75) => {
     const el = document.createElementNS(SVG, 'rect');
@@ -109,101 +106,48 @@ function sketch(layout: string, width: Width): SVGSVGElement {
   return svg;
 }
 
-let typesetNotes: HTMLElement[] = [];
-
 const mixed = (app: App) => new Set(slidesOf(app).map(nameOf)).size > 1;
 
-export const paneLayout = (app: App): string => (mixed(app) ? 'mixed' : layoutOf(app.current()));
-
-export function slidePane(app: App, run: Run): Control[] {
-  untypeset(typesetNotes);
-  typesetNotes = [];
-  const slide = app.current();
-  const layout = paneLayout(app);
-  const layoutChooser = chooserButton(() => sketch(layoutOf(app.current()), slide ? widthOf(slide) : 'normal'), 'Slide Layout', () => (mixed(app) ? 'Multiple Layouts' : nameOf(app.current())));
-  const chooser = layoutChooser.el;
-  chooser.classList.add('ed-chooser');
-  chooser.setAttribute('role', 'button');
-  chooser.setAttribute('aria-haspopup', 'dialog');
-  chooser.tabIndex = 0;
-  chooser.title = 'Change the layout of the slide';
-  chooser.style.cursor = 'pointer';
-  const chevron = icon('chevron-down', 14);
-  chevron.style.marginLeft = 'auto';
-  chooser.append(chevron);
-  const choose = () => {
-    if (app.commands.get('slide.layoutChooser') && app.commands.enabled('slide.layoutChooser')) void run('slide.layoutChooser', chooser);
-  };
-  chooser.addEventListener('click', choose);
-  chooser.addEventListener('keydown', (ev) => {
-    if (ev.key !== 'Enter' && ev.key !== ' ') return;
-    ev.preventDefault();
-    choose();
+function layoutRow(app: App, run: Run): Control {
+  return commandLine(app, run, {
+    label: 'Layout',
+    command: () => 'slide.layoutChooser',
+    popup: 'dialog',
+    value: () => (mixed(app) ? 'Mixed' : nameOf(app.current())),
+    picture: () => {
+      const slide = app.current();
+      return slide && !mixed(app) ? sketch(layoutOf(slide), widthOf(slide)) : undefined;
+    },
   });
-  const parts: Control[] = [layoutChooser];
-  if (layout === 'content') {
-    parts.push(section('Text Column', [
-      row([segmented(app, run, WIDTHS.map((w) => ({ command: `slide.width.${w}`, icon: `column-${w}`, text: w === 'narrow' ? 'Narrow' : w === 'wide' ? 'Wide' : 'Normal' })), 'Width of the text column')]),
-      note(() => 'The width of the column of words, 1000 px when normal.'),
-    ]));
-  }
-  const hidden = checkbox(app, run, 'slide.hide', 'Hidden in the show', () => slidesOf(app).every(isHidden));
-  const box = hidden.el.querySelector('input')!;
-  const sync = hidden.sync;
-  hidden.sync = () => {
+}
+
+function backdropRow(app: App, run: Run): Control {
+  return commandLine(app, run, {
+    label: 'Backdrop',
+    command: () => (slideBackdrop(app) ? 'backdrop.select' : 'insert.backdrop'),
+    popup: null,
+    value: () => {
+      const now = slideBackdrop(app);
+      return now ? drawingName(now) : 'None';
+    },
+  });
+}
+
+function hiddenRow(app: App, run: Run): Control {
+  const { el, sync } = checkbox(app, run, 'slide.hide', 'Hidden', () => slidesOf(app).every(isHidden));
+  const box = el.querySelector('input')!;
+  const both = () => {
     sync();
     box.indeterminate = slidesOf(app).some(isHidden) && !box.checked;
   };
-  hidden.sync();
-  if (layout !== 'mixed') {
-    const sec = section('Backdrop', []);
-    let back: HTMLElement | null | undefined;
-    let line: Control | null = null;
-    const sync = () => {
-      const now = slideBackdrop(app);
-      if (now !== back || !line) {
-        back = now;
-        line?.el.remove();
-        line = now
-          ? row([note(() => drawingName(now)), button(app, run, { command: 'backdrop.select', text: 'Select' })])
-          : row([button(app, run, { command: 'insert.backdrop', text: 'Backdrop…' })]);
-        sec.el.append(line.el);
-      }
-      line.sync();
-    };
-    sync();
-    parts.push({ el: sec.el, sync });
-  }
-  parts.push(section('Appearance', [
-    transitionRow(app, run),
-    hidden,
-    checkbox(app, run, 'slide.draft', 'Draft'),
-  ]));
-  if (!['title', 'section', 'closing', 'mixed'].includes(layout)) {
-    parts.push(section('Running Head', [typesetNote(() => {
-      const el = app.current()?.querySelector(':scope > .run[data-generated]');
-      const run = el ? sourceText(el) : '';
-      return run ? `“${run}”, from the last section slide` : 'None before the first section slide';
-    }, 'running-head')]));
-  }
-  return parts;
+  both();
+  return { el, sync: both };
 }
 
-function sourceText(el: Element): string {
-  const t = document.createElement('template');
-  t.innerHTML = contentWithTex(el);
-  return (t.content.textContent ?? '').replace(/\s+/g, ' ').trim();
-}
-
-function typesetNote(text: () => string, name: string): Control {
-  const { el } = note(() => '');
-  el.classList.add(name);
-  typesetNotes.push(el);
-  const sync = () => {
-    const t = text();
-    showText(el, t);
-    el.hidden = !t;
-  };
-  sync();
-  return { el, sync };
-}
+export const slidePane = (app: App, run: Run): Control[] => [rows([
+  layoutRow(app, run),
+  transitionRow(app),
+  kept(backdropRow(app, run), () => !mixed(app)),
+  hiddenRow(app, run),
+  shownWhen(choice(app, 'Text Column', WIDTHS.map((w) => ({ command: `slide.width.${w}` }))), () => contentSlides(app).length > 0),
+])];

@@ -158,10 +158,12 @@ export function install(app: App): void {
       html.classList.remove('beeson-resizing');
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
       store(NAV_WIDTH_KEY, String(navWidth));
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   });
   edge.addEventListener('dblclick', () => setNavWidth(NAV_DEFAULT));
 

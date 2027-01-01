@@ -119,3 +119,48 @@ test('the wheel scrolls a zoomed slide during a drag, with the pointer over the 
   await mouse(page, 'mouseReleased', 820, 520, { button: 'left', clickCount: 1 });
   assert.deepEqual(page.errors, []);
 });
+
+for (const [name, at, command] of [['the edge of the navigator', EDGE], ['the divider of the notes', DIVIDER, 'view.notes']]) {
+  test(`a touch that the browser cancels ends the drag of ${name}`, async (t) => {
+    const page = await open(t);
+    if (command) await page.evaluate(`window.BeesonEditor.exec('${command}')`);
+    await frames(page);
+    const { x, y } = await center(page, at);
+    const touch = async (type, ...points) => {
+      await page.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([dx, dy]) => ({ x: x + dx, y: y + dy, radiusX: 4, radiusY: 4, force: 1, id: 1 })) });
+      await frames(page);
+    };
+    const runs = () => page.evaluate(`document.documentElement.matches('.beeson-resizing, .beeson-resizing-rows')`);
+    await touch('touchStart', [0, 0]);
+    await touch('touchMove', [2, -2]);
+    await touch('touchMove', [4, -4]);
+    assert.equal(await runs(), true);
+    await touch('touchCancel');
+    assert.equal(await runs(), false);
+    assert.deepEqual(page.errors, []);
+  });
+}
+
+const OPENED = [
+  ['the crop of a figure', FIGURE, `document.querySelector('.beeson-mask-window')?.checkVisibility()`],
+  ['the text of a shape', '.reveal section.present .shape', `document.activeElement.closest('.shape')`, async (page) => {
+    await page.evaluate(`window.BeesonEditor.exec('insert.shape.rounded')`);
+    await drag(page, { x: 900, y: 700 }, { dx: 200, dy: 100 });
+    await frames(page);
+  }],
+];
+for (const [name, at, opened, ready] of OPENED) {
+  test(`a double click whose second press moves by a few pixels opens ${name}`, async (t) => {
+    const page = await open(t);
+    await ready?.(page);
+    const { x, y } = await center(page, at);
+    await click(page, { x, y });
+    assert.equal(await page.evaluate(`!!(${opened})`), false);
+    await mouse(page, 'mousePressed', x, y, { ...held, clickCount: 2 });
+    for (const d of [2, 4, 6]) await mouse(page, 'mouseMoved', x + d, y, held);
+    assert.equal(await page.evaluate(`document.documentElement.matches('.beeson-dragging')`), true, 'the second press is a drag');
+    await mouse(page, 'mouseReleased', x + 6, y, { button: 'left', clickCount: 2 });
+    await page.waitFor(`!!(${opened})`);
+    assert.deepEqual(page.errors, []);
+  });
+}

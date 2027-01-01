@@ -407,4 +407,13 @@ export function install(app: App): void {
   });
   app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], () => frames.draw());
   app.listen('resize', () => frames.draw());
+  let pressed: Element | null = null;
+  window.addEventListener('pointerdown', (ev) => void (pressed = ev.target instanceof Element ? ev.target : null), true);
+  window.addEventListener('dblclick', (ev) => {
+    if (ev.target !== frames.shield.parentElement) return;
+    const under = document.elementFromPoint(ev.clientX, ev.clientY);
+    let el = pressed;
+    while (el && !el.contains(under)) el = el.parentElement;
+    if (el !== ev.target) el?.dispatchEvent(new MouseEvent('dblclick', ev));
+  }, true);
 }

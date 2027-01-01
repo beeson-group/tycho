@@ -180,6 +180,7 @@ export function install(app: App): void {
     const onUp = () => {
       document.removeEventListener('pointermove', onMove);
       document.removeEventListener('pointerup', onUp);
+      document.removeEventListener('pointercancel', onUp);
       resizer.classList.remove('dragging');
       root.classList.remove('beeson-resizing-rows');
       if (wanted < HIDE) {
@@ -190,6 +191,7 @@ export function install(app: App): void {
     };
     document.addEventListener('pointermove', onMove);
     document.addEventListener('pointerup', onUp);
+    document.addEventListener('pointercancel', onUp);
   });
 
   smaller.addEventListener('click', () => zoomText(-1));

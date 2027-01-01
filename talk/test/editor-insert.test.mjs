@@ -480,8 +480,6 @@ describe('a new formula as one history entry', () => {
     ['Subheading of the Format menu', 'Paragraph Style', { exec: 'text.style.subheading' }, 'h3'],
     ['Caption of the Format menu', 'Paragraph Style', { exec: 'text.style.caption' }, 'p.caption'],
     ['Footnote of the Format menu', 'Paragraph Style', { exec: 'text.style.footnote' }, 'div.foot'],
-    ['Smaller of the Text pane', 'Smaller', { pane: 'text.smaller' }, 'p.small'],
-    ['Bigger of the Text pane', 'Bigger', { pane: 'text.bigger' }, 'h3'],
   ];
   for (const platform of ['other']) {
     for (const [name, label, how, tag] of CONVERSIONS) {

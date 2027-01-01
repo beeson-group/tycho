@@ -735,7 +735,7 @@ export function commands(app: App): Command[] {
 }
 
 const CHANGES = new RegExp([
-  '^(figure|image|media|code|surface|line|backdrop|math|text)\\.',
+  '^(figure|image|media|code|surface|line|shape|backdrop|math|text)\\.',
   '^arrange\\.(?!(lock|unlock|toggleLock)$)',
   '^table\\.(?!(select|extend|cell\\.))',
   '^steps\\.(set|add|remove|start|delay|deliver|listDelivery|final|move|earlier|later|effect)$',

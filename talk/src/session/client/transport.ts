@@ -19,6 +19,9 @@ const MB = 1024 * 1024;
 const PER_MB = 1000;
 const UNDER_KEEPALIVE_QUOTA = 60_000;
 
+export const outlivesPage = (body: string): boolean =>
+  body.length < UNDER_KEEPALIVE_QUOTA / 3 || (body.length < UNDER_KEEPALIVE_QUOTA && new Blob([body]).size < UNDER_KEEPALIVE_QUOTA);
+
 export class Transport {
   private readonly base: URL;
   private readonly onEnded: (ended: Ended) => void;
@@ -42,7 +45,7 @@ export class Transport {
 
   op(post: OpPost): Promise<OpAnswer> {
     const body = JSON.stringify(post);
-    const keepalive = post !== this.failed && (body.length < UNDER_KEEPALIVE_QUOTA / 3 || (body.length < UNDER_KEEPALIVE_QUOTA && new Blob([body]).size < UNDER_KEEPALIVE_QUOTA));
+    const keepalive = post !== this.failed && outlivesPage(body);
     return this.send<OpAnswer>(this.url('op'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive }, POST_WAIT).catch((e: unknown) => {
       if (keepalive) this.failed = post;
       throw e;

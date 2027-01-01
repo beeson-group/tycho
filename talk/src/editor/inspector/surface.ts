@@ -203,8 +203,7 @@ export function surfacePane(app: App, run: Run): Control[] {
   };
   return [
     section('Camera', [
-      row([decimalField(app, run, el, 'azimuth'), decimalField(app, run, el, 'elevation')]),
-      row([decimalField(app, run, el, 'zoom'), decimalField(app, run, el, 'turn')]),
+      ...(['azimuth', 'elevation', 'zoom', 'turn'] as const).map((name) => decimalField(app, run, el, name)),
       row([button(app, run, { command: 'surface.useView', arg: { el }, text: 'Use Current View' }), button(app, run, { command: 'surface.resetView', arg: { el }, text: 'Reset' })]),
       followed(note(() => (el && turned.has(el) && liveOf(el) ? 'The view turned by the drag is shown in the fields. Choose Use Current View to write it.' : 'Drag the surface to turn it, and then use its view. A turn of 0 s keeps it still.'))),
       note(linked),

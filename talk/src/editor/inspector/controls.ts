@@ -45,6 +45,7 @@ const CSS = `
 .beeson-edit-inspector .ed-sec > .ed-line + .ed-line { margin-top: 0; }
 .beeson-edit-inspector .ed-row:has(> .ed-line) { align-items: center; gap: 16px; }
 .beeson-edit-inspector .ed-row > .ed-line { flex: 1; min-width: 0; margin: 0 -4px; padding: 0 4px; }
+.beeson-edit-inspector .ed-row > .ed-num { min-width: max-content; }
 .beeson-edit-inspector .ed-line > .label { flex: none; color: var(--ed-muted); }
 .beeson-edit-inspector .ed-line.off, .beeson-edit-inspector .ed-line.off > .label { color: var(--ed-faint); }
 .beeson-edit-inspector .ed-num input { flex: none; width: 52px; height: 28px; margin: 0 -4px 0 auto; box-sizing: border-box; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--ed-text); text-align: right; font: 13px/1 var(--ed-font); font-variant-numeric: tabular-nums; }

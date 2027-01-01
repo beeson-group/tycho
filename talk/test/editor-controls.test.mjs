@@ -23,8 +23,8 @@ before(async () => {
 });
 after(() => browser?.close());
 
-async function open(t, size = { width: 1440, height: 900 }) {
-  const page = await editorPage(browser, { deck: DECK, query: 'edit&still&edit-platform=mac', page: size });
+async function open(t, size = { width: 1440, height: 900 }, deck = DECK) {
+  const page = await editorPage(browser, { deck, query: 'edit&still&edit-platform=mac', page: size });
   t.after(() => page.close());
   if (!(await state(page, 'shell.format')).checked) await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
   await frames(page);
@@ -55,26 +55,41 @@ async function pick(page, name, label) {
   assert.equal(await value(page, name), label);
 }
 
-test('a value of a dropdown, a number, or a switch of any length does not move another part of the Format column', async (t) => {
+async function compareRows(page, about, names) {
+  const found = await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-drop [aria-haspopup]')].map((b) => b.getAttribute('aria-label'))`);
+  assert.deepEqual(found, names, `the dropdowns for ${about}`);
+  const before = await places(page, '.ed-drop .value');
+  assert.ok(before.length > 20, `only ${before.length} parts are compared for ${about}`);
+  for (const text of ['', 'None', LONG]) {
+    await page.evaluate(`(() => {
+      for (const el of document.querySelectorAll('${PANEL} .ed-drop .value')) el.textContent = ${JSON.stringify(text)};
+      for (const el of document.querySelectorAll('${PANEL} .ed-num input')) el.value = ${JSON.stringify(text && '-1234.56')};
+      for (const el of document.querySelectorAll('${PANEL} .ed-check input')) el.checked = ${text === 'None'};
+    })()`);
+    assert.deepEqual(await places(page, '.ed-drop .value'), before, `a part is moved by "${text}" for ${about}`);
+    const out = await page.evaluate(`[...document.querySelectorAll('${PANEL} :is(.ed-line, .ed-btn)')].filter((el) => {
+      const right = (e) => e.getBoundingClientRect().right;
+      return el.scrollWidth > el.clientWidth || el.getClientRects().length > 1 || right(el) > right(el.closest('.ed-sec')) - 8;
+    }).map((el) => el.textContent)`);
+    assert.deepEqual(out, [], `a value is displayed outside its row for ${about}`);
+  }
+}
+
+for (const [name, font] of [['the font of the system', null], ['a wider font', 'Verdana, "DejaVu Sans", sans-serif']]) test(`a value of a dropdown, a number, or a switch of any length does not move another part of the Format column in ${name}`, async (t) => {
+  const setFont = (page) => page.evaluate(`document.documentElement.style.setProperty('--ed-font', ${JSON.stringify(font)})`);
   const page = await open(t);
+  await setFont(page);
   for (const [selector, names] of PANES) {
     if (selector) await select(page, selector);
-    const found = await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-drop [aria-haspopup]')].map((b) => b.getAttribute('aria-label'))`);
-    assert.deepEqual(found, names, `the dropdowns for ${selector}`);
-    const before = await places(page, '.ed-drop .value');
-    assert.ok(before.length > 20, `only ${before.length} parts are compared for ${selector}`);
-    for (const text of ['', 'None', LONG]) {
-      await page.evaluate(`(() => {
-        for (const el of document.querySelectorAll('${PANEL} .ed-drop .value')) el.textContent = ${JSON.stringify(text)};
-        for (const el of document.querySelectorAll('${PANEL} .ed-num input')) el.value = ${JSON.stringify(text && '-1234.56')};
-        for (const el of document.querySelectorAll('${PANEL} .ed-check input')) el.checked = ${text === 'None'};
-      })()`);
-      assert.deepEqual(await places(page, '.ed-drop .value'), before, `a part is moved by "${text}" for ${selector}`);
-      const out = await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-line')].filter((el) => el.scrollWidth > el.clientWidth || el.getClientRects().length > 1).map((el) => el.textContent)`);
-      assert.deepEqual(out, [], `a value is displayed outside its row for ${selector}`);
-    }
+    await compareRows(page, selector, names);
   }
   assert.deepEqual(page.errors, []);
+  const deck = await open(t, undefined, 'test-deck.html');
+  await setFont(deck);
+  await deck.evaluate(`window.BeesonEditor.exec('backdrop.select').then(() => true)`);
+  await frames(deck);
+  await compareRows(deck, 'the backdrop', ['Backdrop', 'System', 'Plane', 'Family', 'Frame', 'Branch', 'Colormap', 'Start']);
+  assert.deepEqual(deck.errors, []);
 });
 
 test('each choice of a dropdown is displayed in its row, and the other parts stay in place', async (t) => {

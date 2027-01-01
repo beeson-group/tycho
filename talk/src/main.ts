@@ -121,7 +121,7 @@ function sameOrigin(ev: MessageEvent): boolean {
   if (location.protocol !== 'file:') return false;
   const from = ev.source as Window | null;
   try {
-    return !!from && (from === window.parent || from === window.opener || from.opener === window || from.parent === window || from.parent?.opener === window);
+    return !!from && (from === window.parent || from === window.opener || from.opener === window || (EDITING ? from === document.querySelector<HTMLIFrameElement>('.beeson-showing > div > iframe')?.contentWindow : from.parent?.opener === window));
   } catch {
     return false;
   }

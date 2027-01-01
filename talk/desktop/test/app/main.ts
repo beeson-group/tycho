@@ -79,6 +79,15 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     },
   ],
   [
+    'the History panel has the button GitHub, since the login shell has a git',
+    async ({ window }) => {
+      await inDeck(window, `document.querySelector('.beeson-session-clock').click()`);
+      await until(() => inDeck(window, `document.querySelector('.beeson-session-github')?.checkVisibility()`), 'the button GitHub');
+      await picture(window, 'history');
+      await inDeck(window, `document.querySelector('.beeson-session-clock').click()`);
+    },
+  ],
+  [
     'the talk stays rendered below the home page, and a click on it only reveals it',
     async (desktop) => {
       const { window, home } = desktop;

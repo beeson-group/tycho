@@ -57,7 +57,8 @@ import {
   statProjectFile,
   writeProjectFile,
 } from './files.ts';
-import { authorizeRepoLink, flushSession, GitAutoBackup, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isUnreachable, linkGitRepo, linkTarget, listRepositories, redact, resolveSlide, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback, type GitPullResult } from './git.ts';
+import { findGit } from './device-git.ts';
+import { authorizeRepoLink, flushSession, GitAutoBackup, gitBinding, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isRepoSlug, isUnreachable, linkGitRepo, linkTarget, listRepositories, redact, resolveSlide, unlinkGitRepo, useGit, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback, type BackupSchedules, type GitPullResult } from './git.ts';
 import { APP_KEY_HEADER } from './key.ts';
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
 import { ProjectPool } from './pool.ts';
@@ -89,6 +90,7 @@ const JSON_MAX = 16 * 1024 * 1024;
 const ZIP_PIECE = 1024 * 1024;
 const TICKET_TTL_MS = 60_000;
 const PURGE_MS = 60 * 60_000;
+const CONNECTED_MINUTES = 15;
 type Face = 'dashboard' | 'deck' | 'show';
 const digest = (text: string) => createHash('sha256').update(text).digest();
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -604,7 +606,23 @@ export async function startAppServer(
     return true;
   }
 
-  const gitAutoBackup = new GitAutoBackup(config, pool, { list: () => store.listScheduledBackups(), one: (id) => store.scheduledBackup(id) }, pinTheme, log);
+  let gitFound: Promise<boolean> | null = null;
+  const hasGit = async () => !device || (gitFound ??= findGit().then((git) => (useGit(git), !!git)));
+  const bound = async <T extends { githubRepo?: string; githubBranch?: string }>(project: T, dir: string): Promise<T> =>
+    device ? { ...project, ...(await gitBinding(dir, project.githubBranch)) } : project;
+  const schedules: BackupSchedules = {
+    list: async () => {
+      const listed = await store.listScheduledBackups();
+      return listed.length && (await hasGit()) ? listed : [];
+    },
+    one: async (id) => {
+      const schedule = await store.scheduledBackup(id);
+      if (!device || !schedule) return schedule;
+      const { githubRepo, githubBranch } = await gitBinding(pool.projectDir(id), schedule.branch);
+      return githubRepo ? { ...schedule, repo: githubRepo, branch: githubBranch } : null;
+    },
+  };
+  const gitAutoBackup = new GitAutoBackup(config, pool, schedules, pinTheme, log);
   const verifier = new WarmVerifier(config, pool, log, undefined, undefined, undefined, undefined, options.launchBrowser);
   const logoFiles = new LogoFiles(join(config.dataDir, 'logos'));
   const thumbs = new Thumbs(
@@ -905,6 +923,11 @@ export async function startAppServer(
       return;
     }
 
+    if (device && path === '/api/device/git' && method === 'GET') {
+      writeJson(res, 200, { git: await hasGit() });
+      return;
+    }
+
     if (device && path === '/api/device' && method === 'PATCH') {
       const body = await readJsonBody(req);
       const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
@@ -1106,7 +1129,7 @@ export async function startAppServer(
       if (sub === 'files' && method === 'GET') {
         const { files, folders } = await listProjectTree(dir);
         const sizeBytes = await projectSizeBytes(dir);
-        const git = project.githubRepo ? { repo: project.githubRepo, branch: project.githubBranch || 'main', head: await gitHead(dir) } : null;
+        const git = project.githubRepo && !device ? { repo: project.githubRepo, branch: project.githubBranch || 'main', head: await gitHead(dir) } : null;
         writeJson(res, 200, { files, folders, sizeBytes, sizeWarning: sizeBytes >= config.projectWarnBytes, git });
         return;
       }
@@ -1527,11 +1550,30 @@ export async function startAppServer(
         return;
       }
 
-      const withGit = (allowed: (role: ProjectAccess['role']) => boolean, work: (again: ProjectAccess, session: ProjectSession | undefined) => Promise<void>, denied?: [number, string]) =>
-        withGitLock(project.id, () => withProject(res, auth.tokenHash, access, allowed, false, work, denied));
+      const withGit = (
+        allowed: (role: ProjectAccess['role']) => boolean,
+        work: (again: ProjectAccess, session: ProjectSession | undefined) => Promise<void>,
+        denied?: [number, string],
+      ) =>
+        withGitLock(project.id, () =>
+          withProject(
+            res,
+            auth.tokenHash,
+            access,
+            allowed,
+            false,
+            async (again, session) => work({ ...again, project: await bound(again.project, dir) }, session),
+            denied,
+          ),
+        );
       const membersOf = async () =>
         (await store.listMembers(auth.tokenHash, project.id)).filter((m) => m.status === 'accepted').map((m) => ({ userId: m.userId, login: m.login, name: m.name }));
       const canManage = (r: ProjectAccess['role']) => r === 'owner';
+
+      if (sub.startsWith('git/') && !(await hasGit())) {
+        writeJson(res, 404, { error: 'git was not found' });
+        return;
+      }
 
       if (sub === 'git/status' && method === 'GET') {
         const members = await membersOf();
@@ -1557,7 +1599,7 @@ export async function startAppServer(
             offline,
             branchMissing: status.initialized && found === false,
             githubRepo: current.githubRepo ?? null,
-            githubUrl: current.githubRepo && !current.githubRepo.startsWith('/') ? `${config.githubHost}/${current.githubRepo}` : null,
+            githubUrl: current.githubRepo && isRepoSlug(current.githubRepo) ? `${config.githubHost}/${current.githubRepo}` : null,
             githubBranch: branch,
             autoBackupMinutes: current.githubRepo ? (current.autoBackupMinutes ?? 0) : 0,
             githubAppEnabled: !!(config.githubAppId && config.githubAppPrivateKey),
@@ -1576,7 +1618,8 @@ export async function startAppServer(
 
       if (sub === 'git/log' && method === 'GET') {
         const limit = Number(url.searchParams.get('limit') ?? 30);
-        writeJson(res, 200, { commits: await gitLog(dir, Number.isFinite(limit) ? limit : 30, await membersOf(), access.project.githubRepo ? access.project.githubBranch || 'main' : null) });
+        const { githubRepo, githubBranch } = await bound(project, dir);
+        writeJson(res, 200, { commits: await gitLog(dir, Number.isFinite(limit) ? limit : 30, await membersOf(), githubRepo ? githubBranch || 'main' : null) });
         return;
       }
 
@@ -1590,7 +1633,7 @@ export async function startAppServer(
       }
 
       if (sub === 'git/branches' && method === 'GET') {
-        const repo = access.project.githubRepo;
+        const repo = (await bound(project, dir)).githubRepo;
         writeJson(res, 200, { branches: repo ? await gitBranches(dir, config, repo, auth.user) : [] });
         return;
       }
@@ -1634,7 +1677,7 @@ export async function startAppServer(
         const minutes = typeof body.autoBackupMinutes === 'number' && Number.isFinite(body.autoBackupMinutes) && body.autoBackupMinutes >= 0 ? Math.floor(body.autoBackupMinutes) : null;
         await withGit(
           canManage,
-          async ({ project: current }) => {
+          async ({ project: current }, session) => {
             if (!repo) {
               await withRemoteRollback(dir, async () => {
                 await unlinkGitRepo(dir);
@@ -1643,18 +1686,20 @@ export async function startAppServer(
               writeJson(res, 200, { githubRepo: null, githubBranch: 'main', autoBackupMinutes: 0, status: await gitStatus(dir, 'main') });
               return;
             }
-            const parsed = validateRepoInput(repo, config.allowLocalGitRemotes);
+            const parsed = device && repo === current.githubRepo ? { normalized: repo, isLocal: false } : validateRepoInput(repo, config.allowLocalGitRemotes);
             if (parsed.isLocal && auth.user.role !== 'admin') throw new GitError('admin permission required to link a local repository', 403);
             if (!parsed.isLocal) await authorizeRepoLink(config, parsed.normalized, { login: auth.user.login, role: auth.user.role });
-            const autoBackupMinutes = minutes ?? (current.githubRepo ? (current.autoBackupMinutes ?? 0) : 0);
+            const autoBackupMinutes = minutes ?? (current.githubRepo ? (current.autoBackupMinutes ?? 0) : device ? CONNECTED_MINUTES : 0);
             const link = { repo: current.githubRepo, branch: current.githubBranch || 'main' };
-            const target = await linkTarget(config, parsed, wanted, link);
+            const target = await linkTarget(config, parsed, wanted, link, dir);
             const unchanged = target.repo === link.repo && target.branch === link.branch;
+            await flushSession(session);
             const linked = await withRemoteRollback(dir, async () => {
               const done = unchanged ? target : await linkGitRepo(dir, config, target.repo, target.branch);
               await store.setGitBinding(current.id, { repo: done.repo, branch: done.branch, minutes: autoBackupMinutes });
               return done;
             });
+            await session?.disk.nudge();
             writeJson(res, 200, { githubRepo: linked.repo, githubBranch: linked.branch, autoBackupMinutes, status: await gitStatus(dir, linked.branch) });
           },
           [403, 'owner permission required to link a repository'],

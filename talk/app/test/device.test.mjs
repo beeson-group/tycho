@@ -1,69 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, Server } from 'node:net';
-import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { loadConfig } from '../server/config.ts';
 import { Device, folderName } from '../server/device.ts';
-import { startDeviceServer } from '../server/device-server.ts';
-
-const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
-
-function folder(t, name = 'tycho-device-') {
-  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), name)));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  return dir;
-}
-
-function ask(port, path, { method = 'GET', headers = {}, body } = {}) {
-  return new Promise((done, fail) => {
-    const req = request({ host: '127.0.0.1', port, path, method, headers }, (res) => {
-      const parts = [];
-      res.on('data', (part) => parts.push(part));
-      res.on('end', () => {
-        const text = Buffer.concat(parts).toString('utf8');
-        let data = null;
-        try {
-          data = JSON.parse(text);
-        } catch {}
-        done({ status: res.statusCode, headers: res.headers, text, data });
-      });
-    });
-    req.on('error', fail);
-    req.end(body === undefined ? undefined : JSON.stringify(body));
-  });
-}
-
-async function boot(t, dataDir = folder(t)) {
-  const started = await startDeviceServer({ dataDir, repoRoot: REPO_ROOT, userName: 'Ann', log: () => {} });
-  let open = true;
-  const close = async () => {
-    if (open) await started.running.close();
-    open = false;
-  };
-  t.after(close);
-  const { origin, key, session, ports, running } = started;
-  const as = { host: new URL(origin).host, 'x-tycho-app': key, cookie: `slides_session=${session}` };
-  const send = (method) => (path, body) => ask(ports.home, path, { method, body, headers: { ...as, origin, 'x-slides-app': '1', 'content-type': 'application/json' } });
-  const app = { get: (path) => ask(ports.home, path, { headers: as }), post: send('POST'), patch: send('PATCH'), remove: send('DELETE') };
-  const talks = async () => (await app.get('/api/projects')).data.projects;
-  const create = async (title) => {
-    const res = await app.post('/api/projects', { title });
-    assert.equal(res.status, 201, res.text);
-    return (await talks()).find((p) => p.id === res.data.project.id);
-  };
-  return { ...started, dataDir, app, talks, create, close, as, running };
-}
-
-function talkIn(parent, name, meta) {
-  const dir = join(parent, name);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'index.html'), '<!doctype html><html><head><title>From the page</title></head><body><div class="reveal"><div class="slides"><section><h2>One</h2></section></div></div></body></html>\n');
-  if (meta) writeFileSync(join(dir, 'project.json'), `${JSON.stringify(meta)}\n`);
-  return dir;
-}
+import { ask, boot, folder, REPO_ROOT, talkIn } from './helpers/device.mjs';
 
 test('the folder of a new talk is named after its title', () => {
   const names = [

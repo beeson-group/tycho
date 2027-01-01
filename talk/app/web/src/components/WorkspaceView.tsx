@@ -181,6 +181,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   const [frameKey, setFrameKey] = useState(0);
   const [missing, setMissing] = useState(false);
   const [ready, setReady] = useState(false);
+  const [hasGit, setHasGit] = useState(!desktop);
   const [waited, setWaited] = useState(false);
   const fromDeck = useRef<(data: FromDeck) => void>(() => {});
   const inserts = useRef({ asked: 0, waiting: new Map<number, { done(): void; fail(e: Error): void }>() });
@@ -438,7 +439,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   const appState = () => ({
     type: 'slides:app',
     title: project?.title ?? '',
-    shown: [canEdit && 'slides', 'files', !desktop && 'git', upgradeAvailable && canEdit && 'theme', !desktop && 'exports'].filter(Boolean),
+    shown: [canEdit && 'slides', 'files', hasGit && 'git', upgradeAvailable && canEdit && 'theme', !desktop && 'exports'].filter(Boolean),
     share: !desktop,
     showPlace: desktop ? SHOW_PLACE : undefined,
     sheet: phone,
@@ -451,7 +452,10 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   };
   useEffect(() => {
     if (ready) tellDeck();
-  }, [ready, project, upgradeAvailable, phone]);
+  }, [ready, project, upgradeAvailable, phone, hasGit]);
+  useEffect(() => {
+    if (ready && desktop) void api.deviceGit().then((found) => setHasGit(found.git), () => {});
+  }, [ready]);
 
   const COMMANDS: Record<string, () => unknown> = {
     slides: openTransfer,

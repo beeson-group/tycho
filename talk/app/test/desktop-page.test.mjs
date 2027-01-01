@@ -8,6 +8,7 @@ import { launch } from '../../scripts/chrome.mjs';
 import { press as pressKeys } from '../../test/helpers/editor.mjs';
 import { startDeviceServer } from '../server/device-server.ts';
 import { LABELS, SHOW_PLACE, SYSTEM_LABELS, UPDATE_LABELS } from '../web/src/desktop-labels.ts';
+import { computer } from './helpers/computer.mjs';
 import { deckFrame } from './helpers/deck-frame.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
@@ -66,7 +67,8 @@ const folder = (t) => {
   return dir;
 };
 
-async function boot(t) {
+async function boot(t, options) {
+  const machine = computer(t, options);
   const dataDir = realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-desktop-page-')));
   const { running, origin, key, session } = await startDeviceServer({ dataDir, repoRoot: REPO_ROOT, userName: 'Ann', log: () => {} });
   t.after(async () => {
@@ -95,7 +97,7 @@ async function boot(t) {
       );
     return Object.assign(page, { ask });
   };
-  return { running, open, place };
+  return { running, open, place, machine };
 }
 
 const labelsOf = async (page, title) => {
@@ -469,3 +471,66 @@ for (const [desktop, screens] of [
       await page.close();
     },
   );
+
+const PARTS = `JSON.stringify(['.beeson-edit-titlebar', '.beeson-edit-top', '.beeson-edit-canvas', '.beeson-edit-nav', '.panel.history', '.beeson-session-history', '.beeson-session-clock', '.beeson-edit-bottom'].map((at) => { const r = document.querySelector(at).getBoundingClientRect(); return [at, r.left, r.top, r.width, r.height]; }))`;
+const HOLD = `{ const send = window.fetch; window.fetch = async (...args) => { const answer = await send(...args); if (String(args[0]).endsWith('/api/device/git')) await Promise.all([new Promise((done) => (window.letGo = done)), answer.clone().json().then((a) => (window.found = a))]); return answer; }; }`;
+
+async function historyOf(t, options) {
+  const { open, machine } = await boot(t, options);
+  const page = await open();
+  const { project } = await page.ask('/api/projects', { title: 'Low Energy' });
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: HOLD });
+  await page.goto(new URL(`/project/${project.id}`, await page.evaluate('location.href')).href);
+  const inDeck = deckFrame(page, (await page.ask(`/api/projects/${project.id}`, undefined, 'GET')).deckOrigin);
+  const until = async (expression, what) => {
+    for (const end = Date.now() + 20_000; !(await inDeck(expression)); await new Promise((done) => setTimeout(done, 50))) assert.ok(Date.now() < end, what);
+  };
+  await until(`!!document.querySelector('.beeson-session-clock')`, 'the button History');
+  await inDeck(`document.querySelector('.beeson-session-clock').click()`);
+  await until(`!!document.querySelector('.beeson-session-history .timeline h3')`, 'the versions');
+  await page.waitFor(`!!window.letGo && !!window.found`);
+  const places = await inDeck(PARTS);
+  assert.equal(await inDeck(`document.querySelector('.beeson-session-github')`), null);
+  await page.evaluate('window.letGo()');
+  return { page, inDeck, until, places, machine, id: project.id, folder: (await page.ask('/api/projects', undefined, 'GET')).projects[0].folder };
+}
+
+test('the History panel of the desktop app connects a talk, commits as the person, and moves no other part', { timeout: 90_000 }, async (t) => {
+  const { page, inDeck, until, places, machine, folder: dir } = await historyOf(t);
+  const remote = machine.remote('ann/low-energy');
+  await until(`!!document.querySelector('.beeson-session-github')`, 'the button GitHub');
+  assert.equal(await inDeck(PARTS), places, 'a part was moved by the button GitHub');
+  await inDeck(`document.querySelector('.beeson-session-github').click()`);
+  await page.waitFor(`!!document.querySelector('.connect-dialog input')`);
+  await call(
+    page,
+    (repo) => {
+      const input = document.querySelector('.connect-dialog input');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, repo);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    },
+    'ann/low-energy',
+  );
+  await page.waitFor(`document.querySelector('.connect-dialog .btn.primary').disabled === false`);
+  await press(page, '.connect-dialog .btn.primary');
+  await page.waitFor(`!document.querySelector('.connect-dialog')`, 20_000);
+  const go = `document.querySelector('.beeson-session-history button.go')`;
+  await until(`${go}?.textContent === 'Commit and Sync' && !${go}.disabled`, 'Commit and Sync');
+  await inDeck(`document.querySelector('.beeson-session-github').click()`);
+  await until(
+    `[...document.querySelectorAll('.beeson-edit-menu .item')].some((e) => e.textContent.includes('Auto-Backup') && e.textContent.includes('Every 15 min'))`,
+    'Auto-Backup',
+  );
+  await inDeck(`document.querySelector('.beeson-session-github').click()`);
+  await inDeck(`${go}.click()`);
+  await until(`${go}.disabled && !${go}.hasAttribute('aria-busy') && document.querySelectorAll('.beeson-session-history .change').length === 0`, 'the commit');
+  assert.equal(machine.git(remote, 'log', '--format=%an <%ae>', 'main'), 'Ann Lee <ann@example.com>');
+  assert.equal(machine.git(dir, 'status', '--porcelain'), '');
+});
+
+test('without a git the History panel of the desktop app has the versions only', { timeout: 60_000 }, async (t) => {
+  const { page, inDeck, places } = await historyOf(t, { git: false });
+  assert.deepEqual(await page.evaluate(`new Promise((done) => setTimeout(() => done(window.found), 300))`), { git: false });
+  assert.equal(await inDeck(`document.querySelector('.beeson-session-github')`), null);
+  assert.equal(await inDeck(PARTS), places);
+});

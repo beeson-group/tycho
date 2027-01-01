@@ -1,5 +1,5 @@
 import { parseSource, type Source, type SrcEl } from '../source.ts';
-import { pairElement, type Pairing } from '../render.ts';
+import { distrust, pairElement, type Pairing } from '../render.ts';
 import type { MathLookup } from '../math.ts';
 
 const WRAPPERS: [Set<string>, string, string][] = [
@@ -47,4 +47,5 @@ export function mergePairing(into: Pairing, from: Pairing): void {
   into.sections.push(...from.sections);
   into.sections.sort((a, b) => (a.live.compareDocumentPosition(b.live) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
   into.problems.push(...from.problems);
+  distrust(into);
 }

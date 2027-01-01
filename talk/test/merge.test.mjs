@@ -1000,6 +1000,19 @@ test('a live merge that drops the edits of this page to keep the tags in order r
   assert.deepEqual(live(base.replace('Same words', 'Some words'), base.replace('Same words', 'Sane words')).dropped, []);
 });
 
+test('the words of a line that is the same in both texts are not read when many slides are compared', (t) => {
+  const data = (k) => Array.from({ length: 400 }, (_, i) => i * k).join(',');
+  const talk = (word) => Array.from({ length: 12 }, (_, k) => `<section>\n  <h2>Orbit ${k} of the ${word}</h2>\n  <p>The period grows with the amplitude of member ${k}.</p>\n  <script type="application/json">[${data(k)}]</script>\n</section>\n`).join('');
+  const [one, two] = [talk('family'), talk('branch')];
+  const words = t.mock.method(String.prototype, 'match');
+  const found = changes(one, two);
+  const read = words.mock.calls.filter((c) => c.arguments[0].unicode).map((c) => String(c.this));
+  words.mock.restore();
+  assert.equal(apply(one, found), two);
+  assert.ok(read.some((l) => l.includes('Orbit 3 of the')), 'the words of a changed line are read');
+  assert.equal(read.filter((l) => l.length > 200).length, 0, 'the lines of numbers');
+});
+
 test('a slide moved in a deck of 40000 slides is found in a time that grows with the count of slides times its logarithm', () => {
   const slides = Array.from({ length: 40_000 }, (_, i) => `<section>\n<p>Slide ${i}</p>\n</section>\n`);
   const start = performance.now();

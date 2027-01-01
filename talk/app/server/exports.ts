@@ -4,7 +4,7 @@ import { basename, join } from 'node:path';
 import { finished } from 'node:stream/promises';
 import { deckUrl, launch, printView, showStep } from '../../scripts/chrome.mjs';
 import { listAnimations, recordAnimation } from '../../scripts/animations.mjs';
-import { pptx } from '../../scripts/pptx.mjs';
+import { notesOf, pptx } from '../../scripts/pptx.mjs';
 import { recorder } from '../../scripts/record.mjs';
 import { recordScenes, showFirstFrames } from '../../scripts/scenes.mjs';
 import { externalOf, singleOf, SingleTooLarge } from '../../src/edit/single.ts';
@@ -27,17 +27,6 @@ export type ListedExport = Omit<ExportJobRecord, 'status'> & { status: ExportJob
 
 const LIST_STEPS = (still: boolean) => `[...document.querySelectorAll('.pdf-page')].map((step) => {
   const page = step.getBoundingClientRect();
-  const notes = [...step.querySelectorAll('aside.notes')]
-    .flatMap((aside) => {
-      const copy = aside.cloneNode(true);
-      for (const li of copy.querySelectorAll('li')) {
-        li.prepend('\\n\\n– ');
-        li.append('\\n\\n');
-      }
-      return copy.textContent.split(/\\n\\s*\\n/);
-    })
-    .map((text) => text.replace(/\\s+/g, ' ').trim())
-    .filter(Boolean);
   const videos = [...step.querySelectorAll(${JSON.stringify(still ? 'video' : 'video, .viewer-still')})]
     .filter((video) => video.getClientRects().length && getComputedStyle(video).visibility !== 'hidden'
       && !video.closest('.fragment:not(.visible)'))
@@ -64,7 +53,7 @@ const LIST_STEPS = (still: boolean) => `[...document.querySelectorAll('.pdf-page
     top: window.scrollY + page.y,
     continues: !!step.querySelector('.fragment.visible'),
     name: step.querySelector('h1, h2')?.textContent ?? '',
-    notes,
+    notes: (${notesOf})(step),
     videos,
   };
 })`;

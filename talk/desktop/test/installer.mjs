@@ -4,7 +4,7 @@ import { existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { DIST, NAME, TALK_PACKAGE } from '../package.mjs';
+import { DIST, ICON, NAME, TALK_PACKAGE } from '../package.mjs';
 
 const FOLDER = join(DIST, 'installer');
 const { version, author, name } = TALK_PACKAGE;
@@ -28,6 +28,27 @@ const setOpenAtLogin = async (on) => {
   return JSON.parse(data).result.result.value;
 };
 
+const DRAWN = 256;
+const BACKGROUND_AT = [128, 40];
+const DRAW_ICON = `ObjC.import('AppKit');
+function run([file, size, x, y, to]) {
+  const [image, side] = [$.NSBitmapImageRep.alloc, Number(size)];
+  const bits = image.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(null, side, side, 8, 4, true, false, $.NSDeviceRGBColorSpace, 0, 0);
+  $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(bits));
+  $.NSWorkspace.sharedWorkspace.iconForFile(file).drawInRect($.NSMakeRect(0, 0, side, side));
+  $.NSGraphicsContext.currentContext.flushGraphics;
+  bits.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({})).writeToFileAtomically(to, true);
+  const color = bits.colorAtXY(Number(x), Number(y));
+  return JSON.stringify(['redComponent', 'greenComponent', 'blueComponent', 'alphaComponent'].map((part) => Math.round(255 * ObjC.unwrap(color[part]))));
+}`;
+function imagesIn(file) {
+  const ico = readFileSync(file);
+  return Array.from({ length: ico.readUInt16LE(4) }, (_, i) => {
+    const [size, from] = [ico.readUInt32LE(6 + 16 * i + 8), ico.readUInt32LE(6 + 16 * i + 12)];
+    return ico.subarray(from, from + size);
+  });
+}
+
 describe('on macOS', { skip: process.platform !== 'darwin' }, () => {
   const [image, archive] = ['dmg', 'zip'].map((ending) => `tycho-talk-${version}-mac-${process.arch}.${ending}`);
   let dir;
@@ -40,6 +61,11 @@ describe('on macOS', { skip: process.platform !== 'darwin' }, () => {
     assert.equal(plist.CFBundleShortVersionString, version);
     assert.equal(plist.CFBundleVersion, version);
     assert.equal(read('/usr/bin/lipo', '-archs', join(app, 'Contents', 'MacOS', 'Electron')), process.arch === 'x64' ? 'x86_64' : process.arch);
+    const [red, green, blue, alpha] = JSON.parse(
+      read('/usr/bin/osascript', '-l', 'JavaScript', '-e', DRAW_ICON, app, DRAWN, ...BACKGROUND_AT, join(dir, 'icon.png')),
+    );
+    const [isLilac, isBlack] = [blue > 240 && blue - green > 10 && red > green, Math.max(red, green, blue) < 10];
+    assert.ok(alpha === 255 && (isLilac || isBlack), `the background of the icon has the color ${[red, green, blue, alpha]}`);
   };
 
   test('the archive contains the signed app with the version of the release', () => {
@@ -54,7 +80,7 @@ describe('on macOS', { skip: process.platform !== 'darwin' }, () => {
     read('/usr/bin/hdiutil', 'attach', join(FOLDER, image), '-readonly', '-nobrowse', '-mountpoint', volume);
     try {
       const shown = readdirSync(volume).filter((file) => !/^\.(fseventsd|Trashes)$/.test(file));
-      assert.deepEqual(shown.toSorted(), ['.DS_Store', 'Applications', `${NAME}.app`]);
+      assert.deepEqual(shown.toSorted(), ['.DS_Store', '.background.tiff', 'Applications', `${NAME}.app`]);
       assert.equal(readlinkSync(join(volume, 'Applications')), '/Applications');
       const layout = readFileSync(join(volume, '.DS_Store'));
       for (const file of ['Applications', `${NAME}.app`]) assert.ok(layout.includes(Buffer.concat([Buffer.from(file, 'utf16le').swap16(), Buffer.from('Iloc')])), file);
@@ -84,6 +110,13 @@ test(
     read(join(FOLDER, setup), '--silent');
     const [program] = globSync(`app-*/${NAME}.exe`, { cwd: installed });
     assert.ok(program, 'the installed app');
+    const sizes = imagesIn(join(ICON, `${NAME}.ico`));
+    assert.equal(sizes.length, 9);
+    for (const file of [join(installed, program), join(FOLDER, setup)])
+      assert.ok(
+        sizes.every((image) => readFileSync(file).includes(image)),
+        `the icon of ${file}`,
+      );
     assert.deepEqual(shortcuts.map(existsSync), [true, true]);
     const about = JSON.parse(
       powershell(`(Get-Item '${join(installed, program)}').VersionInfo | Select-Object ProductName, ProductVersion, CompanyName | ConvertTo-Json`),

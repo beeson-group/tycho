@@ -4,11 +4,11 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { createWindowsInstaller } from 'electron-winstaller';
 import { makeDiskImage } from './disk-image.mjs';
-import { APP, DIST, NAME, TALK_PACKAGE } from './package.mjs';
+import { APP, DIST, ICON, NAME, TALK_PACKAGE } from './package.mjs';
 
 const { version } = TALK_PACKAGE;
 const FOLDER = join(DIST, 'installer');
-const LOGO = `https://raw.githubusercontent.com/beeson-group/tycho/talk-v${version}/talk/brand/logo.png`;
+const LOGO = `https://raw.githubusercontent.com/beeson-group/tycho/talk-v${version}/talk/desktop/icon/${NAME}.ico`;
 
 const nameOf = (system, ending) => `tycho-talk-${version}-${system}-${process.arch}.${ending}`;
 
@@ -24,7 +24,7 @@ const MAKE = {
       outputDirectory: FOLDER,
       exe: `${NAME}.exe`,
       setupExe: nameOf('windows', 'exe'),
-      setupIcon: join(APP, 'resources', 'icon.ico'),
+      setupIcon: join(ICON, `${NAME}.ico`),
       iconUrl: LOGO,
       noMsi: true,
     }),

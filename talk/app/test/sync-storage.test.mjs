@@ -6,13 +6,29 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import test from 'node:test';
-import { BOX_MAX } from '../../src/sync/protocol.ts';
+import { BOX_MAX, CHANGE_MAX } from '../../src/sync/protocol.ts';
 import { randomBytes, SEAL_BYTES, TalkKey, toBase64Url } from '../../src/sync/seal.ts';
 import { PIECE_BYTES } from '../../src/sync/talk.ts';
 import { runBackup } from '../ops/backup.mjs';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
-import { bytes, code, connection, count, DECK, filesIn, heldFlushes, REPO_ROOT, rows, settle, syncServer, textOf, together, until } from './helpers/sync.mjs';
+import {
+  bytes,
+  code,
+  connection,
+  count,
+  DECK,
+  edit,
+  filesIn,
+  heldFlushes,
+  REPO_ROOT,
+  rows,
+  settle,
+  syncServer,
+  textOf,
+  together,
+  until,
+} from './helpers/sync.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
 const ADMIN = { adminExternalIds: ['github:1000'] };
@@ -61,7 +77,7 @@ test('a talk that does not fit is refused as storage-full, stays on the device, 
   const image = figure(65_536);
   await assert.rejects(talk.write('files/figure.png', image), code(507, 'storage-full'));
   await assert.rejects(ben.create(DECK.repeat(4)), code(507, 'storage-full'));
-  talk.edit(talk.text.replace('Words of slide 0', 'long '.repeat(1000)));
+  edit(talk, talk.text.replace('Words of slide 0', 'long '.repeat(1000)));
   await assert.rejects(talk.sync(), code(507, 'storage-full'));
   assert.ok(talk.text.includes('long long'));
   assert.equal(talk.unsent, true);
@@ -85,7 +101,7 @@ test('each talk, person, part, piece, and change is counted, and nothing is stor
   const [talk, other] = await together(ann, ben);
   talk.foldAfter = 3;
   for (let i = 0; i < 8; i++) {
-    talk.edit(talk.text.replace('.</p>', ` w${i}.</p>`));
+    edit(talk, talk.text.replace('.</p>', ` w${i}.</p>`));
     await talk.sync();
     await talk.write('comments', figure(5000 * (8 - i)));
     await other.sync();
@@ -115,7 +131,7 @@ test('no new data is taken while less than 5 GB of the disk are free, and readin
   const link = connection();
   const [talk] = await together(await server.person('cy', link), ben);
   await talk.write('comments', bytes('a comment'));
-  talk.edit(talk.text.replace('Words of slide 0', 'Words without an answer'));
+  edit(talk, talk.text.replace('Words of slide 0', 'Words without an answer'));
   link.lost = /./;
   await assert.rejects(talk.send());
   link.lost = null;
@@ -125,7 +141,7 @@ test('no new data is taken while less than 5 GB of the disk are free, and readin
   const files = filesOf(server);
   await assert.rejects(ann.create(DECK), code(507, 'storage-full'));
   await assert.rejects(talk.write('comments', bytes('b')), code(507, 'storage-full'));
-  talk.edit(talk.text.replace('Words of slide 1', 'Words on a full disk'));
+  edit(talk, talk.text.replace('Words of slide 1', 'Words on a full disk'));
   await assert.rejects(talk.sync(), code(507, 'storage-full'));
   assert.equal(filesOf(server), files);
 
@@ -152,19 +168,17 @@ test('the free space of the disk is read from the system', async (t) => {
   await assert.rejects(ann.create(DECK), code(507, 'storage-full'));
 });
 
-test('a request above 4 MiB is refused before its body is read', async (t) => {
+test('a piece above 4 MiB and a change above 64 MiB are refused before their body is read', async (t) => {
   const { server, ann } = await admin(t);
   const talk = await ann.create(DECK);
   const used = countedIn(server);
   const change = `talks/${talk.id}/changes?client=${'C'.repeat(22)}&seq=1&base=${talk.version}`;
   const piece = `talks/${talk.id}/pieces/${'B'.repeat(22)}?file=${'F'.repeat(22)}&i=0`;
-  for (const [method, path] of [
-    ['POST', change],
-    ['PUT', piece],
-  ]) {
-    await assert.rejects(ann.request(method, path, sealed(BOX_MAX + 1)), code(413, 'too-large'));
-    await assert.rejects(ann.request(method, path, new Uint8Array(20 * BOX_MAX)), code(413, 'too-large'));
-  }
+  for (const [method, path, max] of [
+    ['POST', change, CHANGE_MAX],
+    ['PUT', piece, BOX_MAX],
+  ])
+    for (const size of [max + 1, max + 16 * BOX_MAX]) await assert.rejects(ann.request(method, path, sealed(size)), code(413, 'too-large'));
   assert.equal(filesOf(server), 1);
   assert.equal(countedIn(server), used);
   await ann.request('PUT', piece, new Uint8Array(BOX_MAX));
@@ -186,11 +200,11 @@ test('a talk with large changes is given in several answers, and is folded after
   await follower.receive();
   assert.equal(follower.version, opened.version);
 
-  opened.edit(DECK.replace('Words of slide 0', 'Words after them'));
+  edit(opened, DECK.replace('Words of slide 0', 'Words after them'));
   await opened.sync();
   const [{ upto, n }] = rows(server, 'SELECT upto, n FROM talks');
   assert.equal(upto, n - 1);
-  opened.edit(DECK.replace('Words of slide 0', 'Words later'));
+  edit(opened, DECK.replace('Words of slide 0', 'Words later'));
   await opened.sync();
   assert.equal(rows(server, 'SELECT upto FROM talks')[0].upto, upto);
   await settle(opened, follower, talk);
@@ -198,15 +212,46 @@ test('a talk with large changes is given in several answers, and is folded after
   assert.equal(follower.text, opened.text);
 });
 
-test('an edit larger than one change is sent in several changes', async (t) => {
+test('a large edit is one change, which is in the text of every device whole or not at all', async (t) => {
   const { server, ann } = await admin(t);
-  const talk = await ann.create(DECK);
+  const [first, second] = await together(ann, await server.person('ben'));
   const film = '\u0001😀"語'.repeat(400_000);
-  talk.edit(talk.text.replace('Words of slide 0', film));
-  await settle(talk);
-  const { text } = await ann.open(talk.id);
-  assert.equal(text === DECK.replace('Words of slide 0', film), true);
-  assert.ok(rows(server, 'SELECT max(seq) AS seq FROM changes')[0].seq > 1);
+  edit(first, first.text.replace('Words of slide 0', film));
+  assert.equal(await first.send(), true);
+  await settle(second);
+  const text = DECK.replace('Words of slide 0', film);
+  for (const talk of [second, await ann.open(first.id)]) assert.ok(talk.text === text, `${talk.text.length} letters in place of ${text.length}`);
+  await settle(first, second);
+
+  const start = text.indexOf('<section>');
+  const end = text.indexOf('</section>\n') + '</section>\n'.length;
+  const at = text.indexOf('</body>');
+  first.change([
+    { start, end, text: '' },
+    { start: at, end: at, text: text.slice(start, end) },
+  ]);
+  edit(second, second.text.replace('Slide 0', 'Slide of Ben'));
+  await second.sync();
+  assert.equal(await first.send(), true);
+  await settle(second, first);
+  const last = text.replace('Slide 0', 'Slide of Ben');
+  for (const talk of [first, second, await ann.open(first.id)]) assert.ok(talk.text === last, `${talk.text.length} letters in place of ${last.length}`);
+  assert.deepEqual([first.asides.length, second.asides.length], [1, 0]);
+});
+
+test('a change that the server refuses as too large is set aside, and the edits after it are in the talk', async (t) => {
+  const { server, ann } = await admin(t);
+  const [first, second] = await together(ann, await server.person('ben'));
+  const { fetch } = ann;
+  ann.fetch = (url, init) => fetch(url, init?.body?.length > 1000 ? { ...init, body: new Uint8Array(CHANGE_MAX + 1) } : init);
+  edit(first, first.text.replace('Words of slide 0', 'Far too many words '.repeat(100)));
+  const mine = first.text;
+  await assert.rejects(first.sync(), code(413, 'too-large'));
+  assert.equal(first.text, DECK);
+  assert.deepEqual(first.asides, [{ base: DECK, mine }]);
+  edit(first, first.text.replace('Words of slide 1', 'Words of Ann'));
+  await settle(first, second);
+  for (const talk of [first, second]) assert.equal(talk.text, DECK.replace('Words of slide 1', 'Words of Ann'));
 });
 
 test('a file is stored in pieces, and its upload goes on after the last stored piece when the connection broke', async (t) => {
@@ -325,13 +370,13 @@ test('a file that was replaced is kept while the last copy of the database names
 test('a server starts from the backup, and every device has its text, and keeps the newer text beside it', async (t) => {
   const { server, ann } = await admin(t);
   const [first, second] = await together(ann, await server.person('ben'));
-  first.edit(first.text.replace('Words of slide 0', 'Words before the backup'));
+  edit(first, first.text.replace('Words of slide 0', 'Words before the backup'));
   await settle(first, second);
   await first.write('comments', bytes('in the backup'));
   backUp(server);
   const { text } = first;
   await first.write('comments', bytes('after the backup'));
-  second.edit(second.text.replace('Words of slide 1', 'Words after the backup'));
+  edit(second, second.text.replace('Words of slide 1', 'Words after the backup'));
   await settle(first, second);
   const newer = first.text;
   await server.stop();
@@ -357,7 +402,7 @@ test('each answer about a write waits until the database is on the disk, and a w
   for (const write of [
     () => talk.write('comments', null),
     () => {
-      talk.edit(words);
+      edit(talk, words);
       return talk.send();
     },
   ]) {
@@ -375,7 +420,7 @@ test('each answer about a write waits until the database is on the disk, and a w
   assert.equal(other.text, words);
 
   disk.fail();
-  talk.edit(words.replace('Words of slide 1', 'More words'));
+  edit(talk, words.replace('Words of slide 1', 'More words'));
   await assert.rejects(talk.send(), code(500, 'failed'));
   await assert.rejects(other.receive(), code(500, 'failed'));
   assert.equal(other.text, words);
@@ -413,7 +458,7 @@ test('a larger file in place of another is refused before its first piece, and t
   const { server, owner, talk, other, used } = await atTheLimit(t);
   await assert.rejects(talk.write('files/film.mp4', figure(12 * 1024 * 1024)), code(507, 'storage-full'));
   assert.equal((await owner.account()).used, used);
-  talk.edit(talk.text.replace('Words of slide 0', 'Words after it'));
+  edit(talk, talk.text.replace('Words of slide 0', 'Words after it'));
   await settle(talk, other);
   await talk.write('files/film.mp4', figure(5 * 1024 * 1024));
   assert.equal((await owner.account()).used, countedIn(server));
@@ -448,10 +493,10 @@ test('a piece is not added to a file that a part of the talk names', async (t) =
 test('the pieces of a text that was refused as a whole are not counted any more', async (t) => {
   const { server, ann } = await admin(t);
   const [first, second] = await together(ann, await server.person('ben'));
-  first.edit(first.text.replace('Words of slide 0', 'Words of Ann'));
+  edit(first, first.text.replace('Words of slide 0', 'Words of Ann'));
   await first.send();
   await first.receive();
-  second.edit(second.text.replace('Words of slide 1', 'Words of Ben'));
+  edit(second, second.text.replace('Words of slide 1', 'Words of Ben'));
   const id = await first.key.partId('index.html');
   const query = `file=${idOf()}&upto=${first.version}`;
   await ann.request('PUT', `talks/${first.id}/pieces/${id}?${query}&i=0`, new Uint8Array(BOX_MAX));
@@ -631,13 +676,13 @@ test('a text of 5 MiB is typed and received beside the words of others, and is k
   const older = await server.copy();
   const large = Array.from({ length: 5 * 1024 }, (_, i) => `    <p>${i} ${toBase64Url(randomBytes(780))}</p>\n`).join('');
   assert.ok(large.length > 5 * 1024 * 1024);
-  first.edit(first.text.replace('</section>', `${large}</section>`));
-  second.edit(second.text.replace('Words of slide 3', 'Words of Ben'));
+  edit(first, first.text.replace('</section>', `${large}</section>`));
+  edit(second, second.text.replace('Words of slide 3', 'Words of Ben'));
   await settle(first, second);
   const text = DECK.replace('</section>', `${large}</section>`).replace('Words of slide 3', 'Words of Ben');
   for (const talk of [first, second, await ann.open(first.id)]) assert.ok(talk.text === text, `${talk.text.length} letters in place of ${text.length}`);
   await server.putBack(older);
-  second.edit(second.text.replace('Words of slide 4', 'Later words of Ben'));
+  edit(second, second.text.replace('Words of slide 4', 'Later words of Ben'));
   await settle(first, second);
   for (const talk of [first, second]) assert.equal(talk.text, DECK.replace('Words of slide 4', 'Later words of Ben'));
   assert.ok(first.asides.length === 1 && first.asides[0].mine === text);

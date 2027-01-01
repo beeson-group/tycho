@@ -9,6 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { canEdit, formatVersion, parseVersion, type Version } from '../../src/session/protocol.ts';
 import {
   BOX_MAX,
+  CHANGE_MAX,
   commonOf,
   FORMAT,
   HEAD,
@@ -627,8 +628,8 @@ export class SyncServer {
     const { owner } = this.access(account, id, 'edit');
     const earlier = stored();
     if (earlier) return earlier;
-    this.fits(owner, lengthOf(req, BOX_MAX) + ROW_BYTES);
-    const box = await bodyOf(req, BOX_MAX);
+    this.fits(owner, lengthOf(req, CHANGE_MAX) + ROW_BYTES);
+    const box = await bodyOf(req, CHANGE_MAX);
     return this.together(() => {
       const talk = this.access(account, id, 'edit');
       const earlier = stored();

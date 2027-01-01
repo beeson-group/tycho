@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { NewerFormat, randomBytes, toBase64Url } from '../../src/sync/seal.ts';
-import { appWith, bytes, code, connection, count, DECK, postChange, replaceWords, rows, settle, shared, syncServer, textOf } from './helpers/sync.mjs';
+import { appWith, bytes, code, connection, count, DECK, edit, postChange, replaceWords, rows, settle, shared, syncServer, textOf } from './helpers/sync.mjs';
 
 const MINUTE = 60_000;
 const loadsOf = ({ asked }) => asked.filter((path) => path.startsWith('GET parts/')).length;
@@ -133,7 +133,7 @@ test('a device that missed a change finds out at the 64th change, and its words 
   await second.receive();
   const type = async (from, to) => {
     for (let i = from; i < to; i++) {
-      first.edit(first.text.replace('slide 1', `slide 1 w${i}`));
+      edit(first, first.text.replace('slide 1', `slide 1 w${i}`));
       await first.sync();
     }
   };
@@ -203,7 +203,7 @@ test('a device that doubts its text does not rewrite the talk before it has load
   assert.equal(await rewritten('Words in the same minute'), false);
   t.mock.timers.tick(MINUTE);
   await settle(second, first);
-  second.edit(second.text.replace('in the same minute', 'of slide 1'));
+  edit(second, second.text.replace('in the same minute', 'of slide 1'));
   assert.equal(await rewritten('Words of the next minute'), true);
   same(['Words of the next minute'], first, second);
 });
@@ -282,7 +282,7 @@ test('a change that was not stored is sent again by a device that kept receiving
   await assert.rejects(first.send(), /fetch failed/);
   second.foldAfter = 5;
   for (let i = 0; i < 20; i++) {
-    second.edit(second.text.replace('slide 1.', `slide 1. w${i}`));
+    edit(second, second.text.replace('slide 1.', `slide 1. w${i}`));
     await second.sync();
     await first.receive();
   }

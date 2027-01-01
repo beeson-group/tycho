@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { loadConfig } from '../../server/config.ts';
 import { startAppServer } from '../../server/http.ts';
+import { diff } from '../../../src/session/patch.ts';
 import { parseVersion } from '../../../src/session/protocol.ts';
 import { PersonKey, randomBytes, toBase64Url } from '../../../src/sync/seal.ts';
 import { SyncAccount } from '../../../src/sync/talk.ts';
@@ -272,8 +273,10 @@ export function writeWord(talk, r, word, slide = r.int(PARAGRAPHS)) {
   const spaces = [at];
   for (let i = text.lastIndexOf(' ', at); i > text.lastIndexOf('<p>', at); i = text.lastIndexOf(' ', i - 1)) spaces.push(i);
   const place = r.chance(0.6) ? at : spaces[r.int(spaces.length)];
-  talk.edit(`${text.slice(0, place)} ${word}${text.slice(place)}`);
+  edit(talk, `${text.slice(0, place)} ${word}${text.slice(place)}`);
 }
+
+export const edit = (talk, text) => talk.change(diff(talk.text, text));
 
 let words = 0;
 export const newWord = () => String.fromCodePoint(0x4e00 + words++);
@@ -286,7 +289,7 @@ export async function shared(t, options = {}) {
   return { server, ann, ben, first, second };
 }
 
-export const replaceWords = (talk, slide, words) => talk.edit(talk.text.replace(`Words of slide ${slide}`, words));
+export const replaceWords = (talk, slide, words) => edit(talk, talk.text.replace(`Words of slide ${slide}`, words));
 
 export const postChange = async (account, talk, content, client = toBase64Url(randomBytes(12))) => {
   const { n } = parseVersion(talk.version);

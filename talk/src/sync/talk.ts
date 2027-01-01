@@ -26,7 +26,6 @@ const FOLD_AFTER = 500;
 const FOLD_BYTES = BOX_MAX;
 const RELOAD_AFTER = 60_000;
 export const PIECE_BYTES = BOX_MAX - SEAL_BYTES;
-const CHANGE_LETTERS = BOX_MAX / 8;
 
 type Arrived = Change & { size: number };
 type Sent = { flight: Flight; base: Version; box: Bytes };
@@ -170,10 +169,6 @@ export class SyncTalk {
     return knows(this.past, version);
   }
 
-  edit(text: string, from?: string): void {
-    this.device!.edit(text, from);
-  }
-
   change(patches: Patch[]): void {
     this.device!.change(patches);
   }
@@ -191,19 +186,20 @@ export class SyncTalk {
   send(): Promise<boolean> {
     return this.alone(async () => {
       const { device } = this;
-      const flight = device!.takeOff(CHANGE_LETTERS);
+      const flight = device!.takeOff();
       if (!flight || flight.answer) return false;
       if (this.sent?.flight.seq !== flight.seq) this.sent = await this.sealed(flight);
       const { base, box } = this.sent;
       try {
-        await this.account.request('POST', `talks/${this.id}/changes?client=${device!.client}&seq=${flight.seq}&base=${base}`, box);
+        const path = `talks/${this.id}/changes?client=${device!.client}&seq=${flight.seq}&base=${base}`;
+        flight.answer = (await this.account.json<{ n: number }>('POST', path, box)).n;
+        return true;
       } catch (e) {
+        if (e instanceof SyncError && e.status === 413) flight.answer = 'refused';
         if (!(e instanceof SyncError) || e.status !== 409) throw e;
         flight.answer = 'late';
         return false;
       }
-      flight.answer = 'stored';
-      return true;
     });
   }
 
